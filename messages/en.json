@@ -8042,9 +8042,9 @@
         "holdTail": " <b>{reasons}: no added load this week.</b>"
       },
       "feel": "Feel: {word}{effort, select, none {} other { · effort <m>{effort}</m>}}",
-      "feelSub": "Average of {n, plural, one {the last run} other {the last <m>#</m> runs}} · {pain, select, yes {reported pain} other {no pain}}",
+      "feelSub": "Average of {n, plural, one {the last run} other {the last <m>#</m> runs}} · {pain, select, yes {reported pain} hidden {pain is not shown to you} other {no pain}}",
       "feelNone": "No feedback from the runs yet",
-      "feelNoneSub": "{pain, select, yes {reported pain} other {no pain}}",
+      "feelNoneSub": "{pain, select, yes {reported pain} hidden {pain is not shown to you} other {no pain}}",
       "weekPart": " · <m>{done}</m> of <m>{planned}</m> this week",
       "body": "HR <m>{rhr}</m>{sleep, select, none {} other { · sleep <m>{sleep}</m>}}",
       "bodySleep": "Sleep <m>{sleep}</m>",

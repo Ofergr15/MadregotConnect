@@ -57,7 +57,8 @@ export interface RowMarks {
 
 export interface BoardMarks {
   /** Per activity id: feel, pr, and the trainee's own note on the run. */
-  byActivity: Map<string, { feel?: number; pr?: string; comment?: string }>;
+  /** `commentWithPain`: the note came with a pain report, so it is only for whoever may see that. */
+  byActivity: Map<string, { feel?: number; pr?: string; comment?: string; commentWithPain?: true }>;
   /** Per date: the comment count. */
   commentsByDate: Map<string, number>;
   /** Stream answered (false: the counts are the coach's reviews only). */
@@ -153,7 +154,7 @@ export async function loadBoardMarks(
     garminIds.length
       ? supabase
         .from('workout_feedback')
-        .select('garmin_activity_id, feel, comment')
+        .select('garmin_activity_id, feel, comment, pain')
         .eq('athlete_id', athleteId)
         .in('garmin_activity_id', garminIds)
       : Promise.resolve({ data: [], error: null }),
@@ -170,18 +171,21 @@ export async function loadBoardMarks(
         .range(from, to), 200)
       : Promise.resolve({ data: [], error: null }),
   ]);
-  const feelBy = new Map<number, { feel: number | null; comment: string | null }>();
-  for (const f of (feelRes.error ? [] : feelRes.data || []) as Array<{ garmin_activity_id: number; feel: number | null; comment?: string | null }>) {
-    feelBy.set(Number(f.garmin_activity_id), { feel: f.feel, comment: f.comment ?? null });
+  const feelBy = new Map<number, { feel: number | null; comment: string | null; pain: boolean }>();
+  for (const f of (feelRes.error ? [] : feelRes.data || []) as Array<{ garmin_activity_id: number; feel: number | null; comment?: string | null; pain?: boolean | null }>) {
+    feelBy.set(Number(f.garmin_activity_id), { feel: f.feel, comment: f.comment ?? null, pain: !!f.pain });
   }
   const season = (seasonRes.error ? [] : seasonRes.data || []).map(toRun);
 
   for (const a of acts) {
     // The run's own key first, then the pre-upgrade Strava key.
     const fb = feedbackKeysOf(a).map(k => feelBy.get(k)).find(Boolean);
-    const marks: { feel?: number; pr?: string; comment?: string } = {};
+    const marks: { feel?: number; pr?: string; comment?: string; commentWithPain?: true } = {};
     if (fb?.feel != null && Number.isFinite(Number(fb.feel))) marks.feel = Math.min(4, Math.max(0, Math.round(Number(fb.feel))));
-    if (fb?.comment?.trim()) marks.comment = fb.comment.trim();
+    if (fb?.comment?.trim()) {
+      marks.comment = fb.comment.trim();
+      if (fb.pain) marks.commentWithPain = true;
+    }
     if (season.length && runs.some(r => r.id === a.id)) {
       const pr = personalRecord(a, season);
       if (pr) marks.pr = pr.bucket;

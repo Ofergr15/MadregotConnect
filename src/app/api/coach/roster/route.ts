@@ -2,8 +2,10 @@ import { NextResponse } from 'next/server';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { computeRoster } from '@/lib/coach/roster-server';
+import { painEyes } from '@/lib/feedback/pain-server';
+import { rosterFor } from '@/lib/feedback/pain-view';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 
@@ -15,8 +17,9 @@ export const maxDuration = 60;
 // One call for the coach's סקירה and רצים: per runner the Sunday plan strip,
 // targets, Monday-week km, the attention flags (lib/coach/attention.ts) and the
 // club totals. Staff-only (requireStaff, from the verified session). The payload
-// is the whole club and the same for every staff member, so it is cached for two
-// minutes per week, like /api/coach/pulse.
+// is computed for the whole club and cached for two minutes per week, like
+// /api/coach/pulse; each caller's copy then loses the pain of the runners they may not
+// see it for (staffMaySeePain), after the cache.
 const cached = unstable_cache(
   (week: string) => computeRoster(createServerClient(), { week: week || null }),
   ['coach-roster-v1'],
@@ -35,14 +38,16 @@ async function roster(week: string) {
 }
 
 export async function GET(request: Request) {
-  const denied = await requireStaff(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   try {
     const week = new URL(request.url).searchParams.get('week') || '';
     if (week && !isCalendarDate(week)) {
       return NextResponse.json({ error: 'week must be YYYY-MM-DD' }, { status: 400 });
     }
-    return NextResponse.json(await roster(week));
+    const full = await roster(week);
+    const sees = await painEyes(createServerClient(), caller, full.runners.map((r) => r.id));
+    return NextResponse.json(rosterFor(full, sees));
   } catch (error: any) {
     console.error('[coach/roster] failed:', error);
     reportRouteError('coach/roster', error);

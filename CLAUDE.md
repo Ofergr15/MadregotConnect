@@ -391,6 +391,15 @@ the token must call `inviteTokenSpent`. The approval grant (`POST /api/public/si
 same rule and ends 3 days after the approval (`GRANT_DAYS`); Apple and the grant stamp `last_seen_at` as they
 hand out a session. Pinned by `src/__tests__/joinLinkFollowUp.test.ts` and `src/__tests__/inviteTokenAfterSignIn.test.ts`.
 
+Recorded exposure change, **2026-12-23** — a narrowing: `staffMaySeePain` (`lib/feedback/pain.ts`) now also
+decides the pain in `coach/roster`, `coach/athlete/[id]` (the post-run feedback), `coach/pulse`,
+`club/summary` (reporter names), `packs/[id]/week-summary` and `workout-feedback` (list, one answer, thread);
+they asked `requireStaff` alone. A list route uses `painEyes` (`lib/feedback/pain-server.ts`), never a read per
+runner, and applies it after any shared cache. A runner out of reach is marked `painHidden: true` whether
+they reported or not, and a reader must not draw that as "no pain". Not knowing whether a runner is an
+academy trainee (a failed read, no such row) is a **no** for everybody but admins, for reading and for alerts.
+The academy routes a manager may open for a club runner (`mayCoach`) leave the pain out the same way. Pinned by `src/__tests__/painScopeStaffRoutes.test.ts`.
+
 **That related gap is now closed (2026-09-05):** `feed_items.payload.hiddenFields` (set
 in the share sheet) is enforced in `maskHiddenStats` inside `src/lib/feed/project.ts` —
 `calories` / `heart_rate` (both avg and max) / `pace` are blanked before the item leaves

@@ -21,6 +21,8 @@ import { getStreamServerClient } from '@/lib/stream/server';
 import { postAcademyFeedback } from '@/lib/academy/thread-server';
 import { notifyAthlete } from '@/lib/push';
 import { academyFeedbackCopy } from '@/lib/notifications/copy';
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { commentWithNotice } from '@/lib/feedback/pain-view';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
 
@@ -100,7 +102,9 @@ export async function GET(request: Request) {
     // What the trainee said about that day's run — feel, 1–10, pain, comment — so the coach
     // writes the review with it in view rather than from memory (academy E2E S6.2 / m5).
     // Best-effort: a missing report is just no block on the form.
-    let traineeReport: { feel: number | null; difficulty: number | null; pain: boolean; painDetail: string | null; comment: string | null } | null = null;
+    // An academy manager may open a club runner here (mayCoach) but not their pain: then the pain is
+    // null, never false, and the words that came with one stay out (pain-view.ts).
+    let traineeReport: { feel: number | null; difficulty: number | null; pain: boolean | null; painDetail: string | null; comment: string | null; painHidden?: true } | null = null;
     try {
       const { data: acts } = await supabase
         .from('athlete_activities')
@@ -123,7 +127,9 @@ export async function GET(request: Request) {
           .order('created_at', { ascending: false })
           .limit(1);
         const f = (fb ?? [])[0] as { feel: number | null; difficulty: number | null; pain: boolean | null; pain_detail: string | null; comment: string | null } | undefined;
-        if (f) traineeReport = { feel: f.feel, difficulty: f.difficulty, pain: !!f.pain, painDetail: f.pain_detail, comment: f.comment };
+        if (f && !(await callerMaySeePain(supabase, caller, athleteId))) {
+          traineeReport = { feel: f.feel, difficulty: f.difficulty, pain: null, painDetail: null, comment: commentWithNotice(f), painHidden: true };
+        } else if (f) traineeReport = { feel: f.feel, difficulty: f.difficulty, pain: !!f.pain, painDetail: f.pain_detail, comment: f.comment };
       }
     } catch { /* no block */ }
     return NextResponse.json({ feedback: rows[0] ?? null, traineeReport });

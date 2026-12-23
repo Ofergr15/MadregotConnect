@@ -156,13 +156,13 @@ function FeelRow({ data }: { data: ReadinessDetailResponse }) {
               {t.rich('feel', { ...M, word: tt(`trainee.feel.faces.${f.face}` as never), effort: f.effort != null ? String(f.effort) : 'none' })}
             </b>
             <small className="mt-px block text-[12.5px] leading-snug text-ink-400">
-              {t.rich('feelSub', { ...M, n: f.n, pain: f.pain ? 'yes' : 'no' })}{week}
+              {t.rich('feelSub', { ...M, n: f.n, pain: f.painHidden ? 'hidden' : f.pain ? 'yes' : 'no' })}{week}
             </small>
           </>
         ) : (
           <>
             <b className="block text-[14.5px] font-extrabold text-ink-900">{t('feelNone')}</b>
-            <small className="mt-px block text-[12.5px] leading-snug text-ink-400">{t('feelNoneSub', { pain: f.pain ? 'yes' : 'no' })}{week}</small>
+            <small className="mt-px block text-[12.5px] leading-snug text-ink-400">{t('feelNoneSub', { pain: f.painHidden ? 'hidden' : f.pain ? 'yes' : 'no' })}{week}</small>
           </>
         )}
       </span>

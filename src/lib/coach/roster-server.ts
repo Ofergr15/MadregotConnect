@@ -88,6 +88,8 @@ export interface RosterRunner {
   offBand: BandFlag | null;
   slowBand: BandFlag | null;
   pain: { date: string; detail: string | null; where: string | null; rpe: number | null; repeat: boolean } | null;
+  /** The caller may not see this runner's pain (lib/feedback/pain-view), so `pain: null` is not "no pain". */
+  painHidden?: boolean;
   weekExec: { done: number; of: number; pct: number | null };
   /** Per graded plan week, oldest first: assessWeek.avgScore as %, null before the runner joined. */
   accuracy: Array<{ week: string; pct: number | null; done: number; of: number }>;

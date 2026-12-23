@@ -116,6 +116,20 @@ describe('who hears about it (10-19: every alert had gone to the club account al
   });
 });
 
+describe('the staff alert says "pain" only to those who may see it', () => {
+  it('a club coach on the routed list is taken off a trainee\'s pain, and still hears the request in it', async () => {
+    const CLUB_COACH = uid();
+    db.tables.athletes.push({ id: CLUB_COACH, name: 'Yair', role: 'coach' });
+    await post({ feel: 2, pain: true, wantsFeedback: true });
+    const calls = notifyStaff.mock.calls.map((c) => c[0] as { narrow: (ids: string[]) => Promise<string[]>; copy: (l: string) => { body: string } });
+    expect(calls).toHaveLength(2);
+    expect((await calls[0].narrow([HEAD, MANAGER, CLUB_COACH])).sort()).toEqual([HEAD, MANAGER].sort());
+    expect(await calls[1].narrow([HEAD, MANAGER, CLUB_COACH])).toEqual([CLUB_COACH]);
+    expect(JSON.stringify(calls[0].copy('he'))).toContain('כאב');
+    expect(JSON.stringify(calls[1].copy('he'))).not.toContain('כאב');
+  });
+});
+
 describe('what the route refuses', () => {
   it('a feel outside 0–4, a difficulty outside 1–10, a pain that is not a boolean — 400, nothing stored, nobody told', async () => {
     for (const bad of [{ feel: 9 }, { feel: -1 }, { feel: 2.5 }, { feel: 'x' }, { difficulty: 11 }, { difficulty: 0 }, { pain: 'yes' }, { wantsFeedback: 1 }]) {

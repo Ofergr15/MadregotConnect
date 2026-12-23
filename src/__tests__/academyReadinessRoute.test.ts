@@ -34,6 +34,8 @@ vi.mock('@/lib/academy/pairing-server', () => ({
 }));
 vi.mock('@/lib/academy/book-server', () => ({ allAcademyTraineeIds: async () => ['yoav', 'shahar', 'michal'] }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+let seesPain = true;
+vi.mock('@/lib/feedback/pain-server', () => ({ callerMaySeePain: async () => (seesPain ? 'staff' : null) }));
 
 const steady = (load: number, days = 120): LoadRow[] =>
   Array.from({ length: days }, (_, i) => ({ date: shiftDate(TODAY, -days + i), load, source: 'pace' as const }));
@@ -70,6 +72,7 @@ const staff = (athleteId: string, extra: Record<string, unknown> = {}) => ({
 });
 
 beforeEach(() => {
+  seesPain = true;
   loadReadinessInputs.mockClear();
   plannedLoads.mockReset();
   buildCoachTools.mockReset();
@@ -157,5 +160,31 @@ describe('C2: one trainee', () => {
     expect(ids).toEqual(['yoav']);
     expect(opts.readiness.yoav).toBe(READS.yoav);
     expect(opts).toMatchObject({ withMissedKm: false, write: true });
+  });
+});
+
+describe('C2 for a caller who may not see this runner\'s pain', () => {
+  const pained = () => read('Shahar Glazner', steady(50), { feedback: [{ pain: true, feel: 3, difficulty: 5, created_at: new Date(Date.now() - 86_400_000).toISOString() }] as never });
+  const open = async (r: ReadinessRead) => {
+    loadReadinessInputs.mockResolvedValueOnce({ shahar: r });
+    buildCoachTools.mockImplementation(async (_d: unknown, _i: unknown, o: { readiness: Record<string, ReadinessRead> }) => (
+      o.readiness.shahar.inputs.gate.paused
+        ? { pace: [], paused: [{ athleteId: 'shahar', reasons: o.readiness.shahar.inputs.gate.reasons }] }
+        : { pace: [{ athleteId: 'shahar' }], paused: [] }));
+    requireCallerForAthlete.mockResolvedValue(staff('c1'));
+    return (await get('?athleteId=shahar')).json();
+  };
+
+  it('a pain and no pain give the same answer: null, never "no pain", and nothing of it in the gate', async () => {
+    const seen = await open(pained());
+    expect(seen.feel.pain).toBe(true);
+    expect(seen.pace.gate.reasons).toContain('pain');
+    seesPain = false;
+    const hidden = await open(pained());
+    expect(hidden.feel).toMatchObject({ pain: null, painHidden: true });
+    expect(hidden.pace).toEqual({ suggestion: null, held: null, gate: { paused: false, reasons: [] } });
+    const clean = pained();
+    const without = await open({ ...clean, inputs: { ...clean.inputs, pain7: false, painDaysAgo: null, gate: { paused: false, reasons: [] } } });
+    expect(without).toEqual(hidden);
   });
 });

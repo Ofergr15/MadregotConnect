@@ -81,7 +81,7 @@ describe('club summary', () => {
   beforeEach(() => { ops = []; });
 
   it('gives staff the pain reporters, newest first', async () => {
-    const s = await loadClubSummary(supabase, { isStaff: true }, NOW);
+    const s = await loadClubSummary(supabase, { isStaff: true, painEyes: async () => () => true }, NOW);
     expect(s.painReports.reporters?.map((r) => r.name)).toEqual(['נועה', 'שירה']);
     expect(s.attendance.sessions[0].byPack.find((p) => p.packId === P1)?.missed).toEqual([{ athleteId: 'a2', name: 'רון' }]);
   });
@@ -99,7 +99,7 @@ describe('club summary', () => {
       expect(json).not.toContain(`"${a.id}"`);
     }
     // The counts the runner does see are the same ones staff see.
-    const staff = await loadClubSummary(supabase, { isStaff: true }, NOW);
+    const staff = await loadClubSummary(supabase, { isStaff: true, painEyes: async () => () => true }, NOW);
     expect({ ...s.painReports, reporters: null }).toEqual({ ...staff.painReports, reporters: null });
   });
 

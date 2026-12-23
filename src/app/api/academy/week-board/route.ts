@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { loadClubWeek, loadPlanBasis, loadThresholds, loadTrainees } from '@/lib/academy/book-server';
 import { extractWorkouts } from '@/lib/academy/report';
@@ -170,6 +171,8 @@ export async function GET(request: Request) {
       console.error('week-board marks failed (the week still answers):', err);
       return null;
     });
+    // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
+    const seesPainP = callerMaySeePain(supabase, caller, athleteId).then(Boolean, () => false);
     const unmatchedRuns = report.athletes[0]?.week.unmatched ?? [];
     const monitoringP = monitoringOnP.then(on => (on
       ? loadWeekMonitoring(supabase, {
@@ -211,7 +214,11 @@ export async function GET(request: Request) {
     const loadT = loads ? thresholdOn(today, loads.tests)?.thresholdSec ?? null : null;
     const parsed = rows.map(r => r.detail?.workout).filter(Boolean) as ParsedWorkout[];
     const estimate = restateOptions(planEstimateOptions(parsed), scale);
-    const [marks, strengthByDate, monitoring] = await Promise.all([marksP, strengthP, monitoringP]);
+    const [marks, strengthByDate, monitoring, seesPain] = await Promise.all([marksP, strengthP, monitoringP, seesPainP]);
+    const commentOf = (id: string) => {
+      const m = marks?.byActivity.get(id);
+      return m?.commentWithPain && !seesPain ? null : m?.comment;
+    };
     /** Each row's planned ⚡ unrounded, for the week's sum. */
     const planRaw: number[] = [];
 
@@ -259,7 +266,7 @@ export async function GET(request: Request) {
         // every row so the coach's screen can draw them too.
         marks: marks ? rowMarks(marks, row.date, row.completed ? activityId : null) : {},
         offLine: offLineOf(graded),
-        comment: (row.completed && activityId ? marks?.byActivity.get(activityId)?.comment : null) ?? null,
+        comment: (row.completed && activityId ? commentOf(activityId) : null) ?? null,
         // The effort the session asks for (RPE band from the book's kind) — doc p.3 "RPE בפועל מול המיועד".
         plannedRpe: model ? plannedRpeFor(guessKind(model, row.name)) : null,
         ...(optional ? { optional: true } : {}),

@@ -137,6 +137,8 @@ export async function notifyStaff(opts: {
    * ever lives in `extra_roles` (migration 127), and routing matches `role`.
    */
   extraRecipientIds?: string[];
+  /** Who of everybody above may hear THIS alert (a pain report is not for all staff). Only ever takes people off. */
+  narrow?: (ids: string[]) => Promise<string[]>;
   /**
    * d0112 (lib/notifications/send.ts): what this alert is about. When set, a recipient who already has a row
    * for (kind, objectId) inside the window is skipped, and the new rows carry the key (migration 400).
@@ -156,6 +158,10 @@ export async function notifyStaff(opts: {
     // A QA test account's action alerts nobody but (if it is staff-routed) itself.
     if (opts.actorAthleteId && (await isTestAccount(createServerClient(), opts.actorAthleteId))) {
       recipients = recipients.filter((id) => id === opts.actorAthleteId);
+    }
+    if (opts.narrow && recipients.length) {
+      const kept = new Set(await opts.narrow(recipients));
+      recipients = recipients.filter((id) => kept.has(id));
     }
     if (recipients.length === 0) return { recipients: 0, sent: 0 };
 

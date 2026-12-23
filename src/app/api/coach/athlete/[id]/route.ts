@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { PAIN_SELECT, callerMaySeePain, shapePain, type PainRow } from '@/lib/feedback/pain-server';
+import { commentWithNotice, runnerWithoutPain } from '@/lib/feedback/pain-view';
 import { featureResolution } from '@/lib/features/server';
 import { mayToggle } from '@/lib/features/flags';
 import { athleteToggleFacts, toggleCaller } from '@/lib/features/manage-server';
@@ -61,7 +62,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // (lib/feedback/pain.ts staffMaySeePain): an academy manager gets nothing for a club
     // runner. Opening the card stamps seen_at, the "seen" the runner sees.
     let painReports: ReturnType<typeof shapePain>[] = [];
-    if ((await callerMaySeePain(db, caller, id)) === 'staff') {
+    // The same scope for the pain written in the post-run feedback below, and on the roster row.
+    const eyes = await callerMaySeePain(db, caller, id);
+    if (eyes === 'staff') {
       const { data: pr } = await db.from('pain_reports').select(PAIN_SELECT).eq('athlete_id', id)
         .order('created_at', { ascending: false }).limit(20);
       const rows = (pr || []) as PainRow[];
@@ -92,12 +95,21 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const band = pace.bands[PACE_AT_HR_BPM] ?? [];
 
     return NextResponse.json({
-      runner,
+      runner: eyes ? runner : runnerWithoutPain(runner),
       meta: roster.meta,
       squads: roster.squads,
       listNames: (lists?.lists || []).filter((l: any) => runner.lists.includes(l.id)).map((l: any) => ({ id: l.id, name: l.name })),
       staff: {
-        feedback: latest ? {
+        // Always an answer, also with no feedback at all: an older app says "no pain" over null.
+        feedback: !eyes ? {
+          date: latest ? String(latest.created_at).slice(0, 10) : today,
+          pain: false,
+          detail: commentWithNotice(latest),
+          where: null,
+          rpe: latest?.difficulty ?? null,
+          repeat: false,
+          painHidden: true,
+        } : latest ? {
           date: String(latest.created_at).slice(0, 10),
           pain: !!latest.pain,
           detail: latest.pain_detail ?? latest.comment ?? null,

@@ -28,7 +28,11 @@ type Db = ReturnType<typeof createServerClient>;
 /** Plan weeks of adherence/pain history before the current one. */
 export const HISTORY_WEEKS = 8;
 
-export interface ClubViewer { isStaff: boolean }
+export interface ClubViewer {
+  isStaff: boolean;
+  /** Whose pain this staff viewer may be named (lib/feedback/pain-server painEyes). Absent = nobody's. */
+  painEyes?: (athleteIds: string[]) => Promise<(id: string) => boolean>;
+}
 
 export interface PackRef { id: string; name: string; index: number; color: string }
 
@@ -68,7 +72,10 @@ export interface ClubSummary {
     history: number[];
     /** This week's reports on an area the same runner reported in an earlier week. */
     recurring: number;
-    /** STAFF ONLY (2026-12-18). Newest first. Null for every other caller. */
+    /**
+     * STAFF ONLY (2026-12-18), and only the runners whose pain that viewer may see: `total` can be
+     * higher than this list. Newest first. Null for every other caller.
+     */
     reporters: Array<{
       reportId: string; athleteId: string; name: string | null; avatarUrl: string | null;
       packId: string | null; area: string; createdAt: string;
@@ -226,8 +233,9 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   const areaCounts = new Map<string, number>();
   for (const r of thisWeek) areaCounts.set(r.area, (areaCounts.get(r.area) || 0) + 1);
   const recurring = thisWeek.filter((r) => earlier.some((o) => o.athlete_id === r.athlete_id && o.area === r.area)).length;
+  const sees = viewer.isStaff && viewer.painEyes ? await viewer.painEyes(thisWeek.map((r) => r.athlete_id)) : () => false;
   const reporters = viewer.isStaff
-    ? [...thisWeek].sort((a, b) => b.created_at.localeCompare(a.created_at)).map((r) => ({
+    ? thisWeek.filter((r) => sees(r.athlete_id)).sort((a, b) => b.created_at.localeCompare(a.created_at)).map((r) => ({
       reportId: r.id, athleteId: r.athlete_id, name: byId.get(r.athlete_id)?.name ?? null,
       avatarUrl: byId.get(r.athlete_id)?.avatar_url ?? null, packId: packOf.get(r.athlete_id) ?? null,
       area: r.area, createdAt: r.created_at,

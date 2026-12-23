@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { formatActivityTime, israelToday } from '@/lib/utils';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence, sundayOf } from '@/lib/academy/report';
 import { buildWorkoutSheet } from '@/lib/academy/workout-sheet';
@@ -245,6 +246,10 @@ export async function GET(request: Request) {
       feedback,
     });
     const extras = await loadExtras(supabase, { athleteId, date, row, sheet, write: !caller.viewingAsBy });
+    // An academy manager may open a club runner here (mayCoach) but not their pain.
+    if (extras?.feedback && !(await callerMaySeePain(supabase, caller, athleteId))) {
+      extras.feedback = { ...extras.feedback, pain: null, painHidden: true };
+    }
     return NextResponse.json({ sheet, ...(extras ?? {}), ...strengthRowFields(row, strengthByDate) });
   } catch (error: unknown) {
     console.error('Academy workout sheet error:', error);

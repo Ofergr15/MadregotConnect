@@ -10,6 +10,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
 import { notifyCoachOfAnswer } from '@/lib/feedback/answer-notify';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
+import { painEyes } from '@/lib/feedback/pain-server';
 import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 
 export const dynamic = 'force-dynamic';
@@ -56,7 +57,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const supabase = createServerClient();
     const { data: fb, error: fbError } = await supabase
       .from('workout_feedback')
-      .select('id, athlete_id')
+      .select('id, athlete_id, pain')
       .eq('id', id)
       .maybeSingle();
     if (fbError || !fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
@@ -64,6 +65,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const side = await resolveSide(request, caller, fb.athlete_id);
     if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
     if (!side) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    // A thread on a pain answer is about the pain: only for whoever may see it, as in the list. To
+    // anybody else it is a thread with nothing in it (a refusal on these alone would say "pain"),
+    // and it is not stamped as read: they did not read it.
+    if (side.side === 'coach' && fb.pain === true && !(await painEyes(supabase, caller, [fb.athlete_id]))(fb.athlete_id)) {
+      return NextResponse.json({ messages: [], coachReply: null, viewerSide: side.side });
+    }
 
     const { data: rows, error } = await supabase
       .from('workout_feedback_messages')

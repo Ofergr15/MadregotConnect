@@ -8042,9 +8042,9 @@
         "holdTail": " <b>{reasons}: לא מוסיפים עומס השבוע.</b>"
       },
       "feel": "הרגשה: {word}{effort, select, none {} other { · מאמץ <m>{effort}</m>}}",
-      "feelSub": "ממוצע {n, plural, one {האימון האחרון} other {<m>#</m> אימונים אחרונים}} · {pain, select, yes {דיווח על כאב} other {בלי כאב}}",
+      "feelSub": "ממוצע {n, plural, one {האימון האחרון} other {<m>#</m> אימונים אחרונים}} · {pain, select, yes {דיווח על כאב} hidden {כאב לא מוצג לך} other {בלי כאב}}",
       "feelNone": "עוד אין משוב מהאימונים",
-      "feelNoneSub": "{pain, select, yes {דיווח על כאב} other {בלי כאב}}",
+      "feelNoneSub": "{pain, select, yes {דיווח על כאב} hidden {כאב לא מוצג לך} other {בלי כאב}}",
       "weekPart": " · <m>{done}</m> מתוך <m>{planned}</m> השבוע",
       "body": "דופק <m>{rhr}</m>{sleep, select, none {} other { · שינה <m>{sleep}</m>}}",
       "bodySleep": "שינה <m>{sleep}</m>",

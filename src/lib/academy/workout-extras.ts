@@ -86,7 +86,7 @@ export interface WorkoutExtras {
   done: WorkoutDone | null;
   pr: WorkoutPr | null;
   feelPrefill: { feel: number | null; effort: number | null } | null;
-  feedback: { feel: number | null; difficulty: number | null; pain: boolean | null } | null;
+  feedback: { feel: number | null; difficulty: number | null; pain: boolean | null; painHidden?: true } | null;
   /** What screen 6 posts to /api/workout-feedback and opens the map with. */
   activity: { id: string; garminId: number | null; lapsWhy?: LapsWhy | null } | null;
 }

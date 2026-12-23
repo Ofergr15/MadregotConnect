@@ -85,7 +85,7 @@ describe('verified identity on every API route', () => {
   // (self-or-staff vs. any club member vs. staff-only), not an identity one.
   // A real call, read off the syntax tree: these files explain the old header
   // in comments, and a comment naming a gate is not a gate.
-  const SESSION_GATE = /^(resolveVerifiedCaller|requireCallerForAthlete|requireSession|requireMember|requireStaff|requirePackLeader)$/;
+  const SESSION_GATE = /^(resolveVerifiedCaller|requireCallerForAthlete|requireSession|requireMember|requireStaff|requireStaffCaller|requirePackLeader)$/;
   it.each(MIGRATED_ROUTES)('%s gates on a verified session', (route) => {
     const { calls } = routeGates(readFileSync(new URL(route, SRC), 'utf8'), route);
     expect([...calls].filter((c) => SESSION_GATE.test(c)), route).not.toEqual([]);

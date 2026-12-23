@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
 import { mayCoach, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { buildCoachTools } from '@/lib/academy/coach-tools-build';
@@ -10,7 +11,7 @@ import { loadTestsFor, plannedLoads } from '@/lib/academy/load-server';
 import { sortReadiness } from '@/lib/academy/readiness';
 import { loadReadinessInputs, loadWeekCounts } from '@/lib/academy/readiness-server';
 import {
-  projectionOf, readinessAlert, readinessRows, weeklySeries,
+  inputsWithoutPain, projectionOf, readinessAlert, readinessRows, weeklySeries,
   type ReadinessDetailResponse, type ReadinessInputs, type ReadinessListResponse,
 } from '@/lib/academy/readiness-board';
 
@@ -91,13 +92,16 @@ async function detail(request: Request, athleteId: string) {
     loadWeekCounts([athleteId], today),
     loadTestsFor(supabase, [athleteId]),
   ]);
-  const read = reads[athleteId];
-  if (!read) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  if (!reads[athleteId]) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  // An academy manager may open a club runner here (mayCoach) but not their pain. It also gates the
+  // pace-up and the projection, so it goes from the inputs, before anything is built from them.
+  const painHidden = !(await callerMaySeePain(supabase, caller, athleteId));
+  const read = painHidden ? { ...reads[athleteId], inputs: inputsWithoutPain(reads[athleteId].inputs) } : reads[athleteId];
   const T = thresholdOn(today, tests[athleteId] || [])?.thresholdSec ?? null;
   const [planned, tools] = await Promise.all([
     plannedLoads(supabase, athleteId, [thisWeek, nextWeek], T),
     // The same suggestion the home lists, gated with the readiness just read.
-    buildCoachTools(supabase, [athleteId], { withMissedKm: false, write, readiness: reads }),
+    buildCoachTools(supabase, [athleteId], { withMissedKm: false, write, readiness: { [athleteId]: read } }),
   ]);
 
   const i = read.inputs;
@@ -119,7 +123,8 @@ async function detail(request: Request, athleteId: string) {
       face: i.feelFace,
       effort: i.effortAvg4,
       n: i.feelN,
-      pain: i.pain7,
+      pain: painHidden ? null : i.pain7,
+      ...(painHidden ? { painHidden: true as const } : {}),
       weekDone: week?.done ?? 0,
       weekPlanned: week?.planned ?? 0,
     },
@@ -131,7 +136,8 @@ async function detail(request: Request, athleteId: string) {
       sleep: i.sleep,
     },
     pace: {
-      suggestion: tools.pace.find(p => p.athleteId === athleteId) ?? null,
+      // Never offered without the whole gate behind it: "no pain" is one of the reasons it gives.
+      suggestion: painHidden ? null : tools.pace.find(p => p.athleteId === athleteId) ?? null,
       held: tools.paused?.find(p => p.athleteId === athleteId)?.reasons ?? null,
       gate: i.gate,
     },

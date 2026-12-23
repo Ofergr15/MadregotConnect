@@ -4,8 +4,10 @@ import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { resolveGroup } from '@/lib/utils';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { fetchAllRows, fetchAllRowsParallel } from '@/lib/supabase/paginate';
+import { painEyes } from '@/lib/feedback/pain-server';
+import { pulseFor, pulsePriority } from '@/lib/feedback/pain-view';
 import { internalErrorBody } from '@/lib/api-error';
 
 /** The columns the PR + standout-week comparison needs. */
@@ -43,7 +45,7 @@ const BUCKETS = [
 ];
 
 /**
- * The pulse itself — the whole club, the same for every staff member — so once per two
+ * The pulse itself — the whole club, before each caller's pain scope (GET) — so once per two
  * minutes per window, not per open (2026-10-20: the run history alone was 43 pages, 29 s
  * one by one, 6 s eight at a time; the coach's home asks on every open).
  */
@@ -92,7 +94,7 @@ async function computePulse(days: number) {
       const m = meta.get(id)!;
       const rg = m.squad ? resolveGroup(m.squad) : null;
       // Priority: repeat pain > pain > wants-feedback > very hard.
-      const priority = v.painTimes >= 2 ? 4 : v.reasons.has('pain') ? 3 : v.reasons.has('wants') ? 2 : 1;
+      const priority = pulsePriority([...v.reasons], v.painTimes);
       return {
         athleteId: id, name: m.name, avatarUrl: m.avatar, squad: m.squad, squadColor: rg?.hex || null,
         reasons: [...v.reasons], painTimes: v.painTimes, painDetail: v.detail, when: v.when, priority,
@@ -178,10 +180,13 @@ export async function GET(request: Request) {
     // Staff auth, from the verified session. Resolving staff from `x-user-email`
     // meant one forged header returned the whole club's pain flags, difficulty
     // scores and PRs — verified against production.
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
-    return NextResponse.json(await cachedPulse(days));
+    // Pain by the caller's scope (staffMaySeePain), after the shared cache.
+    const pulse = await cachedPulse(days);
+    const sees = await painEyes(createServerClient(), caller, pulse.attention.map((a) => a.athleteId));
+    return NextResponse.json(pulseFor(pulse, sees));
   } catch (err: any) {
     console.error('pulse error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

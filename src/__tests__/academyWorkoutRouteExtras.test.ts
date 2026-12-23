@@ -18,7 +18,7 @@ const DATE = '2026-10-13';
 
 const resolveVerifiedCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
-vi.mock('@/lib/academy/pairing-server', () => ({ mayCoach: async (c: { athleteId: string }, id: string) => c.athleteId === id }));
+vi.mock('@/lib/academy/pairing-server', () => ({ mayCoach: async (c: { athleteId: string; roles?: string[] }, id: string) => c.athleteId === id || !!c.roles?.includes('academy_manager') }));
 
 const computeAcademyWeekAdherence = vi.fn();
 vi.mock('@/lib/academy/report', () => ({
@@ -71,7 +71,7 @@ const SCHEMA: Record<string, string[]> = {
   academy_workout_feedback: ['athlete_id', 'workout_date', 'note', 'rendered', 'author_id'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'difficulty', 'pain'],
   athlete_wellness: ['athlete_id', 'date', 'resting_hr'],
-  athletes: ['id', 'name', 'group_id'],
+  athletes: ['id', 'name', 'group_id', 'is_academy'],
   groups: ['id', 'name', 'coach_id'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at'],
   activity_loads: ['activity_id', 'athlete_id', 'activity_date', 'load', 'source', 'threshold_sec', 'basis_test_date', 'formula_version', 'computed_at'],
@@ -134,6 +134,15 @@ describe('after the run (5, 6)', () => {
     expect(body.activity).toEqual({ id: ACT, garminId: 777, lapsWhy: null });
     // The run's ⚡ is stored (migration 142).
     expect(db.tables.activity_loads).toHaveLength(1);
+  });
+
+  it('an academy manager over a club runner: the answer without its pain, whether or not there was one', async () => {
+    db.tables.athletes.push({ id: TRAINEE, name: 'Shahar', group_id: null, is_academy: false });
+    as({ athleteId: uid(), isStaff: true, roles: ['runner', 'academy_manager'] });
+    for (const pain of [true, false]) {
+      db.tables.workout_feedback.splice(0, 9, { athlete_id: TRAINEE, garmin_activity_id: 777, feel: 1, difficulty: 8, pain });
+      expect((await (await get()).json()).feedback).toEqual({ feel: 1, difficulty: 8, pain: null, painHidden: true });
+    }
   });
 
   it('the trainee\'s own answer, when there is one', async () => {

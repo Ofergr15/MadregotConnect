@@ -97,6 +97,7 @@ let painScope = (c: { athleteId: string | null }) => (c.athleteId === TRAINEE ? 
 vi.mock('@/lib/feedback/pain-server', async (orig) => ({
   ...(await orig<typeof import('@/lib/feedback/pain-server')>()),
   runnersCallerSeesAsStaff: async (_db: unknown, c: { athleteId: string | null }, ids: string[]) => new Set(painScope(c) === 'staff' ? ids : []),
+  callerMaySeePain: async (_db: unknown, c: { athleteId: string | null }) => painScope(c),
 }));
 
 const { GET } = await import('@/app/api/academy/week-board/route');
@@ -168,6 +169,23 @@ describe('who may read it', () => {
     expect((await get()).status).toBe(200);
     as(COACH);
     expect((await get()).status).toBe(200);
+  });
+});
+
+describe('a note that came with a pain', () => {
+  it('is for whoever may see the pain; any other note stays', async () => {
+    const note = async () => (await (await get()).json()).workouts.find((w: { date: string }) => w.date === MON).comment;
+    const fb = db.tables.workout_feedback.find((f) => f.garmin_activity_id === 222)!;
+    fb.pain = true;
+    as(COACH);
+    expect(await note()).toBe('קצר בגלל החום');
+    const before = painScope;
+    painScope = () => null;
+    try {
+      expect(await note()).toBeNull();
+      fb.pain = false;
+      expect(await note()).toBe('קצר בגלל החום');
+    } finally { painScope = before; }
   });
 });
 

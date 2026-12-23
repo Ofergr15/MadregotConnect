@@ -20,6 +20,11 @@ import { assertGate, routeModule, type GateRow } from './helpers/roleGateMatrix'
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
 vi.mock('@/lib/auth-session', async (orig) => (await import('./helpers/roleGateMatrix')).authSessionMock(orig as () => Promise<Record<string, unknown>>));
 vi.mock('@/lib/supabase/server', async () => (await import('./helpers/roleGateMatrix')).supabaseMock);
+// The private notes follow the pain scope, which refuses a coach a runner it cannot place: the empty
+// database's runner is a club runner here.
+vi.mock('@/lib/notifications/feedback-recipients', async (orig) => ({
+  ...(await orig<typeof import('@/lib/notifications/feedback-recipients')>()), academyMembership: async () => false,
+}));
 // after() needs a request scope; run its callback on the next tick instead.
 vi.mock('next/server', async (orig) => ({
   ...(await orig<typeof import('next/server')>()),

@@ -186,7 +186,7 @@ describe('the club-wide feedback list carries every card its own thread', () => 
     expect(opsOn('workout_feedback_messages')).toHaveLength(1);
     const q = opsOn('workout_feedback_messages')[0];
     expect(argOf(q, 'in')).toEqual(['feedback_id', ['fb1', 'fb2', 'fb3']]);
-    expect(opsOn('athletes').filter((o) => !selectOf(o).includes('group_id'))).toHaveLength(1);
+    expect(opsOn('athletes').filter((o) => !/group_id|is_academy/.test(selectOf(o)))).toHaveLength(1);
   });
 
   it('a staff account with no athletes row owns no messages', async () => {
@@ -208,7 +208,7 @@ describe('the club-wide feedback list carries every card its own thread', () => 
     expect(body.items).toHaveLength(3);
     expect(body.items.every((i: { messages: unknown[] }) => i.messages.length === 0)).toBe(true);
     // No senders to look up, so it must not have asked.
-    expect(opsOn('athletes').filter((o) => !selectOf(o).includes('group_id'))).toHaveLength(0);
+    expect(opsOn('athletes').filter((o) => !/group_id|is_academy/.test(selectOf(o)))).toHaveLength(0);
   });
 });
 

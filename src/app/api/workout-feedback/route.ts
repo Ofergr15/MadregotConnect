@@ -8,6 +8,8 @@ import { notifyStaff } from '@/lib/notifications/staff';
 import { feedbackRecipients } from '@/lib/notifications/feedback-recipients';
 import { notifyAthlete } from '@/lib/push';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
+import { painEyes, staffWhoMaySeePain } from '@/lib/feedback/pain-server';
+import { feedbackWithoutPain } from '@/lib/feedback/pain-view';
 import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { requireCallerForAthlete, requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -243,7 +245,10 @@ export async function GET(request: Request) {
       // Wave two: the activities the reports are about, every card's reply
       // thread, and the recent runs the "missing" list is derived from. All three
       // need only wave one, and none needs the others.
-      const [actsRes, threads, recentRes] = await Promise.all([
+      // Pain is narrower than the list: a club coach's list is the whole club, academy trainees
+      // included, and their pain is their own coaches' (lib/feedback/pain staffMaySeePain).
+      const [sees, actsRes, threads, recentRes] = await Promise.all([
+        painEyes(supabase, caller, feedbackRows.map((r) => r.athlete_id)),
         actIds.length > 0
           ? supabase
             .from('athlete_activities')
@@ -272,7 +277,7 @@ export async function GET(request: Request) {
 
       const items = (data || []).map(r => {
         const act = r.garmin_activity_id ? actMap.get(r.garmin_activity_id) : null;
-        return {
+        const item = {
           id: r.id,
           messages: threads.get(r.id) || [],
           athleteId: r.athlete_id,
@@ -294,6 +299,7 @@ export async function GET(request: Request) {
           coachReplyAt: r.coach_reply_at ?? null,
           createdAt: r.created_at,
         };
+        return sees(r.athlete_id) ? item : feedbackWithoutPain(item);
       });
 
       // Missing: for each active athlete, is their MOST RECENT workout in this
@@ -337,6 +343,8 @@ export async function GET(request: Request) {
         counts: {
           total: items.length,
           pain: items.filter((i) => i.pain === true).length,
+          // Some of the list is out of this caller's pain scope: `pain` is not the list's whole count.
+          ...(items.some((i) => 'painHidden' in i) ? { painHidden: true } : {}),
           wantsFeedback: items.filter((i) => i.wantsFeedback === true).length,
           withComment: items.filter((i) => !!i.comment).length,
           missing: missing.length,
@@ -395,6 +403,14 @@ export async function GET(request: Request) {
           .maybeSingle();
         existing = (retry.data as Record<string, unknown>) || null;
       }
+    }
+    // The same pain scope as the list, for staff reading one answer.
+    if (existing && !(await painEyes(supabase, readCaller, [athleteId]))(athleteId)) {
+      const hadPain = existing.pain === true;
+      existing = {
+        ...existing, pain: null, pain_detail: null, painHidden: true,
+        ...(hadPain ? { comment: null, ...('coach_reply' in existing ? { coach_reply: null, coach_reply_name: null } : {}) } : {}),
+      };
     }
 
     return NextResponse.json({
@@ -532,7 +548,8 @@ export async function POST(request: Request) {
       // athlete had reported pain, and the club's own admin (synthetic Strava
       // address, on no email allowlist) was never told at all. notifyStaff
       // resolves by flag and role too, and writes the inbox row.
-      await notifyStaff({
+      const heads = await headCoachIds(supabase);
+      const tellStaff = (why: FeedbackAlertReason, narrow?: (ids: string[]) => Promise<string[]>) => notifyStaff({
         kind: 'feedback_alert',
         // The workout-feedback triage list, not /dashboard/review (the bug-report form) —
         // launch N22.
@@ -541,11 +558,24 @@ export async function POST(request: Request) {
         category: 'management',
         actorAthleteId: athleteId,
         icon: athlete?.avatar_url?.trim() || undefined,
-        copy: (locale) => feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, reason) }),
+        copy: (locale) => feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, why) }),
         // The club's head coach is a `runner` by role, so the role routing never reached
         // him: all 16 alerts of 09-07..10-19 went to the club account alone (Ofer, 10-19).
-        extraRecipientIds: await headCoachIds(supabase),
+        extraRecipientIds: heads,
+        ...(narrow ? { narrow } : {}),
       });
+      // "Pain", with a name on it, only to those of them who may see this runner's pain. The
+      // others still hear the rest of the same save: a very hard run, or a request for an answer.
+      if (painNew) {
+        const mayHear = (ids: string[]) => staffWhoMaySeePain(supabase, ids, athleteId);
+        await tellStaff('pain', mayHear);
+        if (hardNew || askNew) {
+          await tellStaff(hardNew ? 'hard' : 'ask', async (ids) => {
+            const told = new Set(await mayHear(ids));
+            return ids.filter((id) => !told.has(id));
+          });
+        }
+      } else await tellStaff(reason);
       // The runner's own coach hears it too — every flag, not only pain (2026-10-19):
       // the routed list above reached the operator account alone, so the club's coach
       // never saw a single alert or reply request. An academy trainee's coaches and the

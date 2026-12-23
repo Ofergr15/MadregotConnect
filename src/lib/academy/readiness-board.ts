@@ -484,7 +484,9 @@ export interface ReadinessDetailResponse {
     face: number | null;
     effort: number | null;
     n: number;
-    pain: boolean;
+    /** null = the caller may not see this runner's pain (`painHidden`): not the same as "no pain". */
+    pain: boolean | null;
+    painHidden?: true;
     weekDone: number;
     weekPlanned: number;
   };
@@ -506,4 +508,10 @@ export interface ReadinessDetailResponse {
     held: GateReason[] | null;
     gate: { paused: boolean; reasons: GateReason[] };
   };
+}
+
+/** The inputs for a reader who may not see this runner's pain: as if it was never read, the gate included. */
+export function inputsWithoutPain(i: ReadinessInputs): ReadinessInputs {
+  const reasons = i.gate.reasons.filter((r) => r !== 'pain');
+  return { ...i, pain7: false, painDaysAgo: null, gate: { paused: reasons.length > 0, reasons } };
 }

@@ -1,12 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { coachIdsByTrainee, coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
-import { isFixtureEmail } from '@/lib/notifications/feedback-recipients';
+import { academyMembership, adminRecipientIds, isFixtureEmail } from '@/lib/notifications/feedback-recipients';
 import { rolesForKind } from '@/lib/notifications/routing';
 import { notifyAthlete } from '@/lib/push';
 import { painReportCopy } from '@/lib/notifications/copy';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { PAIN_AREA_HE, isSevere, resolvePainRecipients, staffMaySeePain, type PainArea } from './pain';
+import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { swallowAs } from '@/lib/errors/swallowed';
 import { nameOr } from '@/lib/notifications/catalog';
 
@@ -24,10 +25,16 @@ export interface PainRow {
   escalated_at: string | null;
 }
 
-/** Facts → ids. Every read is best-effort; a failed source costs only itself. */
+/**
+ * Facts → ids. Every read is best-effort; a failed source costs only itself. When it is not known
+ * whether the runner is an academy trainee, only the admins are told: they may see it either way.
+ */
 export async function painRecipientIds(db: Db, runnerId: string): Promise<{ ids: string[]; isAcademy: boolean }> {
-  const { data: runner } = await db.from('athletes').select('is_academy').eq('id', runnerId).maybeSingle();
-  const isAcademy = !!runner?.is_academy;
+  const isAcademy = await academyMembership(db, runnerId);
+  if (isAcademy === null) {
+    const [admins, routed] = await Promise.all([adminRecipientIds(db), rolesForKind('pain_report', db).catch(() => null)]);
+    return { ids: routed && !routed.length ? [] : admins.filter((id) => id !== runnerId), isAcademy: false };
+  }
   const [academyCoaches, managers, routedRoles] = await Promise.all([
     isAcademy ? coachIdsOf(db, runnerId).catch(() => [] as string[]) : Promise.resolve([] as string[]),
     isAcademy ? academyManagerAthleteIds(db) : Promise.resolve([] as string[]),
@@ -89,12 +96,18 @@ export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'a
   }
 }
 
-/** May this verified caller read / answer this runner's pain? Owner always; staff by scope. */
+const seesAllPain = (caller: VerifiedCaller) => caller.isSuperUser || (caller.roles ?? [caller.role]).includes('admin');
+
+/**
+ * May this verified caller read / answer this runner's pain? Owner always; admins without a read;
+ * other staff by scope. Not knowing whose runner it is (a failed read, no such row) is a no.
+ */
 export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId: string): Promise<'owner' | 'staff' | null> {
   if (caller.athleteId && caller.athleteId === runnerId) return 'owner';
   if (!caller.isStaff && !caller.isSuperUser) return null;
-  const { data: runner } = await db.from('athletes').select('is_academy').eq('id', runnerId).maybeSingle();
-  const isAcademy = !!runner?.is_academy;
+  if (seesAllPain(caller)) return 'staff';
+  const isAcademy = await academyMembership(db, runnerId);
+  if (isAcademy === null) return null;
   const academyCoachIds = isAcademy ? await coachIdsOf(db, runnerId).catch(() => [] as string[]) : [];
   const roles = caller.roles ?? [caller.role];
   return staffMaySeePain({ athleteId: caller.athleteId, isSuperUser: caller.isSuperUser, roles }, { isAcademy, academyCoachIds })
@@ -108,22 +121,62 @@ export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId:
  * `.in()` query and the academy ones' coaches in one batch, then applies the same rule
  * (staffMaySeePain) to each. Returns the runners the caller sees AS STAFF; the caller's
  * own id is never in it ('owner', not 'staff' — the staff list has always left it out).
+ * A runner the read did not return is not known, so nobody but an admin sees them.
  */
 export async function runnersCallerSeesAsStaff(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<Set<string>> {
   const out = new Set<string>();
   if (!caller.isStaff && !caller.isSuperUser) return out;
   const ids = [...new Set(runnerIds)].filter((id) => id && id !== caller.athleteId);
   if (!ids.length) return out;
+  if (seesAllPain(caller)) return new Set(ids);
   const { data, error } = await db.from('athletes').select('id, is_academy').in('id', ids);
   if (error) throw error;
-  const academy = new Set(((data || []) as Array<{ id: string; is_academy: boolean | null }>).filter((r) => r.is_academy).map((r) => r.id));
+  const rows = (data || []) as Array<{ id: string; is_academy: boolean | null }>;
+  const known = new Set(rows.map((r) => r.id));
+  const academy = new Set(rows.filter((r) => r.is_academy).map((r) => r.id));
   const coaches = academy.size ? await coachIdsByTrainee(db, [...academy]).catch(() => new Map<string, string[]>()) : new Map<string, string[]>();
   const roles = caller.roles ?? [caller.role];
   for (const id of ids) {
+    if (!known.has(id)) continue;
     const isAcademy = academy.has(id);
     if (staffMaySeePain({ athleteId: caller.athleteId, isSuperUser: caller.isSuperUser, roles }, { isAcademy, academyCoachIds: isAcademy ? coaches.get(id) ?? [] : [] })) out.add(id);
   }
   return out;
+}
+
+/**
+ * Whose pain this staff caller may see, for a route that answers about many runners: at most
+ * three reads whatever their number, none for an admin. The caller's own is theirs. A failed
+ * read hides, it never shows: the rest of the answer must not fail over it.
+ */
+export async function painEyes(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<(id: string | null | undefined) => boolean> {
+  if (seesAllPain(caller)) return () => true;
+  const seen = await runnersCallerSeesAsStaff(db, caller, runnerIds).catch((err: unknown) => {
+    console.error('[pain] scope unreadable, pain hidden:', (err as { code?: string } | null)?.code ?? (err as Error)?.name);
+    return new Set<string>();
+  });
+  return (id) => !!id && (id === caller.athleteId || seen.has(id));
+}
+
+/**
+ * Of these staff, who may see this runner's pain: for an alert that goes by role or by name and
+ * says "pain". An unreadable fact leaves out whoever depends on it.
+ */
+export async function staffWhoMaySeePain(db: Db, staffIds: string[], runnerId: string): Promise<string[]> {
+  if (!staffIds.length) return [];
+  const [membership, { data, error }] = await Promise.all([
+    academyMembership(db, runnerId),
+    db.from('athletes').select('id, email, role, extra_roles, is_super_user').in('id', staffIds),
+  ]);
+  if (error) console.error('[pain] staff roles unreadable:', error.code);
+  const academyCoachIds = membership ? await coachIdsOf(db, runnerId).catch(() => [] as string[]) : [];
+  return ((data || []) as Array<{ id: string; email?: string | null; role: string | null; extra_roles?: string[] | null; is_super_user?: boolean | null }>)
+    .filter((r) => {
+      const roles = [r.role || '', ...(r.extra_roles || [])];
+      if (r.is_super_user || r.email === SUPER_USER_EMAIL || roles.includes('admin')) return true;
+      return membership !== null && staffMaySeePain({ athleteId: r.id, isSuperUser: false, roles }, { isAcademy: membership, academyCoachIds });
+    })
+    .map((r) => r.id);
 }
 
 /** Report + check-ins + thread, shaped for both sides. */

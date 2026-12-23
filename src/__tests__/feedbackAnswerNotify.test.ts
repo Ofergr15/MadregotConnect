@@ -10,7 +10,7 @@ const iso = (ms: number) => new Date(ms).toISOString();
 const db = createMemoryDb({
   schema: {
     athletes: ['id', 'email', 'role', 'extra_roles', 'is_super_user', 'status', 'name', 'avatar_url', 'is_academy', 'academy_coach_id', 'coach_id', 'academy_band_id', 'academy_pace_offset_sec'],
-    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain_detail', 'coach_reply', 'coach_reply_at', 'coach_reply_by', 'athlete_last_read_at', 'coach_last_read_at'],
+    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain', 'pain_detail', 'coach_reply', 'coach_reply_at', 'coach_reply_by', 'athlete_last_read_at', 'coach_last_read_at'],
     workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
     scheduled_notifications: ['id', 'dedup_key', 'created_at'],
   },

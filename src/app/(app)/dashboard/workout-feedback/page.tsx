@@ -305,11 +305,11 @@ function AllFeedback({ focusId }: { focusId: string | null }) {
   const { data } = useApi<{
     items?: FeedbackItem[];
     missing?: MissingEntry[];
-    counts?: { total: number; pain: number; wantsFeedback: number; withComment: number; missing: number };
+    counts?: { total: number; pain: number; painHidden?: boolean; wantsFeedback: number; withComment: number; missing: number };
   }>(`/api/workout-feedback?list=1&days=${days}`);
   const items = useMemo(() => data?.items || [], [data]);
   const missing = useMemo(() => data?.missing || [], [data]);
-  const counts = data?.counts || { total: 0, pain: 0, wantsFeedback: 0, withComment: 0, missing: 0 };
+  const counts: NonNullable<NonNullable<typeof data>['counts']> = data?.counts || { total: 0, pain: 0, wantsFeedback: 0, withComment: 0, missing: 0 };
   const loading = !data;
 
   const filtered = useMemo(() => {
@@ -375,6 +375,9 @@ function AllFeedback({ focusId }: { focusId: string | null }) {
             ]}
             className="mb-4"
           />
+          {counts.painHidden && (
+            <p className="-mt-2 mb-4 text-xs text-ink-400">דיווחי כאב מוצגים רק למי שמאמנים את הרץ ולהנהלה. ייתכן שיש דיווחים שלא מוצגים כאן.</p>
+          )}
 
           {filter === 'missing' ? (
             missing.length === 0 ? (

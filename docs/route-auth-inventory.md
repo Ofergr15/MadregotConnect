@@ -388,9 +388,9 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | verified |
 | `/api/coach/message` | POST | notifyAthlete, requireStaffCaller | verified |
 | `/api/coach/packs/overview` | GET,POST | requireStaff | verified |
-| `/api/coach/pulse` | GET | requireStaff | verified |
+| `/api/coach/pulse` | GET | requireStaffCaller | verified |
 | `/api/coach/quiet` | GET | requireStaff | verified |
-| `/api/coach/roster` | GET | requireStaff | verified |
+| `/api/coach/roster` | GET | requireStaffCaller | verified |
 | `/api/coach/volume` | GET | requireStaff | verified |
 | `/api/coach/workouts` | GET | requireStaffCaller | verified |
 | `/api/coach/week-suggestion/[id]/approve` | POST | suggestGate | verified |
@@ -542,7 +542,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | verified |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | verified |
 | `/api/packs/[id]/week-aggregate` | GET | resolveVerifiedCaller | verified |
-| `/api/packs/[id]/week-summary` | GET | requireStaff | verified |
+| `/api/packs/[id]/week-summary` | GET | requireStaffCaller | verified |
 | `/api/packs/mine` | GET | resolveVerifiedCaller | verified |
 | `/api/pain-reports/[id]/checkin` | POST | - | verified |
 | `/api/pain-reports/[id]/close` | POST | - | verified |

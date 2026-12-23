@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
 
 // Who hears a runner's flagged workout feedback — pain, "very hard", or "I'd like a
@@ -19,6 +20,9 @@ import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
 //
 // The `Test Coach` fixture (a non-Strava `@madregot.local` address) is left out:
 // it holds the coach role for QA, and an alert to it is an alert to nobody.
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type Db = SupabaseClient<any, any, any>;
 
 export interface FeedbackRecipientFacts {
   isAcademy: boolean;
@@ -48,14 +52,47 @@ export function isFixtureEmail(email: string | null | undefined): boolean {
   return e.endsWith('@madregot.local') && !e.endsWith('@strava.madregot.local');
 }
 
-/** Reads the facts and picks. Best-effort: a failed read costs only that source. */
+/**
+ * Is this runner an academy trainee? `null` = not known: the read failed twice, or there is no
+ * such row. Never read null as "a club runner": that hands a trainee's pain to the club's coaches.
+ */
+export async function academyMembership(supabase: Db, runnerId: string): Promise<boolean | null> {
+  for (let i = 0; i < 2; i++) {
+    try {
+      const { data, error } = await supabase.from('athletes').select('is_academy').eq('id', runnerId).maybeSingle();
+      if (!error) return data ? !!data.is_academy : null;
+      console.error('[pain] academy membership unreadable:', error.code);
+    } catch (err) {
+      console.error('[pain] academy membership unreadable:', (err as Error)?.name);
+    }
+  }
+  return null;
+}
+
+/** Who sees every runner's pain whatever their club: the admins and the super user. For an alert whose runner's side is not known. */
+export async function adminRecipientIds(supabase: Db): Promise<string[]> {
+  const none = { data: [], error: null };
+  const from = () => supabase.from('athletes').select('id, email, status');
+  const reads = await Promise.all([
+    Promise.resolve().then(() => from().eq('role', 'admin')).catch(() => none),
+    Promise.resolve().then(() => from().contains('extra_roles', ['admin'])).catch(() => none),
+    Promise.resolve().then(() => from().eq('is_super_user', true)).catch(() => none),
+    Promise.resolve().then(() => from().eq('email', SUPER_USER_EMAIL)).catch(() => none),
+  ]);
+  const rows = reads.flatMap((r) => (r.error ? [] : r.data || [])) as Array<{ id: string; email: string | null; status?: string | null }>;
+  return [...new Set(rows.filter((r) => !isFixtureEmail(r.email) && (r.status ?? 'active') === 'active').map((r) => r.id))];
+}
+
+/** Reads the facts and picks. Best-effort: a failed read costs only that source; an unknown side reaches the admins only. */
 export async function feedbackRecipients(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  supabase: SupabaseClient<any, any, any>,
+  supabase: Db,
   runnerId: string,
 ): Promise<ReturnType<typeof pickFeedbackRecipients>> {
-  const { data: runner } = await supabase.from('athletes').select('is_academy').eq('id', runnerId).maybeSingle();
-  const isAcademy = !!runner?.is_academy;
+  const isAcademy = await academyMembership(supabase, runnerId);
+  if (isAcademy === null) {
+    const ids = (await adminRecipientIds(supabase)).filter((id) => id !== runnerId);
+    return { ids, to: ids.length ? 'managers' : null, academy: false };
+  }
   let academyCoaches: string[] = [];
   let managers: string[] = [];
   let clubCoaches: string[] = [];

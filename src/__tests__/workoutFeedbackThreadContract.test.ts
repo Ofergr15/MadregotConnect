@@ -7,7 +7,7 @@ let n = 0;
 const db = createMemoryDb({
   schema: {
     athletes: ['id', 'email', 'role', 'name', 'avatar_url'],
-    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'athlete_last_read_at', 'coach_last_read_at'],
+    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain', 'athlete_last_read_at', 'coach_last_read_at'],
     workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
   },
   defaults: { workout_feedback_messages: () => ({ id: `m${++n}`, created_at: new Date(Date.UTC(2026, 10, 20, 20, 0, n)).toISOString() }) },

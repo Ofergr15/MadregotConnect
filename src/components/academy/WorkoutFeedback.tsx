@@ -466,7 +466,7 @@ function bandDelta(s: SegmentVerdict): number | null {
   return 0;
 }
 
-export type TraineeReportData = { feel: number | null; difficulty: number | null; pain: boolean; painDetail: string | null; comment: string | null };
+export type TraineeReportData = { feel: number | null; difficulty: number | null; pain: boolean | null; painDetail: string | null; comment: string | null };
 
 const FEEL_FACE = ['😣', '😕', '😐', '🙂', '😄'];
 const FEEL_KEY = ['feel0', 'feel1', 'feel2', 'feel3', 'feel4'] as const;

@@ -4,12 +4,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const CAP = 1000;
-const tables: Record<string, Array<Record<string, unknown>>> = { workout_feedback: [], workout_feedback_messages: [] };
+const tables: Record<string, Array<Record<string, unknown>>> = { athletes: [{ id: 'runner', is_academy: false }], workout_feedback: [], workout_feedback_messages: [] };
 let failMessages = false;
 function q(table: string) {
   let range: [number, number] | null = null;
   const b: Record<string, unknown> = {};
-  for (const k of ['select', 'gte', 'or', 'order', 'eq']) b[k] = () => b;
+  for (const k of ['select', 'gte', 'or', 'order', 'eq', 'in']) b[k] = () => b;
   b.range = (f: number, t: number) => { range = [f, t]; return b; };
   b.then = (res: (v: unknown) => void) => {
     if (table === 'workout_feedback_messages' && failMessages) return res({ data: null, error: { message: 'timeout' } });

@@ -35,7 +35,7 @@ function chainFor(table: string): unknown {
 // No `rpc`: fetchWeeklyVolume falls back to its paged read of athlete_activities.
 const db = { from(table: string) { reads.push(table); return chainFor(table); } } as never;
 
-const load = (isStaff = false) => loadClubSummary(db, { isStaff }, NOW);
+const load = (isStaff = false) => loadClubSummary(db, { isStaff, painEyes: async () => () => true }, NOW);
 
 const member = (id: string, group_id: string | null, over: Record<string, unknown> = {}) =>
   ({ id, name: id, avatar_url: null, group_id, created_at: '2025-01-01T00:00:00Z', approved: true, ...over });
