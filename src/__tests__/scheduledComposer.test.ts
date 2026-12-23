@@ -132,7 +132,7 @@ describe('dryRunDueComposerItems', () => {
   });
   it('the cron needs CRON_SECRET and checks cronPaused first', async () => {
     const src = readFileSync(join(process.cwd(), 'src/app/api/cron/scheduled-composer/route.ts'), 'utf8');
-    expect(src).toMatch(/async function run\(request: NextRequest\) \{\n\s+if \(await cronPaused\(\)\) return NextResponse\.json\(\{ paused: true \}\);/);
+    expect(src).toMatch(/async function run\(request: Request\) \{\n\s+if \(await cronPaused\(\)\) return NextResponse\.json\(\{ paused: true \}\);/);
     process.env.CRON_SECRET = 's3';
     const { GET } = await import('@/app/api/cron/scheduled-composer/route');
     expect((await GET(new Request('http://x/api/cron/scheduled-composer') as never)).status).toBe(401);

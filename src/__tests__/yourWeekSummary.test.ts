@@ -85,7 +85,7 @@ describe('GET /api/cron/your-week — dry run, gated', () => {
     ] as Record<string, string>[]) {
       const res = await GET(new Request(url, { headers }));
       expect(res.status).toBe(401);
-      expect(await res.json()).toEqual({ error: 'Unauthorized', code: 'unauthorized' });
+      expect(await res.json()).toEqual({ error: 'Unauthorized', code: 'unauthenticated' });
     }
   });
 

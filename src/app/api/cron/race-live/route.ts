@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { raceLiveTick } from '@/lib/race-live/server';
 import { vercelCronGate } from '@/lib/race-live/vercel-cron-gate';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { withOutboundRun } from '@/lib/outbound/gateway';
@@ -19,10 +20,8 @@ export const maxDuration = 60;
 //        exactly as before R12, so turning the Vercel cron on or off never changes the manual path.
 async function run(request: NextRequest) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
-    return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
-  }
+  const denied = cronAuthDenied(request, { requireSecret: true });
+  if (denied) return denied;
   try {
     if (request.method === 'GET') {
       const gate = await vercelCronGate(createServerClient(), Date.now());
