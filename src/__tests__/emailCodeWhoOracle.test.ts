@@ -20,7 +20,9 @@ vi.mock('@/lib/supabase/server', () => ({
         eq: (c: string, v: unknown) => { filters.push([c, v]); return chain; },
         not: () => chain,
         is: () => chain,
+        in: () => chain,
         limit: () => chain,
+        then: (res: (v: unknown) => unknown) => Promise.resolve({ data: [], error: null }).then(res),
         maybeSingle: () => {
           const rows = table === 'athletes' ? athletes : [];
           const hit = rows.find(r => filters.every(([c, v]) => r[c] === v));

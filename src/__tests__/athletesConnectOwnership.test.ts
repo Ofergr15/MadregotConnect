@@ -33,6 +33,9 @@ vi.mock('@/lib/supabase/server', () => ({
         eq: (k: string, v: unknown) => { f[k] = v; return chain; },
         update: (p: Row) => { patch = p; return chain; },
         insert: (p: Row) => { insert = p; return chain; },
+        // The recorded sign-ins (lib/auth/invite-token): none.
+        in: () => chain,
+        limit: async () => ({ data: [], error: null }),
         or: () => chain, // the not-removed guard: nobody here is removed (removedStaysOut.test.ts)
         maybeSingle: async () => { const r = pick(); if (r && patch) Object.assign(r, patch); return { data: r, error: null }; },
         single: async () => {
@@ -142,7 +145,7 @@ describe('token-less connect needs the session to own the address', () => {
   });
 });
 
-describe('invite redemption is unchanged (the token is the credential)', () => {
+describe('invite redemption before the first sign-in (the token is the credential; after it: inviteTokenAfterSignIn.test.ts)', () => {
   it('works with no bearer at all', async () => {
     const r = await call(req({ inviteToken: 'tok-123', name: 'I2' }, false));
     expect(r.status).toBe(200);

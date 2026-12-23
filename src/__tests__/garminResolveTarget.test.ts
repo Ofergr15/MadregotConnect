@@ -16,7 +16,7 @@ import { resolveGarminTarget } from '@/lib/garmin/store-auth';
 /** Chainable supabase stub; maybeSingle yields `row`. */
 const db = (row: unknown) => {
   const c: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'order', 'limit']) c[m] = () => c;
+  for (const m of ['select', 'eq', 'in', 'order', 'limit']) c[m] = () => c;
   c.maybeSingle = async () => ({ data: row, error: null });
   return { from: () => c } as never;
 };

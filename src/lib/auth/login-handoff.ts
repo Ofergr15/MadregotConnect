@@ -58,7 +58,8 @@ const STATE_PREFIX = 'login:';
  * is 16 random bytes (`randomBytes(16)` in the approve route), so it cannot be
  * guessed for a chosen victim. It is already the credential for this member's
  * whole registration — /api/join/groups and /api/athletes/connect both accept it
- * alone — so this grants no caller anything they did not already have.
+ * alone — so this grants no caller anything they did not already have. It stops
+ * working here, as it does there, once the member has signed in (lib/auth/invite-token).
  *
  * Trade-off worth knowing: the token now travels through Strava's servers and
  * will sit in their request logs. It is already emailed in plaintext and sits in

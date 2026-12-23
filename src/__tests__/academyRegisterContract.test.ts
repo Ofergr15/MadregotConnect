@@ -35,7 +35,7 @@ vi.mock('@/lib/supabase/server', () => ({
         return { data: { id: 'new-1' }, error: null };
       };
       const c: any = {
-        select: () => c, eq: () => c, or: () => c, gte: () => c, limit: () => c,
+        select: () => c, eq: () => c, or: () => c, gte: () => c, in: () => c, limit: () => c,
         update: (p: Record<string, unknown>) => { rec.op = 'update'; rec.patch = p; ops.push(rec); return c; },
         insert: (p: Record<string, unknown>) => { rec.op = 'insert'; rec.patch = p; ops.push(rec); return c; },
         maybeSingle: async () => result(), single: async () => result(),

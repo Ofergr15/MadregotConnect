@@ -10,7 +10,9 @@ export const dynamic = 'force-dynamic';
 //
 // Public like the rest of /join: the invite token is the credential. It only ever
 // mails the address already on that invite row, never one the caller supplies, so
-// it can't be used to send mail to a stranger. One mail per invite per 2 minutes.
+// it can't be used to send mail to a stranger. One mail per invite per 2 minutes. Open after
+// the first sign-in too (lib/auth/invite-token): the in-app "on your phone" strip uses it, and
+// the holder learns nothing but a masked address.
 const COOLDOWN_MS = 2 * 60 * 1000;
 
 export async function POST(request: Request) {

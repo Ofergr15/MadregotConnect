@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { isInviteFresh, looksLikeToken, sourceFromParam } from './intake';
 import { importPrefill, isImportedIntake, mergeIntake } from './sheet-import';
 
@@ -142,7 +143,8 @@ export async function recordFormCandidate(
 /**
  * The prefill a personal link opens with. Only what staff already hold and the
  * invitee already knows about themselves: name, email, phone. Nothing from the
- * coach's side of the card, and nothing at all for a stale or unknown token.
+ * coach's side of the card, and nothing at all for a stale or unknown token, or once the
+ * invitation has done its work: accepted, and the trainee has signed in (lib/auth/invite-token).
  */
 export async function invitePrefill(
   supabase: SupabaseClient,
@@ -151,17 +153,18 @@ export async function invitePrefill(
   if (!looksLikeToken(token)) return null;
   let { data, error }: { data: any; error: any } = await supabase
     .from('academy_candidates')
-    .select('name, email, phone, source, invited_at, archived_at, intake')
+    .select('name, email, phone, source, invited_at, archived_at, athlete_id, accepted_at, intake')
     .eq('invite_token', token)
     .maybeSingle();
   if (error && isMissingColumn(error)) {
-    ({ data, error } = await supabase.from('academy_candidates').select('name, email, phone, source, invited_at, archived_at').eq('invite_token', token).maybeSingle());
+    ({ data, error } = await supabase.from('academy_candidates').select('name, email, phone, source, invited_at, archived_at, athlete_id, accepted_at').eq('invite_token', token).maybeSingle());
   }
   if (error) {
     if (!isMissingTable(error) && !isMissingColumn(error)) console.error('invite prefill failed:', error.message);
     return null;
   }
   if (!data || !isInviteFresh(data.invited_at)) return null;
+  if (data.accepted_at && data.athlete_id && await inviteTokenSpent(supabase, data.athlete_id)) return null;
   const base = { name: data.name || '', email: data.email || '', phone: data.phone || '', existing: data.source === 'existing' };
   // A card the academy's file opened: the trainee confirms what the file said (sheet-import
   // importPrefill — the trainee's own answers only, nothing staff-only, no coach name).
