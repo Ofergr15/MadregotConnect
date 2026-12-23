@@ -1240,7 +1240,7 @@ export function storeOrderCopy(
  */
 export function academyApplicantCopy(
   locale: NotificationLocale,
-  p: { name: string; intake?: Record<string, unknown> | null; likelyMember?: string | null; existingTrainee?: boolean },
+  p: { name: string; intake?: Record<string, unknown> | null; likelyMember?: string | null; existingTrainee?: boolean; removedBefore?: boolean },
 ): PushCopy {
   // Somebody who already trains with us filled the details form — not a new applicant.
   if (p.existingTrainee) {
@@ -1254,9 +1254,11 @@ export function academyApplicantCopy(
   const member = p.likelyMember?.trim();
   if (locale === 'he') {
     const line = [p.name, age ? `גיל ${age}` : '', focus].filter(Boolean).join(' · ');
+    if (p.removedBefore) return { title: '🎓 מועמד חדש לאקדמיה', body: `${line}\nהוסר מהמועדון` };
     return { title: '🎓 מועמד חדש לאקדמיה', body: member ? `${line}\nייתכן שזה ${member} מהמועדון` : line };
   }
   const line = [p.name, age ? `age ${age}` : ''].filter(Boolean).join(' · ');
+  if (p.removedBefore) return { title: '🎓 New academy applicant', body: `${line}\nRemoved from the club before` };
   return { title: '🎓 New academy applicant', body: member ? `${line}\nMaybe ${member} from the club` : line };
 }
 

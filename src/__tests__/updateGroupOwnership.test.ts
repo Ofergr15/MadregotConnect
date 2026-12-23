@@ -26,7 +26,8 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => chain,
         eq: (k: string, v: unknown) => { f[k] = v; return chain; },
         update: (p: Row) => { patch = p; return chain; },
-        maybeSingle: async () => ({ data: pick(), error: null }),
+        or: () => chain, // the not-removed guard: nobody here is removed (removedStaysOut.test.ts)
+        maybeSingle: async () => { const r = pick(); if (r && patch) Object.assign(r, patch); return { data: r, error: null }; },
         single: async () => { const r = pick(); if (r && patch) Object.assign(r, patch); return { data: r, error: r ? null : { message: 'none' } }; },
       };
       return chain;

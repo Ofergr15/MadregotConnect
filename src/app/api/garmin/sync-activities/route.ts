@@ -28,6 +28,8 @@ import { saveActivityStream } from '@/lib/garmin/stream-store';
 import { backfillActivityStreams } from '@/lib/garmin/stream-backfill';
 import { backfillGarminHistory } from '@/lib/garmin/history-backfill';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isRoutineSync } from '@/lib/activities/recent';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { isAuthFailing, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
 import { fillMissingProfileFields, garminProfileFields } from '@/lib/providers/profile';
@@ -41,6 +43,7 @@ interface SyncAthleteRow {
   active_shoe_id?: string | null;
   gender?: string | null;
   birth_date?: string | null;
+  garmin_last_sync_at?: string | null;
 }
 
 /** A GET row: athlete_activities columns plus the embedded athlete name. */
@@ -239,6 +242,7 @@ export async function runSyncRequest(request: Request) {
 
       // Q-188 PR 2: whatever this athlete's pass spent, a refreshed token is written back (finally).
       let usedClient: GarminClient | null = null;
+      let rateReported = false;
       try {
         const client = new GarminClient(athlete.garmin_auth, athlete.id);
         let activities;
@@ -251,7 +255,10 @@ export async function runSyncRequest(request: Request) {
           // `results` and the profile screen went on saying "Connected" either way.
           // `authFailed` is the field a member's own sync reads to say "reconnect" instead
           // of "up to date" — `error` is free text and also carries non-failures.
-          if (errorStatus(fetchErr) === 429) reportGarminAuthFailure('sync_list', 429, 'activitylist');
+          if (errorStatus(fetchErr) === 429) {
+            reportGarminAuthFailure('sync_list', 429, 'activitylist');
+            rateReported = true;
+          }
           const authFailed = looksLikeAuthFailure(fetchErr);
           if (authFailed) await markFailed(athlete);
           results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: `Fetch failed: ${fetchErr.message}` });
@@ -288,9 +295,11 @@ export async function runSyncRequest(request: Request) {
         // never the run pipeline below, which pushes, matches plans and fetches traces.
         let strength: Awaited<ReturnType<typeof syncGarminStrength>> | null = null;
         try {
+          // After a 429 the sessions are stored without their sets, as after any other error.
+          const unlessLimited = (work: () => Promise<unknown>) => (client.rateLimited ? Promise.reject(new Error('Garmin rate limited')) : work());
           strength = await syncGarminStrength(supabase, athlete.id, activities.filter(a => isGarminStrength(a.activityType)),
-            (id) => withTimeout(client.getExerciseSets(id), GARMIN_CALL_TIMEOUT_MS, 'Garmin exercise sets'),
-            (id) => withTimeout(client.getActivityDetails(id, 1000), GARMIN_CALL_TIMEOUT_MS, 'Garmin strength HR'));
+            (id) => unlessLimited(() => withTimeout(client.getExerciseSets(id), GARMIN_CALL_TIMEOUT_MS, 'Garmin exercise sets')),
+            (id) => unlessLimited(() => withTimeout(client.getActivityDetails(id, 1000), GARMIN_CALL_TIMEOUT_MS, 'Garmin strength HR')));
         } catch (e) {
           console.error('Garmin strength sync failed (runs continue):', e);
         }
@@ -402,7 +411,11 @@ export async function runSyncRequest(request: Request) {
           // of `rows` are sliced apart again below, and the notify loop pairs
           // `rows[i]` with `newActivities[i]`.
           const toBuild = [...newActivities, ...upgrades.map(u => u.activity)];
-          for (const a of toBuild) {
+          // A 429 on any of the calls below ends them for this whole pass. New runs are still
+          // stored, from the list row alone; an upgrade waits for a sync that can read it.
+          for (const [index, a] of toBuild.entries()) {
+            const isUpgrade = index >= newActivities.length;
+            if (isUpgrade && client.rateLimited) break;
             // Detail and GPS are fetched INDEPENDENTLY, and the polyline is
             // requested unconditionally. Both matter:
             //  - the old code only fetched GPS when `detail.hasPolyline` was
@@ -415,15 +428,21 @@ export async function runSyncRequest(request: Request) {
             // activity (treadmill) or any error, so it's safe to always ask.
             let detail: Record<string, unknown> | null = null;
             try {
-              detail = await client.getActivityFull(a.activityId);
+              if (!client.rateLimited) detail = await client.getActivityFull(a.activityId);
             } catch { /* the list row + polyline still carry most of it */ }
             // One details call, both answers. This endpoint's response carries the
             // per-sample trace as well as the polyline, and until now the sync read
             // the polyline out of it and dropped the rest — the trace is what makes
             // "did they run the 20 km block at 4:25" answerable at all, since a
             // whole-run average includes the warm-up and the strides.
-            const { gpsPoints, stream } = await client.getActivityTrace(a.activityId, a.distance);
-            const enriched = mapActivityDetail(detail, a, gpsPoints);
+            const { gpsPoints, stream } = client.rateLimited
+              ? { gpsPoints: [], stream: null }
+              : await client.getActivityTrace(a.activityId, a.distance);
+            // An empty route means "this run has none"; one Garmin refused to give is NULL, which
+            // is what the map repair (?mode=route) looks for.
+            const enriched = client.rateLimited && gpsPoints.length === 0
+              ? { ...mapActivityDetail(detail, a, gpsPoints), gps_points: null }
+              : mapActivityDetail(detail, a, gpsPoints);
 
             // Laps at SYNC time, not when a human happens to open the run. They were
             // on-demand only, so 49 of the last 659 runs had any — meaning no rep
@@ -431,10 +450,10 @@ export async function runSyncRequest(request: Request) {
             // `lapCount` comes free on the list row: 1 lap is the run itself and
             // tells the engine nothing, so only ask Garmin when there are markers.
             let lapDTOs: unknown[] = [];
-            if ((a.lapCount || 0) > 1) {
+            if ((a.lapCount || 0) > 1 && !client.rateLimited) {
               lapDTOs = await client.getActivitySplits(a.activityId);
             }
-            traces.push({
+            if (!client.rateLimited || stream || lapDTOs.length) traces.push({
               garminActivityId: a.activityId,
               stream,
               laps: lapsWorthStoring(lapDTOs) ? lapDTOs : null,
@@ -451,10 +470,11 @@ export async function runSyncRequest(request: Request) {
             // and it's the exact condition under which the answer is usable:
             // `garmin_workout_id` comes off a list field that doesn't always populate.
             let executedWorkout = null;
-            if (laps.some(l => l.wktStepIndex != null) || a.workoutId) {
+            if (!client.rateLimited && (laps.some(l => l.wktStepIndex != null) || a.workoutId)) {
               executedWorkout = narrowExecutedWorkout(await client.getActivityWorkout(a.activityId));
             }
 
+            if (isUpgrade && client.rateLimited) break;
             const workoutTitle = executedWorkout ? workoutTitleOf(laps as never, executedWorkout as never) : null;
             rows.push({
               athlete_id: athlete.id,
@@ -480,6 +500,8 @@ export async function runSyncRequest(request: Request) {
               // "10 × 1600" — what search finds the run by (migration 165).
               ...(workoutTitle ? { workout_title: workoutTitle } : {}),
               ...enriched,
+              // Not read to the end: "unknown", which lib/garmin/unread-runs.ts completes from the cron.
+              ...(client.rateLimited ? { has_polyline: null } : {}),
             });
           }
 
@@ -497,7 +519,10 @@ export async function runSyncRequest(request: Request) {
               .upsert(payload, { onConflict: 'athlete_id,garmin_activity_id', ignoreDuplicates: true })
               .select('id, garmin_activity_id');
 
+          const unread = rows.filter((r) => r.has_polyline === null).map((r) => r.garmin_activity_id);
           if (noYouthGps(athlete.id)) for (let i = 0; i < rows.length; i++) rows[i] = omitStoredGps(rows[i]);
+          // The youth rule drops this column too; "not read yet" says nothing about a place.
+          for (const r of rows) if (unread.includes(r.garmin_activity_id)) r.has_polyline = null;
           const upgradeRows = rows.slice(newActivities.length);
           // Look again for a twin right before writing. The check above ran before the
           // build loop, which makes several Garmin calls per run, and a Strava sync for
@@ -554,7 +579,7 @@ export async function runSyncRequest(request: Request) {
           // missing one of the optional columns must not cost the batch its new
           // runs just because an upgrade couldn't be written.
           const upgradedIds: Array<{ garminActivityId: number; rowId: string }> = [];
-          for (let i = 0; i < upgrades.length; i++) {
+          for (let i = 0; i < upgradeRows.length; i++) {
             const { rowId, activity } = upgrades[i];
             let update: Record<string, unknown> = upgradePatch(upgradeRows[i]);
             const droppedHere: string[] = [];
@@ -702,19 +727,27 @@ export async function runSyncRequest(request: Request) {
             console.warn(`Plan matching for ${athlete.id} skipped:`, matchError);
           }
 
+          // A run that reached Garmin days late is still news when a routine sync finds it;
+          // the old runs of a first sync are not (lib/activities/recent.ts). `athlete` was
+          // read before this sync stamped it, so this is the sync before.
+          const newRunIds = new Set(
+            isRoutineSync({ lastSyncAt: athlete.garmin_last_sync_at, stored: existingIds.size, added: freshActivities.length })
+              ? (insertedRows || []).map((r) => r.id)
+              : [],
+          );
           // New activities can move a PR bucket, the cumulative-distance total,
           // or the run streak — all evaluated in TypeScript (not SQL), so this
           // is "instant enough" right after sync instead of a DB trigger. Never
           // let a badge-check failure break the sync itself.
           try {
-            await checkAndAwardBadges(athlete.id);
+            await checkAndAwardBadges(athlete.id, { newRunIds });
           } catch { /* badge check is best-effort */ }
           // A record this sync just broke: push + the in-app sheet (lib/prs/new-record-alert.ts).
           try {
             await notifyNewRecords(athlete.id);
           } catch { /* best-effort, like the badges */ }
           try {
-            await checkAndAwardChallenges(athlete.id);
+            await checkAndAwardChallenges(athlete.id, { newRunIds });
           } catch { /* challenge check is best-effort */ }
         }
 
@@ -741,6 +774,8 @@ export async function runSyncRequest(request: Request) {
         console.error('Garmin sync failed for athlete', athlete.id, { status: errorStatus(e) ?? null, authFailed, error: e?.name ?? null }, String(e?.message ?? e).slice(0, 300));
         results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: 'Internal error' });
       } finally {
+        // The per-run calls answer "nothing" on an error; the client remembers it was a 429.
+        if (usedClient?.rateLimited && !rateReported) reportGarminAuthFailure('sync_detail', 429, 'activity');
         if (usedClient) await persistRefreshedGarminTokens(supabase, athlete.id, usedClient);
       }
     }
@@ -777,8 +812,8 @@ export async function runSyncRequest(request: Request) {
  *                  `before` timestamp — it walks Garmin's list backwards, so
  *                  there is no row in the table yet to take a cursor from.
  *                  ?pages=N per athlete (default 3), ?fromPage=N to resume from
- *                  a previous response's `nextPage`, ?athleteId=… for one
- *                  athlete, ?rematch=1 to re-run plan matching after.
+ *                  a previous response's `nextPage`, ?athleteId=… (required),
+ *                  ?rematch=1 to re-run plan matching after. Admin only.
  *   ?limit=N       rows per call, 1-100 (default 25; Garmin calls are serial,
  *                  ~2 requests per row, so keep it inside maxDuration)
  *   ?before=<ISO>  only rows older than this start_time — the batch cursor
@@ -839,9 +874,16 @@ export async function PATCH(request: Request) {
     // below enriches rows that EXIST, and the whole point here is that the rows
     // do not — so there is nothing for a row-shaped select to return. Reads
     // Garmin's list, not the table.
+    // Admin or super user, one named member: it adds rows to somebody's history, and
+    // without an id it used to walk the whole club in one request.
     if (mode === 'history') {
+      if (!isAdminCaller(caller)) {
+        return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+      }
+      const athleteId = searchParams.get('athleteId');
+      if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
       const result = await backfillGarminHistory(supabase, {
-        athleteId: searchParams.get('athleteId'),
+        athleteId,
         maxPages: Number(searchParams.get('pages')) || undefined,
         fromPage: Number(searchParams.get('fromPage')) || undefined,
         rematch: searchParams.get('rematch') === '1',

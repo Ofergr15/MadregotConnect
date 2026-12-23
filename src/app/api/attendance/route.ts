@@ -1,3 +1,5 @@
+import { isClosedAthlete } from '@/lib/auth/closed-row';
+import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
@@ -276,6 +278,8 @@ export async function POST(request: Request) {
       if (!mayActFor(caller, athleteId)) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
+    } else if (await isClosedAthlete(createServerClient(), athleteId)) {
+      return accountNotActiveResponse(); // the button outlived the membership
     }
 
     // A "going" with no group keeps the group already saved for that day (Q-114): the

@@ -6,6 +6,7 @@ import { stravaPollSlice, stravaPollTick } from '@/lib/strava/poll-rotation';
 import { snapshotWeeklyKm } from '@/lib/weekly-snapshots';
 import { backfillStravaLaps } from '@/lib/strava/backfill-laps';
 import { backfillStravaRoutes } from '@/lib/strava/backfill-routes';
+import { completeUnreadRuns } from '@/lib/garmin/unread-runs';
 import { runScheduledHistoryBackfill } from '@/lib/garmin/history-schedule';
 import { refreshStaleStravaAvatars } from '@/lib/strava/avatar-refresh';
 import { createServerClient } from '@/lib/supabase/server';
@@ -227,9 +228,19 @@ async function syncPasses() {
   }
 
 
-  // The three passes below repair HISTORY; each waits for the next tick rather
+  // The passes below repair what is already stored; each waits for the next tick rather
   // than start with too little time left to finish.
   const bonusSkipped: string[] = [];
+
+  // First of them: runs of the last sync that a Garmin 429 left without a map or laps. A few
+  // a tick, after every member has synced, and nothing at all while the brake is on.
+  let garminUnread: Pass<typeof completeUnreadRuns> = null;
+  if (left() < BONUS_MIN_MS) bonusSkipped.push('garminUnread');
+  else try {
+    garminUnread = await completeUnreadRuns(createServerClient(), () => left() >= BONUS_MIN_MS);
+  } catch (e: any) {
+    garminUnread = { error: String(e?.message || e) };
+  }
 
   // Never let the Strava repair break the Garmin sync — it is a bonus pass over
   // history, and a Strava outage or a revoked token must not cost the club its
@@ -281,9 +292,9 @@ async function syncPasses() {
   }
 
   const skipped = bonusSkipped.length ? bonusSkipped : undefined;
-  console.log('[cron/sync] done', { totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
+  console.log('[cron/sync] done', { totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminUnread, garminHistory, stravaAvatars, snapshot, skipped });
 
-  return NextResponse.json({ ok: true, totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
+  return NextResponse.json({ ok: true, totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminUnread, garminHistory, stravaAvatars, snapshot, skipped });
 }
 
 export const GET = monitorCron('/api/cron/sync', runSync);

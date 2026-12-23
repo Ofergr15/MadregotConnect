@@ -1,3 +1,4 @@
+import { errorStatus } from './auth-guard';
 import { GarminConnect } from 'garmin-connect';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { GarminAuth, GarminWorkout, GarminActivity } from './types';
@@ -37,6 +38,12 @@ export class GarminClient {
   /** Logged only as a hash by the outbound gateway: the caller's athlete id, else the login email. */
   private accountRef: string | null;
 
+  /**
+   * Garmin answered one of this client's calls with a 429. Several calls answer "nothing" on any
+   * error, so a caller that makes many of them asks here whether to go on.
+   */
+  rateLimited = false;
+
   constructor(auth: GarminAuth | string, accountRef?: string | null) {
     if (typeof auth === 'string') {
       this.auth = decrypt(auth) as GarminAuth;
@@ -62,7 +69,11 @@ export class GarminClient {
 
   private call<T>(op: string, endpoint: string, fn: () => Promise<T>): Promise<T> {
     const before = oauth2Ref(this.gc);
-    return garminCall({ op, endpoint, account: this.accountRef, annotate: () => ({ oauth2Refreshed: before != null && oauth2Ref(this.gc) !== before }) }, fn);
+    return garminCall({ op, endpoint, account: this.accountRef, annotate: () => ({ oauth2Refreshed: before != null && oauth2Ref(this.gc) !== before }) }, fn)
+      .catch((e: unknown) => {
+        if (errorStatus(e) === 429) this.rateLimited = true;
+        throw e;
+      });
   }
 
   static async authenticate(email: string, password: string): Promise<GarminAuth> {

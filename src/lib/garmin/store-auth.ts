@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { NOT_REMOVED, accountNotActiveResponse, wroteNothing } from '@/lib/auth/account-inactive';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
 
@@ -27,6 +28,8 @@ import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
  *     address alone proves nothing: it used to let anyone write their Garmin credential
  *     onto another pending applicant's row and tell existing addresses from unknown ones
  *     (2026-11-22). An active row must come through door 2.
+ *
+ * No door opens on a row staff removed: 403 `account_not_active`, before Garmin is called.
  */
 export type GarminTarget = { athleteId: string };
 
@@ -38,10 +41,11 @@ export async function resolveGarminTarget(
   if (typeof body.inviteToken === 'string' && body.inviteToken) {
     const { data } = await supabase
       .from('athletes')
-      .select('id')
+      .select('id, status')
       .eq('invite_token', body.inviteToken)
       .maybeSingle();
     if (!data) return { denied: NextResponse.json({ error: 'Invalid or expired invite link' }, { status: 404 }) };
+    if (data.status === 'removed') return { denied: accountNotActiveResponse() };
     return { target: { athleteId: data.id } };
   }
 
@@ -66,6 +70,7 @@ export async function resolveGarminTarget(
       .order('created_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+    if (data?.status === 'removed') return { denied: accountNotActiveResponse() };
     if (data && data.status !== 'active') return { target: { athleteId: data.id } };
     if (!data && !caller.athleteId) return { denied: NextResponse.json({ error: 'account_not_found' }, { status: 404 }) };
     // An active row (or a session already linked to one) is door 2's.
@@ -76,6 +81,8 @@ export async function resolveGarminTarget(
   if (!wanted || !mayActFor(caller, wanted)) {
     return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   }
+  const { data: row } = await supabase.from('athletes').select('status').eq('id', wanted).maybeSingle();
+  if (row?.status === 'removed') return { denied: accountNotActiveResponse() };
   return { target: { athleteId: wanted } };
 }
 
@@ -90,20 +97,24 @@ export async function storeGarminAuth(
   supabase: SupabaseClient,
   target: GarminTarget,
   auth: { email: string; tokens: Record<string, unknown> },
-): Promise<{ ok: true; watchResent: number } | { ok: false }> {
+): Promise<{ ok: true; watchResent: number } | { ok: false; denied?: Response }> {
   const now = new Date().toISOString();
-  const { error } = await supabase
+  const { data: written, error } = await supabase
     .from('athletes')
     .update({
       garmin_auth: encrypt({ ...auth, lastAuth: now }),
       garmin_authed_at: now,
       garmin_auth_failed_at: null,
     })
-    .eq('id', target.athleteId);
+    .eq('id', target.athleteId)
+    .or(NOT_REMOVED)
+    .select('id');
   if (error) {
     console.error('Garmin credential save failed:', error.message);
     return { ok: false };
   }
+  // Removed while they were signing in to Garmin: the credential is not kept.
+  if (wroteNothing(written)) return { ok: false, denied: accountNotActiveResponse() };
   // Forward-only: a row already past this step ('complete', 'academy_pending')
   // keeps its status. Best-effort — the credential is what matters.
   await supabase

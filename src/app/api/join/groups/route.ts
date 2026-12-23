@@ -31,11 +31,12 @@ export async function GET(req: NextRequest) {
 
     const { data: athlete } = await supabase
       .from('athletes')
-      .select('id, coach_id, name, email, group_id, garmin_auth:has_garmin, onboarding_status, is_academy')
+      .select('id, coach_id, name, email, group_id, garmin_auth:has_garmin, onboarding_status, is_academy, status')
       .eq('invite_token', token)
       .single();
 
-    if (!athlete) {
+    // A removed member's link reads as a link that no longer works.
+    if (!athlete || athlete.status === 'removed') {
       return NextResponse.json({ groups: [] });
     }
 

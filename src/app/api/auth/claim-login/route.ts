@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { challengeFor } from '@/lib/auth/login-handoff';
+import { isClosedLogin } from '@/lib/auth/closed-row';
 
 export const dynamic = 'force-dynamic';
 
@@ -58,6 +59,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
   if (!claimed?.auth_email) {
+    return NextResponse.json({ error: 'No pending login' }, { status: 404 });
+  }
+
+  // Removed since the login was parked (an install key waits up to six hours): nothing to hand over.
+  if (await isClosedLogin(admin, claimed.auth_email)) {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
 

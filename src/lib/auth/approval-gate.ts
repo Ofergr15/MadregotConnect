@@ -81,6 +81,8 @@ export function requiresApproval(pathname: string): boolean {
  *   'pending'  — `approved === false`. The hole this gate exists for: a stranger's
  *                Strava sign-in mints a real session and an unapproved row.
  *   'inactive' AND `status === 'inactive'` — access was deliberately revoked.
+ *   `status === 'removed'` — the same, by the value the live database has. Not the owner's own
+ *                row (lib/auth/closed-row): `isSuperUser` is true on a removed row only for him.
  *
  * What that deliberately leaves alone is a row that is neither approved-false nor
  * revoked — an 'invited' row mid-onboarding, or any status this app has not seen.
@@ -92,10 +94,20 @@ export function requiresApproval(pathname: string): boolean {
 export function blockedFromApp(user: {
   membership: string;
   athleteStatus: string | null;
+  isSuperUser?: boolean;
 }): 'pending_approval' | 'account-inactive' | null {
+  if (user.athleteStatus === 'removed' && !user.isSuperUser) return 'account-inactive';
   if (user.membership === 'pending') return 'pending_approval';
   if (user.athleteStatus === 'inactive') return 'account-inactive';
   return null;
+}
+
+/**
+ * What a removed person may still call beside the exempt list: deleting their own account
+ * (App Store 5.1.1(v)). Exact path; the route itself is self-only.
+ */
+export function openToRemoved(pathname: string): boolean {
+  return (pathname || '').toLowerCase() === '/api/account/delete';
 }
 
 /** The pathname of a Request, or '' if it is not a URL this can read. */

@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { createHmac } from 'node:crypto';
-import { safePath } from '@/lib/garmin/auth-guard';
+import { garminConnectStatus, safePath } from '@/lib/garmin/auth-guard';
 import { looksLikeTimeout } from '@/lib/http/timeout';
 
 /**
@@ -151,9 +151,7 @@ export function statusFromError(err: unknown): number | null {
   const e = err as { response?: { status?: unknown }; status?: unknown; statusCode?: unknown; message?: unknown };
   const direct = httpStatus(e.response?.status) ?? httpStatus(e.status) ?? httpStatus(e.statusCode);
   if (direct != null) return direct;
-  // garmin-connect: `ERROR: (429), Too Many Requests, {...}`
-  const m = typeof e.message === 'string' ? /\((\d{3})\)/.exec(e.message) : null;
-  return m ? httpStatus(Number(m[1])) : null;
+  return garminConnectStatus(e.message) ?? null;
 }
 
 // ── runs ────────────────────────────────────────────────────────────────────

@@ -1,5 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
+import { israelToday } from '@/lib/utils';
 
 /**
  * checkAndAwardBadges end to end on an in-memory database (round 6, task 169 —
@@ -32,6 +33,13 @@ function fresh(opts: { withRaces?: boolean; withBadges?: boolean } = {}) {
   db.tables.athletes.push({ id: A, created_at: OLD, approved: true });
 }
 
+/** YYYY-MM-DD, `n` days before Israel's today. */
+const daysAgo = (n: number) => {
+  const d = new Date(`${israelToday()}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - n);
+  return d.toISOString().slice(0, 10);
+};
+
 let n = 0;
 const badge = (rule_type: string, rule_params: Record<string, unknown>, code = `b${++n}`) => {
   const row = { id: `id-${code}`, code, name_he: code, name_en: code, icon: '🏅', icon_url: null, rule_type, rule_params, active: true };
@@ -50,7 +58,7 @@ describe('checkAndAwardBadges', () => {
     badge('cumulative_distance', { km: 20 }, 'km20');
     badge('cumulative_distance', { km: 100 }, 'km100');
     badge('cumulative_duration', { hours: 1 }, 'h1');
-    run('2026-11-02', 12); run('2026-11-04', 10);
+    run(daysAgo(1), 12); run(daysAgo(0), 10);
     const { awarded } = await engine.checkAndAwardBadges(A);
     expect(awarded.map((b) => b.code).sort()).toEqual(['h1', 'km20']);
     expect(db.tables.athlete_badges.find((r) => r.badge_id === 'id-km20')?.context).toEqual({ totalKm: 22 });
@@ -69,7 +77,7 @@ describe('checkAndAwardBadges', () => {
 
   it('a pass earning more than BURST_LIMIT is a quiet catch-up: rows only, no posts or pushes', async () => {
     for (const km of [1, 2, 3]) badge('cumulative_distance', { km }, `k${km}`);
-    run('2026-11-02', 12);
+    run(daysAgo(0), 12);
     expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(3);
     expect(db.tables.athlete_badges).toHaveLength(3);
     expect(db.tables.feed_items).toEqual([]);
@@ -160,6 +168,245 @@ describe('checkAndAwardBadges', () => {
     badge('cumulative_distance', { km: 1 }, 'off').active = false;
     run('2026-11-02', 10);
     expect((await engine.checkAndAwardBadges(A)).awarded).toEqual([]);
+  });
+});
+
+const rowOf = (code: string) => db.tables.athlete_badges.find((r) => r.badge_id === `id-${code}`);
+
+describe('history import: quiet', () => {
+  it('writes the badge an old run earns, with no post and no push', async () => {
+    badge('pr_bucket', { bucket: '10k' }, 'first10k');
+    run('2025-03-01', 10.05);
+    const { awarded } = await engine.checkAndAwardBadges(A, { quiet: true });
+    expect(awarded.map((b) => b.code)).toEqual(['first10k']);
+    expect(rowOf('first10k')).toBeTruthy();
+    expect(db.tables.feed_items).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+
+  it("leaves a badge that needs today's run to the live sync, which posts it", async () => {
+    badge('pr_bucket', { bucket: '10k' }, 'first10k');
+    badge('cumulative_distance', { km: 100 }, 'km100');
+    run('2025-03-01', 95);
+    run(daysAgo(0), 10.05);
+    // The history pass gets there first, reading the very same rows.
+    expect((await engine.checkAndAwardBadges(A, { quiet: true })).awarded).toEqual([]);
+    expect(db.tables.athlete_badges).toEqual([]);
+    const { awarded } = await engine.checkAndAwardBadges(A);
+    expect(awarded.map((b) => b.code).sort()).toEqual(['first10k', 'km100']);
+    expect(db.tables.feed_items).toHaveLength(2);
+    expect(pushes).toHaveLength(2);
+  });
+
+  it('a long streak is history; the week only a recent run completes is not', async () => {
+    badge('streak_weeks', { weeks: 4 }, 'streak4');
+    badge('streak_weeks', { weeks: 9 }, 'streak9');
+    for (let w = 0; w < 9; w++) run(daysAgo(w * 7), 6);
+    await engine.checkAndAwardBadges(A, { quiet: true });
+    expect(db.tables.athlete_badges.map((r) => r.badge_id)).toEqual(['id-streak4']);
+    expect(db.tables.feed_items).toEqual([]);
+  });
+
+  it('writes, quietly, a streak its own runs completed: no later pass may come before it ends', async () => {
+    badge('streak_weeks', { weeks: 9 }, 'streak9');
+    for (let w = 0; w < 9; w++) run(daysAgo(w * 7), 6);
+    const imported = new Set([5, 6, 7, 8].map((w) => `act-${daysAgo(w * 7)}-6`));
+    expect((await engine.checkAndAwardBadges(A, { quiet: true, importedIds: imported })).awarded).toHaveLength(1);
+    expect(db.tables.feed_items).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+
+  it('leaves a streak that stood without the imported runs to the live sync, which posts it', async () => {
+    badge('streak_weeks', { weeks: 9 }, 'streak9');
+    for (let w = 0; w < 9; w++) run(daysAgo(w * 7), 6);
+    run(daysAgo(400), 6);
+    expect((await engine.checkAndAwardBadges(A, { quiet: true, importedIds: new Set([`act-${daysAgo(400)}-6`]) })).awarded).toEqual([]);
+    await engine.checkAndAwardBadges(A);
+    expect(pushes).toHaveLength(1);
+  });
+
+  it('does not write a streak the member no longer has', async () => {
+    badge('streak_weeks', { weeks: 2 }, 'streak2');
+    for (const w of [5, 6, 7]) run(daysAgo(w * 7), 6);
+    expect((await engine.checkAndAwardBadges(A, { quiet: true })).awarded).toEqual([]);
+  });
+});
+
+/**
+ * One rule for every pass: a badge is news only when it needs a run from the last 3 days.
+ * The case that matters: a member who joined long ago connects Garmin, and the first live
+ * sync stores about 100 old runs, then asks here with no options at all.
+ */
+describe('news needs a recent run', () => {
+  const quietly = () => { expect(db.tables.feed_items).toEqual([]); expect(pushes).toEqual([]); };
+  const posted = (n: number) => { expect(db.tables.feed_items).toHaveLength(n); expect(pushes).toHaveLength(n); };
+
+  it.each([
+    ['distance', 'cumulative_distance', { km: 100 }],
+    ['duration', 'cumulative_duration', { hours: 8 }],
+    ['a record distance', 'pr_bucket', { bucket: '10k' }],
+  ])('%s earned by old runs: the row, nothing else', async (_label, rule, params) => {
+    badge(rule, params, 'b');
+    for (let i = 0; i < 10; i++) run(daysAgo(20 + i), 10.05);
+    run(daysAgo(0), 10.05);
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    quietly();
+  });
+
+  it.each([
+    ['distance', 'cumulative_distance', { km: 100 }],
+    ['duration', 'cumulative_duration', { hours: 8 }],
+  ])('%s that today\'s run completes is posted', async (_label, rule, params) => {
+    badge(rule, params, 'b');
+    run(daysAgo(30), 95);
+    run(daysAgo(0), 10);
+    await engine.checkAndAwardBadges(A);
+    posted(1);
+  });
+
+  it('two badges in one pass are judged one by one', async () => {
+    badge('cumulative_distance', { km: 50 }, 'km50');
+    badge('cumulative_distance', { km: 100 }, 'km100');
+    run(daysAgo(30), 95);
+    run(daysAgo(0), 10);
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(2);
+    posted(1);
+    expect(db.tables.feed_items[0].payload.badgeCode).toBe('km100');
+  });
+
+  it('old badges do not count toward the burst: the one real badge is still posted', async () => {
+    for (const km of [10, 50]) badge('cumulative_distance', { km }, `km${km}`);
+    badge('cumulative_distance', { km: 100 }, 'km100');
+    run(daysAgo(30), 95);
+    run(daysAgo(0), 10);
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(3);
+    posted(1);
+    expect(db.tables.feed_items[0].payload.badgeCode).toBe('km100');
+  });
+
+  it('works the date cutoff out once, not once per run', async () => {
+    badge('cumulative_distance', { km: 5 }, 'km5');
+    const formatters = async (runs: number) => {
+      for (let i = 0; i < runs; i++) run(daysAgo(30), 6);
+      db.tables.athlete_badges.length = 0;
+      const real = Intl.DateTimeFormat;
+      let calls = 0;
+      vi.stubGlobal('Intl', { ...Intl, DateTimeFormat: class extends real { constructor(...a: ConstructorParameters<typeof real>) { super(...a); calls++; } } });
+      await engine.checkAndAwardBadges(A);
+      vi.unstubAllGlobals();
+      return calls;
+    };
+    const one = await formatters(1);
+    expect(one).toBeGreaterThan(0);
+    expect(await formatters(300)).toBe(one);
+  });
+
+  it('three days is recent, four is not', async () => {
+    badge('cumulative_distance', { km: 5 }, 'km5');
+    run(daysAgo(3), 6);
+    await engine.checkAndAwardBadges(A);
+    posted(1);
+    fresh(); pushes.length = 0;
+    badge('cumulative_distance', { km: 5 }, 'km5');
+    run(daysAgo(4), 6);
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    quietly();
+  });
+
+  it('streaks: long held is quiet, completed this week is posted', async () => {
+    badge('streak_weeks', { weeks: 4 }, 'streak4');
+    badge('streak_weeks', { weeks: 9 }, 'streak9');
+    for (let w = 0; w < 9; w++) run(daysAgo(w * 7), 6);
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(2);
+    posted(1);
+    expect(db.tables.feed_items[0].payload.badgeCode).toBe('streak9');
+  });
+
+  it('a new badge in the catalogue: quiet for whoever already had it', async () => {
+    run(daysAgo(200), 60);
+    badge('cumulative_distance', { km: 50 }, 'brandNew');
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    quietly();
+  });
+
+  it('a run a routine sync brought in late is still news; without that mark it is not', async () => {
+    badge('cumulative_distance', { km: 100 }, 'km100');
+    run(daysAgo(30), 95);
+    run(daysAgo(6), 10);
+    const late = `act-${daysAgo(6)}-10`;
+    await engine.checkAndAwardBadges(A, { newRunIds: new Set([late]) });
+    posted(1);
+  });
+
+  it('reads the runs once', async () => {
+    badge('cumulative_distance', { km: 5 }, 'km5');
+    run(daysAgo(30), 6);
+    await engine.checkAndAwardBadges(A);
+    expect(db.log.filter((q) => q.table === 'athlete_activities')).toHaveLength(1);
+  });
+});
+
+describe('races', () => {
+  const race = (id: string, day: string) => {
+    db.tables.athlete_activities.push({ id, athlete_id: A, activity_name: 'Race', activity_type: 'running', start_time: `${day}T06:00:00+00:00`, distance: 1000, duration: 300 });
+    db.tables.race_matches.push({ athlete_id: A, activity_id: id, is_race: true, created_at: new Date().toISOString() });
+  };
+  beforeEach(() => fresh({ withRaces: true }));
+
+  it('an old first race gets the badge and says nothing', async () => {
+    badge('race_count', { count: 1 }, 'race1');
+    race('r1', '2025-03-01');
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    expect(db.tables.feed_items).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+
+  it.each([[5, 1], [14, 1], [15, 0]])('a race run %i days before it was matched: %i post', async (ago, posts) => {
+    badge('race_count', { count: 1 }, 'race1');
+    race('r1', daysAgo(ago));
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    expect(db.tables.feed_items).toHaveLength(posts);
+    expect(pushes).toHaveLength(posts);
+  });
+
+  it("yesterday's race that completes the count is posted", async () => {
+    badge('race_count', { count: 2 }, 'race2');
+    race('r1', '2025-03-01');
+    race('r2', daysAgo(1));
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    expect(db.tables.feed_items).toHaveLength(1);
+    expect(pushes).toHaveLength(1);
+  });
+});
+
+describe('a perfect month is news while the month has just ended', () => {
+  const novemberDone = async () => {
+    badge('attendance_perfect_month', {}, 'perfect');
+    const { getPlanWeekStart } = await import('@/lib/utils');
+    db.tables.app_settings.push({ key: 'reminder_config', value: JSON.stringify({ teamDays: [2] }) });
+    for (const d of ['03', '10', '17', '24']) {
+      const day = `2026-11-${d}`;
+      db.tables.workout_attendance.push({ athlete_id: A, week_start_date: getPlanWeekStart(new Date(`${day}T12:00:00`)), day_of_week: 2, attending: true });
+      run(day, 8);
+    }
+  };
+  afterEach(() => { vi.useRealTimers(); });
+  const at = (iso: string) => vi.useFakeTimers({ now: new Date(iso), toFake: ['Date'] });
+
+  it('the cron on the 1st posts it, though its last run is a week old; an import before it leaves it alone', async () => {
+    at('2026-12-01T06:00:00Z');
+    await novemberDone();
+    expect((await engine.checkAndAwardBadges(A, { quiet: true })).awarded).toEqual([]);
+    expect((await engine.checkAndAwardBadges(A, { ruleTypes: ['attendance_perfect_month'] })).awarded).toHaveLength(1);
+    expect(pushes).toHaveLength(1);
+  });
+
+  it('completed on the 20th by runs that only now arrived: quiet', async () => {
+    at('2026-12-20T06:00:00Z');
+    await novemberDone();
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    expect(db.tables.feed_items).toEqual([]);
+    expect(pushes).toEqual([]);
   });
 });
 

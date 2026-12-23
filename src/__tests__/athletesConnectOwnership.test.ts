@@ -33,7 +33,8 @@ vi.mock('@/lib/supabase/server', () => ({
         eq: (k: string, v: unknown) => { f[k] = v; return chain; },
         update: (p: Row) => { patch = p; return chain; },
         insert: (p: Row) => { insert = p; return chain; },
-        maybeSingle: async () => ({ data: pick(), error: null }),
+        or: () => chain, // the not-removed guard: nobody here is removed (removedStaysOut.test.ts)
+        maybeSingle: async () => { const r = pick(); if (r && patch) Object.assign(r, patch); return { data: r, error: null }; },
         single: async () => {
           if (insert) { const r = { id: `new-${rows.length}`, ...insert }; rows.push(r); return { data: r, error: null }; }
           const r = pick();

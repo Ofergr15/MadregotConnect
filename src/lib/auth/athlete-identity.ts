@@ -301,6 +301,9 @@ const STAFF = new Set(['admin', 'coach', 'academy_coach']);
 function rank(row: IdentityRow, stravaId?: number | null): number[] {
   const isStravaMatch = !!stravaId && Number(row.strava_athlete_id) === Number(stravaId);
   return [
+    // A removed row never stands in for one that is still here (a merged duplicate that was
+    // removed can be the row holding the Strava id): picked only when nothing else matched.
+    row.status === 'removed' ? 0 : 1,
     // The Strava athlete id is the identity. A row carrying it IS this person.
     isStravaMatch ? 1 : 0,
     // A row with connected credentials is the one their activities flow into.

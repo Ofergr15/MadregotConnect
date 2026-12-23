@@ -4,7 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
-import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
+import { DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -231,8 +231,13 @@ export async function POST(request: Request) {
 
     invalidateRoster();
     // athletes.email is UNIQUE: this address already has a row here. A clear refusal, not a crash.
-    // Who it is stays out of the answer.
+    // Staff learn one thing about that row: that it was removed, because then an invite is not the
+    // way back. Who it is stays out of the answer.
     if (error?.code === '23505') {
+      const { data: taken } = await supabase.from('athletes').select('status').eq('email', email.toLowerCase().trim()).maybeSingle();
+      if ((taken as { status?: string } | null)?.status === REMOVED_STATUS) {
+        return NextResponse.json({ error: REMOVED_USE_RESTORE, code: 'removed_use_restore' }, { status: 409 });
+      }
       return NextResponse.json({ error: 'This email is already in the club', code: 'email_exists' }, { status: 409 });
     }
     if (error) throw error;

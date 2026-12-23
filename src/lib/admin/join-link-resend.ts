@@ -4,6 +4,7 @@ import { APP_URL } from '@/lib/constants';
 import { ONBOARDING_V2_FOR_ALL, joinLinkV2 } from '@/lib/install/flag';
 import { notifyRegistrationApproved } from '@/lib/email';
 import { groupDisplayName } from '@/lib/utils';
+import { reopenForInvite } from '@/lib/auth/reopen-member';
 
 // The join-link resend (the approval mail again, for a request that is ALREADY approved), moved out of
 // POST /api/admin/registrations/resend so POST /api/admin/joiners/remind sends the very same mail.
@@ -18,6 +19,8 @@ export async function resendJoinLink(
   supabase: ReturnType<typeof createServerClient>,
   id: string,
   superUser: boolean,
+  /** false = a reminder from a list, which never brings a removed person back: nothing is sent to them. */
+  { reopen = true }: { reopen?: boolean } = {},
 ): Promise<ResendResult> {
   const { data: reqRow, error: findError } = await supabase
     .from('signup_requests')
@@ -27,6 +30,13 @@ export async function resendJoinLink(
   if (findError) throw findError;
   if (!reqRow) return { found: false };
   if (reqRow.status !== 'approved') return { found: true, approved: false };
+
+  if (!reopen) {
+    const q = supabase.from('athletes').select('status');
+    const { data: who, error: whoError } = await (reqRow.athlete_id ? q.eq('id', reqRow.athlete_id) : q.eq('email', reqRow.email)).maybeSingle();
+    if (whoError) throw whoError;
+    if ((who as { status?: string | null } | null)?.status === 'removed') return { found: true, approved: false };
+  }
 
   // A row approved before the token was stamped on the request has none, and a
   // link cannot be conjured from nothing — so mint one and put it on BOTH rows.
@@ -42,6 +52,9 @@ export async function resendJoinLink(
     if (stampError) throw stampError;
     await supabase.from('signup_requests').update({ invite_token: token }).eq('id', id);
   }
+
+  // Staff send the link again to somebody who was removed: it is an invitation, so it must work.
+  if (reopen) await reopenForInvite(supabase, reqRow.athlete_id ? { id: reqRow.athlete_id } : { email: reqRow.email });
 
   let groupName: string | null = null;
   if (reqRow.group_id) {

@@ -17,9 +17,10 @@ export async function POST(request: Request) {
   const { token } = (await request.json().catch(() => ({}))) as { token?: string };
   if (!token || typeof token !== 'string' || token.length < 16) return NextResponse.json({ error: 'bad-token' }, { status: 400 });
   const db = createServerClient();
-  const { data: a } = await db.from('athletes').select('id, name, email').eq('invite_token', token).maybeSingle();
-  const athlete = a as { id: string; name: string | null; email: string | null } | null;
-  if (!athlete?.email) return NextResponse.json({ error: 'unknown' }, { status: 404 });
+  const { data: a } = await db.from('athletes').select('id, name, email, status').eq('invite_token', token).maybeSingle();
+  const athlete = a as { id: string; name: string | null; email: string | null; status?: string | null } | null;
+  // A removed member's link is a dead link: nothing is mailed.
+  if (!athlete?.email || athlete.status === 'removed') return NextResponse.json({ error: 'unknown' }, { status: 404 });
   const since = new Date(Date.now() - COOLDOWN_MS).toISOString();
   const { count } = await db.from('email_log').select('id', { count: 'exact', head: true })
     .eq('template', 'phone_link').eq('athlete_id', athlete.id).gte('created_at', since);

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const readRoster = vi.fn();
 const isFeatureEnabled = vi.fn();
@@ -8,8 +8,9 @@ vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (...a: unknown[]) =>
 import { postClubRecordCards } from '../club-record-card-server';
 import { CLUB_RECORD_KIND, type BucketLike } from '../club-record-card';
 
-const entry = (athleteId: string, name: string, seconds: number) => ({
-  athleteId, name, seconds, activityId: `act-${athleteId}`, date: '2026-12-01',
+const NOW = new Date('2026-12-04T10:00:00Z');
+const entry = (athleteId: string, name: string, seconds: number, date: string | null = '2026-12-01T06:00:00+00:00') => ({
+  athleteId, name, seconds, activityId: `act-${athleteId}`, date,
 });
 const before: BucketLike[] = [{ key: '5k', entries: [entry('a', 'Avi', 1200), entry('b', 'Bat', 1300)] }];
 const afterFaster: BucketLike[] = [{ key: '5k', entries: [entry('b', 'Bat', 1150), entry('a', 'Avi', 1200)] }];
@@ -33,7 +34,9 @@ function fakeDb(opts: { prior?: unknown[]; insertError?: { message: string } | n
   return { db: db as never, inserted };
 }
 
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
+  vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
   readRoster.mockReset();
   isFeatureEnabled.mockReset();
   readRoster.mockResolvedValue([{ id: 'a' }, { id: 'b' }]);
@@ -57,6 +60,24 @@ describe('postClubRecordCards', () => {
     expect((inserted[0].payload as { kind: string }).kind).toBe(CLUB_RECORD_KIND);
     expect(String(inserted[0].body)).toContain('Bat');
     expect(String(inserted[0].body)).not.toContain('1150');
+  });
+
+  it.each([
+    ['four days old', '2026-11-30T06:00:00+00:00'],
+    ['from years ago', '2022-03-04T06:00:00+00:00'],
+    ['without a date', null],
+    ['with a broken date', 'soon'],
+  ])('posts nothing for a record %s', async (_label, date) => {
+    const { db, inserted } = fakeDb();
+    const after: BucketLike[] = [{ key: '5k', entries: [entry('b', 'Bat', 1150, date), entry('a', 'Avi', 1200)] }];
+    expect(await postClubRecordCards(db, before, after)).toBe(0);
+    expect(inserted).toEqual([]);
+  });
+
+  it('counts the days in Israel: 00:30 there is already the next day', async () => {
+    vi.setSystemTime(new Date('2026-12-04T22:30:00Z'));
+    const { db } = fakeDb();
+    expect(await postClubRecordCards(db, before, afterFaster)).toBe(0);
   });
 
   it('skips a holder who does not have the records tab', async () => {
