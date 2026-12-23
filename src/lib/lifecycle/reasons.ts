@@ -23,15 +23,38 @@ export const REASON_LABELS_HE: Record<ReasonCode, string> = {
   other: 'אחר',
 };
 
+// ── Why a member LEFT (mgmt-v5 leave-flow; migration 461 widens 458's CHECK by goal_change and unhappy) ──────────────
+// The fixed list, in the form's order. `not_a_fit` is 458's and stays accepted for an installed app; new forms do not offer it.
+export const LEAVE_REASON_CODES = ['injury', 'time', 'moved', 'cost', 'goal_change', 'other_club', 'unhappy', 'other', 'unknown', 'not_a_fit'] as const;
+export type LeaveReasonCode = (typeof LEAVE_REASON_CODES)[number];
+export const LEAVE_REASON_LABELS_HE: Record<LeaveReasonCode, string> = {
+  ...REASON_LABELS_HE,
+  time: 'זמן ועבודה',
+  goal_change: 'שינוי מטרה',
+  unhappy: 'חוסר שביעות רצון',
+};
+export const isLeaveReasonCode = (x: unknown): x is LeaveReasonCode => typeof x === 'string' && (LEAVE_REASON_CODES as readonly string[]).includes(x);
+
+export const CAN_RETURN = ['yes', 'maybe', 'no'] as const;
+export type CanReturn = (typeof CAN_RETURN)[number];
+export const isCanReturn = (x: unknown): x is CanReturn => typeof x === 'string' && (CAN_RETURN as readonly string[]).includes(x);
+
+/** A leave can be cancelled for this many days after it was RECORDED; later it is a return, with a gap in the tenure. */
+export const UNDO_DAYS = 7;
+export const undoUntil = (recordedAt: string): string => new Date(new Date(recordedAt).getTime() + UNDO_DAYS * 86_400_000).toISOString();
+
+/** Fewer people than this are not split by reason for anyone but an admin (owner, 23.12). */
+export const MIN_REASON_SPLIT = 4;
+
 export const isReasonCode = (x: unknown): x is ReasonCode => typeof x === 'string' && (REASON_CODES as readonly string[]).includes(x);
 
 /** What a staff member may ask POST /api/admin/members/[id]/lifecycle to do. */
-export const LIFECYCLE_ACTIONS = ['left', 'paused', 'injured', 'returned'] as const;
+export const LIFECYCLE_ACTIONS = ['left', 'paused', 'injured', 'returned', 'undo', 'edit_reason'] as const;
 export type LifecycleAction = (typeof LIFECYCLE_ACTIONS)[number];
 export const isLifecycleAction = (x: unknown): x is LifecycleAction => typeof x === 'string' && (LIFECYCLE_ACTIONS as readonly string[]).includes(x);
 
-/** Every kind a history row can carry: the four actions, plus the two the entry queue writes (remove / restore). */
-export type LifecycleEventKind = LifecycleAction | 'removed' | 'restored';
+/** Every kind a history row can carry: the four states, the two the entry queue writes (remove / restore), and 461's two. */
+export type LifecycleEventKind = 'left' | 'paused' | 'injured' | 'returned' | 'removed' | 'restored' | 'undone' | 'reason_edited';
 
 export const NOTE_MAX = 280;
 

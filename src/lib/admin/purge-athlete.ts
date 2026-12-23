@@ -37,7 +37,7 @@ export const SUBJECT_COLUMNS: Array<[table: string, column: string]> = [
   // Social graph, photos, stories
   ['athlete_follows', 'follower_id'], ['athlete_follows', 'followee_id'], ['athlete_favorites', 'athlete_id'],
   ['athlete_faces', 'athlete_id'], ['detected_faces', 'athlete_id'], ['story_instances', 'athlete_id'], ['story_testers', 'athlete_id'],
-  ['athlete_pack_history', 'athlete_id'],
+  ['athlete_pack_history', 'athlete_id'], ['member_lifecycle_events', 'athlete_id'], ['member_acquisition', 'athlete_id'],
   // Plumbing
   ['push_subscriptions', 'athlete_id'], ['email_log', 'athlete_id'], ['onboarding_events', 'athlete_id'],
   ['client_events', 'athlete_id'], ['signup_requests', 'athlete_id'],

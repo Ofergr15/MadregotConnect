@@ -3,6 +3,9 @@
 Flag `member_lifecycle` (default off, resolved per caller). Migration `458_member_lifecycle.sql` (paste by hand).
 Staff only: nothing here reaches a member. Spec: LIFECYCLE-SPEC §7.
 
+**Changed by the leave flow (23.12), see `docs/contracts/member-leave-sources.md`:** the academy manager records leaves of academy members; why somebody left and
+every note are null for other staff; `undo` and `edit_reason`; more leave reasons; a leave dated in the past sets `removedAt` to that day.
+
 ## POST /api/admin/members/{id}/lifecycle
 
 Request: `{ "action": "left" | "paused" | "injured" | "returned", "reason"?: Code, "note"?: string (≤280), "effectiveOn"?: "YYYY-MM-DD" }`
@@ -18,7 +21,7 @@ Request: `{ "action": "left" | "paused" | "injured" | "returned", "reason"?: Cod
 ```
 `needsWatchReconnect` only on `returned` from left (leaving drops the Garmin / Strava connection and push devices).
 
-Who: `left` and `returned` from left = admin / super user only. `paused`, `injured`, `returned` from a pause = any staff.
+Who: `left` and `returned` from left = admin / super user, and the academy manager for academy members. `paused`, `injured`, `returned` from a pause = any staff.
 
 Errors (`{ error, code }`): 400 `bad_action` / `bad_reason` / `bad_note` / `bad_effective_on` · 403 `staff_required` / `admin_required` /
 `self` / `protected` / `view_as` · 404 `not_found` / `feature_off` · 409 `already_left` / `is_left` / `no_change` / `already_active` ·

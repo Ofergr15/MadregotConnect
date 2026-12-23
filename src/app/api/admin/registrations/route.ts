@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { groupDisplayName } from '@/lib/utils';
 import { isWaitingRequest } from '@/lib/admin/waiting-requests';
+import { isOldJoin } from '@/lib/admin/old-join';
 import {
   isSyntheticAuthEmail,
   rankAthleteCandidates,
@@ -241,6 +242,8 @@ export async function GET(request: Request) {
         groupName: r.group_id ? names.get(r.group_id) || null : null,
         status: r.status,
         createdAt: r.created_at,
+        // Waiting for more than 60 days (owner 23.12: such a request is marked). False once it was decided.
+        olderThan60Days: r.status === 'pending' && isOldJoin(r.created_at),
         approvedAt: r.approved_at,
         approvedBy: r.approved_by,
         rejectedAt: r.rejected_at,

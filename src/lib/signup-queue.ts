@@ -3,6 +3,7 @@ import { notifyStaff } from '@/lib/notifications/staff';
 import { signupRequestCopy } from '@/lib/notifications/copy';
 import { notifyAdminNewSignupRequest } from '@/lib/email';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { stampStravaAcquisition } from '@/lib/lifecycle/acquisition';
 import { signupAlertName } from '@/lib/signup';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 
@@ -59,6 +60,9 @@ export async function queuePendingStravaSignup(input: {
       console.error('Failed to queue a pending Strava signup:', insertError);
       return { queued: false };
     }
+
+    // Where they came from (migration 461): this request was opened by a Strava sign-in. Best effort.
+    await stampStravaAcquisition(supabase, input.athleteId);
 
     // A Strava sign-in has no address we can write to, so it is not announced yet:
     // the waiting screen asks for one first (required since 2026-10-19), and

@@ -1,9 +1,10 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { enablementRows, isFeatureEnabled } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
-import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { errCode, isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import type { JourneyPerson } from '@/lib/onboarding/journey';
-import { LIFECYCLE_FEATURE, SLA_HOURS, slaFor, type LifecycleEventKind, type ReasonCode, type Sla } from './reasons';
+import { isOldJoin } from '@/lib/admin/old-join';
+import { LIFECYCLE_FEATURE, SLA_HOURS, slaFor, type CanReturn, type LeaveReasonCode, type LifecycleEventKind, type Sla } from './reasons';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // MEMBER LIFECYCLE — the DB side (LIFECYCLE-SPEC §7, migration 458).
@@ -35,9 +36,12 @@ export async function lifecycleOn(db: Db, athleteId: string | null | undefined):
 export interface LifecycleEventInput {
   athleteId: string;
   kind: LifecycleEventKind;
-  reason?: ReasonCode | null;
+  reason?: LeaveReasonCode | null;
   note?: string | null;
   effectiveOn?: string | null;
+  /** Migration 461; written only when set, so a database without it still takes the row. */
+  canReturn?: CanReturn | null;
+  returnAfter?: string | null;
   byAthleteId?: string | null;
   actorEmail?: string | null;
   meta?: Record<string, unknown>;
@@ -47,16 +51,26 @@ export interface LifecycleEventRow {
   id: string;
   athlete_id: string;
   kind: LifecycleEventKind;
-  reason: ReasonCode | null;
+  reason: LeaveReasonCode | null;
   note: string | null;
   effective_on: string;
   by_athlete_id: string | null;
   actor_email: string | null;
   meta: Record<string, unknown> | null;
   at: string;
+  can_return?: CanReturn | null;
+  return_after?: string | null;
 }
 
 export const EVENT_COLS = 'id, athlete_id, kind, reason, note, effective_on, by_athlete_id, actor_email, meta, at';
+/** With migration 461's two columns. */
+export const EVENT_COLS_461 = `${EVENT_COLS}, can_return, return_after`;
+
+/** Run a read of the history table with 461's columns, and without them where it is not pasted. */
+export async function withEventCols<R extends { error: unknown }>(read: (cols: string) => PromiseLike<R>): Promise<R> {
+  const full = await read(EVENT_COLS_461);
+  return isMissingColumn(full.error) ? read(EVENT_COLS) : full;
+}
 
 /** One history row. Returns it, `null` when the table is not there yet, or `null` on any other failure (logged). */
 export async function recordLifecycleEvent(db: Db, e: LifecycleEventInput): Promise<LifecycleEventRow | null> {
@@ -71,14 +85,16 @@ export async function recordLifecycleEvent(db: Db, e: LifecycleEventInput): Prom
       meta: e.meta ?? {},
     };
     if (e.effectiveOn) row.effective_on = e.effectiveOn;
-    const { data, error } = await db.from(EVENTS_TABLE).insert(row).select(EVENT_COLS).maybeSingle();
+    if (e.canReturn) row.can_return = e.canReturn;
+    if (e.returnAfter) row.return_after = e.returnAfter;
+    const { data, error } = await db.from(EVENTS_TABLE).insert(row).select(e.canReturn || e.returnAfter ? EVENT_COLS_461 : EVENT_COLS).maybeSingle();
     if (error) {
-      if (!isSchemaMissing(error)) console.error('[lifecycle] event write failed:', error);
+      if (!isSchemaMissing(error)) console.error('[lifecycle] event write failed:', errCode(error));
       return null;
     }
-    return (data as LifecycleEventRow | null) ?? null;
+    return (data as unknown as LifecycleEventRow | null) ?? null;
   } catch (err) {
-    console.error('[lifecycle] event write threw:', err);
+    console.error('[lifecycle] event write threw:', errCode(err));
     return null;
   }
 }
@@ -87,6 +103,27 @@ export async function recordLifecycleEvent(db: Db, e: LifecycleEventInput): Prom
 export async function eventsTableReady(db: Db): Promise<boolean> {
   const { error } = await db.from(EVENTS_TABLE).select('id').limit(1);
   return !(error && isSchemaMissing(error));
+}
+
+/** Probe: is migration 461 there (undo, a corrected reason, the two new reasons, can_return / return_after)? */
+export async function leaveExtrasReady(db: Db): Promise<boolean> {
+  const { error } = await db.from(EVENTS_TABLE).select('can_return').limit(1);
+  return !(error && isSchemaMissing(error));
+}
+
+/**
+ * The leave a member who is out is in, from their history newest first: `details` is the row that holds the reason and
+ * note as they stand (the leave, or its latest correction), `left` the leave itself. Null when the last thing that
+ * happened is not a leave (taken out from the entry queue, or no history).
+ */
+export function currentLeave(events: LifecycleEventRow[]): { details: LifecycleEventRow; left: LifecycleEventRow | null } | null {
+  let details: LifecycleEventRow | null = null;
+  for (const e of events) {
+    if (e.kind === 'left') return { details: details ?? e, left: e };
+    if (e.kind === 'reason_edited') details ??= e;
+    else if (e.kind !== 'paused' && e.kind !== 'injured') break;
+  }
+  return details ? { details, left: null } : null;
 }
 
 /**
@@ -111,6 +148,8 @@ export interface FunnelExtras {
   channel: string | null;
   decidedBy: { name: string | null; at: string } | null;
   lifecycle: FunnelLifecycle | null;
+  /** Still waiting for a decision more than 60 days after they asked (owner, 23.12). */
+  olderThan60Days: boolean;
 }
 
 type ReqExtra = { id: string; channel?: string | null; decided_by_id?: string | null; approved_at?: string | null; rejected_at?: string | null };
@@ -140,8 +179,15 @@ export function slaOf(p: JourneyPerson): Sla | null {
   return awaitingDecision(p) ? slaFor(p.waitingHours) : null;
 }
 
+export interface FunnelOptions {
+  /** Why somebody LEFT is for an admin only here; an approver who is not one gets null. Why they are paused is as before. */
+  leaveReasons?: boolean;
+}
+
+const isOld = (p: JourneyPerson) => awaitingDecision(p) && isOldJoin(p.startedAt);
+
 /** The additive per-person fields for the club lane, keyed by JourneyPerson.key. */
-export async function funnelLifecycleExtras(db: Db, people: JourneyPerson[]): Promise<Map<string, FunnelExtras>> {
+export async function funnelLifecycleExtras(db: Db, people: JourneyPerson[], opts: FunnelOptions = {}): Promise<Map<string, FunnelExtras>> {
   const club = people.filter((p) => p.lane === 'club');
   const reqIds = new Set(club.map((p) => p.requestId).filter((x): x is string => !!x));
   const athIds = new Set(club.map((p) => p.athleteId).filter((x): x is string => !!x));
@@ -173,19 +219,20 @@ export async function funnelLifecycleExtras(db: Db, people: JourneyPerson[]): Pr
         ? {
           availability: a.availability ?? null,
           leftAt: a.removed_at ?? null,
-          reason: (a.removed_at ? a.left_reason : a.availability_reason) ?? null,
+          reason: (a.removed_at ? (opts.leaveReasons ? a.left_reason : null) : a.availability_reason) ?? null,
         }
         : null,
+      olderThan60Days: isOld(p),
     });
   }
   return out;
 }
 
 /** The journey answer with the extras merged into each club person, plus `slaHours` at the top. */
-export async function withLifecycleExtras<J extends { journey: { club: { people: JourneyPerson[] } } }>(db: Db, answer: J): Promise<J & { slaHours?: { warn: number; late: number } }> {
+export async function withLifecycleExtras<J extends { journey: { club: { people: JourneyPerson[] } } }>(db: Db, answer: J, opts: FunnelOptions = {}): Promise<J & { slaHours?: { warn: number; late: number } }> {
   let extras: Map<string, FunnelExtras>;
   try {
-    extras = await funnelLifecycleExtras(db, answer.journey.club.people);
+    extras = await funnelLifecycleExtras(db, answer.journey.club.people, opts);
   } catch (err) {
     console.error('[lifecycle] funnel extras failed:', err);
     return answer;
@@ -199,7 +246,7 @@ export async function withLifecycleExtras<J extends { journey: { club: { people:
         ...answer.journey.club,
         people: answer.journey.club.people.map((p) => ({
           ...p,
-          ...(extras.get(p.key) ?? { sla: slaOf(p), channel: null, decidedBy: null, lifecycle: null }),
+          ...(extras.get(p.key) ?? { sla: slaOf(p), channel: null, decidedBy: null, lifecycle: null, olderThan60Days: isOld(p) }),
         })),
       },
     },

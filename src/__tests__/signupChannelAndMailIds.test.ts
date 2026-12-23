@@ -4,6 +4,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const inserts: Array<Record<string, unknown>> = [];
+const updates: Array<Record<string, unknown>> = [];
 let missingChannelColumn = false;
 let insertedThisPost = false;
 let noRequestRow = false;
@@ -14,6 +15,7 @@ function builder(table: string) {
   const b: any = new Proxy({}, {
     get(_, k) {
       if (k === 'insert') return (row: Record<string, unknown>) => { op = 'insert'; payload = row; return b; };
+      if (k === 'update') return (row: Record<string, unknown>) => { if (table === 'signup_requests') updates.push(row); return b; };
       if (k === 'then') return (res: any) => {
         if (op === 'insert' && table === 'signup_requests') {
           inserts.push(payload!); insertedThisPost = true;
@@ -49,7 +51,7 @@ const post = async (extra: Record<string, unknown> = {}) => {
   return { status: res.status, body: await res.json() };
 };
 
-beforeEach(() => { inserts.length = 0; mails.length = 0; events.length = 0; pushes.length = 0; missingChannelColumn = false; noRequestRow = false; });
+beforeEach(() => { inserts.length = 0; updates.length = 0; mails.length = 0; events.length = 0; pushes.length = 0; missingChannelColumn = false; noRequestRow = false; });
 
 describe('public signup → leads', () => {
   it('both sign-up mails carry the new request id', async () => {
@@ -80,6 +82,14 @@ describe('public signup → leads', () => {
     await post({ channel: 'android; drop table' });
     expect(inserts.map((r) => r.channel)).toEqual(['web', 'app_ios', 'invite', 'web']);
     expect(events.map((e) => e.channel)).toEqual(['web', 'app_ios', 'invite', 'web']);
+  });
+
+  it('stamps where the new request came from (migration 461): the answer, else the door, else nothing', async () => {
+    await post();
+    await post({ channel: 'app_ios', intake: { heardFrom: 'club-member', heardWho: 'x' } });
+    await post({ channel: 'invite' });
+    await post({ channel: 'app_ios' });
+    expect(updates.map((u) => u.acquisition_source).filter(Boolean)).toEqual(['web', 'friend', 'invite']);
   });
 
   it('a database without migration 207 still takes the request (retried without channel)', async () => {

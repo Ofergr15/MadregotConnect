@@ -1467,6 +1467,18 @@
     "expires_at": "082_login_handoffs.sql"
    }
   },
+  "member_acquisition": {
+   "from": "461_member_leave_sources.sql",
+   "columns": {
+    "athlete_id": "461_member_leave_sources.sql",
+    "id": "461_member_leave_sources.sql",
+    "note": "461_member_leave_sources.sql",
+    "referred_by_id": "461_member_leave_sources.sql",
+    "set_at": "461_member_leave_sources.sql",
+    "set_by_id": "461_member_leave_sources.sql",
+    "source": "461_member_leave_sources.sql"
+   }
+  },
   "member_lifecycle_events": {
    "from": "458_member_lifecycle.sql",
    "columns": {
@@ -1474,12 +1486,14 @@
     "at": "458_member_lifecycle.sql",
     "athlete_id": "458_member_lifecycle.sql",
     "by_athlete_id": "458_member_lifecycle.sql",
+    "can_return": "461_member_leave_sources.sql",
     "effective_on": "458_member_lifecycle.sql",
     "id": "458_member_lifecycle.sql",
     "kind": "458_member_lifecycle.sql",
     "meta": "458_member_lifecycle.sql",
     "note": "458_member_lifecycle.sql",
-    "reason": "458_member_lifecycle.sql"
+    "reason": "458_member_lifecycle.sql",
+    "return_after": "461_member_leave_sources.sql"
    }
   },
   "migration_080_discarded": {
@@ -2430,6 +2444,7 @@
   "signup_requests": {
    "from": "083_signup_requests.sql",
    "columns": {
+    "acquisition_source": "461_member_leave_sources.sql",
     "apple_sub": "422_signup_requests_apple_sub.sql",
     "approved_at": "083_signup_requests.sql",
     "approved_by": "083_signup_requests.sql",

@@ -10,6 +10,7 @@ import { groupDisplayName } from '@/lib/utils';
 import { isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { signupChannel } from '@/lib/onboarding/channel';
+import { signupAcquisition, stampAcquisition } from '@/lib/lifecycle/acquisition';
 import { clientIp, createRateLimiter } from '@/lib/academy/intake';
 
 // Every submission writes a row and fires the approver mail, a staff push and a mail to
@@ -257,9 +258,15 @@ export async function POST(request: Request) {
     // verified ourselves, and only on the row this submission created, so approval can
     // link it (lib/auth/apple-signup). Never returned by any route. Bad/missing token or
     // pre-migration-422 → nothing stored, the signup is exactly as before.
+    let appleSub: string | null = null;
     if (!insertError && created?.id && body.appleIdentityToken) {
-      const appleSub = await verifiedSignupAppleSub(body);
+      appleSub = await verifiedSignupAppleSub(body);
       if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub);
+    }
+
+    // Where they came from (migration 461, lib/lifecycle/acquisition): what they answered, else the door. Best effort.
+    if (!insertError && created?.id) {
+      await stampAcquisition(supabase, created.id, signupAcquisition({ heardFrom: intake?.heardFrom, channel: body.channel ?? 'web', apple: !!appleSub }));
     }
 
     if (!insertError) {

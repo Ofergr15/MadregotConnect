@@ -1038,6 +1038,14 @@ and are **not** filtered through `callerVisibility` (youth and test accounts are
 a new per-person field must be staff-only or filtered first. Pinned by `src/__tests__/clubSummaryRoute.test.ts` and
 `clubSummary.test.ts`.
 
+Recorded exposure change, **2026-12-23** (why members leave, owner decision; migrations 458 + 461, drafts; flag
+`member_lifecycle`, default off): the **academy manager** may record, cancel and correct a leave, and read its reason
+and note, for **academy members only**; before, only an admin. At the same time a narrowing: the leave reason and every
+free note are `null` for all other staff (`mayHandleLeave`, `src/lib/lifecycle/access.ts`), also on the onboarding
+funnel. Fewer than 4 leavers are not split by reason for anyone but an admin. Members see none of it. Never log a
+database error object from these routes, only its code: a CHECK error repeats the row, note included. Pinned by
+`src/__tests__/memberLeaveSources.test.ts`; contract `docs/contracts/member-leave-sources.md`.
+
 ## The AI parser — the accuracy-critical path
 
 `src/lib/ai/parser.ts` + `prompt.ts`. Two tiers:

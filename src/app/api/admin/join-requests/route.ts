@@ -4,6 +4,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { intakeLines } from '@/lib/join/intake';
 import { BACKFILL_SOURCE, onlyWaiting } from '@/lib/admin/waiting-requests';
+import { isOldJoin } from '@/lib/admin/old-join';
 import { suggestGroup } from '@/lib/join/suggest-group';
 import { loadPackGoals } from './load';
 
@@ -42,6 +43,7 @@ export async function GET(request: Request) {
         fullName: r.full_name ?? null,
         requestedGroupId: r.group_id,
         createdAt: r.created_at,
+        olderThan60Days: isOldJoin(r.created_at),
         intake: intakeLines(r.intake),
         suggestion: suggestGroup(r.intake, groups),
       })),

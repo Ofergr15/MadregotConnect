@@ -32,7 +32,7 @@ vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn.c
 const { GET, POST } = await import('@/app/api/admin/members/[id]/lifecycle/route');
 
 const ATH_COLS = ['id', 'name', 'email', 'role', 'is_super_user', 'status', 'availability', 'availability_reason', 'availability_set_by',
-  'availability_since', 'left_reason', 'removed_at', 'created_at', 'approved_at', 'is_academy', 'academy_joined_on', 'garmin_auth', 'strava_auth'];
+  'availability_since', 'left_reason', 'removed_at', 'created_at', 'approved_at', 'is_academy', 'academy_joined_on', 'garmin_auth', 'strava_auth', 'extra_roles'];
 const EV_COLS = ['id', 'athlete_id', 'kind', 'reason', 'note', 'effective_on', 'by_athlete_id', 'actor_email', 'meta', 'at', 'created_at'];
 
 function setup(opts: { noTable?: boolean; noColumn?: boolean } = {}) {
