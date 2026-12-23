@@ -4,6 +4,7 @@ import { groupDisplayName } from '@/lib/utils';
 import { placeholderNameFromEmail } from '@/lib/signup';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { quoteFilterValue } from '@/lib/db/like';
+import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,11 @@ export const dynamic = 'force-dynamic';
  * groups this also returns that row's current state, which is what lets the
  * join screen skip work the athlete has already done — above all, NOT asking
  * for Garmin credentials again when the watch is already connected.
+ *
+ * Only until that person has signed in once (lib/auth/invite-token). After that the link
+ * tells its holder nothing about them: `athlete` is there but empty, with
+ * `alreadyJoined: true`, and the screen goes on to the code sign-in. (Empty rather than null:
+ * the iOS app reads a null athlete as a dead link and could not offer the code.)
  *
  * `garminConnected` is a boolean and nothing more. The stored credential is
  * encrypted at rest and never leaves the server.
@@ -37,6 +43,13 @@ export async function GET(req: NextRequest) {
 
     if (!athlete) {
       return NextResponse.json({ groups: [] });
+    }
+
+    if (await inviteTokenSpent(supabase, athlete.id)) {
+      return NextResponse.json({
+        groups: [],
+        athlete: { name: '', email: '', groupId: null, garminConnected: false, isAcademy: false, existingTrainee: false, coachName: null, alreadyJoined: true },
+      });
     }
 
     // An academy trainee arrives here from the "you're in" email and is not choosing

@@ -31,6 +31,7 @@ function query(table: string) {
     update: (p: Row) => { patch = p; return chain; },
     eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return chain; },
     in: (c: string, v: unknown[]) => { filters.push((r) => v.includes(r[c])); return chain; },
+    limit: () => chain,
     is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return chain; },
     maybeSingle: async () => {
       const data = run().data[0] ?? null;
@@ -69,6 +70,8 @@ const request = () => tables.signup_requests[0];
 const seen = async (res: Response) => ({ status: res.status, headers: [...res.headers], body: await res.text() });
 
 beforeEach(() => {
+  // Minutes after the approval: the grant ends GRANT_DAYS later (joinLinkFollowUp.test.ts).
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-11-21T08:05:00Z') });
   __resetRateLimit();
   updates = [];
   holdReads = 0;
@@ -83,7 +86,7 @@ beforeEach(() => {
     groups: [],
   };
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe('wrong id and wrong secret are the same 404', () => {
   it.each(['pending', 'approved', 'rejected'])('on a request that is %s', async (status) => {
@@ -158,6 +161,7 @@ describe('the session grant is minted once', () => {
     expect(failed.status).toBe(200);
     expect(await failed.json()).not.toHaveProperty('session');
     expect(request().status_grant_used_at).toBeNull();
+    expect(tables.athletes[0].last_seen_at).toBeUndefined(); // a failed mint is not a sign-in
     expect((await (await ask({ id: ID, secret: SECRET })).json()).session).toEqual(MINTED.body);
     expect(await (await ask({ id: ID, secret: SECRET })).json()).not.toHaveProperty('session');
     expect(mint).toHaveBeenCalledTimes(2);

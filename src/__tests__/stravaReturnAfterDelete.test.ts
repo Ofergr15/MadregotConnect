@@ -11,7 +11,7 @@ const NEW = '22222222-2222-4222-8222-222222222222';
 const THIRD = '33333333-3333-4333-8333-333333333333';
 const S = 777;
 const TOKEN = 'ab12cd34'.repeat(4);
-const COLUMNS = ['id', 'name', 'email', 'role', 'status', 'approved', 'created_at', 'strava_athlete_id', 'strava_auth', 'garmin_auth',
+const COLUMNS = ['id', 'name', 'email', 'role', 'status', 'approved', 'created_at', 'first_seen_at', 'last_seen_at', 'strava_athlete_id', 'strava_auth', 'garmin_auth',
   'strava_enabled', 'data_source', 'avatar_url', 'coach_id', 'invite_token', 'onboarding_status', 'strava_connected_at'];
 let db = createMemoryDb({ schema: {} });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));

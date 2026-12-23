@@ -37,6 +37,8 @@ vi.mock('@/lib/supabase/server', () => ({
       const chain: Record<string, unknown> = {
         select: () => chain,
         eq: () => chain,
+        in: () => chain,
+        limit: () => chain,
         maybeSingle: () => Promise.resolve({ data: existing, error: null }),
         update: (patch: Record<string, unknown>) => {
           record.op = 'update'; record.patch = patch; ops.push(record); return chain;

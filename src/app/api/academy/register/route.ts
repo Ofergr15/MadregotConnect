@@ -12,6 +12,7 @@ import { academyManagerIds, notifyStaff } from '@/lib/notifications/staff';
 import { academyApplicantCopy } from '@/lib/notifications/copy';
 import { likelyClubMember } from '@/lib/academy/link-server';
 import { mayRegister } from '@/lib/academy/registration';
+import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
@@ -144,12 +145,14 @@ export async function POST(request: Request) {
     // The row this form is FOR: a personal link's card names it (2026-10-19 — a trainee who
     // corrected the pre-filled email used to get a second pending account), else the row with
     // this email (re-registration), else none and one is inserted.
-    const ATHLETE_COLS = 'id, approved, invite_token, onboarding_status, academy_intake';
-    type Existing = { id: string; approved?: boolean | null; invite_token?: string | null; onboarding_status?: string | null; academy_intake?: unknown };
+    const ATHLETE_COLS = 'id, email, approved, invite_token, onboarding_status, academy_intake';
+    type Existing = { id: string; email?: string | null; approved?: boolean | null; invite_token?: string | null; onboarding_status?: string | null; academy_intake?: unknown };
     let existing: Existing | null = null;
     // A card the academy's file opened (sheet-import): its form writes the profile columns too,
     // and its confirmation is the approval (acceptImported below).
     let imported = false;
+    // Their row was named by the card's own link, not by the address typed here.
+    let byCard = false;
     if (looksLikeToken(inviteToken)) {
       let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
       // Before migration 128 (no intake column): the card still names the row.
@@ -161,7 +164,7 @@ export async function POST(request: Request) {
       const cardAthlete = c?.athlete_id;
       if (cardAthlete) {
         const { data } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', cardAthlete).maybeSingle();
-        if (data) existing = data as Existing;
+        if (data) { existing = data as Existing; byCard = true; }
       }
     }
     if (!existing) {
@@ -173,6 +176,9 @@ export async function POST(request: Request) {
         .maybeSingle();
       existing = (data as Existing | null) ?? null;
     }
+    // Same block as the join link's (api/athletes/connect): an address that carries staff powers is
+    // never put on a row, or on a new one, from a public form. Its own holder's row is unaffected.
+    if (isPrivilegedEmail(normEmail) && normEmail !== (existing?.email || '').toLowerCase().trim()) return privilegedEmailResponse();
 
     // Only a row that is ITSELF a pending academy application may be rewritten from here.
     // This endpoint is public and unauthenticated, and the row below sets approved:false,
@@ -237,9 +243,16 @@ export async function POST(request: Request) {
       });
     };
 
-    if (existing && existing.onboarding_status !== 'academy_pending') {
+    // The same for an academy member who has already signed in (lib/auth/invite-token), whose row
+    // keeps 'academy_pending': neither the card's link nor their typed address may rewrite the
+    // email, name or phone of a live account. What they sent is kept on the card.
+    const notPending = !!existing && existing.onboarding_status !== 'academy_pending';
+    if (existing && (notPending || await inviteTokenSpent(supabase as unknown as SupabaseClient, existing.id))) {
       await afterSave(null, true);
-      return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(alreadyIn ? { alreadyIn } : {}) });
+      // `alreadyIn` for a signed-in trainee only to the holder of their card's link: to a typed
+      // address alone it would say "a trainee, accepted and inside", which this answer never did.
+      const sayAlreadyIn = alreadyIn && (notPending || byCard);
+      return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(sayAlreadyIn ? { alreadyIn } : {}) });
     }
 
     // Accepted already (approved), not yet signed in: the form is sent again — from the

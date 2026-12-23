@@ -379,6 +379,18 @@ gains anything, but it is the first read of athlete PII on that endpoint: keep i
 token-scoped, and `garminConnected` stays a boolean (the credential is encrypted at
 rest and must never be serialised).
 
+Recorded exposure change, **2026-12-23** — a narrowing: `athletes.invite_token` is a credential only
+**until its member has signed in once** (`inviteTokenSpent`, `src/lib/auth/invite-token.ts`; the marks and
+why `status = 'active'` is not one are written there). The link never expires, and with it alone, no
+session and no code, anybody could change a long-time member's email or take a session through the
+Strava step of the join. After the first sign-in: `connect` writes nothing (another email → 409
+`email-locked`), `join/groups` answers an empty athlete with `alreadyJoined: true`, the Strava callback's
+`join:` branch and the Garmin exchange refuse, `onboarding/event` drops the name, and only "send a code to
+the address already on the row" stays open (`auth/email-code`, `join/phone-link`). A new route that accepts
+the token must call `inviteTokenSpent`. The approval grant (`POST /api/public/signup/status`) follows the
+same rule and ends 3 days after the approval (`GRANT_DAYS`); Apple and the grant stamp `last_seen_at` as they
+hand out a session. Pinned by `src/__tests__/joinLinkFollowUp.test.ts` and `src/__tests__/inviteTokenAfterSignIn.test.ts`.
+
 **That related gap is now closed (2026-09-05):** `feed_items.payload.hiddenFields` (set
 in the share sheet) is enforced in `maskHiddenStats` inside `src/lib/feed/project.ts` —
 `calories` / `heart_rate` (both avg and max) / `pace` are blanked before the item leaves

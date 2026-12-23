@@ -30,7 +30,7 @@ const post = (body: Record<string, unknown>) => POST(new Request('https://x/api/
 beforeEach(() => {
   db = createMemoryDb({
     schema: {
-      athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'status', 'is_academy', 'role', 'approved', 'onboarding_status', 'invite_token', 'academy_intake'],
+      athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'status', 'is_academy', 'role', 'approved', 'onboarding_status', 'invite_token', 'academy_intake', 'created_at', 'first_seen_at', 'last_seen_at'],
       academy_candidates: ['id', 'athlete_id', 'invite_token', 'source'],
     },
     defaults: { athletes: () => ({ id: uid() }) },

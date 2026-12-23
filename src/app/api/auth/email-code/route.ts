@@ -4,6 +4,7 @@ import { mintMemberSession } from '@/lib/auth/member-session';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { isLikelyEmail, normaliseEmail } from '@/lib/signup';
 import { notifyAccountClosed, notifyLoginCode } from '@/lib/email';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
@@ -46,7 +47,9 @@ async function closedMemberFor(supabase: Db, email: string) {
  * The address behind a personal join link — the installed app's first open
  * (/welcome?t=…, onboarding v2) signs in by the link alone, so a member never
  * types an address the club already has. The token IS the invitation; anyone
- * holding it was sent it, and the code still goes only to the member's inbox.
+ * holding it was sent it, and the code still goes only to the member's inbox. That is why
+ * this stays open after the first sign-in, when the link opens nothing else
+ * (lib/auth/invite-token).
  */
 async function emailForToken(supabase: Db, token: string): Promise<string | null> {
   if (!/^[A-Za-z0-9_-]{8,128}$/.test(token)) return null;
@@ -77,6 +80,8 @@ export async function POST(request: Request) {
     if (!token) return NextResponse.json({ error: 'unknown-link' }, { status: 404 });
     const member = await memberFor(supabase, email);
     if (!member) return NextResponse.json({ error: 'unknown-link' }, { status: 404 });
+    // Signed in before: enough to know which inbox to open, and no name.
+    if (await inviteTokenSpent(supabase, member.id).catch(() => true)) return NextResponse.json({ firstName: null, maskedEmail: maskEmail(email) });
     // The name they typed on the form (migration 131) reads better than the roster's
     // Latin placeholder, which for a /register applicant is made from the address.
     const { data: req } = await supabase.from('signup_requests').select('full_name').eq('athlete_id', member.id).not('full_name', 'is', null).limit(1).maybeSingle();

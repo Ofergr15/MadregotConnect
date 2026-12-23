@@ -39,6 +39,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => chain,
         eq: (k: string, v: unknown) => { f[k] = v; return chain; },
         gte: (k: string, v: unknown) => { f[`${k}>=`] = v; return chain; },
+        in: () => chain,
         limit: () => chain,
         update: () => chain,
         insert: () => chain,
