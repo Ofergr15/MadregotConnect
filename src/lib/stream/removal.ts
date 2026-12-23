@@ -30,6 +30,8 @@ const configured = () => !!process.env.STREAM_API_KEY && !!process.env.STREAM_AP
 /** The message only: a Stream error object carries the request, headers included. */
 const why = (err: unknown) => String((err as { message?: unknown } | null)?.message ?? err);
 
+const noSuchRoom = (err: unknown) => (err as { code?: number } | null)?.code === 16 || /does not exist|not found|can't find/i.test(why(err));
+
 /** Idempotent. Throws when anything is left to do. Stops between steps once its time is up. */
 async function cut(stream: StreamChat, db: SupabaseClient, athleteId: string, deadline: number): Promise<void> {
   const inTime = () => { if (Date.now() > deadline) throw new Error('out of time'); };
@@ -50,8 +52,25 @@ async function cut(stream: StreamChat, db: SupabaseClient, athleteId: string, de
   }
 }
 
-const cutInTime = (db: SupabaseClient, athleteId: string) =>
-  withTimeout(cut(getStreamServerClient(), db, athleteId, Date.now() + CUT_MS), CUT_MS, 'chat cut');
+/** Out of the club right now? No row = deleted for good, which is a removal too. Throws on a failed read. */
+async function isOut(db: SupabaseClient, athleteId: string): Promise<boolean> {
+  const { data, error } = await db.from('athletes').select('status').eq('id', athleteId).maybeSingle();
+  if (error) throw new Error(`athlete not read: ${error.message}`);
+  return !data || (data as { status: string | null }).status === 'removed';
+}
+
+/**
+ * The cut, then the status AGAIN: staff can restore somebody while it runs, and it would then empty the
+ * rooms of a member who is back. A restore after that second read puts them back itself (rejoinChat).
+ */
+async function cutInTime(db: SupabaseClient, athleteId: string): Promise<void> {
+  await withTimeout(cut(getStreamServerClient(), db, athleteId, Date.now() + CUT_MS), CUT_MS, 'chat cut');
+  if (!(await withTimeout(isOut(db, athleteId), NOTE_MS, 'status after the cut'))) await backIn(db, athleteId);
+}
+
+async function backIn(db: SupabaseClient, athleteId: string): Promise<void> {
+  if (!(await rejoinChat(db, athleteId))) throw new Error('restored meanwhile, not back in the rooms yet');
+}
 
 /** Only the note this work was done for: a later removal writes its own. */
 const dropNote = async (db: SupabaseClient, key: string, value: string) => {
@@ -78,7 +97,7 @@ export async function cutChat(db: SupabaseClient, athleteId: string): Promise<Ch
   return 'done';
 }
 
-/** The tick: finish the cuts that did not work at removal. Somebody restored meanwhile is left alone. */
+/** The tick: finish the cuts that did not work at removal. Somebody restored meanwhile is put back in the rooms a half-done cut took. */
 export async function retryChatCuts(db: SupabaseClient, limit = 3): Promise<{ done: number; failed: string[] }> {
   const out = { done: 0, failed: [] as string[] };
   if (!configured()) return out;
@@ -88,10 +107,7 @@ export async function retryChatCuts(db: SupabaseClient, limit = 3): Promise<{ do
   for (const note of (data || []) as Array<{ key: string; value: string }>) {
     const athleteId = note.key.slice(CHAT_CUT_PREFIX.length);
     try {
-      const { data: row, error: rowError } = await db.from('athletes').select('status').eq('id', athleteId).maybeSingle();
-      if (rowError) throw new Error(`athlete not read: ${rowError.message}`);
-      // No row = deleted for good, which is a removal too.
-      if (!row || (row as { status: string | null }).status === 'removed') { await cutInTime(db, athleteId); out.done++; }
+      if (await isOut(db, athleteId)) { await cutInTime(db, athleteId); out.done++; } else await backIn(db, athleteId);
       await dropNote(db, note.key, note.value);
     } catch (err) {
       out.failed.push(`${athleteId}: ${why(err)}`);
@@ -106,22 +122,29 @@ export async function retryChatCuts(db: SupabaseClient, limit = 3): Promise<{ do
  * Restored: back into the rooms they belong to, except one they left themselves. Best effort: opening a
  * chat adds them too, but that sync is skipped for 5 minutes when the same people were in the room
  * before, which is exactly a removal undone at once. Their old token stays dead; the next one works.
+ * False = not (all) done. Never throws.
  */
-export async function rejoinChat(db: SupabaseClient, athleteId: string): Promise<void> {
-  if (!configured()) return;
+export async function rejoinChat(db: SupabaseClient, athleteId: string): Promise<boolean> {
+  if (!configured()) return true;
   try {
     await withTimeout((async () => {
       const stream = getStreamServerClient();
-      const { data } = await db.from('groups').select('id');
+      const { data, error } = await db.from('groups').select('id');
+      if (error) throw new Error(`groups read failed: ${error.message}`);
       const [rosters, settings] = await Promise.all([
         groupRosters(db, ((data || []) as Array<{ id: string }>).map((g) => g.id)), settingsForMember(db, athleteId),
       ]);
       const mine = [...rosters].filter(([id, ids]) => ids?.includes(athleteId) && !settings.get(id)?.leftAt).map(([id]) => id);
       if (!mine.length) return;
       await upsertStreamUsersFromAthletes(stream, db, [athleteId]);
-      await Promise.allSettled(mine.map((id) => stream.channel(CHANNEL_TYPE, groupChannelId(id)).addMembers([athleteId])));
+      const added = await Promise.allSettled(mine.map((id) => stream.channel(CHANNEL_TYPE, groupChannelId(id)).addMembers([athleteId])));
+      // A group whose chat nobody opened yet has no room to join; its first open adds them.
+      const failed = added.find((r): r is PromiseRejectedResult => r.status === 'rejected' && !noSuchRoom(r.reason));
+      if (failed) throw failed.reason;
     })(), CUT_MS, 'chat rejoin');
+    return true;
   } catch (err) {
     console.warn('[chat-cut] rejoin left to the next open', { athleteId, why: why(err) });
+    return false;
   }
 }

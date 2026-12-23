@@ -30,6 +30,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useTranslations } from 'next-intl';
+import { chatCutLine } from '@/lib/stream/chat-cut-line';
 import { Sheet, ConfirmSheet, SegmentedControl, EmptyState, LoadingBlock, BackNav } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
@@ -439,6 +440,7 @@ export default function SettingsPage() {
   const t = useTranslations('settings');
   const tNav = useTranslations('nav');
   const tc = useTranslations('common');
+  const tq = useTranslations('entryQueue');
 
   // null = the Settings landing (iOS-style list); a value = a detail screen
   // open. The 8 "ניהול" rows now live in Coach Tools and link here with
@@ -926,7 +928,10 @@ export default function SettingsPage() {
         const body = (await response.json().catch(() => ({}))) as { error?: string };
         throw new Error(body.error || 'Failed to delete');
       }
-      await fetchUsers();
+      const { chat } = (await response.json().catch(() => ({}))) as { chat?: string };
+      await fetchUsers(); // clears the message line, so ours comes after it
+      const chatLine = chatCutLine(chat, 'deleted');
+      if (chatLine) setError(tq(chatLine));
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to delete user');
     } finally {

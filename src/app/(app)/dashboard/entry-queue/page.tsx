@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { chatCutLine } from '@/lib/stream/chat-cut-line';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import {
@@ -165,7 +166,7 @@ export default function EntryQueuePage() {
   // in a different place — not the same spot the first tap was in.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [removeRefusal, setRemoveRefusal] = useState<Record<string, string>>({});
-  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'removedChatLeft' | 'restored' | 'failed' | null>>({});
+  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'removeDoneChatLeft' | 'removeDoneChatRetrying' | 'restored' | 'failed' | null>>({});
 
   const allMembers = useMemo(() => data?.members || [], [data]);
   // Two lists, and everything below the split is about the first one. A removed
@@ -387,7 +388,7 @@ export default function EntryQueuePage() {
       });
       if (res.ok) {
         const { chat } = (await res.json().catch(() => ({}))) as { chat?: string };
-        setRemoveResult((prev) => ({ ...prev, [member.id]: action !== 'remove' ? 'restored' : chat === 'failed' ? 'removedChatLeft' : 'removed' }));
+        setRemoveResult((prev) => ({ ...prev, [member.id]: action !== 'remove' ? 'restored' : (chatCutLine(chat, 'removed') as 'removeDoneChatLeft' | 'removeDoneChatRetrying' | null) ?? 'removed' }));
         setConfirmRemove(null);
         mutate();
         mutateMaintenance();
@@ -1154,14 +1155,16 @@ export default function EntryQueuePage() {
                   <p
                     className={cn(
                       'mt-2.5 text-xs font-semibold',
-                      removeResult[m.id] === 'failed' || removeResult[m.id] === 'removedChatLeft' ? 'text-accent-red' : 'text-ink-400',
+                      removeResult[m.id] === 'failed' || removeResult[m.id] === 'removeDoneChatLeft' ? 'text-accent-red' : 'text-ink-400',
                     )}
                     dir="rtl"
                   >
                     {removeResult[m.id] === 'removed'
                       ? t('removeDone')
-                      : removeResult[m.id] === 'removedChatLeft'
+                      : removeResult[m.id] === 'removeDoneChatLeft'
                       ? t('removeDoneChatLeft')
+                      : removeResult[m.id] === 'removeDoneChatRetrying'
+                      ? t('removeDoneChatRetrying')
                       : removeResult[m.id] === 'restored'
                         ? t('restoreDone')
                         : removeRefusal[m.id] || t('resultFailed')}

@@ -9,6 +9,7 @@ import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { ownLogins } from '@/lib/admin/logins';
 import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
+import { cutChat } from '@/lib/stream/removal';
 
 /**
  * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
@@ -302,6 +303,8 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
 
   const soft = await softRemove(db, row.id);
   if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
+  // Not cut and not written down for the tick. Nobody here can act on it, so try once more; never a failed deletion.
+  if (soft.chat === 'failed') await cutChat(db, row.id);
 
   failed.push(...(await eraseMemberContent(db, row.id)));
 

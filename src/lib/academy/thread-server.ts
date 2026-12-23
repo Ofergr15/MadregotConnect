@@ -144,10 +144,10 @@ export async function ensureAcademyThread(
   const roster = await academyThreadRoster(supabase, athleteId);
   const members = [...roster.ids];
   if (openedByStreamId) members.push(openedByStreamId);
-  const unique = [...new Set(members)];
 
-  // Names and avatars, so the transcript shows people and not initials.
-  await upsertStreamUsersFromAthletes(stream, supabase, unique);
+  // Names and avatars, so the transcript shows people and not initials. Somebody removed is not put (back) in.
+  const gone = await upsertStreamUsersFromAthletes(stream, supabase, members);
+  const unique = [...new Set(members)].filter((id) => !gone?.has(id));
 
   const id = academyChannelId(athleteId);
   const channel = stream.channel(CHANNEL_TYPE, id, {

@@ -5,6 +5,7 @@ import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { chatCutLine } from '@/lib/stream/chat-cut-line';
 import { Search, Smartphone, Watch, Footprints, Bell, CheckCircle2, CalendarDays, UserRound, Plus, Route, Layers, Wrench, PauseCircle, UserMinus, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
@@ -412,6 +413,8 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
   const [typed, setTyped] = useState('');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [after, setAfter] = useState<string | null>(null);
+  const tq = useTranslations('entryQueue');
   const name = (p.name || '').trim();
   const run = async () => {
     if (!mode) return;
@@ -420,14 +423,20 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
       const res = await fetch('/api/admin/people/delete', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ athleteId: p.id, mode, confirmName: typed }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(body.code === 'blocked' && body.error ? body.error : body.error === 'protected' ? 'אי אפשר למחוק אדמין או חשבון מוגן' : body.error === 'yourself' ? 'אי אפשר למחוק את עצמך' : body.error === 'confirm name' ? 'השם לא תואם' : 'המחיקה נכשלה'); return; }
-      if (body.chat === 'failed') { setErr(mode === 'soft' ? 'ההסרה בוצעה, אבל הניתוק מהצ׳אט לא הצליח. אפשר ללחוץ שוב על ״להסיר״.' : 'המחיקה בוצעה, אבל הניתוק מהצ׳אט לא הצליח.'); return; }
+      // Done, but there is something to read first: the sheet stays until it is closed.
+      const chatLine = chatCutLine(body.chat, mode === 'soft' ? 'removed' : 'deleted');
+      if (chatLine) { setAfter(tq(chatLine)); return; }
       onDone(mode);
     } catch { setErr('המחיקה נכשלה'); } finally { setBusy(false); }
   };
-  const close = (o: boolean) => { onOpenChange(o); if (!o) { setMode(null); setTyped(''); setErr(null); } };
+  const close = (o: boolean) => { const did = after ? mode : null; onOpenChange(o); if (!o) { setMode(null); setTyped(''); setErr(null); setAfter(null); if (did) onDone(did); } };
   return (
     <Sheet open={open} onOpenChange={close} title={`מחיקת ${name || 'משתמש'}`}>
       <div className="space-y-3 px-4 pb-6" dir="rtl">
+        {after && (<>
+          <p role="alert" className="text-[15px] leading-relaxed text-ink-700">{after}</p>
+          <button type="button" onClick={() => close(false)} className="min-h-[50px] w-full rounded-[14px] bg-page text-[15px] font-bold">סגירה</button>
+        </>)}
         {!mode && (<>
           <button type="button" onClick={() => setMode('soft')} className="flex w-full items-start gap-3 rounded-[16px] bg-page p-3.5 text-start">
             <span className="text-[22px]">🚪</span>
@@ -440,14 +449,14 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
               <small className="block text-13 leading-relaxed text-ink-500">מוחקים הכל: ריצות, פוסטים, תגובות, לייקים, תוכניות, אקדמיה, תמונות, התראות, והחשבון עצמו. בלתי הפיך.</small></span>
           </button>
         </>)}
-        {mode === 'soft' && (<>
+        {!after && mode === 'soft' && (<>
           <p className="text-[15px] leading-relaxed text-ink-700">להסיר את <b>{name}</b> מהמועדון? מפסיקים למשוך את הנתונים, וההיסטוריה נשמרת.</p>
           <div className="flex gap-2">
             <button type="button" onClick={() => setMode(null)} className="min-h-[50px] flex-1 rounded-[14px] bg-page text-[15px] font-bold">חזרה</button>
             <button type="button" disabled={busy} onClick={() => void run()} className="min-h-[50px] flex-1 rounded-[14px] bg-ink-900 text-[15px] font-bold text-white disabled:opacity-50">{busy ? '…' : 'להסיר'}</button>
           </div>
         </>)}
-        {mode === 'full' && (<>
+        {!after && mode === 'full' && (<>
           <p className="text-[15px] leading-relaxed text-ink-700">כל מה שקשור ל־<b>{name}</b> יימחק לצמיתות, כולל הכניסה לאפליקציה. אין דרך לשחזר.</p>
           <label className="block"><span className="mb-1 block text-13 font-bold text-ink-500">כדי לאשר, כתבו את השם: <b dir="auto">{name}</b></span>
             <input value={typed} onChange={(e) => setTyped(e.target.value)} dir="auto" autoComplete="off" className="min-h-[46px] w-full rounded-xl bg-page px-3 text-base" /></label>

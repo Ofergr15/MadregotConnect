@@ -29,8 +29,9 @@ vi.mock('@/lib/follows/club-sync', () => ({ syncClubFollows: async () => undefin
 
 /** Stream's own rules, as far as removal depends on them. */
 const stream = {
-  users: new Set<string>(), revoked: new Map<string, number>(), rooms: new Map<string, Set<string>>(), calls: [] as string[], mode: 'ok' as 'ok' | 'down' | 'hang',
-  gate(name: string) { this.calls.push(name); return this.mode === 'ok' ? Promise.resolve() : this.mode === 'down' ? Promise.reject(new Error('stream down')) : new Promise<void>(() => undefined); },
+  users: new Set<string>(), revoked: new Map<string, number>(), rooms: new Map<string, Set<string>>(), calls: [] as string[], written: [] as string[], on: {} as Record<string, () => unknown>, mode: 'ok' as 'ok' | 'down' | 'hang',
+  /** `on[name]` runs once, in the middle of that call. */
+  async gate(name: string) { this.calls.push(name); const f = this.on[name]; delete this.on[name]; await f?.(); return this.mode === 'ok' ? Promise.resolve() : this.mode === 'down' ? Promise.reject(new Error('stream down')) : new Promise<void>(() => undefined); },
   accepts(token: string) {
     const { user_id: id, iat } = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString()) as { user_id: string; iat?: number };
     const before = stream.revoked.get(id);
@@ -40,7 +41,7 @@ const stream = {
 const room = (id: string) => ({
   id,
   create: async () => { await stream.gate('create'); if (!stream.rooms.has(id)) stream.rooms.set(id, new Set()); },
-  addMembers: async (ids: string[]) => { await stream.gate('add'); for (const m of ids) stream.rooms.get(id)!.add(m); },
+  addMembers: async (ids: string[]) => { await stream.gate('add'); if (ids.some((m) => !stream.users.has(m) && m !== 'aicoach')) throw new Error('members: user unknown'); for (const m of ids) stream.rooms.get(id)!.add(m); },
   removeMembers: async (ids: string[]) => { await stream.gate('remove'); for (const m of ids) stream.rooms.get(id)!.delete(m); },
   queryMembers: async () => ({ members: [...stream.rooms.get(id)!].map((user_id) => ({ user_id })) }),
 });
@@ -49,9 +50,17 @@ vi.mock('stream-chat', async (orig) => {
   const real = new StreamChat('key', 'secret'); // only its token signing
   return { StreamChat: { getInstance: () => ({
     createToken: real.createToken.bind(real),
-    upsertUser: async (u: { id: string }) => { await stream.gate('upsert'); stream.users.add(u.id); },
-    upsertUsers: async (us: Array<{ id: string }>) => { await stream.gate('upsert'); for (const u of us) stream.users.add(u.id); },
-    queryUsers: async (f: { id: string }) => { await stream.gate('users'); return { users: stream.users.has(f.id) ? [{ id: f.id }] : [] }; },
+    // The worst reading of "an upsert replaces the user's data": the revoke time goes with it.
+    upsertUser: async (u: { id: string }) => { await stream.gate('upsert'); stream.users.add(u.id); stream.revoked.delete(u.id); stream.written.push(u.id); },
+    upsertUsers: async (us: Array<{ id: string }>) => { await stream.gate('upsert'); for (const u of us) { stream.users.add(u.id); stream.revoked.delete(u.id); stream.written.push(u.id); } },
+    partialUpdateUsers: async (us: Array<{ id: string }>) => {
+      await stream.gate('update');
+      for (const u of us) { if (!stream.users.has(u.id)) throw new Error('user does not exist'); stream.written.push(u.id); }
+    },
+    queryUsers: async (f: { id: string | { $in: string[] } }) => {
+      await stream.gate('users');
+      return { users: (typeof f.id === 'string' ? [f.id] : f.id.$in).filter((id) => stream.users.has(id)).map((id) => ({ id })) };
+    },
     revokeUserToken: async (id: string) => { await stream.gate('revoke'); stream.revoked.set(id, Date.now()); },
     queryChannels: async (f: { id: { $in: string[] }; members: { $in: string[] } }) => {
       await stream.gate('channels');
@@ -112,7 +121,7 @@ beforeEach(async () => {
   );
   db.tables.groups.push({ id: G, name: 'A' }, { id: G2, name: 'B' });
   db.tables.pack_leaders.push({ pack_id: G2, athlete_id: ME });
-  Object.assign(stream, { users: new Set([ME, PAL, BOSS]), revoked: new Map(), calls: [], mode: 'ok' });
+  Object.assign(stream, { users: new Set([ME, PAL, BOSS]), revoked: new Map(), calls: [], written: [], on: {}, mode: 'ok' });
   stream.rooms = new Map([
     [`academy-pack-${G}`, new Set([ME, PAL, BOSS])], [`academy-pack-${G2}`, new Set([ME, BOSS])], ['run-1', new Set([ME])],
   ]);
@@ -149,6 +158,23 @@ describe('removal', () => {
     expect(notes()).toEqual([]);
   });
 
+  it('every staff answer has a line for both unfinished outcomes, in both languages', async () => {
+    const { chatCutLine } = await import('@/lib/stream/chat-cut-line');
+    for (const how of ['removed', 'deleted'] as const) {
+      expect([chatCutLine('done', how), chatCutLine('off', how), chatCutLine(undefined, how)]).toEqual([null, null, null]);
+      for (const chat of ['retrying', 'failed']) {
+        for (const lang of ['he', 'en']) {
+          const m = (await import(`../../messages/${lang}.json`)).default as { entryQueue: Record<string, string> };
+          expect(m.entryQueue[chatCutLine(chat, how)!]).toBeTruthy();
+        }
+      }
+    }
+    const { readFileSync } = await import('node:fs');
+    for (const f of ['app/(app)/dashboard/athletes/page.tsx', 'app/(app)/dashboard/settings/page.tsx', 'app/(app)/dashboard/people/page.tsx', 'app/(app)/dashboard/entry-queue/page.tsx', 'components/AcademyRegistrations.tsx']) {
+      expect(readFileSync(`src/${f}`, 'utf8'), f).toMatch(/chatCutLine\(/);
+    }
+  });
+
   it('own account deletion goes through the same step', async () => {
     const { softRemove } = await import('@/lib/admin/purge-athlete');
     const { readFileSync } = await import('node:fs');
@@ -174,7 +200,7 @@ describe('removal', () => {
   });
 
   it('never opened a chat, or no Stream keys: nothing to cut', async () => {
-    stream.users.delete(ME);
+    stream.users.delete(ME); row()!.status = 'removed';
     expect(await cutChat(db.client, ME)).toBe('done');
     expect(stream.calls).toEqual(['users']);
     vi.stubEnv('STREAM_API_SECRET', '');
@@ -207,6 +233,88 @@ describe('removal', () => {
   });
 });
 
+describe('the token route', () => {
+  it('a failed read is a retryable 503, no token; the next try works', async () => {
+    const from = db.client.from;
+    const q: object = new Proxy({}, { get: (_t, k) => (k === 'then' ? (ok: (v: unknown) => void) => ok({ data: null, error: { code: '57014' } }) : () => q) });
+    db.client.from = () => q;
+    as(ME);
+    const { POST } = await import('@/app/api/run-chat/token/route');
+    const r = await POST(req('POST'));
+    expect(r.status).toBe(503);
+    expect(await r.json()).toMatchObject({ code: 'auth_unavailable' });
+    expect(stream.calls).toEqual([]);
+    db.client.from = from;
+    expect((await mint()).status).toBe(200);
+  });
+
+  it('a deleted row gets none', async () => {
+    as(ME);
+    db.tables.athletes = db.tables.athletes.filter((a) => a.id !== ME);
+    const { POST } = await import('@/app/api/run-chat/token/route');
+    expect((await POST(req('POST'))).status).toBe(403);
+  });
+
+  it('removed while Stream is slow: the token that comes out is already dead', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    stream.on.update = async () => {
+      vi.setSystemTime(Date.now() + 5_000);
+      const was = caller; admin(); await queue('remove'); caller = was;
+      vi.setSystemTime(Date.now() + 20_000);
+    };
+    const { token } = await mint();
+    expect(row()!.status).toBe('removed');
+    expect(stream.accepts(token)).toBe(false);
+  });
+});
+
+describe('writing people to Stream', () => {
+  const open = async () => {
+    const s = await import('@/lib/stream/server');
+    const { ensureAcademyThread } = await import('@/lib/academy/thread-server');
+    const client = s.getStreamServerClient();
+    return { s, client, thread: () => ensureAcademyThread(client, db.client, ME, BOSS) };
+  };
+
+  it('a removed member is never written, nor put back in a thread staff open; the thread still opens', async () => {
+    await queue('remove');
+    const { s, client, thread } = await open();
+    stream.users.delete(ME); // unknown to Stream: would fail the whole addMembers
+    const { members } = await thread();
+    expect(members).toEqual([BOSS]);
+    expect([...stream.rooms].find(([k]) => k.includes(ME))![1]).toEqual(new Set([BOSS]));
+    expect([...(await s.upsertStreamUsersFromAthletes(client, db.client, [ME, PAL]))]).toEqual([ME]);
+    expect(stream.written).not.toContain(ME);
+  });
+
+  it('a removed coach is not written and is no coach', async () => {
+    db.tables.coaches.push({ id: COACH_ID, email: 'dana@example.test', name: 'Dana' });
+    const { s, client } = await open();
+    expect(await s.resolveCoachStreamUser(client, db.client, PAL)).toMatchObject({ streamId: ME });
+    await queue('remove'); stream.written.length = 0;
+    expect(await s.resolveCoachStreamUser(client, db.client, PAL)).toBeNull();
+    expect(stream.written).toEqual([]);
+  });
+
+  it('restored and written again by every open: the old token stays dead', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+    const old = (await mint()).token;
+    await queue('remove');
+    vi.setSystemTime(Date.now() + 60_000);
+    await queue('restore');
+    await mint(); await openChat(); await (await open()).thread();
+    expect(stream.written).toContain(ME);
+    expect(stream.accepts(old)).toBe(false);
+  });
+
+  it('new to Stream: created, more than one page', async () => {
+    const { s, client } = await open();
+    const ids = Array.from({ length: 150 }, (_, i) => `new-${i}`);
+    await s.saveStreamUsers(client, ids.map((id) => ({ id, name: id })));
+    expect(ids.every((id) => stream.users.has(id))).toBe(true);
+  });
+});
+
 describe('restored', () => {
   it.each([['entry queue', () => queue('restore')], ['athlete status', () => status('active')]])('%s: a new token works, the old one does not, and they are back in their rooms at once', async (_n, restore) => {
     vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
@@ -229,7 +337,28 @@ describe('restored', () => {
     expect(inRooms()).toEqual([`academy-pack-${G}`, 'run-1']);
   });
 
-  it('before the retry ran: the retry leaves them alone', async () => {
+  it.each([['the retry', true], ['the removal itself', false]])('while %s is cutting: back in the rooms at once', async (_n, retry) => {
+    if (retry) { stream.mode = 'down'; await queue('remove'); stream.mode = 'ok'; }
+    stream.on[retry ? 'revoke' : 'remove'] = async () => { row()!.status = 'active'; }; // the restore's own rejoin came too early to help
+    if (retry) expect(await retryChatCuts(db.client)).toEqual({ done: 1, failed: [] });
+    else await queue('remove');
+    expect(row()!.status).toBe('active');
+    expect(inRooms()).toHaveLength(3);
+    expect(notes()).toEqual([]);
+  });
+
+  it('while the retry is cutting, and the way back fails: the note stays and the next tick finishes', async () => {
+    stream.mode = 'down'; await queue('remove'); stream.mode = 'ok';
+    stream.on.revoke = () => { row()!.status = 'active'; };
+    stream.on.add = () => { throw new Error('stream down'); };
+    expect((await retryChatCuts(db.client)).failed).toHaveLength(1);
+    expect(notes()).toHaveLength(1);
+    expect(await retryChatCuts(db.client)).toEqual({ done: 0, failed: [] });
+    expect(inRooms()).toHaveLength(3);
+    expect(notes()).toEqual([]);
+  });
+
+  it('before the retry ran: the retry cuts nothing', async () => {
     stream.mode = 'down';
     await queue('remove');
     await queue('restore'); // Stream still down: the restore works too
