@@ -6,7 +6,7 @@ import { packLeaderIds, packMembers } from './server';
 export type { Roster };
 
 /**
- * Who sits in a pack's chat: its active members, its leaders, every active club coach
+ * Who sits in a pack's chat: its active members, its leaders (not a removed one), every active club coach
  * (role coach / academy_coach; a removed coach leaves) and the manager seat. Null = no such pack.
  *
  * `complete` says whether every read behind `ids` succeeded. Only a complete roster may drive a
@@ -29,6 +29,15 @@ export async function packThreadMembers(db: SupabaseClient, packId: string): Pro
     return ((data || []) as Array<{ id: string; status?: string | null }>)
       .filter((c) => (c.status ?? 'active') === 'active').map((c) => c.id);
   };
+  // A leader's row in pack_leaders outlives a removal, so the person is asked too.
+  const leadersRead = async () => {
+    const ids = await packLeaderIds(db, packId, { strict: true });
+    if (!ids.length) return ids;
+    const { data, error } = await db.from('athletes').select('id, status').in('id', ids);
+    if (error) throw Object.assign(new Error(`leaders read failed: ${error.message}`), { partial: ids });
+    const gone = new Set(((data || []) as Array<{ id: string; status?: string | null }>).filter((r) => r.status === 'removed').map((r) => r.id));
+    return ids.filter((id) => !gone.has(id));
+  };
   const seatRead = async () => {
     const seat = await academyManagerSeatRoster(db);
     if (!seat.complete) {
@@ -40,7 +49,7 @@ export async function packThreadMembers(db: SupabaseClient, packId: string): Pro
   };
   const results = await Promise.allSettled([
     packMembers(db, packId).then((ms) => ms.map((m) => m.athleteId)),
-    packLeaderIds(db, packId, { strict: true }),
+    leadersRead(),
     coachesRead(),
     seatRead(),
   ]);

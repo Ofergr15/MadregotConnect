@@ -15,6 +15,7 @@ import { NextResponse } from 'next/server';
 import { isStravaStrength } from '@/lib/activities/kinds';
 import { syncStravaStrength } from '@/lib/activities/strength-sync';
 import { createServerClient } from '@/lib/supabase/server';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { decrypt } from '@/lib/encryption';
 import { COACH_ID } from '@/lib/constants';
@@ -91,14 +92,15 @@ export async function runStravaSyncRequest(request: Request) {
     // S5 (flag `youth_no_gps_store`, off): no GPS stored for a U21 youth's run (lib/youth/no-gps-store.ts).
     const noYouthGps = await youthGpsStoreGuard(supabase);
 
+    // Nobody who left the club is pulled, credentials or not, on either path (as garmin/sync-activities).
     // .returns<any[]>() — cols is a runtime string (not a literal), so Supabase
     // can't infer a field-shaped row type from it; that would otherwise fall
     // back to a useless generic error type instead of the athletes row shape.
     const fetchAthletes = (cols: string) => (
       athleteId
-        ? supabase.from('athletes').select(cols).eq('id', athleteId).not('strava_auth', 'is', null).returns<any[]>()
+        ? supabase.from('athletes').select(cols).eq('id', athleteId).not('strava_auth', 'is', null).or(NOT_REMOVED).returns<any[]>()
         : supabase.from('athletes').select(cols).eq('data_source', 'strava').not('strava_auth', 'is', null)
-            .or(`coach_id.eq.${COACH_ID},coach_id.is.null`).returns<any[]>()
+            .or(`coach_id.eq.${COACH_ID},coach_id.is.null`).or(NOT_REMOVED).returns<any[]>()
     );
     // gender/birth_date ride along for the profile auto-fill below — Strava can
     // answer the first of those two.

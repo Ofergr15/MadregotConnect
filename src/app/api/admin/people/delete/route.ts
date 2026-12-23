@@ -11,6 +11,7 @@ export const maxDuration = 60;
 
 /**
  * POST /api/admin/people/delete { athleteId, mode: 'soft' | 'full', confirmName? }
+ * `chat` in the answer: lib/stream/removal. 'failed' = still in the chat and nothing will retry it.
  *   soft — out of the club, nothing pulled any more, history kept (reversible).
  *   full — every row about them, the athlete row and the login. Irreversible, so the
  *          caller must send the person's name exactly as the confirmation.
@@ -35,7 +36,7 @@ export async function POST(request: Request) {
   if (b.mode === 'soft') {
     const r = await softRemove(db, row.id);
     console.log(`[people/delete] ${caller.email} soft-removed ${row.id} (${row.name})`);
-    return r.ok ? NextResponse.json({ ok: true, mode: 'soft' }) : NextResponse.json({ error: r.error }, { status: 500 });
+    return r.ok ? NextResponse.json({ ok: true, mode: 'soft', chat: r.chat }) : NextResponse.json({ error: r.error }, { status: 500 });
   }
   if ((b.confirmName || '').trim() !== (row.name || '').trim()) return NextResponse.json({ error: 'confirm name' }, { status: 400 });
   // The purge empties forty tables before it reaches the athletes row: ask first whether that row can go.
@@ -45,6 +46,6 @@ export async function POST(request: Request) {
   const r = await purgeAthlete(db, row);
   console.log(`[people/delete] ${caller.email} PURGED ${row.id} (${row.name}):`, JSON.stringify({ removed: r.removed, failed: r.failed, auth: r.authUsers }));
   return r.ok
-    ? NextResponse.json({ ok: true, mode: 'full', removed: r.removed, failed: r.failed, authUsers: r.authUsers })
+    ? NextResponse.json({ ok: true, mode: 'full', removed: r.removed, failed: r.failed, authUsers: r.authUsers, chat: r.chat })
     : NextResponse.json({ error: r.error, removed: r.removed, failed: r.failed }, { status: 500 });
 }

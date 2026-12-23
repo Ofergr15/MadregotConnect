@@ -35,6 +35,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encryption';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { StravaClient, stravaErrorStatus, type StravaTokens } from './client';
 import { enrichStravaActivity, getValidStravaToken } from './enrich';
 
@@ -136,6 +137,7 @@ export async function backfillStravaLaps(
         .from('athletes')
         .select('strava_auth')
         .eq('id', athleteId)
+        .or(NOT_REMOVED)
         .maybeSingle();
       if (athlete?.strava_auth) {
         const auth = decrypt(athlete.strava_auth as string) as StravaTokens;

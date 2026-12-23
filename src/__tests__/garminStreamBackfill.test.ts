@@ -24,7 +24,7 @@ type Call = { op: string; args: unknown[] };
 /** A chainable, thenable query stub that records every call and resolves to `result`. */
 function chain(result: unknown, calls: Call[]) {
   const q: Record<string, unknown> = {};
-  for (const op of ['select', 'gt', 'lt', 'gte', 'eq', 'in', 'not', 'order', 'limit', 'update']) {
+  for (const op of ['select', 'gt', 'lt', 'gte', 'eq', 'in', 'not', 'or', 'order', 'limit', 'update']) {
     q[op] = (...args: unknown[]) => { calls.push({ op, args }); return q; };
   }
   q.then = (res: (v: unknown) => unknown) => Promise.resolve(result).then(res);

@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
+import { chatCutLine } from '@/lib/stream/chat-cut-line';
 import { ChevronDown, ChevronUp, Check, Trash2, Mail, Phone, ExternalLink, Copy, CheckCircle2, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { canApprove } from '@/lib/constants';
@@ -282,14 +283,19 @@ export function AcademyRegistrations() {
     } catch { /* ignore */ } finally { setBusy(null); }
   };
 
+  const tq = useTranslations('entryQueue');
+  const [chatNote, setChatNote] = useState<string | null>(null);
   const reject = async (id: string) => {
-    setBusy(id);
+    setBusy(id); setChatNote(null);
     setRegs(prev => prev.filter(r => r.id !== id));
     // A refused or failed delete (403 / 500) is not a removal: bring the row back
     // rather than let the optimistic hide pretend it went (launch N16).
     try {
       const res = await fetch(`/api/athletes?id=${id}`, { method: 'DELETE', headers: await bearerHeaders(false) });
-      if (!res.ok) fetchRegs(showAll);
+      if (!res.ok) { fetchRegs(showAll); return; }
+      const { chat } = (await res.json().catch(() => ({}))) as { chat?: string };
+      const chatLine = chatCutLine(chat, 'deleted');
+      if (chatLine) setChatNote(tq(chatLine));
     } catch { fetchRegs(showAll); } finally { setBusy(null); }
   };
 
@@ -304,6 +310,7 @@ export function AcademyRegistrations() {
 
   return (
     <div className="space-y-4" dir="rtl">
+      {chatNote && <p role="alert" className="text-sm font-semibold text-accent-red">{chatNote}</p>}
       {/* Share the form */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 bg-card/50 border border-page/50 rounded-card p-4">
         <div>

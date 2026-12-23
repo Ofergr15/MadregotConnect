@@ -57,7 +57,7 @@ function fakeSupabase(
 
   const thenable = (data: unknown, record = false) => {
     const chain: Record<string, unknown> = {};
-    for (const m of ['select', 'eq', 'is', 'not', 'in', 'returns']) {
+    for (const m of ['select', 'eq', 'is', 'not', 'in', 'or', 'returns']) {
       chain[m] = (...args: unknown[]) => {
         if (record) filters.push(`${m}(${args.join(',')})`);
         return chain;

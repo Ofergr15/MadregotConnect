@@ -17,6 +17,7 @@ import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { cutChat, rejoinChat } from '@/lib/stream/removal';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
 interface RosterDbRow {
@@ -336,6 +337,8 @@ export async function PUT(request: Request) {
 
     const updates: Record<string, unknown> = {};
     if (status) updates.status = status;
+    // Removed through this door is removed as through the others: no credential kept, no chat.
+    if (status === REMOVED_STATUS) Object.assign(updates, { garmin_auth: null, strava_auth: null });
     if (isAcademy !== undefined) updates.is_academy = isAcademy;
 
     // A new pack brings its history row, the watch check and the member's push with it.
@@ -356,6 +359,9 @@ export async function PUT(request: Request) {
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
 
+    const chat = status === REMOVED_STATUS ? await cutChat(supabase, id) : undefined;
+    if (status === 'active') await rejoinChat(supabase, id);
+
     // The joined-on stamp, or the end of the 1:1 pair (see membership-server.ts).
     if (isAcademy !== undefined) await applyAcademyMembership(supabase, id, !!isAcademy);
 
@@ -363,7 +369,7 @@ export async function PUT(request: Request) {
       await syncClubFollows(supabase, id);
     } catch { /* best-effort — never break the athlete update itself */ }
 
-    return NextResponse.json({ athlete });
+    return NextResponse.json({ athlete, ...(chat ? { chat } : {}) });
   } catch (error) {
     console.error('Failed to update athlete:', error);
     return NextResponse.json(
@@ -453,7 +459,7 @@ export async function DELETE(request: Request) {
 
     if (error) throw error;
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, ...(target ? { chat: await cutChat(supabase, id) } : {}) });
   } catch (error) {
     console.error('Failed to delete athlete:', error);
     if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });

@@ -6,6 +6,7 @@ import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
+import { cutChat, rejoinChat } from '@/lib/stream/removal';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,8 @@ export const dynamic = 'force-dynamic';
 // Take somebody out of the club, or put them back. SOFT, and deliberately so:
 // 25 tables cascade off `athletes(id)`, so a hard delete would take their runs,
 // badges, attendance, orders and feed posts with it, irreversibly. This writes
-// `status = 'removed'` and nothing else — every club-facing query already filters
+// `status = 'removed'`, drops the watch and Strava credentials (as softRemove does: they
+// connect again after a restore) and cuts the chat — every club-facing query already filters
 // `status = 'active'`, and `membershipFor` already turns a non-active status into
 // the AccessBlocked screen. See the block in lib/admin/entry-queue.ts.
 //
@@ -76,9 +78,13 @@ export async function POST(request: Request) {
 
     const { error } = await supabase
       .from('athletes')
-      .update({ status: restoring ? 'active' : REMOVED_STATUS })
+      .update(restoring ? { status: 'active' } : { status: REMOVED_STATUS, garmin_auth: null, strava_auth: null })
       .eq('id', athleteId);
     if (error) throw error;
+
+    // Neither can fail the change above; 'failed' is told to the caller (lib/stream/removal).
+    const chat = restoring ? undefined : await cutChat(supabase, athleteId);
+    if (restoring) await rejoinChat(supabase, athleteId);
 
     // Their exemption from an open maintenance window goes with them. Leaving it
     // behind would mean a removed member is still on the list that lets people in,
@@ -104,7 +110,7 @@ export async function POST(request: Request) {
       `[entry-queue] ${caller.email} ${restoring ? 'restored' : 'removed'} athlete ${athleteId} (${athlete.name})`,
     );
 
-    return NextResponse.json({ ok: true, removed: !restoring, allowlistTrimmed });
+    return NextResponse.json({ ok: true, removed: !restoring, allowlistTrimmed, ...(chat ? { chat } : {}) });
   } catch (err) {
     console.error('Failed to update club membership:', err);
     return NextResponse.json({ error: 'Failed to update club membership' }, { status: 500 });

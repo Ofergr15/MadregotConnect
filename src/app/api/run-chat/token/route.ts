@@ -7,10 +7,14 @@
  */
 import { NextResponse } from 'next/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { accountNotActiveResponse, verdictUnavailableResponse } from '@/lib/auth/account-inactive';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { createServerClient } from '@/lib/supabase/server';
 import {
+  createChatToken,
   getStreamServerClient,
   ensureAiUser,
+  saveStreamUsers,
   aiCoachAvatarUrl,
   humanCoachAvatarUrl,
 } from '@/lib/stream/server';
@@ -41,10 +45,11 @@ export async function POST(request: Request) {
   if (!auth.ok) return authError(auth);
   const { user } = auth;
 
-  try {
-    const stream = getStreamServerClient();
-    await ensureAiUser(stream);
+  // Before the status is read: a removal after that read also revokes after this moment, so however slow
+  // the calls below are, the token they end in is already dead.
+  const issuedAt = Date.now();
 
+  try {
     const roleLabel = roleToHebrew(user.role);
     const baseName = user.name || user.email;
     const displayName = roleLabel ? `${baseName} · ${roleLabel}` : baseName;
@@ -53,23 +58,27 @@ export async function POST(request: Request) {
     let image: string | undefined;
     if (user.athleteId) {
       const supabase = createServerClient();
-      const { data: athlete } = await supabase
+      const { data: athlete, error } = await supabase
         .from('athletes')
-        .select('avatar_url')
+        .select('avatar_url, status, email')
         .eq('id', user.athleteId)
         .maybeSingle();
-      image = athlete?.avatar_url || undefined;
+      // Read again here: the session can be a cached one from before the removal, and a token never
+      // expires. Not known is not "removed": retryable, so a database blip costs a living member a retry.
+      if (error) {
+        console.error('POST /api/run-chat/token: athlete not read:', error.code ?? error.message);
+        return verdictUnavailableResponse();
+      }
+      if (!athlete || isClosedRow(athlete, user.email)) return accountNotActiveResponse();
+      image = athlete.avatar_url || undefined;
     }
     if (user.isStaff) image = humanCoachAvatarUrl();
 
-    await stream.upsertUser({
-      id: userId,
-      name: displayName,
-      role: 'user',
-      ...(image ? { image } : {}),
-    });
+    const stream = getStreamServerClient();
+    await ensureAiUser(stream);
+    await saveStreamUsers(stream, [{ id: userId, name: displayName, ...(image ? { image } : {}) }]);
 
-    const token = stream.createToken(userId);
+    const token = createChatToken(stream, userId, issuedAt);
 
     return NextResponse.json({
       apiKey: process.env.STREAM_API_KEY!,

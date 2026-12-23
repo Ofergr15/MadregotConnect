@@ -6,6 +6,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt, encrypt } from '@/lib/encryption';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { ensureGpxBucket, GPX_BUCKET, gpxRef } from './gpx-store';
 import { youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import {
@@ -373,6 +374,7 @@ export async function enrichActivityRowFromStrava(
     .from('athletes')
     .select('strava_auth')
     .eq('id', athleteId)
+    .or(NOT_REMOVED)
     .maybeSingle();
   if (!athlete?.strava_auth) return false;
 
