@@ -687,6 +687,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 |---|---|---|---|---|
 | `/api/packs/[id]/attendance/history` | GET | requirePackLeader | dyn | GET /api/packs/:id/attendance/history?last=8 — present/total for the last N marked sessions. |
 | `/api/packs/[id]/attendance` | GET,POST | requirePackLeader | dyn | GET /api/packs/:id/attendance?date=YYYY-MM-DD — the pack's register for one session. |
+| `/api/packs/[id]/feed-summary` | GET | resolveVerifiedCaller | dyn 60s | GET /api/packs/:id/feed-summary?week=YYYY-MM-DD — feed v5, pack first: everything the pack card and its sheet draw, in one answer: the pa… |
 | `/api/packs/[id]/home` | GET | requirePackLeader | dyn | GET /api/packs/:id/home — the leader's home: today's session, who read the plan, days since each member's last run, and the pack's moments. |
 | `/api/packs/[id]/leader-status` | GET | requirePackLeader | dyn | GET /api/packs/:id/leader-status — T123 (Roi 12.12 item 8). |
 | `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | dyn | GET /api/packs/:id/leaders → { pack, leaders: [{ athleteId, name, inPack }] } The same staff gate and flag as the POST below, and the sam… |

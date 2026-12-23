@@ -28,9 +28,9 @@ import { IOS_CONTRACT, expectIosContract } from './helpers/ios-contract';
 const BASELINE: ContractFile = JSON.parse(readFileSync(join(process.cwd(), 'docs/contracts/ios-routes.baseline.json'), 'utf8'));
 
 describe('iOS contract file', () => {
-  it('covers exactly 113 routes', () => {
-    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 7 from #464 (admin.finance, admin.overview, activities.analysis.linked, activities.details.rep-target, onboarding, groups.leaderboard, onboarding.mark) + 15 round-16 inbox / מחכה לך routes (#445) + coach.quiet (#459) + 3 from PR #463 (workout-shares.*) + 10 more from task 233 (#327) + the round-16 profile + records reads (#447; ten routes).
-    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(113);
+  it('covers exactly 114 routes', () => {
+    // main (34) + 16 PWA-gap routes (n0112-pwa-gaps) + device.revoke (d0112) + 2 n0112 App Review routes (account.delete, config.get; softAppVersion added by #468) + client-diagnostics.post (#470) + 7 from #464 (admin.finance, admin.overview, activities.analysis.linked, activities.details.rep-target, onboarding, groups.leaderboard, onboarding.mark) + 15 round-16 inbox / מחכה לך routes (#445) + coach.quiet (#459) + 3 from PR #463 (workout-shares.*) + 10 more from task 233 (#327) + the round-16 profile + records reads (#447; ten routes) + packs.feed-summary (feed v5, 22.12).
+    expect(Object.keys(IOS_CONTRACT.routes)).toHaveLength(114);
   });
 
   it.each(Object.entries(IOS_CONTRACT.routes))('%s → the route file exists and exports its method', (_id, route) => {

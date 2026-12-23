@@ -1,0 +1,11 @@
+{
+  "$comment": "Feed v5, pack first (22.12). The screens wait for the owner's yes.",
+  "called": [
+    {
+      "method": "GET",
+      "path": "/api/packs/[id]/feed-summary",
+      "contract": "packs.feed-summary",
+      "source": "native פיד v5: כרטיס הדבוקה ומסך הפירוט (computer 2 app lane)"
+    }
+  ]
+}
