@@ -82,7 +82,7 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 |---|---|---|---|---|---|
 | `athletes` name, email, phone | blanked | blanked | row deleted | row deleted | kept (reversible) |
 | `athletes.academy_intake`, `academy_candidates` (name, email, phone, form answers) | blanked | nightly | deleted | **card kept**, archived by `/api/athletes` | kept |
-| `member_lifecycle_events.note`, `member_acquisition.note` (what staff wrote) | blanked | nightly | deleted | **kept** | kept |
+| `member_lifecycle_events.note`, `member_acquisition.note` (what staff wrote) | blanked | nightly | deleted | deleted (cascade) | kept |
 | `signup_requests` (email, name, phone, notify_email) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
 | `feedback`, `store_orders.contact_phone` | blanked | nightly | deleted | deleted (cascade) | kept |
 | `benchmark_results.athlete_name` | blanked | nightly | deleted | **kept** | kept |
