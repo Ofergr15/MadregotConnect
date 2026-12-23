@@ -1,0 +1,9 @@
+{
+  "events": "member",
+  "calendar": "member",
+  "native_club_updates": "member",
+  "native_surveys": "member",
+  "native_benefits": "member",
+  "native_race_hub": "member",
+  "web_week_today_first": "everyone"
+}
