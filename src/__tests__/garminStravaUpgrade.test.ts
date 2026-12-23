@@ -78,12 +78,16 @@ let gpsPoints: Array<{ lat: number; lng: number }>;
 let fetched: string[];
 /** Runs once inside the Garmin build loop: a Strava sync writing the same run meanwhile. */
 let duringBuild: (() => void) | null = null;
+/** The activity whose detail call Garmin answers with a 429. */
+let limitedAt: number | null = null;
 
 vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {
+    rateLimited = false;
     async getActivities() { return listed; }
     async getActivityFull(id: number) {
       fetched.push(`full:${id}`);
+      if (id === limitedAt) { this.rateLimited = true; throw new Error('ERROR: (429), Too Many Requests, {}'); }
       const during = duringBuild; duringBuild = null; during?.();
       return { summaryDTO: { averageRunCadence: 178, lapCount: 3 }, locationName: 'Tel Aviv' };
     }
@@ -228,6 +232,7 @@ beforeEach(() => {
   gpsPoints = [{ lat: 32.1, lng: 34.8 }, { lat: 32.2, lng: 34.9 }];
   fetched = [];
   duringBuild = null;
+  limitedAt = null;
   duplicates = new Map();
   updates = [];
   upserts = [];
@@ -263,6 +268,26 @@ describe('garmin sync — which new runs may be news to the award pass', () => {
     listed = [listRow(1), listRow(2), listRow(3)];
     storedIds = [1, 2];
     expect(await awardOptions()).toEqual(['row-3']);
+  });
+});
+
+describe('garmin sync — a 429 in the middle of the per-run calls', () => {
+  it('sets the brake, asks Garmin for nothing more, and stores every run of the list', async () => {
+    const { garminBrakeRemaining, resetGarminBrake } = await import('@/lib/garmin/auth-guard');
+    resetGarminBrake();
+    listed = [1, 2, 3, 4].map((id) => ({ ...listRow(id), startTimeLocal: `2026-09-0${9 - id}T06:00:00` }));
+    duplicates.set(4, { id: 'row-strava', source: 'strava' });
+    limitedAt = 2;
+    await sync();
+    expect(fetched.filter((f) => !f.endsWith(':1'))).toEqual(['full:2']);
+    expect(garminBrakeRemaining()).toBeGreaterThan(0);
+    resetGarminBrake();
+    expect(upserts.flat().map((r) => r.garmin_activity_id)).toEqual([1, 2, 3]);
+    // The route is left unread, not "no route", so the map repair still finds the row.
+    expect(upserts.flat().map((r) => r.gps_points)).toEqual([gpsPoints, null, null]);
+    expect(savedStreams.map((s) => s.garminActivityId)).toEqual([1]);
+    // The Strava copy waits for the next sync, which has the calls to upgrade it.
+    expect(updates).toEqual([]);
   });
 });
 

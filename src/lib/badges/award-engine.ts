@@ -29,7 +29,7 @@ import { readPrExclusions, type PrExclusions } from '@/lib/prs/exclusions-store'
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
-import { isOldRun, isRecentDate, recentSince, type NewsOptions } from '@/lib/activities/recent';
+import { isRecentDate, oldRunTest, RACE_NEWS_DAYS, recentSince, type NewsOptions } from '@/lib/activities/recent';
 // Keep in sync with the CHECK constraint in 059_badges.sql. Only the types
 // this engine knows how to evaluate are listed here — a genuinely new
 // rule_type needs a code change (by design, per that migration's comment),
@@ -120,6 +120,8 @@ interface RuleEvalResult {
    * Required with `awarded`, so a new rule type has to answer it.
    */
   old: boolean;
+  /** Not earned without the runs this import brought (`importedIds`). Said only of streaks. */
+  byImport?: boolean;
   context: Record<string, unknown>;
 }
 
@@ -170,10 +172,10 @@ function evalCumulativeDuration({ all: totalSeconds, old: oldSeconds }: Total, r
 // /api/groups/leaderboard (their RUN_TYPES const), feeding the shared
 // computeWeekStreak helper — so this streak can never disagree with the
 // personal momentum card or the streak leaderboard.
-function evalStreakWeeks({ all: streak, old: oldStreak }: Total, ruleParams: Record<string, unknown>): RuleEvalResult {
+function evalStreakWeeks({ all: streak, old: oldStreak, withoutImport }: Total & { withoutImport: number }, ruleParams: Record<string, unknown>): RuleEvalResult {
   const thresholdWeeks = Number(ruleParams.weeks);
   if (!Number.isFinite(thresholdWeeks) || streak < thresholdWeeks) return NOT_EARNED;
-  return { awarded: true, old: oldStreak >= thresholdWeeks, context: { streakWeeks: streak } };
+  return { awarded: true, old: oldStreak >= thresholdWeeks, byImport: withoutImport < thresholdWeeks, context: { streakWeeks: streak } };
 }
 
 // ─── race_count ─────────────────────────────────────────────────────────────
@@ -201,7 +203,7 @@ async function evalRaceCount(
       .select('id, start_time')
       .in('id', rows.map((r) => r.activity_id));
     if (runsError) throw runsError;
-    const oldRaces = ((runs || []) as Array<{ id: string; start_time: string }>).filter((r) => isOldRun(r, news)).length;
+    const oldRaces = ((runs || []) as Array<{ id: string; start_time: string }>).filter(oldRunTest(news, RACE_NEWS_DAYS)).length;
     return {
       awarded: true,
       old: oldRaces >= thresholdCount,
@@ -310,11 +312,15 @@ async function evalAttendancePerfectMonth(
  *    (a watch that synced a week late).
  *  - `quiet`, the Garmin history import: writes only what is not news and leaves the rest. It
  *    reads the same rows as the live sync, and if it got there first it would otherwise write
- *    the badge today's run earned and leave the sync nothing to announce.
+ *    the badge today's run earned and leave the sync nothing to announce. What it leaves is
+ *    not lost: distance, duration, records and races only grow, and the cron asks about the
+ *    month every day. A streak can end before another run comes, so one that `importedIds`
+ *    (the runs this import stored) completed is written here. A streak that stood without
+ *    them was already the live sync's to award.
  */
 export async function checkAndAwardBadges(
   athleteId: string,
-  opts: { ruleTypes?: BadgeRuleType[]; quiet?: boolean } & NewsOptions = {},
+  opts: { ruleTypes?: BadgeRuleType[]; quiet?: boolean; importedIds?: ReadonlySet<string> } & NewsOptions = {},
 ): Promise<{ awarded: AwardedBadgeSummary[] }> {
   const supabase = createServerClient();
 
@@ -341,12 +347,13 @@ export async function checkAndAwardBadges(
   if (toEvaluate.length === 0) return { awarded: [] };
 
   const all = await evaluateBadges(supabase, athleteId, toEvaluate, opts);
-  const earned = opts.quiet ? all.filter((e) => e.old) : all;
+  const earned = opts.quiet ? all.filter((e) => e.old || e.byImport) : all;
   if (earned.length === 0) return { awarded: [] };
 
   // Decided over the whole pass, not per badge: a pass that earns five badges is
-  // a history catch-up however each one looks on its own (#85).
-  const quiet = opts.quiet === true || isCatchUp(earned.length, await isNewMember(supabase, athleteId));
+  // a history catch-up however each one looks on its own (#85). Only the ones that are
+  // news count: old badges beside today's real one must not silence it.
+  const quiet = opts.quiet === true || isCatchUp(earned.filter((e) => !e.old).length, await isNewMember(supabase, athleteId));
   const awarded: AwardedBadgeSummary[] = [];
   for (const { badge, context, old } of earned) {
     const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet: quiet || old });
@@ -356,16 +363,16 @@ export async function checkAndAwardBadges(
   return { awarded };
 }
 
-interface EarnedBadge { badge: BadgeRow; context: Record<string, unknown>; old: boolean }
+interface EarnedBadge { badge: BadgeRow; context: Record<string, unknown>; old: boolean; byImport?: boolean }
 
 /** Which of `badges` the athlete's stored data earns, and which of those are not news. */
 async function evaluateBadges(
   supabase: SupabaseServer,
   athleteId: string,
   badges: BadgeRow[],
-  news: NewsOptions,
+  news: NewsOptions & { importedIds?: ReadonlySet<string> },
 ): Promise<EarnedBadge[]> {
-  const isOld = (r: { id?: string | null; start_time: string }) => isOldRun(r, news);
+  const isOld = oldRunTest(news);
   const earned: EarnedBadge[] = [];
 
   // Lazily computed per-athlete data, shared across every badge of the same
@@ -438,8 +445,8 @@ async function evaluateBadges(
     return totalDurationSecCache;
   };
 
-  let streakCache: Total | null = null;
-  const getStreak = async (): Promise<Total> => {
+  let streakCache: (Total & { withoutImport: number }) | null = null;
+  const getStreak = async (): Promise<Total & { withoutImport: number }> => {
     if (streakCache != null) return streakCache;
     const data = await fetchAllRows<{ id: string; activity_type: string | null; distance: number | null; start_time: string }>(
       (from, to) =>
@@ -452,15 +459,18 @@ async function evaluateBadges(
     );
     const weekKeys = new Set<string>();
     const oldWeekKeys = new Set<string>();
+    const ownWeekKeys = new Set<string>();
     for (const a of data) {
       if (!(a.distance && a.distance > 0)) continue;
       if (a.activity_type && !PR_RUN_TYPES.includes(a.activity_type)) continue;
-      weekKeys.add(activityWeekStart(a.start_time));
-      if (isOld(a)) oldWeekKeys.add(activityWeekStart(a.start_time));
+      const week = activityWeekStart(a.start_time);
+      weekKeys.add(week);
+      if (isOld(a)) oldWeekKeys.add(week);
+      if (!news.importedIds?.has(a.id)) ownWeekKeys.add(week);
     }
     // The old streak is counted as it stood at noon of the last day before the recent ones.
     const lastOldDay = new Date(Date.parse(`${recentSince()}T12:00:00Z`) - 86_400_000);
-    streakCache = { all: computeWeekStreak(weekKeys), old: computeWeekStreak(oldWeekKeys, lastOldDay) };
+    streakCache = { all: computeWeekStreak(weekKeys), old: computeWeekStreak(oldWeekKeys, lastOldDay), withoutImport: computeWeekStreak(ownWeekKeys) };
     return streakCache;
   };
 
@@ -495,7 +505,7 @@ async function evaluateBadges(
     }
 
     if (!result.awarded) continue;
-    earned.push({ badge, context: result.context, old: result.old });
+    earned.push({ badge, context: result.context, old: result.old, byImport: result.byImport });
   }
 
   return earned;

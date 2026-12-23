@@ -1,7 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { isRecentDate } from '@/lib/activities/recent';
+import { isRecentDate, recentSince } from '@/lib/activities/recent';
 import { readRoster } from './server';
 import { newClubRecords, clubRecordBody, CLUB_RECORD_KIND, type BucketLike } from './club-record-card';
 
@@ -22,8 +22,9 @@ export async function postClubRecordCards(
     const roster = await readRoster(db, israelToday());
     const fresh = newClubRecords(before, after, new Map(roster.map((p) => [p.id, p])));
     let posted = 0;
+    const since = recentSince();
     for (const rec of fresh) {
-      if (!isRecentDate(rec.date)) continue;
+      if (!isRecentDate(rec.date, since)) continue;
       if (!(await isFeatureEnabled('records_tab', rec.athleteId, db))) continue;
       const { data: prior } = await db.from('feed_items').select('id')
         .eq('type', 'achievement').eq('payload->>kind', CLUB_RECORD_KIND)

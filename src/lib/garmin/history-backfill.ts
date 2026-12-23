@@ -182,6 +182,8 @@ async function backfillAthlete(
   supabase: SupabaseServer,
   athlete: { id: string; name: string | null; garmin_auth: unknown },
   options: HistoryBackfillOptions,
+  /** Filled with the ids of the rows this walk stored. */
+  importedIds: Set<string>,
 ): Promise<AthleteHistoryResult> {
   const maxPages = Math.min(Math.max(options.maxPages ?? 3, 1), 20);
   // S5 (flag `youth_no_gps_store`, off): no point or place stored for a U21 youth's run.
@@ -346,6 +348,7 @@ async function backfillAthlete(
         return { ...base, imported, scanned, pagesFetched, nextPage: page, error: insertError.message };
       }
       imported += (inserted || []).length;
+      for (const r of (inserted || []) as Array<{ id: string }>) importedIds.add(r.id);
     }
 
     // A short page is Garmin saying there is nothing older. That — not "found
@@ -398,7 +401,8 @@ export async function backfillGarminHistory(
   const results: AthleteHistoryResult[] = [];
   for (const athlete of (athletes || []) as Array<{ id: string; name: string | null; garmin_auth: unknown }>) {
     if (!athlete.garmin_auth) continue;
-    const result = await backfillAthlete(supabase, athlete, options);
+    const importedIds = new Set<string>();
+    const result = await backfillAthlete(supabase, athlete, options, importedIds);
     results.push(result);
     // Q-192: a refused credential (the token refresh inside the list call) flags needs-reauth,
     // exactly as the live sync does, instead of only landing in this pass's result.
@@ -408,7 +412,7 @@ export async function backfillGarminHistory(
       // Once per athlete, after their rows are in — not per row. Any badge this
       // finds was genuinely earned; the club just had no record of the run.
       try {
-        await checkAndAwardBadges(athlete.id, { quiet: true });
+        await checkAndAwardBadges(athlete.id, { quiet: true, importedIds });
       } catch (e) {
         result.error = [result.error, `badges: ${(e as Error).message}`].filter(Boolean).join('; ');
       }

@@ -3,10 +3,16 @@ import { israelToday } from '@/lib/utils';
 /** A run or a record this many days old, or newer, is news. Older is the record catching up. */
 export const NEWS_DAYS = 3;
 
+/**
+ * A race becomes a race only when somebody opens the race history or tags it, often days after
+ * it was run, so it stays news for longer.
+ */
+export const RACE_NEWS_DAYS = 14;
+
 /** The first Israel date (YYYY-MM-DD) that still counts as recent. */
-export function recentSince(now: Date = new Date()): string {
+export function recentSince(days: number = NEWS_DAYS, now: Date = new Date()): string {
   const d = new Date(`${israelToday(now)}T12:00:00Z`);
-  d.setUTCDate(d.getUTCDate() - NEWS_DAYS);
+  d.setUTCDate(d.getUTCDate() - days);
   return d.toISOString().slice(0, 10);
 }
 
@@ -14,9 +20,9 @@ export function recentSince(now: Date = new Date()): string {
  * Whether a stored start_time (or a plain date) is recent. start_time holds the runner's local
  * time, so its first ten characters are the day of the run. No date, or a broken one: not recent.
  */
-export function isRecentDate(date: string | null | undefined, now: Date = new Date()): boolean {
+export function isRecentDate(date: string | null | undefined, since: string = recentSince()): boolean {
   const day = /^\d{4}-\d{2}-\d{2}/.exec((date ?? '').trim())?.[0];
-  return !!day && day >= recentSince(now);
+  return !!day && day >= since;
 }
 
 /**
@@ -37,7 +43,11 @@ export function isRoutineSync(
 /** Runs a routine sync just stored (athlete_activities ids): news whatever their date. */
 export interface NewsOptions { newRunIds?: ReadonlySet<string> }
 
-/** Whether a stored run is the past: older than NEWS_DAYS, and not one of `newRunIds`. */
-export function isOldRun(run: { id?: string | null; start_time: string }, opts: NewsOptions = {}): boolean {
-  return !isRecentDate(run.start_time) && !(run.id && opts.newRunIds?.has(run.id));
+/**
+ * The test for a stored run of the past: older than `days`, and not one of `newRunIds`. Built
+ * once per pass, because the cutoff costs a date formatter and a pass can read 3,000 runs.
+ */
+export function oldRunTest(opts: NewsOptions = {}, days: number = NEWS_DAYS): (run: { id?: string | null; start_time: string }) => boolean {
+  const since = recentSince(days);
+  return (run) => !isRecentDate(run.start_time, since) && !(run.id && opts.newRunIds?.has(run.id));
 }

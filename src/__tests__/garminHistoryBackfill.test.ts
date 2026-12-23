@@ -259,7 +259,7 @@ describe('backfillGarminHistory', () => {
     pages.set(90, [listRow(1), listRow(2)]);
     await run({ maxPages: 1 });
     expect(awardBadges).toHaveBeenCalledTimes(1);
-    expect(awardBadges).toHaveBeenCalledWith('athlete-1', { quiet: true });
+    expect(awardBadges).toHaveBeenCalledWith('athlete-1', { quiet: true, importedIds: new Set(['row-1', 'row-2']) });
 
     awardBadges.mockClear();
     pages.set(90, []);

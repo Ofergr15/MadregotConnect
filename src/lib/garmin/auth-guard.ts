@@ -38,6 +38,8 @@ export type GarminAuthStep =
   | 'oauth_preauthorized'
   | 'oauth_exchange'
   | 'sync_list'
+  /** A call about one run (detail, trace, laps, workout, sets) inside a sync. */
+  | 'sync_detail'
   /** The app's connect, outside Garmin's own calls: who was refused before Garmin opened, Garmin
    *  sending nobody back with a ticket, and a credential that could not be saved. */
   | 'connect_refused'

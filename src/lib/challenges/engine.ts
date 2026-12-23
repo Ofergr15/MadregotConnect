@@ -16,7 +16,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { israelToday } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { awardBadge, isNewMember, type BadgeRow } from '@/lib/badges/award-engine';
-import { isOldRun, type NewsOptions } from '@/lib/activities/recent';
+import { oldRunTest, type NewsOptions } from '@/lib/activities/recent';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 
 export type ChallengeMetric = 'distance_km' | 'workout_count' | 'elevation_m';
@@ -202,6 +202,7 @@ export async function checkAndAwardChallenges(athleteId: string, news: NewsOptio
   const alreadyAwarded = new Set((ownAwards || []).map((r: { badge_id: string }) => r.badge_id));
 
   const awarded: string[] = [];
+  const isOld = oldRunTest(news);
 
   for (const challenge of challenges) {
     if (alreadyAwarded.has(challenge.badge_id)) continue;
@@ -215,7 +216,7 @@ export async function checkAndAwardChallenges(athleteId: string, news: NewsOptio
       const value = computeMetricValue(challenge.metric, activities, challenge.start_date, challenge.end_date);
       if (value < challenge.target_value) continue;
 
-      const old = computeMetricValue(challenge.metric, activities.filter((a) => isOldRun(a, news)), challenge.start_date, challenge.end_date)
+      const old = computeMetricValue(challenge.metric, activities.filter(isOld), challenge.start_date, challenge.end_date)
         >= challenge.target_value;
 
       const context = { challengeId: challenge.id, finalValue: Math.round(value * 10) / 10 };
