@@ -38,7 +38,7 @@ vi.mock('@/lib/supabase/server', () => ({
       return {
         select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: athlete, error: null }) }) }),
         update: (values: Record<string, unknown>) => ({
-          eq: async () => { updates.push(values); return { error: null }; },
+          eq: () => { updates.push(values); return Object.assign(Promise.resolve({ error: null }), { neq: async () => ({ error: null }) }); },
         }),
         delete: () => { deletes += 1; return { eq: async () => ({ error: null }) }; },
       };
@@ -112,7 +112,8 @@ describe('POST /api/admin/entry-queue/remove', () => {
     athlete = { ...athlete, status: 'removed' };
     const res = await call({ athleteId: 'dana-1', action: 'restore' });
     expect(await res.json()).toMatchObject({ ok: true, removed: false });
-    expect(updates).toEqual([{ status: 'active' }]);
+    // …and the date and reason of the old leave go off the row (lib/lifecycle/clear-leave), so it is never undone later.
+    expect(updates).toEqual([{ status: 'active' }, { removed_at: null, left_reason: null }]);
     expect(upserts).toEqual([]);
   });
 

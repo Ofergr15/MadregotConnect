@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { invalidateRoster } from '@/lib/coach/roster-cache';
 import { errCode, isMissingColumn } from '@/lib/supabase/schema-drift';
 
 type Db = Pick<ReturnType<typeof createServerClient>, 'from'>;
@@ -14,6 +15,7 @@ export async function clearLeave(db: Db, athleteId: string | null | undefined): 
     const clear = (cols: Record<string, null>) => db.from('athletes').update(cols).eq('id', athleteId).neq('status', 'removed');
     let { error } = await clear({ removed_at: null, left_reason: null });
     if (isMissingColumn(error)) ({ error } = await clear({ removed_at: null })); // 458 not pasted
+    invalidateRoster();
     if (error && !isMissingColumn(error)) console.error('[lifecycle] clear leave failed:', errCode(error));
   } catch (err) {
     console.error('[lifecycle] clear leave threw:', errCode(err));
