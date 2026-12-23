@@ -765,6 +765,16 @@ async function run(request: Request) {
     cron.fail('session photo folders', err);
   }
 
+  // Removed members Stream did not answer for at the time (lib/stream/removal). After the reply: an
+  // outage there must not slow the tick.
+  after(async () => {
+    try {
+      const { retryChatCuts } = await import('@/lib/stream/removal');
+      const r = await retryChatCuts(supabase);
+      if (r.failed.length) throw new Error(`still in the chat: ${r.failed.join('; ')}`);
+    } catch (err) { cron.fail('chat cut retry', err); }
+  });
+
   // "מדרגות במספרים" kept warm (lib/club-numbers/access): recomputed when 10+ minutes old, after the
   // reply, so the admin's home never waits on the year's runs. Never fails the tick.
   after(async () => {

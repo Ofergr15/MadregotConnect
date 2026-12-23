@@ -1,5 +1,6 @@
 import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import type { createServerClient } from '@/lib/supabase/server';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
 import { errorStatus, garminBrakeRemaining, reportGarminAuthFailure } from './auth-guard';
@@ -392,7 +393,8 @@ export async function backfillGarminHistory(
   let query = supabase
     .from('athletes')
     .select('id, name, garmin_auth')
-    .not('garmin_auth', 'is', null);
+    .not('garmin_auth', 'is', null)
+    .or(NOT_REMOVED);
   if (options.athleteId) query = query.eq('id', options.athleteId);
 
   const { data: athletes, error } = await query;

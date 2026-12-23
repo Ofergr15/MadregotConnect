@@ -198,14 +198,14 @@ export async function POST(request: Request) {
                 user.athleteId!,
                 resolvedCoach?.streamId,
               ].filter(Boolean) as string[];
-              await upsertStreamUsersFromAthletes(
+              const gone = await upsertStreamUsersFromAthletes(
                 fastStream,
                 supabase,
                 [activity.athlete_id, existingChat.coach_id, user.athleteId].filter(
                   Boolean,
                 ) as string[],
               );
-              await fastChannel.addMembers([...new Set(repairedMembers)]);
+              await fastChannel.addMembers([...new Set(repairedMembers)].filter((id) => !gone.has(id)));
 
               const matched = await ensureMatchedWorkout(
                 supabase,
@@ -259,14 +259,15 @@ export async function POST(request: Request) {
     // Stream user id matches token route: athletes.id, else email.
     const openerStreamId = user.athleteId ?? (user.isStaff ? user.email : null);
     if (openerStreamId) memberSet.add(openerStreamId);
-    const members = [...memberSet];
 
     // Sync profile photos onto Stream users so message avatars resolve.
-    await upsertStreamUsersFromAthletes(
+    const gone = await upsertStreamUsersFromAthletes(
       stream,
       supabase,
       [runnerId, coachAthleteId, user.athleteId].filter(Boolean) as string[],
     );
+    // Staff opening a removed member's run: the chat works, without putting that member back in it.
+    const members = [...memberSet].filter((id) => !gone.has(id));
 
     const chId = channelId(activityId);
     const channel = stream.channel(CHANNEL_TYPE, chId, {

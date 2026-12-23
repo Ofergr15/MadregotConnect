@@ -24,7 +24,11 @@ export async function GET(request: Request) {
   if (!athleteId) return NextResponse.json({ error: 'No athlete profile' }, { status: 403 });
   const state = signLinkState(athleteId);
   if (!state) return NextResponse.json({ error: 'Link signing unavailable' }, { status: 503 });
-  if (!(await reserveLinkState(createServerClient(), state, athleteId, 'app'))) {
+  // An admin looking at the app as this member is not the member (lib/strava/link-state `own`).
+  const reserved = auth.user.viewingAsBy
+    ? await reserveLinkState(createServerClient(), state, athleteId, 'app', false)
+    : await reserveLinkState(createServerClient(), state, athleteId, 'app');
+  if (!reserved) {
     return NextResponse.json({ error: 'Link unavailable, try again' }, { status: 503 });
   }
   const p = new URLSearchParams({

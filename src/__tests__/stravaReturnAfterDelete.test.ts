@@ -172,6 +172,48 @@ describe('who is never matched', () => {
   });
 });
 
+describe('the Strava id sits on the member’s own removed duplicate', () => {
+  const SYNTH = `strava_${S}@strava.madregot.local`;
+  const own = async (id = NEW, mine = true) => { const st = signLinkState(id)!; await reserveLinkState(db.client as never, st, id, 'profile', mine); return callback(st); };
+  beforeEach(() => { Object.assign(row(), { email: SYNTH, name: 'Dana B', approved: true }); });
+
+  it('connecting from the row they use frees it; Strava sign-in then opens that row; the duplicate stays restorable', async () => {
+    joinNew();
+    expect(await callback('login')).toContain('account_inactive'); // a name is no proof
+    expect(await own()).toContain('strava=connected');
+    expect(holders()).toEqual([NEW]);
+    expect(row()).toMatchObject({ status: 'removed', email: SYNTH, name: 'Dana B', strava_auth: null });
+    expect(await callback('login')).toMatch(/^\/auth\/resolve/);
+    expect(sessions.at(-1)).toMatchObject({ athlete_id: NEW });
+    expect(merges).toEqual([]);
+    expect(row()).toMatchObject({ status: 'removed', email: SYNTH });
+  });
+
+  it('the native app connect counts as their own; it is one use', async () => {
+    joinNew();
+    const st = signLinkState(NEW)!; await reserveLinkState(db.client as never, st, NEW, 'app');
+    const { GET } = await import('@/app/api/strava/callback/route');
+    const r = await GET(new Request(`https://www.madregot.app/api/strava/callback?code=c&state=${encodeURIComponent(st)}`));
+    expect(r.headers.get('location')).toContain('result=connected');
+    expect(holders()).toEqual([NEW]);
+  });
+
+  it.each([
+    ['a coach (or an admin viewing as them) started the link', {}, {}, false],
+    ['the removed row has an address of its own', { email: 'other@example.test' }, {}, true],
+    ['its address names another Strava account', { email: 'strava_555@strava.madregot.local' }, {}, true],
+    ['it is not removed', { status: 'active' }, {}, true],
+    ['the new account waits for approval', {}, { approved: false }, true],
+    ['the new account is not active', {}, { status: 'invited' }, true],
+  ])('not freed: %s', async (_n, dup, mine, self) => {
+    Object.assign(row(), dup); joinNew(mine);
+    const before = JSON.stringify(row());
+    expect(await own(NEW, self)).toContain('save_failed');
+    expect(JSON.stringify(row())).toBe(before);
+    expect(row(NEW).strava_athlete_id).toBeNull();
+  });
+});
+
 it('the release fails: nobody is signed into the dead row, and the retry works', async () => {
   const from = db.client.from.bind(db.client); let broken = true;
   (db.client as any).from = (t: string) => {

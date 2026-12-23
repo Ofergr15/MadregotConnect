@@ -103,7 +103,7 @@ function fakeSupabase(targets: TargetRow[]) {
     from: (table: string) => {
       if (table === 'athletes') {
         const chain: Record<string, unknown> = {};
-        for (const m of ['select', 'eq', 'update']) chain[m] = () => chain;
+        for (const m of ['select', 'eq', 'or', 'update']) chain[m] = () => chain;
         chain.maybeSingle = async () => ({ data: { strava_auth: 'encrypted' }, error: null });
         return chain;
       }

@@ -2,6 +2,7 @@ import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { removeOwnLogins } from '@/lib/admin/logins';
+import { cutChat } from '@/lib/stream/removal';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -267,7 +268,7 @@ export async function DELETE(request: Request) {
     invalidateRoster();
     if (error) throw error;
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, chat: await cutChat(supabase, id) });
   } catch (error) {
     console.error('Failed to delete user:', error);
     if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });

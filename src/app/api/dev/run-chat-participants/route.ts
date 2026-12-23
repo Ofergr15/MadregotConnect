@@ -3,6 +3,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import {
   ensureAiUser,
+  createChatToken,
   getStreamServerClient,
   resolveCoachStreamUser,
   upsertStreamUsersFromAthletes,
@@ -69,7 +70,7 @@ export async function GET(request: Request) {
         runner: {
           apiKey,
           userId: runner.id,
-          token: stream.createToken(runner.id),
+          token: createChatToken(stream, runner.id),
           userName: runner.name || runner.email,
           roleLabel: roleLabel(runner.role || 'runner'),
           isStaff: ['coach', 'academy_coach', 'admin'].includes(runner.role || ''),
@@ -78,7 +79,7 @@ export async function GET(request: Request) {
         coach: {
           apiKey,
           userId: coach.streamId,
-          token: stream.createToken(coach.streamId),
+          token: createChatToken(stream, coach.streamId),
           userName: coach.name,
           roleLabel: 'מאמן',
           isStaff: true,

@@ -13,6 +13,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { isProtectedEmail } from '@/lib/constants';
 import { Skeleton, SkeletonCard, Sheet, ConfirmSheet, SegmentedControl, InsetSection, InsetRow, Card, Button, EmptyState, BigStat } from '@/components/ui';
 import { useTranslations } from 'next-intl';
+import { chatCutLine } from '@/lib/stream/chat-cut-line';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { PackMoveToast, PackSwitchSheet, usePackMove } from '@/components/packs/PackSwitch';
 import { teammateHref } from '@/lib/athletes/profile-link';
@@ -217,10 +218,10 @@ export default function AthletesPage() {
     try {
       const res = await fetch(`/api/athletes?id=${athleteId}`, { method: 'DELETE', headers: await bearerHeaders(false) });
       // A refusal used to look like nothing happening. With a `code` the server's text is for people.
-      if (!res.ok) {
-        const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-        setDeleteError(body.code && body.error ? body.error : t('deleteFailed'));
-      }
+      const body = (await res.json().catch(() => ({}))) as { error?: string; code?: string; chat?: string };
+      const chatLine = chatCutLine(body.chat, 'deleted');
+      if (!res.ok) setDeleteError(body.code && body.error ? body.error : t('deleteFailed'));
+      else if (chatLine) setDeleteError(tq(chatLine));
       mutateAthletes();
       setConfirmDelete(null);
       setActiveMenu(null);

@@ -60,6 +60,8 @@ const NONCE_KEY_PREFIX = 'stravalink:';
 // Beside each reservation, where its answer returns to. `stravalink:%` does not match it
 // (the colon comes earlier), so it is swept on its own.
 const RETURN_KEY_PREFIX = 'stravalinkret:';
+/** On the hint's value: the member themselves started the link. */
+const OWN = ':own';
 
 /** Where a link started: the member's own profile, the coach's athletes page, or the native app. */
 export type LinkReturn = 'profile' | 'athletes' | 'app';
@@ -75,9 +77,10 @@ function nonceOf(state: string): string | null {
 /**
  * Records the state's nonce for one later use, replacing any earlier reservation
  * for the same athlete (so a caller cannot pile up rows; the latest attempt wins).
+ * `own`: the member started it themselves, for their own row (not a coach, not an admin viewing as them).
  * False (fail closed) on any DB error.
  */
-export async function reserveLinkState(db: Db, state: string, athleteId: string, returnTo: LinkReturn = 'profile'): Promise<boolean> {
+export async function reserveLinkState(db: Db, state: string, athleteId: string, returnTo: LinkReturn = 'profile', own = returnTo === 'app'): Promise<boolean> {
   const nonce = nonceOf(state);
   if (!nonce) return false;
   try {
@@ -98,8 +101,8 @@ export async function reserveLinkState(db: Db, state: string, athleteId: string,
   // grants nothing, so it is kept beside the reservation rather than inside the signature.
   // Only the coach's page needs remembering: anything unknown returns to the profile,
   // which every role has and which shows the result.
-  if (returnTo !== 'profile') {
-    try { await db.from('app_settings').insert({ key: `${RETURN_KEY_PREFIX}${nonce}`, value: returnTo, updated_at: new Date().toISOString() }); } catch { /* the profile, then */ }
+  if (returnTo !== 'profile' || own) {
+    try { await db.from('app_settings').insert({ key: `${RETURN_KEY_PREFIX}${nonce}`, value: own ? `${returnTo}${OWN}` : returnTo, updated_at: new Date().toISOString() }); } catch { /* the profile, then */ }
   }
   return true;
 }
@@ -107,14 +110,22 @@ export async function reserveLinkState(db: Db, state: string, athleteId: string,
 
 /** Where this state's link should return to, read without clearing it. 'profile' when unknown. */
 export async function readLinkReturn(db: Db, state: string | null | undefined): Promise<LinkReturn> {
+  return (await readLinkHint(db, state)).returnTo;
+}
+
+/** The same, plus whether the member started it themselves. `own` is true only when it was written down. */
+export async function readLinkHint(db: Db, state: string | null | undefined): Promise<{ returnTo: LinkReturn; own: boolean }> {
+  const unknown = { returnTo: 'profile' as const, own: false };
   const nonce = state ? nonceOf(state) : null;
-  if (!nonce) return 'profile';
+  if (!nonce) return unknown;
   try {
     const { data } = await db.from('app_settings').select('value').eq('key', `${RETURN_KEY_PREFIX}${nonce}`);
-    const v = Array.isArray(data) ? data[0]?.value : null;
-    return v === 'athletes' || v === 'app' ? v : 'profile';
+    const raw = String((Array.isArray(data) ? data[0]?.value : null) ?? '');
+    const own = raw.endsWith(OWN);
+    const v = own ? raw.slice(0, -OWN.length) : raw;
+    return { returnTo: v === 'athletes' || v === 'app' ? v : 'profile', own };
   } catch {
-    return 'profile';
+    return unknown;
   }
 }
 

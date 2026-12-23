@@ -14,7 +14,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => {
       const q: Record<string, unknown> = {};
-      q.select = () => q; q.not = () => q; q.is = () => q;
+      q.select = () => q; q.not = () => q; q.is = () => q; q.or = () => q;
       q.returns = async () => { if (!h.instant) h.t += 100_000; return { data: [], error: null }; };
       return q;
     },
