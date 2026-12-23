@@ -14,7 +14,8 @@ export const dynamic = 'force-dynamic';
  * see), so a coach — staff for the store and the podium — still gets 403 here.
  *
  * Read-only. Every source degrades on its own: a missing table (academy 115, podium 172) drops that
- * stream to zero with a flag instead of failing the screen.
+ * stream to zero with a flag instead of failing the screen. A source whose read failed is named in
+ * `unread`; `expectedKnown` is false for a month that is over (lib/finance/summary).
  */
 export async function GET(request: Request) {
   try {
@@ -27,7 +28,7 @@ export async function GET(request: Request) {
     const asked = new URL(request.url).searchParams.get('month');
     const month = asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : monthKey(now);
     const db = createServerClient();
-    return NextResponse.json(buildFinance(await loadFinanceInput(db, month, now)));
+    return NextResponse.json(buildFinance(await loadFinanceInput(db, month, now)), { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
     console.error('GET /api/admin/finance failed:', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });

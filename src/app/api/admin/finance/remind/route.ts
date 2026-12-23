@@ -1,13 +1,22 @@
+import { createHash } from 'crypto';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { buildPaymentBoard, paymentReminderText, type PaymentRecord } from '@/lib/academy/payments';
-import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
+import { BILLING_COLUMNS, RosterReadError, loadRoster, toBilling } from '@/lib/academy/payments-server';
 import { REMINDABLE, monthKey } from '@/lib/finance/summary';
 import { notifyAthlete } from '@/lib/push';
 
 export const dynamic = 'force-dynamic';
+
+const NO_STORE = { headers: { 'Cache-Control': 'no-store' } };
+
+/** One id per person per month: the reminder's inbox row is saved under it before the push, so a second one can't be. */
+function reminderId(athleteId: string, month: string): string {
+  const h = createHash('sha256').update(`payment_reminder:${athleteId}:${month}`, 'utf8').digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
 
 /**
  * POST /api/admin/finance/remind { athleteId } — כספים › "תזכורת": one in-app notification to that
@@ -17,6 +26,8 @@ export const dynamic = 'force-dynamic';
  *
  * MANAGER ONLY. The athlete must be on this month's board and actually owe something — the server
  * decides that from the same rows, so a stale screen can't chase a month that was paid since.
+ *
+ * 200 { ok, state, delivered, subscriptions, reached }: `reached` false = it is in their in-app inbox, no device took it.
  */
 export async function POST(request: Request) {
   try {
@@ -37,7 +48,15 @@ export async function POST(request: Request) {
       if (!isMissingTable(billing.error)) console.error('remind: academy_billing read failed:', billing.error.message);
       return NextResponse.json({ error: isMissingTable(billing.error) ? 'payments not set up' : 'payments unavailable' }, { status: 503 });
     }
-    const roster = (await loadRoster(db)).filter((t) => t.athleteId === athleteId);
+    let trainees: Awaited<ReturnType<typeof loadRoster>>;
+    try {
+      trainees = await loadRoster(db);
+    } catch (err) {
+      if (!(err instanceof RosterReadError)) throw err;
+      console.error('remind:', err.message);
+      return NextResponse.json({ error: 'payments unavailable' }, { status: 503 });
+    }
+    const roster = trainees.filter((t) => t.athleteId === athleteId);
     if (!roster.length) return NextResponse.json({ error: 'not an academy trainee' }, { status: 404 });
 
     const now = new Date();
@@ -60,7 +79,8 @@ export async function POST(request: Request) {
     if (!row || !REMINDABLE.has(row.state)) return NextResponse.json({ error: 'nothing to remind', state: row?.state ?? null }, { status: 409 });
 
     // One reminder per athlete per calendar month. The in-app inbox row notifyAthlete writes
-    // (scheduled_notifications, kind payment_reminder) is the record — no new table needed.
+    // (scheduled_notifications, kind payment_reminder) is the record — no new table needed. This read answers the
+    // common case; two requests at once both pass it, and `onceId` below lets only one of them send.
     const prior = await db.from('scheduled_notifications').select('id, last_sent_at')
       .eq('kind', 'payment_reminder').eq('audience_type', 'athlete').eq('audience_id', athleteId)
       .gte('last_sent_at', `${period}T00:00:00Z`).limit(1);
@@ -77,8 +97,15 @@ export async function POST(request: Request) {
     const result = await notifyAthlete({
       athleteId, kind: 'payment_reminder', actorAthleteId: caller.athleteId ?? null,
       title: 'תזכורת תשלום · אקדמיה', body: text, url: '/dashboard/notifications', tag: `payment-reminder-${athleteId}-${month}`,
+      onceId: reminderId(athleteId, month),
     });
-    return NextResponse.json({ ok: true, state: row.state, delivered: result.delivered, subscriptions: result.subscriptions });
+    if (result.once === 'duplicate') return NextResponse.json({ error: 'already reminded this month', state: row.state, sentAt: null }, { status: 409 });
+    if (result.once === 'unavailable') return NextResponse.json({ error: 'reminders unavailable' }, { status: 503 });
+    if (result.once === 'failed') return NextResponse.json({ error: 'send failed', code: 'send_failed' }, { status: 502 });
+    return NextResponse.json({
+      ok: true, state: row.state, delivered: result.delivered, subscriptions: result.subscriptions,
+      reached: (result.delivered ?? 0) > 0,
+    }, NO_STORE);
   } catch (err) {
     console.error('POST /api/admin/finance/remind failed:', err);
     return NextResponse.json({ error: 'Internal error' }, { status: 500 });
