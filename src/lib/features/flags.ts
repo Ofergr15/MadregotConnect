@@ -25,7 +25,7 @@ export const FEATURES = {
   feedback_pain: { label: 'משוב ודיווח כאב', defaultEnabled: false },
   /** Staff write a race/one-off workout for ONE runner and it is sent to their Garmin (POST /api/staff/personal-workout,
    *  /dashboard/personal-workout); also turns the feed's red watch pill into a send button. Resolved for the CALLER. */
-  personal_race_workout: { label: 'אימון אישי לשעון (מרוץ)', defaultEnabled: false },
+  personal_race_workout: { label: 'אימון אישי לשעון (מרוץ)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** שיאים tab: weekly board, champions, squad comparison (design/records-prototype). */
   records_tab: { label: 'לשונית שיאים', defaultEnabled: false },
   /** TP §2 rank 8: GET /api/coach/week-km — per runner in the caller's staff scope, planned vs done km per plan week
@@ -117,7 +117,7 @@ export const FEATURES = {
   /** לוח המועדון: native club calendar (practices + events) with practice RSVP via POST /api/attendance. */
   calendar: { label: 'לוח המועדון', defaultEnabled: false },
   /** Training attendance for staff (native coach shell), from GET /api/attendance/real. */
-  native_mgmt_attendance: { label: 'נוכחות באימונים (אפליקציה)', defaultEnabled: false },
+  native_mgmt_attendance: { label: 'נוכחות באימונים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native academy coach tab (trainees, plans, hub) in the coach shell. */
   academy_coach: { label: 'לשונית מאמן אקדמיה (אפליקציה)', defaultEnabled: false },
   /** Native academy trainee home + coach chat send. */
@@ -132,9 +132,9 @@ export const FEATURES = {
   /** Staff numbers: מדרגות במספרים + נפח הצוות (club-numbers, coach/volume). */
   native_mgmt_numbers: { label: 'מדרגות במספרים (אפליקציה)', defaultEnabled: true },
   /** Native coach insights screen (staff). */
-  native_mgmt_coach_insights: { label: 'תובנות מאמן (אפליקציה)', defaultEnabled: false },
+  native_mgmt_coach_insights: { label: 'תובנות מאמן (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native plan history screen (staff). */
-  native_mgmt_plan_history: { label: 'היסטוריית תוכניות (אפליקציה)', defaultEnabled: false },
+  native_mgmt_plan_history: { label: 'היסטוריית תוכניות (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native new-record celebration sheet. */
   new_record_sheet: { label: 'מסך שיא חדש (אפליקציה)', defaultEnabled: false },
   /** Native wellness strip on home. */
@@ -183,7 +183,7 @@ export const FEATURES = {
   /** Native club updates: publish from the phone (club-updates routes, resolveVerifiedCaller). */
   native_club_updates: { label: 'עדכוני מועדון (אפליקציה)', defaultEnabled: false },
   /** Native day / quality session for coaches. */
-  native_mgmt_day_session: { label: 'אימון איכות ויום אימון (אפליקציה)', defaultEnabled: false },
+  native_mgmt_day_session: { label: 'אימון איכות ויום אימון (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   // ── Native management screens (coach shell, read-only), iOS native-mgmt-readonly.
   native_mgmt_registrations: { label: 'אישורי הרשמה (אפליקציה)', defaultEnabled: true },
   native_mgmt_groups: { label: 'קבוצות וחברים (אפליקציה)', defaultEnabled: false },
@@ -224,10 +224,10 @@ export const FEATURES = {
   native_mgmt_plan_builder: { label: 'בונה תוכניות (אפליקציה)', defaultEnabled: false },
   native_mgmt_review: { label: 'סקירה (אפליקציה)', defaultEnabled: false },
   native_mgmt_signup_tests: { label: 'מבחני הרשמה (אפליקציה)', defaultEnabled: false },
-  native_mgmt_team_volume: { label: 'נפח קבוצתי (אפליקציה)', defaultEnabled: false },
-  native_mgmt_training: { label: 'ניהול אימונים (אפליקציה)', defaultEnabled: false },
-  native_practice: { label: 'אימונים (אפליקציה)', defaultEnabled: false },
-  native_run_share: { label: 'שיתוף ריצה (אפליקציה)', defaultEnabled: false },
+  native_mgmt_team_volume: { label: 'נפח קבוצתי (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
+  native_mgmt_training: { label: 'ניהול אימונים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
+  native_practice: { label: 'אימונים (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
+  native_run_share: { label: 'שיתוף ריצה (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_store: { label: 'חנות (אפליקציה)', defaultEnabled: false },
   native_surveys: { label: 'סקרים (אפליקציה)', defaultEnabled: false },
   perf_get_memo: { label: 'זיכרון בקשות (אפליקציה)', defaultEnabled: false },
@@ -260,7 +260,7 @@ export const FEATURES = {
   /** A runner moves themselves to another pack from the app (onboarding/group-change). */
   native_self_group_change: { label: 'שינוי דבוקה עצמי (אפליקציה)', defaultEnabled: false },
   /** Club numbers month vs month (native club tab). */
-  club_stats_monthly: { label: 'המועדון חודש מול חודש (אפליקציה)', defaultEnabled: false },
+  club_stats_monthly: { label: 'המועדון חודש מול חודש (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Leads list in the native management menu. */
   native_mgmt_leads: { label: 'לידים (אפליקציה)', defaultEnabled: false },
   /** The redesigned manager home in the native coach shell. */
@@ -345,7 +345,7 @@ export const FEATURES = {
    *  Club scope only (lib/group-chat/notif-kind.ts). Off = the pushes, the prefs API and the inbox exactly as before. */
   group_chat_notif_kind: { label: 'צ׳אט קבוצה: ערוץ התראות נפרד', defaultEnabled: false },
   /** Native redesigned share sheet (swipeable card, "what's on the card" switches). */
-  native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
+  native_share_v2: { label: 'שיתוף ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native: staff pin / unpin a club post on the feed after publishing (PATCH /api/feed/items/[id]/pin, #429). */
   native_staff_pin: { label: 'הצמדת פוסט בפיד לצוות (אפליקציה)', defaultEnabled: false },
   /** Native: kudos toggle on a teammate's run row in the inbox (POST / DELETE /api/activities/[id]/kudos). */
@@ -374,7 +374,7 @@ export const FEATURES = {
    *  product decision, so it ships only when an admin turns it on. */
   /** Task 81: מדרגות במספרים counts its weekly figures Mon–Sun (the activity week, CLAUDE.md)
    *  instead of Sun–Sat. Club scope; off = unchanged. */
-  club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: false },
+  club_numbers_activity_week: { label: 'מדרגות במספרים: שבוע שני–ראשון', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
   /** Native ניהול › דבוקות ורצים (round 16): pack cards with plan completion, the "שקטים 3+ ימים" list, a runner
    *  row → the athlete page. Reads GET /api/coach/roster only (requireStaff). */
@@ -608,7 +608,7 @@ export const FEATURES = {
   native_staff_athlete: { label: 'דף הרץ לצוות (אפליקציה)', defaultEnabled: false },
   /** 05.12 (native, O10): נוכחות לפי יום — each runner's self check-in beside the coach's mark, unconfirmed first, confirm
    *  in one tap (PUT api/attendance/presence; self check-ins need server PR #355). Off = no day view. */
-  native_attendance_day: { label: 'נוכחות לפי יום (אפליקציה)', defaultEnabled: false },
+  native_attendance_day: { label: 'נוכחות לפי יום (אפליקציה)', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** 05.12 (native, O11): ניהול › התראות › הודעות וסקרים מתוזמנים — compose a message or poll, audience, send time, repeat
    *  days and a dry run (api/admin/scheduled-composer, server PR #349 on #347 + #267). Off = no composer. */
   native_scheduled_composer: { label: 'הודעות וסקרים מתוזמנים (אפליקציה)', defaultEnabled: false },
@@ -762,7 +762,7 @@ export const FEATURES = {
   /** Native (second computer, build 41): records card shows a partial list while the rest loads. */
   native_club_records_partial: { label: 'שיאים: מציג חלק בזמן טעינה', defaultEnabled: false },
   /** Native (build 41): week rings read from the athlete's own feed. */
-  native_week_rings_own_feed: { label: 'טבעות השבוע מהפיד שלי', defaultEnabled: false },
+  native_week_rings_own_feed: { label: 'טבעות השבוע מהפיד שלי', defaultEnabled: true }, // 23.12: on by default; an off row switches it off
   /** Native (with #459): quiet management home — fewer nudges for staff. */
   native_mgmt_quiet: { label: 'ניהול: מסך בית שקט', defaultEnabled: false },
   /** Native (build 41): join requests show applicants still in progress. */
@@ -968,8 +968,12 @@ export const FEATURE_KEYS = Object.keys(FEATURES) as FeatureKey[];
  * 22.12 role sweep takes that as a door (הרשמות in search and the inbox, for anybody). So for these keys the DEFAULT
  * counts only for the people the screen's own route answers. A row in `feature_enablements` is not touched by this:
  * on or off, it wins as always. The routes keep their own checks; this only decides who is told "on".
+ *
+ * 23.12 (finished work is on by default): the narrower audiences. `member` = anyone but a viewer or U21 account;
+ * `coach` = club coach or admin, not an academy-only coach; `admin_approver` = an admin who may also approve (the route
+ * asks for both); `academy_manager` = academy manager or admin.
  */
-export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin';
+export type DefaultAudience = 'staff' | 'academy' | 'approver' | 'admin' | 'member' | 'coach' | 'admin_approver' | 'academy_manager';
 export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   coach_compliance_grid: 'staff',
   coach_workouts_table: 'staff',
@@ -980,6 +984,17 @@ export const DEFAULT_AUDIENCE: Partial<Record<FeatureKey, DefaultAudience>> = {
   native_mgmt_registrations: 'approver',
   native_mgmt_onboarding_funnel: 'approver',
   native_mgmt_numbers: 'admin',
+  native_mgmt_training: 'coach',
+  native_mgmt_day_session: 'coach',
+  native_mgmt_attendance: 'coach',
+  native_attendance_day: 'coach',
+  native_mgmt_team_volume: 'coach',
+  native_mgmt_coach_insights: 'coach',
+  native_mgmt_plan_history: 'coach',
+  personal_race_workout: 'coach',
+  club_stats_monthly: 'admin',
+  club_numbers_activity_week: 'admin',
+  native_practice: 'coach',
   native_mgmt_control_room: 'admin',
 };
 
@@ -998,6 +1013,10 @@ export function defaultReaches(feature: FeatureKey, c: AudienceCaller): boolean 
   if (audience === 'staff') return c.isStaff;
   if (audience === 'approver') return !!c.canApprove;
   const holds = (role: string) => c.role === role || !!c.roles?.includes(role);
+  if (audience === 'member') return c.isStaff || !(holds('viewer') || holds('u21'));
+  if (audience === 'coach') return holds('coach') || holds('admin');
+  if (audience === 'admin_approver') return holds('admin') && !!c.canApprove;
+  if (audience === 'academy_manager') return holds('academy_manager') || holds('admin');
   if (audience === 'academy') return holds('academy_coach') || holds('academy_manager') || holds('admin');
   return holds('admin');
 }
