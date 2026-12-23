@@ -137,10 +137,13 @@ describe('two people, one Strava account', () => {
 describe('who is never matched', () => {
   const staffRemoved = { email: 'dana@example.test', name: 'Dana Back', strava_auth: 'enc' };
 
-  it.each([['with their token', staffRemoved], ['soft-removed, token gone', { ...staffRemoved, strava_auth: null }]])('removed by staff, not deleted (%s): exactly as today, in every flow', async (_n, over) => {
+  it.each([['with their token', staffRemoved], ['soft-removed, token gone', { ...staffRemoved, strava_auth: null }]])('removed by staff, not deleted (%s): no session, nothing written, in every flow', async (_n, over) => {
     Object.assign(row(), over);
-    expect(await callback('login')).toMatch(/^\/auth\/resolve/);
-    expect(sessions).toEqual([{ email: `strava_${S}@strava.madregot.local`, athlete_id: DEAD }]); // their own row, still removed
+    // Until 12-23 this minted a session on the removed row; now nobody removed gets one (removedSession.test.ts).
+    const before = JSON.stringify(row());
+    expect(await callback('login')).toBe('/?strava=error&reason=account_inactive');
+    expect(sessions).toEqual([]);
+    expect(JSON.stringify(row())).toBe(before);
     expect(row()).toMatchObject({ status: 'removed', strava_athlete_id: S, email: 'dana@example.test' });
     expect(db.tables.athletes).toHaveLength(1);
     expect(queued).toEqual([]);

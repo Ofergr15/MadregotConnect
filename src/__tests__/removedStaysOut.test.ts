@@ -162,11 +162,9 @@ describe('a removed member cannot bring themselves back', () => {
     expect(await untouched(() => strava(`join:${TOKEN}`))).toBe(`/join/${TOKEN}?strava=invalid`);
     expect(merges).toEqual([]);
   });
-  it('Strava sign-in: a session for the "not active" screen only, the row is not touched', async () => {
+  it('Strava sign-in: refused, the row is not touched', async () => {
     is({ strava_athlete_id: S });
-    const before = JSON.stringify(me());
-    expect(await strava('login')).toMatch(/^\/auth\/resolve/);
-    expect(JSON.stringify(me())).toBe(before);
+    expect(await untouched(() => strava('login'))).toBe('/?strava=error&reason=account_inactive');
     expect(merges).toEqual([]);
   });
   it('connecting Strava from an open session: no credential stored', async () => {
