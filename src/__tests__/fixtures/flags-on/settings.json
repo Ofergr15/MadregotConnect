@@ -1,0 +1,12 @@
+{
+  "profile_edit": "everyone",
+  "notif_prefs": "everyone",
+  "notif_settings_v2": "everyone",
+  "native_story_prefs": "everyone",
+  "native_settings_map_prefs": "everyone",
+  "native_shoes": "everyone",
+  "native_help": "everyone",
+  "native_reviewer_polish": "everyone",
+  "native_same_number": "everyone",
+  "native_foreground_refresh": "everyone"
+}
