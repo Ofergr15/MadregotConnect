@@ -769,6 +769,7 @@
     "approved_at": "009_onboarding_approval.sql",
     "approved_by": "009_onboarding_approval.sql",
     "availability": "186_coach_roster.sql",
+    "availability_reason": "458_member_lifecycle.sql",
     "availability_set_by": "186_coach_roster.sql",
     "availability_since": "186_coach_roster.sql",
     "avatar_url": "028_athlete_avatar.sql",
@@ -805,6 +806,7 @@
     "is_youth": "414_youth_closed_world.sql",
     "last_seen_at": "010_last_seen.sql",
     "leaderboard_opt_out": "195_records_privacy.sql",
+    "left_reason": "458_member_lifecycle.sql",
     "max_hr_bpm": "103_academy_workout_feedback.sql",
     "name": "schema.sql",
     "notification_prefs": "038_notification_prefs.sql",
@@ -1463,6 +1465,21 @@
     "claimed_at": "082_login_handoffs.sql",
     "created_at": "082_login_handoffs.sql",
     "expires_at": "082_login_handoffs.sql"
+   }
+  },
+  "member_lifecycle_events": {
+   "from": "458_member_lifecycle.sql",
+   "columns": {
+    "actor_email": "458_member_lifecycle.sql",
+    "at": "458_member_lifecycle.sql",
+    "athlete_id": "458_member_lifecycle.sql",
+    "by_athlete_id": "458_member_lifecycle.sql",
+    "effective_on": "458_member_lifecycle.sql",
+    "id": "458_member_lifecycle.sql",
+    "kind": "458_member_lifecycle.sql",
+    "meta": "458_member_lifecycle.sql",
+    "note": "458_member_lifecycle.sql",
+    "reason": "458_member_lifecycle.sql"
    }
   },
   "migration_080_discarded": {
