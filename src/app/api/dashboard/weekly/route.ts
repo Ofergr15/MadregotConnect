@@ -52,7 +52,7 @@ async function handleGET(request: Request) {
     // have awaited it before, so a throw still means 500 for them and nothing for anyone else.
     // The caller's lane rides the same round trip: `weekTarget` is cut to it (Q-208). Settled
     // here; a failed read leaves `weekTarget` null (the client keeps `weekTotalMax`), never a 500.
-    const [{ data: plansDescRaw }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
+    const [{ data: plansDescRaw, error: plansError }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
@@ -72,6 +72,9 @@ async function handleGET(request: Request) {
       daySessionWorkouts(currentWeekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
       me ? groupNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
     ]);
+    // A failed plan read is a 500, never `hasPlan: false`: the native Week screen saves a "no plan"
+    // answer as its offline copy, so a statement timeout used to read as "the coach hasn't sent a plan".
+    if (plansError) throw plansError;
     const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser) : plansDescRaw;
     const plans = plansDesc ? [...plansDesc].reverse() : plansDesc;
 
