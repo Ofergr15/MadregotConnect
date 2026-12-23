@@ -2,6 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { enablementRows, isFeatureEnabled } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { errCode, isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { israelToday } from '@/lib/utils';
 import type { JourneyPerson } from '@/lib/onboarding/journey';
 import { isOldJoin } from '@/lib/admin/old-join';
 import { LIFECYCLE_FEATURE, SLA_HOURS, slaFor, type CanReturn, type LeaveReasonCode, type LifecycleEventKind, type Sla } from './reasons';
@@ -83,8 +84,8 @@ export async function recordLifecycleEvent(db: Db, e: LifecycleEventInput): Prom
       by_athlete_id: e.byAthleteId ?? null,
       actor_email: e.actorEmail ?? null,
       meta: e.meta ?? {},
+      effective_on: e.effectiveOn ?? israelToday(), // the column's own default is the UTC date
     };
-    if (e.effectiveOn) row.effective_on = e.effectiveOn;
     if (e.canReturn) row.can_return = e.canReturn;
     if (e.returnAfter) row.return_after = e.returnAfter;
     const { data, error } = await db.from(EVENTS_TABLE).insert(row).select(e.canReturn || e.returnAfter ? EVENT_COLS_461 : EVENT_COLS).maybeSingle();
@@ -111,17 +112,32 @@ export async function leaveExtrasReady(db: Db): Promise<boolean> {
   return !(error && isSchemaMissing(error));
 }
 
+const sameInstant = (a: string | null, b: string | null) => (a && b ? new Date(a).getTime() === new Date(b).getTime() : a === b);
+
+/**
+ * Does this row describe the removal the athlete row holds now? A leave remembers the `removed_at` it wrote. Somebody
+ * who came back by a door with no history and was then removed for another reason has a different one, and the old leave
+ * says nothing about it. A row without the mark (458's backfill) counts unless the removal is later than the row.
+ */
+function aboutThisRemoval(e: LifecycleEventRow, removedAt: string | null): boolean {
+  const mark = e.meta?.removedAt;
+  if (mark === null || typeof mark === 'string') return sameInstant(mark, removedAt);
+  return !removedAt || new Date(removedAt).getTime() <= new Date(e.at).getTime();
+}
+
 /**
  * The leave a member who is out is in, from their history newest first: `details` is the row that holds the reason and
  * note as they stand (the leave, or its latest correction), `left` the leave itself. Null when the last thing that
- * happened is not a leave (taken out from the entry queue, or no history).
+ * happened is not a leave (taken out by an admin, or no history), or when the leave on record is not the removal that
+ * `removedAt` (athletes.removed_at) dates.
  */
-export function currentLeave(events: LifecycleEventRow[]): { details: LifecycleEventRow; left: LifecycleEventRow | null } | null {
+export function currentLeave(events: LifecycleEventRow[], removedAt: string | null): { details: LifecycleEventRow; left: LifecycleEventRow | null } | null {
   let details: LifecycleEventRow | null = null;
   for (const e of events) {
-    if (e.kind === 'left') return { details: details ?? e, left: e };
-    if (e.kind === 'reason_edited') details ??= e;
-    else if (e.kind !== 'paused' && e.kind !== 'injured') break;
+    if (e.kind === 'paused' || e.kind === 'injured') continue;
+    if ((e.kind !== 'left' && e.kind !== 'reason_edited') || !aboutThisRemoval(e, removedAt)) break;
+    details ??= e;
+    if (e.kind === 'left') return { details, left: e };
   }
   return details ? { details, left: null } : null;
 }
@@ -180,8 +196,10 @@ export function slaOf(p: JourneyPerson): Sla | null {
 }
 
 export interface FunnelOptions {
-  /** Why somebody LEFT is for an admin only here; an approver who is not one gets null. Why they are paused is as before. */
+  /** Why somebody LEFT: an admin only. */
   leaveReasons?: boolean;
+  /** Paused / injured / out, and why: staff only. An approver who is a runner (`is_approver`) gets `lifecycle: null`. */
+  staff?: boolean;
 }
 
 const isOld = (p: JourneyPerson) => awaitingDecision(p) && isOldJoin(p.startedAt);
@@ -215,7 +233,7 @@ export async function funnelLifecycleExtras(db: Db, people: JourneyPerson[], opt
       sla: slaOf(p),
       channel: r?.channel ?? null,
       decidedBy: decidedAt ? { name: (r?.decided_by_id && nameBy.get(r.decided_by_id)) || null, at: decidedAt } : null,
-      lifecycle: a && 'availability' in a
+      lifecycle: opts.staff && a && 'availability' in a
         ? {
           availability: a.availability ?? null,
           leftAt: a.removed_at ?? null,

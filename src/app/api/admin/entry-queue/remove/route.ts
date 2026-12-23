@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -82,6 +83,7 @@ export async function POST(request: Request) {
       .eq('id', athleteId);
     invalidateRoster();
     if (error) throw error;
+    if (restoring) await clearLeave(supabase, athleteId);
 
     // Their exemption from an open maintenance window goes with them. Leaving it
     // behind would mean a removed member is still on the list that lets people in,
@@ -110,7 +112,7 @@ export async function POST(request: Request) {
       kind: restoring ? 'restored' : 'removed',
       byAthleteId: caller.athleteId,
       actorEmail: caller.email,
-      meta: { via: 'entry-queue' },
+      meta: { via: 'entry-queue', fromStatus: athlete.status ?? null },
     });
 
     console.log(

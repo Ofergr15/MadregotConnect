@@ -4,6 +4,9 @@ Server side of mgmt-v5 leave-flow. Flag `member_lifecycle` (default off; off = 4
 Migrations: `458_member_lifecycle.sql`, then `461_member_leave_sources.sql`. **Both are files only, not run.**
 Tests: `src/__tests__/memberLeaveSources.test.ts`, `memberLifecycleRoute.test.ts`.
 
+**The flag does not cover two things.** `olderThan60Days` on `registrations` and `join-requests` appears as soon as this is deployed, also with the flag off. And once 461 is in,
+every new sign-up is stamped with where it came from, also with the flag off (nothing shows it until the flag is on).
+
 Staff only. The member is never asked for a reason and never sees one, nor the note or the source.
 
 ## Who may do what
@@ -48,10 +51,13 @@ Only `action` is required: `left` · `undo` · `edit_reason` · `returned` · `p
              "effectiveOn": "2026-12-11", "actorName": "דנה", "backfilled": false, "createdAt": "2026-12-23T08:10:00Z" } }
 ```
 - `left` without a reason stores `unknown` and counts as **missing**. Sending `"reason": "unknown"` is an answer and does not.
-- `undo`: within 7 days of the recording. The member is as before the leave, with no gap. `event.kind` is `undone`. Later use `returned`.
+- `undo`: within 7 days of the recording, and only while that leave is still why they are out: somebody who came back and was then removed by an admin is not undone (`nothing_to_undo`).
+  The member is as before the leave, with no gap. `event.kind` is `undone`. Later use `returned`.
 - `edit_reason`: for somebody who is out; send only what changes (`"note": null` clears it). `event.kind` is `reason_edited`. The earlier row stays in the history.
 - `undo` and `returned` from left also send `"needsWatchReconnect": true`: the leave disconnected Garmin, Strava and the push devices.
-- `event` null on a 200 = the change was made and its history row was not saved.
+- A `reason` sent with `undo` or `returned` is ignored.
+- `event` null on a 200 (`undo`, `returned`, a pause) = the change was made and its history row was not saved.
+  For `left` and `edit_reason` that is a 500 `history_not_saved`: send the same again and it completes, also when the member is already out.
 
 Errors, `{ "error": code, "code": code }`:
 
@@ -60,7 +66,8 @@ Errors, `{ "error": code, "code": code }`:
 | 400 | `bad_action` `bad_reason` `bad_note` `bad_effective_on` `bad_can_return` `bad_return_after` `nothing_to_change` |
 | 403 | `staff_required` `admin_required` `academy_only` `self` `protected` `view_as` |
 | 404 | `not_found` `feature_off` |
-| 409 | `already_left` `not_left` `is_left` `no_change` `already_active` `nothing_to_undo` `undo_expired` `deleted_account` |
+| 409 | `already_left` `not_left` `is_left` `no_change` `already_active` `nothing_to_undo` `undo_expired` `deleted_account` `changed` (somebody else changed this member meanwhile: read again) |
+| 500 | `history_not_saved` |
 | 503 | `migration_pending`: nothing was written |
 
 ## GET /api/admin/members/{id}/lifecycle
@@ -88,7 +95,8 @@ and so is every `note`. Draw the row locked. `undoUntil` null = no undo button.
 - `scope` `academy` = an academy manager's answer.
 - `reasonsHidden: "small_group"`: fewer than 4 people and the caller is not an admin. `reasons` is null: say "fewer than 4, not split". The rows still carry a reason,
   because that manager may read each one; do not count them into a chart.
-- A leaver is somebody who is out now. Not counted: a cancelled leave, a member who came back, a request removed from the entry queue, a deleted account, a test account.
+- A leaver is somebody who is out now. Not counted: a cancelled leave, a member who came back, a deleted account, a test account, and somebody taken out before they ever got in.
+- A member an admin removed (People, the entry queue) is in the list with `reason: null`, `reasonMissing: true`. `edit_reason` completes it.
 - `undated`: out, but nobody knows since when. They are in no range.
 
 ## GET /api/admin/member-sources?from=…&to=…
@@ -108,7 +116,7 @@ PATCH, admin only; replaces what was there: `{ "source": "friend", "note": "מה
 { "available": true, "canEdit": true,
   "acquisition": { "source": "friend", "via": "staff", "note": "מהעבודה", "referredBy": { "id": "2222…", "name": "נועה" }, "setBy": "דנה", "setAt": "2026-12-23T08:12:00Z" } }
 ```
-`acquisition: null` = not recorded. `via: "signup"` = stamped at the sign-up. Errors: 400 `bad_source` `bad_note` `bad_referrer`, 403, 404, 503 `migration_pending`.
+`acquisition: null` = not recorded. `via: "signup"` = stamped at the sign-up. Errors: 400 `bad_source` `bad_note` `bad_referrer`, 403, 404, 409 `deleted_account`, 503 `migration_pending`.
 After an approval, send the source here with the `athleteId` that the approval returned.
 
 **At sign-up** nothing new is asked. A new request is stamped with the answer to "how did you hear about us" when there is one (a club member → `friend`, Instagram / Facebook → `social`,
@@ -118,7 +126,7 @@ Academy form applicants are not stamped either.
 ## Old join requests
 
 `olderThan60Days: boolean` on each request of `GET /api/admin/registrations` and `GET /api/admin/join-requests`, and on each club person of
-`GET /api/admin/onboarding-funnel` (flag on). True only while the request waits. Needs no migration and closes nothing.
+`GET /api/admin/onboarding-funnel` (flag on). There `lifecycle` is null for an approver who is not staff, and its `reason` for a leave for one who is not an admin. True only while the request waits. Needs no migration and closes nothing.
 
 ## Before the migrations
 

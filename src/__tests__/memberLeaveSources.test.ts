@@ -6,6 +6,7 @@ import { LEAVE_REASON_CODES, LEAVE_REASON_LABELS_HE } from '@/lib/lifecycle/reas
 import { parseRange } from '@/lib/lifecycle/range';
 import { isOldJoin } from '@/lib/admin/old-join';
 import { eraseIdentityCopies } from '@/lib/account/leftovers';
+import { softRemove } from '@/lib/admin/purge-athlete';
 import { israelToday } from '@/lib/utils';
 
 /**
@@ -51,7 +52,7 @@ const dateAgo = (n: number) => israelToday(new Date(Date.now() - n * DAY));
 const M1 = '11111111-1111-4111-8111-111111111111'; const A1 = '22222222-2222-4222-8222-222222222222';
 
 const ATH = ['id', 'name', 'email', 'role', 'extra_roles', 'is_super_user', 'status', 'approved', 'availability', 'availability_reason', 'availability_set_by',
-  'availability_since', 'removed_at', 'created_at', 'approved_at', 'is_academy', 'academy_joined_on', 'group_id', 'garmin_auth', 'strava_auth', 'is_test_account', 'left_reason'];
+  'availability_since', 'removed_at', 'created_at', 'approved_at', 'is_academy', 'academy_joined_on', 'group_id', 'garmin_auth', 'strava_auth', 'is_test_account', 'first_seen_at', 'last_seen_at', 'strava_athlete_id', 'coach_id', 'left_reason'];
 const EV = ['id', 'athlete_id', 'kind', 'reason', 'note', 'effective_on', 'by_athlete_id', 'actor_email', 'meta', 'at', 'created_at'];
 /** Which migrations this database has: none, 458 only, or both. */
 type Level = 'none' | '458' | '461';
@@ -211,6 +212,138 @@ describe('recording a leave: what', () => {
   });
 });
 
+describe('a leave is only undone as itself', () => {
+  const put = async (id: string) => { // PUT /api/athletes with a status: no history row
+    Object.assign(row(id), { status: 'active' });
+    const { clearLeave } = await import('@/lib/lifecycle/clear-leave');
+    await clearLeave(db.client, id);
+  };
+
+  it('back by a door with no history, then removed on purpose: undo is refused and the old reason is not used', async () => {
+    for (const cleared of [true, false]) {
+      setup();
+      await send(M1, { action: 'left', reason: 'cost', note: 'ישן' });
+      if (cleared) await put(M1); else row(M1).status = 'active';
+      await new Promise((r) => setTimeout(r, 3));
+      await softRemove(db.client, M1); // People page, with no history row either
+      expect((await (await send(M1, { action: 'undo' })).json()).code).toBe('nothing_to_undo');
+      expect(row(M1).status).toBe('removed');
+      const b = await read(M1);
+      expect(b.undoUntil).toBeNull();
+      const [p] = (await (await getLeavers()).json()).people;
+      expect(p).toMatchObject({ id: M1, note: null, undoUntil: null });
+      expect(p).toMatchObject({ reason: null, reasonMissing: true });
+      await send(M1, { action: 'edit_reason', note: 'חדש' });
+      expect(events().at(-1)).toMatchObject({ kind: 'reason_edited', reason: 'unknown', note: 'חדש' });
+    }
+  });
+
+  it('coming back takes the date and the reason off the row, and never off somebody who is out', async () => {
+    await send(M1, { action: 'left', reason: 'cost' });
+    const { clearLeave } = await import('@/lib/lifecycle/clear-leave');
+    await clearLeave(db.client, M1);
+    expect(row(M1)).toMatchObject({ status: 'removed', left_reason: 'cost' });
+    await put(M1);
+    expect(row(M1)).toMatchObject({ removed_at: null, left_reason: null });
+    setup('none'); Object.assign(row(M1), { removed_at: daysAgo(3) });
+    await clearLeave(db.client, M1);
+    expect(row(M1).removed_at).toBeNull();
+  });
+
+  it.each(['src/app/api/athletes/route.ts', 'src/app/api/admin/entry-queue/remove/route.ts', 'src/app/api/admin/registrations/approve/route.ts',
+    'src/app/api/admin/approve/route.ts', 'src/lib/academy/admit-server.ts', 'src/app/api/strava/callback/route.ts', 'src/app/api/athletes/connect/route.ts',
+  ])('%s, a door that can turn a removed row back on, clears the leave', (file) => {
+    expect(readFileSync(file, 'utf8')).toMatch(/await clearLeave\(/);
+  });
+
+  it('entry queue restore clears it, for real', async () => {
+    await send(M1, { action: 'left', reason: 'cost' });
+    const { POST } = await import('@/app/api/admin/entry-queue/remove/route');
+    const r = await POST(new Request('http://x/', { method: 'POST', body: JSON.stringify({ athleteId: M1, action: 'restore' }) }));
+    expect(r.status).toBe(200);
+    expect(row(M1)).toMatchObject({ status: 'active', removed_at: null, left_reason: null });
+  });
+});
+
+describe('a write lands only on the row that was read', () => {
+  /** Change the row right before the athletes update runs. */
+  function meanwhile(change: () => void) {
+    const from = db.client.from.bind(db.client);
+    db.client.from = (t: string) => {
+      const q = from(t);
+      if (t === 'athletes') { const up = q.update.bind(q); q.update = (v: unknown) => { change(); return up(v); }; }
+      return q;
+    };
+  }
+
+  it.each(['undo', 'returned'])('%s after the member deleted their account in between: 409, still out', async (action) => {
+    await send(M1, { action: 'left', reason: 'time' });
+    meanwhile(() => { row(M1).email = `deleted+${M1}@invalid`; });
+    const r = await send(M1, { action });
+    expect([r.status, (await r.json()).code]).toEqual([409, 'changed']);
+    expect(row(M1).status).toBe('removed');
+    expect(events()).toHaveLength(1);
+  });
+
+  it('two admins at once: one leave, one history row', async () => {
+    const both = await Promise.all([send(M1, { action: 'left', reason: 'time' }), send(M1, { action: 'left', reason: 'cost' })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 409]);
+    expect(events()).toHaveLength(1);
+  });
+
+  it('a deleted account: no reason, note or source is written about it', async () => {
+    gone(M1.replace(/1/g, '5'), 2, 'time', { email: `deleted+${M1.replace(/1/g, '5')}@invalid` });
+    const id = M1.replace(/1/g, '5'); const n = events().length;
+    for (const r of [await send(id, { action: 'edit_reason', note: 'x' }), await patch(id, { source: 'web', note: 'x' })]) {
+      expect([r.status, (await r.json()).code]).toEqual([409, 'deleted_account']);
+    }
+    expect(events()).toHaveLength(n);
+    expect(db.tables.member_acquisition).toHaveLength(0);
+  });
+});
+
+describe('a leave whose history was not saved', () => {
+  /** The next `times` history inserts fail. */
+  function historyDown(times: number) {
+    const from = db.client.from.bind(db.client);
+    db.client.from = (t: string) => {
+      const q = from(t);
+      if (t !== 'member_lifecycle_events') return q;
+      const ins = q.insert.bind(q);
+      q.insert = (v: unknown) => (times-- > 0 ? { select: () => ({ maybeSingle: async () => ({ data: null, error: { code: '57014' } }) }) } : ins(v));
+      return q;
+    };
+  }
+
+  it('says so, and the same request again completes it: one row, undo works', async () => {
+    historyDown(1);
+    const ask = { action: 'left', reason: 'moved', note: 'לחיפה', effectiveOn: dateAgo(4) };
+    const r = await send(M1, ask);
+    expect([r.status, (await r.json()).code]).toEqual([500, 'history_not_saved']);
+    expect(row(M1)).toMatchObject({ status: 'removed', left_reason: 'moved', garmin_auth: null });
+    expect((await send(M1, ask)).status).toBe(200);
+    expect(events()).toHaveLength(1);
+    expect(events()[0]).toMatchObject({ kind: 'left', reason: 'moved', note: 'לחיפה', effective_on: dateAgo(4) });
+    expect((await (await send(M1, ask)).json()).code).toBe('already_left');
+    expect((await send(M1, { action: 'undo' })).status).toBe(200);
+  });
+
+  it('a retry without a date or a reason keeps the first ones', async () => {
+    historyDown(1);
+    await send(M1, { action: 'left', reason: 'moved', effectiveOn: dateAgo(4) });
+    await send(M1, { action: 'left' });
+    expect(events()[0]).toMatchObject({ reason: 'moved', effective_on: dateAgo(4) });
+    expect(israelToday(new Date(row(M1).removed_at))).toBe(dateAgo(4));
+  });
+
+  it('the leave is one write on the member row', async () => {
+    db.log.length = 0;
+    await send(M1, { action: 'left', reason: 'moved' });
+    expect(db.log.filter((l) => l.table === 'athletes' && l.op === 'update')).toHaveLength(1);
+    expect(db.tables.push_subscriptions).toHaveLength(0);
+  });
+});
+
 describe('why, and the free note: only admin and academy manager', () => {
   beforeEach(async () => {
     await send(A1, { action: 'injured', reason: 'injury', note: 'ברך' });
@@ -233,6 +366,14 @@ describe('why, and the free note: only admin and academy manager', () => {
     expect(b.events[0]).toMatchObject({ reason: 'unhappy', note: 'אישי' });
     expect(b.undoUntil).toBeTruthy();
     expect(JSON.stringify(await read(M1))).not.toMatch(/אישי|cost/);
+  });
+
+  it.each(['undo', 'returned'])('a reason sent with %s is not kept, so a coach never reads it', async (action) => {
+    await send(A1, { action, reason: 'unhappy' });
+    await send(A1, { action, reason: 'cost' });
+    expect(events().find((e) => e.kind === (action === 'undo' ? 'undone' : 'returned'))).toMatchObject({ reason: null });
+    as(COACH);
+    expect(JSON.stringify(await read(A1))).not.toMatch(/unhappy|cost/);
   });
 
   it('a coach who pauses somebody with a note gets no note back', async () => {
@@ -275,7 +416,7 @@ describe('GET /api/admin/leavers', () => {
 
   it('counts per reason in the range, newest first; who came back, never got in, was deleted or is a test account is out', async () => {
     gone('g1', 10, 'injury'); gone('g2', 20, 'injury'); gone('g3', 30, 'moved'); gone('old', 500, 'cost');
-    gone('queue', 5, null, {}, { kind: 'removed' }); gone('del', 5, 'time', { email: 'deleted+del@invalid' }); gone('t', 5, 'time', { is_test_account: true });
+    gone('queue', 5, null, {}, { kind: 'removed', meta: { fromStatus: 'invited' } }); gone('del', 5, 'time', { email: 'deleted+del@invalid' }); gone('t', 5, 'time', { is_test_account: true });
     gone('never', 5, 'time', { approved: false }); gone('nodate', 5, 'unknown', { removed_at: null }, { meta: { backfilled: true } });
     const b = await (await getLeavers()).json();
     expect(b.people.map((p: { id: string }) => p.id)).toEqual(['g1', 'g2', 'g3']);
@@ -283,6 +424,20 @@ describe('GET /api/admin/leavers', () => {
     expect(Object.fromEntries(b.reasons.counts.map((r: { reason: string; n: number }) => [r.reason, r.n]))).toMatchObject({ injury: 2, moved: 1, cost: 0 });
     const day = await (await getLeavers(`?from=${dateAgo(20)}&to=${dateAgo(20)}`)).json();
     expect(day.people.map((p: { id: string }) => p.id)).toEqual(['g2']);
+  });
+
+  it('a member an admin took out is listed with no reason; a request closed before they got in is not', async () => {
+    const { POST } = await import('@/app/api/admin/entry-queue/remove/route');
+    const people = await import('@/app/api/admin/people/delete/route');
+    const take = (h: typeof POST, body: object) => h(new Request('http://x/', { method: 'POST', body: JSON.stringify(body) }));
+    person('member'); person('member2'); person('invited', { status: 'invited' }); person('invited2', { status: 'invited' });
+    for (const athleteId of ['member', 'invited']) expect((await take(POST, { athleteId, action: 'remove' })).status).toBe(200);
+    for (const athleteId of ['member2', 'invited2']) expect((await take(people.POST, { athleteId, mode: 'soft' })).status).toBe(200);
+    const b = await (await getLeavers()).json();
+    expect(b.people.map((p: { id: string }) => p.id).sort()).toEqual(['member', 'member2']);
+    expect(b.reasons.missing).toBe(2);
+    expect(b.reasons.counts.every((r: { n: number }) => r.n === 0)).toBe(true);
+    expect(b.people[0]).toMatchObject({ reason: null, reasonMissing: true, note: null, recordedBy: 'מנהלת', undoUntil: null });
   });
 
   it('academy manager: academy members only, and under 4 people no split by reason; an admin always gets it', async () => {
@@ -406,6 +561,13 @@ describe('the migration file and the constants', () => {
     expect(code.match(/REFERENCES/g)).toHaveLength(1);
     expect(code).toMatch(/member_acquisition ENABLE ROW LEVEL SECURITY/);
     for (const c of LEAVE_REASON_CODES) expect(LEAVE_REASON_LABELS_HE[c]).toBeTruthy();
+  });
+
+  it.each(['458_member_lifecycle.sql', '461_member_leave_sources.sql'])('%s gives up on a lock instead of holding up the club', (f) => {
+    const body = readFileSync(`supabase/migrations/${f}`, 'utf8').replace(/--[^\n]*/g, '').trim();
+    expect(body).toMatch(/^BEGIN;\s+SET LOCAL lock_timeout = '5s';/);
+    expect(body).toMatch(/COMMIT;$/);
+    expect(body.match(/COMMIT;/g)).toHaveLength(1);
   });
 
   it('every reason and kind of 458 is still allowed', () => {

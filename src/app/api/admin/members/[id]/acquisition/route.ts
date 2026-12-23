@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { isAdminCaller } from '@/lib/auth/require-admin';
 import { internalErrorBody } from '@/lib/api-error';
 import { errCode, isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -19,7 +20,7 @@ export const dynamic = 'force-dynamic';
 // GET   → { available, acquisition: { source, via, note, referredBy, setBy, setAt } | null, canEdit }
 //         Admin, and the academy manager for an academy member. acquisition null = not recorded.
 // PATCH { source, note?(≤280), referredById? } → the same answer. ADMIN ONLY. Replaces what was recorded.
-//         referredById only with source 'friend'. 503 migration_pending before 461, nothing written.
+//         referredById only with source 'friend'. 409 deleted_account. 503 migration_pending before 461, nothing written.
 // Never sent to the member; the note never goes to a log.
 // ═════════════════════════════════════════════════════════════════════════════
 
@@ -28,10 +29,11 @@ type Ctx = { params: Promise<{ id: string }> };
 const err = (status: number, code: string, extra: Record<string, unknown> = {}) => NextResponse.json({ error: code, code, ...extra }, { status });
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-async function memberOf(db: Db, id: string): Promise<{ id: string; is_academy: boolean | null } | null> {
-  const { data, error } = await db.from('athletes').select('id, is_academy').eq('id', id).maybeSingle();
+type Member = { id: string; email: string | null; is_academy: boolean | null };
+async function memberOf(db: Db, id: string): Promise<Member | null> {
+  const { data, error } = await db.from('athletes').select('id, email, is_academy').eq('id', id).maybeSingle();
   if (error) throw error;
-  return data as { id: string; is_academy: boolean | null } | null;
+  return data as Member | null;
 }
 
 async function answer(db: Db, id: string, canEdit: boolean) {
@@ -85,7 +87,10 @@ export async function PATCH(request: Request, { params }: Ctx) {
   const note = typeof body.note === 'string' && body.note.trim() ? body.note.trim() : null;
 
   try {
-    if (!(await memberOf(db, id))) return err(404, 'not_found');
+    const member = await memberOf(db, id);
+    if (!member) return err(404, 'not_found');
+    // Nothing new is written about a person whose account is gone.
+    if (hasDeletedAddress(member)) return err(409, 'deleted_account');
     if (referredById && !(await memberOf(db, referredById))) return err(400, 'bad_referrer');
     const { error } = await db.from('member_acquisition').upsert({
       athlete_id: id, source: body.source, note, referred_by_id: referredById, set_by_id: caller.athleteId, set_at: new Date().toISOString(),

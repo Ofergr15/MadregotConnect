@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
@@ -357,6 +358,8 @@ export async function PUT(request: Request) {
     if (error) throw error;
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
+
+    if (status && status !== 'removed') await clearLeave(supabase, id);
 
     // The joined-on stamp, or the end of the 1:1 pair (see membership-server.ts).
     if (isAcademy !== undefined) await applyAcademyMembership(supabase, id, !!isAcademy);

@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { NextResponse } from 'next/server';
 import { callbackQueryShape } from '@/lib/auth/login-error';
 import { NATIVE_STRAVA_RETURN } from '@/lib/data-sources/native';
@@ -358,6 +359,7 @@ export async function GET(request: Request) {
         console.error(`[auth-debug:${debugId}] callback:invite_link_failed`, linkErr);
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=error`, origin));
       }
+      if (invited.approved !== false) await clearLeave(admin, invited.id);
 
       // Their REAL address, not the synthetic Strava one: resolve-role matches the
       // athlete row by email, and the whole point of this branch is that we know

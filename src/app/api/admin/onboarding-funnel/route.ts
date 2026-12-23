@@ -16,12 +16,12 @@ export const dynamic = 'force-dynamic';
 // answer — top level `slaHours: { warn, late }`, and on each journey.club.people[] row `sla` ('ok'|'warn'|'late'|null,
 // only while the request waits for a decision), `channel`, `decidedBy: { name, at } | null` and
 // `lifecycle: { availability, leftAt, reason } | null` (lib/lifecycle/server.ts; why somebody LEFT is null for an
-// approver who is not an admin) and `olderThan60Days`. Off = the answer as before.
+// approver who is not an admin, and the whole field for one who is not staff) and `olderThan60Days`. Off = the answer as before.
 export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isSuperUser && !auth.user.canApprove) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 });
   const db = createServerClient();
   const [answer, on] = await Promise.all([loadOnboardingJourney(db), lifecycleOn(db, auth.user.athleteId)]);
-  return NextResponse.json(on ? await withLifecycleExtras(db, answer, { leaveReasons: isAdminCaller(auth.user) }) : answer);
+  return NextResponse.json(on ? await withLifecycleExtras(db, answer, { leaveReasons: isAdminCaller(auth.user), staff: auth.user.isStaff || auth.user.isSuperUser }) : answer);
 }

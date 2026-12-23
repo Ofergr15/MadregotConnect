@@ -22,6 +22,11 @@
 -- sign-up is stored exactly as before.
 -- Number: 460 was the highest on every branch on 23.12; re-check at merge time.
 
+-- One transaction that gives up after 5 seconds: an ALTER waiting for its lock on athletes makes every read behind it
+-- wait too. If it fails with "canceling statement due to lock timeout", nothing was changed: paste it again.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 DO $$
 BEGIN
   IF to_regclass('public.member_lifecycle_events') IS NULL THEN
@@ -69,12 +74,17 @@ GRANT ALL ON TABLE member_acquisition TO service_role;
 COMMENT ON TABLE member_acquisition IS
   'How a member reached the club, as recorded by an admin. Staff only, never shown to members. No row = not recorded. See migration 461.';
 
+COMMIT;
+
 -- VERIFY:
 --   SELECT to_regclass('public.member_acquisition');
 --   SELECT column_name FROM information_schema.columns WHERE table_name = 'member_lifecycle_events' AND column_name IN ('can_return', 'return_after');
 --   SELECT column_name FROM information_schema.columns WHERE table_name = 'signup_requests' AND column_name = 'acquisition_source';
--- ROLLBACK (drops every recorded source and return date; the new reasons and kinds are first written back to 458's):
+-- ROLLBACK. LOST FOR GOOD: every recorded source and return date, and every reason and note that was completed or
+-- corrected after the leave (the reason_edited rows are deleted; the note goes back to the one typed at the leave).
+-- Export both tables first. The new reasons and kinds are written back to 458's:
 --   BEGIN;
+--   SET LOCAL lock_timeout = '5s';
 --   DROP TABLE IF EXISTS member_acquisition;
 --   ALTER TABLE signup_requests DROP COLUMN IF EXISTS acquisition_source;
 --   ALTER TABLE member_lifecycle_events DROP COLUMN IF EXISTS can_return, DROP COLUMN IF EXISTS return_after;

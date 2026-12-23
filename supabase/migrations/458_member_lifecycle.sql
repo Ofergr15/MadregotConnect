@@ -19,6 +19,11 @@
 -- or simply leave the new fields out (onboarding-funnel, people). Idempotent; safe to paste twice.
 -- Number: 457 is PR #1364; re-check the next free number at merge time.
 
+-- One transaction that gives up after 5 seconds: an ALTER waiting for its lock on athletes makes every read behind it
+-- wait too. If it fails with "canceling statement due to lock timeout", nothing was changed: paste it again.
+BEGIN;
+SET LOCAL lock_timeout = '5s';
+
 ALTER TABLE athletes ADD COLUMN IF NOT EXISTS left_reason TEXT;
 ALTER TABLE athletes ADD COLUMN IF NOT EXISTS availability_reason TEXT;
 
@@ -62,6 +67,8 @@ SELECT a.id, 'left', 'unknown',
   FROM athletes a
  WHERE a.status::text = 'removed'
    AND NOT EXISTS (SELECT 1 FROM member_lifecycle_events e WHERE e.athlete_id = a.id);
+
+COMMIT;
 
 -- VERIFY:
 --   SELECT column_name FROM information_schema.columns WHERE table_name = 'athletes' AND column_name IN ('left_reason', 'availability_reason');

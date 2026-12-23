@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
@@ -130,6 +131,8 @@ export async function POST(req: NextRequest) {
     if (!flipped || flipped.length === 0) {
       return NextResponse.json({ message: 'Already approved', approved: true, released, maintenance: maintenanceOn, sync: null });
     }
+
+    await clearLeave(supabase, athleteId);
 
     // Close every request that is this person — by athlete_id, or the form they
     // filled in by address — and, for someone who has not signed in yet, mail the

@@ -18,7 +18,8 @@ import { israelDateOf, tenureOf } from './tenure';
 //
 // Who counts, in both: somebody the club approved. Never an admin, a test account, or a deleted account (their name is
 // gone). A leaver is a member who is out NOW: a cancelled leave and somebody who came back are not in the list.
-// Somebody taken out from the entry queue never got in, so is not a leaver either.
+// Somebody an admin took out (People, the entry queue) is one, with no reason recorded. Somebody taken out before they
+// ever got in is a request that was closed, not a leaver.
 // ═════════════════════════════════════════════════════════════════════════════
 
 type Db = ReturnType<typeof createServerClient>;
@@ -26,9 +27,9 @@ type Db = ReturnType<typeof createServerClient>;
 interface MemberRow {
   id: string; name: string | null; email: string | null; role: string | null; status: string | null; approved: boolean | null;
   is_super_user: boolean | null; is_academy: boolean | null; group_id: string | null; created_at: string | null; approved_at: string | null;
-  academy_joined_on: string | null; removed_at?: string | null; left_reason?: LeaveReasonCode | null;
+  academy_joined_on: string | null; first_seen_at: string | null; last_seen_at: string | null; removed_at?: string | null; left_reason?: LeaveReasonCode | null;
 }
-const BASE = 'id, name, email, role, status, approved, is_super_user, is_academy, group_id, created_at, approved_at, academy_joined_on';
+const BASE = 'id, name, email, role, status, approved, is_super_user, is_academy, group_id, created_at, approved_at, academy_joined_on, first_seen_at, last_seen_at';
 
 
 async function loadMembers(db: Db, scope: LeaveScope, onlyOut: boolean): Promise<{ rows: MemberRow[]; reasonColumn: boolean }> {
@@ -97,6 +98,16 @@ export interface LeaversAnswer {
   people: Leaver[];
 }
 
+/**
+ * Taken out before they ever got in: approved, but still on the invitation and never seen in the app. Without a history
+ * row nothing says what they were; then only a removal that also has no date reads as a closed request.
+ */
+function neverGotIn(m: MemberRow, takenOut: LifecycleEventRow | null): boolean {
+  if (m.first_seen_at || m.last_seen_at) return false;
+  const from = takenOut?.meta?.fromStatus;
+  return typeof from === 'string' ? from === 'invited' : !m.removed_at;
+}
+
 const median = (xs: number[]): number | null => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -108,31 +119,34 @@ export async function loadLeavers(db: Db, scope: LeaveScope, range: DateRange, n
   const [{ rows, reasonColumn }, history, sources] = await Promise.all([loadMembers(db, scope, true), loadHistory(db), loadAcquisition(db)]);
   const reasonsAvailable = reasonColumn && history !== null;
 
-  const picked: Array<{ m: MemberRow; leftOn: string; leave: ReturnType<typeof currentLeave> }> = [];
+  const picked: Array<{ m: MemberRow; leftOn: string; leave: ReturnType<typeof currentLeave>; takenOut: LifecycleEventRow | null }> = [];
   let undated = 0;
   for (const m of rows) {
     const events = history?.get(m.id) ?? [];
-    const leave = currentLeave(events);
-    if (!leave && events.find((e) => e.kind !== 'paused' && e.kind !== 'injured')?.kind === 'removed') continue;
+    const leave = currentLeave(events, m.removed_at ?? null);
+    const last = events.find((e) => e.kind !== 'paused' && e.kind !== 'injured');
+    const takenOut = !leave && last?.kind === 'removed' ? last : null;
+    if (!leave && neverGotIn(m, takenOut)) continue;
     // 458's own backfill dates a leave with no removed_at by the last visit: that is not a leave date.
     const dated = leave && !(leave.details.meta?.backfilled && !m.removed_at) ? leave.details.effective_on : null;
-    const leftOn = dated ?? (m.removed_at ? israelDateOf(m.removed_at) : null);
+    const leftOn = dated ?? (m.removed_at ? israelDateOf(m.removed_at) : takenOut?.effective_on ?? null);
     if (!leftOn) { undated++; continue; }
-    if (inRange(leftOn, range)) picked.push({ m, leftOn, leave });
+    if (inRange(leftOn, range)) picked.push({ m, leftOn, leave, takenOut });
   }
   picked.sort((a, b) => (a.leftOn === b.leftOn ? a.m.id.localeCompare(b.m.id) : a.leftOn < b.leftOn ? 1 : -1));
 
-  const names = await namesById(db, picked.map((p) => p.leave?.details.by_athlete_id));
+  const names = await namesById(db, picked.map((p) => (p.leave?.details ?? p.takenOut)?.by_athlete_id));
   const groups = await groupNames(db, picked.map((p) => p.m.group_id));
-  const people = picked.map(({ m, leftOn, leave }): Leaver => {
+  const people = picked.map(({ m, leftOn, leave, takenOut }): Leaver => {
     const d = leave?.details ?? null;
-    const reason = m.left_reason ?? d?.reason ?? null;
-    const recordedAt = leave?.left?.at ?? d?.at ?? null;
+    // An admin took them out: nobody said why, whatever an older leave left on the row.
+    const reason = takenOut ? null : m.left_reason ?? d?.reason ?? null;
+    const recordedAt = leave?.left?.at ?? d?.at ?? takenOut?.at ?? null;
     // Undo needs 461, and so does `sources`.
     const until = sources && leave?.left && !leave.left.meta?.backfilled ? undoUntil(leave.left.at) : null;
     return {
       id: m.id, name: m.name, academy: !!m.is_academy, groupName: m.group_id ? groups.get(m.group_id) ?? null : null,
-      leftOn, recordedAt: d?.meta?.backfilled ? null : recordedAt, recordedBy: d?.by_athlete_id ? names.get(d.by_athlete_id) ?? null : null,
+      leftOn, recordedAt: d?.meta?.backfilled ? null : recordedAt, recordedBy: names.get((d ?? takenOut)?.by_athlete_id ?? '') ?? null,
       backdated: !!recordedAt && !d?.meta?.backfilled && israelDateOf(recordedAt) > leftOn,
       reason, reasonMissing: !reason || (reason === 'unknown' && (!d || !!d.meta?.backfilled || !!d.meta?.noReason)),
       note: d?.note ?? null, canReturn: d?.can_return ?? null, returnAfter: d?.return_after ?? null,

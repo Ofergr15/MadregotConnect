@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { withLifecycleExtras } from '@/lib/lifecycle/server';
@@ -40,7 +41,7 @@ describe('onboarding-funnel lifecycle extras', () => {
   it('adds the fields and leaves every existing one as it was', async () => {
     const people = [person('req:w', { at: 'approved', owner: 'staff', waitingHours: 30, stuck: true }), person('a', { source: 'strava-login' })];
     const before = answer(people);
-    const out = await withLifecycleExtras(dbWith(true).client, before);
+    const out = await withLifecycleExtras(dbWith(true).client, before, { staff: true });
     expect(out.slaHours).toEqual({ warn: 24, late: 72 });
     const [w, a] = out.journey.club.people;
     expect(w).toMatchObject({ ...people[0], sla: 'warn', channel: 'app_ios', decidedBy: null, lifecycle: null });
@@ -50,8 +51,21 @@ describe('onboarding-funnel lifecycle extras', () => {
     expect(out.summary).toEqual(before.summary);
   });
 
+  it('an approver who is not staff gets no pause, injury or leave at all; staff do not get why somebody left', async () => {
+    const db = dbWith(true);
+    const one = async (opts?: object) => (await withLifecycleExtras(db.client, answer([person('a')]), opts)).journey.club.people[0] as unknown as { lifecycle: unknown };
+    expect((await one()).lifecycle).toBeNull();
+    Object.assign(db.tables.athletes[0], { removed_at: '2026-12-20T10:00:00Z', left_reason: 'cost' });
+    expect((await one({ staff: true })).lifecycle).toMatchObject({ reason: null });
+    expect((await one({ staff: true, leaveReasons: true })).lifecycle).toMatchObject({ reason: 'cost' });
+  });
+
+  it('the route tells who is staff', () => {
+    expect(readFileSync('src/app/api/admin/onboarding-funnel/route.ts', 'utf8')).toContain('staff: auth.user.isStaff || auth.user.isSuperUser');
+  });
+
   it('before migrations 207 / 208 / 458: the fields are null, not a failure', async () => {
-    const out = await withLifecycleExtras(dbWith(false).client, answer([person('a', { at: 'approved', owner: 'staff', waitingHours: 100 })]));
+    const out = await withLifecycleExtras(dbWith(false).client, answer([person('a', { at: 'approved', owner: 'staff', waitingHours: 100 })]), { staff: true });
     expect(out.journey.club.people[0]).toMatchObject({ sla: 'late', channel: null, lifecycle: null, decidedBy: { name: null, at: '2026-12-02T09:00:00Z' } });
   });
 });
