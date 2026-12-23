@@ -13,6 +13,7 @@ import { academyApplicantCopy } from '@/lib/notifications/copy';
 import { likelyClubMember } from '@/lib/academy/link-server';
 import { mayRegister } from '@/lib/academy/registration';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
@@ -144,8 +145,8 @@ export async function POST(request: Request) {
     // The row this form is FOR: a personal link's card names it (2026-10-19 — a trainee who
     // corrected the pre-filled email used to get a second pending account), else the row with
     // this email (re-registration), else none and one is inserted.
-    const ATHLETE_COLS = 'id, approved, invite_token, onboarding_status, academy_intake';
-    type Existing = { id: string; approved?: boolean | null; invite_token?: string | null; onboarding_status?: string | null; academy_intake?: unknown };
+    const ATHLETE_COLS = 'id, status, approved, invite_token, onboarding_status, academy_intake';
+    type Existing = { id: string; status?: string | null; approved?: boolean | null; invite_token?: string | null; onboarding_status?: string | null; academy_intake?: unknown };
     let existing: Existing | null = null;
     // A card the academy's file opened (sheet-import): its form writes the profile columns too,
     // and its confirmation is the approval (acceptImported below).
@@ -173,6 +174,10 @@ export async function POST(request: Request) {
         .maybeSingle();
       existing = (data as Existing | null) ?? null;
     }
+
+    // Somebody staff removed applies again: the form reaches staff like any new application, and
+    // nothing here lets them in — not the import's auto-accept, not an accept from before.
+    let returning = existing?.status === 'removed';
 
     // Only a row that is ITSELF a pending academy application may be rewritten from here.
     // This endpoint is public and unauthenticated, and the row below sets approved:false,
@@ -206,11 +211,11 @@ export async function POST(request: Request) {
         // Accepted already (by staff, or by this form's own earlier confirmation): save only.
         // A form opened without its ?i= (from the move-in mail, say) is not `imported` here,
         // so this is checked for every card — that is the path the 11-18 duplicates took.
-        if (c?.accepted_at) { alreadyIn = true; if (imported) letIn = true; return; }
+        if (c?.accepted_at && !returning) { alreadyIn = true; if (imported) letIn = true; return; }
       }
       // Chosen by staff from the academy's file: confirming the details lets them in — the
       // install mail and the coach's heads-up go from the accept; no "waiting for approval".
-      if (imported && candidateId) {
+      if (imported && candidateId && !returning) {
         const r = await acceptImported(supabase, candidateId).catch((err: unknown) => {
           console.error('Academy register: import accept failed:', err);
           return { accepted: false };
@@ -237,7 +242,7 @@ export async function POST(request: Request) {
       });
     };
 
-    if (existing && existing.onboarding_status !== 'academy_pending') {
+    if (existing && (existing.onboarding_status !== 'academy_pending' || (existing.approved && returning))) {
       await afterSave(null, true);
       return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(alreadyIn ? { alreadyIn } : {}) });
     }
@@ -275,7 +280,14 @@ export async function POST(request: Request) {
     let error;
     let athleteId: string | null = existing?.id ?? null;
     if (existing) {
-      ({ error } = await supabase.from('athletes').update(row).eq('id', existing.id));
+      const write = supabase.from('athletes').update(row).eq('id', existing.id);
+      let written: unknown;
+      ({ data: written, error } = await (returning ? write : write.or(NOT_REMOVED)).select('id'));
+      if (!error && !returning && wroteNothing(written)) {
+        // Removed since the read: back to the waiting room, without the auto-accept.
+        returning = true;
+        ({ error } = await supabase.from('athletes').update(row).eq('id', existing.id));
+      }
     } else {
       let inserted;
       ({ data: inserted, error } = await supabase.from('athletes').insert(row).select('id').single());

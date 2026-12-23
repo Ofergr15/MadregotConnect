@@ -54,7 +54,7 @@ export async function POST(req: NextRequest) {
     }
 
     const saved = await storeGarminAuth(req, supabase, resolved.target, { email: email || 'garmin-login', tokens });
-    if (!saved.ok) return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
+    if (!saved.ok) return saved.denied ?? NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
     return NextResponse.json({ connected: true, watchResent: saved.watchResent });
   } catch (error: any) {
     // Status only — never the error object: axios errors carry the request

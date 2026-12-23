@@ -4,6 +4,7 @@ import { APP_URL } from '@/lib/constants';
 import { ONBOARDING_V2_FOR_ALL, joinLinkV2 } from '@/lib/install/flag';
 import { notifyRegistrationApproved } from '@/lib/email';
 import { groupDisplayName } from '@/lib/utils';
+import { reopenForInvite } from '@/lib/auth/account-inactive';
 
 // The join-link resend (the approval mail again, for a request that is ALREADY approved), moved out of
 // POST /api/admin/registrations/resend so POST /api/admin/joiners/remind sends the very same mail.
@@ -42,6 +43,9 @@ export async function resendJoinLink(
     if (stampError) throw stampError;
     await supabase.from('signup_requests').update({ invite_token: token }).eq('id', id);
   }
+
+  // Staff send the link again to somebody who was removed: it is an invitation, so it must work.
+  await reopenForInvite(supabase, reqRow.athlete_id ? { id: reqRow.athlete_id } : { email: reqRow.email });
 
   let groupName: string | null = null;
   if (reqRow.group_id) {

@@ -1,3 +1,4 @@
+import { reopenForInvite } from '@/lib/auth/account-inactive';
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyAcademyExistingForm, notifyAcademyMoveIn } from '@/lib/email';
 import { inviteUrl } from './intake';
@@ -79,7 +80,7 @@ export interface ResendResult { status: number; body: Record<string, unknown> }
 /**
  * "שליחה חוזרת": the SAME mail again (same template, same link — the card's invite_token for
  * the form, the athlete's invite_token for the install mail) to that one person. Creates no
- * account, mints no token, touches no other row. A send of the same mail for the same card
+ * account, mints no token. The install mail to somebody who was removed also reopens their row, so its link works. A send of the same mail for the same card
  * that went out in the last minute refuses (a double tap); one that went out earlier is
  * allowed, and logged.
  */
@@ -89,10 +90,10 @@ export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, car
   const card = c as { id: string; name: string | null; email: string | null; athlete_id: string | null; invite_token: string | null; accepted_at: string | null; archived_at: string | null } | null;
   if (!card || card.archived_at) return { status: 404, body: { error: 'not_found' } };
 
-  type AthleteRow = { id: string; email: string | null; name: string | null; invite_token: string | null };
+  type AthleteRow = { id: string; email: string | null; name: string | null; status?: string | null; invite_token: string | null };
   let athlete: AthleteRow | null = null;
   if (card.athlete_id) {
-    const { data: a } = await supabase.from('athletes').select('id, email, name, invite_token').eq('id', card.athlete_id).maybeSingle();
+    const { data: a } = await supabase.from('athletes').select('id, email, name, status, invite_token').eq('id', card.athlete_id).maybeSingle();
     athlete = (a as AthleteRow | null) ?? null;
   }
   const email = (card.email || athlete?.email || '').trim();
@@ -116,6 +117,7 @@ export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, car
   }
   if (lastOk) console.info(`academy resend: ${kind} mail for card ${card.id} already went out at ${lastOk.created_at}; resent by ${caller.athleteId}`);
 
+  if (kind !== 'form' && athlete!.status === 'removed') await reopenForInvite(supabase, { id: athlete!.id });
   const name = card.name || athlete?.name || null;
   const sent = await (kind === 'form'
     ? notifyAcademyExistingForm({ email, name, url: inviteUrl(card.invite_token!), candidateId: card.id, athleteId: card.athlete_id })

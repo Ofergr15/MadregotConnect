@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { pickAthleteRow, stravaIdFromAuthEmail } from '@/lib/auth/athlete-identity';
 import { isRemoved } from '@/lib/admin/entry-queue';
+import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 
 // Every athlete field any branch below needs, so the table is read once.
 const ATHLETE_COLUMNS =
@@ -83,6 +84,7 @@ export async function POST(req: NextRequest) {
           .update({ avatar_url: avatarUrl })
           .eq('email', lowerEmail)
           .is('avatar_url', null)
+          .or(NOT_REMOVED)
       : null;
 
     // A Strava login arrives as strava_<id>@strava.madregot.local — an address the
@@ -231,14 +233,16 @@ export async function POST(req: NextRequest) {
       // status, so removing somebody would have quietly undone itself the next time
       // they opened the app. Their membership stays 'inactive', which is what the
       // shell already renders AccessBlocked for.
-      if (isRemoved(anyAthlete)) {
+      let removed = isRemoved(anyAthlete);
+      if (!removed && anyAthlete.status !== 'active') {
+        const { data: flipped } = await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id).or(NOT_REMOVED).select('id');
+        removed = wroteNothing(flipped); // removed since the read
+      }
+      if (removed) {
         return NextResponse.json({
           removed: true,
           athlete: { id: anyAthlete.id, name: anyAthlete.name, email: anyAthlete.email, group_id: anyAthlete.group_id },
         });
-      }
-      if (anyAthlete.status !== 'active') {
-        await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id);
       }
       return NextResponse.json({
         role: anyAthlete.role || 'runner',

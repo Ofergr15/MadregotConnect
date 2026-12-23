@@ -30,6 +30,7 @@ import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
 import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 
@@ -277,6 +278,11 @@ export async function GET(request: Request) {
         console.error(`[auth-debug:${debugId}] callback:invite_not_found`);
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
       }
+      // Removed by staff: their old link is a dead link. Nothing merged, stored or signed in.
+      if (invited.status === 'removed') {
+        console.info(`[auth-debug:${debugId}] callback:invite_removed`, { athleteId: invited.id });
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
+      }
 
       // strava_athlete_id is UNIQUE (migration 053), so if this Strava account
       // already sits on a DIFFERENT row the update below fails on the constraint
@@ -326,7 +332,7 @@ export async function GET(request: Request) {
         invited.name,
         isPlaceholderRosterName(invited.name, invited.email),
       );
-      const { error: linkErr } = await admin
+      const { data: linked, error: linkErr } = await admin
         .from('athletes')
         .update({
           // Same rule as login mode: Strava owns the name, unless taking it would
@@ -351,7 +357,12 @@ export async function GET(request: Request) {
           ...(invited.approved !== false ? { status: 'active' } : {}),
           onboarding_status: 'strava_authed',
         })
-        .eq('id', invited.id);
+        .eq('id', invited.id)
+        .or(NOT_REMOVED)
+        .select('id');
+      if (!linkErr && wroteNothing(linked)) {
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
+      }
       if (linkErr) {
         console.error(`[auth-debug:${debugId}] callback:invite_link_failed`, linkErr);
         return NextResponse.redirect(new URL(`/join/${joinToken}?strava=error`, origin));
@@ -419,11 +430,14 @@ export async function GET(request: Request) {
           ...(linkTarget?.garmin_auth ? {} : { data_source: 'strava' }),
           ...(avatar ? { avatar_url: avatar } : {}),
         })
-        .eq('id', linkAthleteId);
-      let { error } = await link();
+        .eq('id', linkAthleteId)
+        .or(NOT_REMOVED)
+        .select('id');
+      let { data: linked, error } = await link();
       // The unique Strava id is on another row. Only when that is a deleted member's row is it freed, once.
-      if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ error } = await link());
-      if (error) {
+      if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ data: linked, error } = await link());
+      // No row written: they were removed, and a removed member's row keeps no credential.
+      if (error || wroteNothing(linked)) {
         console.error('Failed to save Strava auth:', error);
         if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
         return NextResponse.redirect(
@@ -547,7 +561,10 @@ export async function GET(request: Request) {
     // presented right now, which is the strongest evidence the app has. And
     // restricted to synthetic addresses by the SQL function itself, so this can
     // never delete a row keyed on a member's own email.
-    if (existing && !isSyntheticAuthEmail(existing.email)) {
+    // A removed member still gets a session, for the one screen that tells them so ("your access is
+    // not active"; the app signs out). Their row is not touched: no credential, no name, no merge.
+    const removed = existing?.status === 'removed';
+    if (existing && !removed && !isSyntheticAuthEmail(existing.email)) {
       for (const shell of duplicatesToFold(claiming, existing)) {
         const result = await mergeAthleteRows(admin, {
           duplicateId: shell.id,
@@ -572,7 +589,9 @@ export async function GET(request: Request) {
 
     let athleteId = existing?.id as string | undefined;
 
-    if (athleteId) {
+    if (athleteId && removed) {
+      console.info(`[auth-debug:${debugId}] callback:login_removed`, { athleteId });
+    } else if (athleteId) {
       // Adopt the existing row. Two fields are deliberately NOT written:
       //
       //   email — overwriting a member's own address with the synthetic one broke
@@ -616,7 +635,8 @@ export async function GET(request: Request) {
           ...(existing?.garmin_auth ? {} : { data_source: 'strava' }),
           ...(avatar ? { avatar_url: avatar } : {}),
         })
-        .eq('id', athleteId);
+        .eq('id', athleteId)
+        .or(NOT_REMOVED);
       if (updateErr) {
         // Never silent again: this is the failure that let a broken login look
         // like a successful one all the way through to the feed.

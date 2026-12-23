@@ -280,8 +280,9 @@ describe('POST /api/admin/registrations/resend', () => {
     const token = body.joinUrl.split('/join/')[1];
     expect(token).toMatch(/^[0-9a-f]{32}$/);
     const wrote = ops.filter(o => o.table === 'athletes' && o.calls.some(([m]) => m === 'update'));
-    expect(wrote).toHaveLength(1);
-    expect(wrote[0].calls.find(([m]) => m === 'update')![1][0]).toEqual({ invite_token: token });
+    // …then the guarded reopen of a removed row, so the link works for them too (removedStaysOut.test.ts).
+    expect(wrote.map(o => o.calls.find(([m]) => m === 'update')![1][0])).toEqual([{ invite_token: token }, { status: 'invited' }]);
+    expect(wrote[1].calls).toContainEqual(['eq', ['status', 'removed']]);
   });
 
   it('cannot be used to approve anything', async () => {

@@ -5,6 +5,7 @@ import { ONBOARDING_V2_FOR_ALL } from '@/lib/install/flag';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { groupDisplayName } from '@/lib/utils';
 import { recordOnbEvent } from '@/lib/onboarding/events';
+import { reopenForInvite } from '@/lib/auth/account-inactive';
 
 /**
  * One approval, whichever door it came through (2026-10-19).
@@ -70,6 +71,8 @@ export async function syncApprovedJoiner(input: {
     const ids = [...new Set(open.map((r) => r.id))];
     let token = athlete.invite_token;
     if (ids.length) {
+      // Staff answered an open request of somebody who was removed: they may come in again.
+      if (athlete.status === 'removed') await reopenForInvite(db, { id: athlete.id });
       // Someone who has not signed in needs a link to get in; one that exists is kept,
       // so a link already passed on by hand keeps working.
       if (!token && !athlete.first_seen_at && !athlete.strava_auth) {

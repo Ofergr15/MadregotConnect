@@ -103,6 +103,41 @@ export function accountInactiveResponse(): Response {
   return Response.json(ACCOUNT_INACTIVE_BODY, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
+/**
+ * The same fact on the routes a person walks through by themselves (join link, connect a watch,
+ * sign-up): 403, not the 401 above, which only the session gate asks for and which signs the app
+ * out. The app and the web already know this code (lib/auth/garmin-connect-gate).
+ */
+export const ACCOUNT_NOT_ACTIVE = 'account_not_active';
+
+export function accountNotActiveResponse(): Response {
+  return Response.json({ error: 'Account is not active', code: ACCOUNT_NOT_ACTIVE }, { status: 403, headers: { 'Cache-Control': 'private, no-store' } });
+}
+
+/**
+ * ONLY STAFF BRING A REMOVED MEMBER BACK. Removal keeps `approved` and `invite_token`, so every
+ * self-service write to an athletes row carries this filter in the UPDATE itself (`.or(NOT_REMOVED)`):
+ * an earlier read cannot see a removal that lands in between. `status` is nullable, and a bare
+ * `neq` would skip a legacy null row.
+ */
+export const NOT_REMOVED = 'status.is.null,status.neq.removed';
+
+/** A guarded UPDATE ... RETURNING that matched nothing: the row was removed since it was read. */
+export function wroteNothing(data: unknown): boolean {
+  return Array.isArray(data) && data.length === 0;
+}
+
+/**
+ * Staff let a removed person in again with a link (a request approved, the join link sent again):
+ * 'removed' becomes 'invited', so the link and the sign-in work. Call it from a staff action only.
+ * Never a deleted account's row (`deleted+<id>@invalid`): that person signs up anew.
+ */
+export async function reopenForInvite(db: Db, who: { id: string } | { email: string }): Promise<void> {
+  const q = db.from('athletes').update({ status: 'invited' }).eq('status', 'removed');
+  const { error } = await ('id' in who ? q.eq('id', who.id).neq('email', `deleted+${who.id}@invalid`) : q.eq('email', who.email));
+  if (error) throw error;
+}
+
 /** A read the verdict depends on failed: retryable, same shape as requireSession's 503. */
 export function verdictUnavailableResponse(): Response {
   return Response.json({ error: 'Could not verify session, try again', code: 'auth_unavailable' },
