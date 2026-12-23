@@ -58,6 +58,11 @@ async function handleGET(request: Request) {
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
         .eq('coach_id', COACH_ID)
         .or(planRowsFilter(me))
+        // Never a week after the displayed one (FX-2, 22.12): newest-first with only the LIMIT, 20 future
+        // weeks (a season imported ahead, drafts + pushed copies) filled the page and the displayed week
+        // fell off it, so this route said hasPlan:false while /api/plans/week?weekStart= had the plan.
+        // Nothing below reads a later week: the displayed week, the one before it, and history.
+        .lte('week_start_date', currentWeekStart)
         .order('week_start_date', { ascending: false })
         .limit(20),
       // A trainee who left the academy reads the club's week again (scope-server.ts).

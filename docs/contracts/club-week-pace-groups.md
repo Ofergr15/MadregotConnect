@@ -9,6 +9,9 @@ Tests: `src/__tests__/clubWeekPaceGroups.test.ts`.
 fastest goal first (`sortByPaceGroup`, ties in `created_at` order), the first three are
 `group1` / `group2` / `group3`. **No default** — no group or an unknown group is `null`.
 
+**The demo group doesn't count** (22.12) — a group only test accounts are in (App Review, `testOnlyGroupIds`)
+is left out before the check below. It is a 4th row in production, and counting it switched the rule off.
+
 **Safety refusal** — `clubPaceGroupsClear(groups)`: only when the club has EXACTLY 3 groups and
 every goal reads as a time (all different). Otherwise (2 groups, 4 groups, a goal like "TBD") the
 fastest-first order is a guess, so `clubPaceGroupOf` answers the old mapping (`paceGroupKeyFor`,
@@ -17,6 +20,24 @@ refuses (`status: 'not-applied'`, `reason: 'pace groups unclear'`, nothing liste
 lane. Every sender of the club week reads `clubPaceGroupOf`: the planner
 (`plan/new` `pushToAthletes`), the Saturday screen (`lib/week-setup/watch-batches.ts`) and
 `POST /api/garmin/push-workouts`.
+
+## Which workouts a pack gets
+
+`packCopies(parsed_workouts)` in `src/lib/plans/pack-copies.ts`, for every way a club week is stored.
+Tests: `src/__tests__/watchBatchesEveryShape.test.ts`.
+
+| stored | each pack gets |
+|---|---|
+| `{ group1, group2, group3 }` (web planner) | its own list |
+| `{ workouts }` (plan builder, PDF import) | the list split per pack by `splitIntoGroups` |
+| no list for the pack (pack 1 only) | the first list stored, which is what the runner's week shows |
+| an empty list for the pack | nothing: that pack's week was not written |
+
+`GET /api/week-setup/watches` and `POST /api/garmin/push-workouts` answer
+`409 { "error": "…", "code": "nothing_to_send" }` when no runner would get a workout. Nothing is sent
+or recorded. A runner whose batch is empty inside a send that has others comes back
+`status: "failed"`. The GET only prepares; it also leaves out academy-only trainees and people
+waiting for approval.
 
 ## `POST /api/garmin/push-workouts` (staff)
 
@@ -69,3 +90,15 @@ A row is deleted only after Garmin deleted the workout or answered 404; one call
 400 ms apart, 40 per run, the rest `deferred`. Dry run: no Garmin call, no row change, no audit.
 Audit: `app_settings` key `club_week_cleanup_audit` (newest 100: when, who, source
 admin/cron, counts). Every admin run is audited; a cron run only when it did something; a push never (dry run only).
+
+## Publishing from the plan builder (`/api/plan-builder/*`)
+
+The same rule, through the same `clubPaceGroupOf`: the club week's watches, push messages, `notified` /
+`pushed`, and the week's `audience` counts are of runners in pace groups 1–3 only. A club runner who is
+also a trainee is in their pack and gets it, without pace alarms; a day their coach made personal stays
+theirs. A trainee's own week is unchanged.
+
+A week written in the web planner opens in the builder with every pack's paces. If the packs' weeks are
+not one week at three paces, saving or publishing over it is
+`422 { "error": "<Hebrew>", "code": "packs_differ" }` and nothing changes. Unpublishing changes only the
+week's status. Tests: `src/__tests__/planBuilderClubAudience.test.ts`.

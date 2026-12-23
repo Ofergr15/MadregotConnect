@@ -101,12 +101,26 @@ export function mayWritePackBand(c: BandWriter, leaderIds: readonly string[]): b
 }
 
 /**
- * Trainee layer: that trainee's own coach, or staff above a single coach — the owner, an admin,
- * the academy manager, a club `coach`. An `academy_coach` who is not one of this trainee's coaches
- * may not (the requireTraineeAccess line: coaches run the trainees they were given). A pack leader
- * or a runner — the trainee themself included — may not.
+ * Trainee layer (ROLE-AUDIT S4 / role sweep M9, 22.12): the academy's manager line — the owner, an
+ * admin (primary or extra role), an `academy_manager` — or one of THIS trainee's paired coaches who
+ * holds the `academy_coach` role. Nobody else: not a club `coach` (staff, but the academy is not
+ * theirs — iOS reaches the trainee editor only from the academy screens, which a club coach does
+ * not see, and the admin overrides list), not an academy coach of another trainee, not a pack
+ * leader, not a runner, and not the trainee themself.
+ *
+ * Why the pairing alone is not enough: `mayCoach` / `requireTraineeAccess` accept any paired id,
+ * so a club coach who somehow sits in the pair rows would pass. The role check closes that too —
+ * the most restrictive line iOS draws (CoachToolsRoles.seesAcademy: admin, academy_manager,
+ * academy_coach). `traineeId` keeps a self-pair (bad data) from letting a trainee write their own.
  */
-export function mayWriteTraineeBand(c: BandWriter, traineeCoachIds: readonly string[]): boolean {
-  if (c.isSuperUser || hasRole(c, 'admin') || hasRole(c, 'academy_manager') || hasRole(c, 'coach')) return true;
-  return !!c.athleteId && traineeCoachIds.includes(c.athleteId);
+export function mayWriteTraineeBand(c: BandWriter, traineeCoachIds: readonly string[], traineeId?: string): boolean {
+  if (isTraineeBandManager(c)) return true;
+  if (!hasRole(c, 'academy_coach') || !c.athleteId) return false;
+  if (traineeId && c.athleteId === traineeId) return false;
+  return traineeCoachIds.includes(c.athleteId);
+}
+
+/** The callers who may write (and read) any trainee's band without a pairing lookup. */
+export function isTraineeBandManager(c: BandWriter): boolean {
+  return c.isSuperUser || hasRole(c, 'admin') || hasRole(c, 'academy_manager');
 }

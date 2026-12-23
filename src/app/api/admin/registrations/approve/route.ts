@@ -282,8 +282,15 @@ export async function POST(request: Request) {
     }
 
     // The request was closed by the claim above; the athlete it now belongs to goes on it.
+    // A row this approval took over (it existed already) is not this request's to sign in
+    // to from the status poll: the grant is marked used, so only sign-in by code gets in.
     if (athleteId) {
-      const { error: linkError } = await supabase.from('signup_requests').update({ athlete_id: athleteId }).eq('id', id);
+      const link = (patch: Record<string, unknown>) => supabase.from('signup_requests').update(patch).eq('id', id);
+      let { error: linkError } = await link({ athlete_id: athleteId, ...(existing ? { status_grant_used_at: nowIso } : {}) });
+      // Pre-189 there is no grant column (and no status secret, so no poll to mint on): link alone.
+      if (linkError && existing && (linkError.code === 'PGRST204' || linkError.code === '42703')) {
+        ({ error: linkError } = await link({ athlete_id: athleteId }));
+      }
       if (linkError) console.error('registration approve: athlete_id not linked:', linkError.message);
     }
 

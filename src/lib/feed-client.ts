@@ -19,6 +19,8 @@ export interface FeedComment {
   createdAt: string;
   author: { athleteId: string; name: string; avatarUrl: string | null };
   canDelete: boolean;
+  /** The author holds a staff role (server: lib/feed/comments.ts). Optional: older saved pages lack it. */
+  isCoach?: boolean;
 }
 
 async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {

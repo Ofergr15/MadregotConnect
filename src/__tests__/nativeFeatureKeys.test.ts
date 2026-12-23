@@ -27,6 +27,8 @@ import { FEATURES } from '@/lib/features/flags';
  *        lacked (r18 academy x5, T48/T53/T57–T63, n0312, official results, workout share, mgmt surveys, rsvp ink,
  *        settings design, run status tone, inbox runs today, week type match). valencia_v4 / _v4_extras skipped (Valencia is over).
  * 11.12 (T108): + native_flag_catalog (the staged-rollout screen fed by the /api/features/me catalog).
+ * 21.12 (rel-46): + native_offline_reconnect, native_race_day_staff, native_stories_admin, native_server_errors,
+ *        native_plan_execution_server, native_signups_pipeline, native_teammate_profile_v2, native_social_notifications.
  * 13.12: + native_academy_online (native r-academy-online, the online academy track).
  * 13.12: + ai_week_suggest (native r-ai-suggest, the coach week-suggestion screen).
  * 13.12: + youth_u21 (native C11 r-u21-app, the youth shell for a u21 caller; owner: stays off).
@@ -38,6 +40,11 @@ import { FEATURES } from '@/lib/features/flags';
  * 11.12 (T94b): + native_week_summary (weekly summary card, editor, share, club default, per-range push).
  * 19.12 (46 item 19): + week_km_unified, week_hero_v2, club_v2, dark_mode_v1, mgmt_money_admin_without_flag,
  *        native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
+ * 22.12: + 9 pending keys of native c2/n3-lifecycle (native_inapp_video, _chat_kit, _mgmt_v4_parity, _mgmt_lifecycle,
+ *        _academy_week_shift, _pace_alerts_pref, _after_workout, _coach_publish, _photo_admin).
+ * 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET api/academy/week-boards).
+ * 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
+ * 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -75,6 +82,7 @@ const NATIVE_KEYS = [
   "native_academy_next_workout",
   "native_academy_pack_capacity",
   "native_academy_undo_move",
+  "native_academy_weekly_report",
   "native_academy_workout_talk",
   "native_account_delete",
   "native_annual_story",
@@ -118,6 +126,7 @@ const NATIVE_KEYS = [
   "native_feed_pr_badge",
   "native_feed_run_chat",
   "native_feed_scope",
+  "native_feed_v5",
   "native_flag_catalog",
   "native_foreground_refresh",
   "native_inbox_app_badge",
@@ -182,6 +191,7 @@ const NATIVE_KEYS = [
   "native_notif_categories_v2",
   "native_official_results",
   "native_offline_launch",
+  "native_offline_reconnect",
   "native_onboarding_setup",
   "native_pack_chat",
   "native_pack_runs",
@@ -191,6 +201,7 @@ const NATIVE_KEYS = [
   "native_past_week_summary",
   "native_photos",
   "native_pinned_social",
+  "native_plan_execution_server",
   "native_plan_story",
   "native_podium_real_heights",
   "native_practice",
@@ -199,9 +210,11 @@ const NATIVE_KEYS = [
   "native_profile_pr_new_7d",
   "native_profile_record_ranks",
   "native_profile_setup_card",
+  "native_profile_v5_more",
   "native_profile_week_ring",
   "native_profile_year_card",
   "native_push_links",
+  "native_race_day_staff",
   "native_race_history",
   "native_race_hub",
   "native_release_approval",
@@ -227,17 +240,22 @@ const NATIVE_KEYS = [
   "native_scheduled_composer",
   "native_score_explain",
   "native_self_group_change",
+  "native_server_errors",
   "native_settings_design",
   "native_share_v2",
   "native_shoes",
+  "native_signups_pipeline",
+  "native_social_notifications",
   "native_staff_athlete",
   "native_staff_pin",
   "native_store",
   "native_store_orders",
+  "native_stories_admin",
   "native_story_prefs",
   "native_strava_signin",
   "native_surveys",
   "native_team_volume_profile",
+  "native_teammate_profile_v2",
   "native_teammate_week_plan",
   "native_update_gate",
   "native_waiting_close",
@@ -300,17 +318,36 @@ const NATIVE_KEYS = [
   "native_feed_scope_pack_default",
   "native_new_screen_states",
   "native_roi_set",
+  "native_inapp_video",
+  "native_chat_kit",
+  "native_mgmt_v4_parity",
+  "native_mgmt_lifecycle",
+  "native_academy_week_shift",
+  "native_pace_alerts_pref",
+  "native_after_workout",
+  "native_coach_publish",
+  "native_photo_admin",
+  "native_pack_requests",
+  "native_registrations_v2",
+  "native_week_boards_batch",
 ] as const;
 
+
+/** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off. */
+const DEFAULT_ON: readonly string[] = [
+  'native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2',
+  // T-13, only for the people their routes answer (DEFAULT_AUDIENCE, t13SwitchDefaults.test.ts).
+  'native_mgmt_v4_parity', 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
+];
 
 describe('native feature keys are all known to the server', () => {
   it('every native key is in FEATURES', () => {
     const missing = NATIVE_KEYS.filter((k) => !(k in FEATURES));
     expect(missing).toEqual([]);
   });
-  it('every native key is off by default', () => {
+  it('every native key is off by default, but the default-on staff screens', () => {
     const on = NATIVE_KEYS.filter((k) => (FEATURES as Record<string, { defaultEnabled: boolean }>)[k]?.defaultEnabled);
-    expect(on).toEqual([]);
+    expect([...on].sort()).toEqual([...DEFAULT_ON].sort());
   });
 });
 

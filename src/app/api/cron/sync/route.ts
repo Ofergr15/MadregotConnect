@@ -11,8 +11,8 @@ import { refreshStaleStravaAvatars } from '@/lib/strava/avatar-refresh';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelNow } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { withCronLock } from '@/lib/cron/lock';
-import { isAuthorizedCron } from '@/lib/cron/auth';
 
 // Give the sync enough time to walk every athlete (Pro plan allows up to 300s).
 export const maxDuration = 300;
@@ -136,9 +136,8 @@ async function pollStravaOnlyAthletes() {
 
 async function runSync(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  if (!isAuthorizedCron(request)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
 
   // Vercel crons fire on a fixed UTC schedule while Israel shifts between UTC+2
   // and UTC+3, so vercel.json deliberately spans an hour wider than intended on

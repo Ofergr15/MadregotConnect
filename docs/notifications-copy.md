@@ -25,7 +25,6 @@ and add a "Hebrew unchanged + English picked" case to the catalog test.
 | src/app/api/cron/tick/route.ts:961 | push_health (SELF_KIND) | title: ``⚠️ ${silent.length === 1 ? 'טלפון אחד לא מציג' : `${silent.length} טלפונים לא מציגים`} התראות`` |
 | src/app/api/cron/tick/route.ts:962 | push_health (SELF_KIND) | body: ``${silent.map((x) => `${names.get(x.athleteId)} (${x.unshown})`).join(', ')} — אפל מקבלת, הטלפון לא מראה. פתיחה אחת של האפליקציה בדרך כלל מתקנת.`` |
 | src/app/api/cron/tick/route.ts:976 | push_health (SELF_KIND) | title: `'⚠️ התראות לא מוצגות'` / body: ``0 מתוך ${t.accepted} הוצגו בחצי השעה האחרונה. נשלח גם מייל.`` |
-| src/lib/plan-builder/server.ts:274 | plan_lock_release | title: `'בקשה לסיים עריכה'` / body: ``בקשה מ־${myName} לערוך את תוכנית השבוע`` |
 | src/lib/plan-builder/diff.ts:72-76 (changeMessage) | plan_changed body | `עדכון לתוכנית השבוע:` + lines `יום {day} — {name}: נוסף/בוטל/עודכן…`. Since SC-5 the titles are bilingual and the body is still this Hebrew list |
 | src/lib/academy/payments.ts:419 (paymentReminderText) | payment_reminder body | `היי {name}, נראה שהוראת הקבע הפסיקה לעבוד…` (3 variants; one ends `תגיד לי ואשלח שוב`, which is masculine) |
 | src/app/api/cron/tick/route.ts:422-423 | weekly PDF nag (body parts) | `אימונים ✅/❌`, `תזונה ✅/❌` |
@@ -33,19 +32,11 @@ and add a "Hebrew unchanged + English picked" case to the catalog test.
 
 ## 2. Hebrew pieces inside pushes that are otherwise bilingual
 
-A bilingual builder still gets a Hebrew argument from the call site, so an English push ends up
-with a Hebrew word in it.
-
-| file:line | kind | Hebrew passed in |
-|---|---|---|
-| src/app/api/cron/tick/route.ts:491 | event_tomorrow | `timeLabel` = ` בשעה HH:MM`, built once and passed to both languages |
-| src/app/api/workout-feedback/route.ts:521,525 | feedback_alert | name fallback `מישהו מהמועדון`; `reason` = `דיווח על כאב` / `קושי גבוה מאוד` / `בקשת משוב` |
-| src/lib/feedback/pain-server.ts:83 | pain_report | name fallback `מישהו מהמועדון` |
-| src/lib/feedback/followups-server.ts:71 | pain_no_checkin | name fallback `מישהו מהמועדון` |
-| src/app/api/pain-reports/[id]/reply/route.ts:30 | pain_reply | coach fallback `המאמן` |
-| src/app/api/coach/message/route.ts:38, src/app/api/admin/not-run/message/route.ts:72 | coach_message | coach fallback `המאמן` |
-| src/app/api/athletes/follow/route.ts:74 | follow | fallback `מישהו` |
-| src/app/api/onboarding/group-change/route.ts:55 | group_change_request | fallback `רץ` (masculine) inside the he branch only, so fine for en |
+Done (Q-016): the name fallbacks (`fallback.clubMember` / `fallback.coach` / `fallback.someone`
+via `nameOr`), the feedback_alert reasons (`feedbackReason`), the event_tomorrow time label
+(`eventTimeLabel`), and plan_lock_release from section 1 (`planLockReleaseCopy`). The Hebrew is
+unchanged (notificationsCatalog.test.ts compares against the old expressions).
+group_change_request's `רץ` fallback sits in the he branch only, so it needs nothing.
 
 ## 3. Already bilingual, but written inline rather than in a catalog
 

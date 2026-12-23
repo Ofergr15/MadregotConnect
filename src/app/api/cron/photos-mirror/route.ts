@@ -2,6 +2,7 @@ import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { mirrorBatch, warmMirrorCache } from '@/lib/photos/mirror';
 import { fillVideoTimes } from '@/lib/photos/video-time';
 import { listVideoFolders, rebuildLibrary, signedVideoUrl } from '@/lib/photos/drive-browse';
@@ -12,7 +13,6 @@ import { revalidateTag } from 'next/cache';
 import { listFolderPhotos, listPhotoFolders } from '@/lib/photos/drive-browse';
 import { recordMirrorRun } from '@/lib/photos/status';
 import { internalErrorBody } from '@/lib/api-error';
-import { isAuthorizedCron } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -26,9 +26,8 @@ export const maxDuration = 300;
  */
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  if (!isAuthorizedCron(request)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
   const { data } = await createServerClient().from('app_settings').select('value').eq('key', 'photos_mirror').maybeSingle();
   if (data?.value !== 'on') return NextResponse.json({ enabled: false });
   try {

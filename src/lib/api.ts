@@ -2,12 +2,13 @@
 
 import { recordScreenKey } from '@/lib/screen-keys';
 import { useEffect, useState } from 'react';
-import useSWR, { SWRConfiguration } from 'swr';
+import useSWR, { preload, SWRConfiguration } from 'swr';
 import { bearerHeaders, invalidateBearerToken } from '@/lib/auth/bearer-headers';
 import { trySilentReauth } from '@/lib/auth/silent-reauth';
 import { getSupabase } from '@/lib/supabase/client';
 import { withTimeout } from '@/lib/with-timeout';
 import { reportClientFetchError } from '@/lib/sentry/report-client-fetch';
+import { identityFingerprint, samePerson } from '@/lib/swr-persist';
 
 // The app's OLD auth convention was an `x-user-email` header, read from the
 // coach/athlete email in localStorage. It was forgeable — just a string the
@@ -76,12 +77,48 @@ export function apiFetcher<T = unknown>(url: string): Promise<T> {
   return prefetchApi<T>(url);
 }
 
+/**
+ * SWR's `preload` for an app GET, safe to fire and forget (Sentry WEB-E / WEB-J, /feed).
+ *
+ * `preload` hands back the request's promise and nothing else holds a handler on it
+ * until a useSWR for the same key mounts. The callers dropped it, so every failed
+ * warm-up (a 500, a timeout, a dropped connection, no session yet) reached the page as
+ * an unhandled rejection and Sentry filed it, often with whatever odd value the
+ * rejection carried. The catch below is attached to a branch: the promise SWR keeps
+ * still rejects, so a screen that later reads the key sees the failure as before.
+ */
+export function preloadApi(url: string): void {
+  try {
+    const req = preload(url, apiFetcher) as Promise<unknown> | undefined;
+    if (req && typeof req.catch === 'function') req.catch(() => undefined);
+  } catch {
+    // A warm-up is never the reason a screen fails.
+  }
+}
+
+/**
+ * A rejection that isn't an Error (a string, a plain object, an Event) as a real Error
+ * that says which request it was, so a report reads "GET /api/x failed: ..." rather
+ * than a bare value. Errors pass through untouched (their name drives the timeout
+ * handling below).
+ */
+export function asRequestError(err: unknown, url: string): Error {
+  if (err instanceof Error) return err;
+  let what: string;
+  try { what = typeof err === 'string' ? err : JSON.stringify(err) ?? String(err); } catch { what = String(err); }
+  return new Error(`GET ${url.split('?')[0]} failed: ${what || 'no reason given'}`.slice(0, 300), { cause: err });
+}
+
 /** apiFetcher without the learning — for fetching ANOTHER screen's data ahead of time. */
 export function prefetchApi<T = unknown>(url: string): Promise<T> {
-  const running = inFlight.get(url);
+  // Shared only within one identity (2026-12-19): keyed by the URL alone, a request
+  // the previous person started just before an account switch was handed to the
+  // next person's identical GET, and its answer landed in their cache.
+  const key = `${identityFingerprint()}\n${url}`;
+  const running = inFlight.get(key);
   if (running) return running as Promise<T>;
-  const p = fetchJson<T>(url).finally(() => inFlight.delete(url));
-  inFlight.set(url, p);
+  const p = fetchJson<T>(url).finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
   return p;
 }
 
@@ -160,7 +197,7 @@ async function fetchJson<T>(url: string): Promise<T> {
   } catch (err) {
     const name = (err as { name?: string })?.name;
     if (name === 'TimeoutError' || name === 'AbortError') reportClientFetchError(url, 'timeout');
-    throw err;
+    throw asRequestError(err, url);
   }
 
   // Every non-2xx is reported, except a 401 that never carried a credential —
@@ -243,7 +280,21 @@ export function useApi<T = unknown>(key: string | null, config?: SWRConfiguratio
         },
       }
     : config;
-  const swr = useSWR<T>(key, apiFetcher, swrConfig);
+  // D-09: `keepPreviousData` keeps a mounted screen's last answer on screen while its
+  // key re-reads. When the person changes under a mounted screen (an account switch
+  // without a reload, "view as"), the provider's cache is emptied (lib/swr-persist), but
+  // SWR's own kept copy is the previous person's. So until an answer lands for the person
+  // signed in now, this hook keeps nothing: the screen shows its loading state, not them.
+  // Same person (or the same one with a key filled in): exactly as before.
+  const who = identityFingerprint();
+  const [readFor, setReadFor] = useState(who);
+  const keepsForWho = samePerson(readFor, who);
+  const swr = useSWR<T>(key, apiFetcher, keepsForWho ? swrConfig : { ...swrConfig, keepPreviousData: false });
+  useEffect(() => {
+    // An answer on screen while the hook keeps nothing came from the cache, which holds
+    // only the current person's: from here on it may be kept again.
+    if (swr.data !== undefined && !samePerson(readFor, who)) setReadFor(who);
+  }, [swr.data, readFor, who]);
   const hold = graceMs > 0 && holdFirstLoadError({
     hasData: swr.data !== undefined,
     hasError: !!swr.error,

@@ -28,12 +28,14 @@ export interface RunnerDeps {
   loadAnnual: (db: Db, athleteId: string, year: number, today: string, pool?: YearRowsPool | null) => Promise<BirthdayStory | null>;
   /** Every due story's runs in one read (Sentry WEB-6). Absent or failing: each story reads its own. */
   preload?: (db: Db, athleteIds: string[], from: string, to: string) => Promise<YearRowsPool>;
-  notify: (o: { athleteId: string; kind: string; copy: (l: 'he' | 'en') => { title: string; body: string }; url: string; tag: string }) => Promise<unknown>;
+  notify: (o: { athleteId: string; kind: string; copy: (l: 'he' | 'en') => { title: string; body: string }; url: string; tag: string; locale?: 'he' | 'en' }) => Promise<unknown>;
+  /** Every due person's notification language in one read (Sentry WEB-6). Absent: notify reads each its own. */
+  locales?: (athleteIds: string[]) => Promise<Map<string, 'he' | 'en'>>;
 }
 
 async function defaultDeps(): Promise<RunnerDeps> {
   const { loadStory, loadAnnualStory, preloadYearRows } = await import('@/lib/birthday-year/server');
-  const { notifyAthlete } = await import('@/lib/push');
+  const { notifyAthlete, localesForAthletes } = await import('@/lib/push');
   return {
     readSettings: (f) => readStorySettings(f),
     gateMany: (f, ids) => storyGateMany(f, ids),
@@ -41,6 +43,7 @@ async function defaultDeps(): Promise<RunnerDeps> {
     loadAnnual: loadAnnualStory,
     preload: preloadYearRows,
     notify: (o) => notifyAthlete(o as never),
+    locales: localesForAthletes,
   };
 }
 
@@ -84,6 +87,15 @@ async function runFor(
       });
     }
   }
+  // The languages, on the first push, for everyone due: one read, not one inside each notify.
+  // A person the read did not answer gets Hebrew, as notificationLocaleFor gives them.
+  let locales: Promise<Map<string, 'he' | 'en'> | null> | null = null;
+  const localeOf = async (id: string): Promise<{ locale?: 'he' | 'en' }> => {
+    if (!deps.locales) return {};
+    locales ??= deps.locales(due.map((c) => c.id)).catch(() => null);
+    const map = await locales;
+    return map ? { locale: map.get(id) ?? 'he' } : {};
+  };
   let sent = 0;
   for (const c of due) {
     const inst = map.get(`${c.id}:${c.period}`) ?? null;
@@ -107,6 +119,7 @@ async function runFor(
         copy: (locale) => pushText(copy(story, locale), withRuns.customText, locale),
         url,
         tag,
+        ...(await localeOf(c.id)),
       });
       sent++;
     } catch (err) {

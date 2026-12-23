@@ -192,7 +192,8 @@ describe('the Saturday noon send (the week story, 2026-10-19)', () => {
     const at = tick.indexOf('`report7:${reportTo}`');
     const block = tick.slice(at, at + 5000);
     expect(block).toMatch(/await subscriptionsForAthletes\(runnerIds\)/);
-    expect(block).toMatch(/await Promise\.all\(/);
+    // Concurrent, at most NOTIFY_FANOUT_CONCURRENCY (10) in flight: R10 (perfWeeklyReportPool.test.ts).
+    expect(block).toMatch(/await pool\(\s*runnerIds, NOTIFY_FANOUT_CONCURRENCY,/);
   });
 });
 

@@ -15,12 +15,12 @@ import ts from 'typescript';
  *    (`const { denied } = await staff(req)`) or read off it
  *    (`const c = await clubUpdatesCaller(req); if (c.denied) …`). That is how
  *    every domain wrapper over lib/auth/self-or-staff.ts hands back its refusal;
- *  - a read of `process.env.CRON_SECRET`, or a call to isAuthorizedCron (lib/cron/auth.ts),
- *    the cron bearer check.
+ *  - a read of `process.env.CRON_SECRET` (the cron bearer check), or a call to
+ *    `cronAuthDenied(request)` (lib/cron/auth.ts, the shared fail-closed check).
  */
 
 /** Callee names that resolve identity server-side. */
-export const GATE_CALL = /^(isAuthorizedCron|requireDevice\w*|requireAthlete\w*|requireSession|requireCallerForAthlete|requireMember|requireStaff|requirePackLeader|resolveVerifiedCaller|verifyRequest|loadPain\w*|\w*Gate|authError)$/;
+export const GATE_CALL = /^(requireDevice\w*|requireAthlete\w*|requireSession|requireCallerForAthlete|requireMember|requireStaff|requirePackLeader|resolveVerifiedCaller|verifyRequest|loadPain\w*|\w*Gate|authError|cronAuthDenied)$/;
 
 const ENV_GATES = new Set(['CRON_SECRET']);
 

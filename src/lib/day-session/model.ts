@@ -58,6 +58,18 @@ export function lateForClient(s: { date: string; startTime: string | null; late:
   return { ...s.late, date: s.date, originalStartsAt: m ? `${m[1]}:${m[2]}` : null, startsAt };
 }
 
+/**
+ * R22 G7 (feedback 198): the start time a card shows for a merged day session: the late-adjusted
+ * `startsAt` the week answer carries, else (an older answer) the same sum done here, else the
+ * session's own `startTime`. One rule for every card, so none shows 05:00 after a "starts 05:30" push.
+ */
+export function shownStartTime(mark: { date?: string; startTime: string | null; startsAt?: string | null; late?: LateNotice | null } | null | undefined): string | null {
+  if (!mark) return null;
+  if (mark.startsAt) return mark.startsAt;
+  if (mark.late) return lateForClient({ date: mark.date ?? '', startTime: mark.startTime, late: mark.late })?.startsAt ?? mark.startTime;
+  return mark.startTime;
+}
+
 /** POST /api/day-session/late's body → the notice to store, or the 400 message. */
 export function readLateInput(body: unknown): { date: string; minutes: number; note: string | null } | string {
   if (!body || typeof body !== 'object') return 'body required';

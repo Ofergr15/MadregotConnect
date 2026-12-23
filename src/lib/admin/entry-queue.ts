@@ -145,6 +145,9 @@ export interface EntryQueueMember {
 // time they opened the app. That path now treats this one value as terminal.
 // ═════════════════════════════════════════════════════════════════════════════
 
+/** Restore refused: the row belongs to a deleted account (POST entry-queue/remove, PUT /api/athletes). */
+export const DELETED_NO_RESTORE = 'החשבון הזה נמחק, ואי אפשר להחזיר אותו. כדי לחזור למועדון צריך הרשמה חדשה.';
+
 export const REMOVED_STATUS = 'removed';
 
 export function isRemoved(row: { status?: string | null }): boolean {

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { nextBirthday } from '@/lib/events/upcoming';
-import { isExcluded, readPrExclusions } from '@/lib/prs/exclusions-store';
+import { isExcluded, readPrExclusions, readPrExclusionsFor, type PrExclusions } from '@/lib/prs/exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { addDaysIso, computeYearStats, daysBetweenIso, momentOf, yearWindow, type YearActivityRow, type YearStats } from './stats';
 
@@ -104,7 +104,19 @@ function yearRow(r: Record<string, unknown>): YearActivityRow {
  * person (Sentry WEB-6: the tick's story runners loaded every due story's year on its own).
  * A story whose window lies inside [from, to] takes its rows from here (yearStats).
  */
-export interface YearRowsPool { from: string; to: string; byAthlete: Map<string, YearActivityRow[]> }
+export interface YearRowsPool {
+  from: string; to: string; byAthlete: Map<string, YearActivityRow[]>;
+  /**
+   * The same people's athletes rows (this club's only, as loadStory reads them) and their PR
+   * exclusions, read with the runs instead of once per story. Absent when that read failed:
+   * each story then reads its own, as before.
+   */
+  athletes?: Map<string, StoryAthleteRow>;
+  exclusions?: Map<string, PrExclusions>;
+}
+
+interface StoryAthleteRow { id: string; name: string | null; avatar_url: string | null; birth_date: string | null; gender?: string | null }
+const STORY_ATHLETE_COLS = 'id, name, avatar_url, birth_date, gender';
 
 const POOL_CHUNK = 50;
 
@@ -127,7 +139,30 @@ export async function preloadYearRows(supabase: Db, athleteIds: string[], from: 
       byAthlete.get(athlete_id)?.push(yearRow(rest));
     }
   }
-  return { from, to, byAthlete };
+  const pool: YearRowsPool = { from, to, byAthlete };
+  // The two other per-story reads, once for everyone (Sentry WEB-6). Each one failing only
+  // costs its own batching: the stories then read that part alone.
+  try {
+    const athletes = new Map<string, StoryAthleteRow>();
+    for (let i = 0; i < ids.length; i += POOL_CHUNK) {
+      const { data, error } = await supabase.from('athletes').select(STORY_ATHLETE_COLS)
+        .in('id', ids.slice(i, i + POOL_CHUNK)).eq('coach_id', COACH_ID);
+      if (error || !data) throw error ?? new Error('no athletes');
+      for (const a of data as StoryAthleteRow[]) athletes.set(a.id, a);
+    }
+    pool.athletes = athletes;
+  } catch { /* read alone */ }
+  try {
+    pool.exclusions = (await readPrExclusionsFor(supabase as never, ids)) ?? undefined;
+  } catch { /* read alone */ }
+  return pool;
+}
+
+/** One story's athletes row: from the pool when it covers this person, else its own read. */
+async function storyAthlete(supabase: Db, athleteId: string, cols: string, pool: YearRowsPool | null | undefined): Promise<StoryAthleteRow | null> {
+  if (pool?.athletes && pool.byAthlete.has(athleteId)) return pool.athletes.get(athleteId) ?? null;
+  const { data } = await supabase.from('athletes').select(cols).eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+  return (data as unknown as StoryAthleteRow | null) ?? null;
 }
 
 /** The pool's rows for one window, or null when the pool does not cover it (then read alone). */
@@ -176,7 +211,7 @@ function yearStats(supabase: Db, athleteId: string, window: { from: string; to: 
   const stats = (async () => {
     const [rows, excluded] = await Promise.all([
       fromPool(pool, athleteId, window) ?? loadRows(supabase, athleteId, window.from, window.to),
-      readPrExclusions(supabase as never, athleteId).catch(() => undefined),
+      pooledExclusions(pool, athleteId) ?? readPrExclusions(supabase as never, athleteId).catch(() => undefined),
     ]);
     const s = computeYearStats(rows, window);
     // A run the athlete took out of their records stays out of the year's bests too.
@@ -187,6 +222,10 @@ function yearStats(supabase: Db, athleteId: string, window: { from: string; to: 
   yearCache.set(k, { at: Date.now(), stats });
   stats.catch(() => yearCache.delete(k));
   return stats;
+}
+
+function pooledExclusions(pool: YearRowsPool | null | undefined, athleteId: string): PrExclusions | null {
+  return pool?.exclusions?.get(athleteId) ?? null;
 }
 
 /** The run of the year: the marathon, else the half, whose route is stored — one row's route. */
@@ -217,9 +256,7 @@ export interface BirthdayStory {
 }
 
 export async function loadStory(supabase: Db, athleteId: string, today: string, opts: { preview?: boolean; lookbackDays?: number; pool?: YearRowsPool | null } = {}): Promise<BirthdayStory | null> {
-  const { data: a } = await supabase.from('athletes').select('id, name, avatar_url, birth_date, gender')
-    .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
-  const athlete = a as { id: string; name: string | null; avatar_url: string | null; birth_date: string | null; gender?: string | null } | null;
+  const athlete = await storyAthlete(supabase, athleteId, 'id, name, avatar_url, birth_date, gender', opts.pool);
   if (!athlete?.birth_date) return null;
   const birthday = storyBirthday(athlete.birth_date, today, opts);
   if (!birthday) return null;
@@ -249,9 +286,7 @@ export async function loadStory(supabase: Db, athleteId: string, today: string, 
  * annual's own slides are phase 3.
  */
 export async function loadAnnualStory(supabase: Db, athleteId: string, year: number, today: string, pool?: YearRowsPool | null): Promise<BirthdayStory | null> {
-  const { data: a } = await supabase.from('athletes').select('id, name, avatar_url, gender')
-    .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
-  const athlete = a as { id: string; name: string | null; avatar_url: string | null; gender?: string | null } | null;
+  const athlete = await storyAthlete(supabase, athleteId, 'id, name, avatar_url, gender', pool);
   if (!athlete) return null;
   const period = `${year}-12-31`;
   const from = `${year}-01-01`;

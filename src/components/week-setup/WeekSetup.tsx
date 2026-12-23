@@ -73,9 +73,10 @@ export function WeekSetup() {
   const [msgOpen, setMsgOpen] = useState(false);
   useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 2600); return () => clearTimeout(id); }, [toast]);
 
-  const run = async (p: Promise<boolean>) => {
-    const ok = await p;
-    setToast({ ok, text: ok ? t('saved') : t('failed') });
+  const run = async (p: Promise<boolean | string>) => {
+    const out = await p;
+    const ok = !!out;
+    setToast({ ok, text: typeof out === 'string' ? `${t('saved')} · ${out}` : ok ? t('saved') : t('failed') });
     await mutate();
     return ok;
   };
@@ -428,7 +429,7 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
   );
 }
 
-function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string | null; d: WeekSnapshot; t: T; lang: Lang; admin: boolean; onClose: () => void; run: (p: Promise<boolean>) => Promise<boolean> }) {
+function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string | null; d: WeekSnapshot; t: T; lang: Lang; admin: boolean; onClose: () => void; run: (p: Promise<boolean | string>) => Promise<boolean> }) {
   const dayNames = useDayNames();
   const day = date ? d.days.find((x) => x.date === date) : null;
   const f = date ? d.folders[date] : undefined;
@@ -538,7 +539,7 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
 const audKey = (a: string) => (a === 'all' || a === 'noAnswer' || a === 'ranThisWeek' ? a : a === 'group' ? 'group' : 'all');
 
 function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
-  row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean>) => Promise<boolean>;
+  row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean | string>) => Promise<boolean>;
 }) {
   const dayNames = useDayNames();
   const isNew = row === 'new';
@@ -722,14 +723,14 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
     setBusy(true); setErr(null);
     try {
       const prep = await fetch(`/api/week-setup/watches?week=${d.weekStart}${only ? `&only=${only.join(',')}` : ''}`, { headers: await apiHeaders() });
-      if (!prep.ok) throw new Error(prep.status === 404 ? t('watchesNoPlan') : t('failed'));
+      if (!prep.ok) throw new Error(prep.status === 404 ? t('watchesNoPlan') : prep.status === 409 ? t('watchesNothing') : t('failed'));
       const { planId, batches } = await prep.json();
       const res = await fetch('/api/garmin/push-workouts', {
         method: 'POST', headers: await apiHeaders(true),
         body: JSON.stringify({ planId, weekStartDate: d.weekStart, batches, wholeWeek: true, notifyAthletes: true, ...(only ? { resend: true } : {}) }),
       }).catch(() => null);
       // A dropped connection is not a failure: the server finishes the send without us.
-      if (res && !res.ok) throw new Error(t('failed'));
+      if (res && !res.ok) throw new Error(t(res.status === 409 ? 'watchesNothing' : 'failed'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('failed'));
     } finally {

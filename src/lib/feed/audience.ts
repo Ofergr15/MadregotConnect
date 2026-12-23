@@ -66,15 +66,29 @@ export function audienceGroupOf(payload: unknown): string | null {
   return typeof v === 'string' && v ? v : null;
 }
 
-/** May this viewer see this row? Club-wide rows: yes. Pack rows: the pack, staff, the author. */
-export function visibleToViewer(
-  row: { payload?: unknown; author_athlete_id?: string | null },
-  viewer: AudienceViewer,
-): boolean {
+/** The row's own visibility column (migration 047): 'club' | 'group' | 'private'. */
+export interface AudienceRow {
+  payload?: unknown;
+  author_athlete_id?: string | null;
+  visibility?: unknown;
+}
+
+/**
+ * May this viewer see this row?
+ * - A run the author marked "רק אני" (`visibility = 'private'`, PATCH /api/feed/items/[id]): the
+ *   author, staff and the super user only (ROLE-AUDIT S2). Before this the column was written
+ *   and never read, so a private run still reached every member.
+ * - Pack rows: the pack, staff, the author.
+ * - Club-wide rows: everyone.
+ * A row read without the column (`visibility` undefined) keeps the old answer.
+ */
+export function visibleToViewer(row: AudienceRow, viewer: AudienceViewer): boolean {
+  const own = !!viewer.athleteId && !!row.author_athlete_id && row.author_athlete_id === viewer.athleteId;
+  if (row.visibility === 'private') return own || !!viewer.isStaff || !!viewer.isSuperUser;
   const pack = audienceGroupOf(row.payload);
   if (!pack) return true;
   if (viewer.isStaff || viewer.isSuperUser) return true;
-  if (viewer.athleteId && row.author_athlete_id && row.author_athlete_id === viewer.athleteId) return true;
+  if (own) return true;
   return !!viewer.groupId && viewer.groupId === pack;
 }
 
@@ -103,7 +117,7 @@ export function oncePerMessage<T extends { payload?: unknown; body?: unknown; oc
 }
 
 /** The rows of a page this viewer may see. */
-export function withoutOtherPacks<T extends { payload?: unknown; author_athlete_id?: string | null }>(
+export function withoutOtherPacks<T extends AudienceRow>(
   rows: T[],
   viewer: AudienceViewer,
 ): T[] {
@@ -117,10 +131,10 @@ export function withoutOtherPacks<T extends { payload?: unknown; author_athlete_
  */
 export async function itemHiddenByAudience(db: Db, itemId: string, viewer: AudienceViewer): Promise<boolean> {
   try {
-    const { data, error } = await db.from('feed_items').select('payload, author_athlete_id').eq('id', itemId).maybeSingle();
+    const { data, error } = await db.from('feed_items').select('payload, author_athlete_id, visibility').eq('id', itemId).maybeSingle();
     if (error) return true;
     if (!data) return false;
-    return !visibleToViewer(data as { payload?: unknown; author_athlete_id?: string | null }, viewer);
+    return !visibleToViewer(data as AudienceRow, viewer);
   } catch {
     return true;
   }

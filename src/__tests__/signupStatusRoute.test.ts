@@ -77,9 +77,9 @@ beforeEach(() => {
   tables = {
     signup_requests: [{
       id: ID, status: 'approved', created_at: '2026-11-21T07:41:00Z', status_secret_hash: hashStatusSecret(SECRET),
-      status_grant_used_at: null, notify_opt_in_at: null, athlete_id: 'a1', group_id: null, approved_by: null,
+      status_grant_used_at: null, notify_opt_in_at: null, athlete_id: 'a1', group_id: null, approved_by: null, approved_at: '2026-11-21T08:00:00Z',
     }],
-    athletes: [{ id: 'a1', email: 'runner@example.test', name: 'Noa Barak', group_id: null, status: 'invited', approved: true }],
+    athletes: [{ id: 'a1', email: 'runner@example.test', name: 'Noa Barak', group_id: null, status: 'invited', approved: true, created_at: '2026-11-21T08:00:01Z' }],
     groups: [],
   };
 });
@@ -169,5 +169,42 @@ describe('the session grant is minted once', () => {
     expect(request().status_grant_used_at).toBeNull();
     request().status = 'approved';
     expect((await (await ask({ id: ID, secret: SECRET })).json()).session).toEqual(MINTED.body);
+  });
+});
+
+describe('the session grant is only for the account this approval created', () => {
+  const athlete = () => tables.athletes[0];
+
+  it('an account the approval created gets it', async () => {
+    const body = JSON.parse((await seen(await ask({ id: ID, secret: SECRET }))).body);
+    expect(body.session).toBeDefined();
+    expect(mint).toHaveBeenCalledTimes(1);
+  });
+
+  it('an account that existed before the approval does not, and the grant is left unused', async () => {
+    athlete().created_at = '2026-10-01T10:00:00Z';
+    const body = JSON.parse((await seen(await ask({ id: ID, secret: SECRET }))).body);
+    expect(body.status).toBe('approved');
+    expect(body.session).toBeUndefined();
+    expect(mint).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a staff role', { role: 'coach' }],
+    ['a staff extra role', { role: 'runner', extra_roles: ['academy_manager'] }],
+  ])('an account with %s does not', async (_n, patch) => {
+    Object.assign(athlete(), patch);
+    const body = JSON.parse((await seen(await ask({ id: ID, secret: SECRET }))).body);
+    expect(body.session).toBeUndefined();
+    expect(mint).not.toHaveBeenCalled();
+  });
+
+  it('no approval time or no creation time: no session (sign in by code)', async () => {
+    request().approved_at = null;
+    expect(JSON.parse((await seen(await ask({ id: ID, secret: SECRET }))).body).session).toBeUndefined();
+    request().approved_at = '2026-11-21T08:00:00Z';
+    delete athlete().created_at;
+    expect(JSON.parse((await seen(await ask({ id: ID, secret: SECRET }))).body).session).toBeUndefined();
+    expect(mint).not.toHaveBeenCalled();
   });
 });

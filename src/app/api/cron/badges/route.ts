@@ -5,9 +5,9 @@ import { COACH_ID } from '@/lib/constants';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
 import { reconcileClubFollows } from '@/lib/follows/club-sync';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { inBatches } from '@/lib/badges/batches';
 import { deadlineFrom, readCursor, rotateAfter, saveCursor } from '@/lib/cron/budget';
-import { isAuthorizedCron } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
 // Was 60, and the serial roster pass hit it two days running (QA 24.11 Q24-4).
@@ -30,9 +30,8 @@ const BADGES_CURSOR_KEY = 'badges_sweep_cursor';
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const outOfTime = deadlineFrom();
-  if (!isAuthorizedCron(request)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
 
   const supabase = createServerClient();
   const { data: athletes, error } = await supabase

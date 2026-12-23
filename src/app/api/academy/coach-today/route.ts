@@ -22,6 +22,9 @@ import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildCoachBoard, type FeedbackRow } from '@/lib/academy/coach-today';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { monitoredTrainees } from '@/lib/academy/monitoring-server';
+import type { PainReportRow, TraineeReportRow } from '@/lib/academy/monitoring';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -46,7 +49,7 @@ export async function GET(request: Request) {
     // On the week's last day "tomorrow" is the next plan week.
     const nextWeek = addDaysToDateStr(today, 1) > addDaysToDateStr(thisWeek, 6) ? addDaysToDateStr(thisWeek, 7) : null;
 
-    const [current, previous, upcoming, feedback, people] = await Promise.all([
+    const [current, previous, upcoming, feedback, people, monitoring] = await Promise.all([
       // Execution only where the board prints a score: this week (today's ring).
       computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true }),
       computeAcademyWeekAdherence({ weekStart: lastWeek, onlyAthleteIds: ids }),
@@ -64,6 +67,7 @@ export async function GET(request: Request) {
         .select('id, avatar_url, phone')
         .in('id', ids)
         .then(({ data, error }) => (error ? [] : (data as Array<{ id: string; avatar_url: string | null; phone: string | null }>))),
+      loadMonitoring(supabase, caller, ids, today),
     ]);
     const contact = new Map(people.map((p) => [p.id, p]));
 
@@ -71,6 +75,7 @@ export async function GET(request: Request) {
       today,
       reports: [current.athletes, previous.athletes, ...(upcoming ? [upcoming.athletes] : [])],
       feedback,
+      ...(monitoring ? { monitoring } : {}),
     });
     const trainees = board.trainees.map((t) => ({
       ...t,
@@ -81,5 +86,45 @@ export async function GET(request: Request) {
   } catch (error) {
     console.error('coach-today error:', error);
     return NextResponse.json({ error: 'Failed to load the board' }, { status: 500 });
+  }
+}
+
+/**
+ * Flag academy_monitoring_v1 (on by default, resolved for the caller; off = null, no new reasons): the window's
+ * self-reports and pain reports, for the `rpeHigh` and `newPain` reasons (lib/academy/monitoring.ts).
+ * Only for the trainees inside the caller's pain scope (staffMaySeePain), which for academy
+ * trainees is the same coach / manager line `visibleTraineeIds` already drew. Read-only: no
+ * seen_at / read_at stamps, like the feedback above. A failed read costs the reasons, not the board.
+ */
+async function loadMonitoring(
+  supabase: ReturnType<typeof createServerClient>,
+  caller: Parameters<typeof monitoredTrainees>[1],
+  ids: string[],
+  today: string,
+): Promise<{ reports: Array<TraineeReportRow & { athlete_id: string }>; painReports: Array<PainReportRow & { athlete_id: string }> } | null> {
+  try {
+    if (!(await isFeatureEnabled('academy_monitoring_v1', caller.athleteId))) return null;
+    const scoped = await monitoredTrainees(supabase, caller, ids);
+    if (!scoped.length) return { reports: [], painReports: [] };
+    const since = addDaysToDateStr(today, -7);
+    const [reports, painReports] = await Promise.all([
+      supabase
+        .from('academy_trainee_reports')
+        .select('athlete_id, workout_date, rpe, pain, pain_area, pain_level')
+        .in('athlete_id', scoped)
+        .gte('workout_date', since)
+        .then(({ data, error }) => (error ? [] : (data as Array<TraineeReportRow & { athlete_id: string }>))),
+      supabase
+        .from('pain_reports')
+        .select('id, athlete_id, created_at, area, side, severity, effect, status, seen_at')
+        .in('athlete_id', scoped)
+        .eq('status', 'open')
+        .gte('created_at', `${since}T00:00:00Z`)
+        .then(({ data, error }) => (error ? [] : (data as Array<PainReportRow & { athlete_id: string }>))),
+    ]);
+    return { reports, painReports };
+  } catch (err) {
+    console.error('coach-today monitoring failed (no rpeHigh/newPain):', err);
+    return null;
   }
 }

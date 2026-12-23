@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Row = Record<string, unknown> & { id: string };
 const table: Row[] = [];
 const sends: unknown[] = [];
-const h = vi.hoisted(() => ({ throwOn: 0, calls: 0 }));
+const h = vi.hoisted(() => ({ throwOn: 0, calls: 0, duringSend: null as null | (() => Promise<void>) }));
 
 /** A tiny stateful scheduled_notifications: insert/select/update/delete with eq/in/not-in/lte. */
 function memDb() {
@@ -52,6 +52,8 @@ vi.mock('@/lib/notifications/unified-flag', () => ({ unifiedSendersOn: async () 
 vi.mock('@/lib/notifications/send', () => ({
   sendNotification: async (...args: unknown[]) => {
     h.calls++;
+    const during = h.duringSend; h.duringSend = null;
+    if (during) await during();
     if (h.calls === h.throwOn) throw new Error('push down');
     sends.push(args);
     return { sent: 1 };
@@ -69,7 +71,7 @@ const A2 = '00000000-0000-4000-8000-000000000002';
 const cron = () => new Request('http://localhost/api/cron/notifications');
 
 beforeEach(() => {
-  table.length = 0; sends.length = 0; h.calls = 0; h.throwOn = 0;
+  table.length = 0; sends.length = 0; h.calls = 0; h.throwOn = 0; h.duringSend = null;
   delete process.env.CRON_SECRET;
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -118,5 +120,19 @@ describe('publish › message: a failed send is never picked up by the cron', ()
     const res = await POST(post({ text: 'מחר', audience: { mode: 'all' }, push: true, scheduleAt: at }));
     expect(res.status).toBe(200);
     expect(table.map((r) => r.status)).toEqual(['scheduled']);
+  });
+
+  it('the every-minute cron running while a send-now is going out does not send it again', async () => {
+    let cronProcessed = -1;
+    h.duringSend = async () => {
+      const { GET } = await import('@/app/api/cron/notifications/route');
+      cronProcessed = (await (await GET(cron())).json()).processed;
+    };
+    const { POST } = await import('@/app/api/admin/publish/message/route');
+    const res = await POST(post({ text: 'שלום', audience: { mode: 'all' }, push: true }));
+    expect(res.status).toBe(200);
+    expect(cronProcessed).toBe(0);
+    expect(sends).toHaveLength(1);
+    expect(table.map((r) => r.status)).toEqual(['sent']);
   });
 });

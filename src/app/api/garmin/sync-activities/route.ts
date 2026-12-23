@@ -385,6 +385,9 @@ export async function runSyncRequest(request: Request) {
 
         // Declared out here so the per-athlete result below can report it.
         let upgradedFromStrava = 0;
+        // Rows this sync actually wrote: a run left out for a twin, or one an overlapping
+        // sync wrote first (the upsert skips it), is not new.
+        let insertedCount = 0;
 
         if (newActivities.length + upgrades.length > 0) {
           const rows: ActivityInsertRow[] = [];
@@ -496,7 +499,15 @@ export async function runSyncRequest(request: Request) {
 
           if (noYouthGps(athlete.id)) for (let i = 0; i < rows.length; i++) rows[i] = omitStoredGps(rows[i]);
           const upgradeRows = rows.slice(newActivities.length);
-          let payload: Record<string, unknown>[] = rows.slice(0, newActivities.length);
+          // Look again for a twin right before writing. The check above ran before the
+          // build loop, which makes several Garmin calls per run, and a Strava sync for
+          // this athlete (the app's sync button runs both at once; so does the webhook
+          // during the cron) can store the same run in that gap. Its snapshot predates
+          // this insert, so both copies landed and nothing ever merged them. A run that
+          // has a twin now is left out; the next sync upgrades that twin as usual.
+          const twinNow = await Promise.all(newActivities.map((a) =>
+            findCrossSourceDuplicate(supabase, athlete.id, a.startTimeLocal, a.distance, a.duration)));
+          let payload: Record<string, unknown>[] = rows.slice(0, newActivities.length).filter((_r, i) => !twinNow[i]);
           // An empty upsert is a wasted round trip at best, so a batch of nothing
           // but upgrades skips straight past it.
           let { data: insertedRows, error: insertError } = payload.length
@@ -528,7 +539,8 @@ export async function runSyncRequest(request: Request) {
             ({ data: insertedRows, error: insertError } = await upsertActivities(payload));
           }
           if (insertError) throw insertError;
-          totalSynced += newActivities.length;
+          insertedCount = (insertedRows || []).length;
+          totalSynced += insertedCount;
 
           // Write the watch's own record of the run onto each Strava twin. Same row,
           // same id, so the feed item and its kudos survive.
@@ -640,8 +652,10 @@ export async function runSyncRequest(request: Request) {
           // `newActivities` can now be empty — a batch of nothing but upgrades of
           // runs the club has already been told about, which is not news and not
           // a reason to ask anyone how their session went.
-          if (!suppressPush && newActivities.length > 0) {
-            const newest = newActivities.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
+          // Only runs this sync stored: one left out for a twin is the other sync's to announce.
+          const storedNew = newActivities.filter((a) => idByGarminActivityId.has(a.activityId));
+          if (!suppressPush && storedNew.length > 0) {
+            const newest = storedNew.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
             // Garmin's startTimeLocal is "2026-07-12 06:01:40" (a space, no T), so
             // split('T') returned the whole string and the prompt's day query never
             // matched: no Garmin member got "how was your workout?".
@@ -707,7 +721,7 @@ export async function runSyncRequest(request: Request) {
         results.push({
           athleteId: athlete.id,
           name: athlete.name,
-          synced: newActivities.length,
+          synced: insertedCount,
           ...(upgradedFromStrava ? { upgradedFromStrava } : {}),
           ...(strength?.inserted || strength?.upgraded ? { strength } : {}),
           // Reported, not silent: a run dropped here is a row the athlete would

@@ -6,6 +6,7 @@ import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { addDaysToDateStr, israelToday, memberPackName } from '@/lib/utils';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
+import { packWeekTotals } from '@/lib/club/pack-goal';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,7 +14,8 @@ export const dynamic = 'force-dynamic';
 //
 // GET -> {
 //   runners, km, top: [{ id, name, avatarUrl, km, activityId }]    the club TODAY
-//   pack: { name, rank, size, lastRank, gapToFirst, rows: [{ id, name, avatarUrl, km, me }] } | null
+//   pack: { name, rank, size, lastRank, gapToFirst, rows: [{ id, name, avatarUrl, km, me }],
+//           totalKm, lastWeekKm, goalKm, goalSource } | null
 // }                                                                 the caller's pack THIS PLAN WEEK
 //
 // Members only. Active members only, as the feed shows them. Activity times are the
@@ -93,6 +95,8 @@ export async function GET(request: Request) {
         size: now.length,
         lastRank: (lastWeek.get(me.id) ?? 0) > 0 ? before.indexOf(me.id) + 1 : null,
         gapToFirst: rank === 1 ? 0 : r1(firstKm - (thisWeek.get(me.id) ?? 0)),
+        // F-05 (12-feed-pack-goal): the pack's shared week goal — sums of the maps above (lib/club/pack-goal.ts).
+        ...packWeekTotals(thisWeek, lastWeek),
         rows: rowIds.map((id) => ({
           id, name: member.get(id)?.name || '', avatarUrl: member.get(id)?.avatar_url || null,
           km: r1(thisWeek.get(id) ?? 0), rank: now.indexOf(id) + 1, me: id === me.id,

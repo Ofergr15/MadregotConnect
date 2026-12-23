@@ -340,11 +340,14 @@ function AccountSection({ person: p, onDone }: { person: Person; onDone: () => v
   const [confirm, setConfirm] = useState<'pause' | 'remove' | null>(null);
   const [done, setDone] = useState<string | null>(null);
   const [removing, setRemoving] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
   const call = async (key: string, url: string, method: string, body: Record<string, string>) => {
-    setBusy(key);
+    setBusy(key); setRefused(null);
     try {
       const res = await fetch(url, { method, headers: await bearerHeaders(), body: JSON.stringify(body) });
-      if (res.ok) { setDone(key); onDone(); }
+      if (res.ok) { setDone(key); onDone(); return; }
+      const answer = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
+      if (answer.code && answer.error) setRefused(answer.error);
     } finally { setBusy(null); setConfirm(null); }
   };
   const paused = p.status === 'paused';
@@ -391,6 +394,7 @@ function AccountSection({ person: p, onDone }: { person: Person; onDone: () => v
           </button>
         )}
       </div>
+      {refused && <p role="alert" dir="auto" className="mt-2 px-1 text-[13px] font-semibold text-accent-red">{refused}</p>}
       <DeleteUserSheet person={p} open={removing} onOpenChange={setRemoving} onDone={(mode) => { setDone(mode); setRemoving(false); onDone(); }} />
     </div>
   );
@@ -415,7 +419,7 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
     try {
       const res = await fetch('/api/admin/people/delete', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ athleteId: p.id, mode, confirmName: typed }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setErr(body.error === 'protected' ? 'אי אפשר למחוק אדמין או חשבון מוגן' : body.error === 'yourself' ? 'אי אפשר למחוק את עצמך' : body.error === 'confirm name' ? 'השם לא תואם' : 'המחיקה נכשלה'); return; }
+      if (!res.ok) { setErr(body.code === 'blocked' && body.error ? body.error : body.error === 'protected' ? 'אי אפשר למחוק אדמין או חשבון מוגן' : body.error === 'yourself' ? 'אי אפשר למחוק את עצמך' : body.error === 'confirm name' ? 'השם לא תואם' : 'המחיקה נכשלה'); return; }
       onDone(mode);
     } catch { setErr('המחיקה נכשלה'); } finally { setBusy(false); }
   };

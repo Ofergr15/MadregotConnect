@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { APP_VERSION } from '@/lib/version';
+import { OLD_REF, OLD_HOST } from '@/lib/move/old-project';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // THE TOKYO → FRANKFURT MOVE (2026-10), as the app itself sees it.
@@ -17,8 +18,7 @@ import { APP_VERSION } from '@/lib/version';
 //   move_snapshot  counts taken on FROZEN Tokyo: what Frankfurt must match
 // ═════════════════════════════════════════════════════════════════════════════
 
-export const OLD_REF = 'njzldypndkicpsmdtyll';
-export const OLD_HOST = `${OLD_REF}.supabase.co`;
+export { OLD_REF, OLD_HOST };
 export const OLD_STORAGE_KEY = `sb-${OLD_REF}-auth-token`;
 
 export type MovePhase = 'idle' | 'start_requested' | 'frozen' | 'copying' | 'switched' | 'open' | 'rollback_requested';

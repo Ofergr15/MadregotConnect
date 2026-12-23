@@ -33,3 +33,14 @@ export type OpenDecision = 'forward' | 'handoff';
 export function openDecision(env: { standalone: boolean; iosSafari: boolean }): OpenDecision {
   return !env.standalone && env.iosSafari ? 'handoff' : 'forward';
 }
+
+/**
+ * n3 (22.12): the native app's own link for a path on this site — `/join/abc` → `madregot://join/abc`,
+ * `/dashboard/entry-queue?at=mine` → `madregot://dashboard/entry-queue?at=mine` (the app's InviteLink / DeepLink read
+ * both). For the "open in the app" button (flag `open_in_app_link`), used when the universal link did not open the
+ * app: Gmail's own browser never hands a link to an app, and builds without associated domains have none. The path
+ * goes through safeTarget first, so the button can never point anywhere but our own screens.
+ */
+export function nativeAppHref(path: string | null | undefined): string {
+  return `madregot://${safeTarget(path).slice(1)}`;
+}

@@ -185,6 +185,11 @@ export async function GET(request: Request) {
     clubPostsRead.catch(() => {});
     // S2: group chat as its own channel (club switch, off = the old rule). Never rejects.
     const groupChatOpts = groupChatKindOptions(supabase);
+    // Who the caller may see depends only on the caller, so it starts here with the rest instead
+    // of after the rows (R22 G2: two more sequential round trips on every inbox open). Awaited
+    // where it was.
+    const visRead = callerVisibility(supabase, caller);
+    visRead.catch(() => {});
 
     // `role` for the mute rule below — see countsTowardBadge in push.ts. notifications_seen_at
     // is migration 213; before it is pasted, the select without it (old cutoff).
@@ -244,7 +249,7 @@ export async function GET(request: Request) {
     // App Review (01.12): a test-account caller's inbox is its own one-to-one rows only, from no
     // actor or one in its demo group. Club-wide/group/academy broadcasts and club posts name real
     // members ("X finished a run", a birthday), so they stay out.
-    const vis = await callerVisibility(supabase, caller);
+    const vis = await visRead;
     if (vis.scope) {
       data = (data || []).filter((r: Record<string, unknown>) => r.audience_type === 'athlete' && (!r.actor_athlete_id || vis.sees(String(r.actor_athlete_id))));
     }

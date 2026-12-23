@@ -213,6 +213,7 @@ const ROWS: GateRow[] = [
   ['POST', 'staff/personal-workout', 'club', 404],
   ['POST', 'strava/sync-activities', 'staff', 200],
   ['PATCH', 'strava/sync-activities', 'staff', 200],
+  ['GET', 'surveys/[id]/by-pack', 'staff', 404],
   ['PUT', 'tours/switch', 'admin', 400],
   ['GET', 'watch/changes', 'staffOrApprover', 400],
   ['GET', 'week-setup', 'staff', 200],

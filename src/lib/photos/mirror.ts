@@ -113,27 +113,55 @@ const cachedShard = unstable_cache((path: string) => downloadJson<Record<string,
 
 export interface MirroredUrls { thumb: Record<string, string>; full: Record<string, string>; lqip: Record<string, string> }
 
+/**
+ * While warmMirrorCache runs (Sentry MADREGOT-WEB-A): the 64 shards it has just read, and the
+ * links it signed in bulk. A folder's lookup then takes both from here instead of reading its
+ * shards again and signing its own paths — one storage call per folder, ~180 a run after every
+ * copy (a copy empties the cache). Anything not in here is read and signed as before.
+ */
+let warmRun: { shards: Map<string, Record<string, string> | null>; signed: Map<string, string> } | null = null;
+/** How many lookups missed the cache and built their links (the warm-up's probe reads it). */
+let built = 0;
+/** Paths per bulk signing call. */
+const SIGN_CHUNK = 1000;
+
+/** The paths a folder's links are signed for, in signedFor's order. */
+function pathsFor(ids: string[], t: Set<string>, f: Set<string>): string[] {
+  const paths: string[] = [];
+  for (const id of ids) {
+    if (t.has(id)) paths.push(pathOf(id, THUMB));
+    if (f.has(id)) paths.push(pathOf(id, FULL));
+  }
+  return paths;
+}
+
 /** Signed links for the copied photos among `ids`, cached so a URL stays put for hours. */
 const signedFor = unstable_cache(async (ids: string[]): Promise<MirroredUrls> => {
+  built++;
   const out: MirroredUrls = { thumb: {}, full: {}, lqip: {} };
   if (!ids.length) return out;
   const flags = await cachedFlags();
   if (!flags) return out;
   const t = new Set(flags.t), f = new Set(flags.f);
   const wanted = ids.filter((id) => t.has(id));
-  const shards = await Promise.all([...new Set(wanted.map(shardOf))].map(async (p) => [p, await cachedShard(p)] as const));
+  const run = warmRun;
+  const shards = await Promise.all([...new Set(wanted.map(shardOf))].map(async (p) => [p, run?.shards.has(p) ? run.shards.get(p)! : await cachedShard(p)] as const));
   const q = new Map(shards);
-  const paths: string[] = [];
   for (const id of ids) {
     const lq = q.get(shardOf(id))?.[id];
     if (lq) out.lqip[id] = lq;
-    if (t.has(id)) paths.push(pathOf(id, THUMB));
-    if (f.has(id)) paths.push(pathOf(id, FULL));
   }
+  const paths = pathsFor(ids, t, f);
   if (!paths.length) return out;
-  const db = createServerClient();
-  const { data } = await db.storage.from(PHOTO_BUCKET).createSignedUrls(paths, SIGN_TTL);
-  for (const s of data ?? []) {
+  const pre = paths.filter((p) => run?.signed.has(p)).map((p) => ({ path: p, signedUrl: run!.signed.get(p)! }));
+  const rest = paths.filter((p) => !run?.signed.has(p));
+  const data: Array<{ path: string | null; signedUrl: string | null }> = [...pre];
+  if (rest.length) {
+    const db = createServerClient();
+    const signed = await db.storage.from(PHOTO_BUCKET).createSignedUrls(rest, SIGN_TTL);
+    data.push(...(signed.data ?? []));
+  }
+  for (const s of data) {
     if (!s.signedUrl || !s.path) continue;
     const [kind, file] = s.path.split('/');
     const id = file.replace(/\.jpg$/, '');
@@ -168,6 +196,8 @@ const PARALLEL = 6;
  * old photo opened full screen can wait for Drive once.
  */
 export const FULL_FOR_NEWEST = 1500;
+/** How often a long copy run saves the record mid-run (see mirrorBatch). */
+export const CHECKPOINT_MS = 20_000;
 
 /**
  * The background copy, until `deadline`. Two passes, both newest folders first: first the
@@ -216,19 +246,24 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
     m.files[id] = e;
   };
 
-  let copied = 0, failed = 0, dirty = 0, i = 0;
+  let copied = 0, failed = 0, i = 0;
   const changed = new Set<string>();
   // The first run after the rework: write the new record at once, even with nothing to copy.
   if (m.legacy) { await writeManifest(m); revalidateTag('photos-mirror', { expire: 0 }); }
+  let savedAt = Date.now();
   while (i < todo.length && Date.now() < deadline) {
     const chunk = todo.slice(i, i + PARALLEL);
     i += chunk.length;
     const done = await Promise.allSettled(chunk.map(one));
-    done.forEach((d, k) => { if (d.status === 'fulfilled') { copied++; dirty++; changed.add(chunk[k]); } else failed++; });
-    // Saved as it goes, so a run cut short by its deadline keeps what it did.
-    if (dirty >= 30) { await writeManifest(m, changed); dirty = 0; changed.clear(); }
+    done.forEach((d, k) => { if (d.status === 'fulfilled') { copied++; changed.add(chunk[k]); } else failed++; });
+    // Saved as it goes, so a run killed before its last write keeps what it did — on a
+    // clock, not every 30 photos (Sentry MADREGOT-WEB-A): each save rewrites the flags and
+    // every touched shard, so a count-based save made the record's writes grow with the
+    // number of photos copied (600 photos: 20 saves, ~920 writes). Now a run makes the same
+    // writes however many photos it copies, and a kill loses at most CHECKPOINT_MS of work.
+    if (changed.size && Date.now() - savedAt >= CHECKPOINT_MS) { await writeManifest(m, changed); changed.clear(); savedAt = Date.now(); }
   }
-  if (dirty) await writeManifest(m, changed);
+  if (changed.size) await writeManifest(m, changed);
   // The listings pick the new copies up now, not after their cache runs out.
   if (copied) revalidateTag('photos-mirror', { expire: 0 });
   const left = ids.filter((id) => needsGrid(id) || needsFull(id)).length;
@@ -242,12 +277,35 @@ export async function mirrorBatch(deadline: number): Promise<{ copied: number; f
  * (measured); the caches above then hold them for hours, so this mostly re-reads hits.
  */
 export async function warmMirrorCache(folders: string[][], deadline: number): Promise<number> {
-  await cachedFlags();
-  await pool(Array.from({ length: 64 }, (_, i) => `${LQIP_DIR}/${i}.json`), SHARD_PARALLEL, (p) => cachedShard(p));
-  let warmed = 0;
-  for (let i = 0; i < folders.length && Date.now() < deadline; i += 6) {
-    await Promise.all(folders.slice(i, i + 6).map((ids) => mirroredUrls(ids).catch(() => null)));
-    warmed += Math.min(6, folders.length - i);
+  const flags = await cachedFlags();
+  const paths = Array.from({ length: 64 }, (_, i) => `${LQIP_DIR}/${i}.json`);
+  const shards = await pool(paths, SHARD_PARALLEL, (p) => cachedShard(p));
+  const run = { shards: new Map(paths.map((p, i) => [p, shards[i]] as const)), signed: new Map<string, string>() };
+  warmRun = run;
+  try {
+    // The first folder alone: had it to be built, the cache was emptied (every copy does), and
+    // the others will miss too — so their links are signed now, SIGN_CHUNK paths a call, rather
+    // than one call per folder. A cache that still holds them signs nothing extra.
+    if (folders.length && flags) {
+      const before = built;
+      await mirroredUrls(folders[0]).catch(() => null);
+      if (built > before) {
+        const t = new Set(flags.t), f = new Set(flags.f);
+        const all = [...new Set(folders.slice(1).flatMap((ids) => pathsFor([...new Set(ids)], t, f)))];
+        const db = createServerClient();
+        for (let i = 0; i < all.length && Date.now() < deadline; i += SIGN_CHUNK) {
+          const { data } = await db.storage.from(PHOTO_BUCKET).createSignedUrls(all.slice(i, i + SIGN_CHUNK), SIGN_TTL).catch(() => ({ data: null }));
+          for (const s of data ?? []) if (s.path && s.signedUrl) run.signed.set(s.path, s.signedUrl);
+        }
+      }
+    }
+    let warmed = 0;
+    for (let i = 0; i < folders.length && Date.now() < deadline; i += 6) {
+      await Promise.all(folders.slice(i, i + 6).map((ids) => mirroredUrls(ids).catch(() => null)));
+      warmed += Math.min(6, folders.length - i);
+    }
+    return warmed;
+  } finally {
+    if (warmRun === run) warmRun = null;
   }
-  return warmed;
 }

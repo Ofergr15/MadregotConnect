@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { isProtectedEmail } from '@/lib/constants';
+import { athleteDeleteBlock, deleteTargetRefusal } from '@/lib/admin/delete-guard';
 import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
 
 export const dynamic = 'force-dynamic';
@@ -22,11 +23,14 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => ({}))) as { athleteId?: string; mode?: string; confirmName?: string };
   if (!b.athleteId || (b.mode !== 'soft' && b.mode !== 'full')) return NextResponse.json({ error: 'athleteId and mode required' }, { status: 400 });
   const db = createServerClient();
-  const { data: a } = await db.from('athletes').select('id, name, email, role, is_super_user, strava_athlete_id').eq('id', b.athleteId).maybeSingle();
-  const row = a as { id: string; name: string | null; email: string | null; role: string | null; is_super_user: boolean | null; strava_athlete_id: number | null } | null;
+  const { data: a } = await db.from('athletes').select('id, name, email, role, extra_roles, is_super_user, strava_athlete_id').eq('id', b.athleteId).maybeSingle();
+  const row = a as { id: string; name: string | null; email: string | null; role: string | null; extra_roles?: unknown; is_super_user: boolean | null; strava_athlete_id: number | null } | null;
   if (!row) return NextResponse.json({ error: 'not found' }, { status: 404 });
   if (row.role === 'admin' || row.is_super_user || isProtectedEmail(row.email)) return NextResponse.json({ error: 'protected' }, { status: 400 });
-  if (caller.athleteId === row.id) return NextResponse.json({ error: 'yourself' }, { status: 400 });
+  // …nor admin by an extra role, for anyone but a super user (the same rule as the other two delete routes).
+  // The line above stays: a primary-role admin or a super user is refused here even to a super user.
+  const refusal = deleteTargetRefusal(caller, row.id, row);
+  if (refusal) return NextResponse.json({ error: refusal.code }, { status: 400 });
 
   if (b.mode === 'soft') {
     const r = await softRemove(db, row.id);
@@ -34,6 +38,10 @@ export async function POST(request: Request) {
     return r.ok ? NextResponse.json({ ok: true, mode: 'soft' }) : NextResponse.json({ error: r.error }, { status: 500 });
   }
   if ((b.confirmName || '').trim() !== (row.name || '').trim()) return NextResponse.json({ error: 'confirm name' }, { status: 400 });
+  // The purge empties forty tables before it reaches the athletes row: ask first whether that row can go.
+  const block = await athleteDeleteBlock(db, row.id);
+  if (block.error) return NextResponse.json({ error: 'references not read' }, { status: 500 });
+  if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
   const r = await purgeAthlete(db, row);
   console.log(`[people/delete] ${caller.email} PURGED ${row.id} (${row.name}):`, JSON.stringify({ removed: r.removed, failed: r.failed, auth: r.authUsers }));
   return r.ok

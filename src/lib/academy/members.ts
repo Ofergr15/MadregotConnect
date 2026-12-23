@@ -246,6 +246,14 @@ export interface AcademyMembersResponse {
    * server still refuses a set it cannot store and says why.
    */
   multiCoach?: boolean;
+  /**
+   * BACKLOG F-03, screen 7's "בלי מאמן" KPI: approved trainees with no coach at all, the
+   * manager's read only (absent on a coach's scoped payload, where it would count a list
+   * that isn't the academy). `null` = not knowable (no pairing columns yet, or no coach in
+   * the academy to pair with), so the screen hides the number rather than showing a fake 0
+   * or "everyone". Derived from `members`, which a manager already gets whole.
+   */
+  noCoachCount?: number | null;
 }
 
 /**
@@ -467,4 +475,18 @@ export function emptyTeamTotals(): AcademyTeamTotals {
     weekKm: 0, weekRuns: 0, weekDurationMin: 0, totalKm: 0, totalRuns: 0,
     planned: 0, completed: 0, completionRate: null,
   };
+}
+
+/**
+ * The "בלי מאמן" count (F-03): approved trainees with no coach, the same rule the native
+ * action cards use (AcademyActionCards.unpaired: approved && no coach ids). A pending
+ * registration isn't a pairing gap yet, and a shared trainee is paired, not double-counted.
+ * `null` when pairing can't be known yet, so nobody renders "all unpaired" by mistake.
+ */
+export function noCoachCountOf(
+  members: Array<Pick<AcademyMember, 'approved' | 'academyCoachId'> & { academyCoachIds?: string[] | null }>,
+  academyHasCoaches: boolean,
+): number | null {
+  if (!academyHasCoaches) return null;
+  return members.filter((m) => m.approved && memberCoachIds(m).length === 0).length;
 }

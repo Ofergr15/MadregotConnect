@@ -83,6 +83,8 @@ export async function GET(request: Request) {
       groups,
       deliveriesTotal,
       deliveriesOk,
+      deliveriesDay,
+      deliveriesDayOk,
       settings,
       syncedToday,
       recentRuns,
@@ -131,6 +133,9 @@ export async function GET(request: Request) {
       // filtering in JS, which grows with the club forever.
       supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }),
       supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).eq('status', 'success'),
+      // The same two for the last 24 hours: the all-time rate hardly moves on a day when nothing gets through.
+      supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).gte('created_at', dayAgo),
+      supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).gte('created_at', dayAgo).eq('status', 'success'),
 
       supabase.from('app_settings').select('key, value').eq('key', 'maintenance_mode'),
 
@@ -159,6 +164,9 @@ export async function GET(request: Request) {
     const count = (r: { count: number | null; error: { code?: string } | null }) =>
       r.error ? (notMigrated(r.error.code) ? null : 0) : (r.count ?? 0);
 
+    // For the system statuses a failed count is "not known" (null), never a 0 that reads as an answer.
+    const known = (r: { count: number | null; error: unknown }) => (r.error ? null : r.count);
+
     const memberIds = ((athletes.data || []) as { id: string }[]).map(r => r.id);
     const week = summariseClubWeek({
       weekStart: clubWeekStart,
@@ -172,6 +180,8 @@ export async function GET(request: Request) {
 
     const total = count(deliveriesTotal) ?? 0;
     const ok = count(deliveriesOk) ?? 0;
+    const dayTotal = known(deliveriesDay);
+    const dayOk = known(deliveriesDayOk);
 
     return NextResponse.json({
       // Things a person has to DO something about. Order is the order the screen
@@ -188,13 +198,19 @@ export async function GET(request: Request) {
         athleteCount: memberIds.length,
         groupCount: count(groups) ?? 0,
         deliverySuccessRate: total > 0 ? Math.round((ok / total) * 100) : null,
+        // Null = nothing sent in the last 24 hours (deliveryCount24h 0) or not known (deliveryCount24h null).
+        deliverySuccessRate24h: dayTotal && dayOk != null ? Math.round((dayOk / dayTotal) * 100) : null,
+        deliveryCount24h: dayOk == null ? null : dayTotal,
       },
       week,
       system: {
         maintenance: (settings.data || []).some(
           (r: { key: string; value: string }) => r.key === 'maintenance_mode' && r.value === 'on',
         ),
-        syncedLast24h: count(syncedToday) ?? 0,
+        // False = the setting could not be read; `maintenance: false` is then a default, not an answer.
+        maintenanceKnown: !settings.error,
+        // Null = the count failed. 0 = nothing arrived.
+        syncedLast24h: known(syncedToday),
       },
     });
   } catch (error) {

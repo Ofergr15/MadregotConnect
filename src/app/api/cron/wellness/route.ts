@@ -3,11 +3,11 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { sweepWellness } from '@/lib/wellness/sweep';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 import { emptyWellnessShapes } from '@/lib/garmin/client';
 import { saveLastSweep, sweepSummary } from '@/lib/wellness/last-sweep';
 import { deadlineFrom, readCursor, saveCursor } from '@/lib/cron/budget';
 import { israelToday } from '@/lib/utils';
-import { isAuthorizedCron } from '@/lib/cron/auth';
 
 const WELLNESS_CURSOR_KEY = 'wellness_sweep_cursor';
 
@@ -25,9 +25,8 @@ export const maxDuration = 300;
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
   const outOfTime = deadlineFrom();
-  if (!isAuthorizedCron(request)) {
-    return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
 
   const supabase = createServerClient();
   try {

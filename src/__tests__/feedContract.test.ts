@@ -147,6 +147,9 @@ describe('GET /api/feed — item shape', () => {
       likeCount: 2, commentCount: 0, likedByMe: true,
       likePreview: [{ athleteId: ME, name: 'אני', avatarUrl: null }, { athleteId: MATE, name: 'חבר', avatarUrl: null }],
       commentPreview: [], canDelete: false, paceHidden: false,
+      // #236 social layer (additive): nobody blocked here, so kudos matches likePreview/likeCount.
+      kudos: { count: 2, givers: [{ athleteId: ME, name: 'אני', avatarUrl: null }, { athleteId: MATE, name: 'חבר', avatarUrl: null }] },
+      latestComment: null, ranTogether: [],
       activity: {
         id: 'act-1', athleteId: MATE, garminActivityId: 987, activityName: 'אינטרוולים', activityType: 'running',
         startTime: '2026-11-19T06:10:00+00:00', distance: 4400, duration: 1218, movingDuration: 1200,
@@ -167,6 +170,39 @@ describe('GET /api/feed — item shape', () => {
     // Raw laps / splits / gps never leave the server.
     const wire = JSON.stringify(body);
     expect(wire).not.toMatch(/"laps"|"splits"|"gps_points"|"gpsPoints"|"hrTrace"/);
+  });
+
+  it('#236: a blocked runner on the same run, at the same minute, is never in ranTogether, kudos or latestComment', async () => {
+    const BLOCKED = '33333333-3333-4333-8333-333333333333';
+    const OTHER = '44444444-4444-4444-8444-444444444444';
+    const route = Array.from({ length: 40 }, (_, i) => ({ lat: 32.08 + i * 0.001, lng: 34.78 }));
+    const runRow = (id: string, athlete: string, name: string) => ROW({
+      id, author_athlete_id: athlete, athletes: { id: athlete, name, avatar_url: null, groups: null },
+      athlete_activities: { ...ACT, id: `act-${id}`, athlete_id: athlete, route_preview: route },
+    });
+    session = member();
+    feedRows = [runRow('fi-a', MATE, 'חבר'), runRow('fi-b', BLOCKED, 'חסום'), runRow('fi-c', OTHER, 'אחר')];
+    answer = (q) => {
+      if (q.table === 'athlete_blocks') return { data: [{ blocked_athlete_id: BLOCKED }], error: null };
+      if (q.table === 'feed_likes') {
+        const rows = [LIKER(BLOCKED, 'חסום', 'fi-a'), LIKER(OTHER, 'אחר', 'fi-a')].map((r) => ({ ...r, athlete_id: r.athletes.id }));
+        const byAthlete = q.ops.find((o) => o[0] === 'in' && o[1] === 'athlete_id');
+        return { data: byAthlete ? rows.filter((r) => (byAthlete[2] as string[]).includes(r.athlete_id)) : rows, error: null };
+      }
+      if (q.table === 'feed_comments') return { data: [{ id: 'c9', feed_item_id: 'fi-a', athlete_id: BLOCKED, body: 'שלום', created_at: '2026-11-19T08:00:00Z', athletes: { id: BLOCKED, name: 'חסום', avatar_url: null } }], error: null };
+      return feedDb(q);
+    };
+    const body = await (await get()).json();
+    expectIosContract('feed', body);
+    expect(body.items.map((i: { id: string }) => i.id)).toEqual(['fi-a', 'fi-c']);
+    const [a, c] = body.items;
+    expect(a.ranTogether).toEqual([{ athleteId: OTHER, name: 'אחר', avatarUrl: null, itemId: 'fi-c' }]);
+    expect(c.ranTogether).toEqual([{ athleteId: MATE, name: 'חבר', avatarUrl: null, itemId: 'fi-a' }]);
+    expect(a.kudos).toEqual({ givers: [{ athleteId: OTHER, name: 'אחר', avatarUrl: null }], count: 1 });
+    expect(a.latestComment).toBeNull();
+    const social = JSON.stringify(body.items.map((i: Record<string, unknown>) => [i.kudos, i.latestComment, i.ranTogether]));
+    expect(social).not.toContain(BLOCKED);
+    expect(social).not.toContain('חסום');
   });
 
   it('`startTime` is passed through as stored: wall-clock shaped as UTC, never shifted', async () => {
@@ -190,6 +226,7 @@ describe('GET /api/feed — item shape', () => {
     const verdict = {
       activityId: 'act-1', status: 'graded', score: 64, direction: 'too_slow', workoutName: 'ריצה ארוכה',
       plannedKm: 22, plannedType: 'long_run', mainBlock: { plannedKm: 20, ranKm: 20 },
+      reps: null, blockPaceSec: 268, targetPaceSec: 265,
     };
     verdicts = new Map([['act-1', verdict]]);
     feedRows = [ROW()];
@@ -205,7 +242,7 @@ describe('GET /api/feed — item shape', () => {
     session = member({ athleteId: MATE });
     const base = {
       activityId: 'act-1', status: 'graded', score: 88, direction: 'on_target', workoutName: 'חימום + 10 ק״מ טמפו',
-      plannedKm: 12, plannedType: 'tempo',
+      plannedKm: 12, plannedType: 'tempo', reps: null, blockPaceSec: null, targetPaceSec: null,
     };
     for (const mainBlock of [
       { plannedKm: 10, ranKm: 10 },
@@ -226,7 +263,7 @@ describe('GET /api/feed — item shape', () => {
     const { validate } = await import('@/lib/contracts/json-schema');
     const { IOS_CONTRACT } = await import('./helpers/ios-contract');
     const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
-    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy', mainBlock: null };
+    const ok = { activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10, plannedType: 'easy', mainBlock: null, reps: null, blockPaceSec: null, targetPaceSec: null };
     expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
     const { mainBlock: _mb, ...noMainBlock } = ok;
     expect(validate(schema, noMainBlock, IOS_CONTRACT.$defs)).not.toEqual([]);
@@ -236,6 +273,44 @@ describe('GET /api/feed — item shape', () => {
     const { plannedKm: _km, ...noKm } = ok;
     expect(validate(schema, noKm, IOS_CONTRACT.$defs)).not.toEqual([]);
     expect(validate(schema, { ...ok, plannedType: 'jog' }, IOS_CONTRACT.$defs)).not.toEqual([]);
+  });
+
+  it('planVerdict.reps / blockPaceSec / targetPaceSec: present, null, and pass through as built (native "8/8 · 4:14 מול 4:15")', async () => {
+    session = member({ athleteId: MATE });
+    const base = {
+      activityId: 'act-1', status: 'graded', score: 100, direction: 'on_target', workoutName: '8×1 ק״מ',
+      plannedKm: 12, plannedType: 'intervals', mainBlock: { plannedKm: 8, ranKm: 8 },
+    };
+    for (const extra of [
+      { reps: { inBand: 8, total: 8 }, blockPaceSec: 254, targetPaceSec: 255 },
+      { reps: { inBand: 0, total: 6 }, blockPaceSec: 270, targetPaceSec: 255 },
+      { reps: null, blockPaceSec: 282, targetPaceSec: 283 },
+      { reps: null, blockPaceSec: null, targetPaceSec: null },
+    ]) {
+      verdicts = new Map([['act-1', { ...base, ...extra }]]);
+      feedRows = [ROW()];
+      const body = await (await get()).json();
+      expect(body.items[0].activity.planVerdict).toMatchObject(extra);
+      expectIosContract('feed', body);
+    }
+  });
+
+  it('the iOS contract rejects a planVerdict missing reps/blockPaceSec/targetPaceSec, or a malformed reps', async () => {
+    const { validate } = await import('@/lib/contracts/json-schema');
+    const { IOS_CONTRACT } = await import('./helpers/ios-contract');
+    const schema = IOS_CONTRACT.$defs.FeedActivity.properties!.planVerdict;
+    const ok = {
+      activityId: 'a', status: 'graded', score: 90, direction: 'on_target', workoutName: null, plannedKm: 10,
+      plannedType: 'intervals', mainBlock: null, reps: { inBand: 7, total: 8 }, blockPaceSec: 254, targetPaceSec: 255,
+    };
+    expect(validate(schema, ok, IOS_CONTRACT.$defs)).toEqual([]);
+    for (const key of ['reps', 'blockPaceSec', 'targetPaceSec'] as const) {
+      const { [key]: _gone, ...rest } = ok;
+      expect(validate(schema, rest, IOS_CONTRACT.$defs)).not.toEqual([]);
+    }
+    expect(validate(schema, { ...ok, reps: { inBand: 7 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, reps: { inBand: '7', total: 8 } }, IOS_CONTRACT.$defs)).not.toEqual([]);
+    expect(validate(schema, { ...ok, blockPaceSec: '4:14' }, IOS_CONTRACT.$defs)).not.toEqual([]);
   });
 });
 

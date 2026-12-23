@@ -321,11 +321,11 @@ export async function notifyThreadParticipants(opts: {
 
 export async function loadFeedItemMeta(
   feedItemId: string,
-): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null } | null> {
+): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null; visibility?: string | null } | null> {
   const supabase = createServerClient();
   const { data } = await supabase
     .from('feed_items')
-    .select('author_athlete_id, type, payload, deleted_at')
+    .select('author_athlete_id, type, payload, deleted_at, visibility')
     .eq('id', feedItemId)
     .is('deleted_at', null)
     .maybeSingle();
@@ -338,5 +338,7 @@ export async function loadFeedItemMeta(
     type: (data.type as string) ?? null,
     // T121: the pack a pack-only post is for (lib/feed/audience.ts) — the like/comment routes check it.
     audienceGroupId: audienceGroupOf(data.payload),
+    // ROLE-AUDIT S2: a run marked "רק אני" — only its author and staff may like or comment on it.
+    visibility: typeof data.visibility === 'string' ? data.visibility : null,
   };
 }

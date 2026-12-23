@@ -22,9 +22,17 @@ const day = (offset: number) => {
 
 const notifyAthlete = vi.fn(async (_opts: any) => {});
 let subscriptions = 1;
+// Who has no device, whether the device read fails, and every device read asked (Sentry WEB-6).
+let noDevice = new Set<string>();
+let devicesFail = false;
+const deviceReads: string[][] = [];
 vi.mock('@/lib/push', () => ({
   notifyAthlete: async (o: any) => { await notifyAthlete(o); return { subscriptions, delivered: subscriptions }; },
-  subscriptionsForAthletes: async () => Array.from({ length: subscriptions }, () => ({})),
+  subscriptionsForAthletes: async (ids: string[]) => {
+    deviceReads.push(ids);
+    if (devicesFail) throw new Error('push_subscriptions down');
+    return ids.filter((id) => !noDevice.has(id)).flatMap((id) => Array.from({ length: subscriptions }, () => ({ athlete_id: id })));
+  },
 }));
 const fetchNight = vi.fn(async (..._a: unknown[]) => null as null | { sleep_seconds: number | null; resting_hr: number | null });
 vi.mock('@/lib/wellness/sweep', () => ({ fetchNight: (...a: unknown[]) => fetchNight(...a) }));
@@ -85,6 +93,9 @@ function seed(opts: { prefs?: unknown } = {}) {
 }
 
 beforeEach(() => {
+  noDevice = new Set();
+  devicesFail = false;
+  deviceReads.length = 0;
   notifyAthlete.mockClear();
   fetchNight.mockReset();
   fetchNight.mockResolvedValue(null);
@@ -236,6 +247,64 @@ describe('dispatchMorningReminders', () => {
     plan(SHAHAR, [FIVE_BY_ONE]);
     expect((await dispatchMorningReminders(db.client as never, '2026-10-13T02:55:00Z')).sent).toBe(0);
     expect(notifyAthlete).not.toHaveBeenCalled();
+  });
+
+  describe('Sentry WEB-6: one device read for everyone due, the language from the row already read', () => {
+    /** `n` more trainees on the club's plan, reminder on at 06:00; every third in English. */
+    const crowd = (n: number) => {
+      seed();
+      plan(null, [FIVE_BY_ONE]);
+      const ids = Array.from({ length: n }, () => uid());
+      ids.forEach((id, i) => db.tables.athletes.push({
+        id, coach_id: COACH_ID, name: `T${i}`, role: 'runner', status: 'active', group_id: GROUP, is_academy: true,
+        notification_prefs: { ...ON, ...(i % 3 === 0 ? { language: 'en' } : {}) }, garmin_auth: null,
+      }));
+      return ids;
+    };
+    const devicesAndAthletesReads = () => db.log.filter((q) => q.table === 'athletes').length;
+
+    it('3 or 12 trainees due: one device read and one athletes read either way', async () => {
+      for (const n of [3, 12]) {
+        deviceReads.length = 0;
+        notifyAthlete.mockClear();
+        const ids = crowd(n);
+        const r = await dispatchMorningReminders(db.client as never, SIX_AM);
+        expect(r.sent).toBe(n + 1); // the crowd and Shahar
+        expect(deviceReads).toHaveLength(1);
+        expect(new Set(deviceReads[0])).toEqual(new Set([SHAHAR, ...ids]));
+        expect(devicesAndAthletesReads()).toBe(1);
+        // Each push in its person's language, without notifyAthlete reading it again.
+        for (const call of notifyAthlete.mock.calls) {
+          const i = ids.indexOf(call[0].athleteId);
+          expect(call[0].locale).toBe(i >= 0 && i % 3 === 0 ? 'en' : 'he');
+        }
+      }
+    });
+
+    it('the same people are sent to as by the per-person check: no device → skipped, the rest sent, ledger for the sent only', async () => {
+      const ids = crowd(4);
+      noDevice = new Set([ids[1], SHAHAR]);
+      const r = await dispatchMorningReminders(db.client as never, SIX_AM);
+      expect(r.sent).toBe(3);
+      expect(r.skipped.noSubscription).toBe(2);
+      expect(notifyAthlete.mock.calls.map((c) => c[0].athleteId).sort()).toEqual([ids[0], ids[2], ids[3]].sort());
+      const ledger = db.tables.scheduled_notifications.filter((n) => n.kind === LEDGER_KIND).map((n) => n.audience_id);
+      expect(ledger.sort()).toEqual([ids[0], ids[2], ids[3]].sort());
+    });
+
+    it('a failed device read counts as "has one", as the per-person .catch did', async () => {
+      crowd(2);
+      devicesFail = true;
+      const r = await dispatchMorningReminders(db.client as never, SIX_AM);
+      expect(r.sent).toBe(3);
+      expect(deviceReads).toHaveLength(1);
+    });
+
+    it('nobody to send to: no device read at all', async () => {
+      seed();
+      await dispatchMorningReminders(db.client as never, SIX_AM);
+      expect(deviceReads).toHaveLength(0);
+    });
   });
 
   it('never throws: a broken read is a quiet morning', async () => {

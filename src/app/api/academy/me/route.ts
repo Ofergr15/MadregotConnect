@@ -33,6 +33,7 @@ import {
 } from '@/lib/academy/trainee-home';
 
 import { internalErrorBody } from '@/lib/api-error';
+import { strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -240,13 +241,18 @@ export async function GET(request: Request) {
     // The three reads left after the batch above don't depend on each other, so they
     // overlap too: the plan basis (needs the test), the coach's phone (a coach only), and
     // the race-result prompt (needs the characterization). Each was its own round trip.
-    const [basis, phone, raceResult] = await Promise.all([
+    // FX-1: a strength row opens the logged session that closed it. The same read and rule as the
+    // week's strength verdict (GET api/activities/strength/week + strength-adherence strengthVerdicts,
+    // gated on the caller's strength_training flag): the trainee's strength sessions from Sunday to the
+    // Sunday after (a Saturday session done on Sunday still counts). Only when the week has one.
+    const [basis, phone, raceResult, strengthByDate] = await Promise.all([
       rows.length ? loadPlanBasis(supabase, athleteId, weekStart, sizeT).catch(() => null) : Promise.resolve(null),
       viewerIsOther
         ? supabase.from('athletes').select('phone').eq('id', athleteId).maybeSingle<{ phone: string | null }>()
           .then((res) => res.data?.phone ?? null)
         : Promise.resolve(undefined),
       raceResultPrompt(supabase, athleteId, characterization, today),
+      strengthVerdictsByDate(supabase, athleteId, weekStart, rows, caller.athleteId),
     ]);
     const referenceSec = basis?.referenceSec ?? sizeT ?? DISPLAY_REFERENCE;
     const sized = rows.map(w => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
@@ -295,6 +301,7 @@ export async function GET(request: Request) {
         hasFeedback: feedbackDays.has(w.date),
       };
       if (w.date === today && mine.tiles) out.steps = mine.tiles;
+      Object.assign(out, strengthRowFields(w, strengthByDate));
       return out;
     });
     const plannedKm = round1(workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' ? sum : sum + w.plannedM), 0));
@@ -357,3 +364,4 @@ export async function GET(request: Request) {
     return NextResponse.json(internalErrorBody('Failed to load academy view'), { status: 500 });
   }
 }
+

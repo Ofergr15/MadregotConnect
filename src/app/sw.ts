@@ -6,6 +6,7 @@ import { BASEMAP_HOSTNAME } from '@/lib/basemap';
 import { BUILD_ID_MESSAGE } from '@/lib/sw-build-id';
 import { PAGE_CACHE_MAX_AGE_S, pageCacheName, staleCacheKeys } from '@/lib/sw-caches';
 import { withNetworkRetry } from '@/lib/sw-page-retry';
+import { networkErrorResponse } from '@/lib/sw-network-error';
 import { hasStoredPage, preferStored } from '@/lib/sw-page-strategy';
 import { APP_VERSION } from '@/lib/version';
 
@@ -84,6 +85,12 @@ const pageCache = (base: string) => {
   );
 };
 
+// The two NetworkOnly rules below (the app's API, Supabase). Named so the
+// network-error plugin can be added after Serwist has added its fallback plugin
+// (lib/sw-network-error.ts explains the order).
+const apiNetworkOnly = new NetworkOnly();
+const supabaseNetworkOnly = new NetworkOnly();
+
 const serwist = new Serwist({
   // Precache the build's app shell + hashed static assets. `/offline.html`
   // lives in `public/`, so Serwist already includes it here automatically
@@ -149,12 +156,12 @@ const serwist = new Serwist({
     //    persisting any authenticated response body.
     {
       matcher: ({ url }) => url.pathname.startsWith('/api/'),
-      handler: new NetworkOnly(),
+      handler: apiNetworkOnly,
     },
     // 3) Never cache Supabase (auth tokens + live data).
     {
       matcher: ({ url }) => url.hostname.endsWith('.supabase.co'),
-      handler: new NetworkOnly(),
+      handler: supabaseNetworkOnly,
     },
     // 4) Don't mediate map tiles (Leaflet CDN + the basemap provider) — the
     //    Races-page map, the route detail map, and every feed-card thumbnail.
@@ -247,6 +254,10 @@ const serwist = new Serwist({
     ],
   },
 });
+
+// After construction, so Serwist's fallback plugin (if it took these) runs first.
+apiNetworkOnly.plugins.push(networkErrorResponse);
+supabaseNetworkOnly.plugins.push(networkErrorResponse);
 
 serwist.addEventListeners();
 

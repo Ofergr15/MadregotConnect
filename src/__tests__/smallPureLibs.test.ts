@@ -46,6 +46,7 @@ describe('aasa', () => {
       '/feed',
       '/feed',
       '/dashboard/activities/?*',
+      '/open',
     ]);
   });
   it('only claims /feed together with a query key, so a bare /feed stays in the browser', () => {

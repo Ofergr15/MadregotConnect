@@ -1,5 +1,6 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import {
+  KUDOS_GIVER_PREVIEW_COUNT,
   LIKER_SELECT,
   LIKE_PREVIEW_COUNT,
   type ProjectContext,
@@ -9,14 +10,56 @@ import {
   COMMENT_SELECT,
   COMMENT_PREVIEW_COUNT,
   buildCommentPreviewIndex,
+  buildFirstCommentIndex,
+  type FeedComment,
 } from '@/lib/feed/comments';
+import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
 import { qualityNamesForPage } from '@/lib/activities/quality-name';
 import { hiddenInteractorsFor, hiddenCountsByItem, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
+import { hiddenPlus } from '@/lib/athletes/test-accounts';
 import { likedByViewer } from '@/lib/feed/interaction-counts';
 import { youthAthleteIds } from '@/lib/youth/world';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
+
+/**
+ * The members this viewer blocked that the hidden set doesn't already drop (so nobody is
+ * subtracted twice), never the viewer. Pure; exported for tests.
+ */
+export function blockedBeyondHidden(hidden: Set<string>, blocked: Set<string>, viewerAthleteId: string | null): string[] {
+  return [...blocked].filter((id) => id !== viewerAthleteId && !hidden.has(id));
+}
+
+/**
+ * feed_item_id -> likes by `blockedIds` (#236 kudos count). One read for the page, none when
+ * the viewer blocked nobody. Null on a failed read: the caller then ships no `kudos` rather
+ * than a count that might include a blocked member (fails closed, unlike the stored totals).
+ */
+export async function blockedLikeCounts(
+  db: SupabaseServer,
+  itemIds: string[],
+  blockedIds: string[],
+): Promise<Map<string, number> | null> {
+  const counts = new Map<string, number>();
+  if (blockedIds.length === 0 || itemIds.length === 0) return counts;
+  try {
+    const { data, error } = await db
+      .from('feed_likes')
+      .select('feed_item_id, athlete_id')
+      .in('feed_item_id', itemIds)
+      .in('athlete_id', blockedIds);
+    if (error) return null;
+    const blocked = new Set(blockedIds);
+    for (const r of (data || []) as Array<{ feed_item_id: string; athlete_id: string }>) {
+      if (!blocked.has(r.athlete_id)) continue;
+      counts.set(r.feed_item_id, (counts.get(r.feed_item_id) || 0) + 1);
+    }
+    return counts;
+  } catch {
+    return null;
+  }
+}
 
 export interface FeedContextViewer {
   athleteId: string | null;
@@ -49,6 +92,13 @@ export async function loadFeedContext(
   supabase: SupabaseServer,
   rows: unknown[],
   viewer: FeedContextViewer,
+  /**
+   * `hidden`: the viewer's hidden interactors when the route already holds them — exactly
+   * `hiddenInteractorsFor(viewer)`: `callerVisibility(viewer).hidden`, or an empty set for staff.
+   * /api/feed has that visibility from its own gate, so passing it saves the 2-3 reads of
+   * rebuilding it (EFFICIENCY Q7 item 1). Omitted: read here, as before.
+   */
+  opts: { hidden?: Set<string> } = {},
 ): Promise<ProjectContext> {
   const base: ProjectContext = {
     viewerAthleteId: viewer.athleteId,
@@ -76,21 +126,53 @@ export async function loadFeedContext(
   // the feed is the app's landing page and this is on its critical path.
   // Test accounts' likes/comments are hidden from other non-staff viewers, and the
   // counts drop them too (lib/feed/test-account-filter.ts). Fails open.
-  const hiddenRead = hiddenInteractorsFor(supabase as never, viewer);
-  // The hidden counts need only the hidden set and the item ids, so they chain off
-  // hiddenRead instead of waiting for the likes/comments round as well (task 309: one
-  // round trip off the feed's critical path).
-  const hiddenCountsRead = hiddenRead.then((hidden) => Promise.all([
-    hiddenCountsByItem(supabase as never, 'feed_likes', itemIds, hidden),
-    hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, hidden),
-  ]));
-  hiddenCountsRead.catch(() => {});
+  const hiddenRead = opts.hidden ? Promise.resolve(opts.hidden) : hiddenInteractorsFor(supabase as never, viewer);
+  // A member the viewer blocked (migration 203) is dropped from the comment preview
+  // and its count, the same as GET /api/feed/comments drops them from the thread —
+  // otherwise the card showed a comment the opened thread then didn't. Fails open.
+  const blockedRead = blockedAuthorIds(supabase, viewer.athleteId);
+  // Threads longer than the preview also carry their opening comment. Only those
+  // items are asked for, so a page with short threads costs no extra query. The
+  // stored total is an upper bound on the visible one, so this never misses a
+  // thread that needs it.
+  const longThreadIds = (rows as Array<{ id?: string; comment_count?: number | null } | null>)
+    .filter((r): r is { id: string; comment_count?: number | null } => !!r?.id && (r.comment_count ?? 0) > COMMENT_PREVIEW_COUNT)
+    .map((r) => r.id);
+  const firstCommentsRead = longThreadIds.length === 0
+    ? Promise.resolve({ data: [] as unknown[], error: null })
+    : Promise.resolve(
+      supabase
+        .from('feed_comments')
+        .select(COMMENT_SELECT)
+        .in('feed_item_id', longThreadIds)
+        .is('deleted_at', null)
+        .order('created_at', { ascending: true })
+        .limit(longThreadIds.length * 10),
+    ).catch(() => ({ data: [] as unknown[], error: null }));
+  // The hidden counts chain off their own reads instead of waiting for the likes/comments round
+  // as well (task 309: one round trip off the feed's critical path). Comments also drop the
+  // members the viewer blocked (task 155), so that count chains off both reads.
+  const hiddenLikesRead = hiddenRead.then((hidden) => hiddenCountsByItem(supabase as never, 'feed_likes', itemIds, hidden));
+  hiddenLikesRead.catch(() => {});
+  const hiddenCommentsRead = Promise.all([hiddenRead, blockedRead])
+    .then(([hidden, blocked]) => hiddenCountsByItem(supabase as never, 'feed_comments', itemIds, hiddenPlus(hidden, blocked)));
+  hiddenCommentsRead.catch(() => {});
   // "Liked by me" is an exact lookup (lib/feed/interaction-counts, task 257): the likes read below
   // is one PostgREST page (≤ 1000 rows) for the whole feed page, so on a busy page an early ❤️ of
   // the viewer's could fall off it and the card drew it un-liked while the run detail said given.
   const mineRead = likedByViewer(supabase as never, itemIds, viewer.athleteId);
   // U21 youth (migration 414): no route map on a youth's run, and none for a youth viewer.
   const youthRead = youthAthleteIds(supabase as never);
+  // Social layer (#236): the kudos row and the latest-comment line also drop the members this
+  // viewer blocked (the same blockedRead). Their likes are counted in one read chained off the two sets, alongside
+  // the likes/comments round rather than after it.
+  const socialHiddenRead = Promise.all([hiddenRead, blockedRead]).then(([h, b]) => {
+    const beyond = blockedBeyondHidden(h, b, viewer.athleteId);
+    return { hidden: hiddenPlus(h, beyond), beyond };
+  });
+  socialHiddenRead.catch(() => {});
+  const blockedLikesRead = socialHiddenRead.then(({ beyond }) => blockedLikeCounts(supabase, itemIds, beyond));
+  blockedLikesRead.catch(() => {});
   const [likesRes, commentsRes, verdicts, qualityNameByActivity] = await Promise.all([
     // Newest-first so the preview names match what the like sheet shows at the top.
     supabase
@@ -130,24 +212,59 @@ export async function loadFeedContext(
   if (commentsRes.error) throw commentsRes.error;
 
   const hidden = await hiddenRead;
-  const [hiddenLikeCountByItem, hiddenCommentCountByItem] = await hiddenCountsRead;
+  // hiddenPlus keeps a test-account caller's allow list an allow list (a plain Set spread would not).
+  const hiddenCommenters = hiddenPlus(hidden, await blockedRead);
+  const [hiddenLikeCountByItem, hiddenCommentCountByItem, firstRes] = await Promise.all([
+    hiddenLikesRead,
+    hiddenCommentsRead,
+    firstCommentsRead,
+  ]);
 
+  const commentsByItem = buildCommentPreviewIndex(
+    withoutHiddenInteractors(commentsRes.data || [], hiddenCommenters),
+    viewer.athleteId,
+    viewer.isStaff,
+    COMMENT_PREVIEW_COUNT,
+  );
   const likes = buildLikeIndex(withoutHiddenInteractors(likesRes.data || [], hidden), viewer.athleteId, LIKE_PREVIEW_COUNT);
+
+  // #236: the same rows, with the blocked members dropped as well. No extra likes/comments read.
+  const socialHidden = (await socialHiddenRead).hidden;
+  const kudosGivers = buildLikeIndex(
+    withoutHiddenInteractors(likesRes.data || [], socialHidden),
+    viewer.athleteId,
+    KUDOS_GIVER_PREVIEW_COUNT,
+  ).likersByItem;
+  const latestCommentByItem = new Map<string, FeedComment>();
+  for (const [itemId, [newest]] of buildCommentPreviewIndex(
+    withoutHiddenInteractors(commentsRes.data || [], socialHidden),
+    viewer.athleteId,
+    viewer.isStaff,
+    1,
+  )) {
+    if (newest) latestCommentByItem.set(itemId, newest);
+  }
+  const blockedLikeCountByItem = await blockedLikesRead;
 
   return {
     ...base,
     likedItemIds: new Set([...likes.likedItemIds, ...(await mineRead)]),
     likersByItem: likes.likersByItem,
-    commentsByItem: buildCommentPreviewIndex(
-      withoutHiddenInteractors(commentsRes.data || [], hidden),
+    commentsByItem,
+    // A failed read is no opening comment, never a failed page.
+    firstCommentByItem: buildFirstCommentIndex(
+      firstRes.error ? [] : withoutHiddenInteractors((firstRes.data || []) as unknown[], hiddenCommenters),
       viewer.athleteId,
       viewer.isStaff,
-      COMMENT_PREVIEW_COUNT,
+      commentsByItem,
     ),
     planVerdictsByActivity: verdicts,
     qualityNameByActivity,
     hiddenLikeCountByItem,
     hiddenCommentCountByItem,
     youth: await youthRead,
+    kudosGiversByItem: kudosGivers,
+    ...(blockedLikeCountByItem ? { blockedLikeCountByItem } : {}),
+    latestCommentByItem,
   };
 }

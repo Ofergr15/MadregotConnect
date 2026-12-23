@@ -5,6 +5,7 @@ import { createPortal } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { cn } from '@/lib/utils';
+import { paletteGesture } from '@/lib/workout/palette-gesture';
 import { Plus, Minus, Pencil, Save, AlertCircle, X, Undo2 } from 'lucide-react';
 import { Sheet, ConfirmSheet, SegmentedControl, Button } from '@/components/ui';
 import { groupPaceTokens, joinGroupPaces } from '@/lib/garmin/pace';
@@ -733,6 +734,8 @@ export function WorkoutEditorPanel({ workout, dayName, onChange, onClose }: Work
   const [overChart, setOverChart] = useState(false);
   const dragRef = useRef<{ drag: Drag; slot: string | null; overChart: boolean } | null>(null);
 
+  // Where a palette tile was pressed: a drag starts only once the finger moves up/down (ticket 184).
+  const paletteDown = useRef<{ x: number; y: number; id: number } | null>(null);
   const startDrag = (e: React.PointerEvent, d: Drag) => {
     e.preventDefault();
     e.stopPropagation();
@@ -915,14 +918,25 @@ export function WorkoutEditorPanel({ workout, dayName, onChange, onClose }: Work
           </div>
           <StructureChart steps={steps} selected={selected} onPick={pick} dropActive={overChart} chartRef={chartRef} />
           <div className="text-[11px] font-semibold text-ink-400 px-4 pt-2 pb-1">{t('dragBlock')}</div>
-          <div className="flex gap-1 px-3 [container-type:inline-size]">
+          {/* Ticket 184: a sideways-scrolling row at a readable size; tiles never clip their label. */}
+          <div data-block-palette className="flex gap-1 overflow-x-auto overscroll-x-contain px-3 pb-1 [scrollbar-width:none]">
             {BLOCKS.map((b) => (
               <div
                 key={b.k}
                 data-block={b.k}
                 data-vaul-no-drag
-                onPointerDown={(e) => startDrag(e, { kind: 'new', block: b.k, label: blockLabel(b.k, t) })}
-                className="flex-1 min-w-0 flex flex-col items-center gap-[3px] rounded-[14px] bg-page/70 px-0.5 pt-[7px] pb-[5px] font-bold text-ink-700 whitespace-nowrap overflow-hidden cursor-grab touch-none select-none text-[clamp(8px,2.6cqi,11px)] active:ring-2 active:ring-brand-600"
+                onPointerDown={(e) => { paletteDown.current = { x: e.clientX, y: e.clientY, id: e.pointerId }; }}
+                onPointerMove={(e) => {
+                  const down = paletteDown.current;
+                  if (!down || down.id !== e.pointerId) return;
+                  const g = paletteGesture(e.clientX - down.x, e.clientY - down.y);
+                  if (!g) return;
+                  paletteDown.current = null;
+                  if (g === 'drag') startDrag(e, { kind: 'new', block: b.k, label: blockLabel(b.k, t) });
+                }}
+                onPointerUp={() => { paletteDown.current = null; }}
+                onPointerCancel={() => { paletteDown.current = null; }}
+                className="flex-[1_0_auto] min-w-[64px] flex flex-col items-center gap-[3px] rounded-[14px] bg-page/70 px-2 pt-[7px] pb-[5px] font-bold text-ink-700 whitespace-nowrap text-[11px] cursor-grab touch-pan-x select-none active:ring-2 active:ring-brand-600"
               >
                 <BlockGlyph glyph={b.glyph} />
                 {blockLabel(b.k, t)}

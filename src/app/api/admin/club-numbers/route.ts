@@ -4,7 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadClubMonthly, loadClubNumbers } from '@/lib/club-numbers/server';
 import { parseWindow } from '@/lib/club-numbers/monthly';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { FRESH_MS, clubManagers, isClubAdmin, mayViewNumbers, readSnapshot, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
+import { FRESH_MS, clubManagers, isClubAdmin, mayViewNumbers, mayViewPartnerOrders, readSnapshot, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -31,7 +31,8 @@ export async function GET(request: Request) {
   const [allowed, snap] = await Promise.all([mayViewNumbers(supabase, caller), readSnapshot(supabase, key)]);
   if (!allowed) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   const admin = isClubAdmin(caller);
-  const access = { admin, managers: admin ? await clubManagers(supabase) : [] };
+  // `partners` gates the "שותפויות" tab with the partner-orders route's own rule (ROLE-AUDIT S12).
+  const access = { admin, partners: admin && mayViewPartnerOrders(caller), managers: admin ? await clubManagers(supabase) : [] };
   const fresh = params.get('fresh') === '1';
   try {
     if (snap && !fresh) {

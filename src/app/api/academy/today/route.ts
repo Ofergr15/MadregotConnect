@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { loadTraineeToday } from '@/lib/academy/today-server';
+import { loadTraineeToday, readTraineeRow } from '@/lib/academy/today-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,8 +18,9 @@ export const dynamic = 'force-dynamic';
  * WHOSE PLAN: the trainee's OWN weekly_plans row for the week, else the club's group plan
  * in their group's variant — never another trainee's (lib/plans/scope.ts `pickPlan`).
  *
- * ONE ROUND of reads, side by side: the cost of this screen on production is the number
- * of round trips (~225 ms each until the Frankfurt move), not the size of any answer. The
+ * ONE ROUND of reads, side by side (the trainee's own row even beside the auth gate): the
+ * cost of this screen on production is the number of round trips (~225 ms each until the
+ * Frankfurt move), not the size of any answer. The
  * coach header, unread count, pace update and goal are the /api/academy/me helpers.
  *
  * WHO: the trainee, their coaches, the manager (`mayCoach`). SIDE EFFECT: pricing runs
@@ -34,14 +35,21 @@ export async function GET(request: Request) {
     const athleteId = searchParams.get('athleteId') || '';
     if (!athleteId) return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
 
+    // The trainee's row is asked alongside the gate, not after it (R16: one round trip fewer on
+    // the launch path). It is only read once the gate passed; a denied caller gets nothing of
+    // it. Only for a request that carries a credential, as resolveVerifiedCaller's maintenance
+    // read: an anonymous one still costs no query.
+    const supabase = createServerClient();
+    const me = request.headers.get('authorization') ? readTraineeRow(supabase, athleteId) : undefined;
+    me?.catch(() => { /* awaited in loadTraineeToday, or dropped with the denial */ });
+
     const { denied, caller } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
     if (!(await mayCoach(caller, athleteId))) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
-    const supabase = createServerClient();
-    const { payload } = await loadTraineeToday(supabase, athleteId, { write: !caller.viewingAsBy });
+    const { payload } = await loadTraineeToday(supabase, athleteId, { write: !caller.viewingAsBy, me });
     return NextResponse.json(payload);
   } catch (error: unknown) {
     console.error('Academy today error:', error);

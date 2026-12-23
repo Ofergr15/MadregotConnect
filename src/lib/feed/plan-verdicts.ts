@@ -14,9 +14,9 @@ import { satelliteIds } from '@/lib/plan-execution/satellite';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
-import { flattenPlannedSteps } from '@/lib/academy/segments';
+import { flattenPlannedSteps, type EffortReport, type EffortRequirement } from '@/lib/academy/segments';
 import { dominantBlock, gradePlanBlocks, traceFromLaps, type BlockReport } from '@/lib/academy/execution';
-import { dominantWatchStep, gradeWatchSteps, type WatchStepReport } from '@/lib/academy/watch-steps';
+import { dominantWatchStep, gradeWatchSteps, partialWatchStep, type WatchStepReport } from '@/lib/academy/watch-steps';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -86,11 +86,108 @@ export type FeedPlanVerdict = ExecutionSummary & {
    * nothing could be located.
    */
   mainBlock: MainBlock | null;
+  /**
+   * The main block's repeats: `total` asked for, `inBand` of them run inside the target pace
+   * band (the same band, tolerance included, the rep counts on the run detail use). Null when
+   * the main block is not a repeat set (fewer than 2 repeats) or nothing could count its reps.
+   */
+  reps: MainBlockReps | null;
+  /** The main block's actual average pace, sec/km, rounded; null when unknown. */
+  blockPaceSec: number | null;
+  /** The main block's target pace, sec/km: the middle of its planned band; null when unknown. */
+  targetPaceSec: number | null;
 };
 
 export interface MainBlock {
   plannedKm: number | null;
   ranKm: number | null;
+}
+
+export interface MainBlockReps {
+  inBand: number;
+  total: number;
+}
+
+export type MainBlockPace = Pick<FeedPlanVerdict, 'reps' | 'blockPaceSec' | 'targetPaceSec'>;
+
+const NO_BLOCK_PACE: MainBlockPace = { reps: null, blockPaceSec: null, targetPaceSec: null };
+
+const secOrNull = (v: number | null | undefined): number | null =>
+  v != null && Number.isFinite(v) && v > 0 ? Math.round(v) : null;
+
+/** The middle of a planned band; one edge when only one is written. */
+const bandMid = (min: number | null | undefined, max: number | null | undefined): number | null => {
+  const lo = secOrNull(min);
+  const hi = secOrNull(max);
+  if (lo != null && hi != null) return Math.round((lo + hi) / 2);
+  return lo ?? hi;
+};
+
+/** A repeat requirement that is the work, not the warm-up or cool-down, and that the laps could read. */
+const isWorkRepeat = (r: EffortRequirement): boolean =>
+  r.verifiable && r.needed >= 2 && r.stepType !== 'warmup' && r.stepType !== 'cooldown';
+
+/**
+ * `reps` / `blockPaceSec` / `targetPaceSec` off the reports already computed for the row:
+ * no extra read.
+ *
+ * Same main block `mainBlockFacts` names (`resolveDominantPace`'s order: the watch's dominant
+ * step, else the dominant searched block, else a cut-short watch step).
+ *  - A watch step reports its own repeats: `plannedRepeats` asked, `onTargetRepeats` in band,
+ *    and its pace over every repeat run.
+ *  - A searched block is one stretch of the distance axis, so for a repeat set it is one rep.
+ *    The reps are then the order-free effort count (`effortReportFor`, the coach table's
+ *    "15 of 19 reps at target") for the requirement in the block's band, and the pace is the
+ *    mean of the reps it credited.
+ *  - Neither located (reps too short to be a block, e.g. 8×400): the main repeat set is the
+ *    effort requirement with the most planned metres; nothing else is said about a stretch
+ *    that could not be placed.
+ * Never throws.
+ */
+export function mainBlockPaceFacts(
+  watched: WatchStepReport | null,
+  blocks: BlockReport | null,
+  efforts: EffortReport | null,
+): MainBlockPace {
+  try {
+    const step = watched ? dominantWatchStep(watched) : null;
+    const block = step || !blocks ? null : dominantBlock(blocks);
+    const partial = step || block || !watched ? null : partialWatchStep(watched);
+    const watchStep = step ?? partial;
+    if (watchStep) {
+      return {
+        reps: watchStep.plannedRepeats >= 2
+          ? { inBand: Math.min(watchStep.onTargetRepeats, watchStep.plannedRepeats), total: watchStep.plannedRepeats }
+          : null,
+        blockPaceSec: secOrNull(watchStep.actualPace),
+        targetPaceSec: bandMid(watchStep.plannedPaceMin, watchStep.plannedPaceMax),
+      };
+    }
+    const work = (efforts?.requirements ?? []).filter(isWorkRepeat);
+    const req = block
+      ? work.find(r => r.paceMin === block.plannedPaceMin && r.paceMax === block.plannedPaceMax) ?? null
+      : [...work].sort((a, b) => b.needed * b.distanceM - a.needed * a.distanceM)[0] ?? null;
+    const repsPace = req && req.paces.length
+      ? req.paces.reduce((sum, p) => sum + p, 0) / req.paces.length
+      : null;
+    if (block) {
+      return {
+        reps: req ? { inBand: Math.min(req.found, req.needed), total: req.needed } : null,
+        blockPaceSec: secOrNull(repsPace ?? block.actualPace),
+        targetPaceSec: bandMid(block.plannedPaceMin, block.plannedPaceMax),
+      };
+    }
+    if (req) {
+      return {
+        reps: { inBand: Math.min(req.found, req.needed), total: req.needed },
+        blockPaceSec: secOrNull(repsPace),
+        targetPaceSec: bandMid(req.paceMin, req.paceMax),
+      };
+    }
+    return NO_BLOCK_PACE;
+  } catch {
+    return NO_BLOCK_PACE;
+  }
 }
 
 /** `plannedKm` / `plannedType` off the workout a run was graded against. Never throws. */
@@ -364,6 +461,7 @@ export async function loadFeedPlanVerdicts(
       // Read by the steps actually run (resolve.ts stepLaps), as the run page and
       // /api/plan-execution grade it — else the feed's ring is a third answer (10-23: 52%).
       const ranLaps = workout ? stepLaps({ laps: row.laps, executed_workout: workout }, laps) : laps;
+      const efforts = effortReportFor(planned, ranLaps, tolerances.paceSec);
       const { pace, paceScope } = ranLaps !== laps ? { pace: graded.pace, paceScope: null } : resolveDominantPace(graded.pace, watched, blocks);
 
       const verdict = buildVerdict({
@@ -381,7 +479,7 @@ export async function loadFeedPlanVerdicts(
         // And the order-free count beside it, for the ~85% of runs whose laps
         // cannot be aligned step by step: without it the ring on the feed scored
         // a session that was a set short on its distance and one block's pace.
-        efforts: effortReportFor(planned, ranLaps, tolerances.paceSec),
+        efforts,
         tolerances,
         workoutName: planned.name,
         paceScope,
@@ -399,6 +497,9 @@ export async function loadFeedPlanVerdicts(
         ...plannedFacts(planned),
         // From the reports already computed above for this row: no extra read.
         mainBlock: mainBlockFacts(planned, graded.pace, watched, blocks),
+        // Same reports again. Pace, so it travels inside planVerdict, which `maskHiddenStats`
+        // drops whole when the athlete hid pace (lib/feed/project.ts).
+        ...mainBlockPaceFacts(watched, blocks, efforts),
       });
     }
     await Promise.allSettled(laneWrites);

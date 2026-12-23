@@ -1,8 +1,10 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { randomUUID } from 'node:crypto';
 import { AVATAR_VARIANT_SIZES, IMMUTABLE_CACHE_SECONDS, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
+import { avatarObjectPaths, newAvatarPath } from '@/lib/images/avatar-paths';
 
 export const dynamic = 'force-dynamic';
 
@@ -11,11 +13,16 @@ const UPLOAD_FAILED = 'Upload failed, please try again';
 
 // Upload a manual profile photo → avatars bucket → save on the athlete.
 //
-// Self-or-staff on the `athleteId` in the form. The upload path is
-// `${athleteId}.${ext}` with `upsert: true` and the avatar_url lands on that
+// Self-or-staff on the `athleteId` in the form. The avatar_url lands on that
 // athlete's row, so an unchecked athleteId meant anyone could replace any
 // club member's profile photo with any image — visible to the whole club in the
 // feed, leaderboards and member list, with nothing to show who did it.
+//
+// Q-190: every upload is a NEW object, `${athleteId}/${uuid}.${ext}` (lib/images/avatar-paths.ts),
+// never an upsert over `${athleteId}.${ext}`. With the stable path an old link (a cached feed
+// page, a copied URL, the optimizer's copy) kept serving the newest photo, and a replaced photo
+// was never really gone. Once the new URL is saved, the previous upload and its variants are
+// deleted, best effort: a failed delete is logged and the upload still succeeds.
 export async function POST(request: Request) {
   // Q-163: a body that isn't multipart is the caller's mistake, not a server failure.
   const contentType = request.headers.get('content-type') ?? '';
@@ -48,15 +55,16 @@ export async function POST(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const ext = (file.name.split('.').pop() || 'jpg').toLowerCase();
     const buffer = Buffer.from(await file.arrayBuffer());
-    // Stable path per athlete (upsert) so re-uploads overwrite; cache-bust via ?v=,
-    // which is also what makes the year-long cache safe: a new photo is a new URL.
-    const path = `${athleteId}.${ext}`;
+    // A new path per upload, so a new photo is a new URL (what makes the year-long cache
+    // safe) and an old URL stops working once its object is deleted below. `?v=` stays on
+    // the stored URL for clients that key on it.
+    const path = newAvatarPath(athleteId, file.name, randomUUID());
+    const previousUrl = await currentAvatarUrl(supabase, athleteId);
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')
-      .upload(path, buffer, { contentType: file.type, upsert: true, cacheControl: IMMUTABLE_CACHE_SECONDS });
+      .upload(path, buffer, { contentType: file.type, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
       console.error('Avatar upload: storage rejected the upload:', uploadError.message);
@@ -76,9 +84,43 @@ export async function POST(request: Request) {
       .eq('id', athleteId);
     if (updateError) throw updateError;
 
+    await removePrevious(supabase, athleteId, previousUrl, urlData.publicUrl, path);
+
     return NextResponse.json({ avatarUrl: storedUrl });
   } catch (err: unknown) {
     console.error('Avatar upload error:', err);
     return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
+  }
+}
+
+type Db = ReturnType<typeof createServerClient>;
+
+/** The avatar_url on the row before this upload, or null (no row, no photo, or the read failed). */
+async function currentAvatarUrl(supabase: Db, athleteId: string): Promise<string | null> {
+  try {
+    const { data, error } = await supabase.from('athletes').select('avatar_url').eq('id', athleteId).maybeSingle();
+    if (error) return null;
+    const url = (data as { avatar_url?: unknown } | null)?.avatar_url;
+    return typeof url === 'string' ? url : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Deletes the previous upload (and its sized variants) once the new URL is saved. Best effort:
+ * nothing here can fail the upload. Only objects that are this athlete's own avatar in our
+ * bucket are touched (lib/images/avatar-paths.ts): a Strava/Google URL, another project's URL
+ * or someone else's path is left alone. The log carries no ids, paths or URLs.
+ */
+async function removePrevious(supabase: Db, athleteId: string, previousUrl: string | null, newPublicUrl: string, newPath: string) {
+  if (!previousUrl) return;
+  try {
+    const paths = avatarObjectPaths(previousUrl, newPublicUrl, athleteId).filter((p) => p !== newPath);
+    if (paths.length === 0) return;
+    const { error } = await supabase.storage.from('avatars').remove(paths);
+    if (error) console.warn('Avatar upload: previous photo not deleted (storage error)');
+  } catch {
+    console.warn('Avatar upload: previous photo not deleted (exception)');
   }
 }

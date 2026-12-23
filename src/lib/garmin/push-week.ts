@@ -10,6 +10,7 @@ import { watchSentCopy, type WatchPushContext } from '@/lib/notifications/watch-
 import { israelToday } from '@/lib/utils';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { planPushedUrl } from '@/lib/academy/member-links';
+import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '@/lib/watch/approved';
 
 /**
  * Putting one athlete's week onto their Garmin account.
@@ -25,6 +26,9 @@ import { planPushedUrl } from '@/lib/academy/member-links';
  * a real person's watch, so every caller must already have established that it is
  * allowed to: the coach route requires staff, and the athlete route takes the
  * athlete id from the session and nowhere else.
+ *
+ * The one thing it does check is the TARGET: nothing is written for a runner the club has
+ * not approved (lib/watch/approved.ts). It sits here because every Garmin send ends here.
  */
 
 export interface PushResult {
@@ -109,6 +113,11 @@ export async function pushWeekToAthlete({
         status: 'failed',
         error: 'No Garmin auth token',
       };
+    }
+
+    // Before anything is deleted, created or recorded.
+    if (!(await mayReceiveWorkouts(supabase, athlete.id))) {
+      return { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: NOT_APPROVED_ERROR };
     }
 
     const garmin = new GarminClient(athlete.garmin_auth as any);

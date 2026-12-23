@@ -278,20 +278,24 @@ export async function POST(request: Request) {
       }
     }
 
+    // A "going" with no group keeps the group already saved for that day (Q-114): the
+    // native inbox RSVP and a push-button RSVP do not know the group and sent null,
+    // which wiped the saved group and moved the athlete out of their group's arrivals.
+    // Leaving group_label out of the upsert keeps it on update and is null on insert.
+    // "Not going" still clears it, as before.
+    const keepSavedGroup = !!attending && !groupLabel;
+    const row: Record<string, unknown> = {
+      athlete_id: athleteId,
+      week_start_date: weekStart,
+      day_of_week: dayOfWeek,
+      attending: !!attending,
+      updated_at: new Date().toISOString(),
+    };
+    if (!keepSavedGroup) row.group_label = groupLabel || null;
     const supabase = createServerClient();
     const { error } = await supabase
       .from('workout_attendance')
-      .upsert(
-        {
-          athlete_id: athleteId,
-          week_start_date: weekStart,
-          day_of_week: dayOfWeek,
-          attending: !!attending,
-          group_label: groupLabel || null,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'athlete_id,week_start_date,day_of_week' },
-      );
+      .upsert(row, { onConflict: 'athlete_id,week_start_date,day_of_week' });
     if (error) throw error;
     return NextResponse.json({ success: true });
   } catch (err: unknown) {

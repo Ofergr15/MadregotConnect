@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-15 (623 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-22 (635 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -169,6 +169,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/trends` | GET | requireStaffCaller | verified |
 | `/api/academy/viewer` | GET | requireSession | verified |
 | `/api/academy/week-board` | GET | resolveVerifiedCaller | verified |
+| `/api/academy/week-boards` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/week-moments/board` | GET | requireAcademyManager | verified |
 | `/api/academy/week-moments/mine` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/week-moments/read` | POST | resolveVerifiedCaller | verified |
@@ -301,15 +302,20 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/trainee-data-coverage` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/users` | DELETE,GET,PUT | requireStaff, resolveVerifiedCaller | verified |
 | `/api/admin/view-as` | GET | requireSession | verified |
+| `/api/admin/web-admin/access` | GET | requireStaffCaller | verified |
 | `/api/admin/week-summary-default` | GET,PUT | requireStaffCaller | verified |
 | `/api/ai-coach/consent` | POST | aiCoachGate | verified |
 | `/api/ai-coach` | DELETE,GET,POST | aiCoachGate | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
+| `/api/athletes/[id]/attendance-weeks` | GET | requireCallerForAthlete, staff | verified |
 | `/api/athletes/[id]/availability` | PUT | notifyStaff, resolveVerifiedCaller, staff | verified |
 | `/api/athletes/[id]/connections` | GET | resolveVerifiedCaller | verified |
+| `/api/athletes/[id]/near-prs` | GET | requireCallerForAthlete, staff | verified |
 | `/api/athletes/[id]/pace-at-hr` | GET | requireCallerForAthlete, staff | verified |
+| `/api/athletes/[id]/pr-trend` | GET | requireCallerForAthlete, staff | verified |
 | `/api/athletes/[id]/public` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/race-forecast` | GET | requireCallerForAthlete, staff | verified |
+| `/api/athletes/[id]/quality-pace` | GET | requireCallerForAthlete, staff | verified |
 | `/api/athletes/[id]/records/run/[activityId]` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/runs` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/stats` | GET | resolveVerifiedCaller | verified |
@@ -372,6 +378,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach-space/switch` | GET,PUT | requireSession | verified |
 | `/api/coach/athlete/[id]/notes/[noteId]` | DELETE,PATCH | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes` | GET,POST | requireStaffCaller | verified |
+| `/api/coach/compliance-grid` | GET | requireStaffCaller | verified |
+| `/api/coach/alerts` | GET | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]` | GET | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes/[noteId]` | DELETE,PATCH | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes` | GET,POST | requireStaffCaller | verified |
@@ -384,9 +392,11 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach/quiet` | GET | requireStaff | verified |
 | `/api/coach/roster` | GET | requireStaff | verified |
 | `/api/coach/volume` | GET | requireStaff | verified |
+| `/api/coach/workouts` | GET | requireStaffCaller | verified |
 | `/api/coach/week-suggestion/[id]/approve` | POST | suggestGate | verified |
 | `/api/coach/week-suggestion/[id]` | PUT | suggestGate | verified |
 | `/api/coach/week-suggestion` | GET | suggestGate | verified |
+| `/api/coach/week-km` | GET | requireStaffCaller | verified |
 | `/api/config` | GET | - | allowlisted |
 | `/api/content/items` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/cron/academy-report` | GET,POST | - | cron |
@@ -485,8 +495,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/me/data-source` | PUT | requireAthlete | verified |
 | `/api/me/data-sources/disconnect` | GET,POST | requireAthlete | verified |
 | `/api/me/data-sources/garmin/password` | POST | afterGarminConnect, requireAthlete | verified |
-| `/api/me/data-sources/garmin/sso` | GET | requireAthlete | verified |
-| `/api/me/data-sources/garmin/ticket` | POST | afterGarminConnect, requireAthlete | verified |
+| `/api/me/data-sources/garmin/sso` | GET | requireAthleteOrPending | verified |
+| `/api/me/data-sources/garmin/ticket` | POST | afterGarminConnect, requireAthleteOrPending | verified |
 | `/api/me/data-sources/strava` | GET | requireAthlete | verified |
 | `/api/me/data-sources/sync` | POST | requireAthlete | verified |
 | `/api/me/data-sources` | GET | requireAthlete | verified |
@@ -531,6 +541,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/packs/[id]/leader-status` | GET | requirePackLeader | verified |
 | `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | verified |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | verified |
+| `/api/packs/[id]/week-aggregate` | GET | resolveVerifiedCaller | verified |
 | `/api/packs/[id]/week-summary` | GET | requireStaff | verified |
 | `/api/packs/mine` | GET | resolveVerifiedCaller | verified |
 | `/api/pain-reports/[id]/checkin` | POST | - | verified |
@@ -688,6 +699,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/strava/sync-activities` | PATCH,POST | checkAndAwardBadges, checkAndAwardChallenges, checkShoeAlert, notifyMainWorkoutFeedback, notifyNewRecords, notifyTeammatesOfActivity, requireCallerForAthlete, resolveVerifiedCaller | verified |
 | `/api/strava/webhook` | GET,POST | - | allowlisted |
 | `/api/strava` | GET | requireCallerForAthlete | verified |
+| `/api/surveys/[id]/by-pack` | GET | requireStaff | verified |
 | `/api/surveys/[id]/respond` | POST | resolveVerifiedCaller | verified |
 | `/api/surveys/[id]` | GET | resolveVerifiedCaller | verified |
 | `/api/surveys/open` | GET | resolveVerifiedCaller | verified |

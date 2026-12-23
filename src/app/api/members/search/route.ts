@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isPendingAthlete, pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { isTestAccountCaller } from '@/lib/athletes/test-caller-scope';
 import { MEMBER_SEARCH_MIN_QUERY, memberHits, memberSearchLimiter, type RosterRow } from '@/lib/members/search';
 
 export const dynamic = 'force-dynamic';
@@ -18,6 +19,7 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 // Rate-limited per caller (30/min, 429 + Retry-After) so the roster can't be enumerated
 // by walking the alphabet. Pending applicants and test accounts are never listed (the same
 // rules as /api/search); only active members; only id, name, first name, avatar and pack.
+// A test-account caller (App Review) finds only itself, never a real member.
 export async function GET(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
@@ -58,7 +60,15 @@ export async function GET(request: Request) {
     // A pending caller never gets here; staff still don't list pending applicants — this is
     // the teammate finder, the entry queue has its own screen.
     const packNames = new Map(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
-    const members = memberHits((rosterRes.data || []) as RosterRow[], q, { hidden, packId: pack, packNames });
+    // App Review: a test-account caller (the reviewer) finds no real member — only test accounts,
+    // and of those `hidden` already drops every one but itself, so in effect only itself.
+    // Test accounts only, not youth. Open question: should youth also get an empty search, as
+    // photos/browse answers them (via isTestCaller)? Owner decides.
+    let rows = (rosterRes.data || []) as RosterRow[];
+    if (await isTestAccountCaller(supabase as never, { athleteId: caller.athleteId, isStaff }, testIds)) {
+      rows = rows.filter((r) => testIds.has(r.id));
+    }
+    const members = memberHits(rows, q, { hidden, packId: pack, packNames });
     return NextResponse.json({ members });
   } catch (error) {
     console.error('Member search failed:', error);

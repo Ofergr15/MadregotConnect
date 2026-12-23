@@ -73,7 +73,9 @@ export async function PUT(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const body = await request.json();
+    // A body that is not JSON is the caller's mistake (400 below), not a server error:
+    // it used to throw into the catch and answer 500 (R22 G4, ticket 176).
+    const body = ((await request.json().catch(() => null)) ?? {}) as { role?: unknown; tab?: unknown; enabled?: unknown };
     const { role, tab, enabled } = body;
 
     if (!role || !tab || typeof enabled !== 'boolean') {

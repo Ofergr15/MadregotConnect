@@ -41,9 +41,22 @@ function project(row: Row, select: string): Row {
   return out;
 }
 
-const cmp = (a: unknown, b: unknown) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+/** `col`, or `embed.col` read off a seeded nested row (a filter on an `!inner` embed). */
+function val(r: Row, c: string): unknown {
+  if (c in r || !c.includes('.')) return r[c];
+  const [embed, col] = c.split('.', 2);
+  const e = r[embed];
+  return e && typeof e === 'object' ? (e as Row)[col] : undefined;
+}
 
-export function fakeDb(tables: Tables) {
+const cmpLoose = (a: unknown, b: unknown) => (String(a) < String(b) ? -1 : String(a) > String(b) ? 1 : 0);
+// `strict`: numbers as numbers (`gte('distance', 5000)` keeps a 10000). Off by default: the
+// response-size budgets were measured with the text comparison.
+const cmpStrict = (a: unknown, b: unknown) => (typeof a === 'number' && typeof b === 'number' ? Math.sign(a - b) : cmpLoose(a, b));
+
+export function fakeDb(tables: Tables, opts: { strict?: boolean } = {}) {
+  // `strict` also models `not(col, 'is', null)`; by default every `not` is ignored.
+  const cmp = opts.strict ? cmpStrict : cmpLoose;
   const from = (table: string) => {
     const filters: Array<(r: Row) => boolean> = [];
     let select = '*';
@@ -60,15 +73,16 @@ export function fakeDb(tables: Tables) {
       upsert: () => { write = true; return chain; },
       update: () => { write = true; return chain; },
       delete: () => { write = true; return chain; },
-      eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return chain; },
-      neq: (c: string, v: unknown) => { filters.push((r) => r[c] !== v); return chain; },
-      in: (c: string, v: unknown[]) => { filters.push((r) => v.includes(r[c])); return chain; },
-      gte: (c: string, v: unknown) => { filters.push((r) => r[c] != null && cmp(r[c], v) >= 0); return chain; },
-      gt: (c: string, v: unknown) => { filters.push((r) => r[c] != null && cmp(r[c], v) > 0); return chain; },
-      lte: (c: string, v: unknown) => { filters.push((r) => r[c] != null && cmp(r[c], v) <= 0); return chain; },
-      lt: (c: string, v: unknown) => { filters.push((r) => r[c] != null && cmp(r[c], v) < 0); return chain; },
-      is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return chain; },
-      not: self, or: self, ilike: self, like: self, contains: self, overlaps: self, filter: self, match: self, textSearch: self,
+      eq: (c: string, v: unknown) => { filters.push((r) => val(r, c) === v); return chain; },
+      neq: (c: string, v: unknown) => { filters.push((r) => val(r, c) !== v); return chain; },
+      in: (c: string, v: unknown[]) => { filters.push((r) => v.includes(val(r, c))); return chain; },
+      gte: (c: string, v: unknown) => { filters.push((r) => val(r, c) != null && cmp(val(r, c), v) >= 0); return chain; },
+      gt: (c: string, v: unknown) => { filters.push((r) => val(r, c) != null && cmp(val(r, c), v) > 0); return chain; },
+      lte: (c: string, v: unknown) => { filters.push((r) => val(r, c) != null && cmp(val(r, c), v) <= 0); return chain; },
+      lt: (c: string, v: unknown) => { filters.push((r) => val(r, c) != null && cmp(val(r, c), v) < 0); return chain; },
+      is: (c: string, v: unknown) => { filters.push((r) => (val(r, c) ?? null) === v); return chain; },
+      not: (c: string, op: string, v: unknown) => { if (opts.strict && op === 'is' && v === null) filters.push((r) => val(r, c) != null); return chain; },
+      or: self, ilike: self, like: self, contains: self, overlaps: self, filter: self, match: self, textSearch: self,
       order: (c: string, o?: { ascending?: boolean }) => { if (!order) order = { col: c, asc: o?.ascending !== false }; return chain; },
       limit: (n: number) => { hi = Math.min(hi, lo + n - 1); return chain; },
       range: (a: number, b: number) => { lo = a; hi = b; return chain; },

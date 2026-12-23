@@ -5,7 +5,7 @@ import en from '../../../messages/en.json';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { activityLocalDateStr, activityLocalMinutes, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { isKindMuted } from '@/lib/notifications/prefs';
-import type { NotificationLocale } from '@/lib/notifications/locale';
+import { localeFromPrefs, type NotificationLocale } from '@/lib/notifications/locale';
 import { notifyAthlete, subscriptionsForAthletes } from '@/lib/push';
 import { fetchNight } from '@/lib/wellness/sweep';
 import { TRAINEE_V2_FOR_ALL } from '@/lib/trainee/flag';
@@ -161,6 +161,15 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
     const acts = (actsRes.error ? [] : actsRes.data || []) as any[];
     const nights = (nightsRes.error ? [] : nightsRes.data || []) as any[];
     let nightFetches = 0;
+    // Who has a device (Sentry WEB-6): one read for everyone due, on the first send, instead
+    // of one per person sent to. A failed read counts as "has one", as the per-person check did.
+    let withDevice: Promise<Set<string> | null> | null = null;
+    const hasDevice = async (id: string) => {
+      withDevice ??= subscriptionsForAthletes(ids)
+        .then((subs) => new Set(subs.map((s) => s.athlete_id)), () => null);
+      const set = await withDevice;
+      return set ? set.has(id) : true;
+    };
 
     for (const person of due) {
       try {
@@ -226,7 +235,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         if (!decision.send) { skip(decision.reason); continue; }
         // No device can receive it: an inbox-only "reminder" is not a reminder, and must
         // not be counted as sent (the tick used to report a send that reached nobody).
-        if (!(await subscriptionsForAthletes([person.id]).catch(() => [{}])).length) { skip('noSubscription'); continue; }
+        if (!(await hasDevice(person.id))) { skip('noSubscription'); continue; }
 
         const delivery = await notifyAthlete({
           athleteId: person.id,
@@ -241,6 +250,8 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           }),
           url: academyBoardUrl({ open: decision.workoutDate }),
           copy: locale => renderReminder(decision.lines, locale),
+          // The language from the row read above, not one more read per person (notifyAthlete's).
+          locale: localeFromPrefs(person.prefs as Record<string, unknown> | null),
         });
         // Written right after the send, so an overlapping tick that read the ledger before
         // this row existed is the only way to a second push — and the tag folds that one

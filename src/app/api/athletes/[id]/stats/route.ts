@@ -1,3 +1,4 @@
+import { isRunRow } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, mayActFor } from '@/lib/auth/self-or-staff';
@@ -28,8 +29,12 @@ import { readWeekStartDay } from '@/lib/athletes/week-pref';
 import { buildLast7Report, withWellness } from '@/lib/reports/last-7-days';
 import { buildPlanWeek, israelWallNow } from '@/lib/athletes/plan-week';
 import { readWellnessNights } from '@/lib/wellness/read';
+import { privateActivityIds } from '@/lib/feed/private-run';
 
 export const dynamic = 'force-dynamic';
+
+// PostgREST's db-max-rows: a feed_items answer this long may have been cut short.
+const FEED_PAGE = 1000;
 
 // GET /api/athletes/[id]/stats?weeks=10&runs=5
 //
@@ -112,7 +117,9 @@ export async function GET(
         .from('athlete_activities')
         // elevation_gain and calories ride along for the seven-day report's optional
         // metrics; nothing else on this payload reads them, and they cost no request.
-        .select('id, activity_name, activity_type, start_time, distance, duration, elevation_gain, calories')
+        // The count on page 0 sizes the walk: exactly the pages that exist, not eight
+        // look-ahead reads behind every full page (Sentry WEB-6, paginate.ts).
+        .select('id, activity_name, activity_type, start_time, distance, duration, elevation_gain, calories', from === 0 ? { count: 'exact' } : undefined)
         .eq('athlete_id', id)
         .order('start_time', { ascending: false })
         .order('id')
@@ -126,12 +133,14 @@ export async function GET(
     ]);
     // A runner the club hasn't approved yet: their PRs and runs are theirs and
     // staff's to see, nobody else's (#77).
-    const [pending, acts, ownStartDay, prLaps, prOverrides, prExclusions, wellness] = await reads;
+    const [pending, allActs, ownStartDay, prLaps, prOverrides, prExclusions, wellness] = await reads;
     // `?week=plan` (the academy's screens, 2026-10-19): the plan's Sunday→Saturday week, so
     // the ten weeks agree with the week card above them (buildPlanWeek). The runner's own
     // profile leaves it off and keeps their own week setting.
     const startDay: typeof ownStartDay = new URL(request.url).searchParams.get('week') === 'plan' ? (0 as typeof ownStartDay) : ownStartDay;
     if (pending) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
+    // Runs only (lib/activities/sport.ts): every table, record and recent-runs row below is built from these.
+    const acts = allActs.filter(isRunRow);
 
     // Israel's calendar day, not the server's UTC one: between midnight and
     // 03:00 Israel time a raw `new Date()` still reads as yesterday, which on a
@@ -150,7 +159,7 @@ export async function GET(
     const planTarget = planBreakdown ? weekTargetRange({ ...planBreakdown, hasPlan: true }) : null;
 
     const weekTable = buildKmTable(acts, { limit: weeks, currentWeekStart, startDay });
-    const planWeekRaw = buildPlanWeek(acts, israelWallNow());
+    const planWeekBuilt = buildPlanWeek(acts, israelWallNow());
 
     // Laps are pulled separately and only for the runs long enough to hold a PR
     // segment — see attach-laps.ts for why they don't ride along with the select
@@ -176,8 +185,42 @@ export async function GET(
     // runs this payload exposes per-run: the recent-runs list and the seven-day window.
     // A failed read hides every masked stat on all of them: "could not tell" never publishes.
     const masked = maskedEarly;
-    const recentRaw = buildRecentRuns(acts, runLimit);
-    const last7Raw = buildLast7Report(acts, israelToday());
+    // ROLE-AUDIT S2 on the profile (R21): a run its author marked "רק אני" is not LISTED to a
+    // teammate (nor in the owner's own ?as=member preview): out of the recent runs, the plan
+    // week's and the seven days' run rows, and the record history; a record it holds keeps its
+    // time but loses the run's id and name. Rows only: every km / run / time total is unchanged
+    // (owner decision pending, R21 PROFILE-PACK P1). A failed read lists the runs as before
+    // (lib/feed/private-run: a feed_items hiccup must not empty a profile); the hidden stats
+    // keep their own fail-closed mask below.
+    const recentWide = buildRecentRuns(acts, runLimit + 10);
+    const planWeekAll = planWeekBuilt;
+    const last7All = buildLast7Report(acts, israelToday());
+    const historyAll = computeRecordHistory(prRuns, prExclusions);
+    let privateIds = new Set<string>();
+    if (masked) {
+      const ids = [...new Set([
+        ...recentWide.map((r) => r.id),
+        ...last7All.days.flatMap((d) => d.activities.map((a) => a.id)),
+        ...[...planWeekAll.dayRuns, ...planWeekAll.lastDayRuns].flat().map((r) => r.id),
+        ...prs.map((p) => p.activityId),
+        ...Object.values(historyAll).flat().map((h) => h.activityId),
+      ].filter((x): x is string => !!x))];
+      const chunks: string[][] = [];
+      for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+      const sets = await Promise.all(chunks.map((c) => privateActivityIds(supabase, c)));
+      privateIds = new Set(sets.flatMap((x) => [...x]));
+    }
+    const isPrivate = (rid: string | null | undefined) => !!rid && privateIds.has(rid);
+    const recentRaw = recentWide.filter((r) => !isPrivate(r.id)).slice(0, runLimit);
+    const last7Raw = privateIds.size
+      ? { ...last7All, days: last7All.days.map((d) => ({ ...d, activities: d.activities.filter((a) => !isPrivate(a.id)) })) }
+      : last7All;
+    const planWeekRaw = privateIds.size
+      ? (() => {
+          const drop = (list: typeof planWeekAll.dayRuns) => list.map((day) => day.filter((r) => !isPrivate(r.id)));
+          return { ...planWeekAll, dayRuns: drop(planWeekAll.dayRuns), lastDayRuns: drop(planWeekAll.lastDayRuns) };
+        })()
+      : planWeekAll;
     const hiddenById = new Map<string, Set<MaskedStat>>();
     if (masked) {
       // Every run whose time reaches this payload in any form: the recent list, the seven
@@ -192,18 +235,36 @@ export async function GET(
       ].filter((x): x is string => !!x))];
       if (ids.length) {
         const all = () => { for (const i of ids) hiddenById.set(i, new Set(MASKED_STATS)); };
+        const keep = new Set(ids);
+        const take = (data: unknown) => {
+          for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
+            if (!keep.has(f.activity_id)) continue;
+            const h = parseHiddenStats(f.payload?.hiddenFields);
+            if (h.size) hiddenById.set(f.activity_id, h);
+          }
+        };
         try {
-          // Chunked: the window can hold a few hundred ids and `.in()` rides the URL.
-          // The chunks are independent, so they go out together (task 309).
-          const chunks: string[][] = [];
-          for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
-          const results = await Promise.all(chunks.map((c) => supabase.from('feed_items').select('activity_id, payload').in('activity_id', c).then((r) => r)));
-          if (results.some((r) => r.error)) all();
-          else for (const { data } of results) {
-            for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
-              const h = parseHiddenStats(f.payload?.hiddenFields);
-              if (h.size) hiddenById.set(f.activity_id, h);
-            }
+          // ONE read, whatever the window (Sentry WEB-6): the feed items of THIS athlete's runs
+          // from the earliest one exposed on — the runs' own athlete, through the activity, so
+          // it is exactly the `.in('activity_id', ids)` it replaces, which went out in chunks
+          // of 150 ids (the ids ride the URL) and grew with ?weeks and ?runs. Only items with
+          // a payload can hide anything. A full page could be cut short (db-max-rows), so
+          // then it is the chunked read again rather than a guess.
+          const since = acts.reduce((m, a) => (keep.has(a.id as string) && a.start_time < m ? a.start_time : m), '9999');
+          const one = await supabase.from('feed_items')
+            .select('activity_id, payload, athlete_activities!inner(athlete_id)')
+            .eq('athlete_activities.athlete_id', id)
+            .gte('athlete_activities.start_time', since)
+            .not('payload', 'is', null)
+            .limit(FEED_PAGE);
+          if (one.error) all();
+          else if ((one.data || []).length < FEED_PAGE) take(one.data);
+          else {
+            const chunks: string[][] = [];
+            for (let i = 0; i < ids.length; i += 150) chunks.push(ids.slice(i, i + 150));
+            const results = await Promise.all(chunks.map((c) => supabase.from('feed_items').select('activity_id, payload').in('activity_id', c).then((r) => r)));
+            if (results.some((r) => r.error)) all();
+            else for (const { data } of results) take(data);
           }
         } catch { all(); }
       }
@@ -253,13 +314,17 @@ export async function GET(
     }
     const last7Out = {
       ...last7Base,
+      // Rebuilt above for a masked stat, so the private run rows come out here too (S2, R21).
+      ...(privateIds.size ? { days: last7Base.days.map((d) => ({ ...d, activities: d.activities.filter((a) => !isPrivate(a.id)) })) } : {}),
       ...(caloriesHidden ? { caloriesHidden: true } : {}),
       ...(anyPaceHidden ? { paceHidden: true } : {}),
     };
-    const history = computeRecordHistory(prRuns, prExclusions);
     const prHistory = Object.fromEntries(
-      prs.map((p) => [p.key, p.seconds == null ? [] : history[p.key] || []]),
+      prs.map((p) => [p.key, p.seconds == null ? [] : (historyAll[p.key] || []).filter((h) => !isPrivate(h.activityId))]),
     );
+    const prsListed = privateIds.size
+      ? prs.map((p) => (isPrivate(p.activityId) ? { ...p, activityId: null, activityName: null } : p))
+      : prs;
     // A runner who hides pace (default_hidden_fields ∋ 'pace') hides their record times
     // from teammates and from their own `?as=member` preview: a record is pace at a
     // coarser grain (2026-11-23). Fails closed — lib/records/pace-privacy.ts.
@@ -311,7 +376,7 @@ export async function GET(
       recentRuns,
       // Same bucket math as /api/athletes/prs and the badge award engine, so a
       // PR shown here is the one a "first 10K" badge fired on.
-      prs: recordsHidden ? prs.map(maskRecordTime) : prs,
+      prs: recordsHidden ? prsListed.map(maskRecordTime) : prsListed,
       prHistory: recordsHidden ? Object.fromEntries(prs.map((p) => [p.key, []])) : prHistory,
       ...(recordsHidden ? { prsPaceHidden: true } : {}),
       // "This year: 37:55" beside an older record, cut on Israel's calendar year.

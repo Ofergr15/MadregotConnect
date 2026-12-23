@@ -5,6 +5,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
+import { NO_MEMBERSHIP_ERROR, accountInactiveResponse, isAccountGone, namedRowState, trustedSessionAthlete, verdictUnavailableResponse, wantsSessionGate } from '@/lib/auth/account-inactive';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -19,12 +20,43 @@ export const revalidate = 0;
 async function handleGET(request: Request) {
   try {
     const auth = await requireSession(request);
+    // The native session gate (X-Session-Gate: 1, lib/auth/account-inactive): a session whose
+    // account is gone answers 401 `account_inactive`, so the app signs out instead of showing a
+    // dead end. Everyone else (the web) gets exactly the answers below, unchanged.
+    const gate = wantsSessionGate(request);
     if (!auth.ok) {
+      // 'No membership found' = the athletes AND coaches reads both succeeded and no row
+      // matches the session's EMAIL (a failed read is a 503 there). That is NOT proof the
+      // account is gone: a living row's email can change. The app's sign-out trusts
+      // account_inactive completely, so the gate's own athlete row is read BY ID first
+      // (lib/auth/account-inactive): gone → 401, alive → today's 200 'none', failed → 503.
+      const noMembership = auth.status === 403 && auth.error === NO_MEMBERSHIP_ERROR;
+      if (gate && noMembership) {
+        const named = trustedSessionAthlete(request);
+        if (named) {
+          const state = await namedRowState(createServerClient(), named);
+          if (state === 'failed') return verdictUnavailableResponse();
+          if (state === 'gone') return accountInactiveResponse();
+          console.warn('[auth] session email no longer matches its athlete row', { athleteId: named });
+        }
+      }
       // A verified account with no membership row is an answer, not a failure —
       // it's the 'viewer' this route already fell through to. Only a missing or
       // invalid token is a real 401.
-      if (auth.status === 403) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
+      if (noMembership) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
       return authError(auth);
+    }
+    // Viewing as somebody is the real caller's session: never answered for the viewed row.
+    // The row found by email is removed / anonymised: proof about THAT row. If the gate's own
+    // (token-bound) athlete id names a different row that is alive, the account is not gone.
+    if (gate && !auth.user.viewingAsBy && auth.user.athleteId
+      && isAccountGone({ status: auth.user.athleteStatus, email: auth.user.email, athleteEmail: auth.user.athleteEmail })) {
+      const named = trustedSessionAthlete(request);
+      if (!named || named === auth.user.athleteId.toLowerCase()) return accountInactiveResponse();
+      const state = await namedRowState(createServerClient(), named);
+      if (state === 'failed') return verdictUnavailableResponse();
+      if (state === 'gone') return accountInactiveResponse();
+      // alive: fall through to the normal answer for the row found by email.
     }
 
     // Staff that live only in `coaches` (legacy) have no athletes row to read

@@ -40,7 +40,8 @@ describe('PUT /api/plans trainee gate', () => {
   it('still updates my trainee and the group plan', async () => {
     expect((await call('PUT', { plan_id: 'm', status: 'published' })).status).toBe(200);
     expect((await call('PUT', { plan_id: 'g', status: 'published' })).status).toBe(200);
-    expect([row('m').status, row('g').status]).toEqual(['published', 'published']);
+    // An old client's 'published' is stored as the enum value it means (R16, lib/plans/plan-status.ts).
+    expect([row('m').status, row('g').status]).toEqual(['pushed', 'pushed']);
   });
   it('404 for an unknown plan', async () => {
     expect((await call('PUT', { plan_id: 'nope', status: 'published' })).status).toBe(404);

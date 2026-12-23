@@ -10,6 +10,7 @@
 
 import type { AthleteAdherence, WorkoutAdherenceRow } from './report';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { newPainReason, rpeHighReason, type MonitoringReason, type PainReportRow, type TraineeReportRow } from './monitoring';
 
 export type DayState = 'done' | 'missed' | 'rest' | 'upcoming' | 'today';
 
@@ -28,9 +29,12 @@ export interface BoardToday {
 
 export type Reason =
   | { kind: 'missedStreak'; count: number }
+  /** `level` is a PAIN level; workout_feedback stores none, so it is null (it used to carry the run's RPE). */
   | { kind: 'pain'; detail: string | null; level: number | null }
   | { kind: 'wantsReply'; comment: string | null }
-  | { kind: 'offPlan'; direction: string; score: number | null };
+  | { kind: 'offPlan'; direction: string; score: number | null }
+  /** Flag academy_monitoring_v1 only (lib/academy/monitoring.ts): `rpeHigh`, `newPain`. */
+  | MonitoringReason;
 
 export interface BoardTrainee {
   athleteId: string;
@@ -80,6 +84,11 @@ export function buildCoachBoard(input: {
   /** This week's and last week's reports (and next week's, for "tomorrow" on a Saturday). */
   reports: AthleteAdherence[][];
   feedback: FeedbackRow[];
+  /**
+   * Flag academy_monitoring_v1: the trainees' self-reports and pain reports of the window. Absent =
+   * flag off, and neither `rpeHigh` nor `newPain` is ever raised.
+   */
+  monitoring?: { reports: Array<TraineeReportRow & { athlete_id: string }>; painReports: Array<PainReportRow & { athlete_id: string }> };
 }): { trainees: BoardTrainee[]; events: BoardEvent[] } {
   const { today } = input;
   const tomorrow = addDaysToDateStr(today, 1);
@@ -165,11 +174,18 @@ export function buildCoachBoard(input: {
     const reasons: Reason[] = [];
     if (streak >= 2) reasons.push({ kind: 'missedStreak', count: streak });
     const pain = fb.find((f) => f.pain && f.created_at.slice(0, 10) >= addDaysToDateStr(today, -PAIN_RECENT_DAYS));
-    if (pain) reasons.push({ kind: 'pain', detail: pain.pain_detail, level: pain.difficulty });
+    // No pain level here: workout_feedback has none, and `difficulty` is the run's RPE (1–10).
+    if (pain) reasons.push({ kind: 'pain', detail: pain.pain_detail, level: null });
     const ask = fb.find((f) => f.wants_feedback && !f.coach_reply);
     if (ask) reasons.push({ kind: 'wantsReply', comment: ask.comment });
     if (t.state === 'done' && t.direction && OFF_PLAN_DIRECTIONS.has(t.direction) && (t.score == null || t.score < OFF_PLAN_SCORE)) {
       reasons.push({ kind: 'offPlan', direction: t.direction, score: t.score });
+    }
+    if (input.monitoring) {
+      const newPain = newPainReason({ today, painReports: input.monitoring.painReports.filter((p) => p.athlete_id === athleteId) });
+      if (newPain) reasons.push(newPain);
+      const rpeHigh = rpeHighReason({ today, reports: input.monitoring.reports.filter((r) => r.athlete_id === athleteId), feedback: fb });
+      if (rpeHigh) reasons.push(rpeHigh);
     }
 
     trainees.push({
@@ -197,7 +213,7 @@ export function buildCoachBoard(input: {
   }
 
   // Attention first (most reasons, then a missed streak), then everyone else by name.
-  const weight = (x: BoardTrainee) => x.reasons.length * 10 + (x.reasons.some((r) => r.kind === 'pain') ? 5 : 0)
+  const weight = (x: BoardTrainee) => x.reasons.length * 10 + (x.reasons.some((r) => r.kind === 'pain' || r.kind === 'newPain') ? 5 : 0)
     + (x.reasons.some((r) => r.kind === 'missedStreak') ? 3 : 0);
   trainees.sort((a, b) => weight(b) - weight(a) || a.name.localeCompare(b.name));
   events.sort((a, b) => b.at.localeCompare(a.at));

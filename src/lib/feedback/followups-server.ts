@@ -6,6 +6,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { PAIN_AREA_HE, followupDue, pickOneFollowupPerRunner, type PainArea, type Trend } from './pain';
 import { painRecipientIds } from './pain-server';
 import { swallowAs } from '@/lib/errors/swallowed';
+import { nameOr } from '@/lib/notifications/catalog';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -68,7 +69,7 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id, kind: 'pain_no_checkin', url: `/coach/pain/${r.id}`, tag: `pain-nocheckin-${r.id}`,
       category: 'management', actorAthleteId: r.athleteId,
-      copy: (locale) => painNoCheckinCopy(locale, { athleteName: a?.name || 'מישהו מהמועדון', area }),
+      copy: (locale) => painNoCheckinCopy(locale, { athleteName: nameOr(locale, a?.name, 'fallback.clubMember'), area }),
     }).catch(swallowAs('feedback.followups', null))));
     await db.from('pain_reports').update({ escalated_at: now.toISOString() }).eq('id', r.id);
     escalated++;

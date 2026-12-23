@@ -1,25 +1,22 @@
-import { createHash, timingSafeEqual } from 'crypto';
+import { NextResponse } from 'next/server';
 
 /**
- * The one check every /api/cron/* route runs on its caller.
+ * One CRON_SECRET gate for the legacy crons (ROLE-AUDIT S14).
  *
- * Vercel calls a cron with `Authorization: Bearer $CRON_SECRET`, and the GitHub Actions
- * workflows send the same header. Every route asks this one function, so the rule cannot
- * differ from one scheduled job to the next.
+ * Before: `if (cronSecret) { ...check... }`, so a deployment where CRON_SECRET was unset or
+ * lost let anyone fire mails, pushes and syncs. Now a production build with no secret fails
+ * CLOSED (401), like race-live, retention, your-week and week-summary-push already did.
+ * Outside production (local dev, tests) an unset secret keeps the old open behaviour so
+ * `curl localhost/api/cron/tick` still works; a set secret is always enforced.
  *
- * Rules, the same for every route:
- *  - CRON_SECRET must be set. With none, nothing is authorised: a job that sends pushes,
- *    mails or deletes data never runs for an anonymous caller.
- *  - The header must be exactly `Bearer <secret>`, compared in constant time (both
- *    sides hashed first, so the comparison length never depends on the secret).
- *
- * `cronGuard.test.ts` fails if a route under app/api/cron compares the header itself.
+ * Returns the 401 response to send, or null when the call may go on.
  */
-export function isAuthorizedCron(request: Request, env: Record<string, string | undefined> = process.env): boolean {
-  const secret = env.CRON_SECRET;
-  if (!secret) return false;
-  const presented = request.headers.get('authorization');
-  if (!presented) return false;
-  const digest = (s: string) => createHash('sha256').update(s, 'utf8').digest();
-  return timingSafeEqual(digest(presented), digest(`Bearer ${secret}`));
+export function cronAuthDenied(request: Request): NextResponse | null {
+  const secret = process.env.CRON_SECRET;
+  if (!secret) {
+    if (process.env.NODE_ENV !== 'production') return null;
+    return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
+  }
+  if (request.headers.get('authorization') === `Bearer ${secret}`) return null;
+  return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
 }

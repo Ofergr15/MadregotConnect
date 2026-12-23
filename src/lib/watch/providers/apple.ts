@@ -9,6 +9,7 @@ import { hasWatchSchema, WATCH_TABLES } from '../schema';
 import type { Db, DeliverWeekInput, DeliverWeekResult, WatchProviderAdapter, WatchTargetAthlete } from '../types';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '../approved';
 
 /**
  * Apple Watch delivery: write the week for the athlete's iPhone to collect.
@@ -159,6 +160,10 @@ export const appleProvider: WatchProviderAdapter = {
     try {
       if (!(await hasWatchSchema(input.supabase))) {
         return { ...base, status: 'failed', error: 'Apple Watch delivery is not enabled yet' };
+      }
+      // The same rule as the Garmin door (lib/garmin/push-week.ts).
+      if (!(await mayReceiveWorkouts(input.supabase, input.athlete.id))) {
+        return { ...base, status: 'failed', error: NOT_APPROVED_ERROR };
       }
       await enqueueAppleWeek(input);
       // Step 1 of 2: "sent" — the workouts are queued for the iPhone, not yet on

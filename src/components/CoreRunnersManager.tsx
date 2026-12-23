@@ -41,7 +41,8 @@ import { personMatches } from '@/lib/search/match';
 interface CoreAthlete {
   id: string;
   name: string;
-  email: string;
+  /** Null for a caller who is not an admin (ROLE-AUDIT S8). */
+  email: string | null;
   role: string;
   groupId: string | null;
   status: string | null;
@@ -287,7 +288,7 @@ function AthleteRow({
             still flips 🌰. `a.name || a.email` because a member who has not claimed
             an account yet has only an address, and that is still a person to open. */}
         <span className="flex items-center gap-1.5">
-          <AthleteLink athleteId={a.id} name={a.name || a.email} className="inline-flex min-h-[24px] min-w-0 items-center">
+          <AthleteLink athleteId={a.id} name={a.name || a.email || ''} className="inline-flex min-h-[24px] min-w-0 items-center">
             <span className="block truncate text-sm font-semibold text-ink-900" dir="auto">{a.name || a.email}</span>
           </AthleteLink>
           {a.isCoreRunner && <CoreRunnerBadge />}
@@ -302,7 +303,7 @@ function AthleteRow({
               {group.name}
             </span>
           )}
-          {a.name && (
+          {a.name && a.email && (
             <span dir="ltr" className="truncate text-2xs text-ink-400">{a.email}</span>
           )}
         </span>
@@ -318,7 +319,7 @@ function AthleteRow({
         disabled={busy || disabled}
         role="switch"
         aria-checked={a.isCoreRunner}
-        aria-label={t('toggleLabel', { name: a.name || a.email })}
+        aria-label={t('toggleLabel', { name: a.name || a.email || '' })}
         className="-me-1.5 flex h-11 w-[62px] shrink-0 items-center justify-center disabled:opacity-40"
       >
         <span

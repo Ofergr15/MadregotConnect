@@ -9,6 +9,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { internalErrorBody } from '@/lib/api-error';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
+import { teammateHref } from '@/lib/athletes/profile-link';
 
 export const dynamic = 'force-dynamic';
 
@@ -122,7 +123,7 @@ export async function POST(request: Request) {
       if (!aErr && a) {
         availability = a.availability;
         await notifyStaff({
-          kind: 'availability_change', url: '/dashboard', tag: `availability-${caller.athleteId}`,
+          kind: 'availability_change', url: teammateHref(caller.athleteId) ?? '/dashboard', tag: `availability-${caller.athleteId}`,
           category: 'management', actorAthleteId: caller.athleteId, icon: a.avatar_url?.trim() || undefined,
           copy: (locale) => availabilityChangeCopy(locale, { athleteName: a.name || '', availability: 'injured' }),
         });
