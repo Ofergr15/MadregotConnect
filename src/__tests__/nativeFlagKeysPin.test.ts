@@ -28,6 +28,8 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
 // 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
 // 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
+// 23.12: + native_mgmt_trends, native_mgmt_money_v5, native_weather_next (on, as in the app), native_weather_pace_hint, native_multi_role,
+//        native_ai_summaries, native_white_papers (off).
 const NATIVE_KEYS = [
   'native_academy_action_cards',
   'native_academy_bulk_band',
@@ -286,6 +288,13 @@ const NATIVE_KEYS = [
   'native_pack_requests',
   'native_registrations_v2',
   'native_week_boards_batch',
+  'native_mgmt_trends',
+  'native_mgmt_money_v5',
+  'native_weather_next',
+  'native_weather_pace_hint',
+  'native_multi_role',
+  'native_ai_summaries',
+  'native_white_papers',
 ] as const;
 
 /** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off.
@@ -294,6 +303,8 @@ const NATIVE_KEYS = [
 const DEFAULT_ON: readonly string[] = [
   'native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2',
   'native_mgmt_v4_parity', 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
+  // 23.12: kill switches of screens the app already shows by default (its FeatureDefaults).
+  'native_mgmt_trends', 'native_mgmt_money_v5', 'native_weather_next',
 ];
 
 describe('native_* feature keys', () => {

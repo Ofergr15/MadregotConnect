@@ -957,6 +957,32 @@ export const FEATURES = {
    *  routes). Resolved for the CALLER and only for staff (lib/web-admin/gate.ts; GET /api/admin/web-admin/access answers 404
    *  while off). Off = the panel does not open; every existing screen and route as before. */
   web_admin: { label: 'מדרגות web: פאנל ניהול למחשב (צוות בלבד)', defaultEnabled: false },
+  // ── 23.12 (computer 2): the last keys in the app's FeatureKeyParityTests.pendingServer (native-private r7j) with no row
+  //    here. No route reads them. The three that are on are on in the app already (its FeatureDefaults) for every
+  //    signed-in caller, so they have no DEFAULT_AUDIENCE: the row says the same and is the kill switch. The rest are off, as in the app.
+  /** ניהול v5 מגמות in the place of מספרים, only for whoever sees מספרים today. Off = מספרים as before. */
+  native_mgmt_trends: { label: 'ניהול v5: מגמות במקום מספרים (אפליקציה)', defaultEnabled: true },
+  /** ניהול v5 כסף וניהול: the grouped admin tools in the place of מערכת; the income line still needs admin AND
+   *  native_mgmt_finance. Off = מערכת and the ניהול menu as before. */
+  native_mgmt_money_v5: { label: 'ניהול v5: כסף וניהול במקום מערכת (אפליקציה)', defaultEnabled: true },
+  /** The forecast at the start of the next workout (GET /api/weather/at). Off = no weather anywhere in the app. */
+  native_weather_next: { label: 'מזג אוויר לאימון הקרוב (אפליקציה)', defaultEnabled: true },
+  /** The pace suggestion in heat, inside the weather sheet; needs native_weather_next. Off until the coach approves the numbers. */
+  native_weather_pace_hint: { label: 'מזג אוויר: הצעת קצב בחום (אפליקציה) — ממתין לאישור המאמן', defaultEnabled: false },
+  /** One person, several roles: the app's own gates read the whole role set of GET /api/auth/me. Off = the primary role only. */
+  native_multi_role: { label: 'ריבוי תפקידים: כל התפקידים של אותו אדם נחשבים (אפליקציה)', defaultEnabled: false },
+  /** AI summaries in the app: published ones for members, drafts and publishing for staff (server PR #618, open). Off = nothing. */
+  native_ai_summaries: { label: 'סיכומי AI באפליקציה', defaultEnabled: false },
+  /** The monthly AI summaries (server PR #618, open). Off = weeks only. */
+  ai_summaries_monthly: { label: 'סיכומי AI: סיכום חודשי', defaultEnabled: false },
+  /** The story format of an AI summary (server PR #618, open). Off = the regular view only. */
+  ai_summaries_story: { label: 'סיכומי AI: תצוגת סטורי', defaultEnabled: false },
+  /** Summaries and posters in the מקצועי tab (server PR #616, open). Off = no section. */
+  native_white_papers: { label: 'מקצועי: סיכומים ופוסטרים (אפליקציה)', defaultEnabled: false },
+  /** PDF files among them (server PR #616, open). Off = posters only. */
+  pro_white_papers_pdf: { label: 'מקצועי: סיכומים ופוסטרים — גם קובצי PDF', defaultEnabled: false },
+  /** Photos in the youth feed; needs youth_u21, which stays off (legal opinion pending). Off = no photos there. */
+  youth_photos: { label: 'נוער: תמונות בפיד הנוער (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

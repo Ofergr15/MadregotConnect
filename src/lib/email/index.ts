@@ -4,7 +4,7 @@ import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
 import { renderEmail, renderSetupProgress, renderJourney, renderSteps, renderScanOnPhone, renderTip, renderNextUp, esc, type SetupProgressRow } from './template';
 import { gapNames } from '@/lib/notifications/copy';
-import { memberGroupName, resolveGroup } from '@/lib/utils';
+import { memberPackName, resolveGroup } from '@/lib/utils';
 import { sendEmail, type SendResult } from './send';
 import { renderAcademyFormReceived } from './academy-form-received';
 import { newApplicantSubject, renderAcademyNewApplicant } from './academy-new-applicant';
@@ -37,12 +37,12 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'madregot.club@gmail.com';
 /** The first word of a roster name, or '' — the mails greet by first name. */
 const firstName = (name?: string | null) => (name || '').trim().split(/\s+/)[0] || '';
 
-/**
- * The group as a member reads it, in Hebrew: "קבוצה 2", not the roster's "Group 2"
- * (groupDisplayName is the app's canonical — English — label). A squad the club has
- * named something else ("SUB 2:30" maps to its number; anything unknown) keeps its name.
- */
-export { memberGroupName };
+/** "שובצתם לדבוקה 2." for a numbered pack; a pack with the club's own name keeps it; '' for none. */
+function placedLine(name?: string | null): string {
+  if (!name) return '';
+  const pack = memberPackName(name);
+  return resolveGroup(name).index >= 0 ? `שובצתם ל${pack}.` : `שובצתם לדבוקה: ${pack}.`;
+}
 
 /**
  * A group as the staff mails name it: "דבוקה 2" for a numbered pack (the app's word
@@ -105,8 +105,7 @@ export async function notifyUserApproved(user: {
   // Safari tip) without the personal link: they have an account already, so the
   // button opens the app and step 3 says how they log in.
   const first = firstName(user.name);
-  const group = user.groupName ? memberGroupName(user.groupName) : '';
-  const placed = group ? `שובצתם לקבוצה: ${group}. ` : '';
+  const placed = placedLine(user.groupName);
   const strava = user.via === 'strava';
   return sendEmail({
     template: 'user_approved',
@@ -116,7 +115,7 @@ export async function notifyUserApproved(user: {
       eyebrow: 'ההרשמה אושרה',
       title: first ? `${first}, ההרשמה שלכם אושרה 🎉` : 'ההרשמה שלכם אושרה 🎉',
       preheader: 'נשארה דקה אחת: להוסיף את האפליקציה למסך הבית ולהיכנס.',
-      paragraphs: [`${placed}ברוכים הבאים למדרגות!`],
+      paragraphs: [placed ? `${placed} ברוכים הבאים למדרגות!` : 'ברוכים הבאים למדרגות!'],
       bodyHtml: renderJourney(2)
         + renderNextUp('הבא בתור', 'מתקינים את האפליקציה בטלפון', 'דקה אחת, והמסך יראה לכם בדיוק איך.')
         + renderSteps([
@@ -250,7 +249,7 @@ export async function notifyJoinReminder(user: { email: string; token: string; g
       eyebrow: 'תזכורת קטנה',
       title: 'עוד צעד אחד, ואתם בפנים',
       preheader: 'ההתקנה לוקחת דקה, ואנחנו כאן אם משהו לא עובד.',
-      paragraphs: [`ראינו שעוד לא נכנסתם${user.groupName ? ` (${memberGroupName(user.groupName)})` : ''}. זה לוקח דקה, והמסך יראה בדיוק איך.`],
+      paragraphs: [`ראינו שעוד לא נכנסתם${user.groupName ? ` (${memberPackName(user.groupName)})` : ''}. זה לוקח דקה, והמסך יראה בדיוק איך.`],
       bodyHtml: renderJourney(2),
       cta: { label: 'להתקנת האפליקציה ←', href: link },
       afterCtaHtml: renderScanOnPhone(`${APP_URL}/api/public/qr?t=${encodeURIComponent(user.token)}`)
@@ -378,10 +377,9 @@ export async function notifyRegistrationApproved(user: {
   /** Onboarding v2 (lib/install/flag): the journey, the three install steps, a QR for a computer. */
   v2?: boolean;
 }): Promise<SendResult> {
-  // "ההרשמה שלכם אושרה 🎉 · שובצתם לקבוצה: קבוצה 2" — the group in Hebrew, and the
+  // "ההרשמה שלכם אושרה 🎉 · שובצתם לדבוקה 2" — the pack in Hebrew, and the
   // same structure as notifyUserApproved: the tracker, the next step, one button.
-  const group = user.groupName ? memberGroupName(user.groupName) : '';
-  const placed = group ? `שובצתם לקבוצה: ${group}.` : '';
+  const placed = placedLine(user.groupName);
   // The required setup on: one mail whoever approved — details, Strava, then install.
   if (SETUP_GATE_FOR_ALL) {
     return sendEmail({

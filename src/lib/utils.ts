@@ -627,7 +627,10 @@ export function isRecentlyPublished(publishedAt?: string | null): boolean {
   return Date.now() - new Date(publishedAt).getTime() < NEW_PLAN_WINDOW_MS;
 }
 
-/** The club group as the app names packs: "Group 2" / "SUB 2:35" → "דבוקה 2"; anything else as written. */
+/**
+ * The club group as the app, the mails and the WhatsApp approval text name it: "Group 2" / "SUB 2:35" → "דבוקה 2";
+ * anything else as written. For display only: the stored name is what gets compared and saved.
+ */
 export function memberPackName(name?: string | null): string {
   const g = resolveGroup(name);
   return g.index >= 0 ? `דבוקה ${g.index + 1}` : (name || '').trim();
@@ -642,14 +645,4 @@ export function memberPackName(name?: string | null): string {
 export function profilePackChip(groupName: string | null | undefined, academyBandName: string | null | undefined): string | null {
   if (academyBandName) return null;
   return groupName ? memberPackName(groupName) : null;
-}
-
-/**
- * The member-facing Hebrew name of a pace group: "Group 2" / "SUB 2:35" → "קבוצה 2";
- * anything resolveGroup doesn't recognise is kept as written. One place, so the
- * mails, the WhatsApp approval text and the join screens never disagree.
- */
-export function memberGroupName(name?: string | null): string {
-  const g = resolveGroup(name);
-  return g.index >= 0 ? `קבוצה ${g.index + 1}` : (name || '').trim();
 }

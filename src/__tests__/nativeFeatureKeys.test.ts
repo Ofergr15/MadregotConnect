@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURES } from '@/lib/features/flags';
+import { CLUB_SCOPE_ID, FEATURES, PUBLIC_FEATURE_KEYS, defaultReaches, resolveFeature } from '@/lib/features/flags';
 
 /**
  * Every flag key the native iOS app reads (FeatureKey.allCases + CoachMgmtFlag raw values, b26-cand 28.11).
@@ -45,6 +45,9 @@ import { FEATURES } from '@/lib/features/flags';
  * 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET api/academy/week-boards).
  * 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
  * 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
+ * 23.12: + the 11 keys left in the app's pendingServer (FeatureKeyParityTests, r7j): native_mgmt_trends, native_mgmt_money_v5,
+ *        native_weather_next, native_weather_pace_hint, native_multi_role, native_ai_summaries, ai_summaries_monthly,
+ *        ai_summaries_story, native_white_papers, pro_white_papers_pdf, youth_photos.
  */
 const NATIVE_KEYS = [
   "academy_chat_send",
@@ -330,6 +333,17 @@ const NATIVE_KEYS = [
   "native_pack_requests",
   "native_registrations_v2",
   "native_week_boards_batch",
+  "native_mgmt_trends",
+  "native_mgmt_money_v5",
+  "native_weather_next",
+  "native_weather_pace_hint",
+  "native_multi_role",
+  "native_ai_summaries",
+  "native_white_papers",
+  "ai_summaries_monthly",
+  "ai_summaries_story",
+  "pro_white_papers_pdf",
+  "youth_photos",
 ] as const;
 
 
@@ -338,6 +352,8 @@ const DEFAULT_ON: readonly string[] = [
   'native_mgmt_lifecycle', 'native_pack_requests', 'native_registrations_v2',
   // T-13, only for the people their routes answer (DEFAULT_AUDIENCE, t13SwitchDefaults.test.ts).
   'native_mgmt_v4_parity', 'native_mgmt_registrations', 'native_mgmt_onboarding_funnel', 'native_mgmt_numbers', 'native_mgmt_control_room',
+  // 23.12: kill switches of screens the app already shows by default (its FeatureDefaults).
+  'native_mgmt_trends', 'native_mgmt_money_v5', 'native_weather_next',
 ];
 
 describe('native feature keys are all known to the server', () => {
@@ -356,5 +372,26 @@ describe('youth_u21 (X2, owner 13.12: stays off)', () => {
     const { PUBLIC_FEATURE_KEYS } = await import('@/lib/features/flags');
     expect((FEATURES as Record<string, { defaultEnabled: boolean }>).youth_u21).toMatchObject({ defaultEnabled: false });
     expect(PUBLIC_FEATURE_KEYS).not.toContain('youth_u21');
+  });
+});
+
+describe('23.12 kill switches (the app shows these by default)', () => {
+  // The app fills a key the server does not name with its own default (FeatureDefaults.on), for every signed-in caller.
+  // The row must give the same answer, so adding it changes nothing until somebody writes an enablement row.
+  const ON = ['native_mgmt_trends', 'native_mgmt_money_v5', 'native_weather_next'] as const;
+  const runner = { isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'] };
+
+  it.each(ON)('%s answers "on" to everyone by default, as the app does, and a club row turns it off', (key) => {
+    expect(resolveFeature(key, [], { id: 'a1', role: 'runner' }).enabled).toBe(true);
+    expect(defaultReaches(key, runner)).toBe(true);
+    const off = [{ feature: key, scope_type: 'club' as const, scope_id: CLUB_SCOPE_ID, enabled: false }];
+    expect(resolveFeature(key, off, { id: 'a1', role: 'runner' }).enabled).toBe(false);
+  });
+
+  it('none of the new keys is readable signed out', () => {
+    for (const k of [...ON, 'native_weather_pace_hint', 'native_multi_role', 'native_ai_summaries', 'ai_summaries_monthly',
+      'ai_summaries_story', 'native_white_papers', 'pro_white_papers_pdf', 'youth_photos'] as const) {
+      expect(PUBLIC_FEATURE_KEYS, k).not.toContain(k);
+    }
   });
 });
