@@ -93,3 +93,10 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 421 | `supabase/migrations/421_content_white_papers.sql` | pro white papers | `content_items.category` (NULL / `white_paper`), `file_path`, `file_mime` (`application/pdf` / `image/webp`), `file_bytes` (≤ 15 MB), index `(category, created_at DESC)`, **private** bucket `content-files` | **Run after merge; not applied.** After 407. Before it: `GET /api/pro/white-papers` answers `{ available: false, items: [] }`, POST 503 `unavailable`. Existing rows keep `category` NULL. No storage.objects policy (service role + signed links only). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'content_items' AND column_name IN ('category','file_path','file_mime','file_bytes');` (4) and `SELECT id, public FROM storage.buckets WHERE id = 'content-files';` (public = false). |
+
+## Member lifecycle and leave sources (flag `member_lifecycle`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 458 | `supabase/migrations/458_member_lifecycle.sql` | #1366 | `athletes.left_reason`, `athletes.availability_reason`, `member_lifecycle_events` | **Not applied.** |
+| 461 | `supabase/migrations/461_member_leave_sources.sql` | leave sources | two leave reasons, two history kinds, `member_lifecycle_events.can_return` / `return_after`, `signup_requests.acquisition_source`, `member_acquisition` | **DRAFT, needs the owner's yes; not applied. After 458.** What works before it: `docs/contracts/member-leave-sources.md`. |

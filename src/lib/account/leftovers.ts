@@ -48,6 +48,9 @@ export const COPIES: readonly Copy[] = [
   { table: 'feedback', key: 'athlete_id', blank: { athlete_name: FORMER_MEMBER, athlete_email: null } },
   { table: 'benchmark_results', key: 'athlete_id', blank: { athlete_name: FORMER_MEMBER } },
   { table: 'store_orders', key: 'athlete_id', blank: { contact_phone: null } },
+  // What staff wrote about them (458, 461). The reason codes and dates stay: the club counts those.
+  { table: 'member_lifecycle_events', key: 'athlete_id', blank: { note: null } },
+  { table: 'member_acquisition', key: 'athlete_id', blank: { note: null } },
   { table: 'athlete_merge_log', key: 'real_id', blank: { duplicate_name: null } },
 ];
 

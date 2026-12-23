@@ -37,7 +37,7 @@ export const SUBJECT_COLUMNS: Array<[table: string, column: string]> = [
   // Social graph, photos, stories
   ['athlete_follows', 'follower_id'], ['athlete_follows', 'followee_id'], ['athlete_favorites', 'athlete_id'],
   ['athlete_faces', 'athlete_id'], ['detected_faces', 'athlete_id'], ['story_instances', 'athlete_id'], ['story_testers', 'athlete_id'],
-  ['athlete_pack_history', 'athlete_id'],
+  ['athlete_pack_history', 'athlete_id'], ['member_lifecycle_events', 'athlete_id'], ['member_acquisition', 'athlete_id'],
   // Plumbing
   ['push_subscriptions', 'athlete_id'], ['email_log', 'athlete_id'], ['onboarding_events', 'athlete_id'],
   ['client_events', 'athlete_id'], ['signup_requests', 'athlete_id'],
@@ -50,11 +50,17 @@ const missing = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e
 
 export interface PurgeReport { removed: Record<string, number>; failed: string[]; authUsers: number }
 
+/** What a soft removal writes on the row, besides the date. */
+export const SOFT_REMOVED = { status: 'removed', garmin_auth: null, strava_auth: null } as const;
+
 /** Soft: out of the club and no more data pulled. Returns what it changed. */
 export async function softRemove(db: SupabaseClient, athleteId: string): Promise<{ ok: boolean; error?: string }> {
-  const patch = { status: 'removed', garmin_auth: null, strava_auth: null };
+  const patch = SOFT_REMOVED;
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
-  let { error } = await db.from('athletes').update({ ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
+  // left_reason (458) is of a leave; this is an admin taking somebody out, so no reason of an older leave stays with it.
+  const removed_at = new Date().toISOString();
+  let { error } = await db.from('athletes').update({ ...patch, removed_at, left_reason: null }).eq('id', athleteId);
+  if (missing(error)) ({ error } = await db.from('athletes').update({ ...patch, removed_at }).eq('id', athleteId));
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));
   invalidateRoster();
   if (error) return { ok: false, error: error.message };

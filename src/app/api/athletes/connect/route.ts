@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
@@ -115,6 +116,7 @@ export async function POST(req: NextRequest) {
 
       // "New user" means new: a member who is already in walking the join screen again (a
       // second invite link, a re-connect) is not news to the admin inbox.
+      if (updateData.status === 'active') await clearLeave(supabase, athlete.id);
       if (athlete.status !== 'active') {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');
@@ -193,6 +195,7 @@ export async function POST(req: NextRequest) {
       } catch { /* best-effort — never break the connect flow itself */ }
 
       // Same as the invite branch: an active member signing in again is not a new user.
+      if (updatePayload.status === 'active') await clearLeave(supabase, existing.id);
       if (existing.status !== 'active') {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');

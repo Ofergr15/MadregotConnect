@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -7,6 +8,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
 import { invalidateRoster } from '@/lib/coach/roster-cache';
+import { recordIfLifecycleOn } from '@/lib/lifecycle/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,6 +83,7 @@ export async function POST(request: Request) {
       .eq('id', athleteId);
     invalidateRoster();
     if (error) throw error;
+    if (restoring) await clearLeave(supabase, athleteId);
 
     // Their exemption from an open maintenance window goes with them. Leaving it
     // behind would mean a removed member is still on the list that lets people in,
@@ -101,6 +104,16 @@ export async function POST(request: Request) {
         allowlistTrimmed = true;
       }
     }
+
+    // member_lifecycle (flag, per caller): one history row (migration 458), best effort. `removed` / `restored`, not
+    // `left` / `returned`: the queue is where somebody who never got in is taken out, which is not leaving the club.
+    await recordIfLifecycleOn(supabase, caller.athleteId, {
+      athleteId,
+      kind: restoring ? 'restored' : 'removed',
+      byAthleteId: caller.athleteId,
+      actorEmail: caller.email,
+      meta: { via: 'entry-queue', fromStatus: athlete.status ?? null },
+    });
 
     console.log(
       `[entry-queue] ${caller.email} ${restoring ? 'restored' : 'removed'} athlete ${athleteId} (${athlete.name})`,

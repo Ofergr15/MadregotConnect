@@ -83,3 +83,10 @@ export function withoutColumns<T extends Record<string, unknown>>(
     return copy;
   });
 }
+
+/**
+ * What a failed write may say in the log when the row holds something personal: the code only. A Postgres CHECK
+ * error carries the whole failing row in its details.
+ */
+export const errCode = (e: unknown): string =>
+  String((e as { code?: unknown } | null)?.code ?? (e as { name?: unknown } | null)?.name ?? 'unknown');

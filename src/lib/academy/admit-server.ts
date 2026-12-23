@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { randomBytes } from 'crypto';
 import { importProfileColumns } from '@/lib/academy/import-form';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
@@ -266,6 +267,8 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     await unclaim();
     return NextResponse.json({ error: 'Failed to accept' }, { status: 500 });
   }
+
+  if (needsJoin) await clearLeave(supabase, athlete.id);
 
   // What the academy form already said — birth date, height, weight, gender, the sizes —
   // onto the account, where it is still empty, so the app's setup does not ask it again

@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { isProtectedEmail } from '@/lib/constants';
 import { athleteDeleteBlock, deleteTargetRefusal } from '@/lib/admin/delete-guard';
+import { recordIfLifecycleOn } from '@/lib/lifecycle/server';
 import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
 
 export const dynamic = 'force-dynamic';
@@ -23,8 +24,8 @@ export async function POST(request: Request) {
   const b = (await request.json().catch(() => ({}))) as { athleteId?: string; mode?: string; confirmName?: string };
   if (!b.athleteId || (b.mode !== 'soft' && b.mode !== 'full')) return NextResponse.json({ error: 'athleteId and mode required' }, { status: 400 });
   const db = createServerClient();
-  const { data: a } = await db.from('athletes').select('id, name, email, role, extra_roles, is_super_user, strava_athlete_id').eq('id', b.athleteId).maybeSingle();
-  const row = a as { id: string; name: string | null; email: string | null; role: string | null; extra_roles?: unknown; is_super_user: boolean | null; strava_athlete_id: number | null } | null;
+  const { data: a } = await db.from('athletes').select('id, name, email, role, extra_roles, is_super_user, status, strava_athlete_id').eq('id', b.athleteId).maybeSingle();
+  const row = a as { id: string; name: string | null; email: string | null; role: string | null; status?: string | null; extra_roles?: unknown; is_super_user: boolean | null; strava_athlete_id: number | null } | null;
   if (!row) return NextResponse.json({ error: 'not found' }, { status: 404 });
   if (row.role === 'admin' || row.is_super_user || isProtectedEmail(row.email)) return NextResponse.json({ error: 'protected' }, { status: 400 });
   // …nor admin by an extra role, for anyone but a super user (the same rule as the other two delete routes).
@@ -34,6 +35,12 @@ export async function POST(request: Request) {
 
   if (b.mode === 'soft') {
     const r = await softRemove(db, row.id);
+    // member_lifecycle (flag, per caller): the history says they were taken out, by whom, and nothing about why.
+    if (r.ok && row.status !== 'removed') {
+      await recordIfLifecycleOn(db, caller.athleteId, {
+        athleteId: row.id, kind: 'removed', byAthleteId: caller.athleteId, actorEmail: caller.email, meta: { via: 'people', fromStatus: row.status ?? null },
+      });
+    }
     console.log(`[people/delete] ${caller.email} soft-removed ${row.id} (${row.name})`);
     return r.ok ? NextResponse.json({ ok: true, mode: 'soft' }) : NextResponse.json({ error: r.error }, { status: 500 });
   }

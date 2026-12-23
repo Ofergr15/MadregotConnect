@@ -1,3 +1,4 @@
+import { clearLeave } from '@/lib/lifecycle/clear-leave';
 import { NextResponse } from 'next/server';
 import { carryAppleSubToAthlete } from '@/lib/auth/apple-signup';
 import { randomBytes } from 'crypto';
@@ -275,6 +276,7 @@ export async function POST(request: Request) {
           })
           .eq('id', existing.id);
         if (athleteUpdateError) throw athleteUpdateError;
+        if (activated) await clearLeave(supabase, existing.id);
       }
     } catch (athleteWriteError) {
       // The request must stay pending if the athlete write failed, so it can be tried again.
