@@ -194,6 +194,32 @@ describe('no new session for a removed row', () => {
     expect(await go()).toBe(name === 'Strava' ? 'in' : 200);
   });
 
+  it('native refresh: a check that hangs or fails lets the already rotated session through, within 2 s', async () => {
+    const { POST } = await import('@/app/api/native/auth/refresh/route');
+    const go = () => POST(post('/x', { refresh_token: 'r' }, { 'x-forwarded-for': `${Math.random()}` }));
+    add();
+    const real = db.client;
+    const answer = async (then: (ok: unknown, bad?: (e: Error) => void) => void) => {
+      const q: object = new Proxy({}, { get: (_t, k) => (k === 'then' ? then : () => q) });
+      db = { ...db, client: { from: () => q } };
+      const r = await go();
+      db = { ...db, client: real };
+      return { status: r.status, token: (await r.json()).refresh_token };
+    };
+    vi.useFakeTimers();
+    try {
+      let settled = false;
+      const hung = answer(() => undefined).finally(() => { settled = true; });
+      await vi.advanceTimersByTimeAsync(1900);
+      expect(settled).toBe(false);
+      await vi.advanceTimersByTimeAsync(200);
+      expect(settled).toBe(true);
+      expect(await hung).toEqual({ status: 200, token: 'rt' });
+    } finally { vi.useRealTimers(); }
+    expect(await answer((_ok, bad) => bad?.(new Error('down')))).toEqual({ status: 200, token: 'rt' });
+    expect((await go()).status).toBe(401);
+  });
+
   it('the landing page says why, in the words of the blocked screen', async () => {
     const { loginErrorText } = await import('@/lib/auth/login-error');
     expect(loginErrorText('account_inactive', 'abc')).toEqual({ text: he.blocked.revokedBody, debug: null });
