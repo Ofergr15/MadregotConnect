@@ -86,6 +86,8 @@ type HistoryAthlete = {
   pagesFetched: number;
   oldestStored: string | null;
   nextPage: number | null;
+  /** Garmin is limiting the server: `nextPage` still stands, but not right now. */
+  braked?: boolean;
   error?: string;
 };
 
@@ -231,7 +233,7 @@ export function GarminHistoryImport() {
       }
       imported += result.imported;
       pages += result.pagesFetched;
-      oldest = result.oldestStored;
+      oldest = result.oldestStored ?? oldest;
       if (result.error) {
         set({ running: false, error: result.error });
         return;
@@ -241,6 +243,13 @@ export function GarminHistoryImport() {
         return;
       }
       page = result.nextPage;
+      if (result.braked) {
+        // Every member's import goes out from the same server address, so the rest of the
+        // club would be told the same: stop here, and Continue picks up from this page.
+        stopRef.current = true;
+        set({ running: false, error: t('garminHistoryBusy') });
+        return;
+      }
       set({});
       if (stopRef.current) {
         set({ running: false });

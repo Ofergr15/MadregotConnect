@@ -28,6 +28,7 @@ import { saveActivityStream } from '@/lib/garmin/stream-store';
 import { backfillActivityStreams } from '@/lib/garmin/stream-backfill';
 import { backfillGarminHistory } from '@/lib/garmin/history-backfill';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { isAuthFailing, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
 import { fillMissingProfileFields, garminProfileFields } from '@/lib/providers/profile';
@@ -777,8 +778,8 @@ export async function runSyncRequest(request: Request) {
  *                  `before` timestamp — it walks Garmin's list backwards, so
  *                  there is no row in the table yet to take a cursor from.
  *                  ?pages=N per athlete (default 3), ?fromPage=N to resume from
- *                  a previous response's `nextPage`, ?athleteId=… for one
- *                  athlete, ?rematch=1 to re-run plan matching after.
+ *                  a previous response's `nextPage`, ?athleteId=… (required),
+ *                  ?rematch=1 to re-run plan matching after. Admin only.
  *   ?limit=N       rows per call, 1-100 (default 25; Garmin calls are serial,
  *                  ~2 requests per row, so keep it inside maxDuration)
  *   ?before=<ISO>  only rows older than this start_time — the batch cursor
@@ -839,9 +840,16 @@ export async function PATCH(request: Request) {
     // below enriches rows that EXIST, and the whole point here is that the rows
     // do not — so there is nothing for a row-shaped select to return. Reads
     // Garmin's list, not the table.
+    // Admin or super user, one named member: it adds rows to somebody's history, and
+    // without an id it used to walk the whole club in one request.
     if (mode === 'history') {
+      if (!isAdminCaller(caller)) {
+        return NextResponse.json({ error: 'Admin access required' }, { status: 403 });
+      }
+      const athleteId = searchParams.get('athleteId');
+      if (!athleteId) return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
       const result = await backfillGarminHistory(supabase, {
-        athleteId: searchParams.get('athleteId'),
+        athleteId,
         maxPages: Number(searchParams.get('pages')) || undefined,
         fromPage: Number(searchParams.get('fromPage')) || undefined,
         rematch: searchParams.get('rematch') === '1',

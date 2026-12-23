@@ -38,6 +38,7 @@ vi.mock('@/lib/garmin/history-backfill', () => ({
   },
 }));
 
+import { resetGarminBrake, tripGarminBrake } from '@/lib/garmin/auth-guard';
 import {
   HISTORY_CURSOR_KEY,
   historyImportStatus,
@@ -87,6 +88,7 @@ function fakeSupabase() {
 const cursors = (): HistoryCursors => JSON.parse(settingValue || '{}');
 
 beforeEach(() => {
+  resetGarminBrake();
   walkCalls = [];
   walkResults = new Map();
   garminAthletes = ['a1'];
@@ -165,6 +167,13 @@ describe('runScheduledHistoryBackfill', () => {
 
     await runScheduledHistoryBackfill(fakeSupabase());
     expect(walkCalls.map((c) => c.athleteId)).toEqual(['dead', 'ok']);
+  });
+
+  it('waits out the 429 brake without touching anybody\'s cursor or place in the queue', async () => {
+    tripGarminBrake();
+    expect(await runScheduledHistoryBackfill(fakeSupabase())).toMatchObject({ braked: true, imported: 0, athletes: [], remaining: 1 });
+    expect(walkCalls).toEqual([]);
+    expect(upserts).toBe(0);
   });
 
   it('does nothing when nobody has a Garmin credential', async () => {

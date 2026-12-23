@@ -2,6 +2,8 @@ import { omitStoredGps, youthGpsStoreWithheld } from '@/lib/youth/no-gps-store';
 import type { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
+import { garminBrakeRemaining, reportGarminAuthFailure } from './auth-guard';
+import { statusFromError } from '@/lib/outbound/gateway';
 import { looksLikeAuthFailure, markProviderNeedsReauth } from '@/lib/providers/health';
 import { mapActivityDetail } from './activity-detail';
 import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
@@ -67,7 +69,13 @@ type SupabaseServer = ReturnType<typeof createServerClient>;
  * Badges ARE evaluated, once per athlete after their walk finishes rather than
  * per row. A first-marathon badge earned in March is a true fact about the
  * athlete that the club simply had no record of, and `checkAndAwardBadges` skips
- * anything already awarded, so this cannot re-award or double-post.
+ * anything already awarded, so this cannot re-award. They are written QUIETLY: no
+ * feed post, no push, however few they are. A badge that needs a run from the last
+ * days is left for the live sync to award and announce (see the `quiet` option).
+ *
+ * The 429 brake (`auth-guard`) is the live sync's own: while it is on this asks
+ * Garmin for nothing, and a 429 here puts it on. Such a pass stops where it is and
+ * keeps its page; it is a wait, not a failure of the member's connection.
  *
  * Resumable, because Vercel gives the cron sixty seconds: `maxPages` bounds the
  * Garmin calls per call and `nextPage` says where to pick up. See
@@ -146,6 +154,8 @@ export type AthleteHistoryResult = {
    * Garmin returned a short page, so there is nothing older to ask for.
    */
   nextPage: number | null;
+  /** Stopped by the 429 brake: nothing is wrong with this athlete, ask for `nextPage` later. */
+  braked?: true;
   error?: string;
 };
 
@@ -187,6 +197,8 @@ async function backfillAthlete(
     oldestStored: null,
     nextPage: null,
   };
+
+  if (garminBrakeRemaining() > 0) return { ...base, nextPage: fromPage, braked: true };
 
   // Everything this athlete already has, in ONE read: the Garmin ids for the
   // same-source check, and (start_time, distance, duration) for the cross-source
@@ -237,12 +249,23 @@ async function backfillAthlete(
   let pagesFetched = 0;
   let page = fromPage;
   let exhausted = false;
+  let braked = false;
 
   for (let fetched = 0; fetched < maxPages && page <= MAX_PAGE; fetched++, page++) {
+    if (garminBrakeRemaining() > 0) {
+      braked = true;
+      break;
+    }
     let activities: GarminActivity[];
     try {
       activities = await client.getActivities(page * PAGE_STRIDE, LIST_PAGE);
     } catch (e) {
+      // Not `errorStatus`: garmin-connect throws a plain Error with the status in its text.
+      if (statusFromError(e) === 429) {
+        reportGarminAuthFailure('sync_list', 429, 'activitylist');
+        braked = true;
+        break;
+      }
       await persistRefreshedGarminTokens(supabase, athlete.id, client);
       return { ...base, imported, scanned, pagesFetched, nextPage: page, error: (e as Error).message };
     }
@@ -350,6 +373,7 @@ async function backfillAthlete(
     pagesFetched,
     oldestStored: (oldest || [])[0]?.start_time ?? null,
     nextPage: exhausted || page > MAX_PAGE ? null : page,
+    ...(braked ? { braked: true as const } : {}),
   };
 }
 
@@ -386,7 +410,7 @@ export async function backfillGarminHistory(
       // Once per athlete, after their rows are in — not per row. Any badge this
       // finds was genuinely earned; the club just had no record of the run.
       try {
-        await checkAndAwardBadges(athlete.id);
+        await checkAndAwardBadges(athlete.id, { quiet: true });
       } catch (e) {
         result.error = [result.error, `badges: ${(e as Error).message}`].filter(Boolean).join('; ');
       }

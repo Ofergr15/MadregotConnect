@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { garminBrakeRemaining } from './auth-guard';
 import { backfillGarminHistory, type AthleteHistoryResult } from './history-backfill';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
@@ -151,6 +152,8 @@ export interface ScheduledHistoryResult {
   remaining: number;
   athletes: AthleteHistoryResult[];
   imported: number;
+  /** Garmin's 429 brake is on: nobody was walked this tick. */
+  braked?: true;
 }
 
 /**
@@ -184,6 +187,8 @@ export async function runScheduledHistoryBackfill(
     .filter(unfinished)
     .sort((a, b) => (cursors[a]?.updatedAt || '').localeCompare(cursors[b]?.updatedAt || ''));
   if (pending.length === 0) return null;
+  // Before anyone is picked, so a braked tick costs nobody their place in the queue.
+  if (garminBrakeRemaining() > 0) return { remaining: pending.length, athletes: [], imported: 0, braked: true };
 
   const results: AthleteHistoryResult[] = [];
   for (const athleteId of pending.slice(0, ATHLETES_PER_TICK)) {

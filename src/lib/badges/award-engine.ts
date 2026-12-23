@@ -29,6 +29,7 @@ import { readPrExclusions, type PrExclusions } from '@/lib/prs/exclusions-store'
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isRecentDate, recentSince } from '@/lib/activities/recent';
 // Keep in sync with the CHECK constraint in 059_badges.sql. Only the types
 // this engine knows how to evaluate are listed here — a genuinely new
 // rule_type needs a code change (by design, per that migration's comment),
@@ -169,6 +170,7 @@ async function evalRaceCount(
   supabase: SupabaseServer,
   athleteId: string,
   ruleParams: Record<string, unknown>,
+  oldOnly = false,
 ): Promise<RuleEvalResult> {
   const thresholdCount = Number(ruleParams.count);
   if (!Number.isFinite(thresholdCount)) return { awarded: false, context: {} };
@@ -180,11 +182,21 @@ async function evalRaceCount(
       .eq('is_race', true)
       .order('created_at', { ascending: false });
     if (error) throw error;
-    const rows = data || [];
+    let rows = (data || []) as Array<{ activity_id: string }>;
+    if (oldOnly && rows.length > 0) {
+      const { data: runs, error: runsError } = await supabase
+        .from('athlete_activities')
+        .select('id, start_time')
+        .in('id', rows.map((r) => r.activity_id));
+      if (runsError) throw runsError;
+      const old = new Set(((runs || []) as Array<{ id: string; start_time: string }>)
+        .filter((r) => !isRecentDate(r.start_time)).map((r) => r.id));
+      rows = rows.filter((r) => old.has(r.activity_id));
+    }
     if (rows.length < thresholdCount) return { awarded: false, context: {} };
     return {
       awarded: true,
-      context: { raceCount: rows.length, activityId: (rows[0] as { activity_id: string }).activity_id },
+      context: { raceCount: rows.length, activityId: rows[0].activity_id },
     };
   } catch {
     // race_matches (migration 058) may not be applied yet in this env — race
@@ -276,10 +288,21 @@ async function evalAttendancePerfectMonth(
  * Never throws on a single rule_type's data being unavailable (e.g. an
  * unapplied migration) — that rule is simply skipped for this call. Safe to
  * call as a fire-and-forget side effect after any activity/race event.
+ *
+ * Two options for callers that bring OLD runs in (lib/activities/recent.ts: older than
+ * NEWS_DAYS, Israel dates):
+ *
+ *  - `quiet`, the Garmin history import: award rows only, never a post or a push. It judges
+ *    the runs as if the recent ones were not there, so a badge that needs a recent run is not
+ *    awarded here at all. That is the race with the live sync: both read the same rows, and a
+ *    history pass that got there first would otherwise write the badge today's run earned and
+ *    leave the sync nothing to announce. It stays open for the next live pass, which posts it.
+ *  - `quietOld`, race history: everything earned is awarded; what was already earned without
+ *    the recent runs is quiet, and the rest is posted as usual.
  */
 export async function checkAndAwardBadges(
   athleteId: string,
-  opts: { ruleTypes?: BadgeRuleType[] } = {},
+  opts: { ruleTypes?: BadgeRuleType[]; quiet?: boolean; quietOld?: boolean } = {},
 ): Promise<{ awarded: AwardedBadgeSummary[] }> {
   const supabase = createServerClient();
 
@@ -305,6 +328,38 @@ export async function checkAndAwardBadges(
   const toEvaluate = candidates.filter((b) => !alreadyAwarded.has(b.id));
   if (toEvaluate.length === 0) return { awarded: [] };
 
+  const earned = await evaluateBadges(supabase, athleteId, toEvaluate, { oldOnly: opts.quiet });
+  if (earned.length === 0) return { awarded: [] };
+
+  const old = new Set(
+    opts.quietOld
+      ? (await evaluateBadges(supabase, athleteId, earned.map((e) => e.badge), { oldOnly: true })).map((e) => e.badge.id)
+      : [],
+  );
+  // Decided over the whole pass, not per badge: a pass that earns five badges is
+  // a history catch-up however each one looks on its own (#85).
+  const quiet = opts.quiet === true || isCatchUp(earned.length, await isNewMember(supabase, athleteId));
+  const awarded: AwardedBadgeSummary[] = [];
+  for (const { badge, context } of earned) {
+    const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet: quiet || old.has(badge.id) });
+    if (grantedAward) awarded.push({ code: badge.code, nameEn: badge.name_en });
+  }
+
+  return { awarded };
+}
+
+/**
+ * Which of `badges` the athlete's stored data earns. With `oldOnly`, runs from the last
+ * NEWS_DAYS are left out and a streak is counted up to the day before them; a perfect month
+ * is never "old" (the daily cron owns it).
+ */
+async function evaluateBadges(
+  supabase: SupabaseServer,
+  athleteId: string,
+  badges: BadgeRow[],
+  { oldOnly = false }: { oldOnly?: boolean } = {},
+): Promise<{ badge: BadgeRow; context: Record<string, unknown> }[]> {
+  const counts = (r: { start_time: string }) => !oldOnly || !isRecentDate(r.start_time);
   const earned: { badge: BadgeRow; context: Record<string, unknown> }[] = [];
 
   // Lazily computed per-athlete data, shared across every badge of the same
@@ -344,7 +399,7 @@ export async function checkAndAwardBadges(
     qualifyingRuns = await attachLapsForPrs(
       supabase,
       athleteId,
-      filterQualifyingRuns(data),
+      filterQualifyingRuns(data.filter(counts)),
     );
     return qualifyingRuns;
   };
@@ -358,20 +413,20 @@ export async function checkAndAwardBadges(
   let totalKmCache: number | null = null;
   const getTotalKm = async (): Promise<number> => {
     if (totalKmCache != null) return totalKmCache;
-    const rows = await fetchAllRows<{ distance: number | null }>((from, to) =>
-      supabase.from('athlete_activities').select('distance').eq('athlete_id', athleteId).order('id').range(from, to),
+    const rows = await fetchAllRows<{ distance: number | null; start_time: string }>((from, to) =>
+      supabase.from('athlete_activities').select('distance, start_time').eq('athlete_id', athleteId).order('id').range(from, to),
     );
-    totalKmCache = rows.reduce((sum: number, r) => sum + (r.distance || 0), 0) / 1000;
+    totalKmCache = rows.filter(counts).reduce((sum: number, r) => sum + (r.distance || 0), 0) / 1000;
     return totalKmCache;
   };
 
   let totalDurationSecCache: number | null = null;
   const getTotalDurationSeconds = async (): Promise<number> => {
     if (totalDurationSecCache != null) return totalDurationSecCache;
-    const rows = await fetchAllRows<{ duration: number | null }>((from, to) =>
-      supabase.from('athlete_activities').select('duration').or(RUNS_ONLY_OR).eq('athlete_id', athleteId).order('id').range(from, to),
+    const rows = await fetchAllRows<{ duration: number | null; start_time: string }>((from, to) =>
+      supabase.from('athlete_activities').select('duration, start_time').or(RUNS_ONLY_OR).eq('athlete_id', athleteId).order('id').range(from, to),
     );
-    totalDurationSecCache = rows.reduce((sum: number, r) => sum + (r.duration || 0), 0);
+    totalDurationSecCache = rows.filter(counts).reduce((sum: number, r) => sum + (r.duration || 0), 0);
     return totalDurationSecCache;
   };
 
@@ -388,18 +443,18 @@ export async function checkAndAwardBadges(
           .range(from, to),
     );
     const weekKeys = new Set<string>();
-    for (const a of data) {
+    for (const a of data.filter(counts)) {
       if (!(a.distance && a.distance > 0)) continue;
       if (a.activity_type && !PR_RUN_TYPES.includes(a.activity_type)) continue;
       weekKeys.add(activityWeekStart(a.start_time));
     }
-    streakCache = computeWeekStreak(weekKeys);
+    // Midnight UTC of the first recent day, less 12 hours: noon of the last old day.
+    const asOf = oldOnly ? new Date(Date.parse(`${recentSince()}T00:00:00Z`) - 12 * 3_600_000) : new Date();
+    streakCache = computeWeekStreak(weekKeys, asOf);
     return streakCache;
   };
 
-  const awarded: AwardedBadgeSummary[] = [];
-
-  for (const badge of toEvaluate) {
+  for (const badge of badges) {
     let result: RuleEvalResult;
     try {
       switch (badge.rule_type as BadgeRuleType) {
@@ -416,10 +471,10 @@ export async function checkAndAwardBadges(
           result = evalStreakWeeks(await getStreak(), badge.rule_params);
           break;
         case 'race_count':
-          result = await evalRaceCount(supabase, athleteId, badge.rule_params);
+          result = await evalRaceCount(supabase, athleteId, badge.rule_params, oldOnly);
           break;
         case 'attendance_perfect_month':
-          result = await evalAttendancePerfectMonth(supabase, athleteId);
+          result = oldOnly ? { awarded: false, context: {} } : await evalAttendancePerfectMonth(supabase, athleteId);
           break;
         default:
           result = { awarded: false, context: {} };
@@ -433,15 +488,7 @@ export async function checkAndAwardBadges(
     earned.push({ badge, context: result.context });
   }
 
-  // Decided over the whole pass, not per badge: a pass that earns five badges is
-  // a history catch-up however each one looks on its own (#85).
-  const quiet = isCatchUp(earned.length, await isNewMember(supabase, athleteId));
-  for (const { badge, context } of earned) {
-    const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet });
-    if (grantedAward) awarded.push({ code: badge.code, nameEn: badge.name_en });
-  }
-
-  return { awarded };
+  return earned;
 }
 
 /**
