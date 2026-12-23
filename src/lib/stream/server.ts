@@ -23,8 +23,36 @@ export function createChatToken(client: StreamChat, userId: string, issuedAt = D
   return client.createToken(userId, undefined, Math.floor(issuedAt / 1000) - 5);
 }
 
-/** Stream takes and returns at most this many users a call. */
-const USERS_PAGE = 100;
+/** Users asked for at once. 30 is the only page size Stream's docs name for a user query. */
+const USERS_PAGE = 30;
+
+type StreamUserWrite = { id: string; name: string; image?: string };
+const changes = (u: StreamUserWrite) => (u.image
+  ? { id: u.id, set: { name: u.name, role: 'user', image: u.image } }
+  : { id: u.id, set: { name: u.name, role: 'user' }, unset: ['image' as const] });
+
+/**
+ * When Stream will not say who it knows: ask with the write itself. A partial update that is refused as
+ * a bad request (400 / 404) means there is no such user, so creating them revives no token. Any other
+ * failure leaves that person as they are: a name can wait, and somebody known needs no write to chat.
+ * Never a blind upsert: we keep no record of who was ever cut, so it could be somebody restored.
+ */
+async function saveWithoutAsking(client: StreamChat, users: StreamUserWrite[]): Promise<void> {
+  await Promise.all(users.map(async (u) => {
+    try {
+      try {
+        await client.partialUpdateUsers([changes(u)]);
+      } catch (err) {
+        const e = err as { code?: number; status?: number; response?: { status?: number } } | null;
+        const status = e?.response?.status ?? e?.status;
+        if (status !== 400 && status !== 404) throw err;
+        await client.upsertUsers([{ ...u, role: 'user' }]);
+      }
+    } catch (err) {
+      console.warn('stream user not refreshed', u.id, String((err as Error | null)?.message ?? err));
+    }
+  }));
+}
 
 /**
  * Name and photo onto people's Stream users. Somebody Stream already knows is updated FIELD BY FIELD:
@@ -32,18 +60,21 @@ const USERS_PAGE = 100;
  * tokens were revoked. If it does, the next chat open after a restore would bring a removed member's
  * old token back to life. Only somebody new to Stream, who has no token to revive, is upserted.
  */
-export async function saveStreamUsers(client: StreamChat, users: Array<{ id: string; name: string; image?: string }>): Promise<void> {
+export async function saveStreamUsers(client: StreamChat, users: StreamUserWrite[]): Promise<void> {
   for (let i = 0; i < users.length; i += USERS_PAGE) {
     const page = users.slice(i, i + USERS_PAGE);
-    const { users: found } = await client.queryUsers({ id: { $in: page.map((u) => u.id) } }, [], { limit: USERS_PAGE, presence: false });
-    const known = new Set(found.map((u) => u.id));
+    let known: Set<string>;
+    try {
+      const { users: found } = await client.queryUsers({ id: { $in: page.map((u) => u.id) } }, [], { limit: USERS_PAGE, presence: false });
+      known = new Set(found.map((u) => u.id));
+    } catch (err) {
+      console.error('stream users not read; writing one by one', String((err as Error | null)?.message ?? err));
+      await saveWithoutAsking(client, page);
+      continue;
+    }
     const old = page.filter((u) => known.has(u.id));
     const fresh = page.filter((u) => !known.has(u.id));
-    if (old.length) {
-      await client.partialUpdateUsers(old.map((u) => (u.image
-        ? { id: u.id, set: { name: u.name, role: 'user', image: u.image } }
-        : { id: u.id, set: { name: u.name, role: 'user' }, unset: ['image'] })));
-    }
+    if (old.length) await client.partialUpdateUsers(old.map(changes));
     if (fresh.length) await client.upsertUsers(fresh.map((u) => ({ ...u, role: 'user' })));
   }
 }

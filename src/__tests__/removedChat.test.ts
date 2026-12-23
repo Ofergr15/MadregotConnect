@@ -55,10 +55,11 @@ vi.mock('stream-chat', async (orig) => {
     upsertUsers: async (us: Array<{ id: string }>) => { await stream.gate('upsert'); for (const u of us) { stream.users.add(u.id); stream.revoked.delete(u.id); stream.written.push(u.id); } },
     partialUpdateUsers: async (us: Array<{ id: string }>) => {
       await stream.gate('update');
-      for (const u of us) { if (!stream.users.has(u.id)) throw new Error('user does not exist'); stream.written.push(u.id); }
+      for (const u of us) { if (!stream.users.has(u.id)) throw Object.assign(new Error('user does not exist'), { code: 16, response: { status: 404 } }); stream.written.push(u.id); }
     },
-    queryUsers: async (f: { id: string | { $in: string[] } }) => {
+    queryUsers: async (f: { id: string | { $in: string[] } }, _s?: unknown, o?: { limit?: number }) => {
       await stream.gate('users');
+      if ((o?.limit ?? 30) > 30 || (typeof f.id !== 'string' && f.id.$in.length > 30)) throw new Error('limit refused');
       return { users: (typeof f.id === 'string' ? [f.id] : f.id.$in).filter((id) => stream.users.has(id)).map((id) => ({ id })) };
     },
     revokeUserToken: async (id: string) => { await stream.gate('revoke'); stream.revoked.set(id, Date.now()); },
@@ -312,6 +313,39 @@ describe('writing people to Stream', () => {
     const ids = Array.from({ length: 150 }, (_, i) => `new-${i}`);
     await s.saveStreamUsers(client, ids.map((id) => ({ id, name: id })));
     expect(ids.every((id) => stream.users.has(id))).toBe(true);
+    expect(stream.calls.filter((c) => c === 'users')).toHaveLength(5);
+    expect(stream.calls).not.toContain('update');
+  });
+
+  describe('Stream refuses to say who it knows', () => {
+    const refuse = () => { stream.on.users = () => { throw new Error('query refused'); }; };
+
+    it('a known member gets a working token, and a restored one keeps the old token dead', async () => {
+      vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
+      const old = (await mint()).token;
+      await queue('remove');
+      vi.setSystemTime(Date.now() + 60_000);
+      await queue('restore');
+      refuse();
+      const { status: s, token } = await mint();
+      expect(s).toBe(200);
+      expect(stream.accepts(token)).toBe(true);
+      expect(stream.accepts(old)).toBe(false);
+    });
+
+    it('somebody new is created', async () => {
+      stream.users.delete(ME);
+      refuse();
+      expect((await mint()).status).toBe(200);
+      expect(stream.users.has(ME)).toBe(true);
+    });
+
+    it('the write fails for another reason: no blind upsert, and the token is still given', async () => {
+      refuse();
+      stream.on.update = () => { throw Object.assign(new Error('slow down'), { response: { status: 429 } }); };
+      expect((await mint()).status).toBe(200);
+      expect(stream.written).toEqual(['aicoach']);
+    });
   });
 });
 
