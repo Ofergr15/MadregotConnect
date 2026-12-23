@@ -45,7 +45,6 @@ function memDb() {
 }
 const db = memDb();
 
-vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db }));
 vi.mock('@/lib/access/publish-gate', () => ({ publishGate: async () => ({ denied: null, user: { email: 'coach@x', athleteId: 'me', name: 'Coach' } }) }));
 vi.mock('@/lib/notifications/unified-flag', () => ({ unifiedSendersOn: async () => true }));

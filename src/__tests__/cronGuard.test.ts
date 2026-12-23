@@ -4,8 +4,9 @@ import { describe, expect, it } from 'vitest';
 import { isAuthorizedCron } from '@/lib/cron/auth';
 
 /**
- * Every scheduled job checks its caller the same way (lib/cron/auth.ts) and reports to
- * Sentry Crons through monitorCron (lib/sentry/cron.ts).
+ * Every scheduled job checks its caller through lib/cron/auth.ts (cronAuthDenied for the
+ * legacy crons, isAuthorizedCron where a route is closed in every environment) and reports
+ * to Sentry Crons through monitorCron (lib/sentry/cron.ts).
  */
 const req = (auth?: string) => new Request('http://x/api/cron/tick', { headers: auth ? { authorization: auth } : {} });
 
@@ -40,8 +41,8 @@ describe('every /api/cron route goes through the shared guard', () => {
   });
 
   for (const { name, src } of routes) {
-    it(`${name}: checks the caller with isAuthorizedCron, never by hand`, () => {
-      expect(src).toContain('isAuthorizedCron(request)');
+    it(`${name}: checks the caller through lib/cron/auth.ts, never by hand`, () => {
+      expect(src.includes('isAuthorizedCron(request)') || src.includes('cronAuthDenied(request)')).toBe(true);
       expect(src).not.toMatch(/Bearer \$\{/);
       expect(src).not.toMatch(/process\.env\.CRON_SECRET/);
     });

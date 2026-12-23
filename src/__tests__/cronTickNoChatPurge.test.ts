@@ -30,7 +30,6 @@ function fakeDb() {
   });
 }
 
-vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb() }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('@/lib/runs/together-cron', () => ({

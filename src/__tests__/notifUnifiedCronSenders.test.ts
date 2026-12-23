@@ -10,7 +10,6 @@ import { dev, fakeDb, newHarnessState, offThenOn } from './helpers/notifSenderHa
  */
 
 const h = vi.hoisted(() => ({} as ReturnType<typeof import('./helpers/notifSenderHarness').newHarnessState>));
-vi.mock('@/lib/cron/auth', async () => (await import('./helpers/legacyCronAuth')).legacyCronAuth);
 vi.mock('@/lib/push', async (orig) => (await import('./helpers/notifSenderHarness')).pushMock(await orig(), h));
 vi.mock('@/lib/notifications/unified-flag', () => ({ unifiedSendersOn: async () => h.flag }));
 vi.mock('@/lib/notifications/send', async (orig) => {
