@@ -115,6 +115,5 @@
   "src/lib/testing/status.ts": 2,
   "src/lib/u21/register-guard.ts": 4,
   "src/lib/watch/activity-ingest.ts": 5,
-  "src/lib/weather/at.ts": 1,
   "src/lib/wellness/sweep.ts": 3
 }
