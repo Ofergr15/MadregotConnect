@@ -500,6 +500,8 @@ export async function runSyncRequest(request: Request) {
               // "10 × 1600" — what search finds the run by (migration 165).
               ...(workoutTitle ? { workout_title: workoutTitle } : {}),
               ...enriched,
+              // Not read to the end: "unknown", which lib/garmin/unread-runs.ts completes from the cron.
+              ...(client.rateLimited ? { has_polyline: null } : {}),
             });
           }
 
@@ -517,7 +519,10 @@ export async function runSyncRequest(request: Request) {
               .upsert(payload, { onConflict: 'athlete_id,garmin_activity_id', ignoreDuplicates: true })
               .select('id, garmin_activity_id');
 
+          const unread = rows.filter((r) => r.has_polyline === null).map((r) => r.garmin_activity_id);
           if (noYouthGps(athlete.id)) for (let i = 0; i < rows.length; i++) rows[i] = omitStoredGps(rows[i]);
+          // The youth rule drops this column too; "not read yet" says nothing about a place.
+          for (const r of rows) if (unread.includes(r.garmin_activity_id)) r.has_polyline = null;
           const upgradeRows = rows.slice(newActivities.length);
           // Look again for a twin right before writing. The check above ran before the
           // build loop, which makes several Garmin calls per run, and a Strava sync for

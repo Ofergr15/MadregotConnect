@@ -285,6 +285,8 @@ describe('garmin sync — a 429 in the middle of the per-run calls', () => {
     expect(upserts.flat().map((r) => r.garmin_activity_id)).toEqual([1, 2, 3]);
     // The route is left unread, not "no route", so the map repair still finds the row.
     expect(upserts.flat().map((r) => r.gps_points)).toEqual([gpsPoints, null, null]);
+    // NULL marks the ones the cron has to complete (lib/garmin/unread-runs.ts).
+    expect(upserts.flat().map((r) => r.has_polyline)).toEqual([true, null, null]);
     expect(savedStreams.map((s) => s.garminActivityId)).toEqual([1]);
     // The Strava copy waits for the next sync, which has the calls to upgrade it.
     expect(updates).toEqual([]);
