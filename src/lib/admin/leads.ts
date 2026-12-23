@@ -49,6 +49,8 @@ export interface AthleteFacts {
   name: string | null;
   phone: string | null;
   approved: boolean;
+  /** Removed by staff: an open request of theirs waits for a decision, whatever they had done before. */
+  removed?: boolean;
   blocked: boolean;
   lastSeenAt: string | null;
   hasWatch: boolean;
@@ -107,7 +109,7 @@ export function isLeadRef(ref: unknown): ref is string {
 /** The entry queue's stage for a club request — the same call the queue makes. */
 export function clubStage(req: Pick<SignupLeadInput, 'status'>, athlete: AthleteFacts | null): string {
   if (req.status === 'rejected') return 'rejected';
-  if (!athlete) return 'pending';
+  if (!athlete || (athlete.removed && req.status === 'pending')) return 'pending';
   return entryStage(athlete);
 }
 

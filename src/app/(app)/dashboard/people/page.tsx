@@ -468,7 +468,8 @@ function InviteForm({ groups, onDone }: { groups: PackGroup[]; onDone: () => voi
   const [email, setEmail] = useState('');
   const [groupId, setGroupId] = useState<string | null>(null);
   const tq = useTranslations('entryQueue');
-  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'linkOnly' | 'fail' | 'removed'>('idle');
+  const ti = useTranslations('academyImportFlow');
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'linkOnly' | 'fail' | 'removed' | 'exists'>('idle');
   const [link, setLink] = useState<string | null>(null);
   const ok = name.trim().length > 1 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && !!groupId;
   const send = async () => {
@@ -476,7 +477,7 @@ function InviteForm({ groups, onDone }: { groups: PackGroup[]; onDone: () => voi
     try {
       const res = await fetch('/api/athletes', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ name: name.trim(), email: email.trim(), groupId, sendEmail: true }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setState(body.code === 'removed_use_restore' ? 'removed' : 'fail'); return; }
+      if (!res.ok) { setState(body.code === 'removed_use_restore' ? 'removed' : body.code === 'email_exists' ? 'exists' : 'fail'); return; }
       setLink(body.inviteLink ?? null);
       setState(body.emailed ? 'sent' : 'linkOnly');
       onDone();
@@ -510,7 +511,7 @@ function InviteForm({ groups, onDone }: { groups: PackGroup[]; onDone: () => voi
       <button type="button" disabled={!ok || state === 'busy'} onClick={send} className="mt-4 min-h-[50px] w-full rounded-2xl bg-brand-600 text-[16px] font-semibold text-white disabled:opacity-50">
         {state === 'busy' ? '…' : t('inviteSend')}
       </button>
-      {(state === 'fail' || state === 'removed') && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{state === 'removed' ? tq('removeDone') : t('actFailed')}</p>}
+      {(state === 'fail' || state === 'removed' || state === 'exists') && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{state === 'removed' ? tq('removeDone') : state === 'exists' ? ti('alreadyInClub', { name: email.trim() }) : t('actFailed')}</p>}
     </div>
   );
 }

@@ -20,7 +20,7 @@ describe('the v2 signup form', () => {
   it('keeps the request when migration 131 is not pasted yet', () => {
     const api = read('app/api/public/signup/route.ts');
     expect(api).toMatch(/insertError\.code === 'PGRST204' \|\| insertError\.code === '42703'/);
-    expect(api).toMatch(/\(\{ error: insertError \} = await supabase\.from\('signup_requests'\)\.insert\(row\)\);/);
+    expect(api).toMatch(/\(\{ error: insertError \} = await save\(row\)\);/);
   });
 
   it('mails the applicant only on a new v2 request, and never writes the name onto athletes', () => {

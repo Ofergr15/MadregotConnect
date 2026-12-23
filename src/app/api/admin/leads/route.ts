@@ -8,6 +8,7 @@ import {
   type AthleteFacts, type CandidateLeadInput, type EmailLogRow, type OnboardingEventRow,
   type SignupLeadInput, type TouchRow, type U21LeadInput,
 } from '@/lib/admin/leads';
+import { canAskBack } from '@/lib/admin/waiting-requests';
 import type { CandidateEvent } from '@/lib/academy/funnel';
 
 export const dynamic = 'force-dynamic';
@@ -82,7 +83,7 @@ export async function GET(request: Request) {
         REQ,
       ]),
       selectFirst(db, 'athletes', [
-        'id, name, email, phone, approved, last_seen_at, garmin_auth:has_garmin, strava_auth:has_strava',
+        'id, name, email, phone, status, approved, last_seen_at, garmin_auth:has_garmin, strava_auth:has_strava',
         'id, name, email, phone, garmin_auth:has_garmin, strava_auth:has_strava',
       ]),
       selectFirst(db, 'push_subscriptions', ['athlete_id']),
@@ -105,6 +106,7 @@ export async function GET(request: Request) {
       phone: s(a.phone),
       // Same default as the entry queue: a missing column means the club predates the gate.
       approved: a.approved === undefined ? true : a.approved !== false,
+      removed: canAskBack({ id: a.id as string, email: s(a.email), status: s(a.status) }),
       blocked: isBlockedByMaintenance({ id: a.id as string, email: s(a.email) }, maintenance),
       lastSeenAt: s(a.last_seen_at),
       hasWatch: !!a.garmin_auth || !!a.strava_auth,

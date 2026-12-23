@@ -19,6 +19,7 @@ const allowSubmit = createRateLimiter(5, 60_000);
 const allowFromIp = createRateLimiter(40, 60_000);
 import { hashStatusSecret, newStatusSecret } from '@/lib/onboarding/signup-status';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
+import { BACKFILL_SOURCE, canAskBack, type AthleteStanding } from '@/lib/admin/waiting-requests';
 import { stampSignupAppleSub, verifiedSignupAppleSub } from '@/lib/auth/apple-signup';
 
 export const dynamic = 'force-dynamic';
@@ -32,14 +33,16 @@ export const dynamic = 'force-dynamic';
  *
  * Writes a row to `signup_requests` (migration 083) and mails the approvers. Every
  * submission is recorded, including one from somebody who already has an account —
- * that one lands as status 'member' and mails nobody (migration 089). It creates
+ * that one lands as status 'member' and mails nobody (migration 089). Somebody staff
+ * REMOVED is not a member: their form is a new request, on their old row. It creates
  * NOTHING else: no auth user, no athlete row, no group membership. A
  * request is not a member until somebody approves it, and approval is what
  * creates the athlete (see /api/admin/registrations/approve).
  *
  * DELIBERATELY NOT SESSION-GATED — it runs before the person has any account at
  * all. What keeps it safe is that it can only ever insert into this one table, and
- * never rewrites a row already there: it proves nothing about the address it is given.
+ * never rewrites a request somebody made: it proves nothing about the address it is given.
+ * (A 'club-backfill' row is bookkeeping nobody submitted; a removed person's form takes it over.)
  */
 
 /**
@@ -163,12 +166,22 @@ export async function POST(request: Request) {
     //    useful answer for them; "יש לך כבר חשבון, אין צורך להירשם שוב" would be
     //    literally true and actively misleading, because there IS something waiting
     //    to happen to them — the approval that mails their onboarding link.
-    const { data: pending } = await supabase
+    const { data: open } = await supabase
       .from('signup_requests')
-      .select('id')
+      .select('id, source')
       .eq('email', email)
       .eq('status', 'pending')
       .maybeSingle();
+    const { data: existingAthlete } = await supabase
+      .from('athletes')
+      .select('id, email, status')
+      .eq('email', email)
+      .maybeSingle();
+    // Removed by staff and asking to come back: a request like any other, for staff to decide.
+    const removedId = existingAthlete && canAskBack(existingAthlete as AthleteStanding) ? (existingAthlete.id as string) : null;
+    // Their own pending row can be the backfill's, which no list shows (lib/admin/waiting-requests).
+    const backfillId = removedId && open?.source === BACKFILL_SOURCE ? (open.id as string) : null;
+    const pending = backfillId ? null : open;
     if (pending) {
       // Nothing is written. This route is public and proves nothing about the address,
       // so an update here let anybody rewrite another person's pending request (group,
@@ -194,12 +207,7 @@ export async function POST(request: Request) {
     // could re-register from the public form and land in the queue as if they were
     // strangers. `athletes.email` is UNIQUE across the whole table, so the address
     // is the identity here and a coach filter can only ever make the check miss.
-    const { data: existingAthlete } = await supabase
-      .from('athletes')
-      .select('id')
-      .eq('email', email)
-      .maybeSingle();
-    if (existingAthlete) {
+    if (existingAthlete && !removedId) {
       await recordMemberSubmission(supabase, {
         email,
         athleteId: existingAthlete.id,
@@ -209,19 +217,22 @@ export async function POST(request: Request) {
     }
 
     // 3. New request.
-    const row = { email, group_id: resolvedGroupId, status: 'pending', source: 'public-form' };
-    let { error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}), channel });
+    const row = { email, group_id: resolvedGroupId, status: 'pending', source: 'public-form', ...(removedId ? { athlete_id: removedId } : {}) };
+    const save = (r: Record<string, unknown>): PromiseLike<{ error: { code?: string } | null }> => (backfillId
+      ? supabase.from('signup_requests').update({ ...r, created_at: new Date().toISOString() }).eq('id', backfillId).eq('source', BACKFILL_SOURCE)
+      : supabase.from('signup_requests').insert(r));
+    let { error: insertError } = await save({ ...row, ...contact, ...(intake ? { intake } : {}), channel });
     // Migration 207 (channel) not pasted yet: the same insert without it, so the request is never lost to it.
     if (insertError && (insertError.code === 'PGRST204' || insertError.code === '42703')) {
-      ({ error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}) }));
+      ({ error: insertError } = await save({ ...row, ...contact, ...(intake ? { intake } : {}) }));
     }
     // Migration 158 (intake) not pasted yet: keep the request and the contact, drop the answers.
     if (insertError && intake && (insertError.code === 'PGRST204' || insertError.code === '42703')) {
-      ({ error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact }));
+      ({ error: insertError } = await save({ ...row, ...contact }));
     }
     // Migration 131 (full_name, phone) not pasted yet: keep the request, drop the extras.
     if (insertError && Object.keys(contact).length && (insertError.code === 'PGRST204' || insertError.code === '42703')) {
-      ({ error: insertError } = await supabase.from('signup_requests').insert(row));
+      ({ error: insertError } = await save(row));
     }
 
     // 23505 = unique_violation: two submissions raced on the partial unique index
@@ -256,8 +267,9 @@ export async function POST(request: Request) {
     // The Apple attempt that sent them here (iOS AppleJoinHint): store ONLY a sub we
     // verified ourselves, and only on the row this submission created, so approval can
     // link it (lib/auth/apple-signup). Never returned by any route. Bad/missing token or
-    // pre-migration-422 → nothing stored, the signup is exactly as before.
-    if (!insertError && created?.id && body.appleIdentityToken) {
+    // pre-migration-422 → nothing stored, the signup is exactly as before. Never for a removed
+    // person: the row waits for them already, and this form does not prove the address is theirs.
+    if (!insertError && created?.id && !removedId && body.appleIdentityToken) {
       const appleSub = await verifiedSignupAppleSub(body);
       if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub);
     }
