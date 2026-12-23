@@ -46,7 +46,8 @@ export async function GET(request: Request) {
       const { matched } = await recomputeRaceMatches(supabase, athleteId);
       // A newly auto-matched race can complete a race_count badge (e.g.
       // "First Race"). Only bother checking when something actually changed
-      // this call — never let a badge-check failure break the races read.
+      // this call — never let a badge-check failure break the races read. A race
+      // from long ago earns its badge without a post or a push.
       if (matched > 0) {
         try {
           await checkAndAwardBadges(athleteId);

@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
  * lost. Driven with a fake clock: the Strava poll "takes" 100 s.
  */
 
-const h = vi.hoisted(() => ({ t: 1_000_000, budgets: [] as number[], ran: [] as string[] }));
+const h = vi.hoisted(() => ({ t: 1_000_000, budgets: [] as number[], ran: [] as string[], instant: false }));
 
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('@/lib/supabase/server', () => ({
@@ -15,7 +15,7 @@ vi.mock('@/lib/supabase/server', () => ({
     from: () => {
       const q: Record<string, unknown> = {};
       q.select = () => q; q.not = () => q; q.is = () => q;
-      q.returns = async () => { h.t += 100_000; return { data: [], error: null }; };
+      q.returns = async () => { if (!h.instant) h.t += 100_000; return { data: [], error: null }; };
       return q;
     },
   }),
@@ -24,7 +24,7 @@ vi.mock('@/app/api/garmin/sync-activities/route', () => ({
   runSyncRequest: async (req: Request) => {
     const { budgetMs } = await req.json();
     h.budgets.push(budgetMs);
-    h.t += budgetMs;            // uses every millisecond it was given
+    if (!h.instant) h.t += budgetMs;            // uses every millisecond it was given
     h.ran.push('garmin');
     return new Response(JSON.stringify({ synced: 3 }));
   },
@@ -34,6 +34,7 @@ vi.mock('@/lib/strava/poll-rotation', () => ({ stravaPollSlice: () => [], strava
 vi.mock('@/lib/weekly-snapshots', () => ({ snapshotWeeklyKm: async () => { h.ran.push('snapshot'); return {}; } }));
 vi.mock('@/lib/strava/backfill-routes', () => ({ backfillStravaRoutes: async () => { h.ran.push('routes'); h.t += 20_000; return { targets: 0 }; } }));
 vi.mock('@/lib/strava/backfill-laps', () => ({ backfillStravaLaps: async () => { h.ran.push('laps'); h.t += 20_000; return { attempted: 0 }; } }));
+vi.mock('@/lib/garmin/unread-runs', () => ({ completeUnreadRuns: async () => { h.ran.push('unread'); h.t += 5_000; return null; } }));
 vi.mock('@/lib/garmin/history-schedule', () => ({ runScheduledHistoryBackfill: async () => { h.ran.push('history'); h.t += 20_000; return null; } }));
 
 import { GET, TICK_DEADLINE_MS } from '@/app/api/cron/sync/route';
@@ -54,5 +55,13 @@ describe('one deadline for the whole sync tick', () => {
     expect(h.t - start).toBeLessThanOrEqual(TICK_DEADLINE_MS + 20_000);
     expect(h.t - start).toBeLessThan(300_000);
     expect(body.skipped?.length).toBeGreaterThan(0);
+  });
+
+  it('completes unread runs only after every member has synced, ahead of the older repairs', async () => {
+    h.t = 1_000_000; h.ran = []; h.instant = true;
+    vi.spyOn(Date, 'now').mockImplementation(() => h.t);
+    await GET(new Request('http://x/api/cron/sync'));
+    h.instant = false;
+    expect(h.ran).toEqual(['garmin', 'snapshot', 'unread', 'routes', 'laps', 'history']);
   });
 });

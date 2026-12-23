@@ -364,12 +364,13 @@ function CoachToolsClassic() {
         <InsetRow icon={Gift} iconBg="bg-pink-600" label={ts('perksManager')} href="/dashboard/settings?tab=perks" />
       </InsetSection>
 
-      <InsetSection header={t('fixesHeader')}>
+      {/* The route is admin-only, so the row is too. */}
+      {(isAdminLens || (!previewRole && data?.isSuper)) && <InsetSection header={t('fixesHeader')}>
         {/* Last, and the only repair tool in the list: it pulls the Garmin
             history the 100-activity sync never asked for, which is what made a
             marathon PR wrong. Reached for when something looks off, not routinely. */}
         <InsetRow icon={History} iconBg="bg-brand-600" label={ts('garminHistoryTitle')} href="/dashboard/settings?tab=garminHistory" />
-      </InsetSection>
+      </InsetSection>}
       </>}
 
       <InsetSection>

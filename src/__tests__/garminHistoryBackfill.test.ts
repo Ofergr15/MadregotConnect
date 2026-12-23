@@ -26,6 +26,8 @@ type Listed = {
 /** Pages the fake Garmin account will serve, keyed by the offset asked for. */
 let pages: Map<number, Listed[]>;
 let requestedOffsets: number[];
+/** Offsets Garmin answers with an error. */
+let failAt: Map<number, Error>;
 
 const listRow = (id: number, over: Partial<Listed> = {}): Listed => ({
   activityId: id,
@@ -41,6 +43,7 @@ vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {
     async getActivities(start: number, _limit: number) {
       requestedOffsets.push(start);
+      if (failAt.has(start)) throw failAt.get(start);
       return pages.get(start) ?? [];
     }
   },
@@ -59,8 +62,8 @@ vi.mock('@/lib/activity-dedup', () => ({
     crossSourceDuplicateIds.has(distance),
 }));
 
-const awardBadges = vi.fn((_id: string) => Promise.resolve({ awarded: [] }));
-vi.mock('@/lib/badges/award-engine', () => ({ checkAndAwardBadges: (id: string) => awardBadges(id) }));
+const awardBadges = vi.fn((_id: string, _opts?: unknown) => Promise.resolve({ awarded: [] }));
+vi.mock('@/lib/badges/award-engine', () => ({ checkAndAwardBadges: (id: string, opts?: unknown) => awardBadges(id, opts) }));
 
 const rematch = vi.fn((_id: string) => Promise.resolve({ matched: 0, plans: 0 }));
 vi.mock('@/lib/plans/match-athlete-activities', () => ({
@@ -130,6 +133,7 @@ function fakeSupabase() {
   } as never;
 }
 
+const { garminBrakeRemaining, resetGarminBrake, tripGarminBrake } = await import('@/lib/garmin/auth-guard');
 const { backfillGarminHistory } = await import('@/lib/garmin/history-backfill');
 
 const run = (opts: Parameters<typeof backfillGarminHistory>[1] = {}) =>
@@ -141,6 +145,8 @@ const fullPage = (from: number) => Array.from({ length: 100 }, (_, i) => listRow
 beforeEach(() => {
   pages = new Map();
   requestedOffsets = [];
+  failAt = new Map();
+  resetGarminBrake();
   storedIds = [];
   upserted = [];
   activitySelects = 0;
@@ -253,7 +259,7 @@ describe('backfillGarminHistory', () => {
     pages.set(90, [listRow(1), listRow(2)]);
     await run({ maxPages: 1 });
     expect(awardBadges).toHaveBeenCalledTimes(1);
-    expect(awardBadges).toHaveBeenCalledWith('athlete-1');
+    expect(awardBadges).toHaveBeenCalledWith('athlete-1', { quiet: true, importedIds: new Set(['row-1', 'row-2']) });
 
     awardBadges.mockClear();
     pages.set(90, []);
@@ -287,6 +293,38 @@ describe('backfillGarminHistory', () => {
     await run({ maxPages: 3 });
     expect(upserted.flat()).toHaveLength(300);
     expect(activitySelects).toBe(2);
+  });
+
+  // The 429 brake the live sync uses: Garmin limits the server's address, so a call made
+  // while it refuses us only extends the block for the daily sync.
+  it('asks Garmin for nothing while the brake is on, and keeps the page', async () => {
+    tripGarminBrake();
+    const { athletes: [a] } = await run({ fromPage: 4 });
+    expect(requestedOffsets).toEqual([]);
+    expect(a).toMatchObject({ nextPage: 4, imported: 0, braked: true });
+    expect(a.error).toBeUndefined();
+  });
+
+  // garmin-connect throws a plain Error with the status only in its text.
+  it.each([
+    ['garmin-connect text', new Error('ERROR: (429), Too Many Requests, {}')],
+    ['a status', Object.assign(new Error('limited'), { response: { status: 429 } })],
+  ])('a 429 (%s) trips the brake, stops there and is no failure', async (_label, err) => {
+    pages.set(90, fullPage(1000));
+    failAt.set(180, err);
+    const { athletes: [a] } = await run({ maxPages: 3 });
+    expect(requestedOffsets).toEqual([90, 180]);
+    expect(garminBrakeRemaining()).toBeGreaterThan(0);
+    expect(a).toMatchObject({ imported: 100, nextPage: 2, braked: true });
+    expect(a.error).toBeUndefined();
+  });
+
+  it('any other Garmin error is still reported and leaves the brake alone', async () => {
+    failAt.set(90, new Error('ERROR: (500), Internal Server Error, {}'));
+    const { athletes: [a] } = await run({ maxPages: 1 });
+    expect(a.nextPage).toBe(1);
+    expect(a.error).toContain('500');
+    expect(garminBrakeRemaining()).toBe(0);
   });
 
   // A revoked credential on one athlete is that athlete's problem, exactly as

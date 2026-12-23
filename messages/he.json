@@ -2114,6 +2114,7 @@
     "garminHistoryRunOne": "ייבוא",
     "garminHistoryResume": "המשך",
     "garminHistoryStop": "עצור",
+    "garminHistoryBusy": "גרמין מגבילה אותנו כרגע. אפשר להמשיך בעוד כמה דקות.",
     "garminHistoryProgress": "{imported} ריצות נוספו · הוותיקה {date}",
     "garminHistoryTotal": "{count} ריצות נוספו עד כה",
     "garminHistoryNoGarmin": "אין חיבור לגרמין — סטרבה בלבד",

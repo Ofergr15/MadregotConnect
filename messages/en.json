@@ -2114,6 +2114,7 @@
     "garminHistoryRunOne": "Import",
     "garminHistoryResume": "Continue",
     "garminHistoryStop": "Stop",
+    "garminHistoryBusy": "Garmin is limiting us right now. Continue in a few minutes.",
     "garminHistoryProgress": "{imported} runs added · oldest run now {date}",
     "garminHistoryTotal": "{count} runs added so far",
     "garminHistoryNoGarmin": "No Garmin connection — Strava only",

@@ -38,15 +38,27 @@ export type GarminAuthStep =
   | 'oauth_preauthorized'
   | 'oauth_exchange'
   | 'sync_list'
+  /** A call about one run (detail, trace, laps, workout, sets) inside a sync. */
+  | 'sync_detail'
   /** The app's connect, outside Garmin's own calls: who was refused before Garmin opened, Garmin
    *  sending nobody back with a ticket, and a credential that could not be saved. */
   | 'connect_refused'
   | 'sso_no_ticket'
   | 'connect_save';
 
+/**
+ * garmin-connect turns an HTTP failure into a plain Error whose only trace of the status is its
+ * text, `ERROR: (429), Too Many Requests, {body}`. Read from that opening only: the body can hold
+ * anything, a run named "Track (429)" included.
+ */
+export function garminConnectStatus(message: unknown): number | undefined {
+  const m = typeof message === 'string' ? /^ERROR: \(([1-5]\d{2})\), /.exec(message) : null;
+  return m ? Number(m[1]) : undefined;
+}
+
 export function errorStatus(err: unknown): number | undefined {
-  const e = err as { response?: { status?: number }; status?: number; statusCode?: number } | null;
-  return e?.response?.status ?? e?.status ?? e?.statusCode;
+  const e = err as { response?: { status?: number }; status?: number; statusCode?: number; message?: unknown } | null;
+  return e?.response?.status ?? e?.status ?? e?.statusCode ?? garminConnectStatus(e?.message);
 }
 
 /** Pathname of a URL, never its query (the ticket rides there). */

@@ -1200,7 +1200,7 @@ export default function SettingsPage() {
       {activeTab === 'reminders' && <ReminderConfig />}
 
       {/* Garmin history import — the repair tool for the 100-activity sync cap.
-          Staff-gated by the route it calls, same as every other tab here. */}
+          Admin-only by the route it calls. */}
       {activeTab === 'garminHistory' && <GarminHistoryImport />}
 
       {/* Notification preferences detail (per-user category toggles) */}
