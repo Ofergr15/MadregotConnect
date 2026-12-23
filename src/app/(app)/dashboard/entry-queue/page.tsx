@@ -118,6 +118,7 @@ const STEP_ICON: Record<FlowStep, React.ComponentType<{ className?: string }>> =
 
 export default function EntryQueuePage() {
   const t = useTranslations('entryQueue');
+  const ta = useTranslations('athletes');
   const { data, error: loadError, isLoading, mutate } = useApi<QueueResponse>('/api/admin/entry-queue', undefined, { patientFirstLoad: true });
   // The allowlist comes back only to an approver, and it is what "shut them back
   // out" needs to write. Its absence — not `maintenance` — is what hides that
@@ -755,7 +756,7 @@ export default function EntryQueuePage() {
                 <p className="mt-2 text-xs font-semibold text-accent-red flex items-center gap-1.5" dir="rtl">
                   <AlertTriangle className="h-3.5 w-3.5 shrink-0" />
                   {t('whyPending')}
-                  <Chip tone="muted" icon={Mail} label={t('orphanNoAccount')} />
+                  {r.removed ? <Chip tone="muted" icon={UserMinus} label={ta('removed')} /> : <Chip tone="muted" icon={Mail} label={t('orphanNoAccount')} />}
                 </p>
 
                 {/* The דבוקה picker, because approval without one is refused by the

@@ -67,8 +67,9 @@ export default function AthletesPage() {
   const [publicLinkCopied, setPublicLinkCopied] = useState(false);
   const [generatingPublicLink, setGeneratingPublicLink] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-  const [inviteRemoved, setInviteRemoved] = useState(false);
+  const [inviteRefused, setInviteRefused] = useState<string | null>(null);
   const tq = useTranslations('entryQueue');
+  const ti = useTranslations('academyImportFlow');
   const [copied, setCopied] = useState(false);
   const [activeMenu, setActiveMenu] = useState<string | null>(null);
   const [moveModal, setMoveModal] = useState<{ athleteId: string; athleteName: string } | null>(null);
@@ -148,7 +149,7 @@ export default function AthletesPage() {
   const createInvite = async () => {
     if (!inviteName.trim() || !inviteEmail.trim()) return;
     setSubmitting(true);
-    setInviteRemoved(false);
+    setInviteRefused(null);
     try {
       const response = await fetch('/api/athletes', {
         method: 'POST',
@@ -162,7 +163,8 @@ export default function AthletesPage() {
         setInviteEmail('');
         setInviteGroup('');
         mutateAthletes();
-      } else if (data.code === 'removed_use_restore') setInviteRemoved(true);
+      } else if (data.code === 'removed_use_restore') setInviteRefused(tq('removeDone'));
+      else if (data.code === 'email_exists') setInviteRefused(ti('alreadyInClub', { name: inviteEmail.trim() }));
     } catch (error) {
       console.error('Failed to create invite:', error);
     } finally {
@@ -505,7 +507,7 @@ ${inviteLink}`;
             <Mail className="h-4 w-4" />
             {submitting ? t('generating') : t('generateInviteLink')}
           </Button>
-          {inviteRemoved && <p role="alert" className="text-sm text-accent-red">{tq('removeDone')}</p>}
+          {inviteRefused && <p role="alert" className="text-sm text-accent-red">{inviteRefused}</p>}
           {inviteLink && (
             <div className="bg-page/50 rounded-lg p-4 space-y-3">
               <div className="flex items-center gap-2 text-accent-900 text-sm font-medium">

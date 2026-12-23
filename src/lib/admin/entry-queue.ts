@@ -175,6 +175,8 @@ export interface PendingSignupRequest {
   groupId: string | null;
   /** The name typed on the public form (migration 131), when it asked. */
   fullName?: string | null;
+  /** Set when staff removed this person before: they have an account, and ask to come back. */
+  removed?: true;
   /** The unified sign-up's answers (signup_requests.intake, 158), as lines (lib/join/intake intakeLines). */
   intake?: string[];
 }

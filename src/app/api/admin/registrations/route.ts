@@ -3,7 +3,7 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { groupDisplayName } from '@/lib/utils';
-import { isWaitingRequest } from '@/lib/admin/waiting-requests';
+import { isWaitingRequest, settledIds } from '@/lib/admin/waiting-requests';
 import {
   isSyntheticAuthEmail,
   rankAthleteCandidates,
@@ -121,8 +121,8 @@ export async function GET(request: Request) {
         .or(filters.join(','));
       // Without it nobody can say who is waiting: an error, not a list that is too long.
       if (athletesError) throw athletesError;
-      const approvedIds = new Set((athletes || []).filter(a => a.approved === true).map(a => a.id as string));
-      rows = rows.filter(r => r.status !== 'pending' || isWaitingRequest(r, approvedIds));
+      const settled = settledIds(athletes || []);
+      rows = rows.filter(r => r.status !== 'pending' || isWaitingRequest(r, settled));
       for (const a of athletes || []) {
         const state: AthleteState = {
           id: a.id,

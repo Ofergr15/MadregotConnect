@@ -6,7 +6,7 @@ import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday }
 import { COACH_ID } from '@/lib/constants';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { isWaitingRequest } from '@/lib/admin/waiting-requests';
+import { isWaitingRequest, settledIds } from '@/lib/admin/waiting-requests';
 import { waitingCounts, weekByGroup } from '@/lib/admin/manager-week';
 import { WAITING_DAYS } from '@/lib/feedback/waiting';
 import { PAIN_URGENT_HOURS, REQUEST_URGENT_HOURS, mayReadManagerHome, urgentItems, urgentPain, urgentRequests, type PendingRequest } from '@/lib/admin/urgent';
@@ -78,12 +78,12 @@ export async function GET(request: Request) {
     }
     const reqRows = (reqs.data ?? []) as Array<{ id: string; created_at: string; athlete_id: string | null; full_name?: string | null; source?: string | null }>;
     const ids = [...new Set([...rows.map((r) => r.athlete_id), ...reqRows.map((r) => r.athlete_id).filter((x): x is string => !!x)])];
-    const athRead = ids.length ? await db.from('athletes').select('id, name, approved').in('id', ids) : { data: [], error: null };
+    const athRead = ids.length ? await db.from('athletes').select('id, name, email, status, approved').in('id', ids) : { data: [], error: null };
     if (athRead.error) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
     const ath = athRead.data;
-    const athletes = (ath ?? []) as Array<{ id: string; name: string | null; approved: boolean | null }>;
+    const athletes = (ath ?? []) as Array<{ id: string; name: string | null; email: string | null; status: string | null; approved: boolean | null }>;
     const names = new Map(athletes.map((a) => [a.id, a.name ?? '—']));
-    const approved = new Set(athletes.filter((a) => a.approved === true).map((a) => a.id));
+    const settled = settledIds(athletes);
 
     const now = new Date().toISOString();
     const painRows = rows.map((r) => ({
@@ -91,7 +91,7 @@ export async function GET(request: Request) {
       comment: r.comment, coachReplyAt: r.coach_reply_at, messages: thread.get(r.id) ?? [],
     }));
     const pain = urgentPain(painRows, names, now);
-    const pending: PendingRequest[] = reqRows.filter((r) => isWaitingRequest(r, approved)).map((r) => ({
+    const pending: PendingRequest[] = reqRows.filter((r) => isWaitingRequest(r, settled)).map((r) => ({
       id: r.id, createdAt: r.created_at, athleteId: r.athlete_id,
       fullName: r.full_name ?? (r.athlete_id ? names.get(r.athlete_id) ?? null : null),
       approved: false,

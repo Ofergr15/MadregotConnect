@@ -2,6 +2,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { deviceFromUa } from '@/lib/onboarding/events';
 import { buildMember, summarise, type MemberInput, type TimelineEvent } from '@/lib/onboarding/funnel';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
+import { canAskBack } from '@/lib/admin/waiting-requests';
 import { TEST_ACCOUNT_IDS } from '@/lib/auth/test-accounts';
 import { placeCandidate, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import {
@@ -118,9 +119,18 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
 
   // The cohort: every non-backfill request (resolved to its athlete), every athlete
   // created since the process existed, and anyone the new events know about.
-  const cohort = new Map<string, { req: Req | null; ath: Ath | null }>();
+  const cohort = new Map<string, { req: Req | null; ath: Ath | null; back?: boolean }>();
   for (const r of reqs) {
     const a = (r.athlete_id && byId.get(r.athlete_id)) || byEmail.get(r.email.toLowerCase()) || null;
+    // Removed, and asking to come back: at the door again, with only this request to their name. What
+    // they did as a member (approved, opened, a watch) is not progress on this one.
+    if (a && r.status === 'pending' && canAskBack(a)) {
+      cohort.set(a.id, { req: r, back: true, ath: {
+        ...a, approved_at: null, first_seen_at: null, last_seen_at: null, garmin_authed_at: null, garmin_auth: null, strava_auth: null,
+        onboarding_tour_seen_at: null, onboarding_completed_at: null, phone_app_opened_at: null,
+      } });
+      continue;
+    }
     // An existing member signing in through Strava also leaves a request row; they did not join now.
     if (a && a.created_at < COHORT_SINCE) continue;
     const key = a?.id ?? `req:${r.id}`;
@@ -151,9 +161,9 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
   };
 
   const club: JourneyPerson[] = [];
-  const members = [...cohort.values()].map(({ req, ath }) => {
+  const members = [...cohort.values()].map(({ req, ath, back }) => {
     const evs: TimelineEvent[] = events
-      .filter((e) => (ath && e.athlete_id === ath.id) || (req && e.signup_request_id === req.id))
+      .filter((e) => (ath && !back && e.athlete_id === ath.id) || (req && e.signup_request_id === req.id))
       .map((e) => ({ step: e.step, at: e.created_at, device: e.device, source: 'event' as const }));
     const input: MemberInput = {
       athleteId: ath?.id ?? null,
@@ -170,20 +180,20 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
       tourSeenAt: ath?.onboarding_tour_seen_at ?? null,
       setupDoneAt: ath?.onboarding_completed_at ?? null,
       phoneOpenedAt: ath?.phone_app_opened_at ?? null,
-      push: ath ? pushBy.get(ath.id) ?? [] : [],
+      push: ath && !back ? pushBy.get(ath.id) ?? [] : [],
       events: evs,
     };
     const member = buildMember(input, now);
-    // Turned down, removed from the club, or a test account: not somebody on the way in, so on
-    // neither lane (and nobody the joiners list can remind).
-    if (req?.status !== 'rejected' && ath?.status !== 'removed' && !isTestJoiner([ath?.email, req?.email], ath?.id, TEST_ACCOUNT_IDS)) {
+    // Turned down, removed from the club (and not asking to come back), or a test account: not
+    // somebody on the way in, so on neither lane (and nobody the joiners list can remind).
+    if (req?.status !== 'rejected' && (back || ath?.status !== 'removed') && !isTestJoiner([ath?.email, req?.email], ath?.id, TEST_ACCOUNT_IDS)) {
       club.push(placeClubMember({
         member,
         requestId: req?.id ?? null,
         requestStatus: req?.status ?? null,
         strava: isSyntheticAuthEmail(ath?.email) || req?.source === 'strava-login',
         notifyEmail: req?.notify_email ?? null,
-        groupId: ath?.group_id ?? req?.group_id ?? null,
+        groupId: (back ? ath?.group_id : ath?.group_id ?? req?.group_id) ?? null,
         sent: sentFor({ athleteId: ath?.id, requestId: req?.id, emails: [ath?.email, req?.email, req?.notify_email].filter((x): x is string => !!x) }),
       }, now));
     }

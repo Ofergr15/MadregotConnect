@@ -22,7 +22,7 @@ import {
 } from '@/lib/auth/athlete-identity';
 import { KIT_SIZE_COLUMNS_100, kitSizeSetupInput } from '@/lib/kit-sizes';
 import { hasRole } from '@/lib/auth/roles';
-import { BACKFILL_SOURCE } from '@/lib/admin/waiting-requests';
+import { BACKFILL_SOURCE, canAskBack, type AthleteStanding } from '@/lib/admin/waiting-requests';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -62,8 +62,11 @@ function isMissingColumn(code?: string) {
   return code === '42703' || code === 'PGRST204';
 }
 
+type Standing = AthleteStanding & { name?: string | null };
+
 /**
- * Pending signup requests that no athlete row answers for.
+ * Pending signup requests that no athlete row answers for — or only the row of somebody who was
+ * REMOVED: they are not in the flow below, so without this nobody would see them ask to come back.
  *
  * Tolerant twice over, like everything that touches this table: no `signup_requests`
  * at all ('42P01', migration 083 unapplied) and no `source` column (089) both mean
@@ -73,11 +76,19 @@ function isMissingColumn(code?: string) {
 async function readOrphanRequests(
   supabase: ReturnType<typeof createServerClient>,
   // A promise, so this read runs alongside the roster instead of after it.
-  athleteEmailsP: Promise<Set<string>>,
+  athletesP: Promise<Array<Record<string, unknown>>>,
 ): Promise<PendingSignupRequest[]> {
   const WITH_SOURCE = 'id, email, source, created_at, group_id, athlete_id';
   const first = await supabase.from('signup_requests').select(WITH_SOURCE).eq('status', 'pending');
-  const athleteEmails = await athleteEmailsP;
+  const byId = new Map<string, Standing>();
+  const byEmail = new Map<string, Standing>();
+  for (const a of (await athletesP) as unknown as Standing[]) {
+    byId.set(a.id, a);
+    const email = String(a.email || '').toLowerCase().trim();
+    if (email) byEmail.set(email, a);
+  }
+  const personOf = (r: Record<string, unknown>) =>
+    byId.get(r.athlete_id as string) ?? byEmail.get(String(r.email || '').toLowerCase().trim());
   const { data, error } = isMissingColumn(first.error?.code)
     ? await supabase
         .from('signup_requests')
@@ -87,7 +98,11 @@ async function readOrphanRequests(
   if (error || !data) return [];
 
   const orphans = (data as unknown as Array<Record<string, unknown>>)
-    .filter((r) => r.source !== BACKFILL_SOURCE && !r.athlete_id && !athleteEmails.has(String(r.email || '').toLowerCase().trim()));
+    .filter((r) => {
+      if (r.source === BACKFILL_SOURCE) return false;
+      const person = personOf(r);
+      return person ? canAskBack(person) : !r.athlete_id;
+    });
   // The form's name (131), read on its own so a missing column costs only the names.
   // The sign-up's answers (158) with it: who the person is, before the approver decides.
   const fullNames = new Map<string, string>();
@@ -111,8 +126,10 @@ async function readOrphanRequests(
       source: (r.source as string) ?? null,
       createdAt: (r.created_at as string) || null,
       groupId: (r.group_id as string) || null,
-      fullName: fullNames.get(r.id as string) || null,
+      // A removed person's own name when the form has none.
+      fullName: fullNames.get(r.id as string) || personOf(r)?.name || null,
       intake: intakes.get(r.id as string) || [],
+      ...(personOf(r) ? { removed: true as const } : {}),
     }));
 }
 
@@ -194,7 +211,6 @@ export async function GET(request: Request) {
       if (error) throw error;
       return (rows || []) as Array<Record<string, unknown>>;
     })();
-    const emailsP = athletesP.then((list) => new Set(list.map((a) => String(a.email || '').toLowerCase().trim()).filter(Boolean)), () => new Set<string>());
     const [state, athletes, { data: groups }, subs, { data: left }, authFacts, orphanRequests] = await Promise.all([
       readMaintenance(),
       athletesP,
@@ -211,7 +227,7 @@ export async function GET(request: Request) {
       // The login evidence. Null = we couldn't look; see readAuthFacts.
       readAuthFacts(supabase),
       // The applicants who have no athlete row yet — see the note at the response.
-      readOrphanRequests(supabase, emailsP),
+      readOrphanRequests(supabase, athletesP),
     ]);
     const groupName = new Map((groups || []).map((g: { id: string; name: string }) => [g.id, g.name]));
     const pushed = new Set(subs.map((s) => s.athlete_id));
