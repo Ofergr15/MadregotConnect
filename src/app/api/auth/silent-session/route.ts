@@ -76,13 +76,18 @@ export async function POST(request: NextRequest) {
     const query = supabase
       .from('athletes')
       .select('id, name, email, role, status, created_at, strava_athlete_id, strava_auth, garmin_auth');
-    const { data: rows } = await (stravaId
+    const { data: rows, error: readError } = await (stravaId
       // Escaped, and quoted for the filter string: `_` is both a LIKE wildcard
       // and a legal email character, so an address containing one matched more
       // rows than its owner's.
       ? query.or(`email.ilike.${quoteFilterValue(escapeLike(email))},strava_athlete_id.eq.${stravaId}`)
       : query.ilike('email', escapeLike(email)));
-    const athlete = pickAthleteRow((rows || []) as unknown as IdentityRow[], stravaId);
+    // A failed read says nothing about the member: the cookie stays, and the browser asks again.
+    if (readError || !rows) {
+      console.error('silent-session: athlete read failed:', readError?.code ?? 'no rows returned');
+      return NextResponse.json({ error: 'auth_unavailable' }, { status: 503 });
+    }
+    const athlete = pickAthleteRow(rows as unknown as IdentityRow[], stravaId);
     // Removed by staff: same answer as a device that never signed in, and the cookie goes. The
     // browser falls back to the sign-in screen, which refuses them and says why.
     if (!athlete || isClosedRow(athlete, email)) {

@@ -420,6 +420,7 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
       const res = await fetch('/api/admin/people/delete', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ athleteId: p.id, mode, confirmName: typed }) });
       const body = await res.json().catch(() => ({}));
       if (!res.ok) { setErr(body.code === 'blocked' && body.error ? body.error : body.error === 'protected' ? 'אי אפשר למחוק אדמין או חשבון מוגן' : body.error === 'yourself' ? 'אי אפשר למחוק את עצמך' : body.error === 'confirm name' ? 'השם לא תואם' : 'המחיקה נכשלה'); return; }
+      if (body.chat === 'failed') { setErr(mode === 'soft' ? 'ההסרה בוצעה, אבל הניתוק מהצ׳אט לא הצליח. אפשר ללחוץ שוב על ״להסיר״.' : 'המחיקה בוצעה, אבל הניתוק מהצ׳אט לא הצליח.'); return; }
       onDone(mode);
     } catch { setErr('המחיקה נכשלה'); } finally { setBusy(false); }
   };

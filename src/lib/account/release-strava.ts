@@ -1,4 +1,5 @@
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 
 /**
  * Free a Strava account from the row of a DELETED member, so its owner can use it again.
@@ -45,6 +46,37 @@ export async function releaseStravaFromDeleted(db: Db, stravaId: number): Promis
     if (freed.error) return 'error';
     if (!(freed.data ?? []).length) return 'none';
     console.info('[strava] freed a Strava account from a deleted member row', { athleteId: dead.id });
+    return 'released';
+  } catch {
+    return 'error';
+  }
+}
+
+/**
+ * Free a Strava account from a member's own REMOVED duplicate, so the row they use can hold it.
+ *
+ * The proof that both rows are one person has two halves, and the caller brings the first: the member
+ * started this link themselves, signed in as `livingId`, and Strava's own answer was `stravaId`. The
+ * second is the duplicate's address, `strava_<stravaId>@…`: that row has no other identity than this
+ * Strava account, so whoever holds the account is that row's person. A removed row with an address of
+ * its own is never freed here: one Strava account on two real addresses is for staff to look at.
+ *
+ * `livingId` must be an approved, active member: a new account waiting for approval gets nothing.
+ *
+ * Only the id goes. The row stays removed with its history, and restoring it still works: the address
+ * carries the same Strava id, and that is how a Strava sign-in finds it.
+ */
+export async function releaseStravaFromDuplicate(db: Db, stravaId: number, livingId: string): Promise<ReleaseResult> {
+  try {
+    const living = await db.from('athletes').select('id, email, status, approved').eq('id', livingId).maybeSingle();
+    if (living.error) return 'error';
+    if (living.data?.status !== 'active' || living.data.approved !== true || hasDeletedAddress(living.data)) return 'none';
+    const freed = await db.from('athletes').update({ strava_athlete_id: null, strava_auth: null })
+      .eq('strava_athlete_id', stravaId).eq('email', stravaLoginEmail(stravaId)).eq('status', 'removed').neq('id', livingId)
+      .select('id');
+    if (freed.error) return 'error';
+    if (!(freed.data ?? []).length) return 'none';
+    console.info('[strava] freed a Strava account from a removed duplicate', { athleteId: freed.data[0].id, livingId });
     return 'released';
   } catch {
     return 'error';

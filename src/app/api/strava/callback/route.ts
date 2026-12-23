@@ -10,7 +10,7 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveAppOrigin, stravaAuthEmail } from '@/lib/strava/client';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
-import { clearLinkReturn, consumeLinkState, readLinkReturn, reserveLinkState, verifyLinkState } from '@/lib/strava/link-state';
+import { clearLinkReturn, consumeLinkState, readLinkHint, readLinkReturn, reserveLinkState, verifyLinkState } from '@/lib/strava/link-state';
 import {
   duplicatesToFold,
   isSyntheticAuthEmail,
@@ -28,7 +28,7 @@ import {
 } from '@/lib/names/latin';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
 import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
-import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
+import { releaseStravaFromDeleted, releaseStravaFromDuplicate } from '@/lib/account/release-strava';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { isClosedRow } from '@/lib/auth/closed-row';
@@ -155,13 +155,16 @@ export async function GET(request: Request) {
   // and the profile is the one screen every role has that also says how it went.
   let linkBack = '/dashboard/profile?tab=datasource';
   let linkAthleteId: string | null = null;
+  let ownLink = false;
   if (!isLogin && !joinToken) {
     const signedLinkId = verifyLinkState(state);
     // Where to send them back: their profile when they started it, else the athletes page.
     // Only for a state whose signature checks out — a forged one costs no DB read.
     if (signedLinkId) {
       try {
-        if ((await readLinkReturn(createServerClient(), state)) === 'athletes') linkBack = '/dashboard/athletes';
+        const hint = await readLinkHint(createServerClient(), state);
+        ownLink = hint.own;
+        if (hint.returnTo === 'athletes') linkBack = '/dashboard/athletes';
       } catch { /* the profile, then; the reservation below still decides */ }
     }
     let consumed: 'ok' | 'not_found' | 'error' = 'not_found';
@@ -216,7 +219,7 @@ export async function GET(request: Request) {
       if (linkAthleteId && !isInvalidCode) {
         // With the screen it was started from (its hint was cleared when the state was used).
         const back = fromApp ? 'app' : linkBack === '/dashboard/athletes' ? 'athletes' : 'profile';
-        try { await reserveLinkState(createServerClient(), state, linkAthleteId, back); } catch { /* retry from the app */ }
+        try { await reserveLinkState(createServerClient(), state, linkAthleteId, back, ownLink); } catch { /* retry from the app */ }
       }
       throw exchangeErr;
     }
@@ -437,6 +440,8 @@ export async function GET(request: Request) {
       let { data: linked, error } = await link();
       // The unique Strava id is on another row. Only when that is a deleted member's row is it freed, once.
       if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ data: linked, error } = await link());
+      // Or on this member's own removed duplicate: they are signed in here, and Strava says the account is theirs.
+      if (error?.code === '23505' && ownLink && (await releaseStravaFromDuplicate(supabase, stravaId, linkAthleteId)) === 'released') ({ data: linked, error } = await link());
       // No row written: they were removed, and a removed member's row keeps no credential.
       if (error || wroteNothing(linked)) {
         console.error('Failed to save Strava auth:', error);
@@ -573,7 +578,8 @@ export async function GET(request: Request) {
     // without taking it (the write would fail on the constraint); the session finds it by address.
     const idHeldByRemoved = claiming.some((r) => r.id !== existing?.id && r.status === 'removed' && Number(r.strava_athlete_id) === Number(stravaId));
     if (existing && !removed && !isSyntheticAuthEmail(existing.email)) {
-      for (const shell of duplicatesToFold(claiming, existing)) {
+      // A removed one is staff's to restore, not ours to fold away: its address still names this Strava id.
+      for (const shell of duplicatesToFold(claiming, existing).filter((r) => r.status !== 'removed')) {
         const result = await mergeAthleteRows(admin, {
           duplicateId: shell.id,
           realId: existing.id,

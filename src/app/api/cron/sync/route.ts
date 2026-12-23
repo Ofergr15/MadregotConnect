@@ -9,6 +9,7 @@ import { backfillStravaRoutes } from '@/lib/strava/backfill-routes';
 import { runScheduledHistoryBackfill } from '@/lib/garmin/history-schedule';
 import { refreshStaleStravaAvatars } from '@/lib/strava/avatar-refresh';
 import { createServerClient } from '@/lib/supabase/server';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { israelNow } from '@/lib/utils';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
@@ -104,6 +105,7 @@ async function pollStravaOnlyAthletes() {
     .select('id')
     .not('strava_auth', 'is', null)
     .is('garmin_auth', null)
+    .or(NOT_REMOVED)
     .returns<Array<{ id: string }>>();
   if (error) throw error;
 

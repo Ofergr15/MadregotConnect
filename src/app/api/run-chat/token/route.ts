@@ -7,8 +7,11 @@
  */
 import { NextResponse } from 'next/server';
 import { requireSession, authError } from '@/lib/auth-session';
+import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { createServerClient } from '@/lib/supabase/server';
 import {
+  createChatToken,
   getStreamServerClient,
   ensureAiUser,
   aiCoachAvatarUrl,
@@ -42,9 +45,6 @@ export async function POST(request: Request) {
   const { user } = auth;
 
   try {
-    const stream = getStreamServerClient();
-    await ensureAiUser(stream);
-
     const roleLabel = roleToHebrew(user.role);
     const baseName = user.name || user.email;
     const displayName = roleLabel ? `${baseName} · ${roleLabel}` : baseName;
@@ -55,13 +55,18 @@ export async function POST(request: Request) {
       const supabase = createServerClient();
       const { data: athlete } = await supabase
         .from('athletes')
-        .select('avatar_url')
+        .select('avatar_url, status, email')
         .eq('id', user.athleteId)
         .maybeSingle();
+      // Read again here: the session can be a cached one from before the removal, and a token issued
+      // after the revoke would live for good.
+      if (athlete && isClosedRow(athlete, user.email)) return accountNotActiveResponse();
       image = athlete?.avatar_url || undefined;
     }
     if (user.isStaff) image = humanCoachAvatarUrl();
 
+    const stream = getStreamServerClient();
+    await ensureAiUser(stream);
     await stream.upsertUser({
       id: userId,
       name: displayName,
@@ -69,7 +74,7 @@ export async function POST(request: Request) {
       ...(image ? { image } : {}),
     });
 
-    const token = stream.createToken(userId);
+    const token = createChatToken(stream, userId);
 
     return NextResponse.json({
       apiKey: process.env.STREAM_API_KEY!,

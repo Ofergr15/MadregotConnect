@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encryption';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from './enrich';
 import type { StravaTokens } from './client';
@@ -46,7 +47,7 @@ export async function refreshStaleStravaAvatars(supabase: SupabaseClient, now = 
   if ((mark as { value?: string } | null)?.value === today) return null;
   await supabase.from('app_settings').upsert({ key: CHECKED_KEY, value: today });
 
-  const { data } = await supabase.from('athletes').select('id, avatar_url, strava_auth').not('strava_auth', 'is', null).not('avatar_url', 'is', null);
+  const { data } = await supabase.from('athletes').select('id, avatar_url, strava_auth').not('strava_auth', 'is', null).not('avatar_url', 'is', null).or(NOT_REMOVED);
   const rows = ((data || []) as Array<{ id: string; avatar_url: string; strava_auth: string }>).filter((r) => isStravaPhoto(r.avatar_url));
   const dead = (await Promise.all(rows.map(async (r) => ((await alive(r.avatar_url)) ? null : r)))).filter((r): r is NonNullable<typeof r> => !!r);
 

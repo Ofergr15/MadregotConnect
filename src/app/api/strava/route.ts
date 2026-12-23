@@ -88,7 +88,7 @@ export async function GET(request: Request) {
     // One use (lib/strava/link-state.ts). No reservation, no link: fail closed.
     // A member linking their own Strava comes back to their profile; a coach to the athletes page.
     const returnTo = caller.athleteId === athleteId ? 'profile' : 'athletes';
-    if (!(await reserveLinkState(createServerClient(), signed, athleteId, returnTo))) {
+    if (!(await reserveLinkState(createServerClient(), signed, athleteId, returnTo, returnTo === 'profile' && !caller.viewingAsBy))) {
       return NextResponse.json({ error: 'Could not start Strava linking' }, { status: 503 });
     }
     state = signed;

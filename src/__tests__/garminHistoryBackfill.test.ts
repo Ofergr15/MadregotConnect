@@ -106,7 +106,7 @@ function fakeSupabase() {
       return { data: rng ? all.slice(rng[0], rng[1] + 1) : all.slice(0, 1000), error: null };
     };
     let rng: [number, number] | null = null;
-    for (const method of ['select', 'eq', 'not', 'order', 'limit', 'gt', 'is']) {
+    for (const method of ['select', 'eq', 'not', 'or', 'order', 'limit', 'gt', 'is']) {
       self[method] = () => self;
     }
     self.range = (from: number, to: number) => { rng = [from, to]; return self; };

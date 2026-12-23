@@ -28,6 +28,7 @@
 import { youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encryption';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { StravaClient, type StravaTokens } from './client';
 import { getValidStravaToken } from './enrich';
 import { routeFromSummaryPolyline } from './polyline';
@@ -134,6 +135,7 @@ export async function backfillStravaRoutes(
     .from('athletes')
     .select('id, name, strava_auth')
     .in('id', [...byAthlete.keys()])
+    .or(NOT_REMOVED)
     .returns<Array<{ id: string; name: string; strava_auth: string | null }>>();
   if (athError) throw athError;
 

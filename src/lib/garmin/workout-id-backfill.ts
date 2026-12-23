@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
 import { matchAthleteActivities } from '@/lib/plans/match-athlete-activities';
@@ -196,7 +197,8 @@ export async function backfillGarminWorkoutIds(
     .from('athletes')
     .select('id, garmin_auth')
     .in('id', [...byAthlete.keys()])
-    .not('garmin_auth', 'is', null);
+    .not('garmin_auth', 'is', null)
+    .or(NOT_REMOVED);
   if (athleteError) throw athleteError;
 
   const errors: string[] = [];

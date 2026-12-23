@@ -34,7 +34,8 @@ export async function readRoster(reads: Read[]): Promise<Roster & { errors: unkn
     try {
       const { data, error } = await q();
       if (error) throw error;
-      for (const r of (data || []) as Array<{ id: string }>) if (r?.id) ids.add(r.id);
+      // A removed admin or manager sits in no room: left in, the next sync would add them back.
+      for (const r of (data || []) as Array<{ id: string; status?: string | null }>) if (r?.id && r.status !== 'removed') ids.add(r.id);
     } catch (err) {
       if (!isSchemaMissing(err)) errors.push(err);
     }
@@ -56,8 +57,8 @@ function errText(err: unknown): string {
  */
 export async function academyManagerAthleteIds(supabase: SupabaseClient, opts: { strict?: boolean } = {}): Promise<string[]> {
   const r = await readRoster([
-    () => supabase.from('athletes').select('id').contains('extra_roles', ['academy_manager']),
-    () => supabase.from('athletes').select('id').eq('is_super_user', true),
+    () => supabase.from('athletes').select('id, status').contains('extra_roles', ['academy_manager']),
+    () => supabase.from('athletes').select('id, status').eq('is_super_user', true),
   ]);
   if (opts.strict && !r.complete) throw new Error(`academy managers read failed: ${r.errors.map(errText).join('; ')}`);
   return r.ids;
@@ -66,9 +67,9 @@ export async function academyManagerAthleteIds(supabase: SupabaseClient, opts: {
 /** The manager seat (every admin and every academy manager), with whether every read succeeded. */
 export async function academyManagerSeatRoster(supabase: SupabaseClient): Promise<Roster & { errors: unknown[] }> {
   return readRoster([
-    () => supabase.from('athletes').select('id').eq('role', 'admin'),
-    () => supabase.from('athletes').select('id').contains('extra_roles', ['academy_manager']),
-    () => supabase.from('athletes').select('id').eq('is_super_user', true),
+    () => supabase.from('athletes').select('id, status').eq('role', 'admin'),
+    () => supabase.from('athletes').select('id, status').contains('extra_roles', ['academy_manager']),
+    () => supabase.from('athletes').select('id, status').eq('is_super_user', true),
   ]);
 }
 

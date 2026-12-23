@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ownLogins } from '@/lib/admin/logins';
+import { cutChat, type ChatCut } from '@/lib/stream/removal';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -47,17 +48,17 @@ export const ABOUT_THEM_PAYLOAD_KEYS = ['honoreeId', 'birthdayOf', 'cheerFor'];
 
 const missing = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e.code === 'PGRST205' || e.code === '42703' || e.code === 'PGRST204');
 
-export interface PurgeReport { removed: Record<string, number>; failed: string[]; authUsers: number }
+export interface PurgeReport { removed: Record<string, number>; failed: string[]; authUsers: number; chat?: ChatCut }
 
-/** Soft: out of the club and no more data pulled. Returns what it changed. */
-export async function softRemove(db: SupabaseClient, athleteId: string): Promise<{ ok: boolean; error?: string }> {
+/** Soft: out of the club, out of the chat, and no more data pulled. A chat not cut yet never fails it (`chat` says so). */
+export async function softRemove(db: SupabaseClient, athleteId: string): Promise<{ ok: boolean; error?: string; chat?: ChatCut }> {
   const patch = { status: 'removed', garmin_auth: null, strava_auth: null };
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
   let { error } = await db.from('athletes').update({ ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));
   if (error) return { ok: false, error: error.message };
   await db.from('push_subscriptions').delete().eq('athlete_id', athleteId);
-  return { ok: true };
+  return { ok: true, chat: await cutChat(db, athleteId) };
 }
 
 /** Full: every row about them, the athlete row, and their login(s). */
@@ -83,7 +84,7 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   const { deleted: authUsers, error: deleteError } = await deleteAuthUsersByEmail(db, own.emails);
   const authError = own.error ?? deleteError;
   if (authError) failed.push(`auth: ${authError}`);
-  return { ok: true, removed, failed, authUsers };
+  return { ok: true, removed, failed, authUsers, chat: await cutChat(db, a.id) };
 }
 
 /** The address a Strava sign-in creates for this athlete (migration 084), or null. */

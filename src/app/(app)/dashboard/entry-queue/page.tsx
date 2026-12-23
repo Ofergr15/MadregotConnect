@@ -165,7 +165,7 @@ export default function EntryQueuePage() {
   // in a different place — not the same spot the first tap was in.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [removeRefusal, setRemoveRefusal] = useState<Record<string, string>>({});
-  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'restored' | 'failed' | null>>({});
+  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'removedChatLeft' | 'restored' | 'failed' | null>>({});
 
   const allMembers = useMemo(() => data?.members || [], [data]);
   // Two lists, and everything below the split is about the first one. A removed
@@ -369,7 +369,7 @@ export default function EntryQueuePage() {
   /**
    * Take somebody out of the club, or put them back.
    *
-   * Soft both ways: this writes `athletes.status` and nothing else, so their runs,
+   * Soft both ways: the status changes and the watch, Strava and chat are cut, so their runs,
    * their PRs and their whole history survive and the restore is a single tap. The
    * card says so before the second tap, because "delete" on a phone is assumed to
    * mean gone and that assumption is what stops people using the button correctly —
@@ -386,7 +386,8 @@ export default function EntryQueuePage() {
         body: JSON.stringify({ athleteId: member.id, action }),
       });
       if (res.ok) {
-        setRemoveResult((prev) => ({ ...prev, [member.id]: action === 'remove' ? 'removed' : 'restored' }));
+        const { chat } = (await res.json().catch(() => ({}))) as { chat?: string };
+        setRemoveResult((prev) => ({ ...prev, [member.id]: action !== 'remove' ? 'restored' : chat === 'failed' ? 'removedChatLeft' : 'removed' }));
         setConfirmRemove(null);
         mutate();
         mutateMaintenance();
@@ -1153,12 +1154,14 @@ export default function EntryQueuePage() {
                   <p
                     className={cn(
                       'mt-2.5 text-xs font-semibold',
-                      removeResult[m.id] === 'failed' ? 'text-accent-red' : 'text-ink-400',
+                      removeResult[m.id] === 'failed' || removeResult[m.id] === 'removedChatLeft' ? 'text-accent-red' : 'text-ink-400',
                     )}
                     dir="rtl"
                   >
                     {removeResult[m.id] === 'removed'
                       ? t('removeDone')
+                      : removeResult[m.id] === 'removedChatLeft'
+                      ? t('removeDoneChatLeft')
                       : removeResult[m.id] === 'restored'
                         ? t('restoreDone')
                         : removeRefusal[m.id] || t('resultFailed')}

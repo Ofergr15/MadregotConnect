@@ -6,7 +6,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
  *
  * Four rules, and each of them is here because getting it wrong is expensive:
  *
- *  1. **It writes `status` and nothing else.** 25 tables cascade off
+ *  1. **It writes `status` and drops the credentials, nothing else.** 25 tables cascade off
  *     `athletes(id)`, so a delete would take a member's runs, PRs, badges and
  *     attendance with it, irreversibly. Nothing in this route may delete a row.
  *  2. **Admin only**, unlike every other action on the entry queue. A coach who
@@ -88,11 +88,11 @@ beforeEach(() => {
 });
 
 describe('POST /api/admin/entry-queue/remove', () => {
-  it('writes a status and never deletes anything', async () => {
+  it('writes a status, drops the credentials and never deletes anything', async () => {
     const res = await call({ athleteId: 'dana-1' });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, removed: true });
-    expect(updates).toEqual([{ status: 'removed' }]);
+    expect(updates).toEqual([{ status: 'removed', garmin_auth: null, strava_auth: null }]);
     expect(deletes).toBe(0);
   });
 

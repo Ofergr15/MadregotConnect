@@ -13,6 +13,16 @@ export function getStreamServerClient(): StreamChat {
   return _client;
 }
 
+/**
+ * A chat token for one user. No expiry (the shipped apps and the web fetch one per screen and never
+ * refresh it), but always with the time it was issued: Stream refuses a token WITHOUT it once that
+ * user's tokens were ever revoked, so somebody removed and restored would never have chat again
+ * (lib/stream/removal). A few seconds back, so a fast clock here is not "issued in the future" there.
+ */
+export function createChatToken(client: StreamChat, userId: string): string {
+  return client.createToken(userId, undefined, Math.floor(Date.now() / 1000) - 5);
+}
+
 export { CHANNEL_TYPE, AI_USER_ID, channelId } from './constants';
 import { AI_USER_ID, AI_USER_NAME } from './constants';
 

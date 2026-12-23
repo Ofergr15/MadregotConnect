@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { persistRefreshedGarminTokensForAll } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from './client';
 import { lapsWorthStoring, narrowLaps, normalizeStoredLaps } from './laps';
@@ -117,7 +118,8 @@ export async function backfillActivityStreams(
     .from('athletes')
     .select('id, garmin_auth')
     .in('id', [...new Set(rows.map(r => r.athlete_id))])
-    .not('garmin_auth', 'is', null);
+    .not('garmin_auth', 'is', null)
+    .or(NOT_REMOVED);
   const authById = new Map((athletes || []).map(a => [a.id, a.garmin_auth]));
   const clients = new Map<string, GarminClient>();
 
