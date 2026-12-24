@@ -781,6 +781,23 @@ export function academyTraineeRemovedCopy(
     : { title: `🎓 ${first} is no longer with you`, body: 'The academy manager changed their coaches.' };
 }
 
+/** To a coach whose trainee is out of the academy: whoever took them out, a manager or a coach. */
+export function academyTraineeLeftCopy(
+  locale: NotificationLocale,
+  p: { names: string[] },
+): PushCopy {
+  const names = p.names.map((n) => (n || '').trim()).filter(Boolean);
+  const first = names[0] || SOMEONE[locale];
+  if (locale === 'he') {
+    return names.length > 1
+      ? { title: `🎓 ${names.length} מתאמנים כבר לא באקדמיה`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' ועוד' : ''}. השיוך אליך הסתיים.` }
+      : { title: `🎓 ${first} כבר לא באקדמיה`, body: 'השיוך אליך הסתיים.' };
+  }
+  return names.length > 1
+    ? { title: `🎓 ${names.length} trainees are no longer in the academy`, body: `${names.slice(0, 3).join(', ')}${names.length > 3 ? ' and more' : ''}. They are off your list.` }
+    : { title: `🎓 ${first} is no longer in the academy`, body: 'They are off your list.' };
+}
+
 /** The same move, to the coach receiving them: one push per coach, however many arrived. */
 export function academyTraineesAssignedCopy(
   locale: NotificationLocale,
@@ -1658,18 +1675,19 @@ export function academyMovedInCopy(
       };
 }
 
-/** A trainee answered the "4 questions" themselves (the existing-trainee path). To their coaches. */
+/** A trainee answered the "4 questions" themselves (the existing-trainee path). To their coaches. The fourth, their
+ *  limitations, is left out and so is that there are none: this shows on a lock screen and stays in the history. */
 export function academyQuestionsAnsweredCopy(
   locale: NotificationLocale,
-  p: { name: string; days: number[]; weeklyKm: number | null; limitations: string | null },
+  p: { name: string; days: number[]; weeklyKm: number | null },
 ): PushCopy {
   const name = (p.name || '').trim() || SOMEONE[locale];
   const he = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
   const en = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   const days = p.days.map((d) => (locale === 'he' ? he : en)[d]).join(' ');
   const parts = locale === 'he'
-    ? [days, p.weeklyKm != null ? `${p.weeklyKm} ק״מ בשבוע` : null, p.limitations ? `מגבלות: ${p.limitations}` : 'בלי מגבלות']
-    : [days, p.weeklyKm != null ? `${p.weeklyKm} km a week` : null, p.limitations ? `limitations: ${p.limitations}` : 'no limitations'];
+    ? [days, p.weeklyKm != null ? `${p.weeklyKm} ק״מ בשבוע` : null]
+    : [days, p.weeklyKm != null ? `${p.weeklyKm} km a week` : null];
   return locale === 'he'
     ? { title: `📝 תשובות על השאלות מ־${name}`, body: parts.filter(Boolean).join(' · ') }
     : { title: `📝 ${name} answered the questions`, body: parts.filter(Boolean).join(' · ') };

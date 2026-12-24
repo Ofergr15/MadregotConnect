@@ -1052,10 +1052,34 @@ export const FEATURES = {
   native_new_day_reread: { label: 'תצוגה: קריאה מחדש כשמתחיל יום חדש והאפליקציה פתוחה (אפליקציה)', defaultEnabled: true },
   /** a request to change pack that nobody answered yet is said after a restart too; off = only until the app closes. */
   native_pack_request_waiting: { label: 'הפרטים שלי: בקשה לעבור דבוקה שעוד מחכה לתשובה (אפליקציה)', defaultEnabled: true },
+  /** a test invitation whose times passed, or a set test whose day ended, says so (app v129); off = as before. */
+  native_test_invite_times: { label: 'אקדמיה: הזמנה לטסט שהמועדים שלה עברו אומרת את זה (אפליקציה)', defaultEnabled: true },
+  /** the start hour, the last day, the distances and the number of places in the event form (app v137); off = the form and what it sends as before. */
+  native_event_fields: { label: 'אירועים: שעה, יום אחרון, מרחקים ומספר מקומות בטופס האירוע (אפליקציה)', defaultEnabled: true },
+  /** the watches still hold an earlier plan, and the coach and the runner are told (app v139); off = as before. */
+  native_watch_earlier_plan: { label: 'תכנון: כשבשעונים עדיין הגרסה הקודמת, זה נאמר (אפליקציה)', defaultEnabled: true },
+  /** an academy manager moves an academy trainee between packs (RR-23), only while capabilities answer `packs.move`; off = no button. */
+  native_academy_pack_move: { label: 'אקדמיה: שינוי דבוקה של מתאמן בידי מנהל האקדמיה (אפליקציה)', defaultEnabled: true },
+  /** the packs in numbers, with no names, for an academy manager (RR-24), only while capabilities answer `packs.view`; off = no row. */
+  native_academy_packs_numbers: { label: 'אקדמיה: כל הדבוקות במספרים למנהל האקדמיה (אפליקציה)', defaultEnabled: true },
+  /** the academy's levels under the packs in the planning screen (item 135); off = the three packs alone. */
+  native_plan_academy_levels: { label: 'תכנון: רמות האקדמיה מתחת לדבוקות (אפליקציה)', defaultEnabled: true },
+  /** the feed's filter lists each academy level (item 136), once GET /api/groups sends `academyBands`; off = one אקדמיה row. */
+  native_feed_academy_levels: { label: 'פיד: סינון לפי רמה באקדמיה (אפליקציה)', defaultEnabled: true },
+  /** a day the coach wrote as a range is shown and judged as one (item 134, app v153); off = one number, as before. */
+  native_plan_range: { label: 'תכנון: יום שנכתב כטווח נמדד לפי שני הקצוות (אפליקציה)', defaultEnabled: true },
+  /** one workout to a person, a pack, an academy level or everyone, from one page (item 141b); off = no entry to it. Off here
+   * although newer builds have it on by themselves: builds before app d13834232 would open the older page. Opened later with a
+   * row, when the app version with d13834232 or newer is on phones. */
+  native_send_anyone: { label: 'תכנון: שליחת אימון לכל מי שבוחרים (אפליקציה)', defaultEnabled: false },
   /** the coach's week overview on the staff home (app v69); off in the app too, until the owner picks a design. */
   native_coach_week: { label: 'ניהול: תמונת השבוע של המאמן (אפליקציה)', defaultEnabled: false },
   /** the app offers a move into or out of the academy to every staff member, not the managers only; off until the owner answers. */
   native_academy_move_staff: { label: 'אקדמיה: העברה לאקדמיה והוצאה ממנה לכל הצוות (אפליקציה)', defaultEnabled: false },
+  /** what was sent for a day is an earlier version than the published one (app v152, server S95); off until a week was sent after S95. */
+  native_watch_older_version: { label: 'תכנון: אימון שנשלח בגרסה קודמת, זה נאמר (אפליקציה)', defaultEnabled: false },
+  /** one coach added to several trainees at once, for an academy manager; off in the app too. */
+  native_academy_coach_bulk: { label: 'אקדמיה: הוספת מאמן לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -1107,6 +1131,14 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_academy_same_day',
   'native_new_day_reread',
   'native_pack_request_waiting',
+  'native_test_invite_times',
+  'native_event_fields',
+  'native_watch_earlier_plan',
+  'native_academy_pack_move',
+  'native_academy_packs_numbers',
+  'native_plan_academy_levels',
+  'native_feed_academy_levels',
+  'native_plan_range',
 ];
 
 /**

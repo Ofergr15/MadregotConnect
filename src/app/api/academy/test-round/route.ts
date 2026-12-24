@@ -7,6 +7,7 @@ import type { RoundOutcome } from '@/lib/academy/testRound';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches';
 import { notifyTestInvited } from '@/lib/academy/loop-notify';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,7 +104,7 @@ export async function POST(request: Request) {
     // something one query answers.
     const { data: people, error: rosterError } = await supabase
       .from('athletes')
-      .select('id, is_academy, academy_coach_id')
+      .select('id, is_academy, approved, status, academy_coach_id')
       .eq('coach_id', COACH_ID);
     if (rosterError) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
 
@@ -130,9 +131,15 @@ export async function POST(request: Request) {
       );
     }
 
-    const outcome: RoundOutcome = { invited: [], failed: [] };
+    // Theirs, but out since the list was drawn (removed, or not approved yet): not invited, and
+    // the rest of the round goes on.
+    const members = new Set(academyPeople.filter(isRosterTrainee).map(p => String(p.id)));
+    const outcome: RoundOutcome = {
+      invited: [],
+      failed: athleteIds.filter(id => !members.has(id)).map(athleteId => ({ athleteId, reason: 'not_member' })),
+    };
     // Side by side (coach-area audit 10-21, P2); each athlete keeps its own answer below.
-    const results = await Promise.all(athleteIds.map(async (athleteId) => ({ athleteId, error: (await supabase
+    const results = await Promise.all(athleteIds.filter(id => members.has(id)).map(async (athleteId) => ({ athleteId, error: (await supabase
       .from('academy_test_invitations')
       .insert({
         athlete_id: athleteId,

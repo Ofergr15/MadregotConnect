@@ -17,7 +17,7 @@ export function watchLine(s: MoveSummary): { key: string; days: number[] } {
   return { key: `watch_${s.watch.reason}`, days: s.watch.reason === 'resend' ? s.watch.resendDays : [] };
 }
 
-export type MoveErrorKey = 'migration' | 'already' | 'removed' | 'notFound' | 'staffOnly' | 'viewingAs' | 'invalid' | 'failed';
+export type MoveErrorKey = 'migration' | 'already' | 'removed' | 'notFound' | 'staffOnly' | 'academyOnly' | 'viewingAs' | 'invalid' | 'failed';
 
 export function moveErrorKey(status: number, body: { error?: string } | null): MoveErrorKey {
   const e = body?.error ?? '';
@@ -26,6 +26,7 @@ export function moveErrorKey(status: number, body: { error?: string } | null): M
   if (status === 409 && /removed/.test(e)) return 'removed';
   if (status === 404) return 'notFound';
   if (status === 403 && /viewing as/.test(e)) return 'viewingAs';
+  if (status === 403 && /academy/.test(e)) return 'academyOnly';
   if (status === 401 || status === 403) return 'staffOnly';
   if (status === 400) return 'invalid';
   return 'failed';

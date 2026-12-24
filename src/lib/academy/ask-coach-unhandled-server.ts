@@ -17,6 +17,7 @@ import {
   ASK_COACH_LEADER_REMINDER_HOURS, ASK_COACH_REMINDER_HOURS_KEY, ASK_COACH_UNHANDLED_KIND, dueForLeaderReminder,
   leaderReminderTag, parseReminderHours, unhandledList, type UnhandledAskCoach,
 } from './ask-coach-unhandled';
+import { isRosterTrainee } from './report';
 
 export const UNHANDLED_FEATURE = 'ask_coach_unhandled' as const;
 
@@ -57,12 +58,12 @@ export async function loadUnhandled(
   opts: { nowMs?: number; onlyIds?: string[] | null } = {},
 ): Promise<{ rows: UnhandledRow[]; degraded: boolean }> {
   const { data, error } = await db.from('athletes')
-    .select('id, name, is_academy, group_id')
+    .select('id, name, is_academy, approved, status, group_id')
     .eq('coach_id', COACH_ID);
   if (error) return { rows: [], degraded: false };
   const only = opts.onlyIds ? new Set(opts.onlyIds) : null;
-  const roster = ((data || []) as Array<{ id: string; name: string | null; is_academy: boolean | null; group_id: string | null }>)
-    .filter((a) => a.is_academy && (!only || only.has(a.id)));
+  const roster = ((data || []) as Array<{ id: string; name: string | null; is_academy: boolean | null; approved: boolean | null; status: string | null; group_id: string | null }>)
+    .filter((a) => isRosterTrainee(a) && (!only || only.has(a.id)));
   if (!roster.length) return { rows: [], degraded: false };
 
   const byChannel = new Map(roster.map((a) => [academyChannelId(a.id), a]));

@@ -14,6 +14,7 @@ import {
 } from './service-promises';
 import { capacityOf, loadState, type LoadState } from './capacity';
 import { pipeline, roundBuckets, type HubView, type PipelineCounts } from './hub';
+import { isRosterTrainee } from './report';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -91,14 +92,15 @@ export async function readHub(opts: {
 
   // Who is in this view: a trainee sees only themself; a coach their pairs; a manager everyone.
   let athletes = await safe<any[]>(
-    supabase.from('athletes').select('id, name, availability, academy_pause_reason, academy_capacity, role, extra_roles, garmin_auth:has_garmin, created_at').eq('is_academy', true),
+    supabase.from('athletes').select('id, name, status, approved, availability, academy_pause_reason, academy_capacity, role, extra_roles, garmin_auth:has_garmin, created_at').eq('is_academy', true),
     [],
   );
   if (!athletes.length) {
-    athletes = await safe<any[]>(supabase.from('athletes').select('id, name, garmin_auth:has_garmin, created_at').eq('is_academy', true), []);
+    athletes = await safe<any[]>(supabase.from('athletes').select('id, name, status, approved, garmin_auth:has_garmin, created_at').eq('is_academy', true), []);
   }
+  // Staff count trainees who are in the club now: not someone who left, nor one not let in yet (F-01).
   const inView = athletes.filter((a) =>
-    opts.view === 'trainee' ? a.id === opts.callerId : (opts.scope == null || opts.scope.has(a.id)));
+    opts.view === 'trainee' ? a.id === opts.callerId : isRosterTrainee({ ...a, is_academy: true }) && (opts.scope == null || opts.scope.has(a.id)));
   const ids = inView.map((a) => a.id as string);
   const links = ids.length ? await coachIdsByTrainee(supabase, ids) : new Map<string, string[]>();
 
@@ -134,11 +136,11 @@ export async function readHub(opts: {
 
   if (opts.view === 'manager') {
     const coachRows = athletes.length ? await safe<any[]>(
-      supabase.from('athletes').select('id, name, academy_capacity').in('role', ['academy_coach', 'coach', 'admin']), []) : [];
+      supabase.from('athletes').select('id, name, status, academy_capacity').in('role', ['academy_coach', 'coach', 'admin']), []) : [];
     const active = new Map<string, number>();
     for (const t of trainees) if (!t.paused) for (const c of t.coachIds) active.set(c, (active.get(c) || 0) + 1);
     payload.coaches = coachRows
-      .filter((c) => active.has(c.id) || c.academy_capacity != null)
+      .filter((c) => active.has(c.id) || (c.academy_capacity != null && c.status !== 'removed' && c.status !== 'disconnected'))
       .map((c) => {
         const n = active.get(c.id) || 0; const cap = capacityOf(c.academy_capacity);
         return { id: c.id, name: c.name, active: n, capacity: cap, state: loadState(n, cap), broken: payload.counts.byCoach[c.id] || 0 };

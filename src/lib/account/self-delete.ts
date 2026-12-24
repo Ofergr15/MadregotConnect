@@ -18,6 +18,10 @@ import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
  * What it does, in order — the same building blocks the admin paths already use:
  *  00. Their own join requests get their athlete_id (lib/account/leftovers), while the address is known.
  *     Fails → stop, nothing changed, the login still works.
+ *  01. The answers of their characterization call (academy_characterizations: injuries in free text, weekly km,
+ *     best time, race) are deleted. They hang on the academy card, which stays without a name, so nothing
+ *     cascades. The nightly job does not know them and nobody can ask again without a login, so this is
+ *     before the login goes. Fails → stop, the account as it was.
  *  1. Strava is told (`oauth/deauthorize`), best effort, BEFORE the token is erased.
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
@@ -272,6 +276,19 @@ export async function eraseYouthData(db: SupabaseClient, athleteId: string, emai
   return failed;
 }
 
+/**
+ * What the member told the academy in the characterization call or the four questions. Found by the card, the only key
+ * there is. The row is nothing but the answers (migration 111), so it goes; the card stays, as with the form's answers.
+ */
+export async function eraseCharacterization(db: SupabaseClient, athleteId: string): Promise<string | null> {
+  const { data: cards, error: cardError } = await db.from('academy_candidates').select('id').eq('athlete_id', athleteId);
+  if (cardError) return missing(cardError) ? null : `academy_characterizations: ${cardError.message}`;
+  const ids = ((cards ?? []) as Array<{ id: string }>).map((c) => c.id);
+  if (!ids.length) return null;
+  const { error } = await db.from('academy_characterizations').delete().in('candidate_id', ids);
+  return error && !missing(error) ? `academy_characterizations: ${error.message}` : null;
+}
+
 export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean } = {}): Promise<SelfDeleteResult> {
   const failed: string[] = [];
   const startedAt = new Date().toISOString();
@@ -279,6 +296,9 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   // Not on a resume: this already succeeded, and a request with the same address may by now be a new one.
   const claimError = opts.resume ? null : await claimOwnRequests(db, row.id, [sessionEmail, row.email]);
   if (claimError) return { ok: false, error: claimError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [claimError] };
+  const answersError = await eraseCharacterization(db, row.id) && await eraseCharacterization(db, row.id); // asked again once
+  if (answersError && !opts.resume) return { ok: false, error: answersError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [answersError] };
+  if (answersError) failed.push(answersError); // a resume has more to finish
   const stravaDeauthorized = opts.resume ? null : await deauthorizeStrava(db, row);
 
   // Logins go FIRST, while row.email is still the real address: anonymise rewrites it, and a retry

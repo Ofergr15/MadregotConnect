@@ -5,7 +5,7 @@ import { createMemoryDb } from './helpers/memory-db';
 import { claimOwnRequests, eraseIdentityCopies, FORMER_MEMBER, sweepDeletedLeftovers } from '@/lib/account/leftovers';
 import { selfDeleteAccount, type SelfRow } from '@/lib/account/self-delete';
 import { ownLogins } from '@/lib/admin/logins';
-import { purgeAthlete } from '@/lib/admin/purge-athlete';
+import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
 import { COACH_ID } from '@/lib/constants';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -16,6 +16,7 @@ const SCHEMA: Record<string, string[]> = {
   practice_presence: ['id', 'athlete_id', 'marked_by'], run_photos: ['id', 'coach_id'],
   signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'source', 'created_at'],
   academy_candidates: ['id', 'athlete_id', 'name', 'email', 'phone', 'intake', 'goal', 'source', 'archived_at', 'archived_reason'],
+  academy_characterizations: ['id', 'candidate_id', 'limitations', 'weekly_km', 'available_days', 'pr_time_sec', 'target_race', 'fit'],
   feedback: ['id', 'athlete_id', 'athlete_name', 'athlete_email', 'message'],
   benchmark_results: ['id', 'athlete_id', 'athlete_name', 'time_seconds'],
   store_orders: ['id', 'athlete_id', 'contact_phone', 'status'],
@@ -84,6 +85,7 @@ function seed(schema = SCHEMA) {
     { id: 'q3', email: 'gil@example.test', full_name: 'Gil Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: OTHER },
     { id: 'q4', email: 'dad@example.test', full_name: 'Avi Levi', phone: PHONE, notify_email: 'dana@example.test', status: 'pending', athlete_id: null });
   put('academy_candidates', { id: 'k1', athlete_id: ME, name: 'Dana Levi', email: 'dana@example.test', phone: PHONE, intake: { firstName: 'Dana' }, goal: '10k', source: 'form' }, { id: 'k2', athlete_id: null, name: 'Avi', email: null, phone: PHONE, intake: null });
+  put('academy_characterizations', { id: 'h1', candidate_id: 'k1', limitations: 'knee surgery', weekly_km: 40, pr_time_sec: 2400 }, { id: 'h2', candidate_id: 'k2', limitations: 'back pain' });
   put('feedback', { id: 'f1', athlete_id: ME, athlete_name: 'Dana Levi', athlete_email: 'dana@example.test', message: 'bug' });
   put('benchmark_results', { id: 'b1', athlete_id: ME, athlete_name: 'Dana Levi', time_seconds: 420 });
   put('store_orders', { id: 'o1', athlete_id: ME, contact_phone: PHONE, status: 'paid' }, { id: 'o2', athlete_id: OTHER, contact_phone: PHONE });
@@ -114,6 +116,63 @@ describe('self-delete', () => {
     expect(logins()).toEqual(['u-gil']);           // …and it was read for the login before it went
     expect(mails).toEqual([{ id: 'e1', athlete_id: ME, recipients: ['dana@example.test'] }]); // retention is the owner's call
     expect(othersOf()).toBe(others); // the same phone, and a notify_email that is Dana's, on somebody else's rows
+  });
+
+  // R34-04: the form's own health answers were blanked, and these stayed on the card.
+  describe('what they told the academy about their health', () => {
+    const answers = () => t().academy_characterizations.map((x) => x.id);
+
+    it('goes with the account, from every card of theirs; the card stays, and so do the answers of others', async () => {
+      t().academy_candidates.push({ id: 'k3', athlete_id: ME, name: 'Dana', archived_at: '2026-01-01' }, { id: 'k4', athlete_id: OTHER, name: 'Gil' });
+      t().academy_characterizations.push({ id: 'h3', candidate_id: 'k3', limitations: 'old injury' }, { id: 'h4', candidate_id: 'k4', limitations: 'asthma' });
+      expect((await selfDelete()).ok).toBe(true);
+      expect(answers()).toEqual(['h2', 'h4']);
+      expect(t().academy_candidates.map((x) => x.id)).toEqual(['k1', 'k2', 'k3', 'k4']);
+    });
+
+    it('a delete that fails once is asked again', async () => {
+      failing('academy_characterizations', 'delete', 1);
+      expect((await selfDelete()).ok).toBe(true);
+      expect(answers()).toEqual(['h2']);
+    });
+
+    it.each([['academy_characterizations', 'delete'], ['academy_candidates', 'select']] as const)('%s cannot be reached: stopped before the login goes, so they can ask again', async (table, op) => {
+      const from = (db.client as any).from;
+      failing(table, op);
+      const r = await selfDelete();
+      expect(r.ok).toBe(false);
+      expect(r.failed.join()).toMatch(/academy_characterizations/);
+      expect(answers()).toEqual(['h1', 'h2']);
+      expect(row()).toMatchObject({ name: 'Dana Levi', status: 'active' });
+      expect(logins()).toHaveLength(3);
+      (db.client as any).from = from;
+      expect((await selfDelete()).ok).toBe(true);
+      expect(answers()).toEqual(['h2']);
+    });
+
+    it('a resume that cannot delete them still finishes the rest, and says it is not complete', async () => {
+      failing('academy_characterizations', 'delete');
+      const r = await selfDelete({ resume: true });
+      expect(r.failed.join()).toMatch(/academy_characterizations/);
+      expect(r.ok).toBe(false);
+      expect(row()!.status).toBe('removed');
+    });
+
+    it.each(['academy_characterizations', 'academy_candidates'])('without %s (a migration not applied) the deletion is complete', async (table) => {
+      const { [table]: _gone, ...rest } = SCHEMA;
+      seed(rest);
+      expect((await selfDelete()).ok).toBe(true);
+    });
+
+    it('stays when a member is only taken out of the club, and the nightly job does not touch it', async () => {
+      await softRemove(c(), ME);
+      expect(answers()).toEqual(['h1', 'h2']);
+      Object.assign(row()!, { name: 'חבר/ה לשעבר', email: `deleted+${ME}@invalid`, strava_auth: null, garmin_auth: null });
+      users = users.filter((u) => u.id === 'u-gil');
+      expect((await sweepDeletedLeftovers(c(), { write: true })).accounts).toBe(1);
+      expect(t().academy_candidates[0].name).toBe(FORMER_MEMBER);
+      expect(answers()).toEqual(['h1', 'h2']);
+    });
   });
 
   it('cannot put its id on the join requests → stops with nothing changed and the login alive', async () => {

@@ -25,7 +25,6 @@ export async function loadFinanceInput(db: Db, month: string, now: Date): Promis
   const academyByMonth: Array<{ month: string; collectedIls: number }> = [];
   const billing = await db.from('academy_billing').select(BILLING_COLUMNS);
   if (!(billing.error && isMissingTable(billing.error))) {
-    const roster = await loadRoster(db);
     const billingFor = new Map((billing.data || []).map((r) => { const b = toBilling(r as Record<string, unknown>); return [b.athleteId, b]; }));
     const paid = await db.from('academy_payments').select('athlete_id, period, amount_ils, source').gte('period', from).lt('period', to);
     const rows = (paid.data || []) as Array<{ athlete_id: string; period: string; amount_ils: number | null; source: string | null }>;
@@ -34,6 +33,7 @@ export async function loadFinanceInput(db: Db, month: string, now: Date): Promis
       athleteId: String(r.athlete_id), period: String(r.period),
       amountIls: r.amount_ils == null ? null : Number(r.amount_ils), source: (r.source as PaymentRecord['source']) || 'manual',
     }));
+    const roster = await loadRoster(db, { period, paidIds: new Set(payments.map((p) => p.athleteId)) });
     board = buildPaymentBoard({ trainees: roster.map((t) => ({ ...t, billing: billingFor.get(t.athleteId) ?? null })), payments, period, today: now });
     for (const m of months) {
       academyByMonth.push({ month: m, collectedIls: rows.filter((r) => String(r.period).slice(0, 7) === m).reduce((s, r) => s + Number(r.amount_ils || 0), 0) });

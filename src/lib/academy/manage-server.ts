@@ -5,7 +5,7 @@ import { type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { notifyAthlete } from '@/lib/push';
 import {
-  academyCoachAddedCopy, academyCoachAssignedCopy, academyJoinedCopy, academyMovedInCopy, academyTraineeRemovedCopy,
+  academyCoachAddedCopy, academyCoachAssignedCopy, academyJoinedCopy, academyMovedInCopy, academyTraineeLeftCopy, academyTraineeRemovedCopy,
   academyTraineesAssignedCopy, type PushCopy,
 } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
@@ -270,6 +270,8 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
   /** coachId → trainee names, for the coaches taken off someone. */
   const fromCoaches = new Map<string, { trainees: string[] }>();
   const toTrainees: Array<{ athleteId: string; kind: string; copy: (locale: NotificationLocale) => PushCopy }> = [];
+  // Out of the academy is not a change of coach, and a club coach may do it too.
+  const lostCopy = req.action === 'remove' ? academyTraineeLeftCopy : academyTraineeRemovedCopy;
   /** Trainees removed / given a band here: each is told, notify or not (launch BL8, N13). */
   const removedTrainees: string[] = [];
   const bandTrainees: string[] = [];
@@ -420,7 +422,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
           athleteId: coachId,
           kind: 'academy_trainee_removed',
           actorAthleteId: caller.athleteId,
-          copy: (locale) => academyTraineeRemovedCopy(locale, { names: trainees }),
+          copy: (locale) => lostCopy(locale, { names: trainees }),
           url: '/dashboard/academy?tab=members',
           tag: 'academy-trainees',
         }));
@@ -449,7 +451,7 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
         athleteId: coachId,
         kind: 'academy_trainee_removed',
         actorAthleteId: caller.athleteId,
-        copy: (locale) => academyTraineeRemovedCopy(locale, { names: trainees }),
+        copy: (locale) => lostCopy(locale, { names: trainees }),
         url: '/dashboard/academy?tab=members',
         tag: 'academy-trainees',
       }));

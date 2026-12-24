@@ -10,6 +10,7 @@ import {
 import type { BoardRow } from '@/lib/academy/testBoard';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -66,12 +67,15 @@ export async function GET(request: Request) {
     // is the coach's business on this screen — the member sheet is where a person is opened.
     const { data: people, error: rosterError } = await supabase
       .from('athletes')
-      .select('id, name, is_academy, academy_coach_id')
+      .select('id, name, is_academy, approved, status, academy_coach_id')
       .eq('coach_id', COACH_ID);
     if (rosterError) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
 
     const names = new Map<string, string>();
+    // Everybody with the flag, so an invitation still open for somebody who was removed is seen
+    // and can be cancelled. Only the trainees of now are offered a new one, below.
     const academyPeople = (people || []).filter((p) => p.is_academy);
+    const members = new Set(academyPeople.filter(isRosterTrainee).map((p) => String(p.id)));
     const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyPeople);
     for (const person of academyPeople) {
       if (coachMap && !coachesTrainee(coachMap, person.id, caller.athleteId)) continue;
@@ -129,7 +133,7 @@ export async function GET(request: Request) {
       };
     });
 
-    // Who could be invited: every trainee in scope with no open invitation.
+    // Who could be invited: every trainee of now in scope with no open invitation.
     //
     // Derived here rather than fetched by the sheet, because it is the same two reads the board
     // has already done and the subtraction is the whole answer. Sending the full roster and
@@ -137,7 +141,7 @@ export async function GET(request: Request) {
     // request would let the two halves disagree — a name in both lists means a 409 on tap.
     const open = new Set(rows.map(r => r.invite.athleteId));
     const invitable = [...names.entries()]
-      .filter(([id]) => !open.has(id))
+      .filter(([id]) => members.has(id) && !open.has(id))
       .map(([athleteId, name]) => ({ athleteId, name }))
       .sort((a, b) => a.name.localeCompare(b.name, 'he'));
 

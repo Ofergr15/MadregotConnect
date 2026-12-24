@@ -94,8 +94,8 @@ const ROWS: GateRow[] = [
   ['POST', 'admin/notifications/image', 'approver', 'any'],
   ['GET', 'admin/onboarding-funnel', 'approver', 200],
   ['GET', 'admin/overview', 'staff', 200],
-  // Role sweep M8: admin or club coach (iOS CoachPacksModel.swift:20, A / C); academy staff 403.
-  ['POST', 'admin/pack-move', 'club', 400],
+  // Role sweep M8: admin or club coach (iOS CoachPacksModel.swift:20, A / C); an academy manager for academy people (RR-23); an academy coach 403.
+  ['POST', 'admin/pack-move', 'packMove', 400],
   ['GET', 'admin/people', 'staff', 200],
   ['GET', 'admin/perks', 'staff', 200],
   ['POST', 'admin/perks', 'staff', 400],

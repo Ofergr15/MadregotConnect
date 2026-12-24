@@ -247,10 +247,13 @@ describe('the mark changes in Strava', () => {
 });
 
 describe('the webhook says who sees the run changed', () => {
+  // One fixed start: read per post, a clock tick between two posts gives both the same
+  // event_time, and the webhook drops the second as Strava's retry of the first.
+  const startSec = Math.floor(Date.now() / 1000);
   let t = 0;
   const post = async (event: Row) => {
     const res = await webhook.POST(new Request('http://x', { method: 'POST', body: JSON.stringify({
-      object_type: 'activity', aspect_type: 'update', object_id: 1, owner_id: 42, event_time: Math.floor(Date.now() / 1000) - (t += 1), updates: {}, ...event,
+      object_type: 'activity', aspect_type: 'update', object_id: 1, owner_id: 42, event_time: startSec - (t += 1), updates: {}, ...event,
     }) }));
     expect(await res.json()).toEqual({});
   };

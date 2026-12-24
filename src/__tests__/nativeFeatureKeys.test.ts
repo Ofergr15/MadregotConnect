@@ -372,8 +372,19 @@ const NATIVE_KEYS = [
   "native_academy_same_day",
   "native_new_day_reread",
   "native_pack_request_waiting",
+  "native_test_invite_times",
+  "native_event_fields",
+  "native_watch_earlier_plan",
+  "native_academy_pack_move",
+  "native_academy_packs_numbers",
+  "native_plan_academy_levels",
+  "native_feed_academy_levels",
+  "native_plan_range",
+  "native_send_anyone",
   "native_coach_week",
   "native_academy_move_staff",
+  "native_watch_older_version",
+  "native_academy_coach_bulk",
 ] as const;
 
 
@@ -422,6 +433,14 @@ const DEFAULT_ON: readonly string[] = [
   'native_academy_same_day',
   'native_new_day_reread',
   'native_pack_request_waiting',
+  'native_test_invite_times',
+  'native_event_fields',
+  'native_watch_earlier_plan',
+  'native_academy_pack_move',
+  'native_academy_packs_numbers',
+  'native_plan_academy_levels',
+  'native_feed_academy_levels',
+  'native_plan_range',
 ];
 
 describe('native feature keys are all known to the server', () => {

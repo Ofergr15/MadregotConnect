@@ -59,6 +59,29 @@ export function hasRole(
   return caller.role === role || !!caller.roles?.includes(role);
 }
 
+/**
+ * Who may write the CLUB's plan or send club workouts to watches: the super user, an
+ * admin, a club coach (as mayEditDaySession in lib/day-session/model). An account that
+ * is staff only through the academy (academy_coach / academy_manager) may read it; what
+ * it writes is its trainees' own weeks, behind the academy pairing gates.
+ */
+export function mayWriteClubPlan(
+  caller: { isSuperUser?: boolean; role?: string | null; roles?: string[] | null } | null | undefined,
+): boolean {
+  if (!caller) return false;
+  return caller.isSuperUser === true || hasRole(caller, 'admin') || hasRole(caller, 'coach');
+}
+
+/**
+ * An academy manager who is not also an admin or a club coach: sees every pack as numbers
+ * and the planned week, never a person (Ofer, 24.12, RR-24; lib/coach/packs-numbers.ts).
+ */
+export function seesPacksAsNumbers(
+  caller: { isSuperUser?: boolean; role?: string | null; roles?: string[] | null } | null | undefined,
+): boolean {
+  return hasRole(caller, 'academy_manager') && !mayWriteClubPlan(caller);
+}
+
 export function holdsStaffRole(roles: string[]): boolean {
   return roles.some(r => STAFF_HOLDING_ROLES.includes(r));
 }

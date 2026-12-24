@@ -29,7 +29,8 @@ const db: {
   academy_billing: Row[];
   academy_payments: Row[];
   academy_coach_pay: Row[];
-} = { athletes: [], academy_bands: [], academy_billing: [], academy_payments: [], academy_coach_pay: [] };
+  academy_coach_history: Row[];
+} = { athletes: [], academy_bands: [], academy_billing: [], academy_payments: [], academy_coach_pay: [], academy_coach_history: [] };
 
 /** Set to make the three tables of migration 115 read as absent. */
 let billingMissing = false;
@@ -53,6 +54,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   select() { return this; }
   eq(column: string, value: unknown) { this.filters.push(r => r[column] === value); return this; }
   in(column: string, values: unknown[]) { this.filters.push(r => values.includes(r[column])); return this; }
+  gte(column: string, value: string) { this.filters.push(r => typeof r[column] === 'string' && (r[column] as string) >= value); return this; }
   maybeSingle() { this.single = true; return this; }
   delete() { this.removing = true; return this; }
 
@@ -131,6 +133,7 @@ beforeEach(() => {
   ];
   db.academy_payments = [];
   db.academy_coach_pay = [{ coach_id: 'coach-1', per_trainee_ils: 220, monthly_flat_ils: null, active: true }];
+  db.academy_coach_history = [];
   billingMissing = false;
   failingTable = null;
   asManager();
@@ -168,6 +171,36 @@ describe('reading the board', () => {
     expect(body.board.rows).toHaveLength(2);
     expect(body.board.rows.map((r: { name: string }) => r.name)).not.toContain('Club Runner');
     expect(body.board.rows[0]).toMatchObject({ bandNumber: 7, coachName: 'Dani' });
+  });
+
+  // R34-03: removing a trainee writes only `status`, so they stayed unpaid here every month.
+  it('a removed trainee is not unpaid, not expected and not in the mentor\'s pay', async () => {
+    Object.assign(db.athletes[1], { status: 'removed' });
+    const { board, payouts } = await (await get('period=2026-09-14')).json();
+    expect(board.rows.map((r: { name: string }) => r.name)).toEqual(['Dor Alon']);
+    expect(board.kpi).toMatchObject({ trainees: 1, coachedForFree: 0, expectedIls: 800 });
+    expect(payouts).toMatchObject([{ trainees: 1, payoutIls: 220 }]);
+  });
+
+  it('in the month they left the debt shows and their coach is paid for them; the month after, neither', async () => {
+    Object.assign(db.athletes[1], { status: 'removed', removed_at: '2026-09-28T10:00:00Z' });
+    const sept = await (await get('period=2026-09-14')).json();
+    expect(sept.board.kpi).toMatchObject({ trainees: 2, expectedIls: 1600 });
+    expect(sept.board.unpaid.map((r: { name: string }) => r.name)).toContain('Yael Peretz');
+    expect(sept.payouts).toMatchObject([{ trainees: 2, payoutIls: 440 }]);
+    const oct = await (await get('period=2026-10-14')).json();
+    expect(oct.board.kpi).toMatchObject({ trainees: 1, expectedIls: 800 });
+    expect(oct.payouts).toMatchObject([{ trainees: 1, payoutIls: 220 }]);
+  });
+
+  it('the month a removed trainee did pay for keeps their money, and only that month', async () => {
+    Object.assign(db.athletes[1], { status: 'removed' });
+    db.academy_payments = [{ athlete_id: 'a2', period: '2026-09-01', amount_ils: 800, source: 'manual' }];
+    const { board, payouts } = await (await get('period=2026-09-14')).json();
+    expect(board.paid.map((r: { name: string }) => r.name)).toEqual(['Yael Peretz']);
+    expect(board.kpi).toMatchObject({ collectedIls: 800, expectedIls: 1600 });
+    expect(payouts).toMatchObject([{ trainees: 2, payoutIls: 440 }]);
+    expect((await (await get('period=2026-10-14')).json()).board.kpi).toMatchObject({ trainees: 1, collectedIls: 0, expectedIls: 800 });
   });
 
   it('names who is being coached for free', async () => {
@@ -264,6 +297,38 @@ describe('marking a month', () => {
     expect((await post({ athleteId: 'z1', action: 'mark_paid' })).status).toBe(404);
     expect((await post({ athleteId: 'ghost', action: 'mark_paid' })).status).toBe(404);
     expect(db.academy_payments).toEqual([]);
+  });
+
+  // R37-01
+  describe('somebody who left only the academy, on 10.12', () => {
+    beforeEach(() => {
+      Object.assign(db.athletes[0], { is_academy: false, academy_coach_id: null });
+      db.academy_coach_history = [{ athlete_id: 'a1', coach_id: 'coach-1', started_on: '2026-02-01', ended_on: '2026-12-10' }];
+    });
+    const board = async (period: string) => { const r = await get(`period=${period}`); expect(r.status).toBe(200); return r.json(); };
+    const names = (b: { board: { rows: Array<{ name: string }> } }) => b.board.rows.map(r => r.name).sort();
+
+    it('keeps their debt and their coach\'s pay in December, and leaves in January', async () => {
+      const dec = await board('2026-12-01');
+      expect(names(dec)).toEqual(['Dor Alon', 'Yael Peretz']);
+      expect(dec.payouts).toMatchObject([{ coachId: 'coach-1', payoutIls: 440 }]);
+      const jan = await board('2027-01-01');
+      expect(names(jan)).toEqual(['Yael Peretz']);
+      expect(jan.payouts).toMatchObject([{ coachId: 'coach-1', payoutIls: 220 }]);
+    });
+
+    it('a late payment can be marked and undone, also with no joining day on record', async () => {
+      db.athletes[0].academy_joined_on = null;
+      expect((await post({ athleteId: 'a1', action: 'mark_paid', period: '2026-12-01' })).status).toBe(200);
+      expect(db.academy_payments).toMatchObject([{ athlete_id: 'a1', period: '2026-12-01', amount_ils: 800 }]);
+      expect((await post({ athleteId: 'a1', action: 'unmark_paid', period: '2026-12-01' })).status).toBe(200);
+      expect(db.academy_payments).toEqual([]);
+    });
+
+    it('a leaving day that cannot be read is an error, not a board without them', async () => {
+      failingTable = 'academy_coach_history';
+      expect((await get('period=2026-12-01')).status).toBe(500);
+    });
   });
 
   it('answers 503 while migration 115 is unpasted, rather than a silent success', async () => {

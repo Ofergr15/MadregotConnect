@@ -19,6 +19,7 @@ import {
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachIdsOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
 import { notifyTestApproved, notifyTestSubmitted } from '@/lib/academy/loop-notify';
+import { isRosterTrainee } from '@/lib/academy/report';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -87,6 +88,8 @@ interface RosterDbRow {
   id: string;
   name: string | null;
   is_academy: boolean | null;
+  approved: boolean | null;
+  status: string | null;
   academy_coach_id: string | null;
   academy_band_id: string | null;
   academy_bands: { band_number: number | null } | null;
@@ -124,15 +127,18 @@ function toTestRow(row: TestDbRow): TestRow {
  * `academy_bands` is joined rather than counted here because the per-band rollup is the
  * manager's actual question — "does the method work, and does it work the same at every
  * level" — and a rollup keyed on a UUID answers nobody.
+ *
+ * `everyone` keeps people who were removed or are not approved yet: for opening one person's
+ * tests and for deciding on a result already sent. The list is the trainees of now.
  */
-async function roster(supabase: ReturnType<typeof createServerClient>, callerAthleteId: string | null, isManager: boolean) {
+async function roster(supabase: ReturnType<typeof createServerClient>, callerAthleteId: string | null, isManager: boolean, everyone: boolean) {
   const { data, error } = await supabase
     .from('athletes')
-    .select('id, name, is_academy, academy_coach_id, academy_band_id, academy_bands(band_number)')
+    .select('id, name, is_academy, approved, status, academy_coach_id, academy_band_id, academy_bands(band_number)')
     .eq('coach_id', COACH_ID);
   if (error) return { error };
   // The embedded band is many-to-one, so one object at runtime (the inferred type says array).
-  const academyRows = ((data || []) as unknown as RosterDbRow[]).filter((a) => a.is_academy);
+  const academyRows = ((data || []) as unknown as RosterDbRow[]).filter((a) => (everyone ? a.is_academy : isRosterTrainee(a)));
   const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows);
   const athletes: RegistryAthlete[] = academyRows
     .filter((a) => !coachMap || coachesTrainee(coachMap, a.id, callerAthleteId))
@@ -170,7 +176,7 @@ export async function GET(request: Request) {
     if (ownGraph) {
       ids = [athleteId!];
     } else {
-      const result = await roster(supabase, caller.athleteId, isManager);
+      const result = await roster(supabase, caller.athleteId, isManager, !!athleteId);
       if (result.error) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
       athletes = result.athletes!;
       if (athleteId) {
@@ -637,7 +643,7 @@ export async function PATCH(request: Request) {
     const supabase = createServerClient();
     const isManager = isAcademyManager(caller);
 
-    const result = await roster(supabase, caller.athleteId, isManager);
+    const result = await roster(supabase, caller.athleteId, isManager, true);
     if (result.error) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
     const allowed = new Set((result.athletes || []).map(a => a.id));
 

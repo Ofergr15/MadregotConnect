@@ -294,6 +294,8 @@ describe('PUT /api/academy/goal', () => {
     const res = await goal.PUT(req('/api/academy/goal', json({ athleteId: SHAHAR, goalType: 'full', targetRace: 'טבריה', targetRaceDate: '2027-01-08', goalTimeSec: 11700 })));
     expect(res.status).toBe(200);
     expect(db.tables.academy_goals).toEqual([expect.objectContaining({ athlete_id: SHAHAR, goal_time_sec: 11700, updated_by: SHAHAR })]);
+    // R34-02: their coach, and only the coach who may see them, lands on that trainee.
+    expect(notified.map((n) => [n.athleteId, n.url])).toEqual([[COACH, `/dashboard/academy/week?athleteId=${SHAHAR}`]]);
     asManager();
     const body = await (await completion.GET(req('/api/academy/completion'))).json();
     expect(body.rows.find((r: any) => r.athleteId === SHAHAR).goal).toMatchObject({ goalType: 'full', targetRace: 'טבריה', targetRaceDate: '2027-01-08', goalTimeSec: 11700 });

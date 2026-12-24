@@ -2339,6 +2339,7 @@
     "err_removed": "The runner was removed from the club",
     "err_notFound": "Runner not found in the club",
     "err_staffOnly": "Only club staff can move runners.",
+    "err_academyOnly": "Only academy trainees can be moved from here",
     "err_viewingAs": "Can't move while viewing as someone else",
     "err_invalid": "The request isn't valid",
     "err_failed": "The move failed. Try again in a moment."

@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
-import { SUBJECT_COLUMNS } from '@/lib/admin/purge-athlete';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { SUBJECT_COLUMNS, softRemove } from '@/lib/admin/purge-athlete';
+import { createMemoryDb, uid } from './helpers/memory-db';
 
 describe('full delete: what counts as "about the person"', () => {
   it('never deletes rows that only NAME them as somebody else (a coach on a trainee\'s test)', () => {
@@ -12,4 +14,27 @@ describe('full delete: what counts as "about the person"', () => {
     expect(has('push_subscriptions', 'athlete_id')).toBe(true);
     expect(has('athlete_follows', 'follower_id') && has('athlete_follows', 'followee_id')).toBe(true);
   });
+});
+
+describe('soft removal: the date they left', () => {
+  const COLS = ['id', 'status', 'garmin_auth', 'strava_auth', 'removed_at'];
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2027-01-05T10:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
+  const remove = async (row: Record<string, unknown>, cols = COLS) => {
+    const db = createMemoryDb({ schema: { athletes: cols, push_subscriptions: ['id', 'athlete_id'] } });
+    const id = uid();
+    db.tables.athletes.push({ id, garmin_auth: 'g', strava_auth: 's', ...row });
+    db.tables.push_subscriptions.push({ id: uid(), athlete_id: id });
+    expect(await softRemove(db.client as unknown as SupabaseClient, id)).toEqual({ ok: true });
+    expect(db.tables.athletes[0]).toMatchObject({ status: 'removed', garmin_auth: null, strava_auth: null });
+    expect(db.tables.push_subscriptions).toEqual([]);
+    return db.tables.athletes[0].removed_at;
+  };
+  const NOW = '2027-01-05T10:00:00.000Z', FIRST = '2026-11-20T10:00:00.000Z';
+
+  it('is written the first time', async () => { expect(await remove({ status: 'active', removed_at: null })).toBe(NOW); });
+  it('stays the first one when they are removed again', async () => { expect(await remove({ status: 'removed', removed_at: FIRST })).toBe(FIRST); });
+  it('is written when they were out with no date', async () => { expect(await remove({ status: 'removed', removed_at: null })).toBe(NOW); });
+  it('is new for somebody who came back and left again', async () => { expect(await remove({ status: 'active', removed_at: FIRST })).toBe(NOW); });
+  it('before migration 209 the removal still happens', async () => { expect(await remove({ status: 'active' }, COLS.filter((c) => c !== 'removed_at'))).toBeUndefined(); });
 });

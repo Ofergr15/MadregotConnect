@@ -53,7 +53,10 @@ export interface PurgeReport { removed: Record<string, number>; failed: string[]
 export async function softRemove(db: SupabaseClient, athleteId: string): Promise<{ ok: boolean; error?: string }> {
   const patch = { status: 'removed', garmin_auth: null, strava_auth: null };
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
-  let { error } = await db.from('athletes').update({ ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
+  // Somebody already out keeps the first date: a second removal does not move the month they left.
+  const { data: was } = await db.from('athletes').select('status, removed_at').eq('id', athleteId).maybeSingle();
+  const dated = was?.status === 'removed' && !!was.removed_at;
+  let { error } = await db.from('athletes').update(dated ? patch : { ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));
   if (error) return { ok: false, error: error.message };
   await db.from('push_subscriptions').delete().eq('athlete_id', athleteId);

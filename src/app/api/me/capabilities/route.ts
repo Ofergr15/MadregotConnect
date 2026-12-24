@@ -1,10 +1,12 @@
 import { NextResponse } from 'next/server';
 import { authError, mayViewAs, requireSession } from '@/lib/auth-session';
-import { hasRole } from '@/lib/auth/roles';
+import { hasRole, seesPacksAsNumbers } from '@/lib/auth/roles';
+import { coachPacksOn } from '@/lib/coach/packs-overview';
 import { createServerClient } from '@/lib/supabase/server';
 import { levelsFor, readGrants } from '@/lib/access/grants';
 import { accessFor } from '@/lib/club-updates/model';
 import { readConfig } from '@/lib/club-updates/server';
+import { packMoveRight } from '@/lib/groups/pack-move-right';
 
 export const dynamic = 'force-dynamic';
 
@@ -31,6 +33,9 @@ function noStore(res: Response): Response {
  *   viewAs             /api/admin/view-as                 mayViewAs (the REAL session only)
  *   storyEditor        POST /api/admin/club-stories       publishGate('circle'): super/staff/approver or grant 3
  *   superUser          (owner-only rows)                  isSuperUser
+ *   packs.move         POST /api/admin/pack-move          'all' admin or club coach; 'academy' academy manager; 'none'
+ *   packs.view         GET /api/coach/packs/overview      only for an academy manager, only while that feature is on:
+ *                      'numbers' = the numbers-only answer. `view` is absent for everybody else.
  * While an admin views as someone, the answer is that person's, with every write false: writes are
  * refused in view-as anyway (view_as_read_only).
  */
@@ -54,6 +59,8 @@ export async function GET(request: Request) {
     const messages = viewing ? 'none' : u.canApprove || level >= 3 ? 'publish' : level === 2 ? 'draft' : 'none';
     const cu = accessFor(cfg, u.athleteId, admin);
 
+    const packsAsNumbers = seesPacksAsNumbers(u) && await coachPacksOn(db);
+
     return noStore(NextResponse.json({
       viewingAs: viewing,
       // The events routes check isStaff alone: a super-user whose row is a runner (the
@@ -67,6 +74,7 @@ export async function GET(request: Request) {
       storyEditor,
       // The club owner only (isSuperUser); never true while viewing as someone.
       superUser: !viewing && !!u.isSuperUser,
+      packs: { move: packMoveRight(u), ...(packsAsNumbers ? { view: 'numbers' as const } : {}) },
     }));
   } catch (error) {
     console.error('[me/capabilities] failed:', error);

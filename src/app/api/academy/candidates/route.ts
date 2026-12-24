@@ -10,6 +10,7 @@ import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
 import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server';
 import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -78,6 +79,8 @@ interface EmailLogDbRow {
 }
 
 interface StaffDbRow {
+  approved?: boolean | null;
+  status?: string | null;
   id: string;
   name?: string | null;
   role?: string | null;
@@ -281,14 +284,14 @@ export async function GET(request: Request) {
     let coaches: Array<{ id: string; name: string; trainees?: number }> = [];
     let multiCoach: boolean | undefined;
     if (canAdmit) {
-      let staffRes: { data: StaffDbRow[] | null; error: { code?: string; message?: string } | null } = await supabase.from('athletes').select('id, name, role, extra_roles, is_academy, academy_coach_id').eq('coach_id', COACH_ID);
+      let staffRes: { data: StaffDbRow[] | null; error: { code?: string; message?: string } | null } = await supabase.from('athletes').select('id, name, role, extra_roles, is_academy, approved, status, academy_coach_id').eq('coach_id', COACH_ID);
       const hasExtra = !(staffRes.error && isMissingColumn(staffRes.error));
       if (!hasExtra) staffRes = await supabase.from('athletes').select('id, name, role').eq('coach_id', COACH_ID);
       const staff: StaffDbRow[] = staffRes.data || [];
       const isCoach = (a: StaffDbRow) => (hasExtra ? holdsAcademyCoachRole(a) : isStaffRole(a.role));
       const load = new Map<string, number>();
       try {
-        const sets = await coachIdsByTrainee(supabase, undefined, staff.filter(a => a.is_academy).map(a => ({ id: a.id, academy_coach_id: a.academy_coach_id ?? null })));
+        const sets = await coachIdsByTrainee(supabase, undefined, staff.filter(isRosterTrainee).map(a => ({ id: a.id, academy_coach_id: a.academy_coach_id ?? null })));
         for (const ids of sets.values()) for (const c of ids) load.set(c, (load.get(c) ?? 0) + 1);
       } catch { /* the load is a hint */ }
       coaches = staff

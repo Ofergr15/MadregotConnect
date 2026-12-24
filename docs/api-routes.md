@@ -396,7 +396,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/coach/lists/[id]` | DELETE,PUT | requireStaffCaller | dyn |  |
 | `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | dyn |  |
 | `/api/coach/message` | POST | requireStaffCaller | dyn |  |
-| `/api/coach/packs/overview` | GET,POST | requireStaff | dyn 300s |  |
+| `/api/coach/packs/overview` | GET,POST | requireStaff, requireStaffCaller | dyn 300s |  |
 | `/api/coach/pulse` | GET | requireStaff | dyn | The columns the PR + standout-week comparison needs. |
 | `/api/coach/quiet` | GET | requireStaff | dyn |  |
 | `/api/coach/roster` | GET | requireStaff | dyn 60s |  |

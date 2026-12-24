@@ -90,14 +90,12 @@ export async function GET(request: Request) {
     const period = periodOf(asked || israelToday());
     if (!period) return NextResponse.json({ error: 'period is not a date' }, { status: 400 });
 
-    const roster = await loadRoster(supabase);
-
     const billing = await supabase.from('academy_billing').select(BILLING_COLUMNS);
     // Migration 115 is pasted by hand like every other one. Until it is, the roster is known and
     // the payment state is not — and the board must not be computed from that, because "nobody has
     // a standing order" would render as eighteen people being coached for free.
     if (billing.error && isMissingTable(billing.error)) {
-      return NextResponse.json({ period, tableMissing: true, trainees: roster.length, board: null });
+      return NextResponse.json({ period, tableMissing: true, trainees: (await loadRoster(supabase)).length, board: null });
     }
     const billingFor = new Map((billing.data || []).map(r => {
       const rec = toBilling(r as Record<string, unknown>);
@@ -116,6 +114,8 @@ export async function GET(request: Request) {
       amountIls: r.amount_ils === null || r.amount_ils === undefined ? null : Number(r.amount_ils),
       source: (r.source as PaymentRecord['source']) || 'manual',
     }));
+
+    const roster = await loadRoster(supabase, { period, paidIds: new Set(payments.map(p => p.athleteId)) });
 
     const rates = await supabase
       .from('academy_coach_pay')
@@ -242,14 +242,20 @@ export async function POST(request: Request) {
 
     // Every write is about somebody the club actually coaches. Read from the database rather than
     // trusted from the body: this is the only place in the app where a stray id would attach a
-    // payment record to a person who is not in the academy at all.
+    // payment record to a person who is not in the academy at all. Somebody who left it stays on the
+    // board of the months they trained in, so a late payment or an ended order can still be recorded.
     const { data: athlete } = await supabase
       .from('athletes')
-      .select('id, is_academy')
+      .select('id, is_academy, academy_joined_on')
       .eq('id', athleteId)
       .eq('coach_id', COACH_ID)
       .maybeSingle();
-    if (!athlete?.is_academy) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!athlete) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    if (!athlete.is_academy && !athlete.academy_joined_on) {
+      const coached = await supabase.from('academy_coach_history').select('athlete_id').eq('athlete_id', athleteId);
+      if (coached.error && !isMissingTable(coached.error)) return NextResponse.json({ error: 'Failed to read the academy history', code: 'server-error' }, { status: 500 });
+      if (!coached.data?.length) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+    }
 
     // ── This month was collected. ───────────────────────────────────────────────────────────
     if (action === 'mark_paid' || action === 'unmark_paid') {

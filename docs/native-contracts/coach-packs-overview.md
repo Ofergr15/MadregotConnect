@@ -55,6 +55,53 @@ Saturday 20:00 Israel). Always check `hasPlan` before drawing days.
   `resolveGroup()`; `0` = a group whose name maps to no pack (sorted last). Use `hex` for colour.
 - No plan this week: `hasPlan: false`, `planId: null`, `days: []`, packs still listed with `days: []`.
 
+## GET for an academy manager (RR-24, 24.12)
+
+An account that holds `academy_manager` and is not an admin, a club coach or the super user gets
+another answer, `view: "numbers"`: every pack as totals and its planned week, and nobody in it.
+Built field by field in `src/lib/coach/packs-numbers.ts`. All other staff get the answer above, unchanged.
+
+**When to offer the screen:** `GET /api/me/capabilities` has `"packs": { "view": "numbers" }`. The view is there only for
+such a manager and only while `coach_packs_overview` is on. No `packs.view` = the packs entry stays as it is today.
+
+```json
+{
+  "view": "numbers",
+  "weekStart": "2026-12-20",
+  "hasPlan": true,
+  "days": [
+    { "dayOfWeek": 2, "date": "2026-12-22", "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))",
+      "steps": [ { "name": "טמפו", "paceText": "3:30 (3:40) ((3:50))" } ] }
+  ],
+  "packs": [
+    {
+      "id": "pack-1", "index": 1, "displayName": "Group 1", "hex": "#22C55E",
+      "hidden": false, "memberCount": 9,
+      "numbers": {
+        "sessionsPlanned": 27, "sessionsDone": 20, "sessionsDonePct": 74,
+        "kmPlanned": 410.5, "kmDone": 288.1, "kmDonePct": 70,
+        "ranThisWeek": 8, "ranToday": 3,
+        "trend": [ { "weekStart": "2026-11-15", "kmPlanned": 400, "kmDone": 350.2, "donePct": 88 } ]
+      },
+      "days": [ { "dayOfWeek": 2, "date": "2026-12-22", "name": "טמפו", "paceText": "3:30", "steps": [ { "name": "טמפו", "paceText": "3:30" } ] } ]
+    },
+    { "id": "pack-3", "index": 3, "displayName": "Group 3", "hex": "#EF4444", "hidden": true, "memberCount": null, "numbers": null, "days": [] }
+  ]
+}
+```
+
+- `id` is a list key ("pack-1"), not a database id: nothing else can be asked with it.
+- Under 4 members: `hidden: true`, `memberCount` and `numbers` are null, the planned week stays.
+- **null means "do not show", never 0.** From Saturday 20:00 the next week is shown, and until it begins (Sunday 00:00
+  in Israel) `sessionsPlanned`, `sessionsDone`, `sessionsDonePct`, `kmDone`, `kmDonePct`, `ranThisWeek` and `ranToday`
+  are null, and so are `kmDone` and `donePct` of the last `trend` week. `kmPlanned` is there. A 0 is a real zero.
+- `sessionsPlanned` counts the sessions due so far, not the whole week. A percent is null also when nothing is planned
+  or due yet.
+- Not fully anonymous: the totals and the trend are counted over the pack's members of today. When one person joins
+  or leaves, the change in the totals is that person's km and sessions. Don't promise more than "no names".
+- `trend`: six plan weeks, oldest first, the shown week last.
+- No `push`, no `planId`, no `workoutKey`: there is nothing to send from this view.
+
 ## POST `/api/coach/packs/overview`
 
 Push one library workout (`GET /api/workouts/library` → `items[].id`) to every active member of one pack.

@@ -1,21 +1,23 @@
 import { NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
-import { isAdminCaller } from '@/lib/auth/require-admin';
-import { hasRole } from '@/lib/auth/roles';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { afterPackMove, previewWatchEffect } from '@/lib/groups/pack-move';
+import { inAcademyNow, packMoveRight } from '@/lib/groups/pack-move-right';
 import { MIGRATION_326, MIGRATION_326_TEXT, isMissingMoveFunction, readMoveBody, summariseMove, type MoveRpcResult } from '@/lib/groups/pack-move-api';
 
 export const dynamic = 'force-dynamic';
 
+const notInAcademy = () => NextResponse.json({ error: 'Only people in the academy can be moved', code: 'not_in_academy' }, { status: 403 });
+
 /**
  * POST /api/admin/pack-move  { athleteId, toGroupId: packId | null, dryRun?: boolean, reason?: string }
  *
- * A coach moves one runner to another pack, from today (task 152). An admin or a club coach only
- * (role sweep M8, matching iOS CoachPacksModel.swift:20 A / C): an academy coach or academy
- * manager is staff but does not run the club's packs. Never while viewing as someone. Always answers with the effect summary — what changes on the watch
+ * A coach moves one runner to another pack, from today (task 152). An admin or a club coach
+ * (role sweep M8, matching iOS CoachPacksModel.swift:20 A / C); an academy manager only for people
+ * who are in the academy now (RR-23, 403 `not_in_academy`), read again right before the move; an
+ * academy coach not at all (lib/groups/pack-move-right.ts). Never while viewing as someone. Always answers with the effect summary — what changes on the watch
  * (lib/groups/pack-move.ts previewWatchEffect), whether a Saturday change of the member's
  * own is cancelled, and that the runner is told. `dryRun: true` stops there: nothing written.
  *
@@ -26,21 +28,21 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
-  if (!isAdminCaller(caller) && !hasRole(caller, 'coach')) {
-    return NextResponse.json({ error: 'Admin or club coach access required', code: 'staff_required' }, { status: 403 });
-  }
   if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
+  const right = packMoveRight(caller);
+  if (right === 'none') return NextResponse.json({ error: 'Admin or club coach access required', code: 'staff_required' }, { status: 403 });
   const body = readMoveBody(await request.json().catch(() => null));
   if ('error' in body) return NextResponse.json({ error: body.error, code: 'bad_request' }, { status: 400 });
 
   const db = createServerClient();
   try {
     const [{ data: athlete, error: aErr }, { data: groups, error: gErr }] = await Promise.all([
-      db.from('athletes').select('id, name, status, group_id, pending_group_id, pending_group_from').eq('id', body.athleteId).eq('coach_id', COACH_ID).maybeSingle(),
+      db.from('athletes').select('id, name, status, approved, is_academy, group_id, pending_group_id, pending_group_from').eq('id', body.athleteId).eq('coach_id', COACH_ID).maybeSingle(),
       db.from('groups').select('id, name').eq('coach_id', COACH_ID),
     ]);
     if (aErr || gErr) throw aErr ?? gErr;
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club', code: 'not_found' }, { status: 404 });
+    if (right === 'academy' && !inAcademyNow(athlete)) return notInAcademy();
     if (athlete.status === 'removed') return NextResponse.json({ error: 'Athlete was removed from the club', code: 'conflict' }, { status: 409 });
     const packs = (groups ?? []) as Array<{ id: string; name: string | null }>;
     if (body.toGroupId && !packs.some((g) => g.id === body.toGroupId)) return NextResponse.json({ error: 'Unknown pack', code: 'bad_request' }, { status: 400 });
@@ -55,6 +57,12 @@ export async function POST(request: Request) {
     });
     if (body.dryRun) return NextResponse.json({ dryRun: true, moved: false, ...summary });
 
+    if (right === 'academy') {
+      // The watch was checked in between: whoever left the academy meanwhile is not moved.
+      const { data: now, error: nowErr } = await db.from('athletes').select('status, approved, is_academy').eq('id', body.athleteId).eq('coach_id', COACH_ID).maybeSingle();
+      if (nowErr) throw nowErr;
+      if (!inAcademyNow(now)) return notInAcademy();
+    }
     const { data, error } = await db.rpc('move_athlete_group', {
       p_athlete_id: body.athleteId, p_to_group_id: body.toGroupId, p_coach_id: COACH_ID, p_from_date: fromDate,
       p_by_athlete_id: caller.athleteId, p_by_email: caller.email || null, p_reason: body.reason,

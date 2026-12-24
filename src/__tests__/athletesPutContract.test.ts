@@ -6,7 +6,8 @@ import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 
 const db = createMemoryDb({
-  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name', 'email', 'approved', 'created_at', 'garmin_auth', 'strava_auth', 'invite_token'] },
+  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name', 'email', 'approved', 'created_at', 'garmin_auth', 'strava_auth', 'invite_token', 'academy_coach_id'],
+    academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'] },
 });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
@@ -20,7 +21,19 @@ vi.mock('@/lib/groups/pack-move', () => ({
   afterPackMove: async () => { effects.afterPackMove++; },
   notifyPackScheduled: async () => { effects.notifyPackScheduled++; },
 }));
-vi.mock('@/lib/academy/membership-server', () => ({ applyAcademyMembership: async () => { effects.applyAcademyMembership++; } }));
+// Who the academy change is told to. Nothing is sent.
+const told: { to: string; title: string; body: string }[] = [];
+vi.mock('@/lib/push', () => ({
+  notifyAthlete: async (o: { athleteId: string; kind: string; copy: (l: 'he') => { title: string; body: string } }) => { told.push({ to: `${o.athleteId}:${o.kind}`, ...o.copy('he') }); },
+}));
+vi.mock('@/lib/academy/membership-server', () => ({
+  applyAcademyMembership: async (_s: unknown, id: string, joins: boolean) => {
+    effects.applyAcademyMembership++;
+    if (joins) return;
+    row(id).academy_coach_id = null;
+    db.tables.academy_trainee_coaches = db.tables.academy_trainee_coaches.filter((r) => r.athlete_id !== id);
+  },
+}));
 vi.mock('@/lib/follows/club-sync', () => ({ syncClubFollows: async () => { effects.syncClubFollows++; } }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<typeof import('next/server')>()), after: (fn: () => unknown) => { void fn(); } }));
 
@@ -39,6 +52,8 @@ beforeEach(() => {
     { id: 'other', coach_id: COACH_ID, group_id: 'g2', status: 'active', is_academy: false, pending_group_id: null, pending_group_from: null, name: 'Other' },
     { id: 'foreign', coach_id: 'another-coach', group_id: 'g1', status: 'active', is_academy: false, pending_group_id: null, pending_group_from: null, name: 'F' },
   );
+  db.tables.academy_trainee_coaches.length = 0;
+  told.length = 0;
   for (const k of Object.keys(effects)) (effects as any)[k] = 0;
 });
 
@@ -70,6 +85,65 @@ describe('PUT /api/athletes contract', () => {
     expect(r.status).toBe(200);
     expect(row('me')).toMatchObject({ group_id: 'g2', pending_group_id: null, pending_group_from: null });
     expect(effects.afterPackMove).toBe(1);
+  });
+  describe('in and out of the academy is told as the bulk move tells it', () => {
+    const by = (athleteId: string) => ({ ok: true, user: { athleteId, isStaff: true, email: 'x@example.test', role: 'coach' } });
+    const trainee = () => {
+      Object.assign(row('other'), { is_academy: true, academy_coach_id: 'c1' });
+      db.tables.academy_trainee_coaches.push({ athlete_id: 'other', coach_id: 'c1', since: '2026-10-01' }, { athlete_id: 'other', coach_id: 'c2', since: '2026-10-02' });
+    };
+    const to = () => told.map((t) => t.to).sort();
+
+    it('out: the trainee and each of their coaches, once, also when it is sent again', async () => {
+      session = by('staff');
+      trainee();
+      expect((await put({ id: 'other', isAcademy: false })).status).toBe(200);
+      const once = ['c1:academy_trainee_removed', 'c2:academy_trainee_removed', 'other:academy_removed'];
+      await vi.waitFor(() => expect(to()).toEqual(once));
+      expect(told.find((t) => t.to.startsWith('c1'))).toMatchObject({ title: '🎓 Other כבר לא באקדמיה', body: 'השיוך אליך הסתיים.' });
+      expect((await put({ id: 'other', isAcademy: false })).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(to()).toEqual(once);
+    });
+    it('out, by one of their coaches: that coach is not told', async () => {
+      session = by('c1');
+      trainee();
+      await put({ id: 'other', isAcademy: false });
+      await vi.waitFor(() => expect(to()).toEqual(['c2:academy_trainee_removed', 'other:academy_removed']));
+    });
+    it('in: they are told, once', async () => {
+      session = by('staff');
+      await put({ id: 'other', isAcademy: true });
+      await vi.waitFor(() => expect(to()).toEqual(['other:academy_joined']));
+      await put({ id: 'other', isAcademy: true, status: 'active' });
+      await new Promise((r) => setTimeout(r, 20));
+      expect(to()).toEqual(['other:academy_joined']);
+    });
+    it.each([['removed', { status: 'removed' }], ['invited', { status: 'invited' }], ['disconnected', { status: 'disconnected' }], ['waiting for approval', { approved: false }]])('%s: not let in, nothing written or told', async (_s, is) => {
+      session = by('staff');
+      Object.assign(row('other'), is);
+      const before = JSON.stringify(db.tables);
+      expect(await put({ id: 'other', isAcademy: true, groupId: 'g3' })).toEqual({ status: 409, body: { error: 'Not an approved club member', code: 'not_club_member' } });
+      expect(JSON.stringify(db.tables)).toBe(before);
+      expect(effects).toEqual({ afterPackMove: 0, notifyPackScheduled: 0, applyAcademyMembership: 0, syncClubFollows: 0 });
+      expect(told).toEqual([]);
+    });
+    it('somebody removed can still be taken out', async () => {
+      session = by('staff');
+      trainee();
+      row('other').status = 'removed';
+      expect((await put({ id: 'other', isAcademy: false })).status).toBe(200);
+      expect(row('other').is_academy).toBe(false);
+    });
+    it("another club's athlete, or a change of other fields: nobody", async () => {
+      session = by('staff');
+      row('foreign').is_academy = true;
+      expect((await put({ id: 'foreign', isAcademy: false })).status).toBe(403);
+      trainee();
+      expect((await put({ id: 'other', status: 'paused' })).status).toBe(200);
+      await new Promise((r) => setTimeout(r, 20));
+      expect(told).toEqual([]);
+    });
   });
   it('staff move + status + academy: 200, returns the row, runs each after-effect once', async () => {
     session = as('coach', true);

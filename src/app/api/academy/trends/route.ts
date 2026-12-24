@@ -8,6 +8,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildTrend, trendWeeks, type TrendWeek } from '@/lib/academy/trends';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -34,10 +35,10 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const athRes = await supabase
       .from('athletes')
-      .select('id, is_academy, approved, academy_joined_on')
+      .select('id, is_academy, approved, status, academy_joined_on')
       .eq('coach_id', COACH_ID);
     const members = (athRes.error ? [] : athRes.data || [])
-      .filter((a: any) => a.is_academy && a.approved !== false && (!visible || visible.has(a.id)));
+      .filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
     const ids = members.map((a: any) => a.id as string);
 
     // The activity weeks the chart spans, and which plan week each belongs to.

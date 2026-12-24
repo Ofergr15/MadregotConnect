@@ -69,10 +69,10 @@ class Query {
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => new Query(t) }) }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), COACH_ID: 'club' }));
-const pushes: Array<{ athleteId: string; kind: string; title: string }> = [];
+const pushes: Array<{ athleteId: string; kind: string; title: string; body: string }> = [];
 vi.mock('@/lib/push', () => ({
-  notifyAthlete: vi.fn(async (o: { athleteId: string; kind: string; copy: (l: 'he') => { title: string } }) => {
-    pushes.push({ athleteId: o.athleteId, kind: o.kind, title: o.copy('he').title });
+  notifyAthlete: vi.fn(async (o: { athleteId: string; kind: string; copy: (l: 'he') => { title: string; body: string } }) => {
+    pushes.push({ athleteId: o.athleteId, kind: o.kind, ...o.copy('he') });
   }),
 }));
 const caller = vi.fn();
@@ -314,6 +314,10 @@ describe('POST /api/academy/members/bulk', () => {
     expect((await (await post({ action: 'remove', athleteIds: ['t1'] })).json()).results).toEqual([{ athleteId: 't1', ok: true }]);
     expect(db.athletes.find((a) => a.id === 't1')).toMatchObject({ is_academy: false, academy_coach_id: null });
     expect(pushes.map((p) => `${p.athleteId}:${p.kind}`).sort()).toEqual(['dana:academy_trainee_removed', 't1:academy_removed']);
+    // Out of the academy, by a coach: not "the manager changed the coaches".
+    const toCoach = pushes.find((p) => p.athleteId === 'dana')!;
+    expect(toCoach.title).toContain('כבר לא באקדמיה');
+    expect(toCoach.body).toBe('השיוך אליך הסתיים.');
   });
 
   it('an applicant who was not approved is not let in by a coach', async () => {

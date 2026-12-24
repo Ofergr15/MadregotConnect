@@ -27,7 +27,12 @@ export const ACADEMY_PATH = '/dashboard/academy';
  * thread link with &setup=1 opened the chat and the form never appeared (QA 11-18).
  */
 export function academySetupUrl(traineeId: string): string {
-  return `/dashboard/academy/week?athleteId=${encodeURIComponent(traineeId)}&setup=1`;
+  return `${academyTraineeUrl(traineeId)}&setup=1`;
+}
+
+/** One trainee's page, for their coaches and the managers. It asks by itself who may see it. */
+export function academyTraineeUrl(traineeId: string): string {
+  return `/dashboard/academy/week?athleteId=${encodeURIComponent(traineeId)}`;
 }
 
 export function academyThreadUrl(opts: { recipientIsStaff: boolean; traineeId: string | null | undefined }): string {

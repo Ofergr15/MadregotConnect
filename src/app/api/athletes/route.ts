@@ -15,6 +15,8 @@ import { groupChangeDate } from '@/lib/groups/pending-change';
 import { notifyPackScheduled } from '@/lib/groups/pack-move';
 import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
+import { notifyMembershipChange } from '@/lib/academy/membership-notify';
+import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 
@@ -327,6 +329,26 @@ export async function PUT(request: Request) {
       if (row && hasDeletedAddress(row)) return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
     }
 
+    // In or out of the academy: who is told, read before the write. The value they already have
+    // tells nobody, so a client that also calls the bulk route sends one message, not two.
+    let academyChange: { name: string; joined: boolean; leavingCoaches: string[] } | null = null;
+    if (isAcademy !== undefined) {
+      const { data: now, error: nowError } = await supabase
+        .from('athletes').select('name, is_academy, academy_coach_id, approved, status').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle();
+      if (nowError) console.warn('academy change not told, the row was not read:', nowError.message);
+      if (now && !!now.is_academy !== !!isAcademy) {
+        // Letting somebody in: an approved club member only, as members/bulk 'add'. They would be told they joined, and could not enter.
+        if (isAcademy && (now.approved === false || ['removed', 'invited', 'disconnected'].includes(status || now.status))) {
+          return NextResponse.json({ error: 'Not an approved club member', code: 'not_club_member' }, { status: 409 });
+        }
+        academyChange = {
+          name: now.name || '',
+          joined: !!isAcademy,
+          leavingCoaches: isAcademy ? [] : await coachIdsOf(supabase, id, now.academy_coach_id ?? null).catch(() => []),
+        };
+      }
+    }
+
     const updates: Record<string, unknown> = {};
     if (status) updates.status = status;
     if (isAcademy !== undefined) updates.is_academy = isAcademy;
@@ -351,6 +373,10 @@ export async function PUT(request: Request) {
 
     // The joined-on stamp, or the end of the 1:1 pair (see membership-server.ts).
     if (isAcademy !== undefined) await applyAcademyMembership(supabase, id, !!isAcademy);
+    if (academyChange) {
+      const change = { athleteId: id, actorId: auth.user.athleteId, ...academyChange };
+      after(() => notifyMembershipChange(supabase, change));
+    }
 
     try {
       await syncClubFollows(supabase, id);

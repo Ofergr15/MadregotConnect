@@ -5,6 +5,7 @@ import { COACH_ID } from '@/lib/constants';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { blockLine, distanceLabel, goalProgress, goalTimeText, parseGoalBody, unsentGoalFields, type Goal } from '@/lib/academy/goal';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { academyTraineeUrl } from '@/lib/academy/deep-links';
 import { notifyAthlete } from '@/lib/push';
 import { academyGoalSetCopy } from '@/lib/notifications/copy';
 import { loadClubRaces, loadGoal, loadThresholdPace, saveGoal } from '@/lib/academy/goal-server';
@@ -90,7 +91,7 @@ export async function PUT(request: Request) {
             detail: goalDetail(goal, locale === 'he' ? 'he' : 'en'),
             block: goal.targetRaceDate ? blockLine(goalProgress(goal.targetRaceDate, israelToday(), goal.distanceKm), locale === 'he' ? 'he' : 'en') : '',
           }),
-          url: '/dashboard/academy?tab=members',
+          url: academyTraineeUrl(athleteId),
           // Per trainee: changing the goal twice replaces the first message.
           tag: `academy-goal-${athleteId}`,
         })));

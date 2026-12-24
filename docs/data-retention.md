@@ -70,6 +70,12 @@ Strava id, and the Strava callback frees it from an older deleted row when its o
 remove) and delete their login, or the job will keep skipping them. A deleted account cannot be restored: the
 restore button and `PUT /api/athletes` refuse it.
 
+The nightly job does not touch the answers of the characterization call either. For somebody who asked to be deleted:
+
+```sql
+DELETE FROM academy_characterizations WHERE candidate_id IN (SELECT id FROM academy_candidates WHERE athlete_id = '<id>');
+```
+
 A join request that never got an
 `athlete_id` can be found only by the address, so run this just before the function:
 
@@ -82,6 +88,7 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 |---|---|---|---|---|---|
 | `athletes` name, email, phone | blanked | blanked | row deleted | row deleted | kept (reversible) |
 | `athletes.academy_intake`, `academy_candidates` (name, email, phone, form answers) | blanked | nightly | deleted | **card kept**, archived by `/api/athletes` | kept |
+| `academy_characterizations` (injuries in free text, weekly km, best time, race) | deleted | **kept: delete it by hand** | deleted (cascade) | **kept with the card** | kept |
 | `signup_requests` (email, name, phone, notify_email) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
 | `feedback`, `store_orders.contact_phone` | blanked | nightly | deleted | deleted (cascade) | kept |
 | `benchmark_results.athlete_name` | blanked | nightly | deleted | **kept** | kept |

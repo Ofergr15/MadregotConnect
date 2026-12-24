@@ -8,12 +8,14 @@ const h = vi.hoisted(() => ({
   writes: 0,
   failRead: false,
   outbound: vi.fn(),
+  packsOn: true,
 }));
 
 vi.mock('@/lib/auth-session', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth-session')>()),
   requireSession: async () => h.auth ?? { ok: false, status: 401 },
 }));
+vi.mock('@/lib/coach/packs-overview', () => ({ coachPacksOn: async () => h.packsOn }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.outbound, sendPushLocalized: h.outbound, resolveAudience: h.outbound }));
 vi.mock('@/lib/email', () => { throw new Error('email must not load'); });
 vi.mock('@/lib/supabase/server', () => ({
@@ -40,7 +42,7 @@ const base = { email: 'x@example.test', athleteEmail: null, name: 'X', groupId: 
 const as = (over: Record<string, unknown>) => { h.auth = { ok: true, user: { ...base, ...over } }; };
 
 const NONE = { viewingAs: false, events: { manage: false }, messages: 'none',
-  clubUpdates: { read: false, write: false, admin: false }, people: { read: false, admin: false }, approve: false, viewAs: false, storyEditor: false, superUser: false };
+  clubUpdates: { read: false, write: false, admin: false }, people: { read: false, admin: false }, approve: false, viewAs: false, storyEditor: false, superUser: false, packs: { move: 'none' } };
 
 beforeEach(async () => {
   h.auth = null; h.settings = {}; h.writes = 0; h.failRead = false; h.outbound.mockClear();
@@ -62,7 +64,31 @@ describe('GET /api/me/capabilities', () => {
   });
   it('a coach: events + people read; NOT approve, people admin, view-as or messages without canApprove', async () => {
     as({ athleteId: 'c1', role: 'coach', isStaff: true });
-    expect(await (await get()).json()).toEqual({ ...NONE, events: { manage: true }, people: { read: true, admin: false }, storyEditor: true });
+    expect(await (await get()).json()).toEqual({ ...NONE, events: { manage: true }, people: { read: true, admin: false }, storyEditor: true, packs: { move: 'all' } });
+  });
+  it('packs is one object (R40-01): only an academy manager is told `view`, and only while the packs view is on', async () => {
+    const manager = { athleteId: 'm1', role: 'academy_coach', roles: ['academy_coach', 'academy_manager'], isStaff: true };
+    as(manager);
+    expect((await (await get()).json()).packs).toEqual({ move: 'academy', view: 'numbers' });
+    as({ ...manager, role: 'runner', roles: ['runner', 'academy_manager'] });
+    expect((await (await get()).json()).packs).toEqual({ move: 'academy', view: 'numbers' });
+    for (const other of [
+      { role: 'academy_coach', roles: ['academy_coach'], isStaff: true },
+      { role: 'coach', roles: ['coach', 'academy_manager'], isStaff: true },
+      { role: 'admin', roles: ['admin', 'academy_manager'], isStaff: true },
+      { role: 'runner', roles: ['runner', 'academy_manager'], isStaff: true, isSuperUser: true },
+      { role: 'runner', roles: ['runner'] },
+    ]) {
+      as({ athleteId: 'x', ...other });
+      expect((await (await get()).json()).packs).not.toHaveProperty('view');
+    }
+    // An admin looking at the app as a manager sees the manager's entry: it is reading only.
+    as({ ...manager, viewingAsBy: 'admin@example.test' });
+    expect((await (await get()).json()).packs).toEqual({ move: 'none', view: 'numbers' });
+    h.packsOn = false;
+    as(manager);
+    expect((await (await get()).json()).packs).toEqual({ move: 'academy' });
+    h.packsOn = true;
   });
   it('an approver publishes messages and approves; that alone is not staff', async () => {
     as({ athleteId: 'a1', role: 'runner', canApprove: true });
@@ -83,7 +109,15 @@ describe('GET /api/me/capabilities', () => {
   it('an admin: everything', async () => {
     as({ athleteId: 'ad', role: 'admin', isStaff: true, canApprove: true });
     expect(await (await get()).json()).toEqual({ viewingAs: false, events: { manage: true }, messages: 'publish',
-      clubUpdates: { read: true, write: true, admin: true }, people: { read: true, admin: true }, approve: true, viewAs: true, storyEditor: true, superUser: false });
+      clubUpdates: { read: true, write: true, admin: true }, people: { read: true, admin: true }, approve: true, viewAs: true, storyEditor: true, superUser: false, packs: { move: 'all' } });
+  });
+  it('packs.move: an academy manager moves academy people only, an academy coach nobody, nobody while viewing as', async () => {
+    const move = async (over: Record<string, unknown>) => { as(over); return (await (await get()).json()).packs.move; };
+    expect(await move({ athleteId: 'm1', role: 'runner', roles: ['runner', 'academy_manager'], isStaff: true })).toBe('academy');
+    expect(await move({ athleteId: 'm2', role: 'academy_coach', roles: ['academy_coach', 'academy_manager'], isStaff: true })).toBe('academy');
+    expect(await move({ athleteId: 'm3', role: 'coach', roles: ['coach', 'academy_manager'], isStaff: true })).toBe('all');
+    expect(await move({ athleteId: 'c2', role: 'academy_coach', roles: ['academy_coach'], isStaff: true })).toBe('none');
+    expect(await move({ athleteId: 'm1', role: 'runner', roles: ['runner', 'academy_manager'], isStaff: true, viewingAsBy: 'admin@example.test' })).toBe('none');
   });
   it('view-as: the admin viewing a runner gets the runner answer and no write at all', async () => {
     as({ athleteId: 'r1', role: 'runner', viewingAsBy: 'admin@example.test' });

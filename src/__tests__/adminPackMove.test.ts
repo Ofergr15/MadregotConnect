@@ -162,10 +162,9 @@ describe('POST /api/admin/pack-move', () => {
     expect(rpcCalls).toHaveLength(0);
   });
 
-  it('M8: admin or club coach only — an academy coach / academy manager / member gets 403, nothing written', async () => {
+  it('M8: admin or club coach — an academy coach / member gets 403, nothing written (an academy manager: packMoveAcademyManager.test.ts)', async () => {
     for (const c of [
       { role: 'academy_coach', roles: ['academy_coach'], isStaff: true },
-      { role: 'runner', roles: ['runner', 'academy_manager'], isStaff: true },
       { role: 'runner', roles: ['runner'], isStaff: false },
     ]) {
       requireStaffCaller.mockResolvedValue({ denied: null, caller: { ...coach.caller, ...c, isSuperUser: false } });

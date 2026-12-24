@@ -5,6 +5,7 @@ import { COACH_ID } from '@/lib/constants';
 import { getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -42,9 +43,9 @@ export async function GET(request: Request) {
     // Academy athletes (graceful if is_academy not migrated).
     const athRes = await supabase
       .from('athletes')
-      .select('id, name, group_id, is_academy')
+      .select('id, name, group_id, is_academy, approved, status')
       .eq('coach_id', COACH_ID);
-    const athletes = athRes.error ? [] : (athRes.data || []).filter((a: any) => a.is_academy && (!visible || visible.has(a.id)));
+    const athletes = athRes.error ? [] : (athRes.data || []).filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
 
     if (!athletes.length) {
       return NextResponse.json({

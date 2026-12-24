@@ -6,6 +6,7 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { notifyAthlete } from '@/lib/push';
 import { academyQuestionsAnsweredCopy } from '@/lib/notifications/copy';
+import { academySetupUrl } from '@/lib/academy/deep-links';
 import { planWeekStartOf } from '@/lib/utils';
 
 export const dynamic = 'force-dynamic';
@@ -123,8 +124,8 @@ export async function PUT(request: Request) {
       const coaches = (await coachIdsOf(supabase, me.id, me.academy_coach_id)).filter((c) => c && c !== me.id);
       await Promise.allSettled(coaches.map((coachId) => notifyAthlete({
         athleteId: coachId, kind: 'academy_questions_answered', actorAthleteId: me.id,
-        copy: (locale) => academyQuestionsAnsweredCopy(locale, { name: me.name, days, weeklyKm, limitations }),
-        url: '/dashboard/academy?tab=members', tag: `academy-questions-${me.id}`,
+        copy: (locale) => academyQuestionsAnsweredCopy(locale, { name: me.name, days, weeklyKm }),
+        url: academySetupUrl(me.id), tag: `academy-questions-${me.id}`,
       })));
     } catch { /* the answers are saved; the message is best-effort */ }
     return NextResponse.json({ availableDays: days, weeklyKm, limitations, answered: true });

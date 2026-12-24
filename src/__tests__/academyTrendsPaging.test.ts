@@ -30,7 +30,10 @@ function q(table: string) {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => q(t) }) }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: { athleteId: 'staff' } }) }));
 vi.mock('@/lib/academy/pairing-server', () => ({ visibleTraineeIds: async () => null }));
-vi.mock('@/lib/academy/report', () => ({ computeAcademyWeekAdherence: async () => ({ athletes: [] }) }));
+vi.mock('@/lib/academy/report', async (orig) => ({
+  ...(await orig<object>()),
+  computeAcademyWeekAdherence: async () => ({ athletes: [] }),
+}));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
