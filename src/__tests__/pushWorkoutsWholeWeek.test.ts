@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   kept: [] as unknown[],
   busy: [] as string[],
   store: {} as unknown,
+  unread: false,
 }));
 
 vi.mock('@/lib/auth-session', () => ({
@@ -27,7 +28,7 @@ vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () 
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/week-setup/server', async (orig) => ({
   ...(await orig<object>()),
-  readSetting: async (_db: unknown, _key: string, fallback: unknown) => h.store ?? fallback,
+  readSetting: async (_db: unknown, _key: string, fallback: unknown) => { if (h.unread) throw new Error('timeout'); return h.store ?? fallback; },
   writeSetting: async (_db: unknown, _key: string, v: unknown) => { h.store = v; },
   logWeek: async () => {},
 }));
@@ -71,7 +72,7 @@ const ids = (n: number, p: string) => Array.from({ length: n }, (_, i) => `${p}$
 describe('the whole week in one request', () => {
   beforeEach(() => {
     h.user = { isStaff: true, isSuperUser: true };
-    h.live = 0; h.peak = 0; h.delivered = []; h.planUpdates = []; h.kept = []; h.busy = []; h.store = {};
+    h.live = 0; h.peak = 0; h.delivered = []; h.planUpdates = []; h.kept = []; h.busy = []; h.store = {}; h.unread = false;
   });
 
   it('a runner another send is writing to does not have this week: recorded so, alerted, and the week is not pushed', async () => {
@@ -93,6 +94,17 @@ describe('the whole week in one request', () => {
     await send({ resend: true, batches: [{ workouts: [workout(0)], athleteIds: ['g1-0'] }] });
     expect(runners()['g1-0'].ok).toBe(true);
     expect(h.planUpdates).toEqual([{ status: 'pushed' }]);
+  });
+
+  it('the record could not be read: the other weeks\' stay, and a resend to one does not call the week everybody\'s', async () => {
+    const others = { '2026-09-20': { at: '', by: '', runners: { a: { name: 'a', ok: true, at: '' } } } };
+    h.store = structuredClone(others); h.unread = true;
+    const send = (over = {}) => call({ planId: 'p1', weekStartDate: '2026-09-27', wholeWeek: true, batches: [{ workouts: [workout(0)], athleteIds: ['a'] }], ...over });
+    expect((await send()).status).toBe(200);
+    expect(h.planUpdates).toEqual([{ status: 'pushed' }]); // a whole send knows its own results
+    await send({ resend: true });
+    expect(h.planUpdates).toHaveLength(1);
+    expect(h.store).toEqual(others);
   });
 
   it('delivers every group\'s athletes their own group\'s week, a few at a time', async () => {

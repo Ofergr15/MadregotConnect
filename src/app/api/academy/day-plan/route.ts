@@ -20,6 +20,7 @@ import {
 import {
   hasAbsolutePaces, resolveLibraryWorkout, type LibraryStep,
 } from '@/lib/academy/library';
+import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { applyPaceAdjust } from '@/lib/academy/coach-tools';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
@@ -294,9 +295,13 @@ export async function POST(request: Request) {
     // No row of their own yet: they were following the senior week, so their new row starts as
     // that week at their pace, and this day is merged into it (BL7). Read for everybody before
     // the first write: one that fails stops the send with nothing saved and nothing sent.
+    // An academy-only trainee and a youth followed no club week (R2-06): theirs starts empty. The whole club
+    // week is the coach's own choice (copy-week), never a side effect of one workout.
     const seeds = new Map<string, ParsedWorkout[]>();
-    await Promise.all(decisions.map(async (d) => {
-      if (d.action === 'send' && !weeks[d.id]?.planId) seeds.set(d.id, await loadSeniorSeed(supabase, d.id, weekStart, d.thresholdSec, { orThrow: true, clearPacks: true }));
+    const unwritten = decisions.flatMap(d => (d.action === 'send' && !weeks[d.id]?.planId ? [d] : []));
+    const noClub = await noClubWeekIds(supabase, unwritten.map(d => d.id));
+    await Promise.all(unwritten.map(async (d) => {
+      seeds.set(d.id, noClub.has(d.id) ? [] : await loadSeniorSeed(supabase, d.id, weekStart, d.thresholdSec, { orThrow: true, clearPacks: true }));
     }));
 
     let assigned = 0;

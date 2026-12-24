@@ -26,7 +26,9 @@ const isSunday = (d: string) => isCalendarDate(d) && new Date(`${d}T12:00:00Z`).
 export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!(await mayEditQuality(auth.user))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const may = await mayEditQuality(auth.user).catch(() => null);
+  if (may === null) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  if (!may) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const week = new URL(request.url).searchParams.get('week') || '';
   if (!isSunday(week)) return NextResponse.json({ error: 'week must be a Sunday, YYYY-MM-DD' }, { status: 400 });
@@ -42,7 +44,9 @@ export async function GET(request: Request) {
 export async function PUT(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
-  if (!(await mayEditQuality(auth.user))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+  const may = await mayEditQuality(auth.user).catch(() => null);
+  if (may === null) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  if (!may) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
 
   const body = await request.json().catch(() => ({}));
   const week = typeof body?.week === 'string' ? body.week : '';

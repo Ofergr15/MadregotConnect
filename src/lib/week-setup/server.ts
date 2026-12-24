@@ -18,6 +18,7 @@ import { LOG_KEY, skipped, withEntry, type LogAction, type LogEntry, type LogSto
 import { WATCH_RESULTS_KEY, summarize, type WatchResultsStore } from './watch-results';
 import { PLANNED_POLLS_KEY, pendingOf, type PlannedPoll, type PlannedPollStore } from './planned-polls';
 import { swallowAs } from '@/lib/errors/swallowed';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -28,8 +29,13 @@ type Db = ReturnType<typeof createServerClient>;
  * the owners and this week's notification changes are new (lib/week-setup/model.ts).
  */
 
+/**
+ * One app_settings row; `fallback` when there is none. A read that FAILED throws: every store here is changed by reading
+ * it whole and writing it whole back, so "could not read" taken for "empty" would erase everybody else's part of it.
+ */
 export async function readSetting<T>(supabase: Db, key: string, fallback: T): Promise<T> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', key).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', key).maybeSingle();
+  if (error) throw error;
   if (!data?.value) return fallback;
   try { return (typeof data.value === 'string' ? JSON.parse(data.value) : data.value) as T; } catch { return fallback; }
 }
@@ -114,11 +120,16 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
       .eq('kind', 'custom').in('status', ['scheduled', 'sent'])
       .gte('next_run_at', `${addDays(weekStart, -1)}T21:00:00Z`).lte('next_run_at', `${weekEnd}T21:00:00Z`).limit(50),
     supabase.from('athletes').select('id, name, role, extra_roles, is_super_user').or('role.in.(admin,coach),is_super_user.eq.true'),
-    loadWeekLog(supabase, weekStart).catch(() => [] as LogEntry[]),
-    readSetting<WatchResultsStore>(supabase, WATCH_RESULTS_KEY, {}).catch(() => ({} as WatchResultsStore)),
-    readSetting<PlannedPollStore>(supabase, PLANNED_POLLS_KEY, {}).catch(() => ({} as PlannedPollStore)),
+    loadWeekLog(supabase, weekStart),
+    readSetting<WatchResultsStore>(supabase, WATCH_RESULTS_KEY, {}),
+    readSetting<PlannedPollStore>(supabase, PLANNED_POLLS_KEY, {}),
     supabase.from('groups').select('id, name').eq('coach_id', COACH_ID).order('created_at', { ascending: true }),
   ]);
+
+  // What decides whether a step is done: not read is an error, never "missing". (A table this database does not have yet
+  // is truly empty.)
+  const unread = [plans, sessions, program, lastProgram, fired, planDaysRaw].find((r) => r.error && !isSchemaMissing(r.error));
+  if (unread?.error) throw unread.error;
 
   const cfg: ReminderConfig = { ...REMINDER_DEFAULT, ...reminderRaw, dayBefore: { ...REMINDER_DEFAULT.dayBefore, ...reminderRaw.dayBefore }, eveningBefore: { ...REMINDER_DEFAULT.eveningBefore, ...reminderRaw.eveningBefore } };
   const rows = (plans.data ?? []) as Array<{ status: string; created_at: string; parsed_workouts: Record<string, { workouts?: Array<{ dayOfWeek: number; name: string; expectedDistanceM?: number; optional?: boolean }> }> }>;
@@ -222,16 +233,19 @@ export { qualityOf };
 /**
  * Record one action of the week, by the person in the session. Best-effort: a failed write
  * never fails the action it describes (the plan is saved; the line about it is a bonus).
+ * False: it was not kept, for the one action that is nothing but its line (week-setup/skip).
  */
 export async function logWeek(supabase: Db, weekStart: string, who: { athleteId: string | null; name: string } | null,
-  step: Step, action: LogAction, detail?: string): Promise<void> {
+  step: Step, action: LogAction, detail?: string): Promise<boolean> {
   try {
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return;
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return false;
     const store = await readSetting<LogStore>(supabase, LOG_KEY, {});
     const e: LogEntry = { at: new Date().toISOString(), by: who?.athleteId ?? null, name: who?.name?.trim() || 'מדרגות', step, action, ...(detail ? { detail: detail.slice(0, 120) } : {}) };
     await writeSetting(supabase, LOG_KEY, withEntry(store, weekStart, e, israelToday()));
+    return true;
   } catch (err) {
     console.warn('[week-setup] log failed', step, action, err);
+    return false;
   }
 }
 

@@ -9,6 +9,7 @@ import { MISSED_OPTIONS, activeAdjust, copyWeek, type MissedOption } from '@/lib
 import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, writeWeek,
 } from '@/lib/academy/coach-tools-server';
+import { noClubWeekIds } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
@@ -72,14 +73,17 @@ export async function POST(request: Request) {
     const open = new Set(daysFrom(targetWeek, addDaysToDateStr(today, 1)));
     if (rewrites) {
       // No row of their own for that week: they follow the senior week, which is what the
-      // untouched days keep (as day-plan seeds it, BL7) — not nothing.
+      // untouched days keep (as day-plan seeds it, BL7) — not nothing. An academy-only trainee and a
+      // youth follow no club week (R2-06): next week is then built from the one they missed.
       const missedWorkouts = missed[athleteId]?.workouts ?? [];
       // "repeat" builds on the missed week, and keeps next week's only on days already past: with none
       // of those the club's week is not read, and its packs are not asked about.
       const usesNext = option === 'light' || (missedWorkouts.length > 0 && open.size < 7);
       const targetWorkouts = target[athleteId]?.planId
         ? target[athleteId].workouts
-        : usesNext ? await loadSeniorSeed(supabase, athleteId, targetWeek, T, { ...read, clearPacks: true }) : [];
+        : usesNext && !(await noClubWeekIds(supabase, [athleteId])).has(athleteId)
+          ? await loadSeniorSeed(supabase, athleteId, targetWeek, T, { ...read, clearPacks: true })
+          : [];
       const base = option === 'repeat' || !targetWorkouts.length ? missedWorkouts : targetWorkouts;
       if (!base.length) {
         return NextResponse.json({ error: 'nothing-to-build', detail: 'Neither week has workouts' }, { status: 409 });

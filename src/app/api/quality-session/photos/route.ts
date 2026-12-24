@@ -30,7 +30,12 @@ export async function GET(request: Request) {
   if ('denied' in g) return g.denied;
   const date = new URL(request.url).searchParams.get('date') || '';
   if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
-  const [row, ledger] = await Promise.all([cardFor(g.supabase, date), readFolderLedger(g.supabase)]);
+  const read = await Promise.all([cardFor(g.supabase, date), readFolderLedger(g.supabase)]).catch((err: unknown) => {
+    console.error('[quality-session/photos] GET failed:', err);
+    return null;
+  });
+  if (!read) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  const [row, ledger] = read;
   const p = toSessionPhotos(row?.payload);
   return NextResponse.json({
     card: row && p ? { id: row.id, link: p.link, media: row.media || [] } : null,

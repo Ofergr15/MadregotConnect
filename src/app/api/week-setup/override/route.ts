@@ -21,7 +21,9 @@ export async function PUT(request: Request) {
   if (!isCalendarDate(week) || !KEY.test(key)) return NextResponse.json({ error: 'week (a Sunday) and a notification key are required' }, { status: 400 });
   const supabase = createServerClient();
   const roles = caller.roles ?? [caller.role];
-  const owners = await loadOwners(supabase);
+  // Not read is not "the default owners": nobody's right to change is decided on a guess.
+  const owners = await loadOwners(supabase).catch(() => null);
+  if (!owners) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
   if (!canEdit('notifications', owners, { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
     return NextResponse.json({ error: 'Not yours to change' }, { status: 403 });
   }

@@ -88,7 +88,8 @@ const workoutOf = (stored: unknown, date: string, types: WorkoutType[] = SHARE_T
 export const SPECIAL_DAYS_KEY = 'quality_special_days';
 
 export async function loadSpecialDays(supabase: Db): Promise<string[]> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', SPECIAL_DAYS_KEY).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', SPECIAL_DAYS_KEY).maybeSingle();
+  if (error) throw error; // the save writes the whole list back
   try {
     const v = JSON.parse(data?.value || '[]');
     return Array.isArray(v) ? v.filter((d): d is string => typeof d === 'string') : [];
@@ -99,7 +100,8 @@ export async function loadSpecialDays(supabase: Db): Promise<string[]> {
 
 /** The weeks whose quality days the super user picked on the plan screen. */
 export async function loadPlanDays(supabase: Db): Promise<PlanDays> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', PLAN_DAYS_KEY).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', PLAN_DAYS_KEY).maybeSingle();
+  if (error) throw error; // the save writes every week back
   return parsePlanDays(data?.value);
 }
 

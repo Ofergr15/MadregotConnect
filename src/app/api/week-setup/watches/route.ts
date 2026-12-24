@@ -25,7 +25,9 @@ export async function GET(request: Request) {
   const only = (url.searchParams.get('only') || '').split(',').filter((x) => UUID.test(x));
   const supabase = createServerClient();
   const roles = caller.roles ?? [caller.role];
-  if (!canEdit('workouts', await loadOwners(supabase), { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
+  const owners = await loadOwners(supabase).catch(() => null);
+  if (!owners) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  if (!canEdit('workouts', owners, { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
     return NextResponse.json({ error: 'Not yours to send' }, { status: 403 });
   }
   const prepared = await watchBatches(supabase, week, only.length ? only : null);

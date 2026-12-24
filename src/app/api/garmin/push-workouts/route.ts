@@ -393,10 +393,14 @@ export async function POST(req: NextRequest) {
         // some runners updates only theirs, and the status reads the whole record — so the two
         // a resend failed again can't turn a week nineteen have into "draft".
         // Best-effort: keeping the record must never fail the send it describes.
+        let recordUnread = false;
         const keepAtTheEnd = async () => {
-          const store = await readSetting<WatchResultsStore>(supabase, WATCH_RESULTS_KEY, {}).catch(() => ({} as WatchResultsStore));
-          const nextStore = withResults(store, weekStartDate, [...results, ...hasIt, ...notSent] as PushOutcome[], { partial: resend === true, by: auth.user.name, now: new Date().toISOString(), today: israelToday() });
-          await writeSetting(supabase, WATCH_RESULTS_KEY, nextStore).catch((e) => console.warn('[push-workouts] results not kept', e));
+          const store = await readSetting<WatchResultsStore>(supabase, WATCH_RESULTS_KEY, {}).catch(() => undefined);
+          const nextStore = withResults(store ?? {}, weekStartDate, [...results, ...hasIt, ...notSent] as PushOutcome[], { partial: resend === true, by: auth.user.name, now: new Date().toISOString(), today: israelToday() });
+          // Not read: nothing is written, or every other week's record would be erased.
+          recordUnread = store === undefined;
+          if (recordUnread) console.warn('[push-workouts] results not kept: the record could not be read');
+          else await writeSetting(supabase, WATCH_RESULTS_KEY, nextStore).catch((e) => console.warn('[push-workouts] results not kept', e));
           return nextStore[weekStartDate];
         };
         // Kept while it ran; only when that was not possible, as one write here.
@@ -404,7 +408,8 @@ export async function POST(req: NextRequest) {
         const status = statusOf(record, resend === true ? true : wholeWeek === true);
         // The record also counts earlier sends: only a send that reached somebody itself changes the status,
         // or one that goes on with a send that was cut: that one wrote no status, and who it reached has this very week.
-        const reached = hasIt.length > 0 || results.some((x) => x.status === 'success');
+        // Sent again to some while the record of the rest could not be read: whether everybody has it is not known.
+        const reached = !(recordUnread && resend === true) && (hasIt.length > 0 || results.some((x) => x.status === 'success'));
         // A send never hides a week from its runners. Nobody got it: the status stays as it is
         // ('draft' would take a published week off every phone). And a week somebody took back
         // while the send ran stays taken back.

@@ -14,11 +14,12 @@ export const dynamic = 'force-dynamic';
 const UUID = /^[0-9a-f-]{36}$/i;
 
 /** The polls' owner who may also publish (a poll goes out to members as the club). */
-async function gate(request: Request) {
+async function gate(request: Request): Promise<{ denied: Response } | { caller: VerifiedCaller }> {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return { denied } as const;
   const roles = caller.roles ?? [caller.role];
-  const owners = await loadOwners(createServerClient());
+  const owners = await loadOwners(createServerClient()).catch(() => null);
+  if (!owners) return { denied: NextResponse.json({ error: 'Failed to load' }, { status: 500 }) } as const;
   if (!canEdit('polls', owners, { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff }) || !(caller.isSuperUser || caller.canApprove)) {
     return { denied: NextResponse.json({ error: 'Not yours to publish' }, { status: 403 }) } as const;
   }
@@ -41,7 +42,9 @@ export async function POST(request: Request) {
   if (bad) return NextResponse.json({ error: `bad ${bad}` }, { status: 400 });
   if (!body?.now && Date.parse(sendAt!) < Date.now() - 60_000) return NextResponse.json({ error: 'sendAt is in the past' }, { status: 400 });
   const supabase = createServerClient();
-  const store = await loadPlannedPolls(supabase);
+  // Before anything goes out: a list that was not read must not be written back without the other polls.
+  const store = await loadPlannedPolls(supabase).catch(() => null);
+  if (!store) return NextResponse.json({ error: 'Failed to save the poll' }, { status: 500 });
   const existing = typeof x.id === 'string' && UUID.test(x.id) ? (store[week] || []).find((p) => p.id === x.id) : undefined;
   if (existing?.publishedAt) return NextResponse.json({ error: 'already sent' }, { status: 409 });
   const who = await whoOf(supabase, g.caller.athleteId);
@@ -86,7 +89,8 @@ export async function DELETE(request: Request) {
   const id = typeof body?.id === 'string' && UUID.test(body.id) ? body.id : null;
   if (!week || !id) return NextResponse.json({ error: 'week and id are required' }, { status: 400 });
   const supabase = createServerClient();
-  const store = await loadPlannedPolls(supabase);
+  const store = await loadPlannedPolls(supabase).catch(() => null);
+  if (!store) return NextResponse.json({ error: 'Failed to save the poll' }, { status: 500 });
   if ((store[week] || []).find((p) => p.id === id)?.publishedAt) return NextResponse.json({ error: 'already sent' }, { status: 409 });
   await savePlannedPolls(supabase, removePoll(store, week, id, israelToday()));
   return NextResponse.json({ ok: true });

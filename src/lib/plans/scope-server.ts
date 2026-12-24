@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { isAcademyOnly } from '@/lib/plans/scope';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { youthAthleteIds } from '@/lib/youth/world';
 
 /**
@@ -100,4 +101,26 @@ export async function academyOnlyReader(athleteId: string | null | undefined): P
   } catch {
     return false;
   }
+}
+
+/**
+ * Who of these has no club week, by the same rule as `academyOnlyReader`, for a caller that is about to
+ * WRITE somebody's week (R2-06). That one answers "club member" when a read fails, which is right for a
+ * screen; here it would save the club's whole week as theirs. So this one THROWS when a read fails or a
+ * runner is not found, and does not use the kept youth list, which can be an old one while reads fail.
+ */
+export async function noClubWeekIds(db: ReturnType<typeof createServerClient>, athleteIds: string[]): Promise<ReadonlySet<string>> {
+  const ids = [...new Set(athleteIds)];
+  if (!ids.length) return new Set();
+  const [who, youth] = await Promise.all([
+    db.from('athletes').select('id, is_academy, group_id').in('id', ids),
+    db.from('athletes').select('id, is_youth').in('id', ids),
+  ]);
+  if (who.error) throw who.error;
+  // Before migration 414 there are no youth.
+  if (youth.error && !isMissingColumn(youth.error, 'is_youth')) throw youth.error;
+  const rows = new Map(((who.data || []) as Array<{ id: string; is_academy: boolean | null; group_id: string | null }>).map((a) => [a.id, a]));
+  const young = new Set(((youth.data || []) as Array<{ id: string; is_youth: boolean | null }>).filter((a) => a.is_youth === true).map((a) => a.id));
+  for (const id of ids) if (!rows.has(id)) throw new Error(`noClubWeekIds: no athlete row for ${id}`);
+  return new Set(ids.filter((id) => young.has(id) || isAcademyOnly(rows.get(id))));
 }

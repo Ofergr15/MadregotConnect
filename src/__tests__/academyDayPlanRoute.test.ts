@@ -197,6 +197,8 @@ describe('POST /api/academy/day-plan', () => {
       alon: { planId: 'plan-a', workouts: [{ dayOfWeek: 2, name: 'his', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 8000, targetType: 'no_target' }] }] },
     };
     tokens.push({ id: 'shahar', garmin_auth: { token: 'x' }, is_academy: true });
+    // No watch here, and also in a pack: a first workout starts from the club's week.
+    for (const id of ['yoav', 'noa']) tokens.push({ id, garmin_auth: null, is_academy: true, group_id: 'pack-1' });
     tables.decisions = { data: [], error: null };
     tables.tests = [];
     state.senior = [];

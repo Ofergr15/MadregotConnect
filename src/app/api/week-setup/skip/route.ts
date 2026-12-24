@@ -23,9 +23,14 @@ export async function POST(request: Request) {
   if (!week || !step || !SKIPPABLE.includes(step)) return NextResponse.json({ error: 'week and a skippable step are required' }, { status: 400 });
   const supabase = createServerClient();
   const roles = caller.roles ?? [caller.role];
-  if (!canEdit(ownerSectionOf(step), await loadOwners(supabase), { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
+  const owners = await loadOwners(supabase).catch(() => null);
+  if (!owners) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  if (!canEdit(ownerSectionOf(step), owners, { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
     return NextResponse.json({ error: 'Not yours to change' }, { status: 403 });
   }
-  await logWeek(supabase, week, await whoOf(supabase, caller.athleteId), step, body?.undo ? 'unskipped' : 'skipped');
+  // The line in the log IS the skip: not kept is not saved.
+  if (await logWeek(supabase, week, await whoOf(supabase, caller.athleteId), step, body?.undo ? 'unskipped' : 'skipped') === false) {
+    return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+  }
   return NextResponse.json({ ok: true });
 }
