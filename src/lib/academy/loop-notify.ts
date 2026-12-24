@@ -295,7 +295,7 @@ export function notifyTestConfirmed(supabase: Db, p: { athleteId: string; slot?:
     const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
     await Promise.all(to.map((id) => notifyAthlete({
       athleteId: id, kind: LOOP_KINDS.testConfirmed, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
       copy: (l) => testConfirmedCopy(l, { trainee, slot: p.slot ?? null }),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test confirmed');
@@ -307,7 +307,7 @@ export function notifyTestOtherTime(supabase: Db, p: { athleteId: string; note?:
     const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
     await Promise.all(to.map((id) => notifyAthlete({
       athleteId: id, kind: LOOP_KINDS.testOtherTime, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
       copy: (l) => testOtherTimeCopy(l, { trainee, note: p.note ?? null }),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test other time');
@@ -318,7 +318,7 @@ export function notifyTestSubmitted(supabase: Db, p: { athleteId: string }): Pro
     const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
     await Promise.all(to.map((id) => notifyAthlete({
       athleteId: id, kind: LOOP_KINDS.testSubmitted, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
       copy: (l) => testSubmittedCopy(l, { trainee }),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test submitted');

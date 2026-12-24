@@ -139,6 +139,12 @@ describe('deriveAttention', () => {
     expect(reasons).not.toContain('inactive');
   });
 
+  it("the week's plan could not be read: nobody is said to have no plan or to be behind", () => {
+    const reasons = deriveAttention(attn({ plannedCount: null, completionRate: null }));
+    expect(reasons).not.toContain('no_plan');
+    expect(reasons).not.toContain('low_adherence');
+  });
+
   it('does not report low_adherence when there was no plan to adhere to', () => {
     const reasons = deriveAttention(attn({ plannedCount: 0, completionRate: null }));
     expect(reasons).toContain('no_plan');

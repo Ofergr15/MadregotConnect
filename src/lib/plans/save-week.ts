@@ -63,6 +63,8 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
     weekStart: String(input.weekStart), athleteId: input.athleteId ? String(input.athleteId) : null,
     parsed: insertRow.parsed_workouts, status: input.status, planId, by: input.by, kind: input.kind,
   });
-  await saveWorkoutsToLibrary(supabase, { planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts });
+  await saveWorkoutsToLibrary(supabase, {
+    planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts, by: input.by, personal: !!input.athleteId,
+  });
   return { data: data as Record<string, unknown>, error: null, existed: !!existing };
 }

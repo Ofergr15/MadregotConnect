@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { BAND_PACE_NOTE, bandThresholdSec, decideRecipients, hasWorkoutOn, mergeDay, withBandNote } from '@/lib/academy/day-send';
 import { effortFromPace, effortFromZone, toLibrarySteps, type BookStep } from '@/lib/academy/book-steps';
@@ -78,8 +79,16 @@ const state = {
   senior: [] as ParsedWorkout[],
   /** The database's answer to the week read, when it is an error: then the real reader runs on it. */
   weekError: null as { code: string } | null,
+  /** The club's stored week, and each pack's reference threshold. */
+  club: null as unknown,
+  refs: { 1: 203, 2: 209, 3: 223 } as Record<number, number>,
+  refsError: false,
+  /** The packs' goals don't say who is pack 1: no references by goal. */
+  packsUnclear: false,
   /** The same, for the senior week. */
   seniorError: null as { code: string } | null,
+  /** What the route asked of the senior week's reader. */
+  seniorAsked: [] as unknown[],
 };
 const erring = (error: { code: string }) => {
   const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error }).then(ok) };
@@ -96,12 +105,18 @@ vi.mock('@/lib/academy/book-server', async (orig) => ({
   loadTraineeWeeks: async (_s: unknown, ids: string[], week: string, opts?: { orThrow?: boolean }) => state.weekError
     ? (await orig<typeof import('@/lib/academy/book-server')>()).loadTraineeWeeks(erring(state.weekError) as never, ids, week, opts)
     : Object.fromEntries(ids.map(id => [id, state.weeks[id] ?? { planId: null, workouts: [] }])),
-  loadClubWeek: async () => null,
-  loadLaneReferences: async () => ({ 1: 203, 2: 209, 3: 223 }),
+  loadClubWeek: async () => state.club,
+  loadPackReferences: async () => {
+    if (state.refsError) throw { code: '57014' };
+    return state.packsUnclear ? null : state.refs;
+  },
   allAcademyTraineeIds: async () => state.trainees.map(t => t.id),
-  loadSeniorSeed: async (_s: unknown, id: string, week: string, sec: number | null, opts?: { orThrow?: boolean }) => state.seniorError
-    ? (await orig<typeof import('@/lib/academy/book-server')>()).loadSeniorSeed(erring(state.seniorError) as never, id, week, sec, opts)
-    : state.senior,
+  loadSeniorSeed: async (_s: unknown, id: string, week: string, sec: number | null, opts?: { orThrow?: boolean; clearPacks?: boolean }) => {
+    state.seniorAsked.push(opts);
+    if (state.seniorError) return (await orig<typeof import('@/lib/academy/book-server')>()).loadSeniorSeed(erring(state.seniorError) as never, id, week, sec, opts);
+    if (state.packsUnclear && opts?.clearPacks) throw new PaceGroupsUnclearError();
+    return state.senior;
+  },
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
@@ -147,7 +162,7 @@ function query(table: string) {
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => query(t) }) }));
 
-const { POST } = await import('@/app/api/academy/day-plan/route');
+const { GET, POST } = await import('@/app/api/academy/day-plan/route');
 
 const model: BookStep[] = [
   { kind: 'run', role: 'warmup', length: { measure: 'distance', value: 2000 }, effort: effortFromZone('easy') },
@@ -184,6 +199,11 @@ describe('POST /api/academy/day-plan', () => {
     state.senior = [];
     state.weekError = null;
     state.seniorError = null;
+    state.seniorAsked = [];
+    state.club = null;
+    state.refs = { 1: 203, 2: 209, 3: 223 };
+    state.refsError = false;
+    state.packsUnclear = false;
     planSaved.mockClear();
   });
 
@@ -279,6 +299,19 @@ describe('POST /api/academy/day-plan', () => {
     expect(planSaved).not.toHaveBeenCalled();
   });
 
+  it('packs unclear: a send that would fill the week from the club’s is refused whole; one that would not is sent', async () => {
+    state.packsUnclear = true;
+    state.weeks.shahar = { planId: 'p1', workouts: [] };
+    const workout = { name: 'x', steps: toLibrarySteps(model) };
+    const res = await post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout });
+    expect([res.status, (await res.json()).code]).toEqual([400, 'pace-groups-unclear']);
+    expect(state.seniorAsked).toEqual([{ orThrow: true, clearPacks: true }]);
+    expect(writes).toEqual([]);
+    expect(pushes).toEqual([]);
+    expect(planSaved).not.toHaveBeenCalled();
+    expect((await post({ date: '2026-10-13', recipients: ['shahar'], workout })).status).toBe(200);
+  });
+
   it('no plans table yet is still an empty week', async () => {
     state.weekError = { code: '42P01' };
     const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
@@ -304,6 +337,90 @@ describe('POST /api/academy/day-plan', () => {
     const write = writes.find(w => w.id === 'plan-a')!;
     expect(write.row.parsed_workouts.workouts).toHaveLength(1);
     expect(write.row.parsed_workouts.workouts[0].name).toBe('x');
+  });
+
+  // ── `expected`: what the app believes is on the first recipient's day ──
+  describe('expected', () => {
+    const send = (expected: unknown, recipients = ['alon']) => post({
+      date: '2026-10-13', recipients, workout: { name: 'x', steps: toLibrarySteps(model) }, expected,
+    });
+    const nothingHappened = () => {
+      expect(writes).toEqual([]);
+      expect(pushes).toEqual([]);
+      expect(planSaved).not.toHaveBeenCalled();
+    };
+    const day = (name: string | undefined, dayOfWeek = 2, steps = state.weeks.alon.workouts[0].steps) => ({ dayOfWeek, name, steps } as ParsedWorkout);
+
+    it('GET says that the check exists, and its names pass it', async () => {
+      const got = await (await GET(new Request('http://x/api/academy/day-plan?athleteId=alon&date=2026-10-13'))).json();
+      expect(got.checksExpected).toBe(true);
+      expect((await send(got.existing.map((w: ParsedWorkout) => w.name))).status).toBe(200);
+    });
+
+    it('a day believed free that holds a workout: 409 with its name, nothing written for anybody', async () => {
+      const res = await send([], ['alon', 'shahar']);
+      expect(res.status).toBe(409);
+      expect(await res.json()).toEqual({ error: 'The day holds something else', code: 'day-changed', athleteId: 'alon', existing: ['his'] });
+      nothingHappened();
+    });
+
+    it('another workout than the one believed: 409', async () => {
+      const res = await send(['hers']);
+      expect(res.status).toBe(409);
+      expect((await res.json()).existing).toEqual(['his']);
+      nothingHappened();
+    });
+
+    it('a workout that is gone: 409 with an empty list', async () => {
+      state.weeks.alon.workouts = [];
+      const res = await send(['his']);
+      expect(res.status).toBe(409);
+      expect((await res.json()).existing).toEqual([]);
+      nothingHappened();
+    });
+
+    it('the day is as believed: it is replaced as today', async () => {
+      const res = await send(['his']);
+      expect(res.status).toBe(200);
+      expect((await res.json()).results[0]).toMatchObject({ athleteId: 'alon', status: 'saved' });
+    });
+
+    it('a free day believed free is sent, whatever the other days hold', async () => {
+      const res = await send([], ['shahar']);
+      expect(res.status).toBe(200);
+      expect(pushes.map((p) => p.athleteId)).toEqual(['shahar']);
+    });
+
+    it('a two-part day needs both, in any order', async () => {
+      state.weeks.alon.workouts = [day('am'), day('pm')];
+      expect((await send(['am'])).status).toBe(409);
+      expect((await send(['am', 'am'])).status).toBe(409);
+      nothingHappened();
+      expect((await send(['pm', ' am '])).status).toBe(200);
+    });
+
+    it('a workout with no name is an empty name, and a rest day counts: both as GET lists them', async () => {
+      state.weeks.alon.workouts = [day(undefined)];
+      const res = await send([]);
+      expect(res.status).toBe(409);
+      expect((await res.json()).existing).toEqual(['']);
+      state.weeks.alon.workouts = [day('rest', 2, [])];
+      expect((await send([])).status).toBe(409);
+      nothingHappened();
+      expect((await send(['rest'])).status).toBe(200);
+    });
+
+    it('it is about the first recipient only: another one who is busy is skipped as today', async () => {
+      const res = await send([], ['shahar', 'alon']);
+      expect(res.status).toBe(200);
+      expect((await res.json()).results.find((r: any) => r.athleteId === 'alon')).toMatchObject({ status: 'skipped', reason: 'has-workout' });
+      expect(writes.some((w) => w.id === 'plan-a')).toBe(false);
+    });
+
+    it.each([[null], ['his'], [[1]], [{}]])('%j is not a list of names: 400, never a send without the check', async (bad) => {
+      expect((await send(bad)).status).toBe(400);
+      nothingHappened();
+    });
   });
 
   // Any other reason reads in the app as "not saved and not sent" (AcademyWatchFlowRules.swift).
@@ -359,5 +476,144 @@ describe('POST /api/academy/day-plan', () => {
       workouts: mergeDay(state.weeks.shahar.workouts, resolveLibraryWorkout({ name: '5 × 1 ק״מ', notes: null, steps }, { thresholdPaceSec: 270, dayOfWeek: 2 })!),
     });
     expect(JSON.stringify(w.row.parsed_workouts)).toBe(JSON.stringify(expected));
+  });
+
+  // ── A workout in a pack's paces: the library's, or the club's (`workout.paceLane`) ──
+  describe('paceLane', () => {
+    const DATE = '2026-10-13';
+    const g = (min: number, max = min) => ({ min, max });
+    const club: ParsedWorkout['steps'] = [
+      { order: 1, type: 'warmup', durationType: 'distance', durationValue: 3000, targetType: 'no_target' },
+      { order: 2, type: 'interval', durationType: 'distance', durationValue: 1000, targetType: 'no_target', repeatCount: 5, repeatSteps: [
+        { order: 1, type: 'interval', durationType: 'distance', durationValue: 1000, targetType: 'pace', targetPaceMinPerKm: 200, targetPaceMaxPerKm: 204, group2Pace: g(206, 210), group3Pace: g(220, 226), notes: '3:20 (3:26) ((3:40)) חזק' },
+        { order: 2, type: 'rest', durationType: 'time', durationValue: 120, targetType: 'no_target', notes: 'הליכה' },
+      ] },
+    ];
+    const send = (paceLane: unknown, over: Record<string, unknown> = {}, recipients = ['shahar']) => post({ date: DATE, recipients, workout: { name: 'אימון שלישי', notes: null, steps: club, paceLane, ...over } });
+    const tuesday = () => (writes.find(w => w.table === 'weekly_plans' && w.op === 'update' && w.id === 'plan-s')!.row.parsed_workouts.workouts as ParsedWorkout[]).find(w => w.dayOfWeek === 2)!;
+
+    it.each([1, 2, 3])('pack %i: what the club week of the same workout gives the same trainee', async (lane) => {
+      state.club = { workouts: [{ dayOfWeek: 2, name: 'שלישי', description: 'בערב', steps: club }] };
+      const seen = await (await GET(new Request(`http://x/api/academy/day-plan?athleteId=shahar&date=${DATE}&lane=${lane}`))).json();
+      expect(seen.takesClubPaces).toBe(true);
+      const today = seen.senior.today;
+      await post({ date: DATE, recipients: ['shahar'], workout: { name: today.name, notes: today.notes, steps: today.steps } });
+      const before = tuesday();
+      writes.length = 0;
+      expect((await (await send(lane, { name: today.name, notes: 'בערב' })).json()).results[0]).toMatchObject({ status: 'sent' });
+      expect(tuesday()).toEqual(before);
+      // The pack's pace, moved from its reference to the trainee's 4:30: never the pack's own number.
+      const [fast, slow] = [[200, 204], [206, 210], [220, 226]][lane - 1];
+      const rep = tuesday().steps[1].repeatSteps![0];
+      expect(Math.abs(rep.targetPaceMinPerKm! - (fast * 270) / state.refs[lane])).toBeLessThanOrEqual(1);
+      expect(Math.abs(rep.targetPaceMaxPerKm! - (slow * 270) / state.refs[lane])).toBeLessThanOrEqual(1);
+      expect(JSON.stringify(tuesday())).not.toMatch(/\d:\d{2}/);
+    });
+
+    it('a range with one end is one pace, and a step without a pace stays without one', async () => {
+      for (const end of ['targetPaceMinPerKm', 'targetPaceMaxPerKm']) {
+        writes.length = 0;
+        await send(1, { steps: [
+          { order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'pace', [end]: 203 },
+          { order: 2, type: 'cooldown', durationType: 'distance', durationValue: 2000, targetType: 'no_target' },
+        ] });
+        const [paced, open] = tuesday().steps;
+        expect(Math.abs((paced.targetPaceMinPerKm! + paced.targetPaceMaxPerKm!) / 2 - 270), end).toBeLessThanOrEqual(1);
+        expect(paced.targetPaceMinPerKm!).toBeLessThan(paced.targetPaceMaxPerKm!);
+        expect(open.targetPaceMinPerKm).toBeUndefined();
+        expect(open.targetPaceMaxPerKm).toBeUndefined();
+      }
+    });
+
+    it('before the send: the workout as it would go, with nothing written; the same note is in the answer of the send', async () => {
+      const notes = 'נפגשים ב-19:30 · לרוץ ב-3:20 (3:26) ((3:40))';
+      const ask = (dryRun: boolean, id = 'shahar') => post({ date: DATE, recipients: [id], dryRun, workout: { name: 'אימון', notes, steps: club, paceLane: 1 } });
+      const dry = await (await ask(true)).json();
+      expect(dry).toMatchObject({ dryRun: true, workout: { name: 'אימון', notes: 'נפגשים ב-19:30 · לרוץ' } });
+      expect(dry.workout.steps[1].repeatSteps[0].intensity).toBeTruthy();
+      expect(dry.workout.review).toEqual([]);
+      const text = await post({ date: DATE, recipients: ['shahar'], dryRun: 'true', workout: { name: 'x', steps: club, paceLane: 1 } });
+      expect([text.status, (await text.json()).reason]).toEqual([400, 'bad-dry-run']);
+      const doubt = await (await post({ date: DATE, recipients: ['shahar'], dryRun: true, workout: { name: 'x', notes: 'דבוקה 2 4:44', steps: club, paceLane: 1 } })).json();
+      expect(doubt.workout).toMatchObject({ notes: 'דבוקה 2 4:44', review: ['time-in-note'] });
+      expect(writes).toEqual([]);
+      expect(pushes).toEqual([]);
+      expect((await (await ask(false)).json()).workout).toEqual({ name: 'אימון', notes: 'נפגשים ב-19:30 · לרוץ' });
+      expect(tuesday().description).toBe('נפגשים ב-19:30 · לרוץ');
+      access.mockImplementation(async () => ({ denied: new Response('no', { status: 403 }), caller: { athleteId: 'coach' }, pair: null }));
+      expect((await ask(true)).status).toBe(403);
+    });
+
+    it('a name that holds the pack’s pace is said by the structure', async () => {
+      await send(1, { name: '5 × 1 ק״מ ב-3:20' });
+      expect(tuesday().name).not.toMatch(/\d:\d{2}/);
+      expect(tuesday().name).toContain('5');
+    });
+
+    it('a wrong pack, wrong steps or packs that are not clear: 400 with the reason, and nothing is written', async () => {
+      for (const lane of [0, 4, '1', 1.5, true]) {
+        const res = await send(lane);
+        expect([res.status, (await res.json()).reason], String(lane)).toEqual([400, 'bad-pace-lane']);
+      }
+      const steps = await send(1, { steps: [{ type: 'active' }] });
+      expect([steps.status, (await steps.json()).reason]).toEqual([400, 'bad-steps']);
+      state.packsUnclear = true;
+      const none = await send(2);
+      expect(none.status).toBe(400);
+      expect(await none.json()).toEqual({ error: 'pace groups unclear', reason: 'pace-groups-unclear', code: 'pace-groups-unclear' });
+      expect(writes).toEqual([]);
+      expect(pushes).toEqual([]);
+    });
+
+    it('the club session of the GET: packs unclear or unread, the workout is there without a pace', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      state.club = { workouts: [{ dayOfWeek: 2, name: 'שלישי', steps: club }] };
+      const day = async () => (await GET(new Request(`http://x/api/academy/day-plan?athleteId=shahar&date=${DATE}&lane=1`))).json();
+      const clear = await day();
+      expect(clear).not.toHaveProperty('packsUnclear');
+      expect(clear.senior.today.steps[1].repeatSteps[0].intensity).toBeTruthy();
+      for (const unread of [false, true]) {
+        state.packsUnclear = !unread;
+        state.refsError = unread;
+        const seen = await day();
+        expect(seen.packsUnclear, String(unread)).toBe(true);
+        const rep = seen.senior.today.steps[1].repeatSteps[0];
+        expect(rep).toMatchObject({ durationValue: 1000, targetType: 'no_target', notes: 'חזק' });
+        expect(JSON.stringify(seen.senior)).not.toMatch(/intensity|targetPace|targetZone|\d:\d{2}/);
+      }
+    });
+
+    it('references that cannot be read stop the send', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      state.refsError = true;
+      expect((await send(1)).status).toBe(500);
+      expect(writes).toEqual([]);
+      expect(pushes).toEqual([]);
+    });
+
+    it('another coach’s trainee is refused as before', async () => {
+      access.mockImplementation(async (id: string) => (id === 'yoav'
+        ? { denied: new Response('no', { status: 403 }), caller: { athleteId: 'coach' }, pair: null }
+        : { denied: null, caller: { athleteId: 'coach', isSuperUser: false }, pair: null }));
+      expect((await send(1, {}, ['yoav'])).status).toBe(403);
+      expect(writes).toEqual([]);
+      const { results } = await (await send(1, {}, ['shahar', 'yoav'])).json();
+      expect(results.find((r: { athleteId: string }) => r.athleteId === 'yoav')).toMatchObject({ status: 'skipped', reason: 'not-yours' });
+      expect(writes.some(w => w.row?.athlete_id === 'yoav')).toBe(false);
+    });
+
+    it('a day somebody else in the list already has is not replaced', async () => {
+      const { results } = await (await send(1, {}, ['shahar', 'alon'])).json();
+      expect(results.find((r: { athleteId: string }) => r.athleteId === 'alon')).toMatchObject({ status: 'skipped', reason: 'has-workout' });
+      expect(writes.some(w => w.id === 'plan-a')).toBe(false);
+    });
+
+    it('without it, paces in numbers are refused with the answer the apps know', async () => {
+      for (const lane of [undefined, null]) {
+        const res = await send(lane);
+        expect(res.status).toBe(400);
+        expect(await res.json()).toEqual({ error: 'Steps must be relative to threshold, not absolute paces' });
+      }
+    });
   });
 });

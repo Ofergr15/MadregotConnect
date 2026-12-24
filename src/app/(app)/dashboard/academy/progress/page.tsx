@@ -85,7 +85,7 @@ function Progress() {
         <BodyScreen athleteId={athleteId} coachName={coach} />
       ) : (
         <>
-          <ProgressScreen athleteId={athleteId} gender={gender} testsHref={hrefFor('tests')} bodyHref={hrefFor('body')} journey={home?.journey ?? null} />
+          <ProgressScreen athleteId={athleteId} gender={gender} testsHref={hrefFor('tests')} bodyHref={hrefFor('body')} journey={home?.journey ?? null} historyMissing={!!home?.missing?.includes('history')} />
           {/* The club runner's own progress under the academy's: "השבוע שלי", the records,
               the improvement, the last runs (Ofer, 2026-10-19: "don't reinvent the wheel").
               An academy-only trainee has no club profile flow, so this is where they get it. */}

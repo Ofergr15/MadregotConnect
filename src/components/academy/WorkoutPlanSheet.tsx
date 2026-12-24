@@ -102,6 +102,11 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
   if (sheet.status.kind === 'missed') tail.push(t('notDone'));
   if (sheet.status.kind === 'upcoming') tail.push(t('notDoneYet'));
 
+  // A range the coach wrote reads as its two ends, kept in order inside the Hebrew line (isolate marks).
+  const plannedKm = sheet.distance.written
+    ? `\u2066${fmtKm(sheet.distance.plannedMinM)}–${fmtKm(sheet.distance.plannedMaxM)}\u2069`
+    : fmtKm((sheet.distance.plannedMinM + sheet.distance.plannedMaxM) / 2);
+
   const offPlan = sheet.steps.filter((s) => s.verdict.kind !== 'on');
   const steps = allSteps ? sheet.steps : offPlan;
 
@@ -120,7 +125,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
             style={{ background: PACE_TINT[sheet.badge.kind === 'accuracy' ? 'on' : 'slow'] }}
           >
             <b className="block text-xl font-black leading-none" style={{ color: PACE_INK[sheet.badge.kind === 'accuracy' ? 'on' : 'slow'] }}>
-              <bdi dir="ltr">{sheet.badge.value}%</bdi>
+              <bdi dir="ltr">{(sheet.status.kind === 'partial' ? sheet.status.rangePct : null) ?? sheet.badge.value}%</bdi>
             </b>
             <span className="text-3xs font-extrabold" style={{ color: PACE_INK[sheet.badge.kind === 'accuracy' ? 'on' : 'slow'] }}>
               {sheet.badge.kind === 'accuracy' ? t('accuracy') : t('ofPlan')}
@@ -134,7 +139,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
         <Compare
           label={t('distance')}
           actual={done ? fmtKm(sheet.distance.actualM) : '—'}
-          planned={t('plannedDistance', { km: fmtKm((sheet.distance.plannedMinM + sheet.distance.plannedMaxM) / 2) })}
+          planned={t('plannedDistance', { km: plannedKm })}
           pill={sheet.distance.verdict
             ? <DeltaPill look={amountLook(sheet.distance.verdict.kind)} text={distancePillText(tp, sheet.distance.verdict)} />
             : null}

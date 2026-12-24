@@ -87,7 +87,7 @@ describe('saveWeekPlanRow', () => {
     const r = await saveWeekPlanRow(db, base);
     expect(revalidate).toHaveBeenCalledTimes(1);
     expect(record).toHaveBeenCalledWith(db, expect.objectContaining({ weekStart: '2026-12-13', athleteId: null, planId: 'plan-1', by: 'coach@example.test', kind: 'pwa' }));
-    expect(library).toHaveBeenCalledWith(db, { planId: 'plan-1', parsed: { normalized: [{ n: 1 }] } });
+    expect(library).toHaveBeenCalledWith(db, { planId: 'plan-1', parsed: { normalized: [{ n: 1 }] }, by: 'coach@example.test', personal: false });
     expect(r.data).toMatchObject({ id: 'plan-1' });
   });
 

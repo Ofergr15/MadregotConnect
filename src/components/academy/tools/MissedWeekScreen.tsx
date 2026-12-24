@@ -18,8 +18,10 @@ import { WeekSquares, weekRange } from './shared';
 // pain → the lighter week; otherwise talk to them first. "לדבר איתו קודם" changes nothing
 // and opens the conversation.
 
-export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: {
+export function MissedWeekScreen({ missed, noteUnread = false, thisWeek, onClose, onDone, onTalk }: {
   missed: MissedPayload;
+  /** What they wrote was not read: "wrote nothing" would be a guess. */
+  noteUnread?: boolean;
   thisWeek: string;
   onClose: () => void;
   onDone: () => void;
@@ -90,7 +92,7 @@ export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: 
         <p className={cn(CARD, 'px-4 py-3 text-[15.5px] leading-snug text-ink-700')}>
           {missed.note && noteDay
             ? t.rich('missed.wrote', { ...RICH, name: first, day: t(`dayOn.${noteDay}`), text: missed.note.text })
-            : t.rich('missed.noNote', { ...RICH, name: first })}
+            : noteUnread ? t('missed.noteUnread') : t.rich('missed.noNote', { ...RICH, name: first })}
         </p>
 
         <SectionLabel>{t('missed.question')}</SectionLabel>

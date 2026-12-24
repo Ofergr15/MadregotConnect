@@ -83,7 +83,7 @@ describe('buildCoachBoard', () => {
       reports: [[athlete('a', 'A', [row('2026-10-11', true), row('2026-10-14', false), row('2026-10-04', true)])]],
       feedback: [],
     });
-    expect(trainees[0].weekKm).toEqual({ done: 9, planned: 18 });
+    expect(trainees[0].weekKm).toEqual({ done: 9, planned: 18, plannedMin: 18, plannedMax: 18 });
   });
 
   it('lists recent runs and feedback, newest first', () => {

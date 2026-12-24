@@ -78,6 +78,7 @@ const ROWS: GateRow[] = [
   ['PUT', 'academy/week-moments', 'staff', 404],
   ['GET', 'academy/week-moments/board', 'manager', 200],
   ['POST', 'academy/week-moments/send', 'staff', 404],
+  ['DELETE', 'academy/week-moments/send', 'staff', 404],
   ['GET', 'academy/weekly-report/preview', 'staff', 200],
   ['GET', 'academy/workouts', 'staff', 200],
   ['POST', 'academy/workouts', 'staff', 400],

@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { notifyAcademyExistingForm } from '@/lib/email';
 import { holdsAcademyCoachRole } from './coaches';
 import { readRosterForMatching, clubMembers } from './link-server';
@@ -20,6 +20,12 @@ import {
 
 type Db = ReturnType<typeof createServerClient>;
 
+/** The rows; none while the table is not there. A read that failed is thrown: "nobody" would open a second card, or lose a coach. */
+function rowsOf<T>(res: { data: unknown; error?: unknown }): T[] {
+  if (res.error && !isSchemaMissing(res.error)) throw res.error;
+  return (res.data || []) as T[];
+}
+
 /**
  * The import's server half (lib/academy/sheet-import.ts is the pure half): who the file's
  * rows already are in the app, the cards it opens, the invitations, and where each person is.
@@ -30,15 +36,15 @@ export interface ImportCoach { id: string; name: string }
 export interface ImportBand { id: string; name: string; n: number | null }
 
 export async function loadCoachesAndBands(supabase: Db): Promise<{ coaches: ImportCoach[]; bands: ImportBand[] }> {
-  const [{ data: people }, { data: bandRows }] = await Promise.all([
+  const [peopleRes, bandsRes] = await Promise.all([
     supabase.from('athletes').select('id, name, role, extra_roles').eq('coach_id', COACH_ID),
     supabase.from('academy_bands').select('id, name'),
   ]);
-  const coaches = ((people || []) as Array<{ id: string; name: string; role: string | null; extra_roles: string[] | null }>)
+  const coaches = rowsOf<{ id: string; name: string; role: string | null; extra_roles: string[] | null }>(peopleRes)
     .filter((p) => holdsAcademyCoachRole(p as never))
     .map((p) => ({ id: p.id, name: p.name }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const bands = ((bandRows || []) as Array<{ id: string; name: string }>).map((b) => {
+  const bands = rowsOf<{ id: string; name: string }>(bandsRes).map((b) => {
     const m = /(\d{1,2})/.exec(b.name);
     return { id: b.id, name: b.name, n: m ? Number(m[1]) : null };
   });
@@ -66,8 +72,8 @@ export interface PreviewNeed {
 export async function previewImport(supabase: Db, rows: ImportRow[]): Promise<{ needs: PreviewNeed[]; ready: string[] }> {
   const roster = await readRosterForMatching(supabase as never);
   const members = clubMembers(roster);
-  const { data: cards } = await supabase.from('academy_candidates').select('id, email, archived_at');
-  const cardEmails = new Set(((cards || []) as Array<{ email: string | null; archived_at: string | null }>)
+  const cards = await supabase.from('academy_candidates').select('id, email, archived_at');
+  const cardEmails = new Set(rowsOf<{ email: string | null; archived_at: string | null }>(cards)
     .filter((c) => !c.archived_at).map((c) => normalizeEmail(c.email)).filter(Boolean) as string[]);
   const byEmail = new Map(roster.map((r) => [normalizeEmail(r.email), r] as const).filter(([e]) => e));
 
@@ -168,10 +174,9 @@ export async function loadImportBoard(supabase: Db, now = Date.now()): Promise<B
   const sel = await supabase.from('academy_candidates')
     .select('id, name, email, phone, source, athlete_id, invited_at, accepted_at, archived_at, intake')
     .in('source', ['import', 'existing']);
-  if (sel.error) return [];
-  const cards = ((sel.data || []) as Array<Record<string, any>>).filter((c) => !c.archived_at && isImportedIntake(c.intake));
+  const cards = rowsOf<Record<string, any>>(sel).filter((c) => !c.archived_at && isImportedIntake(c.intake));
   const athleteIds = cards.map((c) => c.athlete_id).filter(Boolean) as string[];
-  const [{ data: ath }, { data: events }, { coaches }] = await Promise.all([
+  const [athRes, eventsRes, { coaches }] = await Promise.all([
     athleteIds.length
       ? supabase.from('athletes').select('id, first_seen_at, is_academy').in('id', athleteIds)
       : Promise.resolve({ data: [] as unknown[] }),
@@ -181,8 +186,8 @@ export async function loadImportBoard(supabase: Db, now = Date.now()): Promise<B
     loadCoachesAndBands(supabase),
   ]);
   const mails = await loadMailStates(supabase, cards.map((c) => c.id));
-  const athleteBy = new Map(((ath || []) as Array<{ id: string; first_seen_at: string | null }>).map((a) => [a.id, a]));
-  const formDone = new Set(((events || []) as Array<{ candidate_id: string }>).map((e) => e.candidate_id));
+  const athleteBy = new Map(rowsOf<{ id: string; first_seen_at: string | null }>(athRes).map((a) => [a.id, a]));
+  const formDone = new Set(rowsOf<{ candidate_id: string }>(eventsRes).map((e) => e.candidate_id));
   const coachName = new Map(coaches.map((c) => [c.id, c.name]));
   const rows: BoardRow[] = cards.map((c) => {
     const imp = (c.intake?._import ?? {}) as Record<string, any>;

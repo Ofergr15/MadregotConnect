@@ -32,10 +32,12 @@ export function resolveWatchProvider(
 export async function appleCandidates(
   supabase: DeliverWeekInput['supabase'],
   athletes: WatchTargetAthlete[],
+  opts: { orThrow?: boolean } = {},
 ): Promise<Set<string>> {
   return loadAppleAthleteIds(
     supabase,
     athletes.filter((a) => !garminProvider.isConnected(a)).map((a) => a.id),
+    opts,
   );
 }
 

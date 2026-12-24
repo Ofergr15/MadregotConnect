@@ -5,6 +5,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
+import { ownRequestStatus } from '@/lib/onboarding/own-request-status';
 import { NO_MEMBERSHIP_ERROR, accountInactiveResponse, isAccountGone, namedRowState, trustedSessionAthlete, verdictUnavailableResponse, wantsSessionGate } from '@/lib/auth/account-inactive';
 
 export const dynamic = 'force-dynamic';
@@ -176,6 +177,11 @@ async function handleGET(request: Request) {
     }
 
     const membership = membershipFor({ status: auth.user.athleteStatus, approved: row?.approved }, auth.user.isStaff || auth.user.isSuperUser);
+    // Only for somebody who waits, and only to themselves: never while an admin views as them.
+    // Not for an academy account: the academy answers those, and an old "no" of the club is not it.
+    const requestStatus = membership === 'pending' && !auth.user.viewingAsBy && row && !row.is_academy
+      ? await ownRequestStatus(supabase, { athleteId, emails: [auth.user.email, auth.user.athleteEmail] })
+      : null;
 
     // The stamps are bookkeeping nobody waits on, so they run after the response
     // is sent (Vercel keeps the function alive for them via waitUntil).
@@ -236,6 +242,8 @@ async function handleGET(request: Request) {
     return NextResponse.json({ role: auth.user.role || 'runner', roles, membership,
       // The raw flag, for clients that route on it (the native app): false = waiting.
       approved: row?.approved !== false, isAcademy: !!row?.is_academy,
+      // 'declined': their request was refused. `membership` stays 'pending', so nothing opens or closes by it.
+      ...(requestStatus ? { requestStatus } : {}),
       // Native onboarding: who to greet, their pack, and where the checklist stands.
       ...(wantsSetup ? { athleteId, firstName: (setupRow?.name || '').trim().split(/\s+/)[0] || null, groupId: row?.group_id ?? null, setup } : {}),
       // In the academy and in no club group: the academy home only, never the club's week.

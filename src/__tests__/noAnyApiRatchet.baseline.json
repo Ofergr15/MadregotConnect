@@ -9,7 +9,7 @@
   "src/app/api/academy/library/import/route.ts": 4,
   "src/app/api/academy/library/route.ts": 6,
   "src/app/api/academy/me/route.ts": 3,
-  "src/app/api/academy/members/route.ts": 5,
+  "src/app/api/academy/members/route.ts": 4,
   "src/app/api/academy/registrations/route.ts": 4,
   "src/app/api/academy/stats/route.ts": 3,
   "src/app/api/academy/summary/route.ts": 2,

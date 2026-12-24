@@ -1,5 +1,6 @@
 import { isRunRow } from '@/lib/activities/sport';
 import { withoutTwins } from './twins';
+import { plannedEndsMetres } from './planned-ends';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
@@ -18,6 +19,7 @@ import {
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from './settings-server';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
@@ -222,7 +224,9 @@ export async function computeAcademyWeekAdherence(opts: {
         : res)),
   ]);
 
-  let athletes: any[] = athRes.error ? [] : (athRes.data || []).filter((a: any) => a.is_academy);
+  // A failed roster is not an empty academy.
+  if (athRes.error) throw athRes.error;
+  let athletes: any[] = (athRes.data || []).filter((a: any) => a.is_academy);
   // The academy's roster is its TRAINEES (launch N12): an applicant still waiting
   // (approved=false) or a row that left the club is not one, and counted them in the
   // weekly report, adherence, the queue, plans ("לבנות"), readiness and copy-week.
@@ -263,8 +267,9 @@ export async function computeAcademyWeekAdherence(opts: {
       .in('athlete_id', athleteIds)
       .order('created_at', { ascending: false }),
     // 3) Actual activities for the week. `laps` only when accuracy was asked for —
-    // it is by far the widest column here and nothing else needs it.
-    supabase
+    // it is by far the widest column here and nothing else needs it. Paged: one answer
+    // stops at 1,000 rows without a word, and whoever fell off reads as "did not run".
+    fetchAllRows<any>((from, to) => supabase
       .from('athlete_activities')
       .select(
         'id, athlete_id, start_time, distance, duration, moving_duration, average_pace, activity_type, source'
@@ -272,7 +277,9 @@ export async function computeAcademyWeekAdherence(opts: {
       )
       .in('athlete_id', athleteIds)
       .gte('start_time', `${weekStart}T00:00:00Z`)
-      .lte('start_time', `${weekEnd}T23:59:59Z`),
+      .lte('start_time', `${weekEnd}T23:59:59Z`)
+      .order('id')
+      .range(from, to)),
     // The pack each trainee was in when this week started, not today's (migration 145).
     readPackHistory(supabase, athleteIds),
   ]);
@@ -280,6 +287,9 @@ export async function computeAcademyWeekAdherence(opts: {
     packOn(packHistory.filter((r) => r.athlete_id === athlete.id), athlete.group_id ?? null, weekStart),
     groupNames,
   );
+  // Unread personal weeks would grade everyone against the club's week, and unread runs would say
+  // that nobody ran: both throw (the runs in fetchAllRows). Only a database without `athlete_id` really has no personal weeks.
+  if (indiv.error && !isMissingTable(indiv.error) && !isMissingColumn(indiv.error, 'athlete_id')) throw indiv.error;
   const individualPlans: any[] = indiv.error ? [] : indiv.data || [];
   // Any other failure of the shared-plan read is the week's answer unknown, not "no plan".
   if (sharedRes.error && !isMissingTable(sharedRes.error)) throw sharedRes.error;
@@ -311,13 +321,18 @@ export async function computeAcademyWeekAdherence(opts: {
   const attributionByAthlete = new Map<string, Map<string, string[]>>();
   const planIds = Array.from(new Set(planIdByAthlete.values()));
   if (planIds.length) {
-    const matchRes = await supabase
+    type MatchRow = { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string };
+    const matches = await fetchAllRows<MatchRow>((from, to) => supabase
       .from('activity_plan_matches')
       .select('athlete_id, weekly_plan_id, workout_key, activity_id')
       .in('athlete_id', athleteIds)
-      .in('weekly_plan_id', planIds);
-    if (matchRes.error && !isMissingMatchesTable(matchRes.error)) throw matchRes.error;
-    for (const row of (matchRes.data || []) as any[]) {
+      .in('weekly_plan_id', planIds)
+      .order('id')
+      .range(from, to)).catch((err): MatchRow[] => {
+      if (isMissingMatchesTable(err)) return [];
+      throw err;
+    });
+    for (const row of matches) {
       // Ignore a match against a plan this athlete isn't actually graded on.
       if (planIdByAthlete.get(row.athlete_id) !== row.weekly_plan_id) continue;
       const forAthlete = attributionByAthlete.get(row.athlete_id) || new Map<string, string[]>();
@@ -331,7 +346,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const actualByAthlete = new Map<string, ActualActivity[]>();
   const lapsByActivity = new Map<string, Lap[]>();
   // A run recorded twice (Garmin + its Strava copy) is one run (twins.ts).
-  for (const r of withoutTwins(((acts.data || []) as any[]).filter(isRunRow))) {
+  for (const r of withoutTwins(acts.filter(isRunRow))) {
     if (opts.withExecution) lapsByActivity.set(r.id, normalizeStoredLaps(r.laps));
     const arr = actualByAthlete.get(r.athlete_id) || [];
     arr.push({
@@ -479,6 +494,9 @@ export interface AthleteWeekHistory {
   completedCount: number;
   /** Mid-point of the planned distance range over the week's workouts, metres. */
   plannedM: number;
+  /** Its low and high ends (planned-ends.ts), metres. */
+  plannedMinM?: number;
+  plannedMaxM?: number;
   /** Every activity in the plan week (Sun–Sat), metres. */
   ranM: number;
 }
@@ -543,6 +561,10 @@ export async function computeAthleteWeekHistory(opts: {
   const groupNumberOn = (weekStart: string) =>
     groupNumberFor(packOn(packHistory, (athRes.data as any)?.group_id ?? null, weekStart), groupNames);
 
+  // As the single-week report: an unread plan or run is not "no plan" and not "did not run".
+  for (const { error } of [sharedRes, indivRes]) if (error && !isMissingTable(error) && !isMissingColumn(error, 'athlete_id')) throw error;
+  if (actsRes.error) throw actsRes.error;
+
   // Newest-first per week, individual over shared — the same precedence as the
   // single-week report (a re-pushed plan INSERTs a new row).
   const planOf = new Map<string, any>();
@@ -575,7 +597,7 @@ export async function computeAthleteWeekHistory(opts: {
   }
 
   const actsByWeek = new Map<string, ActualActivity[]>();
-  for (const r of withoutTwins(((actsRes.error ? [] : actsRes.data || []) as any[]).filter(isRunRow))) {
+  for (const r of withoutTwins(((actsRes.data || []) as any[]).filter(isRunRow))) {
     if (!r.start_time) continue;
     const date = activityLocalDateStr(r.start_time);
     const week = sundayOf(date);
@@ -596,12 +618,15 @@ export async function computeAthleteWeekHistory(opts: {
     const plan = planOf.get(weekStart);
     const { planned } = plannedForWeek(extractWorkouts(plan?.parsed_workouts, groupNumberOn(weekStart)), weekStart);
     const acts = actsByWeek.get(weekStart) || [];
+    const ends = plannedEndsMetres(planned);
     const week = assessWeek(planned, acts, tolerances, plan?.id ? attribution.get(plan.id) : undefined);
     return {
       weekStart,
       plannedCount: week.plannedCount,
       completedCount: week.completedCount,
       plannedM: plannedMidpointMetres(planned),
+      plannedMinM: ends.min,
+      plannedMaxM: ends.max,
       ranM: Math.round(acts.reduce((sum, a) => sum + a.distance, 0)),
     };
   });

@@ -6,6 +6,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { serializeWatchWorkout, type WatchWorkoutV1 } from '../serialize';
 import { hasWatchSchema, WATCH_TABLES } from '../schema';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import type { Db, DeliverWeekInput, DeliverWeekResult, WatchProviderAdapter, WatchTargetAthlete } from '../types';
 import { hasSteps, planDayKey } from '@/lib/plans/workout-parsing';
 import { noteSwallowed } from '@/lib/errors/swallowed';
@@ -137,19 +138,22 @@ export async function enqueueAppleWeek(
 }
 
 /** Athletes (from `ids`) with a live, scheduler-authorized Apple device. Empty before 138. */
-export async function loadAppleAthleteIds(supabase: Db, ids: string[]): Promise<Set<string>> {
+export async function loadAppleAthleteIds(supabase: Db, ids: string[], opts: { orThrow?: boolean } = {}): Promise<Set<string>> {
   if (ids.length === 0) return new Set();
   try {
-    if (!(await hasWatchSchema(supabase))) return new Set();
+    // `orThrow` (a caller that counts): the probe answers "no" to a failed read too, so the read itself decides.
+    if (!opts.orThrow && !(await hasWatchSchema(supabase))) return new Set();
     const { data, error } = await supabase
       .from(WATCH_TABLES.devices)
       .select('athlete_id')
       .in('athlete_id', ids)
       .is('revoked_at', null)
       .eq('scheduler_authorized', true);
+    if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
     if (error || !Array.isArray(data)) return new Set();
     return new Set((data as Array<{ athlete_id: string }>).map((r) => r.athlete_id));
-  } catch {
+  } catch (err) {
+    if (opts.orThrow) throw err;
     return new Set();
   }
 }

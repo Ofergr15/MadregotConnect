@@ -149,20 +149,21 @@ describe('GET /api/packs/:id/week-aggregate — numbers', () => {
     expect(res.status).toBe(200);
     const body = await res.json();
     // Planned km: whole week, optional out, mid-point of each range: (11 + 8 + 10) x 4 members.
+    // Its ends: only Monday was written as a range, (10 + 8 + 10) and (12 + 8 + 10) x 4.
     // Done km: runs only (the ride is out), the other pack out: 11 + 8 + 10 + 5.
     // Sessions: due before today = Mon + Wed (the optional one never counts) x 4 = 8; done a1 2, a2 1.
     expect(body).toEqual({
       packId: P, week: '2026-12-13', members: 4, hidden: false,
       sessionsPlanned: 8, sessionsDone: 3, sessionsDonePct: 38,
-      kmPlanned: 116, kmDone: 34, kmDonePct: 29,
+      kmPlanned: 116, kmPlannedMin: 112, kmPlannedMax: 120, kmDone: 34, kmDonePct: 29,
       ranThisWeek: 2, ranToday: 1,
       trend: [
-        { weekStart: '2026-11-08', kmDone: 0, kmPlanned: 0, donePct: null },
-        { weekStart: '2026-11-15', kmDone: 0, kmPlanned: 0, donePct: null },
-        { weekStart: '2026-11-22', kmDone: 0, kmPlanned: 0, donePct: null },
-        { weekStart: '2026-11-29', kmDone: 0, kmPlanned: 0, donePct: null },
-        { weekStart: '2026-12-06', kmDone: 9, kmPlanned: 0, donePct: null },
-        { weekStart: '2026-12-13', kmDone: 34, kmPlanned: 116, donePct: 29 },
+        { weekStart: '2026-11-08', kmDone: 0, kmPlanned: 0, kmPlannedMin: 0, kmPlannedMax: 0, donePct: null },
+        { weekStart: '2026-11-15', kmDone: 0, kmPlanned: 0, kmPlannedMin: 0, kmPlannedMax: 0, donePct: null },
+        { weekStart: '2026-11-22', kmDone: 0, kmPlanned: 0, kmPlannedMin: 0, kmPlannedMax: 0, donePct: null },
+        { weekStart: '2026-11-29', kmDone: 0, kmPlanned: 0, kmPlannedMin: 0, kmPlannedMax: 0, donePct: null },
+        { weekStart: '2026-12-06', kmDone: 9, kmPlanned: 0, kmPlannedMin: 0, kmPlannedMax: 0, donePct: null },
+        { weekStart: '2026-12-13', kmDone: 34, kmPlanned: 116, kmPlannedMin: 112, kmPlannedMax: 120, donePct: 29 },
       ],
     });
     // No names, no athlete ids anywhere in the payload.
@@ -196,7 +197,7 @@ describe(`fewer than ${PACK_MIN_MEMBERS} members`, () => {
       const body = await (await get()).json();
       expect(body).toEqual({
         packId: P, week: '2026-12-13', members: 3, hidden: true,
-        sessionsPlanned: null, sessionsDone: null, kmPlanned: null, kmDone: null,
+        sessionsPlanned: null, sessionsDone: null, kmPlanned: null, kmPlannedMin: null, kmPlannedMax: null, kmDone: null,
         kmDonePct: null, sessionsDonePct: null, ranThisWeek: null, ranToday: null, trend: null,
       });
     }
@@ -221,7 +222,7 @@ describe('tallyAthleteWeek (the club summary byPack step)', () => {
 
   it('sessions due before today only; km planned over the whole week', () => {
     const t = tallyAthleteWeek({ workouts, week: '2026-12-13', today: '2026-12-17', joined: null, acts: [act('1', '2026-12-14', 11)] });
-    expect(t).toEqual({ plannedCount: 2, completedCount: 1, plannedM: 29000, doneM: 11000, ran: true });
+    expect(t).toEqual({ plannedCount: 2, completedCount: 1, plannedM: 29000, plannedMinM: 28000, plannedMaxM: 30000, doneM: 11000, ran: true });
   });
 
   it('sessions before joining are not theirs, in either count', () => {

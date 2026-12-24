@@ -22,6 +22,7 @@ import {
 } from '@/lib/utils';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { withoutTwins } from '@/lib/academy/twins';
@@ -56,6 +57,9 @@ export interface StripDay {
   /** Km run that day (all runs), null when none. */
   km: number | null;
   plannedKm: number;
+  /** Both ends, only on a session the coach wrote as a range. */
+  plannedKmMin?: number;
+  plannedKmMax?: number;
   name: string | null;
 }
 
@@ -80,6 +84,11 @@ export interface RosterRunner {
   planKm: number;
   toDateTarget: number;
   weekTarget: number;
+  /** The low and high ends of the two targets: apart only when a session was written as a range. */
+  toDateTargetMin?: number;
+  toDateTargetMax?: number;
+  weekTargetMin?: number;
+  weekTargetMax?: number;
   /** Activity week (Monday) km — equals fetchWeeklyVolume for that week. */
   kmWeek: number;
   strip: StripDay[];
@@ -414,6 +423,7 @@ export async function computeRoster(
         s: stripCell({ date, today, planned: w, ran: dayActs.length > 0, joined }),
         km,
         plannedKm: w ? Math.round(midKm(w.planned) * 10) / 10 : 0,
+        ...(w?.planned.distanceWritten ? { plannedKmMin: r1(w.planned.distanceMin), plannedKmMax: r1(w.planned.distanceMax) } : {}),
         name: w?.name ?? null,
       };
     });
@@ -454,6 +464,8 @@ export async function computeRoster(
 
     const todayW = prescribed.find((w) => w.date === today) ?? null;
     if (todayW && !todaySession && squad === 1) todaySession = todayW.name;
+    const weekEnds = plannedEndsMetres(prescribed.map((w) => w.planned));
+    const toDateEnds = plannedEndsMetres(prescribed.filter((w) => w.date <= today).map((w) => w.planned));
     const planActs = acts.filter((x) => x.date >= planWeek && x.date <= today);
     const row: RosterRunner = {
       id: a.id,
@@ -472,6 +484,10 @@ export async function computeRoster(
       populations: populationsOf({ squad, academy: !!a.is_academy, isNew, availability, listIds }),
       planKm: r1(planActs.filter((x) => x.distance > 0 && x.duration > 0).reduce((t, x) => t + x.distance, 0)),
       toDateTarget: Math.round(prescribed.filter((w) => w.date <= today).reduce((t, w) => t + midKm(w.planned), 0) * 10) / 10,
+      toDateTargetMin: r1(toDateEnds.min),
+      toDateTargetMax: r1(toDateEnds.max),
+      weekTargetMin: r1(weekEnds.min),
+      weekTargetMax: r1(weekEnds.max),
       weekTarget: Math.round(prescribed.reduce((t, w) => t + midKm(w.planned), 0) * 10) / 10,
       kmWeek: r1(volume.byAthlete.get(a.id)?.[0]?.meters ?? 0),
       strip,

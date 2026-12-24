@@ -281,7 +281,9 @@ export type PackPaces = [GroupPace, GroupPace, GroupPace];
 export function packPaces(s: WorkoutStep): PackPaces | null {
   if (!s.targetPaceMinPerKm) return null;
   const g1 = { min: s.targetPaceMinPerKm, max: s.targetPaceMaxPerKm ?? s.targetPaceMinPerKm };
-  return [g1, s.group2Pace ?? g1, s.group3Pace ?? g1];
+  // An empty pack (no numbers in it) opens on ❶'s pace: the editor must never write 0:00 back.
+  const or1 = (p?: GroupPace | null) => (p?.min ? p : g1);
+  return [g1, or1(s.group2Pace), or1(s.group3Pace)];
 }
 
 export const allPacksSame = (p: PackPaces): boolean =>

@@ -184,6 +184,21 @@ async function headCoachIds(supabase: SupabaseServer): Promise<string[]> {
   return data?.id ? [String(data.id)] : [];
 }
 
+/**
+ * Where a feedback_alert opens: the list, with `?feedback=<id>` so it opens on that runner's answer. The id alone:
+ * who may read it, and their pain, is decided when it is read. No run, or a read that failed: the list, as before.
+ */
+async function feedbackListUrl(supabase: SupabaseServer, athleteId: string, garminActivityId: number | null): Promise<string> {
+  const list = '/dashboard/workout-feedback';
+  if (garminActivityId == null) return list;
+  try {
+    const { data } = await supabase.from('workout_feedback').select('id')
+      .eq('athlete_id', athleteId).eq('garmin_activity_id', garminActivityId).maybeSingle();
+    const id = (data as { id?: string } | null)?.id;
+    return id ? `${list}?feedback=${encodeURIComponent(id)}` : list;
+  } catch { return list; }
+}
+
 export async function GET(request: Request) {
   try {
     const { searchParams } = new URL(request.url);
@@ -549,11 +564,12 @@ export async function POST(request: Request) {
       // address, on no email allowlist) was never told at all. notifyStaff
       // resolves by flag and role too, and writes the inbox row.
       const heads = await headCoachIds(supabase);
+      const listUrl = await feedbackListUrl(supabase, athleteId, garminActivityId);
       const tellStaff = (why: FeedbackAlertReason, narrow?: (ids: string[]) => Promise<string[]>) => notifyStaff({
         kind: 'feedback_alert',
         // The workout-feedback triage list, not /dashboard/review (the bug-report form) —
-        // launch N22.
-        url: '/dashboard/workout-feedback',
+        // launch N22. It names the feedback by its id only; the text says nothing more.
+        url: listUrl,
         tag: `feedback-alert-${athleteId}`,
         category: 'management',
         actorAthleteId: athleteId,
@@ -587,7 +603,7 @@ export async function POST(request: Request) {
         await Promise.all(to.ids.map(coachId => notifyAthlete({
           athleteId: coachId,
           kind: 'feedback_alert',
-          url: to.academy ? academyThreadUrl({ recipientIsStaff: true, traineeId: athleteId }) : '/dashboard/workout-feedback',
+          url: to.academy ? academyThreadUrl({ recipientIsStaff: true, traineeId: athleteId }) : listUrl,
           tag: `feedback-alert-${athleteId}`,
           category: 'coach',
           actorAthleteId: athleteId,

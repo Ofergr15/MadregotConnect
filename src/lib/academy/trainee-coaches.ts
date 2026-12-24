@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
-import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { joinHebrewList } from './members';
 
 export { joinHebrewList };
@@ -65,34 +65,42 @@ const CHUNK = 200;
  * that has never heard of the table produces, so the old single-coach behaviour is
  * what every pre-135 path sees.
  */
-async function readLinks(
+async function readLinks(supabase: Db, filter: { athleteIds?: string[]; coachId?: string }, opts: { orThrow?: boolean } = {}): Promise<LinkRow[] | null> {
+  const read = await readLinksState(supabase, filter);
+  if (opts.orThrow && read.state === 'failed') throw read.error;
+  return read.state === 'ok' ? read.rows : null;
+}
+
+/** The same read, telling "there is no table" (before 135) from "the read failed": a writer must not mix them up. */
+type LinksRead = { state: 'ok'; rows: LinkRow[] } | { state: 'missing' } | { state: 'failed'; error: unknown };
+async function readLinksState(
   supabase: Db,
   filter: { athleteIds?: string[]; coachId?: string },
-): Promise<LinkRow[] | null> {
+): Promise<LinksRead> {
   try {
-    const run = async (ids?: string[]): Promise<LinkRow[] | null> => {
+    const run = async (ids?: string[]): Promise<LinksRead> => {
       let q = supabase.from(TRAINEE_COACHES_TABLE).select('athlete_id, coach_id, since, created_at');
       if (ids) q = q.in('athlete_id', ids);
       if (filter.coachId) q = q.eq('coach_id', filter.coachId);
       const { data, error } = await q;
       if (error) {
-        if (!isMissingTable(error)) console.error('academy_trainee_coaches read failed:', error);
-        return null;
+        if (isMissingTable(error)) return { state: 'missing' };
+        console.error('academy_trainee_coaches read failed:', error);
+        return { state: 'failed', error };
       }
-      return Array.isArray(data) ? (data as LinkRow[]) : [];
+      return { state: 'ok', rows: Array.isArray(data) ? (data as LinkRow[]) : [] };
     };
     if (!filter.athleteIds) return await run();
-    if (!filter.athleteIds.length) return [];
-    const out: LinkRow[] = [];
+    const rows: LinkRow[] = [];
     for (let i = 0; i < filter.athleteIds.length; i += CHUNK) {
       const page = await run(filter.athleteIds.slice(i, i + CHUNK));
-      if (page === null) return null;
-      out.push(...page);
+      if (page.state !== 'ok') return page;
+      rows.push(...page.rows);
     }
-    return out;
+    return { state: 'ok', rows };
   } catch (err) {
     console.error('academy_trainee_coaches read threw:', err);
-    return null;
+    return { state: 'failed', error: err };
   }
 }
 
@@ -168,8 +176,11 @@ export async function coachIdsOf(supabase: Db, athleteId: string, legacyCoachId?
   return coachesOf(map, athleteId);
 }
 
-/** Every trainee this coach holds, alone or shared. */
-export async function traineeIdsOfCoach(supabase: Db, coachId: string): Promise<string[]> {
+/**
+ * Every trainee this coach holds, alone or shared. `orThrow` is for a caller that acts on "nobody"
+ * or on "everybody": to it, a read that failed is not an empty list. No table or column yet still is.
+ */
+export async function traineeIdsOfCoach(supabase: Db, coachId: string, opts: { orThrow?: boolean } = {}): Promise<string[]> {
   if (!coachId) return [];
   const ids = new Set<string>();
   try {
@@ -178,9 +189,10 @@ export async function traineeIdsOfCoach(supabase: Db, coachId: string): Promise<
       .select('id')
       .eq('coach_id', COACH_ID)
       .eq('academy_coach_id', coachId);
+    if (error && opts.orThrow && !isMissingColumn(error)) throw error;
     if (!error && Array.isArray(data)) for (const r of data as Array<{ id: string }>) if (r.id) ids.add(r.id);
-  } catch { /* pre-077: nobody */ }
-  const links = await readLinks(supabase, { coachId });
+  } catch (err) { if (opts.orThrow) throw err; /* pre-077: nobody */ }
+  const links = await readLinks(supabase, { coachId }, opts);
   for (const l of links ?? []) if (l.coach_id === coachId && l.athlete_id) ids.add(l.athlete_id);
   ids.delete(coachId);
   return [...ids];
@@ -209,6 +221,17 @@ export function diffCoachSets(before: string[], after: string[]): { added: strin
   };
 }
 
+/** The coaches as stored right now; null when they cannot be read. */
+async function storedCoaches(supabase: Db, athleteId: string): Promise<{ lead: string | null; ids: string[] } | null> {
+  const [{ data, error }, links] = await Promise.all([
+    supabase.from('athletes').select('id, academy_coach_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle(),
+    readLinks(supabase, { athleteIds: [athleteId] }),
+  ]);
+  if (error || !data || !links) return null;
+  const row = data as LegacyCoachRow;
+  return { lead: row.academy_coach_id ?? null, ids: coachesOf(mergeCoachLinks([row], links), athleteId) };
+}
+
 /**
  * Replace a trainee's coaches with `coachIds` (first = the new legacy coach).
  *
@@ -217,7 +240,8 @@ export function diffCoachSets(before: string[], after: string[]): { added: strin
  *      scope on, so it goes first; a failure here fails the whole call.
  *   2. The link table: the set's rows upserted, the removed ones deleted. Skipped
  *      before 135 — where a set of more than one is refused up front, so nothing
- *      half-lands.
+ *      half-lands. A failure puts the old set back and fails the call, and the stored
+ *      set is read back, so two managers at once never leave both their coaches (R3-07).
  *   3. `academy_coach_history`, FOLLOWING THE FIRST COACH ONLY. Migration 077 keeps
  *      at most one open row per trainee (a unique partial index), so a second open
  *      row for a co-coach can't exist; the trail records who leads. Logged, not fatal.
@@ -239,7 +263,10 @@ export async function setTraineeCoaches(
     .eq('coach_id', COACH_ID)
     .maybeSingle();
   if (rowErr || !row) return { ok: false, reason: 'failed' };
-  const links = await readLinks(supabase, { athleteIds: [athleteId] });
+  const read = await readLinksState(supabase, { athleteIds: [athleteId] });
+  // Only a table that is not there means "write the old column alone". A read that failed writes nothing.
+  if (read.state === 'failed') return { ok: false, reason: 'failed' };
+  const links = read.state === 'ok' ? read.rows : null;
   const tablePresent = links !== null;
   const before = coachesOf(mergeCoachLinks([row as LegacyCoachRow], links), athleteId);
 
@@ -262,24 +289,48 @@ export async function setTraineeCoaches(
   }
 
   if (tablePresent) {
-    // Logged, not fatal: the legacy column already holds the first coach.
+    const links = () => supabase.from(TRAINEE_COACHES_TABLE);
+    const takeOff = async (ids: string[]): Promise<boolean> => {
+      if (!ids.length) return true;
+      const { error } = await links().delete().eq('athlete_id', athleteId).in('coach_id', ids);
+      if (error) console.error('academy_trainee_coaches delete failed:', error);
+      return !error;
+    };
+    let written = false;
     try {
-      const today = israelToday();
-      if (removed.length) {
-        const del = await supabase.from(TRAINEE_COACHES_TABLE).delete().eq('athlete_id', athleteId).in('coach_id', removed);
-        if (del.error) console.error('academy_trainee_coaches delete failed:', del.error);
-      }
-      if (after.length) {
-        const up = await supabase
-          .from(TRAINEE_COACHES_TABLE)
-          .upsert(after.map((coach_id) => ({ athlete_id: athleteId, coach_id, since: today })), {
-            onConflict: 'athlete_id,coach_id',
-            ignoreDuplicates: true,
-          });
-        if (up.error) console.error('academy_trainee_coaches upsert failed:', up.error);
-      }
+      const up = after.length
+        ? await links().upsert(after.map((coach_id) => ({ athlete_id: athleteId, coach_id, since: israelToday() })), {
+          onConflict: 'athlete_id,coach_id',
+          ignoreDuplicates: true,
+        })
+        : null;
+      if (up?.error) console.error('academy_trainee_coaches upsert failed:', up.error);
+      written = !up?.error && await takeOff(removed);
     } catch (err) {
       console.error('academy_trainee_coaches write threw:', err);
+    }
+    if (!written) {
+      // Half saved is not saved (R3-07): put back what was there, best effort, and say it failed.
+      try {
+        await supabase.from('athletes').update({ academy_coach_id: before[0] ?? null }).eq('id', athleteId).eq('coach_id', COACH_ID);
+        await takeOff(added);
+      } catch (err) {
+        console.error('academy coaches: putting the old set back failed:', err);
+      }
+      return { ok: false, reason: 'failed' };
+    }
+
+    // Two managers at once: each would leave their own coach on the trainee. Read back what is
+    // stored. The one whose first coach is stored clears the other's; the other steps back.
+    const same = (saved: string[]) => saved.length === after.length && after.every((c) => saved.includes(c));
+    let saved = await storedCoaches(supabase, athleteId);
+    if (saved && !same(saved.ids)) {
+      if (saved.lead !== lead) await takeOff(added.filter((c) => c !== saved!.lead));
+      else if (after.every((c) => saved!.ids.includes(c))) {
+        await takeOff(saved.ids.filter((c) => !after.includes(c)));
+        saved = await storedCoaches(supabase, athleteId);
+      }
+      if (saved && !same(saved.ids)) return { ok: false, reason: 'failed' };
     }
   }
 

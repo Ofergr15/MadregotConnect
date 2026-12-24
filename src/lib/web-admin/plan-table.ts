@@ -164,14 +164,27 @@ export function formatDuration(d: { durationType?: string; durationValue?: numbe
 type Band = { min: number; max: number };
 export interface PacePacks { g1: Band | null; g2: Band | null; g3: Band | null }
 
+const ONE_PACE = String.raw`\d+:\d{2}(?:\s*[-–—]\s*\d+:\d{2})?`;
+const IN_TWO = new RegExp(String.raw`\(\(\s*(${ONE_PACE})\s*\)\)`);
+const IN_ONE = new RegExp(String.raw`(?<!\()\(\s*(${ONE_PACE})\s*\)(?!\))`);
+
 /**
  * A pace cell in the club notation. "3:30 (3:40) ((3:50))" → three packs; "4:40-5:15" → one
  * band for all packs; "" or prose ("קל") → no pace (g1 null).
  */
 export function parsePaceCell(cell: string): PacePacks {
   const s = clean(cell);
-  if (!s) return { g1: null, g2: null, g3: null };
-  return { g1: lanePaceFromNotes(s, 1), g2: lanePaceFromNotes(s, 2), g3: lanePaceFromNotes(s, 3) };
+  // "4:75" is no pace, for any pack: the whole cell is flagged, and its text goes to the note.
+  if (!s || /\d:[6-9]\d/.test(s)) return { g1: null, g2: null, g3: null };
+  // Only one of the other packs written ("3:30 ((3:50))"): lanePaceFromNotes needs all three and
+  // would hand that pack ❶'s pace.
+  const [two, three] = [IN_ONE.exec(s)?.[1], IN_TWO.exec(s)?.[1]];
+  const alone = !!two !== !!three;
+  return {
+    g1: lanePaceFromNotes(s, 1),
+    g2: lanePaceFromNotes(alone && two ? two : s, 2),
+    g3: lanePaceFromNotes(alone && three ? three : s, 3),
+  };
 }
 
 export function formatPaceCell(step: WorkoutStep): string {

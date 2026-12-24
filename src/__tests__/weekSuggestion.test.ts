@@ -213,7 +213,7 @@ describe('PUT + approve', () => {
     const ws = week.parsed_workouts.workouts as ParsedWorkout[];
     expect(ws.map((w) => w.name)).toEqual(['8 × 400', 'ארוכה 22']);
     expect(ws.every((w) => typeof w.workoutKey === 'string')).toBe(true);
-    expect(libraryWrites).toEqual([expect.objectContaining({ planId: week.id })]);
+    expect(libraryWrites).toEqual([expect.objectContaining({ planId: week.id, personal: false })]);
     expect(db.tables.week_suggestions[0]).toMatchObject({ status: 'approved', plan_id: week.id });
 
     // Approved: GET says nothing to suggest; a second approve / edit is 409.

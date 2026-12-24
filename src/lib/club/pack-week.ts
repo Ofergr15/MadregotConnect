@@ -24,6 +24,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { COACH_ID } from '@/lib/constants';
 import { assessWeek, plannedMidpointMetres, type ActualActivity } from '@/lib/academy/adherence';
+import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { isRunType } from '@/lib/academy/load';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
 import { withoutTwins } from '@/lib/academy/twins';
@@ -51,6 +52,9 @@ export interface AthleteWeekTally {
   completedCount: number;
   /** Planned metres over the whole plan week (prescribed, after joining). */
   plannedM: number;
+  /** Its low and high ends (planned-ends.ts). */
+  plannedMinM: number;
+  plannedMaxM: number;
   /** Run metres in the plan week. */
   doneM: number;
   /** At least one run (distance > 0) in the plan week. */
@@ -75,16 +79,19 @@ export function tallyAthleteWeek(o: {
   const due = theirs.filter((p) => p.date < o.today);
   const adh = due.length ? assessWeek(due, inWeek) : null;
   const runs = inWeek.filter((a) => isRunType(a.activityType) && a.distance > 0);
+  const ends = plannedEndsMetres(theirs.filter((p) => !p.optional));
   return {
     plannedCount: adh?.plannedCount ?? 0,
     completedCount: adh?.completedCount ?? 0,
     plannedM: plannedMidpointMetres(theirs.filter((p) => !p.optional)),
+    plannedMinM: ends.min,
+    plannedMaxM: ends.max,
     doneM: Math.round(runs.reduce((s, a) => s + a.distance, 0)),
     ran: runs.length > 0,
   };
 }
 
-export interface PackWeekTrendPoint { weekStart: string; kmDone: number; kmPlanned: number; donePct: number | null }
+export interface PackWeekTrendPoint { weekStart: string; kmDone: number; kmPlanned: number; kmPlannedMin: number; kmPlannedMax: number; donePct: number | null }
 
 export interface PackWeekAggregate {
   packId: string;
@@ -96,6 +103,9 @@ export interface PackWeekAggregate {
   sessionsPlanned: number | null;
   sessionsDone: number | null;
   kmPlanned: number | null;
+  /** The low and high ends of `kmPlanned`: apart only when a session was written as a range. */
+  kmPlannedMin: number | null;
+  kmPlannedMax: number | null;
   kmDone: number | null;
   /** done km / planned km (whole plan week), %; null when nothing is planned. */
   kmDonePct: number | null;
@@ -130,14 +140,14 @@ export function buildPackWeekAggregate(o: {
   const base = { packId: o.packId, week, members: o.members.length };
   if (o.members.length < PACK_MIN_MEMBERS) {
     return {
-      ...base, hidden: true, sessionsPlanned: null, sessionsDone: null, kmPlanned: null, kmDone: null,
+      ...base, hidden: true, sessionsPlanned: null, sessionsDone: null, kmPlanned: null, kmPlannedMin: null, kmPlannedMax: null, kmDone: null,
       kmDonePct: null, sessionsDonePct: null, ranThisWeek: null, ranToday: null, trend: null,
     };
   }
   const perWeek = o.weeks.map((w) => {
     const plan = o.planByWeek.get(w);
     const workouts = plan ? extractWorkouts(plan.parsed_workouts, o.lane) : [];
-    const t = { planned: 0, done: 0, plannedM: 0, doneM: 0, ran: 0 };
+    const t = { planned: 0, done: 0, plannedM: 0, minM: 0, maxM: 0, doneM: 0, ran: 0 };
     for (const m of o.members) {
       const a = tallyAthleteWeek({
         workouts, week: w, today: o.today, joined: m.created_at ? String(m.created_at).slice(0, 10) : null,
@@ -145,6 +155,7 @@ export function buildPackWeekAggregate(o: {
       });
       t.planned += a.plannedCount; t.done += a.completedCount;
       t.plannedM += a.plannedM; t.doneM += a.doneM;
+      t.minM += a.plannedMinM; t.maxM += a.plannedMaxM;
       if (a.ran) t.ran += 1;
     }
     return t;
@@ -160,13 +171,15 @@ export function buildPackWeekAggregate(o: {
     sessionsPlanned: cur.planned,
     sessionsDone: cur.done,
     kmPlanned: km1(cur.plannedM),
+    kmPlannedMin: km1(cur.minM),
+    kmPlannedMax: km1(cur.maxM),
     kmDone: km1(cur.doneM),
     kmDonePct: pct(cur.doneM, cur.plannedM),
     sessionsDonePct: pct(cur.done, cur.planned),
     ranThisWeek: cur.ran,
     ranToday,
     trend: o.weeks.map((w, i) => ({
-      weekStart: w, kmDone: km1(perWeek[i].doneM), kmPlanned: km1(perWeek[i].plannedM), donePct: pct(perWeek[i].doneM, perWeek[i].plannedM),
+      weekStart: w, kmDone: km1(perWeek[i].doneM), kmPlanned: km1(perWeek[i].plannedM), kmPlannedMin: km1(perWeek[i].minM), kmPlannedMax: km1(perWeek[i].maxM), donePct: pct(perWeek[i].doneM, perWeek[i].plannedM),
     })),
   };
 }

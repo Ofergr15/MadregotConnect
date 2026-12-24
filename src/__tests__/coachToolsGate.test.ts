@@ -11,11 +11,20 @@ import type { ReadinessRead } from '@/lib/academy/readiness-server';
  * the engine is still learning is never paused on form.
  */
 
+let failNotes = false;
+/** The plan weeks (Sundays) that time out. */
+let failWeeks: string[] = [];
+/** "ok" has a plan this week and none next week. */
+let planned = false;
+const THIS_WEEK = '2026-10-11', NEXT_WEEK = '2026-10-18';
 const IDS = ['tired', 'rhr', 'pain', 'feel', 'ok', 'learning'];
 
 vi.mock('@/lib/academy/book-server', () => ({
   loadTrainees: async (_: unknown, ids: string[]) => ids.map(id => ({ id, name: `${id} Trainee`, isAcademy: true, active: true, bandNumber: 4, hasGarmin: true })),
-  loadTraineeWeeks: async () => ({}),
+  loadTraineeWeeks: async (_: unknown, _ids: string[], week: string, o?: { orThrow?: boolean }) => {
+    if (o?.orThrow && failWeeks.includes(week)) throw new Error('timeout');
+    return planned && week === THIS_WEEK ? { ok: { planId: 'p', workouts: [{}] } } : {};
+  },
 }));
 
 // Five reps sessions all 7 s/km faster than planned at a flat HR: a pace-up for everyone.
@@ -30,7 +39,7 @@ vi.mock('@/lib/academy/coach-tools-server', () => ({
     stored: true,
     rows: [...decided, ...[...snoozed].map(id => ({ athleteId: id, kind: 'pace', action: 'snooze', basisTestDate: '2026-09-16', createdAt: new Date().toISOString(), weekStart: null, changes: null }))],
   }),
-  loadNotes: async () => ({}),
+  loadNotes: async () => (failNotes ? Promise.reject(new Error('timeout')) : {}),
   loadEvidence: async (_: unknown, ids: string[]) => Object.fromEntries(ids.map(id => [id, { weeks: [], paceSessions: sessions }])),
 }));
 
@@ -153,5 +162,34 @@ describe('the readiness gate on the pace suggestion', () => {
     const r = await buildCoachTools({} as never, IDS, { now: NOW, withMissedKm: false });
     expect(r.paused?.map(p => p.athleteId)).toContain('pain');
     expect(r.pace.map(p => p.athleteId)).not.toContain('ok');
+  });
+});
+
+describe('what could not be read', () => {
+  it('is named: the notes, and next week, which is then not called empty', async () => {
+    const one = () => buildCoachTools({} as never, ['ok'], { now: NOW, withMissedKm: false });
+    planned = true;
+    const all = await one();
+    expect(all.missing).toBeUndefined();
+    expect(all.emptyNext).not.toBeNull();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failNotes = true;
+    failWeeks = [NEXT_WEEK];
+    try {
+      const r = await one();
+      expect(r.missing).toEqual(['notes', 'nextWeek']);
+      expect(r.emptyNext).toBeNull();
+
+      // This week not read: whose next week is worth saying is not known either. Said once.
+      failNotes = false;
+      for (failWeeks of [[THIS_WEEK], [THIS_WEEK, NEXT_WEEK]]) {
+        const w = await one();
+        expect(w.missing).toEqual(['nextWeek']);
+        expect(w.emptyNext).toBeNull();
+      }
+    } finally {
+      failNotes = planned = false;
+      failWeeks = [];
+    }
   });
 });

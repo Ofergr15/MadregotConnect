@@ -753,7 +753,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
         <div className="mt-2.5 rounded-[14px] bg-[#FFF3E0] px-3 py-2.5 text-[12.5px] text-[#8A4A00]">
           <b className="block font-extrabold">{t('watchesMissingTitle', { n: w.failed.length })}</b>
           {w.failed.map((f) => (
-            <span key={f.id} className="block truncate"><bdi>{firstName(f.name)}</bdi>{f.error ? <> — <bdi>{f.error}</bdi></> : null}</span>
+            <span key={f.id} className="block truncate"><bdi>{firstName(f.name)}</bdi>{f.waiting ? <> — {t('watchesNotSentYet')}</> : f.error ? <> — <bdi>{f.error}</bdi></> : null}</span>
           ))}
         </div>
       )}

@@ -5,6 +5,7 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { internalErrorBody } from '@/lib/api-error';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,6 +73,9 @@ export async function GET(request: Request) {
     if (test) q = q.eq('test_name', test);
 
     let { data, error } = await q;
+    // No table yet is an empty board; a board that could not be read is an error, not an empty one.
+    if (isMissingTable(error)) return NextResponse.json({ tests: [], results: [] });
+    if (error && !isMissingColumn(error)) throw error;
     if (error) {
       // Column `status` may not be migrated yet → retry without it (all treated approved).
       const retry = await supabase
@@ -79,7 +83,7 @@ export async function GET(request: Request) {
         .select('id, test_name, athlete_name, athlete_id, time_seconds, notes, recorded_on')
         .eq('coach_id', COACH_ID)
         .order('time_seconds', { ascending: true });
-      if (retry.error) return NextResponse.json({ tests: [], results: [] });
+      if (retry.error) throw retry.error;
       data = (retry.data || []).map((r: any) => ({ ...r, status: 'approved' }));
     }
 
@@ -110,7 +114,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ tests, results });
   } catch (error: any) {
     console.error('Benchmarks GET error:', error);
-    return NextResponse.json({ tests: [], results: [] });
+    return NextResponse.json(internalErrorBody('Failed to load results'), { status: 500 });
   }
 }
 

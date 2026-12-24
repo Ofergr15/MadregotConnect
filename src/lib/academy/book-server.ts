@@ -13,7 +13,9 @@ import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { resolveGroup } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
-import { laneReferences } from './senior-pick';
+import { laneReferences, referenceFromGoal } from './senior-pick';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
+import { PaceGroupsUnclearError, clubPaceGoals, clubPaceGroupOf, type PaceGroupSource } from '@/lib/plans/pace-group';
 import type { Lane } from './group-lane';
 import { planPaceBasis, type PlanBasis } from './plan-basis';
 import { extractWorkouts } from './report';
@@ -30,7 +32,7 @@ type Supabase = ReturnType<typeof createServerClient>;
  * The 30-minute protocol only among tests, the composer's rule: a 2000 m effort is faster
  * than threshold, and a trainee's paces must not depend on which test they happened to run last.
  */
-export async function loadThresholdSources(supabase: Supabase, athleteIds: string[]): Promise<Record<string, { sec: number; source: PricingSource } | null>> {
+export async function loadThresholdSources(supabase: Supabase, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<Record<string, { sec: number; source: PricingSource } | null>> {
   const out: Record<string, { sec: number; source: PricingSource } | null> = Object.fromEntries(athleteIds.map(id => [id, null]));
   if (!athleteIds.length) return out;
   // Migration 108's `status` first, then the shape before it. Typed loosely because the two
@@ -45,6 +47,7 @@ export async function loadThresholdSources(supabase: Supabase, athleteIds: strin
   if (error && isMissingColumn(error)) {
     ({ data, error } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason'));
   }
+  if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   if (error || !data) return out;
   for (const row of pricingRows(data as any[])) {
     if (out[row.athlete_id] != null) continue;
@@ -68,6 +71,43 @@ export async function loadLaneReferences(supabase: Supabase, opts: { orThrow?: b
     return { name: g.name as string | null, lane: index >= 0 ? ((index + 1) as Lane) : null };
   });
   return laneReferences(groups);
+}
+
+export interface ClubPacks {
+  /** What each pack's paces in a club workout were written for, sec/km. */
+  refs: Record<Lane, number>;
+  /** The pack of a runner in this group; null = in none of the three. */
+  laneOf: (groupId: string | null | undefined) => Lane | null;
+}
+
+/**
+ * The club's three packs, numbered as the club week numbers them: by marathon goal (lib/plans/pace-group),
+ * never by name. `loadLaneReferences` above goes by the name and has built-in goals behind it. Null when the
+ * packs are not clear: the caller refuses, it does not guess. A failed read throws, the review group's too
+ * (it would be counted as a pack).
+ */
+export async function loadClubPacks(supabase: Supabase): Promise<ClubPacks | null> {
+  const [{ data, error }, testOnly] = await Promise.all([
+    supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+    testOnlyGroupIds(supabase, { orThrow: true }),
+  ]);
+  if (error) throw error;
+  const groups: PaceGroupSource[] = ((data || []) as { id: string; pace_profile: { marathonGoal?: string | number | null } | null }[])
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id) }));
+  const goals = clubPaceGoals(groups);
+  if (!goals) return null;
+  return {
+    refs: { 1: referenceFromGoal(goals[0] * 60), 2: referenceFromGoal(goals[1] * 60), 3: referenceFromGoal(goals[2] * 60) },
+    laneOf: (groupId) => {
+      const key = clubPaceGroupOf(groups, groupId);
+      return key && (Number(key.slice(-1)) as Lane);
+    },
+  };
+}
+
+/** The packs' references alone. */
+export async function loadPackReferences(supabase: Supabase): Promise<Record<Lane, number> | null> {
+  return (await loadClubPacks(supabase))?.refs ?? null;
 }
 
 /** The club's plan for a Sunday week — the senior groups' — or null. */
@@ -156,7 +196,11 @@ export async function loadPlanBasis(
  * week (launch report BL7 / N6). Without it the new row held only the day just sent, and
  * the other sessions of the week silently disappeared from the trainee (6 sessions /
  * 62.8 km became 1 / 10.2 km). Empty when there is no club week. Same lane and factor as
- * the board draws it by (loadPlanBasis / planPaceBasis).
+ * the board draws it by (loadPlanBasis / planPaceBasis) while a pack's name and goal agree; here the goal
+ * decides, as in the club week. A trainee in none of the packs follows pack 1's version, as before.
+ *
+ * `clearPacks`, for a send of club paces: packs that are not clear throw PaceGroupsUnclearError. Without it
+ * such a week is read by the pack's name, as before.
  *
  * `orThrow`, for a caller that writes the seed: "could not read" is neither "no club week" nor
  * "the first group", or the trainee's new week loses its other days or takes another lane's.
@@ -166,29 +210,35 @@ export async function loadSeniorSeed(
   athleteId: string,
   weekStart: string,
   thresholdSec: number | null,
-  opts: { orThrow?: boolean } = {},
+  opts: { orThrow?: boolean; clearPacks?: boolean } = {},
 ): Promise<ParsedWorkout[]> {
-  const [club, refs, group] = await Promise.all([
+  const [club, group] = await Promise.all([
     loadClubWeek(supabase, weekStart, opts),
-    loadLaneReferences(supabase, opts),
-    supabase.from('athletes').select('groups!group_id(name)').eq('id', athleteId).maybeSingle(),
+    supabase.from('athletes').select('group_id, groups!group_id(name)').eq('id', athleteId).maybeSingle(),
   ]);
   if (opts.orThrow && group.error && !isSchemaMissing(group.error)) throw group.error;
   if (!club) return [];
-  const groupName = (group.data as { groups?: { name?: string } } | null)?.groups?.name ?? null;
-  return seniorSeedWorkouts(club, groupName, refs, thresholdSec);
+  const mine = group.data as { group_id?: string | null; groups?: { name?: string } | null } | null;
+  const packs = await loadClubPacks(supabase).catch((e) => {
+    if ((opts.orThrow || opts.clearPacks) && !isSchemaMissing(e)) throw e;
+    return null;
+  });
+  if (packs) return seniorSeedWorkouts(club, packs.laneOf(mine?.group_id), packs.refs, thresholdSec);
+  if (opts.clearPacks) throw new PaceGroupsUnclearError();
+  const byName = resolveGroup(mine?.groups?.name ?? null).index + 1;
+  return seniorSeedWorkouts(club, byName >= 1 ? (byName as Lane) : null, await loadLaneReferences(supabase, opts), thresholdSec);
 }
 
-/** The pure half of loadSeniorSeed. */
+/** The pure half of loadSeniorSeed. No lane = pack 1's version. */
 export function seniorSeedWorkouts(
   club: unknown,
-  groupName: string | null,
+  ofLane: Lane | null,
   refs: Record<Lane, number> | null,
   thresholdSec: number | null,
 ): ParsedWorkout[] {
-  const basis = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, groupName, laneRefs: refs, thresholdSec });
-  const lane = resolveGroup(groupName).index + 1;
-  return extractWorkouts(club, lane >= 1 ? lane : 1)
+  const lane = ofLane ?? 1;
+  const basis = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, groupName: null, lane, laneRefs: refs, thresholdSec });
+  return extractWorkouts(club, lane)
     .filter((w) => w && typeof w.dayOfWeek === 'number')
     .map((w) => ({ ...w, steps: restateSteps(w.steps, basis.scale) }));
 }

@@ -84,17 +84,26 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   const ids = trainees.map(t => t.id);
   const nameOf = new Map(trainees.map(t => [t.id, t.name]));
 
-  const [basis, decided, notes, nextWeeks, thisWeeks, open] = await Promise.all([
+  // Neither is worth the whole answer; an unread one is named, never told as "wrote nothing" or "has no plan".
+  const missing: NonNullable<CoachToolsResponse['missing']> = [];
+  const orMissing = <T>(part: 'notes' | 'nextWeek', p: Promise<T>) => p.catch((err: unknown) => {
+    console.error(`coach-tools: ${part} not read:`, err);
+    if (!missing.includes(part)) missing.push(part);
+    return null;
+  });
+  const [basis, decided, notesRead, nextWeeks, thisWeeks, open] = await Promise.all([
     loadTestBasis(supabase, ids),
     loadDecisions(supabase, ids),
-    loadNotes(supabase, ids, new Date(now.getTime() - 14 * 86_400_000).toISOString()),
-    loadTraineeWeeks(supabase, ids, nextWeek),
-    loadTraineeWeeks(supabase, ids, thisWeek),
+    orMissing('notes', loadNotes(supabase, ids, new Date(now.getTime() - 14 * 86_400_000).toISOString())),
+    orMissing('nextWeek', loadTraineeWeeks(supabase, ids, nextWeek, { orThrow: true })),
+    // Who trains this week decides whose empty next week is worth saying, so it is the same part.
+    orMissing('nextWeek', loadTraineeWeeks(supabase, ids, thisWeek, { orThrow: true })),
     loadOpenPaceUpdates(supabase, ids, { now }),
   ]);
   const thresholds = Object.fromEntries(ids.map(id => [id, basis[id]?.thresholdSec ?? null]));
   const evidence = await loadEvidence(supabase, ids, thresholds, today);
   const decisions = decided.rows;
+  const notes = notesRead ?? {};
 
   // ── Pace ──
   const found: Array<{ id: string; sug: PaceSuggestion; testDate: string; zones?: ZoneOverrides; left?: OpenPaceUpdate }> = [];
@@ -191,12 +200,12 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   }
 
   // ── Empty next week ──
-  const empty = ids.filter(id => (nextWeeks[id]?.workouts.length ?? 0) === 0);
-  const withThisWeek = ids.filter(id => (thisWeeks[id]?.workouts.length ?? 0) > 0);
+  const empty = nextWeeks && thisWeeks ? ids.filter(id => (nextWeeks[id]?.workouts.length ?? 0) === 0) : [];
+  const withThisWeek = ids.filter(id => (thisWeeks?.[id]?.workouts.length ?? 0) > 0);
   let emptyNext: EmptyNextPayload | null = null;
   if (empty.length && withThisWeek.length) {
     const most = (list: string[]) => [...list].sort((a, b) =>
-      (thisWeeks[b]?.workouts.length ?? 0) - (thisWeeks[a]?.workouts.length ?? 0) || (nameOf.get(a) ?? '').localeCompare(nameOf.get(b) ?? ''))[0];
+      (thisWeeks?.[b]?.workouts.length ?? 0) - (thisWeeks?.[a]?.workouts.length ?? 0) || (nameOf.get(a) ?? '').localeCompare(nameOf.get(b) ?? ''))[0];
     const fromEmpty = empty.filter(id => withThisWeek.includes(id));
     emptyNext = {
       key: `copy:${nextWeek}:${[...empty].sort().join(',')}`,
@@ -221,6 +230,8 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
 
   return {
     today, thisWeek, nextWeek, stored: decided.stored, pace, paused, missed, emptyNext, strips,
+    // In a fixed order, not the order the reads failed in.
+    ...(missing.length ? { missing: (['notes', 'nextWeek'] as const).filter(p => missing.includes(p)) } : {}),
     context: { basis, decisions, stored: decided.stored },
   };
 }

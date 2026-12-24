@@ -10,7 +10,7 @@ import { cn, israelToday } from '@/lib/utils';
 import { isViewingPerson } from '@/lib/view-as-person';
 import { useHideShellHeader } from '@/lib/shell-chrome';
 import { useApi } from '@/lib/api';
-import { LoadError, Sheet } from '@/components/ui';
+import { LoadError, PartialNote, Sheet } from '@/components/ui';
 import { WeeklyReview } from '@/components/academy/WeeklyReview';
 import { AcademyPlanComposer } from '@/components/AcademyPlanComposer';
 import { AcademyResults } from '@/components/AcademyResults';
@@ -567,6 +567,8 @@ export function AcademyShell({
       )}
 
       <div className={cn('mt-2.5', compact && 'mt-0 md:mt-2.5')}>
+        {((!!members?.missing?.length && (section === 'overview' || section === 'members')) || ((!!tools?.missing?.length || !!home?.missing?.length) && section === 'overview'))
+          && <PartialNote onRetry={() => { void refreshMembers(); void refreshTools(); void refreshHome(); }} />}
         {/* Opened from a trainee or from Home: one tap back there (coach-area audit #4, #5, #9). */}
         {cameFrom && section !== 'overview' && (
           <button type="button" onClick={back} className="mb-2 inline-flex min-h-[40px] items-center gap-1 rounded-full bg-card px-3.5 text-[14px] font-bold text-[#007aff] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
@@ -751,6 +753,7 @@ export function AcademyShell({
       {missedOpen && (
         <MissedWeekScreen
           missed={missedOpen}
+          noteUnread={tools?.missing?.includes('notes')}
           thisWeek={thisWeek}
           onClose={() => setMissedOpen(null)}
           onDone={() => { saveStore({ ...readStore(), [missedOpen.key]: { dismissed: true } }); void refreshTools(); }}

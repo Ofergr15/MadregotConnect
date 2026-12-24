@@ -2,6 +2,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { academyMomentTitle } from '@/lib/notifications/catalog';
 import { traineeIdsOfCoach } from './trainee-coaches';
+import { extractWorkouts, plannedForWeek } from './report';
+import { plannedMidpointMetres } from './adherence';
+import { nameOf } from '@/lib/plans/plan-names';
+import { COACH_ID } from '@/lib/constants';
 import { MOMENT_KINDS, type MomentKind, draftFor, momentState, onTime, windowOf } from './week-moments';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { swallowAs } from '@/lib/errors/swallowed';
@@ -59,6 +63,8 @@ export async function coachWeek(db: Db, coachId: string, weekStart: string, nowI
   return {
     weekStart,
     recipients: trainees.length,
+    /** This server can take back a send time (DELETE week-moments/send). The app shows the button only then. */
+    canCancel: true,
     moments: MOMENT_KINDS.map((kind) => {
       const row = rows.find((r) => r.kind === kind) ?? null;
       const win = windowOf(weekStart, kind, offset);
@@ -75,66 +81,177 @@ export async function coachWeek(db: Db, coachId: string, weekStart: string, nowI
   };
 }
 
-/** What the drafts are pre-written from: the group's quality sessions on Tue/Fri, and the week's size. */
+/**
+ * What the drafts are pre-written from: the group's quality sessions on Tue/Fri, and the week's size.
+ * The club week as an ungrouped runner has it (pack 2), sized as every other screen sizes it; an
+ * optional session is not promised to anybody, so it is in neither the km nor the count.
+ */
 async function draftContext(db: Db, trainees: string[], weekStart: string) {
   const out: { tue: string | null; fri: string | null; plannedKm: number | null; sessions: number | null } = { tue: null, fri: null, plannedKm: null, sessions: null };
   try {
-    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('week_start_date', weekStart).is('athlete_id', null).eq('status', 'pushed').maybeSingle();
-    const ws = ((data as { parsed_workouts?: unknown } | null)?.parsed_workouts as Array<{ dayOfWeek?: number; name?: string; distanceKm?: number }> | undefined) || [];
-    out.tue = ws.find((w) => w.dayOfWeek === 2)?.name ?? null;
-    out.fri = ws.find((w) => w.dayOfWeek === 5)?.name ?? null;
-    out.sessions = ws.length || null;
-    const km = ws.reduce((x, w) => x + (Number(w.distanceKm) || 0), 0);
+    const { data } = await db.from('weekly_plans').select('parsed_workouts').eq('coach_id', COACH_ID).eq('week_start_date', weekStart)
+      .is('athlete_id', null).in('status', ['pushed', 'partial']).order('created_at', { ascending: false }).limit(1).maybeSingle();
+    const ws = extractWorkouts((data as { parsed_workouts?: unknown } | null)?.parsed_workouts, 2).filter((w) => !w.optional);
+    const on = (day: number) => {
+      const parts = ws.filter((w) => w.dayOfWeek === day && w.steps?.length);
+      return parts.find((w) => w.partKind === 'main') ?? parts[0];
+    };
+    const tue = on(2), fri = on(5);
+    out.tue = tue ? nameOf(tue) || null : null;
+    out.fri = fri ? nameOf(fri) || null : null;
+    // A row with nothing to run is a rest day.
+    const planned = plannedForWeek(ws, weekStart).planned.filter((p) => !p.restRow || p.distanceMax > 0);
+    out.sessions = planned.length || null;
+    const km = plannedMidpointMetres(planned) / 1000;
     out.plannedKm = km > 0 ? km : null;
   } catch { /* a draft without context is still a draft */ }
   void trainees;
   return out;
 }
 
-/** Send a moment now: stamp it, write a receipt per trainee, push each one. Called by the coach's press, or by
- *  the tick for a time the coach chose. Idempotent: an already-sent moment is not sent again. */
-export async function sendMoment(db: Db, momentId: string, nowIso: string): Promise<{ sent: number; already?: boolean }> {
-  const { data: m, error } = await db.from('academy_week_moments')
-    .select('id, kind, author_id, body, notes, sent_at').eq('id', momentId).maybeSingle();
-  if (missing(error)) throw new MomentsNotMigrated('migration 212 not applied');
-  if (!m) return { sent: 0 };
-  const row = m as { id: string; kind: MomentKind; author_id: string; body: string; notes: Record<string, string>; sent_at: string | null };
-  if (row.sent_at) return { sent: 0, already: true };
-  // Claim first (WHERE sent_at IS NULL): two presses or a press plus the tick send once.
-  const { data: claimed } = await db.from('academy_week_moments')
-    .update({ sent_at: nowIso, updated_at: nowIso }).eq('id', row.id).is('sent_at', null).select('id');
-  if (!claimed || !claimed.length) return { sent: 0, already: true };
-  const trainees = await traineeIdsOfCoach(db, row.author_id);
-  if (trainees.length) {
-    await db.from('academy_week_moment_receipts').upsert(trainees.map((a) => ({ moment_id: row.id, athlete_id: a, delivered_at: nowIso })), { onConflict: 'moment_id,athlete_id', ignoreDuplicates: true });
-  }
+type SendRow = { id: string; kind: MomentKind; author_id: string; body: string; notes: Record<string, string>; sent_at: string | null };
+const SEND_COLS = 'id, kind, author_id, body, notes, sent_at';
+const WAVE = 10;
+
+/**
+ * Give a stamped moment to these trainees, ten at a time: first the receipt, then the push. The receipt is how a
+ * trainee sees the message in the app, and the claim on them: only a receipt THIS call wrote is pushed, so nobody
+ * gets it twice, whoever else is sending. A wave that failed is counted in `waiting`; the tick goes on with it.
+ * A save whose answer was lost may have landed (R58-01): receipts with this call's own time are looked up then.
+ */
+async function deliver(db: Db, row: SendRow, trainees: string[], nowIso: string): Promise<{ sent: number; waiting: number; error?: unknown }> {
   const { data: coach } = await db.from('athletes').select('name').eq('id', row.author_id).maybeSingle();
   const coachName = (coach as { name?: string } | null)?.name;
   // The title follows each trainee's language; the body is the coach's own words.
   const body = (a: string) => (row.notes?.[a] ? `${row.notes[a]} · ` : '') + row.body.slice(0, 140);
-  const results = await notifyAthletes(trainees.map((a): NotifyAthleteOptions => ({
-    athleteId: a, kind: 'academy_week_moment', actorAthleteId: row.author_id,
-    copy: (locale) => ({ title: academyMomentTitle(locale, { kind: row.kind, coachName }), body: body(a) }),
-    url: `/dashboard/academy?moment=${row.id}`, tag: `academy-moment-${row.kind}`,
-  })));
   const swallow = swallowAs('academy.week-moments.notify', null);
-  for (const r of results) if (r.status === 'rejected') swallow(r.reason);
-  return { sent: trainees.length };
+  const out: { sent: number; waiting: number; error?: unknown } = { sent: 0, waiting: 0 };
+  for (let i = 0; i < trainees.length; i += WAVE) {
+    const wave = trainees.slice(i, i + WAVE);
+    const { data, error } = await db.from('academy_week_moment_receipts')
+      .upsert(wave.map((a) => ({ moment_id: row.id, athlete_id: a, delivered_at: nowIso })), { onConflict: 'moment_id,athlete_id', ignoreDuplicates: true })
+      .select('athlete_id');
+    let written = data as Array<{ athlete_id: string }> | null;
+    if (error) {
+      const landed = await db.from('academy_week_moment_receipts').select('athlete_id')
+        .eq('moment_id', row.id).eq('delivered_at', nowIso).in('athlete_id', wave);
+      if (landed.error || !landed.data?.length) { out.waiting += wave.length; out.error = error; continue; }
+      written = landed.data as Array<{ athlete_id: string }>;
+    }
+    const mine = (written || []).map((r) => r.athlete_id);
+    if (!mine.length) continue;
+    out.sent += mine.length;
+    try {
+      const results = await notifyAthletes(mine.map((a): NotifyAthleteOptions => ({
+        athleteId: a, kind: 'academy_week_moment', actorAthleteId: row.author_id,
+        copy: (locale) => ({ title: academyMomentTitle(locale, { kind: row.kind, coachName }), body: body(a) }),
+        // By coach too: a phone replaces a notification with the next one of the same tag.
+        url: `/dashboard/academy?moment=${row.id}`, tag: `academy-moment-${row.kind}-${row.author_id}`,
+      })));
+      for (const r of results) if (r.status === 'rejected') swallow(r.reason);
+    } catch (e) { swallow(e); } // they have the message in the app; the others still get theirs
+  }
+  return out;
 }
 
-/** The tick: send what a coach SCHEDULED and whose time has come. Never sends anything unscheduled. */
+/** Send a moment now: read who gets it, stamp it, then a receipt and a push for each. Called by the coach's press,
+ *  or by the tick for a time the coach chose. Idempotent: an already-sent moment is not sent again.
+ *  THROWS when nobody could be reached, and then it is not marked as sent (R3-20, R54-02). `waiting`: some could
+ *  not be reached; the tick goes on with them. `nobody`: the coach has no trainees now, so it was not sent and
+ *  not stamped either. `onlyDue` (the tick): the send time must still stand at the claim, so one the coach took
+ *  back meanwhile stays. */
+export async function sendMoment(db: Db, momentId: string, nowIso: string, onlyDue = false): Promise<{ sent: number; waiting?: number; already?: boolean; nobody?: boolean }> {
+  const { data: m, error } = await db.from('academy_week_moments')
+    .select(SEND_COLS).eq('id', momentId).maybeSingle();
+  if (missing(error)) throw new MomentsNotMigrated('migration 212 not applied');
+  if (error) throw error;
+  if (!m) return { sent: 0 };
+  const row = m as SendRow;
+  if (row.sent_at) return { sent: 0, already: true };
+  const trainees = await traineeIdsOfCoach(db, row.author_id, { orThrow: true });
+  if (!trainees.length) return { sent: 0, nobody: true };
+  // Only this call's own stamp: a write whose answer was lost may have landed.
+  const release = () => db.from('academy_week_moments').update({ sent_at: null }).eq('id', row.id).eq('sent_at', nowIso);
+  // Claim first (WHERE sent_at IS NULL): two presses or a press plus the tick send once.
+  const claim = db.from('academy_week_moments')
+    .update({ sent_at: nowIso, updated_at: nowIso }).eq('id', row.id).is('sent_at', null);
+  const { data: claimed, error: claimError } = await (onlyDue ? claim.lte('scheduled_at', nowIso) : claim).select('id');
+  if (claimError) { await release(); throw claimError; }
+  if (!claimed || !claimed.length) return { sent: 0, already: true };
+  // A message that is not marked as sent has notified nobody: receipts it holds were left by a send that failed, and
+  // would keep their people from being notified now. Only here, by the call that holds the claim, before any push.
+  const clear = () => db.from('academy_week_moment_receipts').delete().eq('moment_id', row.id);
+  const { error: notCleared } = await clear();
+  if (notCleared) { await release(); throw notCleared; }
+  const { sent, waiting, error: notReached } = await deliver(db, row, trainees, nowIso);
+  if (!sent && waiting) { await release(); throw notReached; }
+  return { sent, ...(waiting ? { waiting } : {}) };
+}
+
+/** Take back a send time: the moment is a saved one again. One that went out stays as it was (`sentAt`). */
+export async function cancelScheduled(db: Db, m: { weekStart: string; kind: MomentKind; authorId: string }, nowIso: string): Promise<'cancelled' | 'not_saved' | { sentAt: string }> {
+  // One write that holds only while it is unsent: against the tick, one of the two wins.
+  const { data, error } = await db.from('academy_week_moments').update({ scheduled_at: null, updated_at: nowIso })
+    .eq('week_start', m.weekStart).eq('kind', m.kind).eq('author_id', m.authorId).is('sent_at', null).select('id');
+  if (missing(error)) throw new MomentsNotMigrated('migration 212 not applied');
+  if (error) throw error;
+  if (data?.length) return 'cancelled';
+  const row = (await readMoments(db, [m.authorId], m.weekStart)).find((r) => r.kind === m.kind);
+  return row?.sent_at ? { sentAt: row.sent_at } : 'not_saved';
+}
+
+/** A send that was cut is taken up from two minutes after its stamp (its own run is over by then: maxDuration is 60 s) for two hours. */
+const CUT_AFTER_MS = 2 * 60_000;
+const CUT_UNTIL_MS = 2 * 3_600_000;
+
+/** Go on with sends that were cut: the coach's trainees who hold no receipt for a moment stamped a short while ago. */
+async function finishCutSends(db: Db, nowIso: string, allowed: (author: string) => Promise<boolean>): Promise<number> {
+  const at = (ms: number) => new Date(Date.parse(nowIso) - ms).toISOString();
+  const { data, error } = await db.from('academy_week_moments').select(SEND_COLS)
+    .gte('sent_at', at(CUT_UNTIL_MS)).lte('sent_at', at(CUT_AFTER_MS)).limit(50);
+  if (error) return 0;
+  let sent = 0;
+  for (const row of (data || []) as SendRow[]) {
+    if (!(await allowed(row.author_id))) continue;
+    try {
+      const trainees = await traineeIdsOfCoach(db, row.author_id, { orThrow: true });
+      const { data: have, error: unread } = await db.from('academy_week_moment_receipts').select('athlete_id').eq('moment_id', row.id);
+      if (unread) throw unread;
+      const got = new Set(((have || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id));
+      const left = trainees.filter((a) => !got.has(a));
+      if (left.length) sent += (await deliver(db, row, left, nowIso)).sent;
+    } catch (e) {
+      console.error('[week-moments] cut send not finished', row.id, e);
+    }
+  }
+  return sent;
+}
+
+/** The tick: send what a coach SCHEDULED and whose time has come, and finish a send that was cut. Never sends
+ *  anything a coach did not press. */
 export async function dispatchScheduledMoments(db: Db, nowIso: string): Promise<{ sent: number }> {
   try {
+    // Gated rollout: a moment scheduled while the author had the flag stays unsent if it was turned off since.
+    const flags = new Map<string, boolean>();
+    const allowed = async (author: string): Promise<boolean> => {
+      if (!flags.has(author)) flags.set(author, await isFeatureEnabled('academy_week_moments', author, db).catch(() => false));
+      return !!flags.get(author);
+    };
+    let sent = await finishCutSends(db, nowIso, allowed);
     const { data, error } = await db.from('academy_week_moments').select('id, author_id')
       .is('sent_at', null).not('scheduled_at', 'is', null).lte('scheduled_at', nowIso).limit(50);
-    if (error) return { sent: 0 };
-    let sent = 0;
-    // Gated rollout: a moment scheduled while the author had the flag stays unsent if it was turned off since.
-    const allowed = new Map<string, boolean>();
+    if (error) return { sent };
     for (const r of (data || []) as Array<{ id: string; author_id: string }>) {
-      if (!allowed.has(r.author_id)) allowed.set(r.author_id, await isFeatureEnabled('academy_week_moments', r.author_id, db).catch(() => false));
-      if (!allowed.get(r.author_id)) continue;
-      sent += (await sendMoment(db, r.id, nowIso)).sent;
+      if (!(await allowed(r.author_id))) continue;
+      try {
+        const out = await sendMoment(db, r.id, nowIso, true);
+        sent += out.sent;
+        // Nobody to send to: a saved message again, or it would come up on every tick.
+        if (out.nobody) await db.from('academy_week_moments').update({ scheduled_at: null, updated_at: nowIso }).eq('id', r.id).is('sent_at', null);
+      } catch (e) {
+        // This one stays scheduled for the next tick; the others are not held by it.
+        console.error('[week-moments] scheduled moment not sent', r.id, e);
+      }
     }
     return { sent };
   } catch (e) {
@@ -149,7 +266,10 @@ export async function traineeWeek(db: Db, athleteId: string, weekStart: string) 
     .select('moment_id, read_at, academy_week_moments!inner(id, week_start, kind, author_id, body, goals, notes, sent_at)')
     .eq('athlete_id', athleteId).eq('academy_week_moments.week_start', weekStart);
   if (missing(error)) throw new MomentsNotMigrated('migration 212 not applied');
-  const rows = (rec || []) as unknown as Array<{ moment_id: string; read_at: string | null; academy_week_moments: MomentRow }>;
+  if (error) throw error;
+  // Only what is marked as sent: a receipt can stay behind from a send that failed and was taken back.
+  const rows = ((rec || []) as unknown as Array<{ moment_id: string; read_at: string | null; academy_week_moments: MomentRow }>)
+    .filter((r) => r.academy_week_moments?.sent_at);
   const authors = [...new Set(rows.map((r) => r.academy_week_moments.author_id))];
   const { data: names } = authors.length ? await db.from('athletes').select('id, name').in('id', authors) : { data: [] };
   const nameOf = new Map(((names || []) as Array<{ id: string; name: string }>).map((n) => [n.id, n.name]));

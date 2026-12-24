@@ -188,6 +188,11 @@ function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: () => P
         {file.parsed.withResults > 0 && (
           <p className="mt-1.5 text-[13px] font-bold text-[#6D28D9]">{t.rich('withResults', { n: file.parsed.withResults, num })}</p>
         )}
+        {file.parsed.unread.map((u, i) => (
+          <p key={i} className="mt-1.5 text-[13px] font-bold text-[#B45309]">
+            <bdi dir="auto">{u.name}</bdi> · <bdi dir="auto">{u.column}</bdi> · {t.rich('unreadTime', { text: u.text, num })}
+          </p>
+        ))}
       </div>
       {error && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{error}</p>}
       {!preview && !error && <div className="h-[160px] animate-pulse rounded-[22px] bg-white/70" aria-busy="true" />}

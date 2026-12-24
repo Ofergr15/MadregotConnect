@@ -18,6 +18,7 @@ import { mainSet, parseParts, partLabel, targetFor } from '@/lib/quality-session
 import { runnersOf } from '@/lib/quality-session/model';
 import { displaySplits } from '@/lib/activities/km-splits';
 import { markKm, pairKm, planKmPaces, type KmMark } from './long';
+import { weekTargetRange, type WeekPlanTotals } from '@/lib/plans/week-target';
 import { cleanLayout, memberChoices, pickTheme, pickWorkout, type StoryLayout, type Theme, type WorkoutPick } from './layout';
 import { addDays, storyWindow, weekdayOf, type StoryWindow, type WeekNumbers } from './model';
 import { buildWeekSummary, planWeekOfSummary, type SummaryPlan, type SummaryRun, type SummaryWindow, type WeekSummary } from './summary';
@@ -53,7 +54,15 @@ export interface WeekMore { km: number; seconds: number; runs: number; hr: numbe
 export interface StoryPackRow { name: string; km: number; me: boolean; avatarUrl: string | null }
 export interface StoryPack { name: string; rank: number; of: number; lastRank: number | null; top: StoryPackRow[] }
 export interface StoryClub { km: number; runners: number; records: number; marathons: number }
-export interface StoryAcademy { comments: number; score: number | null; nextSessions: number; nextKm: number | null }
+/** `nextKm` is next week at its long end; `nextKmMin` its short end, only when the two differ (item 134). */
+export interface StoryAcademy { comments: number; score: number | null; nextSessions: number; nextKm: number | null; nextKmMin?: number }
+
+/** Next week's kilometres for the story: the week's target range, whole km. Pure. */
+export function nextWeekKm(plan: WeekPlanTotals | null | undefined): Pick<StoryAcademy, 'nextKm' | 'nextKmMin'> {
+  const nextKm = plan ? Math.round(plan.weekTotalMax || plan.weekRequiredMin || 0) || null : null;
+  const min = Math.round(weekTargetRange(plan ? { ...plan, hasPlan: true } : null)?.min ?? 0);
+  return { nextKm, ...(nextKm && min > 0 && min < nextKm ? { nextKmMin: min } : {}) };
+}
 
 export interface WeekStory {
   athleteId: string;
@@ -337,8 +346,7 @@ async function academyFor(db: Db, athleteId: string, w: StoryWindow, activityIds
   const row = (adh as { athletes?: Array<{ athleteId?: string; week?: { avgScore?: number | null } }> } | null)?.athletes?.[0];
   const comments = marks ? [...marks.commentsByDate.values()].reduce((s, n) => s + n, 0) : 0;
   const sessions = next?.sessions?.filter((s) => !s.optional).length ?? 0;
-  const nextKm = next ? Math.round(next.weekTotalMax || next.weekRequiredMin || 0) || null : null;
-  return { comments, score: row?.week?.avgScore != null ? Math.round(row.week.avgScore * 100) : null, nextSessions: sessions, nextKm };
+  return { comments, score: row?.week?.avgScore != null ? Math.round(row.week.avgScore * 100) : null, nextSessions: sessions, ...nextWeekKm(next) };
 }
 
 /**

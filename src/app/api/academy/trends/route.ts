@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { COACH_ID } from '@/lib/constants';
@@ -37,6 +38,7 @@ export async function GET(request: Request) {
       .from('athletes')
       .select('id, is_academy, approved, status, academy_joined_on')
       .eq('coach_id', COACH_ID);
+    if (athRes.error && !isMissingColumn(athRes.error)) throw athRes.error;
     const members = (athRes.error ? [] : athRes.data || [])
       .filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
     const ids = members.map((a: any) => a.id as string);
@@ -66,7 +68,11 @@ export async function GET(request: Request) {
     })();
 
     const adherenceRead = Promise.all(weeks.map(async (weekStart) => {
-      const report = await computeAcademyWeekAdherence({ weekStart });
+      const report = await computeAcademyWeekAdherence({ weekStart }).catch((err: unknown) => {
+        console.error('academy trends: week not graded:', weekStart, err);
+        return null;
+      });
+      if (!report) return [weekStart, null] as const;
       let planned = 0, completed = 0;
       for (const a of report.athletes) {
         if (visible && !visible.has(a.athleteId)) continue;

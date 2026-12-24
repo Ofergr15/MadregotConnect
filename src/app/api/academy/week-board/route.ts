@@ -11,8 +11,8 @@ import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { weekTotals } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, guessKind, sessionSize, structureName } from '@/lib/academy/book-steps';
 import { plannedRpeFor } from '@/lib/academy/planned-effort';
-import type { WeekBoard, WeekBoardWorkout } from '@/lib/academy/week-board';
-import { boardRow, offLineOf, restDaysOf } from '@/lib/academy/board';
+import { oneWorkPace, type WeekBoard, type WeekBoardWorkout } from '@/lib/academy/week-board';
+import { boardRow, offLineOf, plannedKmEnds, plannedRangeFields, restDaysOf } from '@/lib/academy/board';
 import { loadBoardMarks, rowMarks } from '@/lib/academy/board-server';
 import { plannedLoad, restateOptions, restateSteps, shiftDate, thresholdOn } from '@/lib/academy/load';
 import { athleteLoads, BACKFILL_DAYS } from '@/lib/academy/load-server';
@@ -183,7 +183,7 @@ export async function GET(request: Request) {
         ],
       }).catch((err) => {
         console.error('week-board monitoring failed (the week still answers):', err);
-        return null;
+        return 'missing' as const;
       })
       : null));
 
@@ -214,7 +214,8 @@ export async function GET(request: Request) {
     const loadT = loads ? thresholdOn(today, loads.tests)?.thresholdSec ?? null : null;
     const parsed = rows.map(r => r.detail?.workout).filter(Boolean) as ParsedWorkout[];
     const estimate = restateOptions(planEstimateOptions(parsed), scale);
-    const [marks, strengthByDate, monitoring, seesPain] = await Promise.all([marksP, strengthP, monitoringP, seesPainP]);
+    const [marks, strengthByDate, monitoringRead, seesPain] = await Promise.all([marksP, strengthP, monitoringP, seesPainP]);
+    const monitoring = monitoringRead === 'missing' ? null : monitoringRead;
     const commentOf = (id: string) => {
       const m = marks?.byActivity.get(id);
       return m?.commentWithPain && !seesPain ? null : m?.comment;
@@ -240,6 +241,7 @@ export async function GET(request: Request) {
       const plannedPace = row.pace.plannedMin && row.pace.plannedMax
         ? Math.round((row.pace.plannedMin + row.pace.plannedMax) / 2)
         : null;
+      const { plannedMin: paceMin, plannedMax: paceMax } = row.pace;
       return {
         date: row.date,
         dayOfWeek: new Date(`${row.date}T12:00:00Z`).getUTCDay(),
@@ -251,7 +253,11 @@ export async function GET(request: Request) {
         // home card withholds them too): the distance stands, the rest waits for a test.
         plannedSec: thresholdSec ? graded.plannedSec : null,
         actualSec: graded.actualSec,
+        ...plannedRangeFields(row, { withTime: !!thresholdSec }), // the time's two ends wait with plannedSec
         plannedPace: thresholdSec ? toTrainee(plannedPace) : null,
+        // The two ends, in the same terms as the middle: a pace inside them is not off the plan.
+        ...(thresholdSec && paceMin && paceMax && paceMin < paceMax && oneWorkPace(steps)
+          ? { plannedPaceMin: toTrainee(paceMin), plannedPaceMax: toTrainee(paceMax) } : {}),
         // The work's pace where the reps were read; the whole run's only when the session
         // was graded against a whole-session band — never a run average set beside a rep
         // target, which would call every interval session slow.
@@ -320,6 +326,7 @@ export async function GET(request: Request) {
           })),
           ...unplanned.map(u => ({ completed: true, plannedM: null, actualM: u.distanceM, plannedSec: null, actualSec: u.durationSec, notPlanned: true })),
         ]),
+        ...plannedKmEnds(workouts.filter(w => w.excuse !== 'optional' && w.excuse !== 'beforeJoin')),
         plannedLoad: loadT && plannedLoadSum > 0 ? Math.round(plannedLoadSum) : null,
         doneLoad: loads ? Math.round(doneLoadSum) : null,
       },
@@ -338,6 +345,7 @@ export async function GET(request: Request) {
       joinedOn,
       // The coach plans from this screen; the trainee only reads it.
       canPlan,
+      ...(monitoringRead === 'missing' || monitoring?.missing ? { monitoringMissing: true as const } : {}),
       ...(canPlan ? { groupDays: await groupDaysOf(supabase, athleteId, weekStart, referenceSec) } : {}),
     };
     return NextResponse.json(body);

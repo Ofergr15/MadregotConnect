@@ -6,7 +6,7 @@ import { ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { waShareUrl } from '@/lib/academy/manage';
-import { MIGRATION_STEPS, type MigrationStep } from '@/lib/academy/migration';
+import { MIGRATION_STEPS, remindMissed, type MigrationStep } from '@/lib/academy/migration';
 import type { MigrationBoardRow } from '@/lib/academy/migration-server';
 import { BarButton, CARD, FlowOverlay, FlowScreen, initials } from './book/ui';
 import { Avatar, sendJson } from './completion/shared';
@@ -49,14 +49,16 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
   const { data, error, mutate } = useApi<Board>('/api/academy/migration');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<number | null>(null);
+  const [missed, setMissed] = useState<string[]>([]);
   const s = data?.summary;
   const stuckInApp = (data?.rows ?? []).filter((r) => r.stuck && ['watch', 'test', 'questions'].includes(r.step));
 
   const remind = async () => {
     setBusy(true);
     try {
-      const r = await sendJson<{ reminded: number }>('POST', '/api/academy/migration/remind', {});
+      const r = await sendJson<{ reminded: number; athleteIds?: string[] }>('POST', '/api/academy/migration/remind', {});
       setSent(r.reminded);
+      setMissed(remindMissed(stuckInApp, r.athleteIds).map((x) => x.name));
       await mutate();
     } finally {
       setBusy(false);
@@ -128,6 +130,7 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
               className="flex w-full min-h-[50px] items-center justify-center rounded-2xl bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-50">
               {sent != null ? t('reminded', { n: sent }) : stuckInApp.length === 1 ? t('remindOne', { name: (stuckInApp[0].name || '').trim().split(/\s+/)[0] }) : stuckInApp.length ? t('remindMany', { n: stuckInApp.length }) : t('noStuck')}
             </button>
+            {missed.length > 0 && <p className="px-1 text-[13px] font-bold leading-relaxed text-band-3-ink" role="status">{t('remindMissed', { names: missed.join(', ') })}</p>}
             <p className="px-1 text-[12px] leading-relaxed text-ink-400">{t('remindHint')}</p>
           </>
         )}

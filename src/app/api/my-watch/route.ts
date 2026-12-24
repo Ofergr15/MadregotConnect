@@ -98,13 +98,14 @@ async function readDeliveries(
 ): Promise<DeliveryRow[]> {
   const weekEndStr = addDaysToDateStr(weekStartDate, 6);
 
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('workout_deliveries')
     .select('workout_date, created_at, device_confirmed_at')
     .eq('athlete_id', athleteId)
     .eq('status', 'success')
     .gte('workout_date', weekStartDate)
     .lte('workout_date', weekEndStr);
+  if (error) throw error; // not read is not "nothing was sent"
   return (data || []) as DeliveryRow[];
 }
 

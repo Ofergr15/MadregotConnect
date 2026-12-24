@@ -7,6 +7,8 @@ import {
 } from '@/lib/day-session/server';
 import { watchHolders } from '@/lib/day-session/watch';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { createServerClient } from '@/lib/supabase/server';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 
 export const dynamic = 'force-dynamic';
 
@@ -94,6 +96,16 @@ export async function PUT(request: Request) {
       ...(existing.session ? {} : { created_by: me }),
     });
     if (!saved) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
+    // Into the workout library too, like a day of the club's week (no pack, and no weekly plan to point at).
+    // Only once published: the staff read the library, and a draft is not theirs to see yet.
+    if (input.publish) {
+      const written = { dayOfWeek: 0, name: title, workoutName: title, ...(input.description ? { description: input.description } : {}), steps };
+      try {
+        await saveWorkoutsToLibrary(createServerClient(), { planId: null, parsed: { workouts: [written] }, by: me ?? null, personal: false });
+      } catch (err) {
+        console.warn('[day-session] workout library:', err);
+      }
+    }
 
     // Best-effort: the session is saved whatever the push does.
     let notified = false;

@@ -30,15 +30,18 @@ function rewriteNotesForGroup(notes: string | undefined, group: 1 | 2 | 3): stri
 
 function parsePaceToSeconds(pace: string): { min: number; max: number } | null {
   const toSec = (m: string, s: string) => parseInt(m) * 60 + parseInt(s);
+  const clock = (s: string) => parseInt(s) < 60; // "4:75" is a typing mistake, not 5:15
   const rangeMatch = pace.match(new RegExp(`(\\d+):(\\d+)\\s*${DASH}\\s*(\\d+):(\\d+)`));
   if (rangeMatch) {
     const a = toSec(rangeMatch[1], rangeMatch[2]);
     const b = toSec(rangeMatch[3], rangeMatch[4]);
+    if (!clock(rangeMatch[2]) || !clock(rangeMatch[4])) return null;
     // Normalize fast-first: coach writes recovery ranges high-to-low ("4:10-4:00").
     return { min: Math.min(a, b), max: Math.max(a, b) };
   }
   const singleMatch = pace.match(/(\d+):(\d+)/);
   if (singleMatch) {
+    if (!clock(singleMatch[2])) return null;
     const val = toSec(singleMatch[1], singleMatch[2]);
     return { min: val, max: val };
   }
@@ -58,38 +61,69 @@ function extractPacesFromNotes(notes: string | undefined): { g1: { min: number; 
   };
 }
 
+const BARE_PACE = new RegExp(`^\\s*${PACE_TOKEN}\\s*$`);
+
+type Band = { min: number; max: number };
+/**
+ * "This pack has none here" on the one list, where an ABSENT value means "the same as pack 1".
+ * Only `mergeStep` makes it: an empty pace from the plan reader or a stored week says nothing (see below).
+ */
+const NONE = { min: null, max: null } as unknown as Band;
+const hasValue = (b: Band): boolean => b.min != null || b.max != null;
+
+/** The plan reader's template has empty pack paces ({min:null,max:null}) in it: left so, they mean nothing was written. */
+export function dropEmptyPacks(step: WorkoutStep): WorkoutStep {
+  const out = { ...step };
+  for (const k of ['group2Pace', 'group3Pace', 'group2HeartRate', 'group3HeartRate'] as const) {
+    if (out[k] === null || (out[k] && !hasValue(out[k]))) delete out[k];
+  }
+  if (out.repeatSteps) out.repeatSteps = out.repeatSteps.map(dropEmptyPacks);
+  return out;
+}
+
+export function withoutEmptyPacks(plan: ParsedWeeklyPlan): ParsedWeeklyPlan {
+  return { ...plan, workouts: plan.workouts.map((w) => (w.steps ? { ...w, steps: w.steps.map(dropEmptyPacks) } : w)) };
+}
+
 function splitStep(step: WorkoutStep, group: 1 | 2 | 3): WorkoutStep {
   const result = { ...step };
 
-  if (group === 2 && step.group2Pace) {
-    result.targetPaceMinPerKm = step.group2Pace.min;
-    result.targetPaceMaxPerKm = step.group2Pace.max;
-  } else if (group === 3 && step.group3Pace) {
-    result.targetPaceMinPerKm = step.group3Pace.min;
-    result.targetPaceMaxPerKm = step.group3Pace.max;
-  } else if (group !== 1 && !step.group2Pace && !step.group3Pace) {
-    // Fallback: extract paces from bracket notation in notes
-    const extracted = extractPacesFromNotes(step.notes);
-    if (group === 2 && extracted.g2) {
-      result.targetPaceMinPerKm = extracted.g2.min;
-      result.targetPaceMaxPerKm = extracted.g2.max;
-    } else if (group === 3 && extracted.g3) {
-      result.targetPaceMinPerKm = extracted.g3.min;
-      result.targetPaceMaxPerKm = extracted.g3.max;
+  // The pack's own value first, then the note's, each pack for itself. Neither = the coach
+  // gave one pace for everybody. A value with no numbers in it (NONE) is a pack without one.
+  const own = group === 1 ? undefined : group === 2 ? step.group2Pace : step.group3Pace;
+  const noted = extractPacesFromNotes(step.notes);
+  // Written for this pack but unreadable ("((4:75))") is no pace, never pack 1's.
+  const pace = own ?? (group === 1 ? null : noted[group === 2 ? 'g2' : 'g3'] ?? (noted.g1 || noted.g2 || noted.g3 ? NONE : null));
+  if (pace) {
+    if (hasValue(pace)) {
+      result.targetPaceMinPerKm = pace.min;
+      result.targetPaceMaxPerKm = pace.max;
+      // Pack 1 runs this step without a pace; this pack doesn't.
+      if (own && step.targetType === 'no_target' && step.targetPaceMinPerKm == null && step.targetPaceMaxPerKm == null) result.targetType = 'pace';
+    } else {
+      delete result.targetPaceMinPerKm;
+      delete result.targetPaceMaxPerKm;
+      if (result.targetType === 'pace' && !result.targetZone) result.targetType = 'no_target';
     }
   }
 
-  if (group === 2 && step.group2HeartRate) {
-    result.targetHrMinPct = step.group2HeartRate.min;
-    result.targetHrMaxPct = step.group2HeartRate.max;
-    result.targetType = 'heart_rate';
-  } else if (group === 3 && step.group3HeartRate) {
-    result.targetHrMinPct = step.group3HeartRate.min;
-    result.targetHrMaxPct = step.group3HeartRate.max;
-    result.targetType = 'heart_rate';
+  const hr = group === 1 ? undefined : group === 2 ? step.group2HeartRate : step.group3HeartRate;
+  if (hr) {
+    if (hasValue(hr)) {
+      result.targetHrMinPct = hr.min;
+      result.targetHrMaxPct = hr.max;
+      result.targetType = 'heart_rate';
+    } else {
+      delete result.targetHrMinPct;
+      delete result.targetHrMaxPct;
+      if (result.targetType === 'heart_rate') result.targetType = result.targetPaceMinPerKm != null ? 'pace' : 'no_target';
+    }
   }
 
   result.notes = rewriteNotesForGroup(result.notes, group);
+  // The note is what the watch prints: a bare pace on it is another pack's.
+  if (own && !hasValue(own) && result.notes && BARE_PACE.test(result.notes)
+    && result.notes === rewriteNotesForGroup(step.notes, 1)) delete result.notes;
 
   // Remove group pace fields from output
   delete result.group2Pace;
@@ -139,10 +173,13 @@ export function lanePaceFromNotes(
   const byLane = extractPacesFromNotes(notes);
   const picked = lane === 1 ? byLane.g1 : lane === 2 ? byLane.g2 : byLane.g3;
   if (picked) return picked;
+  // The packs are written one by one, and this one's is unreadable ("((4:75))"): not another pack's.
+  if (byLane.g1 || byLane.g2 || byLane.g3) return null;
   return parsePaceToSeconds(notes);
 }
 
-export function splitIntoGroups(plan: ParsedWeeklyPlan): GroupedWeeklyPlans {
+export function splitIntoGroups(stored: ParsedWeeklyPlan): GroupedWeeklyPlans {
+  const plan = withoutEmptyPacks(stored);
   return {
     group1: { workouts: plan.workouts.map(w => splitWorkout(w, 1)) },
     group2: { workouts: plan.workouts.map(w => splitWorkout(w, 2)) },
@@ -167,13 +204,48 @@ function paceMatches(a?: number, b?: number): boolean {
 // parser actually produces for pace-differentiated steps. Notes carrying
 // other text (e.g. "הליכה") are left untouched; the structured group2Pace/
 // group3Pace fields alone stay the source of truth for those.
-function mergeNotesForStep(g1Notes: string | undefined, g2Notes: string | undefined, g3Notes: string | undefined, differs: boolean): string | undefined {
+// A pack with no note of its own gets its own pace there, not pack 1's (one with no pace either
+// has it taken off again by splitStep).
+function mergeNotesForStep(s1: WorkoutStep, s2: WorkoutStep, s3: WorkoutStep, differs: boolean): string | undefined {
+  const g1Notes = s1.notes;
   if (!differs) return g1Notes;
-  const bareToken = new RegExp(`^\\s*${PACE_TOKEN}\\s*$`);
-  if (g1Notes && bareToken.test(g1Notes)) {
-    return `${g1Notes} (${g2Notes ?? g1Notes}) ((${g3Notes ?? g1Notes}))`;
+  if (g1Notes && BARE_PACE.test(g1Notes)) {
+    return `${g1Notes} (${s2.notes ?? paceText(s2) ?? g1Notes}) ((${s3.notes ?? paceText(s3) ?? g1Notes}))`;
   }
   return g1Notes;
+}
+
+/** One pack's band off its own step; either end alone is that one value. */
+function bandOf(min: number | null | undefined, max: number | null | undefined): Band {
+  const [a, b] = [min ?? max, max ?? min];
+  return a == null || b == null ? NONE : { min: a, max: b };
+}
+
+/** The pack's pace: its numbers, or a bare pace that is only in its own note. */
+function paceOf(s: WorkoutStep): Band {
+  const b = bandOf(s.targetPaceMinPerKm, s.targetPaceMaxPerKm);
+  return hasValue(b) || !s.notes || !BARE_PACE.test(s.notes) ? b : parsePaceToSeconds(s.notes) ?? b;
+}
+
+function paceText(s: WorkoutStep): string | null {
+  const b = paceOf(s);
+  if (!hasValue(b)) return null;
+  return b.min === b.max ? formatPaceFromSeconds(b.min) : `${formatPaceFromSeconds(b.min)}-${formatPaceFromSeconds(b.max)}`;
+}
+
+/**
+ * What the one list says for a pack: its band, NONE, or nothing at all (= as pack 1). A step that says
+ * "pace" or "heart rate" and has no numbers is not a pack without one: weeks stored before the reader's
+ * empty values were dropped look like that.
+ */
+function packBand(s: WorkoutStep, kind: 'pace' | 'heart_rate'): Band | undefined {
+  const [pace, hr] = [paceOf(s), bandOf(s.targetHrMinPct, s.targetHrMaxPct)];
+  const b = kind === 'pace' ? pace : hr;
+  if (hasValue(b)) return b;
+  // Its own pace is written and can't be read ("4:75"): not pack 1's either.
+  if (kind === 'pace' && s.notes && BARE_PACE.test(s.notes)) return b;
+  const blank = s.targetType !== 'no_target' && !hasValue(pace) && !hasValue(hr);
+  return blank || s.targetType === kind ? undefined : b;
 }
 
 function mergeStep(s1: WorkoutStep, s2: WorkoutStep, s3: WorkoutStep): WorkoutStep {
@@ -184,8 +256,8 @@ function mergeStep(s1: WorkoutStep, s2: WorkoutStep, s3: WorkoutStep): WorkoutSt
     !paceMatches(s1.targetPaceMinPerKm, s3.targetPaceMinPerKm) || !paceMatches(s1.targetPaceMaxPerKm, s3.targetPaceMaxPerKm);
 
   if (paceDiffers) {
-    if (s2.targetPaceMinPerKm != null) result.group2Pace = { min: s2.targetPaceMinPerKm, max: s2.targetPaceMaxPerKm ?? s2.targetPaceMinPerKm };
-    if (s3.targetPaceMinPerKm != null) result.group3Pace = { min: s3.targetPaceMinPerKm, max: s3.targetPaceMaxPerKm ?? s3.targetPaceMinPerKm };
+    result.group2Pace = packBand(s2, 'pace');
+    result.group3Pace = packBand(s3, 'pace');
   } else {
     delete result.group2Pace;
     delete result.group3Pace;
@@ -195,14 +267,14 @@ function mergeStep(s1: WorkoutStep, s2: WorkoutStep, s3: WorkoutStep): WorkoutSt
     !paceMatches(s1.targetHrMinPct, s2.targetHrMinPct) || !paceMatches(s1.targetHrMaxPct, s2.targetHrMaxPct) ||
     !paceMatches(s1.targetHrMinPct, s3.targetHrMinPct) || !paceMatches(s1.targetHrMaxPct, s3.targetHrMaxPct);
   if (hrDiffers) {
-    if (s2.targetHrMinPct != null) result.group2HeartRate = { min: s2.targetHrMinPct, max: s2.targetHrMaxPct ?? s2.targetHrMinPct };
-    if (s3.targetHrMinPct != null) result.group3HeartRate = { min: s3.targetHrMinPct, max: s3.targetHrMaxPct ?? s3.targetHrMinPct };
+    result.group2HeartRate = packBand(s2, 'heart_rate');
+    result.group3HeartRate = packBand(s3, 'heart_rate');
   } else {
     delete result.group2HeartRate;
     delete result.group3HeartRate;
   }
 
-  result.notes = mergeNotesForStep(s1.notes, s2.notes, s3.notes, paceDiffers);
+  result.notes = mergeNotesForStep(s1, s2, s3, paceDiffers);
 
   if (s1.repeatSteps && s2.repeatSteps && s3.repeatSteps) {
     result.repeatSteps = s1.repeatSteps.map((sub, i) => mergeStep(sub, s2.repeatSteps![i] ?? sub, s3.repeatSteps![i] ?? sub));

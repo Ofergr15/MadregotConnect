@@ -41,6 +41,17 @@ export function isWaiting(f: FeedbackLike): boolean {
   return f.messages.some((m) => !m.fromStaff && m.createdAt > at);
 }
 
+/**
+ * Where a notification's `?feedback=<id>` opens. An alert about a new report opens "מחכים לך" while no coach
+ * has answered it: "טופל" is on that tab. Everything else opens "הכל", the only tab with threads: a report
+ * that was dealt with, one that is not in the list, and a runner's reply in a thread (it waits again, but
+ * the coach has to read the reply).
+ */
+export function tabForFeedback(items: FeedbackLike[], id: string): 'waiting' | 'all' {
+  const f = items.find((i) => i.id === id);
+  return f && isWaiting(f) && !answeredAt(f) ? 'waiting' : 'all';
+}
+
 /** Pain that keeps coming back, by the body part a runner names. */
 const BODY_PARTS: Array<{ label: string; re: RegExp }> = [
   { label: 'שין ספלינטס', re: /שין|shin/i },

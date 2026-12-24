@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
@@ -16,7 +17,8 @@ export interface AcademySummary {
   /** Trainees nobody is responsible for. */
   unpaired: number;
   /** Candidates still on the way in (the funnel's live count). */
-  inFunnel: number;
+  /** null = the funnel could not be read. */
+  inFunnel: number | null;
   registrationOpen: boolean;
 }
 
@@ -42,19 +44,23 @@ export async function GET(request: Request) {
     ]);
 
     type Row = { id: string; role: string | null; extra_roles: string[] | null; is_academy: boolean | null; approved: boolean | null; status: string | null; academy_coach_id: string | null };
-    const rows = (athletesRes.error ? [] : athletesRes.data || []) as Row[];
+    // "0 trainees" would be a wrong answer, so the card fails and can be tried again.
+    if (athletesRes.error) throw athletesRes.error;
+    const rows = (athletesRes.data || []) as Row[];
     const academy = rows.filter(isRosterTrainee);
     // Every coach of a shared trainee; "unpaired" = no coach at all.
     const coachMap = await coachIdsByTrainee(supabase, undefined, academy);
     const trainees = academy.map((a) => ({ ...a, academy_coach_ids: coachesOf(coachMap, a.id) }));
 
+    const funnelError = [candidatesRes.error, eventsRes.error].find((e) => e && !isMissingTable(e));
+    if (funnelError) console.error('Academy summary: funnel not read:', funnelError);
     const candidates: CandidateRow[] = (candidatesRes.error ? [] : candidatesRes.data || []).map((c: any) => ({
       id: c.id, name: c.name, source: c.source ?? null, athleteId: c.athlete_id, archivedAt: c.archived_at, createdAt: c.created_at,
     }));
     const events: CandidateEvent[] = (eventsRes.error ? [] : eventsRes.data || []).map((e: any) => ({
       candidateId: e.candidate_id, stage: e.stage, occurredAt: e.occurred_at,
     }));
-    const inFunnel = candidates.length ? buildFunnel({ candidates, events, now: new Date().toISOString() }).live : 0;
+    const inFunnel = funnelError ? null : candidates.length ? buildFunnel({ candidates, events, now: new Date().toISOString() }).live : 0;
 
     const summary: AcademySummary = {
       trainees: trainees.length,

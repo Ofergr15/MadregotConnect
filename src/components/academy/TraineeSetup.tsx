@@ -16,7 +16,7 @@ import {
   BASELINE_DISTANCES, thresholdFromRace, validResult,
   type BaselineDistance, type BaselineSource, type SheetResults,
 } from '@/lib/academy/coach-baseline';
-import { typeClock } from '@/lib/time-entry';
+import { clockParts, typeClock } from '@/lib/time-entry';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "טופס התאמה" — the coach's half of a trainee's details (academy-onboarding/
@@ -199,14 +199,13 @@ const clockOf = (sec: number) => {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = Math.round(sec % 60);
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 };
-/** "42:00", "1:32:00", "20" (minutes) → seconds; NaN when it is not a time. */
-function parseClock(text: string): number {
-  const parts = text.trim().split(':').map((p) => Number(p));
-  if (!parts.length || parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
+/** "42:00", "1:32:00", "20" (minutes) → seconds; NaN when it is not a time ("4:75" is not). */
+export function parseClock(text: string): number {
+  const parts = clockParts(text);
+  if (!parts) return NaN;
   if (parts.length === 1) return parts[0] * 60;
   if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return NaN;
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
 /**

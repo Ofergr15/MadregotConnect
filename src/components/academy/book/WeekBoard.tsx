@@ -8,7 +8,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { addDaysToDateStr, cn } from '@/lib/utils';
 import { COMPLIANCE_HEX, meterFraction } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, mainStepIndex, profileBar, type BookStep } from '@/lib/academy/book-steps';
-import type { WeekBoard as WeekBoardData, WeekBoardWorkout } from '@/lib/academy/week-board';
+import { paceOff, type WeekBoard as WeekBoardData, type WeekBoardWorkout } from '@/lib/academy/week-board';
 import { N, ProfileBar, RICH, clockText, hoursText, kmText } from './ui';
 import { DayPlanner } from './DayPlanner';
 import { TraineeWorkout } from './TraineeWorkout';
@@ -299,7 +299,8 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
     const when = w.date === today ? t('today') : w.date === tomorrow ? t('tomorrow') : null;
     status = <>{when && <>{when} · </>}{w.onWatch ? t('onWatchShort') : t('notOnWatch')}</>;
   } else {
-    const planned = c.measure === 'time' ? Math.round((w.plannedSec ?? 0) / 60) : kmText(w.plannedM ?? 0);
+    // `offLine` names the end that was missed when the session was written as a range.
+    const planned = w.offLine?.planned ?? (c.measure === 'time' ? Math.round((w.plannedSec ?? 0) / 60) : kmText(w.plannedM ?? 0));
     const actual = c.measure === 'time' ? Math.round((w.actualSec ?? 0) / 60) : kmText(w.actualM ?? 0);
     status = (
       <span className={cn('font-extrabold', c.color === 'orange' ? 'text-[#9A4A0E]' : 'text-[#7A5A08]')}>
@@ -311,8 +312,8 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
   const done = c.color !== 'grey' && c.color !== 'red';
   const km = done ? w.actualM : w.plannedM;
   const pace = done ? w.actualPace : w.plannedPace;
-  const off = done && w.actualPace && w.plannedPace ? w.actualPace - w.plannedPace : 0;
-  const paceColor = !done ? 'text-ink-900' : Math.abs(off) <= 5 ? 'text-[#0E7A3C]' : 'text-[#8A4308]';
+  const off = done ? paceOff(w) : 0;
+  const paceColor = !done ? 'text-ink-900' : off === 0 ? 'text-[#0E7A3C]' : 'text-[#8A4308]';
 
   return (
     <button type="button" onClick={onOpen} className="flex w-full overflow-hidden rounded-[18px] bg-white text-start shadow-[0_1px_2px_rgba(20,22,40,.04),0_8px_22px_rgba(20,22,40,.06)]">
@@ -327,7 +328,7 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
           {pace ? (
             <> · {t.rich(reps ? 'repsAtPace' : 'atPace', {
               ...RICH,
-              pace: `${done && Math.abs(off) > 5 ? (off > 0 ? '▼ ' : '▲ ') : ''}${clockText(pace)}`,
+              pace: `${off === 0 ? '' : off > 0 ? '▼ ' : '▲ '}${clockText(pace)}`,
               p: (chunks) => <bdi dir="ltr" className={cn('font-black', paceColor)}>{chunks}</bdi>,
             })}</>
           ) : null}

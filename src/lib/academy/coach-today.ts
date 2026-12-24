@@ -10,11 +10,14 @@
 
 import type { AthleteAdherence, WorkoutAdherenceRow } from './report';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { plannedEndsMetres } from './planned-ends';
+import { plannedRangeFields, type PlannedRangeFields } from './board';
 import { newPainReason, rpeHighReason, type MonitoringReason, type PainReportRow, type TraineeReportRow } from './monitoring';
 
 export type DayState = 'done' | 'missed' | 'rest' | 'upcoming' | 'today';
 
-export interface BoardToday {
+/** `plannedMinM`… (PlannedRangeFields): only on a session the coach wrote as a range. */
+export interface BoardToday extends PlannedRangeFields {
   name: string;
   /** Planned distance, metres (mid-point of the plan's range). */
   plannedM: number;
@@ -40,10 +43,11 @@ export interface BoardTrainee {
   athleteId: string;
   name: string;
   today: BoardToday;
-  tomorrow: { name: string; plannedM: number } | null;
+  tomorrow: ({ name: string; plannedM: number } & PlannedRangeFields) | null;
   /** The last seven days, oldest first, today last. */
   strip: Array<{ date: string; state: DayState }>;
-  weekKm: { done: number; planned: number };
+  /** `plannedMin` / `plannedMax`: the ends of `planned`, apart only when a session was written as a range. */
+  weekKm: { done: number; planned: number; plannedMin?: number; plannedMax?: number };
   lastFeel: { feel: number | null; difficulty: number | null } | null;
   reasons: Reason[];
 }
@@ -78,6 +82,9 @@ const isPlanned = (w: WorkoutAdherenceRow) => !w.planned.optional;
 const OFF_PLAN_SCORE = 70;
 const OFF_PLAN_DIRECTIONS = new Set(['too_fast', 'too_slow', 'mixed']);
 const PAIN_RECENT_DAYS = 3;
+
+/** What GET /api/academy/coach-today could not read (`missing`): the board leaves it out, which is not "nothing there". */
+export type CoachTodayPart = 'lastWeek' | 'nextWeek' | 'feedback' | 'contact' | 'effort' | 'pain';
 
 export function buildCoachBoard(input: {
   today: string;
@@ -133,6 +140,7 @@ export function buildCoachBoard(input: {
       ? {
         name: main.name,
         plannedM: mid(main),
+        ...plannedRangeFields(main),
         paceMin: main.planned.paceMin ?? null,
         paceMax: main.planned.paceMax ?? null,
         state: todayState,
@@ -165,9 +173,12 @@ export function buildCoachBoard(input: {
     const weekStart = planWeekStartOf(today);
     const weekEnd = addDaysToDateStr(weekStart, 6);
     const weekRows = planned.filter((w) => w.date >= weekStart && w.date <= weekEnd);
+    const ends = plannedEndsMetres(weekRows.map((w) => w.planned));
     const weekKm = {
       done: Math.round(weekRows.reduce((s, w) => s + (w.actual?.distance ?? 0), 0) / 100) / 10,
       planned: Math.round(weekRows.reduce((s, w) => s + mid(w), 0) / 100) / 10,
+      plannedMin: Math.round(ends.min / 100) / 10,
+      plannedMax: Math.round(ends.max / 100) / 10,
     };
 
     const fb = fbByAthlete.get(athleteId) ?? [];
@@ -192,7 +203,7 @@ export function buildCoachBoard(input: {
       athleteId,
       name,
       today: t,
-      tomorrow: next ? { name: next.name, plannedM: mid(next) } : null,
+      tomorrow: next ? { name: next.name, plannedM: mid(next), ...plannedRangeFields(next) } : null,
       strip,
       weekKm,
       lastFeel: fb[0] ? { feel: fb[0].feel, difficulty: fb[0].difficulty } : null,

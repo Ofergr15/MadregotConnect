@@ -365,7 +365,7 @@ export function AcademyTestScript({ open, onOpenChange, members, onGoTab, onView
   const t = useTranslations('academyAdmin');
   const { data: coaches } = useApi<AcademyCoachesResponse>(open ? '/api/academy/coaches' : null);
   const { data: reg } = useApi<{ open: boolean }>(open ? '/api/academy/registration' : null);
-  const { data: summary } = useApi<{ inFunnel: number }>(open ? '/api/academy/summary' : null);
+  const { data: summary } = useApi<{ inFunnel: number | null }>(open ? '/api/academy/summary' : null);
   const [manual, setManual] = useState<Record<string, boolean>>(() => {
     if (typeof window === 'undefined') return {};
     try { return JSON.parse(localStorage.getItem(MANUAL_KEY) || '{}'); } catch { return {}; }

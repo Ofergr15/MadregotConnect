@@ -81,7 +81,7 @@ export interface WeekSnapshot {
   /** Who did what this week, oldest first (lib/week-setup/log). */
   log: LogEntry[];
   /** Who has the week on their watch, from the last sends (lib/week-setup/watch-results); null before any. */
-  watches: { ok: number; total: number; failed: Array<{ id: string; name: string; error?: string }>; at: string; by: string } | null;
+  watches: { ok: number; total: number; failed: Array<{ id: string; name: string; error?: string; waiting?: true }>; at: string; by: string } | null;
   /** Polls written for this week on the screen, sent or still waiting (lib/week-setup/planned-polls). */
   plannedPolls: PlannedPoll[];
   /** The pace groups, for a poll's or a notification's "למי". */

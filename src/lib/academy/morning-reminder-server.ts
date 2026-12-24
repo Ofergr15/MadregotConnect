@@ -8,6 +8,7 @@ import { isKindMuted } from '@/lib/notifications/prefs';
 import { localeFromPrefs, type NotificationLocale } from '@/lib/notifications/locale';
 import { notifyAthlete, subscriptionsForAthletes } from '@/lib/push';
 import { fetchNight } from '@/lib/wellness/sweep';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { TRAINEE_V2_FOR_ALL } from '@/lib/trainee/flag';
 import { loadLaneReferences } from './book-server';
 import { dayCards } from './day-cards';
@@ -153,10 +154,22 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
       hasActivityLoadsTable(db).then(ok => (ok ? loadDailyRows(db, ids, shiftDate(today, -400), { today }) : { rows: [], stored: false })),
     ]);
 
+    // Without the ledger a reminder already sent would go again, without the deliveries it would say "not on the watch"
+    // to someone who has it, and without the personal weeks it would announce the club's workout: nobody is sent to, and
+    // the next tick of the 30-minute window tries again. A database without `athlete_id` has no personal weeks. An
+    // unread club week needs no guard: it is "no plan", which writes nothing, so the next tick tries that again too.
+    const unread = ledgerRes.error ?? deliveriesRes.error ?? (isMissingColumn(ownPlans.error, 'athlete_id') ? null : ownPlans.error);
+    if (unread) {
+      console.error('[morning-reminder] nothing sent, the ledger, the deliveries or the personal weeks were not read:', unread.message);
+      result.skipped.unread = due.length;
+      return result;
+    }
+    if (actsRes.error) console.error("[morning-reminder] today's runs not read:", actsRes.error.message);
+
     const planRows = [...((groupPlans.error ? [] : groupPlans.data) || []), ...((ownPlans.error ? [] : ownPlans.data) || [])] as any[];
     const groupNames = new Map<string, string>(((groupsRes.data || []) as any[]).map(g => [g.id, g.name]));
-    const sentAlready = new Set(((ledgerRes.error ? [] : ledgerRes.data) || []).map((r: any) => String(r.url)));
-    const deliveries = (deliveriesRes.error ? [] : deliveriesRes.data || []) as any[];
+    const sentAlready = new Set((ledgerRes.data || []).map((r: any) => String(r.url)));
+    const deliveries = (deliveriesRes.data || []) as any[];
     const planPushedTo = new Set(((planPushRes.error ? [] : planPushRes.data) || []).map((r: any) => String(r.audience_id)));
     const acts = (actsRes.error ? [] : actsRes.data || []) as any[];
     const nights = (nightsRes.error ? [] : nightsRes.data || []) as any[];
@@ -173,6 +186,8 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
 
     for (const person of due) {
       try {
+        // Today's workout may already be done, and that is not known.
+        if (actsRes.error && person.target === today) { skip('unread'); continue; }
         const onWatch = new Set(deliveries
           .filter(d => d.athlete_id === person.id && d.status === 'success')
           .map(d => String(d.workout_date).slice(0, 10)));

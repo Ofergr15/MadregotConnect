@@ -132,6 +132,19 @@ describe('the home', () => {
     expect(body.journey).toMatchObject({ runs: 2, km: 29, longestKm: 21.3, streakWeeks: 1 });
   });
 
+  it('the weeks behind the chart not read: the home and this week stay, and the answer says what is missing', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await (await get()).json()).missing).toBeUndefined();
+    computeAthleteWeekHistory.mockRejectedValue(new Error('timeout'));
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.missing).toEqual(['history']);
+    expect(body.week.plannedCount).toBe(1);
+    expect(body.km.weeks).toEqual([]);
+    expect(body.journey.planPct).toBeNull();
+  });
+
   it('grades with accuracy and keeps the plan detail server-side', async () => {
     await get();
     expect(computeAcademyWeekAdherence).toHaveBeenCalledWith({ weekStart: WEEK, onlyAthleteId: 'a1', keepDetail: true });

@@ -8,6 +8,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { savePersonalWorkout } from '@/lib/plans/personal-week';
 import { pushOwnWeek } from '@/lib/watch/own-week';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
 // Staff write one runner's race workout and it goes straight to that runner's Garmin.
@@ -74,6 +75,8 @@ export async function POST(request: Request) {
     };
 
     const { planId, weekStartDate } = await savePersonalWorkout(db, athleteId, date, full);
+    // Only the workout written here, not the club's week it was put into.
+    await saveWorkoutsToLibrary(db, { planId, parsed: { workouts: [full] }, by: u.athleteId, personal: true });
     const push = await pushOwnWeek(athleteId, weekStartDate);
 
     const { data: delivered } = await db

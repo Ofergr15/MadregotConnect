@@ -65,9 +65,9 @@ describe('computeWeekKm', () => {
     const out = await computeWeekKm(mem.client, { scope: null, now: NOW });
     expect(out.meta).toEqual({ today: '2026-12-16', anchor: 'plan-week', weeks: ['2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13'] });
     const w = out.runners[0].weeks;
-    expect(w[0]).toEqual({ week: '2026-11-22', planned: 36, plannedToDate: 36, done: 0, pct: 0 });
-    expect(w[2]).toEqual({ week: '2026-12-06', planned: 36, plannedToDate: 36, done: 24, pct: 67 });
-    expect(w[3]).toEqual({ week: '2026-12-13', planned: 36, plannedToDate: 30, done: 15, pct: 42 });
+    expect(w[0]).toEqual({ week: '2026-11-22', planned: 36, plannedMin: 36, plannedMax: 36, plannedToDate: 36, plannedToDateMin: 36, plannedToDateMax: 36, done: 0, pct: 0 });
+    expect(w[2]).toEqual({ week: '2026-12-06', planned: 36, plannedMin: 36, plannedMax: 36, plannedToDate: 36, plannedToDateMin: 36, plannedToDateMax: 36, done: 24, pct: 67 });
+    expect(w[3]).toEqual({ week: '2026-12-13', planned: 36, plannedMin: 36, plannedMax: 36, plannedToDate: 30, plannedToDateMin: 30, plannedToDateMax: 30, done: 15, pct: 42 });
   });
 
   it('this week equals the roster\'s weekTarget / toDateTarget / planKm', async () => {
@@ -78,6 +78,18 @@ describe('computeWeekKm', () => {
       const mine = km.runners.find((x) => x.id === r.id)!.weeks.at(-1)!;
       expect([mine.planned, mine.plannedToDate, mine.done], r.id).toEqual([r.weekTarget, r.toDateTarget, r.planKm]);
     }
+  });
+
+  it('a session written as a range: low and high beside the same sums, on both screens (item 134)', async () => {
+    mem.tables.athletes.push(athlete(A));
+    mem.tables.weekly_plans.find((p) => p.week_start_date === '2026-12-13')!.parsed_workouts = {
+      workouts: [{ ...easy(0, 'Sun', 8), distanceMaxKm: 13 }, easy(1, 'Mon', 8), { ...easy(5, 'Fri', 6), distanceMaxKm: 10 }],
+    };
+    const [km, roster] = await Promise.all([computeWeekKm(mem.client, { scope: null, now: NOW }), computeRoster(mem.client, { now: NOW })]);
+    expect(km.runners[0].weeks.at(-1)).toMatchObject({ planned: 26.5, plannedMin: 22, plannedMax: 31, plannedToDate: 18.5, plannedToDateMin: 16, plannedToDateMax: 21 });
+    expect(roster.runners[0]).toMatchObject({ weekTarget: 26.5, weekTargetMin: 22, weekTargetMax: 31, toDateTarget: 18.5, toDateTargetMin: 16, toDateTargetMax: 21 });
+    expect(roster.runners[0].strip[0]).toMatchObject({ plannedKm: 10.5, plannedKmMin: 8, plannedKmMax: 13 });
+    expect(roster.runners[0].strip[1]).not.toHaveProperty('plannedKmMin');
   });
 
   it('reads only the runners in scope; weeks and pack', async () => {

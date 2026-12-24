@@ -97,6 +97,11 @@ export async function GET(request: Request) {
     if (billing.error && isMissingTable(billing.error)) {
       return NextResponse.json({ period, tableMissing: true, trainees: (await loadRoster(supabase)).length, board: null });
     }
+    // The same for a read that failed: an error, never "nobody has a standing order".
+    if (billing.error) {
+      console.error('academy payments: billing not read:', billing.error);
+      return NextResponse.json({ error: 'Failed to read billing', code: 'server-error' }, { status: 500 });
+    }
     const billingFor = new Map((billing.data || []).map(r => {
       const rec = toBilling(r as Record<string, unknown>);
       return [rec.athleteId, rec];
@@ -244,12 +249,16 @@ export async function POST(request: Request) {
     // trusted from the body: this is the only place in the app where a stray id would attach a
     // payment record to a person who is not in the academy at all. Somebody who left it stays on the
     // board of the months they trained in, so a late payment or an ended order can still be recorded.
-    const { data: athlete } = await supabase
+    const { data: athlete, error: athleteError } = await supabase
       .from('athletes')
       .select('id, is_academy, academy_joined_on')
       .eq('id', athleteId)
       .eq('coach_id', COACH_ID)
       .maybeSingle();
+    if (athleteError) {
+      console.error('academy payments: trainee not read:', athleteError);
+      return NextResponse.json({ error: 'Could not read the trainee' }, { status: 500 });
+    }
     if (!athlete) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     if (!athlete.is_academy && !athlete.academy_joined_on) {
       const coached = await supabase.from('academy_coach_history').select('athlete_id').eq('athlete_id', athleteId);
@@ -277,8 +286,13 @@ export async function POST(request: Request) {
       // fee changes, and what September was paid must keep saying what September was paid.
       let amount = money(body.amountIls);
       if (amount === null) {
-        const { data: row } = await supabase.from('academy_billing')
+        const { data: row, error: feeError } = await supabase.from('academy_billing')
           .select('monthly_amount_ils').eq('athlete_id', athleteId).maybeSingle();
+        // Saved without a sum, the month would count as paid with nothing collected.
+        if (feeError && !isMissingTable(feeError)) {
+          console.error('mark_paid could not read the fee:', feeError);
+          return NextResponse.json({ error: 'Could not mark it paid' }, { status: 500 });
+        }
         amount = money(row?.monthly_amount_ils);
       }
       const { error } = await supabase.from('academy_payments').upsert({

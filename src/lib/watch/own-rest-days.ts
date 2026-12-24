@@ -11,12 +11,13 @@ interface OwnWeek { athlete_id: string | null; status?: string | null; parsed_wo
  * keep the club's workout off it (lib/garmin/push-week.ts), and lib/watch/missing.ts to not call that
  * workout missing. Best effort: unread = no rest days.
  */
-export async function ownRestDays(db: Db, athleteIds: string[], weekStart: string): Promise<Map<string, Set<string>>> {
+export async function ownRestDays(db: Db, athleteIds: string[], weekStart: string, opts: { orThrow?: boolean } = {}): Promise<Map<string, Set<string>>> {
   const out = new Map<string, Set<string>>();
   if (!athleteIds.length) return out;
   try {
-    const { data } = await db.from('weekly_plans').select('id, athlete_id, week_start_date, status, parsed_workouts')
+    const { data, error } = await db.from('weekly_plans').select('id, athlete_id, week_start_date, status, parsed_workouts')
       .in('athlete_id', athleteIds).eq('week_start_date', weekStart).in('status', ['pushed', 'partial']);
+    if (opts.orThrow && error) throw error;
     const left = new Map<string, boolean>();
     for (const plan of (data || []) as OwnWeek[]) {
       const id = plan.athlete_id;
@@ -33,7 +34,8 @@ export async function ownRestDays(db: Db, athleteIds: string[], weekStart: strin
       for (const w of rest) days.add(planDayKey(weekStart, w.dayOfWeek));
       out.set(id, days);
     }
-  } catch {
+  } catch (err) {
+    if (opts.orThrow) throw err;
     // best-effort, as above
   }
   return out;

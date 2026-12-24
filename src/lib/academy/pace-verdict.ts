@@ -22,6 +22,7 @@
 // Units: pace sec/km (smaller = faster), distance metres, time seconds.
 
 import { formatPace as formatMmSs } from '@/lib/pace/format';
+import { RANGE_SLACK } from '@/lib/plans/plan-range';
 
 export type PaceKind = 'on' | 'fast' | 'slow';
 
@@ -73,12 +74,14 @@ export function amountVerdict(
   plannedMin: number | null | undefined,
   plannedMax: number | null | undefined,
   toleranceFraction: number,
+  /** The coach's own range (lib/plans/plan-range): by its two ends. */
+  written = false,
 ): AmountVerdict | null {
   if (actual == null || !Number.isFinite(actual)) return null;
   const lo = plannedMin ?? plannedMax;
   const hi = plannedMax ?? plannedMin;
   if (lo == null || hi == null || hi <= 0) return null;
-  const tol = Math.max(0, toleranceFraction);
+  const tol = written ? RANGE_SLACK : Math.max(0, toleranceFraction);
   if (actual < lo * (1 - tol)) return { kind: 'less', delta: lo - actual };
   if (actual > hi * (1 + tol)) return { kind: 'more', delta: actual - hi };
   return { kind: 'on', delta: 0 };

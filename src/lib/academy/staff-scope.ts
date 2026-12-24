@@ -1,5 +1,6 @@
 import { hasRole } from '@/lib/auth/roles';
 import { COACH_ID } from '@/lib/constants';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isAcademyManager } from './pairing-server';
 import { traineeIdsOfCoach } from './trainee-coaches';
 
@@ -30,12 +31,10 @@ export function isClubStaff(caller: ScopeCaller): boolean {
 export async function staffAthleteScope(supabase: Db, caller: ScopeCaller): Promise<Set<string> | null> {
   if (isClubStaff(caller)) return null;
   if (isAcademyManager({ isSuperUser: caller.isSuperUser, role: caller.role, roles: caller.roles })) {
-    try {
-      const { data } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('is_academy', true);
-      return new Set(((data || []) as Array<{ id: string }>).map((r) => r.id));
-    } catch {
-      return new Set();
-    }
+    // Thrown, not an empty set: every list would then say "nothing here" to the one who runs the academy.
+    const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('is_academy', true);
+    if (error && !isMissingColumn(error)) throw error;
+    return new Set(((data || []) as Array<{ id: string }>).map((r) => r.id));
   }
   if (!caller.athleteId) return new Set();
   return new Set(await traineeIdsOfCoach(supabase as never, caller.athleteId).catch(() => [] as string[]));

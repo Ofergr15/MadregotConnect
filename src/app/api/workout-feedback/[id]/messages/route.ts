@@ -60,7 +60,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .select('id, athlete_id, pain')
       .eq('id', id)
       .maybeSingle();
-    if (fbError || !fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (fbError) throw fbError; // not read is not "gone": the app closes a thread that answers 404
+    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
 
     const side = await resolveSide(request, caller, fb.athlete_id);
     if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
@@ -157,7 +158,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .select('id, athlete_id, garmin_activity_id')
       .eq('id', id)
       .maybeSingle();
-    if (fbError || !fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (fbError) throw fbError;
+    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
 
     const side = await resolveSide(request, caller, fb.athlete_id);
     if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });

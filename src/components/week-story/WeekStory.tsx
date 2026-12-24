@@ -294,7 +294,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
         <div className="bg plain warm" />
         <div className="c end">
           <p className="eyebrow-s rise">{tw('nextReady')}</p>
-          {P('next', 'title', <h2 className="rise d1">{tw.rich('nextSessions', { n: a.nextSessions, bdi })}{a.nextKm ? <><br />{tw.rich('nextKm', { km: a.nextKm, bdi })}</> : null}</h2>)}
+          {P('next', 'title', <h2 className="rise d1">{tw.rich('nextSessions', { n: a.nextSessions, bdi })}{a.nextKm ? <><br />{tw.rich('nextKm', { km: a.nextKmMin ? `${a.nextKmMin}–${a.nextKm}` : a.nextKm, bdi })}</> : null}</h2>)}
         </div>
         <button type="button" className="wk-go" onClick={() => { onClose(); router.push(academyBoardUrl()); }}>{tw('toBoard')}</button></>) });
     }

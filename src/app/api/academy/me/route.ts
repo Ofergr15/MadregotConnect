@@ -7,7 +7,7 @@ import { addDaysToDateStr, israelToday, planWeekStartOf, shiftWeekStart } from '
 import { computeAcademyWeekAdherence, computeAthleteWeekHistory, sundayOf } from '@/lib/academy/report';
 import { loadPlanBasis } from '@/lib/academy/book-server';
 import { sessionSize } from '@/lib/academy/book-steps';
-import { boardRow } from '@/lib/academy/board';
+import { boardRow, plannedKmEnds, plannedRangeFields } from '@/lib/academy/board';
 import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import { testStateOf, type TestRow } from '@/lib/academy/test-state';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
@@ -166,7 +166,11 @@ export async function GET(request: Request) {
       // two can't disagree about whether a session counted — with accuracy, for
       // the rings, and the raw plan kept for today's steps.
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true }),
-      computeAthleteWeekHistory({ athleteId, fromWeek: historyFrom, toWeek: currentWeek }),
+      // The km chart and the journey only: without it the week itself still answers, and `missing` says so.
+      computeAthleteWeekHistory({ athleteId, fromWeek: historyFrom, toWeek: currentWeek }).catch((err: unknown) => {
+        console.error('academy me: week history not read:', err);
+        return null;
+      }),
       loadJourneyActivities(supabase, athleteId, joinedOn),
       // Just this athlete's provider tokens, for "has a watch". `strava_auth`
       // predates some deployments, so a 42703 falls back to Garmin alone.
@@ -281,11 +285,13 @@ export async function GET(request: Request) {
           completed: w.completed,
           distanceStatus: w.distance.status,
           distancePct: w.distance.pct,
+          distanceRangePct: w.distance.rangePct,
           score: w.execution?.score ?? null,
         }),
         plannedM,
         actualM: w.distance.actual,
         plannedDurationSec: sized[i].plannedSec ?? (w.duration.planned > 0 ? w.duration.planned : null),
+        ...plannedRangeFields(w),
         pace: w.completed
           ? rowPace({
             averagePace: w.pace.actual,
@@ -306,14 +312,16 @@ export async function GET(request: Request) {
     });
     const plannedKm = round1(workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' ? sum : sum + w.plannedM), 0));
 
+    const plannedEnds = plannedKmEnds(workouts.filter((_, i) => sized[i].excuse !== 'optional' && sized[i].excuse !== 'beforeJoin'));
+
     // ── The km chart: twelve plan weeks ending at the week on screen ──
-    const chartWeeks = history
+    const chartWeeks = (history ?? [])
       .filter((h) => h.weekStart >= chartFrom && h.weekStart <= weekStart)
       // plannedKm per week too: the coach's trainee header draws done against planned.
-      .map((h) => ({ weekStart: h.weekStart, km: round1(h.ranM), plannedKm: round1(h.plannedM) }));
+      .map((h) => ({ weekStart: h.weekStart, km: round1(h.ranM), plannedKm: round1(h.plannedM), plannedKmMin: round1(h.plannedMinM ?? h.plannedM), plannedKmMax: round1(h.plannedMaxM ?? h.plannedM) }));
 
     // ── The journey ──
-    const journeyWeeks = history.filter((h) => h.weekStart >= journeyFrom);
+    const journeyWeeks = (history ?? []).filter((h) => h.weekStart >= journeyFrom);
     const { planPct, streakWeeks } = journeyPlanStats(journeyWeeks, currentWeek);
 
     const hasWatch = !!(watch.data as { garmin_auth?: unknown } | null)?.garmin_auth
@@ -322,6 +330,7 @@ export async function GET(request: Request) {
     const body: TraineeHome = {
       isMember: true,
       weekStart,
+      ...(history ? {} : { missing: ['history' as const] }),
       test: testStateOf((((tests as { data: any[] | null }).data) || []) as TestRow[], today),
       athlete: {
         athleteId: me.id, name: me.name, avatarUrl: me.avatar_url || null, hasWatch,
@@ -342,7 +351,7 @@ export async function GET(request: Request) {
       }), paceUpdate.adjust),
       paceUpdate: paceUpdate.card,
       bandMeaning: bandMeaning(band),
-      km: { weeks: chartWeeks, plannedKm, avgKm: kmAverage(chartWeeks) },
+      km: { weeks: chartWeeks, plannedKm, ...plannedEnds, avgKm: kmAverage(chartWeeks) },
       week: {
         // The engine's counts, as the board's: an optional session is not planned.
         plannedCount: adherence.athletes[0]?.week.plannedCount ?? rows.length,

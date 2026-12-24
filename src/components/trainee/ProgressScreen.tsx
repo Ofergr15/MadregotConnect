@@ -36,7 +36,7 @@ import { BAND_TILE, CARD, Chevron, RICH, SHADOW, Segmented, Tag, clock, monthNam
 const RAMP_TONE: Record<string, TagTone> = { tooFast: 'w', building: 'g', maintaining: 'n', recovering: 'b', easyWeek: 'b' };
 const BAND_COLOR = Object.fromEntries(FORM_BANDS.map(b => [b.key, b.color]));
 
-export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey }: {
+export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey, historyMissing = false }: {
   athleteId: string;
   gender: string;
   testsHref: string;
@@ -44,6 +44,7 @@ export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey
   bodyHref?: string;
   /** "המסע שלי", below the cards (the mockup's build notes: under screen 7's cards). */
   journey?: HomeJourney | null;
+  historyMissing?: boolean;
 }) {
   const t = useTranslations('trainee.progress');
   const tt = useTranslations();
@@ -157,7 +158,7 @@ export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey
         )}
       </div>
 
-      {journey && <div className="mt-3"><JourneyTiles journey={journey} /></div>}
+      {journey && <div className="mt-3"><JourneyTiles journey={journey} historyMissing={historyMissing} /></div>}
 
       {now && (
         // Kept mounted once opened, on the last metric, so the sheet animates out.

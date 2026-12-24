@@ -82,7 +82,10 @@ export async function POST(request: Request) {
       // Option C (2026-11-22): recorded as the group week's plan-builder version too.
       await recordLegacyPlanWrite(supabase, { weekStart: week.weekStart, athleteId: null, parsed: (inserted as any)?.parsed_workouts, status: 'pushed', planId: String((inserted as any)?.id), kind: 'reimport' });
       // T122 (flag workout_library): the week's workouts into the library. Best effort.
-      await saveWorkoutsToLibrary(supabase, { planId: (inserted as { id?: string } | null)?.id, parsed: (inserted as { parsed_workouts?: unknown } | null)?.parsed_workouts });
+      await saveWorkoutsToLibrary(supabase, {
+        planId: (inserted as { id?: string } | null)?.id, parsed: (inserted as { parsed_workouts?: unknown } | null)?.parsed_workouts,
+        by: auth.user.athleteId ?? null, personal: false,
+      });
       results.push({ week: week.weekStart, status: 'reimported' });
     } catch (e: any) {
       results.push({ week: week.weekStart, status: 'error', error: 'Internal error' });

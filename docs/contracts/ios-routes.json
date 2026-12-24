@@ -2225,6 +2225,13 @@
               "none"
             ]
           },
+          "requestStatus": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "declined"
+            ]
+          },
           "isAcademy": {
             "type": "boolean"
           },

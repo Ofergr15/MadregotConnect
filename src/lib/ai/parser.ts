@@ -1,3 +1,4 @@
+import { dropEmptyPacks } from './splitGroups';
 import Anthropic from '@anthropic-ai/sdk';
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from './types';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
@@ -70,7 +71,7 @@ export function paceFromNotes(notes: string | undefined): { min: number; max: nu
   const head = notes.split('(')[0];
   const toSec = (p: string) => {
     const m = p.match(/(\d+):(\d{2})/);
-    return m ? parseInt(m[1]) * 60 + parseInt(m[2]) : null;
+    return m && parseInt(m[2]) < 60 ? parseInt(m[1]) * 60 + parseInt(m[2]) : null;
   };
   const range = head.match(/(\d+:\d{2})\s*[-–]\s*(\d+:\d{2})/);
   if (range) {
@@ -91,7 +92,7 @@ export function paceFromNotes(notes: string | undefined): { min: number; max: nu
 }
 
 export function validateAndFixStep(step: WorkoutStep): WorkoutStep {
-  const fixed = { ...step };
+  const fixed = dropEmptyPacks(step);
 
   // Skip duration validation for repeat parent steps — they don't need a duration
   if (fixed.repeatCount && fixed.repeatSteps) {

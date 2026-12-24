@@ -11,7 +11,8 @@
 //                                     trainee experience v2, the progress tab's 7ג instead
 //   ?test=entry                       the "לבקש מכולם" request's entry card — under v2, the
 //                                     home's (/dashboard?test=entry) instead
-//   ?tab=tests                        staff: the tests tab
+//   ?tab=tests[&athlete=<traineeId>]  staff: the tests tab; `athlete` = whose test a push is about (the page
+//                                     and older apps ignore it)
 //   ?open=<YYYY-MM-DD>                the trainee's board with that day's workout open
 //   ?view=month                       the trainee's board on the month
 //
@@ -43,8 +44,9 @@ export function academyThreadUrl(opts: { recipientIsStaff: boolean; traineeId: s
 }
 
 /** A test reminder / invitation, from the recipient's side. */
-export function academyTestUrl(opts: { recipientIsStaff: boolean }): string {
-  return opts.recipientIsStaff ? `${ACADEMY_PATH}?tab=tests` : `${ACADEMY_PATH}?test=mine`;
+export function academyTestUrl(opts: { recipientIsStaff: boolean; traineeId?: string | null }): string {
+  if (!opts.recipientIsStaff) return `${ACADEMY_PATH}?test=mine`;
+  return `${ACADEMY_PATH}?tab=tests${opts.traineeId ? `&athlete=${encodeURIComponent(opts.traineeId)}` : ''}`;
 }
 
 const THREAD_KINDS = new Set(['academy_message', 'academy_feedback']);

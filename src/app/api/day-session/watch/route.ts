@@ -13,7 +13,10 @@ export const maxDuration = 300;
 // "לשלוח לשעונים" for a one-day session (mockup watch-send-v3, lib/day-session/watch.ts).
 //
 // GET  ?date=YYYY-MM-DD        -> { sentAt, runners, counts, noWatch }  the tracking screen
-// POST { date, athleteIds }    -> { queued, skipped }                   start a send
+// POST { date, athleteIds }    -> { queued, skipped, keptOwn? }         start a send
+//
+// `keptOwn`: of the queued, whose day their own coach filled. Their watch keeps it and they get nothing;
+// null = could not be checked, absent = nobody.
 //
 // The POST queues every runner it can write to and answers at once; the delivery itself runs
 // in the background and the tracking screen polls GET. Staff send to watches from the planner
@@ -48,9 +51,9 @@ export async function POST(request: Request) {
     const { setup, session } = await readDaySession(date);
     if (!setup) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
     if (!session || !session.steps.length) return NextResponse.json({ error: 'no session for that date' }, { status: 404 });
-    const { queued, skipped, work } = await startDaySessionSend(session, ids, auth.user.athleteId);
+    const { queued, skipped, keptOwn, work } = await startDaySessionSend(session, ids, auth.user.athleteId);
     after(work.catch((err) => console.error('[day-session/watch] delivery failed:', err)));
-    return NextResponse.json({ queued, skipped });
+    return NextResponse.json({ queued, skipped, ...(keptOwn === undefined ? {} : { keptOwn }) });
   } catch (err) {
     console.error('[day-session/watch] failed:', err);
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });

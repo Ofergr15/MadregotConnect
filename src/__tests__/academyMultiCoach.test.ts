@@ -8,6 +8,9 @@ type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
 const writes: Array<{ table: string; op: string; row?: Row }> = [];
 const failing: Record<string, { code: string; message: string }> = {};
+/** One write that fails, `table.op`; and what another manager does right after a write. */
+let failOp: string | null = null;
+let afterOp: { key: string; run: () => void } | null = null;
 
 class Query {
   private filters: Array<(r: Row) => boolean> = [];
@@ -27,6 +30,13 @@ class Query {
   limit() { return this; }
   order() { return this; }
   private run() {
+    const key = `${this.table}.${this.op}`;
+    if (failOp === key) return { data: null, error: { code: '57014', message: 'timed out' } };
+    const out = this.apply();
+    if (afterOp?.key === key) { const { run } = afterOp; afterOp = null; run(); }
+    return out;
+  }
+  private apply(): { data: unknown; error: unknown } {
     if (failing[this.table]) return { data: null, error: failing[this.table] };
     const rows = (db[this.table] || []).filter((r) => this.filters.every((f) => f(r)));
     if (this.op === 'update') { writes.push({ table: this.table, op: 'update', row: this.payload! }); for (const r of rows) Object.assign(r, this.payload); return { data: rows, error: null }; }
@@ -109,6 +119,7 @@ const a = (o: Row): Row => ({ coach_id: 'club', role: 'runner', extra_roles: nul
 beforeEach(() => {
   for (const k of Object.keys(db)) delete db[k];
   for (const k of Object.keys(failing)) delete failing[k];
+  failOp = null; afterOp = null;
   writes.length = 0;
   pushes.length = 0;
   stream.sent.length = 0; stream.added.length = 0; stream.removed.length = 0; stream.joined.length = 0;
@@ -130,6 +141,68 @@ beforeEach(() => {
   db.academy_coach_history = [{ athlete_id: 'yoav', coach_id: 'dana', started_on: '2026-08-12', ended_on: null }];
   process.env.STREAM_API_KEY = 'k';
   process.env.STREAM_API_SECRET = 's';
+});
+
+// R3-07: a change that was only half saved is a failure, and it is put back.
+describe('a coach change that is only half saved', () => {
+  const now = async (id = 'yoav') => new Set((await tc.coachIdsByTrainee(supabase as never)).get(id));
+  const assign = (athleteId: string, coachIds: string[]) => {
+    caller.mockReturnValue(manager);
+    return coachRoute.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ athleteId, coachIds }) }));
+  };
+
+  it.each([
+    ['adding the new coach fails', 'academy_trainee_coaches.upsert'],
+    ['taking the old coach off fails', 'academy_trainee_coaches.delete'],
+  ])('%s: the answer is a failure and the coaches are the ones from before', async (_n, op) => {
+    failOp = op;
+    const res = await assign('yoav', ['avi']);
+    expect(res.status).toBe(500);
+    failOp = null;
+    expect(db.athletes.find((r) => r.id === 'yoav')!.academy_coach_id).toBe('dana');
+    if (op.endsWith('upsert')) expect(await now()).toEqual(new Set(['dana', 'guy']));
+    expect(db.academy_coach_history).toHaveLength(1);
+    expect(stream.removed).toEqual([]);
+    // And the same request works once the database does.
+    expect((await assign('yoav', ['avi'])).status).toBe(200);
+    expect(await now()).toEqual(new Set(['avi']));
+  });
+
+  it('a second coach that was not saved is not reported as saved', async () => {
+    failOp = 'academy_trainee_coaches.upsert';
+    expect((await assign('michal', ['guy', 'avi'])).status).toBe(500);
+    failOp = null;
+    expect(await now('michal')).toEqual(new Set(['guy']));
+  });
+
+  const other = (lead: string) => () => {
+    db.athletes.find((r) => r.id === 'raz')!.academy_coach_id = lead;
+    db.academy_trainee_coaches.push({ athlete_id: 'raz', coach_id: lead, since: '2026-12-24' });
+  };
+
+  it('two managers at once: the later one stands alone, and the other is told it failed', async () => {
+    afterOp = { key: 'athletes.update', run: other('guy') };
+    expect((await assign('raz', ['avi'])).status).toBe(500);
+    expect(await now('raz')).toEqual(new Set(['guy']));
+  });
+
+  it('two managers at once: a coach the other one left behind is taken off', async () => {
+    afterOp = { key: 'academy_trainee_coaches.upsert', run: () => { db.academy_trainee_coaches.push({ athlete_id: 'raz', coach_id: 'guy', since: '2026-12-24' }); } };
+    expect((await assign('raz', ['avi'])).status).toBe(200);
+    expect(await now('raz')).toEqual(new Set(['avi']));
+  });
+});
+
+describe('the shared-coaches table cannot be read for a moment', () => {
+  it.each([[['avi']], [['dana', 'avi']], [[]]])('assigning %j fails and writes nothing, instead of saving half as if the table were missing', async (coachIds) => {
+    failOp = 'academy_trainee_coaches.select';
+    caller.mockReturnValue(manager);
+    const res = await coachRoute.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ athleteId: 'yoav', coachIds }) }));
+    expect(res.status).toBe(500);
+    expect(writes).toEqual([]);
+    failOp = null;
+    expect((await tc.coachIdsByTrainee(supabase as never)).get('yoav')).toEqual(['dana', 'guy']);
+  });
 });
 
 const pre135 = () => { failing.academy_trainee_coaches = { code: '42P01', message: 'relation "academy_trainee_coaches" does not exist' }; };

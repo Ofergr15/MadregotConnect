@@ -16,6 +16,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import type { ActualActivity, PlannedWorkout } from '@/lib/academy/adherence';
+import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { loadGradedWeeks } from './graded-weeks-server';
 import type { Availability } from './attention';
 
@@ -28,6 +29,11 @@ export interface WeekKm {
   week: string;
   planned: number;
   plannedToDate: number;
+  /** The low and high ends of the two: apart only when a session was written as a range. */
+  plannedMin: number;
+  plannedMax: number;
+  plannedToDateMin: number;
+  plannedToDateMax: number;
   done: number;
   /** done ÷ planned as a whole percent; null when nothing was planned. */
   pct: number | null;
@@ -56,6 +62,8 @@ const midKm = (p: PlannedWorkout) => (p.distanceMin + p.distanceMax) / 2000;
 export function weekKm(week: string, today: string, planned: PlannedWorkout[], runs: ActualActivity[]): WeekKm {
   const prescribed = planned.filter((p) => !p.optional);
   const end = addDaysToDateStr(week, 6);
+  const ends = plannedEndsMetres(prescribed);
+  const toDate = plannedEndsMetres(prescribed.filter((p) => p.date <= today));
   const plannedKm = r1(prescribed.reduce((t, p) => t + midKm(p), 0));
   const done = r1(runs
     .filter((x) => x.date >= week && x.date <= end && x.date <= today && x.distance > 0 && x.duration > 0)
@@ -64,6 +72,10 @@ export function weekKm(week: string, today: string, planned: PlannedWorkout[], r
     week,
     planned: plannedKm,
     plannedToDate: r1(prescribed.filter((p) => p.date <= today).reduce((t, p) => t + midKm(p), 0)),
+    plannedMin: r1(ends.min / 1000),
+    plannedMax: r1(ends.max / 1000),
+    plannedToDateMin: r1(toDate.min / 1000),
+    plannedToDateMax: r1(toDate.max / 1000),
     done,
     pct: plannedKm > 0 ? Math.round((done / plannedKm) * 100) : null,
   };

@@ -313,11 +313,13 @@ async function run(request: Request) {
         // ARE the in-app inbox, so a Hebrew row would undo the setting the
         // moment the athlete opened the app.
         const inboxRows = async () => {
-          const rowLocales = await localesForAthletes([...new Set(subs.map((s) => s.athlete_id))]);
-          return subs.map((s) => ({
-            athleteId: s.athlete_id,
+          // One row per person: `subs` is one per DEVICE, and four devices were four identical rows.
+          const reached = [...new Set(subs.map((s) => s.athlete_id))];
+          const rowLocales = await localesForAthletes(reached);
+          return reached.map((athleteId) => ({
+            athleteId,
             kind: 'training_before',
-            ...build(rowLocales.get(s.athlete_id) ?? DEFAULT_NOTIFICATION_LOCALE),
+            ...build(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
             url,
           }));
         };

@@ -22,6 +22,8 @@ export interface MemoryDbOptions {
   defaults?: Record<string, () => Row>;
   /** PostgREST's `db-max-rows`: no select returns more, whatever it asked for, and nothing says so. Off by default. */
   maxRows?: number;
+  /** A query that fails: return its error (nothing is read or written), or null to let it run. */
+  fail?: (q: QueryLog & { payload: Row | Row[] | null }) => { code?: string; message: string } | null | undefined;
 }
 
 export interface QueryLog {
@@ -214,6 +216,8 @@ export function createMemoryDb(opts: MemoryDbOptions) {
 
     private run(): { data: any; error: any; count?: number } {
       log.push({ table: this.table, op: this.op, columns: this.columns, filters: this.filterLog });
+      const failed = opts.fail?.({ table: this.table, op: this.op, columns: this.columns, filters: this.filterLog, payload: this.payload });
+      if (failed) return { data: null, error: failed };
       if (!(this.table in tables)) return { data: null, error: missingTable(this.table) };
       const rows = tables[this.table];
       const match = (r: Row) => this.filters.every((f) => f(r));

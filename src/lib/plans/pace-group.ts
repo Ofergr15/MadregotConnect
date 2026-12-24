@@ -111,8 +111,26 @@ export function clubPaceGroupsClear(groups: PaceGroupSource[]): boolean {
   return goals.every((g) => g !== NO_GOAL) && new Set(goals).size === 3;
 }
 
+/** A marathon goal outside these minutes is a typing mistake or another unit, not a pack's goal. */
+const GOAL_MIN = 120, GOAL_MAX = 480;
+
+/**
+ * The goals of the club's packs 1, 2 and 3 in minutes, by the club week's own order (`clubPaceGroupOf`:
+ * fastest goal first, the test-only group left out). Null when that order would be a guess.
+ */
+export function clubPaceGoals(groups: PaceGroupSource[]): [number, number, number] | null {
+  if (!clubPaceGroupsClear(groups)) return null;
+  const goals = sortByPaceGroup(groups.filter((g) => !g.testOnly)).map(goalOf);
+  return goals.every((g) => g >= GOAL_MIN && g <= GOAL_MAX) ? (goals as [number, number, number]) : null;
+}
+
 /** Why the cleanup refused to run (`clubPaceGroupsClear` false). */
 export const PACE_GROUPS_UNCLEAR = 'pace groups unclear' as const;
+
+/** For a write that needs the packs' order and found it unclear: nothing may be written on a guess. */
+export class PaceGroupsUnclearError extends Error {
+  constructor() { super(PACE_GROUPS_UNCLEAR); }
+}
 
 /**
  * The owner's rule (Ofer, 2026-12-01): ONLY runners in pace group 1, 2 or 3 receive the

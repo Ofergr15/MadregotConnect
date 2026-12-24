@@ -88,12 +88,12 @@ function seed() {
       athletes: ATHLETE_COLS,
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile', 'active', 'updated_at'],
-      groups: ['id', 'name', 'coach_id'],
+      groups: ['id', 'name', 'coach_id', 'pace_profile'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'],
       workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'status', 'garmin_workout_id', 'workout_key', 'error_message', 'created_at', 'workout_name', 'workout_data'],
       academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status', 'notes', 'author_id', 'approved_by', 'approved_at', 'updated_at'],
       academy_coach_decisions: ['id', 'athlete_id', 'coach_id', 'kind', 'action', 'basis_test_date', 'week_start', 'changes', 'evidence', 'reason', 'created_at'],
-      athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source', 'garmin_workout_id'],
+      athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'max_hr', 'laps', 'splits', 'source', 'garmin_workout_id'],
       athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr'],
       academy_test_invitations: ['id', 'athlete_id', 'protocol', 'proposed_slots', 'confirmed_slot', 'status', 'created_at'],
       academy_candidates: ['id', 'athlete_id', 'created_at'],
@@ -113,6 +113,8 @@ function seed() {
     coach_id: COACH_ID, email: null, gender: 'male', group_id: null, role: 'runner', extra_roles: null, status: 'active', approved: true,
     is_academy: false, academy_coach_id: null, academy_band_id: null, academy_pace_offset_sec: null, avatar_url: null, garmin_auth: null, ...o,
   });
+  // The club's three packs, by their goals: a send that fills a week from the club's needs them.
+  db.tables.groups.push(...['2:30', '2:35', '2:45'].map((g) => ({ id: uid(), name: `SUB ${g}`, coach_id: COACH_ID, pace_profile: { marathonGoal: `SUB ${g}` } })));
   db.tables.athletes.push(
     a({ id: TRAINEE, name: 'Ofer', is_academy: true, academy_coach_id: COACH, academy_band_id: BAND4, garmin_auth: { token: 'x' } }),
     a({ id: UNTESTED, name: 'Shahar', is_academy: true, academy_coach_id: COACH, academy_band_id: BAND4, garmin_auth: { token: 'y' } }),

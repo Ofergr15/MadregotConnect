@@ -34,8 +34,11 @@ interface ApprovalRow {
   is_super_user?: boolean | null;
 }
 
-/** Of these athletes, the ones workouts may be sent to. Never throws; empty when it cannot tell. */
-export async function approvedForWatch(db: SupabaseClient, athleteIds: string[]): Promise<Set<string>> {
+/**
+ * Of these athletes, the ones workouts may be sent to. Never throws; empty when it cannot tell.
+ * `orThrow` is for a caller that only COUNTS them (lib/coach/send-preview): to it, "could not tell" is not "nobody".
+ */
+export async function approvedForWatch(db: SupabaseClient, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<Set<string>> {
   if (!athleteIds.length) return new Set();
   try {
     let optional = OPTIONAL;
@@ -46,12 +49,14 @@ export async function approvedForWatch(db: SupabaseClient, athleteIds: string[])
       }
       const gone = optional.find((c) => isMissingColumn(error, c));
       if (!gone) {
+        if (opts.orThrow) throw error;
         console.error('[watch] approval unreadable, nothing sent:', error.message);
         return new Set();
       }
       optional = optional.filter((c) => c !== gone);
     }
   } catch (err) {
+    if (opts.orThrow) throw err;
     console.error('[watch] approval unreadable, nothing sent:', (err as Error)?.message);
     return new Set();
   }

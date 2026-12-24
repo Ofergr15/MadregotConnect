@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 const resolveVerifiedCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
-const planTargetForDate = vi.fn(async () => ({ min: 10, max: 10, type: 'easy' }));
+const planTargetForDate = vi.fn(async (): Promise<object> => ({ min: 10, max: 10, type: 'easy' }));
 vi.mock('@/lib/post-workout', () => ({ planTargetForDate: (...a: unknown[]) => planTargetForDate(...(a as [])) }));
 // Synthetic rows only. `row` is what the activity read returns for the id asked.
 let row: { data: unknown; error: unknown } = { data: { start_time: '2026-11-17T06:30:00Z', distance: 10200, athlete_id: 'owner' }, error: null };
@@ -34,6 +34,12 @@ describe('plan-match gate', () => {
   it('the owner gets the match', async () => {
     as({ athleteId: 'owner' });
     expect(await (await call()).json()).toMatchObject({ matched: true, pct: 102, actualKm: 10.2, targetKm: 10 });
+  });
+  it('a range the coach wrote comes with both ends; one number does not', async () => {
+    as({ athleteId: 'owner' });
+    expect(await (await call()).json()).not.toHaveProperty('targetKmMin');
+    planTargetForDate.mockResolvedValueOnce({ min: 8, max: 13, type: 'easy', written: true });
+    expect(await (await call()).json()).toMatchObject({ targetKm: 10.5, targetKmMin: 8, targetKmMax: 13 });
   });
   // Staff = STAFF_ROLES (admin, coach, academy_coach) via resolveVerifiedCaller's isStaff, plus the
   // super user: exactly mayActFor, the helper the verdict route uses. No member-wide access.

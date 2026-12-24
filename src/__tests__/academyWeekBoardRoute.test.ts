@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
+import type { WorkoutStep } from '@/lib/ai/types';
+import { oneWorkPace, paceOff } from '@/lib/academy/week-board';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 
 /**
  * GET /api/academy/week-board — the v2 additions (trainee-experience-v2 screen 2): the ⚡
@@ -66,10 +69,11 @@ const ROWS = [
 vi.mock('@/lib/academy/report', () => ({
   computeAcademyWeekAdherence: async () => ({ weekStart: SUN, weekEnd: addDays(SUN, 6), tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts: ROWS } }] }),
 }));
+let thresholdSec: number | null = 252;
 let basis = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
 vi.mock('@/lib/academy/book-server', () => ({
   loadPlanBasis: async () => basis,
-  loadThresholds: async () => ({ [TRAINEE]: 252 }),
+  loadThresholds: async () => ({ [TRAINEE]: thresholdSec }),
   loadTraineeWeeks: async () => ({ [TRAINEE]: { planId: 'own' } }),
   loadClubWeek: async () => null,
   loadLaneReferences: async () => ({ 1: 252, 2: 260, 3: 270, 4: 280 }),
@@ -84,7 +88,8 @@ vi.mock('@/lib/stream/server', () => ({
 }));
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+let failTable: string | null = null;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t) => t === failTable) }));
 
 // academy_monitoring_v1 (lib/academy/monitoring.ts): off unless a test turns it on; the pain scope
 // (lib/feedback/pain.ts staffMaySeePain) is the trainee and their coach here.
@@ -158,6 +163,35 @@ beforeEach(() => {
     { id: 'm3', text: '', workout_date: SUN, academy_feedback: { type: 'academy_feedback', workout_date: SUN }, created_at: '2026-10-01T12:00:00Z' },
     { id: 'm4', text: 'another week', workout_date: addDays(SUN, -7), created_at: '2026-10-01T13:00:00Z' },
   ];
+});
+
+describe('paceOff', () => {
+  const off = (actualPace: number | null, ends: [number, number] | null = [330, 360]) =>
+    paceOff({ plannedPace: 345, actualPace, ...(ends ? { plannedPaceMin: ends[0], plannedPaceMax: ends[1] } : {}) });
+  it('is 0 inside the planned range, and counts from the end that was missed outside it', () => {
+    expect([330, 335, 345, 360].map(p => off(p))).toEqual([0, 0, 0, 0]);
+    expect(off(326)).toBe(-4);
+    expect(off(364)).toBe(4);
+  });
+  it('without the ends, and with a very narrow range, is 5 seconds around the middle', () => {
+    expect([off(340, null), off(350, null)]).toEqual([0, 0]);
+    expect(off(335, null)).toBeLessThan(0);
+    expect(off(355, null)).toBeGreaterThan(0);
+    expect(off(349, [343, 347])).toBe(0);
+    expect(off(null)).toBe(0);
+  });
+});
+
+describe('oneWorkPace', () => {
+  const s = (type: string, min?: number, max?: number) => ({ order: 1, type, durationType: 'distance', durationValue: 1000, targetType: min ? 'pace' : 'no_target', targetPaceMinPerKm: min, targetPaceMaxPerKm: max }) as WorkoutStep;
+  const set = (...repeatSteps: WorkoutStep[]) => ({ ...s('interval'), repeatCount: 5, repeatSteps }) as WorkoutStep;
+  it('one band over the work, whatever the warm-up and the jog ask for', () => {
+    expect(oneWorkPace([s('warmup', 330, 360), set(s('interval', 240, 250), s('recovery', 360)), s('interval', 240, 250), s('cooldown', 340)])).toBe(true);
+  });
+  it('two work paces, 4:00 and 5:00, are not one', () => {
+    expect(oneWorkPace([set(s('interval', 240)), s('active', 300)])).toBe(false);
+    expect(oneWorkPace([s('active')])).toBe(false);
+  });
 });
 
 describe('who may read it', () => {
@@ -250,6 +284,60 @@ describe('the v2 week', () => {
       expect(club.workouts[0].plannedLoad).toBeLessThan(own.workouts[0].plannedLoad);
     } finally {
       basis = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
+    }
+  });
+
+  it('a pace planned as a range comes with its two ends; one pace, or no test, sends none', async () => {
+    const { pace, detail } = ROWS[0];
+    const before = { ...pace };
+    const stepsBefore = detail.workout.steps;
+    const ends = async () => {
+      const [sun, mon] = (await (await get()).json()).workouts;
+      expect(mon).not.toHaveProperty('plannedPaceMin');
+      expect(mon).not.toHaveProperty('plannedPaceMax');
+      return [sun.plannedPaceMin, sun.plannedPace, sun.plannedPaceMax];
+    };
+    try {
+      Object.assign(pace, { plannedMin: 330, plannedMax: 360, comparedMin: 330, comparedMax: 360 });
+      const step = (min: number, max: number) => ({ ...stepsBefore[0], targetPaceMinPerKm: min, targetPaceMaxPerKm: max });
+      detail.workout.steps = [step(330, 360)];
+      expect(await ends()).toEqual([330, 345, 360]);
+      // Two work paces, 5:30 and 6:00: the band runs from one to the other, and nobody asked for 5:45.
+      detail.workout.steps = [step(330, 330), step(360, 360)];
+      expect(await ends()).toEqual([undefined, 345, undefined]);
+      detail.workout.steps = [step(330, 360)];
+      // A club week: the ends move with the middle to the trainee's own paces.
+      basis = { fromClub: true, referenceSec: 252, drawAtSec: 302, scale: 302 / 252 };
+      expect(await ends()).toEqual([395, 413, 431]);
+      thresholdSec = null;
+      expect(await ends()).toEqual([undefined, null, undefined]);
+    } finally {
+      Object.assign(pace, before);
+      detail.workout.steps = stepsBefore;
+      basis = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
+      thresholdSec = 252;
+    }
+  });
+
+  it('a range the coach wrote comes with its two ends; the ends of the time wait for a test, as the time does', async () => {
+    const { distance, duration } = ROWS[0];
+    const before = [{ ...distance }, { ...duration }];
+    const sunday = async () => (await (await get()).json()).workouts[0];
+    try {
+      Object.assign(distance, { plannedMin: 8000, plannedMax: 13_000, written: true });
+      Object.assign(duration, { planned: 2400, plannedMax: 3600, estimated: false, written: true });
+      expect(await sunday()).toMatchObject({ plannedMinM: 8000, plannedMaxM: 13_000, plannedMinSec: 2400, plannedMaxSec: 3600 });
+      thresholdSec = null;
+      const sun = await sunday();
+      expect(sun).toMatchObject({ plannedMinM: 8000, plannedMaxM: 13_000, plannedSec: null });
+      expect(sun).not.toHaveProperty('plannedMinSec');
+      expect(sun).not.toHaveProperty('plannedMaxSec');
+    } finally {
+      for (const [now, was] of [[distance, before[0]], [duration, before[1]]] as Array<[Record<string, unknown>, object]>) {
+        for (const k of Object.keys(now)) if (!(k in was)) delete now[k];
+        Object.assign(now, was);
+      }
+      thresholdSec = 252;
     }
   });
 
@@ -395,6 +483,22 @@ describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
     expect((await get()).status).toBe(403);
   });
 
+  it('pain reports not read: the rest stands and the week says so', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    as(COACH);
+    expect(await (await get()).json()).not.toHaveProperty('monitoringMissing');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failTable = 'pain_reports';
+    try {
+      const body = await (await get()).json();
+      expect(body.monitoringMissing).toBe(true);
+      expect(body.workouts[0].rpe).toEqual({ value: 7, source: 'report' });
+    } finally {
+      failTable = null;
+    }
+  });
+
   it('without migrations 188 / 191 the week answers, with nothing reported', async () => {
     monitoringOn = true;
     const { academy_trainee_reports: _a, pain_reports: _p, ...rest } = SCHEMA;
@@ -404,7 +508,9 @@ describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
     as(COACH);
     const res = await get();
     expect(res.status).toBe(200);
-    const [sun] = (await res.json()).workouts;
+    const body = await res.json();
+    expect(body).not.toHaveProperty('monitoringMissing');
+    const [sun] = body.workouts;
     expect(sun.rpe).toBeNull();
     expect(sun.pain).toBeNull();
   });

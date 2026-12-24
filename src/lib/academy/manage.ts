@@ -80,7 +80,7 @@ export function rowLine(m: AcademyMember, todayIso: string): RowLine {
   if (joinedDays !== null && joinedDays <= 14 && (memberCoachIds(m).length === 0 || m.plannedCount === 0)) {
     return { kind: 'new', days: joinedDays };
   }
-  if (m.daysSinceActivity === null && m.totalRuns === 0) return { kind: 'never_ran' };
+  if (m.daysSinceActivity === null && m.totalRuns === 0 && !m.totalsUnknown) return { kind: 'never_ran' };
   if (m.plannedCount > 0) {
     return { kind: 'week', since: m.academyJoinedOn, done: m.completedCount, planned: m.plannedCount };
   }

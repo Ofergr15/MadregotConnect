@@ -1,12 +1,11 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
-import { paceGroupKeyFor } from '@/lib/plans/pace-group';
+import { packKeyReader } from '@/lib/plans/pack-key';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { readDaySession } from '@/lib/day-session/server';
@@ -62,12 +61,6 @@ export interface WatchChanges { days: WatchChangeDay[]; staleAthletes: string[] 
 
 interface Row { athlete_id: string; workout_key: string | null; workout_date: string; workout_data: unknown; created_at: string }
 interface Athlete { id: string; group_id: string | null; groups: { pace_profile?: unknown } | null }
-
-async function packs(db: Db) {
-  const { data: groups } = await db.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID);
-  const sources = (groups || []).map((g: { id: string; pace_profile: { marathonGoal?: number | null } | null }) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
-  return (groupId: string | null | undefined) => paceGroupKeyFor(sources, groupId);
-}
 
 /** The newest successful delivery per runner and key, and those runners. */
 async function lastDelivered(db: Db, filter: { planId?: string; key?: string }, fromDate: string) {
@@ -128,7 +121,7 @@ export async function planWatchChanges(planId: string, db: Db = createServerClie
   const today = from ?? israelToday();
   const { latest, people } = await lastDelivered(db, { planId }, today);
   if (!people.length) return { days: [], staleAthletes: [] };
-  const packOf = await packs(db);
+  const packOf = await packKeyReader(db);
   // A week stored flat has two senders today: the plan builder's publish writes the list as it
   // is, every other sender the runner's own pack's copy. Holding either is holding this version.
   const flat = (plan.parsed_workouts as { workouts?: ParsedWorkout[] }).workouts;
@@ -148,7 +141,7 @@ export async function dayWatchChanges(date: string, db: Db = createServerClient(
   const key = `day:${date}`;
   const { latest, people } = await lastDelivered(db, { key }, date);
   if (!people.length) return { days: [], staleAthletes: [] };
-  const packOf = await packs(db);
+  const packOf = await packKeyReader(db);
   const dayOfWeek = new Date(`${date}T12:00:00`).getDay();
   const base = normalizeWorkoutParts({ workouts: [{ dayOfWeek, name: s.title || 'אימון', steps: s.steps }] }).workouts as ParsedWorkout[];
   const split = splitIntoGroups({ workouts: base });

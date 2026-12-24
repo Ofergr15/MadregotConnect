@@ -97,6 +97,8 @@ export const PUSH_CATALOG = {
   'plan.parsed.title': { he: 'התוכנית נקראה', en: 'The plan has been read' },
   'plan.parsed.flags': { he: '{count} פריטים לבדיקה', en: '{count} items to check' },
   'plan.parsed.ready': { he: 'מוכנה לבדיקה', en: 'Ready for review' },
+  'plan.parseFailed.title': { he: 'התוכנית לא נקראה', en: "The plan wasn't read" },
+  'plan.parseFailed.body': { he: 'הקריאה לא הצליחה. אפשר להעלות שוב.', en: 'The reading failed. You can upload it again.' },
 
   // ── Academy coach → trainees (week-moments-server.ts, read-nudge.ts) ─────
   'academy.coach': { he: 'המאמן', en: 'Your coach' },
@@ -141,6 +143,8 @@ export const PUSH_CATALOG = {
     he: '{missed} לא קיבלו. נגיעה כדי לראות מי ולשלוח שוב',
     en: "{missed} didn't get it. Tap to see who and send again",
   },
+  'watch.coach.nobody': { he: 'האימון לא נשלח ל־Garmin', en: 'The session was not sent to Garmin' },
+  'watch.coach.own': { he: 'תוכנית אישית ליום הזה נשארה אצל {own}', en: 'Kept their own plan for that day: {own}' },
 
   // ── Week setup, to the admins (lib/week-setup/server.ts tellWeekAdmins) ──
   'week.planUploaded.title': { he: '📋 התכנית לשבוע {date} עלתה', en: '📋 The plan for the week of {date} is up' },
@@ -310,6 +314,11 @@ export function planParsedCopy(locale: unknown, p: { flagCount: number }): PushC
   return { title: msg(locale, 'plan.parsed.title'), body: p.flagCount ? msg(locale, 'plan.parsed.flags', { count: p.flagCount }) : msg(locale, 'plan.parsed.ready') };
 }
 
+/** plan_parse_failed — the uploaded plan could not be read. */
+export function planParseFailedCopy(locale: unknown): PushCopy {
+  return { title: msg(locale, 'plan.parseFailed.title'), body: msg(locale, 'plan.parseFailed.body') };
+}
+
 const MOMENT_KEY: Record<MomentKind, CatalogKey> = {
   plan: 'academy.moment.plan', prep_tue: 'academy.moment.prep', prep_fri: 'academy.moment.prep', summary: 'academy.moment.summary',
 };
@@ -358,12 +367,13 @@ export function watchSyncCopy(locale: unknown): PushCopy {
   return { title: msg(locale, 'watch.sync.title'), body: msg(locale, 'watch.sync.body') };
 }
 
-/** day_session_watch — the coach's summary of a Garmin send. */
-export function daySessionWatchCopy(locale: unknown, p: { ok: number; total: number }): PushCopy {
-  return {
-    title: msg(locale, 'watch.coach.title', p),
-    body: p.ok === p.total ? msg(locale, 'watch.coach.all') : msg(locale, 'watch.coach.some', { missed: p.total - p.ok }),
-  };
+/** day_session_watch — the coach's summary of a Garmin send. `own` = who kept their own plan that day; not in `total`. */
+export function daySessionWatchCopy(locale: unknown, p: { ok: number; total: number; own?: number }): PushCopy {
+  const own = p.own ? msg(locale, 'watch.coach.own', { own: p.own }) : '';
+  if (own && !p.total) return { title: msg(locale, 'watch.coach.nobody'), body: own };
+  // "Everyone's Garmin" is not true next to somebody who kept their own plan.
+  const how = p.ok < p.total ? msg(locale, 'watch.coach.some', { missed: p.total - p.ok }) : own ? '' : msg(locale, 'watch.coach.all');
+  return { title: msg(locale, 'watch.coach.title', { ok: p.ok, total: p.total }), body: [how, own].filter(Boolean).join('. ') };
 }
 
 /** week_setup_done (plan uploaded) — a coach uploaded the club's week. `week` is YYYY-MM-DD. */

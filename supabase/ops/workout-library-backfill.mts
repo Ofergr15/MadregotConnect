@@ -48,7 +48,7 @@ let plansScanned = 0;
 let workoutsFound = 0;
 let after: string | null = null;
 for (;;) {
-  let q = sb.from('weekly_plans').select('id, parsed_workouts, created_at').order('id', { ascending: true }).limit(args.readBatch);
+  let q = sb.from('weekly_plans').select('id, parsed_workouts, created_at, athlete_id').order('id', { ascending: true }).limit(args.readBatch);
   if (after) q = q.gt('id', after);
   const { data, error } = await q;
   if (error) throw new Error(`weekly_plans read failed: ${error.message}`);

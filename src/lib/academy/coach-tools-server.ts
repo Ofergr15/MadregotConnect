@@ -22,6 +22,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
 import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from './report';
 import { complianceOf } from './compliance';
+import { writtenRange } from './board';
 import { loadAcademySettings } from './settings-server';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import {
@@ -233,6 +234,7 @@ export async function loadEvidence(
           plannedSec: row.duration.planned || null,
           actualSec: row.duration.actual,
           plannedInTime: !row.duration.estimated && !(plannedM && plannedM > 0),
+          range: writtenRange(row),
         }).color;
         if (row.completed && T) {
           const reading = workReading(row);
@@ -267,6 +269,7 @@ export async function loadEvidence(
  * What a trainee wrote recently: the comments and pain flags on their runs, and their
  * messages in those threads. (The academy chat lives in Stream; it is not read here, so a
  * note written only in the chat does not preselect — the coach still reads it there.)
+ * Throws on a failed read: "wrote nothing" is an answer the coach acts on.
  */
 export async function loadNotes(supabase: Db, athleteIds: string[], sinceIso: string): Promise<Record<string, TraineeNote[]>> {
   const out: Record<string, TraineeNote[]> = Object.fromEntries(athleteIds.map(id => [id, []]));
@@ -281,6 +284,7 @@ export async function loadNotes(supabase: Db, athleteIds: string[], sinceIso: st
       .in('sender_athlete_id', athleteIds)
       .gte('created_at', sinceIso),
   ]);
+  for (const { error } of [fb, msgs]) if (error && !isSchemaMissing(error)) throw error;
   for (const r of (fb.error ? [] : fb.data || []) as any[]) {
     const text = [r.comment, r.pain_detail].filter(Boolean).join(' · ');
     if (text || r.pain) out[r.athlete_id]?.push({ text: text || '', at: String(r.created_at), pain: !!r.pain });
@@ -300,6 +304,8 @@ export interface WeekWrite {
   workouts: ParsedWorkout[];
   /** The days to (re)send to the watch. Empty = save only. */
   pushDays: number[];
+  /** The staff member saving it (the workout library's switch is asked for them). */
+  enteredBy: string | null;
 }
 
 export interface WeekWriteResult {
@@ -323,7 +329,7 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
   // Through the plan builder, the only plan writer (owner decision 2026-11-22): it writes the
   // trainee's row and records it as that trainee's published version.
   // A re-price with nothing to send leaves an existing row's status as it was.
-  const saved = await writeIndividualWeek(supabase, { athleteId: write.athleteId, weekStart: write.weekStart, parsed, status, setStatusOnUpdate: sentDays.size > 0 });
+  const saved = await writeIndividualWeek(supabase, { athleteId: write.athleteId, weekStart: write.weekStart, parsed, status, setStatusOnUpdate: sentDays.size > 0, enteredBy: write.enteredBy });
   if (saved.error || !saved.planId) {
     return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'save', detail: saved.error ?? null };
   }
@@ -430,7 +436,8 @@ export async function reresolveFuturePlans(supabase: Db, input: {
         return date >= today && onWatch.has(date);
       })])];
       if (pushDays.length) await input.onSend?.({ weekStart, days: pushDays });
-      const res = await writeWeek(supabase, { athleteId: input.athleteId, weekStart, workouts: next, pushDays }, { cleanDayOnce: input.cleanDayOnce });
+      // New paces for a week somebody already wrote: no one is entering a workout here.
+      const res = await writeWeek(supabase, { athleteId: input.athleteId, weekStart, workouts: next, pushDays, enteredBy: null }, { cleanDayOnce: input.cleanDayOnce });
       weeks.push(weekStart);
       if (res.status === 'sent') sent += pushDays.length;
       if (res.status === 'failed') unfinished.push({ weekStart, days: pushDays, stage: res.stage ?? 'save' });

@@ -7,7 +7,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { thresholdPaceSec } from './tests';
 import { buildCompletion, type Completion, type CompletionRow } from './completion';
 import { loadGoals } from './goal-server';
@@ -107,13 +107,16 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
       return null;
     }),
   ]);
-  // No table yet (105) reads as nobody tested — which is the truth on that database.
+  // No table yet (105) reads as nobody tested — which is the truth on that database. A read that
+  // failed is an error: the list, and "ask everybody for a test", would take in those who have one.
+  if (testsRes.error && !isMissingTable(testsRes.error)) return { error: testsRes.error };
   const tests = (testsRes.error ? [] : testsRes.data || []) as any[];
 
   const allCoachIds = [...new Set([...coachMap.values()].flat())];
   const coachNames = new Map<string, string>();
   if (allCoachIds.length) {
-    const { data } = await db.from('athletes').select('id, name').in('id', allCoachIds);
+    const { data, error } = await db.from('athletes').select('id, name').in('id', allCoachIds);
+    if (error) console.error('academy completion: coach names not read:', error);
     for (const c of (data || []) as any[]) coachNames.set(String(c.id), String(c.name || ''));
   }
 

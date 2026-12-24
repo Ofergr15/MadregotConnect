@@ -35,10 +35,15 @@ export interface GridCell {
   caret: Compliance['caret'];
   /** actual ÷ planned as a whole percent on `measure`, or null. */
   pct: number | null;
+  /** Only on a range the coach wrote: percent of the end that was missed, 100 inside it. `pct` stays against the middle (`plannedKm`). */
+  rangePct?: number;
   measure: Compliance['measure'];
   name: string | null;
   optional: boolean;
   plannedKm: number | null;
+  /** Both ends, only of a range the coach wrote. `plannedKm` stays the middle. */
+  plannedKmMin?: number;
+  plannedKmMax?: number;
   /** Km run that day: the session's run on a planned day, every run on an unplanned one. */
   doneKm: number | null;
 }
@@ -85,16 +90,19 @@ export function gridCells(
     if (w) {
       const optional = !!w.planned.optional;
       const row = boardRow(w, today, null, { optional });
+      const low = km1(row.plannedMinM), high = km1(row.plannedMaxM);
       return {
         date,
         kind: 'planned',
         color: row.compliance.color,
         caret: row.compliance.caret,
         pct: row.compliance.ratio != null ? Math.round(row.compliance.ratio * 100) : null,
+        ...(row.compliance.rangeRatio != null ? { rangePct: Math.round(row.compliance.rangeRatio * 100) } : {}),
         measure: row.compliance.measure,
         name: w.name || null,
         optional,
         plannedKm: km1(row.plannedM),
+        ...(low != null && high != null ? { plannedKmMin: low, plannedKmMax: high } : {}),
         doneKm: w.completed ? km1(row.actualM) : null,
       };
     }

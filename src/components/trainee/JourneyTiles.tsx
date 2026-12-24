@@ -10,7 +10,12 @@ import type { HomeJourney } from '@/lib/academy/trainee-home';
 // computed by lib/academy/trainee-home.ts journeyPlanStats / monthsBetween). Shown below
 // the fold of 7ג under the trainee experience v2, and still on the old academy home.
 
-export function JourneyTiles({ journey, title = true }: { journey: HomeJourney; title?: boolean }) {
+export function JourneyTiles({ journey, title = true, historyMissing = false }: {
+  journey: HomeJourney;
+  title?: boolean;
+  /** The weeks were not read (`missing: ['history']`): a streak of 0 would be a guess. */
+  historyMissing?: boolean;
+}) {
   const t = useTranslations('trainee.tests.journey');
   return (
     <section className="flex flex-col gap-[7px]">
@@ -20,7 +25,7 @@ export function JourneyTiles({ journey, title = true }: { journey: HomeJourney; 
         <JourneyTile value={String(journey.runs)} label={t('runs')} />
         <JourneyTile value={String(journey.km)} label={t('km')} />
         <JourneyTile value={journey.planPct != null ? `${journey.planPct}%` : '—'} label={t('planPct')} />
-        <JourneyTile value={String(journey.streakWeeks)} label={t('streak')} />
+        <JourneyTile value={historyMissing ? '—' : String(journey.streakWeeks)} label={t('streak')} />
         <JourneyTile value={journey.longestKm != null ? fmtKm(journey.longestKm * 1000) : '—'} label={t('longest')} />
       </div>
     </section>

@@ -9,6 +9,7 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutDetectedCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday, getPlanWeekStart } from '@/lib/utils';
+import { postWorkoutPromptUrl } from '@/lib/post-workout';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 
@@ -108,11 +109,11 @@ async function run(request: Request) {
   const lowerUTC = new Date(now.getTime() - 18 * 3600_000).toISOString(); // ~today morning back-margin
   const { data: acts } = await supabase
     .from('athlete_activities')
-    .select('garmin_activity_id, athlete_id, activity_type, start_time, activity_name, distance')
+    .select('id, garmin_activity_id, athlete_id, activity_type, start_time, activity_name, distance')
     .gte('start_time', lowerUTC)
     .order('start_time', { ascending: false });
 
-  const todaysRuns = ((acts || []) as Array<{ garmin_activity_id: number; athlete_id: string; activity_type: string | null; start_time: string; activity_name: string | null; distance: number | null }>)
+  const todaysRuns = ((acts || []) as Array<{ id: string; garmin_activity_id: number; athlete_id: string; activity_type: string | null; start_time: string; activity_name: string | null; distance: number | null }>)
     .filter(a => isRunType(a.activity_type) && (a.start_time || '').split('T')[0] === todayStr);
 
   // A quality day can land as several separate Garmin activities (warmup,
@@ -147,7 +148,8 @@ async function run(request: Request) {
       const timeStr = (a.start_time || '').split('T')[1]?.slice(0, 5) || '';
       const push = (locale: NotificationLocale) => ({
         ...workoutDetectedCopy(locale, { activityType: a.activity_type, timeStr }),
-        url: `/dashboard/feedback?activity=${a.garmin_activity_id}`,
+        // `run` too, as the post-workout prompt has it: the app opens that run by it, older apps ignore it.
+        url: postWorkoutPromptUrl(a.garmin_activity_id, a.id),
         tag: `workout-detected-${a.garmin_activity_id}`,
         category: 'workouts' as const,
       });

@@ -43,7 +43,7 @@ export interface WorkoutSheet {
   status: RowStatus;
   /** The corner badge: accuracy when done, % of the distance when partly done. */
   badge: { value: number; kind: 'accuracy' | 'plan' } | null;
-  distance: { actualM: number | null; plannedMinM: number; plannedMaxM: number; verdict: AmountVerdict | null };
+  distance: { actualM: number | null; plannedMinM: number; plannedMaxM: number; verdict: AmountVerdict | null; /** The two ends are the coach's own range (lib/plans/plan-range). */ written?: true };
   pace: {
     label: string;
     actual: number | null;
@@ -122,6 +122,7 @@ export function buildWorkoutSheet(input: {
     completed: row.completed,
     distanceStatus: row.distance.status,
     distancePct: row.distance.pct,
+    distanceRangePct: row.distance.rangePct,
     score: row.execution?.score ?? null,
   });
 
@@ -133,8 +134,9 @@ export function buildWorkoutSheet(input: {
     actualM: row.distance.actual,
     plannedMinM: row.distance.plannedMin,
     plannedMaxM: row.distance.plannedMax,
+    ...(row.distance.written ? { written: true as const } : {}),
     verdict: row.completed
-      ? amountVerdict(row.distance.actual, row.distance.plannedMin, row.distance.plannedMax, tolerances.distance)
+      ? amountVerdict(row.distance.actual, row.distance.plannedMin, row.distance.plannedMax, tolerances.distance, !!row.distance.written)
       : null,
   };
 
@@ -166,7 +168,7 @@ export function buildWorkoutSheet(input: {
       plannedSec: row.duration.planned,
       estimated: row.duration.estimated,
       verdict: row.completed
-        ? amountVerdict(row.duration.actual, row.duration.planned, row.duration.planned, tolerances.duration)
+        ? amountVerdict(row.duration.actual, row.duration.planned, (row.duration.written && row.duration.plannedMax) || row.duration.planned, tolerances.duration, !!row.duration.written)
         : null,
     }
     : null;

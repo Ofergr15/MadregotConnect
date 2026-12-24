@@ -5,7 +5,7 @@ import { Suspense, useState, useMemo } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ChevronLeft, ChevronRight, Check, Send } from 'lucide-react';
 import { apiHeaders } from '@/lib/api';
-import { WAITING_DAYS, groupByRunner, isWaiting, type RunnerGroup } from '@/lib/feedback/waiting';
+import { WAITING_DAYS, groupByRunner, isWaiting, tabForFeedback, type RunnerGroup } from '@/lib/feedback/waiting';
 import { MessageSquare, AlertTriangle, MessageCircle, Bell } from 'lucide-react';
 import { feelInfo, rpeHex, rpeLabel } from '@/lib/feedback-scales';
 import { cn, resolveGroup, memberPackName, formatActivityDateWith } from '@/lib/utils';
@@ -69,14 +69,17 @@ export default function WorkoutFeedbackPage() {
 }
 
 function WorkoutFeedback() {
-  // `?feedback=<id>`: a runner answered in that thread (push kind feedback_answer). Only "הכל"
-  // shows threads, so it opens there with that card first.
+  // `?feedback=<id>`: a push named one feedback (feedback_alert, feedback_answer). Its card comes first, on the
+  // tab tabForFeedback picks once the list is here. Picked once: a refresh does not move the coach.
   const focusId = useSearchParams().get('feedback');
-  const [view, setView] = useState<View>(focusId ? 'all' : 'waiting');
+  const [picked, setView] = useState<View | null>(focusId ? null : 'waiting');
   const { data, mutate } = useApi<{ items?: FeedbackItem[] }>(`/api/workout-feedback?list=1&days=${WAITING_DAYS}`);
   const items = useMemo(() => data?.items || [], [data]);
+  if (picked === null && focusId && data) setView(tabForFeedback(items, focusId));
+  const view: View = picked ?? 'waiting';
   const groups = useMemo(() => groupByRunner(items), [items]);
-  const waiting = groups.filter((g) => g.waiting.length > 0);
+  const named = (g: RunnerGroup<FeedbackItem>) => Number(g.waiting.some((i) => i.id === focusId));
+  const waiting = groups.filter((g) => g.waiting.length > 0).sort((a, b) => named(b) - named(a));
   const answered = groups
     .filter((g) => g.waiting.length === 0 && g.lastAnsweredAt)
     .sort((a, b) => (b.lastAnsweredAt ?? '').localeCompare(a.lastAnsweredAt ?? ''));

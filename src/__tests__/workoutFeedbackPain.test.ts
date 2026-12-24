@@ -1,6 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
+import { feedbackAlertCopy } from '@/lib/notifications/copy';
+import { feedbackReason } from '@/lib/notifications/catalog';
 
 /**
  * POST /api/workout-feedback — screen 6's pain switch says "אם כן, Rina מקבלת התראה", so a
@@ -88,8 +90,22 @@ describe('a pain report', () => {
     expect((await post({ feel: 3, wantsFeedback: true })).status).toBe(200);
     expect(notifyStaff).toHaveBeenCalledTimes(1);
     expect(notifyAthlete.mock.calls.map((c) => c[0])).toEqual([
-      expect.objectContaining({ athleteId: YAIR, kind: 'feedback_alert', url: '/dashboard/workout-feedback' }),
+      expect.objectContaining({ athleteId: YAIR, kind: 'feedback_alert', url: `/dashboard/workout-feedback?feedback=${db.tables.workout_feedback[0].id}` }),
     ]);
+    // The staff list too; the text says what it said (a name and the reason), never the id or the answer.
+    const staff = notifyStaff.mock.calls[0][0] as { url: string; copy: (l: string) => { title: string; body: string } };
+    expect(staff.url).toBe(`/dashboard/workout-feedback?feedback=${db.tables.workout_feedback[0].id}`);
+    expect(staff.copy('he')).toEqual(feedbackAlertCopy('he', { athleteName: 'Dana', reason: feedbackReason('he', 'ask') }));
+  });
+
+  it('a feedback about no run names nothing: the list, as before', async () => {
+    await post({ activityId: null, feel: 3, wantsFeedback: true });
+    expect(notifyStaff.mock.calls[0][0]).toMatchObject({ url: '/dashboard/workout-feedback' });
+  });
+
+  it("an academy trainee's coaches keep the link to the conversation", async () => {
+    await post({ feel: 3, wantsFeedback: true });
+    expect(notifyAthlete.mock.calls.every((c) => c[0].url === `/dashboard/academy?tab=threads&thread=${TRAINEE}`)).toBe(true);
   });
 
   it('no pain, nothing to tell', async () => {

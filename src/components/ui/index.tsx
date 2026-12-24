@@ -220,6 +220,17 @@ export function LoadError({
   );
 }
 
+// Part of the screen's data could not be read: the rest is shown, and nothing missing is shown as 0.
+export function PartialNote({ onRetry }: { onRetry: () => void }) {
+  const t = useTranslations('loadError');
+  return (
+    <div role="status" className="mb-2.5 flex items-center gap-3 rounded-card bg-card px-3.5 py-2">
+      <p className="flex-1 text-[13px] font-semibold text-ink-700">{t('partial')}</p>
+      <button type="button" onClick={onRetry} className="min-h-[44px] shrink-0 text-[13px] font-bold text-brand-600">{t('retry')}</button>
+    </div>
+  );
+}
+
 // ── Skeleton ──────────────────────────────────────────────────────────────────
 // aria-busy: a screen of skeletons is loading, not empty — the blank-screen probe
 // (ClientEventReporter) reads it that way and looks again at 10 s instead of filing it.

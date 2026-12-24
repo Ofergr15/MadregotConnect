@@ -11,7 +11,13 @@ import { addDays } from './model';
  * other nineteen have it (it used to count only the resend). In app_settings.week_watch_results.
  */
 
-export interface RunnerResult { name: string; ok: boolean; error?: string; at: string }
+export interface RunnerResult {
+  name: string; ok: boolean; error?: string; at: string;
+  /** The send has not come to them, or was cut before it did (watch-send.ts). Never with `ok`. */
+  waiting?: true;
+  /** Which send wrote the line, and what it sends them. */
+  run?: string; of?: string;
+}
 export interface WeekWatchResults { at: string; by: string; runners: Record<string, RunnerResult> }
 export type WatchResultsStore = Record<string, WeekWatchResults>;
 export const WATCH_RESULTS_KEY = 'week_watch_results';
@@ -33,9 +39,9 @@ export function withResults(store: WatchResultsStore | null | undefined, weekSta
 }
 
 /** How many have it, of how many, and who doesn't. */
-export function summarize(r: WeekWatchResults | null | undefined): { ok: number; total: number; failed: Array<{ id: string; name: string; error?: string }> } {
+export function summarize(r: WeekWatchResults | null | undefined): { ok: number; total: number; failed: Array<{ id: string; name: string; error?: string; waiting?: true }> } {
   const list = Object.entries(r?.runners || {});
-  const failed = list.filter(([, x]) => !x.ok).map(([id, x]) => ({ id, name: x.name, ...(x.error ? { error: x.error } : {}) }));
+  const failed = list.filter(([, x]) => !x.ok).map(([id, x]) => ({ id, name: x.name, ...(x.error ? { error: x.error } : {}), ...(x.waiting ? { waiting: true as const } : {}) }));
   return { ok: list.length - failed.length, total: list.length, failed };
 }
 

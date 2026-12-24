@@ -33,6 +33,8 @@ export function planPaceBasis(input: {
   planAthleteId: string | null | undefined;
   parsedWorkouts: unknown;
   groupName: string | null | undefined;
+  /** The pack whose version is read, for a caller that knows it by the packs' goals; `groupName` is then not asked. */
+  lane?: Lane;
   laneRefs: Record<Lane, number> | null;
   /** The trainee's threshold (sec/km), or null with no usable test. */
   thresholdSec: number | null;
@@ -43,7 +45,7 @@ export function planPaceBasis(input: {
     return { fromClub: !input.planAthleteId, referenceSec: ref, drawAtSec: ref, scale: 1 };
   }
   const unified = Array.isArray((input.parsedWorkouts as { workouts?: unknown } | null)?.workouts);
-  const groupLane = resolveGroup(input.groupName ?? null).index + 1;
+  const groupLane = input.lane ?? resolveGroup(input.groupName ?? null).index + 1;
   const lane = (unified ? 1 : groupLane >= 1 ? groupLane : 1) as Lane;
   const referenceSec = input.laneRefs[lane];
   const drawAtSec = own ?? referenceSec;

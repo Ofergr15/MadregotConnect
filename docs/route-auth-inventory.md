@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-24 (637 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-24 (638 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -176,7 +176,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/week-moments/mine` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/week-moments/read` | POST | resolveVerifiedCaller | verified |
 | `/api/academy/week-moments/receipts` | GET | resolveVerifiedCaller | verified |
-| `/api/academy/week-moments/send` | POST | requireStaffCaller, sendMoment | verified |
+| `/api/academy/week-moments/send` | DELETE,POST | requireStaffCaller, sendMoment | verified |
 | `/api/academy/week-moments` | GET,PUT | requireStaffCaller | verified |
 | `/api/academy/week-view` | GET | requireSelfOrTraineeAccess | verified |
 | `/api/academy/week-vs-plan` | GET | requireCallerForAthlete | verified |
@@ -394,6 +394,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach/pulse` | GET | requireStaffCaller | verified |
 | `/api/coach/quiet` | GET | requireStaff | verified |
 | `/api/coach/roster` | GET | requireStaffCaller | verified |
+| `/api/coach/send-preview` | GET | requireStaffCaller | verified |
 | `/api/coach/volume` | GET | requireStaff | verified |
 | `/api/coach/workouts` | GET | requireStaffCaller | verified |
 | `/api/coach/week-suggestion/[id]/approve` | POST | suggestGate | verified |

@@ -48,7 +48,7 @@ import { EVERYONE, RecipientPicker, recipientIds, type Recipients, type RosterPe
 import { PlanWatchTrack, usePlanWatch } from '@/components/plans/PlanWatchTrack';
 import { DayByDayReview } from '@/components/DayByDayReview';
 import { ParsedWorkout, ParsedWeeklyPlan, GroupedWeeklyPlans, WorkoutStep } from '@/lib/ai/types';
-import { splitIntoGroups, mergeGroupsToUnified, applyUnifiedEditsToGroups } from '@/lib/ai/splitGroups';
+import { splitIntoGroups, mergeGroupsToUnified, applyUnifiedEditsToGroups, withoutEmptyPacks } from '@/lib/ai/splitGroups';
 import { undoAutoFixes } from '@/lib/plans/auto-fix';
 import { clubPaceGroupOf } from '@/lib/plans/pace-group';
 import {
@@ -437,7 +437,7 @@ export default function WeeklyPlannerPage() {
         // guarantee this depends on).
         setParsedPlan(mergeGroupsToUnified(effective));
       } else {
-        const parsed = workouts as ParsedWeeklyPlan;
+        const parsed = withoutEmptyPacks(workouts as ParsedWeeklyPlan);
         setParsedPlan(parsed);
         setGroupedPlans(splitIntoGroups(parsed));
       }

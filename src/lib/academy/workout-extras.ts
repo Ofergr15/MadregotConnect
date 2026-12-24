@@ -8,6 +8,7 @@
 // tests and the few activity fields, and gets back the small payload the screens draw.
 // Keys and numbers only, never Hebrew.
 
+import { plannedRangeFields } from './board';
 import type { WorkoutStep } from '@/lib/ai/types';
 import type { RunActivityRow } from '@/lib/prs/pr-buckets';
 import { recordOn, type RecordRunLike } from './records';
@@ -34,6 +35,9 @@ export interface DoneRow {
   key: TableKey;
   /** Metres / seconds / sec per km / bpm / load. Null = nothing planned for it. */
   planned: number | null;
+  /** Both ends, in the row's unit, when the coach wrote a range. `planned` and `diff` keep their meaning. */
+  plannedMin?: number;
+  plannedMax?: number;
   done: number;
   /** Signed done − planned in the row's unit; for pace, planned − done (faster = positive). */
   diff: number | null;
@@ -199,6 +203,7 @@ export function workoutDone(input: {
   const { row, sheet } = input;
   if (!row.completed || !row.actual) return null;
   const table: DoneRow[] = [];
+  const range = plannedRangeFields(row);
 
   const plannedM = input.planTotals?.distanceM || (row.distance.plannedMin + row.distance.plannedMax) / 2;
   const actualM = row.distance.actual ?? row.actual.distance;
@@ -210,6 +215,7 @@ export function workoutDone(input: {
     table.push({
       key: 'distance',
       planned: plannedM > 0 ? Math.round(plannedM) : null,
+      ...(range.plannedMinM != null ? { plannedMin: range.plannedMinM, plannedMax: range.plannedMaxM } : {}),
       done: Math.round(actualM),
       diff: plannedM > 0 ? tenth(actualM) - tenth(plannedM) : null,
       tone: kind === 'less' ? 'warn' : 'good',
@@ -228,6 +234,7 @@ export function workoutDone(input: {
     table.push({
       key: 'time',
       planned: plannedSec ? Math.round(plannedSec) : null,
+      ...(range.plannedMinSec != null ? { plannedMin: range.plannedMinSec, plannedMax: range.plannedMaxSec } : {}),
       done: Math.round(actualSec),
       diff: plannedSec ? Math.round(actualSec) - Math.round(plannedSec) : null,
       tone: kind === 'less' || kind === 'more' ? 'warn' : kind === 'on' ? 'good' : 'muted',

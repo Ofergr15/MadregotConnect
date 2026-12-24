@@ -41,6 +41,8 @@ export interface PushResult {
   error?: string;
   /** Garmin ids this push created, on success — so a caller with no plan rows can replace them later. */
   workoutIds?: string[];
+  /** With 'success': rest days where Garmin still holds the earlier workout, because it refused to delete it. */
+  notRemoved?: string[];
   /** Refused: another send for this runner and one of these days is still running. Nothing was written. */
   busy?: true;
 }
@@ -452,23 +454,29 @@ async function planKind(supabase: Supa, planId: string | null, athleteId: string
   }
 }
 
-/** Dates this week that belong to the athlete's OWN plan: it was delivered (pending or success), or made a rest day. */
-async function personalDeliveryDays(supabase: Supa, athleteId: string, weekStartDate: string): Promise<Set<string>> {
+/**
+ * Dates this week that belong to the athlete's OWN plan: it was delivered (pending or success), or made a rest day.
+ * `orThrow` is for a caller that answers with it before a send (lib/coach/chosen-workout).
+ */
+export async function personalDeliveryDays(supabase: Supa, athleteId: string, weekStartDate: string, opts: { orThrow?: boolean } = {}): Promise<Set<string>> {
   // A rest day of their own week is theirs too, though it left no delivery to say so.
-  const out = new Set<string>((await ownRestDays(supabase, [athleteId], weekStartDate)).get(athleteId));
+  const out = new Set<string>((await ownRestDays(supabase, [athleteId], weekStartDate, opts)).get(athleteId));
   try {
-    const { data: plans } = await supabase.from('weekly_plans').select('id, athlete_id, week_start_date, parsed_workouts').eq('athlete_id', athleteId).eq('week_start_date', weekStartDate);
+    const { data: plans, error: plansError } = await supabase.from('weekly_plans').select('id, athlete_id, week_start_date, parsed_workouts').eq('athlete_id', athleteId).eq('week_start_date', weekStartDate);
+    if (opts.orThrow && plansError) throw plansError;
     let own = ((plans || []) as Array<{ id: string; athlete_id?: string | null; parsed_workouts?: unknown }>).filter((p) => p.athlete_id === athleteId);
     // Someone who left the academy is back on the club's week, also on days their coach had sent.
     // Not known whether they left counts as "still in": one workout too few, never two.
     if (own.some((p) => !isManualPlan(p)) && !(await ownPlanRowsCount(athleteId))) own = own.filter(isManualPlan);
     const ids = own.map((p) => p.id);
     if (!ids.length) return out;
-    const { data: rows } = await supabase.from('workout_deliveries').select('plan_id, workout_date, status').eq('athlete_id', athleteId);
+    const { data: rows, error: rowsError } = await supabase.from('workout_deliveries').select('plan_id, workout_date, status').eq('athlete_id', athleteId);
+    if (opts.orThrow && rowsError) throw rowsError;
     for (const r of (rows || []) as Array<{ plan_id?: string | null; workout_date: string; status?: string | null }>) {
       if (r.plan_id && ids.includes(r.plan_id) && (r.status === 'success' || r.status === 'pending')) out.add(String(r.workout_date).slice(0, 10));
     }
-  } catch {
+  } catch (err) {
+    if (opts.orThrow) throw err;
     // best-effort: without it a club re-send behaves as it always did
   }
   return out;

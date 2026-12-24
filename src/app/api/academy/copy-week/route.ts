@@ -161,6 +161,7 @@ export async function POST(request: Request) {
           // Band-priced (no test yet): every paced session says so.
           workouts: markBandPriced(copied, target.basis),
           pushDays: send ? copied.map(c => c.workout.dayOfWeek).filter(d => open.has(d)) : [],
+          enteredBy: caller.athleteId ?? null,
         }, { cleanDayOnce: true });
         results.push({ ...res, name: t.name, paced: copied.every(c => c.paced), ...(target.basis === 'band' ? { paceBasis: 'band' as const } : {}) });
       }
@@ -218,6 +219,7 @@ async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekS
     weekStart,
     workouts: markBandPriced(copied, target.basis),
     pushDays: body.send !== false ? copied.map(c => c.workout.dayOfWeek).filter(d => open.has(d)) : [],
+    enteredBy: caller.athleteId ?? null,
   }, { cleanDayOnce: true });
   return NextResponse.json({ results: [{ ...res, name: trainees[0]?.name ?? '', paced: copied.every(c => c.paced), ...(target.basis === 'band' || target.basis === 'coach' ? { paceBasis: target.basis } : {}) }] });
 }

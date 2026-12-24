@@ -331,7 +331,9 @@ export async function PUT(req: NextRequest) {
     const row = data as any;
     if (row) await recordLegacyPlanWrite(supabase, { weekStart: String(row.week_start_date), athleteId: row.athlete_id ?? null, parsed: row.parsed_workouts, status: row.status, planId: String(row.id), by: auth.user.athleteId ?? null, kind: 'pwa' });
     // T122 (flag workout_library): an edit's workouts into the library too.
-    if (row && updates.parsed_workouts) await saveWorkoutsToLibrary(supabase, { planId: String(row.id), parsed: row.parsed_workouts });
+    if (row && updates.parsed_workouts) {
+      await saveWorkoutsToLibrary(supabase, { planId: String(row.id), parsed: row.parsed_workouts, by: auth.user.athleteId ?? null, personal: !!row.athlete_id });
+    }
     return NextResponse.json({ plan: data });
   } catch (error: any) {
     console.error('Update plan error:', error);

@@ -263,6 +263,7 @@ export const KIND_CATEGORY: Record<string, Category> = {
   champions_pending: 'management',
   plan_lock_release: 'management',
   plan_parse_done: 'management',
+  plan_parse_failed: 'management',
   week_setup_done: 'management',
   // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
   // staff also get under `management`, so that one stays unmapped).

@@ -95,6 +95,7 @@ export async function POST(request: Request) {
         weekStart: targetWeek,
         workouts: changed,
         pushDays: changed.filter(w => open.has(w.dayOfWeek)).map(w => w.dayOfWeek),
+        enteredBy: caller.athleteId ?? null,
       }, { cleanDayOnce: true });
       if (result.status === 'failed' && result.stage === 'save') {
         return NextResponse.json({ error: 'save-failed', detail: result.detail }, { status: 500 });

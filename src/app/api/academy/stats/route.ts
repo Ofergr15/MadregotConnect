@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
@@ -45,6 +46,7 @@ export async function GET(request: Request) {
       .from('athletes')
       .select('id, name, group_id, is_academy, approved, status')
       .eq('coach_id', COACH_ID);
+    if (athRes.error && !isMissingColumn(athRes.error)) throw athRes.error;
     const athletes = athRes.error ? [] : (athRes.data || []).filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
 
     if (!athletes.length) {

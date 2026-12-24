@@ -49,6 +49,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       pct,
       actualKm: Math.round(actualKm * 10) / 10,
       targetKm: Math.round(targetMidKm * 10) / 10,
+      // The coach's own range, when the day is one: inside it is the plan done, whatever `pct` of the middle says.
+      ...(target.written ? { targetKmMin: target.min, targetKmMax: target.max } : {}),
       type: target.type,
     });
   } catch {

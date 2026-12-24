@@ -401,6 +401,14 @@ describe('AcademyMyView', () => {
     expect(t).toContain('היום');
     expect(t).toContain('8 ק״מ · כ־45 דק׳');
   });
+  it('a written range: both ends with the percent of the low one; without the new field, as before', async () => {
+    const week = (status: object) => home({ week: { plannedCount: 1, completedCount: 1, workouts: [workout(1, { plannedM: 10_500, plannedMinM: 8000, plannedMaxM: 13_000, actualM: 7000, status })] } });
+    expect(await myView('he', week({ kind: 'partial', pct: 67, rangePct: 88 }))).toContain('7 מתוך 8–13 ק״מ');
+    expect(aria('בוצע 88% מהמרחק')).not.toBeNull();
+    cleanup();
+    expect(await myView('he', week({ kind: 'partial', pct: 67 }))).toContain('7 מתוך 10.5 ק״מ');
+    expect(aria('בוצע 67% מהמרחק')).not.toBeNull();
+  });
   it('the conversation reads without a coach', async () => {
     await myView('he', home({ coach: null, unread: 0 }));
     expect(aria('לפתיחת השיחה')).not.toBeNull();

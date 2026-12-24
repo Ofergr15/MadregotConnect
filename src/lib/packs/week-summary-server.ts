@@ -56,7 +56,7 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
       let attendance: { date: string; present: number; total: number }[];
       try {
         attendance = await Promise.all(dates.map(async (date) => {
-          const rows = await attendanceRows(db, g.id, date, members, await packSession(db, date, 0), { strict: true });
+          const rows = await attendanceRows(db, g.id, date, members, await packSession(db, date, 0, { strict: true }), { strict: true });
           return { date, present: rows.filter((r) => r.status === 'present').length, total: members.length };
         }));
       } catch (err) {

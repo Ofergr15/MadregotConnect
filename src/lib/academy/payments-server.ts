@@ -4,6 +4,7 @@
  */
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { israelToday } from '@/lib/utils';
 import { isRosterTrainee } from '@/lib/academy/report';
@@ -32,12 +33,14 @@ export function toBilling(row: Record<string, unknown>): BillingRecord {
  * left, or that has a payment of theirs (`month.paidIds`): the debt, the money and their coach's pay belong to it.
  * Without a month, or when nobody wrote down when they left, they are not.
  * Somebody who left only the academy follows the same rule, by the day their coaching ended (`leftTheAcademy`).
+ * Throws when the trainees could not be read: an empty roster reads as "nobody owes anything".
  */
 export async function loadRoster(supabase: ReturnType<typeof createServerClient>, month?: { period: string; paidIds: ReadonlySet<string> }) {
   const read = (cols: string) => supabase.from('athletes').select(cols).eq('coach_id', COACH_ID).eq('is_academy', true);
   const columns = 'id, name, status, academy_coach_id, academy_band_id, academy_joined_on';
   let athletes = await read(`${columns}, removed_at`);
   if (isMissingColumn(athletes.error)) athletes = await read(columns); // before migration 209
+  if (athletes.error) throw athletes.error;
   const inMonth = (r: Record<string, unknown>) => !!month
     && (month.paidIds.has(String(r.id)) || (!!r.removed_at && israelToday(new Date(String(r.removed_at))).slice(0, 7) >= month.period.slice(0, 7)));
   // Only by whether they left: somebody not let in yet may already have a payment link out.
@@ -45,7 +48,9 @@ export async function loadRoster(supabase: ReturnType<typeof createServerClient>
     .filter((r) => isRosterTrainee({ is_academy: true, status: r.status as string | null }) || inMonth(r));
   if (month) rows.push(...await leftTheAcademy(supabase, columns, month, rows));
 
-  const { data: bandRows } = await supabase.from('academy_bands').select('id, band_number');
+  // The band and the mentor's name are words beside the money, not part of it.
+  const { data: bandRows, error: bandsError } = await supabase.from('academy_bands').select('id, band_number');
+  if (bandsError && !isMissingTable(bandsError)) noteSwallowed('payments roster: bands', bandsError);
   const bandNumber = new Map((bandRows || []).map(b => [String(b.id), Number(b.band_number)]));
 
   // Mentor names, looked up rather than joined: `academy_coach_id` points at another athletes row,
@@ -53,7 +58,8 @@ export async function loadRoster(supabase: ReturnType<typeof createServerClient>
   const coachIds = [...new Set(rows.map(r => r.academy_coach_id).filter(Boolean).map(String))];
   const coachName = new Map<string, string>();
   if (coachIds.length) {
-    const { data: coaches } = await supabase.from('athletes').select('id, name').in('id', coachIds);
+    const { data: coaches, error: coachesError } = await supabase.from('athletes').select('id, name').in('id', coachIds);
+    if (coachesError) noteSwallowed('payments roster: mentor names', coachesError);
     for (const c of coaches || []) coachName.set(String(c.id), String(c.name || ''));
   }
 

@@ -159,7 +159,7 @@ export function MemberSheet({
     new Date(`${date}T12:00:00Z`).toLocaleDateString(locale, { weekday: 'short', timeZone: 'UTC' });
 
   const lastSeen = member.daysSinceActivity === null
-    ? t('never')
+    ? (member.totalsUnknown ? '—' : t('never'))
     : member.daysSinceActivity === 0
       ? t('today')
       : t('daysAgo', { days: member.daysSinceActivity });
@@ -343,8 +343,8 @@ export function MemberSheet({
           <InsetSection header={t('memberFacts')}>
             <InsetRow icon={Activity} iconBg="bg-brand-600" label={t('weekRuns')} value={String(member.weekRuns)} />
             <InsetRow icon={Timer} iconBg="bg-band-2" label={t('weekTime')} value={t('minutesValue', { min: member.weekDurationMin })} />
-            <InsetRow icon={Route} iconBg="bg-accent-600" label={t('allTimeKm')} value={member.totalKm.toFixed(1)} />
-            <InsetRow icon={Activity} iconBg="bg-violet-600" label={t('allTimeRuns')} value={String(member.totalRuns)} />
+            <InsetRow icon={Route} iconBg="bg-accent-600" label={t('allTimeKm')} value={member.totalsUnknown ? '—' : member.totalKm.toFixed(1)} />
+            <InsetRow icon={Activity} iconBg="bg-violet-600" label={t('allTimeRuns')} value={member.totalsUnknown ? '—' : String(member.totalRuns)} />
             <InsetRow icon={Watch} iconBg="bg-band-3" label={t('lastActivity')} value={lastSeen} />
           </InsetSection>
 

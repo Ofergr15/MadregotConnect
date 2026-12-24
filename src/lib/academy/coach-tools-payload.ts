@@ -96,6 +96,8 @@ export interface CoachToolsResponse {
   missed: MissedPayload[];
   emptyNext: EmptyNextPayload | null;
   strips: TraineeStrip[];
+  /** Not read: 'notes' = `missed[].note` is not known; 'nextWeek' = `emptyNext` is not known. Absent when all was read. */
+  missing?: Array<'notes' | 'nextWeek'>;
 }
 
 export interface PaceUpdateResponse {

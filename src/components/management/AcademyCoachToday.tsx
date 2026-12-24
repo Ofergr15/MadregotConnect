@@ -22,11 +22,12 @@ import { cn } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { formatDuration, formatPace } from '@/components/activity/format';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
-import type { BoardEvent, BoardTrainee, DayState, Reason } from '@/lib/academy/coach-today';
+import { PartialNote } from '@/components/ui';
+import type { BoardEvent, BoardTrainee, CoachTodayPart, DayState, Reason } from '@/lib/academy/coach-today';
 import type { InboxRow } from '@/lib/academy/thread';
 
 type Trainee = BoardTrainee & { avatarUrl: string | null; phone: string | null };
-interface CoachToday { today: string; trainees: Trainee[]; events: BoardEvent[] }
+interface CoachToday { today: string; trainees: Trainee[]; events: BoardEvent[]; missing?: CoachTodayPart[] }
 type Filter = 'attention' | 'all' | 'done' | 'notyet';
 
 function Num({ children }: { children: React.ReactNode }) {
@@ -72,7 +73,7 @@ const reasonId = (athleteId: string, r: Reason) => `${athleteId}:${r.kind}`;
 export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
   const t = useTranslations('management');
   const q = scope ? '?scope=coach' : '';
-  const { data, error } = useApi<CoachToday>(`/api/academy/coach-today${q}`);
+  const { data, error, mutate } = useApi<CoachToday>(`/api/academy/coach-today${q}`);
   const { data: inbox } = useApi<{ rows: InboxRow[] }>(`/api/academy/threads/inbox${q}`);
   const [filter, setFilter] = useState<Filter>('attention');
   const [open, setOpen] = useState<string | null>(null);
@@ -152,6 +153,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
 
   return (
     <div className="space-y-3">
+      {!!data.missing?.length && <PartialNote onRetry={() => { void mutate(); }} />}
       {/* ── Messages ── */}
       {messages.length > 0 && (
         <section>

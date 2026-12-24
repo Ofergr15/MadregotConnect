@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { isLibraryType, LIBRARY_TYPES, readWorkoutLibrary, workoutLibraryOn } from '@/lib/workouts/library';
 
@@ -10,20 +10,20 @@ const DEFAULT_LIMIT = 50;
 const MAX_LIMIT = 200;
 
 // GET /api/workouts/library?type=intervals&minKm=8&maxKm=14&group=2&limit=50
-//   -> { available: true, items: LibraryItem[] } | { available: false, items: [] }
+//   -> { available: true, items: LibraryItem[], more: boolean } | { available: false, items: [] }
 //
 // T122: the workout library (lib/workouts/library.ts) — every workout saved into weekly_plans,
-// once per pack, newest-seen first. Staff only (requireStaff). Flag `workout_library` (club,
-// default off): off answers 404. Before migration 406 is applied: 200 { available: false, items: [] },
+// once per pack, newest-seen first. Staff only (requireStaffCaller), and the switch `workout_library`
+// (default off) is on for the club or for the caller: otherwise 404. Before migration 406 is applied: 200 { available: false, items: [] },
 // never the raw database error.
 //   type  — one of LIBRARY_TYPES (classifyWorkout's types without rest)
 //   minKm / maxKm — the estimated distance, km, inclusive
 //   group — pack 1–3: that pack's workouts plus the club-wide ones (no pack, from a flat week)
 export async function GET(request: Request) {
-  const denied = await requireStaff(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const db = createServerClient();
-  if (!(await workoutLibraryOn(db))) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
+  if (!(await workoutLibraryOn(db, caller.athleteId))) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
 
   const sp = new URL(request.url).searchParams;
   const bad = (error: string) => NextResponse.json({ error, code: 'bad_request' }, { status: 400 });

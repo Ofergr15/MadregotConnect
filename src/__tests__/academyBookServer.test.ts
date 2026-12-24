@@ -1,10 +1,11 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
-import { laneReferences } from '@/lib/academy/senior-pick';
+import { laneReferences, referenceFromGoal } from '@/lib/academy/senior-pick';
+import { PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import {
-  allAcademyTraineeIds, loadClubWeek, loadLaneReferences, loadPlanBasis, loadSeniorSeed, loadThresholds, loadThresholdSources,
+  allAcademyTraineeIds, loadClubWeek, loadClubPacks, loadLaneReferences, loadPackReferences, loadPlanBasis, loadSeniorSeed, loadThresholds, loadThresholdSources,
   loadTrainees, loadTraineeWeeks, seniorSeedWorkouts,
 } from '@/lib/academy/book-server';
 
@@ -17,13 +18,29 @@ import {
 const TEST_COLS = ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'];
 const SCHEMA = {
   academy_tests: TEST_COLS,
-  groups: ['id', 'coach_id', 'name'],
+  groups: ['id', 'coach_id', 'name', 'pace_profile'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at'],
-  athletes: ['id', 'coach_id', 'name', 'is_academy', 'status', 'approved', 'academy_band_id', 'garmin_auth', 'group_id'],
+  athletes: ['id', 'coach_id', 'name', 'is_academy', 'status', 'approved', 'academy_band_id', 'garmin_auth', 'group_id', 'is_test_account'],
   academy_bands: ['id', 'band_number', 'pace_profile'],
 };
 let mem: ReturnType<typeof createMemoryDb>;
 const db = () => mem.client;
+
+/** The same database, where one read (a table and its columns) times out. */
+const failing = (table: string, columns: string) => ({
+  from: (t: string) => {
+    const real = (mem.client as any).from(t);
+    if (t !== table) return real;
+    const select = real.select.bind(real);
+    real.select = (c: string, ...rest: unknown[]) => {
+      if (c !== columns) return select(c, ...rest);
+      const q: any = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) };
+      for (const m of ['eq', 'not', 'in', 'order']) q[m] = () => q;
+      return q;
+    };
+    return real;
+  },
+}) as unknown as typeof mem.client;
 
 const T1 = uid(), T2 = uid(), T3 = uid();
 const WEEK = '2026-12-13';
@@ -86,6 +103,65 @@ describe('the club week and the lanes', () => {
     expect(refs[3]).toBe(laneReferences([])[3]); // the other coach's group is not read
   });
 
+  describe('loadPackReferences: the packs by marathon goal, as the club week numbers them', () => {
+    const pack = (id: string, name: string, marathonGoal: string | null, coach_id: string = COACH_ID) =>
+      mem.tables.groups.push({ id, coach_id, name, pace_profile: marathonGoal === null ? null : { marathonGoal } });
+    const ref = (h: number, m: number) => referenceFromGoal(h * 3600 + m * 60);
+
+    it('the goal decides, not the name and not the order of the list', async () => {
+      pack('a', 'Group 1 - SUB 2:30', 'SUB 3:00');
+      pack('b', 'Group 3', 'SUB 2:40');
+      pack('c', 'Group 2 - SUB 2:35', 'SUB 2:50');
+      pack('x', 'Group 1', 'SUB 2:10', 'other');
+      expect(await loadPackReferences(db())).toEqual({ 1: ref(2, 40), 2: ref(2, 50), 3: ref(3, 0) });
+    });
+
+    it('the review group has a goal and still takes no pack', async () => {
+      pack('demo', 'Group 1', 'SUB 2:20');
+      pack('a', 'A', 'SUB 2:30'); pack('b', 'B', 'SUB 2:35'); pack('c', 'C', 'SUB 2:45');
+      mem.tables.athletes.push(
+        { id: T1, coach_id: COACH_ID, group_id: 'demo', status: 'active', is_test_account: true },
+        { id: T2, coach_id: COACH_ID, group_id: 'a', status: 'active', is_test_account: false },
+      );
+      expect(await loadPackReferences(db())).toEqual({ 1: ref(2, 30), 2: ref(2, 35), 3: ref(2, 45) });
+    });
+
+    it('two packs, a fourth, a goal that is missing, twice the same or no marathon time: null', async () => {
+      pack('a', 'Group 1 - SUB 2:30', 'SUB 2:30'); pack('b', 'Group 2 - SUB 2:35', 'SUB 2:35');
+      expect(await loadPackReferences(db())).toBeNull();
+      for (const goal of [null, '', 'TBD', 'SUB 2:35', '0:45']) {
+        pack('c', 'Group 3 - SUB 2:45', goal);
+        expect(await loadPackReferences(db()), String(goal)).toBeNull();
+        mem.tables.groups.pop();
+      }
+      pack('c', 'Group 3', 'SUB 2:45');
+      expect(await loadPackReferences(db())).not.toBeNull();
+      pack('d', 'Group 4', 'SUB 3:15');
+      expect(await loadPackReferences(db())).toBeNull();
+    });
+
+    it('a failed read throws', async () => {
+      const { groups: _g, ...rest } = SCHEMA;
+      mem = createMemoryDb({ schema: rest });
+      await expect(loadPackReferences(db())).rejects.toBeTruthy();
+    });
+
+    // Two packs and a review group with a goal of its own: exactly the three clear goals the rule looks for.
+    it.each(['id, is_test_account', 'id, group_id, status'])('the review group could not be read (%s): throws, it is never a pack', async (columns) => {
+      pack('demo', 'Group 1', 'SUB 2:20'); pack('b', 'B', 'SUB 2:35'); pack('c', 'C', 'SUB 2:45');
+      mem.tables.athletes.push({ id: T1, coach_id: COACH_ID, group_id: 'demo', status: 'active', is_test_account: true });
+      expect(await loadPackReferences(db())).toBeNull();
+      await expect(loadPackReferences(failing('athletes', columns))).rejects.toMatchObject({ code: '57014' });
+    });
+
+    it('laneOf: the group by its goal; null for no group, the review group and an unknown one', async () => {
+      pack('a', 'Group 1', 'SUB 3:00'); pack('b', 'Group 3', 'SUB 2:40'); pack('c', 'Group 2', 'SUB 2:50'); pack('demo', 'Group 1', 'SUB 2:20');
+      mem.tables.athletes.push({ id: T1, coach_id: COACH_ID, group_id: 'demo', status: 'active', is_test_account: true });
+      const packs = (await loadClubPacks(db()))!;
+      expect(['a', 'b', 'c', 'demo', 'x', null].map((id) => packs.laneOf(id))).toEqual([3, 1, 2, null, null, null]);
+    });
+  });
+
   it("loadClubWeek: the newest shared plan for the week; null when none or on error", async () => {
     mem.tables.weekly_plans.push(
       { id: 'p1', coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, parsed_workouts: { v: 1 }, created_at: '2026-12-01T00:00:00Z' },
@@ -137,11 +213,11 @@ describe('the senior seed', () => {
   it("seniorSeedWorkouts restates the lane's paces to the trainee's threshold", () => {
     const refs = { 1: 300, 2: 320, 3: 340 } as const;
     const club = { group1: { workouts: [paced(0, 'g1 day', 300)] }, group2: { workouts: [paced(1, 'g2 day', 320), { name: 'no day', steps: [] }] } };
-    const out = seniorSeedWorkouts(club, 'Group 2', { ...refs }, 288);
+    const out = seniorSeedWorkouts(club, 2, { ...refs }, 288);
     expect(out.map((w) => w.name)).toEqual(['g2 day']); // the lane's variant, days only
     expect(out[0].steps[0]).toMatchObject({ targetPaceMinPerKm: 288, targetPaceMaxPerKm: Math.round(330 * 288 / 320) });
     // A unified week is lane 1's reference whatever the group.
-    const unified = seniorSeedWorkouts({ workouts: [paced(2, 'all', 300)] }, 'Group 3', { ...refs }, 270);
+    const unified = seniorSeedWorkouts({ workouts: [paced(2, 'all', 300)] }, 3, { ...refs }, 270);
     expect(unified[0].steps[0].targetPaceMinPerKm).toBe(270);
     // No group, no threshold: lane 1, unchanged.
     expect(seniorSeedWorkouts(club, null, { ...refs }, null)[0]).toMatchObject({ name: 'g1 day', steps: club.group1.workouts[0].steps });
@@ -156,6 +232,51 @@ describe('the senior seed', () => {
     const seed = await loadSeniorSeed(db(), T1, WEEK, ref1);
     expect(seed.map((w) => w.name)).toEqual(['Wed']);
     expect(seed[0].steps[0].targetPaceMinPerKm).toBe(DISPLAY_REFERENCE);
+  });
+});
+
+describe('the senior seed goes by the packs\u2019 goals', () => {
+  const goals = (a: string, b: string, c: string | null) => mem.tables.groups.push(
+    { id: 'g-a', coach_id: COACH_ID, name: 'Group 1 - SUB 2:30', pace_profile: { marathonGoal: a } },
+    { id: 'g-b', coach_id: COACH_ID, name: 'Group 2 - SUB 2:35', pace_profile: { marathonGoal: b } },
+    ...(c ? [{ id: 'g-c', coach_id: COACH_ID, name: 'Group 3 - SUB 2:45', pace_profile: { marathonGoal: c } }] : []),
+  );
+  const week = () => mem.tables.weekly_plans.push({ id: 'club', coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, created_at: '2026-12-02T00:00:00Z',
+    parsed_workouts: { group1: { workouts: [paced(1, 'v1', 200)] }, group2: { workouts: [paced(1, 'v2', 210)] }, group3: { workouts: [paced(1, 'v3', 220)] } } });
+  const strict = { orThrow: true, clearPacks: true };
+
+  it('name and goal disagree: the version and the reference of the goal\u2019s place', async () => {
+    goals('SUB 3:00', 'SUB 2:40', 'SUB 2:50'); week();
+    mem.tables.athletes.push({ id: T1, coach_id: COACH_ID, name: 'a', group_id: 'g-a' });
+    const ref = referenceFromGoal(3 * 3600);
+    for (const opts of [strict, {}]) {
+      const seed = await loadSeniorSeed(db(), T1, WEEK, 270, opts);
+      expect(seed.map((w) => w.name)).toEqual(['v3']);
+      expect(seed[0].steps[0].targetPaceMinPerKm).toBe(Math.round((220 * 270) / ref));
+    }
+  });
+
+  it('a trainee in no pack follows pack 1, by goal', async () => {
+    goals('SUB 3:00', 'SUB 2:40', 'SUB 2:50'); week();
+    mem.tables.athletes.push({ id: T1, coach_id: COACH_ID, name: 'a', group_id: null });
+    const seed = await loadSeniorSeed(db(), T1, WEEK, 270, strict);
+    expect(seed.map((w) => w.name)).toEqual(['v1']);
+    expect(seed[0].steps[0].targetPaceMinPerKm).toBe(Math.round((200 * 270) / referenceFromGoal(2 * 3600 + 40 * 60)));
+  });
+
+  it('packs unclear: the send throws, another reader goes by name as before, and no club week asks nothing', async () => {
+    goals('SUB 2:30', 'SUB 2:35', null);
+    mem.tables.athletes.push({ id: T1, coach_id: COACH_ID, name: 'a', group_id: 'g-b' });
+    expect(await loadSeniorSeed(db(), T1, WEEK, 270, strict)).toEqual([]);
+    week();
+    await expect(loadSeniorSeed(db(), T1, WEEK, 270, strict)).rejects.toBeInstanceOf(PaceGroupsUnclearError);
+    expect((await loadSeniorSeed(db(), T1, WEEK, 270, { orThrow: true })).map((w) => w.name)).toEqual(['v2']);
+  });
+
+  it('the review group could not be read: the send throws', async () => {
+    goals('SUB 2:30', 'SUB 2:35', 'SUB 2:45'); week();
+    mem.tables.athletes.push({ id: T1, coach_id: COACH_ID, name: 'a', group_id: 'g-b' });
+    await expect(loadSeniorSeed(failing('athletes', 'id, is_test_account'), T1, WEEK, 270, strict)).rejects.toMatchObject({ code: '57014' });
   });
 });
 

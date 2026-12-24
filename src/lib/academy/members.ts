@@ -146,6 +146,8 @@ export interface AcademyMember {
   weekDurationMin: number;
   totalKm: number;
   totalRuns: number;
+  /** Only the last weeks' runs were read: `totalKm` and `totalRuns` are not known, nor a last run from before them. */
+  totalsUnknown?: boolean;
   lastActivityAt: string | null;
   daysSinceActivity: number | null;
   plannedCount: number;
@@ -218,6 +220,8 @@ export interface AcademyTeamTotals {
   completionRate: number | null;
 }
 
+export type MembersPart = 'week' | 'totals' | 'bands' | 'results';
+
 export interface AcademyMembersResponse {
   weekStart: string;
   members: AcademyMember[];
@@ -239,6 +243,11 @@ export interface AcademyMembersResponse {
    * "assign a coach" action over a list you can't see all of is a trap.
    */
   scope: 'academy' | 'coach';
+  /**
+   * What could not be read. 'week': every plannedCount, completedCount and completionRate is not known, not zero.
+   * 'totals': the runs of all time (each member is `totalsUnknown`). 'bands': the bands. 'results': `pending.results`.
+   */
+  missing?: MembersPart[];
   /**
    * The manager's read only: whether migration 135 is in, so a trainee can have
    * several coaches. `false` = one coach per trainee until the database update;
@@ -278,7 +287,8 @@ export interface AttentionInput {
   /** null means no activity has ever been recorded. */
   daysSinceActivity: number | null;
   weekRuns: number;
-  plannedCount: number;
+  /** null = the week's plan could not be read. */
+  plannedCount: number | null;
   completionRate: number | null;
   /** Whether a dedicated 1:1 coach has been assigned. */
   hasCoach?: boolean;

@@ -2,12 +2,15 @@
 
 Roi 12.12 (T122, PR #528). Server: `src/app/api/workouts/library/route.ts`, logic
 `src/lib/workouts/library.ts`, table `workout_library` (migration 406, applied in prod).
-Every workout saved into a weekly plan is kept once per pack; this lists them.
+Every workout saved into a weekly plan is kept once per pack; this lists them. So are the one-day
+session (`PUT /api/day-session`, once it is published) and the personal race workout (`POST /api/staff/personal-workout`).
+The save runs after the reply and never fails it. It happens when the switch is on for the club or
+for the person who saves.
 
 **מה המשתמש רואה:** המאמן פותח "ספריית אימונים", מסנן לפי סוג / מרחק / דבוקה, ובוחר אימון קיים במקום לכתוב מחדש.
 
-- **Flag:** `workout_library` (club scope, default **off**). Off → `404 { code: "not_found" }`.
-- **Who:** staff only (`requireStaff`). Bearer required.
+- **Flag:** `workout_library` (default **off**): on for the club, **or** on for the caller. Neither → `404 { code: "not_found" }`.
+- **Who:** staff only (`requireStaffCaller`), also with the switch on. Bearer required.
 - **Native neighbour:** `Features/PlanBuilder/PlanBuilderFlow.swift` (a "מהספרייה" source when
   adding a day) and `Features/Coach/CoachTools.swift` (entry). The push of a picked item goes
   through `POST /api/coach/packs/overview` — see `coach-packs-overview.md`.
@@ -28,6 +31,7 @@ Every workout saved into a weekly plan is kept once per pack; this lists them.
 ```json
 {
   "available": true,
+  "more": false,
   "items": [
     {
       "id": "c0ffee00-0000-4a00-9000-000000000010",
@@ -58,6 +62,14 @@ Every workout saved into a weekly plan is kept once per pack; this lists them.
 
 - Newest-seen first. `workout` is the stored `ParsedWorkout` (same shape the plan builder edits);
   `distanceKm` / `durationSec` are estimates and may be `null`.
+- **A workout written for one trainee** is kept as its structure only: `group: null`, `sourcePlanId: null`,
+  no `description`, no step `notes`, no paces or heart rate (`targetType: "no_target"`), and a `name`
+  made from the structure ("5 × 1 ק״מ"). `targetZone` may be there. A workout that cannot be told from
+  its structure (work written only in words) is not kept. When a club workout with the same structure
+  is in the answer, the trainee's row is left out, so a page may hold fewer than `limit` items.
+- `more` (boolean): `true` when the database gave as many rows as `limit`, counted **before** a trainee's row
+  is left out, so there may be older workouts. Use it instead of counting `items`. Older servers do not
+  send it, and it is absent when `available` is `false`.
 - `{ "available": false, "items": [] }` = the table is missing — show the empty state, not an error.
 
 ## Screen states
@@ -77,5 +89,5 @@ Every workout saved into a weekly plan is kept once per pack; this lists them.
 |---|---|---|
 | 401 / 403 | — / `forbidden` | no session / not staff |
 | 400 | `bad_request` | bad `type` / `minKm` / `maxKm` / `group` / `limit` (`error` names it) |
-| 404 | `not_found` | flag off |
+| 404 | `not_found` | the switch is off for the club and for the caller |
 | 500 | `internal` | anything else |

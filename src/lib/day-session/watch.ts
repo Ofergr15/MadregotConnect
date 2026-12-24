@@ -5,7 +5,8 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
-import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
+import type { PaceGroupKey } from '@/lib/plans/pace-group';
+import { packKeyReader } from '@/lib/plans/pack-key';
 import { GarminClient } from '@/lib/garmin/client';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { notifyAthlete } from '@/lib/push';
@@ -17,6 +18,7 @@ import { addDaysToDateStr, getPlanWeekStart, israelNow, israelToday } from '@/li
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { EVENING_KIND } from '@/lib/watch/evening-reminder';
 import type { DaySession } from './model';
+import { keptOwnDay, type KeptOwn } from './own-day';
 import { countsOf, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
@@ -86,17 +88,52 @@ export function isSuperseded(rows: Array<Pick<Row, 'id' | 'workout_data' | 'crea
   return !mine || rows.some((r) => r.id !== queueId && r.workout_data?.queued === true && r.created_at > mine.created_at);
 }
 
-async function club(db: Db) {
-  const { data: groups } = await db.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID);
-  const sources = (groups || []).map((g: { id: string; pace_profile: { marathonGoal?: number | null } | null }) => ({
-    id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
-  }));
-  return { packKey: (groupId: string | null | undefined) => paceGroupKeyFor(sources, groupId) };
-}
-
 // ── The send ───────────────────────────────────────────────────────────────────────────
 
-export interface StartedSend { queued: number; skipped: number; work: Promise<void> }
+/** Why the send leaves somebody out. */
+export type LeftOut = 'not_approved' | 'no_watch';
+
+/**
+ * WHO a day-session send reaches, of the people asked for: active, let into the club, with a watch to
+ * write to. The send and its preview (lib/coach/send-preview) both ask here, so the number said before
+ * is the number sent. `orThrow` is the preview's: it answers "could not check", never a smaller number.
+ */
+export async function daySessionTargets(db: Db, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<{
+  athletes: Athlete[]; appleIds: Set<string>; left: Array<{ id: string; name: string; reason: LeftOut }>;
+}> {
+  const { data: rows, error } = await db.from('athletes')
+    .select('id, name, garmin_auth, group_id, groups!group_id(pace_profile)')
+    .in('id', athleteIds.length ? athleteIds : ['00000000-0000-0000-0000-000000000000'])
+    .eq('status', 'active');
+  if (error && opts.orThrow) throw error;
+  const active = (rows || []) as Athlete[];
+  // Asked here as well as at the delivery itself: `deliver` takes the earlier copy off the
+  // watch first, so a refusal (or an approval read that failed) must come before that.
+  const approved = await approvedForWatch(db, active.map((a) => a.id), opts);
+  const found = active.filter((a) => approved.has(a.id));
+  const appleIds = await appleCandidates(db, found as never, opts);
+  const reached = (a: Athlete) => !!a.garmin_auth || appleIds.has(a.id);
+  return {
+    athletes: found.filter(reached),
+    appleIds,
+    left: active.filter((a) => !approved.has(a.id) || !reached(a))
+      .map((a) => ({ id: a.id, name: a.name || '', reason: approved.has(a.id) ? 'no_watch' : 'not_approved' })),
+  };
+}
+
+/**
+ * A send that ended well and put nothing on the watch: the day is the runner's own (their coach's
+ * workout, or a rest day of their own week), and it stays so. Apple's answer has no ids to go by.
+ */
+const leftAsItWas = (r: PushResult) => r.status === 'success' && r.workoutIds?.length === 0;
+
+export interface StartedSend {
+  queued: number;
+  skipped: number;
+  /** Of `queued`, who keeps the day their own coach filled and gets nothing. Absent: nobody. Null: could not be checked. */
+  keptOwn?: KeptOwn | null;
+  work: Promise<void>;
+}
 
 /**
  * Queue the runners and start delivering. `work` is the delivery itself, for the route to keep
@@ -104,16 +141,7 @@ export interface StartedSend { queued: number; skipped: number; work: Promise<vo
  */
 export async function startDaySessionSend(s: DaySession, athleteIds: string[], senderId: string | null): Promise<StartedSend> {
   const db = createServerClient();
-  const { data: rows } = await db.from('athletes')
-    .select('id, name, garmin_auth, group_id, groups!group_id(pace_profile)')
-    .in('id', athleteIds.length ? athleteIds : ['00000000-0000-0000-0000-000000000000'])
-    .eq('status', 'active');
-  // Asked here as well as at the delivery itself: `deliver` takes the earlier copy off the
-  // watch first, so a refusal (or an approval read that failed) must come before that.
-  const approved = await approvedForWatch(db, ((rows || []) as Athlete[]).map((a) => a.id));
-  const found = ((rows || []) as Athlete[]).filter((a) => approved.has(a.id));
-  const appleIds = await appleCandidates(db, found as never);
-  const athletes = found.filter((a) => !!a.garmin_auth || appleIds.has(a.id));
+  const { athletes, appleIds } = await daySessionTargets(db, athleteIds);
   const skipped = athleteIds.length - athletes.length;
   if (!athletes.length) return { queued: 0, skipped, work: Promise.resolve() };
 
@@ -122,7 +150,8 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
   const base = normalizeWorkoutParts({ workouts: [{ dayOfWeek, name: s.title || 'אימון', steps: s.steps }] }).workouts;
   const grouped = splitIntoGroups({ workouts: base });
   const weekStartDate = getPlanWeekStart(new Date(`${s.date}T12:00:00`));
-  const { packKey } = await club(db);
+  const packKey = await packKeyReader(db);
+  const keptOwn = await keptOwnDay(db, athletes.filter((a) => resolveWatchProvider(a as never, appleIds) !== 'apple'), s.date);
 
   const { data: queuedRows } = await db.from('workout_deliveries').insert(athletes.map((a) => ({
     plan_id: null, athlete_id: a.id, workout_date: s.date, workout_key: dayKey(s.date),
@@ -202,9 +231,10 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
     // has it on the account: it reaches the watch at the next sync. One push to each runner
     // it reached, so the watch has it by the morning (2026-10-19 — 19.10 was on Ofer's
     // account and not on his watch at 07:05).
+    const reached = results.filter((r) => r.status === 'success' && !leftAsItWas(r));
     const nowParts = israelNow();
     if (s.date === addDaysToDateStr(israelToday(), 1) && nowParts.hour >= SYNC_NUDGE_FROM_HOUR) {
-      for (const r of results.filter((x) => x.status === 'success')) {
+      for (const r of reached) {
         try {
           await notifyAthlete({
             athleteId: r.athleteId, kind: 'watch_sync',
@@ -214,20 +244,20 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
         } catch (err) { noteSwallowed('day-session.watch', err); /* best-effort */ }
       }
     }
-    // One push to the coach with how it went.
+    // One push to the coach with how it went. Who kept a day of their own is said apart: neither sent nor missed.
     if (senderId && results.length) {
-      const ok = results.filter((r) => r.status === 'success').length;
+      const own = results.filter(leftAsItWas).length;
       try {
         await notifyAthlete({
           athleteId: senderId, kind: 'day_session_watch',
           // Garmin accepted it — the account, not the device; it shows on a watch after a sync.
-          copy: (locale) => daySessionWatchCopy(locale, { ok, total: results.length }),
+          copy: (locale) => daySessionWatchCopy(locale, { ok: reached.length, total: results.length - own, own }),
           url: `/dashboard/day-session?date=${s.date}&track=1`, tag: `day-session-watch-${s.date}`, category: 'management',
         });
       } catch (err) { noteSwallowed('day-session.watch', err); /* best-effort */ }
     }
   })();
-  return { queued: athletes.length, skipped, work };
+  return { queued: athletes.length, skipped, ...(keptOwn?.length === 0 ? {} : { keptOwn }), work };
 }
 
 // ── Taking it off the watches (Ofer, 2026-10-18) ───────────────────────────────────────
@@ -358,7 +388,7 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
   const { data: members } = await db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
   const all = (members || []) as Athlete[];
   const appleIds = await appleCandidates(db, all as never);
-  const { packKey } = await club(db);
+  const packKey = await packKeyReader(db);
   const byId = new Map(all.map((a) => [a.id, a]));
   // The 20:00 reminder only ever covers tomorrow's session.
   const today = israelToday();

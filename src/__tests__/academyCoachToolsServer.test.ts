@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { applyPaceAdjust } from '@/lib/academy/coach-tools';
+import { failingReads } from './helpers/failing-reads';
 
 // The pace update reaching the plan: reresolveFuturePlans against a fake table store.
 
@@ -345,5 +346,14 @@ describe('POST /api/academy/pace-update that does not get to the end', () => {
     expect(Object.keys(d.evidence).sort()).toEqual(['direction', 'kinds', 'moved', 'of']);
     tools.gone = true;
     expect((await ask()).status).toBe(409);
+  });
+});
+
+describe('loadNotes', () => {
+  it.each(['workout_feedback', 'workout_feedback_messages'])('%s not read: an error, not a trainee who wrote nothing', async (table) => {
+    const { loadNotes } = await import('@/lib/academy/coach-tools-server');
+    const at = '2026-12-10T08:00:00Z';
+    await expect(loadNotes(supabase, ['n1'], at)).resolves.toEqual({ n1: [] });
+    await expect(loadNotes(failingReads(supabase, (t) => t === table), ['n1'], at)).rejects.toMatchObject({ code: '57014' });
   });
 });

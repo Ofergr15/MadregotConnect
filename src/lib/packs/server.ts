@@ -61,12 +61,13 @@ const fmtPace = (sec: unknown) =>
 /**
  * The pack's session on a date: the coach's one-day session (day_sessions, migration 150) when
  * published, else that day of the club's group plan (weekly_plans, athlete_id IS NULL, plan
- * week = Sunday). Null = no session that day.
+ * week = Sunday). Null = no session that day. `strict`: a failed read throws, so null is only ever "none".
  */
-export async function packSession(db: Db, date: string, groupIndex: number): Promise<PackSession | null> {
-  const { data: day } = await db.from('day_sessions')
+export async function packSession(db: Db, date: string, groupIndex: number, opts: { strict?: boolean } = {}): Promise<PackSession | null> {
+  const { data: day, error: dayError } = await db.from('day_sessions')
     .select('session_date, start_time, place, title, pack_paces, published_at')
     .eq('session_date', date).maybeSingle();
+  if (opts.strict && dayError && !isSchemaMissing(dayError)) throw dayError;
   if (day?.published_at) {
     const startMin = parseTimeOfDay(day.start_time);
     const paces = Array.isArray(day.pack_paces) ? day.pack_paces : [];
@@ -77,10 +78,11 @@ export async function packSession(db: Db, date: string, groupIndex: number): Pro
     };
   }
   const weekStart = planWeekStartOf(date);
-  const { data: plans } = await db.from('weekly_plans')
+  const { data: plans, error: plansError } = await db.from('weekly_plans')
     .select('parsed_workouts, created_at')
     .is('athlete_id', null).eq('week_start_date', weekStart).in('status', [...PLAN_STATUSES])   // a draft is not the plan
     .order('created_at', { ascending: false }).limit(1);
+  if (opts.strict && plansError) throw plansError;
   const plan = plans?.[0];
   if (!plan) return null;
   const dow = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / 86_400_000);
@@ -144,6 +146,27 @@ export async function attendanceRows(
       .map((a) => ({ athleteId: a.athlete_id, startTime: a.start_time, distanceM: a.distance })))
     : new Map<string, string>();
   return buildRows(members.map(({ athleteId, name, avatarUrl }) => ({ athleteId, name, avatarUrl })), marks, auto);
+}
+
+/**
+ * The register as its page shows it. The stored marks must be read, or it throws. The watch may be missing: then the
+ * marks stand alone and `watchMissing` says so, because "not marked" would read as "did not come".
+ * `planRead: false`: the practice itself was not read, so `session: null` is not "no practice".
+ */
+export async function packRegister(
+  db: Db, packId: string, date: string, members: PackMember[], groupIndex: number,
+): Promise<{ session: PackSession | null; rows: AttendanceRow[]; watchMissing?: true; planRead?: false }> {
+  let session: PackSession | null = null;
+  let planRead = false;
+  try {
+    session = await packSession(db, date, groupIndex, { strict: true });
+    planRead = true;
+    return { session, rows: await attendanceRows(db, packId, date, members, session, { strict: true }) };
+  } catch (err) {
+    const rows = await attendanceRows(db, packId, date, members, null, { strict: true });
+    console.error('[packs] register without the watch:', packId, date, err);
+    return { session, rows, watchMissing: true, ...(planRead ? {} : { planRead: false }) };
+  }
 }
 
 /** Last `n` sessions' counts, newest first, from stored rows. */

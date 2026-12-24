@@ -90,12 +90,12 @@ describe('cron/notifications (the scanner)', () => {
 
 describe('cron/workout-watch', () => {
   it("OFF: the runner's devices, workouts category, workout-detected-<id>; ON: equal", async () => {
-    const acts = [{ garmin_activity_id: 77, athlete_id: 'a1', activity_type: 'running', start_time: '2026-12-01T07:10:00', activity_name: null, distance: 8000 }];
+    const acts = [{ id: 'run-77', garmin_activity_id: 77, athlete_id: 'a1', activity_type: 'running', start_time: '2026-12-01T07:10:00', activity_name: null, distance: 8000 }];
     const { GET } = await import('@/app/api/cron/workout-watch/route');
     // Tuesday (a team day) 09:00 Israel.
     const { off, on, call } = await runAt('2026-12-01T07:00:00Z', 'workout_detected', () => GET(get('/api/cron/workout-watch')), { athlete_activities: acts });
     expect(off[0]).toEqual(['subscriptionsForAthletes', ['a1']]);
-    expect(off[1]).toEqual(['sendPushLocalized', [dev('a1')], expect.objectContaining({ url: '/dashboard/feedback?activity=77', tag: 'workout-detected-77', category: 'workouts' }), expect.any(Object)]);
+    expect(off[1]).toEqual(['sendPushLocalized', [dev('a1')], expect.objectContaining({ url: '/dashboard/feedback?activity=77&run=run-77', tag: 'workout-detected-77', category: 'workouts' }), expect.any(Object)]);
     expect(call?.slice(0, 2)).toEqual(['workout_detected', { devices: [dev('a1')] }]);
     expect(on).toEqual(off);
   });
@@ -104,7 +104,7 @@ describe('cron/workout-watch', () => {
 describe('cron/tick', () => {
   const tick = async () => (await import('@/app/api/cron/tick/route')).GET(get());
 
-  it('Stage 1 (day before, to all) — OFF: RSVP push + an inbox row PER DEVICE with the real counts; ON: equal', async () => {
+  it('Stage 1 (day before, to all) — OFF: RSVP push + an inbox row per person with the real counts; ON: equal', async () => {
     h.audience['all:'] = ['a1', 'b1-en'];
     // Monday 08:00 Israel: the day before Tuesday's team day.
     const { off, on, call } = await runAt('2026-11-30T06:00:00Z', 'training_before', tick);
@@ -120,6 +120,20 @@ describe('cron/tick', () => {
     expect(call).toEqual(['training_before', { devices: [dev('a1'), dev('b1-en')] }, expect.objectContaining({ inbox: { rows: expect.any(Function) } })]);
     expect(pushes(on)).toEqual(pushes(off));
     expect(on).toEqual(off);
+  }, 30_000);
+
+  it('Stage 1, four devices: four pushes, one inbox row', async () => {
+    h.audience['all:'] = ['a1', 'b1-en'];
+    h.deviceCount = { a1: 4 };
+    const { off, on } = await runAt('2026-11-30T06:00:00Z', 'training_before', tick);
+    for (const log of [off, on]) {
+      const push = withTag(log, /^dayBefore:/);
+      expect(push).toHaveLength(1);
+      expect((push[0][1] as Array<{ id: string }>).map((d) => d.id)).toEqual(['sub-a1-1', 'sub-a1-2', 'sub-a1-3', 'sub-a1-4', 'sub-b1-en-1']);
+      const persist = log[log.indexOf(push[0]) + 1];
+      expect((persist[1] as Array<{ athleteId: string }>).map((r) => r.athleteId)).toEqual(['a1', 'b1-en']);
+      expect(persist[2]).toEqual({ a1: 4, 'b1-en': 1 });
+    }
   }, 30_000);
 
   it('Stage 2 (evening before, non-responders) — OFF: inbox rows for every non-responder, devices or not; ON: equal', async () => {

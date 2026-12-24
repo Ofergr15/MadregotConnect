@@ -21,6 +21,7 @@ import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { workoutDistanceMeters } from '@/lib/workout-distance';
+import { writtenKmRange } from '@/lib/plans/plan-range';
 import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
@@ -73,6 +74,9 @@ export type FeedPlanVerdict = ExecutionSummary & {
    * workout has no distance to speak of (a timed session with no pace to estimate it).
    */
   plannedKm: number | null;
+  /** The two ends, km, when the coach wrote a range ("8–13"): the run is judged by them, not by `plannedKm`. Absent otherwise. */
+  plannedKmMin?: number;
+  plannedKmMax?: number;
   /** The planned workout's type as `classifyWorkout` names it; null if it can't be classified. */
   plannedType: WorkoutType | null;
   /**
@@ -190,8 +194,8 @@ export function mainBlockPaceFacts(
   }
 }
 
-/** `plannedKm` / `plannedType` off the workout a run was graded against. Never throws. */
-export function plannedFacts(planned: ParsedWorkout): Pick<FeedPlanVerdict, 'plannedKm' | 'plannedType'> {
+/** `plannedKm` (and its written range) / `plannedType` off the workout a run was graded against. Never throws. */
+export function plannedFacts(planned: ParsedWorkout): Pick<FeedPlanVerdict, 'plannedKm' | 'plannedKmMin' | 'plannedKmMax' | 'plannedType'> {
   let plannedKm: number | null = null;
   let plannedType: WorkoutType | null = null;
   try {
@@ -201,7 +205,8 @@ export function plannedFacts(planned: ParsedWorkout): Pick<FeedPlanVerdict, 'pla
   try {
     plannedType = classifyWorkout(planned);
   } catch { /* unclassifiable */ }
-  return { plannedKm, plannedType };
+  const range = writtenKmRange(planned);
+  return { plannedKm, ...(range ? { plannedKmMin: range.min, plannedKmMax: range.max } : {}), plannedType };
 }
 
 const km1 = (m: number | null | undefined): number | null =>

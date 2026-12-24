@@ -13,7 +13,7 @@ import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { recipientsForKind } from '@/lib/notifications/routing';
-import { planChangedStaffCopy, planLockReleaseCopy, planParsedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
+import { planChangedStaffCopy, planLockReleaseCopy, planParsedCopy, planParseFailedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
 import { COACH_ID } from '@/lib/constants';
 import { resolveGroup, addDaysToDateStr } from '@/lib/utils';
 import { annotatePlan, stripAnnotations } from './provenance';
@@ -53,6 +53,8 @@ export interface VersionRow {
   athlete_id?: string | null;
   /** `rev`: which save of the body this is (./draft-version). */
   source?: { rev?: string; kind?: string } | null;
+  /** Who wrote the draft: the person behind a scheduled publish, which nobody is signed in for. */
+  created_by?: string | null;
 }
 export interface PublishOpts { notify: boolean; push: boolean; overwriteWatch: boolean; message?: string | null; scope?: 'affected' | 'everyone' }
 
@@ -67,8 +69,9 @@ export async function createParseJob(db: Db, weekStart: string, input: ParseInpu
     .select('id').single()) as { id: string };
 }
 
-/** Runs after the reply (next/server `after`). The coach's phone only polls. */
-export async function runParseJob(db: Db, id: string, input: ParseInput, notifyId: string | null) {
+/** Runs after the reply (next/server `after`). The coach's phone only polls. `week` = whose builder the push opens. */
+export async function runParseJob(db: Db, id: string, input: ParseInput, notifyId: string | null, week?: string) {
+  const url = `${PLAN_STAFF_URL}?job=${id}${week ? `&week=${week}` : ''}`;
   const cancelled = async () => (check(await db.from('plan_parse_jobs').select('status').eq('id', id).single()) as any)?.status === 'cancelled';
   await db.from('plan_parse_jobs').update({ status: 'running', stage: 'reading', started_at: new Date().toISOString() }).eq('id', id);
   try {
@@ -79,7 +82,7 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
     await db.from('plan_parse_jobs').update({ status: 'done', stage: 'done', result, finished_at: new Date().toISOString() }).eq('id', id);
     if (notifyId) {
       await notifyAthlete({
-        athleteId: notifyId, kind: 'plan_parse_done', category: 'management', url: `${PLAN_STAFF_URL}?job=${id}`,
+        athleteId: notifyId, kind: 'plan_parse_done', category: 'management', url,
         copy: (locale) => planParsedCopy(locale, { flagCount: result.flagCount }),
       }).catch(swallow('plan-builder.parseDoneNotify'));
     }
@@ -90,6 +93,13 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
       : /credit balance/i.test(err?.message || '') ? 'insufficient_credits'
       : err?.status === 429 || err?.status === 529 ? 'rate_limited' : 'parse_failed';
     await db.from('plan_parse_jobs').update({ status: 'failed', error_code: code, error: String(err?.message || err).slice(0, 500), finished_at: new Date().toISOString() }).eq('id', id);
+    // The screen says it can be closed until the reading is ready: a reading that failed is told too.
+    if (notifyId) {
+      await notifyAthlete({
+        athleteId: notifyId, kind: 'plan_parse_failed', category: 'management', url,
+        copy: (locale) => planParseFailedCopy(locale),
+      }).catch(swallow('plan-builder.parseFailedNotify'));
+    }
   }
 }
 
@@ -383,7 +393,7 @@ async function legacyRowOf(db: Db, week: string, who: Who): Promise<string | nul
   return rows?.[0]?.id ?? null;
 }
 
-async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, status: string, who: Who = null) {
+async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, status: string, who: Who, by: string | null) {
   if (!who) {
     await assertOneWeek(db, week);
     // Before anything is written: without the groups there is no saying who the week goes to.
@@ -397,7 +407,7 @@ async function writeLegacyPlan(db: Db, week: string, body: ParsedWeeklyPlan, sta
     : check(await db.from('weekly_plans').insert(who ? { ...row, athlete_id: who, original_input: '[built in-app]' } : row as typeof row).select('id').single());
   revalidateWeeklyPlans();
   // T122 (flag workout_library): the week's workouts into the library. Best effort, never throws.
-  await saveWorkoutsToLibrary(db, { planId: (saved as { id?: string } | null)?.id, parsed: row.parsed_workouts });
+  await saveWorkoutsToLibrary(db, { planId: (saved as { id?: string } | null)?.id, parsed: row.parsed_workouts, by, personal: !!who });
   return (saved as any).id as string;
 }
 
@@ -433,7 +443,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
 
   // 'pushed', not 'published': weekly_plans.status is the enum draft|pushed|partial, and
   // 'published' failed the write outright in Postgres (R16, lib/plans/plan-status.ts).
-  const planId = await writeLegacyPlan(db, v.week_start, v.body, 'pushed', who).catch(release);
+  const planId = await writeLegacyPlan(db, v.week_start, v.body, 'pushed', who, by ?? v.created_by ?? null).catch(release);
   if (prev && prev.id !== v.id) await db.from('weekly_plan_versions').update({ state: 'superseded' }).eq('id', prev.id);
   await db.from('weekly_plan_versions').update({
     state: 'published', plan_id: planId, published_at: new Date().toISOString(), published_by: by, publish_opts: opts,
@@ -554,7 +564,7 @@ export async function unpublish(db: Db, week: string, who: Who = null) {
   if (row) {
     check(await db.from('weekly_plans').update({ status: 'draft' }).eq('id', row).select('id').single());
     revalidateWeeklyPlans();
-  } else await writeLegacyPlan(db, week, p.body, 'draft', who);
+  } else await writeLegacyPlan(db, week, p.body, 'draft', who, p.created_by ?? null);
   await db.from('weekly_plan_versions').update({ state: 'unpublished' }).eq('id', p.id);
   return true;
 }
@@ -641,6 +651,8 @@ export interface IndividualWrite {
   /** false: an existing row keeps its status (a re-price with nothing sent). */
   setStatusOnUpdate?: boolean;
   by?: string | null;
+  /** Who is saving, for the workout library's switch only: unlike `by` it is not recorded as the plan's publisher. */
+  enteredBy?: string | null;
   /** The trainee's row the caller already read (day-plan); else the newest row is looked up. */
   planId?: string | null;
 }
@@ -659,7 +671,7 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<{
   if (saved.error || !saved.data) return { planId: null, error: saved.error?.message ?? 'save failed' };
   const planId = String((saved.data as any).id);
   // T122 (flag workout_library): the trainee's workouts into the library. Best effort, never throws.
-  await saveWorkoutsToLibrary(db, { planId, parsed: w.parsed });
+  await saveWorkoutsToLibrary(db, { planId, parsed: w.parsed, by: w.by ?? w.enteredBy ?? null, personal: true });
   // A re-price that kept the row's status (setStatusOnUpdate:false, nothing sent) is not a
   // publish: recording one would supersede the live version and cancel a SCHEDULED trainee
   // publish back to draft (QA 23.11 #5). The row is updated; the version stream is left alone.

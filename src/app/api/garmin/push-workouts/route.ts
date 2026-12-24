@@ -17,6 +17,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { logWeek, readSetting, writeSetting } from '@/lib/week-setup/server';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { WATCH_RESULTS_KEY, statusOf, summarize, withResults, type PushOutcome, type WatchResultsStore } from '@/lib/week-setup/watch-results';
+import { NOT_SENT_YET, SEND_FOR_MS, contentOf, openWeekSend, type WeekSend } from '@/lib/week-setup/watch-send';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
@@ -30,6 +31,9 @@ export const maxDuration = 300;
 
 /** Athletes delivered at once on the whole-week path. Each has their own Garmin account. */
 const AT_ONCE = 3;
+
+/** Shown to the staff as it is, as the reason. */
+const OLD_STAYS = 'אימון קודם שבוטל אולי עדיין בשעון. אפשר לשלוח שוב.';
 
 /** Why somebody still waiting for approval is left out — the `skipped` value in the results. */
 const NOT_APPROVED = 'not-approved' as const;
@@ -45,6 +49,7 @@ const byCreatedAt = (rows: GroupRow[]) => [...rows].sort((a, b) => String(a.crea
 // push-notifies each of them, so an open handler let anyone spam the whole club's
 // devices with arbitrary training.
 export async function POST(req: NextRequest) {
+  const began = Date.now();
   try {
     const auth = await requireSession(req);
     if (!auth.ok) return authError(auth);
@@ -254,6 +259,8 @@ export async function POST(req: NextRequest) {
     }
     const pushCopy = { lines, qualityDows };
 
+    // The week's record while it is being sent; null for a send that keeps none (lib/week-setup/watch-send).
+    let send: WeekSend | null = null;
     const deliver = async ({ athlete, plannedWorkouts, removedKeys }: (typeof tasks)[number]) => {
       // Three conditions, all required, and the request can only ever remove
       // one: the athlete is in the academy, the coach hasn't turned alerts off
@@ -273,7 +280,7 @@ export async function POST(req: NextRequest) {
       // Apple has no account to write to: its "delivery" queues the week for the
       // athlete's iPhone app to collect (lib/watch/providers/apple.ts).
       const provider = resolveWatchProvider(athlete, appleIds);
-      const result: PushResult = provider === 'apple'
+      const delivered: PushResult = provider === 'apple'
         ? await deliverWeek('apple', {
           supabase,
           athlete,
@@ -296,7 +303,12 @@ export async function POST(req: NextRequest) {
           cleanDayOnce: true,
           removedKeys,
         });
+      // Garmin would not take an earlier workout off a day that became rest: the runner does not have
+      // the week as it is, so it is not a success, and sending again tries once more (as in the plan builder).
+      const result: PushResult = delivered.status === 'success' && delivered.notRemoved?.length
+        ? { ...delivered, status: 'failed', error: OLD_STAYS } : delivered;
       results.push(result);
+      await send?.done(result as PushOutcome);
 
       // The athlete is no longer told here, on every failed delivery: one push at 20:00
       // the evening before covers every session missing from their watch, for a reason
@@ -305,11 +317,38 @@ export async function POST(req: NextRequest) {
     };
 
     let takenBack = false;
+    // Whoever this send did not come to: out of time, or a newer send of the week has them now.
+    const notSent: Array<PushResult & { notSentYet: true }> = [];
+    let outOfTime = 0;
+    // Whoever has this very week already, from the send that was cut before this one.
+    const hasIt: Array<PushResult & { alreadySent: true }> = [];
     const work = (async () => {
       if (wholeRequest) {
+        // A line for every runner before the first delivery, so a send that is cut still says who
+        // has the week, and the next tap goes to the others.
+        if (planId && tasks.length) {
+          const people = [...new Map(tasks.map((t) => [t.athlete.id as string, t.athlete.name as string]))];
+          send = await openWeekSend(supabase, {
+            week: weekStartDate, partial: resend === true, by: auth.user.name, today: israelToday(),
+            runners: people.map(([id, name]) => ({
+              id, name, content: contentOf([planId, tasks.filter((t) => t.athlete.id === id).map((t) => [t.plannedWorkouts, t.removedKeys])]),
+            })),
+          });
+        }
+        const has = (a: { id: string; name: string }) => { hasIt.push({ athleteId: a.id, athleteName: a.name, status: 'success', alreadySent: true }); };
+        const later = (a: { id: string; name: string }) => { notSent.push({ athleteId: a.id, athleteName: a.name, status: 'failed', error: NOT_SENT_YET, notSentYet: true }); };
         let next = 0;
         await Promise.all(Array.from({ length: Math.min(AT_ONCE, tasks.length) }, async () => {
-          while (next < tasks.length) await deliver(tasks[next++]!);
+          while (next < tasks.length) {
+            const task = tasks[next++]!;
+            if (send?.kept.has(task.athlete.id)) { has(task.athlete); continue; }
+            // No new runner this late: the function would be stopped in the middle of them.
+            if (Date.now() - began >= SEND_FOR_MS) { outOfTime++; later(task.athlete); continue; }
+            const turn = await send?.turn(task.athlete.id);
+            if (turn === 'has') has(task.athlete);
+            else if (turn === 'other') later(task.athlete);
+            else await deliver(task);
+          }
         }));
       } else {
         for (const task of tasks) await deliver(task);
@@ -326,7 +365,8 @@ export async function POST(req: NextRequest) {
       // per-athlete detail is already on the screen the coach is looking at.
       // A runner refused because another send is writing to them (`busy`) counts as failed too: that send may
       // be of an older week, so THIS week is not known to be on their watch until it is sent again.
-      const failed = results.filter((r) => r.status === 'failed').length;
+      // Whoever there was no time for doesn't have it either, and somebody has to tap again.
+      const failed = results.filter((r) => r.status === 'failed').length + outOfTime;
       if (failed > 0) {
         await notifyStaff({
           kind: 'workout_delivery_failed',
@@ -335,24 +375,29 @@ export async function POST(req: NextRequest) {
           tag: `delivery-failed-${weekStartDate}`,
           category: 'management',
           pushOnly: true,
-          copy: (locale) => deliveryFailedCopy(locale, { failed, total: results.length }),
+          copy: (locale) => deliveryFailedCopy(locale, { failed, total: results.length + outOfTime + hasIt.length }),
         });
       }
 
       // The same rule the planner applies: only the whole week, all delivered, is
       // 'pushed'. Written here because the phone may be asleep by now.
-      if (wholeRequest && planId && results.length > 0) {
+      if (wholeRequest && planId && tasks.length > 0) {
         // Who has it, per runner, kept for the week (lib/week-setup/watch-results): a resend to
         // some runners updates only theirs, and the status reads the whole record — so the two
         // a resend failed again can't turn a week nineteen have into "draft".
         // Best-effort: keeping the record must never fail the send it describes.
-        const store = await readSetting<WatchResultsStore>(supabase, WATCH_RESULTS_KEY, {}).catch(() => ({} as WatchResultsStore));
-        const nextStore = withResults(store, weekStartDate, results as PushOutcome[], { partial: resend === true, by: auth.user.name, now: new Date().toISOString(), today: israelToday() });
-        await writeSetting(supabase, WATCH_RESULTS_KEY, nextStore).catch((e) => console.warn('[push-workouts] results not kept', e));
-        const record = nextStore[weekStartDate];
+        const keepAtTheEnd = async () => {
+          const store = await readSetting<WatchResultsStore>(supabase, WATCH_RESULTS_KEY, {}).catch(() => ({} as WatchResultsStore));
+          const nextStore = withResults(store, weekStartDate, [...results, ...hasIt, ...notSent] as PushOutcome[], { partial: resend === true, by: auth.user.name, now: new Date().toISOString(), today: israelToday() });
+          await writeSetting(supabase, WATCH_RESULTS_KEY, nextStore).catch((e) => console.warn('[push-workouts] results not kept', e));
+          return nextStore[weekStartDate];
+        };
+        // Kept while it ran; only when that was not possible, as one write here.
+        const record = await send?.close(results as PushOutcome[]) ?? await keepAtTheEnd();
         const status = statusOf(record, resend === true ? true : wholeWeek === true);
-        // The record also counts earlier sends: only a send that reached somebody itself changes the status.
-        const reached = results.some((x) => x.status === 'success');
+        // The record also counts earlier sends: only a send that reached somebody itself changes the status,
+        // or one that goes on with a send that was cut: that one wrote no status, and who it reached has this very week.
+        const reached = hasIt.length > 0 || results.some((x) => x.status === 'success');
         // A send never hides a week from its runners. Nobody got it: the status stays as it is
         // ('draft' would take a published week off every phone). And a week somebody took back
         // while the send ran stays taken back.
@@ -366,7 +411,7 @@ export async function POST(req: NextRequest) {
         // Who sent it and how many it reached, in the week's log (lib/week-setup, 10-24).
         await logWeek(supabase, weekStartDate, { athleteId: auth.user.athleteId, name: auth.user.name }, 'watches', 'plan_sent', `${sum.ok}/${sum.total}${resend === true ? ' · שליחה חוזרת' : ''}`);
       }
-      return results;
+      return [...results, ...hasIt, ...notSent];
     })();
 
     // A phone that sleeps drops the connection; the delivery must not go with it.

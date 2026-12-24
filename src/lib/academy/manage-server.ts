@@ -9,6 +9,7 @@ import {
   academyTraineesAssignedCopy, type PushCopy,
 } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
+import { addPairCoaches, removePairCoach } from './add-coaches-server';
 import { israelToday } from '@/lib/utils';
 import { holdsAcademyCoachRole } from './coaches';
 import { applyAcademyMembership } from './membership-server';
@@ -318,7 +319,12 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
         : req.action === 'addCoach'
           ? [...before, ...(req.coachIds?.length ? req.coachIds : [req.coachId!])]
           : before.filter((c) => c !== req.coachId);
-      const r = await setPairCoaches(id, target, 'מנהל האקדמיה');
+      // "add" and "remove" go by the coaches as they are at the write, not by `before`, and touch only the coach asked about.
+      const r = req.action === 'addCoach'
+        ? await addPairCoaches(id, req.coachIds?.length ? req.coachIds : [req.coachId!], 'מנהל האקדמיה')
+        : req.action === 'removeCoach'
+          ? await removePairCoach(id, req.coachId!, 'מנהל האקדמיה')
+          : await setPairCoaches(id, target, 'מנהל האקדמיה');
       if (!r.ok) {
         results.push({ athleteId: id, ok: false, coachId: target[0] ?? null, error: r.reason === 'no_schema' ? 'no_schema' : 'write_failed' });
         continue;

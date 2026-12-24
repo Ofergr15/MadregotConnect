@@ -19,7 +19,7 @@ import { cn } from '@/lib/utils';
 import type { AcademyHomeResponse } from '@/lib/academy/home';
 import type { BoardTrainee } from '@/lib/academy/coach-today';
 
-interface Summary { trainees: number; coaches: number; unpaired: number; inFunnel: number; registrationOpen: boolean }
+interface Summary { trainees: number; coaches: number; unpaired: number; inFunnel: number | null; registrationOpen: boolean }
 
 function Row({ href, label, sub, tag }: { href: string; label: string; sub?: string; tag?: string }) {
   return (
@@ -110,7 +110,7 @@ export function AcademyManagerSummary() {
           <Row href="/dashboard/academy?tab=plans" label={t('areaPlans')} sub={t('areaPlansSub')} />
           <Row href="/dashboard/academy?tab=compliance" label={t('areaTrack')} sub={t('areaTrackSub')} />
           <Row href="/dashboard/academy?tab=threads" label={t('areaThreads')} />
-          {summary && <Row href="/dashboard/academy?tab=funnel" label={t('registration')} sub={summary.registrationOpen ? t('regOpen', { n: summary.inFunnel }) : t('regClosed')} />}
+          {summary && <Row href="/dashboard/academy?tab=funnel" label={t('registration')} sub={summary.registrationOpen ? t('regOpen', { n: summary.inFunnel ?? '—' }) : t('regClosed')} />}
         </div>
       </section>
     </div>

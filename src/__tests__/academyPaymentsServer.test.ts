@@ -1,5 +1,6 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads, filtersBy } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
 import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
 
@@ -200,9 +201,18 @@ describe('loadRoster', () => {
     expect(rows[0].bandNumber).toBeNull();
   });
 
-  it('an athletes read error is an empty roster', async () => {
+  it('an athletes read error is an error, not an empty roster (nobody owes anything)', async () => {
     const db = createMemoryDb({ schema: { academy_bands: ['id', 'band_number'] } });
-    expect(await loadRoster(db.client)).toEqual([]);
+    await expect(loadRoster(db.client)).rejects.toBeTruthy();
+  });
+
+  it('bands or mentor names not read: the roster stays, without them', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const db = makeDb();
+    const M = uid();
+    db.tables.athletes.push({ id: uid(), name: 'a', coach_id: COACH_ID, is_academy: true, academy_coach_id: M, academy_band_id: uid() });
+    const client = failingReads(db.client, (table, calls) => table === 'academy_bands' || filtersBy(calls, 'in', 'id'));
+    expect(await loadRoster(client)).toEqual([expect.objectContaining({ name: 'a', coachId: M, bandNumber: null, coachName: null })]);
   });
 
   it('a nameless row reads as an empty name', async () => {

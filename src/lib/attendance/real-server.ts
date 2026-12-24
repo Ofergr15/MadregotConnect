@@ -1,12 +1,19 @@
 import { isRunType } from '@/lib/activities/sport';
 import type { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveGroup } from '@/lib/utils';
 import { toRoute } from '@/lib/feed/project';
 import { groupsOf, isTeamDay } from './together';
 
 type Db = ReturnType<typeof createServerClient>;
 
-export interface SessionDay { date: string; held: boolean; groups: string[][]; came: string[]; said: string[] }
+export interface SessionDay {
+  date: string; held: boolean; groups: string[][]; came: string[]; said: string[];
+  /** Who answered "not this time". On no list = no answer yet. Always sent by sessionsBetween. */
+  saidNo?: string[];
+  /** The morning's runs could not be read: `groups` and `came` are empty because not known. Absent = they were read. */
+  runsMissing?: true;
+}
 export interface Person { id: string; name: string; avatarUrl: string | null; pack: number | null; academy: boolean; active: boolean }
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
@@ -26,22 +33,31 @@ export async function ranTogetherOn(db: Db, date: string): Promise<string[][] | 
     .map((r) => ({ athleteId: r.athlete_id, startMs: Date.parse(r.start_time), route: toRoute(r.route_preview) ?? [] })));
 }
 
-/** Every team day from `from` to `to`: who ran together that morning, and who had said they'd come. */
+/**
+ * Every team day from `from` to `to`: who ran together that morning, who had said they'd come, and who had said no.
+ * Throws when the answers can't be read: an empty `said` means nobody said yes, never "not known".
+ */
 export async function sessionsBetween(db: Db, from: string, to: string, today: string): Promise<SessionDay[]> {
   const dates: string[] = [];
   for (let d = from; d <= to; d = addDays(d, 1)) if (isTeamDay(d)) dates.push(d);
   if (!dates.length) return [];
-  const { data: rsvp } = await db.from('workout_attendance').select('athlete_id, week_start_date, day_of_week, attending')
-    .gte('week_start_date', addDays(from, -6)).lte('week_start_date', to).eq('attending', true);
+  // Paged: ten weeks of answers pass the database's 1000-row cap, and a capped read lost some of them silently.
+  const rsvp = await fetchAllRows<{ athlete_id: string; week_start_date: string; day_of_week: number; attending: boolean }>((pFrom, pTo) => db
+    .from('workout_attendance').select('athlete_id, week_start_date, day_of_week, attending')
+    .gte('week_start_date', addDays(from, -6)).lte('week_start_date', to)
+    .order('id').range(pFrom, pTo));
   const said = new Map<string, Set<string>>();
-  for (const r of (rsvp || []) as Array<{ athlete_id: string; week_start_date: string; day_of_week: number }>) {
+  const saidNo = new Map<string, Set<string>>();
+  for (const r of rsvp) {
     const d = addDays(r.week_start_date, r.day_of_week);
-    said.set(d, new Set([...(said.get(d) ?? []), r.athlete_id]));
+    const list = r.attending ? said : saidNo;
+    list.set(d, new Set([...(list.get(d) ?? []), r.athlete_id]));
   }
   return Promise.all(dates.map(async (date) => {
     const held = date <= today;
-    const groups = held ? (await ranTogetherOn(db, date)) ?? [] : [];
-    return { date, held, groups, came: groups.flat(), said: [...(said.get(date) ?? [])] };
+    const read = held ? await ranTogetherOn(db, date) : [];
+    const groups = read ?? [];
+    return { date, held, groups, came: groups.flat(), said: [...(said.get(date) ?? [])], saidNo: [...(saidNo.get(date) ?? [])], ...(read ? {} : { runsMissing: true as const }) };
   }));
 }
 

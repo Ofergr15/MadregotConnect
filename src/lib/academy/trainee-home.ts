@@ -8,6 +8,7 @@
 // academy components).
 
 import type { TestState } from './test-state';
+import type { PlannedRangeFields } from './board';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { stepMetric, type StepUnits } from '@/lib/plans/step-display';
@@ -25,7 +26,11 @@ export const HE_UNITS: StepUnits = { km: 'ק״מ', m: 'מ׳', sec: 'שנ׳', min
 /** What a row's status mark at the end says. */
 export type RowStatus =
   | { kind: 'done'; score: number | null }
-  | { kind: 'partial'; pct: number }
+  /**
+   * `rangePct`: only on a range the coach wrote, the percent of its low end. Print it beside both ends
+   * (`plannedMinM`–`plannedMaxM`); `pct` belongs beside `plannedM`, the middle, as older apps print it.
+   */
+  | { kind: 'partial'; pct: number; rangePct?: number }
   | { kind: 'missed' }
   | { kind: 'upcoming' };
 
@@ -36,7 +41,8 @@ export interface StepTile {
   pace: number | null;
 }
 
-export interface HomeWorkout {
+/** `plannedMinM`… (PlannedRangeFields): only on a session the coach wrote as a range. */
+export interface HomeWorkout extends PlannedRangeFields {
   date: string;
   name: string;
   status: RowStatus;
@@ -95,6 +101,9 @@ export interface HomeKmWeek {
   km: number;
   /** What the plan asked for that week — absent on an older payload. */
   plannedKm?: number;
+  /** Its low and high ends: apart only when a session was written as a range. */
+  plannedKmMin?: number;
+  plannedKmMax?: number;
 }
 
 export interface HomeJourney {
@@ -119,6 +128,8 @@ export interface HomeRaceResult {
 export interface TraineeHome {
   isMember: boolean;
   weekStart: string;
+  /** What could not be read. 'history': `km.weeks`, `journey.planPct` and `journey.streakWeeks` are not known, not zero. */
+  missing?: Array<'history'>;
   /** What the tests allow (test-state.ts): 7ג's "ממתין לאישור", "צריך טסט של 30 דקות", "טסט ישן". */
   test?: TestState;
   athlete?: {
@@ -139,7 +150,7 @@ export interface TraineeHome {
   /** The race has been run and the home asks "איך היה?" (goal module G5). */
   raceResult?: HomeRaceResult | null;
   paces?: HomePaces | null;
-  km?: { weeks: HomeKmWeek[]; plannedKm: number; avgKm: number | null };
+  km?: { weeks: HomeKmWeek[]; plannedKm: number; plannedKmMin?: number; plannedKmMax?: number; avgKm: number | null };
   week?: { plannedCount: number; completedCount: number; workouts: HomeWorkout[] };
   journey?: HomeJourney;
   /** "<coach> עדכן את הקצבים שלך" — the newest pace update, while fresh (migration 141). */
@@ -164,11 +175,17 @@ export function rowStatus(input: {
   completed: boolean;
   distanceStatus: string;
   distancePct: number | null;
+  /** adherence `distance.rangePct`. */
+  distanceRangePct?: number;
   score: number | null | undefined;
 }): RowStatus {
   if (!input.completed) return input.date < input.today ? { kind: 'missed' } : { kind: 'upcoming' };
   if (input.distanceStatus === 'under' && input.distancePct != null) {
-    return { kind: 'partial', pct: Math.max(0, Math.min(99, Math.round(input.distancePct * 100))) };
+    const percent = (share: number) => Math.max(0, Math.min(99, Math.round(share * 100)));
+    return {
+      kind: 'partial', pct: percent(input.distancePct),
+      ...(input.distanceRangePct != null ? { rangePct: percent(input.distanceRangePct) } : {}),
+    };
   }
   return { kind: 'done', score: input.score ?? null };
 }

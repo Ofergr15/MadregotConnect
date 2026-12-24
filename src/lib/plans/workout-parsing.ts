@@ -344,6 +344,8 @@ export interface DailyDistance {
   requiredMax: number;
   type: string;
   sessions: Array<{ min: number; max: number; type: string; name: string; optional: boolean }>;
+  /** The day is one session whose range the coach wrote (lib/plans/plan-range). Absent otherwise. */
+  written?: true;
 }
 
 /**
@@ -530,6 +532,7 @@ export function buildWeekBreakdown(parsedWorkouts: StoredPlanShape): WeekBreakdo
       sessions: daySessions.map(s => ({
         min: s.kmMin, max: s.kmMax, type: s.type, name: s.name, optional: s.optional,
       })),
+      ...(daySessions.length === 1 && daySessions[0].kmFrom === 'coach' && daySessions[0].kmMin < daySessions[0].kmMax ? { written: true as const } : {}),
     });
   }
 

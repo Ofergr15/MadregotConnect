@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads, filtersBy } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
 
 /**
@@ -115,6 +116,31 @@ describe('dispatchMorningReminders', () => {
     } finally {
       subscriptions = 1;
     }
+  });
+
+  it.each(['scheduled_notifications', 'workout_deliveries', 'athlete_activities'])('%s not read: nothing is sent, and the next tick sends it', async (table) => {
+    seed();
+    plan(SHAHAR, [FIVE_BY_ONE]);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = failingReads(db.client, (t, c) => t === table && c[0][0] === 'select');
+    const r = await dispatchMorningReminders(failing as never, SIX_AM);
+    expect(r.sent).toBe(0);
+    expect(r.skipped.unread).toBe(1);
+    expect(notifyAthlete).not.toHaveBeenCalled();
+    const next = await dispatchMorningReminders(db.client as never, '2026-10-13T03:05:00Z');
+    expect(next.sent).toBe(1);
+  });
+
+  it('the personal weeks not read: the club\'s workout is not announced instead, and the next tick sends their own', async () => {
+    seed();
+    plan(null, [EASY]);
+    plan(SHAHAR, [FIVE_BY_ONE]);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const failing = failingReads(db.client, (t, c) => t === 'weekly_plans' && filtersBy(c, 'in', 'athlete_id'));
+    const r = await dispatchMorningReminders(failing as never, SIX_AM);
+    expect(r).toMatchObject({ sent: 0, skipped: { unread: 1 } });
+    expect(notifyAthlete).not.toHaveBeenCalled();
+    expect((await dispatchMorningReminders(db.client as never, '2026-10-13T03:05:00Z')).sent).toBe(1);
   });
 
   it('06:00 on a workout day: exactly one push, with screen 9\'s lines, and a ledger row', async () => {

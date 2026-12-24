@@ -282,9 +282,10 @@ export async function POST(request: Request) {
     // Delivered: the thread knows whether it was new. Not delivered: the row above does —
     // the review is saved and the trainee still has to hear about it.
     const isNewReview = delivery.posted ? !delivery.updated : !existedBefore;
+    let told = false;
     if (isNewReview) {
       try {
-        await notifyAthlete({
+        const push = await notifyAthlete({
           athleteId,
           kind: 'academy_feedback',
           actorAthleteId: auth.user.athleteId ?? null,
@@ -300,6 +301,7 @@ export async function POST(request: Request) {
           tag: `academy-feedback-${athleteId}-${date}`,
           category: 'coach',
         });
+        told = (push?.delivered ?? 0) > 0;
       } catch (notifyError) {
         // Best-effort, like every other notify call site: the review is saved and in
         // the thread, and a failed push must not report the save as failed.
@@ -313,7 +315,7 @@ export async function POST(request: Request) {
       delivery,
       saved: true,
       delivered: !!delivery.posted,
-      ...(delivery.posted ? {} : { message: 'המשוב נשמר, אבל עוד לא הגיע לשיחה. המתאמן קיבל התראה.' }),
+      ...(delivery.posted ? {} : { message: `המשוב נשמר, אבל עוד לא הגיע לשיחה.${told ? ' המתאמן קיבל התראה.' : ''}` }),
     });
   } catch (error: any) {
     console.error('Academy feedback POST error:', error);

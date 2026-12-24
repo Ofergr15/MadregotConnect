@@ -26,7 +26,7 @@ interface Act { id: string; garmin_activity_id: number; distance: number; activi
  * loaded). With an athlete, their own academy week wins over the club plan
  * (lib/plans/scope.ts); without one, only the club plan is read.
  */
-export async function planTargetForDate(dateStr: string, athleteId?: string | null): Promise<{ min: number; max: number; type: string } | null> {
+export async function planTargetForDate(dateStr: string, athleteId?: string | null): Promise<{ min: number; max: number; type: string; written?: true } | null> {
   const supabase = createServerClient();
   const weekStart = getPlanWeekStart(new Date(`${dateStr}T12:00:00`));
   const [{ data: rowsRaw }, ownCounts] = await Promise.all([
@@ -46,7 +46,7 @@ export async function planTargetForDate(dateStr: string, athleteId?: string | nu
   const dow = new Date(`${dateStr}T12:00:00`).getDay();
   const day = buildWeekBreakdown(plan.parsed_workouts).dailyDistances.find(d => d.dayOfWeek === dow);
   if (!day || day.max <= 0) return null;
-  return { min: day.min, max: day.max, type: day.type };
+  return { min: day.min, max: day.max, type: day.type, ...(day.written ? { written: true as const } : {}) };
 }
 
 /**

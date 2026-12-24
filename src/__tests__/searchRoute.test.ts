@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * GET /api/search (mockup search-mockup.html, 2026-10-19): a name typed in Hebrew finds the
- * Latin roster name, photo albums are searched, the hidden store's products are not, and
+ * GET /api/search (mockup search-mockup.html, 2026-10-19): a name is found by its own letters only
+ * (Ofer, 24.12: Hebrew no longer finds the Latin roster name), photo albums are searched, the hidden store's products are not, and
  * `?start=1` gives the screen before typing — the pack, the next races, the newest albums.
  */
 
@@ -59,9 +59,29 @@ const get = async (qs: string) => (await GET(new Request(`http://x/api/search?${
 beforeEach(() => { asked.length = 0; });
 
 describe('typing', () => {
-  it('"אלון" finds Alon Lifshitz, and nobody else', async () => {
-    const r = await get(`q=${encodeURIComponent('אלון')}`);
+  it('"alon" finds Alon Lifshitz, and nobody else; "אלון" does not find the Latin name', async () => {
+    const r = await get('q=alon');
     expect(r.members.map((m: { name: string }) => m.name)).toEqual(['Alon Lifshitz']);
+    expect((await get(`q=${encodeURIComponent('אלון')}`)).members).toEqual([]);
+  });
+  it('a start comes before a name that contains the text, before the cut to 8; other spellings are not listed', async () => {
+    const before = [...ROSTER];
+    ROSTER.push(...['Dori Pardan', 'Ofer Golan', ...Array.from({ length: 9 }, (_, i) => `Kofirman ${i}`), 'Ofir Last'].map((name, i) => ({ id: `x${i}`, name, avatar_url: null, group_id: 'g1' })));
+    try {
+      const names = (await get('q=ofir')).members.map((m: { name: string }) => m.name);
+      expect(names).toHaveLength(8);
+      expect(names[0]).toBe('Ofir Last');
+      expect(names.slice(1).every((n: string) => n.startsWith('Kofirman'))).toBe(true);
+    } finally { ROSTER.splice(0, ROSTER.length, ...before); }
+  });
+  it('?part=people: the same people, without waiting for the albums, the runs or the events', async () => {
+    const all = await get('q=alon');
+    asked.length = 0;
+    const r = await get('q=alon&part=people');
+    expect(r).toEqual({ part: 'people', members: all.members });
+    expect(all.part).toBeUndefined();
+    expect(asked).not.toContain('events');
+    expect((await get('q=a&part=people')).members).toEqual([]);
   });
   it('an album is found by its title', async () => {
     const r = await get(`q=${encodeURIComponent('סרגל')}`);

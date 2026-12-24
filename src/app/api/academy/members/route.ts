@@ -2,15 +2,16 @@ import { NextResponse } from 'next/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import {
-  activityLocalDateStr, groupDisplayName, israelDateAnchor, planWeekStartOf,
+  activityLocalDateStr, addDaysToDateStr, groupDisplayName, israelDateAnchor, israelToday, planWeekStartOf,
 } from '@/lib/utils';
 import { computeAcademyWeekAdherence, sundayOf } from '@/lib/academy/report';
 import {
   completionRateOf, deriveAttention, emptyTeamTotals, noCoachCountOf, rollupBands, rollupCoaches, rollupGroups, rollupTeam,
-  type AcademyCoachRef, type AcademyCoachSummary, type AcademyGroupSummary, type AcademyMember,
+  type AcademyCoachRef, type AcademyCoachSummary, type AcademyGroupSummary, type AcademyMember, type MembersPart,
 } from '@/lib/academy/members';
 import { toBand, type AcademyBand } from '@/lib/academy/bands';
 import { isStaffRole, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -46,6 +47,8 @@ export const dynamic = 'force-dynamic';
 // tested there. This route is the query layer only.
 
 const round1 = (meters: number) => Math.round(meters / 100) / 10;
+/** How far back the runs are read when all of them could not be: well past INACTIVE_DAYS, and small. */
+const RECENT_DAYS = 60;
 const toMin = (sec: number) => Math.round(sec / 60);
 
 // Selected in three tiers, widest first. The pairing columns
@@ -108,12 +111,17 @@ export async function GET(request: Request) {
     const bandsRead = Promise.resolve(supabase.from('academy_bands').select('id, band_number, name, goal, pace_profile').eq('active', true));
     const multiCoachRead = isManager ? hasTraineeCoachesTable(supabase) : Promise.resolve(undefined);
     const paired = await supabase.from('athletes').select(COLS_PAIRED).eq('coach_id', COACH_ID);
+    // Only a missing column steps down a tier. A read that failed is an error: the narrower
+    // tiers would say nobody has a coach, and the last one that there is no academy.
+    if (paired.error && !isMissingColumn(paired.error)) throw paired.error;
     if (paired.error) {
       hasPairing = false;
       const primary = await supabase.from('athletes').select(COLS_FULL).eq('coach_id', COACH_ID);
+      if (primary.error && !isMissingColumn(primary.error)) throw primary.error;
       if (primary.error) {
         const fallback = await supabase.from('athletes').select(COLS_MIN).eq('coach_id', COACH_ID);
-        rows = fallback.error ? [] : fallback.data || [];
+        if (fallback.error) throw fallback.error;
+        rows = fallback.data || [];
       } else {
         rows = primary.data || [];
       }
@@ -165,11 +173,15 @@ export async function GET(request: Request) {
     // the manager who assigns them. Guarded and read before the empty-roster
     // return, so the band list is available to an academy with nobody in it yet
     // (which is exactly when it's being set up).
+    const missing: MembersPart[] = [];
     const bandById = new Map<string, AcademyBand>();
     if (hasPairing) {
       const { data: bandRows, error: bandErr } = await bandsRead;
       if (!bandErr) {
         for (const b of bandRows || []) bandById.set(b.id, toBand(b));
+      } else if (!isSchemaMissing(bandErr)) {
+        console.error('academy members: bands not read:', bandErr);
+        missing.push('bands');
       }
     }
     const allBands = [...bandById.values()];
@@ -185,6 +197,7 @@ export async function GET(request: Request) {
         pending: { registrations: 0, results: 0 },
         scope,
         multiCoach,
+        ...(missing.length ? { missing } : {}),
         // F-03: nobody to count; null before pairing exists, as below.
         ...(isManager ? { noCoachCount: hasPairing ? 0 : null } : {}),
       });
@@ -206,7 +219,11 @@ export async function GET(request: Request) {
     // rows and all-time totals would silently undercount past that — the same
     // trap /api/academy/stats already guards.
     const tailRead = Promise.all([
-      computeAcademyWeekAdherence({ weekStart }),
+      // The list stands without the week's plan numbers; then nobody is flagged on them.
+      computeAcademyWeekAdherence({ weekStart }).catch((err: unknown) => {
+        console.error('academy members: week not graded:', err);
+        return null;
+      }),
       supabase.from('benchmark_results').select('id', { count: 'exact', head: true })
         .eq('coach_id', COACH_ID).eq('status', 'pending'),
       supabase.from('weekly_plans').select('athlete_id').in('athlete_id', memberIds).eq('week_start_date', weekStart),
@@ -214,14 +231,24 @@ export async function GET(request: Request) {
     ]);
     // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
     // no order, so a page boundary could repeat or skip a run, and went one page at a time.
-    const acts = await fetchAllRows<any>((from, to) => supabase
-      .from('athlete_activities')
-      .select('athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
-      .in('athlete_id', memberIds)
-      .order('start_time')
-      .order('id')
-      .range(from, to)).then((rows) => rows.filter((r: { activity_type?: string | null }) => isRunActivityType(r.activity_type)))   // runs only (#82)
-      .catch(() => [] as any[]);
+    const readRuns = (since?: string) => fetchAllRows<any>((from, to) => {
+      const q = supabase
+        .from('athlete_activities')
+        .select('athlete_id, distance, duration, start_time, activity_type').or(RUNS_ONLY_OR)
+        .in('athlete_id', memberIds);
+      return (since ? q.gte('start_time', since) : q).order('start_time').order('id').range(from, to);
+    }).then((rows) => rows.filter((r: { activity_type?: string | null }) => isRunActivityType(r.activity_type)));   // runs only (#82)
+    // All of them is the longest read here. When it fails, the last weeks still say who runs; only
+    // the totals are then unknown. If those fail too it is an error: with no runs everybody reads
+    // as "inactive".
+    const acts = await readRuns().catch((err: unknown) => {
+      console.error('academy members: runs of all time not read, reading the last weeks:', err);
+      missing.push('totals');
+      const recent = addDaysToDateStr(israelToday(), -RECENT_DAYS);
+      const week = addDaysToDateStr(weekStart, -1);
+      return readRuns(week < recent ? week : recent);
+    });
+    const totalsUnknown = missing.includes('totals');
 
     type Acc = { km: number; runs: number; dur: number };
     const zero = (): Acc => ({ km: 0, runs: 0, dur: 0 });
@@ -257,8 +284,13 @@ export async function GET(request: Request) {
     // (they ran one after another, 2026-10-20 speed pass). Each guarded as before — a read
     // error reads as "unknown", never as a false alarm.
     const [adherence, pend, plansRes, testsRes] = await tailRead;
-    const adherenceById = new Map(adherence.athletes.map((a) => [a.athleteId, a.week]));
+    const adherenceById = new Map((adherence?.athletes ?? []).map((a) => [a.athleteId, a.week]));
     const pendingResults = pend.error ? 0 : pend.count || 0;
+    if (pend.error && !isSchemaMissing(pend.error)) {
+      console.error('academy members: pending results not counted:', pend.error);
+      missing.push('results');
+    }
+    if (!adherence) missing.push('week');
     const personal = new Set<string>();
     const personalKnown = !plansRes.error;
     if (personalKnown) for (const r of plansRes.data || []) personal.add(r.athlete_id);
@@ -321,6 +353,7 @@ export async function GET(request: Request) {
         weekDurationMin: toMin(w.dur),
         totalKm: round1(t.km),
         totalRuns: t.runs,
+        ...(totalsUnknown ? { totalsUnknown } : {}),
         lastActivityAt: last,
         daysSinceActivity: daysSince,
         plannedCount: planned,
@@ -334,7 +367,7 @@ export async function GET(request: Request) {
           hasWatch: hasGarmin || hasStrava,
           daysSinceActivity: daysSince,
           weekRuns: w.runs,
-          plannedCount: planned,
+          plannedCount: adherence ? planned : null,
           completionRate,
           hasCoach: academyCoachIds.length > 0,
           academyHasCoaches,
@@ -356,6 +389,7 @@ export async function GET(request: Request) {
         results: pendingResults,
       },
       scope,
+      ...(missing.length ? { missing } : {}),
       multiCoach,
       // F-03 "בלי מאמן": the manager's read only, from the members already in this payload.
       ...(isManager ? { noCoachCount: noCoachCountOf(result, academyHasCoaches) } : {}),

@@ -1,6 +1,6 @@
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
-import { buildWeeklyReport, mailParams, reportPlanWeek, skipReason } from '@/lib/academy/weekly-report';
+import { buildWeeklyReport, mailParams, reportPlanWeek, skipReason, type WeeklyReportData } from '@/lib/academy/weekly-report';
 import { sendAcademyWeeklyReport } from '@/lib/email';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { israelNow } from '@/lib/utils';
@@ -9,6 +9,7 @@ import { cronAuthDenied } from '@/lib/cron/auth';
 import { createServerClient } from '@/lib/supabase/server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { sweepActivityLoads, type SweepResult } from '@/lib/academy/load-server';
+import { describeSwallowed, noteSwallowed } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -40,11 +41,25 @@ async function run(request: Request) {
     report = await weeklyReport(request);
   } catch (err) {
     console.error('academy-report: weekly report failed:', err);
-    report = { sent: false, error: err instanceof Error ? err.message : String(err) };
+    // A database error is a plain object: its code and message, not "[object Object]".
+    report = { sent: false, error: describeSwallowed(err) };
     failed = true;
   }
   const loads = await sweepLoads();
   return NextResponse.json({ ...report, loads }, { status: failed ? 500 : 200 });
+}
+
+/** The report is built once a week, so a read that failed gets one more try. Nothing is sent before it is built. */
+const REPORT_RETRY_MS = 5_000;
+
+async function buildReport(week: string): Promise<WeeklyReportData> {
+  try {
+    return await buildWeeklyReport(week);
+  } catch (err) {
+    noteSwallowed('academy-report: a read failed, trying once more', err);
+    await new Promise((r) => setTimeout(r, REPORT_RETRY_MS));
+    return buildWeeklyReport(week);
+  }
 }
 
 /** The nightly activity-load step. */
@@ -79,7 +94,7 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
 
   // The last completed PLAN week (Sun–Sat) for compliance, and the Monday ACTIVITY
   // week inside it for km — lib/academy/weekly-report.ts. ?weekStart= overrides.
-  const data = await buildWeeklyReport(reportPlanWeek(override));
+  const data = await buildReport(reportPlanWeek(override));
   const weekStart = data.weekStart;
   // No athletes, or nothing planned for anyone → no mail (avoids empty digests in off-weeks).
   const skip = skipReason(data);

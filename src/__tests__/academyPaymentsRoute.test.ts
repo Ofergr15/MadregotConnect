@@ -166,6 +166,22 @@ describe('reading the board', () => {
     expect((await r.json()).board).toBeUndefined();
   });
 
+  it.each(['academy_billing', 'athletes'])('answers 500 when %s was not read, never "nobody has a standing order"', async (table) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failingTable = table;
+    const r = await get();
+    expect(r.status).toBe(500);
+    expect((await r.json()).board).toBeUndefined();
+  });
+
+  it('a mark saves nothing when the fee or the trainee was not read: not a paid month with no sum, not "not found"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (failingTable of ['academy_billing', 'athletes']) {
+      expect((await post({ athleteId: 'a1', action: 'mark_paid' })).status).toBe(500);
+    }
+    expect(db.academy_payments).toEqual([]);
+  });
+
   it('lists only academy trainees, with their band and mentor', async () => {
     const body = await (await get()).json();
     expect(body.board.rows).toHaveLength(2);

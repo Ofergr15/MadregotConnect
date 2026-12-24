@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { planWeekStartOf } from '@/lib/utils';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 
 /**
  * GET /api/academy/coach-today — monitoring step 1 (flag academy_monitoring_v1): the `rpeHigh` and
@@ -21,12 +23,14 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: () => caller
 vi.mock('@/lib/academy/pairing-server', () => ({ visibleTraineeIds: async () => new Set([MINE, OTHER]) }));
 vi.mock('@/lib/academy/book-server', () => ({ allAcademyTraineeIds: async () => [MINE, OTHER] }));
 vi.mock('@/lib/academy/report', () => ({
-  computeAcademyWeekAdherence: async () => ({
+  computeAcademyWeekAdherence: async (o: { weekStart: string }) => (failWeek(o.weekStart) ? Promise.reject(new Error('timeout')) : {
     athletes: [MINE, OTHER].map((id, i) => ({ athleteId: id, name: i ? 'Ziv' : 'Aviv', week: { workouts: [] } })),
   }),
 }));
+let failWeek: (weekStart: string) => boolean = () => false;
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t) => t === failTable) }));
+let failTable: string | null = null;
 let monitoringOn = false;
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<typeof import('@/lib/features/server')>()),
@@ -50,6 +54,8 @@ const SCHEMA: Record<string, string[]> = {
 
 beforeEach(() => {
   monitoringOn = false;
+  failWeek = () => false;
+  failTable = null;
   caller.mockResolvedValue({ denied: null, caller: { athleteId: COACH, isStaff: true, isSuperUser: false, role: 'academy_coach', roles: ['academy_coach'] } });
   db = createMemoryDb({ schema: SCHEMA });
   db.tables.athletes.push({ id: MINE, avatar_url: null, phone: null, is_academy: true }, { id: OTHER, avatar_url: null, phone: null, is_academy: true });
@@ -91,5 +97,44 @@ describe('coach-today monitoring reasons', () => {
     monitoringOn = true;
     await get();
     expect(db.log.some(l => l.op !== 'select')).toBe(false);
+  });
+});
+
+describe('a list that could not be read', () => {
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); monitoringOn = true; });
+
+  it.each([
+    ['workout_feedback', ['feedback'], ['rpeHigh', 'newPain']],
+    ['academy_trainee_reports', ['effort'], ['newPain']],
+    ['pain_reports', ['pain'], ['rpeHigh']],
+  ])('%s: named, and the other reasons stand', async (table, missing, left) => {
+    failTable = table;
+    const body = await get();
+    expect(body.missing).toEqual(missing);
+    expect([...kinds(body, MINE)].sort()).toEqual([...left].sort());
+  });
+
+  it('who is in the pain scope: neither effort nor pain is known', async () => {
+    failTable = 'athletes';
+    expect((await get()).missing.sort()).toEqual(['contact', 'effort', 'pain']);
+  });
+});
+
+describe('a week that could not be read', () => {
+  const thisWeek = planWeekStartOf(israelDay());
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+  it('last week: the board stands and says so', async () => {
+    expect((await get()).missing).toBeUndefined();
+    failWeek = (w) => w < thisWeek;
+    const body = await get();
+    expect(body.trainees).toHaveLength(2);
+    expect(body.missing).toEqual(['lastWeek']);
+  });
+
+  it('this week: an error, not a board of people who did nothing', async () => {
+    failWeek = (w) => w === thisWeek;
+    const res = await GET(new Request('http://x/api/academy/coach-today'));
+    expect(res.status).toBe(500);
   });
 });
