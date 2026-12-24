@@ -132,6 +132,8 @@ export interface StartedSend {
   skipped: number;
   /** Of `queued`, who keeps the day their own coach filled and gets nothing. Absent: nobody. Null: could not be checked. */
   keptOwn?: KeptOwn | null;
+  /** Whom it did not reach. Filled while `work` runs, so read it after that. */
+  failed?: string[];
   work: Promise<void>;
 }
 
@@ -160,6 +162,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
   const queueOf = new Map(((queuedRows || []) as Array<{ id: string; athlete_id: string }>).map((r) => [r.athlete_id, r.id]));
 
   const results: PushResult[] = [];
+  const failed: string[] = [];
   const deliver = async (athlete: Athlete) => {
     const queueId = queueOf.get(athlete.id);
     if (queueId) await db.from('workout_deliveries').update({ workout_data: { queued: true, started: true } }).eq('id', queueId);
@@ -214,6 +217,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       return;
     }
     results.push(result);
+    if (result.status !== 'success') failed.push(athlete.id);
     if (queueId) {
       if (result.status === 'success') await db.from('workout_deliveries').delete().eq('id', queueId);
       else await db.from('workout_deliveries').update({ status: 'failed', error_message: result.error || 'failed', workout_data: { queued: true, started: true } }).eq('id', queueId);
@@ -257,7 +261,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       } catch (err) { noteSwallowed('day-session.watch', err); /* best-effort */ }
     }
   })();
-  return { queued: athletes.length, skipped, ...(keptOwn?.length === 0 ? {} : { keptOwn }), work };
+  return { queued: athletes.length, skipped, ...(keptOwn?.length === 0 ? {} : { keptOwn }), failed, work };
 }
 
 // ── Taking it off the watches (Ofer, 2026-10-18) ───────────────────────────────────────

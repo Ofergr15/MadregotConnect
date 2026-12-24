@@ -38,7 +38,7 @@ beforeEach(() => {
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       athlete_activities: ['id', 'athlete_id', 'distance', 'duration', 'start_time', 'activity_type'],
       benchmark_results: ['id', 'coach_id', 'status'],
-      weekly_plans: ['athlete_id', 'week_start_date'],
+      weekly_plans: ['athlete_id', 'week_start_date', 'parsed_workouts'],
       academy_tests: ['athlete_id', 'status'],
     },
   });

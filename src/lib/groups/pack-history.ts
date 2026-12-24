@@ -2,6 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { resolveGroup } from '@/lib/utils';
 import type { Lane } from '@/lib/academy/group-lane';
 import { COACH_ID } from '@/lib/constants';
+import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { paceGroupMap, type PaceGroupKey } from '@/lib/plans/pace-group';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
@@ -66,8 +67,8 @@ export async function readPackHistory(supabase: SupabaseServer, athleteIds: stri
 }
 
 /**
- * `(athleteId, date) => lane` for a set of athletes, in three reads that go out
- * together (athletes, groups, history) — the feed calls this on its critical path.
+ * `(athleteId, date) => lane` for a set of athletes, in reads that go out together
+ * (athletes, groups, history, the review group) — the feed calls this on its critical path.
  */
 export async function loadPackLanes(
   supabase: SupabaseServer,
@@ -75,16 +76,17 @@ export async function loadPackLanes(
 ): Promise<(athleteId: string, date: string) => Lane> {
   const ids = [...new Set(athleteIds)];
   if (ids.length === 0) return () => 2;
-  const [athletesRes, groupsRes, history] = await Promise.all([
+  const [athletesRes, groupsRes, history, testOnly] = await Promise.all([
     supabase.from('athletes').select('id, group_id').in('id', ids),
     supabase.from('groups').select('id, name, coach_id, pace_profile'),
     readPackHistory(supabase, ids),
+    testOnlyGroupIds(supabase),
   ]);
   const current = new Map((athletesRes.data || []).map((a: { id: string; group_id: string | null }) => [a.id, a.group_id]));
   type GroupRow = { id: string; name: string | null; coach_id?: string | null; pace_profile?: { marathonGoal?: string | number | null } | null };
   const groupRows = (groupsRes.data || []) as GroupRow[];
   const nameById = new Map(groupRows.map((g) => [g.id, g.name]));
-  const keyById = laneKeysLikeTheWatch(groupRows);
+  const keyById = laneKeysLikeTheWatch(groupRows, testOnly);
   const byAthlete = new Map<string, PackHistoryRow[]>();
   for (const r of history) {
     const list = byAthlete.get(r.athlete_id);
@@ -103,11 +105,16 @@ export async function loadPackLanes(
 
 const LANE_OF_KEY: Record<PaceGroupKey, Lane> = { group1: 1, group2: 2, group3: 3 };
 
-/** group id → plan variant, by the same rule and over the same groups the watch push uses. */
+/**
+ * group id → plan variant, by the same rule and over the same groups the watch push uses: `testOnly`
+ * (testOnlyGroupIds, the App Review group) is no pack. With a goal it took a lane here; without one it
+ * switched the whole goal rule off.
+ */
 export function laneKeysLikeTheWatch(
   groups: Array<{ id: string; coach_id?: string | null; pace_profile?: { marathonGoal?: string | number | null } | null }>,
+  testOnly: Set<string> = new Set(),
 ): Record<string, PaceGroupKey> {
-  const clubGroups = groups.filter((g) => g.coach_id === undefined || g.coach_id === COACH_ID);
+  const clubGroups = groups.filter((g) => (g.coach_id === undefined || g.coach_id === COACH_ID) && !testOnly.has(g.id));
   // Ranking means something only when every pack states a goal; otherwise keep the name rule.
   const hasGoal = (g: (typeof clubGroups)[number]) => {
     const goal = g.pace_profile?.marathonGoal;
@@ -162,15 +169,16 @@ export async function loadAttendedLanes(
   const none = () => null;
   if (!ids.length || !days.length) return none;
   try {
-    const [marks, groupsRes] = await Promise.all([
+    const [marks, groupsRes, testOnly] = await Promise.all([
       supabase.from('pack_attendance').select('athlete_id, session_date, pack_id')
         .in('athlete_id', ids).in('session_date', days).eq('status', 'present').eq('source', 'leader'),
       supabase.from('groups').select('id, name, coach_id, pace_profile'),
+      testOnlyGroupIds(supabase),
     ]);
     if (marks.error || !marks.data?.length) return none;
     type GroupRow = { id: string; name: string | null; coach_id?: string | null; pace_profile?: { marathonGoal?: string | number | null } | null };
     const groupRows = (groupsRes.data || []) as GroupRow[];
-    const keyById = laneKeysLikeTheWatch(groupRows);
+    const keyById = laneKeysLikeTheWatch(groupRows, testOnly);
     const nameById = new Map(groupRows.map((g) => [g.id, g.name]));
     const laneOf = (packId: string): Lane => (keyById[packId] ? LANE_OF_KEY[keyById[packId]] : laneOfName(nameById.get(packId)));
     const byKey = new Map<string, Set<Lane>>();

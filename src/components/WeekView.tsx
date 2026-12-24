@@ -5,6 +5,7 @@ import { useTranslations } from 'next-intl';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { WorkoutPreview } from './WorkoutPreview';
 import { WorkoutEditorPanel } from './WorkoutEditor';
+import type { StepOrigin } from '@/lib/plans/step-tree';
 import { Sheet } from '@/components/ui';
 import { cn } from '@/lib/utils';
 import { Route, Timer, Zap, Pencil, Plus } from 'lucide-react';
@@ -16,7 +17,8 @@ import { StepPace } from './PaceTokens';
 interface WeekViewProps {
   workouts: ParsedWorkout[];
   editable?: boolean;
-  onWorkoutChange?: (index: number, workout: ParsedWorkout) => void;
+  /** May return why the edit was refused; the editor then stays open and shows it. */
+  onWorkoutChange?: (index: number, workout: ParsedWorkout, origins?: StepOrigin[]) => string | void;
   /** Extra content on a day's header, after the session count (the planner's quality chip). */
   dayBadge?: (dayOfWeek: number) => ReactNode;
 }
@@ -402,7 +404,7 @@ export function WeekView({ workouts, editable = false, onWorkoutChange, dayBadge
         <WorkoutEditorPanel
           workout={editingWorkout}
           dayName={dayNames[editingWorkout.dayOfWeek]}
-          onChange={(w) => onWorkoutChange?.(editingIdx !== null ? editingIdx : workouts.length, w)}
+          onChange={(w, origins) => onWorkoutChange?.(editingIdx !== null ? editingIdx : workouts.length, w, origins)}
           onClose={() => { setEditingIdx(null); setNewWorkoutDay(null); }}
         />
       )}

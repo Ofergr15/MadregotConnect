@@ -13,6 +13,7 @@ import { notifyPlanSaved } from '@/lib/academy/loop-notify';
 import type { CopyWeekResponse } from '@/lib/academy/coach-tools-payload';
 import { markBandPriced, resolveThreshold, type PaceBasis } from '@/lib/academy/day-send';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 
 export const dynamic = 'force-dynamic';
 // Up to 4 weeks × a handful of trainees, each week a Garmin round trip.
@@ -185,6 +186,8 @@ export async function POST(request: Request) {
     });
     return NextResponse.json({ ok: true, weeks, results });
   } catch (error) {
+    // Only the club's week asks about the packs, and it does so before it writes.
+    if (error instanceof PaceGroupsUnclearError) return NextResponse.json(PACE_GROUPS_UNCLEAR_ANSWER, { status: 400 });
     console.error('copy-week POST error:', error);
     return NextResponse.json({ error: 'Failed to copy the week' }, { status: 500 });
   }
@@ -195,6 +198,9 @@ export async function POST(request: Request) {
  * THEIR threshold (loadSeniorSeed — the same seed a single day uses), with their pace update and
  * manual zones on top, written as their own week. The coach then edits single days.
  *   POST { fromClub: true, athleteId, weekStart, send }
+ *
+ * The version and its paces go by the packs' marathon goals. Packs that are not clear answer 400
+ * (pace-groups-unclear), and a read that fails answers 500: both before anything is written or sent.
  */
 async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekStart?: unknown; send?: unknown }) {
   const athleteId = typeof body.athleteId === 'string' ? body.athleteId.trim() : '';
@@ -204,12 +210,12 @@ async function copyClubWeek(request: Request, body: { athleteId?: unknown; weekS
   if (denied) return denied;
   const supabase = createServerClient();
   const [trainees, basis, decisions] = await Promise.all([
-    loadTrainees(supabase, [athleteId]),
-    loadTestBasis(supabase, [athleteId]),
-    loadDecisions(supabase, [athleteId]),
+    loadTrainees(supabase, [athleteId], { orThrow: true }),
+    loadTestBasis(supabase, [athleteId], { orThrow: true }),
+    loadDecisions(supabase, [athleteId], { orThrow: true }),
   ]);
   const target = resolveThreshold(basis[athleteId]?.thresholdSec, trainees[0]?.bandThresholdSec, basis[athleteId]?.source);
-  const seed = await loadSeniorSeed(supabase, athleteId, weekStart, target.sec);
+  const seed = await loadSeniorSeed(supabase, athleteId, weekStart, target.sec, { orThrow: true, clearPacks: true });
   if (!seed.length) return NextResponse.json({ error: 'no-club-week' }, { status: 409 });
   const adjust = activeAdjust(decisions.rows, basis[athleteId]?.testDate ?? null).adjust;
   const copied = copyWeek({ workouts: seed, sourceThresholdSec: target.sec, targetThresholdSec: target.sec, targetAdjust: adjust, sameTrainee: false, mode: 'same' });

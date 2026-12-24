@@ -122,11 +122,13 @@ vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () 
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 
 let busy = false;
+let raceDay = false;
 const pushes: Array<{ athleteId: string; workouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean }> = [];
 vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean }) => {
     pushes.push({ athleteId: args.athlete.id, workouts: args.plannedWorkouts, planId: args.planId, paceTarget: args.paceTarget });
     if (busy) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'send-running: x', busy: true };
+    if (raceDay) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: [], nothingSent: true };
     return { athleteId: args.athlete.id, athleteName: '', status: 'success' };
   },
 }));
@@ -178,6 +180,7 @@ describe('POST /api/academy/day-plan', () => {
     writes.length = 0;
     pushes.length = 0;
     busy = false;
+    raceDay = false;
     tokens.length = 0;
     access.mockImplementation(async () => ({ denied: null, caller: { athleteId: 'coach', isSuperUser: false }, pair: null }));
     state.trainees = [
@@ -429,6 +432,13 @@ describe('POST /api/academy/day-plan', () => {
     const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
     expect((await res.json()).results[0]).toMatchObject({ athleteId: 'shahar', status: 'failed', reason: 'push-failed', detail: expect.stringContaining('בעוד כמה דקות') });
     expect(writes.some((w) => w.id === 'plan-s' && w.row.parsed_workouts)).toBe(true);
+  });
+
+  it('a race keeps the day on the watch: saved, never "sent", and the plan keeps the status of its save', async () => {
+    raceDay = true;
+    const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect((await res.json()).results[0]).toMatchObject({ athleteId: 'shahar', status: 'saved', reason: 'nothing-to-send', kept: 'race', detail: expect.stringContaining('מרוץ') });
+    expect(planSaved).toHaveBeenCalledTimes(1);
   });
 
   // ── The coach's pace update (coach tools, migration 141) ──

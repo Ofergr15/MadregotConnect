@@ -28,7 +28,8 @@ vi.mock('@/lib/garmin/converter', () => ({ convertToGarminWorkout: () => ({}) })
 vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: async () => {} }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => 'test' }));
-vi.mock('@/lib/plans/scope-server', () => ({ youthPlanReader: async () => false, isManualPlan: () => false }));
+// The rest is the real module: a reconnect asks it who is a youth, and a missing name there reads as "nothing sent".
+vi.mock('@/lib/plans/scope-server', async (orig) => ({ ...(await orig<object>()), youthPlanReader: async () => false }));
 vi.mock('@/app/api/garmin/sync-activities/route', () => ({ runSyncRequest: h.sync }));
 
 process.env.NEXT_PUBLIC_SUPABASE_URL = 'https://project.supabase.co';

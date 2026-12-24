@@ -19,7 +19,7 @@ vi.mock('@/lib/garmin/converter', () => ({ convertToGarminWorkout: () => ({}) })
 vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: async () => {} }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => h.db }));
-vi.mock('@/lib/plans/scope-server', () => ({ youthPlanReader: async () => false, isManualPlan: () => false }));
+vi.mock('@/lib/plans/scope-server', () => ({ youthPlanReader: async () => false, youthReaders: async () => new Set(), isManualPlan: () => false }));
 vi.mock('@/lib/day-session/server', () => ({ readDaySession: async () => ({ session: null }) }));
 
 import { COACH_ID } from '@/lib/constants';

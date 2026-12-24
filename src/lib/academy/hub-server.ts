@@ -141,7 +141,8 @@ export async function readHub(opts: {
   const links = ids.length ? await coachIdsByTrainee(supabase, ids, full.error ? undefined : inView) : new Map<string, string[]>();
 
   const [plans, reports, coachFb] = ids.length ? await Promise.all([
-    readAll<any>((from, to) => supabase.from('weekly_plans').select('id, athlete_id, week_start_date, created_at').in('athlete_id', ids).gte('week_start_date', shiftWeekStart(weekStart, -12)).order('id').range(from, to)),
+    readAll<any>((from, to) => supabase.from('weekly_plans').select('id, athlete_id, week_start_date, created_at, manual:parsed_workouts->manual').in('athlete_id', ids).gte('week_start_date', shiftWeekStart(weekStart, -12)).order('id').range(from, to))
+      .then((rows) => rows.filter((p) => p.manual !== true)), // a race that staff wrote is not a week their coach planned
     readAll<any>((from, to) => supabase.from('academy_trainee_reports').select('athlete_id, workout_date, pain, created_at, read_at').in('athlete_id', ids).gte('created_at', new Date(now.getTime() - 60 * 86400000).toISOString()).order('id').range(from, to)),
     readAll<any>((from, to) => supabase.from('academy_workout_feedback').select('athlete_id, author_id, created_at, sent_at').in('athlete_id', ids).gte('created_at', new Date(now.getTime() - 60 * 86400000).toISOString()).order('id').range(from, to)),
   ]) : [[], [], []];

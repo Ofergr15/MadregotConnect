@@ -19,7 +19,7 @@
  *    the trainee is never counted under "עוד אין תוכנית".
  */
 
-import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
+import { RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
 import type { ConnectionState } from '../providers/health';
 import type { DispatchReport, DispatchRow } from './dispatch';
 
@@ -185,6 +185,7 @@ export function resendErrorText(code: string | null | undefined): string {
     case 'no-plan': return 'אין תוכנית לשבוע הזה';
     case 'not-academy': return 'לא באקדמיה';
     case 'Not your trainee': return 'לא המתאמן שלך';
+    case RACE_KEEPS_DAY: return RACE_KEEPS_DAY_MESSAGE;
     case SEND_RUNNING: return SEND_RUNNING_MESSAGE;
     default: return 'השליחה נכשלה';
   }

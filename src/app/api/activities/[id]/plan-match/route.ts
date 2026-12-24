@@ -14,10 +14,12 @@ export const dynamic = 'force-dynamic';
 // percentage on a named person's run: the class CLAUDE.md keeps self-or-staff. A caller who
 // may not read it gets { matched: false } — the state the card already renders as "nothing
 // to show" — never a 403, so nothing else on that sheet breaks. Unsigned callers get 401.
+// A read that FAILED is a 500, never { matched: false }: "no plan that day" and "we could not
+// look" are different answers, and the app has a line of its own for the second.
 // Per-person answer: never cached by a browser, a CDN or the service worker — every
 // response, the refusals included.
 const NO_STORE = { 'Cache-Control': 'private, no-store' };
-const reply = (body: unknown) => NextResponse.json(body, { headers: NO_STORE });
+const reply = (body: unknown, status = 200) => NextResponse.json(body, { status, headers: NO_STORE });
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -30,12 +32,13 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .select('start_time, distance, athlete_id')
       .eq('id', id)
       .maybeSingle();
+    if (error?.code === '22P02') return reply({ matched: false }); // not a uuid: no such run
     if (error) throw error;
     if (!activity || !activity.start_time) return reply({ matched: false });
     if (!activity.athlete_id || !mayActFor(caller, activity.athlete_id)) return reply({ matched: false });
 
     const dateStr = activity.start_time.split('T')[0];
-    const target = await planTargetForDate(dateStr, activity.athlete_id);
+    const target = await planTargetForDate(dateStr, activity.athlete_id, { throwOnError: true });
     if (!target) return reply({ matched: false });
 
     const targetMidKm = (target.min + target.max) / 2;
@@ -53,7 +56,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       ...(target.written ? { targetKmMin: target.min, targetKmMax: target.max } : {}),
       type: target.type,
     });
-  } catch {
-    return reply({ matched: false });
+  } catch (e) {
+    console.error('plan-match: read failed', e);
+    return reply({ error: 'plan-match-failed' }, 500);
   }
 }

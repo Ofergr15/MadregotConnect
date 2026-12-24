@@ -8,6 +8,7 @@ const state = vi.hoisted(() => ({
   plans: [] as any[],
   pushes: [] as any[],
   busy: false,
+  paceAlerts: true,
 }));
 
 vi.mock('@/lib/auth-session', () => ({
@@ -17,6 +18,7 @@ vi.mock('@/lib/auth-session', () => ({
 vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async (k: string) => k === 'native_resend_workout' && state.flag,
 }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: state.paceAlerts }) }));
 vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: any) => { if (state.busy) return { status: 'failed', busy: true, error: 'send-running' }; state.pushes.push(args); return { status: 'success' }; },
 }));
@@ -55,6 +57,7 @@ beforeEach(() => {
   state.flag = true;
   state.pushes = [];
   state.busy = false;
+  state.paceAlerts = true;
   state.athletes = {
     [state.caller]: { id: state.caller, name: 'Me', garmin_auth: { enc: 'SECRET' }, is_academy: false, group_id: 'g1' },
     other: { id: 'other', name: 'Other', garmin_auth: { enc: 'X' }, is_academy: false, group_id: 'g1' },
@@ -114,7 +117,7 @@ describe('POST /api/me/watch/resend', () => {
   });
 
   it('prefers a trainee\'s individual academy week over the group plan, with pace targets', async () => {
-    state.athletes[state.caller].is_academy = true;
+    Object.assign(state.athletes[state.caller], { is_academy: true, academy_band_id: 'band' });
     state.plans.push({ id: 'mine', week_start_date: WEEK, athlete_id: state.caller, status: 'pushed',
       parsed_workouts: { workouts: [wk(2, 'academy tue')] } });
     const res = await POST(req({ date: '2026-11-24' }));
@@ -122,6 +125,15 @@ describe('POST /api/me/watch/resend', () => {
     expect(state.pushes[0].planId).toBe('mine');
     expect(state.pushes[0].plannedWorkouts.map((w: any) => w.name)).toEqual(['academy tue']);
     expect(state.pushes[0].paceTarget).toBe(true);
+  });
+
+  // The same rule as the whole week (lib/watch/own-week.ts academyAlarms).
+  it.each([['the academy has pace alerts off', { paceAlerts: false }, 'band'], ['no band and no offset to price the paces from', {}, null]])('no pace targets on an academy day when %s', async (_n, over, band) => {
+    Object.assign(state, over);
+    Object.assign(state.athletes[state.caller], { is_academy: true, academy_band_id: band });
+    state.plans.push({ id: 'mine', week_start_date: WEEK, athlete_id: state.caller, status: 'pushed', parsed_workouts: { workouts: [wk(2, 'academy tue')] } });
+    expect((await POST(req({ date: '2026-11-24' }))).status).toBe(200);
+    expect(state.pushes[0].paceTarget).toBe(false);
   });
 
   it('rejects a malformed date', async () => {

@@ -3,7 +3,8 @@ import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
-import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
+import type { PaceGroupKey } from '@/lib/plans/pace-group';
+import { packKeyReader } from '@/lib/plans/pack-key';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
@@ -88,11 +89,11 @@ async function loadWatchEffect(
   const weekStart = planWeekStartOf(p.fromDate);
   const fromDow = dowOf(weekStart, p.fromDate);
   const base: WatchEffect = { weekStart, fromKey: null, toKey: null, onWatchDays: [], resendDays: [], reason: 'no_plan' };
-  const [{ data: plan }, { data: groups }, { data: athlete }, { data: delivered }] = await Promise.all([
+  const [{ data: plan }, packKey, { data: athlete }, { data: delivered }] = await Promise.all([
     supabase.from('weekly_plans').select('id, parsed_workouts')
       .eq('coach_id', COACH_ID).eq('week_start_date', weekStart).is('athlete_id', null)
       .in('status', [...PLAN_STATUSES]).order('status', { ascending: false }).limit(1).maybeSingle(),
-    supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+    packKeyReader(supabase),
     supabase.from('athletes').select('id, name, email, garmin_auth').eq('id', p.athleteId).maybeSingle(),
     supabase.from('workout_deliveries').select('workout_date')
       .eq('athlete_id', p.athleteId).eq('status', 'success')
@@ -102,11 +103,8 @@ async function loadWatchEffect(
   if (!plan) return { effect: base };
   if (!stored || !('group1' in stored)) return { effect: { ...base, reason: 'flat_plan' } };
   const onWatchDays = [...new Set((delivered || []).map((d: { workout_date: string }) => dowOf(weekStart, d.workout_date)))].sort((a, b) => a - b);
-  const sources = (groups || []).map((g: { id: string; pace_profile: { marathonGoal?: number | null } | null }) => ({
-    id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
-  }));
-  const fromKey = paceGroupKeyFor(sources, p.fromGroupId);
-  const toKey = paceGroupKeyFor(sources, p.toGroupId);
+  const fromKey = packKey(p.fromGroupId);
+  const toKey = packKey(p.toGroupId);
   const effect: WatchEffect = { ...base, fromKey, toKey, onWatchDays, reason: 'nothing_on_watch' };
   // Not sent to this runner this week: nothing on the watch to fix.
   if (!athlete || onWatchDays.length === 0) return { effect };

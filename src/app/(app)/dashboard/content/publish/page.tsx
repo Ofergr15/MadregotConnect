@@ -8,8 +8,8 @@ import { ChevronRight, ImagePlus, Loader2, Plus, Search, X } from 'lucide-react'
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { COACH_ID } from '@/lib/constants';
-import { cn, GROUP_HEX, memberPackName } from '@/lib/utils';
-import { sortByPaceGroup } from '@/lib/plans/pace-group';
+import { cn, GROUP_HEX, GROUP_NEUTRAL_HEX, memberPackName } from '@/lib/utils';
+import { packIndexOf, sortByPaceGroup } from '@/lib/plans/pace-group';
 import { Switch } from '@/components/ui';
 import { Avatar } from '@/components/day-session/WatchSend';
 import { CHEER_REASONS, cheerText, plainText, splitMessage, type AudienceChoice, type AudienceMode, type CheerReason } from '@/lib/publish/model';
@@ -36,7 +36,7 @@ import { PEOPLE_NEED_PUSH, PEOPLE_NO_CIRCLE } from '@/lib/publish/reach';
 
 type Kind = 'message' | 'cheer' | 'survey';
 interface Athlete { id: string; name: string; group_id?: string; status: string }
-interface Group { id: string; name: string; marathonGoal?: string }
+interface Group { id: string; name: string; marathonGoal?: string; testOnly?: boolean }
 interface Suggestion { athleteId: string; name: string; reason: 'race' | 'record'; detail: string; line: string; at: string }
 
 const CARD = 'rounded-[18px] bg-card';
@@ -47,10 +47,11 @@ function useClub() {
   const { data: a } = useApi<{ athletes: Athlete[] }>(`/api/athletes?coach_id=${COACH_ID}`);
   const { data: g } = useApi<{ groups: Group[] }>(`/api/groups?coach_id=${COACH_ID}`);
   return useMemo(() => {
-    const groups = sortByPaceGroup(g?.groups || []);
-    const pack = (gid?: string) => { const i = gid ? groups.findIndex((x) => x.id === gid) : -1; return i < 0 ? 1 : Math.min(i, 2); };
+    // The packs fastest first, then the App Review group: it is no pack, so it keeps its own name and no pack's colour.
+    const all = g?.groups || [];
+    const groups = [...sortByPaceGroup(all.filter((x) => !x.testOnly)), ...all.filter((x) => x.testOnly)];
     const people = (a?.athletes || []).filter((x) => x.status === 'active')
-      .map((x) => ({ id: x.id, name: x.name, pack: pack(x.group_id) }))
+      .map((x) => ({ id: x.id, name: x.name, pack: packIndexOf(all, x.group_id) }))
       .sort((p, q) => p.name.localeCompare(q.name));
     return { groups, people, loaded: !!a && !!g };
   }, [a, g]);
@@ -118,7 +119,7 @@ function AudiencePicker({ value, onChange, groups, people, singleGroup }: {
               <button key={g.id} type="button" aria-pressed={on}
                 onClick={() => onChange({ ...value, groupIds: singleGroup ? [g.id] : toggle(value.groupIds, g.id) })}
                 className={cn('inline-flex min-h-[44px] items-center gap-2 rounded-full border-[1.5px] px-3.5 text-sm font-bold', on ? 'border-brand-600 bg-brand-600/10 text-brand-600' : 'border-[#E5E5EB] bg-white text-ink-500')}>
-                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: GROUP_HEX[Math.min(i, 2)] }} />{memberPackName(g.name)}
+                <span className="h-2.5 w-2.5 rounded-[3px]" style={{ background: g.testOnly ? GROUP_NEUTRAL_HEX : GROUP_HEX[Math.min(i, 2)] }} />{g.testOnly ? g.name : memberPackName(g.name)}
               </button>
             );
           })}

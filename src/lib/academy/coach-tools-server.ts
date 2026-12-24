@@ -18,6 +18,7 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
+import { isManualPlan } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
 import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from './report';
@@ -205,11 +206,11 @@ export async function loadEvidence(
 
   const { data: own } = await supabase
     .from('weekly_plans')
-    .select('athlete_id, week_start_date')
+    .select('athlete_id, week_start_date, manual:parsed_workouts->manual')
     .in('athlete_id', athleteIds)
     .gte('week_start_date', weeks[weeks.length - 1])
     .lte('week_start_date', thisWeek);
-  const hasOwn = new Set(((own || []) as any[]).map(r => `${r.athlete_id}:${String(r.week_start_date).slice(0, 10)}`));
+  const hasOwn = new Set(((own || []) as any[]).filter(r => r.manual !== true).map(r => `${r.athlete_id}:${String(r.week_start_date).slice(0, 10)}`));
 
   const reports = await Promise.all(weeks.map(weekStart => computeAcademyWeekAdherence({
     weekStart, onlyAthleteIds: athleteIds, keepDetail: true,
@@ -355,6 +356,8 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
     paceTarget: !!(athlete as any).is_academy && settings.paceAlerts,
     cleanDayOnce: !!opts.cleanDayOnce,
   });
+  // A race written for them keeps every day of this send: saved, and nothing went to the watch.
+  if (push.nothingSent) return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'saved' };
   if (push.status === 'success') {
     const others = parsed.workouts.some(w => !days.has(w.dayOfWeek));
     await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');
@@ -403,7 +406,8 @@ export async function reresolveFuturePlans(supabase: Db, input: {
   const newest = new Map<string, any>();
   for (const r of (data || []) as any[]) {
     const w = String(r.week_start_date).slice(0, 10);
-    if (!newest.has(w)) newest.set(w, r);
+    // A race written by hand is not re-priced, and must not be written over the academy week.
+    if (!newest.has(w) && !isManualPlan(r)) newest.set(w, r);
   }
   const weeks: string[] = [];
   const unfinished: Array<OwedDays & { stage: 'save' | 'push' }> = [];
@@ -449,7 +453,7 @@ export async function reresolveFuturePlans(supabase: Db, input: {
   return { weeks: weeks.sort(), sent, failed: unfinished.length, unfinished };
 }
 
-/** Workouts per week for these trainees over these weeks (the newest row of each). */
+/** Workouts per week for these trainees over these weeks (the newest row of each their coach planned). */
 export async function weekCounts(supabase: Db, athleteIds: string[], weeks: string[]): Promise<Record<string, Record<string, number>>> {
   const out: Record<string, Record<string, number>> = Object.fromEntries(athleteIds.map(id => [id, {}]));
   if (!athleteIds.length || !weeks.length) return out;
@@ -464,7 +468,7 @@ export async function weekCounts(supabase: Db, athleteIds: string[], weeks: stri
   for (const r of (data || []) as any[]) {
     const w = String(r.week_start_date).slice(0, 10);
     const key = `${r.athlete_id}:${w}`;
-    if (seen.has(key)) continue;
+    if (seen.has(key) || isManualPlan(r)) continue;
     seen.add(key);
     const n = ((r.parsed_workouts as { workouts?: unknown[] } | null)?.workouts ?? []).length;
     if (out[r.athlete_id]) out[r.athlete_id][w] = n;

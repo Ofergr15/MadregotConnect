@@ -24,8 +24,7 @@ import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-privacy';
-import { COACH_ID } from '@/lib/constants';
-import { paceGroupKeyFor } from '@/lib/plans/pace-group';
+import { packKeyForGrading } from '@/lib/plans/pack-key';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
 import { priorRecordFromSnapshot } from '@/lib/prs/prior-record';
@@ -104,7 +103,7 @@ async function handleGET(request: Request) {
     // closes the trace here, as /api/activities/stream already did.
     const selfOrStaff = mayActFor(caller, row.athlete_id);
     const day = String(row.start_time).slice(0, 10);
-    const [pendingHidden, testHidden, privateHidden, hidden, runnerAllows, stream, who, groups, te, sameDayRes] = await Promise.all([
+    const [pendingHidden, testHidden, privateHidden, hidden, runnerAllows, stream, who, packKey, te, sameDayRes] = await Promise.all([
       row.athlete_id && !seesPending(caller, row.athlete_id) ? isPendingAthlete(supabase, row.athlete_id) : false,
       // A QA test account's runs read as not there to everyone but itself and staff (migration 201).
       // …and a test-account caller sees only its demo group's runs (App Review).
@@ -115,7 +114,7 @@ async function handleGET(request: Request) {
       selfOrStaff ? null : readHrTracePublic(supabase, row.athlete_id),
       loadActivityStream(supabase, row.id),
       supabase.from('athletes').select('group_id').eq('id', row.athlete_id).maybeSingle(),
-      supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+      packKeyForGrading(supabase),
       // Migration 160; until it is applied the read fails and the card stays away.
       supabase.from('athlete_activities').select('training_effect').eq('id', row.id).maybeSingle(),
       // The cool-down (or warm-up) saved as a run of its own the same morning.
@@ -134,8 +133,7 @@ async function handleGET(request: Request) {
     const condRead = !noWeatherPoint && row.start_lat && row.start_lng ? weather(row.start_lat, row.start_lng, String(row.start_time)) : Promise.resolve(null);
     const hidePace = hidden.has('pace');
     const hrOk = selfOrStaff || mayViewHrTrace({ isSelfOrStaff: false, runnerAllows: runnerAllows === true, hiddenOnThisRun: hidden.has('heart_rate') });
-    const key = paceGroupKeyFor(((groups.data || []) as Array<{ id: string; pace_profile: { marathonGoal?: number | null } | null }>)
-      .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null })), (who.data as { group_id?: string | null } | null)?.group_id);
+    const key = packKey((who.data as { group_id?: string | null } | null)?.group_id);
     const packIndex = { group1: 0, group2: 1, group3: 2 }[key];
     const laps = normalizeStoredLaps(stream?.laps ?? row.laps) as never;
     const workout = readWorkout(laps, row.executed_workout as { steps?: WStep[] } | null, packIndex);

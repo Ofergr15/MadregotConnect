@@ -81,5 +81,5 @@ export function stripAnnotations(plan: { workouts: AnnotatedWorkout[] | ParsedWo
     const { flags: _f, source: _s, ...rest } = s;
     return { ...rest, repeatSteps: rest.repeatSteps?.map(clean) } as WorkoutStep;
   };
-  return { workouts: plan.workouts.map((w) => ({ ...w, steps: w.steps.map(clean) })) as ParsedWorkout[] };
+  return { workouts: plan.workouts.map((w) => ({ ...w, steps: (w.steps ?? []).map(clean) })) as ParsedWorkout[] };
 }

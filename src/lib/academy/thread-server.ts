@@ -126,6 +126,12 @@ export async function academyThreadRoster(
   return { ids: [...members].filter(Boolean), complete: traineeOk && seat.complete };
 }
 
+/** Stream's "there is no such channel" (code 16, DoesNotExistError): a definite no, so nothing was posted. */
+export function isMissingThread(err: unknown): boolean {
+  if ((err as { code?: unknown } | null)?.code === 16) return true;
+  return /does(n't| not) exist|can't find channel/i.test(errText(err));
+}
+
 /**
  * Find-or-create the trainee's thread, and make sure everyone who belongs is in it.
  *

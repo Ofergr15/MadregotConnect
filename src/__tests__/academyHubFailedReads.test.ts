@@ -10,7 +10,7 @@ const COACH = uid();
 const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'name', 'status', 'approved', 'coach_id', 'availability', 'academy_pause_reason', 'academy_capacity', 'role', 'extra_roles', 'academy_coach_id', 'garmin_auth', 'created_at', 'is_academy'],
   academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
-  weekly_plans: ['id', 'athlete_id', 'week_start_date', 'created_at'],
+  weekly_plans: ['id', 'athlete_id', 'week_start_date', 'created_at', 'parsed_workouts'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'pain', 'created_at', 'read_at'],
   academy_workout_feedback: ['athlete_id', 'author_id', 'created_at', 'sent_at'],
   academy_candidates: ['id', 'accepted_at', 'archived_at'],

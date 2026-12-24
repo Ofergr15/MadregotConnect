@@ -48,7 +48,9 @@ import { EVERYONE, RecipientPicker, recipientIds, type Recipients, type RosterPe
 import { PlanWatchTrack, usePlanWatch } from '@/components/plans/PlanWatchTrack';
 import { DayByDayReview } from '@/components/DayByDayReview';
 import { ParsedWorkout, ParsedWeeklyPlan, GroupedWeeklyPlans, WorkoutStep } from '@/lib/ai/types';
-import { splitIntoGroups, mergeGroupsToUnified, applyUnifiedEditsToGroups, withoutEmptyPacks } from '@/lib/ai/splitGroups';
+import { splitIntoGroups, mergeGroupsToUnified, applyUnifiedEditsToGroups, openStoredWeek, packSession, putWorkout, type EditedSession } from '@/lib/ai/splitGroups';
+import { PackStepsDiffer } from '@/lib/plans/carry-steps';
+import type { StepOrigin } from '@/lib/plans/step-tree';
 import { undoAutoFixes } from '@/lib/plans/auto-fix';
 import { clubPaceGroupOf } from '@/lib/plans/pace-group';
 import {
@@ -236,6 +238,7 @@ export default function WeeklyPlannerPage() {
   const [parsedPlan, setParsedPlan] = useState<ParsedWeeklyPlan | null>(null);
   const [showClipboardReview, setShowClipboardReview] = useState(false);
   const [clipboardWorkoutIndex, setClipboardWorkoutIndex] = useState(0);
+  const [refineNote, setRefineNote] = useState<string | null>(null);
   const [clipboardPreview, setClipboardPreview] = useState<string | null>(null);
   const [clipboardText, setClipboardText] = useState('');
   const [clipboardLoading, setClipboardLoading] = useState(false);
@@ -416,31 +419,9 @@ export default function WeeklyPlannerPage() {
   // --- Load plan into editor when current plan changes ---
   useEffect(() => {
     if (currentPlan) {
-      const workouts = currentPlan.parsed_workouts;
-      if ('group1' in workouts && 'group2' in workouts && 'group3' in workouts) {
-        const grouped = workouts as GroupedWeeklyPlans;
-        // Self-heal plans saved before the repeat-block offset fix: back then
-        // Group ❷/❸ came out identical to Group ❶. If the stored groups are all
-        // identical, re-split from group1 (which holds the coach's ❶ paces,
-        // so this is lossless). Plans with real per-group edits differ and are
-        // left exactly as saved.
-        const g1 = JSON.stringify(grouped.group1.workouts);
-        const identical =
-          JSON.stringify(grouped.group2.workouts) === g1 &&
-          JSON.stringify(grouped.group3.workouts) === g1;
-        const effective = identical ? splitIntoGroups(grouped.group1) : grouped;
-        setGroupedPlans(effective);
-        // The unified editor shows ONE view where a step's own value is
-        // Group ❶ and (Group ❷)/((Group ❸)) only appear where they actually
-        // differ — mergeGroupsToUnified reconstructs that from the three
-        // already-split group plans (see splitGroups.ts for the round-trip
-        // guarantee this depends on).
-        setParsedPlan(mergeGroupsToUnified(effective));
-      } else {
-        const parsed = withoutEmptyPacks(workouts as ParsedWeeklyPlan);
-        setParsedPlan(parsed);
-        setGroupedPlans(splitIntoGroups(parsed));
-      }
+      const { grouped, one } = openStoredWeek(currentPlan.parsed_workouts as ParsedWeeklyPlan | GroupedWeeklyPlans);
+      setGroupedPlans(grouped);
+      setParsedPlan(one);
       setSavedPlanId(currentPlan.id);
       setLastSavedAt(new Date(currentPlan.created_at));
       setShowCreate(false);
@@ -872,24 +853,27 @@ export default function WeeklyPlannerPage() {
     });
   };
 
-  const handleWorkoutsChange = (workouts: ParsedWorkout[]) => {
-    if (!parsedPlan || !groupedPlans) return;
+  /** Returns why the edit was refused (nothing is saved, the editor stays open with it), or nothing. */
+  const handleWorkoutsChange = (workouts: ParsedWorkout[], edited?: EditedSession): string | undefined => {
+    if (!parsedPlan || !groupedPlans) return undefined;
     const updatedUnified = { ...parsedPlan, workouts };
-    const nextGrouped = applyUnifiedEditsToGroups(groupedPlans, updatedUnified);
+    let nextGrouped: GroupedWeeklyPlans;
+    try {
+      nextGrouped = applyUnifiedEditsToGroups(groupedPlans, updatedUnified, parsedPlan, edited);
+    } catch (err) {
+      if (!(err instanceof PackStepsDiffer)) throw err;
+      return t('errors.packStepsDiffer', { packs: err.packs.length === 1 ? String(err.packs[0]) : 'both' });
+    }
+    setError(null);
     setParsedPlan(updatedUnified);
     setGroupedPlans(nextGrouped);
     persistPlan(nextGrouped);
+    return undefined;
   };
 
-  const handleWorkoutChange = (index: number, workout: ParsedWorkout) => {
-    if (!parsedPlan || !groupedPlans) return;
-    const newWorkouts = [...parsedPlan.workouts];
-    newWorkouts[index] = workout;
-    const updatedUnified = { ...parsedPlan, workouts: newWorkouts };
-    const nextGrouped = applyUnifiedEditsToGroups(groupedPlans, updatedUnified);
-    setParsedPlan(updatedUnified);
-    setGroupedPlans(nextGrouped);
-    persistPlan(nextGrouped);
+  const handleWorkoutChange = (index: number, workout: ParsedWorkout, origins?: StepOrigin[]): string | undefined => {
+    if (!parsedPlan) return undefined;
+    return handleWorkoutsChange(putWorkout(parsedPlan.workouts, index, workout), { index, origins });
   };
 
   // Clipboard Studio edits ONE group's already-split, publish-ready steps
@@ -901,9 +885,12 @@ export default function WeeklyPlannerPage() {
     if (!groupedPlans) return;
     const groupKey = `group${activeGroup}` as keyof GroupedWeeklyPlans;
     const newWorkouts = [...groupedPlans[groupKey].workouts];
-    newWorkouts[workoutIndex] = workout;
-    const nextGrouped = { ...groupedPlans, [groupKey]: { workouts: newWorkouts } };
+    const at = packSession(groupedPlans, activeGroup, workoutIndex);
+    if (at < 0) return;
+    newWorkouts[at] = workout;
+    const nextGrouped = { ...groupedPlans, [groupKey]: { ...groupedPlans[groupKey], workouts: newWorkouts } };
     setGroupedPlans(nextGrouped);
+    setParsedPlan(mergeGroupsToUnified(nextGrouped)); // the next edit starts from what is stored now
     persistPlan(nextGrouped);
   };
 
@@ -921,12 +908,13 @@ export default function WeeklyPlannerPage() {
     for (const group of [1, 2, 3] as const) {
       const key = `group${group}` as keyof GroupedWeeklyPlans;
       const workouts = [...groupedPlans[key].workouts];
-      const workout = workouts[workoutIndex];
-      if (!workout) continue;
-      workouts[workoutIndex] = undoAutoFixes(workout);
-      next[key] = { workouts };
+      const at = packSession(groupedPlans, group, workoutIndex);
+      if (at < 0) continue;
+      workouts[at] = undoAutoFixes(workouts[at]);
+      next[key] = { ...groupedPlans[key], workouts };
     }
     setGroupedPlans(next);
+    setParsedPlan(mergeGroupsToUnified(next));
     persistPlan(next);
   };
 
@@ -955,14 +943,15 @@ export default function WeeklyPlannerPage() {
 
   useEffect(() => {
     if (!showClipboardReview || !groupedPlans) return;
-    const workouts = groupedPlans[`group${activeGroup}`].workouts;
-    const safeIndex = Math.min(clipboardWorkoutIndex, Math.max(0, workouts.length - 1));
+    const safeIndex = Math.min(clipboardWorkoutIndex, Math.max(0, groupedPlans.group1.workouts.length - 1));
     if (safeIndex !== clipboardWorkoutIndex) {
       setClipboardWorkoutIndex(safeIndex);
       return;
     }
-    const workout = workouts[safeIndex];
-    if (workout) void loadClipboardPreview(workout);
+    const workout = groupedPlans[`group${activeGroup}`].workouts[packSession(groupedPlans, activeGroup, safeIndex)];
+    if (workout) { void loadClipboardPreview(workout); return; }
+    setClipboardPreview(null); // this pack doesn't have the session: not another session's board
+    setClipboardText('');
   }, [
     activeGroup,
     clipboardWorkoutIndex,
@@ -980,10 +969,12 @@ export default function WeeklyPlannerPage() {
         ? ([1, 2, 3] as const)
         : ([activeGroup] as const);
       const next = structuredClone(groupedPlans);
+      const without: number[] = [];
       let activePreview: { previewDataUrl?: string; clipboardText?: string } | null = null;
       for (const group of groupsToRefine) {
-        const workout = next[`group${group}`].workouts[clipboardWorkoutIndex];
-        if (!workout) continue;
+        const at = packSession(groupedPlans, group, clipboardWorkoutIndex);
+        if (at < 0) { without.push(group); continue; } // left alone, and named to the coach
+        const workout = next[`group${group}`].workouts[at];
         const res = await fetch(`/api/plans/${savedPlanId}/clipboards`, {
           method: 'POST',
           headers: await bearerHeaders(),
@@ -996,12 +987,13 @@ export default function WeeklyPlannerPage() {
         });
         const body = await res.json();
         if (!res.ok) throw new Error(body.error || t('errors.couldNotRefineGroup', { group }));
-        next[`group${group}`].workouts[clipboardWorkoutIndex] = body.workout;
+        next[`group${group}`].workouts[at] = body.workout;
         if (group === activeGroup) activePreview = body;
       }
       setGroupedPlans(next);
-      setParsedPlan(next.group1);
-      setClipboardInstruction('');
+      setParsedPlan(mergeGroupsToUnified(next));
+      if (without.length < groupsToRefine.length) setClipboardInstruction('');
+      setRefineNote(without.length ? t('refineWithout', { packs: without.length > 1 ? 'both' : String(without[0]) }) : null);
       if (activePreview) {
         setClipboardPreview(activePreview.previewDataUrl || null);
         setClipboardText(activePreview.clipboardText || '');
@@ -1039,7 +1031,7 @@ export default function WeeklyPlannerPage() {
       if (!res.ok) throw new Error(body.error || t('errors.clipboardPublishingFailed'));
       const published = body.plan.parsed_workouts as GroupedWeeklyPlans;
       setGroupedPlans(published);
-      setParsedPlan(published.group1);
+      setParsedPlan(mergeGroupsToUnified(published));
       setWeekPlans((prev) =>
         prev.map((plan) =>
           plan.id === savedPlanId
@@ -1935,7 +1927,7 @@ export default function WeeklyPlannerPage() {
 
             <PlanVerifyCard week={weekStartDate} enabled={!!currentPlan} version={`${currentPlan?.id}:${lastSavedAt?.getTime()}`} />
 
-            {savedPlanId && <PlanNamesCard workouts={parsedPlan.workouts} weekStartDate={weekStartDate} onChange={handleWorkoutChange} onChangeAll={handleWorkoutsChange} />}
+            {savedPlanId && <PlanNamesCard workouts={parsedPlan.workouts} weekStartDate={weekStartDate} onChange={(i, w) => setError(handleWorkoutChange(i, w) ?? null)} onChangeAll={(ws) => setError(handleWorkoutsChange(ws) ?? null)} />}
 
             <WeekView
               workouts={parsedPlan.workouts}
@@ -2009,14 +2001,14 @@ export default function WeeklyPlannerPage() {
             grouped={groupedPlans}
             weekStartDate={weekStartDate}
             index={clipboardWorkoutIndex}
-            onIndex={setClipboardWorkoutIndex}
+            onIndex={(i) => { setClipboardWorkoutIndex(i); setRefineNote(null); }}
             group={activeGroup}
             onGroup={setActiveGroup}
             preview={clipboardPreview}
             previewText={clipboardText}
             loading={clipboardLoading}
             publishing={clipboardPublishing}
-            onEditSteps={() => setClipboardEditing(true)}
+            onEditSteps={() => { if (packSession(groupedPlans, activeGroup, clipboardWorkoutIndex) >= 0) setClipboardEditing(true); }}
             programPdfUrl={programPdfUrl}
             onOpenPdf={() => {
               setShowClipboardReview(false);
@@ -2027,6 +2019,7 @@ export default function WeeklyPlannerPage() {
             refineScope={clipboardRefineScope}
             onRefineScope={setClipboardRefineScope}
             onRefine={refineClipboard}
+            refineNote={refineNote}
             saving={saving}
             onSaveDraft={saveDraft}
             onPublish={publishClipboards}
@@ -2042,10 +2035,10 @@ export default function WeeklyPlannerPage() {
         )}
       </Sheet>
 
-      {clipboardEditing && groupedPlans && (
+      {clipboardEditing && groupedPlans && packSession(groupedPlans, activeGroup, clipboardWorkoutIndex) >= 0 && (
         <WorkoutEditorPanel
-          workout={groupedPlans[`group${activeGroup}`].workouts[clipboardWorkoutIndex]}
-          dayName={DAY_LABELS[groupedPlans[`group${activeGroup}`].workouts[clipboardWorkoutIndex]?.dayOfWeek]}
+          workout={groupedPlans[`group${activeGroup}`].workouts[packSession(groupedPlans, activeGroup, clipboardWorkoutIndex)]}
+          dayName={DAY_LABELS[groupedPlans.group1.workouts[clipboardWorkoutIndex]?.dayOfWeek]}
           onChange={(workout) => handleClipboardWorkoutChange(clipboardWorkoutIndex, workout)}
           onClose={() => setClipboardEditing(false)}
         />
@@ -2247,7 +2240,7 @@ export default function WeeklyPlannerPage() {
         <WorkoutEditorPanel
           workout={parsedPlan.workouts[previewEditIdx]}
           dayName={DAY_LABELS[parsedPlan.workouts[previewEditIdx].dayOfWeek]}
-          onChange={(w) => handleWorkoutChange(previewEditIdx, w)}
+          onChange={(w, origins) => handleWorkoutChange(previewEditIdx, w, origins)}
           onClose={() => setPreviewEditIdx(null)}
         />
       )}

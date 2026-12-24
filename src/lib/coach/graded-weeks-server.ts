@@ -24,6 +24,7 @@ import { withoutTwins } from '@/lib/academy/twins';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { inScope } from '@/lib/academy/staff-scope';
+import { coachWeeksFirst } from '@/lib/plans/scope-server';
 import { normalizeAvailability, type Availability } from './attention';
 import { isRosterMember, readAthletes, type AthleteRow } from './roster-server';
 
@@ -137,7 +138,8 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   ]);
 
   const indivByKey = new Map<string, PlanRow>();
-  for (const p of indivRows) {
+  // A trainee's race is a row beside the week their coach planned; for a club runner such a row is the week itself.
+  for (const p of coachWeeksFirst(indivRows)) {
     const key = `${p.athlete_id}|${p.week_start_date}`;
     if (!indivByKey.has(key)) indivByKey.set(key, p);
   }

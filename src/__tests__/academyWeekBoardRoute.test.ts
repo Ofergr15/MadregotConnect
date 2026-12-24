@@ -114,7 +114,7 @@ const SCHEMA: Record<string, string[]> = {
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
   athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'difficulty', 'pain', 'pain_detail'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
@@ -379,6 +379,17 @@ describe('the v2 week', () => {
     const body = await (await get()).json();
     expect(body.workouts).toEqual([]);
     expect(body.totals).toMatchObject({ plannedCount: 0, plannedKm: 0 });
+  });
+
+  it('a race that staff wrote is not a week their coach planned, and its delivery is not the shown workout\'s', async () => {
+    const RACE = uid();
+    db.tables.weekly_plans.push({ id: RACE, coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: SUN, status: 'draft', parsed_workouts: { manual: true, workouts: [] } });
+    db.tables.workout_deliveries.push({ athlete_id: TRAINEE, workout_date: SUN, status: 'success', plan_id: RACE, workout_key: null });
+    expect((await (await get()).json()).workouts[0].onWatch).toBe(false);
+    db.tables.athletes.find(a => a.id === TRAINEE)!.group_id = null;
+    expect((await (await get()).json()).workouts).toEqual([]);
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: SUN, status: 'partial', parsed_workouts: { workouts: [] } });
+    expect((await (await get()).json()).workouts).toHaveLength(4);
   });
 
   it('under view-as stores nothing', async () => {

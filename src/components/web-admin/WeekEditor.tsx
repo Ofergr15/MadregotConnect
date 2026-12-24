@@ -10,7 +10,7 @@ import { addDaysToDateStr, cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui';
 import { Button } from '@/components/ui/button';
 import {
-  DAY_HE, STEP_TYPES, emptyRow, parsePastedRows, rowProblems, rowsToWorkouts, workoutsToRows, type PlanRow, type StepType,
+  DAY_HE, STEP_TYPES, emptyRow, parsePastedRows, rowProblems, rowsToWorkouts, unreadCells, workoutsToRows, type PlanRow, type StepType,
 } from '@/lib/web-admin/plan-table';
 import { ADMIN_BASE } from './nav';
 
@@ -140,7 +140,15 @@ export function WeekEditor() {
     setMsg({ kind: skipped.length ? 'err' : 'ok', text: [t('pasted', { count: pasted.length }), skipped.length ? t('skipped', { lines: skipped.join(', ') }) : ''].filter(Boolean).join(' · ') });
   };
 
+  /** False = a cell was not read; the message names it. */
+  const allRead = (): boolean => {
+    const cells = unreadCells(rows).map((c) => `${[c.name, t(`cols.${c.field}`)].filter(Boolean).join(' · ')}: \u2068${c.text}\u2069`);
+    if (cells.length) setMsg({ kind: 'err', text: t('notSavedUnread', { cells: cells.join(', ') }) });
+    return !cells.length;
+  };
+
   const save = async (): Promise<boolean> => {
+    if (!allRead()) return false;
     setBusy('save');
     try {
       const workouts = rowsToWorkouts(rows, original);

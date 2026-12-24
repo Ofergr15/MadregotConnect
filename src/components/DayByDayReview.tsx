@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { GroupedWeeklyPlans, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { mergeGroupsToUnified } from '@/lib/ai/splitGroups';
+import { mergeGroupsToUnified, packSession } from '@/lib/ai/splitGroups';
 import { textDir } from '@/lib/bidi';
 import { cn } from '@/lib/utils';
 import {
@@ -70,7 +70,7 @@ export interface DayByDayReviewProps {
   grouped: GroupedWeeklyPlans;
   /** Sunday ISO of the week being published — the rail's dates. */
   weekStartDate: string;
-  /** Which session is open, as an index into a group's `workouts`. */
+  /** Which session is open, as an index into pack 1's `workouts`. */
   index: number;
   onIndex: (index: number) => void;
   /** Which group's rendered artifacts the board tabs show. */
@@ -90,6 +90,8 @@ export interface DayByDayReviewProps {
   refineScope: 'current' | 'all';
   onRefineScope: (scope: 'current' | 'all') => void;
   onRefine: () => void;
+  /** After a change for all packs: which of them don't have this session. */
+  refineNote?: string | null;
   onSaveDraft: () => void;
   onPublish: () => void;
   /**
@@ -670,8 +672,8 @@ function DayScreen(props: DayScreenProps) {
                   className="mt-3 max-h-[380px] overflow-auto whitespace-pre-wrap rounded-2xl bg-page/60 p-3 text-start font-mono text-2xs leading-[1.8] text-ink-500"
                 >
                   {props.previewText
-                    || grouped[`group${group}`].workouts[index]?.clipboardText
-                    || t('rendering')}
+                    || grouped[`group${group}`].workouts[packSession(grouped, group, index)]?.clipboardText
+                    || (packSession(grouped, group, index) < 0 ? t('previewUnavailable') : t('rendering'))}
                 </pre>
                 <p className="mt-2 text-2xs text-ink-400">{t('textNote')}</p>
               </>
@@ -711,6 +713,7 @@ function DayScreen(props: DayScreenProps) {
                 {t('refine')}
               </Button>
             </div>
+            {props.refineNote && <p role="status" className="mt-2 text-xs text-ink-700">{props.refineNote}</p>}
           </div>
         </aside>
       </div>
@@ -755,7 +758,8 @@ function GroupCells({ day, grouped }: { day: DayReview; grouped: GroupedWeeklyPl
   }
 
   const columns = GROUPS.map((g) => day.sessions
-    .map((s) => paceSpan(grouped[`group${g}`].workouts[s.index]))
+    .map((s) => grouped[`group${g}`].workouts[packSession(grouped, g, s.index)])
+    .map((w) => (w ? paceSpan(w) : ''))
     .filter(Boolean)
     .join(' · '));
 

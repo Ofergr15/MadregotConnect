@@ -7,6 +7,7 @@ import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { saveWeekPlanRow } from '@/lib/plans/save-week';
+import { isManualPlan } from '@/lib/plans/scope-server';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
@@ -183,6 +184,13 @@ export async function GET(req: NextRequest) {
         { error: 'Failed to fetch plans' },
         { status: 500 }
       );
+    }
+
+    // A trainee's rows, newest first in each week. Never a race that staff wrote: it holds the club's days, and the
+    // planner's save would put them over the week their coach wrote.
+    if (athlete_id) {
+      data = (data ?? []).filter((r) => !isManualPlan(r))
+        .sort((a, b) => String(b.week_start_date).localeCompare(String(a.week_start_date)) || String(b.created_at).localeCompare(String(a.created_at)));
     }
 
     return NextResponse.json({ plans: data });

@@ -11,6 +11,7 @@ import {
 } from '@/lib/academy/coach-tools-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
@@ -26,6 +27,9 @@ export const maxDuration = 120;
  *   planned  nothing changes — recorded, so the suggestion goes away
  *   repeat   next week = the missed week again, at the trainee's paces today
  *   talk     nothing changes; the client opens the thread
+ *
+ * Next week taken from the club's goes by the packs' marathon goals: packs that are not clear answer 400
+ * (pace-groups-unclear) before anything is written.
  *
  * Only days from today on are rewritten: a session already past is history. The rewritten
  * days go to the watch when the trainee has one. WHO: the manager or one of their coaches.
@@ -69,10 +73,14 @@ export async function POST(request: Request) {
     if (rewrites) {
       // No row of their own for that week: they follow the senior week, which is what the
       // untouched days keep (as day-plan seeds it, BL7) — not nothing.
+      const missedWorkouts = missed[athleteId]?.workouts ?? [];
+      // "repeat" builds on the missed week, and keeps next week's only on days already past: with none
+      // of those the club's week is not read, and its packs are not asked about.
+      const usesNext = option === 'light' || (missedWorkouts.length > 0 && open.size < 7);
       const targetWorkouts = target[athleteId]?.planId
         ? target[athleteId].workouts
-        : await loadSeniorSeed(supabase, athleteId, targetWeek, T, read);
-      const base = option === 'repeat' || !targetWorkouts.length ? (missed[athleteId]?.workouts ?? []) : targetWorkouts;
+        : usesNext ? await loadSeniorSeed(supabase, athleteId, targetWeek, T, { ...read, clearPacks: true }) : [];
+      const base = option === 'repeat' || !targetWorkouts.length ? missedWorkouts : targetWorkouts;
       if (!base.length) {
         return NextResponse.json({ error: 'nothing-to-build', detail: 'Neither week has workouts' }, { status: 409 });
       }
@@ -120,6 +128,8 @@ export async function POST(request: Request) {
       openThread: option === 'talk',
     });
   } catch (error) {
+    // Thrown while the club's week was read, before the first write.
+    if (error instanceof PaceGroupsUnclearError) return NextResponse.json(PACE_GROUPS_UNCLEAR_ANSWER, { status: 400 });
     console.error('missed-week error:', error);
     return NextResponse.json({ error: 'Failed to update the week' }, { status: 500 });
   }

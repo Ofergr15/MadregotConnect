@@ -1,6 +1,7 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { planWeekStartOf } from '@/lib/utils';
 import { pickPlan } from '@/lib/plans/scope';
+import { isManualPlan } from '@/lib/plans/scope-server';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
 import type { Lane } from './group-lane';
 import { plannedLoad, restateOptions, restateSteps, thresholdOn, type TestPoint } from './load';
@@ -15,7 +16,8 @@ import { mainWorkoutOf, todayCard, type TodayCard } from './trainee-today';
  *
  * WHOSE PLAN: per week the trainee's OWN weekly_plans row, else the club's group plan in
  * their group's variant, never another trainee's (`pickPlan`, lib/plans/scope.ts). `planRows`
- * are what `planRowsFilter(athleteId)` returned for the weeks involved.
+ * are what `planRowsFilter(athleteId)` returned for the weeks involved. A race that staff wrote is passed over: its row
+ * holds the club's days (R75-01, step 1; the race's own day is not drawn yet).
  */
 
 export { DISPLAY_REFERENCE };
@@ -44,7 +46,7 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
   const planWeeks: Record<string, boolean> = {};
   const byWeek = new Map<string, { workouts: ParsedWorkout[]; referenceSec: number; drawAtSec: number; scale: number }>();
   for (const weekStart of weekStarts) {
-    const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart), athleteId);
+    const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), athleteId);
     const workouts = plan ? extractWorkouts(plan.parsed_workouts as never, groupNumber) : [];
     planWeeks[weekStart] = workouts.length > 0;
     if (!plan) continue;
@@ -97,14 +99,14 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
 export function watchDates(input: {
   dates: string[];
   athleteId: string;
-  planRows: Array<{ id?: string | null; week_start_date: string; athlete_id?: string | null; status?: string | null }>;
+  planRows: Array<{ id?: string | null; week_start_date: string; athlete_id?: string | null; status?: string | null; parsed_workouts?: unknown }>;
   deliveries: Array<{ workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null }>;
   weekStartOf: (date: string) => string;
 }): Set<string> {
   const out = new Set<string>();
   for (const date of input.dates) {
     const weekStart = input.weekStartOf(date);
-    const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart), input.athleteId);
+    const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), input.athleteId);
     const personal = !!plan?.athlete_id;
     const hit = input.deliveries.some((d) => {
       if (d.status !== 'success' || String(d.workout_date).slice(0, 10) !== date) return false;

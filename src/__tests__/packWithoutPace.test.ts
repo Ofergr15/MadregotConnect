@@ -31,10 +31,10 @@ describe('web planner: open and save', () => {
     expect(c).toMatchObject({ ...P3, notes: '4:10-4:20' });
   });
 
-  it('a pack with only the slow end keeps it as its pace, in the note too', () => {
+  it('a pack with only the slow end keeps it, as it is stored', () => {
     const [, b] = saved(week({ ...P1, notes: '3:50-4:00' }, { targetPaceMaxPerKm: 275 }, { ...P3, notes: '4:10-4:20' }));
-    expect([b.targetPaceMinPerKm, b.targetPaceMaxPerKm]).toEqual([275, 275]);
-    expect(b.notes).toBe('4:35');
+    expect([b.targetPaceMinPerKm, b.targetPaceMaxPerKm]).toEqual([undefined, 275]);
+    expect(b.notes).toBeUndefined();
   });
 
   it('a pack keeps its pace when pack 1 has none', () => {
@@ -52,7 +52,7 @@ describe('web planner: open and save', () => {
     expect(a).toMatchObject({ targetHrMinPct: 88, targetHrMaxPct: 93 });
     expect(b.targetHrMinPct ?? null).toBeNull();
     expect(b.targetType).toBe('no_target');
-    expect([c.targetHrMinPct, c.targetHrMaxPct]).toEqual([80, 80]);
+    expect([c.targetHrMinPct, c.targetHrMaxPct]).toEqual([undefined, 80]);
   });
 
   it('inside a repeat, and saving twice changes nothing more', () => {

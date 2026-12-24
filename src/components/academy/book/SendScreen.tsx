@@ -106,7 +106,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
   const primaryLine = primary.status === 'sent'
     ? (pace ? t.rich(isReps ? 'onWatchOfReps' : 'onWatchOfRun', { ...RICH, name: first, pace: clockText(pace.sec) }) : t('onWatchOf', { name: first }))
     : primary.status === 'saved'
-      ? t('savedNoWatch', { name: first })
+      ? primary.detail || t('savedNoWatch', { name: first })
       : t('savedPushFailed', { name: first });
 
   return (

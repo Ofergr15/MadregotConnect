@@ -17,6 +17,8 @@
 
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { lanePaceFromNotes } from '@/lib/ai/splitGroups';
+import { carrySteps } from '@/lib/plans/carry-steps';
+import type { StepOrigin } from '@/lib/plans/step-tree';
 import { joinGroupPaces, stepPaceTokens } from '@/lib/garmin/pace';
 
 export type StepType = WorkoutStep['type'];
@@ -38,6 +40,8 @@ export interface PlanRow {
   notes: string;
   /** Index of the loaded session this row came from; null = typed or pasted here. */
   src: number | null;
+  /** Its step's place in that session; absent = added here. */
+  at?: number;
   /** The session's tree can't be shown as rows; read-only, kept as it was. */
   locked?: boolean;
 }
@@ -126,13 +130,16 @@ export type Duration = { durationType: 'distance' | 'time' | 'open'; durationVal
 /**
  * A duration cell. Distance: "400", "400m", "400 מ׳", "1.5 ק״מ", "1.5km", "5" (a bare number
  * under 100 is km, 100 and up is metres). Time: "10 דק׳", "10min", "10'", "90 שנ׳", "90s", "1:30".
- * Empty = open. Null = unreadable.
+ * "0:90" is ninety seconds; "1:75" is unreadable (it was read as 2:15). Empty = open. Null = unreadable.
  */
 export function parseDuration(cell: string): Duration | null {
   const s = clean(cell).toLowerCase().replace(/,/g, '.');
   if (!s) return { durationType: 'open' };
-  const mmss = s.match(/^(\d{1,2}):(\d{2})$/);
-  if (mmss) return { durationType: 'time', durationValue: Number(mmss[1]) * 60 + Number(mmss[2]) };
+  const mmss = s.match(/^(\d{1,3}):(\d{2})$/);
+  if (mmss) {
+    const [min, sec] = [Number(mmss[1]), Number(mmss[2])];
+    return min > 0 && sec > 59 ? null : { durationType: 'time', durationValue: min * 60 + sec };
+  }
   const m = s.match(/^(\d+(?:\.\d+)?)\s*(.*)$/);
   if (!m) return null;
   const n = Number(m[1]);
@@ -148,12 +155,14 @@ export function parseDuration(cell: string): Duration | null {
   return null;
 }
 
+/** What the table writes must read back the same: a bare number under 100 is km, so short metres carry the unit. */
 export function formatDuration(d: { durationType?: string; durationValue?: number }): string {
   if (!d.durationValue || d.durationType === 'open') return '';
   if (d.durationType === 'distance') {
     const m = d.durationValue;
+    if (m < 100) return `${m} מ׳`;
     if (m < 1000) return String(m);
-    return `${Number((m / 1000).toFixed(2))} ק״מ`;
+    return `${Number((m / 1000).toFixed(3))} ק״מ`;
   }
   const s = d.durationValue;
   if (s % 60 === 0) return `${s / 60} דק׳`;
@@ -228,7 +237,7 @@ export function workoutsToRows(workouts: ParsedWorkout[]): PlanRow[] {
         reps: s.repeatCount ?? null, duration: formatDuration(s), pace: plainStep(s) ? formatPaceCell(s) : '', notes: s.notes ?? '',
       })));
     } else {
-      rows.push(...(mine as PlanRow[]));
+      rows.push(...(mine as PlanRow[]).map((r, i) => ({ ...r, at: i })));
     }
   });
   return rows;
@@ -261,7 +270,18 @@ export function rowToStep(row: PlanRow, order: number): WorkoutStep {
   return { order, type: 'interval', durationType: 'open', targetType: 'no_target', repeatCount: row.reps, repeatSteps };
 }
 
-/** Comparable form of a row (src / locked aside). */
+/** Which stored steps this row's steps are. */
+function rowOrigin(row: PlanRow, stored: WorkoutStep[]): StepOrigin {
+  const s = row.at == null ? undefined : stored[row.at];
+  if (!s) return { from: null, ...(row.reps ? { inner: [{ from: null }, { from: null }] } : {}) };
+  const i = row.at!;
+  const block = !!s.repeatSteps?.length;
+  const work = block ? [i, 0] : [i];
+  if (!row.reps) return { from: work };
+  return { from: block ? [i] : null, inner: [{ from: work }, { from: block && s.repeatSteps![1] ? [i, 1] : null }] };
+}
+
+/** Comparable form of a row (src / at / locked aside). */
 const rowKey = (r: PlanRow) => JSON.stringify([r.day, r.name.trim(), r.type, r.reps ?? null, r.duration.trim(), r.pace.trim(), r.rest.trim(), r.notes.trim()]);
 
 /** Derived fields the server recomputes (normalizeParsedWorkouts on publish) — dropped from an edited session. */
@@ -270,7 +290,7 @@ const DERIVED: (keyof ParsedWorkout)[] = ['expectedDistanceM', 'expectedDuration
 /**
  * Rows back into the week body. Consecutive rows with the same source, day and name are one
  * session. A session whose rows equal the rows it was loaded as is the ORIGINAL object (rule 1);
- * a locked session is always the original (rule 2); anything else is rebuilt from its rows,
+ * a locked session is always the original (rule 2); in anything else what was changed is written on it,
  * keeping the original's own fields (workoutName, description, partKind, optional…) but not the
  * derived matcher hints, and not its key when it moved to another day.
  */
@@ -288,8 +308,8 @@ export function rowsToWorkouts(rows: PlanRow[], original: ParsedWorkout[]): Pars
   for (const g of groups) {
     const src = g[0].src;
     const orig = src != null && !used.has(src) ? original[src] : undefined;
+    const was = orig ? loaded.filter((r) => r.src === src) : [];
     if (orig && src != null) {
-      const was = loaded.filter((r) => r.src === src);
       const locked = was.some((r) => r.locked);
       if (locked || (was.length === g.length && was.every((r, i) => rowKey(r) === rowKey(g[i])))) {
         used.add(src);
@@ -297,15 +317,24 @@ export function rowsToWorkouts(rows: PlanRow[], original: ParsedWorkout[]): Pars
         continue;
       }
     }
-    const real = g.filter((r) => r.duration.trim() || r.pace.trim() || r.notes.trim() || r.reps);
+    const kept = new Set(orig?.steps?.length ? was.map(rowKey) : []); // an open step with no words is a row too
+    // A rest day is one row whose note is the day's own text: without a length it is still a rest day.
+    const restDay = !!orig && !orig.steps?.length && !g[0].duration.trim() && !g[0].pace.trim() && !g[0].reps;
+    const real = (restDay ? g.slice(1) : g).filter((r) => r.duration.trim() || r.pace.trim() || r.notes.trim() || r.reps || kept.has(rowKey(r)));
     if (!real.length && !orig) continue; // an empty typed row is not a session
     const w: ParsedWorkout = { ...(orig ?? {}), dayOfWeek: g[0].day, name: g[0].name.trim() || `אימון יום ${DAY_HE[g[0].day]}`, steps: real.map((r, i) => rowToStep(r, i + 1)) } as ParsedWorkout;
+    // A row shows less than its step holds: only what was changed in it is written on the stored step.
+    const stored = src != null ? original[src]?.steps : undefined;
+    if (stored?.length) w.steps = carrySteps(stored, loaded.filter((r) => r.src === src).map((r, i) => rowToStep(r, i + 1)), w.steps, real.map((r) => rowOrigin(r, stored)));
+    if (restDay) { if (g[0].notes.trim()) w.description = g[0].notes.trim(); else delete w.description; }
     for (const k of DERIVED) delete (w as unknown as Record<string, unknown>)[k];
     if (orig && orig.dayOfWeek !== w.dayOfWeek) { delete w.workoutKey; delete w.partIndex; delete w.partCount; }
     if (orig && orig.name !== w.name) delete w.workoutName;
     if (src != null) used.add(src);
     out.push(w);
   }
+  // Nothing was changed: the week keeps the order it is stored in.
+  if (out.length === original.length && out.every((w, i) => w === original[i])) return out;
   return out.sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 }
 
@@ -396,11 +425,22 @@ export function parsePastedRows(text: string, weekStart?: string, startDay = 0):
   return { rows, skipped };
 }
 
-/** A cell the table should flag (red border) — the save still goes through. */
+/** A cell the table should flag (red border). unreadCells says which of them stop a save. */
 export function rowProblems(r: PlanRow): ('duration' | 'pace' | 'rest')[] {
   const bad: ('duration' | 'pace' | 'rest')[] = [];
   if (parseDuration(r.duration) === null) bad.push('duration');
   if (r.pace.trim() && /\d:\d{2}/.test(r.pace) && !parsePaceCell(r.pace).g1) bad.push('pace');
   if (r.rest.trim() && r.rest.trim() !== 'פתוח' && parseDuration(r.rest) === null) bad.push('rest');
   return bad;
+}
+
+/**
+ * The cells that stop a save, for its message. Saved, an unreadable duration would be a step with no length, and
+ * the typed "1:75" can't go to the note: readers of notes take m:ss there as a pace. A pace stops it only for
+ * impossible seconds; any other flagged pace ("(3:40)", no pack ❶) can come from a loaded week and still saves.
+ */
+export function unreadCells(rows: PlanRow[]): { name: string; field: 'duration' | 'pace' | 'rest'; text: string }[] {
+  return rows.filter((r) => !r.locked).flatMap((r) => rowProblems(r)
+    .filter((field) => field !== 'pace' || /\d:[6-9]\d/.test(r.pace))
+    .map((field) => ({ name: r.name.trim(), field, text: r[field].trim() })));
 }

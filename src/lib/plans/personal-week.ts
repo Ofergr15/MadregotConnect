@@ -2,6 +2,7 @@ import { COACH_ID } from '@/lib/constants';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { createServerClient } from '@/lib/supabase/server';
+import { planDayKey } from '@/lib/plans/workout-parsing';
 
 // A race (or any one-off) workout written for ONE runner: the TypeScript twin of the SQL
 // function add_personal_workout (migration 176), so staff can do from a screen what was
@@ -37,6 +38,15 @@ export function mergePersonalDays(club: unknown, workouts: ParsedWorkout[]): Blo
   return { ...base, manual: true };
 }
 
+/**
+ * The dates written for this runner in a week made by hand; the other days are the club's. A week
+ * written before 2026-12-24, or by the SQL function, does not say which: none.
+ */
+export function personalDates(plan: { parsed_workouts?: unknown }, weekStart: string): string[] {
+  const days = isManualPlan(plan) ? (plan.parsed_workouts as { personalDays?: unknown }).personalDays : null;
+  return Array.isArray(days) ? days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6).map((d) => planDayKey(weekStart, d)) : [];
+}
+
 type Db = ReturnType<typeof createServerClient>;
 
 /** Writes the runner's manual week. Returns the new plan id and the week it belongs to. */
@@ -58,6 +68,7 @@ export async function savePersonalWorkout(db: Db, athleteId: string, date: strin
   if (clubErr) throw new Error(`club week: ${clubErr.message}`);
 
   const blob = mergePersonalDays((club as { parsed_workouts?: unknown } | null)?.parsed_workouts, [one]);
+  blob.personalDays = [dayOfWeek];
 
   // Only this runner's MANUAL rows for this week: an academy week of theirs is left alone.
   const { data: mine, error: mineErr } = await db

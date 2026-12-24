@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import {
-  parseDay, parseDuration, parsePaceCell, parsePastedRows, rowProblems, rowsToWorkouts, splitTsv, workoutsToRows, formatDuration, emptyRow,
+  parseDay, parseDuration, parsePaceCell, parsePastedRows, rowProblems, rowsToWorkouts, splitTsv, unreadCells, workoutsToRows, formatDuration, emptyRow,
 } from '@/lib/web-admin/plan-table';
 
 const WEEK = '2026-12-27'; // a Sunday
@@ -83,6 +83,50 @@ describe('paste from Sheets', () => {
     expect(rows[0]).toMatchObject({ reps: 10, duration: '400', type: 'interval', rest: '90 שנ׳' });
   });
 
+  it('1:75 is flagged, stops the save, and is no pace in the note; 0:90 is ninety seconds', () => {
+    for (const t of ['1:75', '4:60']) expect(parseDuration(t), t).toBeNull();
+    expect(parseDuration('0:90')).toEqual({ durationType: 'time', durationValue: 90 });
+    const row = { ...emptyRow(2, 'x'), reps: 5, duration: '1:75', rest: '2:80', notes: 'במסלול' };
+    expect(rowProblems(row)).toEqual(['duration', 'rest']);
+    expect(unreadCells([row])).toEqual([{ name: 'x', field: 'duration', text: '1:75' }, { name: 'x', field: 'rest', text: '2:80' }]);
+    expect(unreadCells([{ ...row, locked: true }, { ...row, duration: '400', rest: 'פתוח' }, emptyRow(3)])).toEqual([]);
+    const paces = ['4:75', '(3:40)', 'קל', '4:40-5:15'].map((pace) => ({ ...row, duration: '400', rest: '', pace }));
+    expect(unreadCells(paces)).toEqual([{ name: 'x', field: 'pace', text: '4:75' }]);
+    expect(rowsToWorkouts([row], [])[0].steps[0].repeatSteps![0].notes).toBe('במסלול');
+    const good = rowsToWorkouts([{ ...row, duration: '400', rest: '0:90', notes: '' }], [])[0].steps[0].repeatSteps!;
+    expect(good[1]).toMatchObject({ durationType: 'time', durationValue: 90 });
+    expect(good[0].notes).toBeUndefined();
+  });
+
+  it('a short distance stays metres when the session is edited: 80 m never becomes 80 km', () => {
+    for (const cell of ['80 מ׳', '80מ׳', '80 מ', '80m', '80 m']) expect(parseDuration(cell)).toEqual({ durationType: 'distance', durationValue: 80 });
+    // A typed bare number is read as before: under 100 is km.
+    expect(parseDuration('80')).toEqual({ durationType: 'distance', durationValue: 80000 });
+    for (const m of [50, 80, 99, 100, 150, 1000]) {
+      const step = { order: 1, type: 'active', durationType: 'distance', durationValue: m, targetType: 'no_target' } as const;
+      const reps = { order: 2, type: 'interval', durationType: 'open', targetType: 'no_target', repeatCount: 6, repeatSteps: [
+        { ...step, type: 'interval' }, { ...step, order: 2, type: 'recovery' },
+      ] };
+      const week = [{ dayOfWeek: 1, name: 'x', steps: [step, reps] }] as unknown as Parameters<typeof workoutsToRows>[0];
+      const rows = workoutsToRows(week);
+      expect(unreadCells(rows)).toEqual([]);
+      expect(rowsToWorkouts(rows, week)[0]).toBe(week[0]); // untouched: the same session
+      const edited = rowsToWorkouts(rows.map((r) => ({ ...r, name: 'y' })), week)[0]; // rebuilt from its cells
+      expect(edited.name).toBe('y');
+      expect(edited.steps).toEqual(week[0].steps);
+    }
+    for (let m = 1; m <= 45000; m += 1) {
+      const text = formatDuration({ durationType: 'distance', durationValue: m });
+      if (parseDuration(text)?.durationValue !== m) throw new Error(`${m}: ${text}`);
+    }
+  });
+
+  it('every time the table writes, it can read: a loaded week never blocks its own save', () => {
+    for (let s = 1; s <= 24000; s += 1) {
+      const text = formatDuration({ durationType: 'time', durationValue: s });
+      if (parseDuration(text)?.durationValue !== s) throw new Error(`${s}: ${text}`);
+    }
+  });
   it('flags an unreadable cell without dropping the row', () => {
     expect(rowProblems({ ...emptyRow(), duration: 'הרבה', pace: '3:3' })).toEqual(['duration']);
     expect(rowProblems({ ...emptyRow(), duration: '400', pace: '3:30 (3:40) ((3:50))' })).toEqual([]);

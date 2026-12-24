@@ -7,7 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { requireTraineeAccess, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { PACE_GROUPS_UNCLEAR, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
+import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import { laneForBand, lanesDiffer, type Lane } from '@/lib/academy/group-lane';
 import { fromClubPaces, pickSeniorDay, seniorFromWorkout } from '@/lib/academy/senior-pick';
 import {
@@ -25,6 +25,7 @@ import { applyPaceAdjust } from '@/lib/academy/coach-tools';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
+import { KEPT_BY_RACE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
 import { notifyPlanSaved } from '@/lib/academy/loop-notify';
@@ -83,7 +84,7 @@ const sameNames = (a: string[], b: string[]) => JSON.stringify([...a].sort()) ==
 
 const DAY_WORD = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
 
-const packsUnclear = () => NextResponse.json({ error: PACE_GROUPS_UNCLEAR, reason: 'pace-groups-unclear', code: 'pace-groups-unclear' }, { status: 400 });
+const packsUnclear = () => NextResponse.json(PACE_GROUPS_UNCLEAR_ANSWER, { status: 400 });
 
 export async function GET(request: Request) {
   try {
@@ -189,8 +190,11 @@ interface SendResult {
   athleteId: string;
   name: string;
   status: 'sent' | 'saved' | 'skipped' | 'failed';
-  reason?: SkipReason | 'push-failed' | 'save-failed' | 'not-yours';
+  /** RACE_KEEPS_DAY, on a saved day: the watch was left alone. `detail` says why. */
+  reason?: SkipReason | typeof RACE_KEEPS_DAY | 'push-failed' | 'save-failed' | 'not-yours';
   detail?: string | null;
+  /** With RACE_KEEPS_DAY: what keeps the day. */
+  kept?: typeof KEPT_BY_RACE;
   /** 'band' when this trainee has no test yet and was priced from their band. */
   paceBasis?: PaceBasis;
 }
@@ -360,7 +364,11 @@ export async function POST(request: Request) {
         paceTarget: !!athlete.is_academy && settings.paceAlerts,
         cleanDayOnce: true,
       });
-      if (push.status === 'success') {
+      if (push.nothingSent) {
+        results.push({ athleteId: decision.id, name: label, status: 'saved', reason: RACE_KEEPS_DAY, kept: KEPT_BY_RACE, detail: RACE_KEEPS_DAY_MESSAGE, ...(decision.basis === 'band' || decision.basis === 'coach' ? { paceBasis: decision.basis } : {}) });
+        told.push({ athleteId: decision.id, onWatch: false });
+        await notifyPlanSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: false });
+      } else if (push.status === 'success') {
         await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');
         results.push({ athleteId: decision.id, name: label, status: 'sent', ...(decision.basis === 'band' || decision.basis === 'coach' ? { paceBasis: decision.basis } : {}) });
         told.push({ athleteId: decision.id, onWatch: true });

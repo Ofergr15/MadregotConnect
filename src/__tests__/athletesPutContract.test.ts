@@ -183,6 +183,43 @@ describe('PUT /api/athletes contract', () => {
     session = as('me', false);
     expect((await put({ id: 'other', pendingGroupId: 'g3' })).status).toBe(403);
   });
+  describe('the same move from Saturday, asked for again', () => {
+    const move = (groupId = 'g1') => put({ id: 'other', pendingGroupId: groupId });
+    beforeEach(() => { session = as('coach', true); });
+
+    it('a retry: 200, says it already waits, and the member is told once', async () => {
+      const first = await move();
+      expect(first.body).not.toHaveProperty('alreadyWaiting');
+      expect(await move()).toEqual({ status: 200, body: { pendingGroup: first.body.pendingGroup, alreadyWaiting: true } });
+      expect(effects.notifyPackScheduled).toBe(1);
+    });
+    it('two at once: both 200 with the same answer, one of them already waiting, and one message', async () => {
+      const both = await Promise.all([move(), move()]);
+      expect(both.map((r) => r.status)).toEqual([200, 200]);
+      expect(both[0].body.pendingGroup).toEqual(both[1].body.pendingGroup);
+      expect(both.filter((r) => r.body.alreadyWaiting)).toHaveLength(1);
+      expect(effects.notifyPackScheduled).toBe(1);
+    });
+    it('asked again after its Saturday began, before it was applied: the first day stands', async () => {
+      Object.assign(row('other'), { pending_group_id: 'g1', pending_group_from: '2026-11-21' });
+      expect((await move()).body).toEqual({ pendingGroup: { groupId: 'g1', from: '2026-11-21' }, alreadyWaiting: true });
+      expect(row('other').pending_group_from).toBe('2026-11-21');
+      expect(effects.notifyPackScheduled).toBe(0);
+    });
+    it('another pack, or the same one after a cancel, is a new move and is told', async () => {
+      await move();
+      expect((await move('g3')).body.pendingGroup.groupId).toBe('g3');
+      await put({ id: 'other', pendingGroupId: null });
+      expect((await move('g3')).body).not.toHaveProperty('alreadyWaiting');
+      expect(effects.notifyPackScheduled).toBe(3);
+    });
+    it('an athlete of another coach is 403 and a pack id that is not one is 400: nothing written, nobody told', async () => {
+      expect((await put({ id: 'foreign', pendingGroupId: 'g2' })).status).toBe(403);
+      expect((await move('g1,id.not.is.null')).status).toBe(400);
+      expect([row('foreign').pending_group_id, row('other').pending_group_id]).toEqual([null, null]);
+      expect(effects.notifyPackScheduled).toBe(0);
+    });
+  });
   it('FIXED (B27): an athlete of another coach is 403 "Athlete not in this club", not 500', async () => {
     session = as('coach', true);
     const r = await put({ id: 'foreign', groupId: 'g2' });

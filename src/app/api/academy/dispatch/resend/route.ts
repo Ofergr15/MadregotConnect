@@ -6,11 +6,13 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
+import { KEPT_BY_RACE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { classifyDeliveryFailure, shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { notifyAthlete } from '@/lib/push';
 import { watchDisconnectedCopy } from '@/lib/notifications/copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { isManualPlan } from '@/lib/plans/scope-server';
 
 export const dynamic = 'force-dynamic';
 // One athlete's week: two serial Garmin calls per workout plus a read-back.
@@ -63,15 +65,15 @@ export async function POST(request: Request) {
     }
 
     // Their own plan for the week, newest first — a rebuilt week inserts a new row.
-    const { data: plan, error: planError } = await supabase
+    // Not a race written for them: that row holds the club's other days, and its own day is kept by the sender.
+    const { data: rows, error: planError } = await supabase
       .from('weekly_plans')
       .select('id, parsed_workouts, created_at')
       .eq('coach_id', COACH_ID)
       .eq('athlete_id', athleteId)
       .eq('week_start_date', weekStart)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .order('created_at', { ascending: false });
+    const plan = rows?.find((r) => !isManualPlan(r));
     if (planError) return NextResponse.json({ error: 'Failed to read the plan' }, { status: 500 });
     const saved = (plan?.parsed_workouts as { workouts?: ParsedWorkout[] } | null)?.workouts;
     if (!plan || !Array.isArray(saved) || saved.length === 0) {
@@ -95,6 +97,7 @@ export async function POST(request: Request) {
 
     // Another send for one of these days is still running (lib/watch/send-lock.ts): nothing was written, try again.
     if (result.busy) return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 409 });
+    if (result.nothingSent) return NextResponse.json({ error: RACE_KEEPS_DAY, kept: KEPT_BY_RACE, message: RACE_KEEPS_DAY_MESSAGE }, { status: 409 });
     if (result.status === 'failed') {
       // The same rule as push-workouts: tell the athlete only when it is theirs to fix,
       // under the same per-week tag, so a coach pressing this four times sends it once.

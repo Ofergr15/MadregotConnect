@@ -1,20 +1,22 @@
+import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { isAcademyOnly } from '@/lib/plans/scope';
-import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
+import { youthPlanReader } from '@/lib/plans/scope-server';
+import { personalDates } from '@/lib/plans/personal-week';
 import { planDayKey } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
-import { paceGroupKeyFor } from '@/lib/plans/pace-group';
+import { packKeyReader } from '@/lib/plans/pack-key';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { chooseOwnPlan } from '@/lib/watch/own-plan';
+import { academyAlarms } from '@/lib/watch/own-week';
 import { SEND_RUNNING } from '@/lib/watch/send-lock';
 import { planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
 // "שלח שוב לשעון": ONE day of the caller's own plan back onto their own Garmin watch.
-// Same plan resolution as lib/watch/own-week.ts (club week, or a week written for this
-// runner), plus the trainee's individual academy week, which wins over the club's —
-// and which alone carries pace-zone alarms (paceTarget per is_academy, exactly the
+// Same plan resolution as lib/watch/own-week.ts (lib/watch/own-plan.ts). The trainee's
+// individual academy week alone carries pace-zone alarms (paceTarget per is_academy, exactly the
 // rule in POST /api/garmin/push-workouts: never on the club's week).
 //
 // ⚠️ No authorization here: the caller passes an athlete id taken from the session.
@@ -29,7 +31,7 @@ export type ResendDayResult =
 
 export async function resendOwnDay(athleteId: string, date: string, supabase: Db = createServerClient()): Promise<ResendDayResult> {
   const weekStartDate = planWeekStartOf(date);
-  const [{ data: athlete }, { data: clubRow }, { data: ownRows }, youth] = await Promise.all([
+  const [{ data: athlete, error: athleteError }, { data: clubRow, error: clubError }, { data: ownRows, error: ownError }, youth] = await Promise.all([
     supabase.from('athletes')
       .select('id, name, garmin_auth, is_academy, group_id, groups!group_id(pace_profile)')
       .eq('id', athleteId).maybeSingle(),
@@ -42,37 +44,35 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
     // A youth's day is only from a week written for them (Y2, scope-server.ts).
     youthPlanReader(athleteId),
   ]);
+  if (athleteError) return { status: 'failed', error: 'plan-not-read' };
   if (!athlete?.garmin_auth) return { status: 'garmin-not-connected' };
 
-  // Only rows that really are this athlete's (defence in depth against a loose filter).
-  const own = ((ownRows || []) as PlanRow[]).filter((p) => p.athlete_id === athleteId);
-  const manual = own.find(isManualPlan);
-  const individual = own.find((p) => !isManualPlan(p)) || null;
-  const club = youth || isAcademyOnly(athlete as { is_academy?: boolean | null; group_id?: string | null }) ? null : (clubRow as PlanRow | null);
-  // Trainee's individual academy week > a hand-written week > the club's.
-  const plan = ((athlete.is_academy || youth) && individual) || manual || club;
+  // Only a plan given to them goes to their watch: a draft is not one (lib/plans/given-plan.ts).
+  const split = await splitGivenPlans(supabase, [...((ownRows || []) as PlanRow[]), ...(clubRow ? [clubRow as PlanRow] : [])]);
+  // Trainee's individual academy week > a hand-written week > the club's (lib/watch/own-plan.ts).
+  const own = chooseOwnPlan({ ...(athlete as { is_academy?: boolean | null; group_id?: string | null }), id: athleteId }, youth, split, { own: !!ownError, club: !!clubError });
+  // Their own week, or the club's when it is the one they would get, could not be read: nothing else goes in its place.
+  if (own.notRead) return { status: 'failed', error: 'plan-not-read' };
+  // The day of a race written for them is the race's, also inside an academy week.
+  const race = own.kind === 'academy' ? split.given.find((p) => p.athlete_id === athleteId && personalDates(p, weekStartDate).includes(date)) : null;
+  const { plan, kind } = race ? { plan: race, kind: 'manual' as const } : own;
   if (!plan?.parsed_workouts) return { status: 'no-workout' };
 
-  const { data: groups } = await supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID);
-  const groupKey = paceGroupKeyFor(
-    ((groups || []) as Array<{ id: string; pace_profile: { marathonGoal?: number | null } | null }>).map((g) => ({
-      id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
-    })),
-    (athlete as { group_id?: string | null }).group_id,
-  );
   // The club's week: this runner's pack's copy, from either stored shape (lib/plans/pack-copies).
   // A week written for them (academy, by hand) goes as written.
   const written = plan.parsed_workouts as { workouts?: ParsedWorkout[] };
-  const copies = plan !== club && Array.isArray(written.workouts) ? null : packCopies(plan.parsed_workouts);
-  const week = copies ? packWeekForWatch(copies, groupKey) : normalizeWorkoutParts({ workouts: written.workouts ?? [] }).workouts;
+  const copies = kind !== 'club' && Array.isArray(written.workouts) ? null : packCopies(plan.parsed_workouts);
+  // Which of the plan's three copies is this runner's (lib/plans/pack-key). Not read = nothing goes: another pack's paces otherwise.
+  const packKey = copies ? await packKeyReader(supabase).catch(() => null) : null;
+  if (copies && !packKey) return { status: 'failed', error: 'plan-not-read' };
+  const week = copies && packKey ? packWeekForWatch(copies, packKey((athlete as { group_id?: string | null }).group_id)) : normalizeWorkoutParts({ workouts: written.workouts ?? [] }).workouts;
   // A plan day is a dayOfWeek: turn it into a date and compare dates (CLAUDE.md, week anchors).
   const day = week.filter((w) => typeof w.dayOfWeek === 'number' && planDayKey(weekStartDate, w.dayOfWeek) === date);
   if (!day.length) return { status: 'no-workout' };
 
-  const individualWeek = plan === individual;
   const result = await pushWeekToAthlete({
     supabase, athlete: athlete as never, plannedWorkouts: day, weekStartDate, planId: plan.id,
-    paceTarget: individualWeek && !!athlete.is_academy,
+    paceTarget: kind === 'academy' && await academyAlarms(athleteId),
     notify: false, // they are holding the phone that just did it
     cleanDayOnce: true,
   });

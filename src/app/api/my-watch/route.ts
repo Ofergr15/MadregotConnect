@@ -1,4 +1,6 @@
 import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
+import { refusedWords } from '@/lib/watch/refused-words';
+import { PlanNotRead } from '@/lib/plans/given-plan';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
@@ -134,20 +136,23 @@ export async function GET(request: Request) {
     // The deliveries need only who and which week, so they are read alongside the
     // row and the plan; the provider needs the row, so it comes after.
     const weekStartDate = getDisplayWeekStart(new Date());
-    const [{ supabase, athlete, plan, ownOnly }, deliveries] = await Promise.all([
+    const [{ supabase, athlete, plan, ownOnly, notRead }, deliveries] = await Promise.all([
       loadOwnWeek(auth.user.athleteId, weekStartDate),
       readDeliveries(createServerClient(), auth.user.athleteId, weekStartDate),
     ]);
-    // What the club sent them this week that is not on the watch (lib/watch/missing.ts) —
+    // "Could not be read" is not "no plan" (lib/plans/given-plan.ts).
+    if (notRead) throw new PlanNotRead();
+    // What was sent to them this week that is not on the watch (lib/watch/missing.ts) —
     // the feed's "השבוע בשעון" card. Apple has its own queue, so only Garmin is judged.
     // Read alongside the provider rather than after it (on every feed open): an Apple
     // answer just drops it.
     const [provider, missingAll] = await Promise.all([
       providerFor(supabase, athlete),
-      // An academy-only trainee (or a youth) was sent no club week, so there is nothing "missing" from it.
-      athlete && !ownOnly ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase) : Promise.resolve(null),
+      athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase) : Promise.resolve(null),
     ]);
-    const missing = athlete && provider !== 'apple' ? missingAll?.get(athlete.id) ?? null : null;
+    const found = athlete && provider !== 'apple' ? missingAll?.get(athlete.id) : undefined;
+    // An academy-only trainee (or a youth) has no club week: with no week of their own, nothing is "missing".
+    const missing = found && (!ownOnly || found.expected.length) ? { expected: found.expected, missing: found.missing, reason: found.reason, fixable: found.fixable } : null;
 
     return NextResponse.json({
       ...watchState(
@@ -175,10 +180,12 @@ export async function POST(request: Request) {
 
     // The push itself is lib/watch/own-week.ts — a reconnect calls the same function.
     const result = await pushOwnWeek(auth.user.athleteId);
-    if (result.status === 'failed') return NextResponse.json({ error: result.error }, { status: 502 });
+    // 502 with a sentence: the app shows it. The reason itself is only the code.
+    if (result.status === 'failed') return NextResponse.json({ error: refusedWords(result.error), code: result.error }, { status: 502 });
     if (result.status === SEND_RUNNING) return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 409 });
     if (result.status !== 'ok') return NextResponse.json({ error: result.status }, { status: 409 });
     const { supabase, weekStartDate, athlete } = await loadOwnWeek(auth.user.athleteId, result.weekStartDate);
+    if (!athlete) throw new PlanNotRead(); // it went out: "not known", never "Garmin is not connected"
     const provider = result.provider;
 
     // The fresh truth, read back rather than assumed, so the card redraws from

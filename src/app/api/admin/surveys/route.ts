@@ -113,7 +113,7 @@ export async function POST(request: Request) {
     // One push a day: a club poll published shortly before "מגיעים מחר?" rides inside it.
     const joinAt = push && audienceType === 'all' ? await dayBeforePushSoon(createServerClient()).catch(() => null) : null;
 
-    const { survey, sent } = await createAndSendSurvey({
+    const { survey, sent, notReached } = await createAndSendSurvey({
       questionHe: question_he,
       questionEn: question_en,
       optionsHe: cleanOptionsHe,
@@ -149,6 +149,8 @@ export async function POST(request: Request) {
     // In the week's log — a Saturday's poll is for the coming week (lib/week-setup, 10-24).
     await logWeek(createServerClient(), weekOfAction(israelToday()), { athleteId: g.user.athleteId ?? null, name: g.user.name ?? '' }, 'polls', 'poll_created', String(question_he || '').slice(0, 60));
     return NextResponse.json({ survey, sent, feedItemId, reminders, joinedAt: joinAt,
+      // People the push did not reach (a number, no names). Absent: no push went out now, or it is not known.
+      ...(notReached === undefined ? {} : { notReached }),
       // The survey's card on the feed is the whole club's, also for one pack or the academy: said, not assumed.
       ...(feedItemId ? reachAnswer(audienceType, false) : { visibleTo: 'none' }) });
   } catch (err: unknown) {

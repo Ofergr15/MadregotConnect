@@ -25,11 +25,13 @@ interface Act { id: string; garmin_activity_id: number; distance: number; activi
  * The planned distance/type for one specific date, or null (rest day / no plan
  * loaded). With an athlete, their own academy week wins over the club plan
  * (lib/plans/scope.ts); without one, only the club plan is read.
+ * A failed plan read is null too (the feedback push must still go out), unless
+ * `throwOnError`: then it throws, for a caller that shows "no plan" to a person.
  */
-export async function planTargetForDate(dateStr: string, athleteId?: string | null): Promise<{ min: number; max: number; type: string; written?: true } | null> {
+export async function planTargetForDate(dateStr: string, athleteId?: string | null, opts: { throwOnError?: boolean } = {}): Promise<{ min: number; max: number; type: string; written?: true } | null> {
   const supabase = createServerClient();
   const weekStart = getPlanWeekStart(new Date(`${dateStr}T12:00:00`));
-  const [{ data: rowsRaw }, ownCounts] = await Promise.all([
+  const [{ data: rowsRaw, error }, ownCounts] = await Promise.all([
     supabase
       .from('weekly_plans')
       .select('parsed_workouts, status, athlete_id')
@@ -39,6 +41,7 @@ export async function planTargetForDate(dateStr: string, athleteId?: string | nu
       .order('created_at', { ascending: true }),
     ownPlanRowsCount(athleteId),
   ]);
+  if (error && opts.throwOnError) throw error;
   const rows = withoutOwnRows(rowsRaw, ownCounts);
   const plan = pickPlan(rows, athleteId);
   if (!plan?.parsed_workouts) return null;

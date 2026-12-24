@@ -10,6 +10,9 @@ vi.mock('@/lib/plans/scope-server', async (orig) => ({
   youthPlanReader: youth,
 }));
 
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+vi.mock('@/lib/academy/pairing-server', () => ({ loadPair: async () => ({ ok: true, pair: { isAcademy: true, academyBandId: 'band', academyPaceOffsetSec: null } }) }));
+
 import { resendOwnDay } from '../resend-day';
 
 // 2026-12-13 is a Sunday: the plan week's anchor. dayOfWeek 2 → Tuesday 2026-12-15.
@@ -26,12 +29,13 @@ interface World {
   groups?: Array<Record<string, unknown>>;
 }
 
-/** A thenable query that resolves to a fixed result whatever the filters. */
+/** A thenable query that resolves to a fixed result whatever the filters: a list, or one row for maybeSingle. */
 function q(result: unknown) {
+  const list = Array.isArray(result) ? result : result == null ? [] : [result];
   const chain: Record<string, unknown> = {};
   for (const m of ['select', 'eq', 'is', 'order', 'limit']) chain[m] = () => chain;
-  chain.maybeSingle = async () => ({ data: result });
-  chain.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: result }).then(res);
+  chain.maybeSingle = async () => ({ data: list[0] ?? null });
+  chain.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: list }).then(res);
   return chain;
 }
 
@@ -69,7 +73,7 @@ describe('resendOwnDay', () => {
   });
 
   it('sends only the requested day of the club week', async () => {
-    const club = { id: 'p-club', status: 'published', parsed_workouts: { workouts: [wo(2, 'Tue'), wo(4, 'Thu')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Tue'), wo(4, 'Thu')] } };
     const r = await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club }));
     expect(r).toEqual({ status: 'ok', sent: 1 });
     const arg = push.mock.calls[0][0];
@@ -81,14 +85,14 @@ describe('resendOwnDay', () => {
   });
 
   it('says no-workout for a day the plan does not cover', async () => {
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(4, 'Thu')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(4, 'Thu')] } };
     const r = await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club }));
     expect(r).toEqual({ status: 'no-workout' });
     expect(push).not.toHaveBeenCalled();
   });
 
   it('uses a Saturday date inside the Sunday-anchored week', async () => {
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(6, 'Sat')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(6, 'Sat')] } };
     const r = await resendOwnDay('a1', '2026-12-19', db({ athlete: runner, club }));
     expect(r).toEqual({ status: 'ok', sent: 1 });
     expect(push.mock.calls[0][0].weekStartDate).toBe(WEEK);
@@ -96,8 +100,8 @@ describe('resendOwnDay', () => {
 
   it("prefers an academy trainee's individual week and turns on pace alarms", async () => {
     const academy = { ...runner, is_academy: true };
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(2, 'Club')] } };
-    const own = [{ id: 'p-own', athlete_id: 'a1', parsed_workouts: { workouts: [wo(2, 'Own')] } }];
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Club')] } };
+    const own = [{ id: 'p-own', status: 'pushed', athlete_id: 'a1', parsed_workouts: { workouts: [wo(2, 'Own')] } }];
     const r = await resendOwnDay('a1', TUESDAY, db({ athlete: academy, club, own }));
     expect(r).toEqual({ status: 'ok', sent: 1 });
     const arg = push.mock.calls[0][0];
@@ -108,20 +112,20 @@ describe('resendOwnDay', () => {
 
   it('never turns on pace alarms for the club week, even for an academy member', async () => {
     const academy = { ...runner, is_academy: true };
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(2, 'Club')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Club')] } };
     await resendOwnDay('a1', TUESDAY, db({ athlete: academy, club }));
     expect(push.mock.calls[0][0].paceTarget).toBe(false);
   });
 
   it('ignores plan rows that are not this athlete\'s', async () => {
     const academy = { ...runner, is_academy: true };
-    const own = [{ id: 'p-other', athlete_id: 'someone-else', parsed_workouts: { workouts: [wo(2, 'Other')] } }];
+    const own = [{ id: 'p-other', status: 'pushed', athlete_id: 'someone-else', parsed_workouts: { workouts: [wo(2, 'Other')] } }];
     const r = await resendOwnDay('a1', TUESDAY, db({ athlete: academy, own }));
     expect(r).toEqual({ status: 'no-workout' });
   });
 
   it('a hand-written week beats the club week', async () => {
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(2, 'Club')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Club')] } };
     const own = [{ id: 'p-manual', athlete_id: 'a1', parsed_workouts: { manual: true, workouts: [wo(2, 'Mine')] } }];
     await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club, own }));
     const arg = push.mock.calls[0][0];
@@ -132,20 +136,20 @@ describe('resendOwnDay', () => {
 
   it('an academy-only trainee never gets the club week', async () => {
     const academyOnly = { ...runner, is_academy: true, group_id: null };
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(2, 'Club')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Club')] } };
     const r = await resendOwnDay('a1', TUESDAY, db({ athlete: academyOnly, club }));
     expect(r).toEqual({ status: 'no-workout' });
   });
 
   it('a youth never gets the club week', async () => {
     youth.mockResolvedValue(true);
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(2, 'Club')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Club')] } };
     const r = await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club }));
     expect(r).toEqual({ status: 'no-workout' });
   });
 
   it('passes the push failure back with its error, or a default', async () => {
-    const club = { id: 'p-club', parsed_workouts: { workouts: [wo(2, 'Tue')] } };
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Tue')] } };
     push.mockResolvedValueOnce({ status: 'failed', error: 'garmin down' });
     expect(await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club }))).toEqual({ status: 'failed', error: 'garmin down' });
     push.mockResolvedValueOnce({ status: 'failed' });

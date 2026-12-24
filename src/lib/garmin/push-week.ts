@@ -9,6 +9,7 @@ import { notifyAthlete } from '@/lib/push';
 import { watchSentCopy, type WatchPushContext } from '@/lib/notifications/watch-push-copy';
 import { israelToday } from '@/lib/utils';
 import { isManualPlan, ownPlanRowsCount } from '@/lib/plans/scope-server';
+import { personalDates } from '@/lib/plans/personal-week';
 import { hasSteps, planDayKey } from '@/lib/plans/workout-parsing';
 import { planPushedUrl } from '@/lib/academy/member-links';
 import { SEND_RUNNING_ERROR, withSendLock } from '@/lib/watch/send-lock';
@@ -45,6 +46,8 @@ export interface PushResult {
   notRemoved?: string[];
   /** Refused: another send for this runner and one of these days is still running. Nothing was written. */
   busy?: true;
+  /** With 'success': nothing was written. Every day of this send is one a race written for the runner keeps. */
+  nothingSent?: true;
 }
 
 /** The athlete row shape this needs — the select lists in both callers must supply it. */
@@ -184,7 +187,9 @@ async function send({
     // that the day is the coach's. Which kind this push is comes from the plan row itself.
     const kind = await planKind(supabase, planId, athlete.id);
     const personalDays = kind === 'personal' ? new Set<string>() : await personalDeliveryDays(supabase, athlete.id, weekStartDate);
-    const skipped = (dateStr: string) => kind !== 'personal' && personalDays.has(dateStr);
+    // The day of a race staff wrote for them stays the race's when their coach's week is sent again.
+    const raceDays = kind === 'personal' ? await deliveredRaceDays(supabase, athlete.id, weekStartDate, planId) : new Set<string>();
+    const kept = (w: ParsedWorkout) => { const d = planDayKey(weekStartDate, w.dayOfWeek); return raceDays.has(d) || (kind !== 'personal' && personalDays.has(d)); };
     const supersededDays = new Set<string>();
 
     for (const workout of plannedWorkouts) {
@@ -193,8 +198,9 @@ async function send({
       // landed a day early after a DST switch in any non-UTC process (spring week: Saturday → Friday).
       const dateStr = planDayKey(weekStartDate, workout.dayOfWeek);
 
-      // A club week or a day session on a date the coach already made personal: not sent.
-      if (skipped(dateStr)) continue;
+      // A club week or a day session on a date the coach already made personal, and a coach's
+      // week on the day of a race written for them: not sent.
+      if (kept(workout)) continue;
       // A personal workout: whatever the club or a day session put on this date goes.
       if (kind === 'personal' && !supersededDays.has(dateStr)) {
         supersededDays.add(dateStr);
@@ -374,6 +380,11 @@ async function send({
       }
     }
 
+    // Every workout of this send is on a day the race keeps: nothing was written, and no caller may say "sent".
+    if (raceDays.size && !deliveredWorkoutIds.length && !removedKeys.length && plannedWorkouts.length && plannedWorkouts.every(kept)) {
+      return { athleteId: athlete.id, athleteName: athlete.name, status: 'success', workoutIds: [], nothingSent: true };
+    }
+
     // Let the athlete know their watch has new workouts — previously
     // the only way to find out was to happen to check the app or watch;
     // pushing a plan was otherwise completely silent to them.
@@ -381,8 +392,8 @@ async function send({
     // Strictly after the verification above, and that ordering is the point:
     // this notification tells someone to expect training on their watch, so
     // it must not go out on a push we can't confirm Garmin actually has.
-    // And only of what was sent: not a rest row, and not a day their own week keeps.
-    const running = plannedWorkouts.filter((w) => hasSteps(w) && !skipped(planDayKey(weekStartDate, w.dayOfWeek)));
+    // And only of what was sent: not a rest row, and not a day their own week or their race keeps.
+    const running = plannedWorkouts.filter((w) => hasSteps(w) && !kept(w));
     if (notify && running.length) {
       try {
         await notifyAthlete({
@@ -480,6 +491,22 @@ export async function personalDeliveryDays(supabase: Supa, athleteId: string, we
     // best-effort: without it a club re-send behaves as it always did
   }
   return out;
+}
+
+/** Dates whose race workout, written by staff for this runner, is on the watch (another plan than the one sent now). */
+async function deliveredRaceDays(supabase: Supa, athleteId: string, weekStartDate: string, planId: string | null): Promise<Set<string>> {
+  try {
+    const { data: plans } = await supabase.from('weekly_plans').select('id, athlete_id, parsed_workouts').eq('athlete_id', athleteId).eq('week_start_date', weekStartDate);
+    const races = new Map(((plans || []) as Array<{ id: string; parsed_workouts?: unknown }>).filter((p) => p.id !== planId).map((p) => [p.id, personalDates(p, weekStartDate)]));
+    if (![...races.values()].some((d) => d.length)) return new Set();
+    const { data: rows } = await supabase.from('workout_deliveries').select('plan_id, workout_date, status').eq('athlete_id', athleteId)
+      .gte('workout_date', weekStartDate).lte('workout_date', planDayKey(weekStartDate, 6));
+    return new Set(((rows || []) as Array<{ plan_id?: string | null; workout_date: string; status?: string | null }>)
+      .filter((r) => (r.status === 'success' || r.status === 'pending') && r.plan_id && races.get(r.plan_id)?.includes(String(r.workout_date).slice(0, 10)))
+      .map((r) => String(r.workout_date).slice(0, 10)));
+  } catch {
+    return new Set(); // best-effort: the coach's week goes, as before
+  }
 }
 
 /** The club's or a day session's workout on this date, off the watch and out of the table. */

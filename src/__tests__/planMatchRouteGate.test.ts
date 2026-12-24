@@ -68,12 +68,35 @@ describe('plan-match gate', () => {
     as({ athleteId: 'someone-else' });
     expect(await (await call()).json()).toEqual({ matched: false });
   });
-  it('invalid id / DB error: { matched: false }, nothing leaked, unsigned still 401 first', async () => {
-    row = { data: null, error: { message: 'invalid input syntax for type uuid' } };
+  it('invalid id: { matched: false }, like a run that does not exist', async () => {
+    row = { data: null, error: { code: '22P02', message: 'invalid input syntax for type uuid' } };
     as({ athleteId: 'owner' });
-    expect(await (await call()).json()).toEqual({ matched: false });
+    const res = await call();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ matched: false });
+  });
+  it('a failed activity read: 500 for anyone, nothing leaked, unsigned still 401 first', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    row = { data: null, error: { code: '57014', message: 'canceling statement: secret detail' } };
+    for (const athleteId of ['owner', 'someone-else']) {
+      as({ athleteId });
+      const res = await call();
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: 'plan-match-failed' });
+    }
     resolveVerifiedCaller.mockResolvedValue({ denied: new Response('{}', { status: 401 }), caller: {} });
     expect((await call()).status).toBe(401);
+  });
+  it('a failed plan read: 500 for the owner, still { matched: false } for a teammate', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    planTargetForDate.mockRejectedValueOnce(new Error('plan read failed'));
+    as({ athleteId: 'owner' });
+    expect((await call()).status).toBe(500);
+    expect(planTargetForDate).toHaveBeenCalledWith('2026-11-17', 'owner', { throwOnError: true });
+    as({ athleteId: 'someone-else' });
+    const other = await call();
+    expect(other.status).toBe(200);
+    expect(await other.json()).toEqual({ matched: false });
   });
   it('an activity with no athlete_id is never scored', async () => {
     row = { data: { start_time: '2026-11-17T06:30:00Z', distance: 10200, athlete_id: null }, error: null };

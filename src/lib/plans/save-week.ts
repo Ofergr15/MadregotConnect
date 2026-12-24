@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { isManualPlan } from '@/lib/plans/scope-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
@@ -44,13 +45,15 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
   // saves keep working on DBs where the column hasn't been migrated yet.
   if (input.athleteId) insertRow.athlete_id = input.athleteId;
 
-  let existingQuery = supabase
+  const { data: existing, error: existingError } = await (input.athleteId ? academyRow(supabase, input.weekStart, input.athleteId) : supabase
     .from('weekly_plans')
     .select('id')
     .eq('coach_id', COACH_ID)
-    .eq('week_start_date', input.weekStart);
-  existingQuery = input.athleteId ? existingQuery.eq('athlete_id', input.athleteId) : existingQuery.is('athlete_id', null);
-  const { data: existing, error: existingError } = await existingQuery.maybeSingle();
+    .eq('week_start_date', input.weekStart)
+    .is('athlete_id', null)
+    .maybeSingle());
+  // Without it there is no saying which row is the trainee's: a second one would hide the first.
+  if (existingError && input.athleteId) return { data: null, error: existingError, existed: false };
 
   const { data, error } = !existingError && existing
     ? await supabase.from('weekly_plans').update(insertRow).eq('id', (existing as { id: string }).id).select().single()
@@ -67,4 +70,16 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
     planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts, by: input.by, personal: !!input.athleteId,
   });
   return { data: data as Record<string, unknown>, error: null, existed: !!existing };
+}
+
+/** The trainee's newest week that their coach planned. A race written by hand stands beside it and is never saved over. */
+async function academyRow(supabase: Db, weekStart: string, athleteId: string): Promise<{ data: { id: string } | null; error: unknown }> {
+  const { data, error } = await supabase
+    .from('weekly_plans')
+    .select('id, parsed_workouts')
+    .eq('coach_id', COACH_ID)
+    .eq('week_start_date', weekStart)
+    .eq('athlete_id', athleteId)
+    .order('created_at', { ascending: false });
+  return { data: ((data ?? []) as Array<{ id: string; parsed_workouts: unknown }>).find((r) => !isManualPlan(r)) ?? null, error };
 }

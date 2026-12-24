@@ -122,7 +122,7 @@ export async function GET(request: Request) {
       // Which plan row the week is drawn from — "on the watch" counts only ITS deliveries.
       supabase
         .from('weekly_plans')
-        .select('id, week_start_date, status, athlete_id')
+        .select('id, week_start_date, status, athlete_id, manual:parsed_workouts->manual')
         .eq('coach_id', COACH_ID)
         .or(planRowsFilter(athleteId))
         .eq('week_start_date', weekStart)
@@ -153,8 +153,9 @@ export async function GET(request: Request) {
     const rows = ownWeek ? graded : [];
     // The same rule as the trainee's home (day-cards.ts watchDates): a delivery counts only
     // when it is of the workout the day shows — for an academy-only trainee, their own row.
-    const weekPlanRows = ((planRows.data || []) as Array<{ id: string; week_start_date: string; athlete_id: string | null; status: string | null }>)
-      .filter(r => !academyOnly || r.athlete_id === athleteId);
+    const weekPlanRows = ((planRows.data || []) as Array<{ id: string; week_start_date: string; athlete_id: string | null; status: string | null; manual?: unknown }>)
+      // A race that staff wrote is not the week this board draws (report.ts).
+      .filter(r => r.manual !== true && (!academyOnly || r.athlete_id === athleteId));
     const onWatch = watchDates({
       dates: Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i)),
       athleteId,
@@ -355,10 +356,10 @@ export async function GET(request: Request) {
   }
 }
 
-/** Does this trainee have a weekly_plans row of their OWN for the week? A read error says yes. */
+/** Did their coach plan this week for them? A race that staff wrote is not such a week. A read error says yes. */
 async function hasOwnWeek(supabase: ReturnType<typeof createServerClient>, athleteId: string, weekStart: string): Promise<boolean> {
-  const { data, error } = await supabase.from('weekly_plans').select('id').eq('athlete_id', athleteId).eq('week_start_date', weekStart).limit(1);
-  return error ? true : (data || []).length > 0;
+  const { data, error } = await supabase.from('weekly_plans').select('id, manual:parsed_workouts->manual').eq('athlete_id', athleteId).eq('week_start_date', weekStart);
+  return error ? true : ((data || []) as Array<{ manual?: unknown }>).some((r) => r.manual !== true);
 }
 
 /**

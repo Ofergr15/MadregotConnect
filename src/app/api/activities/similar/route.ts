@@ -22,8 +22,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
-import { COACH_ID } from '@/lib/constants';
-import { paceGroupKeyFor } from '@/lib/plans/pace-group';
+import { packKeyForGrading } from '@/lib/plans/pack-key';
 import { readWorkout, type Workout, type WStep } from '@/lib/run-analysis/workout';
 import { matchesScope, paceAtHrOf, type SimilarScope, type SimilarSession } from '@/lib/run-analysis/similar';
 import { internalErrorBody } from '@/lib/api-error';
@@ -82,12 +81,11 @@ export async function GET(request: Request) {
     if (hidden.has('pace')) return NextResponse.json({ kind: null, scope, sessions: [], masked: true });
     const hideHr = hidden.has('heart_rate');
 
-    const [who, groups] = await Promise.all([
+    const [who, packKey] = await Promise.all([
       supabase.from('athletes').select('group_id').eq('id', todayRow.athlete_id).maybeSingle(),
-      supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+      packKeyForGrading(supabase),
     ]);
-    const key = paceGroupKeyFor(((groups.data || []) as Array<{ id: string; pace_profile: { marathonGoal?: number | null } | null }>)
-      .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null })), (who.data as { group_id?: string | null } | null)?.group_id);
+    const key = packKey((who.data as { group_id?: string | null } | null)?.group_id);
     const packIndex = ({ group1: 0, group2: 1, group3: 2 } as Record<string, number>)[key] ?? 0;
     const read = (r: Row) => readWorkout(normalizeStoredLaps(r.laps as never) as never, r.executed_workout as { steps?: WStep[] } | null, packIndex);
     const facts = (r: Row, w: Workout | null) => ({

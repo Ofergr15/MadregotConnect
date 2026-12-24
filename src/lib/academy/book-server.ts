@@ -11,7 +11,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { resolveGroup } from '@/lib/utils';
-import type { ParsedWorkout } from '@/lib/ai/types';
+import { isManualPlan } from '@/lib/plans/scope-server';
+import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
 import { laneReferences, referenceFromGoal } from './senior-pick';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
@@ -134,6 +135,7 @@ export interface TraineeWeek {
  * One trainee's own plan for a week (the newest row, which is the one adherence reads).
  * `orThrow` is for a caller that WRITES the week back: to it, a week that could not be read is
  * not an empty week, or the save replaces the real one. No table or column yet stays empty.
+ * A week written by hand (a race) is not their coach's week and is passed over.
  */
 export async function loadTraineeWeeks(
   supabase: Supabase,
@@ -154,7 +156,7 @@ export async function loadTraineeWeeks(
   if (error || !data) return out;
   for (const row of data as any[]) {
     const current = out[row.athlete_id];
-    if (!current || current.planId) continue;
+    if (!current || current.planId || isManualPlan(row)) continue;
     const workouts = (row.parsed_workouts as { workouts?: ParsedWorkout[] } | null)?.workouts;
     out[row.athlete_id] = { planId: String(row.id), workouts: Array.isArray(workouts) ? workouts : [] };
   }
@@ -200,7 +202,8 @@ export async function loadPlanBasis(
  * decides, as in the club week. A trainee in none of the packs follows pack 1's version, as before.
  *
  * `clearPacks`, for a send of club paces: packs that are not clear throw PaceGroupsUnclearError. Without it
- * such a week is read by the pack's name, as before.
+ * such a week is read by the pack's name, as before. A week that needs no pack (one version for this trainee,
+ * and no pace to restate) does not ask about them.
  *
  * `orThrow`, for a caller that writes the seed: "could not read" is neither "no club week" nor
  * "the first group", or the trainee's new week loses its other days or takes another lane's.
@@ -219,6 +222,7 @@ export async function loadSeniorSeed(
   if (opts.orThrow && group.error && !isSchemaMissing(group.error)) throw group.error;
   if (!club) return [];
   const mine = group.data as { group_id?: string | null; groups?: { name?: string } | null } | null;
+  if (!needsPack(club, mine?.group_id ?? null, thresholdSec)) return seniorSeedWorkouts(club, 1, null, thresholdSec);
   const packs = await loadClubPacks(supabase).catch((e) => {
     if ((opts.orThrow || opts.clearPacks) && !isSchemaMissing(e)) throw e;
     return null;
@@ -227,6 +231,14 @@ export async function loadSeniorSeed(
   if (opts.clearPacks) throw new PaceGroupsUnclearError();
   const byName = resolveGroup(mine?.groups?.name ?? null).index + 1;
   return seniorSeedWorkouts(club, byName >= 1 ? (byName as Lane) : null, await loadLaneReferences(supabase, opts), thresholdSec);
+}
+
+/** Does this trainee's club week depend on a pack: on which one is theirs, or on what its paces were written for? */
+function needsPack(club: unknown, groupId: string | null, thresholdSec: number | null): boolean {
+  const oneVersion = !groupId || Array.isArray((club as { workouts?: unknown } | null)?.workouts);
+  if (!oneVersion) return true;
+  const paced = (s: WorkoutStep): boolean => !!(s.targetPaceMinPerKm || s.targetPaceMaxPerKm) || (s.repeatSteps ?? []).some(paced);
+  return !!thresholdSec && thresholdSec > 0 && extractWorkouts(club, 1).some((w) => (w?.steps ?? []).some(paced));
 }
 
 /** The pure half of loadSeniorSeed. No lane = pack 1's version. */

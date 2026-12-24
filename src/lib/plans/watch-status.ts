@@ -1,7 +1,8 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
-import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
+import type { PaceGroupKey } from '@/lib/plans/pace-group';
+import { packKeyReader } from '@/lib/plans/pack-key';
 import { addDaysToDateStr } from '@/lib/utils';
 import { appleCandidates } from '@/lib/watch';
 
@@ -62,19 +63,18 @@ export function runnerWeek(rows: Row[], weekStart: string, planDays: number[]): 
 
 export async function planWatchStatus(planId: string, weekStart: string): Promise<PlanWatchStatus> {
   const db = createServerClient();
-  const [{ data: plan }, { data: rowsData }, { data: members }, { data: groups }] = await Promise.all([
+  const [{ data: plan }, { data: rowsData }, { data: members }, packKey] = await Promise.all([
     db.from('weekly_plans').select('parsed_workouts').eq('id', planId).maybeSingle(),
     db.from('workout_deliveries')
       .select('athlete_id, workout_date, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, created_at')
       .eq('plan_id', planId),
     db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active'),
-    db.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+    packKeyReader(db),
   ]);
   const planDays = [...new Set(extractWorkouts(plan?.parsed_workouts).filter(hasSteps).map((w) => w.dayOfWeek))];
   const rows = (rowsData || []) as Row[];
   const all = (members || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
-  const sources = (groups || []).map((g: { id: string; pace_profile: { marathonGoal?: number | null } | null }) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));
-  const pack = (gid?: string | null) => PACK[paceGroupKeyFor(sources, gid)] ?? 1;
+  const pack = (gid?: string | null) => PACK[packKey(gid)] ?? 1;
   const apple = await appleCandidates(db, all.map((a) => ({ id: a.id, name: a.name || '', garmin_auth: a.garmin_auth })) as never);
   const ids = [...new Set(rows.map((r) => r.athlete_id))];
   const byId = new Map(all.map((a) => [a.id, a]));

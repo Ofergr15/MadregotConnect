@@ -4,6 +4,8 @@ import { mayEditDaySession } from '@/lib/day-session/model';
 import { readDaySession } from '@/lib/day-session/server';
 import { startDaySessionSend, watchStatus } from '@/lib/day-session/watch';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { PacksNotRead } from '@/lib/plans/pack-key';
+import { apiError } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 // The delivery runs on after the answer: each watch is a few serial Garmin calls, three at a time.
@@ -18,6 +20,7 @@ export const maxDuration = 300;
 // `keptOwn`: of the queued, whose day their own coach filled. Their watch keeps it and they get nothing;
 // null = could not be checked, absent = nobody.
 //
+// 503 { error, code: 'unavailable' } from the POST: the packs could not be read and nothing was sent.
 // The POST queues every runner it can write to and answers at once; the delivery itself runs
 // in the background and the tracking screen polls GET. Staff send to watches from the planner
 // the same way, so the gate is the form's.
@@ -56,6 +59,8 @@ export async function POST(request: Request) {
     return NextResponse.json({ queued, skipped, ...(keptOwn === undefined ? {} : { keptOwn }) });
   } catch (err) {
     console.error('[day-session/watch] failed:', err);
+    // Read before the queue, so nothing went out. 503 is "not now" to the app; a 500 is "nobody knows if it was sent".
+    if (err instanceof PacksNotRead) return apiError(503, 'האימון לא נשלח לאף אחד: לא הצלחנו לקרוא את הדבוקות. אפשר לנסות שוב.');
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }
 }

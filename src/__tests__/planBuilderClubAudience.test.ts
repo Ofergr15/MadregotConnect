@@ -25,6 +25,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ 
 
 const S = await import('@/lib/plan-builder/server');
 const { foldNotes, unifyPacks } = await import('@/lib/plan-builder/from-packs');
+const { draftVersionOf } = await import('@/lib/plan-builder/draft-version');
 const weekRoute = await import('@/app/api/plan-builder/weeks/[week]/route');
 
 const W = '2026-12-27', NEXT = '2027-01-03';
@@ -116,6 +117,38 @@ describe('who the club week reaches', () => {
     expect(sent).toEqual([]);
     expect(told).toEqual([]);
     expect(db.tables.weekly_plans).toEqual([]);
+    expect(db.tables.weekly_plan_versions[0].state).toBe('draft');
+  });
+
+  it('not known which group is the review group: nothing is published or sent', async () => {
+    const d = await S.saveDraft(db.client, W, FLAT, 'coach');
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      return t !== 'athletes' ? q : new Proxy(q, { get: (o, k) => k === 'select' ? (c: string) => (c === 'id, is_test_account' ? from('not_readable') : o).select(c) : Reflect.get(o, k) });
+    }) as never);
+    await expect(S.publishVersion(db.client, d, S.defaultOpts({ overwriteWatch: true }), 'coach')).rejects.toBeTruthy();
+    expect(sent).toEqual([]);
+    expect(told).toEqual([]);
+    expect(db.tables.weekly_plans).toEqual([]);
+    expect(db.tables.weekly_plan_versions[0].state).toBe('draft');
+  });
+
+  it.each(['groups', 'athletes'])('%s can be read before the week is written and not after: it still reaches everyone', async (table) => {
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => from(t === table && db.tables.weekly_plans.length ? 'not_readable' : t)) as never);
+    // The opt-in "the plan is ready" message reads its own list of members, and is not what this is about.
+    expect(await publish()).toMatchObject({ notified: 4, pushed: 4 });
+    expect(sent.map((x) => x.who).sort()).toEqual([P1, P2, P3].sort());
+    expect([...new Set(told)].sort()).toEqual([P1, P2, P3, NOWATCH].sort());
+  });
+
+  it("the members can't be read: not published, and the draft that was taken is a draft again", async () => {
+    const d = await S.saveDraft(db.client, W, FLAT, 'coach');
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => from(t === 'athletes' ? 'not_readable' : t)) as never);
+    await expect(S.publishVersion(db.client, d, S.defaultOpts(), 'coach', draftVersionOf(d))).rejects.toThrow();
+    expect([sent, told, db.tables.weekly_plans]).toEqual([[], [], []]);
     expect(db.tables.weekly_plan_versions[0].state).toBe('draft');
   });
 

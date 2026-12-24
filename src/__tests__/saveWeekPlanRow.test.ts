@@ -19,6 +19,7 @@ function fakeDb(o: Opts = {}) {
     eq: (c: string, v: unknown) => { calls.eq.push([c, v]); return lookup; },
     is: (c: string, v: unknown) => { calls.is.push([c, v]); return lookup; },
     maybeSingle: async () => ({ data: o.existing ?? null, error: o.existingError ?? null }),
+    order: async () => ({ data: o.existing ? [o.existing] : [], error: o.existingError ?? null }), // a trainee's rows
   };
   const write = (row: unknown) => ({
     eq: (_c: string, v: unknown) => { calls.updateId = v; return write(row); },

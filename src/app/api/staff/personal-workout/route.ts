@@ -77,7 +77,8 @@ export async function POST(request: Request) {
     const { planId, weekStartDate } = await savePersonalWorkout(db, athleteId, date, full);
     // Only the workout written here, not the club's week it was put into.
     await saveWorkoutsToLibrary(db, { planId, parsed: { workouts: [full] }, by: u.athleteId, personal: true });
-    const push = await pushOwnWeek(athleteId, weekStartDate);
+    // This very workout, also for a trainee whose academy week would otherwise come first.
+    const push = await pushOwnWeek(athleteId, weekStartDate, { planId, date });
 
     const { data: delivered } = await db
       .from('workout_deliveries')

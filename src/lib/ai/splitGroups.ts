@@ -1,4 +1,6 @@
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep, GroupedWeeklyPlans } from './types';
+import { PackStepsDiffer, carryFixes, carrySteps, sameContent, sameEdit, sameShape } from '@/lib/plans/carry-steps';
+import type { StepOrigin } from '@/lib/plans/step-tree';
 
 function formatPaceFromSeconds(seconds: number): string {
   const min = Math.floor(seconds / 60);
@@ -146,7 +148,7 @@ function splitWorkout(workout: ParsedWorkout, group: 1 | 2 | 3): ParsedWorkout {
     // group2Pace/group3Pace or bracket notation "X (Y) ((Z))", both resolved by
     // splitStep. When the coach gave a single pace, all groups run it as-is (no
     // inferred offset), so the pace always matches the notes.
-    steps: workout.steps.map(step => splitStep(step, group)),
+    steps: (workout.steps ?? []).map(step => splitStep(step, group)),
   };
 }
 
@@ -286,44 +288,194 @@ function mergeStep(s1: WorkoutStep, s2: WorkoutStep, s3: WorkoutStep): WorkoutSt
 function mergeWorkout(w1: ParsedWorkout, w2: ParsedWorkout, w3: ParsedWorkout): ParsedWorkout {
   return {
     ...w1,
-    steps: w1.steps.map((step, i) => mergeStep(step, w2.steps[i] ?? step, w3.steps[i] ?? step)),
+    // A rest day can be stored without a list of steps; the editor needs one.
+    steps: (w1.steps ?? []).map((step, i) => mergeStep(step, w2.steps?.[i] ?? step, w3.steps?.[i] ?? step)),
   };
+}
+
+/** `packTwins`: this pack has sessions on that day, and which of them is the same one is not certain. */
+export const UNSURE = -2;
+
+/**
+ * For each of pack 1's sessions, the place of the same session in another pack's list; -1 = this pack
+ * doesn't have it, UNSURE = can't be told. Never by place in the week: one missing session would move all
+ * that follow. By day, then by a name only one session of the day has; what is left, by its place in the
+ * day, and only when both packs have the same number of sessions that day.
+ */
+export function packTwins(first: ParsedWorkout[], pack: ParsedWorkout[]): number[] {
+  const out = first.map(() => -1);
+  for (const day of new Set(first.map((w) => w.dayOfWeek))) {
+    const on = (list: ParsedWorkout[]) => list.flatMap((w, i) => (w.dayOfWeek === day ? [i] : []));
+    const [a, b] = [on(first), on(pack)];
+    for (const i of a) {
+      const [mine, theirs] = [a.filter((x) => first[x].name === first[i].name), b.filter((x) => pack[x].name === first[i].name)];
+      if (mine.length === 1 && theirs.length === 1) out[i] = theirs[0];
+    }
+    const free = b.filter((j) => !out.includes(j));
+    if (free.length) a.forEach((i, n) => { if (out[i] < 0) out[i] = a.length === b.length && free.includes(b[n]) ? b[n] : UNSURE; });
+  }
+  return out;
+}
+
+/** Pack `group`'s own copy of pack 1's session `index`, by the session and not by its place; -1 = none, or not certain. */
+export function packSession(grouped: GroupedWeeklyPlans, group: 1 | 2 | 3, index: number): number {
+  const j = packTwins(grouped.group1.workouts, grouped[`group${group}`].workouts)[index] ?? -1;
+  return j === UNSURE ? -1 : j;
 }
 
 export function mergeGroupsToUnified(grouped: GroupedWeeklyPlans): ParsedWeeklyPlan {
-  return {
-    workouts: grouped.group1.workouts.map((w, i) =>
-      mergeWorkout(w, grouped.group2.workouts[i] ?? w, grouped.group3.workouts[i] ?? w)),
+  const [one, two, three] = [grouped.group1.workouts, grouped.group2.workouts, grouped.group3.workouts];
+  const [in2, in3] = [packTwins(one, two), packTwins(one, three)];
+  return { workouts: one.map((w, i) => mergeWorkout(w, two[in2[i]] ?? w, three[in3[i]] ?? w)) };
+}
+
+/**
+ * A stored week as the planner page works on it: the three packs' lists, and the one list it shows.
+ * What else is stored on the week or on a pack's list stays on `grouped`, which is what is saved.
+ */
+export function openStoredWeek(stored: ParsedWeeklyPlan | GroupedWeeklyPlans): { grouped: GroupedWeeklyPlans; one: ParsedWeeklyPlan } {
+  if (!('group1' in stored && 'group2' in stored && 'group3' in stored)) {
+    const one = withoutEmptyPacks(stored as ParsedWeeklyPlan);
+    const { workouts: _list, ...rest } = one;
+    return { grouped: { ...rest, ...splitIntoGroups(one) }, one: { ...one, workouts: one.workouts.map((w) => ({ ...w, steps: w.steps ?? [] })) } };
+  }
+  // Plans saved before the repeat-block offset fix have three identical packs: split again from pack 1,
+  // which holds the coach's own paces, so nothing is lost. Packs that differ are left as saved.
+  const g1 = JSON.stringify(stored.group1.workouts);
+  const identical = JSON.stringify(stored.group2.workouts) === g1 && JSON.stringify(stored.group3.workouts) === g1;
+  if (!identical) return { grouped: stored, one: mergeGroupsToUnified(stored) };
+  const split = splitIntoGroups(stored.group1);
+  const grouped = {
+    ...stored,
+    group1: { ...stored.group1, ...split.group1 }, group2: { ...stored.group2, ...split.group2 }, group3: { ...stored.group3, ...split.group3 },
   };
+  return { grouped, one: mergeGroupsToUnified(grouped) };
 }
 
 // ── applyUnifiedEditsToGroups ────────────────────────────────────────────────
-// Writes unified-editor edits back into three EXISTING group plans, matching
-// workouts by array position (stable — mergeGroupsToUnified builds the
-// unified list in group1's order and edits never reorder it). Deliberately
-// NOT a plain splitIntoGroups(unified): a published plan's group2/group3
-// workout objects carry their own clipboardImageUrl/clipboardText (real,
-// already-distinct per-group artifacts from Clipboard Studio) that a fresh
-// split would silently collapse to group1's copy, since the unified
-// representation only ever carries ONE workout-level object per day. Only
-// `steps` (and coach-editable name/description) get overwritten; every other
-// per-group field is preserved untouched. New workouts added via the unified
-// editor (no existing per-group counterpart yet) get a fresh 3-way split
-// instead, since there's nothing to preserve.
-export function applyUnifiedEditsToGroups(existing: GroupedWeeklyPlans, unified: ParsedWeeklyPlan): GroupedWeeklyPlans {
-  const applyGroup = (group: 1 | 2 | 3): ParsedWeeklyPlan => {
-    const existingWorkouts = existing[`group${group}` as keyof GroupedWeeklyPlans].workouts;
+// Writes the unified editor's edit back into three EXISTING group plans. The one
+// list can't say everything the three do: a pack may run another distance, other
+// reps or another zone, have its own words in a note, its own board image. So only
+// what the coach changed is written: `before` is the list as the editor had it, and
+// a session that is the same in both stays, in every pack, exactly as it is stored.
+// (It used to be split again from the one list, for the whole week, on every save.)
+// A workout added in the unified editor has no pack of its own yet: a fresh 3-way split.
+
+/** Each pack's own; never taken from the one list. */
+const OWN_FIELDS = new Set(['steps', 'clipboardImageUrl', 'clipboardText']);
+
+/**
+ * Old weeks have pack steps that say "pace" or "heart rate" and hold no number. The page shows pack 1's
+ * there (packBand), so a save writes what is shown. Returns the same list when there is nothing to fill.
+ */
+function fillBlanks(stored: WorkoutStep[], shown: WorkoutStep[]): WorkoutStep[] {
+  const out = stored.map((s, i) => {
+    const w = shown[i];
+    if (s.repeatSteps?.length) {
+      const inner = fillBlanks(s.repeatSteps, w.repeatSteps!);
+      return inner === s.repeatSteps ? s : { ...s, repeatSteps: inner };
+    }
+    const numbers = (x: WorkoutStep) => [x.targetPaceMinPerKm, x.targetPaceMaxPerKm, x.targetHrMinPct, x.targetHrMaxPct].some((v) => v != null);
+    if (s.targetType === 'no_target' || s.targetZone || numbers(s) || !numbers(w)) return s;
     return {
-      workouts: unified.workouts.map((uw, i) => {
-        const base = existingWorkouts[i];
-        const splitSteps = splitWorkout(uw, group).steps;
-        if (!base) {
-          // Newly added workout — no prior per-group object to preserve.
-          return { ...uw, steps: splitSteps };
-        }
-        return { ...base, name: uw.name, description: uw.description, workoutName: uw.workoutName, steps: splitSteps };
-      }),
+      ...s, targetType: w.targetType, targetPaceMinPerKm: w.targetPaceMinPerKm, targetPaceMaxPerKm: w.targetPaceMaxPerKm,
+      targetHrMinPct: w.targetHrMinPct, targetHrMaxPct: w.targetHrMaxPct,
     };
+  });
+  return out.every((s, i) => s === stored[i]) ? stored : out;
+}
+
+/** The session the coach edited: its place in the edited list, and where each of its steps came from. */
+export interface EditedSession { index: number; origins?: StepOrigin[] }
+
+function editWorkout(stored: ParsedWorkout, before: ParsedWorkout, after: ParsedWorkout, group: 1 | 2 | 3, origins?: StepOrigin[]): ParsedWorkout {
+  const out = { ...stored } as unknown as Record<string, unknown>;
+  const [b, a] = [before, after] as unknown as Record<string, unknown>[];
+  for (const k of new Set([...Object.keys(b), ...Object.keys(a)])) {
+    if (OWN_FIELDS.has(k) || sameContent(b[k], a[k])) continue;
+    // The import's fixes point at steps by place, so they move with them; a pack without any gets none.
+    if (k === 'autoFixes') {
+      if (stored.autoFixes) out[k] = origins ? carryFixes(stored.autoFixes, origins) : a[k];
+      continue;
+    }
+    if (out[k] != null && !sameContent(out[k], b[k]) && !sameContent(out[k], a[k])) throw new PackStepsDiffer(); // its own name or words
+    if (a[k] == null) delete out[k]; else out[k] = a[k];
+  }
+  const [was, now] = [splitWorkout(before, group).steps, splitWorkout(after, group).steps];
+  const own = stored.steps ?? [];
+  const fits = sameShape(own, was);
+  const steps = fits ? fillBlanks(own, was) : own;
+  if (!sameEdit(before.steps ?? [], after.steps ?? [], origins)) {
+    if (!fits) throw new PackStepsDiffer();
+    out.steps = carrySteps(steps, was, now, origins, true);
+  } else if (steps !== own) out.steps = steps;
+  return out as unknown as ParsedWorkout;
+}
+
+/** One session as the editor hands it back: in its place, or after the last one when it is new. */
+export function putWorkout(workouts: ParsedWorkout[], index: number, workout: ParsedWorkout): ParsedWorkout[] {
+  return index < workouts.length ? workouts.map((w, i) => (i === index ? workout : w)) : [...workouts, workout];
+}
+
+/** For each session of the edited list, its place in the list before the edit; -1 = it is new. */
+function beforeOf(before: ParsedWorkout[], after: ParsedWorkout[], edited?: number): number[] {
+  const out = after.map((w) => before.indexOf(w)); // what nobody touched is the same object
+  const free = (j: number) => j >= 0 && j < before.length && !out.includes(j);
+  if (edited !== undefined && out[edited] < 0 && free(edited) && after.length === before.length) out[edited] = edited;
+  after.forEach((w, i) => {
+    if (out[i] >= 0) return;
+    const alike = before.flatMap((x, j) => (free(j) && sameContent(x, w) ? [j] : []));
+    out[i] = alike.includes(i) ? i : alike.length === 1 ? alike[0] : -1;
+  });
+  const left = before.filter((_, j) => free(j)).length;
+  after.forEach((_, i) => {
+    if (out[i] >= 0 || !left) return; // all the old ones are known: this one is new
+    if (after.length === before.length && free(i)) out[i] = i;
+    else throw new PackStepsDiffer(); // an old one that was changed, or a new one: can't be told
+  });
+  return out;
+}
+
+export function applyUnifiedEditsToGroups(
+  existing: GroupedWeeklyPlans, unified: ParsedWeeklyPlan, before: ParsedWeeklyPlan = mergeGroupsToUnified(existing), edited?: EditedSession,
+): GroupedWeeklyPlans {
+  const from = beforeOf(before.workouts, unified.workouts, edited?.index);
+  const applyGroup = (group: 1 | 2 | 3): ParsedWeeklyPlan => {
+    const stored = existing[`group${group}` as keyof GroupedWeeklyPlans].workouts;
+    const twins = packTwins(existing.group1.workouts, stored);
+    const done = new Set<number>(); // the pack's sessions that the edited list speaks for
+    const list: { j: number; w: ParsedWorkout }[] = [];
+    before.workouts.forEach((_, b) => {
+      if (from.includes(b)) return;
+      if (twins[b] === UNSURE) throw new PackStepsDiffer();
+      done.add(twins[b]); // removed by the coach
+    });
+    unified.workouts.forEach((now, i) => {
+      const b = from[i];
+      if (b < 0) { list.push({ j: -1, w: splitWorkout(now, group) }); return; }
+      const [j, was, origins] = [twins[b] ?? -1, before.workouts[b], edited?.index === i ? edited.origins : undefined];
+      if (j === UNSURE && !(sameContent({ ...was, steps: [] }, { ...now, steps: [] }) && sameEdit(was.steps ?? [], now.steps ?? [], origins))) throw new PackStepsDiffer();
+      if (j < 0) return; // this pack doesn't have it, or nothing in it was changed
+      done.add(j);
+      list.push({ j, w: editWorkout(stored[j], was, now, group, origins) });
+    });
+    // What the one list doesn't show (only this pack has it) stays, after the session it came after.
+    stored.forEach((w, j) => {
+      if (done.has(j)) return;
+      let k = j - 1;
+      while (k >= 0 && !list.some((x) => x.j === k)) k--;
+      list.splice(k < 0 ? 0 : list.findIndex((x) => x.j === k) + 1, 0, { j, w });
+    });
+    return { ...existing[`group${group}` as keyof GroupedWeeklyPlans], workouts: list.map((x) => x.w) };
   };
-  return { group1: applyGroup(1), group2: applyGroup(2), group3: applyGroup(3) };
+  const differ: number[] = [];
+  const [group1, group2, group3] = ([1, 2, 3] as const).map((g) => {
+    try { return applyGroup(g); } catch (err) {
+      if (!(err instanceof PackStepsDiffer)) throw err;
+      differ.push(g);
+      return existing.group1; // never returned: every pack is tried so the coach hears about all of them
+    }
+  });
+  if (differ.length) throw new PackStepsDiffer(differ);
+  return { ...existing, group1, group2, group3 };
 }

@@ -19,6 +19,7 @@ import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { isManualPlan } from '@/lib/plans/scope-server';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -195,7 +196,7 @@ export async function GET(request: Request) {
     const planWorkouts = new Map<string, number>();
     if (!plansRes.error) {
       for (const p of (plansRes.data || []) as Array<{ athlete_id: string; parsed_workouts: unknown }>) {
-        if (!planWorkouts.has(p.athlete_id)) planWorkouts.set(p.athlete_id, countPlanWorkouts(p.parsed_workouts));
+        if (!planWorkouts.has(p.athlete_id) && !isManualPlan(p)) planWorkouts.set(p.athlete_id, countPlanWorkouts(p.parsed_workouts));
       }
     }
     const roster: DispatchRosterEntry[] = athletes.map(a => ({

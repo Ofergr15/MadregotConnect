@@ -20,6 +20,7 @@ import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from './settings-server';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isManualPlan } from '@/lib/plans/scope-server';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
@@ -255,7 +256,8 @@ export async function computeAcademyWeekAdherence(opts: {
   // athlete — weekly_plans has no uniqueness constraint on (athlete_id,
   // week_start_date), and a coach re-pushing a revised plan for the same
   // athlete/week always INSERTs a new row rather than updating the old one,
-  // so more than one can exist for the same key.
+  // so more than one can exist for the same key. A race that staff wrote (a manual week) is a row of its own too, with
+  // the club's days in it: nobody is graded by it.
   // Wave two: the individual plans and the week's activities. Both need only the
   // roster, so neither has any reason to wait for the other. (`acts` is read
   // further down, where the actuals are folded in.)
@@ -306,7 +308,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const rawByAthlete = new Map<string, Map<string, ParsedWorkout>>();
   const planIdByAthlete = new Map<string, string>();
   for (const a of athletes) {
-    const own = individualPlans.find(p => p.athlete_id === a.id);
+    const own = individualPlans.find(p => p.athlete_id === a.id && !isManualPlan(p));
     const plan = own || sharedPlan;
     if (plan?.id) planIdByAthlete.set(a.id, plan.id);
     const { planned, rawByDate } = toPlanned(extractWorkouts(plan?.parsed_workouts, groupNumberOf(a)));
@@ -573,7 +575,7 @@ export async function computeAthleteWeekHistory(opts: {
   }
   const ownWeeks = new Set<string>();
   for (const p of (indivRes.error ? [] : indivRes.data || []) as any[]) {
-    if (ownWeeks.has(p.week_start_date)) continue;
+    if (ownWeeks.has(p.week_start_date) || isManualPlan(p)) continue;
     ownWeeks.add(p.week_start_date);
     planOf.set(p.week_start_date, p);
   }

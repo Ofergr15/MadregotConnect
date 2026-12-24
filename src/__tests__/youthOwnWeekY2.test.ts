@@ -104,6 +104,8 @@ describe('Y2 — GET /api/me/plan-history', () => {
 
 describe('Y2 — the watch week (lib/watch/own-week.ts)', () => {
   it('a youth is never sent the club week', async () => {
+    expect((await loadOwnWeek(YOUTH, WEEK)).plan?.id).toBe('y2'); // their own week, written by their coach
+    plans = plans.filter((p) => p.athlete_id !== YOUTH);
     const r = await loadOwnWeek(YOUTH, WEEK);
     expect(r.plan).toBeNull();
     expect(r.ownOnly).toBe(true);

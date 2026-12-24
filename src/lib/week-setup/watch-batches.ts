@@ -48,7 +48,7 @@ export async function watchBatches(supabase: Db, weekStart: string, only?: strin
   if (failed) throw new Error(`watch batches: ${failed.message}`);
   const plan = (plansRead.data ?? [])[0] as { id: string; parsed_workouts: unknown } | undefined;
   if (!plan) return null;
-  const testOnly = await testOnlyGroupIds(supabase);
+  const testOnly = await testOnlyGroupIds(supabase, { orThrow: true });
   const sources: PaceGroupSource[] = ((groupsRead.data ?? []) as Array<{ id: string; pace_profile: { marathonGoal?: string | number } | null }>)
     .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal || '', testOnly: testOnly.has(g.id) }));
   const people = ((athletesRead.data ?? []) as unknown as Person[])

@@ -88,6 +88,9 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         out[alias] = Array.isArray(row[col]) ? row[col][Number(n)] ?? null : null;
         continue;
       }
+      // `alias:col->key`: one key of a JSON object column.
+      const keyed = /^(\w+):(\w+)->([a-zA-Z_]\w*)$/.exec(raw);
+      if (keyed) { out[keyed[1]] = row[keyed[2]]?.[keyed[3]] ?? null; continue; }
       // `alias:col`: a renamed column. has_garmin / has_strava (migration 165) are the
       // generated "is the credential set" columns, derived here from the credential.
       const alias = /^(\w+):(\w+)$/.exec(raw);
@@ -114,7 +117,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
   function parseColumns(table: string, columns: string): string[] {
     return splitTop(columns)
       .map((c) => c.trim())
-      .map((c) => c.replace(/^\w+:(\w+)->\d+$/, '$1'))
+      .map((c) => c.replace(/^\w+:(\w+)->\w+$/, '$1'))
       .map((c) => c.replace(/^\w+:(\w+)$/, '$1'))
       .map((c) => GENERATED_FROM[c] ?? c)
       .filter((c) => c && c !== '*' && !/\(/.test(c));
@@ -179,6 +182,15 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     gt(c: string, v: any) { return this.add(`${c}=gt.${v}`, (r) => r[c] != null && r[c] > v); }
     lt(c: string, v: any) { return this.add(`${c}=lt.${v}`, (r) => r[c] != null && r[c] < v); }
     not(c: string, op: string, v: unknown) {
+      if (op === 'like') {
+        const re = new RegExp('^' + String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$');
+        // As SQL: NOT (NULL LIKE 'x') is NULL, so such a row is left out.
+        return this.add(`${c}=not.like.${v}`, (r) => typeof r[c] === 'string' && !re.test(r[c]));
+      }
+      if (op === 'in') {
+        const vs = String(v).replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, ''));
+        return this.add(`${c}=not.in.${v}`, (r) => r[c] != null && !vs.includes(String(r[c])));
+      }
       if (op !== 'is') throw new Error(`memory-db: not.${op} unsupported`);
       return this.add(`${c}=not.is.${v}`, (r) => (v === null ? r[c] != null : r[c] !== v));
     }

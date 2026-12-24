@@ -55,12 +55,16 @@ let rpcResult: R = { data: null, error: null };
 const rpcCalls: Array<{ fn: string; args: Record<string, unknown> }> = [];
 const writes: string[] = [];
 class Q implements PromiseLike<R> {
+  private one = false;
   constructor(private t: string) {}
   select() { return this; } eq() { return this; } in() { return this; } is() { return this; } gte() { return this; } lte() { return this; }
-  order() { return this; } limit() { return this; } maybeSingle() { return this; }
+  order() { return this; } limit() { return this; } maybeSingle() { this.one = true; return this; }
   update() { writes.push(`update ${this.t}`); return this; } insert() { writes.push(`insert ${this.t}`); return this; }
   then<X = R, Y = never>(ok?: ((v: R) => X | PromiseLike<X>) | null, bad?: ((e: unknown) => Y | PromiseLike<Y>) | null): PromiseLike<X | Y> {
-    return Promise.resolve(tables[this.t] ?? { data: [], error: null }).then(ok, bad);
+    // As the real one: a list, unless one row was asked for (packKeyReader lists the test accounts).
+    const r = tables[this.t] ?? { data: [], error: null };
+    const list = Array.isArray(r.data) ? r.data : r.data == null ? [] : [r.data];
+    return Promise.resolve(r.error ? r : { ...r, data: this.one ? list[0] ?? null : list }).then(ok, bad);
   }
 }
 const fakeDb = {

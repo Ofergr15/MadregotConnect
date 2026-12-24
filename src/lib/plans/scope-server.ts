@@ -19,6 +19,16 @@ export async function youthPlanReader(athleteId: string | null | undefined): Pro
   }
 }
 
+/** The same for many runners at once: who of them is a youth. Unreadable = nobody, as above. */
+export async function youthReaders(): Promise<ReadonlySet<string>> {
+  try {
+    const youth = await youthAthleteIds(createServerClient());
+    return youth.failed ? new Set() : youth.ids;
+  } catch {
+    return new Set();
+  }
+}
+
 /**
  * Does this reader's OWN plan row still count? Only while they are in the academy
  * (launch report N13): a removed trainee's future personal weeks stayed preferred over
@@ -55,6 +65,11 @@ export async function ownPlanRowsCount(athleteId: string | null | undefined): Pr
 export function isManualPlan(row: { parsed_workouts?: unknown } | null | undefined): boolean {
   const blob = row?.parsed_workouts as { manual?: unknown } | null | undefined;
   return !!blob && typeof blob === 'object' && blob.manual === true;
+}
+
+/** One reader's own rows with the weeks a coach planned first, then those written by hand; each part keeps its order. */
+export function coachWeeksFirst<T extends { parsed_workouts?: unknown }>(rows: T[]): T[] {
+  return [...rows.filter((r) => !isManualPlan(r)), ...rows.filter(isManualPlan)];
 }
 
 /** Drop the reader's own rows when they no longer count. A manual week always counts. */

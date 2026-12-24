@@ -20,6 +20,7 @@ import { WATCH_RESULTS_KEY, statusOf, summarize, withResults, type PushOutcome, 
 import { NOT_SENT_YET, SEND_FOR_MS, contentOf, openWeekSend, type WeekSend } from '@/lib/week-setup/watch-send';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
+import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { membershipFor } from '@/lib/auth/membership';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
@@ -176,7 +177,7 @@ export async function POST(req: NextRequest) {
       // ties between groups whose goal can't be read (lib/plans/pace-group).
       const { data: groups, error: groupsError } = await supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID);
       if (groupsError) throw new Error('Failed to read pace groups');
-      const testOnly = await testOnlyGroupIds(supabase);
+      const testOnly = await testOnlyGroupIds(supabase, { orThrow: true });
       groupSources = byCreatedAt((groups || []) as GroupRow[]).map((g) => ({
         id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id),
       }));
@@ -206,7 +207,8 @@ export async function POST(req: NextRequest) {
     // A week stored flat is split per pack here too (lib/plans/pack-copies): those screens send
     // no workouts of their own for one, and every runner came back "success" with nothing sent.
     const copies = byAthleteGroup === true && clubWeek ? packCopies(storedPlan) : null;
-    const packSources = copies ? await loadGroupSources() : [];
+    // The App Review group is not a pack: with a goal on it, it took a lane from the real ones.
+    const packSources = copies ? (await loadGroupSources()).filter((g) => !g.testOnly) : [];
     const planned = jobs.flatMap((b) => {
       const sent = withGroupPaces(normalizeWorkoutParts({ workouts: b.workouts }).workouts, storedPlan);
       return eligible.filter((a) => b.athleteIds.includes(a.id)).map((athlete) => {
@@ -303,6 +305,11 @@ export async function POST(req: NextRequest) {
           cleanDayOnce: true,
           removedKeys,
         });
+      // A race keeps every day of it: not a delivery to count, and not a failure to tell the staff about either.
+      if (delivered.nothingSent) {
+        empty.push({ athleteId: delivered.athleteId, athleteName: delivered.athleteName, status: 'failed', error: RACE_KEEPS_DAY_MESSAGE });
+        return;
+      }
       // Garmin would not take an earlier workout off a day that became rest: the runner does not have
       // the week as it is, so it is not a success, and sending again tries once more (as in the plan builder).
       const result: PushResult = delivered.status === 'success' && delivered.notRemoved?.length
@@ -439,6 +446,7 @@ export async function POST(req: NextRequest) {
     }
 
     const sent = await work;
+    if (!sent.length && tasks.length) return NextResponse.json({ ...NOTHING_TO_SEND, error: RACE_KEEPS_DAY_MESSAGE }, { status: 409 });
     return NextResponse.json({ results: [...sent, ...empty, ...skipped], ...(takenBack ? { takenBack } : {}), ...(cleanup ? { cleanup } : {}) });
   } catch (error: any) {
     console.error('Push workouts error:', error);

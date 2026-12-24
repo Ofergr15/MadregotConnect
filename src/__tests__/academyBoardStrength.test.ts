@@ -59,7 +59,7 @@ const SCHEMA: Record<string, string[]> = {
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
   athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment'],
   academy_workout_feedback: ['athlete_id', 'workout_date'],
   activity_loads: ['activity_id', 'athlete_id', 'activity_date', 'load', 'source', 'threshold_sec', 'basis_test_date', 'formula_version', 'computed_at'],

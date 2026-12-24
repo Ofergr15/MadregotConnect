@@ -90,7 +90,7 @@ export async function findClubWeekStrays(supabase: Db, opts: { week?: string | n
   const { data: groups, error: gErr } = await supabase.from('groups').select('id, pace_profile, created_at').eq('coach_id', COACH_ID);
   // Fail closed: without the groups every athlete would read as "not in a pace group".
   if (gErr || !groups) throw new Error(`groups: ${gErr?.message ?? 'no data'}`);
-  const testOnly = await testOnlyGroupIds(supabase);
+  const testOnly = await testOnlyGroupIds(supabase, { orThrow: true });
   // created_at order = /api/groups' order, the tie-break for groups with no readable goal.
   const sources: PaceGroupSource[] = (groups as Array<{ id: string; pace_profile: { marathonGoal?: string | number | null } | null; created_at?: string | null }>)
     .slice().sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))

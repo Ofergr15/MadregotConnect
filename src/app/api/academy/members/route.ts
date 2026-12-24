@@ -226,7 +226,7 @@ export async function GET(request: Request) {
       }),
       supabase.from('benchmark_results').select('id', { count: 'exact', head: true })
         .eq('coach_id', COACH_ID).eq('status', 'pending'),
-      supabase.from('weekly_plans').select('athlete_id').in('athlete_id', memberIds).eq('week_start_date', weekStart),
+      supabase.from('weekly_plans').select('athlete_id, manual:parsed_workouts->manual').in('athlete_id', memberIds).eq('week_start_date', weekStart),
       supabase.from('academy_tests').select('athlete_id, status').in('athlete_id', memberIds),
     ]);
     // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
@@ -293,7 +293,7 @@ export async function GET(request: Request) {
     if (!adherence) missing.push('week');
     const personal = new Set<string>();
     const personalKnown = !plansRes.error;
-    if (personalKnown) for (const r of plansRes.data || []) personal.add(r.athlete_id);
+    if (personalKnown) for (const r of (plansRes.data || []) as Array<{ athlete_id: string; manual?: unknown }>) if (r.manual !== true) personal.add(r.athlete_id); // a race is not their coach's week
     const tested = new Set<string>();
     const testsKnown = !testsRes.error;
     if (testsKnown) {

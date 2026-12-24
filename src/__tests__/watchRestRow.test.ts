@@ -170,6 +170,7 @@ describe('no screen or reminder calls a rest day missing', () => {
     it("the club's workout and a one-day session are not missing on that day", async () => {
       Object.assign(runner(), { is_academy: true });
       club(); own();
+      w.daySession(5);
       w.delivery('a', null, 5, { workout_key: `day:${dateOf(5)}`, status: 'failed', garmin_workout_id: null });
       expect(await expected()).toEqual([dateOf(4)]);
     });

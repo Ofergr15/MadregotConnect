@@ -111,6 +111,13 @@ describe('planTargetForDate', () => {
     expect(await planTargetForDate(TUESDAY, ME)).toMatchObject({ max: 12 });
   });
 
+  it('a failed plan read is null for the push, and thrown for a caller that asks', async () => {
+    addPlan({ 2: 12 });
+    delete (mem.tables as Record<string, unknown>).weekly_plans;
+    expect(await planTargetForDate(TUESDAY)).toBeNull();
+    await expect(planTargetForDate(TUESDAY, null, { throwOnError: true })).rejects.toMatchObject({ code: 'PGRST205' });
+  });
+
   it('prefers a pushed plan over a newer draft', async () => {
     addPlan({ 2: 12 });
     addPlan({ 2: 20 }, { status: 'draft' });

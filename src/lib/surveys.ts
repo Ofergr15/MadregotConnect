@@ -42,7 +42,7 @@ export async function createAndSendSurvey(opts: {
    * the poll's own push goes an hour later, so it is never lost.
    */
   joinAt?: string | null;
-}): Promise<{ survey: { id: string; [key: string]: unknown }; sent: number; joined?: boolean }> {
+}): Promise<{ survey: { id: string; [key: string]: unknown }; sent: number; joined?: boolean; notReached?: number }> {
   const supabase = createServerClient();
   const cleanOptionsHe = opts.optionsHe.map((o) => o.trim()).filter(Boolean);
   // Answers are stored by option index, and the poll page shows the English list instead of the
@@ -113,7 +113,7 @@ export async function createAndSendSurvey(opts: {
     category: 'news' as const,
   });
   // notif_unified_senders (d0112): the survey's own notification row is the audience record, as before.
-  const { sent } = (await unifiedSendersOn())
+  const { sent, byAthlete } = (await unifiedSendersOn())
     ? await sendNotification('survey', { audience: notifRow.audience_type, id: notifRow.audience_id }, { push })
     : await legacyPush.localized(await resolveAudience(notifRow.audience_type, notifRow.audience_id), push);
   await supabase
@@ -121,7 +121,23 @@ export async function createAndSendSurvey(opts: {
     .update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: sent })
     .eq('id', notifRow.id);
 
-  return { survey, sent };
+  const notReached = await countNotReached(supabase, notifRow.audience_type, notifRow.audience_id, byAthlete);
+  return { survey, sent, ...(notReached === null ? {} : { notReached }) };
+}
+
+/**
+ * How many of the people a poll asks have no device that took its push (`sent` counts devices, not people). A number
+ * and never who. null = the audience could not be read: not known, which is not zero. Never throws: the poll is out.
+ */
+async function countNotReached(supabase: Db, audienceType: string, audienceId: string | null, byAthlete: Record<string, number> | undefined): Promise<number | null> {
+  if (!byAthlete) return null;
+  try {
+    const asked = await surveyAudienceIds(supabase, audienceType, audienceId);
+    return asked.length === 0 ? null : asked.filter((id) => !(byAthlete[id] > 0)).length;
+  } catch (e) {
+    console.error('[surveys] who was not reached could not be counted:', e);
+    return null;
+  }
 }
 
 /**

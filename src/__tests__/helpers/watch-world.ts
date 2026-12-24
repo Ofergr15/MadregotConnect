@@ -1,5 +1,6 @@
 import { createMemoryDb, uid } from './memory-db';
 import { COACH_ID } from '@/lib/constants';
+import { PLAN_STATUS_VALUES } from '@/lib/plans/plan-status';
 
 /**
  * Runners, a Garmin account and an in-memory database: enough for the real watch sender
@@ -52,6 +53,14 @@ export function watchWorld() {
       plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
     },
     unique: { plan_push_status: [['athlete_id', 'version_id']] },
+    // As Postgres: a status outside the enum `plan_status` refuses the whole query, a filter as much as a write.
+    fail: (q) => {
+      if (q.table !== 'weekly_plans') return null;
+      const asked = q.filters.flatMap((f) => /^status=(?:eq|neq|in)\.\(?([^)]*)/.exec(f)?.[1].split(',') ?? []);
+      const written = [q.payload ?? []].flat().flatMap((r) => (r.status === undefined ? [] : [String(r.status)]));
+      const bad = [...asked, ...written].find((s) => !(PLAN_STATUS_VALUES as readonly string[]).includes(s));
+      return bad === undefined ? null : { code: '22P02', message: `invalid input value for enum plan_status: "${bad}"` };
+    },
     defaults: { workout_deliveries: () => ({ device_confirmed_at: null, garmin_workout_id: null, plan_id: null }) },
   });
   const leases = new Map<string, string>();
@@ -82,6 +91,10 @@ export function watchWorld() {
       const id = uid();
       db.tables.weekly_plans.push({ id, coach_id: COACH_ID, athlete_id: who, week_start_date: WEEK, status: 'pushed', created_at: '2026-12-19T00:00:00Z', parsed_workouts: { workouts: days.map((d) => workout(d, name)), ...blob }, ...o });
       return id;
+    },
+    /** The date's one-day session, published. */
+    daySession(dow: number, o: Record<string, unknown> = {}) {
+      db.tables.day_sessions.push({ session_date: dateOf(dow), published_at: '2026-12-20T00:00:00Z', ...o });
     },
     /** A delivery row and, when it succeeded, its workout on the Garmin account. */
     delivery(athlete_id: string, plan_id: string | null, dow: number, o: Record<string, unknown> = {}) {

@@ -17,6 +17,7 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 |---|---|---|---|
 | `api/athletes/avatar` | avatars | upload (new `<athleteId>/<uuid>.<ext>` per upload, Q-190), getPublicUrl, remove (the previous upload) | service role |
 | `api/plans/[planId]/clipboards` | program-plans | upload (upsert), getPublicUrl | service role |
+| `lib/plans/given-plan.ts` | run-chat | list (`weekly-plans/<planId>`: were the week's boards published) | service role |
 | `api/program-weeks` | program-plans | upload (upsert), getPublicUrl | service role |
 | `api/run-chat` | run-chat | list, remove | service role |
 | `lib/run-chat/seed-chat.ts`, `lib/run-chat/run-artifacts.ts` | run-chat | getBucket/createBucket, upload (upsert), getPublicUrl | service role (passed in) |

@@ -25,10 +25,12 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { data: me } = l.caller.athleteId
     ? await l.db.from('athletes').select('name').eq('id', l.caller.athleteId).maybeSingle()
     : { data: null };
-  await notifyAthlete({
+  // The reply is saved either way. `notified`: did a device of the runner take the notification? false = none did (no
+  // device, muted, or refused), null = not known. The reply still waits in the app; which of those it was is not said.
+  const told = await notifyAthlete({
     athleteId: l.row.athlete_id, kind: 'pain_reply', url: `/me/pain/${id}`, tag: `pain-reply-${id}`,
     category: 'coach', actorAthleteId: l.caller.athleteId,
     copy: (locale) => painReplyCopy(locale, { coachName: nameOr(locale, me?.name, 'fallback.coach'), text }),
   }).catch(() => null);
-  return NextResponse.json({ message: { id: data.id, createdAt: data.created_at, body: text, fromStaff: true } });
+  return NextResponse.json({ message: { id: data.id, createdAt: data.created_at, body: text, fromStaff: true }, notified: told?.delivered == null ? null : told.delivered > 0 });
 }

@@ -286,9 +286,37 @@ describe('with the App Review demo group in the club', () => {
     await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
     expect(Object.fromEntries(h.pushed.map((x) => [x.id, x.pace]))).toEqual({ [P1]: 255, [P2]: 265, [P3]: 275 });
   });
+  // With a goal the demo group took a lane, and every slower pack got the paces of the pack above it.
+  it.each([['faster than all', 'SUB 2:00'], ['between two packs', 'SUB 2:32']])('with a goal on it (%s) every pack still gets its own paces', async (_n, goal) => {
+    db.tables.groups.find((x) => x.id === 'g-demo')!.pace_profile = { marathonGoal: goal };
+    await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
+    expect(Object.fromEntries(h.pushed.map((x) => [x.id, x.pace]))).toEqual({ [P1]: 255, [P2]: 265, [P3]: 275 });
+  });
+  it('not known which group it is: nothing is sent, batched or judged, instead of counting it as a pack', async () => {
+    db.tables.groups.find((x) => x.id === 'g-demo')!.pace_profile = { marathonGoal: 'SUB 2:00' };
+    seedWatches();
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      return t !== 'athletes' ? q : new Proxy(q, { get: (o, k) => k === 'select' ? (c: string) => (c === 'id, is_test_account' ? from('not_readable') : o).select(c) : Reflect.get(o, k) });
+    }) as never);
+    const res = await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
+    expect(res.status).toBe(500);
+    expect(h.pushed).toEqual([]);
+    await expect(watchBatches(db.client as never, WEEK)).rejects.toBeTruthy();
+    await expect(cleanClubWeekStrays(db.client as never, { dryRun: false, gapMs: 0, source: 'admin' })).rejects.toBeTruthy();
+    expect(h.deleted).toEqual([]);
+  });
   it('the Saturday batches leave them out', async () => {
     const out = await watchBatches(db.client as never, WEEK);
     expect(out?.batches.flatMap((b) => b.athleteIds).sort()).toEqual([P1, P2, P3, RUNNER].sort());
+  });
+  it('two packs and the demo group with a goal: unclear, and the Saturday batches still give each pack its own paces', async () => {
+    makeUnclear['2 groups']();
+    db.tables.groups.find((x) => x.id === 'g-demo')!.pace_profile = { marathonGoal: 'SUB 2:32' };
+    const out = await watchBatches(db.client as never, WEEK);
+    const pace = (id: string) => out?.batches.find((b) => b.athleteIds.includes(id))?.workouts[0].steps?.[0].targetPaceMinPerKm;
+    expect([pace(P1), pace(P2)]).toEqual([255, 265]);
   });
   it('the send only lists what a cleanup would take off, and deletes nothing', async () => {
     deliver(NOGROUP, CLUB_PLAN, addDaysToDateStr(today, 1), 'w-demo-nogroup');

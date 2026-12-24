@@ -127,6 +127,9 @@ export function clubPaceGoals(groups: PaceGroupSource[]): [number, number, numbe
 /** Why the cleanup refused to run (`clubPaceGroupsClear` false). */
 export const PACE_GROUPS_UNCLEAR = 'pace groups unclear' as const;
 
+/** What such a write answers (400): the app reads `code`. */
+export const PACE_GROUPS_UNCLEAR_ANSWER = { error: PACE_GROUPS_UNCLEAR, reason: 'pace-groups-unclear', code: 'pace-groups-unclear' } as const;
+
 /** For a write that needs the packs' order and found it unclear: nothing may be written on a guess. */
 export class PaceGroupsUnclearError extends Error {
   constructor() { super(PACE_GROUPS_UNCLEAR); }
@@ -150,11 +153,21 @@ export function clubPaceGroupOf(
   groups: PaceGroupSource[],
   groupId: string | null | undefined,
 ): PaceGroupKey | null {
-  if (!clubPaceGroupsClear(groups)) return paceGroupKeyFor(groups, groupId);
+  // The App Review group takes no lane, whether the order is clear or a guess.
+  const packs = groups.filter((g) => !g.testOnly);
+  if (!clubPaceGroupsClear(groups)) return paceGroupKeyFor(packs, groupId);
   if (!groupId) return null;
-  const i = sortByPaceGroup(groups.filter((g) => !g.testOnly)).findIndex((g) => g.id === groupId);
+  const i = sortByPaceGroup(packs).findIndex((g) => g.id === groupId);
   return i === 0 ? 'group1' : i === 1 ? 'group2' : i === 2 ? 'group3' : null;
 }
 
 /** Why a club-week send left an athlete out — the `skipped` value in push-workouts' results. */
 export const NOT_IN_PACE_GROUP = 'not-in-pace-group' as const;
+
+/**
+ * Pack 1-3 as 0-2, for a screen that draws or picks by pack: the club's packs, without the App Review group.
+ * No pack is the middle one, as in `paceGroupKeyFor`.
+ */
+export function packIndexOf(groups: PaceGroupSource[], groupId: string | null | undefined): 0 | 1 | 2 {
+  return ({ group1: 0, group2: 1, group3: 2 } as const)[paceGroupKeyFor(groups.filter((g) => !g.testOnly), groupId)];
+}

@@ -297,6 +297,34 @@ describe('the webhook says who sees the run changed', () => {
     expect(card('row-40').visibility).toBe('private');
   });
 
+  it('a new title and "Only you" in one second: both are handled, and a retry of each is not', async () => {
+    h.db.tables.athlete_activities.push(stored(run(1)));
+    h.detail.mockResolvedValue(run(1, { private: true }));
+    const event_time = startSec - 5000;
+    const claimed = () => h.db.tables.strava_webhook_events.filter((r: Row) => r.event_key.startsWith('event:1:update:')).length;
+    await post({ event_time, updates: { title: 'x' } });
+    await post({ event_time, updates: { private: 'true' } });
+    await settle();
+    expect(card('row-1').visibility).toBe('private');
+    expect(claimed()).toBe(2);
+    await post({ event_time, updates: { title: 'x' } });
+    await post({ event_time, updates: { private: 'true' } });
+    expect(h.after).toHaveLength(0);
+    expect(claimed()).toBe(2);
+    expect(h.detail).toHaveBeenCalledTimes(1);
+  });
+
+  it('a delete in the same second does not make the change before it, or after it, a retry', async () => {
+    h.db.tables.athlete_activities.push(stored(run(1)));
+    h.detail.mockResolvedValue(run(1, { private: true }));
+    const event_time = startSec - 5001;
+    await post({ event_time, aspect_type: 'delete' });
+    await post({ event_time, updates: { private: 'true' } });
+    await post({ event_time, aspect_type: 'delete' });
+    await settle();
+    expect(card('row-1').visibility).toBe('private');
+  });
+
   it('a forged event does not hide an open run', async () => {
     h.db.tables.athlete_activities.push(stored(run(1)));
     h.detail.mockResolvedValue(run(1));

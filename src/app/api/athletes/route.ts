@@ -294,13 +294,31 @@ export async function PUT(request: Request) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
       const groupId = body.pendingGroupId || null;
+      // It goes into the filter below as text.
+      if (groupId && !/^[\w-]+$/.test(String(groupId))) return NextResponse.json({ error: 'Unknown pack' }, { status: 400 });
       const from = groupId ? groupChangeDate(israelToday()) : null;
-      const { error } = await supabase
+      // The same move sent again (a retry, a second tap) writes nothing and tells nobody. It is one UPDATE
+      // that matches only while this move is not waiting yet: of two at once, the database lets one match.
+      const write = supabase
         .from('athletes')
         .update({ pending_group_id: groupId, pending_group_from: from })
         .eq('id', id)
         .eq('coach_id', DEMO_COACH_ID);
+      const { data: written, error } = await (groupId
+        ? write.or(`pending_group_id.is.null,pending_group_id.neq.${groupId},pending_group_from.is.null`)
+        : write).select('id');
       if (error) throw error;
+      if (groupId && !written?.length) {
+        const { data: now, error: nowError } = await supabase
+          .from('athletes').select('pending_group_id, pending_group_from').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle();
+        if (nowError) throw nowError;
+        if (!now) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
+        // What waits now, with the day it was first given.
+        return NextResponse.json({
+          pendingGroup: now.pending_group_id && now.pending_group_from ? { groupId: now.pending_group_id, from: now.pending_group_from } : null,
+          alreadyWaiting: true,
+        });
+      }
       // Scheduled by somebody else: the member hears it now, not on Saturday.
       if (groupId && from && auth.user.athleteId !== id) {
         const scheduled = { athleteId: id, groupId, from, byAthleteId: auth.user.athleteId };

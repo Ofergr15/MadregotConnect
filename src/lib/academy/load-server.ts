@@ -23,6 +23,7 @@ import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
+import { isManualPlan } from '@/lib/plans/scope-server';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
@@ -691,7 +692,7 @@ export async function plannedLoads(
   const groupNumber = groupNumberFor(groupId, groupNames);
 
   for (const weekStart of weekStarts) {
-    const plan = pickPlan((plansRes.data as any[]).filter(p => String(p.week_start_date).slice(0, 10) === weekStart), athleteId);
+    const plan = pickPlan((plansRes.data as any[]).filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), athleteId);
     if (!plan) continue;
     const workouts: ParsedWorkout[] = extractWorkouts(plan.parsed_workouts, groupNumber);
     const { scale } = planPaceBasis({
