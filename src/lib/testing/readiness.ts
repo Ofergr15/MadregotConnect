@@ -3,6 +3,7 @@
  * server's own configuration, each PASS / WARN / FAIL with a reason. Shown at the top
  * of /dashboard/tests and printed by `npm run check:signup-ready`. Reads only.
  */
+import { onlyApprovers } from '@/lib/notifications/approvers';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { TEST_EMAIL_LIST } from './flows';
 
@@ -54,8 +55,11 @@ export async function readiness(db: SupabaseClient, opts: { env?: Record<string,
       const { data: mgr } = await db.from('athletes').select('id, name').contains('extra_roles', ['academy_manager']);
       list.push(...((mgr || []) as Array<{ id: string; name: string }>), ...(me ? [{ id: me.id, name: me.name }] : []));
     }
-    const names = [...new Set(list.map((p) => p.name))];
-    const reachesMe = !!me && list.some((p) => p.id === me.id);
+    // The sign-up alert goes only to those of them who can approve (lib/notifications/staff approversOnly).
+    const heard = kind === 'signup_request' ? new Set(await onlyApprovers(db, list.map((p) => p.id))) : null;
+    const reached = heard ? list.filter((p) => heard.has(p.id)) : list;
+    const names = [...new Set(reached.map((p) => p.name))];
+    const reachesMe = !!me && reached.some((p) => p.id === me.id);
     add(reachesMe ? 'PASS' : 'WARN', kind === 'signup_request' ? 'התראה על בקשת הרשמה' : 'התראה על מועמד לאקדמיה',
       `מגיעה אל: ${names.join(', ') || 'אף אחד'}${me && !reachesMe ? ` — לא לחשבון שלך (${me.name}, תפקיד ${me.role})` : ''}`);
   }

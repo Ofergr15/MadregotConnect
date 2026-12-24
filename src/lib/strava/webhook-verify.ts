@@ -59,6 +59,10 @@ export function verifyStravaEvent(payload: unknown, opts: { nowS?: number } = {}
   if (p.event_time < now - MAX_EVENT_AGE_S) return { ok: false, reason: 'stale' };
   if (p.event_time > now + MAX_EVENT_SKEW_S) return { ok: false, reason: 'future' };
 
+  // Strava sends the changed fields as strings ("true"); anything else is not a privacy change.
+  const changed = (p.updates as { private?: unknown } | null | undefined)?.private;
+  const isPrivate = changed === true || changed === 'true' ? true : changed === false || changed === 'false' ? false : undefined;
+
   return {
     ok: true,
     event: {
@@ -68,6 +72,7 @@ export function verifyStravaEvent(payload: unknown, opts: { nowS?: number } = {}
       owner_id: p.owner_id,
       event_time: p.event_time,
       ...(p.subscription_id !== undefined ? { subscription_id: p.subscription_id as number } : {}),
+      ...(isPrivate !== undefined ? { private: isPrivate } : {}),
     },
   };
 }

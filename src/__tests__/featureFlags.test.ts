@@ -91,6 +91,16 @@ describe('mayToggle — who may toggle what', () => {
     expect(isAdminOnlyFeature('feedback_pain')).toBe(false);
     expect(isAdminOnlyFeature(undefined)).toBe(false);
   });
+  it('native_week_sun_sat is admin-only: one runner on another week than the rest would see other km than their coach', () => {
+    const week = (t: ReturnType<typeof ath>) => ({ ...t, feature: 'native_week_sun_sat' });
+    expect(isAdminOnlyFeature('native_week_sun_sat')).toBe(true);
+    expect(mayToggle(clubCoach, week(ath(false, true)))).toBe(false);
+    expect(mayToggle(acCoach, week(ath(true, true)))).toBe(false);
+    expect(mayToggle(manager, week(ath(true, false)))).toBe(false);
+    expect(mayToggle(manager, { scopeType: 'academy', scopeId: 'academy', feature: 'native_week_sun_sat' })).toBe(false);
+    expect(mayToggle(admin, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(false);
+    expect(mayToggle(sup, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(true);
+  });
   it('native_mgmt_users exists and is off by default (product decision pending)', () => {
     expect(isFeatureKey('native_mgmt_users')).toBe(true);
     expect(FEATURES.native_mgmt_users.defaultEnabled).toBe(false);

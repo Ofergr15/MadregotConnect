@@ -8,7 +8,7 @@ import { israelToday, planWeekStartOf } from '@/lib/utils';
 
 const h = vi.hoisted(() => ({
   db: null as any, caller: { athleteId: 'coach' as string | null, isStaff: true }, denied: null as Response | null,
-  after: [] as Array<() => unknown>, push: vi.fn(async (_o: any) => ({})), deliver: vi.fn(async (..._a: any[]) => ({})),
+  after: [] as Array<() => unknown>, push: vi.fn(async (_o: any) => ({})), deliver: vi.fn(async (..._a: any[]): Promise<any> => ({ status: 'success' })),
   chats: vi.fn(async (..._a: any[]) => {}), follows: vi.fn(async (..._a: any[]) => {}),
 }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => h.db }));
@@ -117,6 +117,15 @@ describe('approve', () => {
     expect(approved.days).toEqual([[week, [dow], false]]);
     expect(approved.push).toHaveLength(1);
     expect(approved.push[0]).toMatchObject({ athleteId: 'm', kind: 'pack_moved', actorAthleteId: 'coach' });
+  });
+
+  it('the watch refused the new days (another send is running): the push does not say the watch was updated', async () => {
+    const body = () => h.push.mock.calls[0][0].copy('en').body as string;
+    h.deliver.mockResolvedValueOnce({ status: 'failed', busy: true });
+    await decide('approve');
+    const { packMovedCopy } = await import('@/lib/notifications/copy');
+    expect(h.deliver).toHaveBeenCalledTimes(1);
+    expect(body()).toBe(packMovedCopy('en', { lane: 2, resent: false }).body);
   });
 
   it('a move that fails leaves the request open, and approving again works', async () => {

@@ -7,6 +7,7 @@ const state = vi.hoisted(() => ({
   athletes: {} as Record<string, any>,
   plans: [] as any[],
   pushes: [] as any[],
+  busy: false,
 }));
 
 vi.mock('@/lib/auth-session', () => ({
@@ -17,7 +18,7 @@ vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async (k: string) => k === 'native_resend_workout' && state.flag,
 }));
 vi.mock('@/lib/garmin/push-week', () => ({
-  pushWeekToAthlete: async (args: any) => { state.pushes.push(args); return { status: 'success' }; },
+  pushWeekToAthlete: async (args: any) => { if (state.busy) return { status: 'failed', busy: true, error: 'send-running' }; state.pushes.push(args); return { status: 'success' }; },
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
@@ -53,6 +54,7 @@ beforeEach(() => {
   state.caller = `me${++n}`; // fresh rate-limit key per test
   state.flag = true;
   state.pushes = [];
+  state.busy = false;
   state.athletes = {
     [state.caller]: { id: state.caller, name: 'Me', garmin_auth: { enc: 'SECRET' }, is_academy: false, group_id: 'g1' },
     other: { id: 'other', name: 'Other', garmin_auth: { enc: 'X' }, is_academy: false, group_id: 'g1' },
@@ -90,6 +92,19 @@ describe('POST /api/me/watch/resend', () => {
     state.athletes[state.caller].garmin_auth = null;
     expect((await POST(req({ date: '2026-11-24' }))).status).toBe(409);
     expect(state.pushes).toHaveLength(0);
+  });
+
+  // The app reads every 409 here as "not connected" (WatchResend.swift) and opens the connect screen.
+  it('another send still running is a 502 with an error, and is not one of the five an hour', async () => {
+    state.busy = true;
+    for (let i = 0; i < 7; i++) {
+      const res = await POST(req({ date: '2026-11-24' }));
+      expect(res.status).toBe(502);
+      expect(await res.json()).toEqual({ error: 'send-running', message: expect.stringContaining('בעוד כמה דקות') });
+    }
+    state.busy = false;
+    for (let i = 0; i < 5; i++) expect((await POST(req({ date: '2026-11-24' }))).status).toBe(200);
+    expect((await POST(req({ date: '2026-11-24' }))).status).toBe(429);
   });
 
   it('404 when there is no planned workout that day', async () => {

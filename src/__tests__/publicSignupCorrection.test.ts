@@ -88,6 +88,18 @@ describe('the key fits', () => {
     expect(row()).toMatchObject({ phone: null, group_id: null });
   });
 
+  it('a new request alerts once, only those who can approve; its own correction alerts nobody', async () => {
+    const made = await send({ email: 'gil@example.test', fullName: 'Gil', groupId: 'g1' });
+    expect(made.json).toMatchObject({ ok: true, state: 'new', request: { secret: expect.any(String) } });
+    expect(push.mock.calls).toEqual([[expect.objectContaining({ kind: 'signup_request', approversOnly: true })]]);
+    current = made.json.request.id;
+    const fixed = await send({ email: 'gil.new@example.test', fullName: 'Gil', request: made.json.request });
+    expect(fixed.json).toMatchObject({ updated: true });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(mail.admin).toHaveBeenCalledTimes(1);
+    expect(db.tables.signup_requests.filter((r) => r.full_name === 'Gil').map((r) => r.email)).toEqual(['gil.new@example.test']);
+  });
+
   it('it can be corrected again with the same key', async () => {
     await send({ email: 'b@example.test', request: key });
     expect((await send({ email: 'c@example.test', request: key })).json.updated).toBe(true);

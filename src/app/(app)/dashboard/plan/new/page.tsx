@@ -577,6 +577,8 @@ export default function WeeklyPlannerPage() {
   const PARSE_TIMEOUT_MS = 280_000;
   const parseAbortRef = useRef<AbortController | null>(null);
   const manualCancelRef = useRef(false);
+  // The last send's answer: the week was taken back while it ran.
+  const takenBackRef = useRef(false);
   // Distinguishes the two network calls behind the "Parsing your plan..."
   // screen: the AI parse itself, then saving the result. Without this the
   // screen shows the same static text through both — a slow save (confirmed
@@ -1212,6 +1214,7 @@ export default function WeeklyPlannerPage() {
       }
       const data = await res.json();
       results.push(...(data.results || []));
+      takenBackRef.current = data.takenBack === true;
     };
 
     // Their own week, their own request — one athlete each.
@@ -1288,6 +1291,10 @@ export default function WeeklyPlannerPage() {
       // a false "pushed" cost a week of sessions.
       const newStatus = allSuccess && wholeWeek ? 'pushed' : anySuccess ? 'partial' : 'draft';
 
+      // Nobody got it (an empty list is not "all of them"), or the week was taken back while it was
+      // being sent: the week's status is not this send's to change. 'draft' here took a published week off every runner's phone.
+      if (!allResults.length || newStatus === 'draft' || takenBackRef.current) return;
+
       await fetch('/api/plans', {
         method: 'PUT',
         headers: await bearerHeaders(),
@@ -1295,7 +1302,7 @@ export default function WeeklyPlannerPage() {
       });
 
       setWeekPlans((prev) =>
-        prev.map((p) => (p.id === savedPlanId ? { ...p, status: newStatus as 'draft' | 'pushed' | 'partial' } : p))
+        prev.map((p) => (p.id === savedPlanId ? { ...p, status: newStatus as 'pushed' | 'partial' } : p))
       );
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('errors.pushFailed'));

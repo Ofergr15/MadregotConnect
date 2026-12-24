@@ -720,6 +720,7 @@ export function AcademyShell({
           coaches={pickCoaches}
           canAssign={completion.canAssign}
           goalsStored={completion.goalsStored}
+          goalsUnreadable={completion.goalsUnreadable}
           onClose={() => setCorrectFor(null)}
           onSaved={() => { void reload(); void refreshCompletion(); }}
         />

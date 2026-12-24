@@ -49,6 +49,7 @@ import {
 } from '@/lib/reports/last-7-days';
 import { APPROVER_EMAILS, SUPER_USER_EMAIL } from '@/lib/constants';
 import { runJoinReminders } from '@/lib/onboarding/join-reminder';
+import { NO_SOURCE_NUDGE_HOUR, runNoSourceNudge } from '@/lib/data-sources/no-source-nudge';
 import { runAcademyOnboardingReminders } from '@/lib/academy/onboarding-reminders';
 import { runPendingReminders } from '@/lib/onboarding/pending-reminder';
 import { dispatchDueTestReminders } from '@/lib/academy/testReminders-server';
@@ -894,6 +895,16 @@ async function run(request: Request) {
       if (waiting) fired.push(`pendingReminder:evening → ${waiting}`);
     } catch (err) {
       cron.fail('evening pending reminders', err);
+    }
+  }
+
+  // Approved yesterday or earlier and no runs can reach us: one reminder, ever (flag no_source_nudge, off).
+  if (hour === NO_SOURCE_NUDGE_HOUR) {
+    try {
+      const nudged = await runNoSourceNudge(supabase, now);
+      if (nudged) fired.push(`noSourceNudge → ${nudged}`);
+    } catch (err) {
+      cron.fail('no-source nudge', err);
     }
   }
 

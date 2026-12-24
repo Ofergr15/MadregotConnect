@@ -213,6 +213,21 @@ describe('marking a month', () => {
     });
   });
 
+  it('without a month, means the month it is in Israel: 00:30 on 1 January is January', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-31T22:30:00Z') });
+    try {
+      await post({ athleteId: 'a1', action: 'mark_paid', period: '2026-12-01' });
+      await post({ athleteId: 'a1', action: 'mark_paid' });
+      expect(db.academy_payments.map(r => r.period)).toEqual(['2026-12-01', '2027-01-01']);
+      expect((await (await get()).json()).period).toBe('2027-01-01');
+      // Taking it back must not erase December's payment.
+      await post({ athleteId: 'a1', action: 'unmark_paid' });
+      expect(db.academy_payments.map(r => r.period)).toEqual(['2026-12-01']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('is one row however many times it is tapped', async () => {
     await post({ athleteId: 'a1', action: 'mark_paid', period: '2026-09-01' });
     await post({ athleteId: 'a1', action: 'mark_paid', period: '2026-09-01' });
@@ -307,5 +322,98 @@ describe('what a mentor is paid', () => {
 
   it('needs a coach', async () => {
     expect((await post({ action: 'set_coach_pay', monthlyFlatIls: 1320 })).status).toBe(400);
+  });
+});
+
+describe('editing what a mentor is paid (F-04)', () => {
+  const rate = () => {
+    const r = db.academy_coach_pay.find(x => x.coach_id === 'coach-1')!;
+    return [r.per_trainee_ils, r.monthly_flat_ils];
+  };
+  const store = (per: number | null, flat: number | null) => {
+    db.academy_coach_pay = [{ coach_id: 'coach-1', per_trainee_ils: per, monthly_flat_ils: flat, active: true }];
+  };
+  const save = (body: Row) => post({ action: 'set_coach_pay', coachId: 'coach-1', ...body });
+
+  it('the board answers both stored amounts beside the average', async () => {
+    store(null, 3000);
+    const { payouts } = await (await get()).json();
+    expect(payouts[0]).toMatchObject({
+      trainees: 2, payoutIls: 3000, perTraineeIls: 1500, storedPerTraineeIls: null, storedMonthlyFlatIls: 3000,
+    });
+  });
+
+  it('a phone that only knows the average cannot turn a flat fee into a per-trainee one', async () => {
+    // What an installed app sends when the form is opened and saved: the average, and no flat.
+    store(null, 3000);
+    const res = await save({ perTraineeIls: 1500, monthlyFlatIls: null });
+    expect(res.status).toBe(409);
+    const body = await res.json();
+    expect(body.code).toBe('stored_flat');
+    expect(body.message).toMatch(/[א-ת]/);
+    expect(rate()).toEqual([null, 3000]);
+  });
+
+  it('nor count the flat twice when it is typed again beside the average', async () => {
+    store(null, 3000);
+    expect((await save({ perTraineeIls: 1500, monthlyFlatIls: 3000 })).status).toBe(409);
+    expect(rate()).toEqual([null, 3000]);
+  });
+
+  it('that phone still records a first rate and still edits a per-trainee one', async () => {
+    db.academy_coach_pay = [];
+    expect((await save({ perTraineeIls: 200, monthlyFlatIls: 500 })).status).toBe(200);
+    expect(rate()).toEqual([200, 500]);
+    store(220, null);
+    expect((await save({ perTraineeIls: 240, monthlyFlatIls: null })).status).toBe(200);
+    expect(rate()).toEqual([240, null]);
+    // A recorded flat of zero adds nothing to the average, so it holds nobody up.
+    store(220, 0);
+    expect((await save({ perTraineeIls: 240, monthlyFlatIls: null })).status).toBe(200);
+  });
+
+  it('a screen that says what it saw may change either amount, or move from one to the other', async () => {
+    store(null, 3000);
+    expect((await save({ perTraineeIls: null, monthlyFlatIls: 3200, expectedPerTraineeIls: null, expectedMonthlyFlatIls: 3000 })).status).toBe(200);
+    expect(rate()).toEqual([null, 3200]);
+    expect((await save({ perTraineeIls: 300, monthlyFlatIls: null, expectedPerTraineeIls: null, expectedMonthlyFlatIls: 3200 })).status).toBe(200);
+    expect(rate()).toEqual([300, null]);
+  });
+
+  it('refuses when the rate changed after the screen read it, and answers what is stored now', async () => {
+    store(250, 1000);
+    const res = await save({ perTraineeIls: 260, monthlyFlatIls: null, expectedPerTraineeIls: 220, expectedMonthlyFlatIls: null });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toMatchObject({ code: 'rate_changed', storedPerTraineeIls: 250, storedMonthlyFlatIls: 1000 });
+    expect(rate()).toEqual([250, 1000]);
+  });
+
+  it('one expected amount without the other is not knowing what is stored', async () => {
+    store(null, 3000);
+    const res = await save({ perTraineeIls: 1500, monthlyFlatIls: null, expectedPerTraineeIls: null });
+    expect((await res.json()).code).toBe('stored_flat');
+    expect(rate()).toEqual([null, 3000]);
+  });
+
+  it('the same save sent again is done, not a conflict with itself', async () => {
+    store(null, 3000);
+    const body = { perTraineeIls: null, monthlyFlatIls: 3200, expectedPerTraineeIls: null, expectedMonthlyFlatIls: 3000 };
+    expect((await save(body)).status).toBe(200);
+    expect((await save(body)).status).toBe(200);
+    expect(rate()).toEqual([null, 3200]);
+  });
+
+  it('writes nothing when it cannot read what is stored', async () => {
+    store(null, 3000);
+    failingTable = 'academy_coach_pay';
+    expect((await save({ perTraineeIls: 1500, monthlyFlatIls: null })).status).toBe(500);
+    expect(rate()).toEqual([null, 3000]);
+  });
+
+  it('says the table is missing, as before', async () => {
+    billingMissing = true;
+    const res = await save({ perTraineeIls: 200 });
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe('table_missing');
   });
 });

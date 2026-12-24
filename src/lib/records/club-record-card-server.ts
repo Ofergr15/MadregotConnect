@@ -27,6 +27,11 @@ export async function postClubRecordCards(
         .eq('payload->>bucketKey', rec.bucketKey).eq('payload->>athleteId', rec.athleteId)
         .eq('payload->>seconds', String(rec.seconds)).limit(1);
       if (prior?.length) continue;
+      // A record run marked "רק אני" gets no club card; neither does one we can't tell about.
+      if (rec.activityId) {
+        const { data: run, error: runError } = await db.from('feed_items').select('visibility').eq('activity_id', rec.activityId);
+        if (runError || (run || []).some((r) => r.visibility === 'private')) continue;
+      }
       const { error } = await db.from('feed_items').insert({
         type: 'achievement', author_athlete_id: rec.athleteId, body: clubRecordBody(rec),
         payload: rec, occurred_at: new Date().toISOString(),

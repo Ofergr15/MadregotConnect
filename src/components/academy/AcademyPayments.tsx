@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { AlertTriangle, Banknote, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
 import { Sheet } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
-import { cn } from '@/lib/utils';
+import { cn, israelToday } from '@/lib/utils';
 import { initialsOf } from './types';
 import {
   paymentReminderText, periodOf,
@@ -402,7 +402,7 @@ function PaymentRow({
 /** The fetching wrapper. Manager-only screen; the route refuses everybody else. */
 export function AcademyPayments() {
   const t = useTranslations('academyPayments');
-  const [period, setPeriod] = useState(() => periodOf(new Date()));
+  const [period, setPeriod] = useState(() => periodOf(israelToday()));
   const [data, setData] = useState<{
     board: PaymentBoard | null;
     payouts?: MentorPayout[];

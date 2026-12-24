@@ -354,6 +354,16 @@ export function parseBulk(body: unknown): BulkRequest | string {
   };
 }
 
+/**
+ * The one move every staff member may make here, as with PUT /api/athletes: ONE person into the academy
+ * (no coach, no band, not as an existing trainee) or out of it. Always told. null = it is the manager's.
+ */
+export function staffMove(req: BulkRequest): BulkRequest | null {
+  if (req.athleteIds.length !== 1 || (req.action !== 'add' && req.action !== 'remove')) return null;
+  if (req.coachId || req.coachIds?.length || req.bandId || req.existing || req.trainingSince) return null;
+  return { ...req, notify: true };
+}
+
 // ── Sharing the form link ───────────────────────────────────────────────────
 
 /**

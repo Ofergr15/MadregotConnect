@@ -9,7 +9,7 @@
 
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { resolveGroup } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
@@ -60,8 +60,9 @@ export async function loadThresholds(supabase: Supabase, athleteIds: string[]): 
   return Object.fromEntries(Object.entries(src).map(([id, v]) => [id, v?.sec ?? null]));
 }
 
-export async function loadLaneReferences(supabase: Supabase): Promise<Record<Lane, number>> {
-  const { data } = await supabase.from('groups').select('name').eq('coach_id', COACH_ID);
+export async function loadLaneReferences(supabase: Supabase, opts: { orThrow?: boolean } = {}): Promise<Record<Lane, number>> {
+  const { data, error } = await supabase.from('groups').select('name').eq('coach_id', COACH_ID);
+  if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   const groups = (data || []).map((g: any) => {
     const index = resolveGroup(g.name).index;
     return { name: g.name as string | null, lane: index >= 0 ? ((index + 1) as Lane) : null };
@@ -70,7 +71,7 @@ export async function loadLaneReferences(supabase: Supabase): Promise<Record<Lan
 }
 
 /** The club's plan for a Sunday week — the senior groups' — or null. */
-export async function loadClubWeek(supabase: Supabase, weekStart: string): Promise<unknown | null> {
+export async function loadClubWeek(supabase: Supabase, weekStart: string, opts: { orThrow?: boolean } = {}): Promise<unknown | null> {
   const { data, error } = await supabase
     .from('weekly_plans')
     .select('parsed_workouts, created_at')
@@ -79,6 +80,7 @@ export async function loadClubWeek(supabase: Supabase, weekStart: string): Promi
     .is('athlete_id', null)
     .order('created_at', { ascending: false })
     .limit(1);
+  if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   if (error) return null;
   return data?.[0]?.parsed_workouts ?? null;
 }
@@ -88,11 +90,16 @@ export interface TraineeWeek {
   workouts: ParsedWorkout[];
 }
 
-/** One trainee's own plan for a week (the newest row, which is the one adherence reads). */
+/**
+ * One trainee's own plan for a week (the newest row, which is the one adherence reads).
+ * `orThrow` is for a caller that WRITES the week back: to it, a week that could not be read is
+ * not an empty week, or the save replaces the real one. No table or column yet stays empty.
+ */
 export async function loadTraineeWeeks(
   supabase: Supabase,
   athleteIds: string[],
   weekStart: string,
+  opts: { orThrow?: boolean } = {},
 ): Promise<Record<string, TraineeWeek>> {
   const out: Record<string, TraineeWeek> = Object.fromEntries(athleteIds.map(id => [id, { planId: null, workouts: [] }]));
   if (!athleteIds.length) return out;
@@ -103,6 +110,7 @@ export async function loadTraineeWeeks(
     .eq('week_start_date', weekStart)
     .in('athlete_id', athleteIds)
     .order('created_at', { ascending: false });
+  if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   if (error || !data) return out;
   for (const row of data as any[]) {
     const current = out[row.athlete_id];
@@ -149,18 +157,23 @@ export async function loadPlanBasis(
  * the other sessions of the week silently disappeared from the trainee (6 sessions /
  * 62.8 km became 1 / 10.2 km). Empty when there is no club week. Same lane and factor as
  * the board draws it by (loadPlanBasis / planPaceBasis).
+ *
+ * `orThrow`, for a caller that writes the seed: "could not read" is neither "no club week" nor
+ * "the first group", or the trainee's new week loses its other days or takes another lane's.
  */
 export async function loadSeniorSeed(
   supabase: Supabase,
   athleteId: string,
   weekStart: string,
   thresholdSec: number | null,
+  opts: { orThrow?: boolean } = {},
 ): Promise<ParsedWorkout[]> {
   const [club, refs, group] = await Promise.all([
-    loadClubWeek(supabase, weekStart),
-    loadLaneReferences(supabase),
+    loadClubWeek(supabase, weekStart, opts),
+    loadLaneReferences(supabase, opts),
     supabase.from('athletes').select('groups!group_id(name)').eq('id', athleteId).maybeSingle(),
   ]);
+  if (opts.orThrow && group.error && !isSchemaMissing(group.error)) throw group.error;
   if (!club) return [];
   const groupName = (group.data as { groups?: { name?: string } } | null)?.groups?.name ?? null;
   return seniorSeedWorkouts(club, groupName, refs, thresholdSec);
@@ -191,19 +204,21 @@ export interface RosterTrainee {
   hasGarmin: boolean;
 }
 
-/** Name, band and watch for a set of trainees. */
-export async function loadTrainees(supabase: Supabase, athleteIds: string[]): Promise<RosterTrainee[]> {
+/** Name, band and watch for a set of trainees. `orThrow`: for a caller that prices and writes a week by it. */
+export async function loadTrainees(supabase: Supabase, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<RosterTrainee[]> {
   if (!athleteIds.length) return [];
   const { data, error } = await supabase
     .from('athletes')
     .select('id, name, is_academy, status, academy_band_id, garmin_auth:has_garmin')
     .in('id', athleteIds);
+  if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   if (error || !data) return [];
   const bandIds = [...new Set((data as any[]).map(a => a.academy_band_id).filter(Boolean))];
   const bands: Record<string, number> = {};
   const bandPace: Record<string, number | null> = {};
   if (bandIds.length) {
-    const { data: rows } = await supabase.from('academy_bands').select('id, band_number, pace_profile').in('id', bandIds);
+    const { data: rows, error: bandError } = await supabase.from('academy_bands').select('id, band_number, pace_profile').in('id', bandIds);
+    if (opts.orThrow && bandError && !isSchemaMissing(bandError)) throw bandError;
     for (const b of (rows || []) as any[]) {
       bands[b.id] = b.band_number;
       bandPace[b.id] = bandThresholdSec(b.pace_profile);

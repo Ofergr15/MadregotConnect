@@ -1,3 +1,4 @@
+import { clearConnectFailure } from '@/lib/data-sources/connect-failure';
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
@@ -107,6 +108,7 @@ export async function storeGarminAuth(
     console.error('Garmin credential save failed:', error.message);
     return { ok: false };
   }
+  await clearConnectFailure(supabase, 'garmin', target.athleteId);
   // Forward-only: a row already past this step ('complete', 'academy_pending')
   // keeps its status. Best-effort — the credential is what matters.
   await supabase

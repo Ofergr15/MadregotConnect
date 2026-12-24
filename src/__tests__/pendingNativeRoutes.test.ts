@@ -134,12 +134,12 @@ const UNRESOLVED: readonly string[] = [
 const ROOT = join(__dirname, '..', '..');
 const API = join(ROOT, 'src', 'app', 'api');
 
-/** Next's own matching, enough for this tree (no route groups, no catch-alls): a literal dir wins, else `[x]`. */
+/** Next's own matching, enough for this tree (no route groups; the 404 catch-all is no route): a literal dir wins, else `[x]`. */
 function resolveRoute(path: string): string | null {
   let dir = API;
   for (const seg of path.replace(/^api\//, '').split('/')) {
     const kids = readdirSync(dir).filter((k) => statSync(join(dir, k)).isDirectory());
-    const next = (!seg.includes(':param') && kids.includes(seg) ? seg : null) ?? kids.find((k) => /^\[[^.]/.test(k));
+    const next = (!seg.includes(':param') && kids.includes(seg) ? seg : null) ?? kids.find((k) => /^\[[^.[]/.test(k));
     if (!next) return null;
     dir = join(dir, next);
   }

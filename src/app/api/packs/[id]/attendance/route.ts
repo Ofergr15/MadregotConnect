@@ -46,7 +46,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 /**
  * POST /api/packs/:id/attendance { date, marks: [{ athleteId, status }] } — the leader's marks
- * (source 'leader', which beats the watch). Refused with 409 after `editableUntil` (12:00 Israel
+ * (source 'leader', which beats the watch). The members the watch puts at the session are stored with
+ * them (source 'watch'), so the counts read elsewhere agree with this page. Refused with 409 after `editableUntil` (12:00 Israel
  * the day after) and for a future date; staff are held to the same window.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -69,8 +70,24 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const members = await packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser });
     const marks = parseMarks(body?.marks, new Set(members.map((m) => m.athleteId)));
     if (!marks) return NextResponse.json({ error: 'marks must be [{ athleteId (a pack member), status }]' }, { status: 400 });
+    const now = new Date().toISOString();
+    // Who the watch marked, as this page shows them: the last practices and the club page count stored rows only, and
+    // read 13 of 14 as 1 of 14. First, and never over a row that is there, so a mark by hand (below, or of an earlier
+    // or a later save) always wins; and if this fails nothing was saved.
+    const byHand = new Set(marks.map((m) => m.athleteId));
+    const watched = (await attendanceRows(db, id, date, members, await packSession(db, date, pack.groupIndex)))
+      .filter((r) => r.source === 'watch' && !byHand.has(r.athleteId));
+    if (watched.length) {
+      const { error } = await db.from('pack_attendance').upsert(
+        watched.map((r) => ({
+          pack_id: id, session_date: date, athlete_id: r.athleteId, status: 'present',
+          source: 'watch', watch_note: r.watchNote, marked_by: null, marked_at: now,
+        })),
+        { onConflict: 'pack_id,session_date,athlete_id', ignoreDuplicates: true },
+      );
+      if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+    }
     if (marks.length) {
-      const now = new Date().toISOString();
       const { error } = await db.from('pack_attendance').upsert(
         marks.map((m) => ({
           pack_id: id, session_date: date, athlete_id: m.athleteId, status: m.status,

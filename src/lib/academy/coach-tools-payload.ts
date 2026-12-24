@@ -4,6 +4,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import type {
   KindEvidence, MissedOption, NoteReason, PaceAdjust, PaceKind, WeekSession,
 } from './coach-tools';
+import type { ZoneOverrides } from './pace-kinds';
 import type { FormBandKey } from './form-bands';
 import type { GateReason } from './readiness';
 
@@ -40,6 +41,10 @@ export interface PaceSuggestionPayload {
   current: Partial<Record<PaceKind, number>>;
   /** Optional: absent from payloads older than the readiness gate. */
   readiness?: PaceReadiness;
+  /** Approved already, and some written weeks did not get it: the same `action` again finishes it. */
+  unfinished?: { action: 'apply' | 'half'; fromWeek: string };
+  /** The paces the coach set by hand, sec/km per zone: approving changes none of them. Absent when there are none. */
+  zones?: ZoneOverrides;
 }
 
 export interface MissedPayload {
@@ -101,7 +106,11 @@ export interface PaceUpdateResponse {
   fromWeek?: string;
   weeks?: string[];
   sent?: number;
+  /** Weeks that did not get the update, or whose watch did not. Only with `error: 'unfinished'`. */
+  failed?: number;
   error?: string;
+  /** The error in words, for the coach. */
+  message?: string;
 }
 
 export interface CopyWeekCandidate {

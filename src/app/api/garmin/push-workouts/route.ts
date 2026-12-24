@@ -128,13 +128,17 @@ export async function POST(req: NextRequest) {
     // A club week (no athlete_id) never carries pace-zone alarms — see deliver().
     let clubWeek = false;
     let personalFor: string | null = null;
+    // Whether the runners could see this week when the send began. Not known is its own answer.
+    let before: 'up' | 'draft' | 'unread' = 'draft';
     if (planId) {
       try {
-        const { data: planRow } = await supabase.from('weekly_plans').select('parsed_workouts, athlete_id').eq('id', planId).maybeSingle();
+        const { data: planRow, error: planError } = await supabase.from('weekly_plans').select('parsed_workouts, athlete_id, status').eq('id', planId).maybeSingle();
         storedPlan = planRow?.parsed_workouts ?? null;
         clubWeek = !!planRow && !planRow.athlete_id;
+        before = planError ? 'unread' : planRow?.status === 'pushed' || planRow?.status === 'partial' ? 'up' : 'draft';
         personalFor = planRow?.athlete_id ? String(planRow.athlete_id) : null;
       } catch {
+        before = 'unread';
         storedPlan = null;
       }
     }
@@ -300,6 +304,7 @@ export async function POST(req: NextRequest) {
       // itself (lib/watch/reconnect.ts).
     };
 
+    let takenBack = false;
     const work = (async () => {
       if (wholeRequest) {
         let next = 0;
@@ -319,6 +324,8 @@ export async function POST(req: NextRequest) {
       // Push only, no inbox row: this repeats every time a coach retries, and a
       // durable row per attempt would bury the inbox in the same sentence. The
       // per-athlete detail is already on the screen the coach is looking at.
+      // A runner refused because another send is writing to them (`busy`) counts as failed too: that send may
+      // be of an older week, so THIS week is not known to be on their watch until it is sent again.
       const failed = results.filter((r) => r.status === 'failed').length;
       if (failed > 0) {
         await notifyStaff({
@@ -344,7 +351,17 @@ export async function POST(req: NextRequest) {
         await writeSetting(supabase, WATCH_RESULTS_KEY, nextStore).catch((e) => console.warn('[push-workouts] results not kept', e));
         const record = nextStore[weekStartDate];
         const status = statusOf(record, resend === true ? true : wholeWeek === true);
-        await supabase.from('weekly_plans').update({ status }).eq('id', planId);
+        // The record also counts earlier sends: only a send that reached somebody itself changes the status.
+        const reached = results.some((x) => x.status === 'success');
+        // A send never hides a week from its runners. Nobody got it: the status stays as it is
+        // ('draft' would take a published week off every phone). And a week somebody took back
+        // while the send ran stays taken back.
+        if (reached && status !== 'draft' && before !== 'draft') {
+          const { data: still, error } = await supabase.from('weekly_plans').update({ status }).eq('id', planId).in('status', ['pushed', 'partial']).select('id');
+          takenBack = !error && !still?.length;
+        } else if (reached && status !== 'draft') {
+          await supabase.from('weekly_plans').update({ status }).eq('id', planId);
+        }
         const sum = summarize(record);
         // Who sent it and how many it reached, in the week's log (lib/week-setup, 10-24).
         await logWeek(supabase, weekStartDate, { athleteId: auth.user.athleteId, name: auth.user.name }, 'watches', 'plan_sent', `${sum.ok}/${sum.total}${resend === true ? ' · שליחה חוזרת' : ''}`);
@@ -376,7 +393,8 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ results: [...(await work), ...empty, ...skipped], ...(cleanup ? { cleanup } : {}) });
+    const sent = await work;
+    return NextResponse.json({ results: [...sent, ...empty, ...skipped], ...(takenBack ? { takenBack } : {}), ...(cleanup ? { cleanup } : {}) });
   } catch (error: any) {
     console.error('Push workouts error:', error);
     return NextResponse.json(

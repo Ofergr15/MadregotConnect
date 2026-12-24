@@ -335,8 +335,15 @@ export interface MentorPayout {
   coachName: string;
   trainees: number;
   payoutIls: number;
-  /** What this mentor costs per trainee, which is the line `perTraineeEconomics` needs. */
+  /**
+   * What this mentor costs per trainee, which is the line `perTraineeEconomics` needs. An AVERAGE,
+   * with the flat fee in it: never what was recorded, and never what an edit form starts from.
+   */
   perTraineeIls: number;
+  /** The per-trainee amount as recorded; null when there is none. */
+  storedPerTraineeIls: number | null;
+  /** The flat monthly fee as recorded; null when there is none. */
+  storedMonthlyFlatIls: number | null;
   /** True when nobody has recorded what this mentor is paid, so the payout is not a real zero. */
   rateMissing: boolean;
 }
@@ -374,6 +381,8 @@ export function mentorPayouts(opts: {
         trainees,
         payoutIls: payout,
         perTraineeIls: trainees > 0 ? round2(payout / trainees) : 0,
+        storedPerTraineeIls: rate?.perTraineeIls ?? null,
+        storedMonthlyFlatIls: rate?.monthlyFlatIls ?? null,
         rateMissing: !rate || (rate.perTraineeIls === null && rate.monthlyFlatIls === null),
       };
     })

@@ -115,6 +115,7 @@ export async function GET(request: Request) {
         .select('id', { count: 'exact', head: true })
         .eq('coach_id', COACH_ID)
         .eq('week_start_date', nextWeekStart)
+        .is('athlete_id', null) // a trainee's own week is not the club's
         .eq('status', 'pushed'),
 
       // Ids rather than a head count: the week tiles divide by this same list,

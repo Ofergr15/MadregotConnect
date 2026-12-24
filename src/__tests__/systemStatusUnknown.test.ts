@@ -118,6 +118,14 @@ describe('GET /api/admin/overview', () => {
     }
   });
 
+  it("next week is published only when the club's own week is, not when one trainee's was sent (S62)", async () => {
+    const club = (n: number) => (q: Q) => (q.table === 'weekly_plans' ? { count: q.ops.some(([op, col, v]) => op === 'is' && col === 'athlete_id' && v === null) ? n : n + 1 } : base(q));
+    answer = club(0);
+    expect(JSON.stringify(await get())).toContain('"nextWeekPublished":false');
+    answer = club(1);
+    expect(JSON.stringify(await get())).toContain('"nextWeekPublished":true');
+  });
+
   it('staff only, as before', async () => {
     staff = false;
     answer = base;

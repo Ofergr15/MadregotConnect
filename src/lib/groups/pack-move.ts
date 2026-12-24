@@ -152,7 +152,7 @@ export async function resendIfShapeChanged(
     );
     const target = { id: athlete.id, name: athlete.name || '', garmin_auth: athlete.garmin_auth };
     const provider = resolveWatchProvider(target as never, await appleCandidates(supabase, [target as never]));
-    await deliverWeek(provider, {
+    const out = await deliverWeek(provider, {
       supabase,
       athlete: athlete as never,
       plannedWorkouts,
@@ -164,7 +164,8 @@ export async function resendIfShapeChanged(
       notify: false,
       cleanDayOnce: true,
     });
-    return resend;
+    // Refused (another send is running) or failed: nothing new is on the watch, so the push must not say so.
+    return out.status === 'success' ? resend : [];
   } catch (err) {
     console.error('pack-move: watch check failed', err);
     return [];

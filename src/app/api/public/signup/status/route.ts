@@ -3,6 +3,7 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { APPROVER_EMAILS } from '@/lib/constants';
 import { recipientsForKind } from '@/lib/notifications/routing';
+import { onlyApprovers } from '@/lib/notifications/approvers';
 import { inviteTokenSpent, stampSignedIn } from '@/lib/auth/invite-token';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { groupDisplayName, resolveGroup } from '@/lib/utils';
@@ -47,7 +48,9 @@ type Db = ReturnType<typeof createServerClient>;
 
 async function approverFirstNames(supabase: Db): Promise<string[]> {
   try {
-    const ids = await recipientsForKind('signup_request', supabase);
+    const routed = await recipientsForKind('signup_request', supabase);
+    // The same people the alert reaches: the applicant is never told to wait for somebody who cannot approve.
+    const ids = routed && await onlyApprovers(supabase, routed);
     if (ids === null) {
       const { data } = await supabase.from('athletes').select('name, email').in('email', APPROVER_EMAILS);
       // The order of the list, not of the table — the first approver named first.

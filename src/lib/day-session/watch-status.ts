@@ -10,6 +10,8 @@
  * died with it: the runner reads as failed, so a send can never hang on "בתור" forever.
  */
 
+import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
+
 export type WatchState = 'ok' | 'waiting' | 'sending' | 'queued' | 'failed';
 
 export interface DeliveryLike {
@@ -86,6 +88,7 @@ export function countsOf(list: Pick<RunnerStatus, 'state'>[]): WatchCounts {
 export function reasonText(error: string | null): string {
   if (!error) return 'לא הגיע';
   if (error === INTERRUPTED) return error;
+  if (error.startsWith(SEND_RUNNING)) return SEND_RUNNING_MESSAGE;
   if (/auth|token|401|403|unauthori/i.test(error)) return 'החיבור לגרמין פג. צריך להתחבר מחדש';
   if (/429|rate|too many/i.test(error)) return 'גרמין עמוס. לנסות שוב עוד כמה דקות';
   if (/5\d\d|timeout|ETIMEDOUT|ECONN|network/i.test(error)) return 'גרמין לא ענה. לנסות שוב';

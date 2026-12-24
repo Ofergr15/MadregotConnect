@@ -23,6 +23,8 @@ export interface StravaEvent {
   object_id?: number;
   owner_id?: number;
   event_time?: number;
+  /** `updates.private` on an activity update: the member changed who sees the run. */
+  private?: boolean;
 }
 
 export function eventKey(e: StravaEvent): string | null {

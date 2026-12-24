@@ -123,18 +123,20 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
   return out;
 }
 
-/** The attendance rows for one pack session, auto-marked from the watch. */
+/** The attendance rows for one pack session, auto-marked from the watch. `strict`: a failed read throws, for a caller that keeps the count. */
 export async function attendanceRows(
   db: Db, packId: string, date: string, members: PackMember[], session: PackSession | null,
+  opts: { strict?: boolean } = {},
 ): Promise<AttendanceRow[]> {
   const ids = members.map((m) => m.athleteId);
-  const [{ data: stored }, { data: acts }] = await Promise.all([
+  const [{ data: stored, error: storedError }, { data: acts, error: actsError }] = await Promise.all([
     db.from('pack_attendance').select('athlete_id, status, source, watch_note').eq('pack_id', packId).eq('session_date', date),
     ids.length && session
       ? db.from('athlete_activities').select('athlete_id, start_time, distance')
         .in('athlete_id', ids).gte('start_time', `${date}T00:00:00`).lt('start_time', `${addDaysToDateStr(date, 1)}T00:00:00`)
-      : Promise.resolve({ data: [] as unknown[] }),
+      : Promise.resolve({ data: [] as unknown[], error: null }),
   ]);
+  if (opts.strict && (storedError || actsError)) throw storedError ?? actsError;
   const marks: StoredMark[] = ((stored || []) as Array<{ athlete_id: string; status: 'present' | 'absent'; source: 'watch' | 'leader'; watch_note: string | null }>)
     .map((s) => ({ athleteId: s.athlete_id, status: s.status, source: s.source, watchNote: s.watch_note }));
   const auto = session

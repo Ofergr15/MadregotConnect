@@ -50,6 +50,9 @@ export interface StravaActivity {
   average_cadence?: number;
   /** Detailed activity only — the list response omits it. */
   calories?: number;
+  /** "Only You": either field says it (lib/strava/privacy.ts). */
+  private?: boolean;
+  visibility?: 'everyone' | 'followers_only' | 'only_me';
   /** Detailed activity only: the caption the athlete typed on Strava. */
   description?: string | null;
   map?: { summary_polyline?: string | null };

@@ -174,7 +174,7 @@ export async function computeCoachAlerts(
     if (q && r.availability === 'active') alerts.push({ kind: 'noRun', lastRun: q.lastRun, daysSince: q.daysSince });
     // A failed delivery read judges nobody: "not on the watch" must be a fact, not a read error.
     if (deliveries && r.availability === 'active' && garmin.has(r.id)) {
-      const sessions = r.weeks.flatMap((g) => g.adh.workouts.map((w) => ({ date: w.date, name: w.name, completed: w.completed, optional: w.planned.optional })));
+      const sessions = r.weeks.flatMap((g) => g.adh.workouts.filter((w) => !w.planned.restRow).map((w) => ({ date: w.date, name: w.name, completed: w.completed, optional: w.planned.optional })));
       const w = watchAlert(sessions, onWatchBy.get(r.id) || new Set(), today);
       if (w) alerts.push(w);
     }

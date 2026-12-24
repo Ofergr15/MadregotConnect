@@ -7,6 +7,7 @@ import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { SEND_RUNNING } from '@/lib/watch/send-lock';
 import { planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
@@ -23,7 +24,7 @@ type PlanRow = { id: string; parsed_workouts: unknown; status?: string; athlete_
 
 export type ResendDayResult =
   | { status: 'ok'; sent: number }
-  | { status: 'garmin-not-connected' | 'no-workout' }
+  | { status: 'garmin-not-connected' | 'no-workout' | typeof SEND_RUNNING }
   | { status: 'failed'; error: string };
 
 export async function resendOwnDay(athleteId: string, date: string, supabase: Db = createServerClient()): Promise<ResendDayResult> {
@@ -75,6 +76,7 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
     notify: false, // they are holding the phone that just did it
     cleanDayOnce: true,
   });
+  if (result.busy) return { status: SEND_RUNNING };
   if (result.status === 'failed') return { status: 'failed', error: result.error || 'push-failed' };
   return { status: 'ok', sent: day.length };
 }

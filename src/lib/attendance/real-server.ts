@@ -11,6 +11,21 @@ export interface Person { id: string; name: string; avatarUrl: string | null; pa
 
 const addDays = (iso: string, n: number) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
+/**
+ * Who ran together on a team day's morning, in their groups: what the day view suggests as "came" until the coach
+ * marks. Null = the read failed; no team session that day = no groups.
+ */
+export async function ranTogetherOn(db: Db, date: string): Promise<string[][] | null> {
+  if (!isTeamDay(date)) return [];
+  // start_time is the runner's wall clock stored as +00:00: 04:00–09:00 is the morning.
+  const { data, error } = await db.from('athlete_activities').select('athlete_id, start_time, activity_type, route_preview')
+    .gte('start_time', `${date}T04:00:00`).lt('start_time', `${date}T09:00:00`).gt('distance', 2000);
+  if (error) return null;
+  return groupsOf(((data || []) as Array<{ athlete_id: string; start_time: string; activity_type: string | null; route_preview: unknown }>)
+    .filter((r) => !!r.activity_type && isRunType(r.activity_type))   // a typed run (untyped rows never counted here)
+    .map((r) => ({ athleteId: r.athlete_id, startMs: Date.parse(r.start_time), route: toRoute(r.route_preview) ?? [] })));
+}
+
 /** Every team day from `from` to `to`: who ran together that morning, and who had said they'd come. */
 export async function sessionsBetween(db: Db, from: string, to: string, today: string): Promise<SessionDay[]> {
   const dates: string[] = [];
@@ -25,15 +40,7 @@ export async function sessionsBetween(db: Db, from: string, to: string, today: s
   }
   return Promise.all(dates.map(async (date) => {
     const held = date <= today;
-    let groups: string[][] = [];
-    if (held) {
-      // start_time is the runner's wall clock stored as +00:00: 04:00–09:00 is the morning.
-      const { data } = await db.from('athlete_activities').select('athlete_id, start_time, activity_type, route_preview')
-        .gte('start_time', `${date}T04:00:00`).lt('start_time', `${date}T09:00:00`).gt('distance', 2000);
-      groups = groupsOf(((data || []) as Array<{ athlete_id: string; start_time: string; activity_type: string | null; route_preview: unknown }>)
-        .filter((r) => !!r.activity_type && isRunType(r.activity_type))   // a typed run (untyped rows never counted here)
-        .map((r) => ({ athleteId: r.athlete_id, startMs: Date.parse(r.start_time), route: toRoute(r.route_preview) ?? [] })));
-    }
+    const groups = held ? (await ranTogetherOn(db, date)) ?? [] : [];
     return { date, held, groups, came: groups.flat(), said: [...(said.get(date) ?? [])] };
   }));
 }

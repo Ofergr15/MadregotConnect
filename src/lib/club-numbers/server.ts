@@ -4,6 +4,7 @@ import { israelToday } from '@/lib/utils';
 import { isCoreRunner } from '@/lib/core-runner';
 import { addMonths, computeMonthlySeries, monthsOf, type MAthlete, type NumbersWindow } from './monthly';
 import { computeMonthlyExtra, type XAthlete } from './monthly-extra';
+import { ranTogetherOn } from '@/lib/attendance/real-server';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
 import { weekQuality } from '@/lib/quality-session/plan-days';
 import { addDays, RUN_TYPES, computeClubNumbers, launchDateOf, runsFrom, type NAthlete, type NCandidate, type NRun } from './compute';
@@ -174,6 +175,16 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
   const weekOfPlan = new Map([...latest.values()].map((p) => [p.id, p.week_start_date]));
 
   const inRange = (d: string) => d >= from && d < end;
+  const marks = presence.filter((p) => ids.has(p.athlete_id)).map((p) => ({ athleteId: p.athlete_id, date: dateOf(p.week_start, p.day), present: p.present })).filter((p) => inRange(p.date));
+  // Who else came on the days a coach marked. A day whose runs could not be read is left out: with its marks alone
+  // it could say that almost nobody came.
+  const cameOn = new Map<string, string[] | null>();
+  const markedDays = [...new Set(marks.map((m) => m.date))];
+  for (let i = 0; i < markedDays.length; i += 8) {
+    await Promise.all(markedDays.slice(i, i + 8).map(async (d) => {
+      cameOn.set(d, await ranTogetherOn(supabase, d).then((groups) => groups && groups.flat(), () => null));
+    }));
+  }
   return computeMonthlyExtra({
     months,
     athletes: xa,
@@ -181,7 +192,8 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
     packHistory: hist.map((h) => ({ athleteId: h.athlete_id, groupName: h.group_id ? G.get(h.group_id) ?? null : null, fromDate: h.from_date })),
     u21: u21.map((u) => ({ createdAt: u.created_at })),
     rsvps: rsvps.filter((r) => ids.has(r.athlete_id)).map((r) => ({ athleteId: r.athlete_id, date: dateOf(r.week_start_date, r.day_of_week), attending: r.attending })).filter((r) => inRange(r.date)),
-    presence: presence.filter((p) => ids.has(p.athlete_id)).map((p) => ({ athleteId: p.athlete_id, date: dateOf(p.week_start, p.day), present: p.present })).filter((p) => inRange(p.date)),
+    presence: marks.filter((m) => cameOn.get(m.date)),
+    ranTogether: markedDays.flatMap((date) => (cameOn.get(date) ?? []).filter((id) => ids.has(id)).map((athleteId) => ({ athleteId, date }))),
     races: races.filter((r) => ids.has(r.athlete_id)).map((r) => ({ athleteId: r.athlete_id, distance: r.distance, seconds: r.seconds, date: r.race_date })),
     plans: [...latest.values()].map((p) => {
       const lists = planWorkoutLists(p.parsed_workouts);

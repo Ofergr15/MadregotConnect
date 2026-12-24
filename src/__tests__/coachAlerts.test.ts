@@ -92,6 +92,13 @@ describe('computeCoachAlerts', () => {
     expect(mem.log.filter((l) => l.table === 'athletes').every((l) => !String(l.columns).includes('garmin_auth'))).toBe(true);
   });
 
+  it('a rest row is never on a watch, so it is not missing from one', async () => {
+    mem.tables.athletes.push(athlete(A));
+    const week = mem.tables.weekly_plans[0].parsed_workouts as { workouts: Array<{ dayOfWeek: number }> };
+    week.workouts = [{ dayOfWeek: 3, name: 'מנוחה', steps: [] }, easy(4, 'Thu tempo')] as never;
+    expect((await computeCoachAlerts(mem.client, all)).runners[0].alerts).toEqual([{ kind: 'notOnWatch', date: '2026-12-17', workout: 'Thu tempo' }]);
+  });
+
   it('a draft week is not missing from the watch', async () => {
     mem.tables.athletes.push(athlete(A));
     mem.tables.weekly_plans[0].status = 'draft';

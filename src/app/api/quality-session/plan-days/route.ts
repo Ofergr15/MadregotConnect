@@ -83,6 +83,7 @@ async function load(supabase: ReturnType<typeof createServerClient>, week: strin
   const [plan, picks] = await Promise.all([
     supabase.from('weekly_plans').select('parsed_workouts')
       .eq('coach_id', COACH_ID).eq('week_start_date', week)
+      .is('athlete_id', null) // the club's week, never a trainee's
       .order('created_at', { ascending: false }).limit(1).maybeSingle(),
     loadPlanDays(supabase),
   ]);

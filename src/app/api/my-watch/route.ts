@@ -1,3 +1,4 @@
+import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
@@ -174,6 +175,7 @@ export async function POST(request: Request) {
     // The push itself is lib/watch/own-week.ts — a reconnect calls the same function.
     const result = await pushOwnWeek(auth.user.athleteId);
     if (result.status === 'failed') return NextResponse.json({ error: result.error }, { status: 502 });
+    if (result.status === SEND_RUNNING) return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 409 });
     if (result.status !== 'ok') return NextResponse.json({ error: result.status }, { status: 409 });
     const { supabase, weekStartDate, athlete } = await loadOwnWeek(auth.user.athleteId, result.weekStartDate);
     const provider = result.provider;

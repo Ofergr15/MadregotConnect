@@ -20,6 +20,7 @@ import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
 import { DraftChanged, bodyRev, draftVersionOf } from './draft-version';
 import { lockView, mayTakeLock, type LockRow } from './lock';
+import { SEND_LOCK_TTL_SEC } from '@/lib/watch/send-lock';
 import { classifyPushError, nextRetryAt } from './push-status';
 import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH } from './constants';
 import { shiftPaces } from './schedule';
@@ -464,7 +465,32 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   return { planId, scope, notified: opts.notify ? targets.length : 0, pushed: push ? targets.length : 0 };
 }
 
-export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
+interface PushRow { athlete_id: string; state: string; attempts: number; retry_at: string | null }
+
+/**
+ * Take this runner's send of this version, or null when somebody else has it: the row is written
+ * 'pending' only if it is still as it was read, and `retry_at` says when a claim nobody finished
+ * stops counting (then the tick sends it). `seen`: how many attempts the caller's list was built
+ * on; one more since then means another list has already sent it.
+ */
+async function claimPush(db: Db, versionId: string, athleteId: string, seen?: number): Promise<number | null> {
+  const prior = check(await db.from('plan_push_status').select('attempts, state, retry_at').eq('athlete_id', athleteId).eq('version_id', versionId).maybeSingle()) as Omit<PushRow, 'athlete_id'> | null;
+  const now = Date.now();
+  const attempts = (prior?.attempts ?? 0) + 1;
+  const claim = { state: 'pending', error_code: null, error: null, attempts, retry_at: new Date(now + SEND_LOCK_TTL_SEC * 1000).toISOString(), updated_at: new Date(now).toISOString() };
+  if (!prior) {
+    const { error } = await db.from('plan_push_status').insert({ athlete_id: athleteId, version_id: versionId, ...claim });
+    if (error && error.code !== '23505') throw new Error(error.message);
+    return error ? null : attempts;
+  }
+  if (prior.state === 'pending' && prior.retry_at && Date.parse(prior.retry_at) > now) return null;
+  if (seen !== undefined && prior.attempts !== seen) return null;
+  const mine = check(await db.from('plan_push_status').update(claim).eq('athlete_id', athleteId).eq('version_id', versionId).eq('attempts', prior.attempts).select('attempts').maybeSingle());
+  return mine ? attempts : null;
+}
+
+/** `seen`: per runner, the attempts a retry's list was built on (0 = no line yet). */
+export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], seen?: Map<string, number>) {
   const { paceAlerts } = await loadAcademySettings();
   const workouts = normalizeWorkoutParts(v.body).workouts;
   // The club week: each runner their own pack's paces, all three in the step's text, as every other
@@ -474,10 +500,10 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
   const queue = [...athletes];
   const work = async () => {
     for (let a = queue.shift(); a; a = queue.shift()) {
-      const prior = check(await db.from('plan_push_status').select('attempts').eq('athlete_id', a.id).eq('version_id', v.id).maybeSingle()) as any;
-      const attempts = (prior?.attempts ?? 0) + 1;
+      const attempts = await claimPush(db, v.id, a.id, seen?.get(a.id));
+      if (attempts === null) continue;
       if (!a.garmin_auth) {
-        await db.from('plan_push_status').upsert({ athlete_id: a.id, version_id: v.id, state: 'skipped', error_code: 'no_garmin', attempts, updated_at: new Date().toISOString() });
+        await db.from('plan_push_status').upsert({ athlete_id: a.id, version_id: v.id, state: 'skipped', error_code: 'no_garmin', attempts, retry_at: null, updated_at: new Date().toISOString() }, { onConflict: 'athlete_id,version_id' });
         continue;
       }
       let state = 'sent', code: string | null = null, error: string | null = null, retry: string | null = null;
@@ -487,7 +513,7 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[]) {
         if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);
       } catch (e: any) { ({ state, code } = classifyPushError(e?.message)); error = String(e?.message || e); }
       if (state === 'backoff') retry = nextRetryAt(attempts);
-      await db.from('plan_push_status').upsert({ athlete_id: a.id, version_id: v.id, state, error_code: code, error, attempts, retry_at: retry, updated_at: new Date().toISOString() });
+      await db.from('plan_push_status').upsert({ athlete_id: a.id, version_id: v.id, state, error_code: code, error, attempts, retry_at: retry, updated_at: new Date().toISOString() }, { onConflict: 'athlete_id,version_id' });
     }
   };
   await Promise.all([work(), work(), work()]);
@@ -503,15 +529,18 @@ export async function pushSummary(db: Db, versionId: string) {
 export async function retryPush(db: Db, versionId: string, athleteIds: string[] | null) {
   const v = await everyPack(db, check(await db.from('weekly_plan_versions').select('*').eq('id', versionId).single()) as VersionRow);
   let targets = await athletesForPush(db, null, v.athlete_id ?? null);
-  const ids = athleteIds ?? ((check(await db.from('plan_push_status').select('athlete_id').eq('version_id', versionId).not('state', 'in', '(sent,skipped)')) as any[]) || []).map((r) => r.athlete_id);
+  const rows = ((check(await db.from('plan_push_status').select('athlete_id, state, attempts, retry_at').eq('version_id', versionId)) as PushRow[]) || []);
+  const open = rows.filter((r) => r.state !== 'sent' && r.state !== 'skipped').map((r) => r.athlete_id);
+  const ids = athleteIds ?? open;
+  // A line waiting for someone the week no longer goes to is closed: it stayed due on every tick, or asked the coach to send again.
+  const out = v.athlete_id ? [] : [...new Set([...open, ...ids])].filter((id) => !targets.some((a) => a.id === id));
   targets = targets.filter((a) => ids.includes(a.id));
-  // A retry waiting for someone the week no longer goes to is closed, or it stays due on every tick.
-  const out = v.athlete_id ? [] : ids.filter((id) => !targets.some((a) => a.id === id));
   if (out.length) {
     await db.from('plan_push_status').update({ state: 'skipped', error_code: NOT_IN_PACE_GROUP, retry_at: null, updated_at: new Date().toISOString() })
-      .eq('version_id', versionId).in('athlete_id', out).eq('state', 'backoff');
+      .eq('version_id', versionId).in('athlete_id', out).in('state', ['backoff', 'failed', 'reconnect']);
   }
-  await pushToAthletes(db, v, targets);
+  const attempts = new Map(rows.map((r) => [r.athlete_id, r.attempts]));
+  await pushToAthletes(db, v, targets, attempts);
   return pushSummary(db, versionId);
 }
 
@@ -560,9 +589,10 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
     catch (e) { console.error('[plan-builder] scheduled publish failed', v.id, e); }
   }
   // Retries whose backoff expired.
-  const due = await db.from('plan_push_status').select('version_id, athlete_id').eq('state', 'backoff').lte('retry_at', now.toISOString());
+  // And claims whose time ended with no answer: the server that took them stopped half way (claimPush).
+  const due = await Promise.all(['backoff', 'pending'].map((state) => db.from('plan_push_status').select('version_id, athlete_id').eq('state', state).lte('retry_at', now.toISOString())));
   const byVersion = new Map<string, string[]>();
-  for (const r of (due.data as any[]) || []) byVersion.set(r.version_id, [...(byVersion.get(r.version_id) || []), r.athlete_id]);
+  for (const r of due.flatMap((d) => (d.data as Array<{ version_id: string; athlete_id: string }>) || [])) byVersion.set(r.version_id, [...new Set([...(byVersion.get(r.version_id) || []), r.athlete_id])]);
   for (const [vid, ids] of byVersion) {
     try {
       // Automatic retries only push the week's CURRENT published version (2026-11-22). A backoff
@@ -578,7 +608,7 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
       const current = row ? live(await versionsFor(db, row.week_start, row.athlete_id ?? null)) : null;
       if (!current || current.id !== vid) {
         await db.from('plan_push_status').update({ state: 'skipped', error_code: 'stale_version', retry_at: null, updated_at: new Date().toISOString() })
-          .eq('version_id', vid).eq('state', 'backoff');
+          .eq('version_id', vid).in('athlete_id', ids).in('state', ['backoff', 'pending']);
         fired.push(`planPushRetrySkippedStale ${ids.length}`);
         continue;
       }

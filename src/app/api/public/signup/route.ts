@@ -312,6 +312,7 @@ export async function POST(request: Request) {
         .eq('status', 'pending');
       await notifyStaff({
         kind: 'signup_request',
+        approversOnly: true,
         // The entry queue — the one destination for "somebody is waiting", shared
         // with the admin email and the home alert card. `request=<id>` (this row)
         // lets the iOS app focus the applicant; without an id the url is unchanged.

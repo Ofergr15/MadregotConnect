@@ -3,6 +3,7 @@ import { authError, requireAthlete } from '@/lib/auth-session';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { createRateLimiter } from '@/lib/academy/intake';
 import { resendOwnDay } from '@/lib/watch/resend-day';
+import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
 import { israelToday } from '@/lib/utils';
 import { isCalendarDate } from '@/lib/calendar-date';
 
@@ -17,7 +18,9 @@ export const maxDuration = 120;
  * ignored. Gated by `native_resend_workout` (404 while off). 5 sends/hour per athlete.
  *
  *   200 { ok: true, sent, date } · 400 bad date · 404 flag off / no workout that day
- *   409 { error: 'garmin-not-connected' } · 429 rate limited · 502 Garmin failed
+ *   409 { error: 'garmin-not-connected' } · 429 rate limited · 502 Garmin failed, or { error: 'send-running', message }
+ * The app reads every 409 here as "Garmin is not connected" and opens the connect screen, and a 502
+ * with an `error` as "try again in a few minutes": so another send still running is a 502.
  * Never returns Garmin tokens.
  */
 const allow = createRateLimiter(5, 60 * 60 * 1000);
@@ -41,6 +44,10 @@ export async function POST(request: Request) {
 
     const r = await resendOwnDay(athleteId, date);
     if (r.status === 'garmin-not-connected') return NextResponse.json({ error: r.status }, { status: 409 });
+    if (r.status === SEND_RUNNING) {
+      allow.giveBack(`resend:${athleteId}`); // nothing was sent, so it is not one of the five
+      return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 502 });
+    }
     if (r.status === 'no-workout') return NextResponse.json({ error: 'no-workout' }, { status: 404 });
     if (r.status === 'failed') return NextResponse.json({ error: r.error }, { status: 502 });
     // `garmin-not-connected | no-workout` share one union member, so the checks above don't

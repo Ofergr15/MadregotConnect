@@ -15,6 +15,8 @@ const h = vi.hoisted(() => ({
   delivered: [] as Array<{ id: string; workouts: number; cleanDayOnce: boolean }>,
   planUpdates: [] as Array<Record<string, unknown>>,
   kept: [] as unknown[],
+  busy: [] as string[],
+  store: {} as unknown,
 }));
 
 vi.mock('@/lib/auth-session', () => ({
@@ -23,6 +25,12 @@ vi.mock('@/lib/auth-session', () => ({
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
+vi.mock('@/lib/week-setup/server', async (orig) => ({
+  ...(await orig<object>()),
+  readSetting: async (_db: unknown, _key: string, fallback: unknown) => h.store ?? fallback,
+  writeSetting: async (_db: unknown, _key: string, v: unknown) => { h.store = v; },
+  logWeek: async () => {},
+}));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: vi.fn() }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: (p: unknown) => { h.kept.push(p); } }));
 vi.mock('@/lib/garmin/push-week', () => ({
@@ -31,6 +39,7 @@ vi.mock('@/lib/garmin/push-week', () => ({
     await new Promise(r => setTimeout(r, 5));
     h.live--;
     h.delivered.push({ id: a.athlete.id, workouts: a.plannedWorkouts.length, cleanDayOnce: !!a.cleanDayOnce });
+    if (h.busy.includes(a.athlete.id)) return { athleteId: a.athlete.id, athleteName: a.athlete.name, status: 'failed', error: 'send-running: x', busy: true };
     return { athleteId: a.athlete.id, athleteName: a.athlete.name, status: 'success' };
   },
 }));
@@ -38,7 +47,9 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
       if (table === 'weekly_plans') {
-        return { update: (u: Record<string, unknown>) => ({ eq: async () => { h.planUpdates.push(u); return { error: null }; } }) };
+        // Read before the send: answered, with no such row (a read that fails is another case, watchSendKeepsPublishedWeek).
+        const read = { select: () => read, eq: () => read, maybeSingle: async () => ({ data: null, error: null }) };
+        return { ...read, update: (u: Record<string, unknown>) => ({ eq: async () => { h.planUpdates.push(u); return { error: null }; } }) };
       }
       const q = {
         select: () => q,
@@ -60,7 +71,28 @@ const ids = (n: number, p: string) => Array.from({ length: n }, (_, i) => `${p}$
 describe('the whole week in one request', () => {
   beforeEach(() => {
     h.user = { isStaff: true, isSuperUser: true };
-    h.live = 0; h.peak = 0; h.delivered = []; h.planUpdates = []; h.kept = [];
+    h.live = 0; h.peak = 0; h.delivered = []; h.planUpdates = []; h.kept = []; h.busy = []; h.store = {};
+  });
+
+  it('a runner another send is writing to does not have this week: recorded so, alerted, and the week is not pushed', async () => {
+    const { notifyStaff } = await import('@/lib/notifications/staff');
+    vi.mocked(notifyStaff).mockClear();
+    // All three had last hour's version of the week.
+    h.store = { '2026-09-27': { at: '', by: '', runners: Object.fromEntries(ids(3, 'g1-').map((id) => [id, { name: id, ok: true, at: '' }])) } };
+    h.busy = ['g1-0'];
+    const send = (over = {}) => call({ planId: 'p1', weekStartDate: '2026-09-27', wholeWeek: true, batches: [{ workouts: [workout(0)], athleteIds: ids(3, 'g1-') }], ...over });
+    const body = await (await send()).json();
+    expect(body.results.find((r: { athleteId: string }) => r.athleteId === 'g1-0')).toMatchObject({ status: 'failed', busy: true });
+    const runners = () => (h.store as Record<string, { runners: Record<string, { ok: boolean; error?: string }> }>)['2026-09-27'].runners;
+    expect(runners()['g1-0']).toMatchObject({ ok: false, error: 'send-running: x' });
+    expect(runners()['g1-1'].ok).toBe(true);
+    expect(h.planUpdates).toEqual([{ status: 'partial' }]);
+    expect(notifyStaff).toHaveBeenCalledTimes(1);
+    // Sent again to them alone: now everybody has it.
+    h.busy = []; h.planUpdates = [];
+    await send({ resend: true, batches: [{ workouts: [workout(0)], athleteIds: ['g1-0'] }] });
+    expect(runners()['g1-0'].ok).toBe(true);
+    expect(h.planUpdates).toEqual([{ status: 'pushed' }]);
   });
 
   it('delivers every group\'s athletes their own group\'s week, a few at a time', async () => {

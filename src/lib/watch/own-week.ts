@@ -8,6 +8,7 @@ import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { SEND_RUNNING } from './send-lock';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from './index';
 
 // One runner's own club week onto their own watch — what POST /api/my-watch does when they
@@ -67,7 +68,7 @@ export async function providerFor(
 
 export type OwnWeekResult =
   | { status: 'ok'; provider: WatchProvider; weekStartDate: string }
-  | { status: 'garmin-not-connected' | 'no-plan' | 'no-workouts' }
+  | { status: 'garmin-not-connected' | 'no-plan' | 'no-workouts' | typeof SEND_RUNNING }
   | { status: 'failed'; error: string };
 
 export async function pushOwnWeek(athleteId: string, weekStartDate?: string): Promise<OwnWeekResult> {
@@ -102,6 +103,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string): Pr
       notify: false,
       cleanDayOnce: true,
     });
+  if (result.busy) return { status: SEND_RUNNING };
   if (result.status === 'failed') return { status: 'failed', error: result.error || 'push-failed' };
   return { status: 'ok', provider, weekStartDate: week };
 }

@@ -65,7 +65,7 @@ function setup(row: Record<string, unknown> | null, requests: Array<Record<strin
   d.tables.signup_requests.push(...requests);
   const week = getDisplayWeekStart(new Date());
   d.tables.weekly_plans.push({ id: 'p1', coach_id: COACH_ID, week_start_date: week, athlete_id: null, status: 'pushed',
-    parsed_workouts: { workouts: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({ dayOfWeek, name: `d${dayOfWeek}`, steps: [] })) } });
+    parsed_workouts: { workouts: [0, 1, 2, 3, 4, 5, 6].map((dayOfWeek) => ({ dayOfWeek, name: `d${dayOfWeek}`, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 1000, targetType: 'no_target' }] })) } });
   d.tables.workout_deliveries.push({ id: 'other', plan_id: 'p1', athlete_id: 'member', workout_date: week, status: 'success' });
   h.db = d.client;
   return d;

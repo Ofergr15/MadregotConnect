@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { callbackQueryShape } from '@/lib/auth/login-error';
 import { NATIVE_STRAVA_RETURN } from '@/lib/data-sources/native';
 import { afterStravaConnect } from '@/lib/data-sources/after-connect';
+import { clearConnectFailure, connectFailureCode, noteStravaConnectFailure, type ConnectFailureCode } from '@/lib/data-sources/connect-failure';
 import { randomUUID } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
@@ -77,9 +78,21 @@ async function exchangeCode(code: string): Promise<TokenPayload> {
     }),
   });
   if (!tokenRes.ok) {
-    throw new Error(`token_failed:${await tokenRes.text()}`);
+    throw Object.assign(new Error(`token_failed:${await tokenRes.text()}`), { status: tokenRes.status });
   }
   return tokenRes.json();
+}
+
+/** Why a code exchange failed, as a code. Strava names the spent or invented code `AuthorizationCode … invalid`. */
+function exchangeFailureCode(err: unknown): ConnectFailureCode {
+  const e = err as { status?: number; message?: string } | null;
+  return connectFailureCode(e?.status, /AuthorizationCode/.test(e?.message ?? '') && /"invalid"/.test(e?.message ?? ''));
+}
+
+/** A failed LINK leaves its time and code on the member the signed state names. Logins name nobody. Never throws. */
+async function noteLinkFailure(athleteId: string | null, code: ConnectFailureCode): Promise<void> {
+  if (!athleteId) return;
+  try { await noteStravaConnectFailure(createServerClient(), athleteId, code); } catch { /* the connect answers as before */ }
 }
 
 /**
@@ -132,6 +145,7 @@ export async function GET(request: Request) {
   if (query.error) {
     console.info(`[auth-debug:${debugId}] callback:strava_error`, { error: query.error });
     const reason = query.error === 'access_denied' ? 'denied' : 'missing_params';
+    if (!isLogin && !joinToken) await noteLinkFailure(verifyLinkState(state), reason === 'denied' ? 'cancelled' : 'refused');
     if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=${reason}`);
     return NextResponse.redirect(new URL(`/?strava=error&reason=${reason}&debug=${debugId}`, origin));
   }
@@ -186,6 +200,8 @@ export async function GET(request: Request) {
     linkAthleteId = signedLinkId;
   }
 
+  // Set once the reason is on the row, so the catch-all below does not write over it.
+  let noted = false;
   try {
     let tokenData: TokenPayload;
     try {
@@ -217,6 +233,8 @@ export async function GET(request: Request) {
         const back = fromApp ? 'app' : linkBack === '/dashboard/athletes' ? 'athletes' : 'profile';
         try { await reserveLinkState(createServerClient(), state, linkAthleteId, back); } catch { /* retry from the app */ }
       }
+      await noteLinkFailure(linkAthleteId, exchangeFailureCode(exchangeErr));
+      noted = true;
       throw exchangeErr;
     }
     const stravaId = tokenData.athlete?.id;
@@ -227,6 +245,7 @@ export async function GET(request: Request) {
     });
     if (!stravaId) {
       console.error(`[auth-debug:${debugId}] callback:no_athlete`);
+      await noteLinkFailure(linkAthleteId, 'refused');
       return NextResponse.redirect(new URL('/?strava=error&reason=no_athlete', origin));
     }
 
@@ -398,6 +417,7 @@ export async function GET(request: Request) {
       // athlete keys and lands them on /feed — where FirstRunTour picks them up,
       // since it fires for anyone with no `onboarding_tour_seen_at`. So finishing
       // the join hands them directly to the in-app guide with no extra wiring.
+      await clearConnectFailure(admin, 'strava', invited.id);
       await recordOnbEvent({ step: 'strava_connected', athleteId: invited.id, device: deviceFromUa(request.headers.get('user-agent')), meta: { via: 'join' } });
       return NextResponse.redirect(`${origin}/auth/resolve#${joinFragment.toString()}`);
     }
@@ -435,11 +455,14 @@ export async function GET(request: Request) {
       if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ error } = await link());
       if (error) {
         console.error('Failed to save Strava auth:', error);
+        await noteLinkFailure(linkAthleteId, 'save_failed');
         if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error`);
         return NextResponse.redirect(
           new URL(`${linkBack}${linkBack.includes('?') ? '&' : '?'}strava=error&reason=save_failed`, origin),
         );
       }
+      noted = true;   // saved: whatever throws after this is not a failed connect
+      await clearConnectFailure(supabase, 'strava', linkAthleteId);
       if (fromApp) {
         // Migration 192, best effort and separate: pre-migration this write fails
         // on the missing column and must not take the connect down with it.
@@ -633,6 +656,7 @@ export async function GET(request: Request) {
         console.error(`[auth-debug:${debugId}] callback:adopt_failed`, updateErr);
         return NextResponse.redirect(new URL('/?strava=error&reason=save_failed', origin));
       }
+      await clearConnectFailure(admin, 'strava', athleteId);
     } else {
       // Ensure club coach row exists (athletes.coach_id FK) — create placeholder if missing.
       await admin.from('coaches').upsert(
@@ -748,6 +772,7 @@ export async function GET(request: Request) {
     return NextResponse.redirect(`${origin}/auth/resolve#${sessionFragment.toString()}`);
   } catch (err) {
     console.error(`[auth-debug:${debugId}] callback:exception`, err);
+    if (!noted) await noteLinkFailure(linkAthleteId, 'save_failed');
     return NextResponse.redirect(
       new URL(`/?strava=error&reason=unknown&debug=${debugId}`, origin),
     );

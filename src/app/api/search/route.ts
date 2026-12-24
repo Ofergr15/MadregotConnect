@@ -13,6 +13,7 @@ import { mirroredUrls } from '@/lib/photos/mirror';
 import { israelToday } from '@/lib/utils';
 import { EMPTY_RUNS, searchRuns } from '@/lib/search/runs';
 
+import { runsToLeaveOut } from '@/lib/feed/private-run';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 export const dynamic = 'force-dynamic';
 
@@ -127,7 +128,10 @@ export async function GET(request: Request) {
       groupsP,
     ]);
     const lastRunOf = new Map<string, string>();
-    for (const r of (lastRuns.data || []) as Array<{ id: string; athlete_id: string }>) if (!lastRunOf.has(r.athlete_id)) lastRunOf.set(r.athlete_id, r.id);
+    const recent = (lastRuns.data || []) as Array<{ id: string; athlete_id: string }>;
+    // A teammate's run marked "רק אני" is not their "last run" here.
+    const leftOut = await runsToLeaveOut(supabase, caller, recent);
+    for (const r of recent) if (!leftOut.has(r.id) && !lastRunOf.has(r.athlete_id)) lastRunOf.set(r.athlete_id, r.id);
     const groupName = new Map(((groupNames.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
     const members = matched.map((a) => ({
       id: a.id,

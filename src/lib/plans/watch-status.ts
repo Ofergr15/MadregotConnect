@@ -1,6 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { extractWorkouts } from '@/lib/plans/workout-parsing';
+import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
 import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
 import { addDaysToDateStr } from '@/lib/utils';
 import { appleCandidates } from '@/lib/watch';
@@ -70,7 +70,7 @@ export async function planWatchStatus(planId: string, weekStart: string): Promis
     db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active'),
     db.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
   ]);
-  const planDays = [...new Set(extractWorkouts(plan?.parsed_workouts).map((w) => w.dayOfWeek))];
+  const planDays = [...new Set(extractWorkouts(plan?.parsed_workouts).filter(hasSteps).map((w) => w.dayOfWeek))];
   const rows = (rowsData || []) as Row[];
   const all = (members || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
   const sources = (groups || []).map((g: { id: string; pace_profile: { marathonGoal?: number | null } | null }) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null }));

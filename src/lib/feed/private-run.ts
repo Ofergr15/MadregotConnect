@@ -28,6 +28,29 @@ export async function runPrivateFromCaller(
   return (await privateActivityIds(db, [activityId])).has(activityId);
 }
 
+/**
+ * The runs to leave out of a list or a name row for this caller: other members' runs marked private.
+ * Fails CLOSED, unlike the by-id check below: a row missing for a moment costs nothing, so when the
+ * marks can't be read every other member's run is left out. Staff and the runner see all.
+ */
+export async function runsToLeaveOut(
+  db: Db, caller: Caller, runs: Array<{ id: string; athlete_id: string }>,
+): Promise<Set<string>> {
+  if (caller.isStaff || caller.isSuperUser) return new Set();
+  const others = runs.filter((r) => r.athlete_id !== caller.athleteId).map((r) => r.id);
+  const out = new Set<string>();
+  try {
+    for (let i = 0; i < others.length; i += 150) {
+      const { data, error } = await db.from('feed_items').select('activity_id, visibility').in('activity_id', others.slice(i, i + 150));
+      if (error) return new Set(others);
+      for (const f of (data || []) as Array<{ activity_id: string; visibility?: unknown }>) if (f.visibility === 'private') out.add(f.activity_id);
+    }
+    return out;
+  } catch {
+    return new Set(others);
+  }
+}
+
 /** Which of these activities carry a live feed card marked private. A failed read: none. */
 export async function privateActivityIds(db: Db, activityIds: string[]): Promise<Set<string>> {
   if (!activityIds.length) return new Set();

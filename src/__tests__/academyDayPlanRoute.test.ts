@@ -76,26 +76,42 @@ const state = {
   weeks: {} as Record<string, { planId: string | null; workouts: ParsedWorkout[] }>,
   /** The senior week a trainee with no row of their own is following (launch BL7). */
   senior: [] as ParsedWorkout[],
+  /** The database's answer to the week read, when it is an error: then the real reader runs on it. */
+  weekError: null as { code: string } | null,
+  /** The same, for the senior week. */
+  seniorError: null as { code: string } | null,
+};
+const erring = (error: { code: string }) => {
+  const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error }).then(ok) };
+  for (const m of ['select', 'eq', 'in', 'is', 'order', 'limit']) q[m] = () => q;
+  q.maybeSingle = async () => ({ data: null, error });
+  return { from: () => q };
 };
 const planSaved = vi.fn(async () => {});
 vi.mock('@/lib/academy/loop-notify', () => ({ notifyPlanSaved: (...a: unknown[]) => planSaved(...(a as [])) }));
-vi.mock('@/lib/academy/book-server', () => ({
+vi.mock('@/lib/academy/book-server', async (orig) => ({
   loadTrainees: async (_s: unknown, ids: string[]) => state.trainees.filter(t => ids.includes(t.id)),
   loadThresholds: async (_s: unknown, ids: string[]) => Object.fromEntries(ids.map(id => [id, state.thresholds[id] ?? null])),
   loadThresholdSources: async (_s: unknown, ids: string[]) => Object.fromEntries(ids.map(id => [id, state.thresholds[id] != null ? { sec: state.thresholds[id], source: 'test' } : null])),
-  loadTraineeWeeks: async (_s: unknown, ids: string[]) => Object.fromEntries(ids.map(id => [id, state.weeks[id] ?? { planId: null, workouts: [] }])),
+  loadTraineeWeeks: async (_s: unknown, ids: string[], week: string, opts?: { orThrow?: boolean }) => state.weekError
+    ? (await orig<typeof import('@/lib/academy/book-server')>()).loadTraineeWeeks(erring(state.weekError) as never, ids, week, opts)
+    : Object.fromEntries(ids.map(id => [id, state.weeks[id] ?? { planId: null, workouts: [] }])),
   loadClubWeek: async () => null,
   loadLaneReferences: async () => ({ 1: 203, 2: 209, 3: 223 }),
   allAcademyTraineeIds: async () => state.trainees.map(t => t.id),
-  loadSeniorSeed: async () => state.senior,
+  loadSeniorSeed: async (_s: unknown, id: string, week: string, sec: number | null, opts?: { orThrow?: boolean }) => state.seniorError
+    ? (await orig<typeof import('@/lib/academy/book-server')>()).loadSeniorSeed(erring(state.seniorError) as never, id, week, sec, opts)
+    : state.senior,
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 
+let busy = false;
 const pushes: Array<{ athleteId: string; workouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean }> = [];
 vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean }) => {
     pushes.push({ athleteId: args.athlete.id, workouts: args.plannedWorkouts, planId: args.planId, paceTarget: args.paceTarget });
+    if (busy) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'send-running: x', busy: true };
     return { athleteId: args.athlete.id, athleteName: '', status: 'success' };
   },
 }));
@@ -146,6 +162,7 @@ describe('POST /api/academy/day-plan', () => {
   beforeEach(() => {
     writes.length = 0;
     pushes.length = 0;
+    busy = false;
     tokens.length = 0;
     access.mockImplementation(async () => ({ denied: null, caller: { athleteId: 'coach', isSuperUser: false }, pair: null }));
     state.trainees = [
@@ -165,6 +182,8 @@ describe('POST /api/academy/day-plan', () => {
     tables.decisions = { data: [], error: null };
     tables.tests = [];
     state.senior = [];
+    state.weekError = null;
+    state.seniorError = null;
     planSaved.mockClear();
   });
 
@@ -238,6 +257,35 @@ describe('POST /api/academy/day-plan', () => {
     expect(write.row.status).toBe('partial');
   });
 
+  it('a week that cannot be read stops the send: 500, nothing written, nothing on a watch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.weekError = { code: '57014' };
+    const res = await post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to send' });
+    expect(writes).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+
+  it('a senior week that cannot be read stops the send for everybody, not a week of this one day', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    // The first has a week of their own and would have been written before the second's read failed.
+    state.weeks.shahar = { planId: 'p1', workouts: [] };
+    state.seniorError = { code: '57014' };
+    const res = await post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect(res.status).toBe(500);
+    expect(writes).toEqual([]);
+    expect(pushes).toEqual([]);
+    expect(planSaved).not.toHaveBeenCalled();
+  });
+
+  it('no plans table yet is still an empty week', async () => {
+    state.weekError = { code: '42P01' };
+    const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect(res.status).toBe(200);
+    expect(pushes.map((p) => p.athleteId)).toEqual(['shahar']);
+  });
+
   it('a trainee the coach does not coach is not written to', async () => {
     access.mockImplementation(async (id: string) => (id === 'yoav'
       ? { denied: new Response('no', { status: 403 }), caller: { athleteId: 'coach' }, pair: null }
@@ -256,6 +304,14 @@ describe('POST /api/academy/day-plan', () => {
     const write = writes.find(w => w.id === 'plan-a')!;
     expect(write.row.parsed_workouts.workouts).toHaveLength(1);
     expect(write.row.parsed_workouts.workouts[0].name).toBe('x');
+  });
+
+  // Any other reason reads in the app as "not saved and not sent" (AcademyWatchFlowRules.swift).
+  it('another send still running: the day is saved, and the reason is the one the app knows', async () => {
+    busy = true;
+    const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect((await res.json()).results[0]).toMatchObject({ athleteId: 'shahar', status: 'failed', reason: 'push-failed', detail: expect.stringContaining('בעוד כמה דקות') });
+    expect(writes.some((w) => w.id === 'plan-s' && w.row.parsed_workouts)).toBe(true);
   });
 
   // ── The coach's pace update (coach tools, migration 141) ──

@@ -59,9 +59,9 @@ function fakeDb(rows: Row[]) {
 }
 
 const week = [
-  { dayOfWeek: 1, workoutKey: 'day-1-part-1-single' },
-  { dayOfWeek: 2, workoutKey: 'day-2-part-1-morning' },
-  { dayOfWeek: 2, workoutKey: 'day-2-part-2-evening' },
+  { dayOfWeek: 1, workoutKey: 'day-1-part-1-single', steps: [{}] },
+  { dayOfWeek: 2, workoutKey: 'day-2-part-1-morning', steps: [{}] },
+  { dayOfWeek: 2, workoutKey: 'day-2-part-2-evening', steps: [{}] },
 ] as never[];
 
 const push = (rows: Row[], cleanDayOnce: boolean) => pushWeekToAthlete({
@@ -143,10 +143,10 @@ describe('a session moved to another day and sent again', () => {
 
   it('takes the old copy off the watch, and leaves the other days alone', async () => {
     const rows: Row[] = [];
-    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-1-part-1-single' }, { dayOfWeek: 3, workoutKey: 'day-3-part-1-single' }]);
+    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-1-part-1-single', steps: [{}] }, { dayOfWeek: 3, workoutKey: 'day-3-part-1-single', steps: [{}] }]);
     expect([...garmin.account].sort()).toEqual(['1', '2']); // Mon = 1, Wed = 2
     // Only the moved session is re-sent: Wednesday's tempo, now on Monday.
-    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-3-part-1-single' }]);
+    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-3-part-1-single', steps: [{}] }]);
     expect(garmin.deleted).toContain('2');                  // the Wednesday copy
     expect(garmin.account.has('2')).toBe(false);
     expect(garmin.account.has('3')).toBe(true);             // the new Monday copy

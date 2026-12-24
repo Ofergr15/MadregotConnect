@@ -33,7 +33,7 @@ import {
 } from './book-steps';
 import { ZONE_INTENSITY, resolveLibraryWorkout, type LibraryStep } from './library';
 import type { ComplianceColor } from './compliance';
-import { PACE_KINDS, kindShift, paceKindOf, type PaceAdjust, type PaceKind, type ZoneOverrides } from './pace-kinds';
+import { PACE_KINDS, kindShift, paceKindOf, unshiftPace, type PaceAdjust, type PaceKind, type ZoneOverrides } from './pace-kinds';
 
 // ── Kinds ──────────────────────────────────────────────────────────────────────────────
 
@@ -62,10 +62,13 @@ export function cleanAdjust(adjust: PaceAdjust | null | undefined): PaceAdjust {
   return out;
 }
 
+/** `a` with the change `b` on top. The paces set by hand in `a` stay: a change moves only the zones nobody set. */
 export function addAdjust(a: PaceAdjust, b: PaceAdjust): PaceAdjust {
   const out: PaceAdjust = {};
   for (const k of PACE_KINDS) out[k] = (a[k] ?? 0) + (b[k] ?? 0);
-  return cleanAdjust(out);
+  const sum = cleanAdjust(out);
+  const zones = cleanZones(a.zones);
+  return Object.keys(zones).length ? { ...sum, zones } : sum;
 }
 
 // ── 1 · The pace suggestion ────────────────────────────────────────────────────────────
@@ -363,7 +366,10 @@ function shiftStep(step: WorkoutStep, thresholdSec: number, target: PaceAdjust, 
   // Classified on the pace as it stands; an update is at most 15 s/km, so the boundary
   // between kinds is not crossed by the update itself in any real case.
   // The same classification the book's screens show a pace with (pace-kinds.ts).
-  const by = kindShift(c, thresholdSec, target) - kindShift(c, thresholdSec, applied);
+  // With a pace set by hand that is not so: it can sit in another zone than the one it was set
+  // for, and would be moved as that zone's. So it is classified on the pace before any update.
+  const at = target.zones || applied.zones ? unshiftPace(c, thresholdSec, applied) : c;
+  const by = kindShift(at, thresholdSec, target) - kindShift(at, thresholdSec, applied);
   if (!by) return out;
   if (typeof out.targetPaceMinPerKm === 'number') out.targetPaceMinPerKm = clamp(out.targetPaceMinPerKm + by);
   if (typeof out.targetPaceMaxPerKm === 'number') out.targetPaceMaxPerKm = clamp(out.targetPaceMaxPerKm + by);

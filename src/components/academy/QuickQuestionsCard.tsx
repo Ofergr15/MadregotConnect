@@ -25,9 +25,11 @@ const ltr = (c: ReactNode) => <bdi dir="ltr">{c}</bdi>;
 export function QuickQuestionsCard({ athleteId }: { athleteId: string }) {
   const t = useTranslations('academyQuickQuestions');
   const { data, mutate } = useApi<SelfAnswers>('/api/academy/characterization/self');
-  const { data: goalRead, mutate: mutateGoal } = useApi<GoalRead>(`/api/academy/goal?athleteId=${encodeURIComponent(athleteId)}`);
+  const { data: goalRead, error: goalReadError, mutate: mutateGoal } = useApi<GoalRead>(`/api/academy/goal?athleteId=${encodeURIComponent(athleteId)}`);
   const [open, setOpen] = useState(false);
   const [goalOpen, setGoalOpen] = useState(false);
+  const [goalBusy, setGoalBusy] = useState(false);
+  const [goalError, setGoalError] = useState<string | null>(null);
   const [days, setDays] = useState<number[]>([]);
   const [km, setKm] = useState('');
   const [limits, setLimits] = useState('');
@@ -62,9 +64,16 @@ export function QuickQuestionsCard({ athleteId }: { athleteId: string }) {
   };
 
   const saveGoal = async (g: Goal) => {
-    await sendJson('PUT', '/api/academy/goal', { athleteId, ...g }).catch(() => {});
-    setGoalOpen(false);
-    await mutateGoal();
+    setGoalBusy(true); setGoalError(null);
+    try {
+      await sendJson('PUT', '/api/academy/goal', { athleteId, ...g });
+      setGoalOpen(false);
+      await mutateGoal();
+    } catch {
+      setGoalError(t('saveFailed'));
+    } finally {
+      setGoalBusy(false);
+    }
   };
 
   return (
@@ -118,10 +127,13 @@ export function QuickQuestionsCard({ athleteId }: { athleteId: string }) {
           </div>
           <div>
             <p className="mb-2 px-1 text-[15px] font-bold text-ink-900">{t('goalHeading')}</p>
-            <button type="button" onClick={() => setGoalOpen(true)} className="flex w-full min-h-[56px] items-center gap-3 rounded-xl bg-[#F0F0F4] px-3 text-start">
+            {/* The sheet saves the whole goal, so it opens only on one that was read. Until then: wait, or try again. */}
+            <button type="button" disabled={!goalRead && !goalReadError}
+              onClick={() => { if (goalRead) { setGoalError(null); setGoalOpen(true); } else void mutateGoal(); }}
+              className="flex w-full min-h-[56px] items-center gap-3 rounded-xl bg-[#F0F0F4] px-3 text-start disabled:opacity-60">
               <Trophy className="h-5 w-5 shrink-0 text-brand-600" />
-              <span className="min-w-0 flex-1 truncate text-[14.5px] font-bold text-ink-900" dir="auto">{goalText || t('goalPick')}</span>
-              <span className="text-[13px] font-extrabold text-brand-600">{goalText ? t('goalChange') : t('goalChoose')}</span>
+              <span className="min-w-0 flex-1 truncate text-[14.5px] font-bold text-ink-900" dir="auto">{!goalRead && goalReadError ? t('goalUnread') : goalText || t('goalPick')}</span>
+              <span className="text-[13px] font-extrabold text-brand-600">{!goalRead && goalReadError ? t('goalRetry') : goalText ? t('goalChange') : t('goalChoose')}</span>
             </button>
           </div>
           <div>
@@ -131,7 +143,7 @@ export function QuickQuestionsCard({ athleteId }: { athleteId: string }) {
           </div>
         </div>
       </Sheet>
-      <GoalSheet open={goalOpen} onOpenChange={setGoalOpen} goal={goal} athleteId={athleteId} onDone={(g) => void saveGoal(g)} />
+      <GoalSheet open={goalOpen} onOpenChange={setGoalOpen} goal={goal} busy={goalBusy} error={goalError} athleteId={athleteId} onDone={(g) => void saveGoal(g)} />
     </>
   );
 }

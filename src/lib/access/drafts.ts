@@ -1,6 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { ContentKind } from '@/lib/access/grants';
+import { storedJson } from './stored-json';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -37,7 +38,9 @@ export function draftTitle(path: DraftPath, body: unknown): string {
 
 export async function addDraft(db: Db, d: Omit<Draft, 'id' | 'at' | 'title'>): Promise<Draft> {
   const draft: Draft = { ...d, id: randomUUID(), at: new Date().toISOString(), title: draftTitle(d.path, d.body) };
-  await writeDrafts(db, [draft, ...(await readDrafts(db))]);
+  // On top of what is really stored: a failed read throws, or the others' drafts would be replaced by this one.
+  const waiting = await storedJson(db, DRAFTS_KEY, (v): v is Draft[] => Array.isArray(v));
+  await writeDrafts(db, [draft, ...(waiting ?? [])]);
   return draft;
 }
 export async function takeDraft(db: Db, id: string): Promise<Draft | null> {

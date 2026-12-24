@@ -2,6 +2,7 @@ import { ParsedWorkout, WorkoutStep } from '../ai/types';
 import { GarminWorkout, GarminWorkoutStep, StoredPaceProfile } from './types';
 import { formatPace, getPaceForZone, paceToMetersPerSecond } from './pace';
 import { groupPaceText, notesWithoutPace } from '../plans/group-pace-text';
+import { hrTargetOf } from '../academy/segments';
 import { watchRange, watchRangeKind } from '../academy/watch-range';
 
 export interface ConvertOptions {
@@ -103,7 +104,7 @@ function convertStep(
   // beep/vibrate whenever the runner drifts out of range, and Garmin has no "target
   // pace without alert". Instead we surface the target pace as info only, via this
   // description text (the step keeps the default 'no.target' set above).
-  const description = buildStepDescription(step, paceProfile);
+  const description = watchStepText(step, paceProfile);
   if (description) {
     garminStep.description = description;
   }
@@ -198,6 +199,29 @@ export function buildStepDescription(
   if (notes && notesHavePace) return notes; // normal Claude path — keep verbatim
   if (notes && label) return `${label} ${notes}`; // e.g. "3:20 ג׳ל"
   return notes || label || undefined; // whichever exists
+}
+
+/**
+ * The heart rate the coach set, in words: "88-93% דופק", or "דופק 150-160" for a step written in
+ * beats (over 100, lib/academy/segments hrTargetOf). Text only: a Garmin heart-rate target would
+ * beep, and against zones the runner may never have set.
+ */
+export function heartRateText(step: WorkoutStep): string | null {
+  const hr = step.targetType === 'heart_rate' ? hrTargetOf(step) : undefined;
+  if (!hr) return null;
+  const [lo, hi] = [step.targetHrMinPct!, step.targetHrMaxPct || step.targetHrMinPct!].sort((a, b) => a - b);
+  const range = lo === hi ? `${lo}` : `${lo}-${hi}`;
+  return hr.kind === 'pct' ? `${range}% דופק` : `דופק ${range}`;
+}
+
+/** Everything a Garmin step shows: the pace and the coach's note, then the heart rate unless the note already says it. */
+export function watchStepText(step: WorkoutStep, paceProfile: StoredPaceProfile): string | undefined {
+  const text = buildStepDescription(step, paceProfile);
+  const hr = heartRateText(step);
+  if (!hr) return text;
+  const range = hr.replace(/[^\d-]/g, '');
+  const said = (text ?? '').replace(/%|\s/g, '').replace(/[–—־]/g, '-').match(/\d+(-\d+)?/g)?.includes(range);
+  return said ? text : [text, hr].filter(Boolean).join(' ');
 }
 
 export function convertToGarminWorkout(

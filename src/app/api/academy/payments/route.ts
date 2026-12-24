@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { israelToday } from '@/lib/utils';
 import {
   buildPaymentBoard, mentorPayouts, perTraineeEconomics, periodOf,
   type BillingStatus, type CoachPayRecord, type PaymentRecord,
@@ -86,7 +87,7 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const asked = new URL(request.url).searchParams.get('period');
-    const period = asked ? periodOf(asked) : periodOf(new Date());
+    const period = periodOf(asked || israelToday());
     if (!period) return NextResponse.json({ error: 'period is not a date' }, { status: 400 });
 
     const roster = await loadRoster(supabase);
@@ -188,6 +189,38 @@ export async function POST(request: Request) {
       if (perTrainee === null && flat === null) {
         return NextResponse.json({ error: 'A rate needs an amount', code: 'no_amount' }, { status: 400 });
       }
+
+      // The write replaces both amounts, so it has to come from somebody who knew both. The board
+      // used to answer only the average, and a phone installed before `stored…Ils` fills its form
+      // with it: a flat 3000 over ten trainees came back as 300 per trainee, or was counted twice.
+      // A screen that knows says what it saw (`expectedPerTraineeIls` + `expectedMonthlyFlatIls`,
+      // null for "none"). Without both of them, a recorded flat fee is left alone.
+      const stored = await supabase.from('academy_coach_pay')
+        .select('per_trainee_ils, monthly_flat_ils').eq('coach_id', coachId).maybeSingle();
+      if (stored.error) {
+        if (isMissingTable(stored.error)) return NextResponse.json({ error: 'Migration 115 has not run', code: 'table_missing' }, { status: 503 });
+        console.error('set_coach_pay could not read the stored rate:', stored.error);
+        return NextResponse.json({ error: 'Could not save the rate' }, { status: 500 });
+      }
+      const storedPer = money(stored.data?.per_trainee_ils);
+      const storedFlat = money(stored.data?.monthly_flat_ils, 40000);
+      // The same save sent again (the answer to the first one was lost) is not a conflict.
+      if (perTrainee !== storedPer || flat !== storedFlat) {
+        const current = { storedPerTraineeIls: storedPer, storedMonthlyFlatIls: storedFlat };
+        if ('expectedPerTraineeIls' in body && 'expectedMonthlyFlatIls' in body) {
+          if (money(body.expectedPerTraineeIls) !== storedPer || money(body.expectedMonthlyFlatIls, 40000) !== storedFlat) {
+            return NextResponse.json({
+              error: 'The rate changed since it was read', code: 'rate_changed',
+              message: 'התעריף השתנה מאז שהמסך נטען. צריך לרענן ולבדוק שוב.', ...current,
+            }, { status: 409 });
+          }
+        } else if (storedFlat) {
+          return NextResponse.json({
+            error: 'A flat fee is recorded and the request does not say it was seen', code: 'stored_flat',
+            message: 'למאמן הזה רשום סכום קבוע בחודש, והגרסה הזו לא מציגה אותו. כדי לשנות את התעריף צריך לעדכן את האפליקציה.', ...current,
+          }, { status: 409 });
+        }
+      }
       const { error } = await supabase.from('academy_coach_pay').upsert({
         coach_id: coachId,
         per_trainee_ils: perTrainee,
@@ -220,7 +253,7 @@ export async function POST(request: Request) {
 
     // ── This month was collected. ───────────────────────────────────────────────────────────
     if (action === 'mark_paid' || action === 'unmark_paid') {
-      const period = body.period ? periodOf(String(body.period)) : periodOf(new Date());
+      const period = periodOf(body.period ? String(body.period) : israelToday());
       if (!period) return NextResponse.json({ error: 'period is not a date' }, { status: 400 });
 
       if (action === 'unmark_paid') {

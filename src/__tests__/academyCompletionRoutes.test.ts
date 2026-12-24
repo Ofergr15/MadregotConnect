@@ -43,7 +43,10 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+/** The goals table answers a timeout. */
+let goalsFail = false;
+const timedOut = () => { const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) }; q.select = q.in = () => q; return q; };
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => (goalsFail && t === 'academy_goals' ? timedOut() : db.client.from(t)) }) }));
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => { throw new Error('no Stream in tests'); } }));
 
 // The pairing gates over the fake roster: the legacy `academy_coach_id` is the pair.
@@ -109,7 +112,7 @@ function seed({ goals = true }: { goals?: boolean } = {}) {
   );
 }
 
-beforeEach(() => { notified.length = 0; seed(); });
+beforeEach(() => { notified.length = 0; goalsFail = false; seed(); });
 
 const req = (path: string, init?: RequestInit) => new Request(`http://x${path}`, init);
 const json = (body: unknown) => ({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -170,6 +173,18 @@ describe('POST /api/academy/completion/request', () => {
     const second = await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json();
     expect(second).toMatchObject({ asked: 0, already: 2 });
     expect(notified).toHaveLength(2);
+  });
+
+  it('goals that cannot be read stop neither the list nor the request, and nobody is listed as missing one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    goalsFail = true;
+    asManager();
+    const res = await completion.GET(req('/api/academy/completion'));
+    expect(res.status).toBe(200);
+    const list = await res.json();
+    expect(list).toMatchObject({ goalsUnreadable: true, goalsStored: false, summary: { total: 4 } });
+    expect(list.rows.flatMap((r: any) => r.chips).filter((c: any) => c.key === 'goal')).toEqual([]);
+    expect(await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json()).toMatchObject({ asked: 2 });
   });
 
   it('two taps at once send once: the second reads the first\'s rows', async () => {
@@ -256,6 +271,15 @@ describe('GET /api/academy/tests/entry', () => {
     asCoach();
     const row = (await (await completion.GET(req('/api/academy/completion'))).json()).rows.find((r: any) => r.athleteId === SHAHAR);
     expect(row).toMatchObject({ test: 'pending', action: 'approve', pendingTest: { protocol: '2000m', status: 'pending' } });
+  });
+
+  it('a goal that cannot be read leaves the card, says so, and shuts the goal row', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    goalsFail = true;
+    asTrainee(SHAHAR);
+    const res = await entry.GET(req(`/api/academy/tests/entry?athleteId=${SHAHAR}`));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ show: 'missing', goal: null, goalUnreadable: true, goalsStored: false });
   });
 
   it('nobody else\'s card', async () => {

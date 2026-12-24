@@ -55,6 +55,7 @@ export async function runPendingReminders(
   const oldestDays = Math.floor((now.getTime() - new Date(rows[0].created_at).getTime()) / (24 * 3600 * 1000));
   const { sent } = await notifyStaff({
     kind: 'signup_request',
+    approversOnly: true,
     url: PENDING_REMINDER_URL,
     tag,
     category: 'management',

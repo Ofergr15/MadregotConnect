@@ -65,6 +65,8 @@ export interface PlannedWorkout {
    * and never "not done" — the screens, the counts and the reminder agree on that.
    */
   optional?: boolean;
+  /** A rest row (no steps): never put on a watch, so never missing from one. */
+  restRow?: true;
   distanceMin: number; // meters
   distanceMax: number; // meters
   durationSec: number; // estimated planned moving time
@@ -371,6 +373,7 @@ export function buildPlannedWorkout(workout: ParsedWorkout, date: string): Plann
     name: workout.name,
     workoutKey: workout.workoutKey,
     ...(workout.optional ? { optional: true } : {}),
+    ...(workout.steps.length ? {} : { restRow: true as const }),
     distanceMin: Math.round(distanceMin),
     distanceMax: Math.round(distanceMax),
     durationSec,

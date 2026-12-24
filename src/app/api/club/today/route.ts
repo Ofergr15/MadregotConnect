@@ -7,6 +7,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { addDaysToDateStr, israelToday, memberPackName } from '@/lib/utils';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
 import { packWeekTotals } from '@/lib/club/pack-goal';
+import { runsToLeaveOut } from '@/lib/feed/private-run';
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +23,8 @@ export const dynamic = 'force-dynamic';
 // athlete's wall clock (Convention A, lib/utils.ts), so a day is its date string in Israel;
 // the pack's week is the plan's Sunday week, the same window as "השבוע שלי", and last
 // week's full total gives the movement ("עלית ממקום 4"). `activityId` is the runner's
-// longest run today, which the 👏 on the card goes to.
+// longest run today, which the 👏 on the card goes to. A run marked "רק אני" is not in the club's
+// today for other members; the pack's week totals still count it.
 
 type Act = { id: string; athlete_id: string; distance: number; duration: number; activity_type: string | null; start_time: string };
 type Ath = { id: string; name: string | null; avatar_url: string | null; group_id: string | null };
@@ -57,8 +59,11 @@ export async function GET(request: Request) {
     // ── The club today ──
     const todayKm = new Map<string, number>();
     const longest = new Map<string, { id: string; km: number }>();
-    for (const a of runs) {
-      if (!a.start_time.startsWith(today)) continue;
+    const todayRuns = runs.filter((a) => a.start_time.startsWith(today));
+    // Its own client: the one above may answer from a 60 s cache, and a run just hidden must be gone now.
+    const leftOut = await runsToLeaveOut(createServerClient(), caller, todayRuns);
+    for (const a of todayRuns) {
+      if (leftOut.has(a.id)) continue;
       const k = a.distance / 1000;
       todayKm.set(a.athlete_id, (todayKm.get(a.athlete_id) ?? 0) + k);
       if (!longest.has(a.athlete_id) || longest.get(a.athlete_id)!.km < k) longest.set(a.athlete_id, { id: a.id, km: k });

@@ -9,6 +9,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { loadTrainees, loadTraineeWeeks } from './book-server';
+import type { ZoneOverrides } from './pace-kinds';
 import { ZONE_INTENSITY, resolveIntensity } from './library';
 import {
   activeAdjust, copyWeek, detectMissed, detectPaceSuggestion, gatePaceSuggestion, isMissedDecided, isPaceSnoozed, missedKey, pickNote,
@@ -17,6 +18,7 @@ import {
 import {
   loadDecisions, loadEvidence, loadNotes, loadTestBasis, type TestBasis,
 } from './coach-tools-server';
+import { approvedSuggestion, loadOpenPaceUpdates, type OpenPaceUpdate } from './pace-update-work';
 import { loadReadinessInputs, type ReadinessRead } from './readiness-server';
 import type {
   CoachToolsResponse, EmptyNextPayload, MissedPayload, PaceReadiness, PaceSuggestionPayload, PausedPacePayload, TraineeStrip,
@@ -82,23 +84,31 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   const ids = trainees.map(t => t.id);
   const nameOf = new Map(trainees.map(t => [t.id, t.name]));
 
-  const [basis, decided, notes, nextWeeks, thisWeeks] = await Promise.all([
+  const [basis, decided, notes, nextWeeks, thisWeeks, open] = await Promise.all([
     loadTestBasis(supabase, ids),
     loadDecisions(supabase, ids),
     loadNotes(supabase, ids, new Date(now.getTime() - 14 * 86_400_000).toISOString()),
     loadTraineeWeeks(supabase, ids, nextWeek),
     loadTraineeWeeks(supabase, ids, thisWeek),
+    loadOpenPaceUpdates(supabase, ids, { now }),
   ]);
   const thresholds = Object.fromEntries(ids.map(id => [id, basis[id]?.thresholdSec ?? null]));
   const evidence = await loadEvidence(supabase, ids, thresholds, today);
   const decisions = decided.rows;
 
   // ── Pace ──
-  const found: Array<{ id: string; sug: PaceSuggestion; testDate: string }> = [];
+  const found: Array<{ id: string; sug: PaceSuggestion; testDate: string; zones?: ZoneOverrides; left?: OpenPaceUpdate }> = [];
   for (const id of ids) {
     const b = basis[id];
     if (!b) continue;
     const active = activeAdjust(decisions.filter(d => d.athleteId === id), b.testDate);
+    // An update some weeks did not get is listed until it is finished, with the change that was approved: whether
+    // the runs since would still suggest it, how the trainee feels or a "not now" no longer matters to it.
+    const left = open.find(o => o.athleteId === id && o.basisTestDate === b.testDate);
+    if (left) {
+      found.push({ id, sug: approvedSuggestion(left, nameOf.get(id) ?? '', b.testDate), testDate: b.testDate, zones: active.adjust.zones, left });
+      continue;
+    }
     const sug = detectPaceSuggestion({
       athleteId: id,
       name: nameOf.get(id) ?? '',
@@ -107,7 +117,7 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
       sessions: evidence[id]?.paceSessions ?? [],
       fallbackCurrent: zoneCurrent(b.thresholdSec, active.adjust),
     });
-    if (sug) found.push({ id, sug, testDate: b.testDate });
+    if (sug) found.push({ id, sug, testDate: b.testDate, zones: active.adjust.zones });
   }
   // The readiness gate (spec §3.6), read only for the trainees with a suggestion — usually
   // none or one, so the home pays nothing for it on most days. Before the snooze check: a
@@ -119,15 +129,20 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   };
   const pace: PaceSuggestionPayload[] = [];
   const paused: PausedPacePayload[] = [];
-  for (const { id, sug, testDate } of found) {
+  for (const { id, sug, testDate, zones, left } of found) {
     const read = readiness[id];
-    const gated = read ? gatePaceSuggestion(sug, read.inputs.gate) : { held: false as const, suggestion: sug };
+    const gated = read && !left ? gatePaceSuggestion(sug, read.inputs.gate) : { held: false as const, suggestion: sug };
     if (gated.held) {
       paused.push({ athleteId: id, name: sug.name, reasons: gated.reasons });
       continue;
     }
-    if (isPaceSnoozed(decisions, id, testDate, now.getTime())) continue;
-    pace.push(read ? { ...sug, readiness: paceReadinessOf(read) } : sug);
+    if (!left && isPaceSnoozed(decisions, id, testDate, now.getTime())) continue;
+    pace.push({
+      ...sug,
+      ...(read ? { readiness: paceReadinessOf(read) } : {}),
+      ...(left ? { unfinished: { action: left.action, fromWeek: left.fromWeek } } : {}),
+      ...(zones ? { zones } : {}),
+    });
   }
 
   // ── Missed ──

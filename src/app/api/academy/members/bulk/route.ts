@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
-import { parseBulk } from '@/lib/academy/manage';
+import { parseBulk, staffMove } from '@/lib/academy/manage';
 import { runBulk } from '@/lib/academy/manage-server';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
  *   { athleteIds, action: 'add',     coachIds? | coachId?, bandId?, notify? } approved club members, straight in
  *   { athleteIds, action: 'restore', coachId?, notify? }        bring back, with the last coach by default
  *
- * Academy manager only. Every id is checked on its own — 'coach', 'band' and
+ * Academy manager only, except the single move in or out (staffMove): that is every staff member's. Every id is checked on its own — 'coach', 'band' and
  * 'remove' need a current academy member, 'add' and 'restore' an approved club
  * member who is not one — and the answer is per id. A coach change writes the
  * same history as PUT /api/academy/coach (writeCoachPair); a removal the same
@@ -25,8 +25,12 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   try {
     const { denied, caller } = await requireAcademyManager(request);
-    if (denied) return denied;
+    if (denied && !caller.isStaff) return denied;
     const parsed = parseBulk(await request.json().catch(() => ({})));
+    if (denied) {
+      const one = typeof parsed === 'string' ? null : staffMove(parsed);
+      return one ? await runBulk(one, caller) : denied;
+    }
     if (typeof parsed === 'string') return NextResponse.json({ error: parsed }, { status: 400 });
     return await runBulk(parsed, caller);
   } catch (error) {

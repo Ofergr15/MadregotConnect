@@ -34,6 +34,8 @@ export interface DeliverWeekInput {
   cleanDayOnce?: boolean;
   /** What the "sent to your watch" push names (lib/notifications/watch-push-copy.ts). */
   pushCopy?: WatchPushContext;
+  /** The caller already holds these days (send-lock.ts). */
+  lockHeld?: boolean;
 }
 
 /**

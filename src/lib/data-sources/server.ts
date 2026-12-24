@@ -4,6 +4,7 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
+import { clearConnectFailure } from './connect-failure';
 import { PROVIDER_HEALTH_COLUMNS_101 } from '@/lib/providers/health';
 import { historyImportStatus, readHistoryCursors } from '@/lib/garmin/history-schedule';
 import {
@@ -87,10 +88,12 @@ export async function storeGarminTokens(
   };
   const now = new Date().toISOString();
   const first = await db.from('athletes').update({ ...base, garmin_connected_at: now, garmin_connected_via: via }).eq('id', athleteId);
-  if (!first.error) return;
-  if (!isMissingColumn(first.error)) throw first.error;
-  const second = await db.from('athletes').update(base).eq('id', athleteId);
-  if (second.error) throw second.error;
+  if (first.error) {
+    if (!isMissingColumn(first.error)) throw first.error;
+    const second = await db.from('athletes').update(base).eq('id', athleteId);
+    if (second.error) throw second.error;
+  }
+  await clearConnectFailure(db, 'garmin', athleteId);
 }
 
 /** Runs kept + workouts still on the watch — the numbers the disconnect sheet shows. */

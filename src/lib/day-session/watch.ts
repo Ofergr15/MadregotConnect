@@ -11,6 +11,7 @@ import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { notifyAthlete } from '@/lib/push';
 import { daySessionWatchCopy, watchSyncCopy } from '@/lib/notifications/catalog';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
+import { SEND_RUNNING_ERROR, withSendLock } from '@/lib/watch/send-lock';
 import { approvedForWatch } from '@/lib/watch/approved';
 import { addDaysToDateStr, getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
@@ -36,6 +37,8 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
 type Db = ReturnType<typeof createServerClient>;
 
 const AT_ONCE = 3;
+/** How long a runner's delivery waits for another send of the same day to finish. */
+const SEND_WAIT_MS = 60_000;
 /** From this hour a send for tomorrow comes after the 20:00 reminder, so it brings its own. */
 const SYNC_NUDGE_FROM_HOUR = 20;
 const PACK: Record<PaceGroupKey, 0 | 1 | 2> = { group1: 0, group2: 1, group3: 2 };
@@ -46,8 +49,13 @@ interface Row extends DeliveryLike { id: string; workout_key?: string | null }
 
 const ROW_COLS = 'id, athlete_id, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, workout_data, workout_key, created_at';
 
-/** The date's plan-less rows: ours by key, and Apple's (its adapter keys them itself). */
+/** The date's plan-less rows: ours by key, and Apple's (its adapter keys them itself). None when unreadable. */
 async function readRows(db: Db, date: string, athleteIds?: string[]): Promise<Row[]> {
+  return (await tryRows(db, date, athleteIds)) ?? [];
+}
+
+/** The same, but null when they could not be read: "no rows" and "could not ask" are not one answer. */
+async function tryRows(db: Db, date: string, athleteIds?: string[]): Promise<Row[] | null> {
   let q = db.from('workout_deliveries').select(ROW_COLS).is('plan_id', null).eq('workout_date', date)
     .or(`workout_key.eq.${dayKey(date)},provider.eq.apple`);
   if (athleteIds) q = q.in('athlete_id', athleteIds);
@@ -58,11 +66,25 @@ async function readRows(db: Db, date: string, athleteIds?: string[]): Promise<Ro
     .is('plan_id', null).eq('workout_date', date).eq('workout_key', dayKey(date));
   if (athleteIds) basic = basic.in('athlete_id', athleteIds);
   const second = await basic;
-  if (second.error) console.error('[day-session/watch] rows unreadable:', second.error.message);
+  if (second.error) {
+    console.error('[day-session/watch] rows unreadable:', second.error.message);
+    return null;
+  }
   return (second.data || []) as Row[];
 }
 
 type Athlete = { id: string; name: string; garmin_auth?: unknown; group_id?: string | null; groups?: { pace_profile?: unknown } | null };
+
+/**
+ * Is this send no longer the runner's latest? True when its own place in the queue is gone (a newer
+ * send reached them and cleared it, or the session was taken off their watch), or when a newer send
+ * of the day has a place there. Only queue rows say who asked last: a delivered row is written when
+ * a send ENDS, so an older slow one can carry a later time.
+ */
+export function isSuperseded(rows: Array<Pick<Row, 'id' | 'workout_data' | 'created_at'>>, queueId: string): boolean {
+  const mine = rows.find((r) => r.id === queueId);
+  return !mine || rows.some((r) => r.id !== queueId && r.workout_data?.queued === true && r.created_at > mine.created_at);
+}
 
 async function club(db: Db) {
   const { data: groups } = await db.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID);
@@ -102,7 +124,6 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
   const weekStartDate = getPlanWeekStart(new Date(`${s.date}T12:00:00`));
   const { packKey } = await club(db);
 
-  const prior = (await readRows(db, s.date, athletes.map((a) => a.id))).filter((r) => r.workout_key === dayKey(s.date));
   const { data: queuedRows } = await db.from('workout_deliveries').insert(athletes.map((a) => ({
     plan_id: null, athlete_id: a.id, workout_date: s.date, workout_key: dayKey(s.date),
     workout_data: { queued: true }, status: 'pending',
@@ -113,13 +134,23 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
   const deliver = async (athlete: Athlete) => {
     const queueId = queueOf.get(athlete.id);
     if (queueId) await db.from('workout_deliveries').update({ workout_data: { queued: true, started: true } }).eq('id', queueId);
-    let result: PushResult;
+    let result: PushResult | null;
     try {
       const own: ParsedWorkout[] = grouped[packKey(athlete.group_id)]?.workouts ?? base;
       const plannedWorkouts = withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, grouped);
       const provider = resolveWatchProvider(athlete as never, appleIds);
-      // The earlier copy of this session off this watch, and its rows, first.
-      const old = prior.filter((r) => r.athlete_id === athlete.id);
+      // Taking the earlier copy off is part of the send, so the day is held around both.
+      const out = await withSendLock(db, athlete.id, [s.date], async (): Promise<PushResult | null> => {
+      // The earlier copy of this session off this watch, and its rows, first. Read now, not when the
+      // runners were queued: another send may have finished in between, and its copy is the earlier one.
+      const read = await tryRows(db, s.date, [athlete.id]);
+      const rowsNow = (read ?? []).filter((r) => r.workout_key === dayKey(s.date));
+      // A long send can get here after a newer, corrected one: that one stands, and nothing is touched.
+      if (queueId && read && isSuperseded(rowsNow, queueId)) return null;
+      const queuedAt = rowsNow.find((r) => r.id === queueId)?.created_at ?? '';
+      // Not this send's own place in the queue, nor that of one asked for after it.
+      const old = rowsNow.filter((r) => r.id !== queueId
+        && !(r.workout_data?.queued === true && r.status === 'pending' && r.created_at > queuedAt));
       if (provider !== 'apple' && athlete.garmin_auth) {
         const garmin = new GarminClient(athlete.garmin_auth as never);
         for (const r of old) {
@@ -135,12 +166,23 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
         paceTarget: false,
         // The session's own push already told everyone; one more about the watch is noise.
         notify: false,
+        lockHeld: true,
       };
-      result = provider === 'apple'
-        ? await deliverWeek('apple', input)
-        : await pushWeekToAthlete({ ...input, cleanDayOnce: true, deliveryKey: dayKey(s.date) });
+      return provider === 'apple'
+        ? deliverWeek('apple', input)
+        : pushWeekToAthlete({ ...input, cleanDayOnce: true, deliveryKey: dayKey(s.date) });
+      // Nobody waits on this answer, so it takes its turn behind a send of the same day.
+      }, { waitMs: SEND_WAIT_MS });
+      result = out.busy
+        ? { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: SEND_RUNNING_ERROR, busy: true }
+        : out.value;
     } catch (err) {
       result = { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: err instanceof Error ? err.message : String(err) };
+    }
+    if (!result) {
+      // Not a success and not a failure of this send: the newer one answers for the runner.
+      if (queueId) await db.from('workout_deliveries').delete().eq('id', queueId);
+      return;
     }
     results.push(result);
     if (queueId) {
@@ -173,7 +215,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       }
     }
     // One push to the coach with how it went.
-    if (senderId) {
+    if (senderId && results.length) {
       const ok = results.filter((r) => r.status === 'success').length;
       try {
         await notifyAthlete({

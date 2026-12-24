@@ -279,7 +279,8 @@ async function evalAttendancePerfectMonth(
  */
 export async function checkAndAwardBadges(
   athleteId: string,
-  opts: { ruleTypes?: BadgeRuleType[] } = {},
+  /** privateCard: a run marked "Only You" is behind this check, so the card is the runner's alone. */
+  opts: { ruleTypes?: BadgeRuleType[]; privateCard?: boolean } = {},
 ): Promise<{ awarded: AwardedBadgeSummary[] }> {
   const supabase = createServerClient();
 
@@ -437,7 +438,7 @@ export async function checkAndAwardBadges(
   // a history catch-up however each one looks on its own (#85).
   const quiet = isCatchUp(earned.length, await isNewMember(supabase, athleteId));
   for (const { badge, context } of earned) {
-    const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet });
+    const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet, privateCard: opts.privateCard });
     if (grantedAward) awarded.push({ code: badge.code, nameEn: badge.name_en });
   }
 
@@ -496,7 +497,7 @@ export async function awardBadge(
   athleteId: string,
   badge: BadgeRow,
   context: Record<string, unknown>,
-  opts: { quiet?: boolean } = {},
+  opts: { quiet?: boolean; privateCard?: boolean } = {},
 ): Promise<boolean> {
   const { error: insertError } = await supabase.from('athlete_badges').insert({
     athlete_id: athleteId,
@@ -518,6 +519,7 @@ export async function awardBadge(
       type: 'achievement',
       author_athlete_id: athleteId,
       occurred_at: new Date().toISOString(),
+      ...(opts.privateCard ? { visibility: 'private' } : {}),
       payload: {
         badgeCode: badge.code,
         badgeIcon: badge.icon_url || badge.icon,

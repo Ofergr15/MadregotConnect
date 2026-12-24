@@ -13,7 +13,7 @@ import { setIndividualPlanStatus, writeIndividualWeek } from '@/lib/plan-builder
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
-import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
@@ -28,6 +28,7 @@ import {
   activeAdjust, applyPaceAdjust, isLongRun, paceKindOf, squareLabel,
   type CoachDecision, type DecisionKind, type PaceAdjust, type PaceSession, type TraineeNote, type WeekOfSessions,
 } from './coach-tools';
+import type { OwedDays } from './pace-update-work';
 import { PRICING_PROTOCOLS, pricingRows, type PricingSource } from './coach-baseline';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -50,9 +51,9 @@ export interface TestBasis {
 /**
  * The newest approved, non-excluded 30-minute test per trainee — the same rule as
  * `loadThresholds` in book-server.ts, with its date, because the date is what resets the
- * suggestions.
+ * suggestions. `orThrow`: for a caller that prices and writes a week by it.
  */
-export async function loadTestBasis(supabase: Db, athleteIds: string[]): Promise<Record<string, TestBasis | null>> {
+export async function loadTestBasis(supabase: Db, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<Record<string, TestBasis | null>> {
   const out: Record<string, TestBasis | null> = Object.fromEntries(athleteIds.map(id => [id, null]));
   if (!athleteIds.length) return out;
   const read = (columns: string) => supabase
@@ -65,6 +66,7 @@ export async function loadTestBasis(supabase: Db, athleteIds: string[]): Promise
   if (error && isMissingColumn(error)) {
     ({ data, error } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason'));
   }
+  if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   if (error || !data) return out;
   for (const row of pricingRows(data as any[])) {
     if (out[row.athlete_id]) continue;
@@ -76,7 +78,8 @@ export async function loadTestBasis(supabase: Db, athleteIds: string[]): Promise
 
 // ── Decisions (migration 141) ─────────────────────────────────────────────────────────
 
-export async function loadDecisions(supabase: Db, athleteIds: string[]): Promise<{ stored: boolean; rows: CoachDecision[] }> {
+/** `orThrow`: for a caller that writes a week by the pace update these hold. */
+export async function loadDecisions(supabase: Db, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<{ stored: boolean; rows: CoachDecision[] }> {
   if (!athleteIds.length) return { stored: true, rows: [] };
   try {
     const { data, error } = await supabase
@@ -85,6 +88,7 @@ export async function loadDecisions(supabase: Db, athleteIds: string[]): Promise
       .in('athlete_id', athleteIds)
       .order('created_at', { ascending: true });
     if (error) {
+      if (opts.orThrow && !isSchemaMissing(error)) throw error;
       if (!isMissingTable(error)) console.error('academy_coach_decisions read failed:', error);
       return { stored: false, rows: [] };
     }
@@ -103,12 +107,15 @@ export async function loadDecisions(supabase: Db, athleteIds: string[]): Promise
       })),
     };
   } catch (err) {
+    if (opts.orThrow) throw err;
     console.error('academy_coach_decisions read threw:', err);
     return { stored: false, rows: [] };
   }
 }
 
 export interface DecisionRow {
+  /** Chosen by a caller that writes to the row again. */
+  id?: string;
   athleteId: string;
   coachId: string | null;
   kind: DecisionKind;
@@ -124,6 +131,7 @@ export interface DecisionRow {
 export async function recordDecision(supabase: Db, row: DecisionRow): Promise<boolean> {
   try {
     const { error } = await supabase.from(DECISIONS_TABLE).insert({
+      ...(row.id ? { id: row.id } : {}),
       athlete_id: row.athleteId,
       coach_id: row.coachId,
       kind: row.kind,
@@ -346,7 +354,8 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
     await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');
     return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'sent' };
   }
-  await setIndividualPlanStatus(supabase, planId, sentPlanStatus({ otherDays: true, delivered: false }));
+  // Another send of these days is still running: the plan's status is that one's to write.
+  if (!push.busy) await setIndividualPlanStatus(supabase, planId, sentPlanStatus({ otherDays: true, delivered: false }));
   return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'push', detail: push.error ?? null };
 }
 
@@ -359,6 +368,10 @@ export function daysFrom(weekStart: string, today: string): number[] {
  * A pace update reaching the plan: every stored week from `fromWeek` on, each session at
  * the `target` update (idempotent, coach-tools.ts `applyPaceAdjust`), and the sessions
  * already on the watch sent again so the watch has the new paces too.
+ *
+ * One week failing does not stop the others. What is left is in `unfinished`, and a second
+ * call finishes it: a week that was not saved is priced then, and the days that were saved
+ * and did not reach the watch come back as `owed` (their delivery no longer says 'success').
  */
 export async function reresolveFuturePlans(supabase: Db, input: {
   athleteId: string;
@@ -367,49 +380,66 @@ export async function reresolveFuturePlans(supabase: Db, input: {
   target: PaceAdjust;
   today?: string;
   cleanDayOnce?: boolean;
-}): Promise<{ weeks: string[]; sent: number; failed: number }> {
+  owed?: OwedDays[];
+  /** Before a week that sends to the watch is written: the days it is about to owe. */
+  onSend?: (week: OwedDays) => Promise<void>;
+}): Promise<{ weeks: string[]; sent: number; failed: number; unfinished: Array<OwedDays & { stage: 'save' | 'push' }> }> {
   const today = input.today ?? israelToday();
-  const { data } = await supabase
+  const owed = new Map((input.owed ?? []).map(o => [o.weekStart, o.days]));
+  const { data, error } = await supabase
     .from('weekly_plans')
     .select('id, week_start_date, parsed_workouts, created_at')
     .eq('coach_id', COACH_ID)
     .eq('athlete_id', input.athleteId)
-    .gte('week_start_date', input.fromWeek)
+    .gte('week_start_date', [input.fromWeek, ...owed.keys()].sort()[0])
     .order('created_at', { ascending: false });
+  if (error) throw error;
   const newest = new Map<string, any>();
   for (const r of (data || []) as any[]) {
     const w = String(r.week_start_date).slice(0, 10);
     if (!newest.has(w)) newest.set(w, r);
   }
   const weeks: string[] = [];
-  let sent = 0, failed = 0;
+  const unfinished: Array<OwedDays & { stage: 'save' | 'push' }> = [];
+  let sent = 0;
   for (const [weekStart, row] of newest) {
+    const again = (owed.get(weekStart) ?? []).filter(d => addDaysToDateStr(weekStart, d) >= today);
+    // A week before the update takes effect is here only for the days it owes the watch.
+    if (weekStart < input.fromWeek && !again.length) continue;
     const workouts = ((row.parsed_workouts as { workouts?: ParsedWorkout[] } | null)?.workouts) ?? [];
     if (!workouts.length) continue;
-    const next = workouts.map(w => applyPaceAdjust(w, input.thresholdSec, input.target));
+    const next = weekStart < input.fromWeek ? workouts : workouts.map(w => applyPaceAdjust(w, input.thresholdSec, input.target));
     // Saved when any marker moved; sent again only where a pace actually changed (an easy
     // run under a reps update keeps its paces and just records the update it is at).
-    if (next.every((w, i) => w === workouts[i])) continue;
+    if (next.every((w, i) => w === workouts[i]) && !again.length) continue;
     const changedDays = next
       .filter((w, i) => JSON.stringify(w.steps) !== JSON.stringify(workouts[i].steps))
       .map(w => w.dayOfWeek);
     // Only what is already on the watch goes again; a draft week stays a draft.
-    const { data: deliveries } = await supabase
-      .from('workout_deliveries')
-      .select('workout_date, status')
-      .eq('plan_id', row.id)
-      .eq('athlete_id', input.athleteId);
-    const onWatch = new Set(((deliveries || []) as any[]).filter(d => d.status === 'success').map(d => String(d.workout_date).slice(0, 10)));
-    const pushDays = changedDays.filter(d => {
-      const date = addDaysToDateStr(weekStart, d);
-      return date >= today && onWatch.has(date);
-    });
-    const res = await writeWeek(supabase, { athleteId: input.athleteId, weekStart, workouts: next, pushDays }, { cleanDayOnce: input.cleanDayOnce });
-    weeks.push(weekStart);
-    if (res.status === 'sent') sent += pushDays.length;
-    if (res.status === 'failed') failed += 1;
+    let pushDays = again;
+    try {
+      const { data: deliveries, error: unread } = await supabase
+        .from('workout_deliveries')
+        .select('workout_date, status')
+        .eq('plan_id', row.id)
+        .eq('athlete_id', input.athleteId);
+      if (unread) throw unread;
+      const onWatch = new Set(((deliveries || []) as any[]).filter(d => d.status === 'success').map(d => String(d.workout_date).slice(0, 10)));
+      pushDays = [...new Set([...again, ...changedDays.filter(d => {
+        const date = addDaysToDateStr(weekStart, d);
+        return date >= today && onWatch.has(date);
+      })])];
+      if (pushDays.length) await input.onSend?.({ weekStart, days: pushDays });
+      const res = await writeWeek(supabase, { athleteId: input.athleteId, weekStart, workouts: next, pushDays }, { cleanDayOnce: input.cleanDayOnce });
+      weeks.push(weekStart);
+      if (res.status === 'sent') sent += pushDays.length;
+      if (res.status === 'failed') unfinished.push({ weekStart, days: pushDays, stage: res.stage ?? 'save' });
+    } catch (err) {
+      console.error('pace update week failed:', weekStart, err);
+      unfinished.push({ weekStart, days: pushDays, stage: 'save' });
+    }
   }
-  return { weeks: weeks.sort(), sent, failed };
+  return { weeks: weeks.sort(), sent, failed: unfinished.length, unfinished };
 }
 
 /** Workouts per week for these trainees over these weeks (the newest row of each). */
@@ -470,6 +500,8 @@ export async function loadPaceUpdateCard(supabase: Db, athleteId: string, today 
     const row = (data || [])[0] as any;
     const until = addDaysToDateStr(now.fromWeek, 7 * CARD_WEEKS);
     if (!row || today >= until) return { card: null, adjust: live.adjust, fromWeek: now.fromWeek };
+    // Written weeks still wait for their new paces: the card comes when they have them.
+    if (row.evidence?.work && !row.evidence.work.told) return { card: null, adjust: live.adjust, fromWeek: now.fromWeek };
     const ev = (row.evidence ?? {}) as { direction?: string; moved?: number; of?: number; kinds?: Array<{ kind: string; fromSec: number; toSec: number }> };
     const kinds = (ev.kinds ?? [])
       .filter(k => ['reps', 'tempo', 'easy'].includes(k.kind) && k.fromSec > 0 && k.toSec > 0 && k.fromSec !== k.toSec)

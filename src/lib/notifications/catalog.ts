@@ -29,6 +29,13 @@ import type { MomentKind } from '@/lib/academy/week-moments';
 type Entry = Readonly<Record<NotificationLocale, string>>;
 
 export const PUSH_CATALOG = {
+  // ── No data source yet (lib/data-sources/no-source-nudge.ts) ─────────────
+  // Names no provider: Garmin refuses new connections from us, and whether to steer members to Strava is the owner's call.
+  'connectSource.title': { he: 'הריצות שלך עוד לא מגיעות לאפליקציה', en: "Your runs aren't reaching the app yet" },
+  'connectSource.body': {
+    he: 'אפשר לפתוח את מסך החיבורים באפליקציה ולראות מה המצב.',
+    en: 'Open the connections screen in the app to see where things stand.',
+  },
   // ── Podium store order (lib/podium/notify.ts) ────────────────────────────
   'podium.open.title': { he: '🛒 {round} פתוחה', en: '🛒 {round} is open' },
   'podium.open.body': {

@@ -24,7 +24,7 @@ const db = (plan: ParsedWorkout[], settings: Record<string, string>) => ({
   from: (t: string) => {
     let key = '';
     const q: Record<string, unknown> = {};
-    for (const k of ['select', 'order', 'limit']) q[k] = () => q;
+    for (const k of ['select', 'is', 'order', 'limit']) q[k] = () => q;
     q.eq = (col: string, v: string) => { if (col === 'key') key = v; return q; };
     q.maybeSingle = async () => ({
       data: t === 'app_settings' ? (settings[key] ? { value: settings[key] } : null) : { parsed_workouts: { group1: { workouts: plan } } },

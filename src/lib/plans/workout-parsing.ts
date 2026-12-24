@@ -109,6 +109,9 @@ const workoutsOf = (v: unknown): ParsedWorkout[] | null => {
   return Array.isArray(w) ? (w as ParsedWorkout[]) : null;
 };
 
+/** A rest row ("מנוחה") is kept in the week with no steps: nothing to run, so nothing for a watch. */
+export const hasSteps = (w: { steps?: unknown } | null | undefined): boolean => Array.isArray(w?.steps) && w.steps.length > 0;
+
 export function extractWorkouts(parsedWorkouts: StoredPlanShape): ParsedWorkout[] {
   if (!parsedWorkouts || typeof parsedWorkouts !== 'object') return [];
 

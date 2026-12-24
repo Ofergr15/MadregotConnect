@@ -23,6 +23,7 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { applyPaceAdjust } from '@/lib/academy/coach-tools';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
+import { SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
 import { notifyPlanSaved } from '@/lib/academy/loop-notify';
@@ -204,7 +205,8 @@ export async function POST(request: Request) {
     const [trainees, thresholds, weeks, settings, adjusts] = await Promise.all([
       loadTrainees(supabase, allowed),
       loadThresholdSources(supabase, allowed),
-      loadTraineeWeeks(supabase, allowed, weekStart),
+      // Written back below with this day in it, so a failed read stops here: nothing saved, nothing sent.
+      loadTraineeWeeks(supabase, allowed, weekStart, { orThrow: true }),
       loadAcademySettings(),
       loadPaceAdjusts(supabase, allowed, weekStart),
     ]);
@@ -232,6 +234,14 @@ export async function POST(request: Request) {
       : { data: [] as any[] };
     const athleteRow = new Map(((tokens || []) as any[]).map(a => [String(a.id), a]));
 
+    // No row of their own yet: they were following the senior week, so their new row starts as
+    // that week at their pace, and this day is merged into it (BL7). Read for everybody before
+    // the first write: one that fails stops the send with nothing saved and nothing sent.
+    const seeds = new Map<string, ParsedWorkout[]>();
+    await Promise.all(decisions.map(async (d) => {
+      if (d.action === 'send' && !weeks[d.id]?.planId) seeds.set(d.id, await loadSeniorSeed(supabase, d.id, weekStart, d.thresholdSec, { orThrow: true }));
+    }));
+
     let assigned = 0;
     const told: Array<{ athleteId: string; onWatch: boolean }> = [];
     for (const decision of decisions) {
@@ -255,11 +265,7 @@ export async function POST(request: Request) {
       }
 
       const week = weeks[decision.id] ?? { planId: null, workouts: [] };
-      // No row of their own yet: they were following the senior week, so their new row
-      // starts as that week at their pace, and this day is merged into it (BL7).
-      const base = week.planId
-        ? week.workouts
-        : await loadSeniorSeed(supabase, decision.id, weekStart, decision.thresholdSec).catch(() => [] as ParsedWorkout[]);
+      const base = week.planId ? week.workouts : seeds.get(decision.id) ?? [];
       const parsed = normalizeParsedWorkouts({ workouts: mergeDay(base, resolved) });
       const others = parsed.workouts.filter(w => w.dayOfWeek !== dayOfWeek).length;
       let planId = week.planId;
@@ -305,6 +311,12 @@ export async function POST(request: Request) {
         await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');
         results.push({ athleteId: decision.id, name: label, status: 'sent', ...(decision.basis === 'band' || decision.basis === 'coach' ? { paceBasis: decision.basis } : {}) });
         told.push({ athleteId: decision.id, onWatch: true });
+      } else if (push.busy) {
+        // The day is saved; another send of it is still running, so this one wrote nothing to the
+        // watch. The plan's status is that send's to write. The coach sends again. 'push-failed' is the
+        // only reason the app reads as "saved, not on the watch"; any other says nothing was saved.
+        results.push({ athleteId: decision.id, name: label, status: 'failed', reason: 'push-failed', detail: SEND_RUNNING_MESSAGE });
+        await notifyPlanSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: false });
       } else {
         await setIndividualPlanStatus(supabase, planId, sentPlanStatus({ otherDays: others > 0, delivered: false }));
         results.push({ athleteId: decision.id, name: label, status: 'failed', reason: 'push-failed', detail: push.error ?? null });

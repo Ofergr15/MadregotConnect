@@ -747,6 +747,12 @@ dry-runs the cleanup for the athletes that send left out (`cleanup.wouldClean` i
 `source: 'push'` with `dryRun: false` throws. Strays = strictly future (Israel date), never-run
 deliveries; with unclear groups the cleanup answers `status: 'not-applied'`.
 
+**One send at a time per runner and day** (`lib/watch/send-lock.ts`, 2026-12-23): `pushWeekToAthlete`, the Apple provider
+and the day session hold the days they write; a second send gets `busy: true` / 409 `send-running` with nothing written.
+A new door to a watch goes through one of them, never straight to `GarminClient`. Work of your own around a send (a
+clean-up first) goes inside `withSendLock`, with `lockHeld: true` on the send. It uses migration 355's lease and works
+without it, guarded only inside one process then. Pinned by `src/__tests__/watchSendLock.test.ts`.
+
 Recorded exposure changes, **2026-12-03** (owner approved both):
 - **Narrowing** (#484): `GET /api/academy/benchmarks` and `/api/plans/{training,nutrition}`
   now need a member session, `GET /api/academy/workouts` needs staff, and

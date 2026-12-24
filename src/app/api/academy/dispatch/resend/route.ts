@@ -5,6 +5,7 @@ import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
 import { classifyDeliveryFailure, shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { notifyAthlete } from '@/lib/push';
 import { watchDisconnectedCopy } from '@/lib/notifications/copy';
@@ -92,6 +93,8 @@ export async function POST(request: Request) {
       cleanDayOnce: true,
     });
 
+    // Another send for one of these days is still running (lib/watch/send-lock.ts): nothing was written, try again.
+    if (result.busy) return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 409 });
     if (result.status === 'failed') {
       // The same rule as push-workouts: tell the athlete only when it is theirs to fix,
       // under the same per-week tag, so a coach pressing this four times sends it once.

@@ -9,6 +9,7 @@ import {
 } from '@/lib/push';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { recipientsForKind } from '@/lib/notifications/routing';
+import { onlyApprovers } from '@/lib/notifications/approvers';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { alreadySentKeys, dedupKey, dedupWindowFor } from '@/lib/notifications/dedup';
@@ -137,6 +138,8 @@ export async function notifyStaff(opts: {
    * ever lives in `extra_roles` (migration 127), and routing matches `role`.
    */
   extraRecipientIds?: string[];
+  /** Only the recipients who can approve a join request, when there is one (lib/notifications/approvers). */
+  approversOnly?: boolean;
   /** Who of everybody above may hear THIS alert (a pain report is not for all staff). Only ever takes people off. */
   narrow?: (ids: string[]) => Promise<string[]>;
   /**
@@ -155,6 +158,7 @@ export async function notifyStaff(opts: {
     // falling back to the admins.
     const routed = await recipientsForKind(opts.kind);
     let recipients = [...new Set([...(routed ?? (await staffRecipientIds())), ...(opts.extraRecipientIds ?? [])])];
+    if (opts.approversOnly) recipients = await onlyApprovers(createServerClient(), recipients);
     // A QA test account's action alerts nobody but (if it is staff-routed) itself.
     if (opts.actorAthleteId && (await isTestAccount(createServerClient(), opts.actorAthleteId))) {
       recipients = recipients.filter((id) => id === opts.actorAthleteId);

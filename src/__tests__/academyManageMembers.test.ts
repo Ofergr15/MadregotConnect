@@ -282,9 +282,51 @@ describe('GET /api/academy/members/people', () => {
 });
 
 describe('POST /api/academy/members/bulk', () => {
-  it('refuses a coach and writes nothing', async () => {
+  const clubCoach = { athleteId: 'plain', role: 'coach', roles: ['coach'], isStaff: true, isSuperUser: false, email: 'p' };
+  const STAFF: [string, object][] = [['academy coach', coach], ['club coach', clubCoach]];
+
+  it.each(STAFF)('%s: everything but the single move is refused and writes nothing', async (_n, who) => {
+    caller.mockReturnValue(who);
+    const one = { athleteIds: ['gone'], action: 'add' };
+    for (const body of [
+      { action: 'remove', athleteIds: ['t1', 't2'] }, { action: 'add', athleteIds: ['gone', 'guy'] },
+      { ...one, coachId: 'guy' }, { ...one, coachIds: ['guy'] }, { ...one, bandId: 'b3' }, { ...one, existing: true },
+      { ...one, existing: true, trainingSince: '2025-01' },
+      { action: 'restore', athleteIds: ['gone'] }, { action: 'undoMove', athleteIds: ['t1'] },
+      { action: 'coach', athleteIds: ['t1'], coachId: null }, { action: 'addCoach', athleteIds: ['t1'], coachId: 'guy' },
+      { action: 'removeCoach', athleteIds: ['t1'], coachId: 'dana' }, { action: 'band', athleteIds: ['t1'], bandId: 'b4' },
+      { action: 'nonsense', athleteIds: ['t1'] }, {},
+    ]) expect((await post(body)).status, JSON.stringify(body)).toBe(403);
+    expect(writes).toHaveLength(0);
+    expect(pushes).toHaveLength(0);
+  });
+
+  it.each(STAFF)('%s moves one runner in, with no coach, and the runner is told also when the app did not ask', async (_n, who) => {
+    caller.mockReturnValue(who);
+    // As the app sends it, and without `notify`.
+    expect((await (await post({ action: 'add', athleteIds: ['gone'], coachIds: [] })).json()).results).toEqual([{ athleteId: 'gone', ok: true, coachId: null, coachIds: [] }]);
+    expect(db.athletes.find((a) => a.id === 'gone')).toMatchObject({ is_academy: true, academy_coach_id: null });
+    expect(pushes.map((p) => `${p.athleteId}:${p.kind}`)).toEqual(['gone:academy_joined']);
+  });
+
+  it('a club coach moves one trainee out: the trainee and their coach are told', async () => {
+    caller.mockReturnValue(clubCoach);
+    expect((await (await post({ action: 'remove', athleteIds: ['t1'] })).json()).results).toEqual([{ athleteId: 't1', ok: true }]);
+    expect(db.athletes.find((a) => a.id === 't1')).toMatchObject({ is_academy: false, academy_coach_id: null });
+    expect(pushes.map((p) => `${p.athleteId}:${p.kind}`).sort()).toEqual(['dana:academy_trainee_removed', 't1:academy_removed']);
+  });
+
+  it('an applicant who was not approved is not let in by a coach', async () => {
     caller.mockReturnValue(coach);
-    expect((await post({ action: 'remove', athleteIds: ['t1'] })).status).toBe(403);
+    db.athletes.find((a) => a.id === 'app')!.is_academy = false;
+    writes.length = 0;
+    expect((await (await post({ action: 'add', athleteIds: ['app'] })).json()).results[0]).toMatchObject({ ok: false, error: 'not_club_member' });
+    expect(writes).toHaveLength(0);
+  });
+
+  it.each([['a runner', 'runner'], ['a trainee', 'academy_user']])('%s: 403 both ways, on themselves too', async (_n, role) => {
+    caller.mockReturnValue({ athleteId: 'plain', role, roles: [role], isStaff: false, isSuperUser: false, email: 'p' });
+    for (const body of [{ action: 'add', athleteIds: ['plain'] }, { action: 'add', athleteIds: ['gone'] }, { action: 'remove', athleteIds: ['t1'] }]) expect((await post(body)).status).toBe(403);
     expect(writes).toHaveLength(0);
   });
 

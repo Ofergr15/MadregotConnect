@@ -43,7 +43,7 @@ const show = (locale: 'he' | 'en') =>
     <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">
       <PaymentsView
         board={board}
-        payouts={[{ coachId: 'c1', coachName: 'Avi', trainees: 1, payoutIls: 0, perTraineeIls: 0, rateMissing: true }]}
+        payouts={[{ coachId: 'c1', coachName: 'Avi', trainees: 1, payoutIls: 0, perTraineeIls: 0, storedPerTraineeIls: null, storedMonthlyFlatIls: null, rateMissing: true }]}
         economics={{ grossIls: 400, vatIls: 61, mentorIls: 150, partnersIls: 20, remainingIls: 169, remainingShare: 0.42 }}
         economicsBasis={{ feesRecorded: 1, trainees: 2, mentorTotalIls: 150 }}
         ratesMissing

@@ -255,9 +255,11 @@ export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardI
       const now = new Date().toISOString();
       await supabase.from('academy_candidates').update({ source: 'existing', invited_at: now, accepted_at: now, updated_at: now, intake }).eq('id', id);
       if (intake.sheet_results) {
-        const { data: a } = await supabase.from('athletes').select('academy_intake').eq('id', card.athlete_id).maybeSingle();
+        const { data: a, error: readError } = await supabase.from('athletes').select('academy_intake').eq('id', card.athlete_id).maybeSingle();
         const cur = ((a as { academy_intake?: Record<string, unknown> | null } | null)?.academy_intake) ?? {};
-        if (!cur.sheet_results) await supabase.from('athletes').update({ academy_intake: { ...cur, sheet_results: intake.sheet_results } }).eq('id', card.athlete_id);
+        // Unread answers are left alone (the trainee is moved already): the results stay on the card.
+        if (readError) console.error('academy import: answers read failed, sheet results not copied:', readError.message);
+        else if (!cur.sheet_results) await supabase.from('athletes').update({ academy_intake: { ...cur, sheet_results: intake.sheet_results } }).eq('id', card.athlete_id);
       }
       out.push({ cardId: id, ok: true, moved: true });
       continue;

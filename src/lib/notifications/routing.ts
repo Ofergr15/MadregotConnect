@@ -108,7 +108,7 @@ export const ROUTED_KINDS: RoutedKind[] = [
   {
     kind: 'signup_request',
     label: 'בקשת הרשמה',
-    hint: 'נרשם חדש ממתין לאישור',
+    hint: 'נרשם חדש ממתין לאישור. מגיע רק למי שיכולים לאשר (ואם אין ביניהם כזה, לכולם)',
     source: 'api/public/signup · lib/signup-queue',
   },
   {

@@ -1,8 +1,9 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { extractWorkouts } from '@/lib/plans/workout-parsing';
+import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { addDaysToDateStr } from '@/lib/utils';
+import { ownRestDays } from './own-rest-days';
 
 // "What should be on this runner's watch this week and is not" (mockup watch-send-next, A1–A6)
 // — the one answer behind the feed's "השבוע בשעון" card, the 20:00 reminder and the send
@@ -13,6 +14,7 @@ import { addDaysToDateStr } from '@/lib/utils';
 //     (any runner holds a confirmed delivery of it) — before that nobody is "missing" anything;
 //   · a one-day session's date, when this runner was among the people it was sent to
 //     (lib/day-session/watch.ts writes a row per runner it targets).
+// A rest day of the runner's OWN published week expects nothing: the sender keeps other workouts off it.
 // MISSING = expected − dates with a confirmed delivery for this runner.
 
 type Db = ReturnType<typeof createServerClient>;
@@ -71,7 +73,7 @@ async function clubWeek(db: Db, weekStart: string) {
     .eq('coach_id', COACH_ID).eq('week_start_date', weekStart).is('athlete_id', null)
     .order('status', { ascending: false }).limit(1).maybeSingle();
   if (!plan) return { planId: null as string | null, planDays: [] as number[], clubSent: false };
-  const planDays = [...new Set(extractWorkouts(plan.parsed_workouts).map((w) => w.dayOfWeek))];
+  const planDays = [...new Set(extractWorkouts(plan.parsed_workouts).filter(hasSteps).map((w) => w.dayOfWeek))];
   const { data: one } = await db.from('workout_deliveries').select('id').eq('plan_id', plan.id).eq('status', 'success').limit(1);
   return { planId: plan.id as string, planDays, clubSent: (one || []).length > 0 };
 }
@@ -87,22 +89,25 @@ export async function missingForAthletes(
   if (!athletes.length) return out;
   // The club week and the deliveries do not depend on each other: together (the feed's
   // watch card waited for them one after the other).
-  const [{ planId, planDays, clubSent }, { data }] = await Promise.all([
+  const [{ planId, planDays, clubSent }, { data }, restDays] = await Promise.all([
     clubWeek(db, weekStart),
     db.from('workout_deliveries')
       .select('athlete_id, plan_id, workout_date, workout_key, status, error_message, workout_data, created_at')
       .in('athlete_id', athletes.map((a) => a.id))
       .gte('workout_date', weekStart)
       .lte('workout_date', addDaysToDateStr(weekStart, 6)),
+    ownRestDays(db, athletes.map((a) => a.id), weekStart),
   ]);
   const rows = (data || []) as Row[];
   for (const a of athletes) {
     const mine = rows.filter((r) => r.athlete_id === a.id);
+    const rests = restDays.get(a.id);
     const day = mine.filter((r) => !r.plan_id && r.workout_key?.startsWith('day:'));
     const failures = mine.filter((r) => r.status === 'failed' && (r.plan_id === planId || !r.plan_id)).sort((x, y) => x.created_at.localeCompare(y.created_at));
     out.set(a.id, missingFrom({
-      today, weekStart, planDays, clubSent,
-      dayDates: [...new Set(day.map((r) => r.workout_date))],
+      today, weekStart, clubSent,
+      planDays: planDays.filter((d) => !rests?.has(addDaysToDateStr(weekStart, d))),
+      dayDates: [...new Set(day.map((r) => r.workout_date))].filter((d) => !rests?.has(d)),
       dayInFlight: day.filter((r) => r.workout_data?.queued === true && r.status === 'pending').map((r) => r.workout_date),
       delivered: mine.filter((r) => r.status === 'success').map((r) => r.workout_date),
       garminConnected: !!a.garmin_auth,

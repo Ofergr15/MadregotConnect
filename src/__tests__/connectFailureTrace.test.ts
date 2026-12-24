@@ -1,0 +1,229 @@
+// Item 99b: every failed connect leaves a time and a reason code, and nothing that was sent or answered.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryDb } from './helpers/memory-db';
+
+const h = vi.hoisted(() => ({ sent: [] as Array<{ msg: string; tags: Record<string, string> }>, preauth: [] as unknown[], calls: [] as string[], me: '', afterStrava: null as Error | null }));
+vi.mock('@sentry/nextjs', () => ({ captureMessage: (msg: string, o: { tags: Record<string, string> }) => { h.sent.push({ msg, tags: o.tags }); } }));
+
+const ME = '00000000-0000-4000-8000-000000000001';
+const OTHER = '00000000-0000-4000-8000-000000000002';
+const db = createMemoryDb({
+  schema: {
+    app_settings: ['key', 'value', 'updated_at'],
+    athletes: ['id', 'garmin_auth', 'garmin_auth_failed_at', 'garmin_last_sync_at', 'garmin_connected_at', 'garmin_connected_via', 'strava_auth', 'strava_auth_failed_at',
+      'strava_athlete_id', 'strava_enabled', 'strava_connected_at', 'data_source', 'avatar_url'],
+  },
+  unique: { app_settings: [['key']] },
+});
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+vi.mock('@/lib/auth/garmin-connect-gate', () => ({ requireAthleteOrPending: async () => ({ ok: true, user: { athleteId: h.me || ME } }), requireAthleteOrPendingError: () => new Response() }));
+vi.mock('@/lib/data-sources/after-connect', () => ({ afterGarminConnect: async () => ({ watchResent: 0 }), afterStravaConnect: () => { if (h.afterStrava) throw h.afterStrava; return { syncStarted: true }; } }));
+vi.mock('@/lib/data-sources/server', async (orig) => ({ ...(await orig<object>()), loadDataSourcesStatus: async () => ({}) }));
+vi.mock('axios', () => ({
+  default: {
+    get: async (url: string) => {
+      h.calls.push(url.split('?')[0]);
+      if (url.includes('oauth_consumer')) return { data: { consumer_key: 'k', consumer_secret: 's' } };
+      const answer = h.preauth.shift();
+      if (answer) throw answer;
+      return { data: 'oauth_token=t&oauth_token_secret=ts' };
+    },
+    post: async () => ({ data: { access_token: 'SECRETTOKEN' } }),
+    create: () => ({ interceptors: { response: { use: () => {} } } }),
+  },
+}));
+
+import { POST } from '@/app/api/me/data-sources/garmin/ticket/route';
+import { GET as stravaCallback } from '@/app/api/strava/callback/route';
+import { reserveLinkState, signLinkState } from '@/lib/strava/link-state';
+import { BRAKE_MS, garminBrakeRemaining, resetGarminBrake, tripGarminBrake } from '@/lib/garmin/auth-guard';
+import { ALERT_EVERY_MS, connectFailureKey, parseConnectFailure, recordConnectFailure } from '@/lib/data-sources/connect-failure';
+import { buildDataSourcesPayload } from '@/lib/data-sources/native';
+import { garminReconnect, shouldAttemptGarmin } from '@/lib/garmin/auth-backoff';
+
+const TICKET = 'ST-12345678-secretticket';
+const http = (status?: number, headers: Record<string, string> = {}, data = '') =>
+  Object.assign(new Error('x'), { config: { url: `https://g/p?ticket=${TICKET}` }, ...(status ? { response: { status, headers, data } } : { code: 'ECONNABORTED' }) });
+const preauths = () => h.calls.filter((u) => u.endsWith('/preauthorized')).length;
+const trace = (p: 'garmin' | 'strava' = 'garmin', id = ME) => parseConnectFailure(db.tables.app_settings.find((r) => r.key === connectFailureKey(p, id))?.value);
+const me = () => db.tables.athletes.find((a) => a.id === ME)!;
+const connect = async () => {
+  const res = await POST(new Request('https://x/t', { method: 'POST', body: JSON.stringify({ ticket: TICKET }) }));
+  return { status: res.status, body: await res.json() };
+};
+
+const env: Record<string, string | undefined> = {};
+beforeEach(() => {
+  for (const k of ['ENCRYPTION_KEY', 'STRAVA_CLIENT_ID', 'STRAVA_CLIENT_SECRET']) env[k] = process.env[k];
+  process.env.ENCRYPTION_KEY = 'ab'.repeat(32);
+  process.env.STRAVA_CLIENT_ID = 'c'; process.env.STRAVA_CLIENT_SECRET = 's';
+  h.sent.length = 0; h.preauth.length = 0; h.calls.length = 0;
+  h.me = ''; h.afterStrava = null;
+  resetGarminBrake();
+  db.tables.app_settings.length = 0; db.tables.athletes.length = 0;
+  for (const id of [ME, OTHER]) db.tables.athletes.push({ id, garmin_auth: null, garmin_auth_failed_at: null, garmin_last_sync_at: null, strava_auth: null, strava_auth_failed_at: null, strava_athlete_id: null, data_source: null });
+  for (const m of ['error', 'info', 'warn'] as const) vi.spyOn(console, m).mockImplementation(() => {});
+});
+afterEach(() => {
+  for (const [k, v] of Object.entries(env)) { if (v === undefined) delete process.env[k]; else process.env[k] = v; }
+  vi.unstubAllGlobals(); vi.useRealTimers();
+});
+
+describe('Garmin', () => {
+  it.each([
+    ['a limit', [http(429)], 'rate_limited', 429],
+    ['a refusal', [http(401)], 'refused', 401],
+    ['a used ticket', [http(400, {}, 'Ticket ST-1 not recognized')], 'ticket_expired', 401],
+    ['no answer twice', [http(), http()], 'no_answer', 502],
+    ['down', [http(503), http(500)], 'no_answer', 502],
+  ])('%s', async (_n, answers, code, status) => {
+    h.preauth.push(...answers);
+    expect((await connect()).status).toBe(status);
+    expect(trace()).toMatchObject({ code, attempts: 1 });
+    expect(Date.parse(trace()!.at)).toBeGreaterThan(Date.now() - 60_000);
+    expect(h.sent).toHaveLength(1);
+    expect(h.sent[0].tags.garmin_athlete).toBe(ME);
+  });
+
+  it('keeps no ticket, token or answer, anywhere', async () => {
+    h.preauth.push(http(400, {}, 'Ticket ST-1 not recognized'));
+    await connect();
+    expect(JSON.stringify([db.tables, h.sent])).not.toMatch(/secretticket|ST-1|recognized|SECRETTOKEN/);
+    expect(Object.keys(JSON.parse(db.tables.app_settings[0].value)).sort()).toEqual(['alertedAt', 'at', 'attempts', 'code']);
+  });
+
+  it('a 429 is one request, and Retry-After reaches the app beside the field it already reads', async () => {
+    h.preauth.push(http(429, { 'retry-after': '900' }));
+    expect(await connect()).toEqual({ status: 429, body: { error: 'garmin_busy', code: 'garmin_busy', retryAfter: 60, garminRetryAfterSec: 900 } });
+    expect(preauths()).toBe(1);
+  });
+  it('without Retry-After the extra field is absent', async () => {
+    h.preauth.push(http(429));
+    expect((await connect()).body).toEqual({ error: 'garmin_busy', code: 'garmin_busy', retryAfter: 60 });
+  });
+  it('while the brake holds Garmin is not asked, and the wait is what is left', async () => {
+    tripGarminBrake(Date.now() - 20_000);
+    const r = await connect();
+    expect(r).toMatchObject({ status: 429, body: { code: 'garmin_busy' } });
+    expect(r.body.retryAfter).toBeGreaterThan(30);
+    expect(r.body.retryAfter).toBeLessThanOrEqual(40);
+    expect(h.calls).toEqual([]);
+    expect(trace()?.code).toBe('rate_limited');
+  });
+
+  it.each([['the store works', false], ['the store is down', true]])('people who tap while the brake holds do not extend it (%s)', async (_n, down) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    const t0 = Date.parse('2026-12-24T08:00:00Z');
+    vi.setSystemTime(t0);
+    const real = db.client.from.bind(db.client);
+    const spy = vi.spyOn(db.client as never as { from: (t: string) => unknown }, 'from')
+      .mockImplementation((t: string) => { if (down && t === 'app_settings') throw new Error('down'); return real(t); });
+    try {
+      h.preauth.push(http(429));
+      expect((await connect()).status).toBe(429);
+      expect(garminBrakeRemaining()).toBe(BRAKE_MS);
+      for (const [who, sec] of [[OTHER, 20], [ME, 35], [OTHER, 50], [ME, 59]] as const) {
+        h.me = who;
+        vi.setSystemTime(t0 + sec * 1000);
+        expect((await connect()).body.retryAfter).toBe(60 - sec);
+      }
+      expect(preauths()).toBe(1);
+      vi.setSystemTime(t0 + BRAKE_MS);
+      expect(garminBrakeRemaining()).toBe(0);
+      expect((await connect()).status).toBe(200);
+    } finally { spy.mockRestore(); }
+  });
+
+  it('success clears it', async () => {
+    h.preauth.push(http(401));
+    await connect();
+    expect(trace()).not.toBeNull();
+    expect((await connect()).status).toBe(200);
+    expect(trace()).toBeNull();
+    expect(me().garmin_auth).toEqual(expect.any(String));
+  });
+
+  it('never touches the "stored credential refused" stamp: no reconnect state, no slower sync', async () => {
+    h.preauth.push(http(401));
+    await connect();
+    expect(me().garmin_auth_failed_at).toBeNull();
+    expect(buildDataSourcesPayload(me() as never, [], { state: 'none', imported: 0, reachedMonth: null }).garmin.state).toBe('not_connected');
+    // A connected member whose RE-connect fails keeps syncing on the credential that works.
+    Object.assign(me(), { garmin_auth: 'enc', garmin_last_sync_at: new Date().toISOString() });
+    h.preauth.push(http(401));
+    await connect();
+    expect(garminReconnect(me() as never, Date.now()).needed).toBe(false);
+    expect(shouldAttemptGarmin(me() as never, Date.now())).toBe(true);
+  });
+});
+
+describe('one Sentry event per member per hour', () => {
+  it('counts every attempt, reports the first, and again an hour later', async () => {
+    const t = Date.parse('2026-12-24T08:00:00Z');
+    expect(await recordConnectFailure(db.client as never, 'garmin', ME, 'refused', t)).toEqual({ alert: true });
+    expect(await recordConnectFailure(db.client as never, 'garmin', ME, 'rate_limited', t + 60_000)).toEqual({ alert: false });
+    expect(await recordConnectFailure(db.client as never, 'strava', ME, 'refused', t + 120_000)).toEqual({ alert: false });
+    expect(await recordConnectFailure(db.client as never, 'garmin', OTHER, 'refused', t + 120_000)).toEqual({ alert: true });
+    expect(trace()).toMatchObject({ code: 'rate_limited', attempts: 2, at: '2026-12-24T08:01:00.000Z' });
+    expect(await recordConnectFailure(db.client as never, 'garmin', ME, 'refused', t + ALERT_EVERY_MS)).toEqual({ alert: true });
+  });
+  it('a store that is down never breaks the connect, and is reported', async () => {
+    const dead = { from: () => { throw new Error('down'); } };
+    expect(await recordConnectFailure(dead as never, 'garmin', ME, 'refused')).toEqual({ alert: true });
+  });
+  it('a trace nobody touched for 90 days is swept; other settings stay', async () => {
+    db.tables.app_settings.push({ key: connectFailureKey('garmin', OTHER), value: '{}', updated_at: '2026-01-01T00:00:00.000Z' }, { key: 'reminder_config', value: 'x', updated_at: '2026-01-01T00:00:00.000Z' });
+    await recordConnectFailure(db.client as never, 'garmin', ME, 'refused');
+    expect(db.tables.app_settings.map((r) => r.key).sort()).toEqual([connectFailureKey('garmin', ME), 'reminder_config']);
+  });
+});
+
+describe('Strava link', () => {
+  const OK = { access_token: 'SECRETTOKEN', refresh_token: 'rt', expires_at: 9999999999, athlete: { id: 777 } };
+  const answer = (status: number, body: unknown) => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(body), { status })));
+  const back = async (q: Record<string, string>, state?: string) => {
+    const st = state ?? signLinkState(ME)!;
+    if (!state) await reserveLinkState(db.client, st, ME, 'app');
+    const u = new URL('https://www.madregot.app/api/strava/callback');
+    for (const [k, v] of Object.entries({ state: st, ...q })) u.searchParams.set(k, v);
+    return (await stravaCallback(new Request(u))).headers.get('location')!;
+  };
+
+  it('Cancel is recorded as a choice, and is not reported', async () => {
+    expect(await back({ error: 'access_denied' })).toBe('madregot://data-sources/strava?result=denied');
+    expect(trace('strava')?.code).toBe('cancelled');
+    expect(h.sent).toEqual([]);
+  });
+  it.each([
+    [429, {}, 'rate_limited'],
+    [503, {}, 'no_answer'],
+    [400, { errors: [{ resource: 'AuthorizationCode', field: 'code', code: 'invalid' }] }, 'ticket_expired'],
+    [401, { errors: [{ resource: 'Application', field: 'client_id', code: 'invalid' }] }, 'refused'],
+  ])('HTTP %s -> %s', async (status, body, code) => {
+    answer(status, body);
+    await back({ code: 'SECRETCODE' });
+    expect(trace('strava')).toMatchObject({ code, attempts: 1 });
+    expect(h.sent).toEqual([{ msg: `Strava connect ${code}`, tags: { strava_connect: code, strava_athlete: ME } }]);
+    expect(JSON.stringify([db.tables, h.sent])).not.toMatch(/SECRETCODE|AuthorizationCode/);
+  });
+  it('success clears it', async () => {
+    await back({ error: 'access_denied' });
+    answer(200, OK);
+    expect(await back({ code: 'c' })).toContain('result=connected');
+    expect(trace('strava')).toBeNull();
+    expect(me().strava_auth_failed_at).toBeNull();
+  });
+  it('something that throws after Strava was saved is not a failed connect', async () => {
+    answer(200, OK);
+    h.afterStrava = new Error('later');
+    await back({ code: 'c' });
+    expect(me().strava_auth).toEqual(expect.any(String));
+    expect(trace('strava')).toBeNull();
+    expect(h.sent).toEqual([]);
+  });
+  it('a state we did not sign records nobody', async () => {
+    await back({ error: 'access_denied' }, `link.${Buffer.from(ME).toString('base64url')}.1.x.y`);
+    await back({ error: 'access_denied' }, 'login');
+    expect(db.tables.app_settings).toEqual([]);
+  });
+});

@@ -33,16 +33,21 @@ async function gate(request: Request, athleteId: string) {
 }
 
 /**
- * The coach's pace baseline: one row per trainee (the old one goes), today's date, approved on
- * arrival like any staff entry. Null clears it. A response only on a bad request or a failure.
+ * The coach's pace baseline: one row per trainee, today's date, approved on arrival like any
+ * staff entry. Null clears it. A response only on a bad request or a failure.
+ *
+ * Checked, then stored, and only then does the one before it go: a refused or failed save leaves
+ * the trainee's paces standing on the baseline they had. Today's own row is replaced in place
+ * (the table holds one per trainee, day and protocol). Between the two writes, or if the second
+ * one fails, an older row is still there: every reader takes the newest day, which is the new one.
  */
 async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId: string, raw: unknown, authorId: string | null): Promise<NextResponse | null> {
-  const del = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL);
-  if (del.error) {
-    console.error('[academy/trainee-setup] baseline clear failed:', del.error);
+  if (raw === null) {
+    const { error } = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL);
+    if (!error) return null;
+    console.error('[academy/trainee-setup] baseline clear failed:', error);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
-  if (raw === null) return null;
   const v = raw as { distance?: unknown; km?: unknown; sec?: unknown; origin?: unknown } | null;
   const distance = isBaselineDistance(v?.distance) ? v!.distance : 'other';
   const km = distance === 'other' ? Number(v?.km) : BASELINE_DISTANCES[distance].km;
@@ -50,9 +55,10 @@ async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId
   if (!validResult(km, sec) || !thresholdFromRace(km, sec)) return NextResponse.json({ error: 'bad baseline' }, { status: 400 });
   const origin: BaselineSource['origin'] = v?.origin === 'sheet' || v?.origin === 'race' ? v.origin : 'estimate';
   const row = baselineTestRow(km, sec)!;
-  const { error } = await db.from('academy_tests').insert({
+  const today = israelToday();
+  const { error } = await db.from('academy_tests').upsert({
     athlete_id: athleteId,
-    test_date: israelToday(),
+    test_date: today,
     protocol: BASELINE_PROTOCOL,
     ...row,
     notes: baselineNotes({ distance, km, sec, origin }),
@@ -60,11 +66,15 @@ async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId
     status: 'approved',
     approved_by: authorId,
     approved_at: new Date().toISOString(),
-  });
+    excluded_reason: null,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'athlete_id,test_date,protocol' });
   if (error) {
     console.error('[academy/trainee-setup] baseline save failed:', error);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
+  const old = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL).neq('test_date', today);
+  if (old.error) console.error('[academy/trainee-setup] older baseline not removed, the new one is in force:', old.error);
   return null;
 }
 
@@ -151,7 +161,12 @@ export async function PUT(request: Request) {
   if (b && 'coachingType' in b) {
     if (b.coachingType !== null && !isCoachingType(b.coachingType)) return NextResponse.json({ error: 'bad coaching type' }, { status: 400 });
     // Into the same answers the form writes, so every screen that shows "מה מדבר אליו" agrees.
-    const { data: a } = await db.from('athletes').select('academy_intake').eq('id', athleteId).maybeSingle();
+    const { data: a, error: readError } = await db.from('athletes').select('academy_intake').eq('id', athleteId).maybeSingle();
+    // Written back whole below: unread answers would be replaced by the coaching type alone.
+    if (readError) {
+      console.error('[academy/trainee-setup] answers read failed:', readError);
+      return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+    }
     const intake = { ...((a as { academy_intake?: Record<string, unknown> | null } | null)?.academy_intake || {}) };
     if (b.coachingType === null) delete intake.focus; else intake.focus = b.coachingType;
     patch.academy_intake = intake;

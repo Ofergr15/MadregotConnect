@@ -58,13 +58,14 @@ const dowOf = (date: string) => new Date(`${date}T12:00:00Z`).getUTCDay();
 /** The plan week (its Sunday) the date belongs to, as the plan screen keys it. */
 const weekOf = (date: string) => addDays(date, -dowOf(date));
 
-/** The latest uploaded plan of the date's week, as stored. */
+/** The club's latest plan of the date's week, as stored: never a trainee's own week, which is one person's. */
 async function loadPlan(supabase: Db, date: string): Promise<unknown> {
   const { data: plan, error } = await supabase
     .from('weekly_plans')
     .select('parsed_workouts')
     .eq('coach_id', COACH_ID)
     .eq('week_start_date', getPlanWeekStart(new Date(`${date}T12:00:00`)))
+    .is('athlete_id', null)
     .order('created_at', { ascending: false })
     .limit(1)
     .maybeSingle();

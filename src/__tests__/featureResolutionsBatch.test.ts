@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { featureResolution, featureResolutions } from '@/lib/features/server';
 import { FEATURE_KEYS, CLUB_SCOPE_ID } from '@/lib/features/flags';
 
-/** features/me resolves every key in two round trips; answers must equal the per-key resolver's. */
+/** features/me resolves every key in one parallel batch (the switches in two halves, featuresReadAddress.test.ts, and the athlete); answers must equal the per-key resolver's. */
 
 type Row = Record<string, unknown>;
 function fakeDb(rows: Row[] | 'missing', athlete: Row | null) {
@@ -47,7 +47,7 @@ describe('featureResolutions', () => {
       const single = await featureResolution(f, 'a1', fakeDb(rows, ME).client as never);
       expect(batch[f], f).toEqual(single);
     }
-    expect(one.counts.feature_enablements).toBe(1);
+    expect(one.counts.feature_enablements).toBe(2);
     expect(one.counts.athletes).toBe(1);
   });
 

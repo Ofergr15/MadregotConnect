@@ -2,7 +2,7 @@ import { createHash } from 'crypto';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { getPaceForZone } from '@/lib/garmin/pace';
-import { buildStepDescription } from '@/lib/garmin/converter';
+import { buildStepDescription, heartRateText } from '@/lib/garmin/converter';
 
 /**
  * ParsedWorkout → WatchWorkoutV1: the provider-neutral, already-flattened shape
@@ -194,9 +194,7 @@ function buildStep(
     if (opts.alerts && minBpm != null && maxBpm != null) {
       alert = { type: 'heartRateRange', minBpm, maxBpm };
     } else {
-      const lo = Math.min(minPct, maxPct);
-      const hi = Math.max(minPct, maxPct);
-      hrText = lo === hi ? `${lo}% דופק` : `${lo}-${hi}% דופק`;
+      hrText = heartRateText(step);
     }
   }
 

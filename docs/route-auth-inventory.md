@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-22 (635 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-24 (637 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -20,7 +20,7 @@ the counts in this file are current.
   queries, not as caller identity.
 - Cron routes authenticate with `Bearer CRON_SECRET`; the Watch/device routes with a device token
   (`requireDevice`); photo routes with `verifyRequest` (same JWT check).
-- 45 routes are intentionally reachable without a session; each is listed below with why.
+- 46 routes are intentionally reachable without a session; each is listed below with why.
 
 Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → staff/admin;
 `/api/academy/**` → academy manager / paired coach / the trainee (self-or-staff);
@@ -33,6 +33,7 @@ Who should be allowed, by prefix: `/api/admin/**`, `/api/plan-builder/**` → st
 | route | kind | why it is safe |
 |---|---|---|
 | `/api/version` | public | build/version probe, no data |
+| `/api/[[...unknown]]` | public | every /api path no other route answers: 404 `{ error: 'not_found' }`, any method. Reads nothing, looks nothing up |
 | `/api/ping` | public | liveness probe |
 | `/api/health` | public | uptime probe: DB reachable + ages of last cron tick / Garmin / Strava sync; ages only, no ids or error text |
 | `/api/config` | public | public client config (no secrets) |
@@ -85,6 +86,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 
 | route | methods | gate | kind |
 |---|---|---|---|
+| `/api/[[...unknown]]` | DELETE,GET,HEAD,OPTIONS,PATCH,POST,PUT | - | allowlisted |
 | `/api/academy/activity-load` | GET | requireCallerForAthlete | verified |
 | `/api/academy/adherence` | GET | requireCallerForAthlete | verified |
 | `/api/academy/assign` | POST | requireAcademyManager | verified |
@@ -246,6 +248,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/move` | GET,POST | gate, requireSession, sendPushDetailed | verified |
 | `/api/admin/native-min-version` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/admin/needs-you` | GET | requireStaffCaller | verified |
+| `/api/admin/no-source` | GET | requireStaffCaller | verified |
 | `/api/admin/not-run/message` | POST | requireStaffCaller | verified |
 | `/api/admin/not-run` | GET | requireStaffCaller | verified |
 | `/api/admin/notifications` | GET,PUT | resolveVerifiedCaller | verified |
@@ -662,7 +665,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/records/progress` | GET | recordsGate | verified |
 | `/api/records/weekly` | GET | recordsGate | verified |
 | `/api/release/approved` | GET | - | allowlisted |
-| `/api/reminder-config` | GET,PUT | requireApprover, requireMember | verified |
+| `/api/reminder-config` | GET,PUT | requireApprover, resolveVerifiedCaller | verified |
 | `/api/run-chat/[chatId]/ai` | POST | requireSession | verified |
 | `/api/run-chat/[chatId]/plan` | POST | requireSession | verified |
 | `/api/run-chat/laps` | GET | requireSession | verified |

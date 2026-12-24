@@ -39,7 +39,11 @@ export async function GET(request: Request) {
     const [test, coaches, goal, invited] = await Promise.all([
       loadTestState(supabase, athleteId, israelToday()),
       loadCoachRows(supabase, athleteId, me.academy_coach_id ?? null),
-      loadGoal(supabase, athleteId),
+      // The card asks for a test; the goal is one row in it. Unreadable, the card still stands, without that row.
+      loadGoal(supabase, athleteId).catch((err: unknown) => {
+        console.error('GET /api/academy/tests/entry: goal read failed:', err);
+        return null;
+      }),
       hasOpenInvitation(supabase, athleteId),
     ]);
     // An open invitation already asks for this test (launch N35): "חסר לנו הטסט האחרון שלך"
@@ -53,9 +57,11 @@ export async function GET(request: Request) {
       show,
       test,
       coach: coaches.data[0] ? { name: coaches.data[0].name } : null,
-      goal: goal.goal,
-      goalSource: goal.source,
-      goalsStored: goal.stored,
+      goal: goal?.goal ?? null,
+      goalSource: goal?.source ?? null,
+      // False also when unreadable: the app's goal row is shut by it, so nothing is saved over a goal nobody saw.
+      goalsStored: goal?.stored ?? false,
+      ...(goal ? {} : { goalUnreadable: true }),
     });
   } catch (err) {
     console.error('GET /api/academy/tests/entry error:', err);

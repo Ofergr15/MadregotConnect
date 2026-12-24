@@ -45,12 +45,16 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const today = israelToday();
     const targetWeek = addDaysToDateStr(weekStart, 7);
+    // These two rewrite next week whole, priced by what is read here: a failed read stops them
+    // before anything is saved or sent. The other two write no week, and read as before.
+    const rewrites = option === 'light' || option === 'repeat';
+    const read = { orThrow: rewrites };
     const [basis, decisions, target, missed, trainees] = await Promise.all([
-      loadTestBasis(supabase, [athleteId]),
-      loadDecisions(supabase, [athleteId]),
-      loadTraineeWeeks(supabase, [athleteId], targetWeek),
-      loadTraineeWeeks(supabase, [athleteId], weekStart),
-      loadTrainees(supabase, [athleteId]),
+      loadTestBasis(supabase, [athleteId], read),
+      loadDecisions(supabase, [athleteId], read),
+      loadTraineeWeeks(supabase, [athleteId], targetWeek, read),
+      loadTraineeWeeks(supabase, [athleteId], weekStart, read),
+      loadTrainees(supabase, [athleteId], read),
     ]);
     const b = basis[athleteId];
     // The test, else the band's own pace (day-send.ts) — the rule every academy path prices by.
@@ -62,12 +66,12 @@ export async function POST(request: Request) {
     // From TOMORROW on (launch N31): today and the days before it are what the trainee has
     // already run or is running — the screen used to rewrite them with no notice.
     const open = new Set(daysFrom(targetWeek, addDaysToDateStr(today, 1)));
-    // No row of their own for that week: they follow the senior week, which is what the
-    // untouched days keep (as day-plan seeds it, BL7) — not nothing.
-    const targetWorkouts = target[athleteId]?.planId
-      ? target[athleteId].workouts
-      : await loadSeniorSeed(supabase, athleteId, targetWeek, T).catch(() => [] as ParsedWorkout[]);
-    if (option === 'light' || option === 'repeat') {
+    if (rewrites) {
+      // No row of their own for that week: they follow the senior week, which is what the
+      // untouched days keep (as day-plan seeds it, BL7) — not nothing.
+      const targetWorkouts = target[athleteId]?.planId
+        ? target[athleteId].workouts
+        : await loadSeniorSeed(supabase, athleteId, targetWeek, T, read);
       const base = option === 'repeat' || !targetWorkouts.length ? (missed[athleteId]?.workouts ?? []) : targetWorkouts;
       if (!base.length) {
         return NextResponse.json({ error: 'nothing-to-build', detail: 'Neither week has workouts' }, { status: 409 });

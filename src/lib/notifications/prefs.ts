@@ -138,6 +138,8 @@ export const KIND_CATEGORY: Record<string, Category> = {
   watch_disconnected: 'workouts',
   // The one 20:00 reminder that replaced it (lib/watch/evening-reminder.ts).
   watch_evening: 'workouts',
+  // The one reminder to a member whose runs reach us from nowhere (lib/data-sources/no-source-nudge.ts).
+  connect_source: 'workouts',
   // A one-day send's "how it went", to the coach who sent it (lib/day-session/watch.ts).
   day_session_watch: 'management',
   // The academy's two test reminders (see academy/testReminders.ts). 'workouts' and not 'coach':

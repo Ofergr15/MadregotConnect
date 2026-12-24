@@ -7,8 +7,9 @@ import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { serializeWatchWorkout, type WatchWorkoutV1 } from '../serialize';
 import { hasWatchSchema, WATCH_TABLES } from '../schema';
 import type { Db, DeliverWeekInput, DeliverWeekResult, WatchProviderAdapter, WatchTargetAthlete } from '../types';
-import { planDayKey } from '@/lib/plans/workout-parsing';
+import { hasSteps, planDayKey } from '@/lib/plans/workout-parsing';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { SEND_RUNNING_ERROR, withSendLock } from '../send-lock';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '../approved';
 
 /**
@@ -69,12 +70,13 @@ export async function enqueueAppleWeek(
   const paceProfile = (athlete.groups?.pace_profile || {}) as StoredPaceProfile;
   const maxHrBpm = athlete.max_hr_bpm !== undefined ? athlete.max_hr_bpm : await loadMaxHr(supabase, athlete.id);
 
-  const planned = plannedWorkouts.map((w, i) => ({
+  // A rest row (no steps) queues nothing; its day is still cleared of what was queued before.
+  const planned = plannedWorkouts.map((w, i) => ({ w, i })).filter(({ w }) => hasSteps(w)).map(({ w, i }) => ({
     key: keyOf(w, i),
     date: workoutDate(weekStartDate, w.dayOfWeek),
     workout: serializeWatchWorkout(w, { paceProfile, maxHrBpm, alerts: paceTarget }),
   }));
-  const dates = [...new Set(planned.map((p) => p.date))];
+  const dates = [...new Set(plannedWorkouts.map((w) => workoutDate(weekStartDate, w.dayOfWeek)))];
   if (dates.length === 0) return { inserted: 0, kept: 0, superseded: 0 };
 
   let query = supabase
@@ -165,16 +167,21 @@ export const appleProvider: WatchProviderAdapter = {
       if (!(await mayReceiveWorkouts(input.supabase, input.athlete.id))) {
         return { ...base, status: 'failed', error: NOT_APPROVED_ERROR };
       }
-      await enqueueAppleWeek(input);
+      const days = input.plannedWorkouts.map((w) => workoutDate(input.weekStartDate, w.dayOfWeek));
+      const out = input.lockHeld
+        ? { busy: false, value: await enqueueAppleWeek(input) }
+        : await withSendLock(input.supabase, input.athlete.id, days, () => enqueueAppleWeek(input));
+      if (out.busy) return { ...base, status: 'failed', error: SEND_RUNNING_ERROR, busy: true };
       // Step 1 of 2: "sent" — the workouts are queued for the iPhone, not yet on
       // the watch. Step 2 ("on your watch") goes out from the device ack
       // (api/device/deliveries/ack), once the phone confirms it scheduled them.
-      if (input.notify !== false) {
+      const running = input.plannedWorkouts.filter(hasSteps);
+      if (input.notify !== false && running.length) {
         try {
           await notifyAthlete({
             athleteId: input.athlete.id,
             kind: 'plan_pushed',
-            copy: (locale) => watchSentCopy(locale, input.plannedWorkouts, { ...input.pushCopy, weekStartDate: input.weekStartDate, today: israelToday() }),
+            copy: (locale) => watchSentCopy(locale, running, { ...input.pushCopy, weekStartDate: input.weekStartDate, today: israelToday() }),
             url: '/dashboard/program',
             tag: `plan-push-${input.planId || input.weekStartDate}`,
             category: 'program',

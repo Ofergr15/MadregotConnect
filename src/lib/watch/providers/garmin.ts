@@ -25,6 +25,7 @@ export const garminProvider: WatchProviderAdapter = {
       notify: input.notify,
       cleanDayOnce: input.cleanDayOnce,
       pushCopy: input.pushCopy,
+      lockHeld: input.lockHeld,
     });
     return { ...result, provider: 'garmin' };
   },
