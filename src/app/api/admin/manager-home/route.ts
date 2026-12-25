@@ -6,6 +6,7 @@ import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday }
 import { COACH_ID } from '@/lib/constants';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { waitingNames } from '@/lib/admin/inquiries-access';
 import { waitingCounts, weekByGroup } from '@/lib/admin/manager-week';
 import { WAITING_DAYS } from '@/lib/feedback/waiting';
 import { PAIN_URGENT_HOURS, REQUEST_URGENT_HOURS, mayReadManagerHome, urgentItems, urgentPain, urgentRequests, type PendingRequest } from '@/lib/admin/urgent';
@@ -21,6 +22,7 @@ export const dynamic = 'force-dynamic';
  *   week      — "השבוע לפי קבוצה": per pack, members who ran this activity week (Monday) and who not yet.
  *
  * Admin / academy manager / super user only (mayReadManagerHome) — names of people in pain are not for every coach.
+ * A join request's name: whoever decides, or is on the 'פניות' list (lib/admin/inquiries-access.ts); else '—', and it still counts.
  * Pain is scoped like staff/attention (staffAthleteScope). Names only; never an email, phone or the pain text.
  */
 export async function GET(request: Request) {
@@ -38,7 +40,7 @@ export async function GET(request: Request) {
       staffAthleteScope(db, caller, { orThrow: true }),
       db.from('workout_feedback').select('id, athlete_id, created_at, pain, wants_feedback, comment, coach_reply_at')
         .gte('created_at', since).eq('pain', true),
-      db.from('signup_requests').select('id, created_at, athlete_id, full_name').eq('status', 'pending').neq('source', 'club-backfill'),
+      db.from('signup_requests').select('id, created_at, athlete_id, full_name, email').eq('status', 'pending').neq('source', 'club-backfill'),
       db.from('athletes').select('id, group_id').eq('coach_id', COACH_ID).eq('status', 'active').or('role.is.null,role.neq.admin'),
       db.from('groups').select('id, name').eq('coach_id', COACH_ID),
       seesMoney
@@ -75,7 +77,7 @@ export async function GET(request: Request) {
       if (!owner.has(m.feedback_id)) continue;
       thread.set(m.feedback_id, [...(thread.get(m.feedback_id) ?? []), { createdAt: m.created_at, fromStaff: m.sender_athlete_id !== owner.get(m.feedback_id) }]);
     }
-    const reqRows = (reqs.data ?? []) as Array<{ id: string; created_at: string; athlete_id: string | null; full_name?: string | null }>;
+    const reqRows = (reqs.data ?? []) as Array<{ id: string; created_at: string; athlete_id: string | null; full_name?: string | null; email?: string | null }>;
     const ids = [...new Set([...rows.map((r) => r.athlete_id), ...reqRows.map((r) => r.athlete_id).filter((x): x is string => !!x)])];
     const athRead = ids.length ? await db.from('athletes').select('id, name, approved').in('id', ids) : { data: [], error: null };
     if (athRead.error) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
@@ -90,9 +92,12 @@ export async function GET(request: Request) {
       comment: r.comment, coachReplyAt: r.coach_reply_at, messages: thread.get(r.id) ?? [],
     }));
     const pain = urgentPain(painRows, names, now);
+    // Who asks to join is for whoever decides, or is on the 'פניות' list; everybody else keeps the row and the counts.
+    const seesWaiting = await waitingNames(db, caller);
     const pending: PendingRequest[] = reqRows.map((r) => ({
       id: r.id, createdAt: r.created_at, athleteId: r.athlete_id,
-      fullName: r.full_name ?? (r.athlete_id ? names.get(r.athlete_id) ?? null : null),
+      fullName: seesWaiting({ athleteId: r.athlete_id, email: r.email })
+        ? r.full_name ?? (r.athlete_id ? names.get(r.athlete_id) ?? null : null) : null,
       approved: !!r.athlete_id && approved.has(r.athlete_id),
     }));
     const unpaidRows = ((unpaid.data ?? []) as Array<{ id: string; created_at: string }>).map((o) => ({ id: o.id, createdAt: o.created_at }));

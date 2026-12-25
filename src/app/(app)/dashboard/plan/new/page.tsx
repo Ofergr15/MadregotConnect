@@ -759,6 +759,7 @@ export default function WeeklyPlannerPage() {
         if (res.status === 504) {
           throw new Error(t('errors.parsingTimedOut'));
         }
+        if (res.status === 413) throw new Error(t('errors.fileTooLarge'));   // the platform's own answer, with no body
         throw new Error(t('errors.failedToParseServer', { status: res.status }));
       }
 

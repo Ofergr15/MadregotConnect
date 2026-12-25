@@ -29,7 +29,7 @@ beforeEach(() => {
     schema: {
       workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'difficulty', 'feel', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply', 'coach_reply_at', 'coach_reply_by', 'created_at', 'athlete_last_read_at', 'coach_last_read_at'],
       workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
-      athletes: ['id', 'name', 'avatar_url', 'group_id', 'status', 'coach_id', 'academy_coach_id', 'is_academy', 'role', 'extra_roles', 'email', 'is_super_user'],
+      athletes: ['id', 'name', 'avatar_url', 'group_id', 'status', 'approved', 'coach_id', 'academy_coach_id', 'is_academy', 'role', 'extra_roles', 'email', 'is_super_user'],
       groups: ['id', 'name'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'activity_name', 'activity_type', 'distance', 'start_time'],

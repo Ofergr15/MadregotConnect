@@ -3,12 +3,12 @@ import { clubWeeksDb } from './helpers/club-weeks';
 
 /** Item 159, `feedback_quality_hour`. A memory database and a recorder in place of the push: nothing is sent. Synthetic data only. */
 let db: ReturnType<typeof clubWeeksDb>;
-const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { athleteId: string; url: string }) => {}), on: new Set<string>(), unread: false }));
+const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { athleteId: string; url: string }) => {}), on: new Set<string>(), unread: false, painUnread: false }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.told }));
 vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: async () => null }));
 vi.mock('@/lib/features/server', () => ({
-  isFeatureEnabled: async (k: string) => h.on.has(k), featureKnown: async (k: string) => (h.unread ? null : h.on.has(k)), featureOnForAnyone: async (k: string) => (h.unread ? null : h.on.has(k)),
+  isFeatureEnabled: async (k: string) => h.on.has(k), featureKnown: async (k: string) => ((k === 'feedback_pain' ? h.painUnread : h.unread) ? null : h.on.has(k)), featureOnForAnyone: async (k: string) => (h.unread ? null : h.on.has(k)),
 }));
 vi.mock('@/lib/plans/scope-server', async (orig) => ({ ...(await orig<object>()), ownPlanRowsCount: async () => true, youthPlanReader: async () => false }));
 vi.mock('@/lib/plans/club-week', async (orig) => ({
@@ -50,18 +50,18 @@ const prompts = () => db.tables.feedback_prompts.map((p) => [p.activity_id, p.pl
 const forget = () => { h.told.mockClear(); db.tables.feedback_prompts.length = 0; db.tables.scheduled_notifications.length = 0; };
 
 beforeEach(() => {
-  n = 0; h.unread = false; h.told.mockClear(); h.on = new Set(['feedback_pain', 'feedback_quality_hour']);
+  n = 0; h.unread = false; h.painUnread = false; h.told.mockClear(); h.on = new Set(['feedback_pain', 'feedback_quality_hour']);
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(TUE, '06:50'));
   db = clubWeeksDb({
-    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track'], feed_items: ['id', 'activity_id', 'deleted_at'],
-    athlete_activities: ['id', 'garmin_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration', 'activity_name', 'garmin_workout_id', 'provider_plan_id', 'workout_title'],
+    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track', 'is_youth'], feed_items: ['id', 'activity_id', 'deleted_at'],
+    athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration', 'activity_name', 'garmin_workout_id', 'provider_plan_id', 'workout_title'],
     activity_plan_matches: ['id', 'activity_id', 'athlete_id', 'weekly_plan_id', 'workout_key', 'group_number', 'match_method', 'score', 'evidence', 'resolved_lane', 'lane_source'],
     workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'status', 'garmin_workout_id', 'provider', 'superseded_at', 'error_message', 'created_at', 'provider_plan_id', 'device_confirmed_at'],
     feedback_prompts: ['id', 'athlete_id', 'activity_id', 'planned_kind', 'mode', 'pushed', 'pushed_on', 'held', 'answered_at', 'dismissed_at', 'created_at'],
     workout_feedback: ['id', 'athlete_id', 'garmin_activity_id'],
     scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']] } });
-  db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null });
+  db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null, is_youth: false });
   db.week(WEEK, 'pushed', PLAN());
   for (const m of ['warn', 'error'] as const) vi.spyOn(console, m).mockClear().mockImplementation(() => {});
 });
@@ -85,6 +85,11 @@ describe('when', () => {
     ran(TUE, '05:30', 10);
     await synced(TUE, '09:00');
     expect(words()).toContain('איך הרגיש?');
+    // Under 21: always the built-in words.
+    forget(); db.tables.athletes[0].is_youth = true;
+    await synced(TUE, '09:00');
+    expect(words()).toContain('איך היה?');
+    db.tables.athletes[0].is_youth = false;
     forget(); db.fails('app_settings');
     await synced(TUE, '09:00');
     expect(words()).toContain('איך היה?');
@@ -146,6 +151,38 @@ describe('already said', () => {
     for (const p of db.tables.feedback_prompts) p.answered_at = '2026-12-29T07:05:00Z';
     await tick(TUE, '07:30'); await synced(TUE, '09:00'); await tick(TUE, '09:05');
     expect(asked()).toEqual([]);
+  });
+});
+
+describe('a Strava run that becomes the watch\'s: the same row under another number', () => {
+  const S = 700, G = 900;
+  const strava = () => ran(TUE, '05:30', 10, { garmin_activity_id: -S, strava_activity_id: S });
+  const upgrade = () => { db.tables.athlete_activities.at(-1)!.garmin_activity_id = G; };
+  it('while it waits: asked once at 07:30, in one row, under the number it has now', async () => {
+    const run = strava();
+    await synced(TUE, '06:50');
+    expect(prompts()).toEqual([['-700', null, 'none', false, 'quality_hour']]);
+    upgrade();
+    await tick(TUE, '07:30'); await tick(TUE, '07:35'); await synced(TUE, '08:00');
+    expect(asked()).toEqual([run]);
+    expect(prompts()).toEqual([['900', 'quality', 'card', true, null]]);
+  });
+  it('answered under the old number: nobody is asked, and nothing waits', async () => {
+    strava();
+    await synced(TUE, '06:50');
+    db.tables.workout_feedback.push({ id: 'f', athlete_id: ME, garmin_activity_id: -S });
+    upgrade();
+    await tick(TUE, '07:30'); await synced(TUE, '09:00');
+    expect(asked()).toEqual([]);
+    expect(prompts()).toEqual([['-700', null, 'none', false, 'not_marked']]);
+  });
+  it('already decided under the old number: not a second time under the new one', async () => {
+    strava();
+    await synced(TUE, '22:40');
+    upgrade();
+    await synced(WED, '09:00', TUE);
+    expect(asked()).toEqual([]);
+    expect(prompts()).toEqual([['-700', 'quality', 'card', false, 'quiet_hours']]);
   });
 });
 
@@ -246,6 +283,17 @@ describe('a failed read', () => {
     await tick(TUE, '09:05');
     expect(asked()).toEqual([run]);
   });
+  it.each(['21:57', '22:30'])('after the last round of the evening (%s): it waits for the next morning', async (time) => {
+    const run = ran(TUE, '21:00', 10);
+    db.fails('activity_plan_matches');
+    await synced(TUE, time);
+    db.fails(null);
+    for (const p of db.tables.feedback_prompts) p.created_at = at(TUE, time).toISOString();
+    await tick(TUE, '22:35');
+    expect(asked()).toEqual([]);
+    await tick(WED, '07:30');
+    expect(asked()).toEqual([run]);
+  });
   it('the runs that wait: the job fails, for the tick to report', async () => {
     db.fails('feedback_prompts');
     await expect(tick(TUE, '07:30')).rejects.toBeTruthy();
@@ -259,6 +307,30 @@ describe('the switch not read', () => {
     expect([asked(), prompts(), await tick(TUE, '09:05')]).toEqual([[], [], 0]);
     h.unread = false; await synced(TUE, '09:10');
     expect(asked()).toHaveLength(1);
+  });
+});
+
+describe('feedback_pain not read', () => {
+  it('for a runner of the new rule: no push without the question, the run waits, and is asked by the next run of the job', async () => {
+    h.painUnread = true; const run = ran(TUE, '05:30', 10);
+    await synced(TUE, '09:00');
+    expect([asked(), db.tables.scheduled_notifications.length, prompts().map((p) => p[4])]).toEqual([[], 0, ['quality_hour']]);
+    h.painUnread = false; await tick(TUE, '09:05');
+    expect(asked()).toEqual([run]);
+  });
+  it('with the switch off: the push without the question, as before', async () => {
+    h.painUnread = true; h.on.delete('feedback_quality_hour'); ran(TUE, '05:30', 10);
+    await synced(TUE, '09:00');
+    expect(h.told).toHaveBeenCalledTimes(1);
+  });
+  it('featureKnown: a second read of the rows that fails is not "off"', async () => {
+    const { featureKnown } = await vi.importActual<typeof import('@/lib/features/server')>('@/lib/features/server');
+    const answers = [{ data: [{ feature: 'feedback_quality_hour', scope_type: 'club', scope_id: '*', enabled: true }], error: null }, { data: null, error: { code: '57014' } }];
+    const rows = { select: () => rows, in: async () => answers.shift(), eq: async () => answers.shift() };
+    const client = { from: (t: string) => (t === 'feature_enablements' ? rows : { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: { id: ME, role: 'runner' }, error: null }) }) }) }) };
+    expect(await featureKnown('feedback_quality_hour', ME, client as never)).toBe(true);
+    answers.shift(); answers.push({ data: null, error: { code: '57014' } });
+    expect(await featureKnown('feedback_quality_hour', ME, client as never)).toBeNull();
   });
 });
 

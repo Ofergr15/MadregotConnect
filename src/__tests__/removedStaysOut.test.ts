@@ -270,6 +270,39 @@ describe('staff bring them back', () => {
     expect((await POST(req('/x', { athleteId: ME, action: 'restore' }))).status).toBe(200);
     expect(me().status).toBe('active');
   });
+  // `active` belongs to whoever was approved. Everybody else goes back to waiting; nobody approved, or not known, or on the staff, does.
+  it.each<[string, object, string]>([
+    ['never let in', { approved: false }, 'invited'], ['approved', { approved: true }, 'active'], ['not known', { approved: null }, 'active'],
+    ['a coach', { approved: false, role: 'coach' }, 'active'], ['an extra staff role', { approved: false, extra_roles: ['academy_manager'] }, 'active'],
+    ['a super user', { approved: false, is_super_user: true }, 'active'],
+  ])('restore, %s', async (_n, over, status) => {
+    is({ ...over, removed_at: '2026-12-01T10:00:00Z' });
+    const approved = me().approved;
+    const { POST } = await import('@/app/api/admin/entry-queue/remove/route');
+    expect(await answer(await POST(req('/x', { athleteId: ME, action: 'restore' })))).toMatchObject({ status: 200, body: { ok: true, removed: false, waiting: status === 'invited' } });
+    expect(me()).toMatchObject({ status, approved, removed_at: null });
+  });
+  it('restored to waiting, the approval then lets them in; approved while the restore ran, they stay in', async () => {
+    is({ approved: false, group_id: GROUP });
+    const { POST } = await import('@/app/api/admin/entry-queue/remove/route');
+    const { POST: approve } = await import('@/app/api/admin/approve/route');
+    await POST(req('/x', { athleteId: ME, action: 'restore' }));
+    expect((await approve(req('/x', { athleteId: ME }) as never)).status).toBe(200);
+    expect(me()).toMatchObject({ status: 'active', approved: true });
+
+    is({ approved: false, status: 'removed' });
+    const from = db.client.from.bind(db.client);
+    const spy = vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t as never) as { update: (v: { status?: string }) => unknown };
+      const update = q.update.bind(q);
+      q.update = (v) => { if (t === 'athletes' && v.status === 'invited') is({ approved: true, status: 'active' }); return update(v); };
+      return q;
+    }) as never);
+    const raced = await answer(await POST(req('/x', { athleteId: ME, action: 'restore' })));
+    spy.mockRestore();
+    expect(raced.body, 'approved meanwhile: not waiting').toMatchObject({ ok: true, waiting: false });
+    expect(me()).toMatchObject({ status: 'active', approved: true });
+  });
   it('approving a new request: the mailed link lets them in', async () => {
     request();
     const r = await approveRequest();

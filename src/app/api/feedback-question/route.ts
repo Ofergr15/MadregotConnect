@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { mayWriteClubPlan } from '@/lib/auth/roles';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
-import { readQuestion, saveQuestion, type QuestionNow } from '@/lib/feedback/question-store';
+import { readQuestion, saveQuestion, wordsFor, type QuestionNow } from '@/lib/feedback/question-store';
 import { checkWords, DEFAULT_WORDS, WORD_LIMITS } from '@/lib/feedback/question-text';
 import { createServerClient } from '@/lib/supabase/server';
 
@@ -11,8 +11,11 @@ type Db = ReturnType<typeof createServerClient>;
 
 /** For whoever may change them, also what the editor needs. */
 async function answer(db: Db, caller: VerifiedCaller, now: QuestionNow) {
+  if (!mayWriteClubPlan(caller)) {
+    const own = await wordsFor(db, caller.athleteId, now);
+    return { custom: !!own, words: own ?? DEFAULT_WORDS, canEdit: false };
+  }
   const words = { custom: !!now.words, words: now.words ?? DEFAULT_WORDS };
-  if (!mayWriteClubPlan(caller)) return { ...words, canEdit: false };
   let name: string | null = null;
   if (now.by) name = ((await db.from('athletes').select('name').eq('id', now.by).maybeSingle()).data as { name?: string | null } | null)?.name ?? null;
   return { ...words, canEdit: true, version: now.version, defaults: DEFAULT_WORDS, limits: WORD_LIMITS, changedAt: now.at, changedBy: name };
@@ -20,7 +23,7 @@ async function answer(db: Db, caller: VerifiedCaller, now: QuestionNow) {
 
 /**
  * GET /api/feedback-question → { custom, words, canEdit }: the words of the question after a run (item 162,
- * lib/feedback/question-text.ts). For anybody signed in. `custom: false` = nobody changed them, `words` are the defaults
+ * lib/feedback/question-text.ts). For anybody signed in. `custom: false` = nobody changed them, or the caller is under 21 (always the built-in words): `words` are the defaults
  * and an app shows its own, in its own language. A club coach, an admin or the super user also gets
  * { version, defaults, limits, changedAt, changedBy }. Not read = 500, and the app shows its own words.
  */

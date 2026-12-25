@@ -15,7 +15,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 
 type Row = Record<string, unknown>;
-const db: Record<string, Row[]> = { athletes: [], athlete_follows: [], groups: [] };
+const db: Record<string, Row[]> = { athletes: [], athlete_follows: [], groups: [], feature_enablements: [] };
 
 class Query implements PromiseLike<{ data: Row[]; error: null }> {
   private filters: Array<(r: Row) => boolean> = [];

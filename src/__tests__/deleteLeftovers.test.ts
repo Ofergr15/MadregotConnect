@@ -27,6 +27,7 @@ const SCHEMA: Record<string, string[]> = {
   account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
   push_subscriptions: ['id', 'athlete_id'], coaches: ['id', 'email'], weekly_plans: ['id', 'coach_id', 'athlete_id'],
   athlete_activities: ['id', 'athlete_id'], workout_deliveries: ['id', 'athlete_id'],
+  app_settings: ['key', 'value', 'updated_at'],
 };
 let db = createMemoryDb({ schema: SCHEMA });
 let users: Array<{ id: string; email: string }> = [];
@@ -320,7 +321,9 @@ describe.each([
   };
 
   it('removes the row and the login, and only theirs', async () => {
+    t().app_settings.push({ key: `packwelcome:p:${ME}`, value: '{}' }, { key: `packwelcome:p:${OTHER}`, value: '{}' });
     expect(await del()).toBe(200);
+    expect(t().app_settings.map((r) => r.key)).toEqual([`packwelcome:p:${OTHER}`]); // lib/account/stored-ids
     expect(row()).toBeUndefined();
     expect(logins()).toEqual(['u-gil']);
     expect(row(OTHER)).toBeDefined();

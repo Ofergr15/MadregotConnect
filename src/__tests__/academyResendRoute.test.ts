@@ -42,6 +42,8 @@ vi.mock('@/lib/academy/pairing-server', () => ({
   requireTraineeAccess: (req: Request, id: string) => access(req, id),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 const push = vi.fn();
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: (args: unknown) => push(args) }));
 const notify = vi.fn();

@@ -15,7 +15,8 @@ vi.mock('@/lib/plans/scope-server', async (orig) => ({
   youthPlanReader: youth,
 }));
 
-vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// They chose the beep; that choice has its own tests (paceAlertsPerson).
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/academy/pairing-server', () => ({ loadPair: async () => ({ ok: true, pair: { isAcademy: true, academyBandId: 'band', academyPaceOffsetSec: null } }) }));
 
 import { resendOwnDay } from '../resend-day';

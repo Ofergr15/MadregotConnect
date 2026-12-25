@@ -56,7 +56,7 @@ const log: Array<{ t: string; op: string; arg?: unknown }> = [];
 class Q implements PromiseLike<R> {
   private op = 'select';
   constructor(private t: string) {}
-  select() { return this; } order() { return this; } eq() { return this; } in() { return this; } gte(c: string, v: unknown) { log.push({ t: this.t, op: 'gte', arg: `${c} ${v}` }); return this; }
+  select() { return this; } order() { return this; } eq() { return this; } in() { return this; } is() { return this; } gte(c: string, v: unknown) { log.push({ t: this.t, op: 'gte', arg: `${c} ${v}` }); return this; }
   lt() { return this; } or() { return this; } range() { return this; } maybeSingle() { return this; }
   insert(row: unknown) { this.op = 'insert'; log.push({ t: this.t, op: 'insert', arg: row }); return this; }
   then<A = R, B = never>(ok?: ((v: R) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {

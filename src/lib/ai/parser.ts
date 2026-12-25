@@ -5,6 +5,7 @@ import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { israelNow } from '@/lib/utils';
 import { sdkMaxRetries } from '@/lib/http/retry';
+import { readableType } from './media-type';
 
 // Re-exported from its old home: the normalizer moved to lib/plans so the READ
 // paths (matching, adherence) can use it without pulling the Anthropic client in.
@@ -260,7 +261,12 @@ async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'
       .map((block) => block.text)
       .join('');
 
-    const parsed = JSON.parse(extractJson(text));
+    let parsed;
+    try {
+      parsed = JSON.parse(extractJson(text));
+    } catch {
+      throw new Error('The answer is not JSON');   // the built-in message quotes the answer: never logged or stored
+    }
     if (!parsed.workouts || !Array.isArray(parsed.workouts)) {
       throw new Error('Invalid response structure');
     }
@@ -538,10 +544,10 @@ export async function parseWorkoutPlan(input: {
 }): Promise<ParsedWeeklyPlan> {
   // Images/PDFs always go to Claude (vision needed)
   if (input.imageBase64 && input.imageMediaType) {
-    const isPdf = input.imageMediaType === 'application/pdf';
+    const mediaType = readableType(input.imageBase64);   // from the bytes, never the label
     const content: Anthropic.MessageCreateParams['messages'][0]['content'] = [];
 
-    if (isPdf) {
+    if (mediaType === 'application/pdf') {
       content.push({
         type: 'document',
         source: { type: 'base64', media_type: 'application/pdf', data: input.imageBase64 },
@@ -551,7 +557,7 @@ export async function parseWorkoutPlan(input: {
         type: 'image',
         source: {
           type: 'base64',
-          media_type: input.imageMediaType as 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp',
+          media_type: mediaType,
           data: input.imageBase64,
         },
       });

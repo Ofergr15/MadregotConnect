@@ -31,7 +31,7 @@ import { computeAcademyWeekAdherence, type WorkoutAdherenceRow } from './report'
 import { complianceOf } from './compliance';
 import { rowExcuse, writtenRange, type BoardRowContext } from './board';
 import { DATA_FEED_COLUMNS, DATA_FEED_COLUMNS_FALLBACK, feedBroken, runFeed, type FeedRow } from './data-feed';
-import { loadAcademySettings } from './settings-server';
+import { paceAlertsFor } from './pace-alerts';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import {
   activeAdjust, adjustInWeek, applyPaceAdjust, isLongRun, paceKindOf, squareLabel,
@@ -401,14 +401,13 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
     return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'push', detail: null };
   }
   if (!(athlete as any)?.garmin_auth) return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'saved' };
-  const settings = await loadAcademySettings();
   const push = await pushWeekToAthlete({
     supabase: supabase as any,
     athlete: athlete as any,
     plannedWorkouts: toSend,
     weekStartDate: write.weekStart,
     planId,
-    paceTarget: !!(athlete as any).is_academy && settings.paceAlerts,
+    paceTarget: await paceAlertsFor(athlete as unknown as Parameters<typeof paceAlertsFor>[0], supabase as unknown as Parameters<typeof paceAlertsFor>[1]),
     cleanDayOnce: !!opts.cleanDayOnce,
   });
   // A race written for them keeps every day of this send, or every day is behind: saved, and nothing went to the watch.
@@ -445,7 +444,7 @@ export async function weekAlreadyThere(supabase: Db, w: { athleteId: string; wee
     const { data: sent, error: unsent } = await supabase.from('workout_deliveries').select('workout_date, workout_key, workout_data')
       .eq('plan_id', row.id).eq('athlete_id', w.athleteId).eq('status', 'success');
     if (unsent) return null;
-    const paceTarget = !!a.is_academy && (await loadAcademySettings()).paceAlerts;
+    const paceTarget = await paceAlertsFor({ id: w.athleteId, is_academy: a.is_academy }, supabase as unknown as Parameters<typeof paceAlertsFor>[1]);
     const onWatch = new Set(((sent ?? []) as Array<{ workout_date: string; workout_key: string | null; workout_data: unknown }>)
       .map(r => `${String(r.workout_date).slice(0, 10)} ${r.workout_key} ${bodyRev(withoutAccountMark(r.workout_data))}`));
     const all = toSend.every(x => onWatch.has(`${addDaysToDateStr(w.weekStart, x.dayOfWeek)} ${x.workoutKey || null} ${bodyRev(convertToGarminWorkout(x, (a.groups?.pace_profile || {}) as StoredPaceProfile, { paceTarget }))}`));

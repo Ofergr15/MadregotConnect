@@ -6,7 +6,8 @@ import { removeOwnLogins } from '@/lib/admin/logins';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
 import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
-import { DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
+import { APPROVE_FIRST, DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
+import { HIDDEN_NAME, neverLetIn, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -21,6 +22,7 @@ import { notifyMembershipChange } from '@/lib/academy/membership-notify';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
 interface RosterDbRow {
@@ -130,12 +132,14 @@ export async function GET(request: Request) {
     if (hiddenTest.size) athletes = (athletes || []).filter((a: { id: string }) => !hiddenTest.has(a.id));
 
     // Transform data to include group name and last synced
-    const transformedAthletes = athletes?.map(athlete => ({
+    // Who was never let in: by the caller (behind a switch, lib/admin/not-let-in.ts).
+    const view = await waitingView(supabase, auth.user);
+    const transformedAthletes = athletes?.filter((athlete) => view(athlete.id) !== 'gone').map(athlete => ({
       id: athlete.id,
-      name: athlete.name,
+      name: view(athlete.id) === 'dash' ? HIDDEN_NAME : athlete.name,
       // Staff only — see the same split in GET /api/groups. The non-staff callers
       // of this route (academy, profile) use the id and the name.
-      email: auth.user.isStaff ? athlete.email : null,
+      email: auth.user.isStaff && view(athlete.id) === 'open' ? athlete.email : null,
       status: athlete.status,
       groupName: athlete.groups?.name ? groupDisplayName(athlete.groups.name) : null,
       groupId: athlete.group_id,
@@ -261,7 +265,9 @@ export async function POST(request: Request) {
       ...(sync ? { emailed: sync.emailed, emailReason: sync.emailReason } : {}),
     });
   } catch (error) {
-    console.error('Failed to create athlete invitation:', error);
+    // Not the whole error: for an address that is on a row already, the database puts the address in `details`.
+    const e = error as { code?: string; name?: string; message?: string } | null;
+    console.error('Failed to create athlete invitation:', e?.code ?? e?.name ?? null, e?.message ?? null);
     return NextResponse.json(
       { error: 'Failed to create invitation' },
       { status: 500 }
@@ -351,9 +357,11 @@ export async function PUT(request: Request) {
 
     // The other way back into the club: same rule as the restore button (entry-queue/remove).
     if (status && status !== 'removed') {
-      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email').eq('id', id).maybeSingle();
+      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email, approved, role, extra_roles, is_super_user').eq('id', id).maybeSingle();
       if (rowError) throw rowError;
       if (row && hasDeletedAddress(row)) return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
+      // Letting somebody in is an approval (/api/admin/approve), an admin's too: it also mails them and closes the request.
+      if (status === 'active' && row && neverLetIn(row)) return NextResponse.json({ error: APPROVE_FIRST, code: 'approve_first' }, { status: 409 });
     }
 
     // In or out of the academy: who is told, read before the write. The value they already have
@@ -430,7 +438,9 @@ export async function PUT(request: Request) {
       await syncClubFollows(supabase, id);
     } catch { /* best-effort — never break the athlete update itself */ }
 
-    return NextResponse.json({ athlete });
+    // Written already: when who waits cannot be read, the answer hides and does not say "failed".
+    const seen = athlete.approved === false ? await waitingView(supabase, auth.user).then((view) => view(id), () => 'dash' as const) : OPEN(id);
+    return NextResponse.json({ athlete: seen === 'open' ? athlete : { ...athlete, name: HIDDEN_NAME, email: null } });
   } catch (error) {
     console.error('Failed to update athlete:', error);
     return NextResponse.json(
@@ -524,6 +534,7 @@ export async function DELETE(request: Request) {
       .eq('coach_id', DEMO_COACH_ID);
 
     if (error) throw error;
+    if (target) await eraseStoredIdsAfterDelete(supabase, id);
 
     return NextResponse.json({ success: true });
   } catch (error) {

@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { coachIdsByTrainee } from '@/lib/academy/trainee-coaches';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import {
   coachesAthlete, isAcademyManagerCaller, isAdminCaller, resolveFeature, visibleToManager, type EnablementRow, type FeatureKey, type ToggleCaller,
@@ -15,14 +16,14 @@ export function toggleCaller(c: VerifiedCaller): ToggleCaller {
 
 const seesAllTrainees = (c: ToggleCaller) => isAdminCaller(c) || isAcademyManagerCaller(c);
 
-interface AthleteRow { id: string; name: string | null; avatar_url: string | null; group_id: string | null; role: string | null; extra_roles?: string[] | null; is_academy: boolean | null; status?: string | null; academy_coach_id?: string | null }
+interface AthleteRow { id: string; name: string | null; avatar_url: string | null; group_id: string | null; role: string | null; extra_roles?: string[] | null; is_academy: boolean | null; status?: string | null; approved?: boolean | null; academy_coach_id?: string | null }
 
 /** Every athlete the caller's screen lists, each with the resolved state and whether the caller may flip it. */
 export async function managedAthletes(db: Db, caller: VerifiedCaller, feature: FeatureKey) {
   const tc = toggleCaller(caller);
   let { data, error } = await db.from('athletes')
-    .select('id, name, avatar_url, group_id, role, extra_roles, is_academy, status, academy_coach_id');
-  if (error) ({ data, error } = await db.from('athletes').select('id, name, avatar_url, group_id, role, is_academy, status'));
+    .select('id, name, avatar_url, group_id, role, extra_roles, is_academy, status, approved, academy_coach_id');
+  if (error) ({ data, error } = await db.from('athletes').select('id, name, avatar_url, group_id, role, is_academy, status, approved'));
   const rows = ((data || []) as AthleteRow[]).filter((a) => (a.status ?? 'active') === 'active');
   const coachMap = await coachIdsByTrainee(db, rows.filter((r) => r.is_academy).map((r) => r.id), rows,
     // Who runs the club or the academy sees everybody whoever coaches them; for a coach, not read is not "nobody".
@@ -44,7 +45,9 @@ export async function managedAthletes(db: Db, caller: VerifiedCaller, feature: F
       coachedByCaller: coachesAthlete(tc, facts),
     });
   }
-  return { athletes: out.sort((x, y) => (x.name || '').localeCompare(y.name || '', 'he')), enablements, groups: [...groupName].map(([id, name]) => ({ id, name })) };
+  out.sort((x, y) => (x.name || '').localeCompare(y.name || '', 'he'));
+  const athletes = rows.some((a) => a.approved === false) ? await hideWaiting(db, caller, out, (a) => a.id, 'by-name') : out;
+  return { athletes, enablements, groups: [...groupName].map(([id, name]) => ({ id, name })) };
 }
 
 /** Facts for a single athlete-scope write, from the DB — never from the body. */

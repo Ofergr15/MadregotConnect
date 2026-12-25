@@ -984,8 +984,9 @@ export const FEATURES = {
   native_registrations_v2: { label: 'ניהול: בקשות הצטרפות — רשימה חדשה (אפליקציה)', defaultEnabled: true },
   /** ACADEMY-FULL B5: screen 7 הזזת שבוע, the day-shift row (no route yet, Q-A3). Off = no row. */
   native_academy_week_shift: { label: 'אקדמיה: הזזת שבוע — שורת הזזת ימים (אפליקציה)', defaultEnabled: false },
-  /** 22.12 owner: the trainee's own pace-alert choice (beep on pace) on the workout (server PR #1364 carries the data).
-   *  Off = no choice shown, the watch as before. */
+  /** 25.12 owner (item 175): a trainee's watch beeps on pace only when they chose it themselves (lib/academy/pace-alerts.ts,
+   *  GET/POST /api/academy/me/pace-alerts); never asked = no beep, and the academy's setting is only a stop for all.
+   *  Off = no choice shown, and no beep. */
   native_pace_alerts_pref: { label: 'אקדמיה: בחירת התראות קצב בשעון למתאמנים (אפליקציה)', defaultEnabled: false },
   /** social-v1 T5: the after-workout sheet, who ran today by pack + a pack filter, from reads the feed already makes.
    *  Off = no sheet. */
@@ -1161,7 +1162,7 @@ export const FEATURES = {
   native_help_no_strava_line: { label: 'עזרה ואודות: בלי שורת Strava בתחתית (אפליקציה)', defaultEnabled: true },
   /** no shoes anywhere in the app (item 157, owner 25.12), and no "replace your shoes" push while it is on (lib/shoes). The
    * pairs, their km and the shoe on each run stay as they are. Off (a row) = the shoes and their alert are back. */
-  native_shoes_hidden: { label: 'נעליים: מוסתרות באפליקציה, בלי התראת החלפה (אפליקציה)', defaultEnabled: true },
+  native_shoes_hidden: { label: 'נעליים: מוסתרות באפליקציה ובאתר, בלי התראת החלפה', defaultEnabled: true },
   /** the own track (pack, academy online or in the packs) under the name on the own profile (item 152, app v250); off = the pack alone. */
   native_own_track: { label: 'פרופיל: המסלול שלי מתחת לשם (אפליקציה)', defaultEnabled: true },
   /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
@@ -1169,6 +1170,9 @@ export const FEATURES = {
   /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.
    *  What a person on it sees still follows their role (lib/admin/inquiries-access.ts). No rows = closed for everyone. */
   inquiries_access: { label: 'פניות: מי רואה את הרשימה (לפי אדם בלבד)', defaultEnabled: false },
+  /** who waits to be let in has no name, mail or picture on the staff's lists of people, but for whoever decides or is on 'פניות'
+   *  (lib/admin/not-let-in.ts). One switch for the club: only the club row counts. Off = as before; the owner's decision. */
+  waiting_names_guarded: { label: 'ממתינים לאישור: השם רק למי שמאשר (כל המועדון)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -1407,7 +1411,7 @@ export interface ToggleTarget {
  * `pain_answers_to_leaders` opens health data to its reader: no coach may open it for themselves.
  * `inquiries_access` opens strangers' names.
  */
-export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access'];
+export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded'];
 export function isAdminOnlyFeature(feature: string | undefined): boolean {
   return typeof feature === 'string' && (feature.startsWith('native_mgmt_') || (ADMIN_ONLY_FEATURES as readonly string[]).includes(feature));
 }

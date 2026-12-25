@@ -95,6 +95,8 @@ export default function AthletesPage() {
   const [turningOff, setTurningOff] = useState(false);
   // Where the last change was not saved: said beside the button that was pressed.
   const [failedAt, setFailedAt] = useState<'menu' | 'window' | 'invite' | 'link' | null>(null);
+  // The server's reason, when trying again can't help: they were never approved.
+  const [approveFirst, setApproveFirst] = useState(false);
 
   // Same predicate the API gate uses (maintenance-rule.ts), given the handles this
   // screen has. Never the JWT address — a Strava login's is synthetic, so it can
@@ -122,6 +124,7 @@ export default function AthletesPage() {
   const toggleMaintenanceFor = async (athlete: Athlete, release: boolean) => {
     setReleasing(athlete.id);
     setFailedAt(null);
+    setApproveFirst(false);
     try {
       const handles = handlesFor(athlete);
       const next = release
@@ -185,6 +188,7 @@ export default function AthletesPage() {
   /** The watch source, or Strava on and off. The menu closes only when it was saved. */
   const saveSource = async (body: { athleteId: string; dataSource?: 'garmin' | 'strava'; stravaEnabled?: boolean }) => {
     setFailedAt(null);
+    setApproveFirst(false);
     try {
       const res = await fetch('/api/admin/athlete-source', {
         method: 'PATCH',
@@ -219,13 +223,19 @@ export default function AthletesPage() {
 
   const updateAthleteStatus = async (athleteId: string, status: string) => {
     setFailedAt(null);
+    setApproveFirst(false);
     try {
       const res = await fetch('/api/athletes', {
         method: 'PUT',
         headers: await bearerHeaders(),
         body: JSON.stringify({ id: athleteId, status }),
       });
-      if (!res.ok) { setFailedAt('menu'); return; }
+      if (!res.ok) {
+        const answer = (await res.json().catch(() => ({}))) as { code?: string };
+        setApproveFirst(answer.code === 'approve_first');
+        setFailedAt('menu');
+        return;
+      }
       mutateAthletes();
       setActiveMenu(null);
     } catch (error) {
@@ -685,7 +695,7 @@ ${inviteLink}`;
           dropdowns, the classic desktop-menu tell). */}
       <Sheet
         open={!!activeMenu}
-        onOpenChange={(o) => { if (!o) { setActiveMenu(null); setFailedAt(null); } }}
+        onOpenChange={(o) => { if (!o) { setActiveMenu(null); setFailedAt(null); setApproveFirst(false); } }}
         title={athletes.find((a) => a.id === activeMenu)?.name}
       >
         {(() => {
@@ -693,7 +703,7 @@ ${inviteLink}`;
           if (!athlete) return null;
           return (
             <>
-            {failedAt === 'menu' && <SaveFailed className="px-4 pb-2" />}
+            {failedAt === 'menu' && <SaveFailed className="px-4 pb-2" text={approveFirst ? t('approveFirst') : undefined} />}
             <InsetSection>
               {/* The roster row itself cannot be the link: it is a <button> that
                   opens this sheet, and an <a> inside a <button> is invalid markup

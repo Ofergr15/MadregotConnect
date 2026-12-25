@@ -15,6 +15,7 @@ const MEMBER = '11111111-1111-4111-8111-111111111111';
 const SHELL = '22222222-2222-4222-8222-222222222222';
 const NAMELESS = '44444444-4444-4444-8444-444444444444';
 const ORPHAN = '33333333-3333-4333-8333-333333333333';
+const TWIN = '55555555-5555-4555-8555-555555555555';
 
 const ATHLETES = [
   { id: MEMBER, name: 'רץ ותיק', email: 'member@example.com', status: 'active', role: 'runner', approved: true },
@@ -24,6 +25,8 @@ const ATHLETES = [
 
 let onList = false;
 let listError: unknown = null;
+let youth: string[] = [];
+let u21: { data: unknown[] | null; error: unknown } = { data: [], error: null };
 function from(table: string) {
   const sel: { cols: string } = { cols: '' };
   const b: Record<string, unknown> = {};
@@ -40,7 +43,7 @@ function from(table: string) {
     }
     return [];
   };
-  b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(res, rej);
+  b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(table === 'u21_registrations' ? u21 : { data: sel.cols === 'id, is_youth' ? youth.map((id) => ({ id, is_youth: true })) : rows(), error: null }).then(res, rej);
   return b;
 }
 vi.mock('@/lib/supabase/server', () => ({
@@ -64,19 +67,20 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 }));
 
 const { GET } = await import('@/app/api/admin/entry-queue/route');
+const { clearYouthCache } = await import('@/lib/youth/world');
 
 const base = { athleteId: '99999999-9999-4999-8999-999999999999', email: 'staff@example.com', isStaff: true, isSuperUser: false, canApprove: false };
 const as = (c: Partial<Caller> & { role: string }) => { caller = { ...base, ...c }; };
 const read = async () => {
   const res = await GET(new Request('http://x/api/admin/entry-queue'));
   return { status: res.status, text: await res.clone().text(), body: (await res.json()) as {
-    members: Array<{ id: string; name: string; email: string | null; notifyEmail?: string | null }>;
+    members: Array<{ id: string; name: string; email: string | null; notifyEmail?: string | null; unplaced?: boolean; matchCandidates?: Array<{ id: string }> }>;
     orphanRequests: Array<{ id: string; email: string; fullName?: string | null; intake?: string[]; createdAt: string | null }>;
   } };
 };
 const ADDRESSES = ['member@example.com', 'nameless@example.com', 'shell-notify@example.com', 'stranger@example.com'];
 
-beforeEach(() => { onList = false; listError = null; as({ role: 'coach' }); });
+beforeEach(() => { onList = false; listError = null; u21 = { data: [], error: null }; youth = []; clearYouthCache(); as({ role: 'coach' }); });
 
 describe('S7: a staff member who may not approve reads the queue without contacts', () => {
   for (const role of ['coach', 'academy_coach']) {
@@ -112,6 +116,59 @@ describe('S7: a staff member who may not approve reads the queue without contact
     expect(text).not.toMatch(/מצטרפת חדשה|stranger@/);
     onList = true;
     expect((await read()).body.orphanRequests[0]).toMatchObject({ fullName: 'מצטרפת חדשה', email: 'stranger@example.com' });
+  });
+  const shell = (b: Awaited<ReturnType<typeof read>>['body']) => b.members.find((m) => m.id === SHELL)!;
+  it('somebody waiting who already has an account: a dash and no look-alikes, for whoever neither decides nor is on the list', async () => {
+    ATHLETES.push({ id: TWIN, name: 'ממתין סטרבה', email: 'twin@example.com', status: 'active', role: 'runner', approved: true });
+    try {
+      for (const c of [{ role: 'coach' }, { role: 'coach', roles: ['coach', 'academy_manager'] }]) {
+        as(c); onList = false;
+        const { body } = await read();
+        expect(shell(body)).toMatchObject({ name: '—', email: null, notifyEmail: null, unplaced: false, matchCandidates: [] });
+        // Approved members stay as they were.
+        expect(body.members.filter((m) => m.id === MEMBER || m.id === TWIN).map((m) => m.name).sort()).toEqual(['ממתין סטרבה', 'רץ ותיק']);
+        onList = true;
+        expect(shell((await read()).body)).toMatchObject({ name: 'ממתין סטרבה', unplaced: true, matchCandidates: [expect.objectContaining({ id: TWIN })] });
+      }
+      onList = false;
+      as({ role: 'coach', canApprove: true });
+      expect(shell((await read()).body)).toMatchObject({ name: 'ממתין סטרבה', unplaced: true, matchCandidates: [expect.objectContaining({ id: TWIN })] });
+    } finally { ATHLETES.pop(); }
+  });
+  it('under 21: no name, mail or answers for whoever is on the list; whoever decides keeps them', async () => {
+    onList = true;
+    u21.data = [{ email: 'Stranger@Example.com' }]; youth = [SHELL];
+    for (const c of [{ role: 'coach' }, { role: 'coach', roles: ['coach', 'academy_manager'] }]) {
+      as(c);
+      const { text, body } = await read();
+      expect(body.orphanRequests[0]).toMatchObject({ id: ORPHAN, fullName: null, email: '', intake: [] });
+      expect(shell(body).name).toBe('—');
+      expect(text).not.toMatch(/מצטרפת חדשה|stranger@|ממתין סטרבה/i);
+    }
+    for (const c of [{ role: 'coach', canApprove: true }, { role: 'admin' }]) {
+      as(c);
+      const { body } = await read();
+      expect([body.orphanRequests[0].fullName, body.orphanRequests[0].email, shell(body).name]).toEqual(['מצטרפת חדשה', 'stranger@example.com', 'ממתין סטרבה']);
+    }
+  });
+  it('under 21 by the address a Strava sign-in left, and never as somebody else\'s look-alike', async () => {
+    onList = true;
+    u21.data = [{ email: 'shell-notify@example.com' }];
+    expect(shell((await read()).body).name).toBe('—');
+    u21.data = []; youth = [TWIN];
+    ATHLETES.push({ id: TWIN, name: 'ממתין סטרבה', email: 'twin@example.com', status: 'active', role: 'runner', approved: false });
+    try {
+      clearYouthCache();
+      expect(shell((await read()).body)).toMatchObject({ name: 'ממתין סטרבה', matchCandidates: [] });
+    } finally { ATHLETES.pop(); }
+  });
+  it('who is under 21 was not read: nobody waiting is named, and the queue still answers; no such table = nobody is', async () => {
+    onList = true;
+    u21 = { data: null, error: { code: '57014', message: 'timeout' } };
+    const { status, body } = await read();
+    expect([status, body.orphanRequests[0].fullName, shell(body).name]).toEqual([200, null, '—']);
+    u21 = { data: null, error: { code: '42P01', message: 'no table' } };
+    expect((await read()).body.orphanRequests[0].fullName).toBe('מצטרפת חדשה');
   });
   it('a runner is still refused outright', async () => {
     as({ role: 'runner', isStaff: false });

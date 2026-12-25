@@ -99,7 +99,7 @@ describe('vision call deadline', () => {
 
   it('streams with adaptive thinking + effort low, no budget_tokens / temperature', async () => {
     stream.mockReturnValue({ finalMessage: async () => ({ content: [{ type: 'text', text: '{"workouts":[{"dayOfWeek":0,"steps":[]}]}' }] }) });
-    await parseWorkoutPlan({ imageBase64: 'x', imageMediaType: 'application/pdf' }).catch(() => {});
+    await parseWorkoutPlan({ imageBase64: 'JVBERi0xLjQK', imageMediaType: 'application/pdf' }).catch(() => {});
     const [params, opts] = stream.mock.calls[0] as [Record<string, unknown>, { signal: AbortSignal }];
     expect(params.thinking).toEqual({ type: 'adaptive' });
     expect(params.output_config).toEqual({ effort: 'low' });
@@ -113,7 +113,7 @@ describe('vision call deadline', () => {
       finalMessage: () =>
         new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('Request was aborted.')))),
     }));
-    const p = parseWorkoutPlan({ imageBase64: 'x', imageMediaType: 'application/pdf' });
+    const p = parseWorkoutPlan({ imageBase64: 'JVBERi0xLjQK', imageMediaType: 'application/pdf' });
     const caught = p.catch((e) => e);
     await vi.advanceTimersByTimeAsync(PARSE_DEADLINE_MS + 1);
     const err = await caught;
@@ -127,7 +127,7 @@ describe('vision call deadline', () => {
     stream.mockImplementation(() => ({
       finalMessage: () => new Promise((_, reject) => setTimeout(() => reject(new Error('bad json')), PARSE_DEADLINE_MS - 30_000)),
     }));
-    const caught = parseWorkoutPlan({ imageBase64: 'x', imageMediaType: 'application/pdf' }).catch((e) => e);
+    const caught = parseWorkoutPlan({ imageBase64: 'JVBERi0xLjQK', imageMediaType: 'application/pdf' }).catch((e) => e);
     await vi.advanceTimersByTimeAsync(PARSE_DEADLINE_MS);
     expect((await caught).message).toBe('bad json');
     expect(stream).toHaveBeenCalledTimes(1);

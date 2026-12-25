@@ -1,5 +1,6 @@
 // The starting "אימון חשוב" marks of a NEW or newly read week. Pure: the plan entry and the program import both use it.
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { canonical, workoutContent } from '@/lib/plan-builder/workout-content';
 import { markChosen, presetMark } from './marked-workout';
 import { normalizeWorkoutParts } from './normalize-plan';
 import { classifyWorkout } from './session-summary';
@@ -10,7 +11,7 @@ export function isTogether(workouts: ParsedWorkout[], index: number, teamDays: n
   return !!w && teamDays.includes(w.dayOfWeek) && workouts.findIndex((x) => x.dayOfWeek === w.dayOfWeek && !x.optional && !!x.steps?.length) === index;
 }
 
-const same = (w: ParsedWorkout) => JSON.stringify([(w.name ?? '').trim(), w.workoutName ?? null, w.description || null, w.steps ?? [], w.optional === true]);
+const same = (w: ParsedWorkout) => canonical(workoutContent(w));
 
 /** The coach's marks of `before` on the same workouts of `now`, by the rules of ./carry-mark.ts (which hashes with node's crypto, so a page can't use it). */
 function carried(before: ParsedWorkout[], now: ParsedWorkout[]): ParsedWorkout[] {

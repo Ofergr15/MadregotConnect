@@ -4,6 +4,7 @@ import { PLAN_STATUSES } from './plan-status';
 import { normalizeParsedWorkouts } from './normalize-plan';
 import { notPlannedKey } from './not-planned';
 import { isManualPlan } from './scope-server';
+import { withoutMarks } from '@/lib/plan-builder/week-version';
 import { storedWeekVersion, workoutsOf } from './week-guard';
 import { WATCH_RESULTS_KEY, type WatchResultsStore } from '@/lib/week-setup/watch-results';
 
@@ -171,7 +172,8 @@ export async function splitGivenPlans<T extends GivenPlanRow>(db: Db, rows: T[])
 }
 
 /** A stored week's version, as it is and as it would be written today: a repair rule added since is no change by somebody. */
-const weekForms = (stored: unknown) => [storedWeekVersion(stored), storedWeekVersion(normalizeParsedWorkouts({ workouts: workoutsOf(stored) }))];
+/** Without the marks: a week that was taken back and then marked is still that week. */
+const weekForms = (stored: unknown) => [storedWeekVersion(stored), storedWeekVersion(normalizeParsedWorkouts({ workouts: workoutsOf(stored) }))].map(withoutMarks);
 
 /**
  * Which of these rows (with their `parsed_workouts`) are weeks a coach took back: their workouts are still stored and are
@@ -197,7 +199,7 @@ export async function takenBackIds(db: Db, rows: GivenPlanRow[]): Promise<Set<st
   }
   return new Set(back.filter(({ row, last }) => {
     const now = weekForms(row.parsed_workouts);
-    return last.some((v) => (v.source?.takenBackWeek !== undefined ? [v.source.takenBackWeek] : bodies.has(v.id as string) ? weekForms(bodies.get(v.id as string)) : []).some((w) => now.includes(w)));
+    return last.some((v) => (v.source?.takenBackWeek !== undefined ? [withoutMarks(v.source.takenBackWeek)] : bodies.has(v.id as string) ? weekForms(bodies.get(v.id as string)) : []).some((w) => now.includes(w)));
   }).map(({ row }) => row.id));
 }
 

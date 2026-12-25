@@ -13,9 +13,9 @@ import { clubWeekRuleOn, withoutClubWeeksNotTheirs } from '@/lib/plans/club-week
 import { plansForRunner } from '@/lib/plans/given-plan';
 import { publishedForRunner } from '@/lib/plans/published-week';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
-import { featureKnown, isFeatureEnabled } from '@/lib/features/server';
+import { featureKnown } from '@/lib/features/server';
 import { evaluateFeedbackPrompt } from '@/lib/feedback/prompts-server';
-import { qualityRunToAsk } from '@/lib/feedback/quality-hour';
+import { qualityRunToAsk, waitForQuestion } from '@/lib/feedback/quality-hour';
 import { customQuestion } from '@/lib/feedback/question-store';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isRunType } from '@/lib/activities/sport';
@@ -26,7 +26,7 @@ import { isRunType } from '@/lib/activities/sport';
 // generous enough to bridge a real gap without merging an unrelated later run.
 const CLUSTER_GAP_MS = 90 * 60 * 1000;
 
-interface Act { id: string; garmin_activity_id: number; distance: number; activity_type: string | null; start_time: string; duration: number | null }
+interface Act { id: string; garmin_activity_id: number; strava_activity_id?: number | null; distance: number; activity_type: string | null; start_time: string; duration: number | null }
 
 /**
  * The planned distance/type for one specific date, or null (rest day / no plan
@@ -197,7 +197,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
 
     const { data: acts } = await supabase
       .from('athlete_activities')
-      .select('id, garmin_activity_id, distance, activity_type, start_time, duration')
+      .select('id, garmin_activity_id, strava_activity_id, distance, activity_type, start_time, duration')
       .eq('athlete_id', opts.athleteId)
       .gte('start_time', `${dateStr}T00:00:00`)
       .lt('start_time', `${dateStr}T23:59:59.999`);
@@ -211,16 +211,23 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     // quality / long ≥ 18 km push, easy 1-in-4 quiet card, caps, mute, quiet hours,
     // nothing while injured or paused. The card in פיד/השבוע reads the same row.
     // Everyone else keeps the existing one push per day, without the question: their app shows none.
-    const asks = await isFeatureEnabled('feedback_pain', opts.athleteId, supabase);
+    const pain = await featureKnown('feedback_pain', opts.athleteId, supabase);
+    const asks = pain === true;
     let question: string | null = null;
-    const byMark = asks ? await featureKnown('feedback_quality_hour', opts.athleteId, supabase) : false;
+    const byMark = pain === false ? false : await featureKnown('feedback_quality_hour', opts.athleteId, supabase);
     if (byMark === null) { noteSwallowed('post-workout.by-mark', new Error('feedback_quality_hour was not read')); return; } // the old rule would ask about any run
+    if (byMark && !asks) {
+      // Not known whether they are asked. The push without a question would also use up the day: the run waits for the job.
+      noteSwallowed('post-workout.by-mark', new Error('feedback_pain was not read'));
+      await waitForQuestion(supabase, opts.athleteId, main);
+      return;
+    }
     if (byMark) {
       // Only a workout the coach marked, from 07:30. Whatever it answers is already written: the run is taken before the push.
       const run = await qualityRunToAsk(supabase, { athleteId: opts.athleteId, dateStr, runs: [main, ...(acts as Act[]).filter((a) => a !== main)], now: opts.now });
       if (!run) return;
       main = run;
-      question = await customQuestion(supabase);
+      question = await customQuestion(supabase, opts.athleteId);
       km = run.distance > 0 ? Math.round((run.distance / 1000) * 10) / 10 : null;
     } else if (asks) {
       const decision = await evaluateFeedbackPrompt(supabase, {

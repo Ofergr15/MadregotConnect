@@ -43,13 +43,13 @@ export async function nudgeOne(
   // button, sees a tick and believes somebody's phone lit up.
   const reach = await pushReach([athleteId]);
   if (!reach) throw new Error('push devices could not be read');
-  const reachable = reach.has(athleteId);
+  let reachable = reach.has(athleteId);
 
   // Recomputed here rather than taken from the request: the message names things
   // about a member, so what it names has to come from the row, not from whatever
   // a client posted. Same rule as memberGaps — never landed inside the app is the
   // only gap worth mentioning to somebody who cannot get in.
-  const setup = computeSetupState({
+  const setupWith = (devices: boolean) => computeSetupState({
     hasGarminAuth: !!athlete.garmin_auth,
     hasStravaAuth: !!athlete.strava_auth,
     dataSource: (athlete.data_source as string) || null,
@@ -60,10 +60,11 @@ export async function nudgeOne(
     shirtSize: (athlete.shirt_size as string) || null,
     ...kitSizeSetupInput(athlete as unknown as Record<string, unknown>),
     shoeSize: (athlete.shoe_size as string) || null,
-    pushSubscriptions: reachable ? 1 : 0,
+    pushSubscriptions: devices ? 1 : 0,
     groupName: athlete.group_id ? 'set' : null,
     hasActiveShoe: !!athlete.active_shoe_id,
   });
+  let setup = setupWith(reachable);
   const gaps = athlete.last_seen_at
     ? setup.tasks
         .filter((t) => !t.done)
@@ -74,7 +75,7 @@ export async function nudgeOne(
         .map((t) => t.key as string)
     : ['login'];
 
-  await notifyAthlete({
+  const push = await notifyAthlete({
     athleteId,
     kind: 'entry_nudge',
     actorAthleteId: caller.athleteId || undefined,
@@ -90,10 +91,15 @@ export async function nudgeOne(
   // The email is a FALLBACK, not a second copy: somebody whose phone lit up does
   // not also need an inbox nudge about it, and two channels for one prod is how a
   // reminder starts reading as spam. So it goes out only when there was no
-  // device to push to — which is the whole population this was missing.
+  // device to push to, or every device there is certainly did not take it (the app was
+  // deleted). A phone with notifications off can't be told apart: Apple takes the push. No clear answer = it may have arrived: no mail.
   //
   // Never throws (lib/email/send.ts rule 2) and the push is already away, so a
   // Resend outage can only make this `false`.
+  if (reachable && push.subscriptions > 0 && push.delivered === 0 && !push.unsure) {
+    reachable = false;
+    setup = setupWith(false); // the mail says that notifications are still to be turned on
+  }
   let emailed = false;
   const address = realEmail(athlete.email as string | null);
   if (!reachable && address) {

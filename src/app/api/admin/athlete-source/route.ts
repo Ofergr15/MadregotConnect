@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import { authError, requireSession } from '@/lib/auth-session';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 
@@ -64,7 +65,7 @@ interface SourceRow {
 // staff only. It had no gate at all; its one member-side reader (the profile
 // screen) moved to /api/athletes/me, and no web screen reads it any more.
 export async function GET(request: Request) {
-  const { denied } = await requireStaffCaller(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   try {
     const supabase = createServerClient();
@@ -89,7 +90,7 @@ export async function GET(request: Request) {
 
     if (error) throw error;
 
-    const athletes = (data || []).map(a => ({
+    const athletes = (await hideWaiting(supabase, caller, data || [], (a) => a.id, 'by-name')).map(a => ({
       id: a.id,
       name: a.name,
       dataSource: a.data_source || 'garmin',

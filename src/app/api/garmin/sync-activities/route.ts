@@ -5,6 +5,7 @@ import { isRunType } from '@/lib/activities/sport';
 import { syncGarminStrength } from '@/lib/activities/strength-sync';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { persistRefreshedGarminTokens, persistRefreshedGarminTokensForAll } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from '@/lib/garmin/client';
 import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus } from '@/lib/garmin/auth-guard';
@@ -47,7 +48,7 @@ interface SyncAthleteRow {
 }
 
 /** A GET row: athlete_activities columns plus the embedded athlete name. */
-type ActivityFeedRow = Record<string, unknown> & { athletes?: { name?: string | null } | null };
+type ActivityFeedRow = Record<string, unknown> & { athletes?: { name?: string | null; approved?: boolean | null } | null };
 type FeedRead = { data: ActivityFeedRow[] | null; error: { message: string } | null };
 
 /** A row built for the athlete_activities upsert; the notify loop reads these three back. */
@@ -1183,7 +1184,7 @@ export async function GET(request: Request) {
         calories, elevation_gain, start_lat, start_lng, end_lat, end_lng,
         avg_cadence, avg_stride_length, vo2max, lap_count, location_name,
         has_polyline, splits, created_at,
-        athletes (name)`;
+        athletes (name, approved)`;
 
     const runQuery = (cols: string) => {
       let q = supabase
@@ -1208,9 +1209,11 @@ export async function GET(request: Request) {
 
     if (error) throw error;
 
-    const enriched = (activities || []).map((a) => ({
+    // A run of somebody not let in yet: whose it is, by the caller.
+    const view = (activities || []).some((a) => a.athletes?.approved === false) ? await waitingView(supabase, caller) : OPEN;
+    const enriched = (activities || []).filter((a) => view(String(a.athlete_id)) !== 'gone').map((a) => ({
       ...a,
-      athlete_name: a.athletes?.name || 'Unknown',
+      athlete_name: view(String(a.athlete_id)) === 'dash' ? HIDDEN_NAME : a.athletes?.name || 'Unknown',
       athletes: undefined,
     }));
 

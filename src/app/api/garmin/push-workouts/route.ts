@@ -2,7 +2,7 @@ import { loadQualityWorkout } from '@/lib/quality-session/server';
 import { NextRequest, NextResponse, after } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { ParsedWorkout } from '@/lib/ai/types';
-import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { NOTHING_LEFT_TO_SEND, NOTHING_TO_SEND, packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
@@ -298,9 +298,6 @@ export async function POST(req: NextRequest) {
     const empty: PushResult[] = planned.filter((t) => !tasks.includes(t))
       .map((t) => ({ athleteId: t.athlete.id, athleteName: t.athlete.name, status: 'failed', error: dayStays.has(t.athlete.id) ? DAY_STAYS : NOTHING_TO_SEND.error }));
 
-    // Academy pace-zone alerts: off unless they were turned on in the academy's settings.
-    const { paceAlerts } = await loadAcademySettings();
-
     // Which watch each athlete's week goes to (lib/watch). An athlete with a Garmin
     // link is decided off their row alone and goes down the exact path below; only
     // athletes WITHOUT one are looked up for an Apple device — an empty set before
@@ -338,8 +335,8 @@ export async function POST(req: NextRequest) {
     let send: WeekSend | null = null;
     const deliver = async ({ athlete, plannedWorkouts, removedKeys }: (typeof tasks)[number]) => {
       // Three conditions, all required, and the request can only ever remove
-      // one: the athlete is in the academy, the coach hasn't turned alerts off
-      // academy-wide, and the caller didn't say the paces in this payload are
+      // one: the athlete is in the academy, their watch is to beep at all
+      // (lib/academy/pace-alerts.ts), and the caller didn't say the paces in this payload are
       // unresolved. `!== false` rather than a truthy test so every existing
       // caller — none of which sends the field — behaves exactly as before.
       //
@@ -347,7 +344,7 @@ export async function POST(req: NextRequest) {
       // pack's pace as a pace-zone TARGET on every step, so the watch showed "4:35"
       // as the step's number and the three-pack text "4:15 (4:25) ((4:35))" only as
       // a note (Ofer, 2026-10-11). Alarms belong to a trainee's own academy week.
-      const paceTarget = !clubWeek && !!(athlete as any).is_academy && paceAlerts && paceAlertsAllowed !== false;
+      const paceTarget = !clubWeek && paceAlertsAllowed !== false && await paceAlertsFor(athlete as { id: string; is_academy?: boolean | null }, supabase);
       // The delivery itself lives in lib/garmin/push-week.ts — the athlete's own
       // one-tap push (POST /api/my-watch) calls the same function, so there is one
       // set of rules about when a delivery may be called a success.

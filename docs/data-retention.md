@@ -57,6 +57,13 @@ A row keeps its numbers; the person comes out of it. `src/lib/account/leftovers.
 name, email and phone, found only by `athlete_id` (join requests also by the member's own address), never by a
 phone or a name. A member who deletes in the app gets this at once.
 
+Rows kept under a person's id in tables with no `athlete_id` (`src/lib/account/stored-ids.ts`: the pack welcome and
+"joined your pack" keys, the birthday story's preparation, the reminders to connect a watch, "told of the week's plan",
+what was opened or closed for them alone) are deleted, when a
+member deletes the account, by the nightly job, and by every admin delete that removes the person's row. A welcome they sent to somebody else stays without
+their id. `feature_enablement_audit` and `set_by` on other people's switches keep the id: that is the record of who changed what.
+A failure here after an admin delete is only in that delete's log line or answer: nothing tries again by itself.
+
 **`anonymise_athlete` run by hand knows only the athletes row.** The nightly job then finds the rest, but it only
 counts (`[retention] deleted-member copies dry-run: accounts=… skipped=… rows=…`) until `DELETED_LEFTOVERS_PURGE` is exactly
 `on` in Vercel. The same switch cleans up people deleted before this existed.

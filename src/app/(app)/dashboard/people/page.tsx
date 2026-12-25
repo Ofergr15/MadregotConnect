@@ -252,6 +252,10 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
   const ts = useTranslations('setup');
   const setup = setupLine(p);
   const [sent, setSent] = useState<'idle' | 'busy' | 'ok' | 'fail'>('idle');
+  // Brought back only to wait for an approval: said here, because the account section leaves the card with the new list.
+  // Until that list is in it is the row they were brought back from, and once they are approved it is no longer so.
+  const tq = useTranslations('entryQueue');
+  const [backFrom, setBackFrom] = useState<Person | null>(null);
   const ago = (n: number | null) => (n === null ? '—' : n <= 0 ? t('today') : n === 1 ? t('yesterday') : t('daysAgo', { n }));
   const roleName = p.role === 'coach' ? t('role_coach') : p.role === 'academy_coach' ? t('role_academy_coach') : p.role === 'admin' ? t('role_admin') : null;
   const tags = [packLabel, p.isAcademy ? t('area_academy') : null, p.isCore ? t('area_core') : null, isStaffPerson(p) ? (roleName ?? t('area_staff')) : null, waiting ? t('area_waiting') : null].filter(Boolean).join(' · ');
@@ -323,7 +327,10 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
       {sent === 'fail' && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{t('actFailed')}</p>}
 
       {/* Managing the account — what the old roster (ספורטאים) held (2026-10-20). */}
-      {!waiting && <AccountSection person={p} onDone={onDone} />}
+      {backFrom && (backFrom === p || !p.approved) && (
+        <p role="status" dir="auto" className="mt-3 text-center text-[13px] font-semibold text-ink-700">{tq('restoreWaiting', { name: p.name })}</p>
+      )}
+      {!waiting && <AccountSection person={p} onDone={onDone} onWaits={() => setBackFrom(p)} />}
     </div>
   );
 }
@@ -334,7 +341,7 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
  * removal (/api/admin/entry-queue/remove) — reversible — never the roster's hard
  * delete. Each destructive step asks once more.
  */
-function AccountSection({ person: p, onDone }: { person: Person; onDone: () => void }) {
+function AccountSection({ person: p, onDone, onWaits }: { person: Person; onDone: () => void; onWaits: () => void }) {
   const t = useTranslations('people');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'pause' | 'remove' | null>(null);
@@ -345,7 +352,12 @@ function AccountSection({ person: p, onDone }: { person: Person; onDone: () => v
     setBusy(key); setRefused(null);
     try {
       const res = await fetch(url, { method, headers: await bearerHeaders(), body: JSON.stringify(body) });
-      if (res.ok) { setDone(key); onDone(); return; }
+      if (res.ok) {
+        const { waiting } = (await res.json().catch(() => ({}))) as { waiting?: boolean };
+        if (waiting) onWaits(); else setDone(key);
+        onDone();
+        return;
+      }
       const answer = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
       setRefused(answer.code && answer.error ? answer.error : t('actFailed'));
     } catch { setRefused(t('actFailed')); } finally { setBusy(null); setConfirm(null); }

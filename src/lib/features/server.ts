@@ -137,10 +137,12 @@ export async function featureResolutions(
 
 /** isFeatureEnabled for a caller that must not take a failed read for "off": null = not known. With no row on for anybody, one read. */
 export async function featureKnown(feature: FeatureKey, athleteId: string, db: Db = createServerClient()): Promise<boolean | null> {
-  const on = await featureOnForAnyone(feature, db);
-  if (!on) return on;
-  const { enabled, source } = await featureResolution(feature, athleteId, db).catch(() => ({ enabled: false, source: null }));
-  return enabled || source ? enabled : (await athleteFacts(athleteId, db).catch(() => null)) ? false : null;
+  const { rows, failed } = await readEnablementRows([feature], db);
+  if (failed) return null;
+  if (!rows?.some((r) => r.enabled)) return false;
+  // By these rows: read again, a failure would look like "no rows".
+  const facts = await athleteFacts(athleteId, db).catch(() => null);
+  return facts ? resolveFeature(feature, rows, facts).enabled : null;
 }
 
 /** Is there a row that turns it on for anybody (for one that is off by default)? null = not known. For a job, before it reads anything else. */

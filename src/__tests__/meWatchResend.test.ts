@@ -19,8 +19,11 @@ vi.mock('@/lib/auth-session', () => ({
 }));
 vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async (k: string) => k === 'native_resend_workout' && state.flag,
+  featureKnown: async () => false, // pace-alerts.ts: the trainee's own choice is not offered
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: state.paceAlerts }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy && state.paceAlerts }));
 vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: any) => { if (state.busy) return { status: 'failed', busy: true, error: 'send-running' }; state.pushes.push(args); return { status: 'success', ...state.answer }; },
 }));

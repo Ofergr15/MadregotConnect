@@ -6,6 +6,7 @@ import { MapPin, RefreshCw, Sparkles } from 'lucide-react';
 import { PlannedKmPoint } from '@/lib/academy/segments';
 import { displaySplits } from '@/lib/activities/km-splits';
 import type { ExecutionVerdict } from '@/lib/plan-execution/verdict';
+import { useShoesShown } from '@/lib/features/use-shoes-shown';
 import { cn } from '@/lib/utils';
 import { RunFeedback } from '@/components/academy/RunFeedback';
 import { ExecutionQuality } from './ExecutionQuality';
@@ -69,6 +70,7 @@ export function ActivityDetailBody({
   const t = useTranslations('activities');
   const tr = useTranslations('runPage');
   const hero = !!renderMap;
+  const shoesShown = useShoesShown();
 
   // The row the fetch returned is the same row, only wider (perceived effort,
   // shoe, cadence) — let it fill in whatever the caller's copy lacks.
@@ -175,7 +177,7 @@ export function ActivityDetailBody({
         ? `${details.summary.trainingEffect.toFixed(1)}${details.summary.anaerobicTrainingEffect ? ` / ${details.summary.anaerobicTrainingEffect.toFixed(1)}` : ''}`
         : null,
     },
-    { label: t('shoe'), value: act.shoe_name || null },
+    { label: t('shoe'), value: (shoesShown && act.shoe_name) || null },
     {
       label: t('selfEval'),
       value: rpe != null || feel != null

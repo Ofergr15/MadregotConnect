@@ -8,7 +8,9 @@ import { canGrantAdmin } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
 import { readMaintenance } from '@/lib/maintenance';
+import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
+import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -114,10 +116,13 @@ export async function GET(request: Request) {
     // One read for the whole roster (15 s cached, fails open), not one per row.
     const maintenance = await readMaintenance();
 
-    const users: User[] = ((athletes || []) as any[]).map((a: any) => ({
+    // Who was never let in: by the caller (behind a switch); asked only when somebody was not.
+    const rows = (athletes || []) as any[];
+    const view = rows.some((a) => a.approved === false) ? await waitingView(supabase, caller) : OPEN;
+    const users: User[] = rows.filter((a) => view(a.id) !== 'gone').map((a: any) => ({
       id: a.id,
       email: seesEmail ? a.email : null,
-      name: a.name,
+      name: view(a.id) === 'dash' ? HIDDEN_NAME : a.name,
       role: (a.role || 'runner') as UserRole,
       groupId: a.group_id,
       onboardingStatus: a.onboarding_status || 'active',
@@ -131,7 +136,7 @@ export async function GET(request: Request) {
       hasWatch: !!(a.garmin_auth || a.strava_auth),
     }));
 
-    return NextResponse.json({ users, maintenance: maintenance.on });
+    return NextResponse.json({ users: dashLast(view, users, (u) => u.id), maintenance: maintenance.on });
   } catch (error) {
     console.error('Failed to fetch users:', error);
     return NextResponse.json(
@@ -274,6 +279,7 @@ export async function DELETE(request: Request) {
     // Delete the athlete record
     const { error } = await supabase.from('athletes').delete().eq('id', id);
     if (error) throw error;
+    await eraseStoredIdsAfterDelete(supabase, id);
 
     return NextResponse.json({ success: true });
   } catch (error) {

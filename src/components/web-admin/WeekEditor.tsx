@@ -5,8 +5,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { useFeature } from '@/lib/features/use-feature';
 import { getDisplayWeekStart, formatPlanWeekRange } from '@/lib/plans/workout-parsing';
-import { addDaysToDateStr, cn } from '@/lib/utils';
+import { addDaysToDateStr, cn, israelToday } from '@/lib/utils';
 import { Spinner } from '@/components/ui';
 import { Button } from '@/components/ui/button';
 import {
@@ -34,7 +35,7 @@ interface WeekState {
 }
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
 /** What the plan-builder routes answer: their own fields, plus the error shape (lib/plan-builder/route-helpers.ts). */
-type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string };
+type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string; announceAt?: string | null; notTold?: boolean };
 
 const WEEK_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isSunday = (w: string) => WEEK_RE.test(w) && new Date(`${w}T12:00:00Z`).getUTCDay() === 0;
@@ -46,6 +47,12 @@ async function call(path: string, init?: RequestInit) {
 }
 
 const ilTime = (iso: string) => new Date(iso).toLocaleString('he-IL', { timeZone: 'Asia/Jerusalem', weekday: 'long', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+
+/** When the message goes out, in Israel: its hour, and whether that is a later day than today (none goes out at night). */
+function tellTime(iso: string): { at: string; tomorrow: boolean } {
+  const at = new Date(iso);
+  return { at: at.toLocaleTimeString('en-GB', { timeZone: 'Asia/Jerusalem', hour: '2-digit', minute: '2-digit' }), tomorrow: israelToday(at) > israelToday() };
+}
 
 export function WeekEditor() {
   const t = useTranslations('webAdmin.week');
@@ -67,6 +74,9 @@ export function WeekEditor() {
   const [busy, setBusy] = useState<'save' | 'copy' | 'publish' | 'push' | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const focused = useRef<number | null>(null);
+  // Item 153: with nothing chosen the week goes up now and the runners are told at the next round hour. Off or not read = as before.
+  const hourTell = useFeature('saturday_plan_push');
+  const [tellNow, setTellNow] = useState(false);
 
   const errText = useCallback((r: { status: number; json: Json }) => {
     if (r.json?.code === 'no_athlete') return t('noAthleteRow');
@@ -175,16 +185,23 @@ export function WeekEditor() {
 
   const publish = async (mode: 'scheduled' | 'now') => {
     const a = data?.audience;
-    if (mode === 'now' && !window.confirm(a ? t('publishConfirm', { runners: a.runners, garmin: a.garmin }) : t('publishConfirmUnread'))) return;
+    // A week that is out already: its change is told at once, or with the first message if that still waits. The answer says which.
+    const isOut = !!data?.published;
+    const atHour = mode === 'now' && hourTell && (isOut || !tellNow);
+    const [counted, unread] = atHour && !isOut ? ['publishConfirmHour', 'publishConfirmHourUnread'] as const : ['publishConfirm', 'publishConfirmUnread'] as const;
+    if (mode === 'now' && !window.confirm(a ? t(counted, { runners: a.runners, garmin: a.garmin }) : t(unread))) return;
     if (dirty && !(await save())) return;
     setBusy('publish');
     try {
       // The body the native builder sends: mode only; notify / push / overwriteWatch take the
       // server defaults (lib/plan-builder/server.ts defaultOpts) so both doors publish alike.
-      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode }) });
+      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode, ...(atHour ? { announce: 'hour' } : {}) }) });
       if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return; }
       await load();
-      setMsg({ kind: 'ok', text: r.json.scheduled ? t('scheduledOk', { at: ilTime(String(r.json.publishAt)) }) : t('publishedOk') });
+      const tell = hourTell && r.json.announceAt ? tellTime(r.json.announceAt) : null;
+      setMsg({ kind: 'ok', text: r.json.scheduled ? t('scheduledOk', { at: ilTime(String(r.json.publishAt)) })
+        : hourTell && r.json.notTold ? t('publishedNotTold')
+        : tell ? t(tell.tomorrow ? 'publishedTellTomorrow' : 'publishedTellAt', { at: tell.at }) : t('publishedOk') });
     } finally { setBusy(null); }
   };
 
@@ -248,6 +265,15 @@ export function WeekEditor() {
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('scheduled')}>{t('publishScheduled')}</Button>
               <Button size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('now')}>{t('publishNow')}</Button>
             </div>
+            {hourTell && !data.published && (
+              <label className="flex min-h-11 w-full flex-wrap items-center justify-end gap-x-3 gap-y-1 text-sm text-ink-900">
+                {!tellNow && <span className="text-xs text-ink-700">{t('tellHourHint')}</span>}
+                <span className="flex items-center gap-2">
+                  <input type="checkbox" className="h-5 w-5 accent-brand" checked={tellNow} disabled={readOnly || !!busy} onChange={(e) => setTellNow(e.target.checked)} />
+                  {t('tellNow')}
+                </span>
+              </label>
+            )}
           </div>
 
           {msg && (

@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { canonical } from './workout-content';
 
 /**
  * WHICH SAVE OF THE DRAFT A COACH IS LOOKING AT.
@@ -13,10 +14,6 @@ import { createHash } from 'crypto';
  */
 
 interface DraftRow { id: string | null; body: unknown; source?: { rev?: string } | null }
-
-/** JSON with keys sorted at every level: jsonb does not keep their order. */
-const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x)
-  ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))) : x)) ?? 'null';
 
 export const bodyRev = (body: unknown): string => createHash('sha256').update(canonical(body)).digest('hex').slice(0, 24);
 

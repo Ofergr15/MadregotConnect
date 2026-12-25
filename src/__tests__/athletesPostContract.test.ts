@@ -64,6 +64,15 @@ describe('POST /api/athletes contract', () => {
     expect(r).toEqual({ status: 500, body: { error: 'Failed to create invitation' } });
     expect(db.tables.athletes).toHaveLength(1);
   });
+  it('that failure is logged without the address, which the database puts in its details', async () => {
+    const from = vi.spyOn(db.client, 'from').mockImplementation(() => { throw Object.assign(new Error('duplicate key value'), { code: '23505', details: 'Key (email)=(n@example.test) already exists.' }); });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await post({ name: 'N', email: 'n@example.test' })).status).toBe(500);
+    const said = JSON.stringify(log.mock.calls.map((c) => c.map((x) => (x instanceof Error ? { ...x, message: x.message } : x))));
+    log.mockRestore(); from.mockRestore();
+    expect(said).toContain('23505');
+    expect(said).not.toContain('@');
+  });
   it('publicLink:true makes a placeholder invited row and returns only {inviteLink}', async () => {
     const r = await post({ publicLink: true });
     expect(Object.keys(r.body)).toEqual(['inviteLink']);

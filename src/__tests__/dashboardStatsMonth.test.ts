@@ -24,7 +24,7 @@ function builder(table: string) {
   return b;
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => builder(t) }) }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => null }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: {} }) }));
 
 // The server's clock: Vercel runs in UTC (the bug does not show on a Mac in Israel time).
 const tz = process.env.TZ;

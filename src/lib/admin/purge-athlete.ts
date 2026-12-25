@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
+import { eraseStoredIds } from '@/lib/account/stored-ids';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -84,6 +85,10 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   }
   const { error } = await db.from('athletes').delete().eq('id', a.id);
   if (error) return { ok: false, error: error.message, removed, failed, authUsers: 0 };
+  // Kept under their id with no column for it. After their row: while the person is still there, so are their switches.
+  const stored = await eraseStoredIds(db, a.id);
+  Object.assign(removed, stored.removed);
+  failed.push(...stored.failed);
   // Their login: the real address, and the synthetic one a Strava sign-in made.
   // Never one another row still signs in with (lib/admin/logins).
   // A legacy `coaches` row does not keep it, as before: that is the same person.

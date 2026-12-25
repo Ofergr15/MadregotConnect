@@ -6,7 +6,7 @@ import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 
 const db = createMemoryDb({
-  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name', 'email', 'approved', 'removed_at', 'created_at', 'garmin_auth', 'strava_auth', 'invite_token', 'academy_coach_id'],
+  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name', 'email', 'approved', 'role', 'extra_roles', 'is_super_user', 'removed_at', 'created_at', 'garmin_auth', 'strava_auth', 'invite_token', 'academy_coach_id'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'] },
 });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -62,6 +62,23 @@ describe('PUT /api/athletes contract', () => {
     session = { ok: false, status: 401, error: 'unauthorized' };
     expect((await put({ id: 'me', groupId: 'g2' })).status).toBe(401);
     expect(row('me').group_id).toBe('g1');
+  });
+  it.each<[string, object, boolean]>([
+    ['never let in', { approved: false, status: 'invited' }, false], ['never let in, paused', { approved: false, status: 'paused' }, false],
+    ['approved, invited', { approved: true, status: 'invited' }, true], ['approved, paused', { approved: true, status: 'paused' }, true],
+    ['approved, removed', { approved: true, status: 'removed' }, true], ['not known', { approved: null, status: 'paused' }, true],
+    ['a coach', { approved: false, status: 'paused', role: 'coach' }, true], ['an extra staff role', { approved: false, status: 'paused', extra_roles: ['academy_coach'] }, true],
+  ])('status active, %s', async (_n, over, works) => {
+    for (const role of ['coach', 'admin']) {
+      session = { ok: true, user: { athleteId: 'c', isStaff: true, email: 'x@example.test', role, roles: [role] } };
+      Object.assign(row('other'), over);
+      const before = JSON.stringify(row('other'));
+      const r = await put({ id: 'other', status: 'active', groupId: 'g3' });
+      if (works) { expect(r.status).toBe(200); expect(row('other')).toMatchObject({ status: 'active' }); continue; }
+      expect(r).toEqual({ status: 409, body: { error: expect.stringContaining('לאשר'), code: 'approve_first' } });
+      expect(JSON.stringify(row('other')), 'nothing written, the pack too').toBe(before);
+      expect((await put({ id: 'other', status: 'paused' })).status, 'any other status as before').toBe(200);
+    }
   });
   it('400 without id', async () => {
     session = as('me', false);

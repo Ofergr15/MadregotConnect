@@ -120,7 +120,7 @@ export async function saveTraineeWeeks(supabase: Db, o: Omit<SaveWeekInput, 'par
       if (w.weekVersion === undefined) return null;
       const { data, error } = await academyRow(supabase, o.weekStart, w.athleteId);
       if (error) throw error;
-      return changedSince(w.athleteId, w.weekVersion, data?.parsed_workouts, normalizeParsedWorkouts(w.parsed as never));
+      return changedSince(w.athleteId, w.weekVersion, data?.parsed_workouts, carryMark(data?.parsed_workouts, normalizeParsedWorkouts(w.parsed as never)));
     }));
     const changed = checks.filter((c): c is ChangedWeek => !!c);
     if (changed.length) return { status: 'changed', changed };

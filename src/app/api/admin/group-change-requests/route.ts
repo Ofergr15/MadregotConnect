@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -36,10 +37,10 @@ export async function GET(request: Request) {
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }
   return NextResponse.json({
-    requests: (data || []).map((r) => ({
+    requests: await hideWaiting(supabase, gate.caller, (data || []).map((r) => ({
       id: r.id, athleteId: r.athlete_id, name: (r.athletes as { name?: string } | null)?.name ?? null,
       fromGroupId: r.from_group_id, toGroupId: r.to_group_id, note: r.note, createdAt: r.created_at,
-    })),
+    })), (r) => r.athleteId),
     approveNotifies: true,
   });
 }

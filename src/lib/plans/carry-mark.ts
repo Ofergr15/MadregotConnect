@@ -1,5 +1,5 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
-import { workoutVersion } from '@/lib/plan-builder/week-version';
+import { contentVersion } from '@/lib/plan-builder/week-version';
 import { markChosen } from './marked-workout';
 import { normalizeWorkoutParts } from './normalize-plan';
 import { classifyWorkout } from './session-summary';
@@ -22,7 +22,7 @@ const alike = (a: ParsedWorkout, b: ParsedWorkout): boolean => {
 function carryList(stored: ParsedWorkout[], incoming: ParsedWorkout[]): ParsedWorkout[] {
   if (!stored.some(markChosen) || incoming.every(markChosen)) return incoming;
   const was = normalizeWorkoutParts({ workouts: stored }).workouts, now = normalizeWorkoutParts({ workouts: incoming }).workouts;
-  const versions = was.map(workoutVersion), mine = now.map(workoutVersion);
+  const versions = was.map(contentVersion), mine = now.map(contentVersion);
   const from = new Map<number, number>();
   const taken = new Set<number>();
   // The untouched ones first, then the edited, then one that only moved to another day.

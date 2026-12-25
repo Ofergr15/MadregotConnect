@@ -7,7 +7,7 @@ const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { url: string }) => {}) }))
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.told }));
 vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: async () => null }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => false }));
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => false, featureKnown: async () => false }));
 vi.mock('@/lib/plans/scope-server', async (orig) => ({ ...(await orig<object>()), ownPlanRowsCount: async () => true, youthPlanReader: async () => false }));
 vi.mock('@/lib/plans/club-week', async (orig) => ({ ...(await orig<object>()), withoutClubWeeksNotTheirs: async (_d: unknown, _a: unknown, rows: unknown[]) => rows }));
 const { plannedKindForDate } = await import('@/lib/feedback/prompts-server');
@@ -28,7 +28,7 @@ beforeEach(() => {
   h.told.mockClear();
   db = clubWeeksDb({
     athletes: ['id', 'group_id'], feed_items: ['id', 'activity_id', 'deleted_at'],
-    athlete_activities: ['id', 'garmin_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
+    athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
     scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   });
   db.tables.athletes.push({ id: ME, group_id: 'g1' });

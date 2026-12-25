@@ -528,6 +528,9 @@ export async function sendPushToSubscriptions(subs: SubRow[], payload: PushPaylo
   return sent;
 }
 
+/** No status (a timeout, a broken line) or a server error: the push service may have taken it. 503 = it did not (lib/http/retry). */
+const noClearAnswer = (status: number | undefined) => !status || (status >= 500 && status !== 503);
+
 /**
  * Send a push payload and report, per athlete, how many of their devices it
  * actually reached.
@@ -544,7 +547,7 @@ export async function sendPushToSubscriptions(subs: SubRow[], payload: PushPaylo
 export async function sendPushDetailed(
   subs: SubRow[],
   payload: PushPayload,
-): Promise<{ sent: number; byAthlete: Record<string, number> }> {
+): Promise<{ sent: number; byAthlete: Record<string, number>; unsure?: string[] }> {
   const empty = { sent: 0, byAthlete: {} as Record<string, number> };
   if (subs.length === 0) return empty;
   // A pending (not-yet-approved) actor notifies nobody but themselves (#481/#482
@@ -684,6 +687,8 @@ export async function sendPushDetailed(
   const deadIds: string[] = [];
   const deadApns: string[] = [];
   const failures: string[] = [];
+  // Whose device gave no answer (a timeout): the push may be on the phone all the same.
+  const unsure = new Set<string>();
   const scope = actionScopeFor(payload);
 
   await Promise.all(
@@ -726,6 +731,7 @@ export async function sendPushDetailed(
           note([s], true, null);
         } else {
           note([s], false, `apns:${r.status}${r.reason ? ` ${r.reason}` : ''}`.slice(0, 80));
+          if (noClearAnswer(r.status)) unsure.add(s.athlete_id);
           if (r.dead) deadApns.push(s.id);
           else failures.push(`apns:${s.apns_token.slice(0, 8)}…=${r.status} ${r.reason ?? ''}`);
         }
@@ -744,6 +750,7 @@ export async function sendPushDetailed(
         note([s], true, null);
       } catch (err: unknown) {
         const status = (err as { statusCode?: number })?.statusCode;
+        if (noClearAnswer(status)) unsure.add(s.athlete_id);
         note([s], false, String(status ?? (err as Error)?.message ?? 'unknown').slice(0, 80));
         if (status === 404 || status === 410) deadIds.push(s.id);
         // other errors (network/timeout): leave the subscription in place, but
@@ -779,7 +786,7 @@ export async function sendPushDetailed(
   if (sent === 0) {
     console.warn(`[push] "${payload.title}": reached 0 of ${subs.length} subscription(s) (${deadIds.length} pruned as dead)`);
   }
-  return { sent, byAthlete };
+  return { sent, byAthlete, ...(unsure.size ? { unsure: [...unsure] } : {}) };
 }
 
 /**
@@ -1329,6 +1336,8 @@ export type NotifyAthleteOptions = NotifyAthleteBase &
 export interface NotifyResult {
   subscriptions: number;
   delivered: number | null;
+  /** A device gave no answer, so the push may have arrived although `delivered` is 0. */
+  unsure?: true;
   /** No device took it and the inbox row could not be written: this person knows nothing. */
   lost?: true;
 }
@@ -1380,11 +1389,12 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
   // inflating the OS app-icon badge by 1 on every call.
   let byAthlete: Record<string, number> | undefined;
   let subscriptions = 0;
+  let unsure: string[] | undefined;
   try {
     const subs = await subscriptionsForAthletes([opts.athleteId]);
     subscriptions = subs.length;
     if (subs.length > 0) {
-      ({ byAthlete } = await sendPushDetailed(subs, {
+      ({ byAthlete, unsure } = await sendPushDetailed(subs, {
         kind: opts.kind,
         actorAthleteId: opts.actorAthleteId ?? null,
         title,
@@ -1413,7 +1423,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
     dedupKey: opts.dedupKey ?? null,
   }], byAthlete);
   const delivered = byAthlete ? byAthlete[opts.athleteId] ?? 0 : null;
-  return { subscriptions, delivered, ...(stored === false && !delivered ? { lost: true as const } : {}) };
+  return { subscriptions, delivered, ...(unsure?.length ? { unsure: true as const } : {}), ...(stored === false && !delivered ? { lost: true as const } : {}) };
 }
 
 /**

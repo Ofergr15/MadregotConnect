@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { DELETED_PROOF_COLUMNS, hasDeletedAddress, isProvenDeleted, type DeletedProofRow } from '@/lib/account/deleted-proof';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { eraseStoredIds } from '@/lib/account/stored-ids';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The other places a deleted member's name, email and phone are written.
@@ -132,6 +133,9 @@ export async function eraseIdentityCopies(db: SupabaseClient, athleteId: string,
     if (error && !missingTable(error)) report.failed.push(`athlete_claims: ${error.message}`);
     else report.found += ((data ?? []) as unknown[]).length;
   }
+  const stored = await eraseStoredIds(db, athleteId, { write });
+  report.found += stored.found;
+  report.failed.push(...stored.failed);
   return report;
 }
 
