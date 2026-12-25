@@ -1,0 +1,103 @@
+# migrations: apply supabase/migrations with the Supabase CLI, dev first, then production after Ofer's approval.
+# Manual only (workflow_dispatch, write access). Dry run unless dispatched with apply=true. Setup and the one-time
+# baseline: docs/migrations.md. Until the two GitHub environments and their secrets exist, every job stops at its
+# first step and nothing reaches a database.
+#
+#   dev   environment "migrations-dev":  secret DB_URL = dev project's session pooler URL (port 5432)
+#   prod  environment "migrations-prod": secret DB_URL = production's; required reviewer = Ofer, so the job waits
+#         for his approval in the Actions page. Optional secret SUPABASE_ACCESS_TOKEN + variable PROJECT_REF:
+#         the job checks that a Supabase backup newer than 26 hours exists.
+#
+# Never uploads a dump or a database URL as an artifact: this repo is public.
+name: migrations
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply:
+        description: 'Apply (false = dry run: list what would be applied and stop)'
+        type: boolean
+        default: false
+      to_prod:
+        description: 'Go on to production after dev (waits for Ofer''s approval)'
+        type: boolean
+        default: false
+      max_pending:
+        description: 'Stop when more than this many migrations are waiting (a long list means a wrong baseline)'
+        default: '5'
+      include_all:
+        description: 'Also apply a waiting migration numbered below the newest applied one (--include-all)'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: migrations
+  cancel-in-progress: false
+
+env:
+  SUPABASE_CLI_VERSION: latest   # pin to the version of the first green dev run
+
+jobs:
+  dev:
+    runs-on: ubuntu-latest
+    environment: migrations-dev
+    timeout-minutes: 15
+    env:
+      DB_URL: ${{ secrets.DB_URL }}
+      MAX_PENDING: ${{ inputs.max_pending }}
+    steps:
+      - name: Secret present
+        run: '[ -n "$DB_URL" ] || { echo "::error::environment migrations-dev has no DB_URL secret (docs/migrations.md)"; exit 1; }'
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: Preflight (read-only)
+        run: scripts/migrations/preflight.sh dev
+      - name: Dry run
+        run: supabase db push --db-url "$DB_URL" --dry-run ${{ inputs.include_all && '--include-all' || '' }}
+      - name: Apply to dev
+        if: ${{ inputs.apply }}
+        run: supabase db push --db-url "$DB_URL" ${{ inputs.include_all && '--include-all' || '' }}
+
+  prod:
+    needs: dev
+    if: ${{ inputs.to_prod }}
+    runs-on: ubuntu-latest
+    environment: migrations-prod
+    timeout-minutes: 15
+    env:
+      DB_URL: ${{ secrets.DB_URL }}
+      MAX_PENDING: ${{ inputs.max_pending }}
+      SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+      PROJECT_REF: ${{ vars.PROJECT_REF }}
+    steps:
+      - name: Secret present
+        run: '[ -n "$DB_URL" ] || { echo "::error::environment migrations-prod has no DB_URL secret (docs/migrations.md)"; exit 1; }'
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with:
+          version: ${{ env.SUPABASE_CLI_VERSION }}
+      - name: Backup newer than 26 hours
+        run: |
+          if [ -z "$SUPABASE_ACCESS_TOKEN" ] || [ -z "$PROJECT_REF" ]; then
+            echo "::warning::backup not checked (no SUPABASE_ACCESS_TOKEN / PROJECT_REF). Check Database > Backups before approving."
+            exit 0
+          fi
+          newest=$(curl -fsS -H "Authorization: Bearer $SUPABASE_ACCESS_TOKEN" \
+            "https://api.supabase.com/v1/projects/$PROJECT_REF/database/backups" \
+            | jq -r '[.backups[]? | select(.status == "COMPLETED") | .inserted_at] | max // empty')
+          [ -n "$newest" ] || { echo "::error::no completed backup found"; exit 1; }
+          age=$(( $(date -u +%s) - $(date -u -d "$newest" +%s) ))
+          echo "newest backup: $newest ($((age / 3600)) h ago)"
+          [ "$age" -le 93600 ] || { echo "::error::newest backup is older than 26 hours"; exit 1; }
+      - name: Preflight (read-only)
+        run: scripts/migrations/preflight.sh prod
+      - name: Dry run
+        run: supabase db push --db-url "$DB_URL" --dry-run ${{ inputs.include_all && '--include-all' || '' }}
+      - name: Apply to production
+        if: ${{ inputs.apply }}
+        run: supabase db push --db-url "$DB_URL" ${{ inputs.include_all && '--include-all' || '' }}
