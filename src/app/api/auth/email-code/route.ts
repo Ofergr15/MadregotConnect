@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
-import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { CODE_TTL_MS, DAILY_MAX_ATTEMPTS, DAILY_MAX_SENDS, DAY_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { isLikelyEmail, normaliseEmail } from '@/lib/signup';
 import { notifyAccountClosed, notifyLoginCode } from '@/lib/email';
@@ -63,6 +63,21 @@ function maskEmail(email: string): string {
   return `${user.slice(0, 1)}•••@${domain}`;
 }
 
+/**
+ * This address's codes of the last day: how many were mailed and how many tries they took.
+ * Zero on a read that fails, so a bad read never locks a member out; the per-code limits still hold.
+ */
+async function lastDay(supabase: Db, email: string): Promise<{ sends: number; attempts: number }> {
+  try {
+    const { data, error } = await supabase.from('login_codes').select('attempts')
+      .eq('email', email).gte('created_at', new Date(Date.now() - DAY_MS).toISOString());
+    if (error || !Array.isArray(data)) return { sends: 0, attempts: 0 };
+    return { sends: data.length, attempts: data.reduce((n: number, r: { attempts?: number | null }) => n + (Number(r.attempts) || 0), 0) };
+  } catch {
+    return { sends: 0, attempts: 0 };
+  }
+}
+
 export async function POST(request: Request) {
   const body = await request.json().catch(() => ({}));
   const supabase = createServerClient();
@@ -113,6 +128,8 @@ export async function POST(request: Request) {
       const since = new Date(Date.now() - SEND_WINDOW_MS).toISOString();
       const { count } = await supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
       if ((count ?? 0) >= MAX_SENDS) return NextResponse.json({ error: 'too-many' }, { status: 429 });
+      const day = await lastDay(supabase, email);
+      if (day.sends >= DAILY_MAX_SENDS || day.attempts >= DAILY_MAX_ATTEMPTS) return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
       // Gap 1: dev project + seeded test address only (lib/auth/dev-login). Never prod.
       const code = devFixedCodeFor(email) ?? newCode();
       const hash = hashCode(email, code);
@@ -145,6 +162,9 @@ export async function POST(request: Request) {
     if (body?.action === 'verify') {
       const code = normaliseCode(body?.code);
       if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
+      if ((await lastDay(supabase, email)).attempts >= DAILY_MAX_ATTEMPTS) {
+        return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
+      }
       const { data: row } = await supabase
         .from('login_codes')
         .select('id, code_hash, expires_at, attempts')
