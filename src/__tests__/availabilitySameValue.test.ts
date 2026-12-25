@@ -10,6 +10,8 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
   mayActFor: () => true,
   resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 'a1', viewingAsBy: null } }),
 }));
+// The switch `injury_staff_only` is off here: what is new with it on is in injuryStaffOnly.test.ts.
+vi.mock('@/lib/athletes/away-server', () => ({ injuryStaffOnly: async () => false }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => {

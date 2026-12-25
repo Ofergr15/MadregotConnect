@@ -1,3 +1,6 @@
+import { awayFields } from '@/lib/athletes/away';
+import { injuryStaffOnly } from '@/lib/athletes/away-server';
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
 import { joiningApproval } from '@/lib/athletes/joined';
 import { ownGroup } from '@/lib/athletes/own-group';
 import { NextRequest, NextResponse } from 'next/server';
@@ -11,7 +14,7 @@ import { GARMIN_STOPPED_AFTER_DAYS, PROVIDER_HEALTH_COLUMNS_101, connectionState
 import { garminReconnect } from '@/lib/garmin/auth-backoff';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { historyImportStatus, readHistoryCursors, type HistoryImportStatus } from '@/lib/garmin/history-schedule';
-import { weekStartDayOf } from '@/lib/utils';
+import { israelToday, weekStartDayOf } from '@/lib/utils';
 import { cleanHiddenList, readDefaultHidden, writeDefaultHidden } from '@/lib/athletes/default-hidden';
 
 /** Columns the select string pulls that the client's inferred row type doesn't carry. */
@@ -27,6 +30,10 @@ interface AthleteMeExtras {
   phone?: string | null;
   discoverable?: boolean | null;
   week_start_day?: unknown;
+  availability?: unknown;
+  availability_set_by?: unknown;
+  availability_since?: string | null;
+  academy_pause_reason?: unknown;
 }
 
 export const dynamic = 'force-dynamic';
@@ -58,7 +65,9 @@ const PRE_119_COLUMNS = `${PRE_101_COLUMNS}, ${PROVIDER_HEALTH_COLUMNS_101}`;
 // first step of the degrade path — see the retry in GET. Same reason as every step
 // below it: migrations are pasted by hand, so the deploy is live before the column
 // exists and one missing column must not blank the whole profile screen.
-const FULL_COLUMNS = `${PRE_119_COLUMNS}, week_start_day`;
+const PRE_AWAY_COLUMNS = `${PRE_119_COLUMNS}, week_start_day`;
+// Who is out, and until when (migrations 186 and 188), with the row: this call is on every screen.
+const FULL_COLUMNS = `${PRE_AWAY_COLUMNS}, availability, availability_set_by, availability_since, academy_pause_reason`;
 
 /**
  * Height and weight (migration 155), read and written on their own so that a database
@@ -98,7 +107,7 @@ async function handleGET(req: NextRequest) {
     return NextResponse.json({ error: 'id required' }, { status: 400 });
   }
 
-  const { denied } = await requireCallerForAthlete(req, id);
+  const { denied, caller } = await requireCallerForAthlete(req, id);
   if (denied) return denied;
 
   const supabase = createServerClient();
@@ -124,6 +133,9 @@ async function handleGET(req: NextRequest) {
   // '42703' = raw Postgres undefined_column; 'PGRST204' = PostgREST's own
   // schema-cache check rejecting an unknown column before SQL is generated
   // — observed for real (not just theoretical) on the discoverable rollout.
+  if (error?.code === '42703' || error?.code === 'PGRST204') {
+    ({ data, error } = await supabase.from('athletes').select(PRE_AWAY_COLUMNS).eq('id', id).single());
+  }
   if (error?.code === '42703' || error?.code === 'PGRST204') {
     // Step down one migration at a time — otherwise, in the window before 101 is
     // applied, the profile screen would also stop showing the kit sizes, shirt size
@@ -186,6 +198,15 @@ async function handleGET(req: NextRequest) {
   const hrTrace = await hrTraceRead;
   const approvedAt = joiningApproval(data);
 
+  // Out, or a break ahead: said to the runner themself, and to staff without the kind of break unless they may know it.
+  // Active says nothing. The switch is read only when there is something to say.
+  const row = data as unknown as AthleteMeExtras;
+  const away = row.availability === 'injured' || row.availability === 'paused'
+    ? awayFields(row, israelToday(), {
+      on: (await injuryStaffOnly(supabase, id)) === true,
+      kind: !!(await callerMaySeePain(supabase, caller, id).catch(() => null)),
+    }) : {};
+
   return NextResponse.json({
     athlete: {
       id: data.id,
@@ -242,6 +263,7 @@ async function handleGET(req: NextRequest) {
       // Migration 193; null while unapplied (the Privacy screen then hides the switches).
       defaultHiddenFields: await defaultHiddenRead,
       ...bodyValues,
+      ...away,
     },
   });
 }

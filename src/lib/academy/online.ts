@@ -30,6 +30,15 @@ export function trackOf(v: unknown): AcademyTrack {
   return v === 'online' ? 'online' : 'frontal';
 }
 
+/**
+ * Is this an online trainee, whom the question after a run and the staff's summary leave out? Owner, 25.12: item 159
+ * "everyone except online", and item 165 (the field where staff set the track) feeds it. No track set = the academy in the
+ * packs = asked and counted. The one place for the rule: lib/feedback/quality-hour.ts, lib/quality-session/team-summary.ts.
+ */
+export function isOnlineTrainee(a: { is_academy?: boolean | null; academy_track?: string | null } | null | undefined): boolean {
+  return !!a?.is_academy && trackOf(a.academy_track) === 'online';
+}
+
 export interface GoalRow {
   id: string;
   athlete_id: string;

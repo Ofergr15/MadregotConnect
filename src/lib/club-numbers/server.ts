@@ -6,6 +6,7 @@ import { addMonths, computeMonthlySeries, monthsOf, type MAthlete, type NumbersW
 import { computeMonthlyExtra, type XAthlete } from './monthly-extra';
 import { ranTogetherOn } from '@/lib/attendance/real-server';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
+import { daysByMark } from '@/lib/quality-session/marked-days';
 import { weekQuality } from '@/lib/quality-session/plan-days';
 import { addDays, RUN_TYPES, computeClubNumbers, launchDateOf, runsFrom, type NAthlete, type NCandidate, type NRun } from './compute';
 
@@ -195,12 +196,12 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
     presence: marks.filter((m) => cameOn.get(m.date)),
     ranTogether: markedDays.flatMap((date) => (cameOn.get(date) ?? []).filter((id) => ids.has(id)).map((athleteId) => ({ athleteId, date }))),
     races: races.filter((r) => ids.has(r.athlete_id)).map((r) => ({ athleteId: r.athlete_id, distance: r.distance, seconds: r.seconds, date: r.race_date })),
-    plans: [...latest.values()].map((p) => {
+    plans: await Promise.all([...latest.values()].map(async (p) => {
       const lists = planWorkoutLists(p.parsed_workouts);
       const keyDay: Record<string, number> = {};
       for (const w of lists.flat()) if (w.workoutKey && typeof w.dayOfWeek === 'number') keyDay[w.workoutKey] = w.dayOfWeek;
-      return { weekStart: p.week_start_date, qualityDays: weekQuality(lists, planDays[p.week_start_date]).days, keyDay };
-    }),
+      return { weekStart: p.week_start_date, qualityDays: weekQuality(lists, (await daysByMark(supabase, lists).catch(() => undefined)) ?? planDays[p.week_start_date]).days, keyDay };
+    })),
     matches: matches.filter((m) => ids.has(m.athlete_id) && weekOfPlan.has(m.weekly_plan_id)).map((m) => ({ athleteId: m.athlete_id, weekStart: weekOfPlan.get(m.weekly_plan_id)!, workoutKey: m.workout_key })),
   });
 }

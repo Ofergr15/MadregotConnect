@@ -26,6 +26,7 @@
  * scope; the reads are scoped to that one id (`scope: new Set([id])`).
  */
 
+import { breakDays, breakFields, type BreakType } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import type { ComplianceColor } from '@/lib/academy/compliance';
@@ -63,7 +64,7 @@ export interface MonthWeek {
 }
 
 export interface RunnerMonthPayload {
-  runner: { id: string; name: string; avatarUrl: string | null; pack: string | null; squad: number | null; availability: Availability };
+  runner: { id: string; name: string; avatarUrl: string | null; pack: string | null; squad: number | null; availability: Availability; availabilityFrom?: string; availabilityUntil?: string | null; breakType?: BreakType };
   month: string;
   today: string;
   weeks: MonthWeek[];
@@ -132,7 +133,7 @@ export function monthWeeks(
  */
 export async function computeRunnerMonth(
   db: Db,
-  opts: { athleteId: string; month?: string | null; scope: Set<string> | null; now?: Date },
+  opts: { athleteId: string; month?: string | null; scope: Set<string> | null; now?: Date; /** The caller may know what kind of break it is. */ kind?: boolean },
 ): Promise<RunnerMonthPayload | null> {
   if (opts.scope && !opts.scope.has(opts.athleteId)) return null;
   const today = israelToday(opts.now);
@@ -151,7 +152,7 @@ export async function computeRunnerMonth(
   const inMonth = cells.filter((c) => c.date.startsWith(month));
   const monthRuns = runs.filter((x) => x.date.startsWith(month) && x.distance > 0);
   return {
-    runner: { id: r.id, name: r.name, avatarUrl: r.avatarUrl, pack: r.pack, squad: r.squad, availability: r.availability },
+    runner: { id: r.id, name: r.name, avatarUrl: r.avatarUrl, pack: r.pack, squad: r.squad, availability: r.availability, ...(opts.kind ? breakFields(r.break) : breakDays(r.break)) },
     month,
     today,
     weeks: rows,

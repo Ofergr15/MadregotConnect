@@ -21,7 +21,9 @@ export const commentWithNotice = (f: { pain?: boolean | null; comment?: string |
   [f?.pain ? null : f?.comment?.trim(), PAIN_HIDDEN_NOTICE].filter(Boolean).join('\n');
 
 export function runnerWithoutPain(r: RosterRunner): RosterRunner {
-  const kept = { ...r, pain: null, painHidden: true };
+  // Nor what kind of break they are on: it may be an illness.
+  const { breakType: _kind, ...known } = r;
+  const kept = { ...known, pain: null, painHidden: true };
   // The rank is 4-5 for pain alone: left as it was, it would say what the field no longer does.
   return { ...kept, attention: attentionRank(kept) };
 }

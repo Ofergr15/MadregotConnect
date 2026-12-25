@@ -4,7 +4,7 @@ import { painRecipientIds } from '@/lib/feedback/pain-server';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { KIND_CATEGORY } from '@/lib/notifications/prefs';
-import { HELD_KINDS, QUIET_HOLD_FEATURE } from '@/lib/notifications/quiet-hours';
+import { HELD_KINDS, MORNING_KINDS, QUIET_HOLD_FEATURE } from '@/lib/notifications/quiet-hours';
 import type { NotificationCategory } from '@/lib/push';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -45,7 +45,7 @@ function sourceKind(n: DeferredRow): string | null {
  */
 export function deferredCategory(n: DeferredRow): NotificationCategory {
   const kind = sourceKind(n);
-  if (kind && HELD_KINDS.includes(kind)) return (KIND_CATEGORY[kind] as NotificationCategory | undefined) ?? 'management';
+  if (kind && (HELD_KINDS.includes(kind) || MORNING_KINDS.includes(kind))) return (KIND_CATEGORY[kind] as NotificationCategory | undefined) ?? 'management';
   return 'management';
 }
 
@@ -57,6 +57,16 @@ export async function deferredStillEligible(db: Db, n: DeferredRow): Promise<{ o
   if (kind && HELD_KINDS.includes(kind)) {
     if (!n.audience_id) return { ok: false, reason: 'no_source_context' };
     return (await quietHoldOn(db)) ? { ok: true } : { ok: false, reason: 'feature_off' };
+  }
+  // A pack leader's welcome: while they are still in that pack (lib/packs/welcome-server.ts).
+  if (kind && MORNING_KINDS.includes(kind)) {
+    if (!n.actor_athlete_id || !n.audience_id) return { ok: false, reason: 'no_source_context' };
+    try {
+      const { welcomeStillRight } = await import('@/lib/packs/welcome-server');
+      return (await welcomeStillRight(db as never, n.actor_athlete_id, n.audience_id)) ? { ok: true } : { ok: false, reason: 'not_a_recipient_now' };
+    } catch {
+      return { ok: false, reason: 'check_failed' };
+    }
   }
   if (!kind || !PAIN_KINDS.has(kind)) return { ok: false, reason: 'no_source_context' };
   if (!n.actor_athlete_id || !n.audience_id) return { ok: false, reason: 'no_source_context' };

@@ -4,6 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { hasSteps } from '@/lib/plans/workout-parsing';
+import { daysByMark } from '@/lib/quality-session/marked-days';
 import { loadPlanDays, loadSpecialDays, planWorkoutLists } from '@/lib/quality-session/server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { planWeekStartOf } from '@/lib/utils';
@@ -78,13 +79,14 @@ export async function noPracticeDates(db: SupabaseClient, dates: string[]): Prom
     for (const s of ((days.error ? [] : days.data) || []) as Array<{ session_date: string; quality?: boolean | null }>) {
       markOf.set(s.session_date, typeof s.quality === 'boolean' ? s.quality : null);
     }
+    const marks = new Map(await Promise.all([...planOf].map(async ([week, plan]) => [week, await daysByMark(db as never, planWorkoutLists(plan))] as const)));
     return new Set(dates.filter((date) => {
       const week = planWeekStartOf(date);
       return saysNoPractice(date, {
         daySessionQuality: markOf.get(date) ?? null,
         plan: planOf.get(week) ?? null,
         special: special.includes(date),
-        picked: !!picked[week]?.includes(new Date(`${date}T12:00:00Z`).getUTCDay()),
+        picked: !!(marks.get(week) ?? picked[week])?.includes(new Date(`${date}T12:00:00Z`).getUTCDay()),
       });
     }));
   } catch (err) {

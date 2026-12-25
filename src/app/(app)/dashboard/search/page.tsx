@@ -10,6 +10,7 @@ import { FeedAvatar } from '@/components/FeedAvatar';
 import type { EventKind } from '@/lib/events';
 import { useNavItems, STORE_ITEM, STORE_OPEN, STORE_TAB_OPEN, BENEFITS_ITEM, RUN_TOGETHER_ITEM, type NavItem } from '@/lib/nav-items';
 import { AthleteLink } from '@/components/AthleteLink';
+import { useFeatures } from '@/lib/features/use-feature';
 import { findPlaces, type PlaceViewer } from '@/lib/search/places';
 import type { RunResults } from '@/lib/search/runs';
 import type { WeekSession } from '@/lib/plans/workout-parsing';
@@ -141,6 +142,7 @@ export default function SearchPage() {
   // Which group of results (mockup search-proposal, 10-20): all, people, runs, plan, screens.
   const [tab, setTab] = useState<SearchTab>('all');
   const { data: me } = useApi<PlaceViewer & { role?: string }>('/api/auth/me');
+  const features = useFeatures();
   const [myId, setMyId] = useState<string | null>(null);
   useEffect(() => { setMyId(localStorage.getItem('athlete_id')); }, []);
   const held = [me?.role, ...(me?.roles ?? [])].filter(Boolean) as string[];
@@ -192,8 +194,8 @@ export default function SearchPage() {
   // Not twice: a place the menu's own tabs already listed above.
   const places = useMemo(() => {
     const listed = new Set(sections.map((x) => x.href));
-    return findPlaces(me, debounced).filter((p) => !listed.has(p.href));
-  }, [me, debounced, sections]);
+    return findPlaces(me && { ...me, features }, debounced).filter((p) => !listed.has(p.href));
+  }, [me, features, debounced, sections]);
 
   const fmtDate = (iso: string) =>
     new Date(`${iso}T12:00:00`).toLocaleDateString(locale, { day: 'numeric', month: 'short' });

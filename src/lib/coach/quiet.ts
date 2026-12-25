@@ -77,7 +77,7 @@ export async function computeQuiet(db: Db, opts: { days?: number; now?: Date } =
   const days = opts.days ?? QUIET_DEFAULT_DAYS;
   const today = israelToday(opts.now);
   const [{ rows, availability: availabilityAvailable }, groupsRes] = await Promise.all([
-    readAthletes(db),
+    readAthletes(db, today),
     db.from('groups').select('id, name'),
   ]);
   const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));

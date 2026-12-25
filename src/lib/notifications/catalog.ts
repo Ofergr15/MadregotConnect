@@ -36,6 +36,13 @@ export const PUSH_CATALOG = {
     he: 'אפשר לפתוח את מסך החיבורים באפליקציה ולראות מה המצב.',
     en: 'Open the connections screen in the app to see where things stand.',
   },
+  // ── The pack leader's welcome, and "somebody joined" to the leader (lib/packs/welcome-server.ts) ──
+  'packWelcome.title': { he: 'ברוכים הבאים לדבוקה {pack}', en: 'Welcome to pack {pack}' },
+  'packWelcome.body': { he: 'מאת {leader}', en: 'From {leader}' },
+  'packWelcome.line': { he: '{leader}: {line}', en: '{leader}: {line}' },
+  'packJoin.title': { he: 'חדש בדבוקה {pack}', en: 'New in pack {pack}' },
+  'packJoin.one': { he: 'הצטרפות חדשה: {name}. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{name} joined. You can send a welcome from the pack page.' },
+  'packJoin.many': { he: '{count} הצטרפויות חדשות. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{count} people joined. You can send a welcome from the pack page.' },
   // ── Podium store order (lib/podium/notify.ts) ────────────────────────────
   'podium.open.title': { he: '🛒 {round} פתוחה', en: '🛒 {round} is open' },
   'podium.open.body': {
@@ -90,6 +97,12 @@ export const PUSH_CATALOG = {
   // ── Weekly plan (lib/plan-builder/server.ts) ─────────────────────────────
   'plan.published.title': { he: 'תוכנית חדשה', en: 'New plan' },
   'plan.published.body': { he: 'התוכנית לשבוע הבא עלתה', en: "Next week's plan is up" },
+  // Item 153 (switch saturday_plan_push): once per runner and week. Packs quiet, academy with the week, online with the workouts.
+  'plan.week.pack.title': { he: 'יש תוכנית חדשה לשבוע', en: "There's a new plan for the week" },
+  'plan.week.academy.title': { he: 'התוכנית לשבוע מוכנה', en: 'The plan for the week is ready' },
+  'plan.week.online.title': { he: 'התוכנית האישית לשבוע מוכנה', en: 'Your personal plan for the week is ready' },
+  'plan.week.body': { he: 'השבוע שמתחיל ב-{date}', en: 'The week that starts on {date}' },
+  'plan.week.prep': { he: 'שבוע {n} של ההכנה', en: 'Week {n} of the preparation' },
   'plan.changed.title': { he: 'עדכון בתוכנית', en: 'Plan update' },
   'plan.changed.staffTitle': { he: 'התוכנית עודכנה', en: 'The plan was updated' },
   'plan.ready.title': { he: 'התוכנית לשבוע עלתה', en: "This week's plan is up" },
@@ -120,6 +133,9 @@ export const PUSH_CATALOG = {
   'quality.title': { he: '📸 {workout} של הבוקר', en: "📸 This morning's {workout}" },
   'quality.workout': { he: 'אימון האיכות', en: 'quality session' },
   'quality.body': { he: 'לבחור רץ מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
+  'qualitySummary.title': { he: 'סיכום האימון של {day}', en: 'Workout summary: {day}' },
+  'qualitySummary.ran': { he: 'רצו {ran} מתוך {planned}.', en: '{ran} of {planned} ran.' },
+  'qualitySummary.answered': { he: 'עד עכשיו ענו {n}.', en: '{n} answered so far.' },
   'quality.bodyDone': { he: '{count} כבר סיימו. לבחור רץ מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
 
   // ── Photos ───────────────────────────────────────────────────────────────
@@ -299,6 +315,30 @@ export function planPublishedCopy(locale: unknown, p: { changed: boolean; body: 
   };
 }
 
+export type PlanAudience = 'pack' | 'frontal' | 'online';
+const weekDate = (week: string) => week.slice(5, 10).split('-').reverse().map(Number).join('.');
+const WEEKDAYS: Record<string, string[]> = {
+  he: ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'],
+  en: ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'],
+};
+
+/**
+ * plan_published — "there is a plan for the week" (lib/plan-builder/week-told.ts). `message`: the coach's own words, as
+ * written. `prepWeek`: only the number the coach typed; without it nothing is said of the preparation.
+ */
+export function planWeekCopy(locale: unknown, p: { audience: PlanAudience; week: string; message: string | null; prepWeek: number | null; workouts: { day: number; text: string }[] }): PushCopy {
+  const names = WEEKDAYS[locale === 'en' ? 'en' : 'he'];
+  const prep = p.audience !== 'pack' && p.prepWeek ? msg(locale, 'plan.week.prep', { n: p.prepWeek }) : '';
+  const list = p.workouts.map((w) => `${names[w.day]}: ${w.text}`).join(' · ');
+  const body = [prep, p.message || list || msg(locale, 'plan.week.body', { date: weekDate(p.week) })].filter(Boolean).join(' · ');
+  return { title: msg(locale, p.audience === 'pack' ? 'plan.week.pack.title' : p.audience === 'online' ? 'plan.week.online.title' : 'plan.week.academy.title'), body: body.slice(0, 400) };
+}
+
+/** plan_changed — a week some were told of, taken back since and published again. */
+export function planChangedCopyFor(locale: unknown, p: { week: string; body: string | null }): PushCopy {
+  return { title: msg(locale, 'plan.changed.title'), body: (p.body || msg(locale, 'plan.week.body', { date: weekDate(p.week) })).slice(0, 400) };
+}
+
 /** plan_changed — the staff copy of a republish. */
 export function planChangedStaffCopy(locale: unknown, p: { body: string | null }): PushCopy {
   return { title: msg(locale, 'plan.changed.staffTitle'), body: (p.body ?? msg(locale, 'plan.published.body')).slice(0, 400) };
@@ -349,6 +389,24 @@ export function qualitySessionCopy(locale: unknown, p: { workout: string | null 
   return {
     title: msg(locale, 'quality.title', { workout: p.workout || msg(locale, 'quality.workout') }),
     body: p.finished ? msg(locale, 'quality.bodyDone', { count: p.finished }) : msg(locale, 'quality.body'),
+  };
+}
+
+/** quality_summary — 08:00 to the coaches and managers. How many ran and answered, by group, only what may be shown: no names, effort or pain. */
+export function qualitySummaryCopy(locale: NotificationLocale, d: {
+  date: string;
+  total: { ran: number; planned: number; answers: { answered: number } | { withheld: string } } | null;
+  groups: Array<{ name: string } & ({ withheld: string } | { ran: number; planned: number })>;
+}): PushCopy {
+  const day = new Intl.DateTimeFormat(locale === 'en' ? 'en-GB' : 'he-IL', { weekday: 'long', timeZone: 'UTC' }).format(new Date(`${d.date}T12:00:00Z`));
+  const t = d.total;
+  return {
+    title: msg(locale, 'qualitySummary.title', { day }),
+    body: [
+      ...(t ? [msg(locale, 'qualitySummary.ran', { ran: t.ran, planned: t.planned })] : []),
+      ...(t && 'answered' in t.answers ? [msg(locale, 'qualitySummary.answered', { n: t.answers.answered })] : []),
+      d.groups.flatMap((g) => ('ran' in g ? [`${g.name}: ${g.ran}/${g.planned}`] : [])).join(' · '),
+    ].join(' '),
   };
 }
 

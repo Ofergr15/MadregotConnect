@@ -7,6 +7,8 @@ import { trainingDayBeforeCopy, trainingEveningBeforeCopy, type PushCopy } from 
 import { loadApprovals, qualityOf } from '@/lib/notifications/approval-server';
 import { gateState } from '@/lib/notifications/approval';
 import type { NotificationLocale } from '@/lib/notifications/locale';
+import { daysByMark } from '@/lib/quality-session/marked-days';
+import { planWorkoutLists } from '@/lib/quality-session/server';
 import { PLAN_DAYS_KEY, parsePlanDays } from '@/lib/quality-session/plan-days';
 import { folderName, readFolderLedger, type FolderEntry } from '@/lib/quality-session/photos-server';
 import {
@@ -107,6 +109,8 @@ export interface WeekSnapshot {
   qualityDays: number[];
   /** The pick for this week was made by hand (else it is the plan's own guess). */
   qualityPicked: boolean;
+  /** The days are this week's "אימון חשוב" marks: changed in the plan, not here. False for a week without marks. */
+  qualityByMarks: boolean;
   folders: Record<string, FolderEntry>;
   timeline: TimelineRow[];
   approvalMode: string;
@@ -166,7 +170,8 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
   const rows = (plans.data ?? []) as Array<{ status: string; created_at: string; parsed_workouts: Record<string, { workouts?: Array<{ dayOfWeek: number; name: string; expectedDistanceM?: number; optional?: boolean }> }> }>;
   const plan = rows.find((r) => r.status === 'pushed') ?? rows.find((r) => r.status === 'partial') ?? rows[0] ?? null;
   const lane = plan?.parsed_workouts?.[LANE]?.workouts ?? plan?.parsed_workouts?.group1?.workouts ?? [];
-  const picked = parsePlanDays((planDaysRaw.data?.value as string | null) ?? null)[weekStart];
+  const byMarks = await daysByMark(supabase as never, planWorkoutLists(plan?.parsed_workouts ?? null));
+  const picked = byMarks ?? parsePlanDays((planDaysRaw.data?.value as string | null) ?? null)[weekStart];
   const sessionsByDate = new Map((sessions.data ?? []).map((s: { session_date: string; title: string | null; start_time: string | null; quality: boolean | null; nutrition: unknown }) => [s.session_date, s]));
 
   const days: WeekDay[] = Array.from({ length: 7 }, (_, d) => {
@@ -236,6 +241,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
     workoutHour: cfg.workoutHour,
     qualityDays: days.filter((d) => d.quality).map((d) => d.dayOfWeek),
     qualityPicked: !!picked,
+    qualityByMarks: !!byMarks,
     folders: folderMap,
     timeline,
     approvalMode: approvals?.mode ?? 'off',

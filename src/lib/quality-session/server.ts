@@ -22,6 +22,8 @@ import { sessionLabel } from '@/lib/pack-stories/model';
 import type { Pack } from '@/lib/pack-stories/model';
 import type { PlanRep, PlanTargets } from './parts';
 import { PLAN_DAYS_KEY, parsePlanDays, type PlanDays } from './plan-days';
+import { daysByMark } from './marked-days';
+import { isMarkedWorkout } from '@/lib/plans/marked-workout';
 import { QUALITY_TYPES, SHARE_TYPES, pushReady, detectReps, fromMinutes, repPace, toMinutes, type QsSession, type QualityWorkout } from './model';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
@@ -116,9 +118,9 @@ export async function loadPlanDays(supabase: Db): Promise<PlanDays> {
  * A marked day's session: the morning's workout from the plan, whatever its type
  * and even when it was saved optional — the mark is the human saying it counts.
  */
-const markedOf = (stored: unknown, date: string, special: boolean): QualityWorkout => {
+const markedOf = (stored: unknown, date: string, special: boolean, byMark = false): QualityWorkout => {
   const day = planWorkoutLists(stored).flatMap(ws => ws.filter(x => x.dayOfWeek === dowOf(date) && x.partKind !== 'evening'));
-  const w = day.find(x => QUALITY_TYPES.includes(classifyWorkout(x))) ?? day.find(x => !isOptionalWorkout(x)) ?? day[0];
+  const w = (byMark ? day.find(isMarkedWorkout) : undefined) ?? day.find(x => QUALITY_TYPES.includes(classifyWorkout(x))) ?? day.find(x => !isOptionalWorkout(x)) ?? day[0];
   const out: QualityWorkout = w ? { name: (w.name || '').trim(), type: classifyWorkout(w) } : { name: '', type: 'easy' };
   return special ? { ...out, special: true } : out;
 };
@@ -130,9 +132,10 @@ const isMarked = (date: string, special: string[], planDays: PlanDays) =>
 /**
  * The day's session. A week whose days were picked on the plan screen is decided
  * by the pick alone (an unpicked detected day is off); any other week by the
- * plan. A special day is one either way.
+ * plan. A special day is one either way. `marks` (./marked-days.ts): the coach's marks decide the whole week, long run included.
  */
-const dayWorkout = (stored: unknown, date: string, special: string[], planDays: PlanDays): QualityWorkout | null => {
+const dayWorkout = (stored: unknown, date: string, special: string[], planDays: PlanDays, marks?: number[]): QualityWorkout | null => {
+  if (marks) return marks.includes(dowOf(date)) ? markedOf(stored, date, false, true) : special.includes(date) ? markedOf(stored, date, true) : null;
   const picked = planDays[weekOf(date)];
   if (picked?.includes(dowOf(date))) return markedOf(stored, date, false);
   // A picked week decides its QUALITY days by the pick alone; its long run is still the plan's.
@@ -152,7 +155,7 @@ export interface PublishedOnly { published: true; weeks?: Map<string, Promise<un
  */
 export async function loadQualityWorkout(supabase: Db, date: string, only?: PublishedOnly): Promise<QualityWorkout | null> {
   const [stored, special, planDays] = await Promise.all([planFor(supabase, date, only), loadSpecialDays(supabase), loadPlanDays(supabase)]);
-  return dayWorkout(stored, date, special, only && stored == null ? {} : planDays);
+  return dayWorkout(stored, date, special, only && stored == null ? {} : planDays, await daysByMark(supabase, planWorkoutLists(stored)));
 }
 
 /** The date's week as the caller may see it: the latest row, or with `only` the published one (read once per week). */
@@ -287,7 +290,8 @@ export async function loadQualitySession(supabase: Db, date: string, only?: Publ
   if (youth.failed) throw new Error('youth read failed');
 
   const planDays = only && stored == null ? {} : picked;
-  const workout = dayWorkout(stored, date, special, planDays);
+  const marks = await daysByMark(supabase, planWorkoutLists(stored));
+  const workout = dayWorkout(stored, date, special, planDays, marks);
   // Unapproved runners (#77) are in no session the story editor publishes from.
   const rows = ((acts.data || []) as Array<Omit<ActivityRow, 'gps_points'>>)
     .filter(r => !pending.has(r.athlete_id) && !youth.ids.has(r.athlete_id)).map(r => ({ ...r, gps_points: null }));
@@ -299,7 +303,7 @@ export async function loadQualitySession(supabase: Db, date: string, only?: Publ
     date,
     label: sessionLabel(date),
     workout,
-    plan: workout ? planTargets(stored, dow, isMarked(date, special, planDays)) : {},
+    plan: workout ? planTargets(stored, dow, marks ? marks.includes(dow) || special.includes(date) : isMarked(date, special, planDays)) : {},
     runs: base.runs.map(r => {
       const laps = detectReps(lapsById.get(r.id) || []);
       return {

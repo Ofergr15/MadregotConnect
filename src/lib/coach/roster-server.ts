@@ -14,6 +14,7 @@
  * from `weekly_km_snapshots`.
  */
 
+import { breakFields, settled, type Break, type BreakType } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { joinedOn, plannedSince } from '@/lib/athletes/joined';
 import { COACH_ID } from '@/lib/constants';
@@ -87,6 +88,11 @@ export interface RosterRunner {
   joined: string | null;
   availability: Availability;
   availabilitySetBy: AvailabilitySetBy | null;
+  /** A break with days that is on, or ahead (then `availability` is still 'active'). Its last day is inside it. */
+  availabilityFrom?: string;
+  availabilityUntil?: string | null;
+  /** Out of the answer, with the pain, for staff who may not know it (lib/feedback/pain-view). */
+  breakType?: BreakType;
   lists: string[];
   populations: string[];
   /** Plan week (Sun–Sat) km to date, and its targets. */
@@ -160,6 +166,9 @@ export interface AthleteRow {
   availability_set_by?: unknown;
   /** When the status last changed; null = never. */
   availability_since?: string | null;
+  /** As it is stored: `break` is what it says of a break that is on or ahead. */
+  academy_pause_reason?: unknown;
+  break?: Break | null;
 }
 export interface AthleteListRow { id: string; name: string; note: string | null; created_at?: string | null }
 interface PlanRow { id: string; athlete_id?: string | null; status?: string | null; week_start_date: string; parsed_workouts: unknown; created_at: string }
@@ -179,14 +188,18 @@ interface FeedbackRow { athlete_id: string; pain: boolean | null; pain_detail: s
 interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }
 interface LapRow { id: string; laps: unknown; executed_workout?: unknown }
 
-/** The athletes, with availability when migration 186 is in; without it, everyone is active. */
-export async function readAthletes(db: Db): Promise<{ rows: AthleteRow[]; availability: boolean }> {
-  const withAvail = await db
+/** The athletes, with availability as it is today (lib/athletes/away) when migration 186 is in; without it, everyone is active. */
+export async function readAthletes(db: Db, today = israelToday()): Promise<{ rows: AthleteRow[]; availability: boolean }> {
+  const read = (more: string) => db
     .from('athletes')
-    .select(`${ATHLETE_COLS}, availability, availability_set_by, availability_since`)
+    .select(`${ATHLETE_COLS}, availability, availability_set_by, availability_since${more}`)
     .eq('coach_id', COACH_ID)
     .eq('status', 'active');
-  if (!withAvail.error) return { rows: (withAvail.data || []) as unknown as AthleteRow[], availability: true };
+  let withAvail = await read(', academy_pause_reason');
+  if (withAvail.error && isMissingColumn(withAvail.error)) withAvail = await read(''); // before 188: a break has no days
+  if (!withAvail.error) {
+    return { rows: ((withAvail.data || []) as unknown as AthleteRow[]).map((a) => settled(a, today)), availability: true };
+  }
   const plain = await db.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('status', 'active');
   if (plain.error) throw plain.error;
   return { rows: (plain.data || []) as unknown as AthleteRow[], availability: false };
@@ -257,7 +270,7 @@ export async function computeRoster(
   const to = addDaysToDateStr(planWeek, 7) > addDaysToDateStr(activityWeek, 6) ? addDaysToDateStr(planWeek, 6) : addDaysToDateStr(activityWeek, 6);
 
   const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, listsRes, matrix, packs] = await Promise.all([
-    readAthletes(db),
+    readAthletes(db, realToday),
     db.from('groups').select('id, name'),
     db
       .from('weekly_plans')
@@ -510,6 +523,7 @@ export async function computeRoster(
       joined,
       availability,
       availabilitySetBy: availabilityAvailable ? normalizeSetBy(a.availability_set_by) : null,
+      ...breakFields(a.break),
       lists: listIds,
       populations: populationsOf({ squad, academy: !!a.is_academy, isNew, availability, listIds }),
       planKm: r1(planActs.filter((x) => x.distance > 0 && x.duration > 0).reduce((t, x) => t + x.distance, 0)),

@@ -401,6 +401,8 @@ export function postWorkoutPromptCopy(
     execution?: { score: number; direction: string } | null,
     /** Does the page this opens ask this runner anything (`feedback_pain`)? If not, neither do the words. */
     asks: boolean,
+    /** The question in the coach's words (lib/feedback/question-text.ts), in both languages. None = ours. */
+    question?: string | null,
   },
 ): PushCopy {
   const label = runTypeLabel(locale, p.activityType);
@@ -420,6 +422,16 @@ export function postWorkoutPromptCopy(
     return he
       ? { title: 'כל הכבוד על האימון! 🏃', body: run ?? 'לחצו לצפייה' }
       : { title: 'Nice work on that session! 🏃', body: run ?? 'Tap to view' };
+  }
+
+  if (p.question) {
+    const he = locale === 'he';
+    const run = p.km ? (he ? `${label} של ${p.km} ק״מ` : `${p.km} km ${label.toLowerCase()}`) : null;
+    return {
+      title: verdict ? (he ? `${verdict.emoji} דיוק ביצוע ${verdict.score}%` : `${verdict.emoji} ${verdict.score}% execution accuracy`)
+        : he ? 'כל הכבוד על האימון! 🏃' : 'Nice work on that session! 🏃',
+      body: [[verdict && (he ? verdict.he : verdict.en), run].filter(Boolean).join(' · '), p.question].filter(Boolean).join(' — '),
+    };
   }
 
   if (locale === 'he') {

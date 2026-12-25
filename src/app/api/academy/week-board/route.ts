@@ -1,3 +1,4 @@
+import { awayById, readAway } from '@/lib/athletes/away-server';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
@@ -101,6 +102,7 @@ export async function GET(request: Request) {
         return null;
       });
     const noDataP = loadNoDataIds(supabase, [athleteId], today);
+    const awayP = readAway(supabase, [athleteId]).catch(() => null);
     // Monitoring (flag academy_monitoring_v1, on by default, resolved for the caller): the trainee's RPE and pain per
     // day, for the staff of this academy trainee only (monitoredTrainees: their coach, the academy manager, admin). Not
     // for the trainee's own read, and not on a club runner's board, which `mayCoach` lets a manager open. Any doubt is "off".
@@ -237,6 +239,9 @@ export async function GET(request: Request) {
       const m = marks?.byActivity.get(id);
       return m?.commentWithPain && !seesPain ? null : m?.comment;
     };
+    const awayRows = await awayP;
+    // An academy manager may open a club runner here: of a break they see the days, and not what kind.
+    const away = (await awayById(supabase, awayRows ?? [], today, caller.athleteId, () => seesPain)).get(athleteId);
     /** Each row's planned ⚡ unrounded, for the week's sum. */
     const planRaw: number[] = [];
 
@@ -326,6 +331,8 @@ export async function GET(request: Request) {
       weekEnd,
       today,
       athlete: { id: athleteId, name: (me.data as { name?: string } | null)?.name ?? report.athletes[0]?.name ?? '' },
+      ...away,
+      ...(awayRows ? {} : { availabilityUnread: true as const }),
       coachName,
       coachGender,
       thresholdSec,

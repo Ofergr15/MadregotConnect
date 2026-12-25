@@ -75,11 +75,27 @@ export const FEATURES = {
    *  Turn on only after one known account reconnected and the log said yes: if Garmin's account id changed at every
    *  login, each ordinary reconnect would send the coming days twice. */
   garmin_account_change: { label: 'חיבור חשבון גרמין אחר: לשלוח שוב את הימים הקרובים', defaultEnabled: false },
+  /** Item 159: for a runner who has feedback_pain, the question after a run goes only for a workout the coach marked in the
+   *  plan (`important`), to whoever ran it, from 07:30 (lib/feedback/quality-hour.ts); never to an online trainee. While no
+   *  week has a mark, nobody it is on for is asked. Per runner; off = as before. */
+  feedback_quality_hour: { label: 'משוב: השאלה רק אחרי אימון שסומן בתוכנית, מ-7:30', defaultEnabled: false },
+  /** The switch "אימון חשוב" on a workout in the plan entry (`important`, lib/plans/marked-workout.ts), in place of the card of quality days.
+   *  For the WHOLE CLUB only: a club row makes the marks the one source of a marked week's quality days (07:30 push, photo folder;
+   *  lib/quality-session/marked-days.ts). Off = the card and the days as before. */
+  important_workout_mark: { label: 'תכנון: מתג "אימון חשוב" לכל אימון, במקום ימי האיכות', defaultEnabled: false },
+  /** Item 161: the staff's page with the numbers of a marked workout, per pack and level, and the marked days before it (GET /api/quality-summary).
+   *  Club coaches and managers only, checked on the server; decided for the caller. Off = 404. */
+  quality_summary_page: { label: 'אתר: סיכום אימונים חשובים לצוות', defaultEnabled: false },
+  /** Items 159-161: at 08:00, the morning after a day with a marked workout, one push saying how many ran and
+   *  answered, to the club's coaches and managers (lib/quality-session/morning-summary.ts). Decided for each RECEIVER; off = nothing is sent. */
+  quality_morning_summary: { label: 'סיכום אימון חשוב לצוות, בבוקר שאחרי ב-8:00', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
   /** TP §2 rank 1: GET /api/coach/compliance-grid — runners in the caller's staff scope × the last 7 and next 7 days,
    *  each session coloured like the trainee board (complianceOf), grouped by pack. Resolved for the CALLER; off = 404. */
   coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: true },
+  /** Only staff mark an injury and clear it; a runner marks a break, with dates. On only once the app that explains it is on phones (lib/athletes/away). */
+  injury_staff_only: { label: 'פציעה: רק הצוות מסמן ומסיר, והרץ מסמן הפסקה עם תאריכים', defaultEnabled: false },
   /** TP §2 rank 3 (F-09): GET /api/coach/athlete/[id]/month — one club runner's month for staff, planned vs done per
    *  day (the grid's colours), week totals and the runs to open. Staff scope only. Resolved for the CALLER; off = 404. */
   coach_runner_month: { label: 'צוות: לוח חודשי של רץ — תוכנית מול ביצוע', defaultEnabled: false },
@@ -985,9 +1001,16 @@ export const FEATURES = {
   /** The weekly plan's send to a watch is tried again by itself after a clear Garmin 5xx, like after "too many requests"
    *  (lib/plan-builder/server.ts). Never after a timeout. Asked for the runner it goes to; off = a failure that waits for a person. */
   plan_push_down_retry: { label: 'תוכנית שבועית: שליחה חוזרת אוטומטית לשעון אחרי תקלה ב-Garmin', defaultEnabled: false },
+  /** Item 153 (Ofer, 24.12): "there is a plan for the week" once per runner and week. Published with no choice = the next round
+   *  hour; Saturday 18:00 for whoever has a plan for the coming week and was not told (lib/plan-builder/week-told.ts, called by
+   *  cron/tick). Club scope; off = every message as before, nothing recorded. */
+  saturday_plan_push: { label: 'הודעה על התוכנית לשבוע: פעם אחת לכל אחד, בשעה העגולה או בשבת ב-18:00', defaultEnabled: false },
   /** Item 99b: one push, ever, to an approved member who has no data source 24 h after approval (names no provider,
    *  promises nothing). lib/data-sources/no-source-nudge.ts, called by cron/tick at 11:00. Club scope; off = nothing is sent. */
   no_source_nudge: { label: 'תזכורת אחת למי שעוד לא חיבר מקור נתונים (24 שעות אחרי האישור)', defaultEnabled: false },
+  /** Q11 (25.12): GET/POST/PATCH /api/packs/:id/newcomers — the current leader of pack 1-3 sees who is new and sends one
+   *  welcome (inbox + push), and may ask to be told when somebody joins (cron/tick). Per leader; off = 404, nothing is sent. */
+  pack_leader_welcome: { label: 'מוביל דבוקה: חדשים בדבוקה וברכה בלחיצה', defaultEnabled: false },
   // ── S33 (24.12): the iOS app's own kill switches (FeatureDefaults.on in Core/FeatureFlags.swift, app 2f18c3d8f). The app has
   //    each of them ON when the server does not name it, so until this row existed nobody could turn one off. Default ON =
   //    the app's own default, for every caller; no audience (DEFAULT_AUDIENCE), because the app has none: each screen

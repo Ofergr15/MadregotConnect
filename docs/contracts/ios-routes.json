@@ -197,6 +197,24 @@
             "null"
           ]
         },
+        "availabilityFrom": {
+          "type": "string"
+        },
+        "availabilityUntil": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "breakType": {
+          "type": "string",
+          "enum": [
+            "trip",
+            "mild_illness",
+            "holiday",
+            "other"
+          ]
+        },
         "lists": {
           "type": "array",
           "items": {

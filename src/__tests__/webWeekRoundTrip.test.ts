@@ -147,7 +147,10 @@ describe('planner page: steps are edited', () => {
       same(out[g].workouts.slice(0, 2).map((w) => w.steps), stored[g].workouts.map((w) => w.steps));
       expect(out[g].workouts[2]).toMatchObject({ dayOfWeek: 6, name: 'שבת', steps: [{ targetPaceMinPerKm: 240 + i * 10 }] });
     });
-    expect(readFileSync('src/app/(app)/dashboard/plan/new/page.tsx', 'utf8')).toContain('handleWorkoutsChange(putWorkout(parsedPlan.workouts, index, workout), { index, origins })');
+    const page = readFileSync('src/app/(app)/dashboard/plan/new/page.tsx', 'utf8');
+    // The workout itself; only with the "important workout" switch on does its mark go along (keepMark).
+    expect(page).toContain('const next = markOn ? keepMark(parsedPlan.workouts, index, workout, teamDays) : workout;');
+    expect(page).toContain('handleWorkoutsChange(putWorkout(parsedPlan.workouts, index, next), { index, origins })');
   });
   it('a step inside a repeat inside a repeat', () => {
     const out = edit((n) => [STEPS['a repeat inside a repeat'](n)], ([r]) => [{ ...r, repeatSteps: [{ ...r.repeatSteps![0], repeatSteps: [{ ...r.repeatSteps![0].repeatSteps![0], durationValue: 300 }, r.repeatSteps![0].repeatSteps![1]] }, r.repeatSteps![1]] }]);

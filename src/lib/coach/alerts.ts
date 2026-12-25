@@ -20,6 +20,7 @@
  * their own trainees, and nobody else. A club coach gets the run and watch alerts only.
  */
 
+import { breakDays } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -59,6 +60,8 @@ export interface AlertRunner {
   pack: string | null;
   groupId: string | null;
   availability: Availability;
+  availabilityFrom?: string;
+  availabilityUntil?: string | null;
   alerts: CoachAlert[];
 }
 
@@ -188,7 +191,7 @@ export async function computeCoachAlerts(
     if (healthIds.includes(r.id)) alerts.push(...healthAlerts(nightsBy.get(r.id) || [], today));
     if (!alerts.length) continue;
     for (const a of alerts) counts[a.kind] = (counts[a.kind] ?? 0) + 1;
-    out.push({ id: r.id, name: r.name, squad: r.squad, pack: r.pack, groupId: r.groupId, availability: r.availability, alerts });
+    out.push({ id: r.id, name: r.name, squad: r.squad, pack: r.pack, groupId: r.groupId, availability: r.availability, ...breakDays(r.break), alerts });
   }
   out.sort((a, b) => b.alerts.length - a.alerts.length || a.name.localeCompare(b.name, 'he'));
   const notConnected = runners.filter((r) => noData.has(r.id)).map((r) => ({ id: r.id, name: r.name }));

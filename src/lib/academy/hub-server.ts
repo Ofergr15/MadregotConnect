@@ -7,6 +7,7 @@
  * the screen says it did not load instead of "nobody is waiting"; everything else is left out and
  * named in `missing`.
  */
+import { breakFields, breakOf, settled, type BreakType } from '@/lib/athletes/away';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelDateAnchor, israelToday, planWeekStartOf, shiftWeekStart, getActivityWeekStart } from '@/lib/utils';
 import { coachIdsByTrainee } from './trainee-coaches';
@@ -32,6 +33,10 @@ export interface HubTrainee extends TraineePromises {
   coachIds: string[];
   paused: boolean;
   pauseReason: string | null;
+  /** A break with days, on or ahead. This view is the trainee's own, their coach's, or a manager's: all of them may know its kind. */
+  availabilityFrom?: string;
+  availabilityUntil?: string | null;
+  breakType?: BreakType;
   waitingHours: number | null;
   daysSinceContact: number | null;
   hasNextPlan: boolean;
@@ -164,12 +169,13 @@ export async function readHub(opts: {
     const last = replies.sort().at(-1) || null;
     // A pain report ends with feedback only: a chat line may be about something else.
     const lastFeedback = feedback.at(-1) || null;
-    const paused = a.availability === 'paused';
+    const away = settled(a as { availability?: unknown; academy_pause_reason?: unknown }, israelToday(now));
+    const paused = away.availability === 'paused';
     const hasNextPlan = by(plans, a.id).some((p) => p.week_start_date === nextWeekStart);
     const input = { athleteId: a.id, coachIds, paused, hasNextPlan, waitingHours: waiting, daysSinceContact: daysSinceContact(last, now) };
     return {
       ...traineePromises(input, nextWeekStart, now),
-      name: a.name, coachIds, paused, pauseReason: a.academy_pause_reason ?? null,
+      name: a.name, coachIds, paused, pauseReason: breakOf(a.academy_pause_reason) ? null : a.academy_pause_reason ?? null, ...breakFields(away.break),
       waitingHours: waiting, daysSinceContact: input.daysSinceContact, hasNextPlan,
       painOpen: myReports.some((r) => r.pain && (!lastFeedback || new Date(r.created_at).toISOString() > lastFeedback)),
     };

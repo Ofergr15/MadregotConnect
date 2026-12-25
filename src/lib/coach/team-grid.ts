@@ -17,6 +17,7 @@
  * cannot be green here and missed on the roster strip.
  */
 
+import { breakDays } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import type { WorkoutAdherence } from '@/lib/academy/adherence';
@@ -56,6 +57,8 @@ export interface GridRunner {
   name: string;
   avatarUrl: string | null;
   availability: Availability;
+  availabilityFrom?: string;
+  availabilityUntil?: string | null;
   cells: GridCell[];
   /** Planned sessions up to today, by colour (grey = an optional not run, or today not yet run). */
   past: Record<ComplianceColor, number>;
@@ -152,12 +155,12 @@ export function pastCounts(cells: GridCell[], today: string): Record<ComplianceC
 }
 
 /** Packs in squad order (1, 2, 3, then no pack), runners by name inside each (pure). */
-export function groupByPack(runners: Array<GridRunner & Pick<GradedRunner, 'squad' | 'pack' | 'groupId'>>): GridPack[] {
+export function groupByPack(runners: Array<GridRunner & Pick<GradedRunner, 'squad' | 'pack' | 'groupId' | 'break'>>): GridPack[] {
   const packs = new Map<string, GridPack>();
   for (const r of runners) {
     const key = r.groupId ?? '';
     const p = packs.get(key) || { squad: r.squad, pack: r.pack, groupId: r.groupId, runners: [] };
-    p.runners.push({ id: r.id, name: r.name, avatarUrl: r.avatarUrl, availability: r.availability, cells: r.cells, past: r.past });
+    p.runners.push({ id: r.id, name: r.name, avatarUrl: r.avatarUrl, availability: r.availability, ...breakDays(r.break), cells: r.cells, past: r.past });
     packs.set(key, p);
   }
   const order = (p: GridPack) => (p.squad ?? 99) * 1000 + (p.groupId ? 0 : 1);

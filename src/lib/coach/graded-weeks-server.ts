@@ -13,6 +13,7 @@
  * Nothing here decides a colour or a flag; the callers do (pure, tested).
  */
 
+import type { Break } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, addDaysToDateStr, memberPackName, resolveGroup } from '@/lib/utils';
@@ -57,6 +58,8 @@ export interface GradedRunner {
   pack: string | null;
   groupId: string | null;
   availability: Availability;
+  /** A break with days, on or ahead. Its kind is for whoever may know it (lib/athletes/away): a list shows only the days. */
+  break?: Break | null;
   joined: string | null;
   weeks: GradedWeek[];
   /** Every run in the span (twins removed), by the runner's local date. `start` = the stored start_time. */
@@ -113,7 +116,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   const runsTo = opts.runsTo < spanTo ? opts.runsTo : spanTo;
 
   const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, packs] = await Promise.all([
-    readAthletes(db),
+    readAthletes(db, opts.runsTo),
     db.from('groups').select('id, name'),
     withStatuses(db
       .from('weekly_plans')
@@ -239,6 +242,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       pack: groupName ? memberPackName(groupName) : null,
       groupId: a.group_id ?? null,
       availability: availabilityAvailable ? normalizeAvailability(a.availability) : 'active',
+      break: a.break ?? null,
       joined,
       weeks: graded,
       runs,

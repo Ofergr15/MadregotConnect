@@ -20,7 +20,7 @@ import { recipientsForKind } from '@/lib/notifications/routing';
 import { planChangedStaffCopy, planLockReleaseCopy, planParsedCopy, planParseFailedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
 import { COACH_ID } from '@/lib/constants';
 import { youthAthleteIds } from '@/lib/youth/world';
-import { resolveGroup, addDaysToDateStr } from '@/lib/utils';
+import { resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
 import { DraftChanged, bodyRev, draftVersionOf } from './draft-version';
@@ -32,6 +32,8 @@ import { GARMIN_DOWN, classifyPushError, nextRetryAt, reasonCode } from './push-
 import { isFeatureEnabled } from '@/lib/features/server';
 import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH, NOW_SEND_BUDGET_SEC, PUBLISH_DEFERRED_WARN_MIN, PUSH_DOWN_MAX_ATTEMPTS, PUSH_READ_TRIES, TIMED_TAKE_SEC } from './constants';
 import { shiftPaces } from './schedule';
+import { carryMark, lacksMark } from '@/lib/plans/carry-mark';
+import { claimTold, firstTelling, nextRoundHour, ownWeeks, planTellOn, tellAt, tellWeek } from './week-told';
 import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
 
 /**
@@ -60,7 +62,7 @@ export interface VersionRow {
   /** null / absent = the group week. Set = one academy trainee's own week (migration 198). */
   athlete_id?: string | null;
   /** `rev`: which save of the body this is (./draft-version). */
-  source?: { rev?: string; kind?: string;
+  source?: { rev?: string; kind?: string; /** A send whose sender asked to tell nobody (./week-told). */ quiet?: boolean;
     /** A trainee's draft: which week it was begun on (./week-version.ts weekVersionOf), so a day changed since is seen at the publish. */ seen?: string;
     /** Who was told by a stopped publish, and which days. Nobody else was. */ told?: { by: string; days: number[] }[];
     /** Every day a stopped publish or save named for this draft (toldDays of the week). */ named?: number[];
@@ -71,7 +73,9 @@ export interface VersionRow {
   /** Who wrote the draft: the person behind a scheduled publish, which nobody is signed in for. */
   created_by?: string | null;
 }
-export interface PublishOpts { notify: boolean; push: boolean; overwriteWatch: boolean; message?: string | null; scope?: 'affected' | 'everyone' }
+export interface PublishOpts { notify: boolean; push: boolean; overwriteWatch: boolean; message?: string | null; scope?: 'affected' | 'everyone';
+  /** Switch saturday_plan_push: 'hour' = the coach chose neither "now" nor a time, so it is told at the next round hour (./week-told). */ announce?: 'now' | 'hour';
+  /** "Week X of the preparation", only as the coach typed it. */ prepWeek?: number }
 
 // ── Parse jobs ──────────────────────────────────────────────────────────────
 
@@ -344,11 +348,13 @@ const both = (a: number[], b: number[]) => [...new Set([...a, ...b])].sort();
  * `screenSaw`: the `weekVersion` the screen was given. A first save begins its draft on it; a draft keeps the week it was
  * begun on, and a save from an older page is compared with that. None = an app that knows no version: never stopped here.
  */
-export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by: string, who: Who = null, screenSaw?: string) {
+export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by: string, who: Who = null, screenSaw?: string, copied = false) {
   if (!who) await assertOneWeek(db, week);
   const vs = await versionsFor(db, week, who);
-  const clean = stripAnnotations(body as any);
+  let clean = stripAnnotations(body as any);
   const draft = draftOf(vs);
+  // Another week's workouts bring their own marks; a page that doesn't know the mark must not take it off.
+  if (!copied && lacksMark(clean.workouts)) for (const was of await onTheScreen(db, week, who, vs)) clean = carryMark(was, clean);
   if (draft) {
     if (who && screenSaw !== undefined) await stopOlderPage(db, draft, who, clean, by, screenSaw);
     // Only while it is still a draft: a save that lands just after a publish took this row must
@@ -362,6 +368,28 @@ export async function saveDraft(db: Db, week: string, body: ParsedWeeklyPlan, by
   return check(await db.from('weekly_plan_versions')
     .insert({ week_start: week, version: (vs[0]?.version ?? 0) + 1, body: clean, state: 'draft', source: { rev: bodyRev(clean), ...seen }, created_by: by, plan_id: live(vs)?.plan_id ?? null, ...(who ? { athlete_id: who } : {}) })
     .select('*').single()) as VersionRow;
+}
+
+/** The week a save was written over, for the marks that a page which doesn't know them left out: newest first. */
+async function onTheScreen(db: Db, week: string, who: Who, vs: VersionRow[]): Promise<unknown[]> {
+  const draft = draftOf(vs);
+  if (draft || !who) return [(draft ?? live(vs))?.body];
+  // A trainee's first save, on the club's week. Not read = saved without the club's marks, as it was before there were any.
+  if (!vs.length) return [await startsEmpty(db, who).then((empty) => (empty ? null : groupSeed(db, week, who))).catch((e) => { noteSwallowed('plan-builder.marks', e); return null; })];
+  const row = await traineeRowOf(db, week, who).catch((e) => { noteSwallowed('plan-builder.marks', e); return null; });
+  return [row?.parsed_workouts, live(vs)?.body];
+}
+
+/** A draft about to be published over a week that was marked meanwhile elsewhere, saved by an app that doesn't know the mark: it keeps the week's marks, in the version too. */
+async function withRowMarks(db: Db, v: VersionRow, who: Who): Promise<VersionRow> {
+  if (!lacksMark(v.body?.workouts)) return v;
+  // Not read = published without them, logged: a publish must not stop for a mark.
+  const row = await (async () => {
+    const id = await legacyRowOf(db, v.week_start, who);
+    return id ? check(await db.from('weekly_plans').select('parsed_workouts').eq('id', id).maybeSingle()) as { parsed_workouts: unknown } | null : null;
+  })().catch((e) => { noteSwallowed('plan-builder.marks', e); return null; });
+  const body = carryMark(row?.parsed_workouts, v.body);
+  return body === v.body ? v : { ...v, body }; // stored with the version when the publish is finished, as a joined week is
 }
 
 /**
@@ -387,7 +415,7 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
     body = clubBody(rows?.[0]?.parsed_workouts) ?? undefined;
   }
   if (!body) return null;
-  const draft = await saveDraft(db, week, shiftPaces(body, COPY_LAST_WEEK_PACE_SHIFT_SEC), by, who);
+  const draft = await saveDraft(db, week, shiftPaces(body, COPY_LAST_WEEK_PACE_SHIFT_SEC), by, who, undefined, true);
   return who ? { ...draft, copiedFrom: own ? 'own' : 'club' } : draft;
 }
 
@@ -486,7 +514,7 @@ async function clubPackOf(db: Db): Promise<(groupId: string | null | undefined) 
   return (groupId) => clubPaceGroupOf(sources, groupId);
 }
 
-async function athletesForPush(db: Db, groups: GroupNo[] | null, who: Who = null) {
+export async function athletesForPush(db: Db, groups: GroupNo[] | null, who: Who = null) {
   let q = db.from('athletes').select('id, name, garmin_auth, is_academy, group_id, groups!group_id(name, pace_profile)');
   // A trainee week reaches that trainee only — and only while active: a removed trainee is
   // neither pushed nor notified.
@@ -706,10 +734,14 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   // 'published' failed the write outright in Postgres (R16, lib/plans/plan-status.ts).
   const held = await holdWeeks(db, who ? [who] : [], v.week_start, async () => {
     if (who) v = await draftOnWeekNow(db, v, who);
+    v = await withRowMarks(db, v, who);
     return writeLegacyPlan(db, v.week_start, v.body, 'pushed', who, by ?? v.created_by ?? null);
   }).catch(release);
   if (held.busy) return release(new WeekBusy());
   const planId = held.value;
+  // Off: a week is told of as it always was, and no choice is kept on it.
+  const tells = await planTellOn(db);
+  if (opts.announce && (!tells || timed || !opts.notify)) opts = { ...opts, announce: undefined };
   const joined = v.body !== drafted;
   if (joined && prev) changes = diffPlans(prev.body, v.body);
   // DEFAULT_OVERWRITE_WATCH: a change reaches watches only when the coach asks for it.
@@ -761,11 +793,33 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   await dropOtherWaiting(db, v.id, sendTo);
   // Published without the watch: nobody will send it to them by itself, so the coach sees them as not sent.
   if (!opts.push) await writeLines(db, v.id, missed, { state: 'failed', error_code: 'newer_version' });
+  // "There is a plan for the week", once per runner (./week-told). Also for a change of a week that waits for its hour:
+  // nobody heard of it yet, so this is no update to them.
+  let announceAt: string | null = null, toldNow = 0, notTold = false;
+  const soFar = tells && prev ? await versionsFor(db, v.week_start, who).catch(() => []) : [];
+  const waits = tellAt(soFar, israelToday());
+  const first = tells && (!changes || firstTelling(soFar)?.id === v.id || (!!waits && waits.getTime() > Date.now()));
+  const later = first && opts.announce === 'hour';
+  // The club's week, new or changed, is not the plan of whoever has one of their own.
+  const own = !tells || who || later ? null : await ownWeeks(db, v.week_start).catch(() => undefined);
+  const theirs = (id: string) => !own?.given.has(id) && !own?.unread.has(id);
+  if (first) {
+    if (later) announceAt = (waits ?? nextRoundHour(new Date(publishedAt))).toISOString();
+    else {
+      // Not read = nobody now, and Saturday 18:00 does it.
+      const people = own === undefined ? [] : everyone.map((a) => a.id as string).filter(theirs);
+      // Without the coach's message: only whoever asked to hear of a plan that is up, as before.
+      const to = opts.notify ? people : changes ? [] : await askedForPlanReady(db, people);
+      const r = await tellWeek(db, { week: v.week_start, who, workouts: workoutsOf(v.body), message: opts.message, prepWeek: opts.prepWeek, door: 'publish', again: opts.notify && !timed }, to);
+      toldNow = r.told.length + (opts.notify ? r.already.length : 0);
+      notTold = r.failed || own === undefined;
+    }
+  } else if (tells && opts.notify) await claimTold(db, v.week_start, who ? 'own' : 'club', targets.map((a) => a.id).filter(theirs), 'changed');
   if (opts.notify) {
     // The coach's message and the change list are sent as written (changeMessage is Hebrew,
     // docs/notifications-copy.md); only the default line and the titles follow the reader.
     const own = opts.message || (changes ? changeMessage(changes) : null);
-    await notifyAthletes(targets.map((a): NotifyAthleteOptions => ({
+    if (!first) await notifyAthletes(targets.filter((a) => theirs(a.id)).map((a): NotifyAthleteOptions => ({
       athleteId: a.id, kind: changes ? 'plan_changed' : 'plan_published', category: 'program', url: PLAN_RUNNER_URL,
       copy: (locale) => planPublishedCopy(locale, { changed: !!changes, body: own }),
     })));
@@ -779,12 +833,17 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   }
   // "Notify me when the plan is published" (opt-in category plan_ready): every first publish of a week,
   // whether or not the coach ticked notify. Category prefs and quiet hours apply in notifyAthlete's send path.
-  if (!changes) await notifyPlanReady(db, v.week_start, targets.map((a) => a.id));
-  if (sendTo.length) await pushToAthletes(db, { ...v, plan_id: planId }, sendTo, listed ? new Map(sendTo.map((a) => [a.id, WAITING])) : undefined, { until });
+  // With the switch on tellWeek has done it, in the same single message.
+  if (!tells) {
+    if (!changes) await notifyPlanReady(db, v.week_start, targets.map((a) => a.id));
+  }
+  if (sendTo.length) await pushToAthletes(db, { ...v, plan_id: planId, publish_opts: opts }, sendTo, listed ? new Map(sendTo.map((a) => [a.id, WAITING])) : undefined, { until });
   // `garmin`: of the people it is for, how many have a Garmin linked. Beside `pushed: 0` it says what was not sent to a watch.
   return {
-    planId, scope, notified: opts.notify ? targets.length : 0, pushed: sendTo.length, garmin: targets.filter((a) => !!a.garmin_auth).length,
+    planId, scope, notified: first ? toldNow : opts.notify ? targets.filter((a) => theirs(a.id)).length : 0, pushed: sendTo.length, garmin: targets.filter((a) => !!a.garmin_auth).length,
     ...(who ? { weekVersion: versionOut(v.body) } : {}),
+    // `announceAt`: they are told by themselves at that time. `notTold`: some could not be told now; Saturday 18:00 tries again.
+    ...(tells ? { announceAt, ...(notTold ? { notTold } : {}) } : {}),
   };
 }
 
@@ -900,6 +959,8 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
         // Pace alarms are for a trainee's own week, never the club's (Ofer, 2026-10-11; push-workouts).
         const r: Partial<PushResult> = current === false ? {} : current === null ? { notReadOnly: true, error: 'Not sent: whether this week is still the published one could not be read' }
           : await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: weekOf(a), weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!v.athlete_id && !!a.is_academy && paceAlerts, cleanDayOnce: true,
+            // Its message waits for the round hour, and says it to those with a watch too.
+            ...(v.publish_opts?.announce === 'hour' ? { notify: false } : {}),
             repeatable: () => isFeatureEnabled('plan_push_down_retry', a.id, db), neverBeside: !!opts.down?.has(a.id) });
         if (current === false) {
           (state = 'skipped'), (code = 'stale_version');
@@ -996,7 +1057,9 @@ async function noteTakenBack(db: Db, week: string, who: string, note: Pick<NonNu
 
 export function defaultOpts(o: Partial<PublishOpts> = {}): PublishOpts {
   return { notify: o.notify ?? true, push: o.push ?? true, overwriteWatch: o.overwriteWatch ?? DEFAULT_OVERWRITE_WATCH, message: o.message ?? null,
-    scope: o.scope === 'everyone' || o.scope === 'affected' ? o.scope : CHANGE_NOTICE_SCOPE };
+    scope: o.scope === 'everyone' || o.scope === 'affected' ? o.scope : CHANGE_NOTICE_SCOPE,
+    ...(o.announce === 'now' || o.announce === 'hour' ? { announce: o.announce } : {}),
+    ...(Number.isInteger(o.prepWeek) && o.prepWeek! >= 1 && o.prepWeek! <= 60 ? { prepWeek: o.prepWeek } : {}) };
 }
 
 /** A scheduled version whose time passed more than LATE_PUBLISH_HOURS ago: only a person publishes it now. */
@@ -1157,6 +1220,7 @@ export async function writeIndividualWeek(db: Db, w: IndividualWrite): Promise<I
       if (stop.length) return { stop: not('week_changed', { changed: stop, weekVersion: back ? '' : storedWeekVersion(row.parsed_workouts) }) };
       if (kept.length) parsed = normalizeParsedWorkouts({ ...parsed, workouts: withDays(parsed.workouts, now, kept) });
     }
+    if (row && row.id === existing && !back) parsed = carryMark(row.parsed_workouts, parsed);
     // Before its days go: a draft begun on them must know why they are gone (draftOnWeekNow). Not written = nothing is saved.
     if (back && row) {
       try { await noteTakenBack(db, w.weekStart, w.athleteId, { cleared: { week: storedWeekVersion(row.parsed_workouts), at: new Date().toISOString() } }); }
@@ -1205,7 +1269,7 @@ export function stableJson(v: unknown): string {
     ? Object.fromEntries(Object.keys(x).sort().map((k) => [k, (x as Record<string, unknown>)[k]])) : x));
 }
 
-async function recordPublishedVersion(db: Db, who: Who, week: string, body: ParsedWeeklyPlan, planId: string, by: string | null, kind: string, keepSchedule = false, startedAt?: string) {
+async function recordPublishedVersion(db: Db, who: Who, week: string, body: ParsedWeeklyPlan, planId: string, by: string | null, kind: string, keepSchedule = false, startedAt?: string, quiet = false) {
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
       const vs = await versionsFor(db, week, who);
@@ -1226,7 +1290,8 @@ async function recordPublishedVersion(db: Db, who: Who, week: string, body: Pars
       // A send of the row as it is: the row holds the builder's body normalized, so only the sessions are compared.
       const sessions = (b: ParsedWeeklyPlan) => normalizeParsedWorkouts(b)?.workouts ?? [];
       if (same && (stableJson(same.body) === stableJson(body) || (keepSchedule && sameWeek(sessions(same.body), sessions(body))))) {
-        if (same.plan_id !== planId) check(await db.from('weekly_plan_versions').update({ plan_id: planId }).eq('id', same.id).select('id').maybeSingle());
+        const more = { ...(same.plan_id !== planId ? { plan_id: planId } : {}), ...(quiet && !same.publish_opts ? { source: { ...same.source, quiet } } : {}) };
+        if (Object.keys(more).length) check(await db.from('weekly_plan_versions').update(more).eq('id', same.id).select('id').maybeSingle());
         return;
       }
       // Published after this send began, or being published right now (taken, no date yet): that week is the newer one.
@@ -1234,7 +1299,7 @@ async function recordPublishedVersion(db: Db, who: Who, week: string, body: Pars
       const now = startedAt ?? new Date().toISOString();
       const ins = await db.from('weekly_plan_versions').insert({
         week_start: week, ...(who ? { athlete_id: who } : {}), version: (vs[0]?.version ?? 0) + 1, body, state: past ? 'superseded' : 'published',
-        plan_id: planId, published_at: now, published_by: by, created_by: by, source: { kind },
+        plan_id: planId, published_at: now, published_by: by, created_by: by, source: { kind, ...(quiet ? { quiet } : {}) },
       }).select('id').single();
       if (ins.error) {
         if (attempt === 0 && (ins.error.code === '23505' || /duplicate key/.test(ins.error.message || ''))) continue;
@@ -1267,7 +1332,7 @@ const SENT_STATUSES = new Set(['published', 'pushed', 'partial']);
  * and a builder publish diffs against what athletes actually have. Never throws: the
  * route's own write already succeeded and is the plan athletes follow.
  */
-export async function recordLegacyPlanWrite(db: Db, w: { weekStart: string; athleteId?: string | null; parsed: any; status: string | null | undefined; planId: string; by?: string | null; kind: string; keepSchedule?: boolean; startedAt?: string }) {
+export async function recordLegacyPlanWrite(db: Db, w: { weekStart: string; athleteId?: string | null; parsed: any; status: string | null | undefined; planId: string; by?: string | null; kind: string; keepSchedule?: boolean; startedAt?: string; /** The sender asked to tell nobody (./week-told). */ quiet?: boolean }) {
   try {
     if (!w.status || !SENT_STATUSES.has(w.status)) return;
     // The builder's body is one { workouts } with every pack's pace on its steps. Packs one list
@@ -1275,7 +1340,7 @@ export async function recordLegacyPlanWrite(db: Db, w: { weekStart: string; athl
     const one = unifyPacks(w.parsed);
     const body = one === 'differ' ? legacyBody(w.parsed) : one;
     if (!body || !Array.isArray(body.workouts)) return;
-    await recordPublishedVersion(db, w.athleteId || null, String(w.weekStart).slice(0, 10), body, w.planId, w.by ?? null, w.kind, w.keepSchedule, w.startedAt);
+    await recordPublishedVersion(db, w.athleteId || null, String(w.weekStart).slice(0, 10), body, w.planId, w.by ?? null, w.kind, w.keepSchedule, w.startedAt, w.quiet);
   } catch (e) { console.error('[plan-builder] legacy record failed', e); }
 }
 
@@ -1288,14 +1353,19 @@ export async function setIndividualPlanStatus(db: Db, planId: string, status: st
   if (error) console.error('[plan-builder] the status of a sent week was not written', error);
 }
 
+/** Of these, who asked to be told when a plan is up (opt-in `plan_ready`). */
+async function askedForPlanReady(db: Db, ids: string[]): Promise<string[]> {
+  if (!ids.length) return [];
+  const { data, error } = await db.from('athletes').select('id, notification_prefs').in('id', ids);
+  if (error) return [];
+  return (data || []).filter((a: { notification_prefs: Record<string, unknown> | null }) => a.notification_prefs?.plan_ready === true).map((a: { id: string }) => a.id);
+}
+
 /** Members who opted in to `plan_ready` get one push when a week's plan first goes live. */
 export async function notifyPlanReady(db: Db, week: string, ids: string[]) {
-  if (!ids.length) return 0;
-  const { data, error } = await db.from('athletes').select('id, notification_prefs').in('id', ids);
-  if (error) return 0;
-  const want = (data || []).filter((a: { notification_prefs: Record<string, unknown> | null }) => a.notification_prefs?.plan_ready === true);
-  await notifyAthletes(want.map((a: { id: string }): NotifyAthleteOptions => ({
-    athleteId: a.id, kind: 'plan_ready', category: 'plan_ready', url: PLAN_RUNNER_URL,
+  const want = await askedForPlanReady(db, ids);
+  await notifyAthletes(want.map((athleteId): NotifyAthleteOptions => ({
+    athleteId, kind: 'plan_ready', category: 'plan_ready', url: PLAN_RUNNER_URL,
     copy: (locale) => planReadyCopy(locale, { week }),
   })));
   return want.length;

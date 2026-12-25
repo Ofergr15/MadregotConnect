@@ -19,7 +19,7 @@ vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () 
 vi.mock('@/lib/pace-band/server', () => ({ paceBandTolerancesForActivities: async (_db: unknown, t: unknown) => t }));
 vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: (...a: unknown[]) => resolveExecutionVerdict(...a) }));
 vi.mock('@/lib/plan-execution/run-page-score', () => ({ runPageScore: (...a: unknown[]) => runPageScore(...a) }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (...a: unknown[]) => isFeatureEnabled(...a) }));
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (...a: unknown[]) => isFeatureEnabled(...a), featureKnown: async (...a: unknown[]) => !!(await isFeatureEnabled(...a)) }));
 vi.mock('@/lib/feedback/prompts-server', () => ({ evaluateFeedbackPrompt: (...a: unknown[]) => evaluateFeedbackPrompt(...a) }));
 vi.mock('@/lib/youth/world', () => ({ youthAthleteIds: async () => ({ ids: new Set<string>(), failed: false }) }));
 
@@ -229,7 +229,7 @@ describe('notifyMainWorkoutFeedback', () => {
       });
 
     it('is asked when the app does', async () => {
-      isFeatureEnabled.mockResolvedValue(true);
+      isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
       evaluateFeedbackPrompt.mockResolvedValue({ push: true });
       addRun('run-a', '06:00', 10, 50);
       await prompt();
@@ -283,7 +283,7 @@ describe('notifyMainWorkoutFeedback', () => {
     });
 
     it('stays the feedback link for a runner who is asked', async () => {
-      isFeatureEnabled.mockResolvedValue(true);
+      isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
       evaluateFeedbackPrompt.mockResolvedValue({ push: true });
       addRun('run-a', '06:00', 10, 50);
       addItem();
@@ -399,7 +399,7 @@ describe('notifyMainWorkoutFeedback', () => {
 
   describe('with feedback_pain on', () => {
     beforeEach(() => {
-      isFeatureEnabled.mockResolvedValue(true);
+      isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
       addRun('run-a', '06:00', 18.26, 95);
     });
 

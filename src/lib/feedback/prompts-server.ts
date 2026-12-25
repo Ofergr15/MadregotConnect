@@ -1,3 +1,4 @@
+import { notPausedToday } from '@/lib/athletes/away-server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
@@ -43,10 +44,12 @@ export async function plannedKindForDate(db: Db, dateStr: string, athleteId: str
   return plannedKindOf(kind, km, isLong);
 }
 
-export async function promptHistory(db: Db, athleteId: string): Promise<PromptHistoryRow[]> {
-  const { data } = await db.from('feedback_prompts')
+/** `orThrow`: a history that was not read is an error, not "never asked". */
+export async function promptHistory(db: Db, athleteId: string, opts: { orThrow?: boolean } = {}): Promise<PromptHistoryRow[]> {
+  const { data, error } = await db.from('feedback_prompts')
     .select('created_at, mode, planned_kind, pushed, pushed_on, answered_at, dismissed_at')
     .eq('athlete_id', athleteId).order('created_at', { ascending: false }).limit(30);
+  if (error && opts.orThrow) throw error;
   return ((data || []) as Array<Record<string, unknown>>).map((r) => ({
     createdAt: String(r.created_at), mode: r.mode as PromptHistoryRow['mode'],
     plannedKind: (r.planned_kind as PlannedKind | null) ?? null, pushed: !!r.pushed,
@@ -73,11 +76,14 @@ export async function evaluateFeedbackPrompt(
     plannedKindForDate(db, opts.dateStr, opts.athleteId).catch((err) => { noteSwallowed('feedback.plan', err); return null; }),
     promptHistory(db, opts.athleteId),
   ]);
+  // A break with days ends by itself. Not read: as it is stored.
+  const stored = normalizeAvailability(a?.availability);
+  const over = stored === 'paused' && !!(await notPausedToday(db as never, [opts.athleteId], israelToday(now)))?.has(opts.athleteId);
   const decision = shouldAskFeedback(
     { activityId: opts.activityId, distanceKm: opts.distanceKm },
     { kind },
     history,
-    { now, israelHour: israelNow(now).hour, israelDate: israelToday(now), availability: normalizeAvailability(a?.availability) },
+    { now, israelHour: israelNow(now).hour, israelDate: israelToday(now), availability: over ? 'active' : stored },
   );
   const { error } = await db.from('feedback_prompts').insert({
     athlete_id: opts.athleteId, activity_id: opts.activityId, planned_kind: kind, mode: decision.mode,

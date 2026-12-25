@@ -8,6 +8,7 @@ import { COACH_ID } from '@/lib/constants';
 import { cn, GROUP_HEX, GROUP_NEUTRAL_HEX } from '@/lib/utils';
 import { packIndexOf } from '@/lib/plans/pace-group';
 import { CARD } from '@/components/academy/book/ui';
+import { ConfirmStrip } from '@/components/ui/ConfirmStrip';
 import { countsOf, reasonText, type WatchState } from '@/lib/day-session/watch-status';
 import { personMatches } from '@/lib/search/match';
 
@@ -93,6 +94,8 @@ export type Mode = 'all' | 'pack' | 'one';
 /** Who a send goes to: everyone, some packs, or people by name. */
 export interface Recipients { mode: Mode; packs: number[]; picked: string[] }
 export const EVERYONE: Recipients = { mode: 'all', packs: [], picked: [] };
+/** By name, and nobody picked yet. */
+export const NOBODY: Recipients = { mode: 'one', packs: [], picked: [] };
 
 /** The ids a choice comes to — only people with a watch. */
 export function recipientIds(roster: RosterPerson[], v: Recipients): string[] {
@@ -276,7 +279,17 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
   );
 }
 
-/** Who it goes to, with the session above and the send button below (the one-day send). */
+/** What is asked before a send to everyone or to whole packs; null for people picked by name, who were each tapped. */
+export function sendQuestion(v: Recipients, n: number, t: T): string | null {
+  return v.mode === 'all' ? t('ask_all', { count: n })
+    : v.mode === 'pack' ? t('ask_pack', { packs: [...v.packs].sort().map((k) => k + 1).join(', '), packCount: v.packs.length, count: n })
+      : null;
+}
+
+/**
+ * Who it goes to, with the session above and the send button below (the one-day send). Opens with nobody picked, so
+ * one tap sends to nobody; everyone or a whole pack is asked about first, with how many people get it.
+ */
 export function WatchChoose({ roster, paces, session, busy, onSend }: {
   roster: RosterPerson[];
   paces: Array<string | null>;
@@ -285,20 +298,26 @@ export function WatchChoose({ roster, paces, session, busy, onSend }: {
   onSend: (ids: string[]) => void;
 }) {
   const t = useTranslations('watchSend');
-  const [value, setValue] = useState<Recipients>(EVERYONE);
+  const [value, setValue] = useState<Recipients>(NOBODY);
+  const [asking, setAsking] = useState(false);
   const ids = recipientIds(roster, value);
+  const question = sendQuestion(value, ids.length, t);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
         {session}
-        <RecipientPicker roster={roster} paces={paces} value={value} onChange={setValue} />
+        <RecipientPicker roster={roster} paces={paces} value={value} onChange={(next) => { setAsking(false); setValue(next); }} />
       </div>
       <div className="shrink-0 border-t border-[#E6E6EC] bg-page/95 px-4 pb-7 pt-3">
-        <button type="button" disabled={!ids.length || busy} onClick={() => onSend(ids)}
+        <button type="button" disabled={!ids.length || busy} onClick={() => (question ? setAsking(true) : onSend(ids))}
           className="flex h-14 w-full items-center justify-center gap-2 rounded-[17px] bg-brand-600 text-[17px] font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(21,37,255,0.6)] disabled:opacity-40">
           <span aria-hidden>⌚</span>{busy ? t('sending') : recipientsLabel(value, ids.length, t)}
         </button>
       </div>
+      {asking && question && !busy && ids.length > 0 && (
+        <ConfirmStrip message={question} confirmLabel={recipientsLabel(value, ids.length, t)}
+          onConfirm={() => { setAsking(false); onSend(ids); }} onCancel={() => setAsking(false)} />
+      )}
     </div>
   );
 }

@@ -23,6 +23,7 @@ beforeEach(() => {
       scheduled_notifications: ['id', 'url', 'status', 'last_sent_at', 'kind', 'title_he', 'body_he', 'scheduled_at', 'next_run_at', 'audience_type', 'audience_id', 'schedule_type'],
       athletes: ['id', 'name', 'role', 'extra_roles', 'is_super_user'],
       groups: ['id', 'name', 'coach_id', 'created_at'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled'],
     },
   });
 });
@@ -124,6 +125,30 @@ describe('loadWeek', () => {
     expect(w.staff).toEqual([{ id: 's1', name: 'Coach', role: 'coach' }, { id: 's3', name: 'Owner', role: 'admin' }]);
     expect(w.groups).toEqual([{ id: 'g1', name: 'A' }]);
     expect(w.readiness).toBeTruthy();
+  });
+
+  it('"אימון חשוב" on for the club: the marks decide a marked week only; a week without marks keeps its pick and stays open', async () => {
+    const plan = (over: object) => ({ coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, status: 'pushed', created_at: '2026-11-21T00:00:00Z', parsed_workouts: { group2: { workouts: [{ dayOfWeek: 2, name: 'Tempo', steps: [], ...over }] } } });
+    db.tables.app_settings.push({ key: 'quality_plan_days', value: JSON.stringify({ [WEEK]: [4] }) });
+    db.tables.feature_enablements.push({ feature: 'important_workout_mark', scope_type: 'club', scope_id: '*', enabled: true });
+    db.tables.weekly_plans.push(plan({}));
+    expect(await W.loadWeek(db.client, WEEK)).toMatchObject({ qualityDays: [4], qualityPicked: true, qualityByMarks: false });
+    db.tables.weekly_plans.length = 0;
+    db.tables.weekly_plans.push(plan({ important: true }));
+    expect(await W.loadWeek(db.client, WEEK)).toMatchObject({ qualityDays: [2], qualityPicked: true, qualityByMarks: true });
+    db.tables.feature_enablements.length = 0;
+    expect(await W.loadWeek(db.client, WEEK)).toMatchObject({ qualityDays: [4], qualityByMarks: false });
+  });
+
+  it('a new week the server imports starts with marks only while the switch is on for the club', async () => {
+    const { presetNewWeek } = await import('@/lib/plans/preset-marks-server');
+    const week = { workouts: [{ dayOfWeek: 2, name: 'Easy', steps: [{ type: 'active' }] }, { dayOfWeek: 3, name: 'Easy', steps: [{ type: 'active' }] }] } as never;
+    expect(await presetNewWeek(db.client, week)).toBe(week);
+    db.tables.feature_enablements.push({ feature: 'important_workout_mark', scope_type: 'club', scope_id: '*', enabled: true });
+    const marks = async () => (await presetNewWeek<{ workouts: Array<{ important?: boolean }> }>(db.client, week)).workouts.map((w) => w.important);
+    expect(await marks()).toEqual([true, false]); // Tuesday is a group day by default
+    db.tables.app_settings.push({ key: 'reminder_config', value: JSON.stringify({ teamDays: [3] }) });
+    expect(await marks()).toEqual([false, true]);
   });
 
   it('the newest row\'s status beside the shown one: a newer draft is what a send to the watches takes', async () => {

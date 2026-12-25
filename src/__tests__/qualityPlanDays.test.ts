@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { parsePlanDays, weekQuality } from '@/lib/quality-session/plan-days';
 
@@ -72,5 +72,52 @@ describe('the week\'s quality days', () => {
     const stored = { group1: { workouts: week } };
     expect(planTargets(stored, 2)[1]).toBeUndefined();
     expect(planTargets(stored, 2, true)[1]).toHaveLength(15);
+  });
+});
+
+describe('important_workout_mark: the marks are the one source of a marked week', () => {
+  const tue = '2026-10-06', sun = '2026-10-04', sat = '2026-10-10';
+  const long = w({ dayOfWeek: 6, name: 'long', steps: [step({ type: 'active', durationType: 'distance', durationValue: 24000 })] });
+  const mark = (o: ParsedWorkout, important: boolean) => ({ ...o, important });
+  /** `sw`: the switch's club row; 'down' = it can't be read. */
+  const withSwitch = (plan: ParsedWorkout[], settings: Record<string, string>, sw: boolean | null | 'down') => {
+    const base = db(plan, settings);
+    let reads = 0;
+    const rows = { data: sw === null || sw === 'down' ? [] : [{ feature: 'important_workout_mark', scope_type: 'club', scope_id: '*', enabled: sw }], error: sw === 'down' ? { code: '57014', message: 'timeout' } : null };
+    const q: Record<string, unknown> = { then: (ok: (v: unknown) => void) => { reads++; ok(rows); } };
+    for (const k of ['select', 'in', 'eq']) q[k] = () => q;
+    return { client: { from: (t: string) => (t === 'feature_enablements' ? q : base.from(t)) } as never, reads: () => reads };
+  };
+  const days = async (plan: ParsedWorkout[], settings: Record<string, string>, sw: boolean | null | 'down') => {
+    const { loadQualityWorkout } = await import('@/lib/quality-session/server');
+    const { client } = withSwitch(plan, settings, sw);
+    return Promise.all([sun, tue, sat].map(async (d) => (await loadQualityWorkout(client, d))?.name ?? null));
+  };
+  const marked = [mark(sunday, false), ...monday.map((x) => mark(x, true)), mark(tuesday, true), mark(long, false)];
+  const pickedSunday = { quality_plan_days: JSON.stringify({ [sun]: [0] }) };
+
+  it('on: the marked days, not the picked ones, not what looks like one, and a long run only when it is marked', async () => {
+    expect(await days(marked, pickedSunday, true)).toEqual([null, 'שלישי', null]);
+    expect(await days([mark(sunday, false), mark(long, true)], {}, true)).toEqual([null, null, 'long']);
+    expect(await days(marked, { quality_special_days: JSON.stringify([sun]) }, true)).toEqual(['יום ראשון', 'שלישי', null]);
+  });
+  it('on, and a marked evening alone: no morning to photograph', async () => {
+    const { markedDaysOf } = await import('@/lib/quality-session/plan-days');
+    expect(markedDaysOf([[mark(monday[1], true)]])).toEqual([]);
+  });
+  it.each([false, null])('switch %s: a marked week goes on exactly as before', async (sw) => {
+    const plain = [sunday, ...monday, tuesday, long];
+    for (const settings of [{}, pickedSunday]) expect(await days(marked, settings, sw)).toEqual(await days(plain, settings, sw));
+  });
+  it('on, a week without marks: as before, and the switch is not even read', async () => {
+    const { loadQualityWorkout } = await import('@/lib/quality-session/server');
+    const { client, reads } = withSwitch(week, {}, true);
+    expect((await loadQualityWorkout(client, sun))?.name).toBe('יום ראשון');
+    expect(reads()).toBe(0);
+  });
+  it('the switch not read: the days as before the marks, logged', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {}), error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await days(marked, {}, 'down')).toEqual(await days(marked, {}, false));
+    expect(warn.mock.calls.length + error.mock.calls.length).toBeGreaterThan(0);
   });
 });

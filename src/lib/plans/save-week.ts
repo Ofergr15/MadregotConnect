@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
+import { carryMark } from '@/lib/plans/carry-mark';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { COACH_ID } from '@/lib/constants';
@@ -75,7 +76,7 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
 async function writeRow(supabase: Db, input: SaveWeekInput, insertRow: Record<string, unknown>): Promise<{ data: unknown; error: unknown; existed: boolean; sent?: Record<string, unknown> }> {
   const { data: existing, error: existingError } = await (input.athleteId ? academyRow(supabase, input.weekStart, input.athleteId) : supabase
     .from('weekly_plans')
-    .select(input.refuseSent ? 'id, coach_id, athlete_id, week_start_date, status, created_at, parsed_workouts' : 'id')
+    .select(input.refuseSent ? 'id, coach_id, athlete_id, week_start_date, status, created_at, parsed_workouts' : 'id, parsed_workouts')
     .eq('coach_id', COACH_ID)
     .eq('week_start_date', input.weekStart)
     .is('athlete_id', null)
@@ -90,6 +91,7 @@ async function writeRow(supabase: Db, input: SaveWeekInput, insertRow: Record<st
     if (given.length) return { data: null, error: null, existed: true, sent: week };
   }
 
+  insertRow.parsed_workouts = carryMark((existing as { parsed_workouts?: unknown } | null)?.parsed_workouts, insertRow.parsed_workouts);
   const up = !!input.athleteId && !!input.keepSent && input.status === 'draft'
     && (PLAN_STATUSES as readonly string[]).includes(String((existing as { status?: unknown } | null)?.status));
   const { status, ...words } = insertRow;

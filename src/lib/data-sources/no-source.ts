@@ -1,7 +1,9 @@
+import { notPausedToday } from '@/lib/athletes/away-server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isSuperUser } from '@/lib/constants';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 import { WATCH_TABLES } from '@/lib/watch/schema';
+import { israelToday } from '@/lib/utils';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { youthAthleteIds } from '@/lib/youth/world';
@@ -37,7 +39,7 @@ const COLUMNS = 'id, name, email, role, extra_roles, is_super_user, availability
 const CHUNK = 100;
 
 /** `ids` of these who have an iPhone that shares Health or takes workouts. Throws on a failed read. */
-async function withAppleSource(db: Db, ids: string[]): Promise<Set<string>> {
+export async function withAppleSource(db: Db, ids: string[]): Promise<Set<string>> {
   const out = new Set<string>();
   for (let i = 0; i < ids.length; i += CHUNK) {
     const { data, error } = await db.from(WATCH_TABLES.devices).select('athlete_id, health_authorized, scheduler_authorized')
@@ -74,7 +76,11 @@ export async function membersWithoutSource(db: Db): Promise<NoSourceRow[]> {
   if (youth.failed) throw new Error('youth list unreadable');
   const bare = rows.filter((r) => !r.garmin_auth && !r.strava_auth && !isStaffMember(r) && !tests.has(r.id));
   const apple = await withAppleSource(db, bare.map((r) => r.id));
-  return bare.filter((r) => !apple.has(r.id)).map((r) => ({ ...r, youth: youth.ids.has(r.id) || r.role === 'u21' }));
+  const out = bare.filter((r) => !apple.has(r.id));
+  // A break with days ends by itself: whoever is back from one is expected to run again.
+  const back = await notPausedToday(db, out.filter((r) => r.availability === 'paused').map((r) => r.id), israelToday());
+  if (!back) throw new Error('breaks unreadable');
+  return out.map((r) => ({ ...r, ...(back.has(r.id) ? { availability: 'active' } : {}), youth: youth.ids.has(r.id) || r.role === 'u21' }));
 }
 
 export interface LastAttempt { provider: Provider; at: string; code: ConnectFailureCode; attempts: number }

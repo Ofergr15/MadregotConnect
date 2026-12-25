@@ -48,7 +48,7 @@ const get = async () => (await GET(new Request('http://x/api/academy/coach-today
 
 const SCHEMA: Record<string, string[]> = {
   workout_feedback: ['athlete_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
-  athletes: ['id', 'avatar_url', 'phone', 'is_academy', 'availability', 'availability_since'],
+  athletes: ['id', 'avatar_url', 'phone', 'is_academy', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level', 'read_at'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
 };
@@ -165,5 +165,21 @@ describe('missed in a row, and who came back from an injury', () => {
     Object.assign(db.tables.athletes[0], { availability: 'active', availability_since: at(-2) });
     failTable = 'athletes';
     expect(new Map(await streaks())).toEqual(before);
+  });
+});
+
+describe('a break with days', () => {
+  it('comes with its days and kind; read badly, it is said and nobody is called active', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const [from, until] = [israelDay(-1), israelDay(3)];
+    Object.assign(db.tables.athletes[0], { availability: 'paused', academy_pause_reason: JSON.stringify({ break: 'mild_illness', from, until }) });
+    const body = await get();
+    expect(body.trainees.find((t: { athleteId: string }) => t.athleteId === MINE)).toMatchObject({ availability: 'paused', availabilityFrom: from, availabilityUntil: until, breakType: 'mild_illness' });
+    expect(body.trainees.find((t: { athleteId: string }) => t.athleteId === OTHER)).not.toHaveProperty('availability');
+    expect(body).not.toHaveProperty('availabilityUnread');
+    failTable = 'athletes';
+    const failed = await get();
+    expect(failed.availabilityUnread).toBe(true);
+    expect(JSON.stringify(failed.trainees)).not.toContain('availability');
   });
 });

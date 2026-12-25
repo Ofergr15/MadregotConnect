@@ -14,6 +14,8 @@
  * GET /api/workout-feedback does that, and a dashboard must not clear a coach's
  * unread state just by being opened.
  */
+import { settled } from '@/lib/athletes/away';
+import { awayById, readAway } from '@/lib/athletes/away-server';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -64,7 +66,7 @@ export async function GET(request: Request) {
       return res.error ? [] : ((res.data ?? []) as T[]);
     };
 
-    const [current, previous, upcoming, feedback, people, monitoring, back] = await Promise.all([
+    const [current, previous, upcoming, feedback, people, monitoring, awayRows] = await Promise.all([
       // Execution only where the board prints a score: this week (today's ring).
       computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true }),
       beside('lastWeek', lastWeek),
@@ -83,8 +85,14 @@ export async function GET(request: Request) {
         .in('id', ids)
         .then((res) => listOf<{ id: string; avatar_url: string | null; phone: string | null }>('contact', res)),
       loadMonitoring(supabase, caller, ids, today, { listOf, lost }),
-      loadBack(supabase, ids),
+      readAway(supabase, ids),
     ]);
+    const back = new Map((awayRows ?? []).flatMap((a) => {
+      const day = backOn(settled(a, today));
+      return day ? [[a.id, day] as [string, string]] : [];
+    }));
+    // Who is out, or has a break ahead. The caller coaches each of these or runs the academy, so they may know what kind.
+    const away = await awayById(supabase, awayRows ?? [], today, caller.athleteId, () => true);
     const contact = new Map(people.map((p) => [p.id, p]));
 
     const board = buildCoachBoard({
@@ -99,25 +107,13 @@ export async function GET(request: Request) {
       ...t,
       avatarUrl: contact.get(t.athleteId)?.avatar_url ?? null,
       phone: contact.get(t.athleteId)?.phone ?? null,
+      ...away.get(t.athleteId),
     }));
-    return NextResponse.json({ today, trainees, events: board.events, ...(missing.length ? { missing } : {}) });
+    return NextResponse.json({ today, trainees, events: board.events, ...(awayRows ? {} : { availabilityUnread: true }), ...(missing.length ? { missing } : {}) });
   } catch (error) {
     console.error('coach-today error:', error);
     return NextResponse.json({ error: 'Failed to load the board' }, { status: 500 });
   }
-}
-
-/** Who came back from injured / paused, and when. Not read: nobody, and the streaks are what they were. */
-async function loadBack(supabase: ReturnType<typeof createServerClient>, ids: string[]): Promise<Map<string, string>> {
-  const { data, error } = await supabase.from('athletes').select('id, availability, availability_since').in('id', ids);
-  if (error) {
-    if (!isSchemaMissing(error)) console.error('coach-today: who came back was not read:', error);
-    return new Map();
-  }
-  return new Map((data as Array<{ id: string; availability: unknown; availability_since: string | null }>).flatMap((a) => {
-    const day = backOn(a);
-    return day ? [[a.id, day] as [string, string]] : [];
-  }));
 }
 
 /**

@@ -13,6 +13,7 @@
  * The roster's Monday `kmWeek` (fetchWeeklyVolume) is a different week and is not mixed in.
  */
 
+import { breakDays } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import type { ActualActivity, PlannedWorkout } from '@/lib/academy/adherence';
@@ -46,6 +47,8 @@ export interface WeekKmRunner {
   pack: string | null;
   groupId: string | null;
   availability: Availability;
+  availabilityFrom?: string;
+  availabilityUntil?: string | null;
   /** Oldest first, one per week in `meta.weeks`. */
   weeks: WeekKm[];
 }
@@ -97,6 +100,7 @@ export async function computeWeekKm(
     pack: r.pack,
     groupId: r.groupId,
     availability: r.availability,
+    ...breakDays(r.break),
     weeks: r.weeks.map((g) => ({ ...weekKm(g.week, today, g.planned, r.runs), ...(g.noKmShare ? { pct: null } : {}) })),
   }));
   runners.sort((a, b) => (a.squad ?? 99) - (b.squad ?? 99) || a.name.localeCompare(b.name, 'he'));

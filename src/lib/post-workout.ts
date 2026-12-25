@@ -13,8 +13,10 @@ import { clubWeekRuleOn, withoutClubWeeksNotTheirs } from '@/lib/plans/club-week
 import { plansForRunner } from '@/lib/plans/given-plan';
 import { publishedForRunner } from '@/lib/plans/published-week';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
-import { isFeatureEnabled } from '@/lib/features/server';
+import { featureKnown, isFeatureEnabled } from '@/lib/features/server';
 import { evaluateFeedbackPrompt } from '@/lib/feedback/prompts-server';
+import { qualityRunToAsk } from '@/lib/feedback/quality-hour';
+import { customQuestion } from '@/lib/feedback/question-store';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isRunType } from '@/lib/activities/sport';
 
@@ -178,7 +180,7 @@ async function gradeForPush(
  * check (start_time is already stored as the provider's own local wall-clock
  * — see CLAUDE.md — so no timezone conversion is needed here).
  */
-export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string }): Promise<void> {
+export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string; now?: Date }): Promise<void> {
   try {
     const supabase = createServerClient();
     // A caller may hand over a whole timestamp ("2026-07-12 06:01:40" or with a T);
@@ -201,8 +203,8 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       .lt('start_time', `${dateStr}T23:59:59.999`);
     if (!acts || acts.length === 0) return;
 
-    const main = await pickMainActivity(acts as Act[], dateStr, opts.athleteId);
-    const km = main.distance > 0 ? Math.round((main.distance / 1000) * 10) / 10 : null;
+    let main = await pickMainActivity(acts as Act[], dateStr, opts.athleteId);
+    let km = main.distance > 0 ? Math.round((main.distance / 1000) * 10) / 10 : null;
 
     // Gated rollout (feature_enablements, migration 191): for an athlete with
     // feedback_pain ON, the new rule set decides (lib/feedback/prompt-rules.ts) —
@@ -210,7 +212,17 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     // nothing while injured or paused. The card in פיד/השבוע reads the same row.
     // Everyone else keeps the existing one push per day, without the question: their app shows none.
     const asks = await isFeatureEnabled('feedback_pain', opts.athleteId, supabase);
-    if (asks) {
+    let question: string | null = null;
+    const byMark = asks ? await featureKnown('feedback_quality_hour', opts.athleteId, supabase) : false;
+    if (byMark === null) { noteSwallowed('post-workout.by-mark', new Error('feedback_quality_hour was not read')); return; } // the old rule would ask about any run
+    if (byMark) {
+      // Only a workout the coach marked, from 07:30. Whatever it answers is already written: the run is taken before the push.
+      const run = await qualityRunToAsk(supabase, { athleteId: opts.athleteId, dateStr, runs: [main, ...(acts as Act[]).filter((a) => a !== main)], now: opts.now });
+      if (!run) return;
+      main = run;
+      question = await customQuestion(supabase);
+      km = run.distance > 0 ? Math.round((run.distance / 1000) * 10) / 10 : null;
+    } else if (asks) {
       const decision = await evaluateFeedbackPrompt(supabase, {
         athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), dateStr: dateStr, distanceKm: km ?? 0,
       });
@@ -226,6 +238,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
         km,
         execution,
         asks,
+        question,
       }),
       // With the question: the feedback link. `activity` stays the Garmin id (the PWA form and workout_feedback
       // key on it); `run` is the athlete_activities uuid the app opens the run by (Q-108).

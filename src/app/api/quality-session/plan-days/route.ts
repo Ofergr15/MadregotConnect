@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { COACH_ID } from '@/lib/constants';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
+import { daysByMark } from '@/lib/quality-session/marked-days';
 import { PLAN_DAYS_KEY, weekQuality } from '@/lib/quality-session/plan-days';
 import { loadOwners, logWeek } from '@/lib/week-setup/server';
 import { canEdit } from '@/lib/week-setup/model';
@@ -92,5 +93,7 @@ async function load(supabase: ReturnType<typeof createServerClient>, week: strin
     loadPlanDays(supabase),
   ]);
   if (plan.error) throw plan.error;
-  return weekQuality(planWorkoutLists(plan.data?.parsed_workouts ?? null), picks[week]);
+  const lists = planWorkoutLists(plan.data?.parsed_workouts ?? null);
+  // With `important_workout_mark` on, a marked week is decided by its marks and a pick changes nothing.
+  return weekQuality(lists, (await daysByMark(supabase, lists)) ?? picks[week]);
 }

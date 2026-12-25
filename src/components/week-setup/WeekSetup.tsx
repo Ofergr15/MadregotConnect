@@ -171,7 +171,7 @@ export function WeekSetup() {
         onDone={coachOnly ? () => run(send('/api/week-setup/done', 'POST', { week, sections: mine })) : undefined} />}
       {may('nutrition') && <NutritionCard d={data} m={meta('nutrition')} t={t} lang={lang} owner={ownerChip('nutrition')} onUpload={(f) => run(uploadNutrition(data, f))}
         skip={!data.pdf.nutrition ? skipBtn('nutrition') : undefined} />}
-      {may('quality') && <QualityCard d={data} m={meta('quality')} t={t} lang={lang} owner={ownerChip('quality')} onOpenFolder={setFolderDate}
+      {may('quality') && <QualityCard d={data} m={meta('quality')} t={t} lang={lang} owner={ownerChip('quality')} onOpenFolder={setFolderDate} planner={data.qualityByMarks ? planner : undefined}
         onSave={(days) => run(send('/api/quality-session/plan-days', 'PUT', { week, days }))}
         onCreate={(date, name) => run(send('/api/social/folders', 'POST', { date, name }))} />}
       {may('notifications') && <NotificationsCard d={data} m={meta('notifications')} t={t} lang={lang} owner={ownerChip('notifications')} onOpen={setNotif}
@@ -378,9 +378,11 @@ function NutritionCard({ d, m, t, lang, owner, onUpload, skip }: { d: WeekSnapsh
 
 // ── quality days and folders ────────────────────────────────────────────────────────
 
-function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
+function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate, planner }: {
   d: WeekSnapshot; m: Meta; t: T; lang: Lang; owner: React.ReactNode;
   onSave: (days: number[]) => Promise<boolean>; onOpenFolder: (date: string) => void; onCreate: (date: string, name: string) => Promise<boolean>;
+  /** Set while the days follow the plan's "אימון חשוב" marks: they are changed there, not here. */
+  planner?: string;
 }) {
   const dayNames = useDayNames();
   const [days, setDays] = useState<number[]>(d.qualityDays);
@@ -391,11 +393,11 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
     : <Pill tone={d.qualityDays.length ? 'warn' : 'todo'}>{d.qualityDays.length ? t('qualityGuessed') : t('qualityNone')}</Pill>;
   return (
     <WeekCard icon={Star} color={COLORS.quality} title={t('sec_quality')} owner={owner} status={status} {...m}
-      actions={dirty ? <Btn icon={Check} onClick={() => onSave(days)}>{t('saveQuality')}</Btn> : undefined}>
-      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{t('qualityLead')}</p>
+      actions={planner ? <Btn kind="sec" href={planner}>{t('openPlanner')}</Btn> : dirty ? <Btn icon={Check} onClick={() => onSave(days)}>{t('saveQuality')}</Btn> : undefined}>
+      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{t('qualityLead')}{planner && <> {t('qualityByMarks')}</>}</p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {d.days.map((day) => (
-          <button key={day.date} type="button" onClick={() => toggle(day.dayOfWeek)} aria-pressed={days.includes(day.dayOfWeek)}
+          <button key={day.date} type="button" disabled={!!planner} onClick={() => toggle(day.dayOfWeek)} aria-pressed={days.includes(day.dayOfWeek)}
             className={cn('min-h-[36px] rounded-xl px-2.5 text-[13px] font-bold',
               days.includes(day.dayOfWeek) ? 'bg-[#FCE9F2] text-[#C2185B] shadow-[inset_0_0_0_1.5px_#C2185B55]' : 'bg-[#F2F3F6] text-ink-500')}>
             {dayNames.short[day.dayOfWeek]} · <bdi dir="ltr">{dm(day.date)}</bdi>

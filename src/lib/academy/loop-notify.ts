@@ -21,6 +21,9 @@ import type { PushCopy } from '@/lib/notifications/copy';
 import { academyBoardUrl, academyTestUrl, academyThreadUrl, academySetupUrl } from './deep-links';
 import { PRICING_PROTOCOLS } from './coach-baseline';
 import { swallow } from '@/lib/errors/swallowed';
+import { mayTellOf } from '@/lib/plan-builder/week-told';
+import { createServerClient } from '@/lib/supabase/server';
+import { israelToday, planWeekStartOf } from '@/lib/utils';
 
 type Db = { from: (table: string) => any };
 
@@ -277,12 +280,17 @@ export function notifyBandSet(p: { athleteId: string; actorId: string | null; ba
  * push that failed (a successful one sends `plan_pushed` from push-week). `date` = the
  * first day sent, which the board opens on.
  */
-export function notifyPlanSaved(p: { athleteId: string; actorId: string | null; date: string | null; days: number; failedWatch: boolean }): Promise<void> {
-  return quiet(notifyAthlete({
-    athleteId: p.athleteId, kind: LOOP_KINDS.planSaved, actorAthleteId: p.actorId,
-    url: academyBoardUrl({ open: p.date }), tag: `academy-plan-${p.athleteId}`, category: 'program',
-    copy: (l) => planSavedCopy(l, { days: Math.max(1, p.days), failedWatch: p.failedWatch }),
-  }), 'plan saved');
+export function notifyPlanSaved(p: { athleteId: string; actorId: string | null; date: string | null; days: number; failedWatch: boolean;
+  /** The plan weeks saved, for a save that names no day. */ weeks?: string[] }): Promise<void> {
+  return quiet((async () => {
+    const weeks = p.weeks ?? (p.date ? [planWeekStartOf(p.date)] : []);
+    const may = await Promise.all(weeks.map((w) => mayTellOf(createServerClient(), w, p.athleteId, 'day-plan', { today: israelToday(), news: p.failedWatch, plan: 'own' })));
+    if (!may.length || may.some(Boolean)) await notifyAthlete({
+      athleteId: p.athleteId, kind: LOOP_KINDS.planSaved, actorAthleteId: p.actorId,
+      url: academyBoardUrl({ open: p.date }), tag: `academy-plan-${p.athleteId}`, category: 'program',
+      copy: (l) => planSavedCopy(l, { days: Math.max(1, p.days), failedWatch: p.failedWatch }),
+    });
+  })(), 'plan saved');
 }
 
 export function notifyPaceUpdate(p: { athleteId: string; actorId: string | null; faster: boolean | null }): Promise<void> {

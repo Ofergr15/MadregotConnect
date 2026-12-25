@@ -86,6 +86,9 @@ const STOP_AFTER_MS = 80_000;
  * trainee gets no notice of it and no new line in the thread; a line this day already has is brought up to date.
  * True, or no field: they are told, as before. GET says `takesQuiet: true` where this is read.
  *
+ * `workout.important` (true/false): the coach's mark, whoever ran it is asked how it was (lib/plans/marked-workout.ts). Without it
+ * the same workout keeps the mark it has. GET says `takesImportant: true` where this is read.
+ *
  * `dryRun: true` stops before the first write: `{ dryRun, workout: { name, notes, steps, review } }`, the workout as
  * it would go. Packs that are not clear, or a week that can't be read, refuse it as they refuse the send. `expected`
  * is the send's own check. `tooMany: [{ athleteId, name }]` is there when the send would leave people out. The send's own answer repeats the name and the note in `workout`.
@@ -188,6 +191,7 @@ export async function GET(request: Request) {
       hasClubWeek: !!club,
       takesClubPaces: true,
       takesQuiet: true,
+      takesImportant: true,
       // The packs' goals don't say who is pack 1, 2 or 3 (or were not read): `senior` has no paces, and a paceLane is refused.
       ...(refs ? {} : { packsUnclear: true }),
       // Every `paceAdjust` here is {} because it was not read, not because there is none. A send reads it again, or stops.
@@ -259,6 +263,10 @@ export async function POST(request: Request) {
     // The same: a "false" that is only text would really tell them.
     if (body?.notifyAthletes != null && typeof body.notifyAthletes !== 'boolean') {
       return NextResponse.json({ error: 'notifyAthletes must be true or false', reason: 'bad-notify' }, { status: 400 });
+    }
+    const important: unknown = body?.workout?.important ?? undefined;
+    if (important !== undefined && typeof important !== 'boolean') {
+      return NextResponse.json({ error: 'workout.important must be true or false', reason: 'bad-important' }, { status: 400 });
     }
     if (!Array.isArray(steps) || steps.length === 0) {
       return NextResponse.json({ error: 'A workout needs at least one step' }, { status: 400 });
@@ -402,7 +410,7 @@ export async function POST(request: Request) {
 
       const week = weeks[decision.id] ?? { planId: null, workouts: [] };
       const base = week.planId ? week.workouts : seeds.get(decision.id) ?? [];
-      const parsed = normalizeParsedWorkouts({ workouts: mergeDay(base, resolved) });
+      const parsed = normalizeParsedWorkouts({ workouts: mergeDay(base, typeof important === 'boolean' ? { ...resolved, important } : resolved) });
       let planId = week.planId;
       // Published by the send itself, watch or not (plan-status.ts sentPlanStatus): a
       // draft is invisible to run detail, the feed badge and the matcher.

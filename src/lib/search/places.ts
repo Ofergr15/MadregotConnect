@@ -1,4 +1,5 @@
 import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
+import type { FeatureKey } from '@/lib/features/flags';
 
 /**
  * EVERY SCREEN AND SETTING SEARCH CAN OPEN (mockup ~/.cache/madregot/search-proposal.html,
@@ -21,6 +22,8 @@ export interface Place {
   icon: string;
   /** A setting inside a screen (shown under "הגדרות"), not a screen. */
   setting?: boolean;
+  /** Found only while this switch is on for the reader. */
+  feature?: FeatureKey;
 }
 
 export const PLACES: Place[] = [
@@ -61,11 +64,11 @@ export const PLACES: Place[] = [
   { label: 'אימון מחר', sub: 'הטקסט של מחר · וואטסאפ', href: '/dashboard/day-session', also: 'מחר וואטסאפ day session', who: 'staff', icon: '📆' },
   { label: 'דבוקות', sub: 'הקבוצות והקצבים', href: '/dashboard/groups', also: 'קבוצה דבוקה pace groups', who: 'staff', icon: '🧩' },
   ...MANAGE_GROUPS.flatMap((g) => g.items.map((i): Place => ({
-    label: i.label, sub: `${g.title}${i.sub ? ` · ${i.sub}` : ''}`, href: i.href, also: i.also, who: 'admin', icon: '⚙️', setting: true,
+    label: i.label, sub: `${g.title}${i.sub ? ` · ${i.sub}` : ''}`, href: i.href, also: i.also, who: 'admin', icon: '⚙️', setting: true, feature: i.feature,
   }))),
 ];
 
-export interface PlaceViewer { role?: string; roles?: string[]; isSuper?: boolean; canApprove?: boolean; isClubManager?: boolean }
+export interface PlaceViewer { role?: string; roles?: string[]; isSuper?: boolean; canApprove?: boolean; isClubManager?: boolean; features?: Record<string, boolean> }
 
 const STAFF = new Set(['admin', 'coach', 'academy_coach', 'academy_manager']);
 
@@ -85,7 +88,7 @@ export function mayOpenPlace(me: PlaceViewer | null | undefined, p: Pick<Place, 
 export function findPlaces(me: PlaceViewer | null | undefined, query: string, limit = 8): Place[] {
   const q = query.trim().toLowerCase();
   if (q.length < 2) return [];
-  return PLACES.filter((p) => mayOpenPlace(me, p))
+  return PLACES.filter((p) => mayOpenPlace(me, p) && (!p.feature || me?.features?.[p.feature] === true))
     .filter((p) => `${p.label} ${p.sub} ${p.also ?? ''}`.toLowerCase().includes(q) || q.split(/\s+/).every((w) => w.length >= 2 && `${p.label} ${p.also ?? ''}`.toLowerCase().includes(w)))
     .slice(0, limit);
 }

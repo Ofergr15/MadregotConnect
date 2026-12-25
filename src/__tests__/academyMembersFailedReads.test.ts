@@ -42,7 +42,8 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'name', 'email', 'avatar_url', 'status', 'role', 'approved', 'group_id', 'garmin_auth', 'has_garmin', 'strava_auth', 'has_strava',
-        'is_academy', 'created_at', 'academy_coach_id', 'academy_joined_on', 'academy_band_id', 'academy_pace_offset_sec', 'last_seen_at', 'extra_roles', 'coach_id', 'groups', 'academy_track'],
+        'is_academy', 'created_at', 'academy_coach_id', 'academy_joined_on', 'academy_band_id', 'academy_pace_offset_sec', 'last_seen_at', 'extra_roles', 'coach_id', 'groups', 'academy_track',
+        'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile', 'active'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       athlete_activities: ['id', 'athlete_id', 'distance', 'duration', 'start_time', 'activity_type'],
@@ -164,5 +165,18 @@ describe('whether a trainee can have several coaches', () => {
     const res = await get();
     expect(res.status).toBe(200);
     expect(await res.json()).not.toHaveProperty('multiCoach');
+  });
+});
+
+describe('a break with days', () => {
+  it('is on the member, until it is over; not read is said', async () => {
+    Object.assign(db.tables.athletes[0], { availability: 'paused', academy_pause_reason: JSON.stringify({ break: 'trip', from: '2026-12-14', until: '2026-12-16' }) });
+    const b = await body();
+    expect(one(b, 'runs')).toMatchObject({ availability: 'paused', availabilityFrom: '2026-12-14', availabilityUntil: '2026-12-16', breakType: 'trip' });
+    expect(one(b, 'old')).not.toHaveProperty('availability');
+    vi.setSystemTime(new Date('2026-12-17T08:00:00Z'));
+    expect(one(await body(), 'runs')).not.toHaveProperty('availability');
+    fails = (t, calls) => t === 'athletes' && JSON.stringify(calls).includes('academy_pause_reason');
+    expect(await body()).toMatchObject({ availabilityUnread: true });
   });
 });

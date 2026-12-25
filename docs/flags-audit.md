@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**437 enablement keys**: 77 server-gated, 9 read only by web UI, 0 read only on the native branch, **351 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**445 enablement keys**: 84 server-gated, 10 read only by web UI, 0 read only on the native branch, **351 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -107,8 +107,14 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `history` | היסטוריית אימונים | off |  | — | — | `app/(app)/dashboard/academy/progress/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +14 | — | catalog-only |
 | `coach_workouts_table` | צוות: טבלת כל האימונים בטווח תאריכים | on |  | `app/api/coach/workouts/route.ts` | — | — | — | server-gated |
 | `garmin_reauth_banner` | באנר: לחבר מחדש את גרמין | on |  | — | `components/GarminReauthBanner.tsx` | — | — | web-read |
+| `garmin_account_change` | חיבור חשבון גרמין אחר: לשלוח שוב את הימים הקרובים | off |  | `lib/garmin/account-change.ts` | — | — | — | server-gated |
+| `feedback_quality_hour` | משוב: השאלה רק אחרי אימון שסומן בתוכנית, מ-7:30 | off |  | `lib/feedback/quality-hour-tick.ts`, `lib/post-workout.ts` | — | `app/api/cron/tick/route.ts`, `lib/feedback/quality-hour.ts` | — | server-gated |
+| `important_workout_mark` | תכנון: מתג "אימון חשוב" לכל אימון, במקום ימי האיכות | off |  | — | `app/(app)/dashboard/plan/new/page.tsx` | `app/(app)/dashboard/plan/new/ImportantWorkouts.tsx`, `app/api/quality-session/plan-days/route.ts` +2 | — | web-read |
+| `quality_summary_page` | אתר: סיכום אימונים חשובים לצוות | off |  | `app/api/quality-summary/route.ts`, `lib/admin/manage-groups.ts` | `app/(app)/dashboard/staff/daily-summary/page.tsx` | `lib/quality-session/morning-summary.ts` | — | server-gated |
+| `quality_morning_summary` | סיכום אימון חשוב לצוות, בבוקר שאחרי ב-8:00 | off |  | `lib/quality-session/morning-summary.ts` | `components/quality-summary/DailySummary.tsx` | `app/api/cron/tick/route.ts` | — | server-gated |
 | `native_coach` | מסכי מאמן באפליקציה | off |  | — | — | — | — | catalog-only |
 | `coach_compliance_grid` | צוות: טבלת עמידה בתוכנית לכל הקבוצות | on |  | `app/api/coach/compliance-grid/route.ts` | — | — | — | server-gated |
+| `injury_staff_only` | פציעה: רק הצוות מסמן ומסיר, והרץ מסמן הפסקה עם תאריכים | off |  | `lib/athletes/away-server.ts` | — | `app/api/athletes/[id]/availability/route.ts`, `app/api/pain-reports/route.ts` +1 | — | server-gated |
 | `coach_runner_month` | צוות: לוח חודשי של רץ — תוכנית מול ביצוע | off |  | `app/api/coach/athlete/[id]/month/route.ts` | — | — | — | server-gated |
 | `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +46 | — | catalog-only |
 | `coach_alerts` | צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה | on |  | `app/api/coach/alerts/route.ts` | — | — | — | server-gated |
@@ -465,7 +471,9 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `academy_monitoring_v1` | אקדמיה: מעקב RPE וכאב בלוח השבוע ובהיום של המאמן | on |  | `app/api/academy/coach-today/route.ts`, `app/api/academy/week-board/route.ts`, `lib/academy/monitoring-server.ts` +2 | — | — | — | server-gated |
 | `web_admin` | מדרגות web: פאנל ניהול למחשב (צוות בלבד) | off |  | `app/api/admin/web-admin/access/route.ts`, `lib/web-admin/gate.ts` | — | — | — | server-gated |
 | `plan_push_down_retry` | תוכנית שבועית: שליחה חוזרת אוטומטית לשעון אחרי תקלה ב-Garmin | off |  | `lib/plan-builder/server.ts` | — | — | — | server-gated |
+| `saturday_plan_push` | הודעה על התוכנית לשבוע: פעם אחת לכל אחד, בשעה העגולה או בשבת ב-18:00 | off |  | `lib/plan-builder/week-told.ts` | — | `app/api/plan-builder/weeks/[week]/publish/route.ts` | — | server-gated |
 | `no_source_nudge` | תזכורת אחת למי שעוד לא חיבר מקור נתונים (24 שעות אחרי האישור) | off |  | `lib/data-sources/no-source-nudge.ts` | — | — | — | server-gated |
+| `pack_leader_welcome` | מוביל דבוקה: חדשים בדבוקה וברכה בלחיצה | off |  | `app/api/packs/[id]/newcomers/route.ts`, `lib/packs/welcome.ts` | — | `lib/packs/welcome-server.ts` | — | server-gated |
 | `native_mgmt_trends` | ניהול: מגמות (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_money_v5` | ניהול: כסף וניהול, כלים בקבוצות (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
 | `native_weather_next` | מזג האוויר על האימון הבא (אפליקציה) | on |  | — | — | — | — | catalog-only |

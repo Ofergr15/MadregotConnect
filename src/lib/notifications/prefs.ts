@@ -278,6 +278,9 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   academy_feedback: 'coach',
   // Joining the core team (app/api/admin/core-runners).
   core_welcome: 'achievements',
+  // The pack leader's welcome to a new runner (lib/packs/welcome-server.ts). `pack_join`, to the leader, has its own switch
+  // (notification_prefs.packJoins, off until asked for) and is sent to nobody without it: no row here.
+  pack_welcome: 'teammates',
   // The one-day session's watch sync result, to the runner (lib/day-session/watch.ts).
   watch_sync: 'workouts',
   // Staff-only: champions waiting for approval (cron/tick), the plan builder's lock request and
@@ -287,6 +290,7 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   plan_parse_done: 'management',
   plan_parse_failed: 'management',
   week_setup_done: 'management',
+  quality_summary: 'management',
   // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
   // staff also get under `management`, so that one stays unmapped).
   plan_published: 'program',

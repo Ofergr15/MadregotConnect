@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-24 (638 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-24 (641 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -310,7 +310,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/ai-coach` | DELETE,GET,POST | aiCoachGate | verified |
 | `/api/athletes` | DELETE,GET,POST,PUT | afterPackMove, notifyPackScheduled, requireSession, requireStaff | verified |
 | `/api/athletes/[id]/attendance-weeks` | GET | requireCallerForAthlete, staff | verified |
-| `/api/athletes/[id]/availability` | PUT | notifyStaff, resolveVerifiedCaller, staff | verified |
+| `/api/athletes/[id]/availability` | GET,PUT | notifyStaff, resolveVerifiedCaller, staff | verified |
 | `/api/athletes/[id]/connections` | GET | resolveVerifiedCaller | verified |
 | `/api/athletes/[id]/near-prs` | GET | requireCallerForAthlete, staff | verified |
 | `/api/athletes/[id]/pace-at-hr` | GET | requireCallerForAthlete, staff | verified |
@@ -468,6 +468,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feedback` | DELETE,GET,PATCH,POST,PUT | notifyReportResolved, notifyStaff, requireStaff, resolveVerifiedCaller | verified |
 | `/api/feedback-prompts/[activityId]/dismiss` | POST | resolveVerifiedCaller | verified |
 | `/api/feedback-prompts` | GET | resolveVerifiedCaller | verified |
+| `/api/feedback-question` | GET,PUT | resolveVerifiedCaller (PUT: + mayWriteClubPlan) | verified |
 | `/api/feedback` | DELETE,GET,PATCH,POST,PUT | notifyReportResolved, notifyStaff, requireStaff, resolveVerifiedCaller | verified |
 | `/api/garmin/activity-details` | GET | resolveVerifiedCaller | verified |
 | `/api/garmin/authenticate` | POST | resolveGarminTarget, storeGarminAuth | verified |
@@ -543,6 +544,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/packs/[id]/attendance` | GET,POST | requirePackLeader | verified |
 | `/api/packs/[id]/home` | GET | requirePackLeader | verified |
 | `/api/packs/[id]/leader-status` | GET | requirePackLeader | verified |
+| `/api/packs/[id]/newcomers` | GET,PATCH,POST | resolveVerifiedCaller + the current leader of this pack | verified |
 | `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | verified |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | verified |
 | `/api/packs/[id]/week-aggregate` | GET | resolveVerifiedCaller | verified |
@@ -644,6 +646,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/quality-session/photos` | DELETE,GET,POST | gate, publishSessionPhotos, requireSession | verified |
 | `/api/quality-session/plan-days` | GET,PUT | requireSession | verified |
 | `/api/quality-session` | GET,POST,PUT | notifyAthlete, requireSession | verified |
+| `/api/quality-summary` | GET | resolveVerifiedCaller, mayWriteClubPlan | verified |
 | `/api/race-live/[eventId]/config` | GET,PUT | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/entries` | PUT | resolveVerifiedCaller | verified |
 | `/api/race-live/[eventId]/link` | GET | resolveVerifiedCaller | verified |

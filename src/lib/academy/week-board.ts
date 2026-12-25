@@ -1,5 +1,6 @@
 /** The payload of GET /api/academy/week-board — screen 4 and 5 of the workout book v3. */
 
+import type { AwayFields } from '@/lib/athletes/away';
 import type { WorkoutStep } from '@/lib/ai/types';
 import type { Compliance, WeekTotals } from './compliance';
 import type { OffLine, PlannedRangeFields, RowExcuse } from './board';
@@ -107,7 +108,8 @@ export interface WeekBoardRestDay {
   pain?: DayPain | null;
 }
 
-export interface WeekBoard {
+/** With the trainee being out, or a break ahead (lib/athletes/away). */
+export interface WeekBoard extends AwayFields {
   /**
    * The coach's view only: the GROUP's session of each day of this week (the club week in the
    * trainee's lane), one quiet line under the day — "לקחת את של הקבוצה ולהתאים".
@@ -117,6 +119,8 @@ export interface WeekBoard {
   weekEnd: string;
   today: string;
   athlete: { id: string; name: string };
+  /** The trainee's own availability could not be read: not "active". */
+  availabilityUnread?: true;
   coachName: string | null;
   /** The coach's gender, for the verbs that name them ("Rina מקבלת התראה"). Optional: older payloads. */
   coachGender?: string | null;

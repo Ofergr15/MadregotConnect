@@ -4,7 +4,8 @@ import { json, readJson } from '@/lib/watch/http';
 import { notifyAthlete } from '@/lib/push';
 import { watchOnWatchCopy } from '@/lib/notifications/watch-push-copy';
 import { programWeekUrl } from '@/lib/academy/member-links';
-import { getPlanWeekStart } from '@/lib/utils';
+import { mayTellOf } from '@/lib/plan-builder/week-told';
+import { getPlanWeekStart, israelToday } from '@/lib/utils';
 
 /**
  * POST /api/device/deliveries/ack — `{ scheduled?: id[], removed?: id[],
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
       try {
         const { data } = await auth.supabase
           .from('workout_deliveries')
-          .select('workout_date')
+          .select('workout_date, plan_id')
           .in('id', (body.scheduled as unknown[]).filter((x): x is string => typeof x === 'string').slice(0, 50))
           .eq('athlete_id', auth.device.athleteId)
           .eq('status', 'success');
@@ -34,11 +35,14 @@ export async function POST(request: Request) {
         if (dows.length) {
           // The phone may confirm days of two weeks at once: the week of the first.
           const first = (data || []).map((r: { workout_date: string }) => r.workout_date).sort()[0];
+          const week = getPlanWeekStart(new Date(`${first}T12:00:00`));
+          // Always sent: it is the second step of a send the runner was told of. Recorded, so no other door says it after it.
+          await mayTellOf(auth.supabase, week, auth.device.athleteId, 'watch', { today: israelToday(), news: true, plan: { planId: (data || []).find((r: { workout_date: string }) => r.workout_date === first)?.plan_id } });
           await notifyAthlete({
             athleteId: auth.device.athleteId,
             kind: 'plan_pushed',
             copy: (locale) => watchOnWatchCopy(locale, dows),
-            url: programWeekUrl(getPlanWeekStart(new Date(`${first}T12:00:00`))),
+            url: programWeekUrl(week),
             tag: `on-watch-${(data || []).map((r: { workout_date: string }) => r.workout_date).sort().join(',')}`,
             category: 'program',
           });

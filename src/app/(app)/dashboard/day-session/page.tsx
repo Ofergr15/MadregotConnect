@@ -266,6 +266,7 @@ export default function DaySessionPage() {
   const sendToWatches = async (ids: string[]) => {
     if (!ids.length || sending) return;
     setSending(true);
+    setMessage(null);
     try {
       const res = await fetch('/api/day-session/watch', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ date, athleteIds: ids }) }).catch(() => null);
       const why = (await res?.json().catch(() => null)) as { reason?: string; most?: number } | null;
@@ -309,9 +310,10 @@ export default function DaySessionPage() {
   );
   const packPaces = [0, 1, 2].map((i) => { const p = packPace(steps, i); return p ? paceRangeText(p) : null; });
 
-  // "נשלח לשעונים ✓ 10/12 ‹" — or "לשלוח לשעונים ‹" for a published session never sent.
-  const watchRow = existing?.publishedAt ? (
-    <button type="button" onClick={() => setStep(trackCounts?.total ? 'track' : 'watch')} className={cn(CARD, 'flex min-h-[64px] w-full items-center gap-3 px-4 text-start')}>
+  // "נשלח לשעונים ✓ 10/12 ‹" — or "לשלוח לשעונים ‹" for a session never sent. One saved without
+  // publishing has it too: it can go to a watch while nobody sees it in the feed.
+  const watchRow = existing ? (
+    <button type="button" onClick={() => { setMessage(null); setStep(trackCounts?.total ? 'track' : 'watch'); }} className={cn(CARD, 'flex min-h-[64px] w-full items-center gap-3 px-4 text-start')}>
       <span aria-hidden className="text-[22px]">⌚</span>
       <span className="min-w-0 flex-1">
         <b className="block text-[15px] text-ink-900">{trackCounts?.total ? t('watchSentRow') : t('watchSendRow')}</b>
@@ -330,6 +332,7 @@ export default function DaySessionPage() {
     return (
       <FlowOverlay label={t('toWatches')}>
         <FlowScreen title={t('toWatches')} leading={<BarButton onClick={() => setStep(existing ? 2 : 1)}>‹ {t('back')}</BarButton>} trailing={exitButton} className="gap-0 p-0 pt-3">
+          {message?.tone === 'bad' && <p role="alert" className="mx-4 mb-3 rounded-[14px] bg-accent-red/10 px-3 py-2.5 text-sm font-bold text-accent-red">{message.text}</p>}
           {roster ? (
             <WatchChoose roster={roster} paces={packPaces} session={sessionLine} busy={sending} onSend={sendToWatches} />
           ) : <p className="p-6 text-center text-sm text-ink-400">…</p>}

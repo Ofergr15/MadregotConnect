@@ -14,6 +14,7 @@ import { firstDayToSend, hasSteps, planDayKey } from '@/lib/plans/workout-parsin
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { SEND_RUNNING_ERROR, withSendLock } from '../send-lock';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '../approved';
+import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { clearedBy, overAtHome } from '../session-day';
 
 /**
@@ -204,7 +205,7 @@ export const appleProvider: WatchProviderAdapter = {
       // the watch. Step 2 ("on your watch") goes out from the device ack
       // (api/device/deliveries/ack), once the phone confirms it scheduled them.
       const running = queued.filter(hasSteps);
-      if (input.notify !== false && running.length) {
+      if (input.notify !== false && running.length && await mayTellOf(input.supabase, input.weekStartDate, input.athlete.id, 'watch', { today: israelToday(), news: false, plan: { planId: input.planId } })) {
         try {
           await notifyAthlete({
             athleteId: input.athlete.id,

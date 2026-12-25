@@ -14,6 +14,7 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { deliveryFailedCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
+import { planTellOn } from '@/lib/plan-builder/week-told';
 import { authError, requireSession } from '@/lib/auth-session';
 import { recordLegacyPlanWrite, stableJson } from '@/lib/plan-builder/server';
 import { logWeek, readSetting, writeSetting } from '@/lib/week-setup/server';
@@ -273,7 +274,7 @@ export async function POST(req: NextRequest) {
     const empty: PushResult[] = planned.filter((t) => !tasks.includes(t))
       .map((t) => ({ athleteId: t.athlete.id, athleteName: t.athlete.name, status: 'failed', error: dayStays.has(t.athlete.id) ? DAY_STAYS : NOTHING_TO_SEND.error }));
 
-    // Academy pace-zone alerts are on by default but coach-toggleable in settings.
+    // Academy pace-zone alerts: off unless they were turned on in the academy's settings.
     const { paceAlerts } = await loadAcademySettings();
 
     // Which watch each athlete's week goes to (lib/watch). An athlete with a Garmin
@@ -492,7 +493,7 @@ export async function POST(req: NextRequest) {
         // A later edit takes the row back to 'draft'; the version is what still says it was sent (lib/plans/given-plan.ts).
         // Only the week that was sent: changed or published again while the send ran, the row is no longer that week.
         if (now && stableJson(now.parsed_workouts) !== stableJson(storedPlan)) console.warn('[push-workouts] no version kept: the week changed while it was being sent', planId);
-        else if (now && planWeek) await recordLegacyPlanWrite(supabase, { weekStart: planWeek, athleteId: personalFor, parsed: storedPlan, status, planId, by: auth.user.athleteId ?? null, kind: 'watch-send', keepSchedule: true, startedAt: new Date(began).toISOString() });
+        else if (now && planWeek) await recordLegacyPlanWrite(supabase, { weekStart: planWeek, athleteId: personalFor, parsed: storedPlan, status, planId, by: auth.user.athleteId ?? null, kind: 'watch-send', keepSchedule: true, startedAt: new Date(began).toISOString(), quiet: !notify && await planTellOn(supabase) });
         // For some days: how many got them, of those they were sent to.
         const got = [...results, ...hasIt, ...notSent];
         const sum = someDays ? { ok: got.filter((x) => x.status === 'success').length, total: got.length } : summarize(record);

@@ -325,6 +325,7 @@ export async function POST(request: Request) {
     }
     await Promise.all([...unannounced].map(([athleteId, days]) => notifyPlanSaved({
       athleteId, actorId: caller.athleteId, date: null, days,
+      weeks: [...new Set(results.filter((r) => r.athleteId === athleteId && !asBefore.has(`${r.athleteId}|${r.weekStart}`)).map((r) => r.weekStart))],
       failedWatch: results.some(r => r.athleteId === athleteId && r.status === 'failed' && r.stage === 'push'),
     })));
     await recordDecision(supabase, {

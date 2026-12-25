@@ -1,3 +1,4 @@
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -43,7 +44,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const db = createServerClient();
     const scope = await staffAthleteScope(db, caller, { orThrow: true });
     if (scope && !scope.has(id)) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-    const body = await computeRunnerMonth(db, { athleteId: id, month: month || null, scope });
+    const kind = !!(await callerMaySeePain(db, caller, id).catch(() => null));
+    const body = await computeRunnerMonth(db, { athleteId: id, month: month || null, scope, ...(kind ? { kind } : {}) });
     if (!body) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {

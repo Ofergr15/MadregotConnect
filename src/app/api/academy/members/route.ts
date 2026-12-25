@@ -1,3 +1,4 @@
+import { awayById, readAway } from '@/lib/athletes/away-server';
 import { NextResponse } from 'next/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
@@ -226,6 +227,7 @@ export async function GET(request: Request) {
     const academyHasBands = hasPairing && allBands.length > 0;
 
     // Only of the members already in this answer, and only where the online academy is on for the caller.
+    const awayRead = readAway(supabase, memberIds);
     const tracksRead = tracksFor(supabase, caller.athleteId, memberIds);
     // Activity aggregation. Paged because PostgREST caps a response at 1000
     // rows and all-time totals would silently undercount past that — the same
@@ -313,6 +315,9 @@ export async function GET(request: Request) {
     }
 
     const tracks = await tracksRead;
+    const awayRows = await awayRead;
+    // Every row here is of the caller's own trainee, or the caller runs the academy: they may know what kind of break it is.
+    const away = await awayById(supabase, awayRows ?? [], israelToday(), caller.athleteId, () => true);
     const nowMs = israelDateAnchor().getTime();
 
     const result: AcademyMember[] = members.map((a) => {
@@ -375,6 +380,7 @@ export async function GET(request: Request) {
         hasTest: testsKnown ? tested.has(a.id) : undefined,
         ...(track ? { academyTrack: track } : {}),
         lastSeenAt: a.last_seen_at || null,
+        ...away.get(a.id),
         completedCount: completed,
         completionRate,
         attention: deriveAttention({
@@ -406,6 +412,7 @@ export async function GET(request: Request) {
       },
       scope,
       ...(missing.length ? { missing } : {}),
+      ...(awayRows ? {} : { availabilityUnread: true }),
       multiCoach,
       // F-03 "בלי מאמן": the manager's read only, from the members already in this payload.
       ...(isManager ? { noCoachCount: noCoachCountOf(result, academyHasCoaches) } : {}),

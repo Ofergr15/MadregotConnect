@@ -13,6 +13,7 @@ import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
+import { carryMark } from '@/lib/plans/carry-mark';
 import { PLAN_STATUSES, normalizePlanStatus } from '@/lib/plans/plan-status';
 
 export const dynamic = 'force-dynamic';
@@ -368,7 +369,7 @@ export async function PUT(req: NextRequest) {
     // A trainee's personal row is their coaches' and the manager's, exactly as POST gates
     // it (QA 23.11 #2): load the row's owner before any write.
     const { data: target, error: targetErr } = await supabase
-      .from('weekly_plans').select('athlete_id, week_start_date').eq('id', plan_id).maybeSingle();
+      .from('weekly_plans').select('athlete_id, week_start_date, parsed_workouts').eq('id', plan_id).maybeSingle();
     if (targetErr) {
       return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
     }
@@ -386,7 +387,8 @@ export async function PUT(req: NextRequest) {
       if (!still?.length) return NextResponse.json({ error: 'The week was taken back meanwhile', code: 'week_taken_back' }, { status: 409 });
     }
     // Same normalization as POST — an edit must not strip the matcher hints.
-    if (parsed_workouts) updates.parsed_workouts = normalizeParsedWorkouts(parsed_workouts);
+    // Nor the mark of a page that doesn't know it (lib/plans/marked-workout.ts).
+    if (parsed_workouts) updates.parsed_workouts = carryMark((target as { parsed_workouts?: unknown }).parsed_workouts, normalizeParsedWorkouts(parsed_workouts));
 
     // onlyWhileSent is written above; what is left is to read the row. onlyWhileDraft is part of the write itself, so it comes after the version's check.
     const write = async () => onlyWhileSent ? supabase.from('weekly_plans').select().eq('id', plan_id).single()
@@ -404,6 +406,7 @@ export async function PUT(req: NextRequest) {
         const { data: now, error: nowError } = await supabase.from('weekly_plans').select('parsed_workouts').eq('id', plan_id).maybeSingle();
         if (nowError) throw nowError;
         const stored = (now as { parsed_workouts?: unknown } | null)?.parsed_workouts;
+        updates.parsed_workouts = carryMark(stored, updates.parsed_workouts);
         if (!owner) {
           const days = clubDaysChanged(weekVersion, stored, updates.parsed_workouts);
           return days.length ? { stop: clubChangedBody(days, stored) } : { done: await write() };

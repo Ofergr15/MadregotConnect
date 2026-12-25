@@ -40,6 +40,9 @@ import {
 } from 'lucide-react';
 import { WeekView } from '@/components/WeekView';
 import { QualityDayChip, QualityDaysCard, useQualityDays } from './QualityDays';
+import { ImportantWorkouts, keepMark } from './ImportantWorkouts';
+import { withPresetMarks } from '@/lib/plans/preset-marks';
+import { loadFeatures, useFeatureState } from '@/lib/features/use-feature';
 import { PlanVerifyCard } from './PlanVerifyCard';
 import { PlanNamesCard } from './PlanNamesCard';
 import { useApi } from '@/lib/api';
@@ -204,6 +207,15 @@ export default function WeeklyPlannerPage() {
   const t = useTranslations('planner');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const superUser = useIsSuperUser();
+  // "אימון חשוב" per workout. While it is on, the quality days card and chips are not shown: the days follow the marks.
+  const markOn = useFeatureState('important_workout_mark');
+  const oldDays = superUser && markOn === false;
+  const { data: reminders } = useApi<{ config?: { teamDays?: number[] } }>(markOn ? '/api/reminder-config' : null);
+  const teamDays = reminders?.config?.teamDays ?? [];
+  // For a file read that took minutes: the group days as they are known by then.
+  const teamDaysNow = useRef<number[]>([]);
+  useEffect(() => { teamDaysNow.current = reminders?.config?.teamDays ?? []; }, [reminders]);
+  const tUnits = useTranslations('common');
   const tDays = useTranslations('activities');
   const locale = useLocale();
   const DAY_LABELS = [
@@ -289,9 +301,11 @@ export default function WeeklyPlannerPage() {
   const leaving = useLeaveWarning(!!textOnly, (href) => router.push(href));
   const [savedPlanId, setSavedPlanId] = useState<string | null>(null);
   // What the page shows NOW, for a file read that took minutes: meanwhile the coach may have moved to another week, or published this one.
+  // The week's workouts as they are now: a file read takes minutes, and the coach may mark some meanwhile.
+  const shownWeek = useRef<{ week: string; workouts: ParsedWorkout[] | null }>({ week: weekStartDate, workouts: null });
   const onScreen = useRef<{ week: string; plan: SavedPlanSummary | null; sending: boolean }>({ week: weekStartDate, plan: currentPlan, sending: false });
   // The week's quality days (super user): reloaded when the plan is replaced or re-saved.
-  const qualityDays = useQualityDays(weekStartDate, superUser && !!currentPlan, `${currentPlan?.id}:${lastSavedAt?.getTime()}`);
+  const qualityDays = useQualityDays(weekStartDate, oldDays && !!currentPlan, `${currentPlan?.id}:${lastSavedAt?.getTime()}`);
 
   // --- Delete ---
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -329,6 +343,7 @@ export default function WeeklyPlannerPage() {
   const [athleteSearch, setAthleteSearch] = useState('');
   const [pushing, setPushing] = useState(false);
   onScreen.current = { week: weekStartDate, plan: currentPlan, sending: pushing || clipboardPublishing };
+  shownWeek.current = { week: weekStartDate, workouts: parsedPlan?.workouts ?? null };
   // Off = the week goes to the watches without the athletes' "workouts ready" push.
   const [notifyAthletes, setNotifyAthletes] = useState(true);
   // Publish and send to the watches as one act (2026-10-20): on by default.
@@ -684,6 +699,13 @@ export default function WeeklyPlannerPage() {
     throw new Error(t('errors.weekSentMeanwhile'));
   };
 
+  /** A week read from a text or a file starts with the marks its workouts call for. Read again, a workout that is still there keeps the coach's. */
+  const withMarks = async (plan: ParsedWeeklyPlan): Promise<ParsedWeeklyPlan> => {
+    if (!Array.isArray(plan.workouts) || (await loadFeatures()).important_workout_mark !== true) return plan;
+    const before = shownWeek.current.week === weekStartDate ? shownWeek.current.workouts : parsedPlan?.workouts;
+    return { ...plan, workouts: withPresetMarks(plan.workouts, teamDaysNow.current, before) };
+  };
+
   const parsePlan = async () => {
     setError(null);
     setParsing(true);
@@ -744,7 +766,7 @@ export default function WeeklyPlannerPage() {
         throw new Error(t('errors.unexpectedResponse'));
       }
 
-      const data: ParsedWeeklyPlan = parsedBody;
+      const data: ParsedWeeklyPlan = await withMarks(parsedBody);
       const grouped = splitIntoGroups(data);
       // Another week is on the screen by now: this one is saved, and not drawn there.
       const here = () => onScreen.current.week === weekStartDate;
@@ -856,7 +878,7 @@ export default function WeeklyPlannerPage() {
         throw new Error(t('errors.unexpectedResponse'));
       }
 
-      const data: ParsedWeeklyPlan = parsedBody;
+      const data: ParsedWeeklyPlan = await withMarks(parsedBody);
       const grouped = splitIntoGroups(data);
       // Asked again after each wait: the read takes minutes, and the page works meanwhile.
       const here = () => onScreen.current.week === weekStartDate;
@@ -998,7 +1020,8 @@ export default function WeeklyPlannerPage() {
 
   const handleWorkoutChange = (index: number, workout: ParsedWorkout, origins?: StepOrigin[]): string | undefined => {
     if (!parsedPlan) return undefined;
-    return handleWorkoutsChange(putWorkout(parsedPlan.workouts, index, workout), { index, origins });
+    const next = markOn ? keepMark(parsedPlan.workouts, index, workout, teamDays) : workout;
+    return handleWorkoutsChange(putWorkout(parsedPlan.workouts, index, next), { index, origins });
   };
 
   // Clipboard Studio edits ONE group's already-split, publish-ready steps
@@ -2122,7 +2145,11 @@ export default function WeeklyPlannerPage() {
           <div className="flex-1 px-6 py-6 w-full">
             {error && error !== changedText && <ErrorBanner message={error} className="mb-4" />}
 
-            {superUser && <QualityDaysCard state={qualityDays} />}
+            {oldDays && <QualityDaysCard state={qualityDays} />}
+            {markOn && (
+              <ImportantWorkouts workouts={parsedPlan.workouts} teamDays={teamDays} onMark={(i, w) => setError(handleWorkoutChange(i, w) ?? null)}
+                units={{ km: tUnits('km'), m: tUnits('meters'), sec: tUnits('seconds'), min: tUnits('minutes') }} />
+            )}
 
             <PlanVerifyCard week={weekStartDate} enabled={!!currentPlan} version={`${currentPlan?.id}:${lastSavedAt?.getTime()}`} />
 
@@ -2132,7 +2159,7 @@ export default function WeeklyPlannerPage() {
               workouts={parsedPlan.workouts}
               editable={editMode}
               onWorkoutChange={handleWorkoutChange}
-              dayBadge={superUser ? (dow) => <QualityDayChip state={qualityDays} dow={dow} /> : undefined}
+              dayBadge={oldDays ? (dow) => <QualityDayChip state={qualityDays} dow={dow} /> : undefined}
             />
           </div>
 

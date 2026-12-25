@@ -35,6 +35,7 @@ export function normalizeWeekData(raw: unknown, week: string): WeekData {
     workoutHour: typeof d.workoutHour === 'number' ? d.workoutHour : 5,
     qualityDays: arr(d.qualityDays),
     qualityPicked: !!d.qualityPicked,
+    qualityByMarks: !!d.qualityByMarks,
     folders: obj(d.folders, {}),
     timeline: arr(d.timeline),
     approvalMode: typeof d.approvalMode === 'string' ? d.approvalMode : '',

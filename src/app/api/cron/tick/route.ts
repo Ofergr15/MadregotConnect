@@ -50,6 +50,7 @@ import {
 } from '@/lib/reports/last-7-days';
 import { APPROVER_EMAILS, SUPER_USER_EMAIL } from '@/lib/constants';
 import { runJoinReminders } from '@/lib/onboarding/join-reminder';
+import { JOIN_PUSH_HOURS, runPackJoinPushes } from '@/lib/packs/welcome-server';
 import { NO_SOURCE_NUDGE_HOUR, runNoSourceNudge } from '@/lib/data-sources/no-source-nudge';
 import { runAcademyOnboardingReminders } from '@/lib/academy/onboarding-reminders';
 import { runPendingReminders } from '@/lib/onboarding/pending-reminder';
@@ -66,7 +67,9 @@ import { clubWeek } from '@/lib/week-story/server';
 import { CLUB_WEEK_KIND, clubWeekBody, storyPushCopy, type WeekNumbers } from '@/lib/week-story/model';
 import { publishClubPost } from '@/lib/publish/server';
 import { BUCKET_LABEL, parseRecordUrl } from '@/lib/publish/model';
+import { askWaitingRuns } from '@/lib/feedback/quality-hour-tick';
 import { PUSH_AT } from '@/lib/quality-session/model';
+import { runQualityMorningSummary } from '@/lib/quality-session/morning-summary';
 import { qualitySessionRecipientIds } from '@/lib/quality-session/access';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
@@ -1046,6 +1049,16 @@ async function run(request: Request) {
     }
   }
 
+  // Somebody joined a pack: to its leader, who asked to be told (lib/packs/welcome-server; flag pack_leader_welcome, off).
+  if (hour >= JOIN_PUSH_HOURS.from && hour <= JOIN_PUSH_HOURS.to) {
+    try {
+      const told = await runPackJoinPushes(supabase, now);
+      if (told) fired.push(`packJoin → ${told}`);
+    } catch (err) {
+      cron.fail('pack join', err);
+    }
+  }
+
   // Approved yesterday or earlier and no runs can reach us: one reminder, ever (flag no_source_nudge, off).
   if (hour === NO_SOURCE_NUDGE_HOUR) {
     try {
@@ -1108,6 +1121,23 @@ async function run(request: Request) {
     } catch (err) {
       cron.fail('quality session push', err);
     }
+  }
+
+  // Item 159: the runs that arrived before 07:30, or could not be read when they did. Nobody
+  // waits unless `feedback_quality_hour` is on for them.
+  try {
+    const asked = await askWaitingRuns(supabase, now);
+    if (asked) fired.push(`qualityQuestion → ${asked}`);
+  } catch (err) {
+    cron.fail('quality questions', err);
+  }
+
+  // Items 159-161: 08:00, the numbers of yesterday's marked workout, to the coaches and managers. Behind `quality_morning_summary`.
+  try {
+    const told = await runQualityMorningSummary(supabase, now);
+    if (told) fired.push(`qualitySummary → ${told}`);
+  } catch (err) {
+    cron.fail('quality morning summary', err);
   }
 
   // Pushes that did not SHOW (lib/push-deliveries, migration 171; Ofer 10-23: "we cannot
@@ -1338,6 +1368,14 @@ async function run(request: Request) {
     }, startedAt + TICK_SEND_BUDGET_SEC * 1000)));
   } catch (err) {
     cron.fail('plan publishes', err);
+  }
+  // Item 153 (switch saturday_plan_push, off = one read): a week published with no choice at its round hour, and Saturday
+  // 18:00. After the timed publishes, which tell their own.
+  try {
+    const { runPlanTelling } = await import('@/lib/plan-builder/week-told-clock');
+    fired.push(...(await runPlanTelling(supabase, now, { until: startedAt + TICK_SEND_BUDGET_SEC * 1000, onFail: (what, err) => cron.fail(what, err) })));
+  } catch (err) {
+    cron.fail('plan telling', err);
   }
 
   // Admin scheduled/recurring notifications are NOT sent from here any more: their own

@@ -4,6 +4,7 @@ import { claimDraft, defaultOpts, draftFor, publishVersion } from '@/lib/plan-bu
 import { DRAFT_CHANGED, DraftChanged } from '@/lib/plan-builder/draft-version';
 import { WEEK_BUSY, WeekBusy, WeekChanged, weekChangedBody } from '@/lib/plans/week-guard';
 import { defaultPublishAt } from '@/lib/plan-builder/schedule';
+import { planTellOn } from '@/lib/plan-builder/week-told';
 import { DEFAULT_PUBLISH_MODE, NOW_SEND_BUDGET_SEC } from '@/lib/plan-builder/constants';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
 
@@ -22,6 +23,11 @@ export const dynamic = 'force-dynamic';
  * was begun. A day both changed → 422 { error, code: 'week_changed', days, trainees }: nothing goes out, it is a draft, and
  * publishing it again replaces theirs. 409 'week_busy': somebody is saving that week at this moment. A timed week is
  * stopped by the same rule at its hour, and waits as a draft.
+ * Switch `saturday_plan_push` (lib/plan-builder/week-told.ts), off = none of this:
+ *   `announce: 'hour'` with `mode: 'now'` = the week is up now and its message goes at the next round hour, not between 22:00 and
+ *   07:00; so does a body with no `mode`, `announce` and `publishAt` at all (the coach chose neither). `announce: 'now'` or none
+ *   beside a `mode` = the message goes with the publish. `prepWeek` (1-60): "week X of the preparation", as the coach typed it.
+ *   The answer gets `announceAt` (ISO, or null = not waiting), and `notTold: true` when some could not be told now.
  * Flags never block (FLAGS_BLOCK_PUBLISH = false).
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ week: string }> }) {
@@ -38,8 +44,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
     const draftVersion: string | null = b.draftVersion == null ? null : String(b.draftVersion);
     if (!draft && draftVersion !== null) throw new DraftChanged();
     if (!draft) return NextResponse.json({ error: 'no draft to publish' }, { status: 409 });
-    const opts = defaultOpts(b);
-    const mode = b.mode ?? DEFAULT_PUBLISH_MODE;
+    const neither = b.mode == null && b.announce == null && b.publishAt == null && await planTellOn(db);
+    const opts = defaultOpts(neither ? { ...b, announce: 'hour' } : b);
+    const mode = b.mode ?? (neither ? 'now' : DEFAULT_PUBLISH_MODE);
     if (mode === 'scheduled') {
       const publishAt = b.publishAt || defaultPublishAt(week);
       if (Date.parse(publishAt) > Date.now()) {

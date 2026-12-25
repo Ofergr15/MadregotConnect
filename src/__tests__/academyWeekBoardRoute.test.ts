@@ -113,7 +113,7 @@ const SCHEMA: Record<string, string[]> = {
   athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source', 'strava_activity_id'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
-  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at'],
+  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
   weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
@@ -647,5 +647,22 @@ describe('R119-11: marks that were not read', () => {
     expect([body.marksMissing, body.otherMarksMissing]).toEqual([reports, other]);
     expect(body.otherMarksParts).toEqual(other ? ['reviews'] : undefined);
     expect(body.workouts).toHaveLength(ROWS.length);
+  });
+});
+
+describe('a break with days, at the top of the board', () => {
+  it('the trainee and their coach get the kind; staff outside the pain scope get the days', async () => {
+    const [from, until] = [israelDay(-1), israelDay(3)];
+    Object.assign(db.tables.athletes[0], { availability: 'paused', academy_pause_reason: JSON.stringify({ break: 'mild_illness', from, until }) });
+    const days = { availability: 'paused', availabilityFrom: from, availabilityUntil: until };
+    expect(await (await get()).json()).toMatchObject({ ...days, breakType: 'mild_illness' });
+    as(COACH);
+    expect(await (await get()).json()).toMatchObject({ ...days, breakType: 'mild_illness' });
+    const was = painScope;
+    painScope = () => null;
+    const board = await (await get()).json();
+    painScope = was;
+    expect(board).toMatchObject(days);
+    expect(board).not.toHaveProperty('breakType');
   });
 });

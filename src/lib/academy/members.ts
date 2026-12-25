@@ -1,3 +1,4 @@
+import type { AwayFields } from '@/lib/athletes/away';
 import { DEFAULT_PACK_CAPACITY } from './settings';
 // The academy centre's shared vocabulary and derivation rules.
 //
@@ -95,7 +96,7 @@ export const INACTIVE_DAYS = 14;
 /** Below this share of planned workouts completed, a member is flagged. */
 export const LOW_ADHERENCE = 0.5;
 
-export interface AcademyMember {
+export interface AcademyMember extends AwayFields {
   athleteId: string;
   name: string;
   email: string;

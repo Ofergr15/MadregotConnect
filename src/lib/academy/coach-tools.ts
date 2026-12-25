@@ -746,10 +746,11 @@ export function copyWorkout(input: {
 
   // Said by the source, words included: a copy may be named by its shape, and the words are lost with the name.
   const optional = isOptionalWorkout(workout) ? { optional: true } : typeof workout.optional === 'boolean' ? { optional: false } : {};
+  const kept = { ...optional, ...(typeof workout.important === 'boolean' ? { important: workout.important } : {}) };
   const base: ParsedWorkout = {
     dayOfWeek,
     name,
-    ...optional,
+    ...kept,
     ...(workout.description ? { description: workout.description } : {}),
     steps: [],
   };
@@ -757,7 +758,7 @@ export function copyWorkout(input: {
     const resolved = resolveLibraryWorkout({ name, notes: workout.description ?? null, steps }, { thresholdPaceSec: target, dayOfWeek });
     if (resolved) {
       const adjusted = applyPaceAdjust({ ...resolved, paceAdjust: undefined }, target, same && !input.sourceThresholdSec ? {} : input.targetAdjust ?? {});
-      return { workout: { ...adjusted, ...optional }, changes, paced: true, modelled: !!model, distanceM };
+      return { workout: { ...adjusted, ...kept }, changes, paced: true, modelled: !!model, distanceM };
     }
   }
   // No paces: the shape only. Resolved against the typical threshold for lengths, then the

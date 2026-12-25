@@ -19,6 +19,7 @@ import { ownRestDays } from '@/lib/watch/own-rest-days';
 import { firstOpenDay, lastStartedDay } from '@/lib/watch/local-day';
 import { ranDeliveries, wasRun } from '@/lib/watch/ran';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '@/lib/watch/approved';
+import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { clearedBy, overAtHome } from '@/lib/watch/session-day';
 
 /**
@@ -525,7 +526,7 @@ async function send({
     // it must not go out on a push we can't confirm Garmin actually has.
     // And only of what was sent: not a day behind, not a rest row, and not a day their own week or their race keeps.
     const running = toSend.filter((w) => hasSteps(w) && !kept(w));
-    if (notify && running.length) {
+    if (notify && running.length && await mayTellOf(supabase, weekStartDate, athlete.id, 'watch', { today: today ?? israelToday(), news: replacedRowIds.length > 0, plan: { planId, academy: athlete.is_academy } })) {
       try {
         await notifyAthlete({
           athleteId: athlete.id,

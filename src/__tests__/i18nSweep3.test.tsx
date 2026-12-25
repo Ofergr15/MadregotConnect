@@ -317,6 +317,9 @@ async function watch(locale: Locale) {
 describe('WatchSend', () => {
   it('renders the Hebrew copy as before, on every tab', async () => {
     await watch('he');
+    // The send opens by name with nobody picked (24.12), so everyone's copy is behind its tab.
+    expect(text()).toContain('לשלוח ל־0');
+    await act(async () => { fireEvent.click(button('👥')); });
     for (const s of ['כולם', 'דבוקה', 'יחידים', 'יגיע לשעון אצל', 'רצים, כל אחד בקצב של הדבוקה שלו', 'דבוקה 1 · 3:15', '1 בלי שעון מחובר', '1 לא בדבוקה 1–3',
       'לא יקבלו', 'לשלוח לכולם · 1', 'נשלח ל־Garmin אצל 1 מתוך 2', 'נשלח 20:00', 'בשעון', 'ממתין', 'נכשל', 'בלי שעון', 'צריך טיפול', 'Gil Or · דבוקה 2',
       '🌙 תזכורת ב־20:00, ואחרי שיתחבר יישלח לבד', 'שוב', 'הכל', '✓ הצליחו', '✕ נכשלו', 'בדרך', '✓ בשעון', '✕ לא הגיע', 'בלי שעון מחובר: Noa Levi',
@@ -340,6 +343,7 @@ describe('WatchSend', () => {
   });
   it('renders in English with no Hebrew but the Garmin reason', async () => {
     await watch('en');
+    await act(async () => { fireEvent.click(button('👥')); });
     for (const s of ['Everyone', 'Pack 1 · 3:15', 'Send to everyone · 1', 'Sent to Garmin for 1 of 2', 'Needs attention', 'Gil Or · Pack 2', 'Resend only to those who didn\'t get it · 1']) expect(text()).toContain(s);
     expect(strip(text(), [reasonText('boom')])).not.toMatch(HEBREW);
     await act(async () => { fireEvent.click(button('🎽')); });
