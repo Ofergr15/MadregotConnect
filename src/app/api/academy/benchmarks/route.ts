@@ -21,8 +21,10 @@ async function resolveAthleteId(supabase: any, name: string): Promise<string | n
   return data && data.length ? data[0].id : null;
 }
 
+type Db = ReturnType<typeof createServerClient>;
+
 /** The caller's own row: the only runner a runner may post a result for, under its own name. */
-async function ownAthlete(supabase: any, athleteId: string | null | undefined): Promise<{ id: string; name: string } | null> {
+async function ownAthlete(supabase: Db, athleteId: string | null | undefined): Promise<{ id: string; name: string } | null> {
   if (!athleteId) return null;
   const { data, error } = await supabase.from('athletes').select('id, name').eq('id', athleteId).maybeSingle();
   if (error) throw error;
@@ -30,7 +32,7 @@ async function ownAthlete(supabase: any, athleteId: string | null | undefined): 
 }
 
 /** Would this time take one of the approved top-N places of the test (another result than `exceptId`)? */
-async function wouldRankTop(supabase: any, test: string, timeSeconds: number, exceptId?: string): Promise<boolean> {
+async function wouldRankTop(supabase: Db, test: string, timeSeconds: number, exceptId?: string): Promise<boolean> {
   const { data: top } = await supabase
     .from('benchmark_results')
     .select('id, time_seconds')
@@ -223,7 +225,7 @@ export async function POST(request: Request) {
     let boardName: string = athleteName.trim();
     if (selfSubmit) {
       const self = await ownAthlete(supabase, caller.athleteId);
-      if (!self) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      if (!self) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
       linkedId = self.id;
       boardName = self.name;
     }
