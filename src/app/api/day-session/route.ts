@@ -83,8 +83,8 @@ export async function PUT(request: Request) {
 
   const input = readInput(await request.json().catch(() => null));
   if (typeof input === 'string') return NextResponse.json({ error: input }, { status: 400 });
-  const { steps, title } = resolveWorkout(input);
-  if (!steps.length) return NextResponse.json({ error: 'workout not understood' }, { status: 400 });
+  const { steps, title, unknown, noLength, looks, ask } = resolveWorkout(input);
+  if (!steps.length) return NextResponse.json({ error: 'workout not understood', unknown, noLength, looks, ask }, { status: 400 });
 
   try {
     const existing = await readDaySession(input.date);
@@ -140,7 +140,7 @@ export async function PUT(request: Request) {
     } catch (err) {
       console.error('[day-session] push failed:', err);
     }
-    return NextResponse.json({ session: saved, notified });
+    return NextResponse.json({ session: saved, notified, unknown, noLength, looks, ask });
   } catch (err) {
     console.error('[day-session] PUT failed:', err);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });

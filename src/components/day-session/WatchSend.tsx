@@ -279,10 +279,11 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
   );
 }
 
-/** What is asked before a send to everyone or to whole packs; null for people picked by name, who were each tapped. */
-export function sendQuestion(v: Recipients, n: number, t: T): string | null {
-  return v.mode === 'all' ? t('ask_all', { count: n })
-    : v.mode === 'pack' ? t('ask_pack', { packs: [...v.packs].sort().map((k) => k + 1).join(', '), packCount: v.packs.length, count: n })
+/** What is asked before a send to everyone or to whole packs; null for people picked by name, who were each tapped. `week`: the workouts chosen in the planner, not one. */
+export function sendQuestion(v: Recipients, n: number, t: T, what: 'workout' | 'week' = 'workout'): string | null {
+  const week = what === 'week';
+  return v.mode === 'all' ? t(week ? 'ask_all_week' : 'ask_all', { count: n })
+    : v.mode === 'pack' ? t(week ? 'ask_pack_week' : 'ask_pack', { packs: [...v.packs].sort().map((k) => k + 1).join(', '), packCount: v.packs.length, count: n })
       : null;
 }
 

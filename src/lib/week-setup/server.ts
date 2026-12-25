@@ -13,10 +13,11 @@ import { PLAN_DAYS_KEY, parsePlanDays } from '@/lib/quality-session/plan-days';
 import { folderName, readFolderLedger, type FolderEntry } from '@/lib/quality-session/photos-server';
 import {
   OVERRIDES_KEY, OWNERS_KEY, addDays, normalizeOwners, readiness, weekTimeline,
-  type OverrideStore, type Owners, type Readiness, type TimelineRow,
+  type OverrideStore, type Owners, type PlanStatus, type Readiness, type TimelineRow,
 } from './model';
 import { pollsOfWeek, type WeekPoll } from '@/lib/surveys';
 import { LOG_KEY, skipped, withEntry, type LogAction, type LogEntry, type LogStore, type Step } from './log';
+import { planDelivered } from '@/lib/watch/delivered';
 import { WATCH_RESULTS_KEY, summarize, type WatchResultsStore } from './watch-results';
 import { PLANNED_POLLS_KEY, pendingOf, type PlannedPoll, type PlannedPollStore } from './planned-polls';
 import { swallowAs } from '@/lib/errors/swallowed';
@@ -93,13 +94,13 @@ export interface WeekDay {
   folderName: string;
 }
 
-type PlanStatus = 'none' | 'draft' | 'partial' | 'pushed';
 
 export interface WeekSnapshot {
   weekStart: string;
   /** `newestStatus`: the newest row's, the one a send to the watches takes (watch-batches). It differs from `status` when
    *  a newer draft stands beside a week that was sent: the send would publish that draft. */
-  plan: { status: PlanStatus; createdAt: string | null; newestStatus: PlanStatus };
+  /** `delivered`: something of a published plan reached a watch; null = not read (lib/watch/delivered). */
+  plan: { status: PlanStatus; createdAt: string | null; newestStatus: PlanStatus; delivered: boolean | null };
   pdf: { training: string | null; nutrition: string | null };
   /** program_weeks.week_number for this week (or the next after the last one), for the PDF upload. */
   weekNumber: number;
@@ -138,7 +139,7 @@ function typeOf(w: unknown): WorkoutType {
 export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSnapshot> {
   const weekEnd = addDays(weekStart, 6);
   const [plans, sessions, program, lastProgram, reminderRaw, fired, approvals, planDaysRaw, folders, overrides, owners, templates, custom, staff, log, watchStore, plannedStore, groupRows] = await Promise.all([
-    supabase.from('weekly_plans').select('status, created_at, parsed_workouts').eq('coach_id', COACH_ID).is('athlete_id', null).eq('week_start_date', weekStart),
+    supabase.from('weekly_plans').select('id, status, created_at, parsed_workouts').eq('coach_id', COACH_ID).is('athlete_id', null).eq('week_start_date', weekStart),
     supabase.from('day_sessions').select('session_date, title, start_time, quality, nutrition').gte('session_date', weekStart).lte('session_date', weekEnd),
     supabase.from('program_weeks').select('week_number, training_pdf_url, nutrition_pdf_url').eq('week_start_date', weekStart).maybeSingle(),
     supabase.from('program_weeks').select('week_number, week_start_date').lt('week_start_date', weekStart).order('week_start_date', { ascending: false }).limit(1).maybeSingle(),
@@ -167,7 +168,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
   if (unread?.error) throw unread.error;
 
   const cfg: ReminderConfig = { ...REMINDER_DEFAULT, ...reminderRaw, dayBefore: { ...REMINDER_DEFAULT.dayBefore, ...reminderRaw.dayBefore }, eveningBefore: { ...REMINDER_DEFAULT.eveningBefore, ...reminderRaw.eveningBefore } };
-  const rows = (plans.data ?? []) as Array<{ status: string; created_at: string; parsed_workouts: Record<string, { workouts?: Array<{ dayOfWeek: number; name: string; expectedDistanceM?: number; optional?: boolean }> }> }>;
+  const rows = (plans.data ?? []) as Array<{ id: string; status: string; created_at: string; parsed_workouts: Record<string, { workouts?: Array<{ dayOfWeek: number; name: string; expectedDistanceM?: number; optional?: boolean }> }> }>;
   const plan = rows.find((r) => r.status === 'pushed') ?? rows.find((r) => r.status === 'partial') ?? rows[0] ?? null;
   const lane = plan?.parsed_workouts?.[LANE]?.workouts ?? plan?.parsed_workouts?.group1?.workouts ?? [];
   const byMarks = await daysByMark(supabase as never, planWorkoutLists(plan?.parsed_workouts ?? null));
@@ -226,13 +227,14 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
   const staffRows = (staff.data ?? []) as Array<{ id: string; name: string; role: string; extra_roles: string[] | null; is_super_user: boolean | null }>;
   const planStatus = (s: string | undefined): PlanStatus => (s === 'draft' || s === 'partial' || s === 'pushed' ? s : 'none');
   const status = (plan?.status ?? 'none') as PlanStatus;
+  const delivered = plan && (status === 'pushed' || status === 'partial') ? await planDelivered(supabase, plan.id) : false;
   const newest = [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
   const folderMap: Record<string, FolderEntry> = {};
   for (const d of days) if (folders[d.date]) folderMap[d.date] = folders[d.date];
 
   return {
     weekStart,
-    plan: { status: planStatus(plan?.status), createdAt: plan?.created_at ?? null, newestStatus: planStatus(newest?.status) },
+    plan: { status: planStatus(plan?.status), createdAt: plan?.created_at ?? null, newestStatus: planStatus(newest?.status), delivered },
     pdf: { training: program.data?.training_pdf_url ?? null, nutrition: program.data?.nutrition_pdf_url ?? null },
     weekNumber: program.data?.week_number
       ?? (lastProgram.data ? lastProgram.data.week_number + Math.round((Date.parse(weekStart) - Date.parse(lastProgram.data.week_start_date)) / (7 * 86_400_000)) : 1),
@@ -250,6 +252,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
     staff: staffRows.filter((s) => !/^test /i.test(s.name)).map((s) => ({ id: s.id, name: s.name, role: s.is_super_user ? 'admin' : s.role })),
     readiness: readiness({
       planStatus: plan ? (status as 'draft' | 'partial' | 'pushed') : 'none',
+      delivered,
       nutrition: !!program.data?.nutrition_pdf_url || skipped(log, 'nutrition'),
       qualityPicked: !!picked,
       toApprove: timeline.filter((r) => r.state === 'approve').length,

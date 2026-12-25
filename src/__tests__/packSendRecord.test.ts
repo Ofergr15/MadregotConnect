@@ -29,10 +29,10 @@ const rows = () => w.tables.workout_deliveries.filter((r) => r.athlete_id === 'a
 const keys = () => rows().map((r) => `${r.workout_key} ${r.status}`).sort();
 const turn = (on: boolean) => { w.tables.feature_enablements = on ? [{ feature: 'pack_send_record', scope_type: 'club', scope_id: '*', enabled: true }] : []; };
 /** What POST /api/coach/packs/overview hands to the push route (watchDoor.test.ts checks that it does). */
-const send = async (lib: string, name: string, dow = 4) => {
+const send = async (lib: string, name: string, dow = 4, more: object = {}) => {
   later();
   const { workoutKey: _none, ...workout } = w.workout(dow, name);
-  const body = { workouts: [workout], athleteIds: ['a'], weekStartDate: WEEK };
+  const body = { workouts: [{ ...workout, ...more }], athleteIds: ['a'], weekStartDate: WEEK };
   const res = await POST(markPackSend(new Request('http://x/api/garmin/push-workouts', { method: 'POST', body: JSON.stringify(body) }), packSendKey(lib, dateOf(dow))) as never);
   const answer = await res.json();
   return answer.results?.[0] ?? { refused: res.status, code: answer.code };
@@ -59,6 +59,11 @@ describe('Garmin', () => {
     expect(await send('one', 'tempo')).toMatchObject({ status: 'success' });
     expect(await send('one', 'tempo, longer')).toMatchObject({ status: 'success' });
     expect([onAccount(), keys()]).toEqual([[`${THU} tempo, longer`], [`pack:one:${THU} success`]]);
+  });
+  it('the switch changes the record alone: the note of the library workout goes to the watch with neither', async () => {
+    const create = vi.spyOn(FakeGarminClient.prototype, 'createWorkout');
+    for (const on of [false, true]) { turn(on); await send('one', 'tempo', 4, { description: 'for the coach' }); }
+    expect(create.mock.calls.map(([x]) => x.description)).toEqual(Array(2).fill('Added by Madregot app'));
   });
   it('another library workout, or the same one on another day, goes beside', async () => {
     await send('one', 'tempo'); await send('two', 'hills'); await send('one', 'tempo', 5);

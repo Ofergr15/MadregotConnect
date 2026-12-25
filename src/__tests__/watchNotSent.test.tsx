@@ -86,7 +86,7 @@ describe('the coach', () => {
     const onRetry = vi.fn();
     const runner = { name: 'Old', pack: 0 as const, days: Array(7).fill('ok'), error: null, ok: 7, total: 7, at: null };
     const data = {
-      planDays: [4], noWatch: [], notSent: [{ athleteId: 'new', name: 'New', pack: 0 as const }],
+      planDays: [4], delivered: true, given: true, noWatch: [], notSent: [{ athleteId: 'new', name: 'New', pack: 0 as const }],
       runners: [{ ...runner, athleteId: 'old', state: 'ok' as const }, { ...runner, athleteId: 'bad', state: 'failed' as const }],
     };
     const { container } = show('en', <PlanWatchTrack data={data} pushing={false} busy={false} onRetry={onRetry} />);

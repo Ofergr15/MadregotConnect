@@ -71,6 +71,8 @@ const ADDED_ON = [
   'native_help_no_strava_line',
   'native_shoes_hidden',
   'native_own_track',
+  // The pack's button (P-45).
+  'native_pack_one_door',
 ] as const;
 /** Known to the server before S33 and also on by default in the app. */
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];

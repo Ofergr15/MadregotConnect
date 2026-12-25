@@ -11,12 +11,13 @@ const page = readFileSync(join(__dirname, '../app/(app)/dashboard/plan/new/page.
 const review = readFileSync(join(__dirname, '../components/DayByDayReview.tsx'), 'utf8');
 
 describe('publish, and also to the watches', () => {
-  it('is on by default', () => {
-    expect(page).toMatch(/const \[alsoWatches, setAlsoWatches\] = useState\(true\)/);
+  it('is off until it is ticked, on every opening', () => {
+    expect(page).toMatch(/const \[alsoWatches, setAlsoWatches\] = useState\(false\)/);
+    expect(page).toMatch(/setAlsoWatches\(false\);[\s\S]{0,80}setShowClipboardReview\(true\)/);
   });
   it('after a successful publish, sends the PUBLISHED plan to every runner with Garmin, the whole week', () => {
     const pub = page.slice(page.indexOf('const publishClipboards'), page.indexOf('const loadMatchReview'));
-    expect(pub).toMatch(/if \(alsoWatches\) \{[\s\S]*activeAthletes\.filter\(\(a\) => a\.hasGarmin\)[\s\S]*runPush\(withWatch, true, published\)/);
+    expect(pub).toMatch(/alsoWatches \? activeAthletes\.filter\(\(a\) => a\.hasGarmin\) : \[\];\s*if \(withWatch\.length\) \{[\s\S]*runPush\(withWatch, true, published\)/);
     // Only after the publish succeeded: the send sits after the plan came back.
     expect(pub.indexOf('runPush(')).toBeGreaterThan(pub.indexOf('const published ='));
   });

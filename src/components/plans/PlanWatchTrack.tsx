@@ -30,7 +30,7 @@ type Filter = 'all' | 'ok' | 'failed' | 'way';
 
 export function usePlanWatch(planId: string | null, weekStart: string, pushing: boolean) {
   const [live, setLive] = useState(true);
-  const res = useApi<PlanWatchStatus>(planId ? `/api/plans/watch-status?planId=${planId}&weekStart=${weekStart}` : null, { refreshInterval: live || pushing ? 2000 : 0 });
+  const res = useApi<PlanWatchStatus>(planId ? `/api/plans/watch-status?planId=${planId}&weekStart=${weekStart}` : null, { refreshInterval: live || pushing ? 2000 : 0, keepPreviousData: false });
   const way = (res.data?.runners || []).some((r) => r.state === 'sending');
   useEffect(() => { if (res.data) setLive(way); }, [res.data, way]);
   return { ...res, onTheWay: way || pushing };

@@ -37,7 +37,9 @@ export async function POST(request: Request) {
           const first = (data || []).map((r: { workout_date: string }) => r.workout_date).sort()[0];
           const week = getPlanWeekStart(new Date(`${first}T12:00:00`));
           // Always sent: it is the second step of a send the runner was told of. Recorded, so no other door says it after it.
-          await mayTellOf(auth.supabase, week, auth.device.athleteId, 'watch', { today: israelToday(), news: true, plan: { planId: (data || []).find((r: { workout_date: string }) => r.workout_date === first)?.plan_id } });
+          // Only of a plan's workouts: a pack's library workout and a one-day session are not the week (week-told.ts).
+          const planned = ((data || []) as Array<{ workout_date: string; plan_id: string | null }>).filter((r) => r.plan_id).sort((a, b) => a.workout_date.localeCompare(b.workout_date))[0];
+          if (planned) await mayTellOf(auth.supabase, getPlanWeekStart(new Date(`${planned.workout_date}T12:00:00`)), auth.device.athleteId, 'watch', { today: israelToday(), news: true, plan: { planId: planned.plan_id } });
           await notifyAthlete({
             athleteId: auth.device.athleteId,
             kind: 'plan_pushed',

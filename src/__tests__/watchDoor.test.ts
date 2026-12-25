@@ -43,9 +43,9 @@ const send = async (body: object) => {
   const r = await push(new NextRequest('http://x/api/garmin/push-workouts', { method: 'POST', body: JSON.stringify({ weekStartDate: WEEK, ...body }) }));
   return { status: r.status, body: await r.json(), sent: [...sent].sort() };
 };
-const library = async (packId = G1) => {
+const library = async (packId = G1, athleteIds?: unknown) => {
   sent.length = 0;
-  const r = await packPush(new NextRequest('http://x/api/coach/packs/overview', { method: 'POST', body: JSON.stringify({ libraryItemId: LIB, packId, date: '2099-01-06' }) }));
+  const r = await packPush(new NextRequest('http://x/api/coach/packs/overview', { method: 'POST', body: JSON.stringify({ libraryItemId: LIB, packId, date: '2099-01-06', athleteIds }) }));
   return { status: r.status, body: await r.json(), sent: [...sent].sort() };
 };
 const both = [RUNNER, TRAINEE].sort();
@@ -126,6 +126,24 @@ describe('pack_send_record: what the pack library\'s send is known by', () => {
     db.tables.weekly_plans[0].status = 'pushed'; // a draft is not sent to some of the club (draftIsNotSent)
     expect(await send({ planId, workouts: [workout], athleteIds: both })).toMatchObject({ status: 200, sent: both });
     expect(keys).toEqual(Array(2).fill([undefined, undefined]));
+  });
+});
+
+describe('the pack library, to some of the pack', () => {
+  it('only who is named, only from this pack, and the answer says the server can', async () => {
+    as(ME, 'coach');
+    expect(await library(G1, [RUNNER, YOUTH])).toMatchObject({ status: 200, sent: [RUNNER], body: { acceptsAthleteIds: true } });
+    expect(await library(G1, [YOUTH])).toMatchObject({ status: 200, sent: [], body: { results: [], acceptsAthleteIds: true } });
+  });
+  it('a list that can\'t be read is never the whole pack', async () => {
+    as(ME, 'coach');
+    for (const bad of [[], RUNNER, null, [1], {}]) expect(await library(G1, bad)).toMatchObject({ status: 400, sent: [] });
+  });
+  it('who may send is decided for the whole pack: naming only the club runner opens nothing', async () => {
+    as(ME, 'academy_coach');
+    expect(await library(G1, [RUNNER])).toMatchObject({ status: 403, sent: [], body: { code: 'club_plan_role', refused: 1 } });
+    as(COACH, 'academy_coach');
+    expect(await library(G1, [TRAINEE])).toMatchObject({ status: 200, sent: [TRAINEE] });
   });
 });
 

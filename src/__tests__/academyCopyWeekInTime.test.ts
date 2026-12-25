@@ -134,6 +134,15 @@ describe('the same copy again, when something changed since', () => {
     expect(onAccount()).toHaveLength(2);
   });
 
+  it('a week that was sent before the watch words changed is not sent again for them', async () => {
+    await copy(one);
+    const rows = w.tables.workout_deliveries.filter((r) => r.athlete_id === 't0' && r.garmin_workout_id);
+    for (const r of rows) { const { watchText, ...sent } = r.workout_data as Record<string, unknown>; expect(watchText).toBe(2); r.workout_data = sent; }
+    const n = garmin.creates;
+    await copy(one);
+    expect(garmin.creates).toBe(n);
+  });
+
   it('other paces for the watch are sent again', async () => {
     await copy(one);
     w.tables.workout_deliveries.find((r) => r.athlete_id === 't0')!.workout_data = { workoutName: 'ישן' };

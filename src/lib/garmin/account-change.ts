@@ -1,3 +1,4 @@
+import { WATCH_TEXT } from '@/lib/garmin/watch-text';
 import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { decrypt } from '@/lib/encryption';
@@ -166,14 +167,13 @@ export async function accountConnected(db: Db, athleteId: string, before: string
   }
 }
 
-/** A stored workout without the marks above, for a comparison of its own (lib/academy/coach-tools-server). */
+/** A stored workout without the marks above and without its words' mark (./watch-text), for a comparison of its own (lib/academy/coach-tools-server). */
 export function withoutAccountMark(data: unknown): unknown {
   if (!data || typeof data !== 'object') return data;
   const rest = { ...(data as Record<string, unknown>) };
   delete rest[REF];
   delete rest[LEFT];
-  // Written by a later version, met after a rollback (lib/watch/changes VOLATILE).
-  delete rest.watchText;
+  delete rest[WATCH_TEXT];
   return rest;
 }
 

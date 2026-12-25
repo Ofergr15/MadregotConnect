@@ -1169,6 +1169,8 @@ export const FEATURES = {
   native_shoes_hidden: { label: 'נעליים: מוסתרות באפליקציה ובאתר, בלי התראת החלפה', defaultEnabled: true },
   /** the own track (pack, academy online or in the packs) under the name on the own profile (item 152, app v250); off = the pack alone. */
   native_own_track: { label: 'פרופיל: המסלול שלי מתחת לשם (אפליקציה)', defaultEnabled: true },
+  /** the pack's button in "הדבוקות שלי" opens the one page "לשלוח אימון" (P-45); off = the pack's own sheet, as before. */
+  native_pack_one_door: { label: 'הדבוקות שלי: שליחת אימון לדבוקה מהדף "לשלוח אימון" (אפליקציה)', defaultEnabled: true },
   /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
   native_u21_soon_hidden: { label: 'לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה)', defaultEnabled: false },
   /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.
@@ -1247,6 +1249,7 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_help_no_strava_line',
   'native_shoes_hidden',
   'native_own_track',
+  'native_pack_one_door',
 ];
 
 /**

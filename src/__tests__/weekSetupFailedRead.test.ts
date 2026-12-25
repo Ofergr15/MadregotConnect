@@ -148,6 +148,6 @@ describe('the week screen', () => {
   it('everything read, and no plan: "none", as before', async () => {
     const res = await week.GET(req('GET', undefined, `?week=${WEEK}`));
     expect(res.status).toBe(200);
-    expect((await res.json()).plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none' });
+    expect((await res.json()).plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none', delivered: false });
   });
 });

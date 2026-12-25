@@ -264,14 +264,17 @@ export async function tellWeek(db: Db, t: TellWeek, athleteIds: string[]): Promi
  * Another message about this runner's workouts is about to go out (they are on the watch, a session was saved): may it?
  * It records the runner as told. For a week that has not begun, whoever was told already does not hear of it a second
  * time; news of its own (`news`: a correction, a watch that failed) and a send in the middle of the week go as before.
+ * Workouts that came from no plan of the week (a pack's library workout, a one-day session) say nothing about the week:
+ * their message goes, and nobody is recorded.
  */
 export async function mayTellOf(db: Db, week: string, athleteId: string, door: 'watch' | 'day-plan', o: { today: string; news: boolean; plan: PlanOf }): Promise<boolean> {
+  if (typeof o.plan !== 'string' && !o.plan.planId) return true;
   if (!(await planTellOn(db))) return true;
   const mine = await claimTold(db, week, await whoseWeek(db, week, athleteId, o.plan), [athleteId], door);
   return o.news || week.slice(0, 10) <= o.today || !!mine?.length;
 }
 
-/** The plan row the workouts came from; without one, whether this runner's plan is their own (an academy trainee). */
+/** The plan row the workouts came from (none = not of the week); when it can't be read, `academy` says whether this runner's plan is their own. */
 export type PlanOf = Whose | { planId?: string | null; academy?: boolean | null };
 /**
  * The rule of `ownWeeks`, for a plan that is being sent: a week by hand is the club's, unless its runner has a coach's week

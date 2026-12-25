@@ -134,7 +134,11 @@ arrived (`src/lib/watch/pack-row.ts`).
 }
 ```
 
-An empty pack answers `{ "results": [], "pushed": 0, "packId": …, "date": … }`.
+An empty pack answers `{ "results": [], "pushed": 0, "packId": …, "date": …, "acceptsAthleteIds": true }`.
+
+`athleteIds` (optional): only these of the pack, to send again to whoever the first send failed for. An id outside the pack is
+passed over; an empty or unreadable list is a 400. Who may send is still decided for the whole pack. The answer carries
+`acceptsAthleteIds: true`: a client sends `athleteIds` only after it saw this, because an older server sends to everybody.
 
 ## Errors
 

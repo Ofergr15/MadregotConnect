@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { withDayNote } from './workout';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
@@ -236,7 +237,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
     let result: PushResult | null;
     try {
       const own: ParsedWorkout[] = grouped[packKey(athlete.group_id)]?.workouts ?? base;
-      const plannedWorkouts = withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, grouped);
+      const plannedWorkouts = withDayNote(withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, grouped), s);
       const provider = resolveWatchProvider(athlete as never, appleIds);
       // Taking the earlier copy off is part of the send, so the day is held around both.
       const out = await withSendLock(db, athlete.id, [s.date], async (): Promise<PushResult | null> => {

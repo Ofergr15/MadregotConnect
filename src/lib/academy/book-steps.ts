@@ -398,6 +398,12 @@ export interface Converted {
 }
 
 /**
+ * The zones that only a coach's own word gives. Easy, interval and sprint are also what the reader puts on "10 ק״מ", "10x400"
+ * and "8 האצות", and a stored step does not say which it was: those get no pace here, so a trainee's watch never beeps at a guess.
+ */
+const SURELY_TYPED = new Set<string>(['threshold', 'tempo', 'marathon_pace']);
+
+/**
  * Steps written at absolute paces (a club lane, a trainee's saved week) → book steps,
  * relative to `referenceSec`.
  *
@@ -458,7 +464,9 @@ export function absoluteToLibrary(steps: WorkoutStep[], referenceSec: number): C
         ? { fastPct: round1(fastPct + TYPED_HALF_WIDTH_PCT), slowPct: round1(fastPct - TYPED_HALF_WIDTH_PCT) }
         : { fastPct: round1(fastPct), slowPct: round1(slowPct) };
       if (!isDraftZone(out.targetZone)) out.targetZone = nearestZone(centrePct(out.intensity));
-    } else if (step.targetType === 'pace' && isDraftZone(step.targetZone)) {
+    } else if (isDraftZone(step.targetZone) && (step.targetType === 'pace' || (step.targetType === 'no_target' && !isRestType(step.type) && SURELY_TYPED.has(step.targetZone)))) {
+      // A typed zone ("סף") comes as `no_target` with its zone.
+      out.targetType = 'pace';
       out.intensity = { ...ZONE_INTENSITY[step.targetZone]! };
     } else if (step.targetType === 'pace') {
       out.targetType = 'no_target';

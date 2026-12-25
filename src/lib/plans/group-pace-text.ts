@@ -36,3 +36,16 @@ export function notesWithoutPace(notes: string | undefined, mine: GroupPace | nu
   });
   return stripped.replace(/\(\s*\)/g, '').replace(/\s{2,}/g, ' ').replace(/^[\s,·–-]+|[\s,·–-]+$/g, '').trim();
 }
+
+/** A single pace is read as a small band ("4:05" as 4:00-4:10 by the import, 4:05-4:10 by an edit). */
+const ONE_PACE_SEC = 10;
+
+/** Does the note already say this pace: the same one, or the one the small band was made from. */
+export function noteHoldsPace(notes: string, pace: GroupPace): boolean {
+  const lo = Math.min(pace.min, pace.max), hi = Math.max(pace.min, pace.max);
+  return [...notes.matchAll(PACE_TOKEN)].some(([, a, b, c, d]) => {
+    const x = +a * 60 + +b;
+    const y = c ? +c * 60 + +d : x;
+    return (Math.min(x, y) === lo && Math.max(x, y) === hi) || (x === y && hi - lo <= ONE_PACE_SEC && x >= lo && x <= hi);
+  });
+}

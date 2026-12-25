@@ -14,11 +14,15 @@ import { youthAthleteIds } from '@/lib/youth/world';
  * It is known by the very Request object that route built in this process. Nothing in a body, a header or an address can
  * say it: `packWorkout: true` in the body used to, and any staff account could write it with any workout and any people.
  */
-const packSends = new WeakMap<Request, string | null>();
-/** `key`: what the send's delivery rows are known by (lib/watch/pack-row.ts packSendKey). */
-export const markPackSend = <T extends Request>(request: T, key?: string): T => { packSends.set(request, key ?? null); return request; };
+const packSends = new WeakMap<Request, { key?: string; pack?: string[] }>();
+/**
+ * `key`: what the send's delivery rows are known by (lib/watch/pack-row.ts packSendKey). `pack`: everybody in the pack, when
+ * only some of them are sent to: who may send is decided for the whole pack.
+ */
+export const markPackSend = <T extends Request>(request: T, key?: string, pack?: string[]): T => { packSends.set(request, { key, pack }); return request; };
 export const isPackSend = (request: Request): boolean => packSends.has(request);
-export const packSendKeyOf = (request: Request): string | undefined => packSends.get(request) ?? undefined;
+export const packSendKeyOf = (request: Request): string | undefined => packSends.get(request)?.key;
+export const packSendAll = (request: Request): Array<{ id: string }> | undefined => packSends.get(request)?.pack?.map((id) => ({ id }));
 
 /** Does a pack send leave its record for a Garmin watch, and so replace its own first copy when sent again? Not read = off. */
 export async function packSendRecordOn(db: ReturnType<typeof createServerClient>): Promise<boolean> {

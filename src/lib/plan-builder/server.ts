@@ -146,7 +146,7 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
     const plan = await parseWorkoutPlan(input);
     if (await cancelled()) return;
     await db.from('plan_parse_jobs').update({ stage: 'checking' }).eq('id', id);
-    const result = annotatePlan(normalizeWorkoutParts(plan));
+    const result = annotatePlan({ ...normalizeWorkoutParts(plan), restDays: plan.restDays });
     await db.from('plan_parse_jobs').update({ status: 'done', stage: 'done', result, finished_at: new Date().toISOString() }).eq('id', id);
     if (notifyId) {
       await notifyAthlete({

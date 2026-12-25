@@ -61,9 +61,10 @@ describe('the club\'s notation: a pace per pack and a range (his message, 2026-1
     expect(g.group2Pace).toEqual({ min: 225, max: 230 });
     expect(g.group3Pace).toEqual({ min: 225, max: 230 });
   });
-  it('a rep time is not taken for a pace', () => {
-    const w = parseClubText('8x400 1:20').steps[0];
-    expect(w.targetType).not.toBe('pace');
+  it('a rep time is not taken for a pace per km: 400 in 1:20 is 3:20', () => {
+    const { steps: [w], looks } = parseClubText('8x400 1:20');
+    expect(w.targetPaceMinPerKm).toBe(200);
+    expect(looks).toEqual(['1:20']);
   });
 });
 
@@ -339,7 +340,7 @@ describe('the planner editor\'s steps, validated', () => {
 
 describe('edited steps are stored, not re-parsed', () => {
   it('explicit steps win over the sentence; the title is the coach\'s or the session\'s', () => {
-    expect(resolveWorkout({ quickText: '2 קל, 5x1000, 2 קל', steps: EDITED, title: null })).toEqual({ steps: EDITED, title: '7 × 1 ק״מ' });
+    expect(resolveWorkout({ quickText: '2 קל, 5x1000, 2 קל', steps: EDITED, title: null })).toMatchObject({ steps: EDITED, title: '7 × 1 ק״מ' });
     expect(resolveWorkout({ quickText: '', steps: EDITED, title: 'ערב קילומטרים' }).title).toBe('ערב קילומטרים');
   });
 

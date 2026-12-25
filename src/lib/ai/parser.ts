@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from './types';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import { hasRunning, parseClubText, workoutTitle } from '@/lib/day-session/workout';
 import { israelNow } from '@/lib/utils';
 import { sdkMaxRetries } from '@/lib/http/retry';
 import { readableType } from './media-type';
@@ -296,54 +297,14 @@ async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'
 // --- Regex parser (for simple text inputs, zero cost) ---
 
 const DAY_MAP: Record<string, number> = {
-  'ראשון': 0, 'יום ראשון': 0, 'sunday': 0,
-  'שני': 1, 'יום שני': 1, 'monday': 1,
-  'שלישי': 2, 'יום שלישי': 2, 'tuesday': 2,
-  'רביעי': 3, 'יום רביעי': 3, 'wednesday': 3,
-  'חמישי': 4, 'יום חמישי': 4, 'thursday': 4,
-  'שישי': 5, 'יום שישי': 5, 'friday': 5,
-  'שבת': 6, 'saturday': 6,
+  'ראשון': 0, 'sunday': 0, "א'": 0,
+  'שני': 1, 'monday': 1, "ב'": 1,
+  'שלישי': 2, 'tuesday': 2, "ג'": 2,
+  'רביעי': 3, 'wednesday': 3, "ד'": 3,
+  'חמישי': 4, 'thursday': 4, "ה'": 4,
+  'שישי': 5, 'friday': 5, "ו'": 5,
+  'שבת': 6, 'saturday': 6, "ש'": 6,
 };
-
-function parsePace(paceStr: string): number {
-  const match = paceStr.match(/(\d+):(\d+)/);
-  if (match) return parseInt(match[1]) * 60 + parseInt(match[2]);
-  return 0;
-}
-
-function parsePaceRange(str: string): { min: number; max: number } | null {
-  const rangeMatch = str.match(/(\d+:\d+)\s*[-–]\s*(\d+:\d+)/);
-  if (rangeMatch) {
-    return { min: parsePace(rangeMatch[1]), max: parsePace(rangeMatch[2]) };
-  }
-  const singleMatch = str.match(/(\d+:\d+)/);
-  if (singleMatch) {
-    const p = parsePace(singleMatch[1]);
-    return { min: p - 5, max: p + 5 };
-  }
-  return null;
-}
-
-function parseDistance(str: string): number | null {
-  const kmMatch = str.match(/(\d+(?:\.\d+)?)\s*(?:km|קמ|ק"מ|ק״מ|קילומטר)/i);
-  if (kmMatch) return parseFloat(kmMatch[1]) * 1000;
-  const mMatch = str.match(/(\d+)\s*(?:m(?=[^a-z]|$)|מטר|מ'|מ(?=\s|$))/i);
-  if (mMatch) {
-    const val = parseInt(mMatch[1]);
-    if (val >= 100) return val;
-  }
-  return null;
-}
-
-function parseTime(str: string): number | null {
-  const minMatch = str.match(/(\d+)\s*(?:דקות|דק|min|minutes)/i);
-  if (minMatch) return parseInt(minMatch[1]) * 60;
-  const secMatch = str.match(/(\d+)\s*(?:שניות|שנ|sec|seconds|s\b)/i);
-  if (secMatch) return parseInt(secMatch[1]);
-  const mmssMatch = str.match(/^(\d+):(\d+)$/);
-  if (mmssMatch) return parseInt(mmssMatch[1]) * 60 + parseInt(mmssMatch[2]);
-  return null;
-}
 
 export function detectWorkoutType(text: string): string {
   const lower = text.toLowerCase();
@@ -357,179 +318,84 @@ export function detectWorkoutType(text: string): string {
   return 'Workout';
 }
 
-function stripBracketPaces(str: string): string {
-  return str.replace(/\(\(.*?\)\)/g, '').replace(/\([\d:]+\)/g, '').trim();
+const NAMES: Record<string, string> = {
+  'Interval Session': 'אינטרוולים', 'Long Run': 'ריצה ארוכה', 'Tempo Run': 'טמפו', 'Easy Run': 'ריצה קלה',
+  'Progressive Run': 'ריצה מתגברת', Fartlek: 'פארטלק', Workout: 'אימון',
+};
+const ZONE_NAMES: Record<string, string> = { threshold: 'סף', marathon_pace: 'קצב מרתון', tempo: 'טמפו' };
+/** The day's name, in Hebrew: its set, or the word the coach used for the main part. */
+function dayName(content: string, steps: WorkoutStep[]): string {
+  if (steps.some((s) => s.repeatCount) && !/פא?רטלק|fartlek/i.test(content)) return workoutTitle(steps) || NAMES['Interval Session'];
+  // "10 ק״מ" alone: an easy run, with no word that says it.
+  if (steps.length === 1 && steps[0].targetZone === 'easy' && detectWorkoutType(content) === 'Workout') return NAMES['Easy Run'];
+  const main = content.replace(/[^,;+\n]*(?:חימום|שחרור|צינון|warm|cool)[^,;+\n]*/gi, ' ');
+  const said = main.trim() ? main : content;
+  const type = detectWorkoutType(said);
+  if (type === 'Workout') {
+    // "20 דקות סף": the effort is the only thing that names it.
+    const zone = steps.find((s) => s.type === 'active' && ZONE_NAMES[s.targetZone ?? ''])?.targetZone;
+    if (zone) return ZONE_NAMES[zone];
+  }
+  return NAMES[type === 'Workout' && /(?<![\u0590-\u05FF])(?:קל|קלות|התאוששות)(?![\u0590-\u05FF])/.test(said) ? 'Easy Run' : type];
 }
 
-function parseSegment(segment: string, orderStart: number): WorkoutStep[] {
-  const steps: WorkoutStep[] = [];
-  let order = orderStart;
-  const cleaned = stripBracketPaces(segment.trim());
+const DAY_NAMES = String.raw`ראשון|שני|שלישי|רביעי|חמישי|שישי|שבת|[א-וש]['׳’]|sunday|monday|tuesday|wednesday|thursday|friday|saturday`;
+const DAY_DATE = String.raw`(?:[ \t]*,?[ \t]*\(?\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?\)?(?!\d))?`;
+/**
+ * A day's name and what ends it: a dash, a colon or a line break anywhere, a space only at the start of a line. Not `שני ק"מ`,
+ * which is two kilometres.
+ */
+const DAY_RE = new RegExp(
+  String.raw`(?<![\u0590-\u05FFa-z])(?:יום[ \t]+)?(${DAY_NAMES})(?![\u0590-\u05FFa-z])${DAY_DATE}[ \t]*(?:[-–—:][ \t]*|\r?\n+)`
+  + String.raw`|^[ \t]*(?:יום[ \t]+)?(${DAY_NAMES})(?![\u0590-\u05FFa-z])${DAY_DATE}[ \t,]+(?=\S)(?!(?:ק["״']?מ|קמ|קילומטר|דק|סטים|סדרות))`, 'gim');
 
-  const repeatMatch = cleaned.match(/(\d+)\s*(?:x|פעמים|×)\s*[\(]?(.+?)[\)]?\s*$/i);
-  if (repeatMatch) {
-    const count = parseInt(repeatMatch[1]);
-    const inner = repeatMatch[2];
-    const parts = inner.split(/\s*[+,]\s*/).filter(Boolean);
-    const repeatSteps: WorkoutStep[] = [];
-    let subOrder = 1;
-
-    for (const part of parts) {
-      const pace = parsePaceRange(part);
-      const dist = parseDistance(part);
-      const time = parseTime(part);
-      const isRest = /מנוחה|rest|הליכה|walk|recovery/.test(part);
-
-      repeatSteps.push({
-        order: subOrder++,
-        type: isRest ? 'rest' : 'interval',
-        durationType: dist ? 'distance' : time ? 'time' : 'open',
-        durationValue: dist || time || undefined,
-        targetType: pace ? 'pace' : 'no_target',
-        targetPaceMinPerKm: pace?.min,
-        targetPaceMaxPerKm: pace?.max,
-      });
-    }
-
-    if (repeatSteps.length === 1 && repeatSteps[0].type === 'interval') {
-      repeatSteps.push({
-        order: subOrder,
-        type: 'rest',
-        durationType: 'time',
-        durationValue: 90,
-        targetType: 'no_target',
-      });
-    }
-
-    steps.push({
-      order: order++,
-      type: 'interval',
-      durationType: repeatSteps[0]?.durationType || 'open',
-      durationValue: repeatSteps[0]?.durationValue,
-      targetType: 'pace',
-      repeatCount: count,
-      repeatSteps,
-    });
-
-    return steps;
-  }
-
-  const isWarmup = /חימום|warmup|warm up|wu|ווארם/i.test(cleaned);
-  const isCooldown = /צינון|cooldown|cool down|cd|קולדאון/i.test(cleaned);
-  const isRest = /מנוחה|rest|הליכה|walk/i.test(cleaned);
-  const isEasy = /שחרור|easy|קלה|recovery/i.test(cleaned);
-
-  const pace = parsePaceRange(cleaned);
-  const dist = parseDistance(cleaned);
-  const time = parseTime(cleaned);
-
-  let type: WorkoutStep['type'] = 'active';
-  if (isWarmup) type = 'warmup';
-  else if (isCooldown) type = 'cooldown';
-  else if (isRest) type = 'rest';
-
-  let targetZone: string | undefined;
-  if (isEasy || isWarmup || isCooldown) targetZone = 'easy';
-  if (/טמפו|tempo/.test(cleaned)) targetZone = 'tempo';
-  if (/סף|threshold/.test(cleaned)) targetZone = 'threshold';
-  if (/מרתון|marathon|mp/.test(cleaned)) targetZone = 'marathon_pace';
-
-  steps.push({
-    order,
-    type,
-    durationType: dist ? 'distance' : time ? 'time' : 'open',
-    durationValue: dist || time || undefined,
-    targetType: pace ? 'pace' : targetZone ? 'pace' : 'no_target',
-    targetZone: !pace ? targetZone : undefined,
-    targetPaceMinPerKm: pace?.min,
-    targetPaceMaxPerKm: pace?.max,
-  });
-
-  return steps;
-}
-
-function parseDayWorkout(dayText: string, dayOfWeek: number): ParsedWorkout {
-  const segments = dayText.split(/,\s*(?![^(]*\))/).map(s => s.trim()).filter(Boolean);
-  const steps: WorkoutStep[] = [];
-  let order = 1;
-
-  for (const seg of segments) {
-    const parsed = parseSegment(seg, order);
-    for (const s of parsed) {
-      s.order = order++;
-      steps.push(s);
-    }
-  }
-
-  const hasWarmup = steps.some(s => s.type === 'warmup');
-  const hasCooldown = steps.some(s => s.type === 'cooldown');
-  const hasInterval = steps.some(s => s.repeatCount || s.type === 'interval');
-
-  if (hasInterval && !hasWarmup) {
-    steps.unshift({ order: 0, type: 'warmup', durationType: 'distance', durationValue: 2000, targetType: 'pace', targetZone: 'easy' });
-  }
-  if (hasInterval && !hasCooldown) {
-    steps.push({ order: steps.length + 1, type: 'cooldown', durationType: 'distance', durationValue: 1500, targetType: 'pace', targetZone: 'easy' });
-  }
-
-  steps.forEach((s, i) => { s.order = i + 1; });
-  return { dayOfWeek, name: detectWorkoutType(dayText), steps };
+function readDays(text: string): { days: { day: number; content: string }[]; before: string } {
+  const found = [...text.matchAll(DAY_RE)];
+  return {
+    days: found.map((m, i) => ({
+      day: DAY_MAP[(m[1] ?? m[2]).toLowerCase().replace(/[׳’]/g, "'")],
+      content: text.slice(m.index! + m[0].length, found[i + 1]?.index).trim(),
+    })),
+    before: found.length ? text.slice(0, found[0].index).trim() : '',
+  };
 }
 
 export function splitIntoDays(text: string, now: Date = new Date()): { day: number; content: string }[] {
-  const results: { day: number; content: string }[] = [];
-  // The separator after a day name is either an explicit dash/colon ("יום
-  // שני:", "יום שני -") OR just a line break — a coach writing the day name
-  // on its own line with the workout below is at least as common as the
-  // punctuated form, and previously matched nothing at all, silently
-  // collapsing the whole multi-day text into a single fallback "workout".
-  const dayPattern = new RegExp(`(${Object.keys(DAY_MAP).join('|')})[ \\t]*(?:[-–:][ \\t]*|\\r?\\n+)`, 'gi');
-  const parts = text.split(dayPattern).filter(Boolean);
-
-  for (let i = 0; i < parts.length; i++) {
-    const normalized = parts[i].trim().replace(/^יום\s*/, '');
-    const dayNum = DAY_MAP[normalized] ?? DAY_MAP[normalized.toLowerCase()];
-    if (dayNum !== undefined && i + 1 < parts.length) {
-      results.push({ day: dayNum, content: parts[i + 1].trim() });
-      i++;
-    }
-  }
-
-  if (results.length === 0 && text.trim()) {
-    // Default to today's day (0=Sunday, 1=Monday, etc.) — ISRAEL's today. The server
-    // clock is UTC, so a raw getDay() put a plan typed 00:00–03:00 Israel on yesterday.
-    const dayOfWeek = israelNow(now).weekday;
-    results.push({ day: dayOfWeek, content: text.trim() });
-  }
-
-  return results;
+  const { days } = readDays(text);
+  if (days.length || !text.trim()) return days;
+  // Default to today's day (0=Sunday, 1=Monday, etc.) — ISRAEL's today. The server
+  // clock is UTC, so a raw getDay() put a plan typed 00:00–03:00 Israel on yesterday.
+  return [{ day: israelNow(now).weekday, content: text.trim() }];
 }
 
+const REST_DAY_RE = /^(?:יום\s+)?(?:מנוחה|חופש|rest(?:\s+day)?|off)(?:\s+(?:מוחלטת|מלאה))?[.!]?$/i;
+
+/** 200, 400 and 800 seconds with a pace: `validateAndFixStep` takes them for the track distances unless the note says a time. */
+const sayTime = (s: WorkoutStep): WorkoutStep => ({
+  ...s,
+  ...(s.repeatSteps ? { repeatSteps: s.repeatSteps.map(sayTime) } : {}),
+  ...(!s.notes && !s.repeatSteps && s.durationType === 'time' && s.targetType === 'pace' && [200, 400, 800].includes(s.durationValue ?? 0) ? { notes: `${s.durationValue} שניות` } : {}),
+});
+
+/**
+ * The typed plan, read by the same reader as every other sentence of a coach (parseClubText). Only when all of it was understood:
+ * a word nobody read, a set with no length or a doubtful reading is null, and the model reads the text. Nothing is added here:
+ * no warm-up, cool-down or rest the coach did not write.
+ */
 function parseWithRegex(text: string): ParsedWeeklyPlan | null {
   try {
-    const days = splitIntoDays(text);
-    if (days.length === 0) return null;
-
+    // A heading over the days is fine; a workout there belongs to no day.
+    if (/\d/.test(readDays(text).before.replace(/\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|(?:שבוע|week)\s*\d{1,2}/gi, ''))) return null;
     const workouts: ParsedWorkout[] = [];
-    for (const { day, content } of days) {
-      if (content.trim()) {
-        const workout = parseDayWorkout(content, day);
-        if (workout.steps.length > 0) workouts.push(workout);
-      }
+    const restDays: number[] = [];
+    for (const { day, content } of splitIntoDays(text)) {
+      if (!content) return null;
+      if (REST_DAY_RE.test(content)) { restDays.push(day); continue; }
+      const read = parseClubText(content);
+      if (!read.steps.length || !hasRunning(read.steps) || read.unknown.length || read.noLength.length || read.looks.length || read.ask) return null;
+      workouts.push({ dayOfWeek: day, name: dayName(content, read.steps), steps: read.steps.map(sayTime) });
     }
-    if (workouts.length === 0) return null;
-
-    // Safety net: if the text visibly mentions more distinct days than we
-    // actually split out, the separator/format didn't match well enough to
-    // trust — a silently incomplete plan (e.g. 1 of 7 days) is worse than
-    // paying for the Claude fallback, so bail out to it instead.
-    const distinctDayNames = new Set(
-      (text.match(new RegExp(`(${Object.keys(DAY_MAP).join('|')})`, 'gi')) || [])
-        .map((s) => s.trim().replace(/^יום\s*/i, '').toLowerCase()),
-    );
-    if (distinctDayNames.size > workouts.length) return null;
-
-    return validatePlan({ workouts });
+    return workouts.length ? { ...validatePlan({ workouts }), ...(restDays.length ? { restDays } : {}) } : null;
   } catch {
     return null;
   }

@@ -49,7 +49,7 @@ import { useApi } from '@/lib/api';
 import { slotKey, watchSentCopy, workoutLine } from '@/lib/notifications/watch-push-copy';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
 import { WatchPreview } from '@/components/WatchPreview';
-import { EVERYONE, RecipientPicker, recipientIds, type Recipients, type RosterPerson } from '@/components/day-session/WatchSend';
+import { NOBODY, RecipientPicker, recipientIds, recipientsLabel, sendQuestion, type Recipients, type RosterPerson } from '@/components/day-session/WatchSend';
 import { PlanWatchNotRead, PlanWatchTrack, usePlanWatch } from '@/components/plans/PlanWatchTrack';
 import { DayByDayReview } from '@/components/DayByDayReview';
 import { ParsedWorkout, ParsedWeeklyPlan, GroupedWeeklyPlans, WorkoutStep } from '@/lib/ai/types';
@@ -73,6 +73,7 @@ import {
 import { cn, activityLocalDay, formatActivityTime, formatWeekRange, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { getSupabase } from '@/lib/supabase/client';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { weekBadge } from '@/lib/watch/delivered';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { resendWarning, type SentDay } from '@/lib/plans/resend-warning';
 import { israelClock } from '@/lib/watch/day-status';
@@ -206,6 +207,7 @@ export default function WeeklyPlannerPage() {
   const router = useRouter();
   const t = useTranslations('planner');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  const tSend = useTranslations('watchSend'); // the question before a send, as in the one-day send
   const superUser = useIsSuperUser();
   // "אימון חשוב" per workout. While it is on, the quality days card and chips are not shown: the days follow the marks.
   const markOn = useFeatureState('important_workout_mark');
@@ -318,8 +320,10 @@ export default function WeeklyPlannerPage() {
   const [showPush, setShowPush] = useState(false);
   const [previewEditIdx, setPreviewEditIdx] = useState<number | null>(null);
   const [pushTab] = useState<PushTab>('all');
-  // Who a send goes to: everyone / packs / people (components/day-session/WatchSend.tsx).
-  const [recipients, setRecipients] = useState<Recipients>(EVERYONE);
+  // Who a send goes to: everyone / packs / people (components/day-session/WatchSend.tsx). Nobody until picked, on every opening.
+  const [recipients, setRecipients] = useState<Recipients>(NOBODY);
+  // Everyone, or a whole pack, is asked about before it goes.
+  const [askingSend, setAskingSend] = useState(false);
   // The send sheet showing the tracking of the week's send (lib/plans/watch-status.ts).
   const [trackOpen, setTrackOpen] = useState(false);
   // Which days to send. null = whole week (default); an array = only those days.
@@ -346,8 +350,10 @@ export default function WeeklyPlannerPage() {
   shownWeek.current = { week: weekStartDate, workouts: parsedPlan?.workouts ?? null };
   // Off = the week goes to the watches without the athletes' "workouts ready" push.
   const [notifyAthletes, setNotifyAthletes] = useState(true);
-  // Publish and send to the watches as one act (2026-10-20): on by default.
-  const [alsoWatches, setAlsoWatches] = useState(true);
+  // Publish and send to the watches as one act (2026-10-20): only when it is ticked, for this publish.
+  const [alsoWatches, setAlsoWatches] = useState(false);
+  // The plan whose last publish, on this screen, went to the app and not to the watches.
+  const [publishedOnly, setPublishedOnly] = useState<string | null>(null);
   // The coach's own line per session for that push, by slotKey (lib/notifications/watch-push-copy.ts).
   const [notifyLines, setNotifyLines] = useState<Record<string, string>>({});
   const [editingLine, setEditingLine] = useState<string | null>(null);
@@ -397,6 +403,7 @@ export default function WeeklyPlannerPage() {
   }, [activeAthletes, groups]);
   const pickedIds = useMemo(() => recipientIds(roster, recipients), [roster, recipients]);
   const pushTargetCount = pickedIds.length;
+  const question = sendQuestion(recipients, pushTargetCount, tSend, 'week');
   const watch = usePlanWatch(savedPlanId, weekStartDate, pushing);
   // "לעדכן בשעונים" (mockup watch-update, 2): days edited since they went to the watches,
   // and who holds the previous version (lib/watch/changes.ts).
@@ -404,6 +411,8 @@ export default function WeeklyPlannerPage() {
     savedPlanId && !pushing ? `/api/watch/changes?planId=${savedPlanId}` : null,
   );
   const watchFull = (watch.data?.runners || []).filter((r) => r.state === 'ok' && r.total > 0 && r.ok === r.total).length;
+  // Publishing to the app alone also makes the week 'pushed': "sent" is only what reached a watch, and not read is neither.
+  const onWatch: 'yes' | 'no' | 'unknown' = watch.data?.delivered ? 'yes' : watch.error ? 'unknown' : 'no';
   const watchFailed = (watch.data?.runners || []).some((r) => r.state === 'failed');
 
   // --- Reset create mode when navigating weeks ---
@@ -1155,8 +1164,12 @@ export default function WeeklyPlannerPage() {
     }
   };
 
+  const openSend = () => { setError(null); setPublishedOnly(null); setShowClipboardReview(false); setRecipients(NOBODY); setAskingSend(false); setShowPush(true); };
+  const openReview = () => { setPublishedOnly(null); setClipboardWorkoutIndex(0); setAlsoWatches(false); setShowClipboardReview(true); };
+
   const publishClipboards = async () => {
     if (!groupedPlans || !savedPlanId) return;
+    setPublishedOnly(null);
     setClipboardLoading(true);
     setClipboardPublishing(true);
     setError(null);
@@ -1208,14 +1221,15 @@ export default function WeeklyPlannerPage() {
       // "וגם לשעונים" (2026-10-20): straight on to every runner's Garmin, the whole
       // week, with the plan just published — through the same send as the push
       // sheet, whose tracking ("בשעונים 14/16") opens to show it happening.
-      if (alsoWatches) {
-        const withWatch = activeAthletes.filter((a) => a.hasGarmin);
-        if (withWatch.length) {
-          setShowClipboardReview(false);
-          setTrackOpen(true);
-          setShowPush(true);
-          void runPush(withWatch, true, published);
-        }
+      const withWatch = alsoWatches ? activeAthletes.filter((a) => a.hasGarmin) : [];
+      if (withWatch.length) {
+        setShowClipboardReview(false);
+        setTrackOpen(true);
+        setShowPush(true);
+        void runPush(withWatch, true, published);
+      } else {
+        setPublishedOnly(savedPlanId);
+        void watch.mutate();
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('errors.clipboardPublishingFailed'));
@@ -1374,8 +1388,9 @@ export default function WeeklyPlannerPage() {
         body: JSON.stringify({ planId: savedPlanId, weekStartDate, notifyAthletes, notifyLines, ...body }),
       });
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        const err = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
         if (gotNoAnswer(res, err)) throw new Error(tDoubt('noAnswer'));
+        if (err?.code === 'draft_not_sent') throw new Error(t('errors.draftNotSent')); // the server says it in Hebrew only
         throw new Error(err?.error || t('errors.failedToPushWorkouts'));
       }
       const data = await res.json().catch(() => null);
@@ -2057,17 +2072,18 @@ export default function WeeklyPlannerPage() {
                 <span className="text-sm text-ink-500 shrink-0">
                   {workoutCount} {t('workouts')}
                 </span>
-                <span className={cn(
+                {/* Until it is read whether the week was delivered, nothing is said of it. */}
+                {(currentPlan.status === 'draft' || watch.data || watch.error) && <span className={cn(
                   'flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-medium shrink-0',
-                  currentPlan.status === 'pushed' ? 'text-accent-900 bg-accent-600/10' :
+                  currentPlan.status === 'pushed' && onWatch !== 'unknown' ? 'text-accent-900 bg-accent-600/10' :
                   currentPlan.status === 'partial' ? 'text-band-3-ink bg-band-3/10' :
                   'text-band-3-ink bg-band-3/10'
                 )}>
-                  {currentPlan.status === 'pushed' ? <CheckCircle2 className="h-3 w-3" /> :
-                   currentPlan.status === 'partial' ? <AlertCircle className="h-3 w-3" /> :
+                  {currentPlan.status === 'pushed' && onWatch !== 'unknown' ? <CheckCircle2 className="h-3 w-3" /> :
+                   currentPlan.status !== 'draft' ? <AlertCircle className="h-3 w-3" /> :
                    <Clock className="h-3 w-3" />}
-                  {currentPlan.status === 'pushed' ? t('pushed') : currentPlan.status === 'partial' ? t('partial') : t('draft')}
-                </span>
+                  {t(weekBadge(currentPlan.status, onWatch === 'unknown' ? null : onWatch === 'yes'))}
+                </span>}
                 {/* "בשעונים ✓ 14/16" — the week's send, opens the tracking. */}
                 {(watch.data?.runners.length ?? 0) > 0 && (
                   <button
@@ -2196,7 +2212,7 @@ export default function WeeklyPlannerPage() {
               <div className="flex items-center gap-2">
                 <Button
                   variant="secondary"
-                  onClick={() => { setError(null); setShowPush(true); }}
+                  onClick={openSend}
                   className="flex-1 whitespace-nowrap sm:flex-none"
                 >
                   <Watch className="h-4 w-4" />
@@ -2204,11 +2220,7 @@ export default function WeeklyPlannerPage() {
                   <span className="hidden sm:inline">{t('pushToAthletes')}</span>
                 </Button>
                 <Button
-                  onClick={() => {
-                    setError(null);
-                    setClipboardWorkoutIndex(0);
-                    setShowClipboardReview(true);
-                  }}
+                  onClick={() => { setError(null); openReview(); }}
                   className="flex-1 whitespace-nowrap sm:flex-none sm:px-6"
                 >
                   <ClipboardList className="h-4 w-4" />
@@ -2243,6 +2255,13 @@ export default function WeeklyPlannerPage() {
             previewText={clipboardText}
             loading={clipboardLoading}
             publishing={clipboardPublishing}
+            afterPublish={publishedOnly === savedPlanId && (
+              <div role="status" className="flex flex-wrap items-center gap-x-3 text-sm font-bold text-ink-900">
+                {/* A week that was on the watches before: only this publish did not go to them. */}
+                <span>{t(onWatch === 'no' && watch.data ? 'publishedNotSent' : 'publishedNotSentNow')}</span>
+                <button type="button" onClick={openSend} className="min-h-[44px] text-brand-600 underline">{t('pushToAthletesShort')}</button>
+              </div>
+            )}
             onEditSteps={() => { if (packSession(groupedPlans, activeGroup, clipboardWorkoutIndex) >= 0) setClipboardEditing(true); }}
             programPdfUrl={programPdfUrl}
             onOpenPdf={() => {
@@ -2513,7 +2532,7 @@ export default function WeeklyPlannerPage() {
                   <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-ink-400" /></div>
                 )}
                 <div className="flex items-center justify-between gap-3 border-t border-page pt-3">
-                  <Button variant="ghost" onClick={() => { setPushResults(null); setTrackOpen(false); }} disabled={pushing}>
+                  <Button variant="ghost" onClick={() => { setPushResults(null); setTrackOpen(false); setRecipients(NOBODY); setAskingSend(false); }} disabled={pushing}>
                     ⌚ {t('watchSendMore')}
                   </Button>
                   <Button onClick={() => { setShowPush(false); setPushResults(null); setTrackOpen(false); }}>
@@ -2523,6 +2542,16 @@ export default function WeeklyPlannerPage() {
               </div>
             ) : (
               <>
+                {/* A draft the runners don't see is not sent (api/garmin/push-workouts, draft_not_sent): said before anybody is picked. */}
+                {currentPlan?.status === 'draft' && watch.data?.given === false && (
+                  <div role="status" className="mt-4 rounded-xl bg-[#FFF3D6] px-3 py-2.5 text-[#8A5A00]">
+                    <p className="text-13 leading-relaxed">{t('draftBeforeWatches')}</p>
+                    <button type="button" className="min-h-[44px] text-sm font-bold underline"
+                      onClick={() => { setShowPush(false); openReview(); }}>
+                      {t('reviewAndPublish')}
+                    </button>
+                  </div>
+                )}
                 {/* Which days to send — whole week (default) or specific days */}
                 {planDays.length > 0 && (
                   <div className="mt-4 pb-4 border-b border-page">
@@ -2773,7 +2802,7 @@ export default function WeeklyPlannerPage() {
                     </div>
                   ) : (
                     <>
-                      <RecipientPicker roster={roster} paces={[null, null, null]} value={recipients} onChange={setRecipients} />
+                      <RecipientPicker roster={roster} paces={[null, null, null]} value={recipients} onChange={(next) => { setAskingSend(false); setRecipients(next); }} />
                       {/* What the choice comes to, counted from the selection — never the plan size. */}
                       {(() => {
                         const readyCount = pickedIds.length;
@@ -2871,7 +2900,16 @@ export default function WeeklyPlannerPage() {
                   })()}
                 </div>
 
-                <div className="flex items-center justify-between pt-4 border-t border-page">
+                {askingSend && question && !pushing && (
+                  <div role="alertdialog" aria-label={question} className="space-y-3 border-t border-page pt-4">
+                    <p className="text-sm font-bold text-ink-900">{question}</p>
+                    <div className="flex gap-2">
+                      <Button className="flex-1" onClick={() => { setAskingSend(false); void executePush(); }}>{recipientsLabel(recipients, pushTargetCount, tSend)}</Button>
+                      <Button className="flex-1" variant="secondary" onClick={() => setAskingSend(false)}>{t('cancel')}</Button>
+                    </div>
+                  </div>
+                )}
+                <div className={cn('flex items-center justify-between pt-4 border-t border-page', askingSend && question && !pushing && 'hidden')}>
                   <span className="text-sm text-ink-400">
                     {t('athletesSelected', { count: pushTargetCount })}
                     {customAthleteIds.length > 0 && (
@@ -2881,7 +2919,7 @@ export default function WeeklyPlannerPage() {
                     )}
                   </span>
                   <Button
-                    onClick={executePush}
+                    onClick={() => (question ? setAskingSend(true) : void executePush())}
                     disabled={pushing || pushTargetCount === 0 || selectedDayCount === 0}
                   >
                     {pushing ? (

@@ -26,7 +26,7 @@ import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch'
 import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
-import { isPackSend, packSendKeyOf, packSendRecordOn, packSendRefused } from '@/lib/garmin/pack-send';
+import { isPackSend, packSendKeyOf, packSendRecordOn, packSendRefused, packSendAll } from '@/lib/garmin/pack-send';
 import { membershipFor } from '@/lib/auth/membership';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 
@@ -177,7 +177,7 @@ export async function POST(req: NextRequest) {
       if (!isPackSend(req)) return NextResponse.json(PLAN_NOT_SAVED, { status: 424 });
       // One person this caller may not send to = nobody gets it. How many, never who.
       let refused: number;
-      try { refused = await packSendRefused(supabase, auth.user, athletes); } catch (e) {
+      try { refused = await packSendRefused(supabase, auth.user, packSendAll(req) ?? athletes); } catch (e) {
         console.error('[push-workouts] pack send: whose trainees was not read', e);
         return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לבדוק למי מותר לשלוח. אפשר לנסות שוב.');
       }

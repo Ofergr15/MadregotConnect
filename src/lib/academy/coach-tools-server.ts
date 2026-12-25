@@ -20,6 +20,7 @@ import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { withoutAccountMark } from '@/lib/garmin/account-change';
+import { isWhatWasSent } from '@/lib/garmin/watch-text';
 import { bodyRev } from '@/lib/plan-builder/draft-version';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
 import { PlanNotRead, splitGivenPlans, takenBackIds, type GivenPlanRow } from '@/lib/plans/given-plan';
@@ -445,9 +446,12 @@ export async function weekAlreadyThere(supabase: Db, w: { athleteId: string; wee
       .eq('plan_id', row.id).eq('athlete_id', w.athleteId).eq('status', 'success');
     if (unsent) return null;
     const paceTarget = await paceAlertsFor({ id: w.athleteId, is_academy: a.is_academy }, supabase as unknown as Parameters<typeof paceAlertsFor>[1]);
-    const onWatch = new Set(((sent ?? []) as Array<{ workout_date: string; workout_key: string | null; workout_data: unknown }>)
-      .map(r => `${String(r.workout_date).slice(0, 10)} ${r.workout_key} ${bodyRev(withoutAccountMark(r.workout_data))}`));
-    const all = toSend.every(x => onWatch.has(`${addDaysToDateStr(w.weekStart, x.dayOfWeek)} ${x.workoutKey || null} ${bodyRev(convertToGarminWorkout(x, (a.groups?.pace_profile || {}) as StoredPaceProfile, { paceTarget }))}`));
+    const rows = (sent ?? []) as Array<{ workout_date: string; workout_key: string | null; workout_data: unknown }>;
+    const profile = (a.groups?.pace_profile || {}) as StoredPaceProfile;
+    const same = (now: unknown, was: unknown) => bodyRev(now) === bodyRev(withoutAccountMark(was));
+    const all = toSend.every(x => rows.some(r => String(r.workout_date).slice(0, 10) === addDaysToDateStr(w.weekStart, x.dayOfWeek)
+      && (r.workout_key || null) === (x.workoutKey || null)
+      && isWhatWasSent(text => convertToGarminWorkout(x, profile, { paceTarget, text, note: true }), r.workout_data, same)));
     return all ? 'sent' : null;
   } catch {
     return null;

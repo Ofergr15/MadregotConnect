@@ -170,7 +170,8 @@ export function fromLibrarySteps(steps: LibraryStep[]): DraftStep[] | null {
       // A note is allowed on the recovery and nowhere else — see `restNote` on `DraftStep`.
       if (!isPlain(work, []) || (rest && !isPlain(rest, ['notes']))) return null;
       if (work.repeatSteps?.length) return null;
-      if (work.targetType !== 'pace' || !isDraftZone(work.targetZone)) return null;
+      // A typed zone ("סף") is stored as `no_target` with its zone.
+      if ((work.targetType !== 'pace' && work.targetType !== 'no_target') || !isDraftZone(work.targetZone)) return null;
       const measure = measureOf(work);
       if (!measure || !work.durationValue) return null;
       if (rest && (rest.type !== 'rest' || rest.durationType !== 'time' || !rest.durationValue)) return null;
@@ -204,7 +205,7 @@ export function fromLibrarySteps(steps: LibraryStep[]): DraftStep[] | null {
     }
 
     if (step.targetType === 'no_target') {
-      draft.push({ kind: 'continuous', measure, value: step.durationValue, zone: null });
+      draft.push({ kind: 'continuous', measure, value: step.durationValue, zone: isDraftZone(step.targetZone) ? step.targetZone : null });
       continue;
     }
     if (step.targetType === 'pace' && isDraftZone(step.targetZone)) {
