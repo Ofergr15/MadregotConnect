@@ -3,6 +3,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
+// A send skips the days that have passed (lib/garmin/push-week.ts): these stand in the week they send.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T08:00:00Z'), shouldAdvanceTime: true });
+
 const garmin = vi.hoisted(() => ({ account: new Map<string, string>(), next: 1, gate: null as Promise<void> | null, creates: 0 }));
 vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {

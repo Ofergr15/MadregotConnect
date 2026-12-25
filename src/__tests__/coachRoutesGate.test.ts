@@ -31,7 +31,7 @@ vi.mock('@/lib/supabase/server', () => ({
         update: (u: any) => { updates.push(u); return q; },
         insert: () => q, delete: () => q, upsert: async () => ({ error: null }),
         single: async () => ({ data: { id: 'l1' }, error: null }),
-        maybeSingle: async () => ({ data: { id: 'a1', name: 'רץ', avatar_url: null, availability: 'injured', availability_set_by: 'self' }, error: null }),
+        maybeSingle: async () => ({ data: { id: 'a1', name: 'רץ', avatar_url: null, availability: 'active', availability_set_by: null, ...updates.at(-1) }, error: null }),
         then: (ok: any) => Promise.resolve({ data: [], error: null }).then(ok),
       };
       return q;

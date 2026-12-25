@@ -7,7 +7,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { israelNow, israelToday } from '@/lib/utils';
 import { readClubDefault, loadMeSummary } from './server';
 import {
-  cleanStored, dueWindow, EDITOR_URL, effectiveSettings, FEATURE_KEY, ledgerTag, PUSH_KIND, PUSH_LIVE_KEY, pushCopy,
+  cleanStored, dueWindow, editorUrl, effectiveSettings, FEATURE_KEY, ledgerTag, PUSH_KIND, PUSH_LIVE_KEY, pushCopy,
   sendWeekday, WEEK_RANGES,
 } from './model';
 
@@ -106,7 +106,7 @@ export async function runWeekSummaryPushes(db: Db, now: Date = new Date()): Prom
       const copy = pushCopy(locale, summary);
       if (!live) { outcomes.push({ ...base, result: 'dry', body: copy.body }); continue; }
       const res = await notifyAthlete({
-        athleteId, kind: PUSH_KIND, url: EDITOR_URL, tag: `week-summary-${w.weekEnd}`,
+        athleteId, kind: PUSH_KIND, category: 'week_summary', url: editorUrl(w.weekStart), tag: `week-summary-${w.weekEnd}`,
         copy: (l) => pushCopy(l === 'en' ? 'en' : 'he', summary),
       });
       // The ledger is written whether or not a device took it: the inbox row exists either way,

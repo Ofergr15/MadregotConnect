@@ -1,14 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import {
   BookOpen, Camera, Check, Dumbbell, Gift, PartyPopper, Tent, Trophy, Video } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { REQUEST_TIMEOUT_MS } from '@/lib/api';
 import { authedFetch } from '@/lib/auth/authed-fetch';
 import { EVENT_KINDS, type EventKind } from '@/lib/events';
+import { eventChanges, type EditableEvent } from '@/lib/events/edit-changes';
 import { isShortMapLink, parseMapLink, type MapPoint } from '@/lib/events/map-link';
-import { Button, Sheet, InsetSection, InsetRow } from '@/components/ui';
+import { Button, Sheet, InsetSection, InsetRow, Spinner } from '@/components/ui';
+import { EventPublishStep } from './EventPublishStep';
 
 /**
  * The staff form for an event, used for BOTH creating and editing one.
@@ -30,6 +33,11 @@ import { Button, Sheet, InsetSection, InsetRow } from '@/components/ui';
  * pin exactly as it is" — not "clear it" — and the hint line shows the coordinates
  * already on file so that "empty" does not read as "there is no pin". Pasting a
  * new link replaces it; that is the only way this field ever writes.
+ *
+ * ── Editing a published event ────────────────────────────────────────────────
+ * The server keeps such an edit waiting until it is published. So the form opens on
+ * the waiting version, read for this opening, and sends only what was changed; a save
+ * that waits goes on to EventPublishStep in place of closing (R128-01, R128-02).
  */
 
 export const KIND_COLOR: Record<EventKind, string> = {
@@ -54,18 +62,7 @@ export const KIND_ICON: Record<EventKind, React.ComponentType<{ className?: stri
   zoom: Video,
 };
 
-/** The subset of an event row this form edits. */
-export interface EditableEvent {
-  id: string;
-  kind: EventKind;
-  name: string;
-  date: string;
-  location: string;
-  description?: string | null;
-  capacity?: number | null;
-  lat?: number | null;
-  lng?: number | null;
-}
+export type { EditableEvent };
 
 // Local-date ISO, NOT toISOString() — that converts to UTC and shifts the day
 // back in Israel (+2/+3), so a new event would default to yesterday.
@@ -79,6 +76,7 @@ export function EventSheet({
   onClose,
   onSaved,
   event,
+  start = 'form',
   onDeleted,
 }: {
   open: boolean;
@@ -86,6 +84,8 @@ export function EventSheet({
   onSaved: () => void;
   /** Present → edit that event. Absent → create a new one. */
   event?: EditableEvent;
+  /** 'publish': straight to publishing the update that waits, with no form. */
+  start?: 'form' | 'publish';
   /** Only offered in edit mode, and only when the caller can handle it. */
   onDeleted?: () => void;
 }) {
@@ -103,6 +103,14 @@ export function EventSheet({
   const [submitting, setSubmitting] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+  const [step, setStep] = useState<'form' | 'publish'>(start);
+  const [publishing, setPublishing] = useState(false);
+  /** Edit mode: the event as the server held it when the form opened, its waiting changes included. null = not read. */
+  const [opened, setOpened] = useState<EditableEvent | null>(null);
+  const [readFailed, setReadFailed] = useState(false);
+  const [readAgain, setReadAgain] = useState(0);
+  /** Fields of a save that got no answer (see eventChanges). */
+  const unsure = useRef(new Set<string>());
 
   // Parsed as you type, so the row below the input can confirm the coordinates
   // BEFORE the event is saved. The paste either resolves to a point on the map or
@@ -128,26 +136,50 @@ export function EventSheet({
       : null;
   /** The pin already on file, for the hint line in edit mode. */
   const currentPoint =
-    event?.lat != null && event?.lng != null ? { lat: event.lat, lng: event.lng } : null;
+    opened?.lat != null && opened?.lng != null ? { lat: opened.lat, lng: opened.lng } : null;
 
-  // Re-seed when the sheet is opened on a different event. The fields are plain
-  // state so that typing stays local and instant; this is what keeps that state
-  // from being the PREVIOUS event's when the same component is reused. Declared
-  // after the map-link state because it clears that too.
+  // Editing: read the event when the sheet opens, with the changes that wait on it, and fill the form from that answer.
+  // Keyed on the id, not on the row: the page behind reads itself again, and that must not wipe what is being typed.
+  // Declared after the map-link state because it clears that too.
+  const eventId = event?.id;
+  /** What the page behind knows now, for the answer below. */
+  const behind = useRef({ hasPending: false, readAgain: onSaved });
+  behind.current = { hasPending: event?.has_pending === true, readAgain: onSaved };
   useEffect(() => {
-    if (!open || !event) return;
-    setKind(event.kind);
-    setName(event.name);
-    setDate(event.date);
-    setLocation(event.location);
-    setDescription(event.description ?? '');
-    setCapacity(event.capacity != null ? String(event.capacity) : '');
-    setMapLink('');
-    setResolved(null);
-    setMapLinkError('');
-    setPlaceOnly(null);
+    if (!open || !eventId) return;
+    setStep(start);
     setError('');
-  }, [open, event]);
+    if (start === 'publish') return;
+    let cancelled = false;
+    setOpened(null);
+    setReadFailed(false);
+    unsure.current = new Set();
+    (async () => {
+      let row: EditableEvent | null = null;
+      try {
+        const res = await authedFetch(`/api/events/${eventId}?pending=1`, { cache: 'no-store', signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) });
+        const data = res.ok ? await res.json() : null;
+        if (typeof data?.event?.name === 'string') row = data.event;
+      } catch { /* not read */ }
+      if (cancelled) return;
+      // A change waits and the answer has none: the server did not take the reader for staff, and these are the old details.
+      // Or it was published meanwhile: the page reads again, so that the next try knows.
+      if (row && behind.current.hasPending && !row.has_pending) { row = null; behind.current.readAgain(); }
+      if (!row) { setReadFailed(true); return; }
+      setKind(row.kind);
+      setName(row.name);
+      setDate(row.date);
+      setLocation(row.location ?? '');
+      setDescription(row.description ?? '');
+      setCapacity(row.capacity != null ? String(row.capacity) : '');
+      setMapLink('');
+      setResolved(null);
+      setMapLinkError('');
+      setPlaceOnly(null);
+      setOpened(row);
+    })();
+    return () => { cancelled = true; };
+  }, [open, eventId, start, readAgain]);
 
   // Expands a short link as soon as one is in the box, so the confirmation line
   // behaves the same for both kinds of link. Keyed on the exact text that was
@@ -205,7 +237,7 @@ export function EventSheet({
   };
 
   const handleClose = () => {
-    if (submitting || deleting) return;
+    if (submitting || deleting || publishing) return;
     onClose();
     reset();
   };
@@ -235,6 +267,7 @@ export function EventSheet({
       );
       return;
     }
+    if (editing) { await saveEdit(); return; }
     setSubmitting(true);
     setError('');
     try {
@@ -250,20 +283,8 @@ export function EventSheet({
         description: description.trim() || undefined,
         capacity: capacity ? Number(capacity) : undefined,
       };
-      if (editing) {
-        // PATCH ignores undefined fields, so an untouched description stays put.
-        // The exception that has to be explicit: clearing a description or a
-        // capacity must actually clear it, which `undefined` would not do.
-        payload.description = description.trim() || null;
-        payload.capacity = capacity ? Number(capacity) : null;
-        // No new link pasted → do not touch the pin. Sending undefined lat/lng
-        // would be read as "no change" by the route anyway, but being explicit
-        // here is what stops a future refactor from wiping a pin on a name edit.
-        if (!mapPoint) { delete payload.lat; delete payload.lng; }
-      }
-
-      const res = await authedFetch(editing ? `/api/events/${event.id}` : '/api/events', {
-        method: editing ? 'PATCH' : 'POST',
+      const res = await authedFetch('/api/events', {
+        method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
@@ -276,6 +297,38 @@ export function EventSheet({
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const saveEdit = async () => {
+    if (!event || !opened || submitting) return;
+    const changes = eventChanges(opened, { kind, name, date, location, description, capacity, point: mapPoint }, unsure.current);
+    if (Object.keys(changes).length === 0) {
+      // Nothing to save here, and an earlier change may still wait.
+      if (opened.has_pending) setStep('publish'); else handleClose();
+      return;
+    }
+    setSubmitting(true);
+    setError('');
+    let res: Response | null = null;
+    try {
+      res = await authedFetch(`/api/events/${event.id}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(changes),
+        signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      });
+    } catch { /* no answer */ }
+    const answer = res ? await res.json().catch(() => null) : null;
+    setSubmitting(false);
+    if (!res || res.status >= 500 || (res.ok && !answer)) {
+      for (const field of Object.keys(changes)) unsure.current.add(field);
+      setError(t('publishEvent.saveUnknown'));
+      onSaved();   // it may have landed: the page behind reads the event again
+      return;
+    }
+    if (!res.ok) { setError(answer?.error || t('addEvent.genericError')); return; }
+    onSaved();
+    if (answer.pending === true) setStep('publish'); else handleClose();
   };
 
   const handleDelete = async () => {
@@ -304,8 +357,22 @@ export function EventSheet({
       <Sheet
         open={open}
         onOpenChange={(o) => { if (!o) handleClose(); }}
-        title={editing ? t('editEvent.title') : t('addEvent.title')}
+        title={!editing ? t('addEvent.title') : step === 'publish' ? t('publishEvent.title') : t('editEvent.title')}
       >
+        {event && step === 'publish' ? (
+          <EventPublishStep eventId={event.id} onBusy={setPublishing} onChecked={onSaved} onDone={onClose} />
+        ) : editing && !opened ? (
+          <div className="flex min-h-[8rem] flex-col items-center justify-center gap-3 px-1 pb-2">
+            {readFailed ? (
+              <>
+                <p role="alert" className="text-center text-sm text-ink-700">{t('publishEvent.loadFailed')}</p>
+                <Button type="button" variant="secondary" className="min-h-[44px]" onClick={() => setReadAgain((n) => n + 1)}>
+                  {t('publishEvent.retry')}
+                </Button>
+              </>
+            ) : <Spinner />}
+          </div>
+        ) : (
         <div className="space-y-3.5 px-1 pb-2">
           {/* iOS Settings-style form: a tap-to-open row for the kind picker
               (opens the nested Sheet below) plus one labeled row per field,
@@ -435,6 +502,7 @@ export function EventSheet({
             </button>
           )}
         </div>
+        )}
       </Sheet>
 
       {/* Kind picker — a nested option-picker Sheet listing the 7 kinds as

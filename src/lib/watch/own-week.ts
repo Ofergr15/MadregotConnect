@@ -3,16 +3,19 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { getDisplayWeekStart, planDayKey } from '@/lib/plans/workout-parsing';
 import { personalDates } from '@/lib/plans/personal-week';
-import { israelToday } from '@/lib/utils';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
-import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { loadPair } from '@/lib/academy/pairing-server';
+import { hasOwnPaces } from '@/lib/academy/own-paces';
 import { chooseOwnPlan } from './own-plan';
+import { sendOwn } from './own-send';
+import { firstOpenDay } from './local-day';
+import { leftBehind, type LeftBehind } from './old-stays';
 import { SEND_RUNNING } from './send-lock';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from './index';
 
@@ -55,7 +58,7 @@ export async function loadOwnWeek(athleteId: string, weekStartDate = getDisplayW
     .eq('athlete_id', athleteId)
     .order('created_at', { ascending: false }),
   // null = not read (own-plan.ts).
-  youthPlanReader(athleteId, { orThrow: true }).catch(() => null)]);
+  youthPlanReader(athleteId)]);
   // What reaches a runner's own watch was given to them: a draft is "no plan" (lib/plans/given-plan.ts).
   const split = await splitGivenPlans(supabase, [...((ownRows || []) as PlanRow[]), ...(clubRow ? [clubRow as PlanRow] : [])]);
   const runner = { is_academy: null, ...(athlete as { is_academy?: boolean | null; group_id?: string | null } | null), id: athleteId };
@@ -74,20 +77,22 @@ export async function providerFor(
 }
 
 export type OwnWeekResult =
-  | { status: 'ok'; provider: WatchProvider; weekStartDate: string }
+  /** `left`: earlier workouts that stayed on the watch, of the week and the races sent with it. */
+  /** `moved`: planned dates nothing was sent to, because their sessions stand on the day a coach moved them to. */
+  | { status: 'ok'; provider: WatchProvider; weekStartDate: string; left?: LeftBehind; moved?: string[] }
   | { status: 'garmin-not-connected' | 'no-plan' | 'no-workouts' | typeof SEND_RUNNING }
   | { status: 'failed'; error: string };
 
 /**
  * Pace-zone alarms on a trainee's academy week that goes by itself, or one day of it (resend-day.ts): the careful rule of the coach's
- * "send again" (api/academy/dispatch/resend). The setting is on and the trainee has a band or an
- * offset to price paces from; without either the paces are somebody else's, and an alarm on those
+ * "send again" (api/academy/dispatch/resend). The setting is on and the trainee has a band, an
+ * offset or a test to price paces from (own-paces.ts); without any the paces are somebody else's, and an alarm on those
  * is worse than none. Unreadable = no alarm.
  */
 export async function academyAlarms(athleteId: string): Promise<boolean> {
   try {
     const [{ paceAlerts }, found] = await Promise.all([loadAcademySettings(), loadPair(athleteId)]);
-    return paceAlerts && found.ok && found.pair.isAcademy && (found.pair.academyBandId !== null || found.pair.academyPaceOffsetSec !== null);
+    return paceAlerts && found.ok && found.pair.isAcademy && await hasOwnPaces(createServerClient(), found.pair);
   } catch {
     return false;
   }
@@ -104,9 +109,11 @@ function raceDays(plan: PlanRow, week: string, o: { trainee: boolean; ownOnly: b
 /**
  * `planId`: this plan of theirs and no other (staff have just written it for them, for `date`). It is
  * stored inside the club's week: a trainee of the academy gets that day alone.
+ * `today`: the runner's own date when their phone said its zone (./local-day).
+ * `byRunner`: with `planId`, still the runner's own send and not staff's.
  * `without`: dates left as they are, because something else is due on them (lib/watch/reconnect.ts).
  */
-export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opts: { planId?: string; date?: string; without?: ReadonlySet<string> } = {}): Promise<OwnWeekResult> {
+export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opts: { planId?: string; date?: string; byRunner?: true; without?: ReadonlySet<string>; today?: string } = {}): Promise<OwnWeekResult> {
   const own = await loadOwnWeek(athleteId, weekStartDate);
   const { supabase, weekStartDate: week, athlete } = own;
   const named = opts.planId ? own.split.given.find((p) => p.id === opts.planId && p.athlete_id === athleteId) : null;
@@ -130,7 +137,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   if (copies && !packKey) return { status: 'failed', error: 'plan-not-read' };
   const plannedWorkouts = copies && packKey ? packWeekForWatch(copies, packKey((athlete as { group_id?: string | null }).group_id)) : normalizeWorkoutParts({ workouts: written.workouts ?? [] }).workouts;
   const race = raceDays(plan, week, { trainee: own.ownOnly || !!athlete?.is_academy, ownOnly: own.ownOnly, asked: opts.date });
-  const planned = plannedWorkouts.filter((w) => {
+  let planned = plannedWorkouts.filter((w) => {
     const d = planDayKey(week, w.dayOfWeek);
     return (!race || race.includes(d)) && !opts.without?.has(d);
   });
@@ -139,28 +146,52 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   // A race written for them waits beside their academy week, which leaves its day alone once it is
   // on the watch (push-week.ts): so it goes first.
   let raced = false;
+  let raceError: string | null = null;
+  const raceMissing = new Set<string>();
+  const lefts: Array<LeftBehind | undefined> = [];
   if (!opts.planId && own.kind === 'academy' && provider !== 'apple') {
-    for (const r of own.split.given.filter((p) => p.athlete_id === athleteId && personalDates(p, week).some((d) => d >= israelToday()))) {
+    for (const r of own.split.given.filter((p) => p.athlete_id === athleteId && personalDates(p, week).some((d) => d >= firstOpenDay(opts.today)))) {
       for (const date of personalDates(r, week)) {
-        const out = await pushOwnWeek(athleteId, week, { planId: r.id, date });
-        if (out.status === SEND_RUNNING || out.status === 'failed') return out;
-        raced ||= out.status === 'ok';
+        const out = await pushOwnWeek(athleteId, week, { planId: r.id, byRunner: true, date, today: opts.today });
+        if (out.status === SEND_RUNNING) return out;
+        // The other days go all the same, and the answer below still says the race did not. Its own day is left as it is:
+        // the coach's ordinary workout is not for a race day.
+        if (out.status === 'failed') { raceError = out.error; raceMissing.add(date); }
+        if (out.status === 'ok') { raced = true; lefts.push(out.left); }
       }
     }
   }
 
+  if (raceError) {
+    planned = planned.filter((w) => !raceMissing.has(planDayKey(week, w.dayOfWeek)));
+    if (!planned.length) return { status: 'failed', error: raceError };
+  }
+
   // Never on the club's week or one written by hand, even for an academy athlete.
   const paceTarget = plan.athlete_id && !isManualPlan(plan) ? await academyAlarms(athleteId) : false;
-  const result = provider === 'apple'
-    ? await deliverWeek('apple', { supabase, athlete: athlete as never, plannedWorkouts: planned, weekStartDate: week, planId: plan.id, paceTarget, notify: false })
-    : await pushWeekToAthlete({
-      supabase, athlete: athlete as never, plannedWorkouts: planned, weekStartDate: week, planId: plan.id, paceTarget,
-      // A self-push or a reconnect: the runner is holding the phone that just did this.
-      notify: false,
-      cleanDayOnce: true,
-    });
-  if (result.busy) return { status: SEND_RUNNING };
-  if (result.status === 'failed') return { status: 'failed', error: result.error || 'push-failed' };
-  if (result.nothingSent && !raced) return { status: 'no-workouts' };
-  return { status: 'ok', provider, weekStartDate: week };
+  // A self-push or a reconnect: the runner is holding the phone that just did this.
+  const input = { supabase, athlete: athlete as never, plannedWorkouts: planned, weekStartDate: week, planId: plan.id, paceTarget, today: opts.today, notify: false };
+  let result: PushResult | null;
+  let moved: string[] = [];
+  let anyMoved = false;
+  if (opts.planId && !opts.byRunner) {
+    // Staff have just written it for this day: it goes there.
+    result = provider === 'apple' ? await deliverWeek('apple', input) : await pushWeekToAthlete({ ...input, cleanDayOnce: true });
+  } else {
+    const out = await sendOwn(provider, { ...input, without: new Set([...(opts.without ?? []), ...raceMissing]) });
+    if (out.status === 'busy') return { status: SEND_RUNNING };
+    if (out.status === 'not-read') return { status: 'failed', error: 'plan-not-read' };
+    ({ result, moved } = out);
+    anyMoved = out.sent < planned.length;
+  }
+  if (result?.busy) return { status: SEND_RUNNING };
+  if (result?.status === 'failed') return { status: 'failed', error: result.error || 'push-failed' };
+  if (raceError) return { status: 'failed', error: raceError };
+  // Only days that have passed beside what a coach moved: that one is on the watch, so it is not "nothing to send".
+  if (result?.nothingSent && !raced && !anyMoved) return { status: 'no-workouts' };
+  const stayed = [...lefts, result ? leftBehind(result) : undefined].filter((l): l is LeftBehind => !!l);
+  if (!stayed.length) return { status: 'ok', provider, weekStartDate: week, ...(moved.length ? { moved } : {}) };
+  // Anything new in the whole send counts as arrived, also when only another part of it left something behind.
+  const left = { days: [...new Set(stayed.flatMap((l) => l.days))].sort(), arrived: raced || !!result?.workoutIds?.length };
+  return { status: 'ok', provider, weekStartDate: week, left, ...(moved.length ? { moved } : {}) };
 }

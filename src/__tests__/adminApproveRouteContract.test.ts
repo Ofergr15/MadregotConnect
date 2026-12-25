@@ -1,17 +1,16 @@
 // Route-level contract for POST /api/admin/approve, for a native entry queue.
 // FIXTURE only. Every outbound effect (email, push, maintenance release, joiner
 // sync, onboarding event) is stubbed and counted: nothing is sent.
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, afterEach, beforeEach } from 'vitest';
 import { NextRequest } from 'next/server';
 import { createMemoryDb } from './helpers/memory-db';
 
-const db = createMemoryDb({
-  schema: {
-    athletes: ['id', 'name', 'email', 'approved', 'approved_at', 'approved_by', 'is_academy', 'garmin_auth', 'invite_token', 'group_id', 'first_seen_at', 'strava_auth', 'status'],
-    signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email'],
-    groups: ['id', 'name'],
-  },
-});
+const schema: Record<string, string[]> = {
+  athletes: ['id', 'name', 'email', 'approved', 'approved_at', 'approved_by', 'is_academy', 'garmin_auth', 'invite_token', 'group_id', 'first_seen_at', 'strava_auth', 'status'],
+  signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email'],
+  groups: ['id', 'name'],
+};
+const db = createMemoryDb({ schema });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 let session: any = null;
 vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<typeof import('@/lib/auth-session')>()), requireSession: async () => session }));
@@ -77,6 +76,17 @@ describe('POST /api/admin/approve contract', () => {
     expect(r.body).toMatchObject({ message: 'Already approved', approved: true });
     expect(row('p').approved_at).toBe(stamp);
     expect(outbound()).toBe(sent);
+  });
+});
+
+describe('POST /api/admin/approve brings a removed person back', () => {
+  const athletes = schema.athletes;
+  afterEach(() => { schema.athletes = athletes; });
+  it('clears the day they left', async () => {
+    schema.athletes = [...athletes, 'removed_at'];
+    Object.assign(row('p'), { status: 'removed', removed_at: '2026-10-01T08:00:00Z' });
+    expect((await call({ athleteId: 'p' })).status).toBe(200);
+    expect(row('p')).toMatchObject({ approved: true, status: 'active', removed_at: null });
   });
 });
 

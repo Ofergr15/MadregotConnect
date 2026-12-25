@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
+import { recordPackChange } from '@/lib/groups/pack-history';
+import { israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
@@ -68,7 +70,7 @@ export async function POST(req: NextRequest) {
     if (inviteToken) {
       const { data: athlete, error: findError } = await supabase
         .from('athletes')
-        .select('id, email, approved, garmin_auth, status')
+        .select('id, email, approved, garmin_auth, status, group_id')
         .eq('invite_token', inviteToken)
         .single();
 
@@ -140,6 +142,9 @@ export async function POST(req: NextRequest) {
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }
+
+      // Best effort inside: a row that was not written never fails the sign-in.
+      if (groupId) await recordPackChange(supabase, { athleteId: athlete.id, fromGroupId: athlete.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'self' });
 
       try {
         await syncClubFollows(supabase, athlete.id);
@@ -221,6 +226,9 @@ export async function POST(req: NextRequest) {
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }
+
+      // Best effort inside: a row that was not written never fails the sign-in.
+      if (groupId) await recordPackChange(supabase, { athleteId: existing.id, fromGroupId: existing.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'self' });
 
       try {
         await syncClubFollows(supabase, existing.id);

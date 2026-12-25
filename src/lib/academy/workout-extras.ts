@@ -91,6 +91,10 @@ export interface WorkoutExtras {
   pr: WorkoutPr | null;
   feelPrefill: { feel: number | null; effort: number | null } | null;
   feedback: { feel: number | null; difficulty: number | null; pain: boolean | null; painHidden?: true } | null;
+  /** The saved answer was not read: `feedback: null` is then not "nothing was saved", and `activity.garminId` is null, so no form opens over it. */
+  feedbackUnread?: true;
+  /** The run itself was not read: `activity: null` is then not "no run", and no form opens. Absent otherwise. */
+  runUnread?: true;
   /** What screen 6 posts to /api/workout-feedback and opens the map with. */
   activity: { id: string; garminId: number | null; lapsWhy?: LapsWhy | null } | null;
 }
@@ -321,7 +325,7 @@ export function buildWorkoutExtras(input: {
    * as stored; a club week's lane paces restated by `scale`. Prices the ⚡, sets the watch
    * range in the paces screen 4 prints, and sizes the session as the home card does.
    */
-  planBasis?: Pick<PlanBasis, 'referenceSec' | 'drawAtSec' | 'scale'> | null;
+  planBasis?: Pick<PlanBasis, 'referenceSec' | 'drawAtSec' | 'scale' | 'packsUnclear'> | null;
   actualLoad: number | null;
   maxHr: number | null;
   activity: {
@@ -337,7 +341,8 @@ export function buildWorkoutExtras(input: {
   const raw = workout?.steps ?? [];
   const steps = restateSteps(raw, scale);
   const basis = thresholdOn(date, input.tests);
-  const T = basis?.thresholdSec ?? null;
+  // A club week in nobody's paces (its row comes without them) has no ⚡ and no planned time to compare, as without a test.
+  const T = input.planBasis?.packsUnclear ? null : basis?.thresholdSec ?? null;
   const opts = restateOptions(workout ? planEstimateOptions([workout]) : {}, scale);
   const expected = T && steps.length ? plannedLoad(steps, T, opts) : 0;
   const expectedLoad = expected > 0 ? Math.round(expected) : null;
@@ -386,4 +391,8 @@ export function buildWorkoutExtras(input: {
 }
 
 /** GET /api/academy/workout's answer: the sheet, and — when they could be read — the extras. */
-export type WorkoutResponse = { sheet: WorkoutSheet } & Partial<WorkoutExtras>;
+export type WorkoutResponse = {
+  sheet: WorkoutSheet;
+  /** The coach's review was not read: `sheet.feedback: null` is then not "no review". Absent otherwise. */
+  reviewUnread?: true;
+} & Partial<WorkoutExtras>;

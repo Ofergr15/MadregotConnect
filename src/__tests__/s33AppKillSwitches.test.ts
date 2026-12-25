@@ -9,7 +9,7 @@ import { membershipFor } from '@/lib/auth/membership';
  * on the day it goes live, and `off` must really arrive.
  */
 
-/** Copied from FeatureDefaults.on of app 2f18c3d8f, then of the morning app (v40 1d0eaebbe, v36 459210b79, v47 8d979625e), then v58 eb1849b20 v54 0a1c89745, v70 ecfe73c72, v71 15271e049, v75 9844e528a and v87 16299ccf6: the keys the server did not know. */
+/** Copied from FeatureDefaults.on of app 2f18c3d8f, then of the morning app (v40 1d0eaebbe, v36 459210b79, v47 8d979625e), then v58 eb1849b20 v54 0a1c89745, v70 ecfe73c72, v71 15271e049, v75 9844e528a and v87 16299ccf6, and v180 250eaf593: the keys the server did not know. */
 const ADDED_ON = [
   'native_mgmt_trends',
   'native_mgmt_money_v5',
@@ -68,7 +68,7 @@ const ADDED_ON = [
 /** Known to the server before S33 and also on by default in the app. */
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];
 /** native_send_anyone is held off here although newer app builds turn it on: older ones would open the page from before d13834232. */
-const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_coach_week', 'native_academy_move_staff', 'native_watch_older_version', 'native_academy_coach_bulk', 'native_send_anyone'] as const;
+const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_coach_week', 'native_academy_move_staff', 'native_watch_older_version', 'native_academy_coach_bulk', 'native_send_anyone', 'native_notif_skip_week'] as const;
 const ADDED: readonly string[] = [...ADDED_ON, ...ADDED_OFF];
 
 type Row = Record<string, unknown>;

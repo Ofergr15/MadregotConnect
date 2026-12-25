@@ -49,7 +49,7 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/surveys/:id', kind: 'survey', screen: 'Survey' },
   { pattern: '/dashboard/academy', kind: 'academy', screen: 'Academy home' },
   { pattern: '/dashboard/academy/week', kind: 'academyTrainee', screen: "Staff: one trainee's page (?athleteId=, optionally &setup=1)" },
-  { pattern: '/dashboard/program', kind: 'program', screen: 'Season program' },
+  { pattern: '/dashboard/program', kind: 'program', screen: 'Season program (optionally ?week=<Sunday>)' },
   { pattern: '/dashboard/notifications', kind: 'inbox', screen: 'Notification inbox' },
   { pattern: '/dashboard/notifications/approve', kind: 'pushApprovals', screen: 'Staff: push approvals' },
   { pattern: '/dashboard/store', kind: 'store', screen: 'Store' },

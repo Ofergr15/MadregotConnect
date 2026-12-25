@@ -24,9 +24,10 @@ vi.mock('@/lib/academy/pairing-server', () => ({ visibleTraineeIds: async () => 
 vi.mock('@/lib/academy/book-server', () => ({ allAcademyTraineeIds: async () => [MINE, OTHER] }));
 vi.mock('@/lib/academy/report', () => ({
   computeAcademyWeekAdherence: async (o: { weekStart: string }) => (failWeek(o.weekStart) ? Promise.reject(new Error('timeout')) : {
-    athletes: [MINE, OTHER].map((id, i) => ({ athleteId: id, name: i ? 'Ziv' : 'Aviv', week: { workouts: [] } })),
+    athletes: [MINE, OTHER].map((id, i) => ({ athleteId: id, name: i ? 'Ziv' : 'Aviv', week: { workouts } })),
   }),
 }));
+let workouts: unknown[] = [];
 let failWeek: (weekStart: string) => boolean = () => false;
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t) => t === failTable) }));
@@ -47,7 +48,7 @@ const get = async () => (await GET(new Request('http://x/api/academy/coach-today
 
 const SCHEMA: Record<string, string[]> = {
   workout_feedback: ['athlete_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
-  athletes: ['id', 'avatar_url', 'phone', 'is_academy'],
+  athletes: ['id', 'avatar_url', 'phone', 'is_academy', 'availability', 'availability_since'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level', 'read_at'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
 };
@@ -56,6 +57,7 @@ beforeEach(() => {
   monitoringOn = false;
   failWeek = () => false;
   failTable = null;
+  workouts = [];
   caller.mockResolvedValue({ denied: null, caller: { athleteId: COACH, isStaff: true, isSuperUser: false, role: 'academy_coach', roles: ['academy_coach'] } });
   db = createMemoryDb({ schema: SCHEMA });
   db.tables.athletes.push({ id: MINE, avatar_url: null, phone: null, is_academy: true }, { id: OTHER, avatar_url: null, phone: null, is_academy: true });
@@ -136,5 +138,32 @@ describe('a week that could not be read', () => {
     failWeek = (w) => w === thisWeek;
     const res = await GET(new Request('http://x/api/academy/coach-today'));
     expect(res.status).toBe(500);
+  });
+});
+
+describe('missed in a row, and who came back from an injury', () => {
+  // Both weeks answer with the same sessions, so only this week's are given.
+  beforeEach(() => {
+    failWeek = (w) => w !== planWeekStartOf(israelDay());
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    workouts = [-4, -3, -2, -1].map((n) => ({
+      date: israelDay(n), name: 'Run', completed: false, actual: null, score: 0,
+      planned: { date: israelDay(n), name: 'Run', distanceMin: 8000, distanceMax: 8000, durationSec: 2400 },
+    }));
+  });
+  const streaks = async () => (await get()).trainees.map((t: { athleteId: string; reasons: unknown[] }) => [t.athleteId, t.reasons]);
+
+  it('counts from the day they came back; the date itself is not sent', async () => {
+    Object.assign(db.tables.athletes[0], { availability: 'active', availability_since: at(-2) });
+    Object.assign(db.tables.athletes[1], { availability: 'injured', availability_since: at(-2) }); // still out: as before
+    expect(new Map(await streaks())).toEqual(new Map([[MINE, [{ kind: 'missedStreak', count: 2 }]], [OTHER, [{ kind: 'missedStreak', count: 4 }]]]));
+    expect(JSON.stringify(await get())).not.toContain('availability');
+  });
+  it('never changed it, or it could not be read: the streaks as before', async () => {
+    const before = new Map([MINE, OTHER].map((id) => [id, [{ kind: 'missedStreak', count: 4 }]]));
+    expect(new Map(await streaks())).toEqual(before);
+    Object.assign(db.tables.athletes[0], { availability: 'active', availability_since: at(-2) });
+    failTable = 'athletes';
+    expect(new Map(await streaks())).toEqual(before);
   });
 });

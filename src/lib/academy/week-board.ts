@@ -154,6 +154,14 @@ export interface WeekBoard {
   /** athletes.academy_joined_on. */
   joinedOn?: string | null;
   canPlan: boolean;
+  /** Staff only: which week of the trainee's own this is ('' = none), to send back when the club's week is written over it (copy-week). */
+  weekVersion?: string;
   /** Some RPE or pain of this week was not read: an empty cell is not "nothing reported". Absent otherwise. */
   monitoringMissing?: true;
+  /** What the trainee said of this week's runs (feel, note) was not read: a row without it is not "nothing said". Absent otherwise. */
+  marksMissing?: true;
+  /** The 💬 (the coach's reviews, or the thread) or the records of this week were not read: no 💬 or 🏅 is not "none", and a 💬 may be too low. Its own mark: apps say `marksMissing` as "reports". */
+  otherMarksMissing?: true;
+  /** Which of them `otherMarksMissing` is about; there exactly when it is. */
+  otherMarksParts?: Array<'reviews' | 'records'>;
 }

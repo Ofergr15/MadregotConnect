@@ -41,7 +41,7 @@ describe('the change', () => {
   // tick then applied it on top — undoing the coach.
   it("is cancelled when a coach moves the member, so the tick can't undo the move", () => {
     // The write moved out of the route when approving a request started to share it.
-    expect(ROUTE).toMatch(/groupId !== undefined\s*\? await writePackMove\(/);
+    expect(ROUTE).toMatch(/writeDated<[\s\S]{0,120}\(updates, \(values\) => groupId !== undefined\s*\? writePackMove\(/);
     const move = readFileSync(new URL('../lib/groups/write-pack-move.ts', import.meta.url), 'utf8');
     expect(move).toMatch(/updates\.group_id = p\.toGroupId;\s*\/\/[\s\S]{0,300}updates\.pending_group_id = null;\s*updates\.pending_group_from = null;/);
   });

@@ -140,7 +140,8 @@ describe('who has the week, while it is being sent', () => {
     expect(waiting()).toEqual([]);
   });
 
-  it('the web asks for the waiting ones by name', async () => {
+  it('the web asks for the waiting ones by name, of a week that is up', async () => {
+    db.tables.weekly_plans[0].status = 'partial';
     await cutAt(2, () => send());
     h.sent = [];
     await send(summarize(record()).failed.map((f) => f.id), { resend: true });
@@ -193,6 +194,7 @@ describe('a send that takes too long', () => {
 
 describe('two sends of the week at once', () => {
   it('nobody gets it twice, and everybody gets it', async () => {
+    db.tables.weekly_plans[0].status = 'partial'; // a draft is not sent again (watchResendNewerDraft)
     let second: Promise<unknown> | null = null;
     h.before = async () => {
       // The second one starts while the first three are being delivered.
@@ -206,6 +208,7 @@ describe('two sends of the week at once', () => {
   });
 
   it('a runner refused by the second send, while the first gives them the same week, ends as having it', async () => {
+    db.tables.weekly_plans[0].status = 'partial';
     let refused: string | null = null;
     h.before = async (id) => {
       if (refused) return;

@@ -6,8 +6,10 @@ const state = vi.hoisted(() => ({
   flag: true,
   athletes: {} as Record<string, any>,
   plans: [] as any[],
+  tests: [] as any[],
   pushes: [] as any[],
   busy: false,
+  answer: {} as Record<string, unknown>,
   paceAlerts: true,
 }));
 
@@ -20,7 +22,7 @@ vi.mock('@/lib/features/server', () => ({
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: state.paceAlerts }) }));
 vi.mock('@/lib/garmin/push-week', () => ({
-  pushWeekToAthlete: async (args: any) => { if (state.busy) return { status: 'failed', busy: true, error: 'send-running' }; state.pushes.push(args); return { status: 'success' }; },
+  pushWeekToAthlete: async (args: any) => { if (state.busy) return { status: 'failed', busy: true, error: 'send-running' }; state.pushes.push(args); return { status: 'success', ...state.answer }; },
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
@@ -28,12 +30,14 @@ vi.mock('@/lib/supabase/server', () => ({
       const f: Record<string, unknown> = {};
       const rows = () => {
         if (table === 'athletes') return Object.values(state.athletes).filter((a) => a.id === f.id);
+        if (table === 'academy_tests') return state.tests;
         if (table === 'groups') return [{ id: 'g1', pace_profile: { marathonGoal: '3:00' } }];
         return state.plans.filter((p) => p.week_start_date === f.week_start_date
           && ('athlete_id' in f ? (p.athlete_id ?? null) === f.athlete_id : true));
       };
       const c: any = {
         select: () => c, order: () => c, limit: () => c,
+        in: () => c, gte: () => c, lte: () => c,
         eq: (k: string, v: unknown) => { if (k !== 'coach_id') f[k] = v; return c; },
         is: (k: string, v: unknown) => { f[k] = v; return c; },
         maybeSingle: async () => ({ data: rows()[0] ?? null }),
@@ -46,7 +50,7 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { POST } from '@/app/api/me/watch/resend/route';
 
-const wk = (dayOfWeek: number, name: string) => ({ dayOfWeek, name, steps: [] });
+const wk = (dayOfWeek: number, name: string) => ({ dayOfWeek, name, steps: [{ order: 1, type: 'active', durationType: 'time', durationValue: 1200, targetType: 'open' }] });
 // 2026-11-22 is a Sunday → plan week 2026-11-22; Tuesday 2026-11-24 = dayOfWeek 2.
 const WEEK = '2026-11-22';
 const req = (body: unknown) => new Request('http://x/api/me/watch/resend', { method: 'POST', body: JSON.stringify(body) });
@@ -56,6 +60,8 @@ beforeEach(() => {
   state.caller = `me${++n}`; // fresh rate-limit key per test
   state.flag = true;
   state.pushes = [];
+  state.tests = [];
+  state.answer = {};
   state.busy = false;
   state.paceAlerts = true;
   state.athletes = {
@@ -83,6 +89,13 @@ describe('POST /api/me/watch/resend', () => {
     expect(state.pushes[0].athlete.id).toBe(state.caller);
     expect(state.pushes[0].plannedWorkouts.map((w: any) => w.name)).toEqual(['club tue']);
     expect(state.pushes[0].paceTarget).toBe(false);
+  });
+
+  it('an earlier workout Garmin would not delete: still ok, and the answer says it (S97)', async () => {
+    state.answer = { workoutIds: ['w1'], oldStays: ['2026-11-24'] };
+    const res = await POST(req({ date: '2026-11-24' }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, sent: 1, date: '2026-11-24', oldStays: true, code: 'old-not-removed', message: expect.stringContaining('אולי עדיין בשעון'), days: ['2026-11-24'] });
   });
 
   it('ignores an athleteId in the body', async () => {
@@ -124,6 +137,14 @@ describe('POST /api/me/watch/resend', () => {
     expect(res.status).toBe(200);
     expect(state.pushes[0].planId).toBe('mine');
     expect(state.pushes[0].plannedWorkouts.map((w: any) => w.name)).toEqual(['academy tue']);
+    expect(state.pushes[0].paceTarget).toBe(true);
+  });
+
+  it('pace targets when only a test prices the paces (C-09)', async () => {
+    Object.assign(state.athletes[state.caller], { is_academy: true, academy_band_id: null });
+    state.tests = [{ athlete_id: state.caller, test_date: '2026-09-16', protocol: '30min', duration_sec: 1800, distance_m: 7143, excluded_reason: null, status: 'approved' }];
+    state.plans.push({ id: 'mine', week_start_date: WEEK, athlete_id: state.caller, status: 'pushed', parsed_workouts: { workouts: [wk(2, 'academy tue')] } });
+    expect((await POST(req({ date: '2026-11-24' }))).status).toBe(200);
     expect(state.pushes[0].paceTarget).toBe(true);
   });
 

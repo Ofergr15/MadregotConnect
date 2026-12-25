@@ -110,6 +110,35 @@ describe('a pace update some weeks did not get', () => {
   });
 });
 
+it('readiness not read: no suggestion goes out without the gate, the answer says so, and an unfinished update stays', async () => {
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+  loadReadinessInputs.mockRejectedValueOnce(new Error('timeout'));
+  open.push({
+    athleteId: 'ok', createdAt: '2026-10-12T08:00:00Z', basisTestDate: '2026-09-16', action: 'half', fromWeek: '2026-10-18',
+    evidence: { kinds: [{ kind: 'reps', fromSec: 245, toSec: 242, moved: 5, of: 5, hr: 'flat', sessions: faster }] },
+  });
+  const r = await buildCoachTools({} as never, ['ok', 'pain'], { now: NOW, withMissedKm: false });
+  expect(r.pace.map(p => p.athleteId)).toEqual(['ok']);
+  expect(r.paused).toEqual([]);
+  expect(r.missing).toEqual(['weeks']);
+  vi.mocked(console.error).mockRestore();
+});
+
+it('part of the gate not read: a faster pace stays out and is said, a slower one and the others go through', async () => {
+  const unread = (ids: string[]) => Object.fromEntries(ids.map(id => [id, { inputs: READS[id], series: [], rows: [], name: id, gender: 'male', isAcademy: true, active: true, ...(id === 'ok' ? { gateUnread: true as const } : {}) } satisfies ReadinessRead]));
+  const list = () => buildCoachTools({} as never, ['ok', 'learning', 'pain'], { now: NOW, withMissedKm: false });
+  loadReadinessInputs.mockImplementationOnce(async (_db, ids) => unread(ids));
+  const r = await list();
+  expect(r.pace.map(p => p.athleteId)).toEqual(['learning']);
+  expect(r.paused?.map(p => p.athleteId)).toEqual(['pain']);
+  expect(r.missing).toEqual(['weeks']);
+  sessions.splice(0, sessions.length, ...faster.map(s => ({ ...s, actualSec: 252 })));
+  loadReadinessInputs.mockImplementationOnce(async (_db, ids) => unread(ids));
+  const slower = await list();
+  expect(slower.pace.map(p => p.athleteId)).toContain('ok');
+  expect(slower).not.toHaveProperty('missing');
+});
+
 it('the paces the coach set by hand come with the suggestion, and only then', async () => {
   const one = async () => (await buildCoachTools({} as never, ['ok'], { now: NOW, withMissedKm: false })).pace[0];
   expect(await one()).not.toHaveProperty('zones');

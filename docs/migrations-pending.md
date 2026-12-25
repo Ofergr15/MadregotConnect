@@ -93,3 +93,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 421 | `supabase/migrations/421_content_white_papers.sql` | pro white papers | `content_items.category` (NULL / `white_paper`), `file_path`, `file_mime` (`application/pdf` / `image/webp`), `file_bytes` (≤ 15 MB), index `(category, created_at DESC)`, **private** bucket `content-files` | **Run after merge; not applied.** After 407. Before it: `GET /api/pro/white-papers` answers `{ available: false, items: [] }`, POST 503 `unavailable`. Existing rows keep `category` NULL. No storage.objects policy (service role + signed links only). Verify: `SELECT column_name FROM information_schema.columns WHERE table_name = 'content_items' AND column_name IN ('category','file_path','file_mime','file_bytes');` (4) and `SELECT id, public FROM storage.buckets WHERE id = 'content-files';` (public = false). |
+
+## S9 — a record of "view as"
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 465 | `supabase/migrations/465_view_as_log.sql` | view-as record | `view_as_log` (which admin viewed whose account, and when) | **Not applied.** No order with other files. Before it: the view opens as today, nothing is recorded, one log line per view and server. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.view_as_log');` |

@@ -55,16 +55,23 @@ export function NewRunSheet({ open, onClose, onPosted, spots, today, me, myPace 
     kind, plannedPace: pace, distanceKm: km, notes: notes || null, audience, pack: me.pack, going: [me], isHost: true, joined: false, messageCount: 0,
   } : null;
 
+  const sending = useRef<{ said: string; id: string } | null>(null);
   const publish = async () => {
     if (!placeName.trim()) { setError(t('errorPlaceMissing')); return; }
     setBusy(true); setError(null);
+    const draft = { date, startTime: time, location: placeName.trim(), lat: place?.lat, lng: place?.lng, kind, distanceKm: km, plannedPace: pace, notes, audience };
+    // The same run again after a lost answer is the same run; anything changed in it makes a new one.
+    const said = JSON.stringify(draft);
     try {
+      if (sending.current?.said !== said) sending.current = { said, id: crypto.randomUUID() };
       const res = await fetch('/api/runs/meetups', {
         method: 'POST', headers: await apiHeaders(true),
-        body: JSON.stringify({ date, startTime: time, location: placeName.trim(), lat: place?.lat, lng: place?.lng, kind, distanceKm: km, plannedPace: pace, notes, audience }),
+        body: JSON.stringify({ ...draft, clientId: sending.current.id }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data?.field === 'date' ? t('errorDate') : data?.field === 'startTime' ? t('errorTime') : data?.field === 'plannedPace' ? t('errorPace') : t('errorPublish'));
+      if (data?.code === 'cancelled') sending.current = null; // called off since: the next tap is a new run
+      if (!res.ok) throw new Error(data?.code === 'time_passed' ? t('errorTimePassed') : data?.field === 'date' ? t('errorDate') : data?.field === 'startTime' ? t('errorTime') : data?.field === 'plannedPace' ? t('errorPace') : t('errorPublish'));
+      sending.current = null;
       onPosted(data.id);
     } catch (e) {
       setError((e as Error).message || t('errorPublish'));

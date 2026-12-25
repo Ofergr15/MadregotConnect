@@ -13,7 +13,7 @@ vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () 
 vi.mock('@/lib/watch/schema', async (orig) => ({ ...(await orig<object>()), hasWatchSchema: async () => true }));
 
 const { notifyAthlete } = await import('@/lib/push');
-const { pushToAthletes } = await import('@/lib/plan-builder/server');
+const { pushToAthletes, pushSummary } = await import('@/lib/plan-builder/server');
 const { pushWeekToAthlete } = await import('@/lib/garmin/push-week');
 const { missingForAthletes } = await import('@/lib/watch/missing');
 const { appleProvider, enqueueAppleWeek } = await import('@/lib/watch/providers/apple');
@@ -80,6 +80,41 @@ describe('a club week published from the plan builder with a rest row', () => {
   });
 });
 
+describe('a new workout arrived and Garmin would not delete the earlier one (S97)', () => {
+  const send = async () => {
+    const v = builderWeek([w.workout(4, 'חדש')]) as { plan_id: string };
+    w.delivery('a', v.plan_id, 4);
+    await pushToAthletes(w.client as never, v as never, [runner()]);
+    return pushSummary(w.client as never, 'v');
+  };
+  it("still sent, and the coach's list says the old one may be there", async () => {
+    vi.spyOn(FakeGarminClient.prototype, 'deleteWorkout').mockRejectedValue(new Error('Garmin (500)'));
+    const { sent, failed, athletes } = await send();
+    expect(w.tables.plan_push_status[0]).toMatchObject({ state: 'sent', error_code: 'old_not_removed', retry_at: null });
+    expect([sent, failed]).toEqual([1, 0]);
+    expect(athletes[0]).toMatchObject({ state: 'sent', oldStays: true, code: 'old-not-removed', days: [dateOf(4)] });
+  });
+  it('it is off the account already: a plain "sent", and its row goes', async () => {
+    vi.spyOn(FakeGarminClient.prototype, 'deleteWorkout').mockImplementation(async (id: string) => { garmin.account.delete(id); throw new Error('Garmin (404)'); });
+    const { athletes } = await send();
+    expect(athletes[0]).not.toHaveProperty('oldStays');
+    expect(rows()).toHaveLength(1);
+  });
+  it("the club's workout under a personal one is said too; a rest day, where nothing new goes, is as before", async () => {
+    vi.spyOn(FakeGarminClient.prototype, 'deleteWorkout').mockRejectedValue(new Error('Garmin (500)'));
+    Object.assign(runner(), { is_academy: true });
+    const club = w.plan(null, [4, 5], 'מועדון');
+    w.delivery('a', club, 4); w.delivery('a', club, 5);
+    const own = w.plan('a', [], '', { parsed_workouts: { workouts: [w.workout(4, 'אישי'), rest(5)] } });
+    expect(await garminSend(own, [w.workout(4, 'אישי'), rest(5)])).toMatchObject({ status: 'success', oldStays: [dateOf(4)] });
+  });
+  it('a clean send adds nothing', async () => {
+    const { athletes } = await send();
+    expect(w.tables.plan_push_status[0]).toMatchObject({ state: 'sent', error_code: null });
+    expect(athletes[0]).not.toHaveProperty('oldStays');
+  });
+});
+
 it('nothing but rest: the day is cleared, nothing is created and nobody is told of a workout', async () => {
   const id = w.plan(null, [], '');
   w.delivery('a', id, 5);
@@ -142,7 +177,7 @@ describe("the push for a club week, to a trainee who also has a week of their ow
   it('a member with no week of their own gets the message as it always was', async () => {
     const [he, , url] = (await told(club))!;
     expect(he).toEqual(watchSentCopy('he', club as never, { weekStartDate: WEEK, today: dateOf(3), updated: false }));
-    expect(url).toBe('/dashboard/program');
+    expect(url).toBe(`/dashboard/program?week=${WEEK}`);
   });
 
   it("their coach's own week still names its own workouts", async () => {

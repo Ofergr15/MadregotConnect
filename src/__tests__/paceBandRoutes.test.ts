@@ -176,10 +176,11 @@ describe('pace-band routes', () => {
       expect((await json(await traineeBand(db, ac, ID, { secPerKm: 1 }))).status).toBe(200);
     });
 
-    it('treats a failed coach lookup as no coaches (403), not a 500', async () => {
+    it('a failed coach lookup is not "not your trainee": it fails, and nothing is saved', async () => {
       srv.coachIdsOf.mockRejectedValue(new Error('boom'));
       const ac = caller({ isStaff: true, role: 'academy_coach', athleteId: PACK });
-      expect((await json(await traineeBand(dbWith({ id: ID }), ac, ID, { secPerKm: 1 }))).body.code).toBe('not_your_trainee');
+      await expect(traineeBand(dbWith({ id: ID }), ac, ID, { secPerKm: 1 })).rejects.toThrow('boom');
+      expect(srv.writeBandLayer).not.toHaveBeenCalled();
     });
 
     it('404s an athlete outside the club', async () => {

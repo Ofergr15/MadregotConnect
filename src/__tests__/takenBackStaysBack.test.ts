@@ -31,7 +31,7 @@ it('an older version that was replaced late, after the last publish: taken back 
   expect(await given()).toBe(true);
   expect(await takeBack()).toBe(true);
   expect(await given()).toBe(false);
-  expect(versions()[1].source).toEqual({ kind: 'academy', takenBackAt: NOW.toISOString() });
+  expect(versions()[1].source).toEqual({ kind: 'academy', takenBackAt: NOW.toISOString(), takenBackWeek: expect.any(String) });
 });
 
 it('two versions left live: both go', async () => {

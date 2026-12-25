@@ -51,6 +51,8 @@ export interface Person {
   isCore?: boolean;
   avatarUrl?: string | null;
   extraRoles?: string[];
+  /** A test account (athletes.is_test_account). Only in an admin's answer; absent = not known. */
+  isTestAccount?: boolean;
 }
 
 function daysBetween(from: string, to: string): number {

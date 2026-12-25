@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { GroupedWeeklyPlans, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { mergeGroupsToUnified, packSession } from '@/lib/ai/splitGroups';
+import { mergeGroupsToUnified, packSession, packTwins, UNSURE } from '@/lib/ai/splitGroups';
 import type { ClubListState } from '@/lib/plans/club-list';
 import { textDir } from '@/lib/bidi';
 import { cn } from '@/lib/utils';
@@ -530,6 +530,9 @@ function DayScreen(props: DayScreenProps) {
             day.sessions.map((session, position) => {
               const open = session.index === index;
               const w = session.workout;
+              // The editor opens the picked pack's own copy; without one there is nothing to open, and it says why.
+              const at = packTwins(grouped.group1.workouts, grouped[`group${group}`].workouts)[session.index] ?? -1;
+              const closed = at >= 0 ? null : t(at === UNSURE ? 'editUnsure' : 'editMissing', { n: group });
               return (
                 <section
                   key={session.key}
@@ -582,6 +585,8 @@ function DayScreen(props: DayScreenProps) {
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={!!closed}
+                      aria-describedby={closed ? `closed-${session.key}` : undefined}
                       onClick={() => { onIndex(session.index); props.onEditSteps(); }}
                     >
                       <Edit3 className="h-4 w-4" />
@@ -590,6 +595,7 @@ function DayScreen(props: DayScreenProps) {
                         {GROUP_MARKS[group - 1]}
                       </span>
                     </Button>
+                    {closed && <p id={`closed-${session.key}`} className="basis-full text-xs text-ink-500">{closed}</p>}
                   </header>
 
                   <StepTables
@@ -600,7 +606,7 @@ function DayScreen(props: DayScreenProps) {
                   />
                   <Findings
                     findings={session.findings}
-                    onFix={() => { onIndex(session.index); props.onEditSteps(); }}
+                    onFix={closed ? undefined : () => { onIndex(session.index); props.onEditSteps(); }}
                     onUndoAutoFix={
                       props.onUndoAutoFix
                         ? () => props.onUndoAutoFix?.(session.index)

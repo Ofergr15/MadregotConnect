@@ -107,7 +107,7 @@ vi.mock('@/lib/auth-session', () => ({ invalidateToken: (t: string) => { invalid
 let flagOn = true;
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn }));
 const notified: unknown[] = [];
-vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (x: unknown) => { notified.push(x); return { recipients: 1, sent: 1 }; } }));
+vi.mock('@/lib/notifications/staff', () => ({ academyManagerIds: async () => [], notifyStaff: async (x: unknown) => { notified.push(x); return { recipients: 1, sent: 1 }; } }));
 vi.mock('@/lib/encryption', () => ({ decrypt: () => ({ access_token: 'strava-at', expires_at: 9e9 }) }));
 vi.mock('@/lib/strava/enrich', () => ({ getValidStravaToken: async () => 'strava-at' }));
 // The Garmin history walk itself (garminHistoryBackfill.test.ts) — here only who it is asked to walk.

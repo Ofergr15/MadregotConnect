@@ -7,7 +7,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { AcademyRegistrations, IntakeAnswers, IntakeTags } from '@/components/AcademyRegistrations';
 import { ageFrom, whatsappNumber } from '@/lib/academy/intake-display';
 import { cn } from '@/lib/utils';
-import { EmptyState, LoadingBlock, SegmentedControl, Sheet } from '@/components/ui';
+import { EmptyState, LoadingBlock, SegmentedControl, Sheet, SaveFailed } from '@/components/ui';
 import {
   buildFunnel,
   candidateTimeline,
@@ -22,7 +22,7 @@ import {
   PARKED_STAGES,
 } from '@/lib/academy/funnel';
 import type { Characterization } from '@/lib/academy/characterization';
-import { loadCharacterization, saveCharacterization, savePending } from '@/lib/academy/load-characterization';
+import { loadCharacterization, saveCharacterization, saveUnknown } from '@/lib/academy/load-characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
 import type { LinkableAthlete } from '@/lib/academy/link';
 import { CharacterizationSheet } from './CharacterizationForm';
@@ -689,6 +689,7 @@ export function CandidateSheet({
   onOpenTrainee,
   now,
   busy,
+  failed,
 }: {
   candidate: (CandidateRow & CardExtras) | null;
   events: CandidateEvent[];
@@ -728,6 +729,8 @@ export function CandidateSheet({
   /** The reader's today (ISO), the same one the board measures waits against. */
   now?: string;
   busy?: string | null;
+  /** The last change on this card was not saved. */
+  failed?: boolean;
 }) {
   const steps = useMemo(
     () => (candidate ? candidateTimeline(candidate, events) : []),
@@ -882,6 +885,7 @@ export function CandidateSheet({
         ) : (
           <NowCard placed={placed} ownerName={ownerName} onStep={onStep} busy={busy} />
         )}
+        {failed && <SaveFailed className="mt-2" />}
       </div>
 
       <div className="space-y-2.5 px-4 pb-5 pt-3">
@@ -1224,6 +1228,9 @@ export function CandidateFunnel({
   const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const [roster, setRoster] = useState<LinkableAthlete[] | null>(null);
   const [rosterFailed, setRosterFailed] = useState(false);
+  // The last change was refused: said where it was pressed, the card or the link sheet over it.
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); setLinkProblem(null); }, [openId, linking]);
   const [inviting, setInviting] = useState(false);
   const [accepting, setAccepting] = useState(false);
   const t = useTranslations('candidateFunnel');
@@ -1356,6 +1363,7 @@ export function CandidateFunnel({
   async function patch(payload: Record<string, unknown>, busyKey: string) {
     if (!openId || busy) return false;
     setBusy(busyKey);
+    setFailed(false);
     setLinkProblem(null);
     try {
       const res = await fetch('/api/academy/candidates', {
@@ -1364,9 +1372,15 @@ export function CandidateFunnel({
         body: JSON.stringify({ id: openId, ...payload }),
       });
       if (res.ok) await load();
-      // `message` is written for the screen (an account removed from the club); a bare `error` is not.
-      else setLinkProblem(((await res.json().catch(() => null)) as { message?: string } | null)?.message ?? null);
+      else {
+        setFailed(true);
+        // `message` is written for the screen (an account removed from the club); a bare `error` is not.
+        setLinkProblem(((await res.json().catch(() => null)) as { message?: string } | null)?.message ?? null);
+      }
       return res.ok;
+    } catch {
+      setFailed(true);
+      return false;
     } finally {
       setBusy(null);
     }
@@ -1379,8 +1393,8 @@ export function CandidateFunnel({
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...(await apiHeaders()) },
       body: JSON.stringify(input),
-    });
-    if (!res.ok) return false;
+    }).catch(() => null);
+    if (!res?.ok) return false;
     await load();
     return true;
   }
@@ -1449,6 +1463,7 @@ export function CandidateFunnel({
         onOpenTrainee={onOpenTrainee ? id => { setOpenId(null); onOpenTrainee(id); } : undefined}
         now={now}
         busy={busy}
+        failed={failed && !linking}
       />
       {open && data?.me?.canAdmit && (
         <>
@@ -1490,6 +1505,7 @@ export function CandidateFunnel({
           })()}
           onUnlink={() => void patch({ action: 'unlink' }, LINK)}
           busy={busy === LINK}
+          failed={failed && !linkProblem}
           problem={linkProblem}
           // The roster read failed, as opposed to the roster being empty: a search box over
           // nothing says "no such athlete" to every query, which is a lie.
@@ -1501,15 +1517,16 @@ export function CandidateFunnel({
           open={characterizing}
           onOpenChange={o => {
             setCharacterizing(o);
-            // A save is on its way: what is here is older than it. Read again before the form can be opened again.
-            if (!o && savePending(open.id)) setCharRead(n => n + 1);
+            // A save is on its way, or got no answer: what is here may be older than it. Read again before the form can be
+            // opened again.
+            if (!o && saveUnknown(open.id)) setCharRead(n => n + 1);
           }}
           candidateName={open.name}
           candidateId={open.id}
           value={characterization}
           onSave={async next => {
             const ticket = echoes.current.begin();
-            const { ok, echo } = await saveCharacterization(open.id, next);
+            const { ok, echo, answer } = await saveCharacterization(open.id, next);
             if (!ok) return false;
             // The saved row and not the sent one, so the card's `מולא` and the form's fields
             // agree with what the table actually holds — a date the column refused is null
@@ -1520,7 +1537,7 @@ export function CandidateFunnel({
             if (echo && echoes.current.isLatest(ticket) && openIdNow.current === next.candidateId) {
               setCharacterization(was => (was === undefined ? was : echo));
             }
-            return true;
+            return answer;
           }}
           // The SAME request the card's `בוצע` button makes, so one code path moves the funnel.
           onComplete={() => void patch({ action: 'step', stage: 'characterization' }, 'characterization')}

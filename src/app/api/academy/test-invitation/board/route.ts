@@ -76,7 +76,7 @@ export async function GET(request: Request) {
     // and can be cancelled. Only the trainees of now are offered a new one, below.
     const academyPeople = (people || []).filter((p) => p.is_academy);
     const members = new Set(academyPeople.filter(isRosterTrainee).map((p) => String(p.id)));
-    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyPeople);
+    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyPeople, { orThrow: true });
     for (const person of academyPeople) {
       if (coachMap && !coachesTrainee(coachMap, person.id, caller.athleteId)) continue;
       names.set(String(person.id), String(person.name || person.id));

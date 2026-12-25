@@ -23,7 +23,7 @@ export async function GET(request: Request) {
     if (athleteId && !(await mayCoach(caller, athleteId))) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
-    const visible = athleteId ? null : await visibleTraineeIds(caller, request);
+    const visible = athleteId ? null : await visibleTraineeIds(caller, request, { orThrow: true });
 
     const report = await computeAcademyWeekAdherence({
       weekStart: searchParams.get('weekStart'),

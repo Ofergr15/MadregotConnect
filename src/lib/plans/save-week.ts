@@ -2,10 +2,12 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
+import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
+import { changedSince, holdWeeks, inWeekTurn, storedWeekVersion, type ChangedWeek } from '@/lib/plans/week-guard';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -22,6 +24,10 @@ export interface SaveWeekInput {
   kind: string;
   /** The club's week, by a caller that saw none: one that was sent meanwhile is not written over, it comes back as `sent`. */
   refuseSent?: boolean;
+  /** A trainee's week that is up keeps its status when the save says 'draft': it is not hidden while the watches are sent. */
+  keepSent?: boolean;
+  /** The caller already holds this trainee's week (week-guard.ts). */
+  weekHeld?: boolean;
 }
 
 /**
@@ -48,6 +54,25 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
   // saves keep working on DBs where the column hasn't been migrated yet.
   if (input.athleteId) insertRow.athlete_id = input.athleteId;
 
+  // A trainee's row is written in its turn: never between another save's check and its write.
+  const { data, error, existed, sent } = input.athleteId && !input.weekHeld
+    ? await inWeekTurn(supabase, input.athleteId, input.weekStart, () => writeRow(supabase, input, insertRow))
+    : await writeRow(supabase, input, insertRow);
+  if (error || sent) return { data: null, error, existed, sent };
+
+  revalidateWeeklyPlans();
+  const planId = String((data as { id?: string } | null)?.id);
+  await recordLegacyPlanWrite(supabase, {
+    weekStart: String(input.weekStart), athleteId: input.athleteId ? String(input.athleteId) : null,
+    parsed: insertRow.parsed_workouts, status: (data as { status?: string } | null)?.status ?? input.status, planId, by: input.by, kind: input.kind,
+  });
+  await saveWorkoutsToLibrary(supabase, {
+    planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts, by: input.by, personal: !!input.athleteId,
+  });
+  return { data: data as Record<string, unknown>, error: null, existed };
+}
+
+async function writeRow(supabase: Db, input: SaveWeekInput, insertRow: Record<string, unknown>): Promise<{ data: unknown; error: unknown; existed: boolean; sent?: Record<string, unknown> }> {
   const { data: existing, error: existingError } = await (input.athleteId ? academyRow(supabase, input.weekStart, input.athleteId) : supabase
     .from('weekly_plans')
     .select(input.refuseSent ? 'id, coach_id, athlete_id, week_start_date, status, created_at, parsed_workouts' : 'id')
@@ -65,31 +90,60 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
     if (given.length) return { data: null, error: null, existed: true, sent: week };
   }
 
+  const up = !!input.athleteId && !!input.keepSent && input.status === 'draft'
+    && (PLAN_STATUSES as readonly string[]).includes(String((existing as { status?: unknown } | null)?.status));
+  const { status, ...words } = insertRow;
   const { data, error } = !existingError && existing
-    ? await supabase.from('weekly_plans').update(insertRow).eq('id', (existing as unknown as { id: string }).id).select().single()
+    ? await supabase.from('weekly_plans').update(up ? words : { ...words, status }).eq('id', (existing as { id: string }).id).select().single()
     : await supabase.from('weekly_plans').insert(insertRow).select().single();
-  if (error) return { data: null, error, existed: !!existing };
+  return { data, error, existed: !!existing };
+}
 
-  revalidateWeeklyPlans();
-  const planId = String((data as { id?: string } | null)?.id);
-  await recordLegacyPlanWrite(supabase, {
-    weekStart: String(input.weekStart), athleteId: input.athleteId ? String(input.athleteId) : null,
-    parsed: insertRow.parsed_workouts, status: input.status, planId, by: input.by, kind: input.kind,
+export interface TraineeWeek { athleteId: string; parsed: unknown; /** What GET gave with it ('' = no week). Absent = not checked. */ weekVersion?: string }
+export type TraineeWeeksSaved =
+  | { status: 'busy' }
+  | { status: 'changed'; changed: ChangedWeek[] }
+  | { status: 'saved'; rows: Array<{ athleteId: string; data: (Record<string, unknown> & { weekVersion: string }) | null; error: unknown }> };
+
+/** So many rows are written side by side. */
+const AT_ONCE = 6;
+
+/**
+ * The same week for one trainee or more, each with their own copy: all of them are checked before the first is
+ * written, so a day that somebody else changed stops the save for everybody. Throws when a week could not be read.
+ */
+export async function saveTraineeWeeks(supabase: Db, o: Omit<SaveWeekInput, 'parsed' | 'athleteId' | 'weekHeld'>, weeks: TraineeWeek[]): Promise<TraineeWeeksSaved> {
+  const out = await holdWeeks(supabase, weeks.map((w) => w.athleteId), o.weekStart, async (): Promise<TraineeWeeksSaved> => {
+    const checks = await Promise.all(weeks.map(async (w) => {
+      if (w.weekVersion === undefined) return null;
+      const { data, error } = await academyRow(supabase, o.weekStart, w.athleteId);
+      if (error) throw error;
+      return changedSince(w.athleteId, w.weekVersion, data?.parsed_workouts, normalizeParsedWorkouts(w.parsed as never));
+    }));
+    const changed = checks.filter((c): c is ChangedWeek => !!c);
+    if (changed.length) return { status: 'changed', changed };
+    const rows: Extract<TraineeWeeksSaved, { status: 'saved' }>['rows'] = [];
+    for (let i = 0; i < weeks.length; i += AT_ONCE) {
+      rows.push(...await Promise.all(weeks.slice(i, i + AT_ONCE).map(async (w) => {
+        const { data, error } = await saveWeekPlanRow(supabase, { ...o, parsed: w.parsed, athleteId: w.athleteId, weekHeld: true })
+          .catch((e: unknown) => ({ data: null, error: e ?? 'save failed' }));
+        return { athleteId: w.athleteId, data: data && { ...data, weekVersion: storedWeekVersion(data.parsed_workouts) }, error };
+      })));
+    }
+    return { status: 'saved', rows };
   });
-  await saveWorkoutsToLibrary(supabase, {
-    planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts, by: input.by, personal: !!input.athleteId,
-  });
-  return { data: data as Record<string, unknown>, error: null, existed: !!existing };
+  if (out.busy) return { status: 'busy' };
+  return out.value;
 }
 
 /** The trainee's newest week that their coach planned. A race written by hand stands beside it and is never saved over. */
-async function academyRow(supabase: Db, weekStart: string, athleteId: string): Promise<{ data: { id: string } | null; error: unknown }> {
+async function academyRow(supabase: Db, weekStart: string, athleteId: string): Promise<{ data: { id: string; status?: string | null; parsed_workouts: unknown } | null; error: unknown }> {
   const { data, error } = await supabase
     .from('weekly_plans')
-    .select('id, parsed_workouts')
+    .select('id, status, parsed_workouts')
     .eq('coach_id', COACH_ID)
     .eq('week_start_date', weekStart)
     .eq('athlete_id', athleteId)
     .order('created_at', { ascending: false });
-  return { data: ((data ?? []) as Array<{ id: string; parsed_workouts: unknown }>).find((r) => !isManualPlan(r)) ?? null, error };
+  return { data: ((data ?? []) as Array<{ id: string; status?: string | null; parsed_workouts: unknown }>).find((r) => !isManualPlan(r)) ?? null, error };
 }

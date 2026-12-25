@@ -6,6 +6,8 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { clearConnectFailure } from './connect-failure';
+import { accountConnected, connectedAccountRef } from '@/lib/garmin/account-change';
+import { runnerDay } from '@/lib/watch/local-day';
 import { PROVIDER_HEALTH_COLUMNS_101 } from '@/lib/providers/health';
 import { historyImportStatus, readHistoryCursors } from '@/lib/garmin/history-schedule';
 import {
@@ -84,6 +86,8 @@ export async function storeGarminTokens(
   tokens: unknown,
   email: string,
   via: 'sso' | 'password',
+  /** The phone's own, when it sent one (lib/watch/local-day). */
+  timeZone?: unknown,
 ): Promise<'saved' | 'removed'> {
   const garmin_auth = encrypt({ email, tokens: tokens as Record<string, unknown>, lastAuth: new Date().toISOString() });
   const base = {
@@ -92,6 +96,7 @@ export async function storeGarminTokens(
     garmin_auth_failed_at: null,
   };
   const now = new Date().toISOString();
+  const before = await connectedAccountRef(db, athleteId);
   let written = await db.from('athletes').update({ ...base, garmin_connected_at: now, garmin_connected_via: via }).eq('id', athleteId).or(NOT_REMOVED).select('id');
   if (written.error) {
     if (!isMissingColumn(written.error)) throw written.error;
@@ -100,6 +105,7 @@ export async function storeGarminTokens(
   }
   if (wroteNothing(written.data)) return 'removed';
   await clearConnectFailure(db, 'garmin', athleteId);
+  await accountConnected(db, athleteId, before, tokens, runnerDay(timeZone));
   return 'saved';
 }
 

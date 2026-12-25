@@ -44,9 +44,10 @@ const db: {
   // Where the two reminders live. Migration 112 chose this table over a second reminder engine,
   // so "did confirming arm anything?" is a question about rows here.
   scheduled_notifications: Row[];
+  academy_trainee_coaches: Row[];
 } = {
   academy_test_invitations: [], athletes: [], academy_candidate_events: [], academy_tests: [],
-  scheduled_notifications: [],
+  scheduled_notifications: [], academy_trainee_coaches: [],
 };
 let seq = 0;
 

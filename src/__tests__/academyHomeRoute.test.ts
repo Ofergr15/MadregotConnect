@@ -74,6 +74,8 @@ beforeEach(() => {
     athlete('new1', { academy_coach_id: null, academy_joined_on: daysAgo(1) }),
     athlete('gone', { is_academy: false, academy_joined_on: daysAgo(90) }),
     athlete('applicant', { approved: false }),
+    athlete('left-club', { status: 'removed' }),
+    athlete('disconnected', { status: 'disconnected' }),
   ];
   db.academy_coach_history = [
     { athlete_id: 'gone', coach_id: 'dana', started_on: daysAgo(90), ended_on: daysAgo(2) },

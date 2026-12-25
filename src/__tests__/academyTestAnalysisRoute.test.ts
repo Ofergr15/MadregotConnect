@@ -28,7 +28,8 @@ const db: {
   athletes: Row[];
   academy_bands: Row[];
   academy_test_analyses: Row[];
-} = { academy_tests: [], athletes: [], academy_bands: [], academy_test_analyses: [] };
+  academy_trainee_coaches: Row[];
+} = { academy_tests: [], athletes: [], academy_bands: [], academy_test_analyses: [], academy_trainee_coaches: [] };
 
 /** Set to make the analyses table read as absent, the way it was before migration 113. */
 let analysesMissing = false;
@@ -48,6 +49,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   }
 
   select() { return this; }
+  in(col: string, vs: unknown[]) { this.filters.push(r => vs.includes(r[col])); return this; }
   eq(column: string, value: unknown) { this.filters.push(r => r[column] === value); return this; }
   is(column: string, value: unknown) { this.filters.push(r => (r[column] ?? null) === value); return this; }
   lt(column: string, value: unknown) { this.filters.push(r => String(r[column]) < String(value)); return this; }

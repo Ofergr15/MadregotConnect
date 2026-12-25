@@ -22,14 +22,17 @@ export const dynamic = 'force-dynamic';
  * changes { zones } in absolute sec/km, against the current basis's date. A new approved test is
  * a new basis, so the manual zones lapse with it and `lapsed` tells the coach once.
  *
+ * A test or a pace set by hand that could not be read is an error, never "none": a save here writes the whole set, so
+ * a screen that showed none would take the coach's paces away.
+ *
  * WHO: `requireTraineeAccess` — the trainee's own coach or a manager; never the trainee.
  */
 async function read(athleteId: string) {
   const db = createServerClient();
   const [basisMap, decided, trainees] = await Promise.all([
-    loadTestBasis(db, [athleteId]),
-    loadDecisions(db, [athleteId]),
-    loadTrainees(db, [athleteId]),
+    loadTestBasis(db, [athleteId], { orThrow: true }),
+    loadDecisions(db, [athleteId], { orThrow: true }),
+    loadTrainees(db, [athleteId], { orThrow: true }),
   ]);
   const b = basisMap[athleteId];
   const priced = resolveThreshold(b?.thresholdSec, trainees[0]?.bandThresholdSec, b?.source);

@@ -4,12 +4,14 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
-import { planRowsFilter, prefersPlan, rowsForReader } from '@/lib/plans/scope';
+import { clubWeekRuleOn, loadNoClubWeek } from '@/lib/plans/club-week';
+import { planRowsFilter, prefersPlan } from '@/lib/plans/scope';
 import { academyOnlyReader, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { loadPackLanes } from '@/lib/groups/pack-history';
 import { breakdownForLane } from '@/lib/plans/lane-breakdown';
 import type { Lane } from '@/lib/academy/group-lane';
-import { attendanceSeries, attendanceWeekStarts, attendanceWeeksParam } from '@/lib/profile/attendance-weeks';
+import { attendanceDayCounts, attendanceSeries, attendanceWeekStarts, attendanceWeeksParam, dayOfWorkoutKey } from '@/lib/profile/attendance-weeks';
+import { loadJoinedOn } from '@/lib/athletes/joined';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -22,7 +24,7 @@ type PlanRow = { id: string; week_start_date: string; parsed_workouts: unknown; 
 // plan and runs, nobody else's. Per plan week (Sunday): the training days of the member's
 // plan (their own row, else the club plan cut to the pack lane they were in that week;
 // published rows only, drafts never count) and how many of them their runs were matched to.
-// See lib/profile/attendance-weeks.ts for the averages.
+// Days before the member joined are not theirs, unless they did the workout. See lib/profile/attendance-weeks.ts for the averages.
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { denied } = await requireCallerForAthlete(request, id);
@@ -34,7 +36,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const starts = attendanceWeekStarts(currentWeek, weeks);
     const supabase = createServerClient();
 
-    const [{ data: plansRaw, error }, own, academyOnly, laneOn] = await Promise.all([
+    const [{ data: plansRaw, error }, own, noClub, academyOnly, laneOn, joined] = await Promise.all([
       supabase.from('weekly_plans')
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
         .eq('coach_id', COACH_ID)
@@ -43,24 +45,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         .lte('week_start_date', currentWeek)
         .in('status', [...PLAN_STATUSES]),
       ownPlanRowsCount(id),
-      academyOnlyReader(id),
+      loadNoClubWeek(supabase, [id], { whenAsked: true }),
+      clubWeekRuleOn(starts[0]) ? false : academyOnlyReader(id),
       loadPackLanes(supabase, [id]),
+      loadJoinedOn(supabase as never, id),
     ]);
     if (error) throw error;
-    const rows = rowsForReader(withoutOwnRows((plansRaw || []) as PlanRow[], own), id, academyOnly);
+    // The club's week counts only when it was theirs THAT week (club-week.ts): today's pack says nothing about a past one.
+    // A week before that rule keeps the percentage it was shown with, which did go by today's pack.
+    const notTheirs = (week: string) => (clubWeekRuleOn(week) ? noClub(id, week) : academyOnly);
+    const rows = withoutOwnRows((plansRaw || []) as PlanRow[], own).filter((r) => r.athlete_id || !notTheirs(String(r.week_start_date).slice(0, 10)));
 
     // One plan per week, by the same preference every plan screen uses (own row first).
     const byWeek = new Map<string, PlanRow>();
     for (const r of [...rows].sort((a, b) => String(a.created_at ?? '').localeCompare(String(b.created_at ?? '')))) {
       if (prefersPlan(r, byWeek.get(r.week_start_date), id)) byWeek.set(r.week_start_date, r);
     }
-    const planned = new Map<string, number>();
-    for (const [week, plan] of byWeek) {
-      planned.set(week, breakdownForLane(plan, laneOn(id, week) as Lane, [])?.trainingDays ?? 0);
-    }
-
     const weekOfPlan = new Map(rows.map((r) => [r.id, r.week_start_date]));
     const attended = new Map<string, number>();
+    const doneDays = new Map<string, Set<number>>();
     if (weekOfPlan.size) {
       const { data: matches, error: mErr } = await supabase.from('activity_plan_matches')
         .select('weekly_plan_id, workout_key')
@@ -73,7 +76,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         if (!week) continue;
         (keys.get(week) ?? keys.set(week, new Set()).get(week)!).add(m.workout_key);
       }
-      for (const [week, set] of keys) attended.set(week, set.size);
+      for (const [week, set] of keys) {
+        attended.set(week, set.size);
+        doneDays.set(week, new Set([...set].map(dayOfWorkoutKey).filter((d): d is number => d !== null)));
+      }
+    }
+    // The series caps `attended` at `planned`: a week that was not theirs has neither.
+    const planned = new Map<string, number>();
+    for (const [week, plan] of byWeek) {
+      const counts = attendanceDayCounts(joined, week, doneDays.get(week) ?? new Set());
+      planned.set(week, breakdownForLane(plan, laneOn(id, week) as Lane, [])?.dailyDistances.filter((d) => d.max > 0 && counts(d.dayOfWeek)).length ?? 0);
     }
 
     return NextResponse.json({ athleteId: id, ...attendanceSeries({ currentWeek, weeks, planned, attended }) });

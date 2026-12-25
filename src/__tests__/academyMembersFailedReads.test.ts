@@ -10,10 +10,17 @@ import type { AcademyMembersResponse } from '@/lib/academy/members';
 const NOW = new Date('2026-12-16T08:00:00Z');
 let db: ReturnType<typeof createMemoryDb>;
 let fails: (table: string, calls: ReadCall[]) => boolean = () => false;
+const BOSS = { athleteId: 'boss', role: 'admin', roles: ['admin'], isStaff: true, isSuperUser: true };
+let caller = BOSS;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t, c) => fails(t, c)) }));
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({
   ...(await o<typeof import('@/lib/auth/self-or-staff')>()),
-  resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 'boss', role: 'admin', roles: ['admin'], isStaff: true, isSuperUser: true } }),
+  resolveVerifiedCaller: async () => ({ denied: null, caller }),
+}));
+let online: string[] = [];
+vi.mock('@/lib/features/server', async (o) => ({
+  ...(await o<typeof import('@/lib/features/server')>()),
+  isFeatureEnabled: async (f: string, id: string) => f === 'native_academy_online' && online.includes(id),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ packCapacity: 20 }) }));
 vi.mock('@/lib/academy/report', async (o) => ({
@@ -30,10 +37,12 @@ beforeEach(() => {
   vi.useFakeTimers({ now: NOW, toFake: ['Date'] });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   fails = () => false;
+  caller = BOSS;
+  online = [];
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'name', 'email', 'avatar_url', 'status', 'role', 'approved', 'group_id', 'garmin_auth', 'has_garmin', 'strava_auth', 'has_strava',
-        'is_academy', 'created_at', 'academy_coach_id', 'academy_joined_on', 'academy_band_id', 'academy_pace_offset_sec', 'last_seen_at', 'extra_roles', 'coach_id', 'groups'],
+        'is_academy', 'created_at', 'academy_coach_id', 'academy_joined_on', 'academy_band_id', 'academy_pace_offset_sec', 'last_seen_at', 'extra_roles', 'coach_id', 'groups', 'academy_track'],
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile', 'active'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       athlete_activities: ['id', 'athlete_id', 'distance', 'duration', 'start_time', 'activity_type'],
@@ -52,6 +61,29 @@ beforeEach(() => {
   run('3', 'old', '2026-03-02');
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('F-11: who is counted', () => {
+  // One of each, beside the two trainees: waiting, left the club, disconnected, and one whose approval was never written.
+  const more = (id: string, o: object) => db.tables.athletes.push({ id, name: id, coach_id: COACH_ID, is_academy: true, approved: true, status: 'active', role: 'runner', academy_joined_on: '2026-01-01', ...o });
+  beforeEach(() => {
+    more('waiting', { approved: false, status: 'invited' });
+    more('left', { status: 'removed' });
+    more('off', { status: 'disconnected' });
+    more('unset', { approved: null });
+  });
+  it('the totals count the trainees; the list adds only the people waiting', async () => {
+    const b = await body();
+    expect(b.members.map((m) => m.athleteId).sort()).toEqual(['old', 'runs', 'unset', 'waiting']);
+    expect(b.team).toMatchObject({ members: 3, approved: 3, activeThisWeek: 1 });
+    expect(b.groups.reduce((n, g) => n + g.members, 0)).toBe(3);
+    expect(b.coaches.find((c) => c.coachId === null)?.trainees).toBe(3);
+    expect(b.pending.registrations).toBe(1);
+  });
+  it('and it is the rule of the summary', async () => {
+    const { isRosterTrainee } = await import('@/lib/academy/report');
+    expect((await body()).team.members).toBe(db.tables.athletes.filter((a) => isRosterTrainee(a)).length);
+  });
+});
 
 const allTime = (t: string, calls: ReadCall[]) => t === 'athlete_activities' && !filtersBy(calls, 'gte', 'start_time');
 
@@ -88,5 +120,49 @@ describe('GET /api/academy/members when a read fails', () => {
   it('bands and pending results are named', async () => {
     fails = (t) => t === 'academy_bands' || t === 'benchmark_results';
     expect([...(await body()).missing ?? []].sort()).toEqual(['bands', 'results']);
+  });
+});
+
+describe('GET /api/academy/members: the online track', () => {
+  const trackRead = (_: string, calls: ReadCall[]) => calls.some(([m, a]) => m === 'select' && String(a[0]).includes('academy_track'));
+  const tracks = async () => Object.fromEntries((await body()).members.map((m) => [m.athleteId, m.academyTrack]));
+  beforeEach(() => { db.tables.athletes.find((a) => a.id === 'old')!.academy_track = 'online'; });
+
+  it('is not sent, nor read, while the online academy is off for the caller', async () => {
+    const asked: string[] = [];
+    fails = (t, c) => { if (trackRead(t, c)) asked.push(t); return false; };
+    for (const m of (await body()).members) expect(m).not.toHaveProperty('academyTrack');
+    expect(asked).toEqual([]);
+  });
+
+  it('is sent where it is on; nothing set is the frontal track', async () => {
+    online = ['boss'];
+    expect(await tracks()).toEqual({ runs: 'frontal', old: 'online' });
+  });
+
+  it('a coach gets it for their own trainees only', async () => {
+    caller = { athleteId: 'coach', role: 'coach', roles: ['coach'], isStaff: true, isSuperUser: false };
+    online = ['coach'];
+    db.tables.athletes.find((a) => a.id === 'old')!.academy_coach_id = 'coach';
+    db.tables.academy_trainee_coaches.push({ athlete_id: 'old', coach_id: 'coach', since: '2026-01-01', created_at: '2026-01-01' });
+    expect(await tracks()).toEqual({ old: 'online' });
+  });
+
+  it('could not be read: the list stands and no track is guessed', async () => {
+    online = ['boss'];
+    fails = trackRead;
+    const b = await body();
+    expect(b.members).toHaveLength(2);
+    for (const m of b.members) expect(m).not.toHaveProperty('academyTrack');
+  });
+});
+
+describe('whether a trainee can have several coaches', () => {
+  it('read: true; not read: left out, never "the database update is missing"', async () => {
+    expect((await body()).multiCoach).toBe(true);
+    fails = (t, c) => t === 'academy_trainee_coaches' && c.some(([m]) => m === 'limit');
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('multiCoach');
   });
 });

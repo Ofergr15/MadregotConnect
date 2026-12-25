@@ -1,3 +1,4 @@
+import { givenPlansOfMany } from '@/lib/plans/given-plan';
 import { NextResponse } from 'next/server';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
@@ -115,7 +116,7 @@ export async function loadSummaries(db: Db, rows: ShareRow[]): Promise<Map<strin
     const actIds = [...new Set(actRows.map((r) => r.activity_id as string))];
     const [plansRes, actsRes, laneOf] = await Promise.all([
       weeks.length
-        ? db.from('weekly_plans').select('week_start_date, parsed_workouts').eq('coach_id', COACH_ID).is('athlete_id', null).in('week_start_date', weeks)
+        ? db.from('weekly_plans').select('id, status, week_start_date, parsed_workouts').eq('coach_id', COACH_ID).is('athlete_id', null).in('week_start_date', weeks)
         : Promise.resolve({ data: [] as unknown[] }),
       actIds.length
         ? db.from('athlete_activities').select('id, athlete_id, name, distance').in('id', actIds)
@@ -126,7 +127,10 @@ export async function loadSummaries(db: Db, rows: ShareRow[]): Promise<Map<strin
         : Promise.resolve(null),
     ]);
     const plans = new Map<string, unknown>();
-    for (const p of (plansRes.data || []) as Array<{ week_start_date: string; parsed_workouts: unknown }>) {
+    // A club week that was taken back or never sent is not named, nor one that could not be read (lib/plans/given-plan.ts).
+    const club = ((plansRes.data || []) as Array<{ id: string; status: string | null; week_start_date: string; parsed_workouts: unknown }>).map((p) => ({ ...p, athlete_id: null }));
+    const { given } = await givenPlansOfMany(db, club).catch((err) => { noteSwallowed('workout-shares.plans', err); return { given: [] as typeof club }; });
+    for (const p of given) {
       plans.set(String(p.week_start_date).slice(0, 10), p.parsed_workouts);
     }
     const acts = new Map(((actsRes.data || []) as Array<{ id: string; athlete_id: string; name: string | null; distance: number | null }>).map((a) => [a.id, a]));

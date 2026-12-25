@@ -5,6 +5,7 @@ import {
   parsedWorkoutToClipboard,
   workoutToClipboardText,
 } from '@/lib/plans/clipboard';
+import { isClubMatch, matchIsTheirs } from '@/lib/plans/club-week';
 import {
   findComputedActivityMatch,
   isMissingMatchesTable,
@@ -37,6 +38,7 @@ function selectPlan(value: unknown, groupNumber: number): ParsedWeeklyPlan | nul
 async function lookup(
   supabase: SupabaseServer,
   activityId: string,
+  athleteId: string,
 ): Promise<MatchedWorkout | null> {
   const { data: match, error: matchError } = await supabase
     .from('activity_plan_matches')
@@ -48,11 +50,12 @@ async function lookup(
 
   const { data: weeklyPlan, error: planError } = await supabase
     .from('weekly_plans')
-    .select('id, parsed_workouts')
+    .select('id, parsed_workouts, athlete_id, week_start_date')
     .eq('id', match.weekly_plan_id)
     .maybeSingle();
   if (planError) throw planError;
   if (!weeklyPlan) return null;
+  if (isClubMatch(weeklyPlan, match.match_method) && !(await matchIsTheirs(supabase, [athleteId]))(athleteId, weeklyPlan, match.match_method)) return null;
 
   const workout = selectPlan(weeklyPlan.parsed_workouts, match.group_number)?.workouts.find(
     (candidate: ParsedWorkout) => candidate.workoutKey === match.workout_key,
@@ -130,7 +133,7 @@ export async function ensureMatchedWorkout(
 ): Promise<MatchedWorkout | null> {
   let noTable = false;
   try {
-    const existing = await lookup(supabase, activityId);
+    const existing = await lookup(supabase, activityId, athleteId);
     if (existing) return existing;
   } catch (error) {
     // Not read: there may be one made by hand, and it wins over anything computed here.
@@ -140,7 +143,7 @@ export async function ensureMatchedWorkout(
   if (!noTable && !opts.readOnly) {
     try {
       await matchAthleteActivities(supabase, athleteId);
-      const persisted = await lookup(supabase, activityId);
+      const persisted = await lookup(supabase, activityId, athleteId);
       if (persisted) return persisted;
     } catch (error) {
       if (!isMissingMatchesTable(error)) console.warn(`Matcher for ${activityId} skipped:`, error);

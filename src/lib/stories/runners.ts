@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { israelToday } from '@/lib/utils';
 import { readStorySettings, storyGateMany, type StoryFeature, type StorySettingsRow } from './gate';
 import { assertNotPreview, claimPush, effectiveFor, pushDueAt, readInstances, type CustomText } from './instances';
@@ -154,7 +155,11 @@ export async function runBirthdayStoryPushes(db: Db, now: Date, ledger: Ledger, 
     '/feed?birthdayYear=1');
 }
 
-/** Every tick: the annual story, from Dec 31 at its time (18:00) while January lasts. */
+/**
+ * Every tick: the annual story, from Dec 31 at its time (18:00) while January lasts. Never to
+ * youth. When who is youth is not known, this tick sends nothing and claims nothing, so the
+ * next tick inside the push window (3h from the publish time) does the whole round.
+ */
 export async function runAnnualStoryPushes(db: Db, now: Date, ledger: Ledger, deps?: RunnerDeps): Promise<number> {
   const d = deps ?? (await defaultDeps());
   const today = israelToday(now);
@@ -162,13 +167,18 @@ export async function runAnnualStoryPushes(db: Db, now: Date, ledger: Ledger, de
   const period = annualPeriod(today, settings?.annual_date || '12-31');
   if (!period || !settings) return 0;
   const { data } = await db.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
-  const candidates = ((data || []) as { id: string }[]).map((a) => ({ id: a.id, period }));
+  const youth = await youthAthleteIds(db);
+  if (youth.failed) {
+    console.error('story annual push: the youth list could not be read; nothing sent this tick');
+    return 0;
+  }
+  const candidates = ((data || []) as { id: string }[]).filter((a) => !youth.ids.has(a.id)).map((a) => ({ id: a.id, period }));
   const year = Number(period.slice(0, 4));
   return runFor(db, 'annual', now, ledger, { ...d, readSettings: async () => settings }, candidates,
     (c, t, pool) => d.loadAnnual(db, c.id, year, t, pool),
     (c, t) => ({ from: `${year}-01-01`, to: c.period <= t ? c.period : addDaysIso(t, -1) }),
     (s, locale) => (locale === 'he'
-      ? { title: `🏁 ${s.name}, השנה שלך בריצה`, body: `${s.stats.km.toLocaleString('en-US')} ק״מ ב־${year}. לחיצה ותראה.` }
+      ? { title: `🏁 ${s.name}, השנה שלך בריצה`, body: `${s.stats.km.toLocaleString('en-US')} ק״מ ב־${year}. לחיצה לצפייה.` }
       : { title: `🏁 ${s.name}, your year of running`, body: `${s.stats.km.toLocaleString('en-US')} km in ${year}. Tap to see it.` }),
     '/feed?annualStory=1');
 }

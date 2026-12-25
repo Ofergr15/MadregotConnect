@@ -9,6 +9,7 @@ import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { deriveLeft, type HistoryRow } from '@/lib/academy/manage';
 import { buildFunnel, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import { trendWeeks } from '@/lib/academy/trends';
+import { isRosterTrainee } from '@/lib/academy/report';
 import { buildGrowth, monthMoves, todayTests, type AcademyHomeResponse, type ApprovalDetail, type HomePart } from '@/lib/academy/home';
 import { bandCheck, type CheckBand } from '@/lib/academy/completion';
 import { toBand } from '@/lib/academy/bands';
@@ -120,7 +121,7 @@ export async function GET(request: Request) {
     };
 
     const [visible, athRes, history, invites, pendingTests, funnelRows, settings, bands] = await Promise.all([
-      visibleTraineeIds(caller, request),
+      visibleTraineeIds(caller, request, { orThrow: true }),
       Promise.resolve(supabase
         .from('athletes')
         .select('id, name, is_academy, approved, status, academy_joined_on, academy_coach_id, academy_band_id')
@@ -137,7 +138,7 @@ export async function GET(request: Request) {
     const names = new Map<string, string>(rows.map((r) => [r.id, r.name]));
 
     const bandOf = new Map<string, string | null>(rows.map((r) => [r.id, r.academy_band_id ?? null]));
-    const current = rows.filter((a) => a.is_academy && a.approved !== false && a.status !== 'removed' && (!visible || visible.has(a.id)));
+    const current = rows.filter((a) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
     const currentIds = new Set(current.map((a) => a.id as string));
     const left = deriveLeft(rows, history, names, today)
       // A coach sees the leavers they coached last; the manager sees them all.

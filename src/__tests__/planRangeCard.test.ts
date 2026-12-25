@@ -34,7 +34,7 @@ describe("the trainee's day card", () => {
   });
   it("comes through the day cards of the trainee's own week", () => {
     const { cards } = dayCards({
-      dates: [DAY], athleteId: 'a1', groupId: null, groupNames: new Map(), laneRefs: { 1: 300, 2: 300, 3: 300 } as never, tests: [], onWatch: new Set(), doneOn: () => false,
+      dates: [DAY], athleteId: 'a1', groupId: null, packs: { refs: { 1: 300, 2: 300, 3: 300 }, versionOf: () => 2 }, tests: [], onWatch: new Set(), doneOn: () => false,
       planRows: [{ week_start_date: DAY, athlete_id: 'a1', parsed_workouts: { workouts: [km(8, 13)] } }],
     });
     expect(cards[DAY]).toMatchObject({ plannedMinM: 8000, plannedMaxM: 13_000 });

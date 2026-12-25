@@ -52,6 +52,8 @@ export interface BoardTrainee {
   weekKm: { done: number; planned: number; plannedMin?: number; plannedMax?: number };
   lastFeel: { feel: number | null; difficulty: number | null } | null;
   reasons: Reason[];
+  /** No week written for them this week, and the club's is not theirs (report.ts `noPlan`): not a rest day. */
+  noPlan?: true;
 }
 
 export interface BoardEvent {
@@ -95,6 +97,8 @@ export function buildCoachBoard(input: {
   /** This week's and last week's reports (and next week's, for "tomorrow" on a Saturday). */
   reports: AthleteAdherence[][];
   feedback: FeedbackRow[];
+  /** The day a trainee came back from injured / paused (`backOn`, lib/coach/attention): what they missed before it is no streak. */
+  back?: ReadonlyMap<string, string>;
   /**
    * Flag academy_monitoring_v1: the trainees' self-reports and pain reports of the window. Absent =
    * flag off, and neither `rpeHigh` nor `newPain` is ever raised.
@@ -124,6 +128,8 @@ export function buildCoachBoard(input: {
 
   const trainees: BoardTrainee[] = [];
   const events: BoardEvent[] = [];
+
+  const thisWeek = new Map((input.reports[0] ?? []).map((a) => [a.athleteId, a]));
 
   for (const [athleteId, { name, rows }] of byAthlete) {
     const planned = rows.filter(isPlanned);
@@ -166,9 +172,11 @@ export function buildCoachBoard(input: {
 
     const next = onDay(tomorrow)[0];
 
-    // Missed in a row, counting back from yesterday — rest days don't break a streak.
+    // Missed in a row, counting back from yesterday — rest days don't break a streak; the day they came back stops it.
+    const back = input.back?.get(athleteId) ?? '';
     let streak = 0;
     for (let i = days.length - 2; i >= 0; i--) {
+      if (days[i] < back) break;
       const s = strip[i].state;
       if (s === 'rest') continue;
       if (s === 'missed') streak++;
@@ -176,13 +184,15 @@ export function buildCoachBoard(input: {
     }
     if (todayState === 'notyet' && streak > 0) streak++; // today not done yet extends a live streak
 
-    // This plan week's km — the rows of the week that contains today.
+    // This plan week's km — the rows of the week that contains today. Done is every run of it, also one that no session
+    // claims and one of an optional session, as in the member list and the club's week table (lib/coach/week-km.ts): G-02.
     const weekStart = planWeekStartOf(today);
     const weekEnd = addDaysToDateStr(weekStart, 6);
     const weekRows = planned.filter((w) => w.date >= weekStart && w.date <= weekEnd);
     const ends = plannedEndsMetres(weekRows.map((w) => w.planned));
     const weekKm = {
-      done: Math.round(weekRows.reduce((s, w) => s + (w.actual?.distance ?? 0), 0) / 100) / 10,
+      done: Math.round((rows.reduce((s, w) => s + (w.date >= weekStart && w.date <= weekEnd ? w.actual?.distance ?? 0 : 0), 0)
+        + (thisWeek.get(athleteId)?.week.unmatched ?? []).reduce((s, r) => s + (r.distance || 0), 0)) / 100) / 10,
       planned: Math.round(weekRows.reduce((s, w) => s + mid(w), 0) / 100) / 10,
       plannedMin: Math.round(ends.min / 100) / 10,
       plannedMax: Math.round(ends.max / 100) / 10,
@@ -216,6 +226,7 @@ export function buildCoachBoard(input: {
       weekKm,
       lastFeel: fb[0] ? { feel: fb[0].feel, difficulty: fb[0].difficulty } : null,
       reasons,
+      ...(thisWeek.get(athleteId)?.noPlan ? { noPlan: true as const } : {}),
     });
 
     for (const w of planned) {

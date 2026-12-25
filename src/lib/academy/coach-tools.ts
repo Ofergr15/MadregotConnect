@@ -26,6 +26,7 @@
 
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { formatPace } from '@/lib/garmin/pace';
+import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
 import { MAX_PACE_SEC_PER_KM, MIN_PACE_SEC_PER_KM, shiftPacesInNotes } from './repace';
 import {
   ESTIMATE_THRESHOLD_SEC, absoluteToLibrary, bookTotals, effortFromZone, fromLibrarySteps, mainStepIndex,
@@ -310,8 +311,24 @@ export function activeAdjust(decisions: CoachDecision[], basisTestDate: string |
   return { adjust, fromWeek: weeks[0] ?? null, last };
 }
 
+/**
+ * What is in force in one plan week: the decisions whose own week has come by then. An update
+ * made today counts from next week, and until then the ones before it still stand.
+ */
+export function adjustInWeek(decisions: CoachDecision[], basisTestDate: string | null, weekStart: string): PaceAdjust {
+  return activeAdjust(decisions.filter(d => !d.weekStart || d.weekStart <= weekStart), basisTestDate).adjust;
+}
+
 /** The decision action that stores the coach's manual zone paces. */
 export const ZONES_ACTION = 'zones';
+
+/**
+ * The first week whose runs may suggest a change. After an approved update it is that update's week, also beside
+ * paces set by hand from an earlier one: the runs before it are the ones it was approved from.
+ */
+export function evidenceSince(active: ActiveAdjust): string | null {
+  return active.last?.weekStart ?? active.fromWeek;
+}
 
 /** Only real zones with a sane pace (2:30–10:00 /km), rounded. */
 export function cleanZones(zones: unknown): ZoneOverrides {
@@ -427,6 +444,8 @@ export interface WeekSession {
   color: ComplianceColor;
   isLong: boolean;
   plannedM: number | null;
+  /** Not run, and not missed: optional, before joining, or the watch was not sending (board.ts rowExcuse). */
+  excused?: true;
 }
 
 export interface WeekOfSessions {
@@ -453,15 +472,16 @@ export const MISSED_PER_WEEK = 2;
 export function detectMissed(weeks: WeekOfSessions[], today: string): MissedFinding | null {
   const ordered = [...weeks].sort((a, b) => b.weekStart.localeCompare(a.weekStart));
   const past = ordered.filter(w => w.weekStart <= today).slice(0, 2);
+  const plannedIn = (w: WeekOfSessions) => w.sessions.filter(s => !s.excused).length;
   for (const w of past) {
     const missed = w.sessions.filter(s => s.color === 'red' && s.date < today).length;
-    if (missed >= MISSED_PER_WEEK) return { weekStart: w.weekStart, missed, planned: w.sessions.length, rule: 'week' };
+    if (missed >= MISSED_PER_WEEK) return { weekStart: w.weekStart, missed, planned: plannedIn(w), rule: 'week' };
   }
   const longs = ordered.flatMap(w => w.sessions.filter(s => s.isLong && s.date < today).map(s => ({ s, week: w })))
     .sort((a, b) => b.s.date.localeCompare(a.s.date));
   if (longs.length >= 2 && longs[0].s.color === 'red' && longs[1].s.color === 'red') {
     const w = longs[0].week;
-    return { weekStart: w.weekStart, missed: w.sessions.filter(s => s.color === 'red').length, planned: w.sessions.length, rule: 'long' };
+    return { weekStart: w.weekStart, missed: w.sessions.filter(s => s.color === 'red').length, planned: plannedIn(w), rule: 'long' };
   }
   return null;
 }
@@ -724,9 +744,12 @@ export function copyWorkout(input: {
     distanceM = bookTotals(progressed.steps, target ?? null).distanceM;
   }
 
+  // Said by the source, words included: a copy may be named by its shape, and the words are lost with the name.
+  const optional = isOptionalWorkout(workout) ? { optional: true } : typeof workout.optional === 'boolean' ? { optional: false } : {};
   const base: ParsedWorkout = {
     dayOfWeek,
     name,
+    ...optional,
     ...(workout.description ? { description: workout.description } : {}),
     steps: [],
   };
@@ -734,7 +757,7 @@ export function copyWorkout(input: {
     const resolved = resolveLibraryWorkout({ name, notes: workout.description ?? null, steps }, { thresholdPaceSec: target, dayOfWeek });
     if (resolved) {
       const adjusted = applyPaceAdjust({ ...resolved, paceAdjust: undefined }, target, same && !input.sourceThresholdSec ? {} : input.targetAdjust ?? {});
-      return { workout: adjusted, changes, paced: true, modelled: !!model, distanceM };
+      return { workout: { ...adjusted, ...optional }, changes, paced: true, modelled: !!model, distanceM };
     }
   }
   // No paces: the shape only. Resolved against the typical threshold for lengths, then the

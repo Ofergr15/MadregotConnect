@@ -8,7 +8,8 @@ export const dynamic = 'force-dynamic';
 // The Practice video library (leg workouts / drills). Coaches edit it live —
 // the list is stored as JSON in app_settings key 'practice_videos', so a Drive
 // file ID can be swapped in without a code deploy. Until a coach saves, GET
-// returns DEFAULT below (the seed list). A `driveId` starting with
+// returns DEFAULT below (the seed list); a list that could not be read is a 503, never the
+// seeds: an editor opened on them would save them over the club's list. A `driveId` starting with
 // 'PLACEHOLDER' renders a "coming soon" state in the UI.
 export interface PracticeVideo {
   id: string;
@@ -50,21 +51,22 @@ function sanitize(list: unknown): PracticeVideo[] {
 
 // GET is member-gated (owner 03.12, CLAUDE.md "Recorded exposure change"): club content
 // for signed-in members — the practice page and the native Practice screen both send the
-// bearer. The gate sits outside the try so a failing auth lookup can never fall through to
-// the catch's 200 + DEFAULT.
+// bearer. The gate sits outside the try so a failing auth lookup keeps its own answer.
 export async function GET(request: Request) {
   const denied = await requireMember(request);
   if (denied) return denied;
   try {
     const supabase = createServerClient();
-    const { data } = await supabase.from('app_settings').select('value').eq('key', 'practice_videos').maybeSingle();
+    const { data, error } = await supabase.from('app_settings').select('value').eq('key', 'practice_videos').maybeSingle();
+    if (error) throw error;
     let videos = DEFAULT;
     try {
       if (data?.value) videos = sanitize(JSON.parse(data.value));
     } catch { /* default */ }
     return NextResponse.json({ videos });
-  } catch {
-    return NextResponse.json({ videos: DEFAULT });
+  } catch (err) {
+    console.error('[practice-videos] read failed:', err);
+    return NextResponse.json({ error: 'Failed to load the videos' }, { status: 503 });
   }
 }
 
@@ -74,6 +76,7 @@ export async function PUT(request: Request) {
     if (denied) return denied;
 
     const { videos } = await request.json();
+    if (!Array.isArray(videos)) return NextResponse.json({ error: 'videos must be a list' }, { status: 400 });
     const clean = sanitize(videos);
     const supabase = createServerClient();
     const { error } = await supabase

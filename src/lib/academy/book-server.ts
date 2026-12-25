@@ -12,14 +12,16 @@ import { COACH_ID } from '@/lib/constants';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { resolveGroup } from '@/lib/utils';
 import { isManualPlan } from '@/lib/plans/scope-server';
+import { givenPlans, takenBackIds, type GivenPlanRow } from '@/lib/plans/given-plan';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
 import { laneReferences, referenceFromGoal } from './senior-pick';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
-import { PaceGroupsUnclearError, clubPaceGoals, clubPaceGroupOf, type PaceGroupSource } from '@/lib/plans/pace-group';
-import type { Lane } from './group-lane';
-import { planPaceBasis, type PlanBasis } from './plan-basis';
+import { PaceGroupsUnclearError, clubPaceGoals, clubPaceGroupOf, paceGroupKeyFor, type PaceGroupSource } from '@/lib/plans/pace-group';
+import { lanesDiffer, type Lane } from './group-lane';
+import { forNoTest, planPaceBasis, type PlanBasis } from './plan-basis';
 import { extractWorkouts } from './report';
+import { packOn, readPackHistory } from '@/lib/groups/pack-history';
 import { restateSteps } from './load';
 import { bandThresholdSec } from './day-send';
 import { PRICING_PROTOCOLS, pricingRows, type PricingSource } from './coach-baseline';
@@ -88,22 +90,57 @@ export interface ClubPacks {
  * (it would be counted as a pack).
  */
 export async function loadClubPacks(supabase: Supabase): Promise<ClubPacks | null> {
-  const [{ data, error }, testOnly] = await Promise.all([
-    supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
-    testOnlyGroupIds(supabase, { orThrow: true }),
-  ]);
-  if (error) throw error;
-  const groups: PaceGroupSource[] = ((data || []) as { id: string; pace_profile: { marathonGoal?: string | number | null } | null }[])
-    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id) }));
-  const goals = clubPaceGoals(groups);
-  if (!goals) return null;
+  const groups = await readPackGroups(supabase);
+  const refs = refsOf(groups);
+  if (!refs) return null;
   return {
-    refs: { 1: referenceFromGoal(goals[0] * 60), 2: referenceFromGoal(goals[1] * 60), 3: referenceFromGoal(goals[2] * 60) },
+    refs,
     laneOf: (groupId) => {
       const key = clubPaceGroupOf(groups, groupId);
       return key && (Number(key.slice(-1)) as Lane);
     },
   };
+}
+
+/** The club's groups with their goals, the review group marked. Throws when either read fails. */
+async function readPackGroups(supabase: Supabase): Promise<PaceGroupSource[]> {
+  const [{ data, error }, testOnly] = await Promise.all([
+    supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+    testOnlyGroupIds(supabase, { orThrow: true }),
+  ]);
+  if (error) throw error;
+  return ((data || []) as { id: string; pace_profile: { marathonGoal?: string | number | null } | null }[])
+    .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null, testOnly: testOnly.has(g.id) }));
+}
+
+function refsOf(groups: PaceGroupSource[]): Record<Lane, number> | null {
+  const goals = clubPaceGoals(groups);
+  return goals && { 1: referenceFromGoal(goals[0] * 60), 2: referenceFromGoal(goals[1] * 60), 3: referenceFromGoal(goals[2] * 60) };
+}
+
+export interface ShownPacks {
+  /** What each pack's paces were written for. Null, not clear or not read: the week is shown without them. */
+  refs: Record<Lane, number> | null;
+  /** Whose version of the club's week a runner in this group reads: the one their watch gets (pack-key.ts), no pack = the middle one. */
+  versionOf: (groupId: string | null | undefined) => Lane;
+  /** The packs could not be read: null `refs` is then not "their goals are not clear". Absent otherwise. */
+  unread?: true;
+}
+
+/**
+ * The same packs, for a screen: it always opens. By goal, like the send; never by a pack's name. `orThrow`: for one
+ * that answers an error when something was not read. Goals that are not clear still open it.
+ */
+export async function loadShownPacks(supabase: Supabase, opts: { orThrow?: boolean } = {}): Promise<ShownPacks> {
+  try {
+    const groups = await readPackGroups(supabase);
+    const packs = groups.filter((g) => !g.testOnly);
+    return { refs: refsOf(groups), versionOf: (groupId) => Number(paceGroupKeyFor(packs, groupId).slice(-1)) as Lane };
+  } catch (e) {
+    if (opts.orThrow) throw e;
+    console.error('club packs not read, the club week is shown without paces:', e);
+    return { refs: null, versionOf: () => 2, unread: true };
+  }
 }
 
 /** The packs' references alone. */
@@ -136,37 +173,60 @@ export interface TraineeWeek {
  * `orThrow` is for a caller that WRITES the week back: to it, a week that could not be read is
  * not an empty week, or the save replaces the real one. No table or column yet stays empty.
  * A week written by hand (a race) is not their coach's week and is passed over.
+ * `skipTakenBack` (B-04): so is a week the coach took back, for whoever builds on it. Whether it was is part of the read.
  */
 export async function loadTraineeWeeks(
   supabase: Supabase,
   athleteIds: string[],
   weekStart: string,
-  opts: { orThrow?: boolean } = {},
+  opts: { orThrow?: boolean; skipTakenBack?: boolean } = {},
 ): Promise<Record<string, TraineeWeek>> {
   const out: Record<string, TraineeWeek> = Object.fromEntries(athleteIds.map(id => [id, { planId: null, workouts: [] }]));
   if (!athleteIds.length) return out;
   const { data, error } = await supabase
     .from('weekly_plans')
-    .select('id, athlete_id, parsed_workouts, created_at')
+    .select('id, athlete_id, week_start_date, status, parsed_workouts, created_at')
     .eq('coach_id', COACH_ID)
     .eq('week_start_date', weekStart)
     .in('athlete_id', athleteIds)
     .order('created_at', { ascending: false });
   if (opts.orThrow && error && !isSchemaMissing(error)) throw error;
   if (error || !data) return out;
+  let back = new Set<string>();
+  if (opts.skipTakenBack) {
+    try { back = await takenBackIds(supabase, (data as GivenPlanRow[]).filter(r => r.status === 'draft' && !isManualPlan(r))); }
+    catch (e) { if (opts.orThrow) throw e; return out; }
+  }
   for (const row of data as any[]) {
     const current = out[row.athlete_id];
-    if (!current || current.planId || isManualPlan(row)) continue;
+    if (!current || current.planId || isManualPlan(row) || back.has(row.id)) continue;
     const workouts = (row.parsed_workouts as { workouts?: ParsedWorkout[] } | null)?.workouts;
     out[row.athlete_id] = { planId: String(row.id), workouts: Array.isArray(workouts) ? workouts : [] };
   }
   return out;
 }
 
+/** A reader's weeks (null = the club) that were given to them, newest first; a race written by hand is not one. */
+async function givenWeeks(supabase: Supabase, athleteId: string | null, weekStart: string): Promise<GivenPlanRow[]> {
+  const q = supabase
+    .from('weekly_plans')
+    .select('id, week_start_date, parsed_workouts, status, created_at')
+    .eq('coach_id', COACH_ID)
+    .eq('week_start_date', weekStart);
+  const { data, error } = await (athleteId ? q.eq('athlete_id', athleteId) : q.is('athlete_id', null)).order('created_at', { ascending: false });
+  if (error && !isSchemaMissing(error)) throw error;
+  const rows = ((error ? [] : data || []) as GivenPlanRow[]).map((r) => ({ ...r, athlete_id: athleteId }));
+  return givenPlans(supabase, rows.filter((r) => !isManualPlan(r)));
+}
+
 /**
  * Whose paces a trainee's week is in, for a route that has the graded rows but not the
  * plan row (lib/academy/plan-basis.ts): their own plan → as stored; else the club's week at
- * their lane's reference, restated to `thresholdSec`.
+ * the reference of the pack whose version they were graded by (report.ts: their pack when the week
+ * started, by goal), restated to `thresholdSec`. Packs not clear or not read: `packsUnclear`.
+ *
+ * Both weeks by the report's rule (given-plan.ts): an own week that was taken back or never sent is not what they
+ * were graded by. A week that could not be read throws, or the club's paces would be shown as written for them.
  */
 export async function loadPlanBasis(
   supabase: Supabase,
@@ -174,20 +234,22 @@ export async function loadPlanBasis(
   weekStart: string,
   thresholdSec: number | null,
 ): Promise<PlanBasis> {
-  const weeks = await loadTraineeWeeks(supabase, [athleteId], weekStart);
-  if (weeks[athleteId]?.planId) {
-    return planPaceBasis({ planAthleteId: athleteId, parsedWorkouts: null, groupName: null, laneRefs: null, thresholdSec });
+  const own = await givenWeeks(supabase, athleteId, weekStart);
+  if (own.length) {
+    return planPaceBasis({ planAthleteId: athleteId, parsedWorkouts: null, laneRefs: null, thresholdSec });
   }
-  const [club, refs, group] = await Promise.all([
-    loadClubWeek(supabase, weekStart),
-    loadLaneReferences(supabase),
-    supabase.from('athletes').select('groups!group_id(name)').eq('id', athleteId).maybeSingle(),
+  const [club, packs, group, history] = await Promise.all([
+    givenWeeks(supabase, null, weekStart),
+    loadShownPacks(supabase),
+    supabase.from('athletes').select('group_id').eq('id', athleteId).maybeSingle(),
+    readPackHistory(supabase, [athleteId]),
   ]);
+  const mine = (group.data as { group_id?: string | null } | null)?.group_id ?? null;
   return planPaceBasis({
     planAthleteId: null,
-    parsedWorkouts: club,
-    groupName: (group.data as { groups?: { name?: string } } | null)?.groups?.name ?? null,
-    laneRefs: refs,
+    parsedWorkouts: club[0]?.parsed_workouts ?? null,
+    lane: packs.versionOf(packOn(history, mine, weekStart)),
+    laneRefs: group.error ? null : packs.refs,
     thresholdSec,
   });
 }
@@ -199,7 +261,10 @@ export async function loadPlanBasis(
  * the other sessions of the week silently disappeared from the trainee (6 sessions /
  * 62.8 km became 1 / 10.2 km). Empty when there is no club week. Same lane and factor as
  * the board draws it by (loadPlanBasis / planPaceBasis) while a pack's name and goal agree; here the goal
- * decides, as in the club week. A trainee in none of the packs follows pack 1's version, as before.
+ * decides, as in the club week. A trainee in none of the packs follows the middle pack's version, the one the
+ * screens show them and their watch gets (paceGroupKeyFor), so the days the coach did not touch stay as they were.
+ * Only for somebody who follows the club's week, or a coach who chose it for them (copy-week): an academy trainee
+ * with no group follows none, and a caller asks that first.
  *
  * `clearPacks`, for a send of club paces: packs that are not clear throw PaceGroupsUnclearError. Without it
  * such a week is read by the pack's name, as before. A week that needs no pack (one version for this trainee,
@@ -222,7 +287,7 @@ export async function loadSeniorSeed(
   if (opts.orThrow && group.error && !isSchemaMissing(group.error)) throw group.error;
   if (!club) return [];
   const mine = group.data as { group_id?: string | null; groups?: { name?: string } | null } | null;
-  if (!needsPack(club, mine?.group_id ?? null, thresholdSec)) return seniorSeedWorkouts(club, 1, null, thresholdSec);
+  if (!needsPack(club, mine?.group_id ?? null, thresholdSec)) return seniorSeedWorkouts(club, null, null, thresholdSec);
   const packs = await loadClubPacks(supabase).catch((e) => {
     if ((opts.orThrow || opts.clearPacks) && !isSchemaMissing(e)) throw e;
     return null;
@@ -238,19 +303,21 @@ function needsPack(club: unknown, groupId: string | null, thresholdSec: number |
   const oneVersion = !groupId || Array.isArray((club as { workouts?: unknown } | null)?.workouts);
   if (!oneVersion) return true;
   const paced = (s: WorkoutStep): boolean => !!(s.targetPaceMinPerKm || s.targetPaceMaxPerKm) || (s.repeatSteps ?? []).some(paced);
-  return !!thresholdSec && thresholdSec > 0 && extractWorkouts(club, 1).some((w) => (w?.steps ?? []).some(paced));
+  // With no test a week in one list is read by their pack's paces (plan-basis.ts).
+  if (!thresholdSec) return lanesDiffer(club);
+  return thresholdSec > 0 && extractWorkouts(club, 2).some((w) => (w?.steps ?? []).some(paced));
 }
 
-/** The pure half of loadSeniorSeed. No lane = pack 1's version. */
+/** The pure half of loadSeniorSeed. No lane = the middle pack's version. */
 export function seniorSeedWorkouts(
   club: unknown,
   ofLane: Lane | null,
   refs: Record<Lane, number> | null,
   thresholdSec: number | null,
 ): ParsedWorkout[] {
-  const lane = ofLane ?? 1;
-  const basis = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, groupName: null, lane, laneRefs: refs, thresholdSec });
-  return extractWorkouts(club, lane)
+  const lane = ofLane ?? 2;
+  const basis = planPaceBasis({ planAthleteId: null, parsedWorkouts: club, lane, laneRefs: refs, thresholdSec });
+  return forNoTest(club, extractWorkouts(club, lane), lane, thresholdSec)
     .filter((w) => w && typeof w.dayOfWeek === 'number')
     .map((w) => ({ ...w, steps: restateSteps(w.steps, basis.scale) }));
 }
@@ -308,6 +375,8 @@ export async function allAcademyTraineeIds(supabase: Supabase): Promise<string[]
     res = await supabase.from('athletes').select('id, is_academy, status').eq('coach_id', COACH_ID).eq('is_academy', true);
   }
   const { data, error } = res;
+  // Not read is not an academy with nobody in it.
+  if (error && !isSchemaMissing(error)) throw error;
   if (error || !data) return [];
   // An applicant still waiting for the manager (approved=false) is not a trainee (launch N12).
   return (data as any[]).filter(a => (a.status ?? 'active') === 'active' && a.approved !== false).map(a => String(a.id));

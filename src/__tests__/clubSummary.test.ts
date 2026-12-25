@@ -24,7 +24,7 @@ const ATHLETES = [
   { id: 'a3', name: 'שירה', avatar_url: null, group_id: P2, created_at: '2025-01-01T00:00:00Z', approved: true },
 ];
 const PLAN = {
-  id: 'plan', week_start_date: '2026-12-13',
+  id: 'plan', status: 'pushed', week_start_date: '2026-12-13',
   parsed_workouts: { workouts: [{ dayOfWeek: 1, name: 'Easy', steps: [{ type: 'run', durationType: 'distance', durationValue: 10000 }] }] },
 };
 

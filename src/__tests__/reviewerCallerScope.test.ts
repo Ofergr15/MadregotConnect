@@ -218,6 +218,12 @@ describe('a test-account caller sees only itself + its demo group', () => {
   it('GET /api/attendance/lineup', async () => {
     const { GET } = await import('@/app/api/attendance/lineup/route');
     await scoped(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2')), { buddy: true });
+    vi.setSystemTime(new Date('2026-11-30T10:00:00Z'));   // names=all: from today to the end of next week
+    try {
+      await scoped(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2&names=all')), { buddy: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('GET /api/events/[id]/registrations', async () => {

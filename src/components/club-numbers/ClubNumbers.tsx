@@ -665,8 +665,11 @@ function Stability({ d }: { d: Data }) {
     <>
       <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_stability')}</h2></div>
       <Card className="mt-3">
-        <span className="text-[12.5px] font-extrabold text-ink-400">{tn('everyWeekSinceJan')}</span>
-        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{s.everyWeekSinceJan}</B></b><span className="font-bold text-ink-500">{tn.rich('outOfOnly', { total: s.members, num })}</span><em className="w-full text-[12.5px] not-italic text-ink-400">{tn.rich('weeksStraight', { n: s.weeksSinceJan, num })}</em></div>
+        {/* No whole week of the year is over in its first days: nobody "ran every week" yet, and 0 of everybody would read as a fall. */}
+        {s.weeksSinceJan > 0 && <>
+          <span className="text-[12.5px] font-extrabold text-ink-400">{tn('everyWeekSinceJan')}</span>
+          <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{s.everyWeekSinceJan}</B></b><span className="font-bold text-ink-500">{tn.rich('outOfOnly', { total: s.members, num })}</span><em className="w-full text-[12.5px] not-italic text-ink-400">{tn.rich('weeksStraight', { n: s.weeksSinceJan, num })}</em></div>
+        </>}
         <Tri items={[[<B key="a">{s.threePlusAll8}</B>, tn('threePlus8')], [<B key="b">{s.runsPerWeek}</B>, tn('runsPerRunner')], [<B key="c">{s.ran7of8}</B>, tn('ran7of8')]]} />
       </Card>
       <Sub>{tn('consistentSub')}</Sub>

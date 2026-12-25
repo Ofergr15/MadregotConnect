@@ -2,7 +2,7 @@ import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { setPairCoaches } from './pairing-server';
-import { holdsAcademyCoachRole } from './coaches';
+import { canTakeTrainees } from './coaches';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { notifyAcademyExistingForm } from '@/lib/email';
 import { inviteUrl } from './intake';
@@ -49,13 +49,20 @@ export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInIn
   if (!EMAIL_RE.test(email)) return { status: 400, body: { error: 'email is required', fields: ['email'] } };
 
   const supabase = createServerClient();
-  const { data: existing } = await supabase.from('athletes').select('id, name, status').eq('email', email).maybeSingle();
+  // Not read is neither "nobody has this address" nor "not a coach". Nothing is written yet, so it can be sent again.
+  const notRead = (error: unknown): MoveInResult => {
+    console.error('academy invite: not checked, so not created:', error);
+    return { status: 500, body: { error: 'Failed to create the invitation' } };
+  };
+  const { data: existing, error: existingUnread } = await supabase.from('athletes').select('id, name, status').eq('email', email).maybeSingle();
+  if (existingUnread) return notRead(existingUnread);
   if (existing) {
     return { status: 409, body: { error: 'already_in_app', athleteId: (existing as { id: string }).id, name: (existing as { name: string }).name } };
   }
   for (const c of input.coachIds) {
-    const { data: coach } = await supabase.from('athletes').select('id, role, extra_roles').eq('id', c).maybeSingle();
-    if (!coach || !holdsAcademyCoachRole(coach as never)) return { status: 400, body: { error: 'Not an academy coach', coachId: c } };
+    const { data: coach, error: coachUnread } = await supabase.from('athletes').select('id, role, extra_roles, status, approved').eq('id', c).maybeSingle();
+    if (coachUnread) return notRead(coachUnread);
+    if (!coach || !canTakeTrainees(coach as never)) return { status: 400, body: { error: 'Not an academy coach', coachId: c } };
   }
 
   // Two tokens: the form's (the card's, /academy-register?i=) and the way into the app
@@ -82,11 +89,6 @@ export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInIn
     return { status: 500, body: { error: 'Failed to create the invitation' } };
   }
   const athleteId = (ins.data as { id: string }).id;
-  if (input.coachIds.length) {
-    const paired = await setPairCoaches(athleteId, input.coachIds, 'עבר לאפליקציה');
-    if (!paired.ok) console.warn('academy invite: coaches not set for', athleteId);
-  }
-
   const now = new Date().toISOString();
   let candidateId: string | null = null;
   if (input.cardId) {
@@ -98,11 +100,29 @@ export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInIn
     if (error) console.error('academy invite: card update failed:', error.message);
     candidateId = (card as { id: string } | null)?.id ?? null;
   } else {
-    const { data: card } = await supabase.from('academy_candidates').insert({
+    const { data: card, error } = await supabase.from('academy_candidates').insert({
       name, source: 'existing', athlete_id: athleteId, email, invite_token: formToken, invited_at: now,
       ...(phone ? { phone } : {}),
     }).select('id').single();
+    if (error) console.error('academy invite: card insert failed:', error.message);
     candidateId = (card as { id: string } | null)?.id ?? null;
+  }
+
+  // No card = no form behind the link and nobody to accept: not an invitation (R3-14). Nothing stays, so
+  // the next try is not told "already in the app".
+  if (!candidateId) {
+    await dropInvitation(supabase, { athleteId, joinToken: token, formToken, cardId: input.cardId ?? null });
+    return { status: 500, body: { error: 'Failed to create the invitation', code: 'card_failed' } };
+  }
+
+  // The invitation stands, and the answer says that its coaches may not have been saved (setTraineeCoaches puts the
+  // old set back at best effort, so one of them can still be on the row).
+  let coachesNotSet = false;
+  if (input.coachIds.length) {
+    const paired = await setPairCoaches(athleteId, input.coachIds, 'עבר לאפליקציה')
+      .catch((err: unknown) => { console.error('academy invite: pairing threw:', err); return { ok: false }; });
+    coachesNotSet = !paired.ok;
+    if (coachesNotSet) console.warn('academy invite: coaches not set for', athleteId);
   }
 
   // The details form, by email, unless the manager asked for the link only. The coaches hear
@@ -112,11 +132,28 @@ export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInIn
   // (`emailed`, `emailError`), so a failed send is never shown as a sent one.
   let emailed = false;
   let emailError: string | null = null;
-  if (input.sendEmail !== false && candidateId) {
+  if (input.sendEmail !== false) {
     const sent = await notifyAcademyExistingForm({ email, name, url, candidateId, athleteId })
       .catch((err: unknown) => { console.error('academy invite: form email failed:', err); return null; });
     emailed = !!sent && sent.ok;
     if (!emailed) emailError = (sent && !sent.ok ? sent.reason : null) || 'send_failed';
   }
-  return { status: 200, body: { athleteId, candidateId, url, invitedBy: caller.athleteId, emailed, emailError } };
+  return { status: 200, body: { athleteId, candidateId, url, invitedBy: caller.athleteId, emailed, emailError, ...(coachesNotSet ? { coachesNotSet } : {}) } };
+}
+
+/**
+ * Take back an invitation whose card was not saved. Only what this call made: the row by its own join token, the card by
+ * its own form token (a write whose answer was lost may have landed). The import's card stays, not invited.
+ */
+async function dropInvitation(
+  supabase: ReturnType<typeof createServerClient>,
+  made: { athleteId: string; joinToken: string; formToken: string; cardId: string | null },
+): Promise<void> {
+  const cards = supabase.from('academy_candidates');
+  const card = made.cardId
+    ? await cards.update({ athlete_id: null, invite_token: null, invited_at: null }).eq('id', made.cardId).eq('invite_token', made.formToken)
+    : await cards.delete().eq('invite_token', made.formToken);
+  if (card.error) console.error('academy invite: card not taken back:', card.error.message);
+  const row = await supabase.from('athletes').delete().eq('id', made.athleteId).eq('invite_token', made.joinToken).eq('approved', false);
+  if (row.error) console.error('academy invite: row not taken back:', made.athleteId, row.error.message);
 }

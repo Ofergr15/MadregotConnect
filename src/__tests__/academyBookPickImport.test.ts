@@ -231,6 +231,17 @@ describe('the import', () => {
     expect(noTest.steps).toBeNull();
   });
 
+  it('packs that are not clear: the club sessions need review and cannot be saved; a trainee\'s own are converted as before', () => {
+    const list = buildImport({ plans, thresholds: { shahar: 248, noa: null }, clubReferenceSec: null, existing: [] });
+    const club = list.filter(c => c.reasons.includes('packs-unclear'));
+    expect(club.length).toBeGreaterThan(0);
+    for (const c of club) {
+      expect(c).toMatchObject({ status: 'review', saveable: false, steps: null });
+      expect(c.sources.every(s => s.origin === 'club')).toBe(true);
+    }
+    expect(list.find(c => c.name === '5 × 1 ק״מ')).toMatchObject({ uses: 1, status: 'new', saveable: true });
+  });
+
   it('marks what is already in the book', () => {
     const first = build().find(c => c.name === '5 × 1 ק״מ')!;
     const list = buildImport({

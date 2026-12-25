@@ -16,6 +16,7 @@ export const dynamic = 'force-dynamic';
  * GET /api/season/next — set 12.12 B5. The season the staff are preparing (or the one just opened),
  * the caller's pack and answer, and the caller's own numbers for the season that ends.
  * → { season: SCSeason | null, me: { pack, answer }, ending: { name, km, runs, prs } | null }
+ * Records that were not read: `ending.prs` null and `missing: ['records']`, never 0.
  * Member (JWT identity only); flag `native_season_change` (off → 404 feature_off). Before
  * migration 413: season null. Contract docs/native-contracts/season-change.md.
  */
@@ -31,7 +32,8 @@ export async function GET(request: Request) {
     if (!next) return NextResponse.json({ season: null, me: { pack, answer: null }, ending: null });
 
     const answer = await loadAnswer(db, next.id, caller.athleteId);
-    let ending: { name: string; km: number; runs: number; prs: number } | null = null;
+    let ending: { name: string; km: number; runs: number; prs: number | null } | null = null;
+    let recordsUnread = false;
     if (caller.athleteId) {
       const athleteId = caller.athleteId;
       const w = endingWindow(next, rows, israelToday());
@@ -46,10 +48,12 @@ export async function GET(request: Request) {
         readClubRecords(db).catch(() => null),
       ]);
       // The caller's own record breaks only (their numbers, never anyone else's).
+      // No snapshot, or one from before it held the breaks: how many is not known, which is not 0.
+      recordsUnread = !snapshot?.breaks;
       const breakDates = Object.values(snapshot?.breaks ?? {}).flatMap((byA) => (byA[athleteId] ?? []).map((b) => b.date));
-      ending = { name: w.name, ...endingStats(runs, breakDates, w.from, w.to) };
+      ending = { name: w.name, ...endingStats(runs, breakDates, w.from, w.to), ...(recordsUnread && { prs: null }) };
     }
-    return NextResponse.json({ season: toSeason(next), me: { pack, answer }, ending });
+    return NextResponse.json({ season: toSeason(next), me: { pack, answer }, ending, ...(recordsUnread && { missing: ['records'] }) });
   } catch (err: unknown) {
     console.error('GET /api/season/next error:', err);
     return NextResponse.json(internalErrorBody('Failed to load the season'), { status: 500 });

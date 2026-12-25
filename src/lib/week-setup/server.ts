@@ -47,6 +47,33 @@ export async function writeSetting(supabase: Db, key: string, value: unknown): P
 }
 
 export const loadOverrides = (supabase: Db) => readSetting<OverrideStore>(supabase, OVERRIDES_KEY, {});
+
+/**
+ * One change to the week's overrides. They all live in one settings row, so it is written only while it
+ * is still the row that was read; when somebody saved in between, the change is made again on theirs.
+ */
+export async function changeOverrides(supabase: Db, change: (store: OverrideStore) => OverrideStore): Promise<void> {
+  for (let i = 0; i < 6; i++) {
+    const { data: row, error } = await supabase.from('app_settings').select('updated_at').eq('key', OVERRIDES_KEY).maybeSingle();
+    if (error) throw error;
+    // The version first, the value after it: a save in between only makes the write below miss.
+    const value = JSON.stringify(change(await loadOverrides(supabase)));
+    // Never the stamp that was read, even within one millisecond: it is what tells the two saves apart.
+    const updated_at = new Date(Math.max(Date.now(), (Date.parse(row?.updated_at ?? '') || 0) + 1)).toISOString();
+    if (!row) {
+      const { error: insertError } = await supabase.from('app_settings').insert({ key: OVERRIDES_KEY, value, updated_at });
+      if (!insertError) return;
+      if (insertError.code !== '23505') throw insertError;
+      continue;
+    }
+    const { data: won, error: writeError } = await supabase.from('app_settings').update({ value, updated_at })
+      .eq('key', OVERRIDES_KEY).eq('updated_at', row.updated_at).select('key');
+    if (writeError) throw writeError;
+    if (won?.length) return;
+  }
+  throw new Error('week overrides busy');
+}
+
 export const loadOwners = async (supabase: Db): Promise<Owners> => normalizeOwners(await readSetting(supabase, OWNERS_KEY, null));
 
 interface ReminderConfig { teamDays: number[]; dayBefore: { enabled: boolean; hour: number }; eveningBefore: { enabled: boolean; hour: number }; workoutHour: number }
@@ -224,7 +251,8 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
       message: log.some((e) => e.step === 'message' && e.action === 'message_sent') || skipped(log, 'message'),
     }),
     log,
-    watches: watchStore[weekStart] ? { ...summarize(watchStore[weekStart]), at: watchStore[weekStart].at, by: watchStore[weekStart].by } : null,
+    // Only days were sent so far: nobody was sent the week, so there is no "how many of how many" to show.
+    watches: Object.keys(watchStore[weekStart]?.runners ?? {}).length ? { ...summarize(watchStore[weekStart]), at: watchStore[weekStart].at, by: watchStore[weekStart].by } : null,
     // The publisher's address is the server's business only.
     plannedPolls: (plannedStore[weekStart] ?? []).map((p) => ({ ...p, email: '' })),
     groups: ((groupRows.data ?? []) as Array<{ id: string; name: string }>).map((g) => ({ id: g.id, name: g.name })),

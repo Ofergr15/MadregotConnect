@@ -22,7 +22,7 @@ import { cn } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { formatDuration, formatPace } from '@/components/activity/format';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
-import { PartialNote } from '@/components/ui';
+import { LoadError, PartialNote } from '@/components/ui';
 import type { BoardEvent, BoardTrainee, CoachTodayPart, DayState, Reason } from '@/lib/academy/coach-today';
 import type { InboxRow } from '@/lib/academy/thread';
 
@@ -76,7 +76,9 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
   const tm = useTranslations('academyMembers');
   const q = scope ? '?scope=coach' : '';
   const { data, error, mutate } = useApi<CoachToday>(`/api/academy/coach-today${q}`);
-  const { data: inbox } = useApi<{ rows: InboxRow[] }>(`/api/academy/threads/inbox${q}`);
+  const { data: inbox, error: inboxError, mutate: mutateInbox } = useApi<{ rows: InboxRow[]; degraded?: boolean; unmigrated?: boolean }>(`/api/academy/threads/inbox${q}`);
+  // The route also answers 200 without having read it: the chat service is down (`degraded`) or the roster failed (`unmigrated`).
+  const inboxUnread = inbox ? !!(inbox.degraded || inbox.unmigrated) : !!inboxError;
   const [filter, setFilter] = useState<Filter>('attention');
   const [open, setOpen] = useState<string | null>(null);
   const [allEvents, setAllEvents] = useState(false);
@@ -137,8 +139,9 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
     }
   };
 
+  const restText = (tr: Trainee) => t(tr.noPlan ? 'noPlan' : 'restDay');
   const planned = (tr: Trainee) => tr.today.state === 'rest'
-    ? t('restDay')
+    ? restText(tr)
     : <>{tr.today.name}{tr.today.plannedM > 0 && <> · <Num>{km(tr.today.plannedM)}</Num> {t('km')}</>}
       {tr.today.paceMin && tr.today.paceMax ? <> @ <Num>{`${formatPace(tr.today.paceMin)}–${formatPace(tr.today.paceMax)}`}</Num></> : null}</>;
   const done = (tr: Trainee) => {
@@ -150,7 +153,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
     return <span className="text-ink-400">—</span>;
   };
 
-  if (error) return <p className="rounded-card border border-page bg-card px-4 py-5 text-center text-sm text-ink-400">{t('loadFailed')}</p>;
+  if (error && !data) return <LoadError title={t('loadFailed')} onRetry={() => { void mutate(); }} />;
   if (!data) return <div className="h-40 animate-pulse rounded-card bg-card" />;
   const list = filter === 'attention' ? attention : filter === 'done'
     ? trainees.filter((tr) => tr.today.state === 'done') : filter === 'notyet'
@@ -158,7 +161,8 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
 
   return (
     <div className="space-y-3">
-      {!!data.missing?.length && <PartialNote onRetry={() => { void mutate(); }} />}
+      {/* Messages that were not read are not "nobody wrote". */}
+      {(!!data.missing?.length || inboxUnread) && <PartialNote onRetry={() => { void mutate(); if (inboxUnread) void mutateInbox(); }} />}
       {/* ── Messages ── */}
       {messages.length > 0 && (
         <section>
@@ -218,7 +222,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
               <FeedAvatar name={tr.name} url={tr.avatarUrl} className="h-8 w-8" />
               <div className="min-w-0 flex-1">
                 <b className="block truncate text-sm text-ink-900">{tr.name}</b>
-                <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <>✓ {tr.today.name}</> : tr.today.state === 'rest' ? t('restDay') : <>{t('today')}: {tr.today.name}</>}</span>
+                <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <>✓ {tr.today.name}</> : tr.today.state === 'rest' ? restText(tr) : <>{t('today')}: {tr.today.name}</>}</span>
               </div>
               <Strip strip={tr.strip} />
               {tr.today.score != null ? <Ring score={tr.today.score} size={30} /> : <ChevronDown className="h-4 w-4 text-ink-300" />}
@@ -291,7 +295,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
                   <FeedAvatar name={tr.name} url={tr.avatarUrl} className="h-8 w-8" />
                   <div className="min-w-0 flex-1">
                     <b className="block truncate text-sm text-ink-900">{tr.name}</b>
-                    <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <>✓ {tr.today.name}{tr.today.actual && <> · <Num>{km(tr.today.actual.distanceM)}</Num> {t('km')}</>}</> : tr.today.state === 'rest' ? t('restDay') : <>{t('today')}: {tr.today.name}</>}</span>
+                    <span className="block truncate text-xs text-ink-500">{tr.today.state === 'done' ? <>✓ {tr.today.name}{tr.today.actual && <> · <Num>{km(tr.today.actual.distanceM)}</Num> {t('km')}</>}</> : tr.today.state === 'rest' ? restText(tr) : <>{t('today')}: {tr.today.name}</>}</span>
                   </div>
                   <Strip strip={tr.strip} />
                   {tr.today.score != null && <Ring score={tr.today.score} size={30} />}

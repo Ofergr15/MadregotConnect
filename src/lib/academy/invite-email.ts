@@ -1,5 +1,6 @@
 import { reopenForInvite } from '@/lib/auth/account-inactive';
 import { createServerClient } from '@/lib/supabase/server';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { notifyAcademyExistingForm, notifyAcademyMoveIn } from '@/lib/email';
 import { inviteUrl } from './intake';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -85,15 +86,17 @@ export interface ResendResult { status: number; body: Record<string, unknown> }
  * allowed, and logged.
  */
 export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, cardId: string, kind: InviteMailKind, now = Date.now()): Promise<ResendResult> {
-  const { data: c } = await supabase.from('academy_candidates')
+  const { data: c, error: cardError } = await supabase.from('academy_candidates')
     .select('id, name, email, athlete_id, invite_token, accepted_at, archived_at').eq('id', cardId).maybeSingle();
+  if (cardError) throw cardError;
   const card = c as { id: string; name: string | null; email: string | null; athlete_id: string | null; invite_token: string | null; accepted_at: string | null; archived_at: string | null } | null;
   if (!card || card.archived_at) return { status: 404, body: { error: 'not_found' } };
 
   type AthleteRow = { id: string; email: string | null; name: string | null; status?: string | null; invite_token: string | null };
   let athlete: AthleteRow | null = null;
   if (card.athlete_id) {
-    const { data: a } = await supabase.from('athletes').select('id, email, name, status, invite_token').eq('id', card.athlete_id).maybeSingle();
+    const { data: a, error: athleteError } = await supabase.from('athletes').select('id, email, name, status, invite_token').eq('id', card.athlete_id).maybeSingle();
+    if (athleteError) throw athleteError;
     athlete = (a as AthleteRow | null) ?? null;
   }
   const email = (card.email || athlete?.email || '').trim();
@@ -108,9 +111,10 @@ export async function resendInviteMail(supabase: Db, caller: VerifiedCaller, car
   }
 
   // The double-tap guard, and the "it already went out" note.
-  const { data: recent } = await supabase.from('email_log')
+  const { data: recent, error: recentError } = await supabase.from('email_log')
     .select('status, created_at').eq('candidate_id', card.id).in('template', MAIL_TEMPLATES[kind])
     .order('created_at', { ascending: false }).limit(5);
+  if (recentError && !isSchemaMissing(recentError)) throw recentError;
   const lastOk = ((recent || []) as Array<{ status: string; created_at: string }>).find((r) => OK_STATUSES.has(r.status));
   if (lastOk && now - Date.parse(lastOk.created_at) < RESEND_GUARD_MS) {
     return { status: 429, body: { error: 'just_sent', sentAt: lastOk.created_at } };

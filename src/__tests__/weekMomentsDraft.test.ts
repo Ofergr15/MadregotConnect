@@ -1,15 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
 import { createMemoryDb } from './helpers/memory-db';
+import { failingReads, filtersBy } from './helpers/failing-reads';
 
 /**
  * The weekly moments' drafts are pre-written from the club's week as it is really stored:
  * `{ workouts: [...] }` or a list per pack, with km in distanceMinKm / distanceMaxKm. The
  * code read an array with `distanceKm`, so no draft ever got its km, count or session name.
  */
-vi.mock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async () => [] }));
+let trainees: string[] = [];
+vi.mock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async () => trainees }));
 vi.mock('@/lib/push', () => ({ notifyAthletes: vi.fn() }));
-const { coachWeek } = await import('@/lib/academy/week-moments-server');
+const { coachWeek, managerBoard } = await import('@/lib/academy/week-moments-server');
 
 const WEEK = '2026-12-20';
 let db: ReturnType<typeof createMemoryDb>;
@@ -30,9 +32,11 @@ const drafts = async () => {
 };
 
 beforeEach(() => {
+  trainees = [];
   db = createMemoryDb({ schema: {
     academy_week_moments: ['id', 'week_start', 'kind', 'author_id', 'body', 'goals', 'notes', 'scheduled_at', 'sent_at'],
     academy_week_moment_receipts: ['moment_id', 'read_at'],
+    athletes: ['id', 'name', 'role'],
     weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts', 'created_at'],
   } });
 });
@@ -62,5 +66,32 @@ describe('the drafts of a week', () => {
     const d = await drafts();
     expect(d.plan.body).not.toContain('ק״מ');
     expect(d.prep_tue.body).toBe('לקראת האיכות בשלישי: ');
+  });
+});
+
+describe('a failed read is an error, not an empty week', () => {
+  const NOW = '2026-12-20T10:00:00Z';
+  const sent = () => {
+    db.tables.academy_week_moments.push({ id: 'm1', week_start: WEEK, kind: 'plan', author_id: 'coach', body: 'x', goals: [], notes: {}, scheduled_at: null, sent_at: NOW });
+    db.tables.academy_week_moment_receipts.push({ moment_id: 'm1', read_at: NOW }, { moment_id: 'm1', read_at: null });
+    db.tables.athletes.push({ id: 'coach', name: 'Coach', role: 'academy_coach' });
+    trainees = ['t1'];
+  };
+
+  it('the receipts: not "reached nobody"', async () => {
+    sent();
+    expect((await drafts()).plan).toMatchObject({ delivered: 2, read: 1 });
+    const unread = failingReads(db.client, (t) => t === 'academy_week_moment_receipts');
+    await expect(coachWeek(unread as never, 'coach', WEEK, NOW)).rejects.toMatchObject({ code: '57014' });
+    await expect(managerBoard(unread as never, WEEK, NOW)).rejects.toMatchObject({ code: '57014' });
+  });
+
+  it("the manager's board: not an academy without coaches", async () => {
+    sent();
+    expect((await managerBoard(db.client as never, WEEK, NOW)).coaches).toMatchObject([{ id: 'coach', name: 'Coach' }]);
+    for (const column of ['role', 'id']) {
+      const unread = failingReads(db.client, (t, calls) => t === 'athletes' && filtersBy(calls, 'in', column));
+      await expect(managerBoard(unread as never, WEEK, NOW)).rejects.toMatchObject({ code: '57014' });
+    }
   });
 });

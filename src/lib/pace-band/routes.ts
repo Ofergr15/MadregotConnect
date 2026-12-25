@@ -112,7 +112,7 @@ export async function traineeBand(db: Db, caller: VerifiedCaller, athleteId: str
   const { data: athlete } = await db.from('athletes').select('id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   if (!athlete) return bandErr(404, 'not_found');
   // ROLE-AUDIT S4: a club coach is staff but not this trainee's coach → 403 (lib/pace-band/resolve.ts).
-  const coachIds = isTraineeBandManager(caller) ? [] : await coachIdsOf(db, athleteId).catch(() => [] as string[]);
+  const coachIds = isTraineeBandManager(caller) ? [] : await coachIdsOf(db, athleteId, undefined, { orThrow: true, unless: caller.athleteId });
   if (!mayWriteTraineeBand(caller, coachIds, athleteId)) return bandErr(403, 'not_your_trainee', 'Not your trainee');
   return put(db, caller, 'trainee', athleteId, body);
 }

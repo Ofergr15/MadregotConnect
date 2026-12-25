@@ -28,7 +28,7 @@ describe('notification links open the exact place', () => {
     expect(src('src/app/api/athletes/[id]/availability/route.ts')).toContain("url: teammateHref(id) ?? '/dashboard'");
     expect(src('src/app/api/pain-reports/route.ts')).toContain("url: teammateHref(caller.athleteId) ?? '/dashboard'");
     expect(src('src/app/api/academy/threads/messages/route.ts')).toContain("url: teammateHref(trainee.id) ?? '/dashboard'");
-    expect(src('src/lib/academy/ask-coach-unhandled-server.ts')).toContain("url: teammateHref(u.athleteId) ?? '/dashboard'");
+    expect(src('src/lib/academy/ask-coach-unhandled-server.ts')).toContain(": teammateHref(only?.athleteId) ?? '/dashboard'");
   });
   it('a youth gets the bare home url (their own thread); only staff get the thread id', () => {
     expect(src('src/lib/youth/messages-server.ts')).toContain("url: toStaff ? `/dashboard?youth=${encodeURIComponent(p.youthId)}` : '/dashboard'");

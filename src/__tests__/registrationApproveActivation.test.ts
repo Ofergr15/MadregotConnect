@@ -106,7 +106,8 @@ describe('approving somebody who signed in with Strava', () => {
   it('lets them in outright instead of leaving them invited', async () => {
     const res = await approve();
     expect(await res.json()).toMatchObject({ ok: true, status: 'approved', activated: true });
-    expect(athleteUpdate()).toMatchObject({ approved: true, status: 'active', group_id: GROUP });
+    // Somebody who was removed and signed up again is back: no leaving date any more.
+    expect(athleteUpdate()).toMatchObject({ approved: true, status: 'active', group_id: GROUP, removed_at: null });
   });
 
   it('adopts the existing row — it must not create a second athlete', async () => {
@@ -156,6 +157,7 @@ describe('approving somebody who filled in the form', () => {
     expect(await res.json()).toMatchObject({ activated: false, emailed: true });
     expect(athleteUpdate()).toMatchObject({ approved: true });
     expect(athleteUpdate()).not.toHaveProperty('status');
+    expect(athleteUpdate()).not.toHaveProperty('removed_at');
     expect(pushes).toEqual([]);
   });
 });

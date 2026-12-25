@@ -6,6 +6,8 @@
 // notification button has no label, so it counts in the member's own pack.
 // ═════════════════════════════════════════════════════════════════════════════
 
+import { addDaysToDateStr } from '@/lib/utils';
+
 export interface LineupRow {
   athlete_id: string;
   attending: boolean;
@@ -25,14 +27,44 @@ export function packIndexFromLabel(label: string | null | undefined): number | n
   return m ? Number(m[1]) - 1 : null;
 }
 
+const PACKS = 3;
+
 export const packLabel = (index: number) => `דבוקה ${index + 1}`;
 
+/** The pack a "yes" counts in; null = none. */
+const packOf = (r: LineupRow): number | null => packIndexFromLabel(r.group_label) ?? (r.home >= 0 ? r.home : null);
+const faceOf = (r: LineupRow): LineupFace => ({ id: r.athlete_id, name: r.name || '', avatarUrl: r.avatar_url });
+
+/**
+ * `names=all` for a regular member: practices from today to the end of next week (Saturday), so
+ * nobody can list who came to every past practice. `today` = the calendar date in Israel.
+ */
+export function namesAllOpen(date: string, today: string): boolean {
+  const weekday = new Date(`${today}T12:00:00Z`).getUTCDay();
+  return date >= today && date <= addDaysToDateStr(today, 6 - weekday + 7);
+}
+
+/** An account that is closed: with `names=all` neither named nor counted. */
+export const isClosedAccount = (status: string | null | undefined): boolean => status === 'removed' || status === 'disconnected';
+
+/** Coming and in no pack: in `total`, on no pack's list. The viewer first. */
+export function comingWithoutPack(rows: LineupRow[], me: string | null): LineupFace[] {
+  const out: LineupFace[] = [];
+  for (const r of rows) {
+    const idx = packOf(r);
+    if (!r.attending || (idx != null && idx >= 0 && idx < PACKS)) continue;
+    if (r.athlete_id === me) out.unshift(faceOf(r));
+    else out.push(faceOf(r));
+  }
+  return out;
+}
+
 export function buildLineup(rows: LineupRow[], me: string | null, maxFaces = 5): Lineup {
-  const packs: LineupPack[] = [0, 1, 2].map((index) => ({ index, count: 0, faces: [] }));
+  const packs: LineupPack[] = Array.from({ length: PACKS }, (_, i) => i).map((index) => ({ index, count: 0, faces: [] }));
   let mine: Lineup['mine'] = null;
   let total = 0;
   for (const r of rows) {
-    const idx = packIndexFromLabel(r.group_label) ?? (r.home >= 0 ? r.home : null);
+    const idx = packOf(r);
     if (r.athlete_id === me) mine = { attending: r.attending, index: r.attending ? (idx ?? -1) : -1 };
     if (!r.attending) continue;
     total++;
@@ -40,7 +72,7 @@ export function buildLineup(rows: LineupRow[], me: string | null, maxFaces = 5):
     const p = packs[idx];
     p.count++;
     // The viewer first in their own pack: it is the moment the design is about.
-    const face = { id: r.athlete_id, name: r.name || '', avatarUrl: r.avatar_url };
+    const face = faceOf(r);
     if (r.athlete_id === me) p.faces.unshift(face);
     else if (p.faces.length < maxFaces) p.faces.push(face);
   }

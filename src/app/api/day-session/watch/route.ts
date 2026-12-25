@@ -4,6 +4,8 @@ import { mayEditDaySession } from '@/lib/day-session/model';
 import { readDaySession } from '@/lib/day-session/server';
 import { RunnersNotRead, startDaySessionSend, watchStatus } from '@/lib/day-session/watch';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { NOTHING_LEFT_TO_SEND } from '@/lib/plans/pack-copies';
+import { firstOpenDay } from '@/lib/watch/local-day';
 import { PacksNotRead } from '@/lib/plans/pack-key';
 import { apiError } from '@/lib/api-error';
 
@@ -17,9 +19,11 @@ const MOST_PER_SEND = 300;
 
 // "לשלוח לשעונים" for a one-day session (mockup watch-send-v3, lib/day-session/watch.ts).
 //
-// GET  ?date=YYYY-MM-DD        -> { sentAt, runners, counts, noWatch }  the tracking screen
+// GET  ?date=YYYY-MM-DD        -> { sentAt, runners, counts, noWatch, oldCopies }  the tracking screen
 // POST { date, athleteIds }    -> { queued, skipped, keptOwn? }         start a send
 //
+// `oldCopies`: [{ athleteId, name }], whose watch may still hold an earlier version of the session. Always there, empty
+// when nobody; an answer without it is an older server's, which does not know.
 // `keptOwn`: of the queued, whose day their own coach filled. Their watch keeps it and they get nothing;
 // null = could not be checked, absent = nobody.
 //
@@ -58,6 +62,7 @@ export async function POST(request: Request) {
   if (ids.length > MOST_PER_SEND) {
     return apiError(400, `האימון לא נשלח לאף אחד: אפשר לשלוח לעד ${MOST_PER_SEND} רצים בכל פעם, וסומנו ${ids.length}.`, undefined, { reason: 'too-many', most: MOST_PER_SEND });
   }
+  if (date < firstOpenDay()) return NextResponse.json(NOTHING_LEFT_TO_SEND, { status: 409 });
   try {
     const { setup, session } = await readDaySession(date);
     if (!setup) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });

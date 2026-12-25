@@ -62,6 +62,8 @@ vi.mock('@/lib/academy/pairing-server', async (orig) => ({
   visibleTraineeIds: async () => null,
   setPairCoaches: setPair,
 }));
+const takeOff = vi.hoisted(() => vi.fn(async (_id: string, _coach: string, _why: string | null) => ({ ok: true })));
+vi.mock('@/lib/academy/add-coaches-server', async (orig) => ({ ...(await orig<object>()), removePairCoach: takeOff }));
 const told = vi.hoisted(() => [] as string[]);
 vi.mock('@/lib/academy/loop-notify', async (orig) => ({
   ...(await orig<object>()),
@@ -93,7 +95,6 @@ const trends = await import('@/app/api/academy/trends/route');
 const { readHub } = await import('@/lib/academy/hub-server');
 const tests = await import('@/app/api/academy/tests/route');
 const inbox = await import('@/app/api/academy/threads/inbox/route');
-const assign = await import('@/app/api/academy/assign/route');
 const stats = await import('@/app/api/academy/stats/route');
 const { loadUnhandled } = await import('@/lib/academy/ask-coach-unhandled-server');
 const { createServerClient } = await import('@/lib/supabase/server');
@@ -107,15 +108,17 @@ const ids = (rows: { athleteId: string }[]) => rows.map((r) => r.athleteId).sort
 const invitation = (athlete_id: string): Row => ({ id: `inv-${athlete_id}`, athlete_id, protocol: '30min', proposed_slots: [], confirmed_slot: null, status: 'proposed', created_at: '2026-12-01T00:00:00Z', updated_at: '2026-12-01T00:00:00Z' });
 
 beforeEach(() => {
-  runsOf.length = 0; failNext.length = 0; told.length = 0; asked.length = 0; setPair.mockClear();
+  runsOf.length = 0; failNext.length = 0; told.length = 0; asked.length = 0; setPair.mockClear(); takeOff.mockClear();
   who.caller = MANAGER;
   for (const k of Object.keys(db)) delete db[k];
   db.athletes = [
     person('in'), person('paused', { status: 'paused' }),
     person('removed', { status: 'removed' }), person('disconnected', { status: 'disconnected' }), person('applicant', { approved: false, status: 'invited' }),
-    person(ME, { is_academy: false, role: 'academy_coach', academy_capacity: 3 }), person('stranger', { academy_coach_id: 'coach-2' }),
+    person(ME, { is_academy: false, role: 'academy_coach' }), person('stranger', { academy_coach_id: 'coach-2' }),
   ];
   db.academy_test_invitations = [];
+  // The ceiling of every coach is the manager's own setting (F-05).
+  db.academy_settings = [{ coach_id: COACH_ID, settings: { coachCapacity: 3 } }];
 });
 
 describe.each([['manager', MANAGER], ['coach', COACH]])('the academy lists, %s', (_n, caller) => {
@@ -179,20 +182,6 @@ it("a round with another coach's trainee is still refused whole", async () => {
   expect(db.academy_test_invitations).toEqual([]);
 });
 
-it('assigning a coach: only trainees of now take a seat', async () => {
-  // Two of three seats are taken; the three who are out would have filled it.
-  const r = await assign.POST(post('/api/academy/assign', { athleteId: 'stranger', coachIds: [ME] }));
-  expect(r.status).toBe(200);
-  expect(setPair).toHaveBeenCalled();
-});
-
-it('assigning again the coach somebody not approved yet already has is no new seat, also when that coach is full', async () => {
-  db.athletes.find((a) => a.id === ME)!.academy_capacity = 2;
-  const again = (athleteId: string) => assign.POST(post('/api/academy/assign', { athleteId, coachIds: [ME] }));
-  expect((await again('applicant')).status).toBe(200);
-  expect((await again('stranger')).status).toBe(409);
-});
-
 it("a coach's number is the same everywhere: the coaches list, the picker, the hub; the card counts the same people", async () => {
   const list = await (await coaches.GET(get('/api/academy/coaches'))).json();
   expect(list.coaches).toMatchObject([{ id: ME, trainees: 2 }]);
@@ -209,35 +198,36 @@ describe('an academy coach stops coaching', () => {
 
   it('with a trainee of now: refused, and nobody is unpaired', async () => {
     expect((await stop()).status).toBe(409);
-    expect(setPair).not.toHaveBeenCalled();
+    expect(takeOff).not.toHaveBeenCalled();
     expect(role()).toBe('academy_coach');
   });
 
-  it('with only people who are out: each loses this coach and keeps another one', async () => {
+  it('with only people who are out: only this coach is taken off each', async () => {
     db.athletes = db.athletes.filter((a) => !['in', 'paused'].includes(String(a.id)));
     db.academy_trainee_coaches = [{ athlete_id: 'removed', coach_id: ME }, { athlete_id: 'removed', coach_id: 'coach-2' }];
     expect((await stop()).status).toBe(200);
-    expect([...setPair.mock.calls].sort()).toEqual([
-      ['applicant', [], 'coach_role_removed'], ['disconnected', [], 'coach_role_removed'], ['removed', ['coach-2'], 'coach_role_removed'],
-    ]);
+    expect([...takeOff.mock.calls].sort()).toEqual(['applicant', 'disconnected', 'removed'].map((id) => [id, ME, 'coach_role_removed']));
+    // No list of coaches is written back: it would drop one added in the same moment.
+    expect(setPair).not.toHaveBeenCalled();
     expect(role()).toBe('runner');
   });
 
-  it('with a trainee of now the count missed, its read having failed: refused, and nobody is unpaired', async () => {
+  it('the pairs were not read: an error before anything is written, nobody is unpaired, and the next try refuses', async () => {
     db.athletes = db.athletes.filter((a) => !['in', 'paused'].includes(String(a.id)));
     db.academy_trainee_coaches = [{ athlete_id: 'stranger', coach_id: ME }];
     failNext.push('academy_trainee_coaches');
+    expect((await stop()).status).toBe(500);
+    expect(failNext).toEqual([]);
     const res = await stop();
     expect(res.status).toBe(409);
     expect(await res.json()).toEqual({ error: 'coach_has_trainees', trainees: 1 });
-    expect(failNext).toEqual([]);
-    expect(setPair).not.toHaveBeenCalled();
+    expect(takeOff).not.toHaveBeenCalled();
     expect(role()).toBe('academy_coach');
   });
 
   it('a pairing that did not end: the role stays, so a second try does it all', async () => {
     db.athletes = db.athletes.filter((a) => !['in', 'paused'].includes(String(a.id)));
-    setPair.mockResolvedValueOnce({ ok: false });
+    takeOff.mockResolvedValueOnce({ ok: false });
     expect((await stop()).status).toBe(500);
     expect(role()).toBe('academy_coach');
   });

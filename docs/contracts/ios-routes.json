@@ -2851,6 +2851,10 @@
                     "null"
                   ]
                 },
+                "actorAthleteId": {
+                  "type": "string",
+                  "$comment": "Whose name actorName is (block list). Absent with no name and on content_report."
+                },
                 "actorAvatarUrl": {
                   "type": [
                     "string",

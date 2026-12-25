@@ -69,11 +69,20 @@ export const FEATURES = {
    *  set and exposed (GET /api/me/data-sources `needsReauth`, /api/athletes/me `garminReconnect`), only the banner hides.
    *  R22 G1 (feedback 197/155): default ON. The banner was complete but never turned on, so members were not told. */
   garmin_reauth_banner: { label: 'באנר: לחבר מחדש את גרמין', defaultEnabled: true },
+  /** R134-04: a runner connected ANOTHER Garmin account → the coming workouts of the earlier one are marked as not on their
+   *  watch, and the send after a connect sends them again (lib/garmin/account-change.ts). Club scope only; unreadable = off.
+   *  Off = sends are as they always were; only the account mark and a "same account: yes/no/not known" log line are written.
+   *  Turn on only after one known account reconnected and the log said yes: if Garmin's account id changed at every
+   *  login, each ordinary reconnect would send the coming days twice. */
+  garmin_account_change: { label: 'חיבור חשבון גרמין אחר: לשלוח שוב את הימים הקרובים', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
   /** TP §2 rank 1: GET /api/coach/compliance-grid — runners in the caller's staff scope × the last 7 and next 7 days,
    *  each session coloured like the trainee board (complianceOf), grouped by pack. Resolved for the CALLER; off = 404. */
   coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: true },
+  /** TP §2 rank 3 (F-09): GET /api/coach/athlete/[id]/month — one club runner's month for staff, planned vs done per
+   *  day (the grid's colours), week totals and the runs to open. Staff scope only. Resolved for the CALLER; off = 404. */
+  coach_runner_month: { label: 'צוות: לוח חודשי של רץ — תוכנית מול ביצוע', defaultEnabled: false },
   // ── Native build 16: build-15 surfaces no Release user could reach (review-2026-11-20 gap audit).
   /** אירועים: the entry row on השבוע → events list / RSVP. */
   events: { label: 'אירועים', defaultEnabled: false },
@@ -811,6 +820,18 @@ export const FEATURES = {
    *  photos import) also writes one inbox row per member its push was addressed to, same kind (so the same category)
    *  as the push. Who receives it does not change. Club scope; off = push-only, as before. */
   notif_broadcast_inbox: { label: 'התראות: הודעות מועדון נשמרות גם בתיבת ההתראות', defaultEnabled: false },
+  /** A pain alert that a failed request left open (lib/feedback/pain-alert-ledger.ts) is finished by the 5-minute tick:
+   *  same people, same words, once, only from the last 24 hours (lib/feedback/pain-alert-job.ts). Club scope; off = only the
+   *  runner's next save of that run finishes it, as before.
+   *  KEEP THIS KEY, also when the job is always on: the iOS app reads that api/features/me names it (true or false) as the
+   *  sign of the server where "copy last week" gives the club's week only to who trains by it (copyLastWeek in
+   *  lib/plan-builder/server.ts, same release; app: FeatureDefaults.clubRuleMark). Without the key the app goes back to
+   *  the old words, which are wrong here. Pinned in __tests__/peopleTestAccounts.test.ts. */
+  notif_pain_alert_job: { label: 'התראת כאב שלא יצאה נשלחת לצוות מעצמה', defaultEnabled: false },
+  /** The "very hard run" and "please answer" alerts are kept like the pain alert (lib/feedback/hard-ask-alert.ts): one that a
+   *  failed request left open is finished by the runner's next save or by the 5-minute tick, once, to the same people. Club
+   *  scope; off = sent as before, and lost when the server fails after the save. */
+  notif_hard_ask_alert_retry: { label: 'התראות "קשה מאוד" ו"בקשת משוב" שלא יצאו נשלחות לצוות מעצמן', defaultEnabled: false },
   /** SC-2 (15.12 gaps): quiet hours HOLD a member's own plan_ready and training_before pushes until their window ends
    *  (the pain-report mechanism: a `quiet_deferred` row, re-sent by cron/notifications under the push's own category)
    *  instead of dropping them. The inbox row is written at send time as before. Club scope; off = dropped, as before. */
@@ -961,6 +982,9 @@ export const FEATURES = {
    *  routes). Resolved for the CALLER and only for staff (lib/web-admin/gate.ts; GET /api/admin/web-admin/access answers 404
    *  while off). Off = the panel does not open; every existing screen and route as before. */
   web_admin: { label: 'מדרגות web: פאנל ניהול למחשב (צוות בלבד)', defaultEnabled: false },
+  /** The weekly plan's send to a watch is tried again by itself after a clear Garmin 5xx, like after "too many requests"
+   *  (lib/plan-builder/server.ts). Never after a timeout. Asked for the runner it goes to; off = a failure that waits for a person. */
+  plan_push_down_retry: { label: 'תוכנית שבועית: שליחה חוזרת אוטומטית לשעון אחרי תקלה ב-Garmin', defaultEnabled: false },
   /** Item 99b: one push, ever, to an approved member who has no data source 24 h after approval (names no provider,
    *  promises nothing). lib/data-sources/no-source-nudge.ts, called by cron/tick at 11:00. Club scope; off = nothing is sent. */
   no_source_nudge: { label: 'תזכורת אחת למי שעוד לא חיבר מקור נתונים (24 שעות אחרי האישור)', defaultEnabled: false },
@@ -1088,6 +1112,9 @@ export const FEATURES = {
   native_academy_coach_bulk: { label: 'אקדמיה: הוספת מאמן לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
   /** a send the server left for later (`waiting: true`, PR 589) is said as one, so nobody sends it twice (app v180); off = the words as before. */
   native_send_waiting: { label: 'התראות: שליחה שעוד מחכה, זה נאמר (אפליקציה)', defaultEnabled: true },
+  /** a repeating notification skips one week, beside stopping the series (app v180). Needs PUT /api/notifications `skip_week` of
+   * package 5; off in the app too until that is live, then a row opens it. */
+  native_notif_skip_week: { label: 'התראות: דילוג על שבוע אחד בהתראה חוזרת (אפליקציה)', defaultEnabled: false },
   /** screens that failed to load read again by themselves when the connection is back; off = as before, only when the person asks. */
   native_back_online_reads: { label: 'קריאה חוזרת כשהחיבור חוזר: מסך שלא נטען נקרא שוב מעצמו (אפליקציה)', defaultEnabled: true },
 } as const;

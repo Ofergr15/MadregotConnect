@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { buildBodyPayload } from '@/lib/academy/body';
@@ -20,9 +21,9 @@ const FEEDBACK_ROWS = 12;
  * 3-morning rule, and how their last 4 runs felt. Built by lib/academy/body.ts.
  *
  * Health data, so the academy's 1:1 line and nobody else: the trainee, their coaches and
- * the manager (`mayCoach`, as /api/academy/workout). Read-only. Before migration 123 (or
- * on any read error) the nights are simply none — the screen then shows its learning
- * state, never an error.
+ * the manager (`mayCoach`, as /api/academy/workout). Read-only. Before migration 123 the
+ * nights are simply none — the screen then shows its learning state. A read that failed is a
+ * 500, not "no nights" and not "no answers".
  */
 export async function GET(request: Request) {
   try {
@@ -50,6 +51,7 @@ export async function GET(request: Request) {
       loadAthleteFeeds(supabase, athleteId),
     ]);
 
+    if (feedbackRes.error && !isSchemaMissing(feedbackRes.error)) throw feedbackRes.error;
     const feedback = ((feedbackRes.error ? [] : feedbackRes.data) || []) as any[];
     // Each answer dated by its run (start_time is the watch's wall clock: its UTC date is
     // the run's local day), not by when it was typed.

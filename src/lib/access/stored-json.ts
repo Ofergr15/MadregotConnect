@@ -7,11 +7,18 @@ import { isSchemaMissing } from '@/lib/supabase/schema-drift';
  * throws: taken for "empty", the save would replace everybody else's entries with this one.
  */
 export async function storedJson<T>(db: ReturnType<typeof createServerClient>, key: string, ok: (v: unknown) => v is T): Promise<T | undefined> {
-  const { data, error } = await db.from('app_settings').select('value').eq('key', key).maybeSingle();
+  return (await storedRow(db, key, ok))?.value;
+}
+
+/** The same, with when the row was last written: what a save compares with, to lose to a newer one. Undefined = no row. */
+export async function storedRow<T>(db: ReturnType<typeof createServerClient>, key: string, ok: (v: unknown) => v is T): Promise<{ value: T | undefined; updatedAt: string | null } | undefined> {
+  const { data, error } = await db.from('app_settings').select('value, updated_at').eq('key', key).maybeSingle();
   if (error && !isSchemaMissing(error)) throw error;
-  const raw = (data as { value?: string | null } | null)?.value;
-  if (!raw) return undefined;
+  if (!data) return undefined;
+  const { value: raw, updated_at } = data as { value?: string | null; updated_at?: string | null };
+  const updatedAt = updated_at ?? null;
+  if (!raw) return { value: undefined, updatedAt };
   const v: unknown = JSON.parse(raw);
   if (!ok(v)) throw new Error(`app_settings ${key}: not the expected shape`);
-  return v;
+  return { value: v, updatedAt };
 }

@@ -1,3 +1,5 @@
+import { israelNow, israelToday } from '@/lib/utils';
+
 
 /** What kind of run it is — the card's first words (v2, migration 157). */
 export type MeetupKind = 'easy' | 'long' | 'quality' | 'recovery';
@@ -220,6 +222,23 @@ export function isUpcomingMeetup(meetup: { date: string; status?: string }, toda
   return meetup.date >= today;
 }
 
+/** How long after the start somebody may still join (they are late, not joining a run that is over). */
+export const JOIN_GRACE_MIN = 30;
+
+/**
+ * Can somebody still join it? Unlike the board above, by the hour too: joining this morning's run in the evening sent
+ * the host an alert (RG-15). `now` is Israel's day and clock. A start time that cannot be read is judged by its day.
+ */
+export function isJoinableMeetup(
+  meetup: { date: string; startTime?: string | null; status?: string },
+  now: { today: string; hour: number; minute: number },
+): boolean {
+  if (!isUpcomingMeetup(meetup, now.today)) return false;
+  if (meetup.date > now.today) return true;
+  const t = /^(\d{1,2}):(\d{2})/.exec((meetup.startTime || '').trim());
+  return !t || now.hour * 60 + now.minute <= Number(t[1]) * 60 + Number(t[2]) + JOIN_GRACE_MIN;
+}
+
 /** Soonest first, and within a day by clock time. */
 export function sortMeetups<T extends { date: string; startTime: string }>(meetups: T[]): T[] {
   return [...meetups].sort((a, b) =>
@@ -307,3 +326,17 @@ export function feedHiddenIds(prefs: unknown): string[] {
   const v = prefs && typeof prefs === 'object' ? (prefs as Record<string, unknown>).feedHiddenMeetups : null;
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string').slice(-200) : [];
 }
+
+/** Whether `time` ("HH:MM") on `date` is already behind us, Israel time. The minute it is now has not passed. */
+export function hourPassed(date: string, time: string, now: Date): boolean {
+  const today = israelToday(now);
+  if (date !== today) return date < today;
+  const { hour, minute } = israelNow(now);
+  return time.padStart(5, '0') < `${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
+}
+
+/**
+ * What publishing a run at such an hour, or moving one to it, answers. A 400 with `field`, like the other
+ * refusals of these two forms: the phones read it, and show any 409 as "the run is no longer open".
+ */
+export const TIME_PASSED = { error: 'השעה שנבחרה כבר עברה, צריך לבחור שעה מאוחרת יותר', code: 'time_passed', field: 'startTime', reason: 'past' } as const;

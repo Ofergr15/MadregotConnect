@@ -49,12 +49,14 @@ export async function PUT(request: Request) {
     if (typeof input === 'string') return NextResponse.json({ error: input }, { status: 400 });
     const weekStart = planWeekStartOf(typeof b.weekStart === 'string' ? b.weekStart : null);
     const db = createServerClient();
-    // A personal note may only name one of the caller's own trainees.
-    const mine = new Set(await traineeIdsOfCoach(db, caller.athleteId));
+    // A personal note may only name one of the caller's own trainees. Not read = not saved: every note would be dropped.
+    const mine = new Set(await traineeIdsOfCoach(db, caller.athleteId, { orThrow: true }));
     for (const id of Object.keys(input.notes)) if (!mine.has(id)) delete input.notes[id];
     const { data: existing, error: readErr } = await db.from('academy_week_moments')
       .select('id, sent_at').eq('week_start', weekStart).eq('kind', b.kind).eq('author_id', caller.athleteId).maybeSingle();
     if (readErr && /does not exist|schema cache/i.test(readErr.message || '')) return NextResponse.json({ error: 'migration 212 not applied', code: 'migration_pending' }, { status: 503 });
+    // Not read = not known whether it was sent: saving would write over a message the trainees already have.
+    if (readErr) throw readErr;
     if ((existing as { sent_at?: string | null } | null)?.sent_at) return NextResponse.json({ error: 'already sent', code: 'sent' }, { status: 409 });
     const now = new Date().toISOString();
     const row = { week_start: weekStart, kind: b.kind, author_id: caller.athleteId, body: input.body, goals: input.goals, notes: input.notes, updated_at: now };

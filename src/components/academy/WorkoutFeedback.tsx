@@ -1,12 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { MessageSquare, MessageSquarePlus, Send, Check } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { formatPace } from '@/lib/garmin/pace';
 import { apiHeaders } from '@/lib/api';
-import { Spinner } from '@/components/ui';
+import { PartialNote, Spinner } from '@/components/ui';
 import {
   ACTION_LABELS,
   EFFORT_LABELS,
@@ -78,6 +78,9 @@ export interface SavedFeedback {
   sentAt: string | null;
 }
 
+/** The day can hold another run with its own review: the run is named. */
+const ofRun = (id?: string | null) => (id ? `&activityId=${encodeURIComponent(id)}` : '');
+
 interface Props {
   athleteId: string;
   date: string;
@@ -97,6 +100,13 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
   /** Saved but not in the conversation yet (chat service down) — the route says so (E2E F11). */
   const [notice, setNotice] = useState<string | null>(null);
   const [loaded, setLoaded] = useState(false);
+  /** The review was not read. Not "none yet": the form stays closed, or a save would go over it. */
+  const [unread, setUnread] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const tPlan = useTranslations('academy.workoutPlanSheet');
+  /** `sentAt` of the review the form is on, null = none: the server asks before another coach's newer one is replaced. */
+  const seen = useRef<string | null>(null);
+  const [newer, setNewer] = useState<(SavedFeedback & { mentorName?: string | null }) | null>(null);
   /** The trainee's own report on the run (feel · 1–10 · pain · words), shown before the coach writes (E2E S6.2). */
   const [traineeReport, setTraineeReport] = useState<TraineeReportData | null>(null);
 
@@ -106,39 +116,48 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
   // pre-picks the decision gets rubber-stamped.
   const suggested = useMemo(() => suggestExecutionTags(report), [report]);
 
+  const show = (f: SavedFeedback) => {
+    seen.current = f.sentAt ?? null;
+    setSaved(f);
+    setFb({
+      execution: f.execution ?? [],
+      effort: f.effort ?? null,
+      action: f.action ?? null,
+      lapComments: f.lapComments ?? [],
+      note: f.note ?? '',
+    });
+  };
+
   useEffect(() => {
     let cancelled = false;
+    setLoaded(false);
+    setUnread(false);
+    setNewer(null);
     (async () => {
       try {
         const res = await fetch(
-          `/api/academy/feedback?athleteId=${encodeURIComponent(athleteId)}&date=${date}`,
+          `/api/academy/feedback?athleteId=${encodeURIComponent(athleteId)}&date=${date}${ofRun(activityId)}`,
           { headers: await apiHeaders() }
         );
+        if (!res.ok) throw new Error(String(res.status));
         const data = await res.json();
         if (cancelled) return;
         setTraineeReport(data.traineeReport ?? null);
         if (data.feedback) {
-          const f = data.feedback as SavedFeedback;
-          setSaved(f);
-          setFb({
-            execution: f.execution ?? [],
-            effort: f.effort ?? null,
-            action: f.action ?? null,
-            lapComments: f.lapComments ?? [],
-            note: f.note ?? '',
-          });
+          show(data.feedback as SavedFeedback);
         } else {
+          seen.current = null;
+          setSaved(null);
           setFb(prev => ({ ...prev, execution: suggested }));
         }
+        setLoaded(true);
       } catch {
-        if (!cancelled) setFb(prev => ({ ...prev, execution: suggested }));
-      } finally {
-        if (!cancelled) setLoaded(true);
+        if (!cancelled) setUnread(true);
       }
     })();
     return () => { cancelled = true; };
     // suggested is derived from `report`, which is stable for a given workout.
-  }, [athleteId, date, suggested]);
+  }, [athleteId, date, activityId, suggested, attempt]);
 
   const rows = report.segments;
   const metric: 'pace' | 'hr' | 'mixed' | 'none' = dominantMetric(rows);
@@ -166,10 +185,11 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
   };
 
   const save = async () => {
-    if (problems.length || saving) return;
+    if (problems.length || saving || !loaded) return;
     setSaving(true);
     setError(null);
     setNotice(null);
+    setNewer(null);
     try {
       const res = await fetch('/api/academy/feedback', {
         method: 'POST',
@@ -178,12 +198,14 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
           athleteId, date, activityId, workoutName, mentorName, metric,
           execution: fb.execution, effort: fb.effort, action: fb.action,
           lapComments: fb.lapComments, note: fb.note,
-          segments: rows,
+          segments: rows, sentAt: seen.current,
         }),
       });
       const data = await res.json();
+      if (data.code === 'newer_review' && data.feedback) { setNewer(data.feedback); return; }
       if (!res.ok) { setError(data.error || t('saveFailed')); return; }
       setSaved(data.feedback);
+      seen.current = data.feedback?.sentAt ?? seen.current;
       setNotice(data.delivered === false ? (data.message || t('savedNotDelivered')) : null);
     } catch {
       setError(t('saveFailed'));
@@ -233,6 +255,7 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
                 {/* A comment on ONE step. The thing no tool they use today has. */}
                 <button
                   type="button"
+                  disabled={!loaded}
                   onClick={() => setOpenLap(openLap === s.index ? null : s.index)}
                   aria-label={t('lapCommentAria', { label: stepLabel(s.label, t) })}
                   // 36px box + a 4px pseudo-element halo = a 44px target, which is what iOS
@@ -246,7 +269,7 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
                   {comment ? <MessageSquare className="h-3.5 w-3.5" /> : <MessageSquarePlus className="h-3.5 w-3.5" />}
                 </button>
               </div>
-              {openLap === s.index && (
+              {loaded && openLap === s.index && (
                 <div className="px-2.5 pb-1.5 pt-1">
                   <input
                     autoFocus
@@ -285,7 +308,9 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
       </div>
 
       {/* ── the uniform form ── */}
-      {!loaded ? (
+      {unread ? (
+        <PartialNote text={tPlan('reviewUnread')} onRetry={() => setAttempt((n) => n + 1)} />
+      ) : !loaded ? (
         <div className="flex items-center gap-2 py-2 text-xs text-ink-400"><Spinner size={14} /> {t('loading')}</div>
       ) : (
         <div className="rounded-xl bg-page/50 p-3 space-y-3">
@@ -340,6 +365,18 @@ export function WorkoutFeedbackPanel({ athleteId, date, activityId, workoutName,
           {error && <p className="text-[11px] text-accent-red">{error}</p>}
           {notice && <p className="rounded-xl bg-[#FDF0E2] px-3 py-2 text-[12.5px] font-bold text-[#8A4308]">{notice}</p>}
           {problems.length > 0 && <p className="text-[11px] text-ink-400">{problems[0].message}</p>}
+
+          {newer && (
+            <div role="alert" className="rounded-xl bg-[#FDF0E2] px-3 py-2.5 text-[12.5px] font-bold text-[#8A4308]">
+              <p>{t('newerTitle', { name: newer.mentorName || t('newerSomeone') })}</p>
+              {newer.rendered && <p dir="auto" className="mt-1 whitespace-pre-wrap font-normal text-ink-900">{newer.rendered}</p>}
+              <div className="mt-2 flex flex-wrap gap-2">
+                <button type="button" onClick={() => { show(newer); setNewer(null); }} className="min-h-[44px] rounded-xl bg-white px-3 text-ink-700">{t('newerKeep')}</button>
+                {/* Asked about THIS one: if yet another was saved since, the server asks again. */}
+                <button type="button" onClick={() => { seen.current = newer.sentAt; void save(); }} className="min-h-[44px] rounded-xl bg-brand-600 px-3 text-white">{t('newerReplace')}</button>
+              </div>
+            </div>
+          )}
 
           <div className="flex items-center gap-2">
             <button
@@ -491,19 +528,19 @@ export function TraineeReportBlock({ report }: { report: TraineeReportData }) {
 }
 
 /** The same report, fetched on its own — the coach's day view of a done workout. Staff only (the route refuses others → nothing). */
-export function TraineeReport({ athleteId, date }: { athleteId: string; date: string }) {
+export function TraineeReport({ athleteId, date, activityId }: { athleteId: string; date: string; activityId?: string | null }) {
   const [report, setReport] = useState<TraineeReportData | null>(null);
   useEffect(() => {
     let live = true;
     void (async () => {
       try {
-        const res = await fetch(`/api/academy/feedback?athleteId=${encodeURIComponent(athleteId)}&date=${date}`, { headers: await apiHeaders() });
+        const res = await fetch(`/api/academy/feedback?athleteId=${encodeURIComponent(athleteId)}&date=${date}${ofRun(activityId)}`, { headers: await apiHeaders() });
         if (!res.ok) return;
         const data = await res.json();
         if (live) setReport(data.traineeReport ?? null);
       } catch { /* nothing to show */ }
     })();
     return () => { live = false; };
-  }, [athleteId, date]);
+  }, [athleteId, date, activityId]);
   return report ? <TraineeReportBlock report={report} /> : null;
 }

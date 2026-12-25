@@ -61,3 +61,27 @@ describe("the club's send on a day an own week was sent for", () => {
     expect(onAccount()).toEqual(CLUB_SKIPS_THURSDAY);
   });
 });
+
+/** Every read of `columns` from `table` fails from here on. */
+const readFails = (table: string, columns: string) => {
+  const from = w.client.from.bind(w.client);
+  w.client.from = ((t: string) => {
+    const q = from(t);
+    if (t !== table) return q;
+    const select = q.select.bind(q);
+    q.select = ((c: string) => {
+      if (c !== columns) return select(c);
+      const down: unknown = new Proxy({}, { get: (_o, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }).then(ok) : () => down) });
+      return down;
+    }) as never;
+    return q;
+  }) as never;
+};
+
+it("what their own week put on the watch was not read: the club's send fails, and nothing on the watch changes", async () => {
+  withOwn({ is_academy: true });
+  const before = onAccount();
+  readFails('workout_deliveries', 'plan_id, workout_date, status');
+  expect(await clubSend()).toMatchObject({ status: 'failed' });
+  expect(onAccount()).toEqual(before);
+});

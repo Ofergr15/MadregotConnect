@@ -1,3 +1,4 @@
+import { joiningApproval } from '@/lib/athletes/joined';
 import { ownGroup } from '@/lib/athletes/own-group';
 import { NextRequest, NextResponse } from 'next/server';
 import { withServerTiming } from '@/lib/perf/server-timing';
@@ -46,7 +47,7 @@ type Gender = (typeof GENDERS)[number];
 // question. /dashboard/profile used to get that from GET /api/admin/athlete-source,
 // which returns EVERY athlete's row — a whole-roster download to read four fields
 // about yourself, on a screen an athlete opens constantly.
-const CORE_COLUMNS = 'id, name, email, garmin_auth:has_garmin, strava_auth:has_strava, strava_enabled, data_source, onboarding_status, avatar_url, created_at, birth_date, gender, shoe_size, group_id, groups!group_id(name)';
+const CORE_COLUMNS = 'id, name, email, garmin_auth:has_garmin, strava_auth:has_strava, strava_enabled, data_source, onboarding_status, avatar_url, created_at, approved_at, birth_date, gender, shoe_size, group_id, groups!group_id(name)';
 // The three non-shirt kit sizes (migration 100) ride the SAME degrade path: they
 // are the newest columns here, so until 100 is pasted in they trip the 42703 /
 // PGRST204 retry below and the route serves the pre-100 set instead of 404ing.
@@ -181,7 +182,9 @@ async function handleGET(req: NextRequest) {
 
   // Migration 147's switch, read on its own for the same reason as the line above.
   // null until 147 is pasted — Settings hides the row rather than offer a dead switch.
-  const hrTracePublic = await hrTraceRead;
+  // null too when it was not read, and `hrTraceUnread` says so: an app that does not know the flag hides the row.
+  const hrTrace = await hrTraceRead;
+  const approvedAt = joiningApproval(data);
 
   return NextResponse.json({
     athlete: {
@@ -220,6 +223,9 @@ async function handleGET(req: NextRequest) {
       onboardingStatus: data.onboarding_status,
       avatarUrl: data.avatar_url || null,
       memberSince: data.created_at || null,
+      // Only when it is the approval that let them in (lib/athletes/joined): the app counts training days from it, and
+      // from memberSince when it is not here.
+      ...(approvedAt ? { approvedAt } : {}),
       birthDate: (data as unknown as AthleteMeExtras).birth_date || null,
       gender: (data as unknown as AthleteMeExtras).gender || null,
       shoeSize: (data as unknown as AthleteMeExtras).shoe_size || null,
@@ -231,7 +237,8 @@ async function handleGET(req: NextRequest) {
       // each one deciding what an absent value means.
       weekStartDay: weekStartDayOf((data as unknown as AthleteMeExtras).week_start_day),
       pendingGroup,
-      hrTracePublic,
+      hrTracePublic: hrTrace === 'unread' ? null : hrTrace,
+      ...(hrTrace === 'unread' ? { hrTraceUnread: true as const } : {}),
       // Migration 193; null while unapplied (the Privacy screen then hides the switches).
       defaultHiddenFields: await defaultHiddenRead,
       ...bodyValues,

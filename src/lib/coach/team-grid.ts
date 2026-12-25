@@ -5,10 +5,13 @@
  *
  *  - a planned day carries the colour, the caret and actual ÷ planned on the measure the
  *    plan was written in;
+ *  - run with no distance on file (a treadmill), against a session in km: done, with nothing to measure. Green, no
+ *    percent, as an open session. Only here: the scores and the trainee's own screens still read it as 0 km;
  *  - an optional session ("ערב - אופציה") is grey when not run, coloured when run;
  *  - a day with runs and no session is `unplanned` (km only, no colour);
  *  - a day with neither is `rest`.
  *
+ * A run in a week with no grade (`noGrade`) is grey too, with its km; a missed day stays red.
  * Today is grey until it is run, the days after it always grey (complianceOf).
  * The grading is `loadGradedWeeks` — the roster's reads and `assessWeek` — so a day
  * cannot be green here and missed on the roster strip.
@@ -91,14 +94,17 @@ export function gridCells(
       const optional = !!w.planned.optional;
       const row = boardRow(w, today, null, { optional });
       const low = km1(row.plannedMinM), high = km1(row.plannedMaxM);
+      const c: Compliance = row.compliance.measure === 'distance' && !(row.actualM && row.actualM > 0)
+        ? { color: 'green', caret: null, ratio: null, measure: null }
+        : row.compliance;
       return {
         date,
         kind: 'planned',
-        color: row.compliance.color,
-        caret: row.compliance.caret,
-        pct: row.compliance.ratio != null ? Math.round(row.compliance.ratio * 100) : null,
-        ...(row.compliance.rangeRatio != null ? { rangePct: Math.round(row.compliance.rangeRatio * 100) } : {}),
-        measure: row.compliance.measure,
+        color: c.color,
+        caret: c.caret,
+        pct: c.ratio != null ? Math.round(c.ratio * 100) : null,
+        ...(c.rangeRatio != null ? { rangePct: Math.round(c.rangeRatio * 100) } : {}),
+        measure: c.measure,
         name: w.name || null,
         optional,
         plannedKm: km1(row.plannedM),
@@ -115,6 +121,28 @@ export function gridCells(
       doneKm: km1(meters),
     };
   });
+}
+
+/**
+ * One runner's cells out of their graded weeks (pure). In a week with no grade (`noGrade`: nobody knows which pack's
+ * paces are theirs) a session that was run is grey, with its km; `ungraded` = those days, for a count of what was done.
+ */
+export function runnerCells(
+  days: string[],
+  today: string,
+  weeks: Array<Pick<GradedRunner['weeks'][number], 'adh' | 'noGrade'>>,
+  runs: Array<{ date: string; distance: number }>,
+): { cells: GridCell[]; ungraded: Set<string> } {
+  // The session the cell is about, as gridCells picks it.
+  const ungraded = new Set(weeks.filter((g) => g.noGrade).flatMap((g) => g.adh.workouts
+    .filter((w) => w.completed && w === (g.adh.workouts.find((x) => x.date === w.date && !x.planned.optional) ?? g.adh.workouts.find((x) => x.date === w.date)))
+    .map((w) => w.date)));
+  const cells = gridCells(days, today, weeks.flatMap((g) => g.adh.workouts), runs).map((c) => {
+    if (c.kind !== 'planned' || !ungraded.has(c.date)) return c;
+    const { rangePct: _none, ...cell } = c;
+    return { ...cell, color: 'grey' as const, caret: null, pct: null, measure: null };
+  });
+  return { cells, ungraded };
 }
 
 export function pastCounts(cells: GridCell[], today: string): Record<ComplianceColor, number> {
@@ -152,7 +180,7 @@ export async function computeTeamGrid(
 
   const graded = await loadGradedWeeks(db, { weeks, runsTo: today, scope: opts.scope, groupId: opts.groupId });
   const runners = graded.map((r) => {
-    const cells = gridCells(days, today, r.weeks.flatMap((g) => g.adh.workouts), r.runs);
+    const { cells } = runnerCells(days, today, r.weeks, r.runs);
     return { ...r, cells, past: pastCounts(cells, today) };
   });
   return { meta: { today, center, from, to, days }, packs: groupByPack(runners) };

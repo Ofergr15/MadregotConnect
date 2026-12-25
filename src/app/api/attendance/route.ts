@@ -24,6 +24,7 @@ interface RosterAthleteDbRow {
   groups?: { name?: string | null } | null;
   onboarding_status?: string | null;
   approved?: boolean | null;
+  status?: string | null;
 }
 
 export const dynamic = 'force-dynamic';
@@ -88,9 +89,9 @@ export async function GET(request: Request) {
 
       // Paged: a month view is ~5 weeks × practices × the roster, past Supabase's
       // 1000-row cap, and a capped read silently undercounted the last days.
-      const data = await fetchAllRows<{ week_start_date: string; day_of_week: number; attending: boolean }>((pFrom, pTo) => supabase
+      const data = await fetchAllRows<{ week_start_date: string; day_of_week: number; attending: boolean; athletes?: { status?: string | null } | null }>((pFrom, pTo) => supabase
         .from('workout_attendance')
-        .select('week_start_date, day_of_week, attending')
+        .select('week_start_date, day_of_week, attending, athletes(status)')
         .gte('week_start_date', lowerStr)
         .lte('week_start_date', to)
         .order('id')
@@ -98,7 +99,8 @@ export async function GET(request: Request) {
 
       // Fold into a map keyed by the practice's real ISO date.
       const days: Record<string, { going: number; notGoing: number; total: number }> = {};
-      for (const r of (data || []) as Array<{ week_start_date: string; day_of_week: number; attending: boolean | null }>) {
+      for (const r of data || []) {
+        if (r.athletes?.status === 'removed') continue; // the same people as the day's own roster
         const d = new Date(r.week_start_date + 'T12:00:00');
         d.setDate(d.getDate() + Number(r.day_of_week));
         const iso = d.toISOString().split('T')[0];
@@ -121,7 +123,7 @@ export async function GET(request: Request) {
       const [{ data: athletes, error: aErr }, { data: rsvps, error: rErr }] = await Promise.all([
         supabase
           .from('athletes')
-          .select('id, name, avatar_url, group_id, groups!group_id(name), onboarding_status, approved')
+          .select('id, name, avatar_url, group_id, groups!group_id(name), onboarding_status, approved, status')
           .order('name'),
         supabase
           .from('workout_attendance')
@@ -167,8 +169,8 @@ export async function GET(request: Request) {
       }
 
       const rows = ((athletes || []) as unknown as RosterAthleteDbRow[])
-        // active members only (skip pending invites / unapproved)
-        .filter(a => a.approved !== false && a.onboarding_status !== 'pending')
+        // active members only (skip pending invites / unapproved / removed; an empty status is a member)
+        .filter(a => a.approved !== false && a.onboarding_status !== 'pending' && a.status !== 'removed')
         .map(a => {
           const r = byAthlete.get(a.id);
           return {
@@ -197,11 +199,13 @@ export async function GET(request: Request) {
     if (roster) {
       const { data, error } = await supabase
         .from('workout_attendance')
-        .select('athlete_id, attending, group_label, athletes(name, avatar_url, group_id)')
+        .select('athlete_id, attending, group_label, athletes(name, avatar_url, group_id, status)')
         .eq('week_start_date', weekStart)
         .eq('day_of_week', Number(day));
       if (error) throw error;
-      const rows = ((data || []) as unknown as Array<RsvpDbRow & { athletes?: { name?: string | null; avatar_url?: string | null } | null }>).map(r => ({
+      const rows = ((data || []) as unknown as Array<RsvpDbRow & { athletes?: { name?: string | null; avatar_url?: string | null; status?: string | null } | null }>)
+        .filter(r => r.athletes?.status !== 'removed') // an old answer of someone who left is not "coming"
+        .map(r => ({
         athleteId: r.athlete_id,
         attending: r.attending,
         groupLabel: r.group_label,
@@ -215,13 +219,15 @@ export async function GET(request: Request) {
     }
 
     if (athleteId) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('workout_attendance')
         .select('attending, group_label')
         .eq('week_start_date', weekStart)
         .eq('day_of_week', Number(day))
         .eq('athlete_id', athleteId)
         .maybeSingle();
+      // Not read is not "has not answered".
+      if (error) throw error;
       return NextResponse.json({
         rsvp: data ? { attending: data.attending, groupLabel: data.group_label } : null,
       });

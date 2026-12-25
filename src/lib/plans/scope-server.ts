@@ -7,22 +7,34 @@ import { youthAthleteIds } from '@/lib/youth/world';
  * Is this reader a youth (`athletes.is_youth`, migration 414)? A youth's week is only the
  * week written for them (their own `weekly_plans` rows) — never the adult club week or its
  * one-day sessions (Y2, youth spec: "a youth sees only the U21 world … their own plan").
- * A failed youth read keeps today's behaviour (false): the club week is not youth data, and
- * hiding a real member's plan is the worse failure. Reads the 60 s youth list (lib/youth/world.ts).
+ * Null = the youth list could not be read: never "an adult", so nobody gets the club's week on it.
+ * Reads the 60 s youth list (lib/youth/world.ts), which keeps the last good one when a read fails.
  */
-export async function youthPlanReader(athleteId: string | null | undefined, opts: { orThrow?: boolean } = {}): Promise<boolean> {
-  return !!athleteId && (await youthReaders(opts)).has(athleteId);
-}
-
-/** The same for many runners at once: who of them is a youth. Unreadable = nobody, as above; `orThrow`: an error. */
-export async function youthReaders(opts: { orThrow?: boolean } = {}): Promise<ReadonlySet<string>> {
+export async function youthPlanReader(athleteId: string | null | undefined): Promise<boolean | null> {
+  if (!athleteId) return false;
   try {
     const youth = await youthAthleteIds(createServerClient());
-    if (youth.failed) throw new Error('who is a youth could not be read');
-    return youth.ids;
-  } catch (err) {
-    if (opts.orThrow) throw err;
-    return new Set();
+    return youth.failed ? null : youth.ids.has(athleteId);
+  } catch {
+    return null;
+  }
+}
+
+/** Whether this reader is a youth could not be read, so whose week they read is not known. */
+export class YouthNotRead extends Error {
+  constructor() {
+    super('youth-not-read');
+    this.name = 'YouthNotRead';
+  }
+}
+
+/** The same for many runners at once: who of them is a youth. Null = could not be read, as above. */
+export async function youthReaders(): Promise<ReadonlySet<string> | null> {
+  try {
+    const youth = await youthAthleteIds(createServerClient());
+    return youth.failed ? null : youth.ids;
+  } catch {
+    return null;
   }
 }
 
@@ -33,7 +45,8 @@ export async function youthReaders(opts: { orThrow?: boolean } = {}): Promise<Re
  * club home kept showing the academy plan of someone who had left it.
  *
  * Fails OPEN — an error or a missing row keeps today's behaviour (own rows count),
- * because hiding a real trainee's plan is the worse failure. Uncached on purpose: the
+ * because hiding a real trainee's plan is the worse failure; the same when it is not known
+ * whether they are a youth. Uncached on purpose: the
  * plan reads beside it are cached for 300 s, and a removal must take effect now. Run it
  * beside the plan query, not before it.
  */
@@ -46,7 +59,7 @@ export async function ownPlanRowsCount(athleteId: string | null | undefined): Pr
       createServerClient().from('athletes').select('is_academy').eq('id', athleteId).maybeSingle(),
       youth,
     ]);
-    if (isYouth) return true;
+    if (isYouth !== false) return true;
     if (error || !data) return true;
     return (data as { is_academy?: boolean | null }).is_academy !== false;
   } catch {
@@ -82,6 +95,8 @@ export function withoutOwnRows<T extends { athlete_id?: string | null; parsed_wo
  * "not on the watch" warning for it). Fails CLOSED to "club member" (false): an error keeps
  * today's behaviour. Uncached for the same reason as ownPlanRowsCount.
  * A youth reads like an academy-only trainee: their own week or nothing (youthPlanReader).
+ * Not known whether they are a youth: it THROWS YouthNotRead, unless they are academy-only anyway. The
+ * route then answers an error and the phone keeps its saved week; "no plan" would replace it.
  */
 export async function academyOnlyReader(athleteId: string | null | undefined): Promise<boolean> {
   if (!athleteId) return false;
@@ -92,10 +107,14 @@ export async function academyOnlyReader(athleteId: string | null | undefined): P
       youth,
     ]);
     if (isYouth) return true;
-    if (error || !data) return false;
-    return isAcademyOnly(data as { is_academy?: boolean | null; group_id?: string | null });
-  } catch {
+    if (!error && isAcademyOnly(data as { is_academy?: boolean | null; group_id?: string | null } | null)) return true;
+    if (isYouth === null) throw new YouthNotRead();
     return false;
+  } catch (err) {
+    if (err instanceof YouthNotRead) throw err;
+    const isYouth = await youth;
+    if (isYouth === null) throw new YouthNotRead();
+    return isYouth;
   }
 }
 

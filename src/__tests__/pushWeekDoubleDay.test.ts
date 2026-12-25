@@ -25,6 +25,9 @@ vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 
+// A send skips the days that have passed (lib/garmin/push-week.ts): these stand in the week they send.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-27T06:00:00Z') });
+
 type Row = Record<string, unknown> & { id: string };
 
 /** Just enough of supabase-js for push-week: select with eq/not/neq filters, insert, update. */
@@ -106,9 +109,9 @@ describe('a day with two workouts', () => {
   // any other coach's send still lost the morning run of every two-a-day.
   it('is on for every sender, on both ways of sending', async () => {
     const { readFileSync } = await import('fs');
-    // The athlete's own push lives in lib/watch/own-week.ts (my-watch and a reconnect share it).
-    for (const f of ['src/app/api/garmin/push-workouts/route.ts', 'src/lib/watch/own-week.ts']) {
-      expect(readFileSync(f, 'utf8')).toMatch(/cleanDayOnce: true,/);
+    // The athlete's own sends all go through lib/watch/own-send.ts; own-week.ts sends what staff just wrote for one day.
+    for (const f of ['src/app/api/garmin/push-workouts/route.ts', 'src/lib/watch/own-week.ts', 'src/lib/watch/own-send.ts']) {
+      expect(readFileSync(f, 'utf8')).toMatch(/cleanDayOnce: true\b/);
     }
   });
 

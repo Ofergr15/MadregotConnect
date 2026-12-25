@@ -1,35 +1,42 @@
 import { AUTH_TIMEOUT_MS, REQUEST_TIMEOUT_MS, apiHeaders } from '@/lib/api';
 import type { Characterization } from '@/lib/academy/characterization';
+import { saveAnswer, type SaveAnswer } from '@/lib/academy/characterization-rebase';
 import { withTimeout } from '@/lib/with-timeout';
 
 const headers = (json: boolean) => withTimeout(apiHeaders(json), AUTH_TIMEOUT_MS, 'auth');
 
-/** One person's saves from this page, whichever screen made them: how many began, how many are on their way, and the end of all of them. */
-interface Saves { begun: number; open: number; done: Promise<unknown> }
+/** One person's saves from this page, whichever screen made them: how many began, how many are on their way, whether one ended with
+ *  nobody knowing if it was stored, and the end of all of them. */
+interface Saves { begun: number; open: number; unknown: boolean; done: Promise<unknown> }
 const saves = new Map<string, Saves>();
 /** Tests only. */
 export const forgetSaves = () => saves.clear();
 
 /** Is a save of this person on its way? What is on the screen may then be older than what will be stored. */
 export const savePending = (candidateId: string) => !!saves.get(candidateId)?.open;
+/** The same, or a save that ended without an answer and nothing was read since: it may have been stored, or not. */
+export const saveUnknown = (candidateId: string) => savePending(candidateId) || !!saves.get(candidateId)?.unknown;
 
 /**
- * Save the whole form. `echo`: the row as stored, null when the answer could not be read. Throws when no answer came in
+ * Save the whole form. `echo`: the row as stored, null when it is not in the answer, which is then not saved; `answer`: what the form is told,
+ * also that somebody else's answers stand and nothing was stored. Throws when no answer came in
  * time; it may have been stored all the same.
  */
-export async function saveCharacterization(candidateId: string, next: Characterization): Promise<{ ok: boolean; echo: Characterization | null }> {
-  const mine: Saves = saves.get(candidateId) ?? { begun: 0, open: 0, done: Promise.resolve() };
+export async function saveCharacterization(candidateId: string, next: Characterization): Promise<{ ok: boolean; echo: Characterization | null; answer: false | SaveAnswer }> {
+  const mine: Saves = saves.get(candidateId) ?? { begun: 0, open: 0, unknown: false, done: Promise.resolve() };
   saves.set(candidateId, mine);
   const sent = (async () => {
     const res = await fetch('/api/academy/characterization', {
       method: 'PUT', headers: await headers(true), body: JSON.stringify({ ...next, candidateId }), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
     });
-    if (!res.ok) return { ok: false, echo: null };
+    if (!res.ok && res.status !== 409) return { ok: false, echo: null, answer: false as const };
     const body = (await res.json().catch(() => null)) as { characterization?: Characterization } | null;
-    return { ok: true, echo: body?.characterization ?? null };
+    const answer = saveAnswer(res.status, body);
+    mine.unknown = !answer;
+    return { ok: !!answer, echo: body?.characterization ?? null, answer };
   })();
   mine.begun += 1; mine.open += 1;
-  mine.done = Promise.all([mine.done, sent.catch(() => {}).then(() => { mine.open -= 1; })]);
+  mine.done = Promise.all([mine.done, sent.catch(() => { mine.unknown = true; }).then(() => { mine.open -= 1; })]);
   return sent;
 }
 
@@ -49,7 +56,10 @@ export async function loadCharacterization(candidateId: string): Promise<Charact
     while (savePending(candidateId)) await saves.get(candidateId)!.done;
     const before = begun();
     const answers = await read(candidateId);
-    if (begun() === before) return answers;
+    if (begun() !== before) continue;
+    const mine = saves.get(candidateId);
+    if (mine) mine.unknown = false;
+    return answers;
   }
 }
 

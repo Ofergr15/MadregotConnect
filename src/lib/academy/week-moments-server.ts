@@ -44,7 +44,9 @@ export async function readMoments(db: Db, authorIds: string[], weekStart: string
 export async function receiptCounts(db: Db, momentIds: string[]): Promise<Map<string, { delivered: number; read: number }>> {
   const out = new Map<string, { delivered: number; read: number }>();
   if (!momentIds.length) return out;
-  const { data } = await db.from('academy_week_moment_receipts').select('moment_id, read_at').in('moment_id', momentIds);
+  const { data, error } = await db.from('academy_week_moment_receipts').select('moment_id, read_at').in('moment_id', momentIds);
+  // Not read is not "reached nobody".
+  if (error && !missing(error)) throw error;
   for (const r of (data || []) as Array<{ moment_id: string; read_at: string | null }>) {
     const c = out.get(r.moment_id) || { delivered: 0, read: 0 };
     c.delivered++; if (r.read_at) c.read++;
@@ -56,7 +58,7 @@ export async function receiptCounts(db: Db, momentIds: string[]): Promise<Map<st
 /** The coach's four moments for a week: state, counts, and a draft where nothing is written yet. */
 export async function coachWeek(db: Db, coachId: string, weekStart: string, nowIso: string) {
   const offset = israelOffsetOn(weekStart);
-  const trainees = await traineeIdsOfCoach(db, coachId);
+  const trainees = await traineeIdsOfCoach(db, coachId, { orThrow: true });
   const rows = await readMoments(db, [coachId], weekStart);
   const counts = await receiptCounts(db, rows.filter((r) => r.sent_at).map((r) => r.id));
   const ctx = await draftContext(db, trainees, weekStart);
@@ -171,7 +173,10 @@ export async function sendMoment(db: Db, momentId: string, nowIso: string, onlyD
   const trainees = await traineeIdsOfCoach(db, row.author_id, { orThrow: true });
   if (!trainees.length) return { sent: 0, nobody: true };
   // Only this call's own stamp: a write whose answer was lost may have landed.
-  const release = () => db.from('academy_week_moments').update({ sent_at: null }).eq('id', row.id).eq('sent_at', nowIso);
+  const release = async () => {
+    const { error: kept } = await db.from('academy_week_moments').update({ sent_at: null }).eq('id', row.id).eq('sent_at', nowIso);
+    if (kept) console.error('academy moment: it reached nobody, and it still reads as sent:', row.id, kept.message);
+  };
   // Claim first (WHERE sent_at IS NULL): two presses or a press plus the tick send once.
   const claim = db.from('academy_week_moments')
     .update({ sent_at: nowIso, updated_at: nowIso }).eq('id', row.id).is('sent_at', null);
@@ -284,12 +289,14 @@ export async function traineeWeek(db: Db, athleteId: string, weekStart: string) 
 export async function managerBoard(db: Db, weekStart: string, nowIso: string) {
   const offset = israelOffsetOn(weekStart);
   // The academy's coaches with at least one trainee (the same seat list as hub?view=manager).
-  const { data: seat } = await db.from('athletes').select('id').in('role', ['academy_coach', 'coach', 'admin']);
+  const { data: seat, error: seatError } = await db.from('athletes').select('id').in('role', ['academy_coach', 'coach', 'admin']);
+  if (seatError) throw seatError;
   const coachIds: string[] = [];
-  for (const c of (seat || []) as Array<{ id: string }>) if ((await traineeIdsOfCoach(db, c.id)).length) coachIds.push(c.id);
+  for (const c of (seat || []) as Array<{ id: string }>) if ((await traineeIdsOfCoach(db, c.id, { orThrow: true })).length) coachIds.push(c.id);
   const rows = await readMoments(db, coachIds, weekStart);
   const counts = await receiptCounts(db, rows.filter((r) => r.sent_at).map((r) => r.id));
-  const { data: names } = coachIds.length ? await db.from('athletes').select('id, name').in('id', coachIds) : { data: [] };
+  const { data: names, error: namesError } = coachIds.length ? await db.from('athletes').select('id, name').in('id', coachIds) : { data: [], error: null };
+  if (namesError) throw namesError;
   const coaches = ((names || []) as Array<{ id: string; name: string }>).map((c) => ({
     id: c.id, name: c.name,
     cells: MOMENT_KINDS.map((kind) => {

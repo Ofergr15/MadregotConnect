@@ -8,7 +8,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 
 ## Areas
 
-[`[[...unknown]]`](#unknown) (1) · [`academy`](#academy) (96) · [`account`](#account) (2) · [`activities`](#activities) (11) · [`admin`](#admin) (106) · [`ai-coach`](#ai-coach) (2) · [`athletes`](#athletes) (31) · [`attendance`](#attendance) (6) · [`auth`](#auth) (13) · [`badges`](#badges) (1) · [`birthday-year`](#birthday-year) (1) · [`challenges`](#challenges) (1) · [`chat`](#chat) (1) · [`client-diagnostics`](#client-diagnostics) (1) · [`client-events`](#client-events) (1) · [`client-log`](#client-log) (1) · [`club-updates`](#club-updates) (4) · [`club`](#club) (6) · [`coach-space`](#coach-space) (1) · [`coach`](#coach) (19) · [`config`](#config) (1) · [`content`](#content) (1) · [`cron`](#cron) (15) · [`dashboard`](#dashboard) (2) · [`day-session`](#day-session) (4) · [`dev`](#dev) (4) · [`device`](#device) (6) · [`events`](#events) (11) · [`features`](#features) (5) · [`feed`](#feed) (14) · [`feedback-prompts`](#feedback-prompts) (2) · [`feedback`](#feedback) (1) · [`garmin`](#garmin) (7) · [`group-chat`](#group-chat) (10) · [`groups`](#groups) (3) · [`health`](#health) (1) · [`join`](#join) (2) · [`maintenance`](#maintenance) (1) · [`me`](#me) (14) · [`members`](#members) (1) · [`moderation`](#moderation) (4) · [`my-watch`](#my-watch) (1) · [`native`](#native) (2) · [`notifications`](#notifications) (7) · [`onboarding`](#onboarding) (6) · [`pace-band`](#pace-band) (7) · [`pack-page`](#pack-page) (1) · [`pack-stories`](#pack-stories) (1) · [`packs`](#packs) (9) · [`pain-reports`](#pain-reports) (8) · [`parse-workout`](#parse-workout) (1) · [`patrick`](#patrick) (7) · [`perks`](#perks) (2) · [`photos`](#photos) (24) · [`ping`](#ping) (1) · [`plan-builder`](#plan-builder) (10) · [`plan-execution`](#plan-execution) (1) · [`plans`](#plans) (15) · [`podium`](#podium) (1) · [`practice-videos`](#practice-videos) (1) · [`pro`](#pro) (1) · [`program-weeks`](#program-weeks) (1) · [`public`](#public) (7) · [`push`](#push) (6) · [`quality-session`](#quality-session) (7) · [`race-live`](#race-live) (17) · [`records`](#records) (4) · [`release`](#release) (1) · [`reminder-config`](#reminder-config) (1) · [`run-chat`](#run-chat) (5) · [`runs`](#runs) (7) · [`search`](#search) (1) · [`season`](#season) (2) · [`sentry`](#sentry) (1) · [`setup`](#setup) (1) · [`shoes`](#shoes) (1) · [`social`](#social) (1) · [`sponsors`](#sponsors) (3) · [`staff`](#staff) (2) · [`store`](#store) (2) · [`stories`](#stories) (4) · [`strava`](#strava) (6) · [`surveys`](#surveys) (4) · [`tours`](#tours) (2) · [`u21`](#u21) (2) · [`version`](#version) (1) · [`watch`](#watch) (1) · [`weather`](#weather) (1) · [`webhooks`](#webhooks) (1) · [`week-setup`](#week-setup) (7) · [`week-story`](#week-story) (3) · [`week-summary`](#week-summary) (2) · [`wellness`](#wellness) (1) · [`whats-new`](#whats-new) (1) · [`workout-feedback`](#workout-feedback) (5) · [`workout-shares`](#workout-shares) (2) · [`workouts`](#workouts) (1) · [`youth`](#youth) (4)
+[`[[...unknown]]`](#unknown) (1) · [`academy`](#academy) (95) · [`account`](#account) (2) · [`activities`](#activities) (11) · [`admin`](#admin) (106) · [`ai-coach`](#ai-coach) (2) · [`athletes`](#athletes) (31) · [`attendance`](#attendance) (6) · [`auth`](#auth) (13) · [`badges`](#badges) (1) · [`birthday-year`](#birthday-year) (1) · [`challenges`](#challenges) (1) · [`chat`](#chat) (1) · [`client-diagnostics`](#client-diagnostics) (1) · [`client-events`](#client-events) (1) · [`client-log`](#client-log) (1) · [`club-updates`](#club-updates) (4) · [`club`](#club) (6) · [`coach-space`](#coach-space) (1) · [`coach`](#coach) (20) · [`config`](#config) (1) · [`content`](#content) (1) · [`cron`](#cron) (15) · [`dashboard`](#dashboard) (2) · [`day-session`](#day-session) (4) · [`dev`](#dev) (4) · [`device`](#device) (6) · [`events`](#events) (11) · [`features`](#features) (5) · [`feed`](#feed) (14) · [`feedback-prompts`](#feedback-prompts) (2) · [`feedback`](#feedback) (1) · [`garmin`](#garmin) (7) · [`group-chat`](#group-chat) (10) · [`groups`](#groups) (3) · [`health`](#health) (1) · [`join`](#join) (2) · [`maintenance`](#maintenance) (1) · [`me`](#me) (14) · [`members`](#members) (1) · [`moderation`](#moderation) (4) · [`my-watch`](#my-watch) (1) · [`native`](#native) (2) · [`notifications`](#notifications) (7) · [`onboarding`](#onboarding) (6) · [`pace-band`](#pace-band) (7) · [`pack-page`](#pack-page) (1) · [`pack-stories`](#pack-stories) (1) · [`packs`](#packs) (9) · [`pain-reports`](#pain-reports) (8) · [`parse-workout`](#parse-workout) (1) · [`patrick`](#patrick) (7) · [`perks`](#perks) (2) · [`photos`](#photos) (24) · [`ping`](#ping) (1) · [`plan-builder`](#plan-builder) (10) · [`plan-execution`](#plan-execution) (1) · [`plans`](#plans) (15) · [`podium`](#podium) (1) · [`practice-videos`](#practice-videos) (1) · [`pro`](#pro) (1) · [`program-weeks`](#program-weeks) (1) · [`public`](#public) (7) · [`push`](#push) (6) · [`quality-session`](#quality-session) (7) · [`race-live`](#race-live) (17) · [`records`](#records) (4) · [`release`](#release) (1) · [`reminder-config`](#reminder-config) (1) · [`run-chat`](#run-chat) (5) · [`runs`](#runs) (7) · [`search`](#search) (1) · [`season`](#season) (2) · [`sentry`](#sentry) (1) · [`setup`](#setup) (1) · [`shoes`](#shoes) (1) · [`social`](#social) (1) · [`sponsors`](#sponsors) (3) · [`staff`](#staff) (2) · [`store`](#store) (2) · [`stories`](#stories) (4) · [`strava`](#strava) (6) · [`surveys`](#surveys) (4) · [`tours`](#tours) (2) · [`u21`](#u21) (2) · [`version`](#version) (1) · [`watch`](#watch) (1) · [`weather`](#weather) (1) · [`webhooks`](#webhooks) (1) · [`week-setup`](#week-setup) (7) · [`week-story`](#week-story) (3) · [`week-summary`](#week-summary) (2) · [`wellness`](#wellness) (1) · [`whats-new`](#whats-new) (1) · [`workout-feedback`](#workout-feedback) (5) · [`workout-shares`](#workout-shares) (2) · [`workouts`](#workouts) (1) · [`youth`](#youth) (4)
 
 ## [[...unknown]]
 
@@ -22,7 +22,6 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 |---|---|---|---|---|
 | `/api/academy/activity-load` | GET | requireCallerForAthlete | dyn | GET /api/academy/activity-load?athleteId=…&activityId=… The ⚡ sheet (mockup 5ב): one activity's load, what priced it (pace against which … |
 | `/api/academy/adherence` | GET | requireCallerForAthlete | dyn | GET /api/academy/adherence?weekStart=YYYY-MM-DD&athleteId=xxx Per-academy-athlete compliance for a week: planned vs actual (distance/dura… |
-| `/api/academy/assign` | POST | requireAcademyManager | dyn | POST /api/academy/assign {athleteId, coachIds[], force?} — MANAGER ONLY (a coach never changes assignment). |
 | `/api/academy/bands` | PATCH,PUT | requireAcademyManager | dyn | Sanity bound on a band's own offset — the same range a trainee's override allows. |
 | `/api/academy/benchmark-zones` | GET | resolveVerifiedCaller | dyn | GET /api/academy/benchmark-zones?athleteId=&time=7:41&prev=7:58 — PROPOSED zones from a 2000 m result. |
 | `/api/academy/benchmarks` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | GET /api/academy/benchmarks?test=&athleteId=&name=&status= status defaults to 'approved' (the club board). |
@@ -37,8 +36,8 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/coaches` | GET,PUT | requireAcademyManager | dyn | Approved club members who could be made a coach. |
 | `/api/academy/completion/request` | POST | requireStaffCaller | dyn 60s | Sent side by side: each is a push fan-out plus an inbox row. |
 | `/api/academy/completion` | GET | requireStaffCaller | dyn | GET /api/academy/completion — "השלמת פרטים" (mockup academy-existing-trainees, phone 1): every trainee already in the academy, what each … |
-| `/api/academy/copy-week` | GET,POST |  | dyn 300s | Copying a week (mockup phones 4 and 5): "מהשבוע של מתאמן: להעתיק". |
-| `/api/academy/day-plan` | GET,POST |  | dyn 120s | One trainee's day — the workout book v3's "לבחור → להתאים → לשלוח". |
+| `/api/academy/copy-week` | GET,POST |  | dyn 300s | No week is begun after this long. |
+| `/api/academy/day-plan` | GET,POST |  | dyn 120s | After this nobody new is started: the one being sent can still finish, and the answer goes out before the limit above. |
 | `/api/academy/dispatch/resend` | POST |  | dyn 120s | POST /api/academy/dispatch/resend { athleteId, weekStart } — "לשלוח שוב". |
 | `/api/academy/dispatch` | GET | resolveVerifiedCaller | dyn | GET /api/academy/dispatch?weekStart=YYYY-MM-DD — "did the week reach the watches?" STAFF ONLY, and scoped exactly as /api/academy/threads… |
 | `/api/academy/feedback` | GET,POST | mayActFor, resolveVerifiedCaller | dyn | The mentor's weekly feedback on one workout. |
@@ -60,7 +59,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/members` | GET | resolveVerifiedCaller | dyn | One request for the whole academy "center" — the manager's overview and the member directory are the same data seen two ways, so they mus… |
 | `/api/academy/migration/remind` | POST | requireAcademyManager | dyn | POST /api/academy/migration/remind — { athleteIds? |
 | `/api/academy/migration` | GET | requireAcademyManager | dyn | GET /api/academy/migration — the move-in board: every trainee whose funnel card says 'existing' (moved in or invited through the migratio… |
-| `/api/academy/missed-week` | POST |  | dyn 120s | POST /api/academy/missed-week { athleteId, weekStart, option } — "לעדכן את השבוע הבא" on the missed-workouts screen (mockup phone 3). |
+| `/api/academy/missed-week` | POST |  | dyn 120s | error is the word every installed app already has a sentence for; to any other one it says "try again". |
 | `/api/academy/month` | GET | requireCallerForAthlete | dyn | GET /api/academy/month?athleteId=…&month=YYYY-MM — the month board (trainee-experience-v2 screen 3): every day of the month with the colo… |
 | `/api/academy/my-races` | DELETE,GET,PATCH,POST | mayActFor, resolveVerifiedCaller | dyn | /api/academy/my-races — an athlete's own races (migration 217). |
 | `/api/academy/online/goals/[id]` | DELETE,PATCH |  | dyn |  |
@@ -81,7 +80,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/report-preview` | GET | requireAcademyManager | dyn | GET /api/academy/report-preview?weekStart=YYYY-MM-DD — the academy weekly report as the cron would build it, for academy staff (task 306). |
 | `/api/academy/segments` | GET | mayActFor, resolveVerifiedCaller | dyn | The athlete_activities columns this route selects (executed_workout only on the first try). |
 | `/api/academy/self-report` | GET,POST | resolveVerifiedCaller | dyn | GET /api/academy/self-report?from=YYYY-MM-DD&to=YYYY-MM-DD → { reports: SelfReport[] } The native trainee home's prefill (b22 academy-pac… |
-| `/api/academy/settings` | GET,PUT | requireAcademyManager, requireStaffCaller | dyn | GET /api/academy/settings → the coach's academy settings (defaults if unset). |
+| `/api/academy/settings` | GET,PUT | requireAcademyManager, requireStaffCaller | dyn | Said instead of the defaults (R3-13): whoever sees the defaults here saves them over the club's own. |
 | `/api/academy/stats` | GET | requireStaffCaller | dyn | GET /api/academy/stats Per-academy-athlete + team totals of REAL completed activity: workouts (runs), km, and time — both this (Sunday-ba… |
 | `/api/academy/summary` | GET | requireAcademyManager | dyn | Trainees nobody is responsible for. |
 | `/api/academy/test-analysis` | GET,POST | resolveVerifiedCaller | dyn | The test analysis — funnel step 8. |
@@ -396,6 +395,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
 | `/api/coach/alerts` | GET | requireStaffCaller | dyn 60s |  |
+| `/api/coach/athlete/[id]/month` | GET | requireStaffCaller | dyn 60s |  |
 | `/api/coach/athlete/[id]/notes/[noteId]` | DELETE,PATCH | requireStaffCaller | dyn | PATCH { body } / DELETE one private coach note (task 190). |
 | `/api/coach/athlete/[id]/notes` | GET,POST | requireStaffCaller | dyn | Private coach notes about one athlete (task 190, migration 353). |
 | `/api/coach/athlete/[id]` | GET | requireStaff, requireStaffCaller | dyn 60s |  |
@@ -461,7 +461,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/day-session/late` | DELETE,GET,POST | requireStaff, requireStaffCaller | dyn | b23 "coach is late" on a day session (migration 213). |
 | `/api/day-session/remove` | GET,POST |  | dyn 60s |  |
 | `/api/day-session` | DELETE,GET,PUT |  | dyn |  |
-| `/api/day-session/watch` | GET,POST |  | dyn 300s |  |
+| `/api/day-session/watch` | GET,POST |  | dyn 300s | One send queues at most this many runners. |
 
 ## dev
 
@@ -546,12 +546,12 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
 | `/api/garmin/activity-details` | GET | mayActFor, resolveVerifiedCaller | dyn |  |
-| `/api/garmin/authenticate` | POST |  | dyn | Garmin email/password (+ MFA) → credential stored on the caller's row. |
+| `/api/garmin/authenticate` | POST |  | dyn 300s | Garmin email/password (+ MFA) → credential stored on the caller's row. |
 | `/api/garmin/push-workouts` | POST |  | 300s | Athletes delivered at once on the whole-week path. |
 | `/api/garmin/sso-callback/app` | GET |  |  | Garmin SSO → the native app. |
 | `/api/garmin/sso-callback` | GET |  |  |  |
 | `/api/garmin/sync-activities` | GET,PATCH,POST,PUT | cron, requireCallerForAthlete, resolveVerifiedCaller | dyn 300s | The athletes columns the broadcast/single sync selects (cols is a runtime string, so no inference). |
-| `/api/garmin/ticket-auth` | POST |  | dyn | Garmin SSO ticket → credential stored on the caller's row. |
+| `/api/garmin/ticket-auth` | POST |  | dyn 300s | Garmin SSO ticket → credential stored on the caller's row. |
 
 ## group-chat
 
@@ -602,9 +602,9 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/me/capabilities` | GET |  | dyn | GET /api/me/capabilities: what the signed-in caller may do in the manager screens, so a client can hide what the server would refuse. |
 | `/api/me/data-source` | PUT |  | dyn | PUT /api/me/data-source { source: 'garmin' / 'strava' } → DataSourcesPayload SELF-ONLY: the athlete is the JWT's; any id in the body is i… |
 | `/api/me/data-sources/disconnect` | GET,POST |  | dyn | GET /api/me/data-sources/disconnect → { runsKept, workoutsOnWatch } for the sheet. |
-| `/api/me/data-sources/garmin/password` | POST |  | dyn | POST /api/me/data-sources/garmin/password — the fallback when Garmin's own page won't open. |
+| `/api/me/data-sources/garmin/password` | POST |  | dyn 300s | POST /api/me/data-sources/garmin/password — the fallback when Garmin's own page won't open. |
 | `/api/me/data-sources/garmin/sso` | GET |  | dyn | GET /api/me/data-sources/garmin/sso?return=garmin — the Garmin page the app opens. |
-| `/api/me/data-sources/garmin/ticket` | POST |  | dyn | POST /api/me/data-sources/garmin/ticket { ticket } Exchanges a Garmin SSO ticket and writes athletes.garmin_auth server-side. |
+| `/api/me/data-sources/garmin/ticket` | POST |  | dyn 300s | POST /api/me/data-sources/garmin/ticket { ticket } Exchanges a Garmin SSO ticket and writes athletes.garmin_auth server-side. |
 | `/api/me/data-sources` | GET |  | dyn | GET /api/me/data-sources — the native "watch & data sources" status. |
 | `/api/me/data-sources/strava` | GET |  | dyn | GET /api/me/data-sources/strava — the authorize URL for the app's Strava sheet. |
 | `/api/me/data-sources/sync` | POST |  | dyn 300s | Per-instance; the DB stamps below cover a cold instance. |
@@ -612,7 +612,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/me/plan-scores` | GET | mayActFor, resolveVerifiedCaller | dyn | Activity ids whose feed item hides pace. |
 | `/api/me/progress-summary` | GET | resolveVerifiedCaller | dyn | Months of pace-at-HR history: the profile's "1y" chart. |
 | `/api/me/story-prefs` | GET,PUT | resolveVerifiedCaller | dyn | GET/PUT /api/me/story-prefs — the caller's OWN story opt-outs (athletes.story_prefs). |
-| `/api/me/watch/resend` | POST |  | dyn 120s | POST /api/me/watch/resend { date?: 'YYYY-MM-DD' } (default: today in Israel) Re-sends the CALLER's own planned workout(s) for that date t… |
+| `/api/me/watch/resend` | POST |  | dyn 120s | POST /api/me/watch/resend { date?: 'YYYY-MM-DD', timeZone?: IANA name } (default: the phone's today, or Israel's with no zone) Re-sends t… |
 
 ## members
 
@@ -650,7 +650,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/notifications/inbox` | GET | mayActFor, resolveVerifiedCaller | dyn | Resolve the interactive rows' own state — kudos already given, RSVP already answered — in two queries for the whole page instead of one r… |
 | `/api/notifications/mark-all-read` | POST |  | dyn |  |
 | `/api/notifications/read-state` | GET |  | dyn |  |
-| `/api/notifications` | DELETE,GET,POST,PUT | requireApprover, resolveVerifiedCaller | dyn |  |
+| `/api/notifications` | DELETE,GET,POST,PUT | requireApprover, resolveVerifiedCaller | dyn | "Not this week" for a repeating notification: only its next run moves, past the week; the row stays scheduled. |
 | `/api/notifications/seen` | POST |  | dyn | POST /api/notifications/seen — "I've looked at my notifications" (plan V6, native inbox). |
 | `/api/notifications/unread` | GET | mayActFor, resolveVerifiedCaller | dyn |  |
 
@@ -695,10 +695,10 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 |---|---|---|---|---|
 | `/api/packs/[id]/attendance/history` | GET | requirePackLeader | dyn | GET /api/packs/:id/attendance/history?last=8 — present/total for the last N marked sessions. |
 | `/api/packs/[id]/attendance` | GET,POST | requirePackLeader | dyn | GET /api/packs/:id/attendance?date=YYYY-MM-DD — the pack's register for one session. |
-| `/api/packs/[id]/home` | GET | requirePackLeader | dyn | GET /api/packs/:id/home — the leader's home: today's session, who read the plan, days since each member's last run, and the pack's moments. |
+| `/api/packs/[id]/home` | GET | requirePackLeader | dyn | Shown where the session's title goes: the app reads today: null as "אין אימון היום". |
 | `/api/packs/[id]/leader-status` | GET | requirePackLeader | dyn | GET /api/packs/:id/leader-status — T123 (Roi 12.12 item 8). |
 | `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | dyn | GET /api/packs/:id/leaders → { pack, leaders: [{ athleteId, name, inPack }] } The same staff gate and flag as the POST below, and the sam… |
-| `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | dyn | POST /api/packs/:id/moments/:mid/send — a person presses send; nothing sends on its own. |
+| `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | dyn | The two switches that open the pack chat in the app, for whoever sends. |
 | `/api/packs/[id]/week-aggregate` | GET | resolveVerifiedCaller | dyn | GET /api/packs/:id/week-aggregate?week=YYYY-MM-DD — the feed v5 pack section: ONE pack's plan week as pack-level numbers (sessions + km p… |
 | `/api/packs/[id]/week-summary` | GET | requireStaffCaller | dyn | GET /api/packs/:id/week-summary?week=YYYY-MM-DD — the cron's digest of the pack chat. |
 | `/api/packs/mine` | GET | resolveVerifiedCaller | dyn | GET /api/packs/mine — the caller's own pack (role 'member') and every pack they lead (role 'leader', migration 215). |
@@ -808,7 +808,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/plans/import-program` | POST |  |  |  |
 | `/api/plans/nutrition` | DELETE,GET,POST,PUT | requireMember, requireStaff | dyn | Staff-only: this is coach-authored content for the whole club. |
 | `/api/plans/reimport` | POST |  |  |  |
-| `/api/plans` | DELETE,GET,POST,PUT |  | dyn | POST /api/plans - Create a new weekly plan Body: { coach_id, week_start_date, original_input, parsed_workouts, status, athlete_id? |
+| `/api/plans` | DELETE,GET,POST,PUT |  | dyn 120s | POST /api/plans - Create a new weekly plan Body: { coach_id, week_start_date, original_input, parsed_workouts, status, athlete_id? |
 | `/api/plans/story` | GET | resolveVerifiedCaller | dyn | GET /api/plans/story?weekStart=YYYY-MM-DD&key=<workoutKey>&type=&km=&day= The story text with all three packs' paces, from the club's pla… |
 | `/api/plans/sync-from-program` | POST |  | 300s | POST /api/plans/sync-from-program Body: { week_start_date: 'YYYY-MM-DD' } Bridges the Program page and the Planner: looks up the training… |
 | `/api/plans/training` | DELETE,GET,POST | requireMember, requireStaff | dyn | Staff-only: this is coach-authored content for the whole club. |
@@ -1114,7 +1114,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/workout-feedback/[id]` | DELETE | resolveVerifiedCaller | dyn |  |
 | `/api/workout-feedback/handled` | POST | resolveVerifiedCaller | dyn | POST /api/workout-feedback/handled { ids: string[] } A coach marks feedback answered: after writing to the runner (one message for all of… |
 | `/api/workout-feedback/reply` | PATCH,POST | mayActFor, resolveVerifiedCaller | dyn |  |
-| `/api/workout-feedback` | GET,POST | requireCallerForAthlete, requireStaffCaller | dyn | A workout_feedback row as baseCols() reads it, with the athlete embed. |
+| `/api/workout-feedback` | GET,POST | requireCallerForAthlete, requireStaffCaller | dyn 60s | A workout_feedback row as baseCols() reads it, with the athlete embed. |
 
 ## workout-shares
 

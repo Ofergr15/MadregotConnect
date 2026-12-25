@@ -10,7 +10,7 @@ import { israelToday } from '@/lib/utils';
 import {
   ACADEMY_ONLINE_FEATURE, ACADEMY_ONLINE_GOALS_TABLE, ACADEMY_ONLINE_SEASON_KEY,
   goalOut, parseSeason, splitContent, trackOf,
-  type ContentRow, type GoalRow, type OnlineGoal,
+  type AcademyTrack, type ContentRow, type GoalRow, type OnlineGoal,
 } from './online';
 
 /**
@@ -55,6 +55,26 @@ export async function mayManageGoals(caller: VerifiedCaller, athleteId: string):
   if (!isAcademyManager(caller) && !own) return { ok: false, res: err(403, 'not_your_trainee', 'Not your trainee') };
   if (!lookup.pair.isAcademy) return { ok: false, res: err(400, 'not_academy', 'Not an academy member') };
   return { ok: true };
+}
+
+/**
+ * Who of `athleteIds` is on which track, for a caller the online academy is on for. Null = say nothing about
+ * tracks: the switch is off for them, migration 411 is not in, or the read failed (never "frontal" by guess).
+ * The caller must already be allowed to see these athletes.
+ */
+export async function tracksFor(db: Db, callerId: string | null | undefined, athleteIds: string[]): Promise<Map<string, AcademyTrack> | null> {
+  try {
+    if (!callerId || !athleteIds.length || !(await isFeatureEnabled(ACADEMY_ONLINE_FEATURE, callerId, db))) return null;
+    const { data, error } = await db.from('athletes').select('id, academy_track').in('id', athleteIds);
+    if (error) {
+      if (!isMissingColumn(error)) console.error('academy tracks not read:', error);
+      return null;
+    }
+    return new Map(((data || []) as Array<{ id: string; academy_track?: string | null }>).map((r) => [r.id, trackOf(r.academy_track)]));
+  } catch (e) {
+    console.error('academy tracks not read:', e);
+    return null;
+  }
 }
 
 /** One athlete's goals, oldest first (the coach's order). Before 411: `null` = unavailable. */

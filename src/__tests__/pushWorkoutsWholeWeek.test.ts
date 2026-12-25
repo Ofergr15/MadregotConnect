@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
   busy: [] as string[],
   store: {} as unknown,
   unread: false,
+  status: 'draft',
 }));
 
 vi.mock('@/lib/auth-session', () => ({
@@ -48,9 +49,22 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
       if (table === 'weekly_plans') {
-        // Read before the send: answered, with no such row (a read that fails is another case, watchSendKeepsPublishedWeek).
-        const read = { select: () => read, eq: () => read, maybeSingle: async () => ({ data: null, error: null }) };
-        return { ...read, update: (u: Record<string, unknown>) => ({ eq: async () => { h.planUpdates.push(u); return { error: null }; } }) };
+        // Read before the send: the club's draft (no row at all: savedBeforeSent; a read that fails is another case, watchSendKeepsPublishedWeek).
+        // Its status is what the last send wrote: a send again asks whether the week is still up.
+        const row = () => ({ id: 'p1', athlete_id: null, status: h.status, parsed_workouts: null });
+        const read = { select: () => read, eq: () => read, is: () => read, order: async () => ({ data: [row()], error: null }), maybeSingle: async () => ({ data: row(), error: null }) };
+        const write = (u: Record<string, unknown>) => { h.planUpdates.push(u); if (typeof u.status === 'string') h.status = u.status; };
+        return {
+          ...read,
+          // A week that is up is written only while it still is: `.in('status', …).select('id')`.
+          update: (u: Record<string, unknown>) => ({
+            eq: () => ({
+              then: (ok: (v: unknown) => unknown) => { write(u); return Promise.resolve({ error: null }).then(ok); },
+              select: async () => { write(u); return { data: [{ id: 'p1', parsed_workouts: null }], error: null }; },
+              in: (_k: string, among: string[]) => ({ select: async () => { const up = among.includes(h.status); if (up) write(u); return { data: up ? [{ id: 'p1', parsed_workouts: null }] : [], error: null }; } }),
+            }),
+          }),
+        };
       }
       const q = {
         select: () => q,
@@ -72,7 +86,7 @@ const ids = (n: number, p: string) => Array.from({ length: n }, (_, i) => `${p}$
 describe('the whole week in one request', () => {
   beforeEach(() => {
     h.user = { isStaff: true, isSuperUser: true };
-    h.live = 0; h.peak = 0; h.delivered = []; h.planUpdates = []; h.kept = []; h.busy = []; h.store = {}; h.unread = false;
+    h.live = 0; h.peak = 0; h.delivered = []; h.planUpdates = []; h.kept = []; h.busy = []; h.store = {}; h.unread = false; h.status = 'draft';
   });
 
   it('a runner another send is writing to does not have this week: recorded so, alerted, and the week is not pushed', async () => {
@@ -127,6 +141,7 @@ describe('the whole week in one request', () => {
     await call({ planId: 'p1', weekStartDate: '2026-09-27', wholeWeek: true, batches: [{ workouts: [workout(0)], athleteIds: ['a'] }] });
     expect(h.planUpdates).toEqual([{ status: 'pushed' }]);
     expect(h.kept).toHaveLength(1);
+    h.status = 'draft'; // some days of a week that is not up (one that is: weekSendSomeDays)
     await call({ planId: 'p1', weekStartDate: '2026-09-27', wholeWeek: false, batches: [{ workouts: [workout(0)], athleteIds: ['a'] }] });
     expect(h.planUpdates[1]).toEqual({ status: 'partial' });
   });
@@ -151,7 +166,30 @@ describe('the whole week in one request', () => {
   it('is asked for by the planner whoever sends', async () => {
     const { readFileSync } = await import('fs');
     const page = readFileSync('src/app/(app)/dashboard/plan/new/page.tsx', 'utf8');
-    expect(page).toMatch(/try \{\s*await post\(\{ batches: jobs, wholeWeek: days === null \}\);/);
+    expect(page).toMatch(/try \{[^}]*?await post\(\{ batches: jobs, wholeWeek: days === null, /);
     expect(page).not.toMatch(/if \(superUser\) \{\s*try \{\s*await post\(\{ batches/);
+  });
+
+  it('"update the watches" sends each runner only the days they were named for, as a send again', async () => {
+    const { readFileSync } = await import('fs');
+    const page = readFileSync('src/app/(app)/dashboard/plan/new/page.tsx', 'utf8');
+    const fn = page.split('const updateWatches = async')[1].split('\n  };\n')[0];
+    expect(fn).toContain('watchChanges.days.filter((d) => d.stale.includes(a.id))');
+    expect(fn).toContain("pushToAthletes(who, theirs.split(',').map(Number), undefined, true)");
+    expect(fn).not.toMatch(/pushToAthletes\(people/);
+    // A set that is refused is caught inside the loop, and its error comes after the last one.
+    expect(fn).toMatch(/for \(const \[theirs, who\] of byDays\) \{[\s\S]*?try \{ results\.push\([\s\S]*?\} catch \(err\) \{ refused \?\?= \{ err \}; \}[\s\S]*?\n      \}\n      if \(refused\) throw refused\.err;/);
+  });
+
+  it('both of its "again" buttons say so, and no other send of what the picker holds; not while the week is a draft, which would be refused', async () => {
+    const { readFileSync } = await import('fs');
+    const page = readFileSync('src/app/(app)/dashboard/plan/new/page.tsx', 'utf8');
+    const fn = (name: string) => page.split(`const ${name} = async`)[1].split('\n  };\n')[0];
+    for (const name of ['retryFailed', 'retryIds']) expect(fn(name)).toMatch(/await pushToAthletes\([\s\S]*?, undefined, undefined, true\s*\);/);
+    // Never sent beside picked days: a request of their own (plannerWatches), a send again as well.
+    expect(fn('retryIds')).toContain('await pushToAthletes(who, days, undefined, true);');
+    expect(page.match(/undefined, undefined, true\s*\)/g)).toHaveLength(2);
+    expect(fn('pushToAthletes')).toContain("const isUp = weekPlans.some((p) => p.id === savedPlanId && (p.status === 'pushed' || p.status === 'partial'));");
+    expect(fn('pushToAthletes')).toContain('...(again && isUp ? { resend: true } : {})');
   });
 });

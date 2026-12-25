@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { coachIdsByTrainee } from '@/lib/academy/trainee-coaches';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import {
-  coachesAthlete, resolveFeature, visibleToManager, type EnablementRow, type FeatureKey, type ToggleCaller,
+  coachesAthlete, isAcademyManagerCaller, isAdminCaller, resolveFeature, visibleToManager, type EnablementRow, type FeatureKey, type ToggleCaller,
 } from './flags';
 import { enablementRows } from './server';
 
@@ -13,6 +13,8 @@ export function toggleCaller(c: VerifiedCaller): ToggleCaller {
   return { athleteId: c.athleteId, role: c.role, roles: c.roles ?? [c.role], isSuperUser: c.isSuperUser };
 }
 
+const seesAllTrainees = (c: ToggleCaller) => isAdminCaller(c) || isAcademyManagerCaller(c);
+
 interface AthleteRow { id: string; name: string | null; avatar_url: string | null; group_id: string | null; role: string | null; extra_roles?: string[] | null; is_academy: boolean | null; status?: string | null; academy_coach_id?: string | null }
 
 /** Every athlete the caller's screen lists, each with the resolved state and whether the caller may flip it. */
@@ -22,7 +24,9 @@ export async function managedAthletes(db: Db, caller: VerifiedCaller, feature: F
     .select('id, name, avatar_url, group_id, role, extra_roles, is_academy, status, academy_coach_id');
   if (error) ({ data, error } = await db.from('athletes').select('id, name, avatar_url, group_id, role, is_academy, status'));
   const rows = ((data || []) as AthleteRow[]).filter((a) => (a.status ?? 'active') === 'active');
-  const coachMap = await coachIdsByTrainee(db, rows.filter((r) => r.is_academy).map((r) => r.id), rows).catch(() => new Map<string, string[]>());
+  const coachMap = await coachIdsByTrainee(db, rows.filter((r) => r.is_academy).map((r) => r.id), rows,
+    // Who runs the club or the academy sees everybody whoever coaches them; for a coach, not read is not "nobody".
+    { orThrow: !seesAllTrainees(tc) });
   const enablements: EnablementRow[] = (await enablementRows(feature, db)) ?? [];
   const { data: groups } = await db.from('groups').select('id, name');
   const groupName = new Map(((groups || []) as Array<{ id: string; name: string }>).map((g) => [String(g.id), g.name]));
@@ -47,7 +51,10 @@ export async function managedAthletes(db: Db, caller: VerifiedCaller, feature: F
 export async function athleteToggleFacts(db: Db, caller: VerifiedCaller, athleteId: string) {
   const { data } = await db.from('athletes').select('id, is_academy, academy_coach_id').eq('id', athleteId).maybeSingle();
   if (!data) return null;
-  const map = await coachIdsByTrainee(db, [athleteId], [data]).catch(() => new Map<string, string[]>());
+  // Not read is an error only where the answer hangs on it: a trainee, and a coach who is not the first one on their row.
+  const map = await coachIdsByTrainee(db, [athleteId], [data], {
+    orThrow: !!data.is_academy && !seesAllTrainees(toggleCaller(caller)) && data.academy_coach_id !== caller.athleteId,
+  });
   const facts = { isAcademy: !!data.is_academy, academyCoachIds: map.get(athleteId) ?? [] };
   return { isAcademy: facts.isAcademy, coachedByCaller: coachesAthlete(toggleCaller(caller), facts) };
 }

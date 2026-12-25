@@ -56,6 +56,7 @@ import {
 } from '@/lib/academy/segments';
 import { GarminClient } from '@/lib/garmin/client';
 import { ensureMatchedWorkout } from '@/lib/plans/matched-workout';
+import { isClubMatch, matchIsTheirs } from '@/lib/plans/club-week';
 import { isMissingMatchesTable, workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import { activityLocalDateStr } from '@/lib/utils';
 import { hasStoredLaps, normalizeStoredLaps } from '@/lib/garmin/laps';
@@ -266,10 +267,10 @@ export async function resolveExecutionSummaries(
 
   // activity_plan_matches (migration 054) may not be applied — then nothing is
   // matched and every run comes back `unplanned`, which is honest and renders.
-  let matches: Array<{ activity_id: string; weekly_plan_id: string; workout_key: string; group_number: number }> = [];
+  let matches: Array<StoredPlanMatch & { match_method?: string | null }> = [];
   const matchResult = await supabase
     .from('activity_plan_matches')
-    .select('activity_id, weekly_plan_id, workout_key, group_number')
+    .select('activity_id, weekly_plan_id, workout_key, group_number, match_method')
     .in('activity_id', activities.map((row) => row.id));
   if (matchResult.error) {
     if (!isMissingMatchesTable(matchResult.error)) throw matchResult.error;
@@ -282,10 +283,16 @@ export async function resolveExecutionSummaries(
   if (planIds.length) {
     const { data: planRows, error: planError } = await supabase
       .from('weekly_plans')
-      .select('id, parsed_workouts')
+      .select('id, parsed_workouts, athlete_id, week_start_date')
       .in('id', planIds);
     if (planError) throw planError;
     for (const plan of planRows || []) plansById.set(plan.id, plan.parsed_workouts);
+    const planOf = new Map((planRows || []).map((plan) => [plan.id, plan]));
+    const athleteOf = new Map(activities.map((row) => [row.id, row.athlete_id]));
+    // Asked only for a match that hangs on it: a week before the rule is not failed by a pack history that was not read.
+    const asked = matches.some((match) => isClubMatch(planOf.get(match.weekly_plan_id), match.match_method));
+    const theirs = asked ? await matchIsTheirs(supabase, activities.map((row) => row.athlete_id)) : () => true;
+    matches = matches.filter((match) => theirs(athleteOf.get(match.activity_id) ?? '', planOf.get(match.weekly_plan_id), match.match_method));
   }
 
   return summariesFromRows(activities, matches, plansById, tolerances);

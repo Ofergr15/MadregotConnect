@@ -10,6 +10,7 @@ import { PAIN_AREA_HE, isSevere, resolvePainRecipients, staffMaySeePain, type Pa
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { swallowAs } from '@/lib/errors/swallowed';
 import { nameOr } from '@/lib/notifications/catalog';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -25,36 +26,83 @@ export interface PainRow {
   escalated_at: string | null;
 }
 
+/** A read that failed is tried again after these waits, but no new try starts later than AGAIN_WITHIN_MS after the first. */
+const AGAIN_AFTER_MS = [200, 600];
+const AGAIN_WITHIN_MS = 5_000;
+
+async function readAgain<T>(read: () => Promise<T>): Promise<T> {
+  const start = Date.now();
+  for (const wait of AGAIN_AFTER_MS) {
+    try {
+      return await read();
+    } catch (err) {
+      if (Date.now() - start > AGAIN_WITHIN_MS) throw err;
+      await new Promise((done) => setTimeout(done, wait));
+    }
+  }
+  return read();
+}
+
 /**
  * Facts → ids. Every read is best-effort; a failed source costs only itself. When it is not known
  * whether the runner is an academy trainee, only the admins are told: they may see it either way.
+ *
+ * `onUnread` is for an alert that goes out once: a source that failed is read again first, and one
+ * that still fails is named to it, because somebody may be missing from the ids.
  */
-export async function painRecipientIds(db: Db, runnerId: string): Promise<{ ids: string[]; isAcademy: boolean }> {
-  const isAcademy = await academyMembership(db, runnerId);
+export async function painRecipientIds(db: Db, runnerId: string, opts: { onUnread?: (source: string) => void } = {}): Promise<{ ids: string[]; isAcademy: boolean }> {
+  const { onUnread } = opts;
+  /** `mustRead` throws when the read failed; `anyway` takes what there is. */
+  const source = <T>(name: string, mustRead: () => Promise<T>, anyway: () => Promise<T>): Promise<T> =>
+    onUnread ? readAgain(mustRead).catch(() => { onUnread(name); return anyway(); }) : anyway();
+  const routedRead = () => source<string[] | null>('routing', async () => {
+    let failed = false;
+    const roles = await rolesForKind('pain_report', db, () => { failed = true; });
+    if (failed) throw new Error('routing not read');
+    return roles;
+  }, () => rolesForKind('pain_report', db).catch(() => null));
+
+  const isAcademy = await source<boolean | null>('membership', async () => {
+    const member = await academyMembership(db, runnerId);
+    if (member === null) throw new Error('membership not read');
+    return member;
+  }, () => academyMembership(db, runnerId));
   if (isAcademy === null) {
-    const [admins, routed] = await Promise.all([adminRecipientIds(db), rolesForKind('pain_report', db).catch(() => null)]);
+    const [admins, routed] = await Promise.all([adminRecipientIds(db, onUnread && (() => onUnread('admins'))), routedRead()]);
     return { ids: routed && !routed.length ? [] : admins.filter((id) => id !== runnerId), isAcademy: false };
   }
   const [academyCoaches, managers, routedRoles] = await Promise.all([
-    isAcademy ? coachIdsOf(db, runnerId).catch(() => [] as string[]) : Promise.resolve([] as string[]),
-    isAcademy ? academyManagerAthleteIds(db) : Promise.resolve([] as string[]),
-    rolesForKind('pain_report', db).catch(() => null),
+    isAcademy
+      ? source('coaches', () => coachIdsOf(db, runnerId, undefined, { orThrow: true }), () => coachIdsOf(db, runnerId).catch(() => [] as string[]))
+      : Promise.resolve([] as string[]),
+    isAcademy
+      ? source('managers', () => academyManagerAthleteIds(db, { strict: true }), () => academyManagerAthleteIds(db))
+      : Promise.resolve([] as string[]),
+    routedRead(),
   ]);
   let clubCoaches: string[] = [];
   if (!isAcademy) {
-    const none = { data: [], error: null };
-    const [p, e] = await Promise.all([
-      Promise.resolve().then(() => db.from('athletes').select('id, email, status').eq('role', 'coach')).catch(() => none),
-      Promise.resolve().then(() => db.from('athletes').select('id, email, status').contains('extra_roles', ['coach'])).catch(() => none),
-    ]);
-    const rows = [...(p.error ? [] : p.data || []), ...(e.error ? [] : e.data || [])] as Array<{ id: string; email: string | null; status?: string | null }>;
+    const none = { data: [], error: { message: 'read threw' } };
+    const coachRows = async (mustRead: boolean) => {
+      const [p, e] = await Promise.all([
+        Promise.resolve().then(() => db.from('athletes').select('id, email, status').eq('role', 'coach')).catch(() => none),
+        Promise.resolve().then(() => db.from('athletes').select('id, email, status').contains('extra_roles', ['coach'])).catch(() => none),
+      ]);
+      for (const { error } of [p, e]) if (mustRead && error && !isSchemaMissing(error)) throw error;
+      return [...(p.error ? [] : p.data || []), ...(e.error ? [] : e.data || [])] as Array<{ id: string; email: string | null; status?: string | null }>;
+    };
+    const rows = await source('coaches', () => coachRows(true), () => coachRows(false));
     clubCoaches = rows.filter((r) => !isFixtureEmail(r.email) && (r.status ?? 'active') === 'active').map((r) => r.id);
   }
   const candidates = [...new Set([...academyCoaches, ...managers, ...clubCoaches])];
   const rolesOf: Record<string, string[]> = {};
   if (candidates.length) {
-    const { data } = await db.from('athletes').select('id, role, extra_roles').in('id', candidates);
-    for (const r of (data || []) as Array<{ id: string; role: string | null; extra_roles?: string[] | null }>) {
+    const roleRows = async (mustRead: boolean) => {
+      const { data, error } = await db.from('athletes').select('id, role, extra_roles').in('id', candidates);
+      if (mustRead && error && !isSchemaMissing(error)) throw error;
+      return (data || []) as Array<{ id: string; role: string | null; extra_roles?: string[] | null }>;
+    };
+    for (const r of await source('roles', () => roleRows(true), () => roleRows(false))) {
       rolesOf[r.id] = [r.role || '', ...(r.extra_roles || [])].filter(Boolean);
     }
   }
@@ -72,13 +120,19 @@ export async function painRecipientNames(db: Db, runnerId: string): Promise<stri
   return ((data || []) as Array<{ name: string | null }>).map((r) => r.name || '').filter(Boolean);
 }
 
-/** Immediate, never digested. One notifyAthlete per recipient — never notifyStaff, which widens. */
+/**
+ * Immediate, never digested. One notifyAthlete per recipient — never notifyStaff, which widens.
+ * It goes out once and nothing sends it later, so a failed read is tried again before the send. Whoever is
+ * known by then is told; the log says which read failed and for which report, with nothing about the pain.
+ */
 export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'area' | 'severity' | 'effect' | 'id'>): Promise<number> {
+  const unread: string[] = [];
   try {
     const [{ ids }, { data: athlete }] = await Promise.all([
-      painRecipientIds(db, row.athlete_id),
+      painRecipientIds(db, row.athlete_id, { onUnread: (source) => unread.push(source) }),
       db.from('athletes').select('name, avatar_url').eq('id', row.athlete_id).maybeSingle(),
     ]);
+    if (unread.length) console.error(`[pain] report ${row.id}: somebody may not be told, not read: ${unread.join(', ')}`);
     const area = PAIN_AREA_HE[row.area as PainArea] ?? row.area;
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id,
@@ -91,7 +145,8 @@ export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'a
       copy: (locale) => painReportCopy(locale, { athleteName: nameOr(locale, athlete?.name, 'fallback.clubMember'), area, severity: row.severity, severe: isSevere(row) }),
     }).catch(swallowAs('feedback.pain.notify', null))));
     return ids.length;
-  } catch {
+  } catch (err) {
+    console.error(`[pain] report ${row.id}: nobody was told:`, (err as { code?: string } | null)?.code ?? (err as Error)?.name);
     return 0;
   }
 }
@@ -162,13 +217,14 @@ export async function painEyes(db: Db, caller: VerifiedCaller, runnerIds: string
  * Of these staff, who may see this runner's pain: for an alert that goes by role or by name and
  * says "pain". An unreadable fact leaves out whoever depends on it.
  */
-export async function staffWhoMaySeePain(db: Db, staffIds: string[], runnerId: string): Promise<string[]> {
+export async function staffWhoMaySeePain(db: Db, staffIds: string[], runnerId: string, onFailedRead?: () => void): Promise<string[]> {
   if (!staffIds.length) return [];
   const [membership, { data, error }] = await Promise.all([
     academyMembership(db, runnerId),
     db.from('athletes').select('id, email, role, extra_roles, is_super_user').in('id', staffIds),
   ]);
   if (error) console.error('[pain] staff roles unreadable:', error.code);
+  if (error || membership === null) onFailedRead?.();
   const academyCoachIds = membership ? await coachIdsOf(db, runnerId).catch(() => [] as string[]) : [];
   return ((data || []) as Array<{ id: string; email?: string | null; role: string | null; extra_roles?: string[] | null; is_super_user?: boolean | null }>)
     .filter((r) => {
@@ -179,12 +235,20 @@ export async function staffWhoMaySeePain(db: Db, staffIds: string[], runnerId: s
     .map((r) => r.id);
 }
 
-/** Report + check-ins + thread, shaped for both sides. */
+/**
+ * Report + check-ins + thread, shaped for both sides. `missing` names a part that was not read (R119-04): its empty
+ * list is then not "nobody answered". The report itself still opens. Absent when all was read.
+ */
 export async function painDetail(db: Db, row: PainRow, viewerId: string | null) {
-  const [{ data: checkins }, { data: messages }] = await Promise.all([
+  const [checkinsRes, messagesRes] = await Promise.all([
     db.from('pain_checkins').select('id, trend, severity, created_at').eq('report_id', row.id).order('created_at'),
     db.from('pain_report_messages').select('id, sender_id, from_staff, body, created_at').eq('report_id', row.id).order('created_at'),
   ]);
+  const { data: checkins } = checkinsRes;
+  const { data: messages } = messagesRes;
+  const missing = ([['checkins', checkinsRes.error], ['messages', messagesRes.error]] as const)
+    .flatMap(([part, error]) => (error && !isSchemaMissing(error) ? [part] : []));
+  if (missing.length) console.error('[pain] thread parts not read:', missing.join(', '));
   const senderIds = [...new Set(((messages || []) as Array<{ sender_id: string }>).map((m) => m.sender_id))];
   const names = new Map<string, string>();
   if (senderIds.length) {
@@ -200,6 +264,7 @@ export async function painDetail(db: Db, row: PainRow, viewerId: string | null) 
       id: m.id, body: m.body, createdAt: m.created_at, fromStaff: m.from_staff,
       senderName: names.get(m.sender_id) ?? null, isMine: !!viewerId && m.sender_id === viewerId,
     })),
+    ...(missing.length ? { missing } : {}),
   };
 }
 

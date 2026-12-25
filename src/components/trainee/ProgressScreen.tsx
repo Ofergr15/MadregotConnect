@@ -6,7 +6,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { hrEstimateKey } from '@/lib/academy/test-state';
-import { SkeletonList } from '@/components/ui';
+import { PartialNote, SkeletonList } from '@/components/ui';
 import { FORM_BANDS, signed, type FormBandKey } from '@/lib/academy/form-bands';
 import type { LoadPayload, LoadRange } from '@/lib/academy/load-payload';
 import { LEARNING_DAYS } from '@/lib/academy/pmc';
@@ -53,7 +53,7 @@ export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey
   const [sheet, setMetric] = useState<Metric>('form');
   const [open, setOpen] = useState(false);
   const setSheet = (m: Metric) => { setMetric(m); setOpen(true); };
-  const { data, error } = useApi<LoadPayload>(`/api/academy/load?athleteId=${encodeURIComponent(athleteId)}&range=${range}`, { keepPreviousData: true });
+  const { data, error, mutate } = useApi<LoadPayload>(`/api/academy/load?athleteId=${encodeURIComponent(athleteId)}&range=${range}`, { keepPreviousData: true });
 
   if (!data) return error ? <p className="py-8 text-center text-sm text-ink-400">{tt('trainee.loadSheetUi.none')}</p> : <SkeletonList count={4} />;
 
@@ -67,11 +67,12 @@ export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey
 
   return (
     <div className="flex flex-col gap-2.5" dir="rtl">
+      {(data.testsUnread || data.planUnread) && <PartialNote onRetry={() => { void mutate(); }} />}
       {now ? (
         <>
           <MetricTiles numbers={now} gender={gender} onOpen={setSheet} tomorrowForm={data.formTomorrow} />
           {/* No test: every ⚡ under these numbers is estimated by heart rate — said, not hidden. */}
-          {data.thresholdSec == null && <p className="px-1 text-[12.5px] font-bold text-ink-400">{tt(`trainee.home.form.${hrEstimateKey(data.testKind)}`)}</p>}
+          {data.thresholdSec == null && !data.testsUnread && <p className="px-1 text-[12.5px] font-bold text-ink-400">{tt(`trainee.home.form.${hrEstimateKey(data.testKind)}`)}</p>}
         </>
       ) : (
         <LearningCard status={data.status} />
@@ -116,7 +117,8 @@ export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey
             <Tag tone={RAMP_TONE[now.rampWord] ?? 'n'}>{tt(`trainee.ramp.${now.rampWord}` as never)}</Tag>
           </button>
         )}
-        <Link href={testsHref} className="flex min-h-[56px] items-center gap-[11px] px-3.5">
+        {/* The tests not read: "no test yet" is not known, and the line above says that a part is missing. */}
+        {!data.testsUnread && <Link href={testsHref} className="flex min-h-[56px] items-center gap-[11px] px-3.5">
           <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">⏱️</span>
           <span className="min-w-0 flex-1 py-[9px]">
             {threshold ? (
@@ -145,7 +147,7 @@ export function ProgressScreen({ athleteId, gender, testsHref, bodyHref, journey
             </Tag>
           )}
           <span aria-hidden className="grid h-11 w-6 shrink-0 place-items-center text-ink-300"><Chevron className="h-[14px] w-[9px]" /></span>
-        </Link>
+        </Link>}
         {bodyHref && (
           <Link href={bodyHref} className="flex min-h-[56px] items-center gap-[11px] border-t border-[#EFEFF4] px-3.5">
             <span aria-hidden className="w-6 shrink-0 text-center text-[19px]">❤️</span>

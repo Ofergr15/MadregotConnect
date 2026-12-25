@@ -1,6 +1,7 @@
 import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
@@ -188,6 +189,11 @@ export async function PUT(request: Request) {
       );
     }
 
+    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles. The last admin stays one.
+    if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
+      return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+    }
+
     const { error: updateError } = await supabase
       .from('athletes')
       .update({ role })
@@ -252,6 +258,10 @@ export async function DELETE(request: Request) {
     // Any coaches row refuses, also one that owns no athlete (the rule live since the 22.12 hotfix): its plans,
     // packs and academy rows are ON DELETE CASCADE too, so it is never deleted from this screen.
     if (coachRecord) return NextResponse.json({ error: COACH_RECORD, code: 'blocked' }, { status: 409 });
+
+    // Whoever they coach goes before anything of theirs does; not everybody → nothing is deleted.
+    const stop = await releaseBeforeLeaving(supabase, { id }, caller.athleteId);
+    if (stop) return NextResponse.json(stop, { status: 500 });
 
     // Their login first (lib/admin/logins says why): it fails → nothing was deleted, try again.
     const loginError = await removeOwnLogins(supabase, { id, email: athlete.email, strava_athlete_id: athlete.strava_athlete_id });

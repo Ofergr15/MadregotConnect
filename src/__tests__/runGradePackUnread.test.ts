@@ -13,6 +13,7 @@ const mem = createMemoryDb({
   schema: {
     athletes: ['id', 'name', 'avatar_url', 'group_id', 'status', 'approved', 'is_test_account', 'hr_trace_public', 'birth_date', 'gender'],
     groups: ['id', 'name', 'pace_profile', 'coach_id'],
+    athlete_pack_history: ['id', 'athlete_id', 'group_id', 'from_date', 'created_at'],
     athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_name', 'activity_type', 'distance', 'duration', 'moving_duration', 'elapsed_duration',
       'average_pace', 'average_hr', 'max_hr', 'calories', 'elevation_gain', 'start_lat', 'start_lng', 'laps', 'splits', 'gps_points', 'has_polyline', 'executed_workout',
       'training_effect', 'source', 'strava_activity_id', 'garmin_activity_id', 'avg_cadence', 'avg_stride_length', 'vo2max', 'lap_count', 'location_name',
@@ -64,7 +65,8 @@ async function open(route: keyof typeof routes) {
 const packs = (t: string) => t === 'groups';
 const runnersRow = (t: string, c: unknown[]) => t === 'athletes' && filtersBy(c as ReadCall[], 'eq', 'id')
   && (c as ReadCall[]).some(([m, a]) => m === 'select' && a[0] === 'group_id');
-const UNREAD: Array<[string, (t: string, c: unknown[]) => boolean]> = [['the packs', packs], ["the runner's row", runnersRow]];
+const moves = (t: string) => t === 'athlete_pack_history';
+const UNREAD: Array<[string, (t: string, c: unknown[]) => boolean]> = [['the packs', packs], ["the runner's row", runnersRow], ['the pack moves', moves]];
 
 beforeEach(() => {
   for (const t of Object.values(mem.tables)) t.length = 0;
@@ -120,5 +122,31 @@ describe.each(UNREAD)('%s not read: the run is there and nothing is graded', (_w
     const read = (await open('similar')).body;
     state.fails = fails;
     expect((await open('similar')).body).toEqual({ ...read, sessions: read.sessions.map((s: object) => ({ ...s, repsOnTarget: null })) });
+  });
+});
+
+// The watch had the paces of the pack of that day; the screens took today's.
+describe('a runner who moved pack: each run by the pack of its own day', () => {
+  /** From pack 1 to pack 3 on `day`. */
+  const movedOn = (day: string) => {
+    mem.tables.athletes[0].group_id = 'slow';
+    mem.tables.athlete_pack_history.push(
+      { id: 'h1', athlete_id: 'f', group_id: 'fast', from_date: '2000-01-01', created_at: `${day}T08:00:00Z` },
+      { id: 'h2', athlete_id: 'f', group_id: 'slow', from_date: day, created_at: `${day}T08:00:00Z` },
+    );
+  };
+  const onTarget = async () => (await open('similar')).body.sessions.map((s: { id: string; repsOnTarget: number }) => [s.id, s.repsOnTarget]);
+
+  it('moved the day after the run: still by the pack it was run in', async () => {
+    movedOn('2026-11-20');
+    expect((await open('analysis')).body.workout).toMatchObject({ hit: 4, avgTarget: 210 });
+    expect((await open('details')).body.repTarget.pace).toBe(210);
+    expect(await onTarget()).toEqual([[PAST, 4], [RUN, 4]]);
+  });
+  it('moved on the day of the run: that run by the new pack, last week\'s by the old one', async () => {
+    movedOn('2026-11-19');
+    expect((await open('analysis')).body.workout).toMatchObject({ hit: 0, avgTarget: 250 });
+    expect((await open('details')).body.repTarget.pace).toBe(250);
+    expect(await onTarget()).toEqual([[PAST, 4], [RUN, 0]]);
   });
 });

@@ -145,6 +145,76 @@ describe('checkAndAwardBadges', () => {
     expect(db.tables.athlete_badges[0].context).toEqual({ month, teamDaysConfirmed: tuesdays.length });
   });
 
+  describe('attendance_perfect_month and a practice that was cancelled', () => {
+    /** Every Tuesday confirmed except the second, and what the club's week of that one says. */
+    async function month(secondWeek: (tuesday: string) => object | null, extra: { plansFail?: boolean } = {}) {
+      const { COACH_ID } = await import('@/lib/constants');
+      const { getPlanWeekStart } = await import('@/lib/utils');
+      engine.clearNoPracticeCache();
+      db = createMemoryDb({
+        schema: {
+          badges: ['id', 'code', 'name_he', 'name_en', 'icon', 'icon_url', 'rule_type', 'rule_params', 'active'],
+          athlete_badges: ['athlete_id', 'badge_id', 'context'],
+          athlete_activities: ['id', 'athlete_id', 'activity_name', 'activity_type', 'start_time', 'distance', 'duration'],
+          athletes: ['id', 'created_at', 'approved'], feed_items: ['type', 'author_athlete_id', 'occurred_at', 'payload'],
+          app_settings: ['key', 'value'], workout_attendance: ['athlete_id', 'week_start_date', 'day_of_week', 'attending'],
+          weekly_plans: ['coach_id', 'athlete_id', 'week_start_date', 'status', 'created_at', 'parsed_workouts'],
+          day_sessions: ['session_date', 'quality', 'published_at'],
+        },
+        unique: { athlete_badges: [['athlete_id', 'badge_id']] },
+        fail: (q) => (extra.plansFail && q.table === 'weekly_plans' ? { code: '57014', message: 'timeout' } : null),
+      });
+      db.tables.athletes.push({ id: A, created_at: OLD, approved: true });
+      badge('attendance_perfect_month', {}, 'perfect');
+      db.tables.app_settings.push({ key: 'reminder_config', value: JSON.stringify({ teamDays: [2] }) });
+      const { firstDayStr, lastDayNum } = engine.previousCompletedMonthRange();
+      const tuesdays = Array.from({ length: lastDayNum }, (_, i) => `${firstDayStr.slice(0, 7)}-${String(i + 1).padStart(2, '0')}`)
+        .filter((d) => new Date(`${d}T12:00:00`).getDay() === 2);
+      const missed = tuesdays[1];
+      for (const t of tuesdays.filter((x) => x !== missed)) {
+        db.tables.workout_attendance.push({ athlete_id: A, week_start_date: getPlanWeekStart(new Date(`${t}T12:00:00`)), day_of_week: 2, attending: true });
+        run(t, 8);
+      }
+      const plan = secondWeek(missed);
+      if (plan) db.tables.weekly_plans.push({ coach_id: COACH_ID, athlete_id: null, week_start_date: getPlanWeekStart(new Date(`${missed}T12:00:00`)), status: 'pushed', created_at: OLD, parsed_workouts: plan });
+      return { count: tuesdays.length, check: () => engine.checkAndAwardBadges(A, { ruleTypes: ['attendance_perfect_month'] }).then((r) => r.awarded.map((b) => b.code)) };
+    }
+    const steps = [{ type: 'interval', durationType: 'distance', durationValue: 1 }];
+
+    it('is left out: the rest of the month is enough', async () => {
+      const m = await month(() => ({ workouts: [{ dayOfWeek: 1, name: 'Easy', steps }] }));
+      expect(await m.check()).toEqual(['perfect']);
+      expect(db.tables.athlete_badges[0].context).toMatchObject({ teamDaysConfirmed: m.count - 1 });
+    });
+    it('a practice that was held and missed still counts', async () => {
+      expect(await (await month(() => ({ workouts: [{ dayOfWeek: 2, name: 'Intervals', steps }] }))).check()).toEqual([]);
+    });
+    it('a planned practice counts though its one-day session is marked not a quality one', async () => {
+      const day = (d: string) => db.tables.day_sessions.push({ session_date: d, quality: false, published_at: OLD });
+      expect(await (await month((d) => { day(d); return { workouts: [{ dayOfWeek: 2, name: 'Intervals', steps }] }; })).check()).toEqual([]);
+      expect(await (await month((d) => { day(d); return { workouts: [{ dayOfWeek: 2, name: 'Intervals', steps, optional: true }] }; })).check()).toEqual(['perfect']);
+    });
+    it('no published week, or a week that cannot be read: every team day counts, as before', async () => {
+      expect(await (await month(() => null)).check()).toEqual([]);
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      expect(await (await month(() => ({ workouts: [{ dayOfWeek: 1, name: 'Easy', steps }] }), { plansFail: true })).check()).toEqual([]);
+      vi.restoreAllMocks();
+    });
+    it('a badge already given stays, whatever the plan says later', async () => {
+      const m = await month(() => ({ workouts: [{ dayOfWeek: 1, name: 'Easy', steps }] }));
+      await m.check();
+      db.tables.weekly_plans[0].parsed_workouts = { workouts: [{ dayOfWeek: 2, name: 'Intervals', steps }] };
+      engine.clearNoPracticeCache();
+      expect(await m.check()).toEqual([]);
+      expect(db.tables.athlete_badges).toHaveLength(1);
+    });
+    it('the club\'s month is read once for the whole sweep', async () => {
+      const m = await month(() => ({ workouts: [{ dayOfWeek: 2, name: 'Intervals', steps }] }));
+      await m.check(); await m.check();
+      expect(db.log.filter((q) => q.table === 'weekly_plans')).toHaveLength(1);
+    });
+  });
+
   it('attendance_perfect_month with no team days in config earns nothing', async () => {
     badge('attendance_perfect_month', {}, 'perfect');
     db.tables.app_settings.push({ key: 'reminder_config', value: JSON.stringify({ teamDays: [] }) });

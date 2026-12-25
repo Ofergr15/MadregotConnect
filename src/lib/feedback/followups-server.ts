@@ -26,7 +26,12 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
     .select('id, athlete_id, area, status, created_at, last_followup_on, escalated_at').eq('status', 'open').limit(500);
   if (error || !data?.length) return { asked: 0, escalated: 0 };
   const rows = data as Array<{ id: string; athlete_id: string; area: string; status: 'open'; created_at: string; last_followup_on: string | null; escalated_at: string | null }>;
-  const { data: cks } = await db.from('pain_checkins').select('report_id, trend, created_at').in('report_id', rows.map((r) => r.id)).order('created_at');
+  const { data: cks, error: cksError } = await db.from('pain_checkins').select('report_id, trend, created_at').in('report_id', rows.map((r) => r.id)).order('created_at');
+  // Who already answered is not known: ask nobody and tell no coach. The next pass of the hour tries again.
+  if (cksError) {
+    console.error('[pain follow-ups] check-ins not read, round skipped:', cksError.message);
+    return { asked: 0, escalated: 0 };
+  }
   const lastTrend = new Map<string, Trend>();
   for (const c of (cks || []) as Array<{ report_id: string; trend: Trend }>) lastTrend.set(c.report_id, c.trend);
 

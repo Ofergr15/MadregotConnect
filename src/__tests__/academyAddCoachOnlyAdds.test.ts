@@ -59,8 +59,9 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({ ...(await orig<object>())
 
 const bulk = await import('@/app/api/academy/members/bulk/route');
 const manager = { athleteId: 'mgr', role: 'runner', roles: ['runner', 'academy_manager'], isStaff: true, isSuperUser: false, email: 'm' };
+const send = (body: Row) => bulk.POST(new Request('http://x/api/academy/members/bulk', { method: 'POST', body: JSON.stringify(body) }));
 const post = async (body: Row) => {
-  const res = await bulk.POST(new Request('http://x/api/academy/members/bulk', { method: 'POST', body: JSON.stringify(body) }));
+  const res = await send(body);
   return (await res.json()).results as Array<{ athleteId: string; ok: boolean; unchanged?: boolean; error?: string; coachIds?: string[] }>;
 };
 const add = (athleteIds: string[], coachIds: string[], notify = false) => post({ action: 'addCoach', athleteIds, coachIds, notify });
@@ -91,6 +92,30 @@ beforeEach(() => {
   db.academy_coach_history = [];
 });
 
+describe('the coaches they have now could not be read', () => {
+  it.each([
+    ['addCoach', { coachIds: ['new'] }], ['removeCoach', { coachId: 'guy' }], ['coach', { coachIds: ['new'] }], ['remove', {}],
+  ])('%s: stops before any write, with the answer of PUT /api/academy/coach', async (action, more) => {
+    before = (t, op, n) => (t === LINKS && op === 'select' && n === 1 ? DOWN : null);
+    const was = JSON.stringify(db);
+    const res = await send({ action, athleteIds: ['two', 'none'], notify: true, ...more });
+    expect([res.status, (await res.json()).code]).toEqual([503, 'unavailable']);
+    expect([writes, pushes, JSON.stringify(db)]).toEqual([[], [], was]);
+    expect(sync).not.toHaveBeenCalled();
+  });
+
+  it('remove, read: every coach of theirs is told, also the second one', async () => {
+    expect((await post({ action: 'remove', athleteIds: ['two'] }))[0].ok).toBe(true);
+    expect(pushes.filter((p) => p.endsWith(':academy_trainee_removed')).sort()).toEqual(['dana:academy_trainee_removed', 'guy:academy_trainee_removed']);
+  });
+
+  it('before 135 there is no such table, which is an answer: remove works', async () => {
+    before = (t) => (t === LINKS ? NO_TABLE : null);
+    expect((await post({ action: 'remove', athleteIds: ['one'] }))[0].ok).toBe(true);
+    expect(db.athletes.find((r) => r.id === 'one')!.is_academy).toBe(false);
+  });
+});
+
 describe('addCoach only adds', () => {
   it('keeps everybody, puts the new coach last, and deletes nothing', async () => {
     const r = await add(['two', 'none'], ['new'], true);
@@ -111,8 +136,8 @@ describe('addCoach only adds', () => {
     expect(lead('two')).toBe('dana');
   });
 
-  it('links that cannot be read are a failure, and nothing is written', async () => {
-    before = (t, op) => (t === LINKS && op === 'select' ? DOWN : null);
+  it('links that cannot be read at the write are a failure, and nothing is written', async () => {
+    before = (t, op, n) => (t === LINKS && op === 'select' && n >= 2 ? DOWN : null);
     const r = await add(['two', 'none'], ['new'], true);
     expect(r.map((x) => [x.ok, x.error])).toEqual([[false, 'write_failed'], [false, 'write_failed']]);
     expect(writes).toEqual([]);
@@ -210,15 +235,15 @@ describe('removeCoach takes off one coach', () => {
     expect(open()).toEqual([]);
   });
 
-  it('a first read of the links that fails takes no other coach off', async () => {
+  it('a first read of the links that fails takes no coach off', async () => {
     before = (t, op, n) => (t === LINKS && op === 'select' && n === 1 ? DOWN : null);
     await remove(['two'], 'dana');
-    expect(linked('two')).toEqual(['guy']);
-    expect(lead('two')).toBe('guy');
+    expect(linked('two')).toEqual(['dana', 'guy']);
+    expect(lead('two')).toBe('dana');
   });
 
-  it('links that cannot be read are a failure, and nothing is written', async () => {
-    before = (t, op) => (t === LINKS && op === 'select' ? DOWN : null);
+  it('links that cannot be read at the write are a failure, and nothing is written', async () => {
+    before = (t, op, n) => (t === LINKS && op === 'select' && n >= 2 ? DOWN : null);
     expect((await remove(['two'], 'guy', true))[0]).toMatchObject({ ok: false, error: 'write_failed' });
     expect(writes).toEqual([]);
     expect(pushes).toEqual([]);

@@ -2,9 +2,14 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 const push = vi.hoisted(() => vi.fn());
 const youth = vi.hoisted(() => vi.fn());
+const apple = vi.hoisted(() => ({ ids: [] as string[], deliver: vi.fn() }));
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: vi.fn() }));
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: push }));
+vi.mock('../providers/apple', () => ({
+  loadAppleAthleteIds: async (_db: unknown, ids: string[]) => new Set(ids.filter((id) => apple.ids.includes(id))),
+  appleProvider: { id: 'apple', isConnected: (a: { id: string }, ctx?: { appleAthleteIds?: Set<string> }) => !!ctx?.appleAthleteIds?.has(a.id), deliverWeek: apple.deliver },
+}));
 vi.mock('@/lib/plans/scope-server', async (orig) => ({
   ...(await orig<typeof import('@/lib/plans/scope-server')>()),
   youthPlanReader: youth,
@@ -33,7 +38,7 @@ interface World {
 function q(result: unknown) {
   const list = Array.isArray(result) ? result : result == null ? [] : [result];
   const chain: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'is', 'order', 'limit']) chain[m] = () => chain;
+  for (const m of ['select', 'eq', 'is', 'gte', 'lte', 'order', 'limit']) chain[m] = () => chain;
   chain.maybeSingle = async () => ({ data: list[0] ?? null });
   chain.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: list }).then(res);
   return chain;
@@ -46,6 +51,7 @@ function db(w: World) {
       if (table === 'athletes') return q(w.athlete ?? null);
       if (table === 'groups') return q(w.groups ?? []);
       if (table === 'weekly_plans') return q(plansCall++ === 0 ? (w.club ?? null) : (w.own ?? []));
+      if (table === 'workout_deliveries') return q([]); // no session was moved
       throw new Error(`unexpected table ${table}`);
     },
   } as never;
@@ -57,6 +63,9 @@ beforeEach(() => {
   push.mockReset();
   youth.mockReset();
   push.mockResolvedValue({ status: 'ok' });
+  apple.ids = [];
+  apple.deliver.mockReset();
+  apple.deliver.mockResolvedValue({ status: 'success', queued: true });
   youth.mockResolvedValue(false);
 });
 
@@ -65,6 +74,27 @@ describe('resendOwnDay', () => {
     const r = await resendOwnDay('a1', TUESDAY, db({ athlete: { ...runner, garmin_auth: null } }));
     expect(r).toEqual({ status: 'garmin-not-connected' });
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it('an Apple Watch and no Garmin: that day goes to the Apple Watch (C-15)', async () => {
+    apple.ids = ['a1'];
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Tue'), wo(4, 'Thu')] } };
+    const world = () => db({ athlete: { ...runner, garmin_auth: null }, club });
+    expect(await resendOwnDay('a1', TUESDAY, world())).toEqual({ status: 'ok', sent: 1 });
+    expect(push).not.toHaveBeenCalled();
+    const [arg] = apple.deliver.mock.calls[0];
+    expect(arg).toMatchObject({ planId: 'p-club', weekStartDate: WEEK, notify: false, paceTarget: false });
+    expect(arg.plannedWorkouts.map((w: { name: string }) => w.name)).toEqual(['Tue']);
+    apple.deliver.mockResolvedValue({ status: 'failed', error: 'x' });
+    expect(await resendOwnDay('a1', TUESDAY, world())).toEqual({ status: 'failed', error: 'x' });
+  });
+
+  it('a Garmin that is connected still gets it, also with an Apple Watch', async () => {
+    apple.ids = ['a1'];
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Tue')] } };
+    expect(await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club }))).toEqual({ status: 'ok', sent: 1 });
+    expect(push).toHaveBeenCalledTimes(1);
+    expect(apple.deliver).not.toHaveBeenCalled();
   });
 
   it('says no-workout when there is no plan at all', async () => {
@@ -132,6 +162,16 @@ describe('resendOwnDay', () => {
     expect(arg.planId).toBe('p-manual');
     expect(arg.plannedWorkouts[0].name).toBe('Mine');
     expect(arg.paceTarget).toBe(false);
+  });
+
+  it('not known whether they are a youth: nothing of the club\'s is sent, and an academy week still goes', async () => {
+    youth.mockResolvedValue(null);
+    const club = { id: 'p-club', status: 'pushed', parsed_workouts: { workouts: [wo(2, 'Club')] } };
+    expect(await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club }))).toEqual({ status: 'failed', error: 'plan-not-read' });
+    expect(push).not.toHaveBeenCalled();
+    const own = [{ id: 'p-own', status: 'pushed', athlete_id: 'a1', parsed_workouts: { workouts: [wo(2, 'Own')] } }];
+    expect(await resendOwnDay('a1', TUESDAY, db({ athlete: { ...runner, is_academy: true }, club, own }))).toEqual({ status: 'ok', sent: 1 });
+    expect(push.mock.calls[0][0].planId).toBe('p-own');
   });
 
   it('an academy-only trainee never gets the club week', async () => {

@@ -4,8 +4,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { clearMaintenanceCache, readMaintenance } from '@/lib/maintenance';
 import { REMOVED_STATUS, entryHandles } from '@/lib/admin/entry-queue';
 import { hasRole } from '@/lib/auth/roles';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
+import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +17,7 @@ export const dynamic = 'force-dynamic';
 // Take somebody out of the club, or put them back. SOFT, and deliberately so:
 // 25 tables cascade off `athletes(id)`, so a hard delete would take their runs,
 // badges, attendance, orders and feed posts with it, irreversibly. This writes
-// `status = 'removed'` and nothing else — every club-facing query already filters
+// `status = 'removed'` with the day they left, and putting them back clears that day — every club-facing query already filters
 // `status = 'active'`, and `membershipFor` already turns a non-active status into
 // the AccessBlocked screen. See the block in lib/admin/entry-queue.ts.
 //
@@ -66,6 +68,9 @@ export async function POST(request: Request) {
       if (caller.athleteId && caller.athleteId === athleteId) {
         return NextResponse.json({ error: 'Cannot remove yourself' }, { status: 400 });
       }
+      // A coach's trainees go first, as on the people screen. Not all of them: nobody is removed.
+      const stop = await releaseBeforeLeaving(supabase, { id: athlete.id, name: athlete.name ?? null }, caller.athleteId);
+      if (stop) return NextResponse.json(stop, { status: 500 });
     }
 
     // A deleted account is not a removed one: the person, their history's name and their login are gone.
@@ -74,10 +79,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
     }
 
-    const { error } = await supabase
-      .from('athletes')
-      .update({ status: restoring ? 'active' : REMOVED_STATUS })
-      .eq('id', athleteId);
+    const { error } = await writeDated(
+      restoring ? { status: 'active', ...BACK_IN } : { status: REMOVED_STATUS, ...(await leavingDate(supabase, athleteId)) },
+      (values) => supabase.from('athletes').update(values).eq('id', athleteId),
+    );
     if (error) throw error;
 
     // Their exemption from an open maintenance window goes with them. Leaving it

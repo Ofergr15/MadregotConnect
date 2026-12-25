@@ -11,7 +11,7 @@ import { isClubStaff } from '@/lib/academy/staff-scope';
 import { withoutOwnRows } from '@/lib/plans/scope-server';
 import {
   bandSetCopy, missedWeekCopy, paceUpdateCopy, planSavedCopy, removedCopy, testAnalysisCopy,
-  testApprovedCopy, testConfirmedCopy, testInviteCopy, testSubmittedCopy, LOOP_KINDS,
+  testApprovedCopy, testConfirmedCopy, testInviteCopy, testSubmittedCopy, LOOP_KINDS, testPrices,
 } from '@/lib/academy/loop-notify';
 import { KIND_CATEGORY } from '@/lib/notifications/prefs';
 import type { WorkoutStep } from '@/lib/ai/types';
@@ -244,11 +244,28 @@ describe('N13 — a removed trainee reads the club week again', () => {
   });
 });
 
+describe("E-04 — an approved test says only what it changes", () => {
+  it('a test that prices nothing never says the paces follow it', () => {
+    expect(testApprovedCopy('he', { prices: false }).body).toContain('הקצבים שלך לא משתנים');
+    expect(testApprovedCopy('en', { prices: false }).body).toContain('your paces do not change');
+  });
+  it('a 30-minute test speaks of new workouts only, and leaves room for paces the coach set', () => {
+    expect(testApprovedCopy('he', { prices: true }).body).toContain('הקצבים באימונים חדשים ייקבעו לפיו, אלא אם המאמן קבע אחרים');
+    expect(testApprovedCopy('en', { prices: true }).body).toContain('New workouts take their paces from it');
+  });
+  it('which tests price: the 30-minute one and the coach\'s baseline, unless left out of the trend', () => {
+    expect(testPrices('30min')).toBe(true);
+    expect(testPrices('coach_baseline')).toBe(true);
+    expect(testPrices('2000m')).toBe(false);
+    expect(testPrices('30min', 'חום כבד')).toBe(false);
+  });
+});
+
 describe('BL8 / N7 — the loop\'s copy', () => {
   const all = (l: 'he' | 'en') => [
     testInviteCopy(l, { coach: 'Sahar Cohen' }), testInviteCopy(l, {}),
     testConfirmedCopy(l, { trainee: 'Noa', slot: 'ה׳ 16.10 · 07:00' }), testConfirmedCopy(l, {}),
-    testSubmittedCopy(l, { trainee: 'Noa' }), testApprovedCopy(l),
+    testSubmittedCopy(l, { trainee: 'Noa' }), testApprovedCopy(l, { prices: true }), testApprovedCopy(l, { prices: false }),
     testAnalysisCopy(l, { coach: 'Sahar' }), testAnalysisCopy(l, {}),
     bandSetCopy(l, { band: 'דבוקה 4' }), bandSetCopy(l, {}),
     planSavedCopy(l, { days: 1, failedWatch: false }), planSavedCopy(l, { days: 3, failedWatch: true }),
@@ -321,7 +338,7 @@ describe('N23 — closing the thread drops ?thread=mine', () => {
 describe('N22 — a watch push opens an academy member\'s board on the day sent', () => {
   it('first day of the push, as a date', () => {
     expect(planPushedUrl(true, '2026-10-11', [4, 2])).toBe('/dashboard/academy?open=2026-10-13');
-    expect(planPushedUrl(false, '2026-10-11', [2])).toBe('/dashboard/program');
+    expect(planPushedUrl(false, '2026-10-11', [2])).toBe('/dashboard/program?week=2026-10-11');
     expect(planPushedUrl(true, '2026-10-11', [])).toBe('/dashboard/academy');
   });
 });

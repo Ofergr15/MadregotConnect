@@ -75,7 +75,7 @@ export async function GET(request: Request) {
 
     // Every coach of a shared trainee has the thread in their inbox.
     const academyRows = (rows || []).filter(isRosterTrainee);
-    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows);
+    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows, { orThrow: true });
     const roster = academyRows.filter(a => !coachMap || coachesTrainee(coachMap, a.id, caller.athleteId));
     // The coach pairs for the rows are read now, alongside the chat service, not after it.
     const pairsRead = coachMap ? Promise.resolve(coachMap) : coachIdsByTrainee(supabase, undefined, academyRows);

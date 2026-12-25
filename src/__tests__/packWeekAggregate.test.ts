@@ -58,7 +58,7 @@ const run = (id: string, athlete_id: string, start_time: string, km: number, act
 });
 // Mon 10-12 km, Tue optional 5 km, Wed 8 km, Fri (future) 10 km.
 const PLAN = {
-  id: 'plan', coach_id: 'c1', athlete_id: null, week_start_date: '2026-12-13', created_at: '2026-12-12T10:00:00Z',
+  id: 'plan', coach_id: 'c1', athlete_id: null, status: 'pushed', week_start_date: '2026-12-13', created_at: '2026-12-12T10:00:00Z',
   parsed_workouts: { workouts: [
     { dayOfWeek: 1, name: 'Easy', distanceMinKm: 10, distanceMaxKm: 12, steps: [] },
     { dayOfWeek: 2, name: 'Option', optional: true, distanceMinKm: 5, steps: [] },

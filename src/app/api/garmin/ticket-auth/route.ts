@@ -3,6 +3,9 @@ import { GarminClient } from '@/lib/garmin/client';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
 
+// The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
+export const maxDuration = 300;
+
 export const dynamic = 'force-dynamic';
 
 /**
@@ -24,7 +27,7 @@ export async function POST(req: NextRequest) {
     // The library exchange lives in lib/garmin/client.ts (through the outbound gateway).
     const tokens = await GarminClient.exchangeTicket(ticket);
 
-    const saved = await storeGarminAuth(req, supabase, resolved.target, { email: 'sso-login', tokens });
+    const saved = await storeGarminAuth(req, supabase, resolved.target, { email: 'sso-login', tokens }, body?.timeZone);
     if (!saved.ok) return saved.denied ?? NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
     return NextResponse.json({ connected: true, watchResent: saved.watchResent });
   } catch (error: any) {

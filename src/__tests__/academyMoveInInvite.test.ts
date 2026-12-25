@@ -10,12 +10,14 @@ import { join } from 'node:path';
 
 const mail = vi.fn(async (_p: unknown) => ({ ok: true }));
 vi.mock('@/lib/email', () => ({ notifyAcademyExistingForm: (p: unknown) => mail(p) }));
-const pair = vi.fn(async (_id: string, _coaches: string[]) => ({ ok: true }));
+const pair = vi.fn(async (_id: string, _coaches: string[]): Promise<{ ok: boolean }> => ({ ok: true }));
+/** Which read of athletes fails: by its email, or by a coach's id. */
+let unread: 'email' | 'id' | null = null;
 vi.mock('@/lib/academy/pairing-server', () => ({
   requireAcademyManager: async () => ({ denied: null, caller: { athleteId: 'mgr' } }),
   setPairCoaches: (id: string, c: string[]) => pair(id, c),
 }));
-vi.mock('@/lib/academy/coaches', () => ({ holdsAcademyCoachRole: () => true }));
+vi.mock('@/lib/academy/coaches', () => ({ canTakeTrainees: () => true }));
 const COACH = '11111111-1111-4111-8111-111111111111';
 const inserts: Array<{ table: string; row: Record<string, unknown> }> = [];
 function athletesQuery() {
@@ -23,7 +25,7 @@ function athletesQuery() {
   const o: Record<string, unknown> = {};
   o.select = () => o;
   o.eq = (col: string) => { by = col; return o; };
-  o.maybeSingle = async () => (by === 'id' ? { data: { id: COACH, role: 'academy_coach' } } : { data: null });
+  o.maybeSingle = async () => (by === unread ? { data: null, error: { code: '57014' } } : by === 'id' ? { data: { id: COACH, role: 'academy_coach' } } : { data: null });
   return o;
 }
 vi.mock('@/lib/supabase/server', () => ({
@@ -41,7 +43,7 @@ vi.mock('@/lib/supabase/server', () => ({
 const { POST } = await import('@/app/api/academy/members/invite/route');
 const post = (b: unknown) => POST(new Request('http://x', { method: 'POST', body: JSON.stringify(b) }));
 
-beforeEach(() => { mail.mockClear(); pair.mockClear(); inserts.length = 0; });
+beforeEach(() => { mail.mockClear(); pair.mockClear(); inserts.length = 0; unread = null; });
 
 describe('step 1 · name, email, coach', () => {
   it('mails the details form, presets the coach, and the row waits for the approval', async () => {
@@ -55,6 +57,30 @@ describe('step 1 · name, email, coach', () => {
   it('the link only, when asked', async () => {
     const body = await (await post({ name: 'Yossi Levi', email: 'yossi@example.com', coachIds: [COACH], sendEmail: false })).json();
     expect(body.emailed).toBe(false);
+    expect(mail).not.toHaveBeenCalled();
+  });
+});
+
+describe('what did not go well is said', () => {
+  const send = () => post({ name: 'Yossi Levi', email: 'yossi@example.com', coachIds: [COACH] });
+  it('the pairing failed: the invitation stays and the answer says there is no coach yet', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect(await (await send()).json()).not.toHaveProperty('coachesNotSet');
+    for (const fail of [async () => ({ ok: false }), async () => { throw new Error('down'); }]) {
+      pair.mockImplementationOnce(fail);
+      const res = await send();
+      expect(res.status).toBe(200);
+      expect(await res.json()).toMatchObject({ coachesNotSet: true, emailed: true, athleteId: 'new-athlete', candidateId: 'card-1' });
+    }
+  });
+  it('the address or the coach not read: an error with nothing written, not a second account and not "no such coach"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const by of ['email', 'id'] as const) {
+      unread = by;
+      expect((await send()).status).toBe(500);
+    }
+    expect(inserts).toEqual([]);
     expect(mail).not.toHaveBeenCalled();
   });
 });

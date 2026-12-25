@@ -69,14 +69,15 @@ const ROWS = [
 vi.mock('@/lib/academy/report', () => ({
   computeAcademyWeekAdherence: async () => ({ weekStart: SUN, weekEnd: addDays(SUN, 6), tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts: ROWS } }] }),
 }));
+let ownWorkouts: Array<{ dayOfWeek: number; name: string; steps: unknown[] }> = [], weekDown = false;
 let thresholdSec: number | null = 252;
-let basis = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
+let basis: { fromClub: boolean; referenceSec: number; drawAtSec: number; scale: number; packsUnclear?: true } = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
 vi.mock('@/lib/academy/book-server', () => ({
   loadPlanBasis: async () => basis,
   loadThresholds: async () => ({ [TRAINEE]: thresholdSec }),
-  loadTraineeWeeks: async () => ({ [TRAINEE]: { planId: 'own' } }),
+  loadTraineeWeeks: async () => { if (weekDown) throw new Error('timeout'); return { [TRAINEE]: { planId: 'own', workouts: ownWorkouts } }; },
   loadClubWeek: async () => null,
-  loadLaneReferences: async () => ({ 1: 252, 2: 260, 3: 270, 4: 280 }),
+  loadShownPacks: async () => ({ refs: { 1: 252, 2: 260, 3: 270 }, versionOf: () => 2 }),
 }));
 
 let thread: () => Promise<unknown[]>;
@@ -115,6 +116,7 @@ const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
+  weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'difficulty', 'pain', 'pain_detail'],
   academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
@@ -238,6 +240,44 @@ describe('who may read it', () => {
   });
 });
 
+describe('which week of the trainee\'s own this is, for a copy over it', () => {
+  it('the coach gets it, and it changes with the steps; the trainee does not', async () => {
+    const version = async () => (await (await get()).json()).weekVersion;
+    try {
+      expect(await version()).toBeUndefined();
+      as(COACH);
+      expect(await version()).toBe('');
+      ownWorkouts = [{ dayOfWeek: 2, name: 'x', steps: [] }];
+      const one = await version();
+      expect(one).toMatch(/^2:[0-9a-f]{12}$/);
+      ownWorkouts = [{ dayOfWeek: 2, name: 'x', steps: [{ order: 1 }] }];
+      expect(await version()).not.toBe(one);
+      weekDown = true;
+      expect((await get()).status).toBe(500);
+    } finally { ownWorkouts = []; weekDown = false; }
+  });
+});
+
+describe("the club's week when the packs are not clear", () => {
+  it('has its sessions and what was run, and no planned pace, time or ⚡', async () => {
+    const before = await (await get()).json();
+    expect(before.workouts[0].plannedPace).toBe(330);
+    expect(before.workouts[2].plannedLoad).toBeGreaterThan(0);
+    const was = basis;
+    basis = { fromClub: true, referenceSec: 252, drawAtSec: 252, scale: 1, packsUnclear: true };
+    try {
+      const body = await (await get()).json();
+      expect(body.workouts).toHaveLength(before.workouts.length);
+      body.workouts.forEach((w: any, i: number) => {
+        expect(w).toMatchObject({ plannedPace: null, plannedSec: null, plannedLoad: null });
+        expect([w.plannedM, w.actualM, w.actualPace, w.compliance.color]).toEqual([before.workouts[i].plannedM, before.workouts[i].actualM, before.workouts[i].actualPace, before.workouts[i].compliance.color]);
+      });
+      expect(JSON.stringify(body.workouts)).not.toMatch(/targetPaceM|plannedPaceM/);
+      expect(body.thresholdSec).toBe(252);
+    } finally { basis = was; }
+  });
+});
+
 describe('a note that came with a pain', () => {
   it('is for whoever may see the pain; any other note stays', async () => {
     const note = async () => (await (await get()).json()).workouts.find((w: { date: string }) => w.date === MON).comment;
@@ -286,6 +326,21 @@ describe('the v2 week', () => {
     );
     const body = await (await get()).json();
     expect(body.workouts.map((w: { date: string; onWatch: boolean }) => [w.date, w.onWatch])).toEqual([[SUN, true], [MON, false], [TUE, false], [THU, false]]);
+  });
+
+  it("their own week was taken back: the club's workout is the shown one, and its delivery counts", async () => {
+    const [OWN, CLUB] = [uid(), uid()];
+    db.tables.weekly_plans.push(
+      { id: OWN, coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: SUN, status: 'draft' },
+      { id: CLUB, coach_id: COACH_ID, athlete_id: null, week_start_date: SUN, status: 'pushed' },
+    );
+    db.tables.weekly_plan_versions.push({ id: uid(), plan_id: OWN, state: 'unpublished', week_start: SUN, athlete_id: TRAINEE, published_at: `${SUN}T00:00:00Z`, source: null });
+    db.tables.workout_deliveries.push(
+      { athlete_id: TRAINEE, workout_date: SUN, status: 'success', plan_id: OWN, workout_key: null },
+      { athlete_id: TRAINEE, workout_date: MON, status: 'success', plan_id: CLUB, workout_key: null },
+    );
+    const body = await (await get()).json();
+    expect(body.workouts.map((w: { onWatch: boolean }) => w.onWatch)).toEqual([false, true, false, false]);
   });
 
   it('prices every run and every planned session; the totals are the week\'s', async () => {
@@ -403,6 +458,7 @@ describe('the v2 week', () => {
 
   it('the days with nothing planned come back as rest rows', async () => {
     const body = await (await get()).json();
+    expect(body.pastDaysStay).toBe(true); // the watch page asks before it sends a week again
     expect(body.restDays).toEqual([addDays(SUN, 3), addDays(SUN, 5), addDays(SUN, 6)].map(date => ({ date, rest: true })));
   });
 
@@ -542,6 +598,18 @@ describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
     }
   });
 
+  it.each(['workout_deliveries', 'weekly_plans', 'athletes'])('%s not read: an error, not a week that is not on the watch', async (table) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    as(COACH);
+    failTable = table;
+    try {
+      expect((await get()).status).toBe(500);
+    } finally {
+      failTable = null;
+    }
+    expect((await get()).status).toBe(200);
+  });
+
   it('without migrations 188 / 191 the week answers, with nothing reported', async () => {
     monitoringOn = true;
     const { academy_trainee_reports: _a, pain_reports: _p, ...rest } = SCHEMA;
@@ -556,5 +624,28 @@ describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
     const [sun] = body.workouts;
     expect(sun.rpe).toBeNull();
     expect(sun.pain).toBeNull();
+  });
+});
+
+describe('R119-11: marks that were not read', () => {
+  it('all read: no mark of it', async () => {
+    const body = await (await get()).json();
+    expect(body).not.toHaveProperty('marksMissing');
+    expect(body).not.toHaveProperty('otherMarksMissing');
+  });
+
+  // An installed app says `marksMissing` as "some of the week's reports did not load": only what the trainee said may set it.
+  it.each([
+    ['academy_workout_feedback', undefined, true],
+    ['workout_feedback', true, undefined],
+  ])('%s not read: the week stands, and says which marks', async (table, reports, other) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failTable = table;
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect([body.marksMissing, body.otherMarksMissing]).toEqual([reports, other]);
+    expect(body.otherMarksParts).toEqual(other ? ['reviews'] : undefined);
+    expect(body.workouts).toHaveLength(ROWS.length);
   });
 });

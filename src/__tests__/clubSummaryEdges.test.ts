@@ -43,7 +43,7 @@ const session = (dayOfWeek: number, over: Record<string, unknown> = {}) => ({
   dayOfWeek, name: `Easy ${dayOfWeek}`,
   steps: [{ type: 'run', durationType: 'distance', durationValue: 10000 }], ...over,
 });
-const plan = (week: string, parsed_workouts: unknown) => ({ id: `plan-${week}`, week_start_date: week, parsed_workouts });
+const plan = (week: string, parsed_workouts: unknown) => ({ id: `plan-${week}`, status: 'pushed', week_start_date: week, parsed_workouts });
 const weekOf = (...days: number[]) => ({ workouts: days.map((d) => session(d)) });
 const run = (athlete_id: string, date: string) => ({
   id: `${athlete_id}-${date}`, athlete_id, start_time: `${date}T06:00:00Z`, distance: 10000, duration: 3000,

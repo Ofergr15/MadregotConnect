@@ -5,7 +5,7 @@ import { dev, fakeDb, newHarnessState, offThenOn } from './helpers/notifSenderHa
  * R10 (EFFICIENCY.md, "Other tick loops") — Saturday's weekly-story push in cron/tick: one send per runner,
  * now through a pool of NOTIFY_FANOUT_CONCURRENCY (10, the notifyAthletes cap) instead of every runner at
  * once. Measured as the peak number of sends in flight with 25 runners: 10 (it was 25, i.e. N). The sends
- * themselves are unchanged: one achievements push per runner, to that runner's device, flag OFF and ON alike.
+ * themselves are unchanged: one weekly-recap push per runner (switch `week_summary`, kind `achievements` for the phone, S21), to that runner's device, flag OFF and ON alike.
  */
 
 const h = vi.hoisted(() => ({} as ReturnType<typeof import('./helpers/notifSenderHarness').newHarnessState>));
@@ -69,7 +69,7 @@ describe('cron/tick weekly story: bounded fan-out (R10)', () => {
       for (const c of sent) {
         expect((c[1] as unknown[]).length).toBe(1);
         expect(c[1]).toEqual([dev((c[1] as Array<{ athlete_id: string }>)[0].athlete_id)]);
-        expect(c[2]).toMatchObject({ url: '/feed?weekStory=1', tag: 'report7:2026-12-05', category: 'achievements' });
+        expect(c[2]).toMatchObject({ url: '/feed?weekStory=1', tag: 'report7:2026-12-05', category: 'week_summary', kind: 'achievements' });
       }
     }
     expect(peaks).toEqual([10, 10]);

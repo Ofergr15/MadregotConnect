@@ -1,3 +1,5 @@
+import { PeopleNotRead } from '@/lib/notifications/people-not-read';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { randomUUID } from 'crypto';
 import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { logRetry, withRetry } from '@/lib/http/retry';
@@ -784,6 +786,7 @@ export async function sendPushDetailed(
  * Resolve an audience descriptor to the set of push subscriptions to send to.
  * 'all' = every athlete of the club; 'group' = athletes in a group;
  * 'academy' = academy members (`is_academy`); 'athlete' = a single athlete. Returns [] on unknown input.
+ * Throws PeopleNotRead when the people, or all of their devices, could not be read: that is not "nobody".
  */
 export async function resolveAudience(
   audienceType: string,
@@ -795,19 +798,22 @@ export async function resolveAudience(
   if (audienceType === 'athlete' && audienceId) {
     athleteIds = [audienceId];
   } else if (audienceType === 'group' && audienceId) {
-    const { data } = await supabase.from('athletes').select('id').eq('group_id', audienceId);
+    const { data, error } = await supabase.from('athletes').select('id').eq('group_id', audienceId);
+    if (error) throw new PeopleNotRead('the group', error);
     athleteIds = (data || []).map((a) => a.id);
   } else if (audienceType === 'academy') {
-    const { data } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('is_academy', true);
+    const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('is_academy', true);
+    if (error) throw new PeopleNotRead('the academy', error);
     athleteIds = (data || []).map((a) => a.id);
   } else if (audienceType === 'all') {
     // The club's own admin account is not a runner (prefs.ts isClubAccount).
-    const { data } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+    const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+    if (error) throw new PeopleNotRead('the club', error);
     athleteIds = (data || []).map((a) => a.id);
   }
 
   if (athleteIds.length === 0) return [];
-  return subscriptionsForAthletes(athleteIds);
+  return subscriptionsForAthletes(athleteIds, { orThrow: true });
 }
 
 /**
@@ -861,24 +867,73 @@ async function filterBlockedRecipients(subs: SubRow[]): Promise<SubRow[]> {
  * broadcast, notifyAthlete for a personal ping, notifyStaff for management alerts,
  * notifyTeammatesOfActivity for the social fan-out — which is why "may this person be
  * in the app at all" is filtered here and not in each of them separately.
+ *
+ * `orThrow`, for a sender that marks what it sent: PeopleNotRead when a read failed and no device was found. With some
+ * devices found it goes on with those, as always, because trying again would reach them twice.
  */
-export async function subscriptionsForAthletes(athleteIds: string[]): Promise<SubRow[]> {
-  if (athleteIds.length === 0) return [];
+export async function subscriptionsForAthletes(athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<SubRow[]> {
+  const { devices, error } = await readPushDevices(athleteIds);
+  if (opts.orThrow && error && devices.length === 0) throw new PeopleNotRead('the devices', error);
+  return devices;
+}
+
+/**
+ * The one choice of devices, for a send and for a screen that says who a send reaches.
+ * `failed` = a read did not answer, so somebody without a device here may still have one:
+ * a send goes on with what it has, a screen must not call that "off" (pushReach).
+ * `error` = why, except for a table or column that is not there yet: trying again would not help.
+ */
+async function readPushDevices(athleteIds: string[]): Promise<{ devices: SubRow[]; failed: boolean; error?: unknown }> {
+  if (athleteIds.length === 0) return { devices: [], failed: false };
   const supabase = createServerClient();
-  const { data: subs } = await supabase
+  const { data: subs, error } = await supabase
     .from('push_subscriptions')
     .select('id, endpoint, p256dh, auth, athlete_id')
     .in('athlete_id', athleteIds);
   const ios = await apnsDevicesForAthletes(athleteIds);
-  return filterBlockedRecipients([...((subs || []) as SubRow[]), ...ios]);
+  return {
+    devices: await filterBlockedRecipients([...((subs || []) as SubRow[]), ...ios.devices]),
+    failed: !!error || ios.failed,
+    error: [error, ios.error].find((e) => e && !isSchemaMissing(e)),
+  };
+}
+
+/** What a staff screen may know about a member's devices: how many, and whether one is the iPhone app. */
+export interface PushReach { devices: number; iphone: boolean }
+
+/** Ids per read: keeps the address short and the answer under PostgREST's 1000 rows. */
+const REACH_CHUNK = 200;
+
+/**
+ * Who of these athletes a push reaches, by the same choice a send makes (MG-01: screens that
+ * counted only push_subscriptions called a member with just the iPhone app "notifications off").
+ * One entry per person; nobody in the map = no device. null = could not be read, after a second
+ * try: not known, never "off". No token, endpoint or device id leaves here.
+ */
+export async function pushReach(athleteIds: string[]): Promise<Map<string, PushReach> | null> {
+  const ids = [...new Set(athleteIds)];
+  const chunks: string[][] = [];
+  for (let i = 0; i < ids.length; i += REACH_CHUNK) chunks.push(ids.slice(i, i + REACH_CHUNK));
+  const read = (chunk: string[]) => readPushDevices(chunk).catch(() => ({ devices: [] as SubRow[], failed: true }));
+  const parts = await Promise.all(chunks.map(async (chunk) => {
+    const first = await read(chunk);
+    return first.failed ? read(chunk) : first;
+  }));
+  if (parts.some((p) => p.failed)) return null;
+  const out = new Map<string, PushReach>();
+  for (const d of parts.flatMap((p) => p.devices)) {
+    const cur = out.get(d.athlete_id) ?? { devices: 0, iphone: false };
+    out.set(d.athlete_id, { devices: cur.devices + 1, iphone: cur.iphone || !!d.apns_token });
+  }
+  return out;
 }
 
 /**
  * The athletes' live iOS devices with an APNs token, as SubRows. Empty when APNs
- * isn't configured (env vars absent) or migration 138 isn't applied — never throws.
+ * isn't configured (env vars absent) or the read fails (`failed`) — never throws.
  */
-async function apnsDevicesForAthletes(athleteIds: string[]): Promise<SubRow[]> {
-  if (athleteIds.length === 0 || !apnsConfig()) return [];
+async function apnsDevicesForAthletes(athleteIds: string[]): Promise<{ devices: SubRow[]; failed: boolean; error?: unknown }> {
+  if (athleteIds.length === 0 || !apnsConfig()) return { devices: [], failed: false };
   try {
     const { data, error } = await createServerClient()
       .from('athlete_devices')
@@ -886,7 +941,7 @@ async function apnsDevicesForAthletes(athleteIds: string[]): Promise<SubRow[]> {
       .in('athlete_id', athleteIds)
       .is('revoked_at', null)
       .not('apns_token', 'is', null);
-    if (error || !data) return [];
+    if (error || !data) return { devices: [], failed: true, error };
     const seen = new Set<string>();
     const out: SubRow[] = [];
     for (const d of data as Array<{ id: string; athlete_id: string; apns_token: string | null }>) {
@@ -894,9 +949,9 @@ async function apnsDevicesForAthletes(athleteIds: string[]): Promise<SubRow[]> {
       seen.add(d.apns_token);
       out.push({ id: d.id, endpoint: 'apns', p256dh: '', auth: '', athlete_id: d.athlete_id, apns_token: d.apns_token });
     }
-    return out;
-  } catch {
-    return [];
+    return { devices: out, failed: false };
+  } catch (err) {
+    return { devices: [], failed: true, error: err };
   }
 }
 
@@ -1156,7 +1211,8 @@ export async function notifyTeammatesOfActivity(activity: {
  * Persist one scheduled_notifications row per recipient — for fan-out cases
  * (one event, several recipients — e.g. every follower of an athlete who just
  * ran, or every coach when an order comes in) where the actual push is
- * already sent as one batched sendPushDetailed call. Best-effort, never throws.
+ * already sent as one batched sendPushDetailed call. Best-effort, never throws;
+ * false only when the rows could not be written.
  *
  * Pass `sentByAthlete` (sendPushDetailed's second return value) so each row
  * records how many of THAT recipient's devices the push actually reached. This
@@ -1185,10 +1241,10 @@ export async function persistNotifications(
    * delete request from a pending runner is exactly what staff must still hear.
    */
   opts?: { staffAlert?: boolean },
-): Promise<void> {
-  if (rows.length === 0) return;
+): Promise<boolean | void> {
+  if (rows.length === 0) return true;
   if (!opts?.staffAlert) rows = await withoutPendingActorRows(rows);
-  if (rows.length === 0) return;
+  if (rows.length === 0) return true;
   try {
     const supabase = createServerClient();
     const shaped = rows.map((r) => ({
@@ -1210,11 +1266,13 @@ export async function persistNotifications(
     const { error } = await supabase.from('scheduled_notifications').insert(shaped);
     // Migration 400 not applied yet: the row matters more than its key — write it without the two columns.
     if (error && isMissingColumn(error) && shaped.some((r) => 'object_id' in r || 'dedup_key' in r)) {
-      await supabase.from('scheduled_notifications').insert(
+      const plain = await supabase.from('scheduled_notifications').insert(
         shaped.map(({ object_id: _o, dedup_key: _d, ...rest }: Record<string, unknown>) => rest),
       );
+      return !plain?.error;
     }
-  } catch (err) { noteSwallowed('push.persistNotifications', err); /* best-effort */ }
+    return !error;
+  } catch (err) { noteSwallowed('push.persistNotifications', err); /* best-effort */ return false; }
 }
 
 /**
@@ -1269,6 +1327,8 @@ export type NotifyAthleteOptions = NotifyAthleteBase &
 export interface NotifyResult {
   subscriptions: number;
   delivered: number | null;
+  /** No device took it and the inbox row could not be written: this person knows nothing. */
+  lost?: true;
 }
 
 /** How many notifyAthlete calls one fan-out runs at once (same cap as feed/notify.ts). */
@@ -1340,7 +1400,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
     }
   } catch (err) { noteSwallowed('push.notifyAthlete', err); /* push is best-effort — leave byAthlete undefined (unknown) */ }
 
-  await persistNotifications([{
+  const stored = await persistNotifications([{
     athleteId: opts.athleteId,
     kind: opts.kind,
     actorAthleteId: opts.actorAthleteId,
@@ -1350,7 +1410,8 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
     objectId: opts.objectId ?? null,
     dedupKey: opts.dedupKey ?? null,
   }], byAthlete);
-  return { subscriptions, delivered: byAthlete ? byAthlete[opts.athleteId] ?? 0 : null };
+  const delivered = byAthlete ? byAthlete[opts.athleteId] ?? 0 : null;
+  return { subscriptions, delivered, ...(stored === false && !delivered ? { lost: true as const } : {}) };
 }
 
 /**
@@ -1412,10 +1473,11 @@ async function withoutPendingActorRows<T extends { athleteId: string; actorAthle
   return rows.filter((r) => !r.actorAthleteId || !pending.has(r.actorAthleteId) || r.actorAthleteId === r.athleteId);
 }
 
-/** All athlete ids of the club (for computing non-responders). */
+/** All athlete ids of the club (for computing non-responders). Throws when they could not be read: not "an empty club". */
 export async function allAthleteIds(): Promise<string[]> {
   const supabase = createServerClient();
   // Not the club's own admin account: it is not a runner (prefs.ts isClubAccount).
-  const { data } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+  const { data, error } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+  if (error) throw error;
   return (data || []).map((a: { id: string }) => a.id);
 }

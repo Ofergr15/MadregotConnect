@@ -170,15 +170,31 @@ export async function coachIdsByTrainee(
   return merged;
 }
 
-/** The coaches of one trainee, legacy first. `orThrow` as in `coachIdsByTrainee`. */
-export async function coachIdsOf(supabase: Db, athleteId: string, legacyCoachId?: string | null, opts: { orThrow?: boolean } = {}): Promise<string[]> {
-  const map = await coachIdsByTrainee(
+/**
+ * The coaches of one trainee, legacy first. `orThrow` as in `coachIdsByTrainee`, for a caller that acts on "not among
+ * them"; `unless` = the caller themself: when they are among the ones that were read, the rest doesn't matter.
+ */
+export async function coachIdsOf(
+  supabase: Db, athleteId: string, legacyCoachId?: string | null, opts: { orThrow?: boolean; unless?: string | null } = {},
+): Promise<string[]> {
+  const read = async (orThrow?: boolean) => coachesOf(await coachIdsByTrainee(
     supabase,
     [athleteId],
     legacyCoachId === undefined ? undefined : [{ id: athleteId, academy_coach_id: legacyCoachId }],
-    opts,
-  );
-  return coachesOf(map, athleteId);
+    { orThrow },
+  ), athleteId);
+  try {
+    return await read(opts.orThrow);
+  } catch (err) {
+    const known = opts.unless ? await read() : [];
+    if (opts.unless && known.includes(opts.unless)) return known;
+    throw err;
+  }
+}
+
+/** The coaches of one trainee, or null when they could not be read, which is not "no coach". */
+export async function coachIdsForWrite(supabase: Db, athleteId: string): Promise<string[] | null> {
+  return coachIdsOf(supabase, athleteId, undefined, { orThrow: true }).catch(() => null);
 }
 
 /**
@@ -203,12 +219,14 @@ export async function traineeIdsOfCoach(supabase: Db, coachId: string, opts: { o
   return [...ids];
 }
 
-/** Is the shared-coaches table there yet (135 pasted)? */
-export async function hasTraineeCoachesTable(supabase: Db): Promise<boolean> {
+/** Is the shared-coaches table there yet (135 pasted)? `orThrow`: a read that failed throws, instead of "no". */
+export async function hasTraineeCoachesTable(supabase: Db, opts: { orThrow?: boolean } = {}): Promise<boolean> {
   try {
     const { error } = await supabase.from(TRAINEE_COACHES_TABLE).select('athlete_id').limit(1);
+    if (error && opts.orThrow && !isMissingTable(error)) throw error;
     return !error;
-  } catch {
+  } catch (err) {
+    if (opts.orThrow) throw err;
     return false;
   }
 }
@@ -301,6 +319,33 @@ export async function setTraineeCoaches(
       if (error) console.error('academy_trainee_coaches delete failed:', error);
       return !error;
     };
+    /**
+     * Half saved is not saved (R3-07): what was there goes back, and the caller says it failed. Only over this call's
+     * own write: a first coach another manager set since stays, and a coach they took off since does not come back.
+     */
+    const putBack = async (linked: string[] | null): Promise<void> => {
+      const had = new Set((read.state === 'ok' ? read.rows : []).map((l) => l.coach_id));
+      const back = before.find((c) => !linked || !had.has(c) || linked.includes(c)) ?? null;
+      try {
+        // Everybody from before is off by now: another manager's change went through, and the first coach may be theirs
+        // too. Nobody to put back, so the trainee is not left with no coach at all.
+        if (before.length && !back) {
+          await takeOff(added.filter((c) => c !== lead));
+          return;
+        }
+        const q = supabase.from('athletes').update({ academy_coach_id: back }).eq('id', athleteId).eq('coach_id', COACH_ID);
+        const { data, error } = await (lead === null ? q.is('academy_coach_id', null) : q.eq('academy_coach_id', lead)).select('id');
+        if (error) console.error('academy coaches: the old first coach was not put back:', athleteId, error);
+        let keep = back;
+        if (!error && data?.length === 0) {
+          const now = await supabase.from('athletes').select('academy_coach_id').eq('id', athleteId).maybeSingle();
+          keep = (now.data as LegacyCoachRow | null)?.academy_coach_id ?? null;
+        }
+        await takeOff(added.filter((c) => c !== keep));
+      } catch (err) {
+        console.error('academy coaches: putting the old set back failed:', athleteId, err);
+      }
+    };
     let written = false;
     try {
       const up = after.length
@@ -315,14 +360,13 @@ export async function setTraineeCoaches(
       console.error('academy_trainee_coaches write threw:', err);
     }
     if (!written) {
-      // Half saved is not saved (R3-07): put back what was there, best effort, and say it failed.
-      try {
-        await supabase.from('athletes').update({ academy_coach_id: before[0] ?? null }).eq('id', athleteId).eq('coach_id', COACH_ID);
-        await takeOff(added);
-      } catch (err) {
-        console.error('academy coaches: putting the old set back failed:', err);
+      const linked = (await readLinks(supabase, { athleteIds: [athleteId] }))?.map((l) => l.coach_id) ?? null;
+      // Only the answer was lost: every link is as asked, so there is nothing to put back.
+      written = !!linked && linked.length === after.length && after.every((c) => linked.includes(c));
+      if (!written) {
+        await putBack(linked);
+        return { ok: false, reason: 'failed' };
       }
-      return { ok: false, reason: 'failed' };
     }
 
     // Two managers at once: each would leave their own coach on the trainee. Read back what is

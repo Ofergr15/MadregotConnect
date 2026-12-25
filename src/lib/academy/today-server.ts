@@ -2,10 +2,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { planRowsFilter } from '@/lib/plans/scope';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isManualPlan } from '@/lib/plans/scope-server';
+import { plansForRunner } from '@/lib/plans/given-plan';
+import { clubWeekMatters, noClubWeekFor } from '@/lib/plans/club-week';
+import { readPackHistory } from '@/lib/groups/pack-history';
+import { youthAthleteIds } from '@/lib/youth/world';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { toBand } from './bands';
 import { loadPaceUpdateCard } from './coach-tools-server';
-import { loadLaneReferences } from './book-server';
+import { loadShownPacks } from './book-server';
 import { dayCards, watchDates } from './day-cards';
 import { goalCard } from './trainee-home';
 import { goalTimeText } from './goal';
@@ -81,9 +86,13 @@ export async function loadTraineeToday(
   // rest card shows the day after the focus day).
   const days = [-1, 0, 1, 2].map(k => shiftDate(today, k));
   const weekStarts = [...new Set(days.map(d => planWeekStartOf(d)))];
+  // Whose the club's week is not: beside the reads below, and asked only when a club week may be their day.
+  const noClubRead = Promise.all([readPackHistory(supabase as never, [athleteId], { orThrow: true }), youthAthleteIds(supabase)])
+    .then(([history, youth]) => noClubWeekFor([me], history, youth, { everyWeek: true }));
+  noClubRead.catch(() => {});
 
   const [
-    coaches, unread, paceUpdate, characterization, bandRes, loads, plansRes, groupsRes, laneRefs,
+    coaches, unread, paceUpdate, characterization, bandRes, loads, plansRes, packs,
     deliveriesRes, nightsRes, inviteRes, actsRes, feeds, testState,
   ] = await Promise.all([
     loadCoachRows(supabase, athleteId, me.academy_coach_id ?? null),
@@ -102,8 +111,7 @@ export async function loadTraineeToday(
       .or(planRowsFilter(athleteId))
       .in('week_start_date', weekStarts)
       .order('created_at', { ascending: true }),
-    supabase.from('groups').select('id, name'),
-    loadLaneReferences(supabase),
+    loadShownPacks(supabase),
     supabase
       .from('workout_deliveries')
       .select('workout_date, status, plan_id, workout_key')
@@ -140,15 +148,22 @@ export async function loadTraineeToday(
     loadTestState(supabase, athleteId, today),
   ]);
 
+  // Not read is not "no plan", "did not run" or "not on the watch": the screen says it could not load. A table or a
+  // column that is not there yet is none, as before.
+  for (const { error } of [plansRes, deliveriesRes, inviteRes, actsRes]) if (error && !isSchemaMissing(error)) throw error;
+
   // ── The plan days ──
-  const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map(g => [g.id, g.name]));
   const tests = loads.tests;
   // An academy-only trainee (no club group) is never handed the CLUB week as theirs —
   // only their own rows; with none, the day is "no plan" and the home says the coach will
   // write it (academy-dash.html). The watch rule below reads the same rows, so a club
   // delivery can't mark their day "on the watch" either.
-  const planRows = (((plansRes.error ? [] : plansRes.data) || []) as any[])
-    .filter(r => me.group_id != null || r.athlete_id === athleteId);
+  // Only what they were given, the rule of the board and of the week's paces (given-plan.ts): a week that was taken back
+  // or never sent is not theirs, and one that could not be read is an error. A race beside it is no answer for it.
+  // Nor is the club's week a youth's, or a trainee's with no pack when it started (club-week.ts, as the board).
+  const stored = (((plansRes.error ? [] : plansRes.data) || []) as any[]).filter(r => !isManualPlan(r) && (me.group_id != null || r.athlete_id === athleteId));
+  const noClub = clubWeekMatters(athleteId, stored, { everyWeek: true }) ? await noClubRead : () => false;
+  const planRows = await plansForRunner(supabase, stored.filter(r => r.athlete_id || !noClub(athleteId, String(r.week_start_date).slice(0, 10))), athleteId, me.group_id ?? null);
   // Only deliveries of the workout the card shows (day-cards.ts watchDates).
   const onWatch = watchDates({
     dates: days,
@@ -164,8 +179,7 @@ export async function loadTraineeToday(
     athleteId,
     groupId: me.group_id ?? null,
     planRows,
-    groupNames,
-    laneRefs,
+    packs,
     tests,
     onWatch,
     doneOn: date => date === today && ranOn(today),

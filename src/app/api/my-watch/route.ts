@@ -1,5 +1,6 @@
 import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
-import { refusedWords } from '@/lib/watch/refused-words';
+import { oldStaysAnswer } from '@/lib/watch/old-stays';
+import { refusedBody } from '@/lib/watch/refused-words';
 import { PlanNotRead } from '@/lib/plans/given-plan';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -9,8 +10,10 @@ import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
+import { phoneZoneOf, runnerDay } from '@/lib/watch/local-day';
 import { loadOwnWeek, providerFor, pushOwnWeek } from '@/lib/watch/own-week';
 import { missingForAthletes } from '@/lib/watch/missing';
+import { PacksNotRead } from '@/lib/plans/pack-key';
 import { israelToday, addDaysToDateStr } from '@/lib/utils';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from '@/lib/watch';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -90,7 +93,7 @@ async function readWatchState(
   return watchState(data, weekStartDate, hasPlan, garminConnected, provider);
 }
 
-type DeliveryRow = { workout_date: string; created_at: string; device_confirmed_at: string | null };
+type DeliveryRow = { workout_date: string; created_at: string; device_confirmed_at: string | null; plan_id: string | null; workout_key: string | null };
 
 /** The week's confirmed deliveries: needs only who and which week, so GET asks it alongside the rest. */
 async function readDeliveries(
@@ -102,7 +105,7 @@ async function readDeliveries(
 
   const { data, error } = await supabase
     .from('workout_deliveries')
-    .select('workout_date, created_at, device_confirmed_at')
+    .select('workout_date, created_at, device_confirmed_at, plan_id, workout_key')
     .eq('athlete_id', athleteId)
     .eq('status', 'success')
     .gte('workout_date', weekStartDate)
@@ -149,7 +152,8 @@ export async function GET(request: Request) {
     // where a guess says "missing" about a rest day or a session that was taken back.
     const [provider, missingAll] = await Promise.all([
       providerFor(supabase, athlete),
-      athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase, { orThrow: true }) : Promise.resolve(null),
+      // Whose pack this is was not read: what is missing is not known (null), and what is on the watch still is.
+      athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase, { orThrow: true }).catch((e) => { if (e instanceof PacksNotRead) return null; throw e; }) : null,
     ]);
     const found = athlete && provider !== 'apple' ? missingAll?.get(athlete.id) : undefined;
     // An academy-only trainee (or a youth) has no club week: with no week of their own, nothing is "missing".
@@ -180,9 +184,10 @@ export async function POST(request: Request) {
     if (!auth.ok) return authError(auth);
 
     // The push itself is lib/watch/own-week.ts — a reconnect calls the same function.
-    const result = await pushOwnWeek(auth.user.athleteId);
-    // 502 with a sentence: the app shows it. The reason itself is only the code.
-    if (result.status === 'failed') return NextResponse.json({ error: refusedWords(result.error), code: result.error }, { status: 502 });
+    // The phone's own zone, when it sends one: what has passed goes by the day there.
+    const result = await pushOwnWeek(auth.user.athleteId, undefined, { today: runnerDay(await phoneZoneOf(request)) });
+    // 502 with a sentence the app shows, and the reason as the code (refused-words.ts).
+    if (result.status === 'failed') return NextResponse.json(refusedBody(result.error), { status: 502 });
     if (result.status === SEND_RUNNING) return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 409 });
     if (result.status !== 'ok') return NextResponse.json({ error: result.status }, { status: 409 });
     const { supabase, weekStartDate, athlete } = await loadOwnWeek(auth.user.athleteId, result.weekStartDate);
@@ -191,9 +196,10 @@ export async function POST(request: Request) {
 
     // The fresh truth, read back rather than assumed, so the card redraws from
     // what `workout_deliveries` actually says after the push.
-    return NextResponse.json(
-      await readWatchState(supabase, auth.user.athleteId, weekStartDate, true, !!athlete?.garmin_auth, provider),
-    );
+    const state = await readWatchState(supabase, auth.user.athleteId, weekStartDate, true, !!athlete?.garmin_auth, provider);
+    // `days` is already the week's status here, so the days an earlier workout stayed on are `oldDays`.
+    const { days: oldDays, ...old } = oldStaysAnswer(result.left, 'runner');
+    return NextResponse.json({ ...state, ...old, ...(oldDays ? { oldDays } : {}) });
   } catch (error: any) {
     console.error('my-watch push error:', error);
     return NextResponse.json(internalErrorBody('Failed to push to watch'), { status: 500 });

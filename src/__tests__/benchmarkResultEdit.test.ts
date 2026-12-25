@@ -1,0 +1,203 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+
+/**
+ * R26-03 / S86: POST /api/academy/benchmarks with an `id` corrects a result. It used to look the
+ * runner up again by name (the result left the profile, or moved to a namesake), approve
+ * whatever waited for approval, and forget who had submitted it. Real route and the real
+ * self-or-staff rule on a small table; made-up data.
+ */
+type Row = Record<string, unknown>;
+const h = vi.hoisted(() => ({ db: {} as Record<string, Array<Record<string, unknown>>>, caller: {} as Record<string, unknown>, failRead: false }));
+
+vi.mock('@/lib/supabase/server', () => ({
+  createServerClient: () => ({
+    from: (table: string) => {
+      const keep: Array<(r: Row) => boolean> = [];
+      let one = false; let patch: Row | null = null; let added: Row | null = null; let max = Infinity;
+      const q: Record<string, unknown> = {};
+      q.select = () => q; q.order = () => q;
+      q.limit = (n: number) => { max = n; return q; };
+      q.eq = (c: string, v: unknown) => { keep.push((r) => r[c] === v); return q; };
+      q.ilike = (c: string, v: string) => { keep.push((r) => String(r[c]).toLowerCase() === v.toLowerCase()); return q; };
+      q.update = (p: Row) => { patch = p; return q; };
+      q.insert = (r: Row) => { added = { id: 'new', ...r }; h.db[table].push(added); return q; };
+      q.maybeSingle = () => { one = true; return q; };
+      q.single = () => { one = true; return q; };
+      q.then = (ok: (v: unknown) => unknown) => {
+        if (h.failRead && table === 'benchmark_results' && !patch && !added) return Promise.resolve({ data: null, error: { message: 'timeout' } }).then(ok);
+        const rows = added ? [added] : h.db[table].filter((r) => keep.every((k) => k(r))).slice(0, max);
+        if (patch) rows.forEach((r) => Object.assign(r, patch));
+        return Promise.resolve({ data: one ? rows[0] ?? null : rows, error: null }).then(ok);
+      };
+      return q;
+    },
+  }),
+}));
+vi.mock('@/lib/constants', () => ({ COACH_ID: 'club' }));
+vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
+  ...(await orig<object>()),
+  resolveVerifiedCaller: async () => ({ denied: null, caller: h.caller }),
+}));
+
+// 'ac' coaches a1 and nobody else.
+vi.mock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async (_s: unknown, id: string) => (id === 'ac' ? ['a1'] : []) }));
+
+import { PATCH, POST } from '@/app/api/academy/benchmarks/route';
+
+const AT = '2026-12-01T08:00:00.000Z';
+const coach = { isStaff: true, isSuperUser: false, athleteId: 'coach', role: 'coach', roles: ['coach'] };
+const runner = (id: string) => ({ isStaff: false, isSuperUser: false, athleteId: id, role: 'runner', roles: ['runner'] });
+const row = (id: string) => h.db.benchmark_results.find((r) => r.id === id)!;
+/** What the website's results page and the phones before v134 send: the id, the name, no athleteId. */
+const edit = async (id: string, over: Row = {}) => {
+  const res = await POST(new Request('http://x/api/academy/benchmarks', {
+    method: 'POST', body: JSON.stringify({ id, testName: '2000m', athleteName: row(id)?.athlete_name ?? 'x', timeSeconds: 402, notes: null, recordedOn: null, ...over }),
+  }));
+  return { status: res.status, body: await res.json() };
+};
+
+beforeEach(() => {
+  h.caller = coach; h.failRead = false;
+  h.db = {
+    athletes: [
+      { id: 'twin', coach_id: 'club', name: 'Dor Levi' }, { id: 'a1', coach_id: 'club', name: 'Dor Levi' },
+      { id: 'a2', coach_id: 'club', name: 'Noa Gal' }, { id: 'a3', coach_id: 'club', name: 'Tal Bar' },
+    ],
+    benchmark_results: [
+      { id: 'mine', coach_id: 'club', test_name: '2000m', athlete_name: 'Dor Levi', athlete_id: 'a1', time_seconds: 400, status: 'pending', submitted_by: 'a1', submitted_at: AT },
+      { id: 'short', coach_id: 'club', test_name: '2000m', athlete_name: 'Noa', athlete_id: 'a2', time_seconds: 410, status: 'approved', submitted_by: null, submitted_at: null },
+      { id: 'loose', coach_id: 'club', test_name: '2000m', athlete_name: 'Tal Bar', athlete_id: null, time_seconds: 420, status: 'approved', submitted_by: null, submitted_at: null },
+    ],
+  };
+});
+
+describe('a correction keeps whose result it is', () => {
+  it('a name written differently from the account stays linked', async () => {
+    expect((await edit('short')).status).toBe(200);
+    expect(row('short')).toMatchObject({ athlete_id: 'a2', time_seconds: 402 });
+  });
+  it('with two people of one name it does not move to the other', async () => {
+    await edit('mine', { athleteName: '  dor levi ' });
+    expect(row('mine').athlete_id).toBe('a1');
+  });
+  it('an unlinked result with the same name stays unlinked', async () => {
+    await edit('loose');
+    expect(row('loose').athlete_id).toBeNull();
+  });
+  it('a new name is looked up; one nobody has leaves it unlinked', async () => {
+    await edit('short', { athleteName: 'Tal Bar' });
+    expect(row('short')).toMatchObject({ athlete_id: 'a3', athlete_name: 'Tal Bar' });
+    await edit('short', { athleteName: 'A Guest' });
+    expect(row('short').athlete_id).toBeNull();
+  });
+  it('an athleteId from staff (the app from v134) is used as sent', async () => {
+    await edit('mine', { athleteId: 'a1' });
+    expect(row('mine').athlete_id).toBe('a1');
+    await edit('mine', { athleteId: null });
+    expect(row('mine').athlete_id).toBeNull();
+  });
+});
+
+describe('a correction does not approve', () => {
+  it('waiting stays waiting, and the answer says so', async () => {
+    expect((await edit('mine')).body).toMatchObject({ pending: true, result: { status: 'pending' } });
+    expect(row('mine').status).toBe('pending');
+  });
+  it('approved stays approved', async () => {
+    expect((await edit('short')).body.pending).toBe(false);
+    expect(row('short').status).toBe('approved');
+  });
+  it('approving is still its own action', async () => {
+    await PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ id: 'mine', action: 'approve' }) }));
+    expect(row('mine').status).toBe('approved');
+  });
+  it('the runner cannot approve their own by correcting it', async () => {
+    h.caller = runner('a1');
+    expect((await edit('mine')).status).toBe(200);
+    expect(row('mine')).toMatchObject({ status: 'pending', time_seconds: 402 });
+  });
+});
+
+describe('who may correct it', () => {
+  it('the submitter still may after a coach did, with the first submission time', async () => {
+    await edit('mine', { submittedBy: 'a2' });
+    expect(row('mine')).toMatchObject({ submitted_by: 'a1', submitted_at: AT });
+    h.caller = runner('a1');
+    expect((await edit('mine', { timeSeconds: 401 })).status).toBe(200);
+  });
+  it('another runner may not, and changes nothing', async () => {
+    h.caller = runner('a2');
+    expect((await edit('mine')).status).toBe(403);
+    expect(row('mine').time_seconds).toBe(400);
+  });
+  it('a result handed to another runner leaves its submitter', async () => {
+    await edit('mine', { athleteName: 'Noa Gal' });
+    expect(row('mine')).toMatchObject({ athlete_id: 'a2', submitted_by: null, submitted_at: null });
+    h.caller = runner('a1');
+    expect((await edit('mine')).status).toBe(403);
+    h.caller = runner('a2');
+    expect((await edit('mine')).status).toBe(200);
+  });
+  it('an unlinked result given a name nobody has leaves its submitter too', async () => {
+    Object.assign(row('loose'), { submitted_by: 'a3', submitted_at: AT });
+    await edit('loose');
+    expect(row('loose').submitted_by).toBe('a3');           // the same name: still theirs
+    await edit('loose', { athleteName: 'A Guest' });
+    expect(row('loose')).toMatchObject({ athlete_id: null, submitted_by: null, submitted_at: null });
+    h.caller = runner('a3');
+    expect((await edit('loose')).status).toBe(403);
+  });
+  it('a runner cannot move their result to somebody else', async () => {
+    h.caller = runner('a1');
+    await edit('mine', { athleteId: 'a2', athleteName: 'Noa Gal' });
+    expect(row('mine')).toMatchObject({ athlete_id: 'a1', athlete_name: 'Dor Levi', submitted_by: 'a1' });
+  });
+  it('a result that is gone is 404 for staff and 403 for a runner', async () => {
+    expect((await edit('nope')).status).toBe(404);
+    h.caller = runner('a1');
+    expect((await edit('nope')).status).toBe(403);
+  });
+  it('an unread result is an error and nothing is written', async () => {
+    h.failRead = true;
+    expect((await edit('mine')).status).toBe(500);
+    expect(row('mine').time_seconds).toBe(400);
+  });
+});
+
+describe('an academy coach edits what they may approve and delete', () => {
+  const academyCoach = { isStaff: true, isSuperUser: false, athleteId: 'ac', role: 'academy_coach', roles: ['academy_coach'] };
+  const approve = async (id: string) => (await PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify({ id, action: 'approve' }) }))).status;
+  beforeEach(() => { h.caller = academyCoach; });
+
+  it('their own trainee: yes', async () => {
+    expect((await edit('mine')).status).toBe(200);
+    expect(row('mine').time_seconds).toBe(402);
+  });
+  it.each(['short', 'loose'])('%s, not their trainee: refused with the words of approve, nothing changed', async (id) => {
+    const before = { ...row(id) };
+    expect(await edit(id)).toEqual({ status: 403, body: { error: 'Not your trainee' } });
+    expect(row(id)).toEqual(before);
+    expect(await approve(id)).toBe(403);
+  });
+  it('their own result: corrected as a runner does, and it cannot be moved', async () => {
+    Object.assign(row('short'), { athlete_id: 'ac', submitted_by: 'ac', submitted_at: AT, status: 'pending' });
+    expect((await edit('short', { athleteId: 'a2', timeSeconds: 409 })).status).toBe(200);
+    expect(row('short')).toMatchObject({ athlete_id: 'ac', submitted_by: 'ac', time_seconds: 409, status: 'pending' });
+  });
+  it('a club coach and the super user still edit everybody', async () => {
+    h.caller = coach;
+    expect((await edit('short')).status).toBe(200);
+    h.caller = { isStaff: false, isSuperUser: true, athleteId: null, role: null, roles: [] };
+    expect((await edit('loose')).status).toBe(200);
+  });
+});
+
+it('a new result is as before', async () => {
+  const add = async (body: Row) => (await POST(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }))).status;
+  expect(await add({ athleteName: 'Noa Gal', timeSeconds: 500 })).toBe(201);
+  expect(row('new')).toMatchObject({ athlete_id: 'a2', status: 'approved', submitted_by: null });
+  h.db.benchmark_results.pop();
+  h.caller = runner('a2');
+  expect(await add({ athleteName: 'Noa Gal', timeSeconds: 300, athleteId: 'a2', submittedBy: 'a2' })).toBe(201);
+  expect(row('new')).toMatchObject({ athlete_id: 'a2', status: 'pending', submitted_by: 'a2' });
+});

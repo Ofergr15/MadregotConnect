@@ -23,12 +23,16 @@ import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
+import { plansForRunner } from '@/lib/plans/given-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
+import { clubWeekRuleOn, noClubWeekFor } from '@/lib/plans/club-week';
+import { loadPackMoves } from '@/lib/groups/pack-moves';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { thresholdPaceSec } from './tests';
-import { extractWorkouts, groupNumberFor } from './report';
-import { loadLaneReferences } from './book-server';
+import { extractWorkouts } from './report';
+import { loadShownPacks } from './book-server';
 import { planPaceBasis } from './plan-basis';
 import { twinIds, type TwinCandidate } from './twins';
 import {
@@ -154,7 +158,7 @@ export class LoadReadError extends Error {
  * `loadTestBasis` rule in coach-tools-server.ts, so the load and the plan's paces stand
  * on the same test. `thresholdOn` picks the one valid on a given day.
  */
-export async function loadTestsFor(supabase: Db, athleteIds: string[]): Promise<Record<string, TestPoint[]>> {
+export async function loadTestsFor(supabase: Db, athleteIds: string[], onUnread?: () => void): Promise<Record<string, TestPoint[]>> {
   const out: Record<string, TestPoint[]> = Object.fromEntries(athleteIds.map(id => [id, [] as TestPoint[]]));
   if (!athleteIds.length) return out;
   const read = (columns: string) => supabase
@@ -167,6 +171,7 @@ export async function loadTestsFor(supabase: Db, athleteIds: string[]): Promise<
   if (error && isMissingColumn(error)) {
     ({ data, error } = await read('athlete_id, test_date, protocol, duration_sec, distance_m, excluded_reason'));
   }
+  if (isTransient(error)) onUnread?.();
   if (error || !data) return out;
   // Oldest first again: pricingRows hands each athlete's rows back newest first.
   const rows = pricingRows(data as any[]).sort((a, b) => String(a.test_date).localeCompare(String(b.test_date)));
@@ -197,7 +202,7 @@ export function rhrOn(nights: Array<{ date: string; resting_hr: number | null }>
   return all.length ? median(all.map(n => Number(n.resting_hr))) : null;
 }
 
-async function readNights(supabase: Db, athleteIds: string[], since: string): Promise<Map<string, Array<{ date: string; resting_hr: number | null }>>> {
+async function readNights(supabase: Db, athleteIds: string[], since: string, onUnread?: () => void): Promise<Map<string, Array<{ date: string; resting_hr: number | null }>>> {
   const out = new Map<string, Array<{ date: string; resting_hr: number | null }>>();
   if (!athleteIds.length) return out;
   try {
@@ -210,13 +215,14 @@ async function readNights(supabase: Db, athleteIds: string[], since: string): Pr
       .order('date', { ascending: true })
       .order('athlete_id', { ascending: true })
       .range(from, to));
+    if (isTransient(error)) onUnread?.();
     if (error || !data) return out;
     for (const r of data as any[]) {
       const arr = out.get(r.athlete_id) || [];
       arr.push({ date: String(r.date).slice(0, 10), resting_hr: r.resting_hr ?? null });
       out.set(r.athlete_id, arr);
     }
-  } catch (err) { noteSwallowed('academy.load.wellness', err); /* no wellness → no HR fallback */ }
+  } catch (err) { onUnread?.(); noteSwallowed('academy.load.wellness', err); /* no wellness → no HR fallback */ }
   return out;
 }
 
@@ -371,12 +377,18 @@ export interface EnsureResult {
   wrote: number;
   /** False when migration 142 is not there (nothing was priced). */
   stored: boolean;
+  /** The tests, the mornings or the runs' laps could not be read: part of `pending` is a failure, not a history still being worked through. */
+  unread?: true;
 }
 
 /**
  * Price the athlete's missing and stale activities (at most `maxNew`, oldest first) and
  * store them. Laps are read only for those, `PAGE` at a time. `write: false` (view-as)
  * prices the same rows and stores nothing.
+ *
+ * A failed read is not "no test" or "no heart rate": without the tests nothing is priced, and
+ * without the mornings only the runs that need none. The rest stay `pending` for the next good
+ * read. A caller that goes round again stops on `wrote: 0`, as it does for a failed write.
  */
 export async function ensureActivityLoads(
   supabase: Db,
@@ -386,6 +398,8 @@ export async function ensureActivityLoads(
     write?: boolean;
     today?: string;
     tests?: TestPoint[];
+    /** `tests` could not be read (`loadTestsFor`'s `onUnread`). */
+    testsUnread?: boolean;
     /**
      * Price the NEWEST missing first. The coach's board prices at most 100 per trainee on
      * one open; what is left over should be the oldest runs (whose weight on today's
@@ -399,8 +413,9 @@ export async function ensureActivityLoads(
   const today = opts.today ?? israelToday();
   const since = shiftDate(today, -BACKFILL_DAYS);
 
+  const failed = { tests: !!opts.testsUnread, nights: false };
   const [testsBy, listRes, existingRes, nightsBy] = await Promise.all([
-    opts.tests ? Promise.resolve({ [athleteId]: opts.tests }) : loadTestsFor(supabase, [athleteId]),
+    opts.tests ? Promise.resolve({ [athleteId]: opts.tests }) : loadTestsFor(supabase, [athleteId], () => { failed.tests = true; }),
     readAll<LightAct>((from, to) => supabase
       .from('athlete_activities')
       .select(LIGHT_COLUMNS)
@@ -415,7 +430,7 @@ export async function ensureActivityLoads(
       .eq('athlete_id', athleteId)
       .order('activity_id', { ascending: true })
       .range(from, to)),
-    readNights(supabase, [athleteId], shiftDate(since, -RHR_DAYS)),
+    readNights(supabase, [athleteId], shiftDate(since, -RHR_DAYS), () => { failed.nights = true; }),
   ]);
   if (existingRes.error) {
     if (isMissingTable(existingRes.error)) return { rows: [], pending: 0, wrote: 0, stored: false };
@@ -425,6 +440,9 @@ export async function ensureActivityLoads(
 
   const tests = testsBy[athleteId] || [];
   const existing = new Map<string, any>(existingRes.data.map((r: any) => [String(r.activity_id), r]));
+  if (failed.tests) {
+    return { rows: [], pending: listRes.data.filter((a) => !existing.has(String(a.id))).length, wrote: 0, stored: true, unread: true };
+  }
   const maxHr = maxHrNow(listRes.data, today);
   const nights = nightsBy.get(athleteId) || [];
   const hrBasis = maxHr != null && nights.some(n => Number(n.resting_hr) > 0);
@@ -438,17 +456,22 @@ export async function ensureActivityLoads(
     if (twins.has(String(a.id))) return row.source !== 'not_run';
     return isStale(row, expectedBasis(a, tests), hrBasis && Number(a.average_hr) > 0, withLaps.has(String(a.id)));
   });
-  const batch = opts.newestFirst ? todo.slice(Math.max(0, todo.length - maxNew)) : todo.slice(0, maxNew);
+  // Without the mornings a run with no test on its day waits, and does not take the place of those that can be priced.
+  const ready = failed.nights ? todo.filter((a) => !isRunType(a.activity_type) || expectedBasis(a, tests)) : todo;
+  const batch = opts.newestFirst ? ready.slice(Math.max(0, ready.length - maxNew)) : ready.slice(0, maxNew);
 
   const rows: ActivityLoadRow[] = [];
+  let unread = failed.nights;
   for (let i = 0; i < batch.length; i += PAGE) {
     const ids = batch.slice(i, i + PAGE).map(a => a.id);
     const { data, error } = await withRetry(() => supabase.from('athlete_activities').select(HEAVY_COLUMNS).in('id', ids));
     if (error) {
       console.error('activity laps for loads failed:', error);
+      unread = true;
       break;
     }
-    rows.push(...priceAll(athleteId, (data || []) as any[], { tests, nights, maxHr, twins }));
+    const priced = priceAll(athleteId, (data || []) as any[], { tests, nights, maxHr, twins });
+    rows.push(...(failed.nights ? priced.filter((r) => r.source !== 'none') : priced));
   }
 
   let wrote = 0;
@@ -463,7 +486,7 @@ export async function ensureActivityLoads(
       wrote += chunk.length;
     }
   }
-  return { rows, pending: todo.length - rows.length, wrote, stored: true };
+  return { rows, pending: todo.length - rows.length, wrote, stored: true, ...(unread ? { unread: true as const } : {}) };
 }
 
 /** Day rows for the PMC: one per activity. */
@@ -563,15 +586,17 @@ export async function athleteLoads(
      */
     inMemory?: boolean;
   },
-): Promise<{ rows: DailyRow[]; tests: TestPoint[]; stored: boolean; pending: number }> {
+): Promise<{ rows: DailyRow[]; tests: TestPoint[]; stored: boolean; pending: number; /** The tests were not read: `tests: []` is then not "no test". */ testsUnread?: true }> {
   const today = opts.today ?? israelToday();
   // The tests and the migration-142 probe depend on nothing: asked together, one round trip
   // instead of two (R16 launch path, launchPathRoundTrips.test.ts).
+  let testsUnread = false;
   const [testsBy, hasTable] = await Promise.all([
-    loadTestsFor(supabase, [athleteId]),
+    loadTestsFor(supabase, [athleteId], () => { testsUnread = true; }),
     opts.inMemory ? Promise.resolve(false) : hasActivityLoadsTable(supabase),
   ]);
   const tests = testsBy[athleteId] || [];
+  const unread = testsUnread ? { testsUnread: true as const } : {};
   if (hasTable) {
     // The stored day rows are read alongside the pricing, not after it: every row this call
     // prices (and upserts) overrides its stored copy below by activity id, and the upsert
@@ -587,11 +612,11 @@ export async function athleteLoads(
     // The ids whose stored row this call replaced: the upsert goes in order and stops at its
     // first error, so they are the first `wrote` rows of each round.
     const written = new Set<string>();
-    let ensured = await ensureActivityLoads(supabase, athleteId, { write: opts.write, today, tests });
+    let ensured = await ensureActivityLoads(supabase, athleteId, { write: opts.write, today, tests, testsUnread });
     priced.push(...ensured.rows);
     for (const r of ensured.rows.slice(0, ensured.wrote)) written.add(r.activityId);
     for (let round = 1; opts.write && ensured.pending > 0 && ensured.wrote > 0 && round < SCREEN_ROUNDS; round += 1) {
-      ensured = await ensureActivityLoads(supabase, athleteId, { write: true, today, tests });
+      ensured = await ensureActivityLoads(supabase, athleteId, { write: true, today, tests, testsUnread });
       priced.push(...ensured.rows);
       for (const r of ensured.rows.slice(0, ensured.wrote)) written.add(r.activityId);
     }
@@ -602,12 +627,12 @@ export async function athleteLoads(
       // new date is before `since`), so the read made before the write drops it too.
       const merged = rows.filter(r => !fresh.has(r.activityId) && !written.has(r.activityId)).concat([...fresh.values()]);
       merged.sort((a, b) => a.date.localeCompare(b.date));
-      return { rows: merged, tests, stored: true, pending: ensured.pending };
+      return { rows: merged, tests, stored: true, pending: ensured.pending, ...unread };
     }
-    return { rows, tests, stored: false, pending: 0 };
+    return { rows, tests, stored: false, pending: 0, ...unread };
   }
   const rows = (await computeInMemory(supabase, [athleteId], opts.since, today)).map(toDaily);
-  return { rows, tests, stored: false, pending: 0 };
+  return { rows, tests, stored: false, pending: 0, ...unread };
 }
 
 export interface SweepResult {
@@ -659,10 +684,11 @@ export async function sweepActivityLoads(
 
 /**
  * The planned load of each of the given plan weeks (and of each day), over the trainee's
- * OWN plan row when there is one, else the club plan in their group's variant
+ * OWN plan row when there is one, else the club plan in the variant of their group on each day
  * (lib/plans/scope.ts — never another trainee's week). Priced at threshold `T`: the test
  * valid today, as the paces are. A club week's steps are in a squad lane's paces, so they
- * are restated to the trainee's first (lib/academy/plan-basis.ts, the week board's rule).
+ * are restated to the trainee's first (lib/academy/plan-basis.ts, the week board's rule); packs
+ * that are not clear or not read leave such a week out.
  * Optional sessions ("ערב - אופציה") are not counted.
  */
 export async function plannedLoads(
@@ -670,38 +696,56 @@ export async function plannedLoads(
   athleteId: string,
   weekStarts: string[],
   T: number | null,
+  /** The plan, whose week it is, or the packs its paces go by could not be read: an empty answer is then not "no plan". */
+  onUnread?: () => void,
 ): Promise<{ byWeek: Record<string, number>; byDate: Record<string, number> }> {
   const byWeek: Record<string, number> = {};
   const byDate: Record<string, number> = {};
   if (!T || !weekStarts.length) return { byWeek, byDate };
-  const [athRes, groupsRes, plansRes, laneRefs] = await Promise.all([
-    supabase.from('athletes').select('group_id').eq('id', athleteId).maybeSingle(),
-    supabase.from('groups').select('id, name'),
+  const [athRes, plansRes, packs, moves, youth] = await Promise.all([
+    supabase.from('athletes').select('id, is_academy, group_id').eq('id', athleteId).maybeSingle(),
     supabase
       .from('weekly_plans')
-      .select('week_start_date, parsed_workouts, status, athlete_id, created_at')
+      .select('id, week_start_date, parsed_workouts, status, athlete_id, created_at')
       .eq('coach_id', COACH_ID)
       .or(planRowsFilter(athleteId))
       .in('week_start_date', weekStarts)
       .order('created_at', { ascending: true }),
-    loadLaneReferences(supabase as never).catch(() => null),
+    loadShownPacks(supabase as never),
+    loadPackMoves(supabase as never, [athleteId]),
+    youthAthleteIds(supabase as never),
   ]);
+  if (isTransient(plansRes.error) || isTransient(athRes.error) || (youth.failed && weekStarts.some(clubWeekRuleOn)) || moves.error) onUnread?.();
   if (plansRes.error || !plansRes.data) return { byWeek, byDate };
-  const groupNames = new Map<string, string>(((groupsRes.data || []) as any[]).map(g => [g.id, g.name]));
-  const groupId = (athRes.data as any)?.group_id ?? null;
-  const groupNumber = groupNumberFor(groupId, groupNames);
+  const me = athRes.data as { id: string; is_academy?: boolean | null; group_id?: string | null } | null;
+  const who = { id: athleteId, group_id: me?.group_id };
+  const laneOn = (date: string) => packs.versionOf(moves.groupOn(who, date));
+  // The club's week is not an academy trainee's with no group, nor a youth's: with no week of their own, no load is planned.
+  // The youth list or the packs of that week unread: nobody knows whose it is, so no load is planned from the club's week.
+  // In a week before the rule it does not hang on the youth list; on the packs it does, for whose paces it is in.
+  const noClub = moves.error ? () => true : youth.failed ? (_id: string, week: string) => clubWeekRuleOn(week) : noClubWeekFor(me ? [me] : [], moves.rows, youth);
+
+  // A week that was taken back or never sent is not planned (given-plan.ts); one that could not be read throws.
+  const given = await plansForRunner(supabase as never, (plansRes.data as any[])
+    .filter(p => !isManualPlan(p) && (p.athlete_id || !noClub(athleteId, String(p.week_start_date).slice(0, 10)))), athleteId, me?.group_id ?? null);
 
   for (const weekStart of weekStarts) {
-    const plan = pickPlan((plansRes.data as any[]).filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), athleteId);
+    const plan = pickPlan(given.filter(p => String(p.week_start_date).slice(0, 10) === weekStart), athleteId);
     if (!plan) continue;
-    const workouts: ParsedWorkout[] = extractWorkouts(plan.parsed_workouts, groupNumber);
-    const { scale } = planPaceBasis({
-      planAthleteId: plan.athlete_id, parsedWorkouts: plan.parsed_workouts,
-      groupName: groupNames.get(groupId ?? '') ?? null, laneRefs, thresholdSec: T,
+    // The club's week: each day by the pack of that day, as the runs are graded. Moved in the middle of it: both packs' days.
+    const laneOf = (w: ParsedWorkout) => laneOn(plan.athlete_id ? weekStart : shiftDate(weekStart, w.dayOfWeek));
+    const parts = [...new Set([0, 1, 2, 3, 4, 5, 6].map((d) => laneOn(shiftDate(weekStart, plan.athlete_id ? 0 : d))))].map((lane) => {
+      const workouts: ParsedWorkout[] = extractWorkouts(plan.parsed_workouts, lane);
+      const { scale, packsUnclear } = planPaceBasis({
+        planAthleteId: plan.athlete_id, parsedWorkouts: plan.parsed_workouts,
+        lane, laneRefs: athRes.error ? null : packs.refs, thresholdSec: T,
+      });
+      return { workouts: workouts.filter((w) => laneOf(w) === lane), scale, packsUnclear, opts: restateOptions(planEstimateOptions(workouts), scale) };
     });
-    const opts = restateOptions(planEstimateOptions(workouts), scale);
+    // Nobody knows whose paces the club's week is in: no ⚡ rather than one priced by another pack's.
+    if (parts.some((p) => p.packsUnclear)) { if (packs.unread) onUnread?.(); continue; }
     let week = 0;
-    for (const w of workouts) {
+    for (const { workouts, scale, opts } of parts) for (const w of workouts) {
       if (w.optional) continue;
       const load = plannedLoad(restateSteps(w.steps, scale), T, opts);
       if (!(load > 0)) continue;
@@ -738,18 +782,20 @@ export const ACTIVITY_LOAD_COLUMNS = 'id, athlete_id, start_time, activity_type,
 /**
  * One activity priced with its parts, from the same tests and mornings
  * `ensureActivityLoads` reads, so the sheet and the stored row agree — and the stored
- * row kept in step with what the sheet shows (unless `write` is off: view-as).
+ * row kept in step with what the sheet shows (unless `write` is off: view-as). A price that
+ * lacks a test or a heart rate because the read failed is shown and never stored.
  */
 export async function activityLoadBreakdown(
   supabase: Db,
   athleteId: string,
   act: LoadActivity & { id: string },
-  opts: { write: boolean; today?: string; tests?: TestPoint[] },
+  opts: { write: boolean; today?: string; tests?: TestPoint[]; testsUnread?: boolean },
 ): Promise<ActivityBreakdown> {
   const date = activityLocalDateStr(act.start_time);
   const today = opts.today ?? israelToday();
+  let testsUnread = !!opts.testsUnread;
   const [tests, nightsRes, historyRes] = await Promise.all([
-    opts.tests ? Promise.resolve(opts.tests) : loadTestsFor(supabase, [athleteId]).then(t => t[athleteId] || []),
+    opts.tests ? Promise.resolve(opts.tests) : loadTestsFor(supabase, [athleteId], () => { testsUnread = true; }).then(t => t[athleteId] || []),
     supabase
       .from('athlete_wellness')
       .select('date, resting_hr')
@@ -766,7 +812,8 @@ export async function activityLoadBreakdown(
   const history = ((historyRes.error ? [] : historyRes.data) || []) as any[];
   const breakdown = activityBreakdown(act, { tests, rhr: rhrOn(nights, date), maxHr: maxHrNow(history, today) });
 
-  if (opts.write && (await hasActivityLoadsTable(supabase))) {
+  const unsure = testsUnread || (breakdown.source === 'none' && (isTransient(nightsRes.error) || isTransient(historyRes.error)));
+  if (opts.write && !unsure && (await hasActivityLoadsTable(supabase))) {
     const { error } = await supabase.from(ACTIVITY_LOADS_TABLE).upsert({
       activity_id: act.id,
       athlete_id: athleteId,

@@ -10,6 +10,8 @@ import { failingReads, filtersBy, TIMEOUT, type ReadCall } from './helpers/faili
 
 let db: ReturnType<typeof createMemoryDb>;
 let fails: (table: string, calls: ReadCall[]) => boolean;
+// Every week here follows the no-club-week rule (lib/plans/club-week-from.ts).
+vi.mock('@/lib/plans/club-week-from', () => ({ CLUB_WEEK_RULE_FROM: '2000-01-02' }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t, c) => fails(t, c)) }));
 vi.mock('@/lib/academy/settings-server', () => ({
   loadAcademySettings: async () => ({ tolerances: { distancePct: 0.1, durationPct: 0.1, paceSec: 5, hrBpm: 5 } }),
@@ -137,10 +139,20 @@ describe('a club week with a version for each pack', () => {
     await expect(history()).rejects.toBeInstanceOf(PacksNotRead);
   });
 
-  it('a week of their own, or one written for everybody, needs no pack: it is graded', async () => {
-    fails = (t) => groups(t) || packHistory(t);
+  it('no pack today and the pack history not read: it throws, never "no plan"', async () => {
+    db.tables.athletes[0].group_id = null;
+    db.tables.weekly_plans[0].parsed_workouts = { workouts: [day(1), day(3)] };
+    expect((await week()).athletes[0].week.plannedCount).toBe(0); // read, and in no pack: the club's week is not theirs
+    fails = packHistory;
+    await expect(week()).rejects.toBeInstanceOf(PacksNotRead);
+    await expect(history()).rejects.toBeInstanceOf(PacksNotRead);
+  });
+
+  it('a week of their own needs no pack, and one written for everybody needs only whose it is: they are graded', async () => {
+    fails = groups;
     db.tables.weekly_plans[0].parsed_workouts = { workouts: [day(1), day(3)] };
     expect((await week()).athletes[0].week.plannedCount).toBe(2);
+    fails = (t) => groups(t) || packHistory(t);
     db.tables.weekly_plans[0].parsed_workouts = { group1: { workouts: [day(1)] } };
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: T, week_start_date: WEEK, parsed_workouts: { workouts: [day(2)] }, status: 'pushed', created_at: '2026-12-12T10:00:00Z' });
     expect((await week()).athletes[0].week.plannedCount).toBe(1);

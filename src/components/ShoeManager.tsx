@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Check, ChevronDown, Footprints, Plus, Trash2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
-import { Sheet, Switch, ConfirmSheet } from '@/components/ui';
+import { Sheet, Switch, ConfirmSheet, SaveFailed } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 import {
   SHOE_CATALOG,
@@ -111,7 +111,11 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
 
   const selectedModel = findCatalogShoe(name);
 
+  /** Said on the list, where the sheet has closed: the pair was not made the active one, or was not deleted. */
+  const [listFailed, setListFailed] = useState<'save' | 'delete' | null>(null);
+
   const save = async () => {
+    setListFailed(null);
     if (!name.trim()) { setError(t('nameRequired')); return; }
     setSaving(true);
     setError(null);
@@ -132,11 +136,13 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.message || data.error || t('saveFailed'));
         if (active && shoes.length > 0) {
-          await fetch('/api/shoes', {
+          // The pair itself is in: an error in the open sheet would have it added twice.
+          const chosen = await fetch('/api/shoes', {
             method: 'PATCH',
             headers: await apiHeaders(true),
             body: JSON.stringify({ id: data.shoe.id, athleteId, setActive: true }),
-          });
+          }).catch(() => null);
+          if (!chosen?.ok) setListFailed('save');
         }
       } else if (editingId) {
         const res = await fetch('/api/shoes', {
@@ -167,11 +173,15 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
 
   const remove = async (id: string) => {
     setSheetOpen(false);
+    setListFailed(null);
     try {
-      await fetch(`/api/shoes?id=${encodeURIComponent(id)}&athleteId=${encodeURIComponent(athleteId)}`, {
+      const res = await fetch(`/api/shoes?id=${encodeURIComponent(id)}&athleteId=${encodeURIComponent(athleteId)}`, {
         method: 'DELETE',
         headers: await apiHeaders(),
       });
+      if (!res.ok) setListFailed('delete');
+    } catch {
+      setListFailed('delete');
     } finally {
       load();
     }
@@ -207,6 +217,7 @@ export function ShoeManager({ athleteId }: { athleteId: string }) {
         })}
         <InsetRow icon={Plus} iconBg="bg-ink-300" label={t('add')} onClick={openAdd} />
       </InsetSection>
+      {listFailed && <SaveFailed action={listFailed === 'delete'} className="px-1" />}
 
       <Sheet
         open={sheetOpen}

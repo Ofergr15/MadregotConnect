@@ -38,6 +38,19 @@ export const PUSH_BACKOFF_BASE_SEC = 60;
 export const PUSH_BACKOFF_MAX_SEC = 30 * 60;
 /** Sends of one version to one runner, the first included, while our own reads fail; then it is the coach's to send again. */
 export const PUSH_READ_TRIES = 4;
+/** After Garmin was down the week is tried by itself up to this many times in all (about an hour); then it waits for a person. */
+export const PUSH_DOWN_MAX_ATTEMPTS = 7;
+
+/** From the start of the run: after this no further runner is taken, so the send in hand can end before the
+ *  run is cut. cron/tick may run 60 s and does other work first; a person's send may run 300 s. */
+export const TICK_SEND_BUDGET_SEC = 40;
+export const NOW_SEND_BUDGET_SEC = 240;
+/** A timed week still put off this long after its hour (about three runs) is reported. */
+export const PUBLISH_DEFERRED_WARN_MIN = 15;
+
+/** A timed week a run took this long ago and did not finish: the run was cut. Writing the week takes a second or two, and a
+ *  run that is only slow does not finish a week that was given back (publishVersion). */
+export const TIMED_TAKE_SEC = 120;
 
 export function planBuilderConfig() {
   return {

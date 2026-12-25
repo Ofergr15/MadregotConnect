@@ -38,7 +38,7 @@ const id = (n: number) => `00000000-0000-4000-a000-${n.toString(16).padStart(12,
 const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'coach_id', 'name', 'gender', 'group_id', 'is_academy', 'academy_coach_id', 'academy_band_id', 'avatar_url',
     'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at'],
-  groups: ['id', 'name', 'coach_id'],
+  groups: ['id', 'name', 'coach_id', 'pace_profile'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
@@ -223,7 +223,7 @@ describe('loadGoalCharacterization: one characterization read beside the goal = 
 describe('loadTraineeToday: the trainee row started by the caller = read inside', () => {
   const WEEK = '2026-10-11';
   const rows = (): Rows => ({
-    groups: [{ id: GROUP, name: 'Group B', coach_id: COACH_ID }],
+    groups: ['2:30', '2:35', '2:45'].map((g, i) => ({ id: i === 1 ? GROUP : id(800 + i), name: g, coach_id: COACH_ID, pace_profile: { marathonGoal: g } })),
     athletes: [
       { id: ME, coach_id: COACH_ID, name: 'Shahar', gender: 'male', group_id: GROUP, is_academy: true, academy_coach_id: COACH, academy_band_id: null, avatar_url: null },
       { id: COACH, coach_id: COACH_ID, name: 'Sahar', gender: 'male', group_id: null, is_academy: false, academy_coach_id: null, academy_band_id: null, avatar_url: 'https://x/a.png' },

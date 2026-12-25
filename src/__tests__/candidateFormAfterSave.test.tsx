@@ -75,3 +75,22 @@ it('nothing on its way: closing the form reads nothing again', async () => {
   expect(reads).toHaveLength(1);
   expect(formRow().disabled).toBe(false);
 });
+
+describe('a save nobody knows the end of', () => {
+  const start = async () => { reads[0](good('Race One')); await flush(); await press(he.candidateFunnel.characterization); await type('Race Two'); expect(saves).toHaveLength(1); };
+  const readsAgain = async () => {
+    expect(race()!.value).toBe('Race Two');
+    expect(document.body.textContent).toContain(he.characterizationForm.saveFailed);
+    await closeForm();
+    expect(reads).toHaveLength(2);
+    expect(formRow().disabled).toBe(true);
+    reads[1](good('Race Two')); await flush();
+    await press(he.candidateFunnel.characterization);
+    expect(race()!.value).toBe('Race Two');
+    await closeForm();
+    expect(reads).toHaveLength(2);
+  };
+  it('timed out: the text stays, and the form opened again is read again, once', async () => { await start(); await wait(21_000); await readsAgain(); });
+  it('a 200 that was cut', async () => { await start(); saves[0](new Response('{"characterization":{"cand')); await flush(); await readsAgain(); });
+  it('a 200 with no row in it', async () => { await start(); saves[0](new Response('{"characterization":null}')); await flush(); await readsAgain(); });
+});

@@ -8,7 +8,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 import { assessWorkout, buildPlannedWorkout } from '@/lib/academy/adherence';
 import { amountVerdict } from '@/lib/academy/pace-verdict';
 import { plannedFacts } from '@/lib/feed/plan-verdicts';
-import { dayStatus } from '@/lib/packs/leader-status';
+import { dayStatus, planDays } from '@/lib/packs/leader-status';
 import { buildVerdict, toExecutionSummary } from '@/lib/plan-execution/verdict';
 import { againstRange, writtenKmRange } from '@/lib/plans/plan-range';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
@@ -36,7 +36,7 @@ describe('8–13 km', () => {
     if (status === 'on_target') expect(v.score).toBe(100); else expect(v.score).toBeLessThan(100);
     expect(toExecutionSummary(v).direction).toBe(direction);
     expect(amountVerdict(km * 1000, 8000, 13000, 0.15, true)?.kind).toBe(amount);
-    expect(dayStatus(day(), DAY, '2026-12-25', [ran(km)])).toBe(leader);
+    expect(dayStatus(planDays('2026-12-20', [day()])[4].asked, DAY, '2026-12-25', [ran(km)])).toBe(leader);
   });
 
   it('3% at each end is the GPS, more is not', () => {

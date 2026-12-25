@@ -1,10 +1,12 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { useTranslations } from 'next-intl';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useFormatter, useTranslations } from 'next-intl';
 import { EmptyPlanCoach } from '@/components/academy/EmptyPlanCoach';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
+import { gotNoAnswer } from '@/lib/no-answer';
+import { PartialNote } from '@/components/ui';
 import { addDaysToDateStr, cn } from '@/lib/utils';
 import { COMPLIANCE_HEX, meterFraction } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, mainStepIndex, profileBar, type BookStep } from '@/lib/academy/book-steps';
@@ -72,6 +74,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
 }) {
   const t = useTranslations('workoutBook');
   const tw = useTranslations('trainee.week');
+  const format = useFormatter();
   const v2 = useTraineeV2();
   const [week, setWeek] = useState<string | null>(initialWeek ?? null);
   const { data, error, mutate } = useApi<WeekBoardData>(
@@ -117,6 +120,10 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
   const days = Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i));
   const emptyDays = days.filter(d => !data.workouts.some(w => w.date === d) && d >= data.today);
   const { totals } = data;
+  const unreadMarks = [
+    ...(data.marksMissing ? ['feel' as const] : []),
+    ...(data.otherMarksMissing ? data.otherMarksParts ?? ['reviews' as const, 'records' as const] : []),
+  ];
 
   return (
     <div className="space-y-2.5" dir="rtl">
@@ -143,6 +150,9 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
       {v2 ? (
         <>
           <WeekTilesV2 board={data} />
+          {unreadMarks.length > 0 && (
+            <PartialNote text={tw('marksUnread', { parts: format.list(unreadMarks.map(p => tw(`marksUnreadPart.${p}`))) })} onRetry={() => { void mutate(); }} />
+          )}
           {data.fromClub && (
             <p className="px-1 text-13 text-ink-400">{t('fromClubNote', { name: data.athlete.name.split(' ')[0] })}</p>
           )}
@@ -212,6 +222,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
           today={data.today}
           name={data.athlete.name.split(' ')[0]}
           replaces={!data.fromClub && data.workouts.length > 0}
+          weekVersion={data.weekVersion}
           onTake={(d) => { setFromGroup(true); setPlanning(d); }}
           onDone={() => void mutate()}
         />
@@ -345,25 +356,41 @@ function WeekCard({ w, today, thresholdSec, referenceSec, isNext, onOpen }: {
  * and "שבוע שלם מהקבוצה" — the whole group week written as the trainee's own, re-paced, after
  * which the coach edits single days (copy-week, fromClub).
  */
-export function GroupWeek({ athleteId, weekStart, days, today, name, replaces, onTake, onDone }: {
+export function GroupWeek({ athleteId, weekStart, days, today, name, replaces, weekVersion, onTake, onDone }: {
   athleteId: string; weekStart: string; days: Array<{ date: string; name: string }>; today: string; name: string;
-  replaces: boolean; onTake: (date: string) => void; onDone: () => void;
+  replaces: boolean;
+  /** Which week the board shows, for the copy to say what it goes over. */
+  weekVersion?: string;
+  onTake: (date: string) => void; onDone: () => void;
 }) {
   const t = useTranslations('workoutBook');
   const tg = useTranslations('weekBoard');
   const [busy, setBusy] = useState(false);
   const [confirm, setConfirm] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
+  /** The week as it was when the coach pressed: the question is about it, whatever is read behind it. */
+  const seen = useRef<string | undefined>(undefined);
+  const start = () => { seen.current = weekVersion; if (replaces) setConfirm(true); else void copyAll(); };
   const copyAll = async () => {
     setBusy(true); setMsg(null);
     try {
+      const headers = await apiHeaders(true);
       const res = await fetch('/api/academy/copy-week', {
-        method: 'POST', headers: await apiHeaders(true),
-        body: JSON.stringify({ fromClub: true, athleteId, weekStart, send: true }),
-      });
-      const body = await res.json().catch(() => ({}));
+        method: 'POST', headers,
+        body: JSON.stringify({ fromClub: true, athleteId, weekStart, send: true, weekVersion: seen.current }),
+      }).catch(() => null);
+      const body = await res?.json().catch(() => null);
+      // Written maybe, or not what was seen: the board is read again, and the coach decides on what it shows.
+      if (!res || gotNoAnswer(res, body) || body?.code === 'week_changed') {
+        setMsg(body?.code === 'week_changed' ? tg('changed') : t('error.noAnswer'));
+        setConfirm(false);
+        onDone();
+        return;
+      }
       const r = body?.results?.[0];
-      setMsg(res.ok && r && r.status !== 'failed' ? tg('copied', { name }) : tg('failed'));
+      // Refused before anything was written: trying again cannot help until the packs' goals are clear.
+      setMsg(res.ok && r && r.status !== 'failed' ? tg('copied', { name })
+        : body?.code === 'pace-groups-unclear' ? tg('packsUnclear') : tg('failed'));
       setConfirm(false);
       if (res.ok) onDone();
     } catch {
@@ -377,7 +404,7 @@ export function GroupWeek({ athleteId, weekStart, days, today, name, replaces, o
       <div className="flex items-center justify-between gap-2">
         <b className="text-[15px] text-ink-900">{tg('groupWeek')}</b>
         <Hotspot id="week-from-club" title={HOTSPOTS['week-from-club'].title} body={HOTSPOTS['week-from-club'].body} className="shrink-0">
-          <button type="button" disabled={busy} onClick={() => (replaces ? setConfirm(true) : void copyAll())}
+          <button type="button" disabled={busy} onClick={start}
             className="min-h-[40px] shrink-0 rounded-full bg-[#F3EEFF] px-3.5 text-[13px] font-extrabold text-[#7C3AED] disabled:opacity-60">
             {tg('wholeWeek')}
           </button>

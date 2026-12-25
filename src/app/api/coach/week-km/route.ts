@@ -35,7 +35,7 @@ export async function GET(request: Request) {
   if (pack && !/^[0-9a-zA-Z-]{1,64}$/.test(pack)) return NextResponse.json({ error: 'bad pack' }, { status: 400 });
   try {
     const db = createServerClient();
-    const scope = await staffAthleteScope(db, caller);
+    const scope = await staffAthleteScope(db, caller, { orThrow: true });
     const body = await computeWeekKm(db, { scope, weeks, groupId: pack || null });
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {

@@ -8,6 +8,7 @@ import { readAll } from '@/lib/academy/load-server';
 import { WINDOW_DAYS, findTestRuns, type FinderActivity } from '@/lib/academy/test-finder';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 export const dynamic = 'force-dynamic';
 
 const COLUMNS = 'id, start_time, activity_name, activity_type, source, distance, duration, moving_duration, average_hr, laps';
@@ -45,6 +46,11 @@ export async function GET(request: Request) {
       supabase.from('academy_tests').select('test_date, protocol').eq('athlete_id', athleteId),
     ]);
     if (acts.error) return NextResponse.json({ error: 'Failed to read the runs' }, { status: 500 });
+    // Without the tests on record, a run already saved as one would be offered as new.
+    if (tests.error && !isSchemaMissing(tests.error)) {
+      console.error('GET /api/academy/tests/watch: the tests on record were not read:', tests.error);
+      return NextResponse.json({ error: 'Failed to read the tests' }, { status: 500 });
+    }
 
     const result = findTestRuns(acts.data, today);
     return NextResponse.json({

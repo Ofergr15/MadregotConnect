@@ -28,6 +28,10 @@ export interface LoadPayload {
    * דופק" line under HR-estimated numbers says pending / 2000 m, not "עוד אין טסט".
    */
   testKind?: TestState['kind'] | null;
+  /** The tests were not read (the route's): no `thresholdSec`, and no `testKind`, is then not "no test". Absent otherwise. */
+  testsUnread?: true;
+  /** The plan, or the packs its paces go by, was not read (the route's): a week of `weekly` with no planned load is then not "nothing planned". Absent otherwise. */
+  planUnread?: true;
   range: LoadRange;
   /** As of yesterday; null while learning or with insufficient data (never a 0). */
   today: {

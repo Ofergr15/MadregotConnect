@@ -1,8 +1,10 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { PLAN_STATUSES } from './plan-status';
+import { normalizeParsedWorkouts } from './normalize-plan';
 import { notPlannedKey } from './not-planned';
 import { isManualPlan } from './scope-server';
+import { storedWeekVersion, workoutsOf } from './week-guard';
 import { WATCH_RESULTS_KEY, type WatchResultsStore } from '@/lib/week-setup/watch-results';
 
 /**
@@ -35,12 +37,12 @@ export interface GivenPlanRow {
 
 type Db = ReturnType<typeof createServerClient>;
 type Version = {
-  plan_id: string | null; state: string; week_start?: string; athlete_id?: string | null; published_at?: string | null;
-  source?: { takenBackAt?: string } | null;
+  id?: string; plan_id: string | null; state: string; week_start?: string; athlete_id?: string | null; published_at?: string | null;
+  source?: { takenBackAt?: string; takenBackWeek?: string } | null;
 };
 
 /** Given by what the row itself says; `false` = only a trace of a send can still make it so. */
-function givenByRow(row: GivenPlanRow): boolean {
+export function givenByRow(row: Pick<GivenPlanRow, 'status' | 'parsed_workouts'>): boolean {
   return (PLAN_STATUSES as readonly string[]).includes(row.status ?? '') || isManualPlan(row);
 }
 
@@ -52,16 +54,26 @@ export function isGivenPlan(row: GivenPlanRow, sentPlanIds: ReadonlySet<string>)
 const day = (v: unknown) => String(v ?? '').slice(0, 10);
 const ms = (v: unknown) => Date.parse(String(v ?? '')) || 0;
 
+/** The versions of this row, or of its week for the same reader. */
+const ofRow = (row: GivenPlanRow, versions: Version[]) => versions.filter((v) => String(v.plan_id) === row.id
+  || (!!row.week_start_date && row.athlete_id !== undefined && day(v.week_start) === day(row.week_start_date) && (v.athlete_id ?? null) === row.athlete_id));
+/** Before the time of a take-back was kept, its publish is the latest time known. */
+const backAt = (v: Pick<Version, 'source' | 'published_at'>) => ms(v.source?.takenBackAt ?? v.published_at);
+/** Of one week's versions, those of its last take-back. */
+export function lastTakenBack<V extends Pick<Version, 'state' | 'source' | 'published_at'>>(versions: V[]): V[] {
+  const back = versions.filter((v) => v.state === 'unpublished');
+  const last = Math.max(...back.map(backAt));
+  return back.filter((v) => backAt(v) === last);
+}
+
 /** What the versions say: sent, taken back, or nothing. */
 function versionsSay(row: GivenPlanRow, versions: Version[]): 'sent' | 'taken back' | null {
-  const mine = versions.filter((v) => String(v.plan_id) === row.id
-    || (!!row.week_start_date && row.athlete_id !== undefined && day(v.week_start) === day(row.week_start_date) && (v.athlete_id ?? null) === row.athlete_id));
+  const mine = ofRow(row, versions);
   if (!mine.length) return null;
   if (mine.some((v) => v.state === 'published')) return 'sent';
-  const back = mine.filter((v) => v.state === 'unpublished');
+  const back = lastTakenBack(mine);
   if (!back.length) return 'sent';
-  // Before the time of a take-back was kept, its publish is the latest time known.
-  const lastBack = Math.max(...back.map((v) => ms(v.source?.takenBackAt ?? v.published_at)));
+  const lastBack = backAt(back[0]);
   if (mine.some((v) => v.state !== 'unpublished' && ms(v.published_at) > lastBack)) return 'sent';
   return 'taken back';
 }
@@ -78,7 +90,7 @@ async function withWeekAndReader(db: Db, rows: GivenPlanRow[]): Promise<{ rows: 
 async function readVersions(db: Db, rows: GivenPlanRow[]): Promise<Version[]> {
   const read = (narrow: (q: ReturnType<typeof versions>) => ReturnType<typeof versions>) =>
     fetchAllRows<Version>((from, to) => narrow(versions()).order('id').range(from, to));
-  const versions = () => db.from('weekly_plan_versions').select('plan_id, state, week_start, athlete_id, published_at, source')
+  const versions = () => db.from('weekly_plan_versions').select('id, plan_id, state, week_start, athlete_id, published_at, source')
     .in('state', ['published', 'superseded', 'unpublished']);
   const known = rows.filter((r) => r.week_start_date && r.athlete_id !== undefined);
   const weeksOf = (rs: GivenPlanRow[]) => [...new Set(rs.map((r) => day(r.week_start_date)))];
@@ -115,13 +127,16 @@ async function otherTrace(db: Db, row: GivenPlanRow, clubSends: () => Promise<Ma
   return found.some((f) => f.status === 'rejected') ? null : false;
 }
 
-/** Per week, how many runners got the club's week (lib/week-setup/watch-results). */
+/** Per week, how many runners got the club's week, or a day of it (lib/week-setup/watch-results). */
 async function readClubSends(db: Db): Promise<Map<string, number>> {
   const { data, error } = await db.from('app_settings').select('value').eq('key', WATCH_RESULTS_KEY).maybeSingle();
   if (error) throw new Error(error.message);
   const raw = (data as { value?: unknown } | null)?.value ?? {};
   const store = (typeof raw === 'string' ? JSON.parse(raw) : raw) as WatchResultsStore;
-  return new Map(Object.entries(store).map(([week, r]) => [week, Object.values(r?.runners || {}).filter((x) => x.ok).length]));
+  return new Map(Object.entries(store).map(([week, r]) => [week, new Set([
+    ...Object.entries(r?.runners || {}).filter(([, x]) => x.ok || x.had).map(([id]) => id),
+    ...Object.entries(r?.days || {}).filter(([, d]) => Object.values(d).some((x) => x.ok)).map(([id]) => id),
+  ]).size]));
 }
 
 /**
@@ -153,6 +168,37 @@ export async function splitGivenPlans<T extends GivenPlanRow>(db: Db, rows: T[])
   const out = { given: [] as T[], dropped: [] as T[], unread: [] as T[] };
   for (const row of rows) (isGivenPlan(row, sent) ? out.given : unread.has(row.id) ? out.unread : out.dropped).push(row);
   return unread.size && (!versions || (unread.size > 1 && unread.size === drafts.length)) ? { ...out, allFailed: true } : out;
+}
+
+/** A stored week's version, as it is and as it would be written today: a repair rule added since is no change by somebody. */
+const weekForms = (stored: unknown) => [storedWeekVersion(stored), storedWeekVersion(normalizeParsedWorkouts({ workouts: workoutsOf(stored) }))];
+
+/**
+ * Which of these rows (with their `parsed_workouts`) are weeks a coach took back: their workouts are still stored and are
+ * nobody's plan. A draft never sent is not one, and neither is a row that holds other workouts by now: the web planner saves
+ * a coach's new days there as a draft, with no version. What was taken back is in the mark `unpublish` left
+ * (`takenBackWeek`), or, before there was one, in the version's body. A doubt is "not taken back": an old day that stays
+ * is better than a coach's new one that is lost. Throws PlanNotRead when the versions could not be read.
+ */
+export async function takenBackIds(db: Db, rows: GivenPlanRow[]): Promise<Set<string>> {
+  const drafts = rows.filter((r) => !givenByRow(r));
+  if (!drafts.length) return new Set();
+  const failed = (e: unknown) => { console.error('[given-plan] versions not read:', (e as { message?: string } | null)?.message); throw new PlanNotRead(); };
+  const known = await withWeekAndReader(db, drafts);
+  if (known.failed) throw new PlanNotRead();
+  const versions = await readVersions(db, known.rows).catch(failed);
+  const back = known.rows.filter((r) => versionsSay(r, versions) === 'taken back').map((row) => ({ row, last: lastTakenBack(ofRow(row, versions)) }));
+  const unmarked = [...new Set(back.flatMap(({ last }) => last.filter((v) => v.source?.takenBackWeek === undefined).map((v) => v.id as string)))];
+  const bodies = new Map<string, unknown>();
+  if (unmarked.length) {
+    const { data, error } = await db.from('weekly_plan_versions').select('id, body').in('id', unmarked);
+    if (error) failed(error);
+    for (const v of (data || []) as Array<{ id: string; body: unknown }>) bodies.set(v.id, v.body);
+  }
+  return new Set(back.filter(({ row, last }) => {
+    const now = weekForms(row.parsed_workouts);
+    return last.some((v) => (v.source?.takenBackWeek !== undefined ? [v.source.takenBackWeek] : bodies.has(v.id as string) ? weekForms(bodies.get(v.id as string)) : []).some((w) => now.includes(w)));
+  }).map(({ row }) => row.id));
 }
 
 /** Whether a week was given to the runner could not be read. A screen answers "could not be loaded", not "no plan". */

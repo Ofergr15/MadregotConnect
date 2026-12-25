@@ -20,7 +20,7 @@ const { workoutToClipboardText } = await import('@/lib/plans/clipboard');
 
 const SCHEMA = {
   activity_plan_matches: ['activity_id', 'weekly_plan_id', 'workout_key', 'group_number', 'match_method', 'score'],
-  weekly_plans: ['id', 'parsed_workouts'],
+  weekly_plans: ['id', 'parsed_workouts', 'athlete_id', 'week_start_date'],
 };
 const ACTIVITY = 'act-1';
 const ATHLETE = 'ath-1';

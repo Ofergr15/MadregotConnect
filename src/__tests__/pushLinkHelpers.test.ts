@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { PUSH_TARGETS, matchPushTarget } from '@/lib/notifications/push-targets';
 import * as academy from '@/lib/academy/deep-links';
-import { planPushedUrl } from '@/lib/academy/member-links';
+import { planPushedUrl, programWeekUrl } from '@/lib/academy/member-links';
 import { REMINDER_URL } from '@/lib/academy/testReminders';
 import { INBOX_PATH, coachMessageUrl } from '@/lib/notifications/coach-message-link';
 import { newRecordUrl } from '@/lib/prs/new-record-alert';
@@ -10,7 +10,7 @@ import { entryQueueSignupUrl } from '@/lib/signup-queue';
 import { postWorkoutPromptUrl } from '@/lib/post-workout';
 import { shareUrl } from '@/lib/workout-shares/model';
 import { groupChatUrl } from '@/lib/group-chat/logic';
-import { EDITOR_URL } from '@/lib/week-summary/model';
+import { editorUrl } from '@/lib/week-summary/model';
 import { YOUR_WEEK_URL } from '@/lib/weekly-summary/your-week';
 import { WEEK_SUMMARY_PUSH_URL } from '@/lib/weekly-summary/summary-push';
 import { PODIUM_ADMIN_URL, PODIUM_URL } from '@/lib/podium/notify';
@@ -41,6 +41,7 @@ const NOT_PUSHED = ['TRAINEE_PROGRESS_PATH', 'traineeProgressUrl'];
 
 const OTHERS: Record<string, string[]> = {
   planPushedUrl: [planPushedUrl(false, '2026-12-20', [1]), planPushedUrl(true, '2026-12-20', [1]), planPushedUrl(true, '2026-12-20', [])],
+  programWeekUrl: [programWeekUrl('2026-12-27')],
   REMINDER_URL: [REMINDER_URL], INBOX_PATH: [INBOX_PATH],
   coachMessageUrl: [
     coachMessageUrl({ isAcademy: true, isStaff: false }, 'c'), coachMessageUrl({ isAcademy: false, isStaff: false }, 'c'), coachMessageUrl({ isAcademy: false, isStaff: false }, null),
@@ -49,7 +50,7 @@ const OTHERS: Record<string, string[]> = {
   entryQueueSignupUrl: [entryQueueSignupUrl(), entryQueueSignupUrl('r')],
   postWorkoutPromptUrl: [postWorkoutPromptUrl('1', 'u')],
   shareUrl: [shareUrl('s')], groupChatUrl: [groupChatUrl('g')],
-  EDITOR_URL: [EDITOR_URL], YOUR_WEEK_URL: [YOUR_WEEK_URL], WEEK_SUMMARY_PUSH_URL: [WEEK_SUMMARY_PUSH_URL],
+  editorUrl: [editorUrl('2026-12-20')], YOUR_WEEK_URL: [YOUR_WEEK_URL], WEEK_SUMMARY_PUSH_URL: [WEEK_SUMMARY_PUSH_URL],
   PODIUM_URL: [PODIUM_URL], PODIUM_ADMIN_URL: [PODIUM_ADMIN_URL], PENDING_REMINDER_URL: [PENDING_REMINDER_URL],
   GARMIN_RECONNECT_URL: [GARMIN_RECONNECT_URL], PLAN_RUNNER_URL: [PLAN_RUNNER_URL], PLAN_STAFF_URL: [PLAN_STAFF_URL],
 };

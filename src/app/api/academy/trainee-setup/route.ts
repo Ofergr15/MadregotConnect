@@ -3,9 +3,11 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
+import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { isCoachingType, setupMissing } from '@/lib/academy/trainee-setup';
 import { israelToday } from '@/lib/utils';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import {
   BASELINE_DISTANCES, BASELINE_PROTOCOL, baselineNotes, baselineTestRow, isBaselineDistance, parseBaselineNotes,
   readSheetResults, suggestFromSheet, thresholdFromRace, validResult, type BaselineSource,
@@ -26,9 +28,12 @@ export const dynamic = 'force-dynamic';
 async function gate(request: Request, athleteId: string) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied, callerId: null };
-  if (!athleteId || caller.athleteId === athleteId || !(await mayCoach(caller, athleteId))) {
-    return { denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), callerId: null };
-  }
+  const refused = () => ({ denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), callerId: null });
+  if (!athleteId || caller.athleteId === athleteId) return refused();
+  // mayCoach throws when the pairing could not be read: said as our own error, not a bare 500.
+  const mine = await mayCoach(caller, athleteId).catch((err: unknown) => { console.error('[academy/trainee-setup] pairing not read:', err); return null; });
+  if (mine === null) return { denied: apiError(503, 'Could not read whose trainee this is. Nothing was changed.'), callerId: null };
+  if (!mine) return refused();
   return { denied: null as null, callerId: caller.athleteId ?? null };
 }
 
@@ -78,17 +83,31 @@ async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId
   return null;
 }
 
+/**
+ * A part of the form that was not read is an error, not an empty field (R119-07): the coach would be told that the
+ * goal, the days or the test are still missing. A table that is not there yet has nothing in it, as before.
+ */
+function notRead(...errors: unknown[]): Response | null {
+  const error = errors.find((e) => e && !isSchemaMissing(e));
+  if (!error) return null;
+  console.error('[academy/trainee-setup] form not read:', (error as { code?: string }).code);
+  return apiError(503, 'Could not read the form. Nothing was changed.');
+}
+
 export async function GET(request: Request) {
   const athleteId = new URL(request.url).searchParams.get('athleteId') || '';
   const g = await gate(request, athleteId);
   if (g.denied) return g.denied;
   const db = createServerClient();
-  const [{ data: a }, { data: bands }, { data: card }, { data: tests }] = await Promise.all([
+  const [{ data: a, error: aErr }, { data: bands, error: bandsErr }, { data: card, error: cardErr }, { data: tests, error: testsErr }] = await Promise.all([
     db.from('athletes').select('id, name, academy_intake, academy_band_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle(),
     db.from('academy_bands').select('id, name, active, pace_profile').eq('active', true).order('name'),
     db.from('academy_candidates').select('id').eq('athlete_id', athleteId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('academy_tests').select('test_date, protocol, status, excluded_reason, duration_sec, distance_m, notes').eq('athlete_id', athleteId).order('test_date', { ascending: false }).limit(20),
   ]);
+  // Before the card below is created: an unread one is not a missing one.
+  const unread = notRead(aErr, bandsErr, cardErr, testsErr);
+  if (unread) return unread;
   if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const row = a as { name: string | null; academy_intake: Record<string, unknown> | null; academy_band_id: string | null };
   let candidateId = (card as { id: string } | null)?.id ?? null;
@@ -103,7 +122,9 @@ export async function GET(request: Request) {
     if (!ins.error) candidateId = (ins.data as { id: string }).id;
     else {
       // Two opens at once: the other one's insert won the unique (athlete_id) index — use its card.
-      const { data: again } = await db.from('academy_candidates').select('id').eq('athlete_id', athleteId).limit(1).maybeSingle();
+      const { data: again, error: againErr } = await db.from('academy_candidates').select('id').eq('athlete_id', athleteId).limit(1).maybeSingle();
+      const againUnread = notRead(againErr);
+      if (againUnread) return againUnread;
       candidateId = (again as { id: string } | null)?.id ?? null;
       if (!candidateId) console.warn('[academy/trainee-setup] existing card not created:', ins.error.message);
     }
@@ -111,7 +132,9 @@ export async function GET(request: Request) {
   let goalType: string | null = null;
   let availableDays: number[] = [];
   if (candidateId) {
-    const { data: c } = await db.from('academy_characterizations').select('goal_type, available_days').eq('candidate_id', candidateId).maybeSingle();
+    const { data: c, error: cErr } = await db.from('academy_characterizations').select('goal_type, available_days').eq('candidate_id', candidateId).maybeSingle();
+    const goalUnread = notRead(cErr);
+    if (goalUnread) return goalUnread;
     const ch = c as { goal_type?: string | null; available_days?: number[] | null } | null;
     goalType = ch?.goal_type ?? null;
     availableDays = Array.isArray(ch?.available_days) ? ch!.available_days! : [];

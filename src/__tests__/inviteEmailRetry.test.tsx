@@ -10,8 +10,8 @@ import he from '../../messages/he.json';
 const formMail = vi.fn();
 const moveInMail = vi.fn();
 vi.mock('@/lib/email', () => ({ notifyAcademyExistingForm: formMail, notifyAcademyMoveIn: moveInMail }));
-vi.mock('@/lib/academy/pairing-server', () => ({ setPairCoaches: async () => ({ ok: true }), requireAcademyManager: async () => ({ caller: { athleteId: 'mgr' } }) }));
-vi.mock('@/lib/academy/coaches', () => ({ holdsAcademyCoachRole: () => true }));
+vi.mock('@/lib/academy/pairing-server', () => ({ pairLookupError: () => new Response(null, { status: 503 }), setPairCoaches: async () => ({ ok: true }), requireAcademyManager: async () => ({ caller: { athleteId: 'mgr' } }) }));
+vi.mock('@/lib/academy/coaches', () => ({ holdsAcademyCoachRole: () => true, canTakeTrainees: () => true }));
 
 type Op = { table: string; op: string; filters: Array<[string, string, unknown]>; payload?: unknown };
 let ops: Op[] = [];

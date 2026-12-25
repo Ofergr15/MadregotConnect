@@ -18,6 +18,7 @@ import {
   type Fit,
   type GoalType,
 } from '@/lib/academy/characterization';
+import { isOwnSave, rebase, type AnswerKey, type SaveAnswer } from '@/lib/academy/characterization-rebase';
 import { typeClock } from '@/lib/time-entry';
 
 /**
@@ -85,6 +86,24 @@ function Section({ label, children, issue }: { label: string; children: React.Re
   );
 }
 
+interface Filling { of: string; base: Characterization | null; latest: Characterization; unsure: Characterization[]; round: number }
+
+const ANSWER_LABEL = {
+  goalType: 'goalLabel', targetRace: 'raceLabel', weeklyKm: 'weeklyKmLabel', yearsRunning: 'yearsLabel', availableDays: 'daysLabel',
+  limitations: 'limitationsLabel', watch: 'watchLabel', prDistanceM: 'prDistanceLabel', fit: 'fitLabel',
+} as const satisfies Record<AnswerKey, string>;
+
+/** One answer as words, for telling somebody what they had typed. */
+function typedText(key: AnswerKey, c: Characterization): string {
+  const words: readonly unknown[] = key === 'goalType' ? [GOAL_TYPES.find(g => g.value === c.goalType)?.label]
+    : key === 'fit' ? [FIT_OPTIONS.find(f => f.value === c.fit)?.label]
+    : key === 'availableDays' ? c.availableDays.map(d => DAY_LABELS[d])
+    : key === 'targetRace' ? [c.targetRace, c.targetRaceDate]
+    : key === 'prDistanceM' ? [c.prDistanceM && `${c.prDistanceM / 1000} km`, c.prTimeSec && formatTime(c.prTimeSec)]
+    : [c[key]];
+  return words.filter(w => w !== null && w !== undefined && w !== '').join(' · ') || '—';
+}
+
 export function CharacterizationForm({
   candidateId,
   value,
@@ -97,8 +116,11 @@ export function CharacterizationForm({
   candidateId: string;
   /** What was saved before, or null for a call nobody has had yet. */
   value: Characterization | null;
-  /** Autosave. Called with the whole form, debounced; resolves false if the write failed. */
-  onSave: (next: Characterization) => Promise<boolean>;
+  /**
+   * Autosave. Called with the whole form, debounced, and with the `updatedAt` it was filled over; resolves false if the
+   * write failed, or `changed` with the answers that stand when somebody else saved in between.
+   */
+  onSave: (next: Characterization) => Promise<boolean | SaveAnswer>;
   /** Records funnel step `characterization` — the SAME request the card's `בוצע` button makes. */
   onComplete?: () => void;
   /** Whether that step is already recorded, in which case the button becomes a statement. */
@@ -117,6 +139,8 @@ export function CharacterizationForm({
   // only the parsed seconds would rewrite the field under the cursor: `4` becomes `0:04`.
   const [prTime, setPrTime] = useState(value?.prTimeSec ? formatTime(value.prTimeSec) : '');
   const [status, setStatus] = useState<'idle' | 'saving' | 'failed'>('idle');
+  /** Somebody else changed the answers while this form was open: what was typed here into an answer they changed too. */
+  const [elsewhere, setElsewhere] = useState<{ key: AnswerKey; typed: string }[] | null>(null);
 
   /** The answers on screen right now, so the autosave can tell "confirmed" from "typed since". */
   const shown = useRef(form);
@@ -136,7 +160,19 @@ export function CharacterizationForm({
     setForm(value && value.candidateId === candidateId ? value : emptyCharacterization(candidateId));
     setPrTime(value && value.candidateId === candidateId && value.prTimeSec ? formatTime(value.prTimeSec) : '');
     setStatus('idle');
+    setElsewhere(null);
   }
+
+  /**
+   * One person's answers being filled: the stored ones this form stands on (`base`), the newest on screen, and saves
+   * whose answer never came. A save keeps the one it was typed in, also when another person is on screen by then.
+   * `round` goes up when the answers were put together with somebody else's: the saves still waiting are in those.
+   */
+  const filling = useRef<Filling>({ of: candidateId, base: value, latest: form, unsure: [], round: 0 });
+  useEffect(() => {
+    if (filling.current.of === candidateId) return;
+    filling.current = { of: candidateId, base: value?.candidateId === candidateId ? value : null, latest: shown.current, unsure: [], round: 0 };
+  }, [candidateId, value]);
 
   // New answers from the server for THIS candidate (the autosave's echo, or a refetch): adopt
   // them only while nothing is mid-edit, so a slow save never rewrites the field under the
@@ -144,6 +180,7 @@ export function CharacterizationForm({
   useEffect(() => {
     if (unsavedEdits) return;
     if (value && value.candidateId !== candidateId) return;
+    filling.current.base = value;
     setForm(value ?? emptyCharacterization(candidateId));
     setPrTime(value?.prTimeSec ? formatTime(value.prTimeSec) : '');
   }, [value, candidateId, unsavedEdits]);
@@ -152,6 +189,38 @@ export function CharacterizationForm({
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
   /** The save currently on the wire, if any — the next one waits for it (see `change`). */
   const inFlight = useRef<Promise<void> | null>(null);
+
+  /** One save, and when somebody else saved first, theirs with this person's changes on top. The answers now stored, or null. */
+  const store = useCallback(async (job: Filling, next: Characterization): Promise<Characterization | null> => {
+    let sending = next;
+    for (let turn = 0; turn < 4; turn += 1) {
+      job.unsure.push(sending);
+      const out = await onSave({ ...sending, updatedAt: job.base ? job.base.updatedAt : null });
+      if (typeof out === 'boolean') return out ? sending : null;
+      if ('saved' in out) {
+        job.base = out.saved;
+        job.unsure = [];
+        return sending;
+      }
+      const { changed } = out;
+      const own = !!changed && job.unsure.some((sent) => isOwnSave(sent, changed));
+      const typed = job.latest;
+      const { answers, both, mineLeft } = own ? { answers: typed, both: [], mineLeft: true } : rebase(job.base, typed, changed);
+      job.base = changed;
+      job.unsure = [];
+      job.latest = answers;
+      job.round += 1;
+      if (!own && filling.current === job) {
+        setForm(answers);
+        if (answers.prTimeSec !== typed.prTimeSec) setPrTime(answers.prTimeSec ? formatTime(answers.prTimeSec) : '');
+        setElsewhere((was) => [...(was ?? []), ...both.map((key) => ({ key, typed: typedText(key, typed) }))]);
+        if (!mineLeft) setUnsavedEdits(false);
+      }
+      if (!mineLeft) return answers;
+      sending = answers;
+    }
+    return null;
+  }, [onSave]);
 
   /**
    * Every change goes through here: update the form, then schedule one save.
@@ -164,26 +233,30 @@ export function CharacterizationForm({
     setUnsavedEdits(true);
     setForm(prev => {
       const next = { ...prev, ...patch };
+      const job = filling.current;
+      const { round } = job;
+      job.latest = next;
       if (timer.current) clearTimeout(timer.current);
       timer.current = setTimeout(() => {
         setStatus('saving');
         // One save on the wire at a time. The route is a plain upsert, so two PUTs in flight
         // could be written in either order and leave the OLDER answers in the table; queued,
         // each write lands after the previous one has been answered — last typed, last stored.
-        const send = () => onSave(next);
+        // Put together with somebody else's since: these answers went, or failed, with that save.
+        const send = async () => (round === job.round ? store(job, next) : job.unsure.length ? null : job.latest);
         const run = inFlight.current ? inFlight.current.then(send, send) : send();
-        const done = run.then(ok => {
-          setStatus(ok ? 'idle' : 'failed');
+        const done = run.then(stored => {
+          setStatus(stored ? 'idle' : 'failed');
           // Confirmed exactly what is on screen (nothing typed since): echoes may hydrate
           // again. Edits typed during the flight stay pending and keep their text.
-          if (ok && shown.current === next) setUnsavedEdits(false);
+          if (stored && shown.current === stored) setUnsavedEdits(false);
         }, () => setStatus('failed'));
         inFlight.current = done;
         void done.then(() => { if (inFlight.current === done) inFlight.current = null; });
       }, 900);
       return next;
     });
-  }, [onSave]);
+  }, [store]);
 
   const issues = useMemo(
     () => characterizationIssues(form, today ?? new Date().toISOString()),
@@ -203,6 +276,12 @@ export function CharacterizationForm({
 
   return (
     <div className="px-4 pb-6">
+      {elsewhere && (
+        <div role="alert" className="sticky top-0 z-10 mt-2 max-h-40 overflow-y-auto rounded-card bg-page px-3 py-2.5 text-[13px] text-ink-900" dir="auto">
+          <p className="font-bold">{t('changedElsewhere')}</p>
+          {elsewhere.map((e, i) => <p key={i} className="mt-1 whitespace-pre-wrap">{t('youTyped', { field: t(ANSWER_LABEL[e.key]), text: e.typed })}</p>)}
+        </div>
+      )}
       <Section label={t('goalLabel')} issue={issueFor('goalType')}>
         <div className="flex flex-wrap gap-2">
           {GOAL_TYPES.map(g => (

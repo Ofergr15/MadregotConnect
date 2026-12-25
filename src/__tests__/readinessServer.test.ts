@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads, filtersBy } from './helpers/failing-reads';
 
 /**
  * lib/academy/readiness-server.ts against an in-memory PostgREST: the reads behind C1/C2
@@ -47,8 +48,8 @@ function run(athleteId: string, daysAgo: number, kms: number, pace: number, extr
   });
 }
 
-function seed(withTable: boolean) {
-  db = createMemoryDb({ schema: withTable ? { ...SCHEMA, activity_loads: LOADS } : SCHEMA });
+function seed(withTable: boolean, maxRows?: number) {
+  db = createMemoryDb({ maxRows, schema: withTable ? { ...SCHEMA, activity_loads: LOADS } : SCHEMA });
   db.tables.athletes.push(
     { id: CALM, name: 'Shahar Glazner', gender: 'male', is_academy: true, status: 'active' },
     { id: TIRED, name: 'Yoav Cohen', gender: 'male', is_academy: true, status: 'active' },
@@ -104,11 +105,23 @@ describe('loadReadinessInputs', () => {
     expect(tired.inputs.gate).toEqual({ paused: true, reasons: ['veryTired', 'rhr'] });
   });
 
+  it('more than 1,000 answers of the others hide nobody', async () => {
+    seed(true, 1000);
+    const many = Array.from({ length: 1000 }, () => ({ athlete_id: TIRED, feel: 1, difficulty: 9, pain: false, created_at: `${israelDay(-5)}T08:00:00Z` }));
+    db.tables.workout_feedback.unshift(...many);
+    const calm = (await loadReadinessInputs(db.client as any, [CALM, TIRED], TODAY, { write: true }))[CALM];
+    expect([calm.inputs.feelFace, calm.inputs.effortAvg4]).toEqual([3, 6.5]);
+  });
+
   it('reads only the trainees asked about', async () => {
     await loadReadinessInputs(db.client as any, [CALM], TODAY, { write: true });
     const leaked = db.tables.activity_loads.filter(r => r.athlete_id !== CALM);
     expect(leaked).toEqual([]);
-    for (const l of db.log.filter(x => ['athlete_wellness', 'workout_feedback', 'athletes'].includes(x.table))) {
+    // The one read about nobody in particular: which accounts are test accounts, so that the App Review group is
+    // not counted as a pack when the club week's planned load is priced. Exactly this one, ids and the flag only.
+    const testAccounts = (l: (typeof db.log)[number]) => l.table === 'athletes' && l.op === 'select'
+      && l.columns === 'id, is_test_account' && l.filters.length === 1 && l.filters[0] === 'is_test_account=eq.true';
+    for (const l of db.log.filter(x => ['athlete_wellness', 'workout_feedback', 'athletes'].includes(x.table) && !testAccounts(x))) {
       expect(l.filters.join(' ')).toContain(CALM);
       expect(l.filters.join(' ')).not.toContain(OTHER);
     }
@@ -140,6 +153,58 @@ describe('loadReadinessInputs', () => {
     const empty = await loadReadinessInputs(bare.client as any, [CALM], TODAY, { write: false });
     expect(empty[CALM].inputs.gate).toEqual({ paused: false, reasons: [] });
     expect(empty[CALM].inputs.rhr.range).toBeNull();
+  });
+
+  it('pain and feel that were not read are an error, never "no pain" and an open gate', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const client = failingReads(db.client as never, (table) => table === 'workout_feedback');
+    await expect(loadReadinessInputs(client, [OTHER], TODAY, { write: false })).rejects.toThrow('not read');
+    vi.mocked(console.error).mockRestore();
+  });
+
+  describe('what the gate judges was not read', () => {
+    const open = async (fails: Parameters<typeof failingReads>[1], write = false) => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const out = await loadReadinessInputs(failingReads(db.client as never, fails), [CALM, TIRED], TODAY, { write });
+      vi.mocked(console.error).mockRestore();
+      return [out[CALM].gateUnread, out[TIRED].gateUnread];
+    };
+
+    it('all read, or nothing recorded: no mark', async () => {
+      expect(await open(() => false)).toEqual([undefined, undefined]);
+      db.tables.athlete_wellness.length = 0;
+      expect(await open(() => false)).toEqual([undefined, undefined]);
+      db.tables.athlete_activities.length = 0;
+      expect(await open(() => false)).toEqual([undefined, undefined]);
+    });
+
+    it('one trainee\'s plan: that trainee only, and the gate is not the one that is unread', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const marks = async (fails: Parameters<typeof failingReads>[1]) => {
+        const out = await loadReadinessInputs(failingReads(db.client as never, fails), [CALM, TIRED], TODAY, { write: false });
+        return [out[CALM], out[TIRED]].map((r) => [r.planUnread, r.gateUnread]);
+      };
+      expect(await marks(() => false)).toEqual([[undefined, undefined], [undefined, undefined]]);
+      expect(await marks((table, calls) => table === 'weekly_plans' && JSON.stringify(calls).includes(TIRED))).toEqual([[undefined, undefined], [true, undefined]]);
+      vi.mocked(console.error).mockRestore();
+    });
+
+    it('the nights: both marked, and the board stands', async () => {
+      expect(await open((table) => table === 'athlete_wellness')).toEqual([true, true]);
+    });
+
+    it('one trainee\'s runs to price: that trainee only', async () => {
+      expect(await open((table, calls) => table === 'athlete_activities' && calls.some(([m, a]) => m === 'eq' && a[1] === TIRED))).toEqual([undefined, true]);
+    });
+
+    it('the laps of the new runs: marked, though the list of them was read', async () => {
+      expect(await open((table, calls) => table === 'athlete_activities' && filtersBy(calls, 'in', 'id'))).toEqual([true, true]);
+    });
+
+    it('the tests: marked, and no run is priced and stored as if there were none', async () => {
+      expect(await open((table) => table === 'academy_tests', true)).toEqual([true, true]);
+      expect(db.tables.activity_loads).toHaveLength(0);
+    });
   });
 
   it('a 1 km record today', async () => {

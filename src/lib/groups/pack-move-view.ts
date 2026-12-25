@@ -17,6 +17,11 @@ export function watchLine(s: MoveSummary): { key: string; days: number[] } {
   return { key: `watch_${s.watch.reason}`, days: s.watch.reason === 'resend' ? s.watch.resendDays : [] };
 }
 
+/** What the watch will not show after the move: old workouts that stay, new ones that aren't sent. */
+export function lackingLines(s: MoveSummary): { key: string; days: number[] }[] {
+  return [{ key: s.from.id ? 'watch_left' : 'watch_left_sent', days: s.watch.leftDays ?? [] }, { key: 'watch_missing', days: s.watch.missingDays ?? [] }].filter((l) => l.days.length);
+}
+
 export type MoveErrorKey = 'migration' | 'already' | 'removed' | 'notFound' | 'staffOnly' | 'academyOnly' | 'viewingAs' | 'invalid' | 'failed';
 
 export function moveErrorKey(status: number, body: { error?: string } | null): MoveErrorKey {

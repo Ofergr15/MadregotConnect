@@ -279,6 +279,293 @@ describe('the other doors agree', () => {
   });
 });
 
+/** After the week went out: whoever has it and not a workout added since is told of, and nobody else (R-watch, finding 2). */
+describe('a workout added after the week was sent', () => {
+  const WED = { dayOfWeek: 3, name: 'רביעי', steps: [step({ targetPaceMinPerKm: 320, targetPaceMaxPerKm: 320, notes: 'קל' })] };
+  const TUE_PM = { dayOfWeek: 2, name: 'שלישי ערב', steps: [step({ targetPaceMinPerKm: 330, targetPaceMaxPerKm: 330, notes: 'ערב' })] };
+  const day = (d: number) => addDaysToDateStr(WEEK, d);
+  const save = (...workouts: unknown[]) => { db.tables.weekly_plans.find((p) => p.id === PLAN)!.parsed_workouts = { workouts }; };
+  const told = async (from?: string) => (await planWatchChanges(PLAN, undefined, from)).days.map((d) => [d.dayOfWeek, [...d.stale].sort()]);
+  const ALL = [P1, P2, P3].sort();
+  const wed = (id: string) => watchOf(id).filter((w) => w.date === day(3)).length;
+  /** What "update the watches" does: the days it was told of, to whom it was told of. */
+  const update = async () => {
+    const { days, staleAthletes } = await planWatchChanges(PLAN);
+    const { batches } = await (await prepare(staleAthletes)).json();
+    const only = batches.map((b: { workouts: Array<{ dayOfWeek: number }> }) => ({ ...b, workouts: b.workouts.filter((w) => days.some((d) => d.dayOfWeek === w.dayOfWeek)) }));
+    return post({ batches: only, wholeWeek: false, resend: true });
+  };
+  beforeEach(async () => { club(FLAT); await sendWeek(); });
+
+  it('on a rest day: everybody who has the week, and the update puts it there and clears it', async () => {
+    expect(await told()).toEqual([]);
+    save(SUN, TUE, WED, THU);
+    expect(await planWatchChanges(PLAN)).toMatchObject({ days: [{ dayOfWeek: 3, date: day(3) }], staleAthletes: expect.arrayContaining(ALL) });
+    expect((await update()).status).toBe(200);
+    for (const id of ALL) expect(wed(id)).toBe(1);
+    expect(await told()).toEqual([]);
+  });
+
+  it('beside another one: only the new one is told of, though the first has another key now', async () => {
+    save(SUN, TUE, TUE_PM, THU);
+    const { days } = await planWatchChanges(PLAN);
+    expect(days.map((d) => [d.dayOfWeek, d.key.includes('part-2'), d.stale.length])).toEqual([[2, true, 3]]);
+    expect((await update()).status).toBe(200);
+    expect(watchOf(P1).filter((w) => w.date === day(2))).toHaveLength(2);
+    expect(await told()).toEqual([]);
+  });
+
+  it('the same workout twice on a day: the second is missing', async () => {
+    save(SUN, TUE, TUE, THU);
+    expect((await planWatchChanges(PLAN)).days).toMatchObject([{ dayOfWeek: 2, stale: expect.arrayContaining(ALL) }]);
+  });
+
+  it('all they got is behind them, and the new one is ahead', async () => {
+    save(SUN, TUE, THU, { ...WED, dayOfWeek: 6 });
+    expect(await told(day(5))).toEqual([[6, ALL]]);
+  });
+
+  it('a day that has passed, a workout with no steps, a week that is over: nothing', async () => {
+    save(SUN, TUE, WED, THU);
+    expect(await told(day(4))).toEqual([]);
+    expect(await told(day(7))).toEqual([]);
+    save(SUN, TUE, { ...WED, steps: [] }, THU);
+    expect(await told()).toEqual([]);
+  });
+
+  it('only a pack that has it', async () => {
+    db.tables.weekly_plans[0].parsed_workouts = { workouts: [SUN, TUE, THU], group3: { workouts: [SUN, TUE, WED, THU] } };
+    expect((await told()).filter(([d]) => d === 3)).toEqual([[3, [P3]]]);
+  });
+
+  it.each([
+    ['no watch any more', { has_garmin: false, garmin_auth: null }], ['academy only now', { is_academy: true, group_id: null }],
+    ['in no pack', { group_id: null }], ['removed', { status: 'removed' }], ['waiting for approval', { approved: false }],
+  ])('not one who is %s', async (_n, over) => {
+    Object.assign(db.tables.athletes.find((a) => a.id === P2)!, over);
+    save(SUN, TUE, WED, THU);
+    expect(await told()).toEqual([[3, [P1, P3].sort()]]);
+  });
+
+  it('nor one who got nothing of this week', async () => {
+    db.tables.workout_deliveries = db.tables.workout_deliveries.filter((r) => r.athlete_id !== P2);
+    save(SUN, TUE, WED, THU);
+    expect(await told()).toEqual([[3, [P1, P3].sort()]]);
+  });
+
+  it("nor on a race's day, sent or not yet, or a day of their own coach's", async () => {
+    const own = (id: string, parsed: unknown) => { const pid = uid(); db.tables.weekly_plans.push({ id: pid, coach_id: COACH_ID, athlete_id: id, week_start_date: WEEK, parsed_workouts: parsed, status: 'pushed', created_at: '2026-12-02' }); return pid; };
+    own(P1, { manual: true, personalDays: [3], workouts: [WED] });
+    const mine = own(P2, { manual: true, workouts: [WED] });
+    db.tables.workout_deliveries.push({ id: uid(), plan_id: mine, athlete_id: P2, workout_date: day(3), workout_key: 'k', garmin_workout_id: 'own', status: 'success', created_at: '2026-12-02' });
+    save(SUN, TUE, WED, THU);
+    expect(await told()).toEqual([[3, [P3]]]);
+  });
+
+  it('nor one it is on its way to; one that stopped on the way long ago is told of', async () => {
+    save(SUN, TUE, WED, THU);
+    const { days } = await planWatchChanges(PLAN);
+    const row = { id: uid(), plan_id: PLAN, athlete_id: P2, workout_date: day(3), workout_key: days[0].key, garmin_workout_id: '', status: 'pending', created_at: new Date().toISOString() };
+    db.tables.workout_deliveries.push(row);
+    expect(await told()).toEqual([[3, [P1, P3].sort()]]);
+    row.created_at = '2026-12-01T00:00:00Z';
+    expect(await told()).toEqual([[3, ALL]]);
+  });
+
+  it('the picks could not be read: an error, not "up to date"', async () => {
+    save(SUN, TUE, WED, THU);
+    const from = db.client.from;
+    db.client.from = (t: string) => (t === 'app_settings' ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: new Error('down') }) }) }) } : from(t));
+    await expect(planWatchChanges(PLAN)).rejects.toThrow('down');
+  });
+});
+
+describe('a session a runner was sent the week without', () => {
+  const mine = (drop: number) => { const all = packWeekForWatch(packCopies(FLAT)!, 'group1'); return { workouts: all.filter((w) => w.dayOfWeek !== drop), athleteIds: [P1], removedKeys: all.filter((w) => w.dayOfWeek === drop).map((w) => w.workoutKey) }; };
+  const told = async () => (await planWatchChanges(PLAN)).days.map((d) => [d.dayOfWeek, d.stale]);
+
+  it('is not missing, also after another day of it was sent again; sent the whole week later, it is theirs again', async () => {
+    club(FLAT);
+    expect((await post({ batches: [mine(2)], wholeWeek: true })).status).toBe(200);
+    expect(watchOf(P1)).toHaveLength(2);
+    expect(await told()).toEqual([]);
+    await post({ batches: [{ workouts: mine(2).workouts.filter((w) => w.dayOfWeek === 4), athleteIds: [P1] }], wholeWeek: false, resend: true });
+    expect(await told()).toEqual([]);
+    await sendWeek([P1]);
+    expect(watchOf(P1)).toHaveLength(3);
+    db.tables.workout_deliveries = db.tables.workout_deliveries.filter((r) => r.workout_date !== addDaysToDateStr(WEEK, 2));
+    expect(await told()).toEqual([[2, [P1]]]);
+  });
+
+  it('left out in a send of some days: the same', async () => {
+    club(FLAT);
+    await sendWeek([P1]);
+    await post({ batches: [{ ...mine(2), workouts: [] }], wholeWeek: false });
+    expect(watchOf(P1)).toHaveLength(2);
+    expect(await told()).toEqual([]);
+  });
+
+  it('only some days were ever sent: the others are not missing, and a second workout on a sent day is', async () => {
+    club(FLAT);
+    await post({ batches: [{ workouts: mine(2).workouts.filter((w) => w.dayOfWeek === 0), athleteIds: [P1] }], wholeWeek: false });
+    expect(await told()).toEqual([]);
+    db.tables.weekly_plans[0].parsed_workouts = { workouts: [SUN, { ...SUN, name: 'ערב' }, TUE, THU] };
+    expect(await told()).toEqual([[0, [P1]]]);
+  });
+});
+
+describe('left out for a runner on purpose stays out, whatever changes after', () => {
+  const TUE_PM = { ...TUE, name: 'שלישי ערב', steps: [step({ targetPaceMinPerKm: 330, targetPaceMaxPerKm: 330, notes: 'ערב' })] };
+  const THU2 = { ...THU, steps: [step({ ...THU.steps[0], durationValue: 2400 })] };
+  const day = (d: number) => addDaysToDateStr(WEEK, d);
+  const save = (...workouts: unknown[]) => { db.tables.weekly_plans[0].parsed_workouts = { workouts }; };
+  const week1 = () => packWeekForWatch(packCopies(db.tables.weekly_plans[0].parsed_workouts)!, 'group1');
+  const told = async () => (await planWatchChanges(PLAN)).days.map((d) => [d.dayOfWeek, [...d.stale].sort()]);
+  const on = (id: string, d: number) => watchOf(id).filter((w) => w.date === day(d)).map((w) => w.name);
+  const record = () => JSON.parse(db.tables.app_settings.find((r) => r.key === 'week_watch_results')!.value)[WEEK];
+  /** The app's update: every changed day, to everybody who was told of. */
+  const updateAll = async () => {
+    const { days, staleAthletes } = await planWatchChanges(PLAN);
+    const { batches } = await (await prepare(staleAthletes)).json();
+    return post({ batches: batches.map((b: { workouts: Array<{ dayOfWeek: number }> }) => ({ ...b, workouts: b.workouts.filter((w) => days.some((d) => d.dayOfWeek === w.dayOfWeek)) })), wholeWeek: false, resend: true });
+  };
+  /** The week to everybody, runner 1 without Tuesday. */
+  const without = async (key = week1().filter((w) => w.dayOfWeek === 2).map((w) => w.workoutKey)) => {
+    const { batches } = await (await prepare([P2, P3])).json();
+    await post({ batches: [...batches, { workouts: week1().filter((w) => !key.includes(w.workoutKey)), athleteIds: [P1], removedKeys: key }], wholeWeek: true });
+  };
+
+  it('told of Thursday only, and Tuesday changed for the others: Tuesday does not come with it, and stays out after', async () => {
+    club(FLAT); await without();
+    save(SUN, { ...TUE, steps: [step({ ...TUE.steps[0], durationValue: 900 })] }, THU2);
+    expect(await told()).toEqual([[2, [P2, P3].sort()], [4, [P1, P2, P3].sort()]]);
+    expect((await updateAll()).status).toBe(200);
+    expect(on(P1, 2)).toEqual([]);
+    expect(on(P1, 4)).toHaveLength(1);
+    expect(await told()).toEqual([]);
+    save(SUN, TUE, THU2);
+    expect(await told()).toEqual([[2, [P2, P3].sort()]]);
+  });
+
+  it('a second workout on the day that was left out: not told of, and neither of the two arrives', async () => {
+    club(FLAT); await without();
+    save(SUN, TUE, TUE_PM, THU2);
+    expect(await told()).toEqual([[2, [P2, P3].sort()], [4, [P1, P2, P3].sort()]]);
+    await updateAll();
+    expect(on(P1, 2)).toEqual([]);
+    expect(on(P2, 2)).toHaveLength(2);
+    expect(await told()).toEqual([]);
+  });
+
+  /** What this runner's rows of a day are, whatever their status: a send that touched the day changes it. */
+  const rowsOf = (id: string, d: number) => structuredClone(db.tables.workout_deliveries.filter((r) => r.athlete_id === id && r.workout_date === day(d)));
+  const third = (s = 1200) => ({ ...TUE_PM, name: 'שלישי 3', steps: [step({ ...TUE_PM.steps[0], durationValue: s })] });
+  const edited = { ...TUE, steps: [step({ ...TUE.steps[0], durationValue: 900 })] };
+
+  it.each([
+    ['one of two, and the other is edited', [TUE, TUE_PM], 1, [edited, TUE_PM]],
+    ['the last of three, then cancelled for everybody', [TUE, TUE_PM, third()], 2, [edited, TUE_PM]],
+    ['the middle of three, then cancelled, so the third gets its number', [TUE, TUE_PM, third()], 1, [edited, third()]],
+    ['the first of two, then cancelled, so the other is the day\'s only one', [TUE, TUE_PM], 0, [{ ...TUE_PM, name: 'x' }]],
+    ['one of two, and they changed places', [TUE, TUE_PM], 1, [TUE_PM, TUE]],
+    ['one of two, and its kind changed', [TUE, TUE_PM], 1, [{ ...edited, partKind: 'morning' }, { ...TUE_PM, partKind: 'evening' }]],
+  ])('left out: %s: the update leaves that day of theirs as it is, and the rest of the week reaches them', async (_n, before, out, after) => {
+    club({ workouts: [SUN, ...before, THU] });
+    await without([week1().filter((w) => w.dayOfWeek === 2)[out].workoutKey]);
+    const was = [on(P1, 2), rowsOf(P1, 2)];
+    expect(was[1]).toHaveLength(before.length - 1);
+    save(SUN, ...after, THU2);
+    expect((await updateAll()).status).toBe(200);
+    expect([on(P1, 2), rowsOf(P1, 2)]).toEqual(was);
+    expect(rowsOf(P1, 4)[0].workout_data.workoutSegments[0].workoutSteps[0].endConditionValue).toBe(2400);
+    expect(on(P2, 2)).toHaveLength(after.length);
+    // The same after an earlier update that failed and left their rows so.
+    for (const r of db.tables.workout_deliveries) if (r.athlete_id === P1 && r.workout_date === day(2)) r.status = 'failed';
+    const failed = rowsOf(P1, 2);
+    await updateAll();
+    const { batches } = await (await prepare([P1])).json();
+    await post({ batches, wholeWeek: false, resend: true });
+    expect([on(P1, 2), rowsOf(P1, 2)]).toEqual([was[0], failed]);
+  });
+
+  it('only that day, to that runner: not sent, and the answer says why; they stay among those whose watch is not up to date', async () => {
+    club({ workouts: [SUN, TUE, TUE_PM, THU] });
+    await without([week1().filter((w) => w.dayOfWeek === 2)[1].workoutKey]);
+    save(SUN, edited, TUE_PM, THU);
+    await updateAll();
+    expect(await told()).toEqual([[2, [P1]]]);
+    const calls = g.calls, res = await updateAll();
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toContain('ולסמן שוב מה לא לשלוח');
+    expect(g.calls).toBe(calls);
+  });
+
+  it('the planner still holds their week and says again what they are to be without: the day goes, as said', async () => {
+    club({ workouts: [SUN, TUE, TUE_PM, THU] });
+    const pm = week1().filter((w) => w.dayOfWeek === 2)[1].workoutKey;
+    await without([pm]);
+    save(SUN, edited, TUE_PM, THU);
+    const mine = week1().filter((w) => w.dayOfWeek === 2 && w.workoutKey !== pm).map((w) => ({ ...w, originalKey: w.workoutKey }));
+    expect((await post({ batches: [{ workouts: mine, athleteIds: [P1], removedKeys: [pm] }], wholeWeek: false, resend: true })).status).toBe(200);
+    expect(on(P1, 2)).toEqual(['שלישי']);
+    expect(await told()).toEqual([[2, [P2, P3].sort()]]);
+  });
+
+  it('a session moved to another day for one runner, then a second one on its old day: not told of, and never there twice', async () => {
+    club(FLAT);
+    const { batches } = await (await prepare([P2, P3])).json();
+    const moved = week1().map((w) => (w.dayOfWeek === 2 ? { ...w, dayOfWeek: 3, originalKey: w.workoutKey } : w));
+    await post({ batches: [...batches, { workouts: moved, athleteIds: [P1] }], wholeWeek: true });
+    expect(on(P1, 3)).toHaveLength(1);
+    expect(await told()).toEqual([]);
+    save(SUN, TUE, TUE_PM, THU);
+    expect(await told()).toEqual([[2, [P2, P3].sort()]]);
+    await updateAll();
+    expect([on(P1, 2).length, on(P1, 3).length]).toEqual([0, 1]);
+  });
+
+  it('the whole week sent to one other runner: what was left out for this one is still known, and the counts are only of that send', async () => {
+    club(FLAT); await without();
+    const { batches } = await (await prepare([P2])).json();
+    await post({ batches, wholeWeek: true });
+    expect(Object.keys(record().runners)).toEqual([P2]);
+    expect(record().off).toEqual({ [P1]: ['day-2-part-1-single'] });
+    expect(await told()).toEqual([]);
+  });
+
+  it('the day given to them after all, by an ordinary send of it: theirs again', async () => {
+    club(FLAT); await without();
+    await post({ batches: [{ workouts: week1().filter((w) => w.dayOfWeek === 2), athleteIds: [P1] }], wholeWeek: false });
+    expect(on(P1, 2)).toHaveLength(1);
+    save(SUN, { ...TUE, steps: [step({ ...TUE.steps[0], durationValue: 900 })] }, THU);
+    await updateAll();
+    expect(on(P1, 2)).toHaveLength(1);
+    expect(await told()).toEqual([]);
+  });
+
+  it('what was left out could not be read: nothing is sent, and the answer says so', async () => {
+    club(FLAT); await without(); save(SUN, TUE, THU2);
+    const { batches } = await (await prepare([P1])).json();
+    const calls = g.calls, from = db.client.from;
+    db.client.from = (t: string) => (t === 'app_settings' ? { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: new Error('down') }) }) }) } : from(t));
+    expect((await post({ batches, wholeWeek: false, resend: true })).status).toBe(503);
+    expect(g.calls).toBe(calls);
+  });
+});
+
+/** The planner's "again" (finding 4): the send as it posts it. */
+describe('sent again to one runner from the planner', () => {
+  const lines = () => Object.keys(JSON.parse(db.tables.app_settings.find((r) => r.key === 'week_watch_results')!.value)[WEEK].runners).sort();
+  it('the record of the week keeps everybody', async () => {
+    club(FLAT);
+    await sendWeek();
+    const { batches } = await (await prepare([P2])).json();
+    expect((await post({ batches, wholeWeek: true, resend: true })).status).toBe(200);
+    expect(lines()).toEqual([P1, P2, P3].sort());
+    expect(db.tables.weekly_plans[0].status).toBe('pushed');
+  });
+});
+
 describe('packCopies', () => {
   it('is null for what is not a club week with workouts', () => {
     for (const v of [null, undefined, 'x', {}, { workouts: [] }, { sunday: { name: 'x' } }]) expect(packCopies(v)).toBeNull();

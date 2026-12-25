@@ -234,11 +234,14 @@ describe('the funnel accept writes the whole set', () => {
   });
 
   it('accepts with two coaches: approved, in the academy, both in the table, legacy = first', async () => {
+    // Left once and applied again; the row is open by now (a removed one is refused below), the old date still on it.
+    Object.assign(athlete('tal'), { removed_at: '2026-10-01T08:00:00Z' });
     const res = await acceptAction('card1', manager as never, { coachIds: ['guy', 'avi'] });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({ ok: true, coachId: 'guy', coachIds: ['guy', 'avi'], coachName: 'Guy Ziv ו־Avi Peretz', paired: true });
-    expect(athlete('tal')).toMatchObject({ approved: true, is_academy: true, academy_coach_id: 'guy' });
+    // Somebody who left and applied again is back: no leaving date any more.
+    expect(athlete('tal')).toMatchObject({ approved: true, status: 'active', removed_at: null, is_academy: true, academy_coach_id: 'guy' });
     expect(setOf('tal')).toEqual(['avi', 'guy']);
     expect(mails[0].coachName).toBe('Guy Ziv ו־Avi Peretz');
     const { academyAcceptedEmail } = await import('@/lib/email');
@@ -290,6 +293,30 @@ describe('the funnel accept writes the whole set', () => {
     expect(res.status).toBe(409);
     expect((await res.json()).code).toBe('no_schema');
     expect(athlete('tal')).toMatchObject({ approved: false, is_academy: false });
+  });
+
+  it('a coach who could not be saved is not told of a new trainee; the manager is told so', async () => {
+    // Only the pairing's own writes fail: the account and the card are saved.
+    const realFrom = supabase.from;
+    supabase.from = (t: string) => {
+      const q = realFrom(t);
+      const bad = { eq: () => bad, is: () => bad, in: () => bad, select: () => bad, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: 'XX000', message: 'boom' } }).then(ok) };
+      if (t === 'academy_trainee_coaches') (q as unknown as { upsert: () => unknown }).upsert = () => bad;
+      if (t === 'athletes') {
+        const upd = q.update.bind(q);
+        (q as unknown as { update: (row: Row) => unknown }).update = (row: Row) => ('academy_coach_id' in row ? bad : upd(row));
+      }
+      return q;
+    };
+    try {
+      const res = await acceptAction('card1', manager as never, { coachIds: ['guy'] });
+      expect(await res.json()).toMatchObject({ ok: true, paired: false });
+      expect(athlete('tal').approved).toBe(true);
+      expect(pushes.filter((p) => p.athleteId === 'guy')).toEqual([]);
+      expect(pushes.filter((p) => p.athleteId === 'tal')).toHaveLength(1);
+    } finally {
+      supabase.from = realFrom;
+    }
   });
 
   it('one coach before 135 still accepts', async () => {

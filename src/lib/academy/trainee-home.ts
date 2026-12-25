@@ -135,8 +135,9 @@ export interface HomeRaceResult {
 export interface TraineeHome {
   isMember: boolean;
   weekStart: string;
-  /** What could not be read. 'history': `km.weeks`, `journey.planPct` and `journey.streakWeeks` are not known, not zero. */
-  missing?: Array<'history'>;
+  /** What could not be read. 'history': `km.weeks`, `journey.planPct` and `journey.streakWeeks` are not known, not zero.
+   *  'coaches': `coach` and `coaches` hold only what is known; empty is not "no coach". */
+  missing?: Array<'history' | 'coaches'>;
   /** What the tests allow (test-state.ts): 7ג's "ממתין לאישור", "צריך טסט של 30 דקות", "טסט ישן". */
   test?: TestState;
   athlete?: {

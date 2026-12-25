@@ -91,7 +91,7 @@ describe('a leader never receives verdict, HR or pain', () => {
     walk(body);
     expect(keys.filter(isLeaderForbiddenKey)).toEqual([]);
     expect(body.memberCount).toBe(1);
-    expect(body.members[0]).toEqual(expect.objectContaining({ athleteId: 'm1', name: 'Dana' }));
+    expect(body.members[0]).toEqual(expect.objectContaining({ athleteId: 'm1', name: 'Dana', daysSinceRun: null, noRunOnRecord: true }));
   });
 });
 

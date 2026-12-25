@@ -15,7 +15,7 @@ const OWNER = 'owner-athlete';
 const h = vi.hoisted(() => ({
   caller: null as null | Record<string, unknown>,
   feed: { data: [] as unknown[], error: null as unknown },
-  runnerAllowsHr: true,
+  runnerAllowsHr: true as boolean | 'unread',
 }));
 
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({
@@ -128,6 +128,18 @@ describe('analysis on a structured workout — unchanged', () => {
     expect(b.workout.avgHr).not.toBeNull();
     expect(b.workout.reps.map((r: SegOut) => r.hr)).toEqual([171, 172, 173, 174, 175]);
     expect(b.technique.length).toBe(5);
+  });
+  it('the HR switch could not be read: a teammate gets what a switch that is off gives', async () => {
+    asTeammate(); h.runnerAllowsHr = false;
+    const off = await analysis();
+    h.runnerAllowsHr = 'unread';
+    expect(await analysis()).toEqual(off);
+  });
+  it.each([['owner', asOwner], ['staff', asStaff]])('%s, and the HR switch could not be read: everything, as always', async (_n, as) => {
+    as(); h.runnerAllowsHr = 'unread';
+    const b = await analysis();
+    expect(b.hrVisible).toBe(true);
+    expect(b.recovery.length).toBeGreaterThan(0);
   });
   it.each([['owner', asOwner], ['staff', asStaff]])('%s sees workout HR, technique and recovery despite hidden pace and HR', async (_n, as) => {
     as(); hide('pace', 'heart_rate'); h.runnerAllowsHr = false;

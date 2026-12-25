@@ -32,7 +32,7 @@ import { routeForViewer, seesFullRoute } from '@/lib/privacy/route-trim';
 import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { qualityNames } from '@/lib/activities/quality-name';
 import { repTarget, type RepTarget } from '@/lib/activities/rep-target';
-import { packIndexForGrading } from '@/lib/plans/pack-key';
+import { packIndexOn } from '@/lib/groups/pack-moves';
 import { NextResponse } from 'next/server';
 import { errorBody, internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
@@ -260,12 +260,12 @@ async function handleGET(request: Request) {
     // The reps' target for this runner's pack, from the workout on their watch.
     let repTargetOut: RepTarget | null = null;
     try {
-      const [{ data: ex }, packIndex] = await Promise.all([
+      const [{ data: ex }, packOf] = await Promise.all([
         supabase.from('athlete_activities').select('executed_workout').eq('id', r.id).maybeSingle(),
-        packIndexForGrading(supabase, supabase.from('athletes').select('group_id').eq('id', r.athlete_id).maybeSingle()),
+        packIndexOn(supabase, r.athlete_id),
       ]);
       // The pack not read: no target, never another pack's.
-      if (packIndex != null) repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, packIndex);
+      if (packOf) repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, packOf(String(r.start_time)));
     } catch { /* no target: the chart draws without one */ }
 
     // The reps' target is the pace this runner's pack was asked for: with pace hidden it is

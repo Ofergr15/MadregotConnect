@@ -196,11 +196,13 @@ describe('a web-planner week in the builder', () => {
     expect(club()).toMatchObject({ status: 'draft', parsed_workouts: GROUPED });
   });
 
-  it('copied to next week with every pack; as a trainee\'s seed, pack 1\'s as before', async () => {
+  it('copied to next week with every pack; as a trainee\'s seed, their own pack\'s', async () => {
     await webPlanner(GROUPED);
     expect(paces((await S.copyLastWeek(db.client, NEXT, 'coach'))!.body)).toEqual([255, 265, 275]);
-    const seed = (await S.weekState(db.client, W, 'coach', ACAD)).draft!;
-    expect(seed.body.workouts[0].steps[0]).toMatchObject({ targetPaceMinPerKm: 255, notes: '4:15 ג׳ל' });
+    // In the academy and in a pack. In the academy alone: the club's week is no start (R89-01).
+    expect((await S.weekState(db.client, W, 'coach', ACAD)).draft).toBeNull();
+    const seed = (await S.weekState(db.client, W, 'coach', P2)).draft!;
+    expect(seed.body.workouts[0].steps[0]).toMatchObject({ targetPaceMinPerKm: 265, notes: '4:25 ג׳ל' });
     expect(seed.body.workouts[0].steps[0].group2Pace).toBeUndefined();
   });
 
@@ -220,6 +222,25 @@ describe('a web-planner week in the builder', () => {
   it('a week not sent yet can still be replaced from the builder', async () => {
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: DIFFER, status: 'draft', created_at: 'x' });
     await expect(publish()).resolves.toMatchObject({ pushed: 4 });
+  });
+});
+
+describe('last week, copied', () => {
+  it('two sent rows of one week: the newest', async () => {
+    const row = (created_at: string, parsed_workouts: unknown) => ({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts, status: 'pushed', created_at });
+    db.tables.weekly_plans.push(row('2026-12-20', { workouts: [] }), row('2026-12-21', FLAT));
+    const draft = await S.copyLastWeek(db.client, NEXT, 'coach');
+    expect(draft!.body.workouts).toHaveLength(3);
+  });
+
+  it("a trainee's week, not read: an error, never \"there is no week to copy\"", async () => {
+    const from = db.client.from;
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      if (t !== 'weekly_plans') return from(t);
+      const q: unknown = new Proxy({}, { get: (_o, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }).then(ok) : () => q) });
+      return q;
+    }) as never);
+    await expect(S.copyLastWeek(db.client, NEXT, 'coach', P2)).rejects.toThrow('statement timeout');
   });
 });
 

@@ -7,7 +7,10 @@ import { createMemoryDb } from './helpers/memory-db';
 
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ tolerances: { distancePct: 0.1, durationPct: 0.1, paceSec: 5, hrBpm: 5 } }) }));
+vi.mock('@/lib/academy/settings-server', () => {
+  const settings = async () => ({ tolerances: { distancePct: 0.1, durationPct: 0.1, paceSec: 5, hrBpm: 5 } });
+  return { loadAcademySettings: settings, readAcademySettings: settings };
+});
 vi.mock('@/lib/pace-band/server', () => ({ paceBandTolerancesFor: async (_db: unknown, t: unknown) => () => t }));
 vi.mock('@/lib/athletes/weekly-volume', () => ({ fetchWeeklyVolume: async () => ({ byAthlete: new Map() }) }));
 
@@ -39,8 +42,8 @@ const athlete = (o: Record<string, unknown> = {}) => db.tables.athletes.push({ i
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
   db = createMemoryDb({ schema: {
-    athletes: ['id', 'coach_id', 'name', 'avatar_url', 'role', 'extra_roles', 'is_academy', 'group_id', 'approved', 'status', 'created_at', 'availability', 'academy_pause_reason', 'academy_capacity', 'academy_coach_id', 'garmin_auth'],
-    groups: ['id', 'name', 'coach_id'],
+    athletes: ['id', 'coach_id', 'name', 'avatar_url', 'role', 'extra_roles', 'is_academy', 'group_id', 'approved', 'status', 'created_at', 'approved_at', 'availability', 'academy_pause_reason', 'academy_capacity', 'academy_coach_id', 'garmin_auth'],
+    groups: ['id', 'name', 'coach_id', 'pace_profile'],
     weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
     athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'activity_type', 'source', 'laps', 'average_hr'],
     activity_plan_matches: ['id', 'athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
@@ -70,7 +73,7 @@ describe.each([['the race first', '2026-12-09T00:00:00Z'], ['the academy week fi
     const dates = [1, 2, 3, 4, 5].map(at);
     const planRows = rows().filter((r) => r.athlete_id === ME);
     const { cards } = dayCards({
-      dates, athleteId: ME, groupId: null, planRows, groupNames: new Map(), laneRefs: { 1: 230, 2: 250, 3: 270 }, tests: [], onWatch: new Set(), doneOn: () => false,
+      dates, athleteId: ME, groupId: null, planRows, packs: { refs: { 1: 230, 2: 250, 3: 270 }, versionOf: () => 2 }, tests: [], onWatch: new Set(), doneOn: () => false,
     });
     expect(Object.keys(cards)).toEqual([at(2)]);
     expect([...watchDates({ dates, athleteId: ME, planRows, deliveries: [{ workout_date: at(2), status: 'success', plan_id: 'own' }], weekStartOf: () => WEEK })]).toEqual([at(2)]);
@@ -80,6 +83,18 @@ describe.each([['the race first', '2026-12-09T00:00:00Z'], ['the academy week fi
     expect(Object.keys((await plannedLoads(db.client, ME, [WEEK], 270)).byDate)).toEqual([at(2)]);
   });
 
+});
+
+describe("the club's week by packs", () => {
+  it("the trainee is graded by the version of their pack's goal, whatever the pack is called", async () => {
+    db.tables.groups.push(...[['g1', 'Group 1', 'SUB 3:00'], ['g2', 'Group 3', 'SUB 2:40'], ['g3', 'Group 2', 'SUB 2:50']].map(([id, name, marathonGoal]) => ({ id, name, coach_id: COACH_ID, pace_profile: { marathonGoal } })));
+    athlete({ group_id: 'g1' });
+    const packs = Object.fromEntries([1, 2, 3].map((n) => [`group${n}`, { workouts: Array.from({ length: n }, (_, i) => day(i + 1, `pack ${n}`)) }]));
+    seed({ ...CLUB, parsed_workouts: packs });
+    const { athletes } = await computeAcademyWeekAdherence({ weekStart: WEEK });
+    expect(athletes[0].week.workouts.map((w) => w.planned.name)).toEqual(['pack 3', 'pack 3', 'pack 3']);
+    expect((await computeAthleteWeekHistory({ athleteId: ME, fromWeek: WEEK, toWeek: WEEK }))[0].plannedCount).toBe(3);
+  });
 });
 
 describe('only a race', () => {

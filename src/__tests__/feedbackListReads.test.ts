@@ -71,6 +71,23 @@ describe('who has not answered', () => {
   });
 });
 
+describe('the reply threads', () => {
+  const answered = () => {
+    db.tables.workout_feedback.push({ id: 'f1', athlete_id: MINE, garmin_activity_id: 1, wants_feedback: true, created_at: ago(50) });
+    db.tables.workout_feedback_messages.push({ id: 'm1', feedback_id: 'f1', sender_athlete_id: 'admin', body: 'x', created_at: ago(40) });
+  };
+  it('could not be read: a failure, not a runner who waits again, and nothing is marked as read', async () => {
+    answered(); fail = (q) => q.table === 'workout_feedback_messages';
+    expect((await list()).status).toBe(500);
+    expect(db.tables.workout_feedback[0].coach_last_read_at ?? null).toBeNull();
+  });
+  it('failed once: asked again, and the answer is there', async () => {
+    answered(); fail = (q) => q.table === 'workout_feedback_messages' && ++asked === 1;
+    const j = await (await list()).json();
+    expect(j.items[0].messages).toMatchObject([{ fromStaff: true }]);
+  });
+});
+
 describe('the newest 300 are the caller\'s own', () => {
   const answers = (athlete: string, n: number, from: number) => {
     for (let i = 0; i < n; i++) db.tables.workout_feedback.push({ id: `${athlete}-${i}`, athlete_id: athlete, garmin_activity_id: 1000 + i, feel: 3, created_at: ago(from + i) });

@@ -246,7 +246,7 @@ export function ActivityDetailBody({
       )}
 
       {/* What a person said about it, directly under the machine's reading. */}
-      {!mapOnly && <RunFeedback athleteId={act.athlete_id} startTime={act.start_time} />}
+      {!mapOnly && <RunFeedback athleteId={act.athlete_id} activityId={act.id} startTime={act.start_time} />}
 
       {loading && !details && (
         <div className="flex items-center justify-center py-8">
@@ -269,7 +269,7 @@ export function ActivityDetailBody({
             phases={phases}
             bands={repBands}
           />
-          {trace && !trace.hrVisible && <p className="mt-2 text-2xs text-ink-400">{tr('hrHidden')}</p>}
+          {trace && !trace.hrVisible && !trace.hrTraceUnread && <p className="mt-2 text-2xs text-ink-400">{tr('hrHidden')}</p>}
         </Section>
       )}
 

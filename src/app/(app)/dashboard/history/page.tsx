@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { PlanDetail } from '@/components/PlanDetail';
 import { Card, Button, EmptyState, SkeletonList } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { gotNoAnswer } from '@/lib/no-answer';
 
 // No `original_input` / `parsed_workouts`: the list response deliberately no
 // longer carries them (see /api/plans/history). PlanDetail loads both from the
@@ -33,6 +34,7 @@ const statusConfig = {
 
 export default function HistoryPage() {
   const t = useTranslations('history');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const locale = useLocale();
   const [plans, setPlans] = useState<PlanHistory[]>([]);
   const [loading, setLoading] = useState(true);
@@ -107,10 +109,16 @@ export default function HistoryPage() {
           // to the detail fetch.
           weekStartDate: plans.find((p) => p.id === planId)?.week_start_date,
         }),
-      });
+      }).catch(() => null);
+      const answer: unknown = await response?.json().catch(() => null);
+      if (!response || gotNoAnswer(response, answer)) {
+        setRepushError(tDoubt('noAnswer'));
+        await loadPlans(); // what did arrive
+        return;
+      }
 
       if (!response.ok) {
-        throw new Error('Failed to re-push workouts');
+        throw new Error((answer as { error?: string } | null)?.error || 'Failed to re-push workouts');
       }
 
       // Reload plans to refresh delivery status

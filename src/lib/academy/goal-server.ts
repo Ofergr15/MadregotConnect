@@ -28,6 +28,8 @@ export interface GoalRead {
   source: 'goals' | 'characterization' | 'none';
   /** False before migration 144: a save cannot be stored yet. */
   stored: boolean;
+  /** The goal is a club race and the calendar was not read: the day is the goal's own copy, which may be an old one. */
+  dayUnread?: true;
 }
 
 /** These athletes' candidate rows and their characterization rows; null on a failed read or none. */
@@ -82,20 +84,22 @@ async function characterizationGoals(db: Db, athleteIds: string[], pre?: Promise
  * A goal that IS a club race takes the race's day from the calendar, not from its own copy:
  * when the club moves a race, every trainee aiming at it moves with it. A race deleted from the
  * calendar leaves the goal on its own copy — never a goal that silently disappears.
+ * Answers false when the calendar was not read; the copies stand then too.
  */
-async function followClubRaces(db: Db, goals: Map<string, Goal>): Promise<void> {
+async function followClubRaces(db: Db, goals: Map<string, Goal>): Promise<boolean> {
   const ids = [...new Set([...goals.values()].map(g => g.eventId).filter((x): x is string => !!x))];
-  if (!ids.length) return;
+  if (!ids.length) return true;
   try {
     const { data, error } = await db.from('events').select('id, name, date').in('id', ids);
-    if (error || !data) return;
+    if (error || !data) return false;
     const byId = new Map((data as Array<{ id: string; name: string | null; date: string | null }>).map(e => [e.id, e]));
     for (const [athleteId, g] of goals) {
       const e = g.eventId ? byId.get(g.eventId) : null;
       if (!e?.date) continue;
       goals.set(athleteId, { ...g, targetRaceDate: String(e.date).slice(0, 10), targetRace: g.targetRace || e.name || null, dateIsEstimate: false });
     }
-  } catch { /* the goal's own copy stands */ }
+    return true;
+  } catch { return false; /* the goal's own copy stands */ }
 }
 
 /** Every given athlete's goal, migration 144 first. Throws when it cannot be read (see the top). `characterizations`: `readCharacterizationRows` already started. */
@@ -115,11 +119,11 @@ export async function loadGoals(
   for (const row of (error ? [] : data || []) as Array<Record<string, unknown>>) {
     own.set(String(row.athlete_id), readGoal(row));
   }
-  await followClubRaces(db, own);
+  const calendarRead = await followClubRaces(db, own);
   const fallback = await characterizationGoals(db, athleteIds.filter(id => !hasGoal(own.get(id))), opts.characterizations);
   for (const id of athleteIds) {
     const mine = own.get(id);
-    if (mine && hasGoal(mine)) goals.set(id, { goal: mine, source: 'goals', stored });
+    if (mine && hasGoal(mine)) goals.set(id, { goal: mine, source: 'goals', stored, ...(mine.eventId && !calendarRead ? { dayUnread: true as const } : {}) });
     else if (fallback.has(id) && hasGoal(fallback.get(id))) goals.set(id, { goal: fallback.get(id)!, source: 'characterization', stored });
     else goals.set(id, { goal: mine ?? goalFromCharacterization(null), source: 'none', stored });
   }

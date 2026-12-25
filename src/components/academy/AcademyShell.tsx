@@ -128,6 +128,9 @@ export function AcademyShell({
   // Sheets and jumps.
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [saving, setSaving] = useState<string | null>(null);
+  // Why the last removal or one-tap suggestion was not saved, and whose it was: it must not show on another card.
+  const [removeFailed, setRemoveFailed] = useState<{ id: string; text: string } | null>(null);
+  const [suggestionFailed, setSuggestionFailed] = useState<{ title: string; text: string } | null>(null);
   const [threadAthlete, setThreadAthlete] = useState<string | null>(null);
   const [planAthlete, setPlanAthlete] = useState<string | null>(null);
   const [coachMove, setCoachMove] = useState<AcademyMember | null>(null);
@@ -176,16 +179,19 @@ export function AcademyShell({
   const { data: prev } = useApi<AcademyMembersResponse>(
     section === 'overview' ? `/api/academy/members?weekStart=${shiftWeek(thisWeek, -1)}${scopeQ ? `&${scopeQ}` : ''}` : null,
   );
-  const { data: home, mutate: refreshHome } = useApi<AcademyHomeResponse>(`/api/academy/home${scopeQ ? `?${scopeQ}` : ''}`);
-  const { data: inbox } = useApi<Inbox>(scoped('/api/academy/threads/inbox', scopeCoach));
-  const { data: dispatch } = useApi<DispatchReport>(section === 'overview' ? scoped(`/api/academy/dispatch?weekStart=${thisWeek}`, scopeCoach) : null);
-  const { data: tools, mutate: refreshTools } = useApi<CoachToolsResponse>(
+  const { data: home, error: homeError, mutate: refreshHome } = useApi<AcademyHomeResponse>(`/api/academy/home${scopeQ ? `?${scopeQ}` : ''}`);
+  const { data: inbox, error: inboxError, mutate: refreshInbox } = useApi<Inbox>(scoped('/api/academy/threads/inbox', scopeCoach));
+  const { data: dispatch, error: dispatchError, mutate: refreshDispatch } = useApi<DispatchReport>(section === 'overview' ? scoped(`/api/academy/dispatch?weekStart=${thisWeek}`, scopeCoach) : null);
+  const { data: tools, error: toolsError, mutate: refreshTools } = useApi<CoachToolsResponse>(
     section === 'overview' || section === 'readiness' ? `/api/academy/coach-tools${scopeQ ? `?${scopeQ}` : ''}` : null,
   );
   // The home's story card: the same answer the readiness board reads (SWR shares it).
-  const { data: readiness, mutate: refreshReadiness } = useApi<ReadinessListResponse>(
+  const { data: readiness, error: readinessError, mutate: refreshReadiness } = useApi<ReadinessListResponse>(
     section === 'overview' ? `/api/academy/readiness${scopeQ ? `?${scopeQ}` : ''}` : null,
   );
+  // The roster is here and something beside it is not: said on the home, where it would read as "nothing waiting".
+  const homeUnread = section === 'overview' && !!members && ((!home && !!homeError) || (!tools && !!toolsError) || (!readiness && !!readinessError)
+    || (!inbox && !!inboxError) || (!dispatch && !!dispatchError));
   const heldIds = useMemo(() => new Set((tools?.paused ?? []).map((p) => p.athleteId)), [tools]);
   const manager = isManager && members?.scope !== 'coach' && !scopeCoach;
   const { data: people, mutate: refreshPeople } = useApi<AcademyPeopleResponse>(manager && addOpen ? '/api/academy/members/people' : null);
@@ -300,8 +306,10 @@ export function AcademyShell({
 
   const removeFromAcademy = async (athleteId: string) => {
     setSaving(athleteId);
+    setRemoveFailed(null);
     try {
-      await postBulk(tm, { athleteIds: [athleteId], action: 'remove' });
+      const r = await postBulk(tm, { athleteIds: [athleteId], action: 'remove' });
+      if (!r.ok) setRemoveFailed({ id: athleteId, text: r.error || tm('saveFailed') });
       await reload();
     } finally { setSaving(null); }
   };
@@ -408,10 +416,12 @@ export function AcademyShell({
   const runSuggestion = async (s: Suggestion) => {
     if (s.kind === 'pair' && s.coachId) {
       setAssigning(true);
+      setSuggestionFailed(null);
       // 'addCoach', not 'coach': if somebody got a coach meanwhile, they keep them.
       const r = await postBulk(tm, { athleteIds: s.people.map((p) => p.id), action: 'addCoach', coachIds: [s.coachId], notify: true });
       setAssigning(false);
       if (r.ok) await reload();
+      else setSuggestionFailed({ title: s.title, text: r.error || tm('saveFailed') });
       return;
     }
     if (s.kind === 'write') { openThread(s.people[0].id); return; }
@@ -567,8 +577,8 @@ export function AcademyShell({
       )}
 
       <div className={cn('mt-2.5', compact && 'mt-0 md:mt-2.5')}>
-        {((!!members?.missing?.length && (section === 'overview' || section === 'members')) || ((!!tools?.missing?.length || !!home?.missing?.length) && section === 'overview'))
-          && <PartialNote onRetry={() => { void refreshMembers(); void refreshTools(); void refreshHome(); }} />}
+        {(homeUnread || (!!members?.missing?.length && (section === 'overview' || section === 'members')) || ((!!tools?.missing?.length || !!home?.missing?.length || !!readiness?.gateUnread) && section === 'overview'))
+          && <PartialNote onRetry={() => { void refreshMembers(); void refreshTools(); void refreshHome(); if (homeUnread || readiness?.gateUnread) void refreshReadiness(); if (homeUnread) { void refreshInbox(); void refreshDispatch(); } }} />}
         {/* Opened from a trainee or from Home: one tap back there (coach-area audit #4, #5, #9). */}
         {cameFrom && section !== 'overview' && (
           <button type="button" onClick={back} className="mb-2 inline-flex min-h-[40px] items-center gap-1 rounded-full bg-card px-3.5 text-[14px] font-bold text-[#007aff] shadow-[0_1px_2px_rgba(0,0,0,0.06)]">
@@ -589,6 +599,7 @@ export function AcademyShell({
             waiting={waiting}
             suggestion={suggestion}
             suggestionBusy={assigning}
+            suggestionFailed={suggestion && suggestionFailed?.title === suggestion.title ? suggestionFailed.text : null}
             capacity={capacity}
             isManager={manager}
             onSquare={(k) => { setTraineeFilter(k); setCameFrom({ name: null }); setSection('members'); }}
@@ -864,10 +875,12 @@ export function AcademyShell({
         onOpenChange={(o) => {
           if (o) return;
           setSelectedId(null);
+          setRemoveFailed(null);
           if (reopenMigration.current) { reopenMigration.current = false; setTimeout(() => setMigrationOpen(true), SHEET_HANDOFF_MS); }
         }}
         onRemove={manager ? (id) => void removeFromAcademy(id) : undefined}
         removing={!!selected && saving === selected.athleteId}
+        removeFailed={selected && removeFailed?.id === selected.athleteId ? removeFailed.text : null}
         coaches={members?.coaches}
         bands={members?.bands}
         canAssign={manager}

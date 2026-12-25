@@ -19,6 +19,7 @@ the club records snapshot (`app_settings`).
 {
   "pack": { "slug": "sub3", "name": "SUB 3", "subtitle": null },
   "coach": { "name": "דן", "avatarUrl": null },
+  "weekState": "known",
   "week": {
     "weekStart": "2026-12-13",
     "days": [
@@ -42,7 +43,7 @@ the club records snapshot (`app_settings`).
 |---|---|
 | `pack.name` | `groups.name` as stored. `subtitle` is always `null` today (no column; the app hides it). |
 | `coach` | the club's coach row (`coaches.name` for `COACH_ID`); `avatarUrl` null. `null` when there is no name. |
-| `week` | this **plan week** (Sunday, `planWeekStartOf(israelToday())`), always 7 days. A published one-day session (`day_sessions`) wins its date; otherwise the club group plan's workout for that day (`workoutName` or `name`). No session = `title: null`. |
+| `week` | this **plan week** (Sunday, `planWeekStartOf(israelToday())`), always 7 days. A published one-day session (`day_sessions`) wins its date; otherwise **this pack's** workout for that day in the club group plan (`workoutName` or `name`). No session = `title: null` (the app says "מנוחה"). Which of the week's three lists is this pack's: by the packs' marathon goals, as on the watch (`lib/groups/pack-lane.ts`). **`week: null`** comes with `weekState`: `"none"` = nothing is published this week; `"unknown"` = nobody can say which week is this pack's, so never write "no plan". The app leaves the card out. Never another pack's week. A plan or one-day session that could not be read is a 500, never `null` and never empty days. |
 | `members` | active members of the pack from the boards' roster (`readRoster`: no test accounts, no unapproved runners), sorted by name (he). |
 | `pb` | from the club records snapshot's per-athlete breaks: the best time at the **longest** distance the member has (מרתון > חצי מרתון > 10 ק״מ > 5 ק״מ). `distance` = `"fm"` | `"hm"` | `"10k"` | `"5k"`, the key the app reads. `label` = distance, plus ` · <run name>` when the run has one (≤ 60 chars). `time` = `h:mm:ss`, or `m:ss` under an hour. **`null`** when the member opts out of the boards or hides pace (same rule as the record tables), or has no record. |
 

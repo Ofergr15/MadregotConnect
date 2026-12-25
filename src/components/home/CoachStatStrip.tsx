@@ -2,7 +2,7 @@
 
 import { useTranslations } from 'next-intl';
 import { TrendingUp, TrendingDown } from 'lucide-react';
-import { Card, BigStat } from '@/components/ui';
+import { Card, BigStat, PartialNote } from '@/components/ui';
 import { cn } from '@/lib/utils';
 
 /**
@@ -10,14 +10,21 @@ import { cn } from '@/lib/utils';
  * the roster). Split out of the page and loaded with next/dynamic: it renders for the
  * one coach only, so a runner never downloads it.
  */
-export function CoachStatStrip({ weekly, stats }: {
+export function CoachStatStrip({ weekly, stats, failed, onRetry }: {
   weekly: { weekTotalMin: number; weekTotalMax: number; weekDelta: number; trainingDays: number } | undefined;
-  stats: { athleteCount: number; groupCount: number; deliverySuccessRate: number | null } | undefined;
+  stats: { athleteCount: number | null; groupCount: number | null; deliverySuccessRate: number | null; deliveryCount?: number | null } | undefined;
+  /** One of the two was not read. Its numbers are "—", never 0. */
+  failed: boolean;
+  onRetry: () => void;
 }) {
   const t = useTranslations('dashboard');
   const tc = useTranslations('common');
+  // The route answers with null for a count it could not read.
+  const countUnread = !!stats && (stats.athleteCount === null || stats.groupCount === null || stats.deliveryCount === null);
   const hasData = weekly && weekly.weekTotalMax > 0;
   return (
+    <>
+      {(failed || countUnread) && <PartialNote onRetry={onRetry} />}
       <section className="grid grid-cols-2 sm:grid-cols-4 gap-3 sm:gap-4">
         <Card variant="muted">
           <BigStat
@@ -34,8 +41,8 @@ export function CoachStatStrip({ weekly, stats }: {
           )}
         </Card>
         <Card variant="muted">
-          <BigStat value={stats?.athleteCount || 0} label="Athletes" />
-          <p className="text-sm text-ink-400 mt-1 text-center">{stats?.groupCount || 0} groups</p>
+          <BigStat value={stats?.athleteCount ?? '—'} label="Athletes" />
+          <p className="text-sm text-ink-400 mt-1 text-center">{stats?.groupCount ?? '—'} groups</p>
         </Card>
         <Card variant="muted">
           <BigStat
@@ -46,11 +53,12 @@ export function CoachStatStrip({ weekly, stats }: {
         </Card>
         <Card variant="muted">
           <BigStat
-            value={<>{weekly?.trainingDays || 0}<span className="text-sm font-medium text-ink-400">/7</span></>}
+            value={weekly ? <>{weekly.trainingDays || 0}<span className="text-sm font-medium text-ink-400">/7</span></> : '—'}
             label={t('trainingDays')}
           />
           <p className="text-sm text-ink-400 mt-1 text-center">{t('thisWeek')}</p>
         </Card>
       </section>
+    </>
   );
 }

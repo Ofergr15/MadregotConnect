@@ -31,6 +31,7 @@ class Query {
   is(col: string, v: unknown) { this.filters.push([col, (r) => (r[col] ?? null) === v, 'is', v]); return this; }
   order() { return this; }
   limit() { return this; }
+  range() { return this; }
   private matches() { return (db[this.table] || []).filter((r) => this.filters.every(([, f]) => f(r))); }
   private run() {
     if (failing[this.table] && this.op === 'select') return { data: null, error: failing[this.table], count: null };
@@ -43,7 +44,7 @@ class Query {
     }
     if (this.op === 'insert') {
       writes.push({ table: this.table, op: 'insert', row: this.payload!, filters });
-      const row = { id: `new-${writes.length}`, ...this.payload };
+      const row = { id: `new-${writes.length}`, ...(this.table === 'academy_candidates' ? { created_at: new Date().toISOString() } : {}), ...this.payload };
       (db[this.table] ||= []).push(row);
       return { data: row, error: null };
     }
@@ -75,6 +76,9 @@ vi.mock('@/lib/push', () => ({
     pushes.push({ athleteId: o.athleteId, kind: o.kind, ...o.copy('he') });
   }),
 }));
+const leftThread = vi.fn(async (..._a: unknown[]) => {});
+vi.mock('@/lib/academy/thread-server', async (orig) => ({ ...(await orig<object>()), syncAcademyThreadCoaches: async () => ({ members: [], removed: [] }), leaveAcademyThread: (...a: unknown[]) => leftThread(...a) }));
+vi.mock('@/lib/stream/server', async (orig) => ({ ...(await orig<object>()), getStreamServerClient: () => ({}) }));
 const caller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
@@ -278,6 +282,20 @@ describe('GET /api/academy/members/people', () => {
     expect(addable).toContain('plain');
     expect(addable).not.toContain('t1');
     expect(addable).not.toContain('app');
+  });
+
+  it('a list that was not read is an error, not "nobody left" or "nobody is waiting"', async () => {
+    caller.mockReturnValue(manager);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const get = () => people.GET(new Request('http://x/api/academy/members/people'));
+    for (const table of ['academy_coach_history', 'academy_candidates', 'academy_candidate_events', 'academy_trainee_coaches']) {
+      failing[table] = { code: '57014', message: 'canceling statement due to statement timeout' };
+      expect((await get()).status, table).toBe(500);
+      // Not there yet is still nobody.
+      failing[table] = { code: 'PGRST205', message: 'not found' };
+      expect((await get()).status, table).toBe(200);
+      delete failing[table];
+    }
   });
 });
 
@@ -564,9 +582,157 @@ describe('moving in an existing trainee (the migration path)', () => {
     expect(db.athletes.find((a) => a.id === 't1')!.is_academy).toBe(true);
   });
 
+  it('undoes the return of somebody who was here before, and keeps their first join date', async () => {
+    caller.mockReturnValue(manager);
+    await post({ action: 'add', athleteIds: ['gone'], coachIds: ['dana'], existing: true });
+    pushes.length = 0;
+    const undo = await (await post({ action: 'undoMove', athleteIds: ['gone'] })).json();
+    expect(undo.results[0]).toMatchObject({ ok: true });
+    expect(db.athletes.find((a) => a.id === 'gone')).toMatchObject({ is_academy: false, academy_coach_id: null, academy_joined_on: '2026-05-01' });
+    expect(db.academy_coach_history.filter((h) => h.athlete_id === 'gone')).toEqual([
+      { athlete_id: 'gone', coach_id: 'guy', started_on: '2026-05-01', ended_on: '2026-09-09' },
+    ]);
+    expect(pushes).toHaveLength(0);
+  });
+
+  it('the same when no coach came with them, when the move closed a card they had', async () => {
+    caller.mockReturnValue(manager);
+    db.athletes.find((a) => a.id === 'guy')!.extra_roles = null; // their old coach no longer coaches
+    db.academy_candidates.push({ id: 'c-gone', name: 'Tal Ben', athlete_id: 'gone', created_at: '2026-04-20', archived_at: null, accepted_at: null });
+    await post({ action: 'add', athleteIds: ['gone'], existing: true });
+    const undo = await (await post({ action: 'undoMove', athleteIds: ['gone'] })).json();
+    expect(undo.results[0]).toMatchObject({ ok: true });
+  });
+
+  it('a trainee who only got a new coach today is not a move', async () => {
+    caller.mockReturnValue(manager);
+    await post({ action: 'coach', athleteIds: ['t1'], coachId: 'guy' });
+    const undo = await (await post({ action: 'undoMove', athleteIds: ['t1'] })).json();
+    expect(undo.results[0]).toMatchObject({ ok: false, error: 'not_undoable' });
+    expect(db.athletes.find((a) => a.id === 't1')!.is_academy).toBe(true);
+  });
+
   it('refuses "existing" on anything but add', () => {
     expect(parseBulk({ action: 'remove', athleteIds: ['t1'], existing: true })).toBe('existing and trainingSince go with add');
     expect(parseBulk({ action: 'add', athleteIds: ['t1'], existing: true, trainingSince: 'March' })).toMatch(/trainingSince/);
+  });
+});
+
+describe('undo takes out only what a move of today put in', () => {
+  const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Jerusalem' }).format(new Date());
+  const now = () => new Date().toISOString();
+  const person = (id: string) => db.athletes.find((a) => a.id === id)!;
+  const cardOf = (id: string) => db.academy_candidates.find((c) => c.athlete_id === id);
+  const undo = async (id: string) => (await (await post({ action: 'undoMove', athleteIds: [id] })).json()).results[0];
+  /** What the four questions (characterization/self) write for a trainee with no card. */
+  const answers = (id: string) => {
+    db.academy_candidates.push({ id: `own-${id}`, name: 'x', source: 'existing', athlete_id: id, created_at: now(), accepted_at: now() });
+    db.academy_characterizations = [{ candidate_id: `own-${id}`, available_days: [1] }];
+  };
+  const refused = async (id: string) => {
+    const before = JSON.stringify(db);
+    expect(await undo(id)).toMatchObject({ ok: false, error: 'not_undoable' });
+    expect(JSON.stringify(db)).toBe(before);
+  };
+  beforeEach(() => { caller.mockReturnValue(manager); });
+
+  it('a trainee of long standing with only closed history, who answered the four questions today', async () => {
+    Object.assign(person('gone'), { is_academy: true });
+    answers('gone');
+    await refused('gone');
+  });
+
+  it('the same card with no answers (the coach opened the set-up)', async () => {
+    Object.assign(person('gone'), { is_academy: true });
+    answers('gone');
+    db.academy_characterizations = [];
+    await refused('gone');
+  });
+
+  it.each([
+    { action: 'restore' }, { action: 'add', coachIds: ['dana'] }, { action: 'add', existing: true, coachIds: ['guy'] },
+  ])('taken out and brought back on the same day: %j', async (back) => {
+    await post({ action: 'remove', athleteIds: ['t1'] });
+    expect((await (await post({ ...back, athleteIds: ['t1'] })).json()).results[0]).toMatchObject({ ok: true });
+    await refused('t1');
+  });
+
+  it('moved in today, taken out, and moved in again', async () => {
+    const move = { action: 'add', athleteIds: ['plain'], coachIds: ['dana'], existing: true };
+    await post(move);
+    await post({ action: 'remove', athleteIds: ['plain'] });
+    await post(move);
+    await refused('plain');
+  });
+
+  it('"bring back" is not a move', async () => {
+    await post({ action: 'restore', athleteIds: ['gone'] });
+    await refused('gone');
+  });
+
+  it('accepted from the funnel today, or invited today', async () => {
+    Object.assign(person('plain'), { is_academy: true, academy_joined_on: today() });
+    Object.assign(cardOf('plain')!, { source: 'instagram', accepted_at: now() });
+    await refused('plain');
+    Object.assign(cardOf('plain')!, { source: 'existing', accepted_at: null, invited_at: now() });
+    db.academy_coach_history.push({ athlete_id: 'plain', coach_id: 'dana', started_on: today(), ended_on: null, reason: 'עבר לאפליקציה' });
+    await refused('plain');
+  });
+
+  it('moved in today and already answered: their answers are not deleted', async () => {
+    db.academy_candidates = [];
+    await post({ action: 'add', athleteIds: ['plain'], coachIds: ['dana'] });
+    answers('plain');
+    await refused('plain');
+  });
+
+  it.each(['academy_coach_history', 'academy_candidates', 'academy_candidate_events', 'academy_characterizations'])('%s not read: refused', async (table) => {
+    db.academy_candidates = [];
+    await post({ action: 'add', athleteIds: ['plain'], coachIds: ['dana'], existing: true });
+    failing[table] = { code: '57014', message: 'timeout' };
+    await refused('plain');
+  });
+
+  it('still undone: added with a coach, moved in with none, and a new coach after the move', async () => {
+    await post({ action: 'add', athleteIds: ['plain'], coachIds: ['dana'] });
+    expect(await undo('plain')).toMatchObject({ ok: true });
+    db.academy_candidates = [];
+    await post({ action: 'add', athleteIds: ['plain'], existing: true });
+    expect(await undo('plain')).toMatchObject({ ok: true });
+    expect(cardOf('plain')).toBeUndefined();
+    await post({ action: 'add', athleteIds: ['plain'], coachIds: ['dana'], existing: true });
+    await post({ action: 'coach', athleteIds: ['plain'], coachId: 'guy' });
+    expect(await undo('plain')).toMatchObject({ ok: true });
+    expect(person('plain')).toMatchObject({ is_academy: false, academy_joined_on: null });
+  });
+
+  it.each([
+    ['its history row still open', [{ coach_id: 'dana', started_on: '2026-08-12', ended_on: null }]],
+    ['no history at all', []],
+    ['only closed history, the coach set without a row', [{ coach_id: 'guy', started_on: '2026-05-01', ended_on: '2026-06-01' }]],
+  ])('a trainee of long standing accepted again today with the same coach: %s', async (_, rows) => {
+    db.academy_coach_history = rows.map((r) => ({ athlete_id: 't1', ...r }));
+    db.academy_trainee_coaches = [{ athlete_id: 't1', coach_id: 'dana' }];
+    // The card of an earlier move or invitation; accepting again (admit-server.ts) only stamps it.
+    db.academy_candidates.push({ id: 'c-t1', name: 'Yoav Cohen', source: 'existing', athlete_id: 't1', created_at: '2026-08-12T08:00:00Z', accepted_at: now() });
+    await refused('t1');
+  });
+
+  it.each([
+    ['a phone', { phone: '0500000000' }, false], ['a goal', { goal: '10 km' }, false], ['a step in the funnel', {}, true],
+  ])('a card of today with %s stays, back in the funnel', async (_, on, step) => {
+    Object.assign(cardOf('plain')!, { created_at: now(), ...on });
+    db.academy_candidate_events = step ? [{ candidate_id: 'c-member', stage: 'intro' }] : [];
+    await post({ action: 'add', athleteIds: ['plain'], coachIds: ['dana'], existing: true });
+    expect(await undo('plain')).toMatchObject({ ok: true });
+    expect(cardOf('plain')).toMatchObject({ ...on, source: 'instagram', accepted_at: null });
+  });
+
+  it('a form sent in this morning goes back to the funnel, not away', async () => {
+    Object.assign(cardOf('plain')!, { created_at: now(), email: 'p@x.co' });
+    await post({ action: 'add', athleteIds: ['plain'], existing: true });
+    expect(await undo('plain')).toMatchObject({ ok: true });
+    expect(cardOf('plain')).toMatchObject({ email: 'p@x.co', source: 'instagram', accepted_at: null });
   });
 });
 
@@ -621,5 +787,49 @@ describe('the invite form warns about a name already in the club', () => {
     expect(sameNameMember(' dana levi ', members)).toMatchObject({ athleteId: 'a' });
     expect(sameNameMember('Dana', members)).toBeNull();
     expect(sameNameMember('Dana Mizrahi', members)).toBeNull();
+  });
+});
+
+describe('an applicant who was turned down', () => {
+  const registered = async (q = '') => {
+    caller.mockReturnValue(manager);
+    const registrations = await import('@/app/api/academy/registrations/route');
+    return (await (await registrations.GET(new Request(`http://x/api/academy/registrations${q}`))).json()).registrations.map((r: { id: string }) => r.id);
+  };
+  const waiting = async () => {
+    const list = await registered();
+    const tab = await (await people.GET(new Request('http://x/api/academy/members/people'))).json();
+    return { tab: tab.pending.map((p: { athleteId: string }) => p.athleteId), list, all: await registered('?all=1') };
+  };
+  const card = () => db.academy_candidates.find((c) => c.id === 'c-app')!;
+
+  it('leaves both waiting lists with nobody told, and is back when the card is', async () => {
+    expect(await waiting()).toMatchObject({ tab: ['app', 'plain'], list: ['app'] });
+    card().archived_at = '2026-10-06T08:00:00Z';
+    const after = await waiting();
+    expect(after).toMatchObject({ tab: ['plain'], list: [] });
+    expect(after.all).toContain('app');
+    expect(pushes).toHaveLength(0);
+    card().archived_at = null;
+    expect(await waiting()).toMatchObject({ tab: ['app', 'plain'], list: ['app'] });
+  });
+
+  it('an account with no card, or cards that cannot be read, still waits', async () => {
+    db.academy_candidates = [];
+    expect((await waiting()).list).toEqual(['app']);
+    failing.academy_candidates = { code: '57014', message: 'timeout' };
+    expect(await registered()).toEqual(['app']); // the tab says it could not be loaded
+  });
+});
+
+describe('the shared conversation', () => {
+  it('somebody taken out, and a move-in that is undone: their coaches leave it', async () => {
+    vi.stubEnv('STREAM_API_KEY', 'k'); vi.stubEnv('STREAM_API_SECRET', 's');
+    caller.mockReturnValue(manager);
+    await post({ action: 'remove', athleteIds: ['t1'] });
+    await post({ action: 'add', athleteIds: ['plain'], coachIds: ['dana'], existing: true });
+    await post({ action: 'undoMove', athleteIds: ['plain'] });
+    expect(leftThread.mock.calls.map((c) => c.slice(2))).toEqual([['t1', ['dana']], ['plain', ['dana']]]);
+    vi.unstubAllEnvs();
   });
 });

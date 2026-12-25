@@ -22,6 +22,7 @@ import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildCoachBoard, type FeedbackRow, type CoachTodayPart } from '@/lib/academy/coach-today';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
+import { backOn } from '@/lib/coach/attention';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { monitoredTrainees } from '@/lib/academy/monitoring-server';
 import type { PainReportRow, TraineeReportRow } from '@/lib/academy/monitoring';
@@ -41,7 +42,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
     const supabase = createServerClient();
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const ids = visible === null ? await allAcademyTraineeIds(supabase) : [...visible];
     if (!ids.length) return NextResponse.json({ today: israelToday(), trainees: [], events: [] });
 
@@ -63,7 +64,7 @@ export async function GET(request: Request) {
       return res.error ? [] : ((res.data ?? []) as T[]);
     };
 
-    const [current, previous, upcoming, feedback, people, monitoring] = await Promise.all([
+    const [current, previous, upcoming, feedback, people, monitoring, back] = await Promise.all([
       // Execution only where the board prints a score: this week (today's ring).
       computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true }),
       beside('lastWeek', lastWeek),
@@ -82,6 +83,7 @@ export async function GET(request: Request) {
         .in('id', ids)
         .then((res) => listOf<{ id: string; avatar_url: string | null; phone: string | null }>('contact', res)),
       loadMonitoring(supabase, caller, ids, today, { listOf, lost }),
+      loadBack(supabase, ids),
     ]);
     const contact = new Map(people.map((p) => [p.id, p]));
 
@@ -89,6 +91,7 @@ export async function GET(request: Request) {
       today,
       reports: [current.athletes, ...(previous ? [previous.athletes] : []), ...(upcoming ? [upcoming.athletes] : [])],
       feedback,
+      back,
       ...(monitoring ? { monitoring } : {}),
       noData: await noDataP,
     });
@@ -102,6 +105,19 @@ export async function GET(request: Request) {
     console.error('coach-today error:', error);
     return NextResponse.json({ error: 'Failed to load the board' }, { status: 500 });
   }
+}
+
+/** Who came back from injured / paused, and when. Not read: nobody, and the streaks are what they were. */
+async function loadBack(supabase: ReturnType<typeof createServerClient>, ids: string[]): Promise<Map<string, string>> {
+  const { data, error } = await supabase.from('athletes').select('id, availability, availability_since').in('id', ids);
+  if (error) {
+    if (!isSchemaMissing(error)) console.error('coach-today: who came back was not read:', error);
+    return new Map();
+  }
+  return new Map((data as Array<{ id: string; availability: unknown; availability_since: string | null }>).flatMap((a) => {
+    const day = backOn(a);
+    return day ? [[a.id, day] as [string, string]] : [];
+  }));
 }
 
 /**

@@ -35,18 +35,44 @@ async function run(request: Request) {
   if (denied) return denied;
 
   // A failed report must not cost the trainees their nightly loads, nor the reverse.
-  let report: Record<string, unknown>;
-  let failed = false;
-  try {
-    report = await weeklyReport(request);
-  } catch (err) {
-    console.error('academy-report: weekly report failed:', err);
-    // A database error is a plain object: its code and message, not "[object Object]".
-    report = { sent: false, error: describeSwallowed(err) };
-    failed = true;
-  }
+  let failure: unknown;
+  const attempt = async (work: () => Promise<Record<string, unknown>>) => {
+    try {
+      return await work();
+    } catch (err) {
+      console.error('academy-report: weekly report failed:', err);
+      failure = err;
+      return null;
+    }
+  };
+  let report = await attempt(() => weeklyReport(request));
   const loads = await sweepLoads();
-  return NextResponse.json({ ...report, loads }, { status: failed ? 500 : 200 });
+  // The next day this runs is not the report day, so a rate limit gets one more try after the loads.
+  const again = !report && failure instanceof MailNotTaken ? failure.again : undefined;
+  if (again) report = await attempt(again);
+  if (report) return NextResponse.json({ ...report, loads });
+
+  // The last error logged before a 500 is the one that reaches Sentry (lib/sentry/capture-5xx.ts).
+  const lost = new Error(failure instanceof MailNotTaken ? failure.message : `not sent: ${describeSwallowed(failure)}`);
+  lost.name = 'AcademyWeeklyMailNotSent';
+  console.error('academy-report:', lost);
+  // A database error is a plain object: its code and message, not "[object Object]".
+  return NextResponse.json({ sent: false, error: describeSwallowed(failure), loads }, { status: 500 });
+}
+
+/** Answers after which the mail may still have gone out (lib/email/transport.ts, send.ts). */
+const UNCLEAR = new Set(['application_error', 'internal_server_error', 'resend_error', 'exception', 'outbound_timeout']);
+
+/**
+ * The mail service did not take the mail: a failed run, or its only trace is a 200 nobody reads. `again` sends the very
+ * same mail, and is there only for a rate limit: it surely was not taken and may be later. When nobody knows whether it
+ * went out, it is not sent a second time.
+ */
+class MailNotTaken extends Error {
+  constructor(code: string, readonly again?: () => Promise<Record<string, unknown>>) {
+    super(UNCLEAR.has(code) ? `no clear answer from the mail service, it may have gone out: ${code}` : `not sent, the mail service refused it: ${code}`);
+    this.name = 'MailNotTaken';
+  }
 }
 
 /** The report is built once a week, so a read that failed gets one more try. Nothing is sent before it is built. */
@@ -103,19 +129,23 @@ async function weeklyReport(request: Request): Promise<Record<string, unknown>> 
   // Send to the coach-configured recipients (comma-joined for nodemailer);
   // falls back to ADMIN_EMAIL inside the mailer when none are set.
   const to = recipients.length > 0 ? recipients.join(', ') : undefined;
-  const result = await sendAcademyWeeklyReport({ ...mailParams(data), to });
-
-  // `sent` used to be a bare boolean that was true whenever nothing threw — and
-  // nothing threw, because Resend resolves refusals. This is a weekly cron whose only
-  // reader is a Vercel log, so the reason has to be IN the response or it is lost.
-  return {
-    sent: result.ok,
-    reason: result.ok ? undefined : result.reason,
-    weekStart,
-    kmWeekStart: data.kmWeekStart,
-    athletes: data.rows.length,
-    recipients: recipients.length || 'default',
+  // One key for both tries: whoever got the first one doesn't get a second.
+  const mail = { ...mailParams(data), to, idempotencyKey: crypto.randomUUID() };
+  const send = async (): Promise<Record<string, unknown>> => {
+    // Nothing throws when the mail service refuses: the answer says so.
+    const result = await sendAcademyWeeklyReport(mail);
+    // The dev deployment writes to nobody on purpose.
+    if (!result.ok && result.code === 'dev-surface-guard') return { sent: false, reason: result.reason, weekStart };
+    if (!result.ok) throw new MailNotTaken(result.code, result.code === 'rate_limit_exceeded' ? send : undefined);
+    return {
+      sent: true,
+      weekStart,
+      kmWeekStart: data.kmWeekStart,
+      athletes: data.rows.length,
+      recipients: recipients.length || 'default',
+    };
   };
+  return send();
 }
 
 export const GET = monitorCron('/api/cron/academy-report', run);

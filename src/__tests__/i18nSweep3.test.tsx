@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -159,6 +160,61 @@ describe('MoveInPanel', () => {
     expect(text()).toContain('One moved to the academy');
     expect(text()).toContain('In, but the coaches weren\'t saved');
     expect(strip(text(), ['דנה כהן'])).not.toMatch(HEBREW);
+  });
+  it('a partly refused undo: names, not ids, and a second press asks only about who is still in', async () => {
+    const asked: string[][] = [];
+    const answers = [
+      [{ athleteId: 'a1', ok: true }, { athleteId: 'a2', ok: true }],
+      [{ athleteId: 'a1', ok: true }, { athleteId: 'a2', ok: false, error: 'not_undoable' }],
+      [{ athleteId: 'a2', ok: true }],
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      asked.push(JSON.parse(String(init.body)).athleteIds);
+      return new Response(JSON.stringify({ results: answers[asked.length - 1] }), { status: 200 });
+    }));
+    const { MoveInPanel } = await import('@/components/academy/MoveInPanel');
+    // As in the app: after a move the list is read again, without whoever moved in.
+    const Host = () => {
+      const [list, setList] = useState(ADDABLE);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return <MoveInPanel addable={list as any} coaches={[]} bands={[]} onDone={() => setList([])} />;
+    };
+    await mount('en', <Host />);
+    await act(async () => { fireEvent.click(button('Noa Levi')); });
+    await act(async () => { fireEvent.click(button('דנה כהן')); });
+    await act(async () => { fireEvent.click(button('Move 2 to the academy')); });
+    expect(text()).toContain('Noa Levi');
+    expect(text()).toContain('דנה כהן');
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).toContain('Not undone for Noa Levi: still in the academy.');
+    expect(text()).toContain('One moved to the academy');
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).not.toContain('Not undone');
+    expect(text()).toContain('Everything is back as it was');
+    expect(button('Undo the move')).toBeUndefined();
+    expect(asked.map((a) => [...a].sort())).toEqual([['a1', 'a2'], ['a1', 'a2'], ['a2']]);
+  });
+  it('an undo that stopped halfway can be pressed again; who was out already is not called "still in"', async () => {
+    let n = 0;
+    const answers = [
+      [{ athleteId: 'a1', ok: true }, { athleteId: 'a2', ok: true }],
+      [{ athleteId: 'a1', ok: false, error: 'already_out' }, { athleteId: 'a2', ok: false, error: 'undo_partial' }],
+      [{ athleteId: 'a2', ok: true }],
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ results: answers[n++] }), { status: 200 })));
+    await moveIn('en');
+    await act(async () => { fireEvent.click(button('Noa Levi')); });
+    await act(async () => { fireEvent.click(button('דנה כהן')); });
+    await act(async () => { fireEvent.click(button('Move 2 to the academy')); });
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).not.toContain('still in the academy');
+    expect(text()).toContain('the undo did not finish');
+    expect(text()).toContain('No longer in the academy');
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).not.toContain('did not finish');
+    expect(text()).toContain('No longer in the academy');
+    expect(text()).not.toContain('Everything is back as it was');
+    expect(button('Undo the move')).toBeUndefined();
   });
   it('the invite tab, the twin warning and the sent screen, in both languages', async () => {
     for (const locale of ['he', 'en'] as const) {

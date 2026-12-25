@@ -2,6 +2,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveAudience, subscriptionsForAthletes } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
+import { leaveForScanner } from '@/lib/notifications/leave-for-scanner';
+import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { COACH_ID } from '@/lib/constants';
 import { CLUB_ACCOUNT_ROLE } from '@/lib/notifications/prefs';
@@ -10,7 +12,7 @@ import { getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
 import { overrideFor, OVERRIDES_KEY, type OverrideStore } from '@/lib/week-setup/model';
 import { isMissingColumn } from '@/lib/publish/pin';
 import { israelWallToUtc } from '@/lib/notifications/scheduling';
-import { pickBilingual, SURVEY_PROMPT_BODY, type PushCopy } from '@/lib/notifications/copy';
+import { pickBilingual, SURVEY_PROMPT_BODY, SURVEY_REMIND_BODY, type PushCopy } from '@/lib/notifications/copy';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 
 /**
@@ -20,7 +22,12 @@ import type { NotificationLocale } from '@/lib/notifications/locale';
  * group polls (see cron/tick) can create a genuinely fresh survey each week
  * without duplicating this logic.
  */
+/** This id is a poll already: the same request, come again. Nothing was made and nothing was sent. */
+export class SurveyExists extends Error {}
+
 export async function createAndSendSurvey(opts: {
+  /** The poll's id, from whoever asks for it: the same request twice makes one poll (the table's own key holds it). */
+  id?: string;
   questionHe: string;
   questionEn?: string | null;
   optionsHe: string[];
@@ -42,7 +49,7 @@ export async function createAndSendSurvey(opts: {
    * the poll's own push goes an hour later, so it is never lost.
    */
   joinAt?: string | null;
-}): Promise<{ survey: { id: string; [key: string]: unknown }; sent: number; joined?: boolean; notReached?: number }> {
+}): Promise<{ survey: { id: string; [key: string]: unknown }; sent: number; joined?: boolean; notReached?: number; waiting?: boolean }> {
   const supabase = createServerClient();
   const cleanOptionsHe = opts.optionsHe.map((o) => o.trim()).filter(Boolean);
   // Answers are stored by option index, and the poll page shows the English list instead of the
@@ -53,6 +60,7 @@ export async function createAndSendSurvey(opts: {
   const { data: survey, error: surveyError } = await supabase
     .from('surveys')
     .insert({
+      ...(opts.id ? { id: opts.id } : {}),
       question_he: opts.questionHe.trim(),
       question_en: opts.questionEn?.trim() || null,
       options_he: cleanOptionsHe,
@@ -66,6 +74,7 @@ export async function createAndSendSurvey(opts: {
     })
     .select()
     .single();
+  if (opts.id && surveyError?.code === '23505') throw new SurveyExists(opts.id);
   if (surveyError) throw surveyError;
 
   const { data: notifRow, error: notifError } = await supabase
@@ -81,7 +90,9 @@ export async function createAndSendSurvey(opts: {
       audience_type: opts.audienceType || 'all',
       audience_id: opts.audienceType === 'all' || opts.audienceType === 'academy' ? null : opts.audienceId || null,
       schedule_type: 'now',
-      next_run_at: new Date().toISOString(),
+      // Sent right here, so never due: /api/cron/notifications would send it again while this is still sending it, or
+      // after a mark that failed. leaveForScanner makes it due when nobody could be told.
+      next_run_at: opts.push === false ? new Date().toISOString() : null,
       // A poll without its own push is born 'silent'. Inserting it 'scheduled' and
       // marking it afterwards lost a race every time: /api/cron/notifications sends
       // every due 'scheduled' row once a minute, so the "no push" poll went to the
@@ -113,13 +124,25 @@ export async function createAndSendSurvey(opts: {
     category: 'news' as const,
   });
   // notif_unified_senders (d0112): the survey's own notification row is the audience record, as before.
-  const { sent, byAthlete } = (await unifiedSendersOn())
-    ? await sendNotification('survey', { audience: notifRow.audience_type, id: notifRow.audience_id }, { push })
-    : await legacyPush.localized(await resolveAudience(notifRow.audience_type, notifRow.audience_id), push);
-  await supabase
+  let out: { sent: number; byAthlete?: Record<string, number> };
+  try {
+    out = (await unifiedSendersOn())
+      ? await sendNotification('survey', { audience: notifRow.audience_type, id: notifRow.audience_id }, { push })
+      : await legacyPush.localized(await resolveAudience(notifRow.audience_type, notifRow.audience_id), push);
+  } catch (err) {
+    if (!isPeopleNotRead(err)) throw err;
+    // The poll is up and nobody got its push: due from now, so the scanner sends it in its next run.
+    console.error('[surveys] who to tell was not read, left for the scanner:', err);
+    await leaveForScanner(supabase, notifRow.id);
+    return { survey, sent: 0, waiting: true };
+  }
+  const { sent, byAthlete } = out;
+  const marked = await supabase
     .from('scheduled_notifications')
     .update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: sent })
     .eq('id', notifRow.id);
+  // They have it, so it is not a failure; the row is not due, so no cron sends it again.
+  if (marked.error) console.error('[surveys] sent, not marked as sent:', notifRow.id, marked.error);
 
   const notReached = await countNotReached(supabase, notifRow.audience_type, notifRow.audience_id, byAthlete);
   return { survey, sent, ...(notReached === null ? {} : { notReached }) };
@@ -176,15 +199,17 @@ export async function notifySurveyNonResponders(opts: {
   answeredElsewhere?: Iterable<string>;
 }): Promise<number> {
   const supabase = createServerClient();
-  const { data: responded } = await supabase.from('survey_responses').select('athlete_id').eq('survey_id', opts.surveyId);
+  // Not read is not "nobody answered": they would all be asked again.
+  const { data: responded, error: respondedError } = await supabase.from('survey_responses').select('athlete_id').eq('survey_id', opts.surveyId);
+  if (respondedError) throw new PeopleNotRead('who answered the poll', respondedError);
   const respondedIds = new Set((responded || []).map((r: { athlete_id: string }) => r.athlete_id));
   for (const id of opts.answeredElsewhere || []) respondedIds.add(id);
 
-  const candidateIds = await surveyAudienceIds(supabase, opts.audienceType, opts.audienceId);
+  const candidateIds = await surveyAudienceIds(supabase, opts.audienceType, opts.audienceId, { orThrow: true });
   const nonResponders = candidateIds.filter((id) => !respondedIds.has(id));
   if (nonResponders.length === 0) return 0;
 
-  const subs = await subscriptionsForAthletes(nonResponders);
+  const subs = await subscriptionsForAthletes(nonResponders, { orThrow: true });
   const push = (locale: NotificationLocale) => ({
     ...opts.copy(locale),
     url: `/dashboard/surveys/${opts.surveyId}`,
@@ -206,13 +231,15 @@ type Db = ReturnType<typeof createServerClient>;
 /**
  * Who a poll asks: the club's active members (not the club's own admin account), one pack,
  * the academy, or one person. "Hasn't answered" and "remind" are both counted from this.
+ * Not read counts as nobody; with `orThrow` it is PeopleNotRead.
  */
-export async function surveyAudienceIds(supabase: Db, audienceType: string, audienceId?: string | null): Promise<string[]> {
+export async function surveyAudienceIds(supabase: Db, audienceType: string, audienceId?: string | null, opts: { orThrow?: boolean } = {}): Promise<string[]> {
   if (audienceType === 'athlete' && audienceId) return [audienceId];
   let q = supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active').or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
   if (audienceType === 'group' && audienceId) q = q.eq('group_id', audienceId);
   else if (audienceType === 'academy') q = q.eq('is_academy', true);
-  const { data } = await q;
+  const { data, error } = await q;
+  if (error && opts.orThrow) throw new PeopleNotRead('who the poll asks', error);
   return ((data || []) as Array<{ id: string }>).map((a) => a.id);
 }
 
@@ -222,7 +249,7 @@ export async function scheduleSurveyReminders(supabase: Db, survey: { id: string
     kind: REMINDER_KIND,
     survey_id: survey.id,
     title_he: survey.question_he,
-    body_he: 'עוד לא ענית — לחצו לענות',
+    body_he: SURVEY_REMIND_BODY.he,
     title_en: null,
     body_en: null,
     url: `/dashboard/surveys/${survey.id}`,

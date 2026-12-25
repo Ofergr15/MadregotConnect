@@ -19,7 +19,7 @@ vi.mock('@/lib/garmin/converter', () => ({ convertToGarminWorkout: () => ({}) })
 vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: async () => {} }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => h.db }));
-vi.mock('@/lib/plans/scope-server', () => ({ youthPlanReader: async () => false, youthReaders: async () => new Set(), isManualPlan: () => false }));
+vi.mock('@/lib/plans/scope-server', () => ({ youthPlanReader: async () => false, youthReaders: async () => new Set(), isManualPlan: () => false, YouthNotRead: class extends Error {} }));
 vi.mock('@/lib/day-session/server', () => ({ readDaySession: async () => ({ session: null }) }));
 
 import { COACH_ID, SUPER_USER_EMAIL } from '@/lib/constants';
@@ -30,6 +30,9 @@ import { deliverWeek } from '@/lib/watch';
 import { sendWaitingAfterReconnect } from '@/lib/watch/reconnect';
 import { resetWatchSchemaCache } from '@/lib/watch/schema';
 import { approvedForWatch } from '@/lib/watch/approved';
+
+// A send skips the days that have passed (lib/garmin/push-week.ts): these stand in the week they send.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T06:00:00Z') });
 
 const ATHLETE_COLS = ['id', 'name', 'garmin_auth', 'is_academy', 'group_id', 'approved', 'status', 'role', 'email', 'extra_roles', 'is_super_user', 'max_hr_bpm'];
 const DELIVERY_COLS = ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'workout_key', 'provider', 'provider_plan_id', 'superseded_at', 'removed_at', 'device_confirmed_at'];
@@ -102,7 +105,7 @@ describe('a fresh Garmin connect re-sends the waiting week', () => {
   it.each(['error', 'throw'] as const)('and sends nothing when approval cannot be read (%s)', async (how) => {
     const d = setup({ approved: true, status: 'active' });
     h.db = breakApproval(d.client, how);
-    expect(await sendWaitingAfterReconnect('a1')).toBe(0);
+    expect(await sendWaitingAfterReconnect('a1')).toBeNull(); // not read is not "nothing was waiting" (0)
     expect(h.created).toEqual([]);
   });
 });

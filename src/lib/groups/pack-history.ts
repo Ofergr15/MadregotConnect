@@ -5,6 +5,7 @@ import { COACH_ID } from '@/lib/constants';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { PacksNotRead } from '@/lib/plans/pack-key';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { isAcademyOnly } from '@/lib/plans/scope';
 import { paceGroupMap, type PaceGroupKey } from '@/lib/plans/pace-group';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
@@ -33,8 +34,13 @@ export const PACK_HISTORY_EPOCH = '2000-01-01';
  * The group in effect on `date` (YYYY-MM-DD): the latest row starting on or before
  * it, a later write winning a same-day tie (two moves in one afternoon). No row
  * that early — or no rows at all — is the current group.
+ *
+ * From the last move on it is the current group too, whatever the last row says: a pack changed with no row of its own
+ * (a failed write; before 24.12.2026 a sign-in or an approval with a pack) has no date, and the last row would name the
+ * pack they had before it.
  */
 export function packOn(rows: PackHistoryRow[], currentGroupId: string | null, date: string): string | null {
+  if (!rows.some((r) => r.from_date > date)) return currentGroupId;
   let best: PackHistoryRow | null = null;
   for (const r of rows) {
     if (r.from_date > date) continue;
@@ -45,6 +51,15 @@ export function packOn(rows: PackHistoryRow[], currentGroupId: string | null, da
     ) best = r;
   }
   return best ? best.group_id : currentGroupId;
+}
+
+/**
+ * No club week for this trainee: in the academy, with no club group when the week started
+ * (lib/plans/scope `isAcademyOnly`, on the group of that week and not today's).
+ */
+export function noClubWeek(who: { is_academy?: boolean | null; group_id?: string | null } | null | undefined, history: PackHistoryRow[], weekStart: string): boolean {
+  if (!who || !('group_id' in who)) return false;
+  return isAcademyOnly({ is_academy: who.is_academy, group_id: packOn(history, who.group_id ?? null, weekStart) });
 }
 
 /** Group name → lane, the same rule every reader used: unknown is lane 2. */
@@ -133,8 +148,8 @@ export function laneKeysLikeTheWatch(
 }
 
 /**
- * Write a move. Called by both places a pack changes (a coach's move in PUT
- * /api/athletes, a member's Saturday change in the tick), AFTER group_id is updated.
+ * Write a move. Called wherever an existing member's pack changes (a coach's move in PUT
+ * /api/athletes, a member's Saturday change in the tick, an approval, the join screens), AFTER group_id is updated.
  *
  * On a member's first move the previous pack is written from the epoch first, so
  * the days before `fromDate` still resolve to it. Best effort: a failure here
@@ -151,12 +166,15 @@ export async function recordPackChange(
       .select('id', { count: 'exact', head: true })
       .eq('athlete_id', p.athleteId);
     if (isMissingTable(error)) return;
+    // Not counted is not "none": a second row from the epoch would be written over the history they have.
+    if (error || count == null) return noteSwallowed('pack-history', error ?? new Error('the rows were not counted'));
     const rows: Array<Record<string, unknown>> = [];
     if (!count && p.fromGroupId) {
       rows.push({ athlete_id: p.athleteId, group_id: p.fromGroupId, from_date: PACK_HISTORY_EPOCH, changed_by: 'seed' });
     }
     rows.push({ athlete_id: p.athleteId, group_id: p.toGroupId, from_date: p.fromDate, changed_by: p.by });
-    await supabase.from('athlete_pack_history').insert(rows);
+    const { error: notWritten } = await supabase.from('athlete_pack_history').insert(rows);
+    if (notWritten) noteSwallowed('pack-history', notWritten);
   } catch (err) { noteSwallowed('pack-history', err); /* best effort — see above */ }
 }
 

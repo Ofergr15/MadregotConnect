@@ -222,6 +222,41 @@ describe('PUT + approve', () => {
     expect((await put(s.id, { workouts: edited })).status).toBe(409);
   });
 
+  it('the week could not be written: a draft again, but not over an approval somebody else made since', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const row = db.tables.week_suggestions[0];
+    const from = db.client.from.bind(db.client);
+    let meanwhile = () => {};
+    db.client.from = ((t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === 'weekly_plans') q.insert = () => { meanwhile(); const no: unknown = new Proxy({}, { get: (_x, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) : () => no) }); return no; };
+      return q;
+    }) as never;
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await approve(s.id)).status).toBe(500);
+    expect(row).toMatchObject({ status: 'draft', approved_by: null, approved_at: null });
+    meanwhile = () => { row.approved_at = 'later'; row.approved_by = 'other'; };
+    expect((await approve(s.id)).status).toBe(500);
+    expect(row).toMatchObject({ status: 'approved', approved_by: 'other', approved_at: 'later' });
+    said.mockRestore();
+  });
+
+  it('writing the week throws: a draft again, and it can be approved', async () => {
+    const s = (await json(await get('group=2'))).body.suggestion;
+    const from = db.client.from.bind(db.client);
+    db.client.from = ((t: string) => {
+      const q = from(t) as unknown as Record<string, unknown>;
+      if (t === 'weekly_plans') q.insert = () => { throw new Error('socket closed'); };
+      return q;
+    }) as never;
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await approve(s.id)).status).toBe(500);
+    expect(db.tables.week_suggestions[0]).toMatchObject({ status: 'draft', approved_by: null, approved_at: null });
+    db.client.from = from as never;
+    expect((await approve(s.id)).status).toBe(200);
+    said.mockRestore();
+  });
+
   it('a week the coach already sent is 409 week_already_sent and is not touched', async () => {
     const s = (await json(await get('group=2'))).body.suggestion;
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-20', status: 'pushed', created_at: '2026-12-19T10:00:00Z', parsed_workouts: { workouts: [W(0, 'שנשלח')] } });

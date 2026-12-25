@@ -1,7 +1,8 @@
 /**
  * GET /api/photos/browse/folder?id=<driveFolderId> — one photo folder's images, as
  * signed thumbnail and full-size URLs. Only the photos root's own subfolders are
- * ever listed (lib/photos/drive-browse.ts). Any verified member.
+ * ever listed (lib/photos/drive-browse.ts). Any verified member; as in the albums, a member who is
+ * not staff gets no photo or video a youth runner is tagged in (lib/photos/youth-guard.ts).
  */
 import { after, NextResponse } from 'next/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -10,6 +11,7 @@ import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { FULL, THUMB, listFolderPhotos, signedImageUrl, signedVideoUrl } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
 import { exifToIso } from '@/lib/photos/video-time';
+import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
 import { unstable_cache } from 'next/cache';
 import { budgetStopped, markFolderWanted, muxConfigured, muxHls, muxPoster, readMuxBudget, readMuxMap, type MuxMap } from '@/lib/photos/mux';
 
@@ -30,22 +32,33 @@ export async function GET(request: Request) {
   const id = new URL(request.url).searchParams.get('id') || '';
   try {
     // App Review (01.12): no club album (real faces, signed links) for a test-account caller.
-    if (await isTestCaller(createServerClient(), caller)) return NextResponse.json({ error: 'Folder not found', code: 'not_found' }, { status: 404 });
+    const db = createServerClient();
+    if (await isTestCaller(db, caller)) return NextResponse.json({ error: 'Folder not found', code: 'not_found' }, { status: 404 });
     const t0 = Date.now();
     const res = await listFolderPhotos(id);
     const tList = Date.now() - t0;
     if (!res) return NextResponse.json({ error: 'Folder not found', code: 'not_found' }, { status: 404 });
+    // The albums' own check, before any link is made: opening the folder by its address must not show more.
+    const covers = res.folder.covers ?? [], videoCovers = res.folder.videoCovers ?? [];
+    const hidden = await youthTaggedPhotoIds(db, caller, [...[...res.photos, ...res.videos, ...videoCovers].map((x) => x.id), ...covers]);
+    const folder = {
+      ...res.folder,
+      covers: withoutYouthTagged(covers, (c) => c, hidden),
+      videoCovers: withoutYouthTagged(videoCovers, (v) => v.id, hidden),
+    };
+    const photos = withoutYouthTagged(res.photos, (p) => p.id, hidden);
+    const videos = withoutYouthTagged(res.videos, (v) => v.id, hidden);
     // Our own copy where there is one (lib/photos/mirror.ts), Drive's link where not.
     const [m, copies] = await Promise.all([
-      mirroredUrls([...res.photos.map((p) => p.id), ...res.videos.map((v) => v.id)]),
+      mirroredUrls([...photos.map((p) => p.id), ...videos.map((v) => v.id)]),
       res.videos.length ? cachedMuxMap() : Promise.resolve({} as MuxMap),
     ]);
     // A video here with no copy yet: this folder goes to the front of the copy queue.
     if (muxConfigured() && res.videos.some((v) => !copies[v.id])) after(() => markFolderWanted(id).catch(() => {}));
     console.log(`[photos/folder] list ${tList}ms · links ${Date.now() - t0 - tList}ms · ${res.photos.length} photos · ${res.videos.length} videos`);
     return NextResponse.json({
-      folder: res.folder,
-      photos: res.photos.map((p) => ({
+      folder,
+      photos: photos.map((p) => ({
         ...p,
         thumb: m.thumb[p.id] ?? signedImageUrl(p.id, THUMB),
         full: m.full[p.id] ?? signedImageUrl(p.id, FULL),
@@ -56,7 +69,7 @@ export async function GET(request: Request) {
       })),
       // Each video: its poster (Drive's thumbnail, our copy when there is one) and where it
       // plays from — nothing is fetched until it is opened (mockup photos-videos).
-      videos: res.videos.map((v) => ({
+      videos: videos.map((v) => ({
         id: v.id, ms: v.ms, w: v.w, h: v.h, at: v.at, t: exifToIso(v.at),
         thumb: m.thumb[v.id] ?? signedImageUrl(v.id, THUMB),
         // Our own copy first: ready on our CDN. Mux makes its still on the first ask (1.5–2.4 s

@@ -33,6 +33,11 @@ export async function PUT(request: Request, { params }: { params: Promise<{ id: 
     }
     const setBy = setByForCaller(caller.athleteId, id);
     const db = createServerClient();
+    // The value that is already there: the days are counted from the first time, and staff know.
+    const { data: now } = await db.from('athletes').select('availability, availability_set_by').eq('id', id).maybeSingle();
+    if (now?.availability === availability) {
+      return NextResponse.json({ availability, setBy: now.availability_set_by ?? null });
+    }
     const { data, error } = await db
       .from('athletes')
       .update({

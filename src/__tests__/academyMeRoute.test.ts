@@ -24,6 +24,7 @@ vi.mock('@/lib/academy/report', async () => {
     computeAcademyWeekAdherence: (o: unknown) => computeAcademyWeekAdherence(o),
     computeAthleteWeekHistory: (o: unknown) => computeAthleteWeekHistory(o),
     sundayOf: (d?: string | null) => utils.planWeekStartOf(d),
+    extractWorkouts: () => [],
   };
 });
 vi.mock('@/lib/academy/settings-server', () => ({
@@ -34,18 +35,22 @@ vi.mock('@/lib/academy/thread-server', () => ({ traineeUnreadCount: () => unread
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => ({}) }));
 
 const tables: Record<string, unknown[]> = {};
+/** A read that fails: by table, only when the read filters on this column. */
+let failing: { table: string; column: string; code: string } | null = null;
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
       const filters: Array<(r: any) => boolean> = [];
-      const result = () => ({ data: (tables[table] || []).filter((r) => filters.every((f) => f(r))), error: null });
+      let fails = false;
+      const result = () => fails ? { data: null, error: { code: failing!.code, message: 'read failed' } } : ({ data: (tables[table] || []).filter((r) => filters.every((f) => f(r))), error: null });
       const q: any = {
         select: () => q,
         or: () => q,   // runs-only filter: every fixture row is a run
         eq: (c: string, v: unknown) => { filters.push((r) => r[c] === undefined || r[c] === v); return q; },
-        in: (c: string, v: unknown[]) => { filters.push((r) => v.includes(r[c])); return q; },
+        in: (c: string, v: unknown[]) => { fails ||= failing?.table === table && failing.column === c; filters.push((r) => v.includes(r[c])); return q; },
+        is: () => q, not: () => q,
         gte: () => q, lte: () => q, order: () => q, limit: () => q, range: () => q,
-        maybeSingle: async () => ({ data: result().data[0] ?? null, error: null }),
+        maybeSingle: async () => ({ data: result().data?.[0] ?? null, error: null }),
         then: (ok: any, bad: any) => Promise.resolve(result()).then(ok, bad),
       };
       return q;
@@ -70,6 +75,8 @@ const INTERVALS: ParsedWorkout = {
 };
 
 beforeEach(() => {
+  failing = null;
+  tables.academy_trainee_coaches = [];
   requireCallerForAthlete.mockResolvedValue({ denied: null, caller: { athleteId: 'a1' } });
   tables.athletes = [
     { id: 'a1', name: 'Noa Barak', avatar_url: null, is_academy: true, academy_coach_id: 'c1', academy_band_id: null, academy_pace_offset_sec: null, academy_joined_on: null, garmin_auth: { t: 1 } },
@@ -126,6 +133,22 @@ describe('the home', () => {
     expect(JSON.stringify(body)).not.toContain('"laps"');
   });
 
+  it("the club's week: today's reps at the trainee's pace; packs that are not clear, the same session without one", async () => {
+    tables.academy_tests = [{ athlete_id: 'a1', test_date: '2026-09-01', protocol: '30min', duration_sec: 1800, distance_m: 6000, excluded_reason: null, status: 'approved' }];
+    const goals = ['2:30', '2:35', '2:45'];
+    tables.groups = goals.map((g) => ({ id: g, pace_profile: { marathonGoal: g } }));
+    const today = async () => (await (await get()).json()).week.workouts[0];
+    const clear = await today();
+    expect(clear.plannedPace).toBeTruthy();
+    expect(clear.steps.some((s: { pace: unknown }) => s.pace)).toBe(true);
+    tables.groups = tables.groups.slice(1);
+    const unclear = await today();
+    expect(unclear.plannedPace).toBeNull();
+    expect(unclear.steps.map((s: { kind: string; pace: unknown }) => [s.kind, s.pace])).toEqual([['warmup', null], ['main', null], ['cooldown', null]]);
+    expect(unclear.name).toBe(clear.name);
+    delete tables.groups;
+  });
+
   it('charts the weeks and fills the journey', async () => {
     const body = await (await get()).json();
     expect(body.km.weeks.map((w: { km: number }) => w.km)).toEqual([41, 0]);
@@ -143,6 +166,45 @@ describe('the home', () => {
     expect(body.week.plannedCount).toBe(1);
     expect(body.km.weeks).toEqual([]);
     expect(body.journey.planPct).toBeNull();
+  });
+
+  it('the coaches not read: 200 with the coach that is known, and the answer says the list is not whole', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    tables.athletes.push({ id: 'c2', name: 'Second Coach', avatar_url: null });
+    tables.academy_trainee_coaches = [{ athlete_id: 'a1', coach_id: 'c2' }];
+    const whole = await (await get()).json();
+    expect(whole.coaches.map((c: { id: string }) => c.id)).toEqual(['c1', 'c2']);
+    expect(whole.missing).toBeUndefined();
+
+    failing = { table: 'academy_trainee_coaches', column: 'athlete_id', code: '57014' };
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.missing).toEqual(['coaches']);
+    expect(body.coaches.map((c: { id: string }) => c.id)).toEqual(['c1']);
+    expect(body.isMember).toBe(true);
+    expect(body.week.plannedCount).toBe(1);
+  });
+
+  it('the names of the coaches not read: an empty list is marked, never a plain "no coach"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failing = { table: 'athletes', column: 'id', code: '57014' };
+    computeAthleteWeekHistory.mockRejectedValue(new Error('timeout'));
+    const res = await get();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ isMember: true, coach: null, coaches: [], missing: ['history', 'coaches'] });
+  });
+
+  it('no coach at all, or no coaches table yet, is a whole answer: no mark', async () => {
+    failing = { table: 'academy_trainee_coaches', column: 'athlete_id', code: '42P01' };
+    const before = await (await get()).json();
+    expect(before.coaches.map((c: { id: string }) => c.id)).toEqual(['c1']);
+    expect(before.missing).toBeUndefined();
+    failing = null;
+    (tables.athletes[0] as any).academy_coach_id = null;
+    const none = await (await get()).json();
+    expect(none).toMatchObject({ coach: null, coaches: [] });
+    expect(none.missing).toBeUndefined();
   });
 
   it('grades with accuracy and keeps the plan detail server-side', async () => {

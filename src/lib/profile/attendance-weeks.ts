@@ -6,6 +6,10 @@
 // A week without a plan has no percentage and is left out of the averages ("compliance
 // excludes the week", HANDOFF §6). The current week is partial and is drawn, but not
 // averaged: two days into a week it would read as a collapse.
+//
+// A week that ended before the member joined (lib/athletes/joined) has no percentage either: its
+// plan was not theirs. In the week they joined the days from that day on count, and an earlier one
+// only when they did its workout.
 
 export const ATTENDANCE_RANGE_WEEKS = [4, 12, 26] as const;
 
@@ -23,6 +27,18 @@ export interface AttendanceSeries {
   series: AttendanceWeek[];
   averagePct: number | null;
   previousAveragePct: number | null;
+}
+
+/** The week's days (0 = Sunday) that were the member's; `done`: the days whose workout they did. Pure. */
+export function attendanceDayCounts(joined: string | null, weekStart: string, done: ReadonlySet<number>): (dayOfWeek: number) => boolean {
+  if (joined && addDays(weekStart, 6) < joined) return () => false;
+  return (dayOfWeek) => !joined || addDays(weekStart, dayOfWeek) >= joined || done.has(dayOfWeek);
+}
+
+/** A matched workout's day, off its key (`day-2-part-1-main`, lib/plans/normalize-plan). null = the key does not say. */
+export function dayOfWorkoutKey(key: string): number | null {
+  const m = /^day-([0-6])-/.exec(key);
+  return m ? Number(m[1]) : null;
 }
 
 const addDays = (d: string, n: number) => new Date(Date.parse(`${d}T12:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);

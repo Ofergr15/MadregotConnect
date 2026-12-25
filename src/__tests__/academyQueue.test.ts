@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
-import { buildQueue, paceDeviationSec } from '@/lib/academy/queue';
+import { buildQueue, paceDeviationSec, reviewKey } from '@/lib/academy/queue';
 import type { AcademyWeekReport, WorkoutAdherenceRow } from '@/lib/academy/report';
-import { DEFAULT_TOLERANCES } from '@/lib/academy/adherence';
+import { assessPace, DEFAULT_TOLERANCES } from '@/lib/academy/adherence';
 
 // What is under test here is an ORDER, which is the whole product of the queue
 // screen: the mentor's evening is spent top-down, so a row in the wrong place is
@@ -31,7 +31,7 @@ function workout(over: Partial<WorkoutAdherenceRow> & { date: string }): Workout
 function paced(date: string, actual: number | null, over: Partial<WorkoutAdherenceRow> = {}) {
   return workout({
     date,
-    pace: { status: 'on_target', plannedMin: 295, plannedMax: 305, comparedMin: 295, comparedMax: 305, actual },
+    pace: { status: assessPace(actual, 295, 305), plannedMin: 295, plannedMax: 305, comparedMin: 295, comparedMax: 305, actual },
     ...over,
   });
 }
@@ -64,6 +64,15 @@ describe('paceDeviationSec', () => {
   it('is 0 inside the band, and null when there is nothing to compare', () => {
     expect(paceDeviationSec(paced('2026-09-14', 300))).toBe(0);
     expect(paceDeviationSec(paced('2026-09-14', null))).toBeNull();
+  });
+
+  it('is 0 while the run still counts as on target: the tolerance is the score\'s own', () => {
+    expect(paceDeviationSec(paced('2026-09-14', 308))).toBe(0);
+    expect(paceDeviationSec(paced('2026-09-14', 285))).toBe(0);
+    // Past it, the whole distance from the band, not what is left after the tolerance.
+    expect(paceDeviationSec(paced('2026-09-14', 316))).toBe(11);
+    const q = buildQueue(report([{ athleteId: 'a', name: 'א', workouts: [paced('2026-09-14', 308)] }]), new Set());
+    expect(q.rows[0].reason).toBe('unreviewed');
   });
 
   it('measures against the band the status was judged on, not the work band', () => {
@@ -102,7 +111,7 @@ describe('buildQueue ordering', () => {
 
   it('orders two off-target weeks by magnitude, either direction', () => {
     const q = buildQueue(report([
-      { athleteId: 'slow', name: 'A', workouts: [paced('2026-09-14', 313)] },  // +8
+      { athleteId: 'slow', name: 'A', workouts: [paced('2026-09-14', 317)] },  // +12
       { athleteId: 'fast', name: 'B', workouts: [paced('2026-09-14', 275)] },  // −20
     ]), new Set());
     // Running 20 s/km too fast is as much a coaching event as running slow — an easy
@@ -191,8 +200,99 @@ describe('launch N11 — today and the days after it are not missed yet', () => 
     const q = buildQueue(report([
       { athleteId: 'missed', name: 'א', workouts: [workout({ date: '2026-09-13', completed: false })] },
       { athleteId: 'pain', name: 'ב', workouts: [paced('2026-09-14', 300)] },
-    ]), new Set(), { today: '2026-09-16', flagged: new Set(['pain|2026-09-14']) });
+    ]), new Set(), { today: '2026-09-16', flagged: [{ athleteId: 'pain', activityId: 'act-2026-09-14', date: '2026-09-14' }] });
     expect(q.rows.map(r => r.athleteId)).toEqual(['pain', 'missed']);
     expect(q.rows[0].headline?.date).toBe('2026-09-14');
+  });
+});
+
+describe('R9-04: an optional session is never missed', () => {
+  const optional = (date: string) => workout({ date, completed: false, actual: null, planned: { optional: true } as never });
+
+  it('not run, it puts nobody above the ones who wait for feedback', () => {
+    const q = buildQueue(report([
+      { athleteId: 'option', name: 'א', workouts: [optional('2026-09-13')] },
+      { athleteId: 'waits', name: 'ב', workouts: [paced('2026-09-14', 300)] },
+    ]), new Set(), { today: '2026-09-16' });
+    expect(q.rows.map(r => r.athleteId)).toEqual(['waits', 'option']);
+    expect(q.totals.missed).toBe(0);
+  });
+
+  it('is not the headline of a week that did miss a session', () => {
+    const q = buildQueue(report([{ athleteId: 'a', name: 'א', workouts: [
+      optional('2026-09-13'), workout({ date: '2026-09-14', completed: false, actual: null }),
+    ] }]), new Set(), { today: '2026-09-16' });
+    expect(q.rows[0]).toMatchObject({ missedCount: 1, headline: { date: '2026-09-14' } });
+  });
+});
+
+describe('two runs on one day, reviewed one by one', () => {
+  const D = '2026-09-14';
+  const run = (id: string, name: string) => workout({ date: D, name, actual: { id } as any });
+  const missed = workout({ date: D, name: 'ערב', completed: false, actual: null });
+  const of = (workouts: WorkoutAdherenceRow[], ...keys: string[]) => buildQueue(report([{ athleteId: 'a', name: 'א', workouts }]), new Set(keys)).rows[0];
+
+  it('a review of the morning leaves the evening waiting', () => {
+    const row = of([run('m', 'בוקר'), run('e', 'ערב')], reviewKey('a', D, 'm'));
+    expect(row).toMatchObject({ pendingCount: 1, reviewedCount: 1, reason: 'unreviewed' });
+    expect(row.headline?.name).toBe('ערב');
+    expect(of([run('m', 'בוקר'), run('e', 'ערב')], reviewKey('a', D, 'm'), reviewKey('a', D, 'e')).pendingCount).toBe(0);
+  });
+
+  it('a review that names no run covers the day, as before', () => {
+    expect(of([run('m', 'בוקר'), run('e', 'ערב')], reviewKey('a', D, null)).pendingCount).toBe(0);
+  });
+
+  it('a session with no run is answered by a review of a run the plan did not match, not by the other session\'s', () => {
+    expect(of([run('m', 'בוקר'), missed], reviewKey('a', D, 'm')).missedCount).toBe(1);
+    expect(of([missed], reviewKey('a', D, 'x'))).toMatchObject({ missedCount: 0, reviewedCount: 1 });
+  });
+});
+
+describe('R9-03: a report is found by its run, not by the date', () => {
+  const missed = { athleteId: 'missed', name: 'א', workouts: [workout({ date: '2026-09-13', completed: false, actual: null })] };
+
+  it('a run moved to another day still lifts its trainee', () => {
+    // Planned for Monday, run on Tuesday: the row carries the planned day.
+    const q = buildQueue(report([
+      missed, { athleteId: 'pain', name: 'ב', workouts: [paced('2026-09-14', 300, { actual: { id: 'moved', date: '2026-09-15' } as never })] },
+    ]), new Set(), { today: '2026-09-16', flagged: [{ athleteId: 'pain', activityId: 'moved', date: '2026-09-15' }] });
+    expect(q.rows.map(r => r.athleteId)).toEqual(['pain', 'missed']);
+    expect(q.rows[0].headline?.activityId).toBe('moved');
+  });
+
+  it('a run no workout claims gets its own row when it carries a report, and only then', () => {
+    const r = report([missed, { athleteId: 'pain', name: 'ב', workouts: [paced('2026-09-14', 300)] }]);
+    r.athletes[1].week.unmatched = [{ id: 'extra', date: '2026-09-15' }, { id: 'quiet', date: '2026-09-16' }] as never;
+    const q = buildQueue(r, new Set(['pain|2026-09-14']), { today: '2026-09-17', flagged: [{ athleteId: 'pain', activityId: 'extra', date: '2026-09-15' }] });
+    expect(q.rows.map(x => x.athleteId)).toEqual(['pain', 'missed']);
+    expect(q.rows[0].workouts.map(w => w.activityId)).toEqual(['act-2026-09-14', 'extra']);
+    expect(q.rows[0]).toMatchObject({ pendingCount: 1, plannedCount: 1, completedCount: 1, headline: { activityId: 'extra', deviationSec: null } });
+  });
+
+  it('a report on a copy of the run that the week left out still lifts the run of that day', () => {
+    // Garmin and Strava hold the same run; the week keeps one of the two.
+    const q = buildQueue(report([
+      missed, { athleteId: 'pain', name: 'ב', workouts: [paced('2026-09-14', 300, { actual: { id: 'kept', date: '2026-09-15' } as never })] },
+    ]), new Set(), { today: '2026-09-16', flagged: [{ athleteId: 'pain', activityId: 'copy', date: '2026-09-15' }] });
+    expect(q.rows.map(r => r.athleteId)).toEqual(['pain', 'missed']);
+  });
+
+  it('an answered extra run leaves the top', () => {
+    const r = report([missed, { athleteId: 'pain', name: 'ב', workouts: [] }]);
+    r.athletes[1].week.unmatched = [{ id: 'extra', date: '2026-09-15' }] as never;
+    const q = buildQueue(r, new Set(['pain|2026-09-15']), { today: '2026-09-17', flagged: [{ athleteId: 'pain', activityId: 'extra', date: '2026-09-15' }] });
+    expect(q.rows.map(x => x.athleteId)).toEqual(['missed', 'pain']);
+  });
+
+  it('with no plan, only an answer to that run, or to its day, takes it off the top', () => {
+    const pending = (...keys: string[]) => {
+      const r = report([{ athleteId: 'pain', name: 'ב', workouts: [] }]);
+      r.athletes[0].noPlan = true;
+      r.athletes[0].week.unmatched = [{ id: 'extra', date: '2026-09-15' }] as never;
+      return buildQueue(r, new Set(keys), { today: '2026-09-17', flagged: [{ athleteId: 'pain', activityId: 'extra', date: '2026-09-15' }] }).rows[0].pendingCount;
+    };
+    expect([pending(), pending(reviewKey('pain', '2026-09-15', 'other'))]).toEqual([1, 1]);
+    expect([pending(reviewKey('pain', '2026-09-15', 'extra')), pending(reviewKey('pain', '2026-09-15', null))]).toEqual([0, 0]);
   });
 });

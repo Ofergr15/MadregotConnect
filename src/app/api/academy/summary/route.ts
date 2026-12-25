@@ -49,7 +49,7 @@ export async function GET(request: Request) {
     const rows = (athletesRes.data || []) as Row[];
     const academy = rows.filter(isRosterTrainee);
     // Every coach of a shared trainee; "unpaired" = no coach at all.
-    const coachMap = await coachIdsByTrainee(supabase, undefined, academy);
+    const coachMap = await coachIdsByTrainee(supabase, undefined, academy, { orThrow: true });
     const trainees = academy.map((a) => ({ ...a, academy_coach_ids: coachesOf(coachMap, a.id) }));
 
     const funnelError = [candidatesRes.error, eventsRes.error].find((e) => e && !isMissingTable(e));

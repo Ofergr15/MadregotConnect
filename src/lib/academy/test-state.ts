@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { thresholdPaceSec } from './tests';
 import { daysBetween } from './load';
 import { BASELINE_PROTOCOL } from './coach-baseline';
@@ -107,15 +107,17 @@ export const hasPaces = (s: TestState) => s.kind === 'ok' || s.kind === 'baselin
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
 
-/** One trainee's tests, every protocol and status, decided. A read error reads as "none". */
-export async function loadTestState(db: Db, athleteId: string, today: string): Promise<TestState> {
+/** One trainee's tests, every protocol and status, decided. A read error reads as "none"; with `orThrow` it throws. */
+export async function loadTestState(db: Db, athleteId: string, today: string, opts: { orThrow?: boolean } = {}): Promise<TestState> {
   try {
     const read = (cols: string) => db.from('academy_tests').select(cols).eq('athlete_id', athleteId).order('test_date', { ascending: false }).limit(20);
     let { data, error }: { data: any[] | null; error: unknown } = await read('test_date, protocol, status, excluded_reason, duration_sec, distance_m');
     if (error && isMissingColumn(error)) ({ data, error } = await read('test_date, protocol, excluded_reason, duration_sec, distance_m'));
+    if (error && opts.orThrow && !isSchemaMissing(error)) throw error;
     if (error || !data) return { kind: 'none' };
     return testStateOf(data as TestRow[], today);
-  } catch {
+  } catch (err) {
+    if (opts.orThrow) throw err;
     return { kind: 'none' };
   }
 }

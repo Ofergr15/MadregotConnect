@@ -22,14 +22,27 @@ export interface CoachRow {
   avatar_url: string | null;
 }
 
-/** All their coaches (a shared trainee has several), legacy first. */
-export async function loadCoachRows(supabase: Db, athleteId: string, legacyCoachId: string | null): Promise<{ data: CoachRow[]; error: null }> {
-  const ids = await coachIdsOf(supabase, athleteId, legacyCoachId);
-  if (!ids.length) return { data: [], error: null };
+/**
+ * All their coaches (a shared trainee has several), legacy first. `unread`: a read failed, so
+ * `data` is only what is known and may be short or empty; it does not mean "no coach".
+ */
+export async function loadCoachRows(supabase: Db, athleteId: string, legacyCoachId: string | null): Promise<{ data: CoachRow[]; error: null; unread: boolean }> {
+  let unread = false;
+  const ids = await coachIdsOf(supabase, athleteId, legacyCoachId, { orThrow: true }).catch((err: unknown) => {
+    console.error('academy: a trainee\'s coaches not read:', err);
+    unread = true;
+    // The first coach is on the trainee's own row, which was read (never the trainee themselves, as in mergeCoachLinks).
+    return legacyCoachId && legacyCoachId !== athleteId ? [legacyCoachId] : [];
+  });
+  if (!ids.length) return { data: [], error: null, unread };
   const { data, error } = await supabase.from('athletes').select('id, name, avatar_url').in('id', ids);
+  if (error) {
+    console.error('academy: the coaches\' names not read:', error);
+    unread = true;
+  }
   const rows = (error ? [] : (data || [])) as CoachRow[];
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return { data: ids.map((id) => byId.get(id)).filter((r): r is CoachRow => !!r), error: null };
+  return { data: ids.map((id) => byId.get(id)).filter((r): r is CoachRow => !!r), error: null, unread };
 }
 
 /**

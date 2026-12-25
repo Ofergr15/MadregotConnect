@@ -35,7 +35,7 @@ export interface WeekKm {
   plannedToDateMin: number;
   plannedToDateMax: number;
   done: number;
-  /** done ÷ planned as a whole percent; null when nothing was planned. */
+  /** done ÷ planned as a whole percent; null when nothing was planned, or when their pack's paces are not known. */
   pct: number | null;
 }
 
@@ -97,7 +97,7 @@ export async function computeWeekKm(
     pack: r.pack,
     groupId: r.groupId,
     availability: r.availability,
-    weeks: r.weeks.map((g) => weekKm(g.week, today, g.planned, r.runs)),
+    weeks: r.weeks.map((g) => ({ ...weekKm(g.week, today, g.planned, r.runs), ...(g.noKmShare ? { pct: null } : {}) })),
   }));
   runners.sort((a, b) => (a.squad ?? 99) - (b.squad ?? 99) || a.name.localeCompare(b.name, 'he'));
   return { meta: { today, anchor: 'plan-week', weeks }, runners };

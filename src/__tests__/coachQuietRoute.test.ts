@@ -174,6 +174,20 @@ describe('GET /api/coach/quiet', () => {
     expect(ids).not.toContain('legacy');
   });
 
+  it('back from an injury or a break: quiet only days after the return, by the last run\'s own date', async () => {
+    const since = (n: number) => `${ago(n)}T09:00:00Z`;
+    tables.athletes.push(
+      athlete('back-1', 'טל', { availability_since: since(1) }), athlete('back-5', 'יעל', { availability_since: since(5) }),
+      athlete('back-never', 'נגה', { availability_since: since(1) }), athlete('out', 'רון', { availability: 'injured', availability_since: since(20) }),
+    );
+    tables.athlete_activities.push(run('back-1', 30), run('back-5', 30), run('out', 30));
+    const { quiet } = await (await get('?days=3')).json();
+    expect(quiet.map((r: { id: string }) => r.id)).toEqual(['never', 'quiet-40', 'back-5', 'quiet-3']);
+    expect(quiet[2]).toMatchObject({ lastRun: ago(30), daysSince: 30 });
+    // One day of silence is enough for days=1.
+    expect((await (await get('?days=1')).json()).quiet.map((r: { id: string }) => r.id)).toContain('back-1');
+  });
+
   it('an empty club still fits the contract', async () => {
     tables.athletes = [];
     const body = await (await get()).json();

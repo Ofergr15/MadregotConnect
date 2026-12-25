@@ -109,6 +109,9 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
    * knows that saving a result changes what the invitation should say.
    */
   const [resultJustSent, setResultJustSent] = useState(false);
+  /** The result was for a race that is no longer the goal: said here, as the card it was typed in may be gone. */
+  const [raceChanged, setRaceChanged] = useState(false);
+  const tRace = useTranslations('raceResult');
   const [sheetDate, setSheetDate] = useState<string | null>(null);
   const [threadOpen, setThreadOpen] = useState(false);
   /** The dot clears as soon as the conversation has been opened once. */
@@ -260,8 +263,10 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
       {/* ── What I'm training for ──
           A race with a day: the same week-squares line as the feed, but THEIR race, target and
           block (goal module, migration 148). A goal with no race keeps the plain card. */}
+      {raceChanged && <p role="status" className="rounded-xl bg-[#FDF0E2] px-3 py-2.5 text-[13px] font-bold text-[#8A4308]">{tRace('raceChanged')}</p>}
       {data?.raceResult && data.athlete?.athleteId ? (
-        <RaceResultCard athleteId={data.athlete.athleteId} race={data.raceResult} onDone={() => void mutate()} />
+        <RaceResultCard key={data.raceResult.raceDate} athleteId={data.athlete.athleteId} race={data.raceResult} onDone={() => void mutate()}
+          onRaceChanged={(changed) => { setRaceChanged(changed); if (changed) void mutate(); }} />
       ) : data?.goal?.raceDate && data.goal.daysLeft == null ? null : data?.goal?.raceDate && data.goal.daysLeft != null && data.goal.totalWeeks ? (
         <PersonalRaceBanner
           name={data.goal.title}

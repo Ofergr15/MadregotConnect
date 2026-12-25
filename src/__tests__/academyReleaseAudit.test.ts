@@ -209,6 +209,17 @@ describe('(b) a manual zone → priced → on the watch → a new test clears it
 });
 
 describe('(c) the group line → the group\'s session at the trainee\'s paces → board and home', () => {
+  it('R85-01: the group line is the version of the trainee\'s pack, whatever goal band they are in', async () => {
+    const version = (n: number) => ({ workouts: [{ dayOfWeek: 2, name: 'שלישי', description: `גרסה ${n}`, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target' }] }] });
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, original_input: null, status: 'pushed', created_at: '2026-10-10T10:00:00Z', parsed_workouts: { group1: version(1), group2: version(2), group3: version(3) } });
+    asCoach();
+    const line = async () => (await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)))).groupDays;
+    // Band 4 (the fast one), in no pack: the middle version, as the board draws the week. It was pack 1's.
+    expect(await line()).toEqual([{ date: '2026-10-13', name: 'גרסה 2' }]);
+    db.tables.athletes.find((a) => a.id === TRAINEE)!.group_id = db.tables.groups[2]!.id;
+    expect(await line()).toEqual([{ date: '2026-10-13', name: 'גרסה 3' }]);
+  });
+
   it('takes Tuesday\'s group session, sends it, and both screens say it is on the watch', async () => {
     clubWeek([{ dayOfWeek: 2, name: 'שלישי', km: 10 }, { dayOfWeek: 4, name: 'חמישי', km: 8 }]);
     asCoach();
@@ -236,7 +247,7 @@ describe('(d) the whole group week → only days ahead, one workout a day', () =
     const res = await json(copyWeekRoute.POST(req('/api/academy/copy-week', 'POST', { fromClub: true, athleteId: TRAINEE, weekStart: WEEK, send: true })));
     expect(res.results[0].status).not.toBe('failed');
     const mine = db.tables.weekly_plans.find(p => p.athlete_id === TRAINEE)!;
-    expect(mine.parsed_workouts.workouts.map((w: { dayOfWeek: number }) => w.dayOfWeek).sort()).toEqual([0, 2, 4]);
+    expect(mine.parsed_workouts.workouts.map((w: { dayOfWeek: number }) => w.dayOfWeek).sort()).toEqual([2, 4]); // no club group: Sunday was free, and stays free
     const dates = db.tables.workout_deliveries.filter(d => d.athlete_id === TRAINEE && d.status === 'success').map(d => d.workout_date).sort();
     expect(dates).toEqual(['2026-10-13', '2026-10-15']); // Sunday has passed
     expect(garmin.account.has('777')).toBe(false);

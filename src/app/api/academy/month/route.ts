@@ -10,6 +10,7 @@ import { weekStartOf } from '@/lib/academy/pmc';
 import { shiftDate } from '@/lib/academy/load';
 import { loadPlanBasis, loadThresholds } from '@/lib/academy/book-server';
 import { sessionSize } from '@/lib/academy/book-steps';
+import { rowWithoutPackPaces } from '@/lib/academy/pack-pace';
 import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { feedBroken } from '@/lib/academy/data-feed';
@@ -73,7 +74,7 @@ export async function GET(request: Request) {
       : Promise.resolve(null))));
 
     const sessions = reports
-      .flatMap((r, i) => (r.athletes[0]?.week.workouts ?? []).map(row => ({ row, basis: bases[i] })))
+      .flatMap((r, i) => (r.athletes[0]?.week.workouts ?? []).map(row => ({ row: bases[i]?.packsUnclear ? rowWithoutPackPaces(row) : row, basis: bases[i] })))
       .filter(({ row }) => row.date.startsWith(month))
       .map(({ row, basis }) => {
         const referenceSec = basis?.referenceSec ?? thresholdSec ?? DISPLAY_REFERENCE;
@@ -82,7 +83,8 @@ export async function GET(request: Request) {
         });
         return { date: row.date, color: graded.compliance.color, actualM: graded.actualM, excuse: graded.excuse };
       });
-    const days = monthDays({ month, today, sessions, raceDate });
+    const unplanned = reports.flatMap(r => (r.athletes[0]?.week.unmatched ?? []).map(a => ({ date: a.date, distanceM: a.distance || 0 })));
+    const days = monthDays({ month, today, sessions, unplanned, raceDate });
     const body: MonthBoardPayload = {
       month,
       today,

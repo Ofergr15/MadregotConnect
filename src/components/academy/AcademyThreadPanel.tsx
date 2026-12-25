@@ -6,6 +6,7 @@ import { ChevronRight, Loader2, MessageCircleOff } from 'lucide-react';
 import { ChatAvatar } from './ChatList';
 import type { Channel as StreamChannel, StreamChat } from 'stream-chat';
 import { getSupabase } from '@/lib/supabase/client';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { apiHeaders, useApi } from '@/lib/api';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
@@ -52,7 +53,7 @@ import type { SegmentVerdict } from '@/lib/academy/segments';
  * what the panel keeps in `error` is a message key, and a `ThreadError` carries one.
  * "Known" used to mean "the message is Hebrew"; it now means "it is a ThreadError".
  */
-type ThreadErrorKey = 'errNotAcademy' | 'errForbidden' | 'errFallback' | 'sendFailed';
+type ThreadErrorKey = 'errNotAcademy' | 'errForbidden' | 'errFallback' | 'sendFailed' | 'noAnswer';
 const THREAD_ERROR_KEY: Record<string, ThreadErrorKey> = {
   not_academy: 'errNotAcademy',
   forbidden: 'errForbidden',
@@ -308,6 +309,7 @@ function ConnectedAcademyThread({
   layout?: 'inline' | 'sheet';
 }) {
   const t = useTranslations('academyThreadPanel');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const staffQuick = useStaffQuickReplies();
   const client = useConnectedStreamClient(tokenData);
   const [channel, setChannel] = useState<StreamChannel | null>(null);
@@ -374,24 +376,27 @@ function ConnectedAcademyThread({
       // is addressed to — see the route for why that made the thread quieter than the
       // WhatsApp group it replaces. Stream still delivers it to every watcher in
       // realtime, so the only cost is the round trip.
+      const headers = await apiHeaders(true);
       const res = await fetch('/api/academy/threads/messages', {
         method: 'POST',
-        headers: await apiHeaders(true),
+        headers,
         body: JSON.stringify({ athleteId: thread.athleteId, text }),
-      });
+      }).catch((e: unknown) => { console.error('academy thread send', e); return null; });
+      const payload = await res?.json().catch(() => null);
+      // It may have arrived, with its notification: not called "not sent".
+      if (!res || gotNoAnswer(res, payload)) throw new ThreadError('noAnswer');
       if (!res.ok) {
         // The route's `error` is English in all six of its branches, `String(err)`
         // included — logged, never shown. See THREAD_ERROR_KEY above.
-        const payload = await res.json().catch(() => ({}));
         console.error('POST /api/academy/threads/messages', res.status, payload?.error);
         throw new ThreadError('sendFailed');
       }
     } catch (e: unknown) {
-      // Surfaced, because `ThreadTranscript` clears the composer optimistically — a
-      // silent failure here loses what the person just wrote. Our own copy only: a
-      // network throw's message ("Load failed") belongs in the console.
+      // Surfaced, and `false` puts the text back in the composer `ThreadTranscript` cleared.
+      // Our own copy only: a network throw's message ("Load failed") belongs in the console.
       if (!(e instanceof ThreadError)) console.error('academy thread send', e);
-      setError('sendFailed');
+      setError(e instanceof ThreadError ? e.key : 'sendFailed');
+      return false;
     } finally {
       setSending(false);
     }
@@ -404,7 +409,7 @@ function ConnectedAcademyThread({
       <div dir="rtl">
         <div className="flex items-center gap-2 py-6 text-xs text-ink-400">
           <MessageCircleOff className="h-3.5 w-3.5" />
-          {t(error)}
+          {t(error === 'noAnswer' ? THREAD_ERROR_FALLBACK : error)}
         </div>
         <RetryButton onRetry={onRetry} />
       </div>
@@ -426,7 +431,7 @@ function ConnectedAcademyThread({
       segments={segments}
       onSend={onSend}
       sending={sending}
-      error={error && t(error)}
+      error={error && (error === 'noAnswer' ? tDoubt('noAnswer') : t(error))}
       className={onBack ? cn(STAFF_TRANSCRIPT_CLASS, className) : className}
       layout={onBack ? 'sheet' : layout}
       seenAt={seenAt}

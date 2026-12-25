@@ -12,7 +12,7 @@ import type { TraineeStrip } from '@/lib/academy/coach-tools-payload';
 import type { ReadinessAlert } from '@/lib/academy/readiness-board';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
-import { EmptyState, SkeletonList } from '@/components/ui';
+import { EmptyState, SkeletonList, SaveFailed } from '@/components/ui';
 import {
   ageLabel, initialsLine, weekSquares,
   type AcademyHomeResponse, type GrowthWeek, type WaitingItem, type WaitingKind,
@@ -51,7 +51,7 @@ const VIOLET = '#5B21D6';
 const m = (c: React.ReactNode) => <bdi dir="ltr">{c}</bdi>;
 
 export function AcademyHome({
-  data, isLoading, prev, home, waiting, suggestion, suggestionBusy, capacity, isManager,
+  data, isLoading, prev, home, waiting, suggestion, suggestionBusy, suggestionFailed, capacity, isManager,
   onSquare, onSuggestion, onSuggestionMore, onQuick, onWaiting, strips, onStrip, readinessAlert, readinessHeld, onReadiness,
   actionCards, onAction, approvalCards, onApprovalDecided, onApprovalCorrect, onTrainee, threadsUnread, threadsCount, onThreads, onBandsChanged,
 }: {
@@ -63,6 +63,8 @@ export function AcademyHome({
   waiting: WaitingItem[];
   suggestion: Suggestion | null;
   suggestionBusy?: boolean;
+  /** The one-tap suggestion was not saved: said on its card. */
+  suggestionFailed?: string | null;
   capacity: number;
   isManager: boolean;
   onSquare: (key: SquareKey) => void;
@@ -105,7 +107,7 @@ export function AcademyHome({
   const squares = useMemo(() => weekSquares(members), [members]);
 
   if (isLoading && !data) return <SkeletonList count={5} />;
-  if (!data || data.team.members === 0) {
+  if (!data || members.length === 0) {
     return <EmptyState icon={Users} title={th('emptyTitle')} description={th('emptyBody')} />;
   }
 
@@ -235,6 +237,7 @@ export function AcademyHome({
           <span className="min-w-0 flex-1">
             <b className="block text-[13.5px] font-black leading-tight text-ink-700" dir="auto">{suggestion.title}</b>
             <small className="block truncate text-2xs text-ink-500" dir="auto">{suggestion.sub}</small>
+            {suggestionFailed && <SaveFailed text={suggestionFailed} />}
           </span>
           <button
             type="button"

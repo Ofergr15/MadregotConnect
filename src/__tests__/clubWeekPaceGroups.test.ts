@@ -153,7 +153,7 @@ beforeEach(() => {
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
       groups: ['id', 'coach_id', 'pace_profile', 'created_at'],
-      workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'garmin_workout_id', 'status', 'device_confirmed_at'],
+      workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'garmin_workout_id', 'status', 'device_confirmed_at', 'error_message'],
       activity_plan_matches: ['id', 'activity_id', 'athlete_id', 'weekly_plan_id', 'workout_key'],
       athlete_activities: ['id', 'athlete_id', 'garmin_workout_id'],
       app_settings: ['key', 'value', 'updated_at'],

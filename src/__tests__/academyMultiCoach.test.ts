@@ -193,6 +193,77 @@ describe('a coach change that is only half saved', () => {
   });
 });
 
+// The put-back is over this call's own write only: what another manager did in between stands.
+describe('a coach change that failed, and another manager changed the coaches in between', () => {
+  const row = (id = 'yoav') => db.athletes.find((r) => r.id === id)!;
+  const links = (id = 'yoav') => db.academy_trainee_coaches.filter((r) => r.athlete_id === id).map((r) => r.coach_id).sort();
+  const said = vi.spyOn(console, 'error');
+  beforeEach(() => { said.mockReset().mockImplementation(() => {}); });
+  /** The new coach's link fails; `meanwhile` is what the other manager saved after this call's first write. */
+  const failWith = async (id: string, coachIds: string[], meanwhile: () => void) => {
+    failOp = 'academy_trainee_coaches.upsert';
+    afterOp = { key: 'athletes.update', run: meanwhile };
+    const r = await tc.setTraineeCoaches(supabase as never, id, coachIds);
+    failOp = null;
+    expect(r).toEqual({ ok: false, reason: 'failed' });
+  };
+
+  it('they chose somebody else: that coach stays, the old one is not first again', async () => {
+    await failWith('yoav', ['avi'], () => {
+      row().academy_coach_id = 'boss';
+      db.academy_trainee_coaches = [{ athlete_id: 'yoav', coach_id: 'boss' }];
+    });
+    expect([row().academy_coach_id, links()]).toEqual(['boss', ['boss']]);
+  });
+
+  it('they chose the very coach this call was adding beside others: that coach keeps the trainee', async () => {
+    await failWith('raz', ['guy', 'avi'], () => {
+      row('raz').academy_coach_id = 'avi';
+      db.academy_trainee_coaches.push({ athlete_id: 'raz', coach_id: 'avi' });
+    });
+    expect([row('raz').academy_coach_id, links('raz')]).toEqual(['avi', ['avi']]);
+  });
+
+  it('they took the old first coach off: that coach does not come back, the one who is left leads', async () => {
+    await failWith('yoav', ['avi'], () => { db.academy_trainee_coaches = db.academy_trainee_coaches.filter((r) => r.coach_id !== 'dana'); });
+    expect([row().academy_coach_id, links()]).toEqual(['guy', ['guy']]);
+  });
+
+  it('they chose the same new coach, and theirs went through: the trainee is not left with nobody', async () => {
+    await failWith('michal', ['avi', 'dana'], () => { db.academy_trainee_coaches = [{ athlete_id: 'michal', coach_id: 'avi' }]; });
+    expect([row('michal').academy_coach_id, links('michal')]).toEqual(['avi', ['avi']]);
+  });
+
+  it('this call takes every coach off, and they set one: it stays', async () => {
+    failOp = 'academy_trainee_coaches.delete';
+    afterOp = { key: 'athletes.update', run: () => { row().academy_coach_id = 'avi'; db.academy_trainee_coaches.push({ athlete_id: 'yoav', coach_id: 'avi' }); } };
+    expect(await tc.setTraineeCoaches(supabase as never, 'yoav', [])).toEqual({ ok: false, reason: 'failed' });
+    expect(row().academy_coach_id).toBe('avi');
+  });
+
+  it('nobody else, and no coach was asked for: the old first coach is back', async () => {
+    failOp = 'academy_trainee_coaches.delete';
+    expect(await tc.setTraineeCoaches(supabase as never, 'yoav', [])).toEqual({ ok: false, reason: 'failed' });
+    expect([row().academy_coach_id, links()]).toEqual(['dana', ['dana', 'guy']]);
+  });
+
+  it('the put-back itself fails: a failure, and it is said', async () => {
+    await failWith('yoav', ['avi'], () => { failing.athletes = { code: '57014', message: 'timed out' }; });
+    delete failing.athletes;
+    expect(row().academy_coach_id).toBe('avi');
+    expect(said.mock.calls.some(([m]) => String(m).includes('was not put back'))).toBe(true);
+  });
+
+  it('only the answer was lost: saved, and nothing is put back', async () => {
+    afterOp = { key: 'academy_trainee_coaches.upsert', run: () => {
+      failOp = 'academy_trainee_coaches.delete';
+      db.academy_trainee_coaches = db.academy_trainee_coaches.filter((r) => r.athlete_id !== 'yoav' || r.coach_id === 'avi');
+    } };
+    expect(await tc.setTraineeCoaches(supabase as never, 'yoav', ['avi'])).toMatchObject({ ok: true, after: ['avi'] });
+    expect([row().academy_coach_id, links()]).toEqual(['avi', ['avi']]);
+  });
+});
+
 describe('the shared-coaches table cannot be read for a moment', () => {
   // ['dana'] is the first coach alone: it answered "unchanged" while guy still shared the trainee.
   it.each([[['dana']], [['avi']], [['dana', 'avi']], [[]]])('assigning %j fails and writes nothing, instead of saving half as if the table were missing', async (coachIds) => {
@@ -468,6 +539,72 @@ describe('PUT /api/academy/coach', () => {
     expect(legacy).toMatchObject({ coachIds: ['dana'], removed: ['guy', 'avi'] });
     expect((await put({ athleteId: 'michal', coachId: null })).status).toBe(200);
     expect(db.athletes.find((x) => x.id === 'michal')!.academy_coach_id).toBeNull();
+  });
+
+  // S38: the setup form's change tells whoever the members list tells.
+  const told = () => pushes.map((p) => `${p.athleteId}:${p.kind}`).sort();
+
+  it('a changed coach: the trainee, the old coach and the new one hear once; saving it again tells nobody', async () => {
+    caller.mockReturnValue(manager);
+    await put({ athleteId: 'michal', coachIds: ['avi'] });
+    const once = ['avi:academy_trainee_assigned', 'guy:academy_trainee_removed', 'michal:academy_coach_assigned'];
+    expect(told()).toEqual(once);
+    expect((await (await put({ athleteId: 'michal', coachIds: ['avi'] })).json()).unchanged).toBe(true);
+    expect(told()).toEqual(once);
+  });
+
+  it('says the same words as the members list', async () => {
+    const { runBulk } = await import('@/lib/academy/manage-server');
+    const { notifyAthlete } = await import('@/lib/push');
+    const words = () => vi.mocked(notifyAthlete).mock.calls
+      .map(([o]) => [o.athleteId, o.kind, o.url, o.tag, o.actorAthleteId, o.copy?.('he'), o.copy?.('en')])
+      .sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+    caller.mockReturnValue(manager);
+    vi.mocked(notifyAthlete).mockClear();
+    await put({ athleteId: 'michal', coachIds: ['avi'] });
+    const fromForm = words();
+    db.athletes.find((x) => x.id === 'michal')!.academy_coach_id = 'guy';
+    db.academy_trainee_coaches = [{ athlete_id: 'michal', coach_id: 'guy', since: '2026-09-01' }];
+    vi.mocked(notifyAthlete).mockClear();
+    await runBulk({ action: 'coach', athleteIds: ['michal'], coachIds: ['avi'], notify: true } as never, manager as never);
+    expect(fromForm).toHaveLength(3);
+    expect(fromForm).toEqual(words());
+  });
+
+  it('a coach added beside the one they keep, a coach who only left, and a new order', async () => {
+    caller.mockReturnValue(manager);
+    await put({ athleteId: 'michal', coachIds: ['guy', 'avi'] });
+    expect(told()).toEqual(['avi:academy_trainee_assigned', 'michal:academy_coach_added']);
+    pushes.length = 0;
+    await put({ athleteId: 'michal', coachIds: ['avi', 'guy'] });
+    expect(told()).toEqual([]);
+    await put({ athleteId: 'michal', coachId: null });
+    expect(told()).toEqual(['avi:academy_trainee_removed', 'guy:academy_trainee_removed']);
+  });
+
+  it('the manager who takes the trainee themselves is not told; a refused or failed change tells nobody', async () => {
+    db.athletes.find((x) => x.id === 'boss')!.extra_roles = ['academy_coach'];
+    caller.mockReturnValue(manager);
+    await put({ athleteId: 'michal', coachIds: ['boss'] });
+    expect(told()).toEqual(['guy:academy_trainee_removed', 'michal:academy_coach_assigned']);
+    pushes.length = 0;
+    await put({ athleteId: 'michal', coachIds: ['raz'] });
+    caller.mockReturnValue(coachCaller('guy'));
+    await put({ athleteId: 'michal', coachIds: ['guy'] });
+    caller.mockReturnValue(manager);
+    pre135();
+    expect((await put({ athleteId: 'yoav', coachIds: ['guy', 'avi'] })).status).toBe(409);
+    expect(told()).toEqual([]);
+  });
+
+  it('a push that fails leaves the change saved and answered', async () => {
+    const { notifyAthlete } = await import('@/lib/push');
+    vi.mocked(notifyAthlete).mockRejectedValueOnce(new Error('push down'));
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    caller.mockReturnValue(manager);
+    expect((await put({ athleteId: 'michal', coachIds: ['avi'] })).status).toBe(200);
+    expect(db.athletes.find((x) => x.id === 'michal')!.academy_coach_id).toBe('avi');
+    expect(pushes).toHaveLength(2);
   });
 
   it('refuses a non-coach in the set, the trainee themselves, and a coach caller', async () => {

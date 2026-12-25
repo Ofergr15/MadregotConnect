@@ -76,6 +76,14 @@ describe('PUT /api/admin/users role matrix', () => {
     caller = who('runner', true, 'owner-via-strava@example.test', true);
     expect(await put('runner@example.test', 'admin')).toBe(403);
   });
+  it('S66 (B5): nobody takes the admin role from themselves, so the last admin stays one', async () => {
+    caller = { denied: null, caller: { ...who('admin', true, 'granter@example.test').caller, athleteId: '3' } };
+    for (const role of ['runner', 'coach', 'viewer']) {
+      expect(await put('admin2@example.test', role)).toBe(400);
+      expect(roleOf('admin2@example.test')).toBe('admin');
+    }
+    expect(await put('admin2@example.test', 'admin')).toBe(200);
+  });
   it('the granter address can grant and remove admin', async () => {
     caller = who('admin', true, 'granter@example.test');
     expect(await put('runner@example.test', 'admin')).toBe(200);

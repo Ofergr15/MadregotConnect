@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { ShoppingBag, Loader2, Plus, ImagePlus, X, Package } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, Switch } from '@/components/ui';
+import { Sheet, SegmentedControl, Button, LoadingBlock, EmptyState, Switch, SaveFailed } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
 import { useApi } from '@/lib/api';
@@ -69,6 +69,7 @@ export function StoreManager() {
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoading, setOrdersLoading] = useState(true);
   const [updatingOrder, setUpdatingOrder] = useState<string | null>(null);
+  const [orderFailed, setOrderFailed] = useState<string | null>(null);
   // Task 307: which order's status-mail preview is open (dry run, nothing is sent).
   const [mailPreview, setMailPreview] = useState<Order | null>(null);
 
@@ -177,14 +178,17 @@ export function StoreManager() {
 
   const updateOrderStatus = async (order: Order, status: string) => {
     setUpdatingOrder(order.id);
+    setOrderFailed(null);
     setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status } : o)));
     try {
-      await authedFetch(`/api/admin/store/orders/${order.id}`, {
+      const res = await authedFetch(`/api/admin/store/orders/${order.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ status }),
       });
+      if (!res.ok) throw new Error(String(res.status));
     } catch {
+      setOrderFailed(order.id);
       setOrders((prev) => prev.map((o) => (o.id === order.id ? { ...o, status: order.status } : o)));
     } finally {
       setUpdatingOrder(null);
@@ -262,6 +266,7 @@ export function StoreManager() {
             <div className="space-y-2.5">
               {orders.map((o) => (
                 <div key={o.id} className="rounded-card bg-card/50 border border-page/40 p-3">
+                  {orderFailed === o.id && <SaveFailed className="mb-1.5" />}
                   <div className="flex items-center justify-between mb-1">
                     <span className="text-sm font-bold text-ink-700" dir="auto">{o.athleteName || '—'}</span>
                     <span className="text-xs text-ink-400">{fmtDate(o.createdAt)}</span>

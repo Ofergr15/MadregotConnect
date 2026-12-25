@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
 import { cleanRows, type ImportRow } from '@/lib/academy/sheet-import';
 
@@ -11,7 +12,12 @@ import { cleanRows, type ImportRow } from '@/lib/academy/sheet-import';
  */
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+/** This card's row times out. */
+let unreadCard: string | null = null;
+vi.mock('@/lib/supabase/server', () => ({
+  createServerClient: () => failingReads(db.client, (t, calls) => t === 'academy_candidates' && !!unreadCard
+    && calls.some(([m, a]) => m === 'eq' && a[0] === 'id' && a[1] === unreadCard)),
+}));
 const mail = vi.hoisted(() => ({ form: vi.fn(async (_p: unknown) => ({ ok: true })), admin: vi.fn(async () => ({ ok: true })), received: vi.fn(async () => ({ ok: true })) }));
 vi.mock('@/lib/email', () => ({
   notifyAcademyExistingForm: (p: unknown) => mail.form(p),
@@ -105,7 +111,7 @@ describe('preview — who each row already is, nothing written or sent', () => {
 describe('commit — one card per row, NOT invited, nobody told', () => {
   it('opens the cards with the prefill, the results and the staff block; links the club member; skips', async () => {
     const r = await call('POST', { action: 'commit', rows: ROWS, coachMap: { 'יאיא': COACH_Y, 'סהר': COACH_S }, links: { r3: MEMBER }, skip: ['r4', 'r5'] });
-    expect(r).toEqual({ created: 2, linked: 1, skipped: 2 });
+    expect(r).toEqual({ created: 2, linked: 1, skipped: 2, alreadyThere: 0, unsure: [] });
     const cards = db.tables.academy_candidates.filter((c) => c.source === 'import');
     expect(cards).toHaveLength(3);
     for (const c of cards) expect(c.invited_at ?? null).toBeNull();
@@ -121,6 +127,56 @@ describe('commit — one card per row, NOT invited, nobody told', () => {
     await call('POST', { action: 'commit', rows: [{ ...ROWS[0], bloodTests: 'SECRET-BLOOD', instagram: 'SECRET-IG', familyStatus: 'SECRET-FAM' }], coachMap: {}, links: {}, skip: [] });
     const all = JSON.stringify(db.tables.academy_candidates);
     for (const s of ['SECRET-BLOOD', 'SECRET-IG', 'SECRET-FAM']) expect(all).not.toContain(s);
+  });
+});
+
+describe('the same file again (R24-03)', () => {
+  const again = (over: object = {}) => call('POST', { action: 'commit', rows: ROWS, coachMap: {}, links: { r3: MEMBER }, skip: ['r4', 'r5'], ...over });
+  const cards = () => db.tables.academy_candidates;
+
+  it('opens no second card, and says who was there and who only looks like somebody', async () => {
+    await again();
+    const before = JSON.stringify(cards());
+    expect(await again()).toEqual({ created: 0, linked: 0, skipped: 5, alreadyThere: 2, unsure: [{ key: 'r6', name: 'טל רון', why: 'same_name' }] });
+    expect(JSON.stringify(cards())).toBe(before);
+  });
+  it('a save that stopped half way: the second press opens only what is missing', async () => {
+    await again({ skip: ['r4', 'r5', 'r3', 'r6'] });
+    expect(await again()).toMatchObject({ created: 1, linked: 1, alreadyThere: 1, unsure: [] });
+    expect(cards()).toHaveLength(4);
+  });
+  it('a card on the account, with no email of its own, is found through the account', async () => {
+    const noa = db.tables.athletes.find((a) => a.email === 'member@example.com')!;
+    cards().push({ id: uid(), name: 'N', email: null, phone: null, source: 'form', athlete_id: noa.id, archived_at: null });
+    expect(await again({ rows: [ROWS[2]], skip: [] })).toMatchObject({ created: 0, alreadyThere: 1 });
+  });
+  it('by phone, however it is written; and two people on one phone are not decided here', async () => {
+    cards().push({ id: uid(), name: 'D', email: null, phone: '+972-54-123-4567', source: 'form', athlete_id: null, archived_at: null });
+    expect(await again({ rows: [ROWS[0]], skip: [] })).toMatchObject({ created: 0, alreadyThere: 1 });
+    cards().at(-1)!.email = 'mother@example.com';
+    expect(await again({ rows: [ROWS[0]], skip: [] })).toMatchObject({ created: 0, alreadyThere: 0, unsure: [{ key: 'r2', why: 'same_phone' }] });
+  });
+  it('one person twice in the file gets one card', async () => {
+    expect(await again({ rows: [ROWS[0], { ...ROWS[0], key: 'r9' }], skip: [] })).toMatchObject({ created: 1, alreadyThere: 1 });
+  });
+  it('a card in the archive holds its account: left out and reported; with no account it does not count', async () => {
+    cards().push({ id: uid(), name: 'x', email: null, phone: null, source: 'import', athlete_id: MEMBER, archived_at: '2026-01-01' });
+    cards().push({ id: uid(), name: 'y', email: 'dvir@example.com', phone: null, source: 'import', athlete_id: null, archived_at: '2026-01-01' });
+    expect(await again({ rows: [ROWS[0], ROWS[1]] })).toMatchObject({ created: 1, linked: 0, unsure: [{ key: 'r3', why: 'archived' }] });
+  });
+  it('the cards could not be read: nothing is written, and it is an error', async () => {
+    const from = db.client.from.bind(db.client);
+    const inserted = vi.fn();
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t) as any;
+      if (t !== 'academy_candidates') return q;
+      q.insert = inserted;
+      q.select = () => ({ order: () => ({ range: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) });
+      return q;
+    }) as never);
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect(await again()).toEqual({ error: 'Failed' });
+    expect(inserted).not.toHaveBeenCalled();
   });
 });
 
@@ -143,6 +199,27 @@ describe('invite — the move-in invitation, per person', () => {
     expect(db.tables.academy_candidates.filter((c) => c.athlete_id === athlete.id)).toHaveLength(1); // the import's card, not a second one
     expect(mail.form).toHaveBeenCalledTimes(1);
   });
+  it('the invitation failed while the person sent the form: their answers stay, and only the mark of who chose them goes', async () => {
+    await call('POST', { action: 'commit', rows: ROWS, coachMap: {}, links: {}, skip: [] });
+    const card = db.tables.academy_candidates.find((c) => c.email === 'dvir@example.com')!;
+    const from = db.client.from.bind(db.client);
+    let chosen: unknown;
+    db.client.from = ((t: string) => {
+      const q = from(t);
+      if (t === 'athletes') q.insert = (() => {
+        chosen = card.intake._import.invitedBy;
+        card.intake = { ...card.intake, medicalHistory: 'sent meanwhile' };
+        const no: unknown = new Proxy({}, { get: (_x, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) : () => no) });
+        return no;
+      }) as never;
+      return q;
+    }) as never;
+    expect((await call('POST', { action: 'invite', cardIds: [card.id] })).results[0]).toMatchObject({ ok: false });
+    expect(chosen).toEqual({ athleteId: MANAGER, email: 'manager@example.com' });
+    expect(card.intake.medicalHistory).toBe('sent meanwhile');
+    expect(card.intake._import).not.toHaveProperty('invitedBy');
+    expect(card.intake.sheet_results).toEqual({ '5k': 1500, '10k': 2760 });
+  });
   it('a club member the import linked is moved in as one — no second account', async () => {
     await commitAll();
     const card = db.tables.academy_candidates.find((c) => c.athlete_id === MEMBER)!;
@@ -158,6 +235,23 @@ describe('invite — the move-in invitation, per person', () => {
     expect((await call('POST', { action: 'invite', cardIds: [card.id] })).results[0]).toMatchObject({ ok: false, error: 'no_email' });
     expect(await call('PATCH', { cardId: card.id, email: 'Tal@Example.com' })).toEqual({ ok: true, email: 'tal@example.com' });
     expect((await call('POST', { action: 'invite', cardIds: [card.id] })).results[0]).toMatchObject({ ok: true });
+  });
+  it('a card that could not be read is not "not found": it says so, and the others are still invited', async () => {
+    await commitAll();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const dvir = db.tables.academy_candidates.find((c) => c.email === 'dvir@example.com')!;
+    const tal = db.tables.academy_candidates.find((c) => c.name === 'טל רון')!;
+    unreadCard = tal.id;
+    try {
+      expect((await call('POST', { action: 'invite', cardIds: [tal.id, dvir.id, uid()] })).results).toEqual([
+        { cardId: tal.id, ok: false, error: 'read_failed' },
+        { cardId: dvir.id, ok: true, emailed: true },
+        { cardId: expect.any(String), ok: false, error: 'not_found' },
+      ]);
+      const saved = await importRoute.PATCH(new Request('http://x/api/academy/import', { method: 'PATCH', body: JSON.stringify({ cardId: tal.id, email: 'tal@example.com' }) }));
+      expect(saved.status).toBe(500);
+      expect(tal.email ?? null).toBeNull();
+    } finally { unreadCard = null; }
   });
   it('never twice', async () => {
     await commitAll();

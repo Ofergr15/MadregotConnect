@@ -80,6 +80,12 @@ export function planDayKey(weekStart: string, dayOfWeek: number): string {
   return d.toISOString().split('T')[0];
 }
 
+/** The first day a send of these workouts is for that is still ahead, else its first day. No session at all: the week's start. */
+export function firstDayToSend(planned: ParsedWorkout[], weekStart: string, today: string): string {
+  const days = planned.filter(hasSteps).map((w) => planDayKey(weekStart, w.dayOfWeek)).sort();
+  return days.find((d) => d >= today) ?? days[0] ?? weekStart;
+}
+
 /**
  * A plan week rendered as its "DD.MM – DD.MM" Sunday→Saturday date range.
  *

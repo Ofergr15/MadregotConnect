@@ -69,24 +69,26 @@ type PushCopy = { title: string; body: string };
  * than throwing, because every caller is a side-effect on somebody else's
  * successful request.
  */
-export async function staffRecipientIds(): Promise<string[]> {
+export async function staffRecipientIds(onFailedRead?: () => void): Promise<string[]> {
   const dedupe = (rows: unknown) => [...new Set(((rows || []) as Array<{ id: string }>).map((r) => r.id))];
   try {
     const supabase = createServerClient();
     const admins = await supabase.from('athletes').select('id').eq('role', 'admin');
-    if (!admins.error) {
+    if (admins.error) onFailedRead?.();
+    else {
       const ids = dedupe(admins.data);
       if (ids.length > 0) {
         // …and the owner's own account (Ofer, 2026-10-20: "both"), once.
         const owner = await supabase.from('athletes').select('id').eq('email', SUPER_USER_EMAIL);
+        if (owner.error) onFailedRead?.();
         return dedupe([...(admins.data || []), ...(owner.error ? [] : owner.data || [])]);
       }
     }
     // No admin row (or no readable `role`): fall back rather than notify nobody.
     const supers = await supabase.from('athletes').select('id').eq('is_super_user', true);
-    if (supers.error) return [];
+    if (supers.error) { onFailedRead?.(); return []; }
     return dedupe(supers.data);
-  } catch (err) { noteSwallowed('notifications.staff', err); /* best-effort */ }
+  } catch (err) { onFailedRead?.(); noteSwallowed('notifications.staff', err); /* best-effort */ }
   return [];
 }
 
@@ -119,6 +121,8 @@ export async function notifyStaff(opts: {
   category: NotificationCategory;
   /** Who caused this, when it was a person. Null for a cron/system alert. */
   actorAthleteId?: string | null;
+  /** Do not write the actor on the inbox rows, whose picture they would show. A test account's action is still kept from the others. */
+  hideActor?: boolean;
   copy: (locale: NotificationLocale) => PushCopy;
   /**
    * Override the push icon — used to show the photo of the athlete the alert is
@@ -150,14 +154,17 @@ export async function notifyStaff(opts: {
   dedupWindowMs?: number;
   /** Injected clock for the dedup window (tests). */
   now?: number;
-}): Promise<{ recipients: number; sent: number; deduped?: number }> {
+}): Promise<{ recipients: number; sent: number; deduped?: number; /** Somebody may not have heard. */ failed?: true }> {
+  let unsure = false;
+  const onFailedRead = () => { unsure = true; };
+  const failed = () => (unsure ? { failed: true as const } : {});
   try {
     // `null` = this kind isn't in the routing table (migration not applied, or
     // unreadable) → the hardcoded list. `[]` = routed to nobody on purpose, which
     // is a choice the screen allows and this must honour rather than "helpfully"
     // falling back to the admins.
-    const routed = await recipientsForKind(opts.kind);
-    let recipients = [...new Set([...(routed ?? (await staffRecipientIds())), ...(opts.extraRecipientIds ?? [])])];
+    const routed = await recipientsForKind(opts.kind, undefined, onFailedRead);
+    let recipients = [...new Set([...(routed ?? (await staffRecipientIds(onFailedRead))), ...(opts.extraRecipientIds ?? [])])];
     if (opts.approversOnly) recipients = await onlyApprovers(createServerClient(), recipients);
     // A QA test account's action alerts nobody but (if it is staff-routed) itself.
     if (opts.actorAthleteId && (await isTestAccount(createServerClient(), opts.actorAthleteId))) {
@@ -167,7 +174,7 @@ export async function notifyStaff(opts: {
       const kept = new Set(await opts.narrow(recipients));
       recipients = recipients.filter((id) => kept.has(id));
     }
-    if (recipients.length === 0) return { recipients: 0, sent: 0 };
+    if (recipients.length === 0) return { recipients: 0, sent: 0, ...failed() };
 
     // No double push for a keyed alert (lib/notifications/dedup.ts). Unkeyed alerts — every existing
     // caller — skip this block entirely.
@@ -179,7 +186,7 @@ export async function notifyStaff(opts: {
       const kept = recipients.filter((id) => !sent.has(keyFor(id) ?? ''));
       deduped = recipients.length - kept.length;
       recipients = kept;
-      if (recipients.length === 0) return { recipients: 0, sent: 0, deduped };
+      if (recipients.length === 0) return { recipients: 0, sent: 0, deduped, ...failed() };
     }
 
     const subs = await subscriptionsForAthletes(recipients);
@@ -200,15 +207,16 @@ export async function notifyStaff(opts: {
       byAthlete = result.byAthlete;
     }
 
+    let stored: boolean | void = true;
     if (!opts.pushOnly) {
       // A staff member with no subscription still gets an inbox row, so the
       // language is resolved from the recipient ids rather than from `subs`.
       const rowLocales = await localesForAthletes(recipients);
-      await persistNotifications(
+      stored = await persistNotifications(
         recipients.map((athleteId) => ({
           athleteId,
           kind: opts.kind,
-          actorAthleteId: opts.actorAthleteId ?? null,
+          actorAthleteId: opts.hideActor ? null : opts.actorAthleteId ?? null,
           ...opts.copy(rowLocales.get(athleteId) ?? DEFAULT_NOTIFICATION_LOCALE),
           url: opts.url,
           objectId: opts.objectId ?? null,
@@ -219,9 +227,11 @@ export async function notifyStaff(opts: {
         { staffAlert: true },
       );
     }
-    return { recipients: recipients.length, sent, ...(opts.objectId ? { deduped } : {}) };
+    // No inbox row, and no phone of theirs took the push: that person knows nothing.
+    if (stored === false && recipients.some((id) => !byAthlete[id])) unsure = true;
+    return { recipients: recipients.length, sent, ...(opts.objectId ? { deduped } : {}), ...failed() };
   } catch {
-    return { recipients: 0, sent: 0 }; // best-effort
+    return { recipients: 0, sent: 0, failed: true }; // best-effort
   }
 }
 

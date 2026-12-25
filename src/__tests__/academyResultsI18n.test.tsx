@@ -9,6 +9,7 @@ vi.mock('@/lib/api', () => ({ apiHeaders: async () => ({}) }));
 vi.mock('@/components/AthleteLink', () => ({ AthleteLink: ({ children }: { children: React.ReactNode }) => <a>{children}</a> }));
 // Plain stand-ins so the copy each one is handed is visible in the DOM.
 vi.mock('@/components/ui', () => ({
+  SaveFailed: () => null,
   Spinner: () => <i />,
   SkeletonList: () => <div>loading</div>,
   Button: ({ children, onClick }: { children: React.ReactNode; onClick?: () => void }) => <button onClick={onClick}>{children}</button>,

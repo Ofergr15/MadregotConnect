@@ -27,4 +27,10 @@ Every other key is unchanged (`athleteCount`, `totalAthletes`, `groupCount`, `pl
 - A real `0` (deliveries sent, none succeeded) is still `0` with `deliveryCount > 0`, and should still show.
 - Treat `deliveryCount` as optional: an older server does not send it.
 
-Pinned by `src/__tests__/dashboardStatsMonth.test.ts`.
+## A number that was not read is `null` (25.12)
+
+`athleteCount`, `totalAthletes`, `groupCount`, `planCount` and `deliveryCount` are `null` when their own read failed (they
+were `0`). `deliveryCount: null` also means `deliverySuccessRate: null` is "not read", not "nothing sent yet". The app's
+`MgmtV3StatsParse` needs all four counts, so for a missing one it leaves the whole line out, as for a failed request.
+
+Pinned by `src/__tests__/dashboardStatsMonth.test.ts` and `src/__tests__/dashboardStatsUnread.test.ts`.

@@ -14,7 +14,7 @@ import { cn, getGroupChip, groupDisplayName, memberPackName } from '@/lib/utils'
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { approvalWhatsAppText } from '@/lib/install/flag';
-import { Button, Card, EmptyState, Skeleton } from '@/components/ui';
+import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { personMatches } from '@/lib/search/match';
@@ -140,6 +140,8 @@ export default function EntryQueuePage() {
   const [query, setQuery] = useState(() => searchParams.get('q') || '');
   const [busyId, setBusyId] = useState<string | null>(null);
   const [turningOff, setTurningOff] = useState(false);
+  // A closed window or a shut-out that was not saved: the person's id, or 'off' for the window itself.
+  const [accessFailed, setAccessFailed] = useState<string | null>(null);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkResult, setBulkResult] = useState<{
     sent: number;
@@ -351,12 +353,12 @@ export default function EntryQueuePage() {
         headers: await bearerHeaders(),
         body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId } : { id: req.id, action }),
       });
-      setOrphanResult((prev) => ({ ...prev, [req.id]: res.ok ? (action === 'approve' ? 'approved' : 'rejected') : 'failed' }));
-      if (res.ok && action === 'approve') {
-        const body = await res.json().catch(() => ({}));
-        if (typeof body?.joinUrl === 'string') {
-          setJustApproved((prev) => [{ id: req.id, email: req.email, url: body.joinUrl, groupName: body.groupName ?? null, fullName: body.fullName ?? null, whatsapp: body.whatsapp ?? null }, ...prev.filter((p) => p.id !== req.id)]);
-        }
+      // Somebody else may have decided first: the answer is still ok, and names THEIR decision.
+      const body = res.ok ? await res.json().catch(() => ({})) : {};
+      const decided = !res.ok ? 'failed' : body?.alreadyHandled ?? (action === 'approve' ? 'approved' : 'rejected');
+      setOrphanResult((prev) => ({ ...prev, [req.id]: decided === 'approved' || decided === 'rejected' ? decided : 'failed' }));
+      if (action === 'approve' && typeof body?.joinUrl === 'string') {
+        setJustApproved((prev) => [{ id: req.id, email: req.email, url: body.joinUrl, groupName: body.groupName ?? null, fullName: body.fullName ?? null, whatsapp: body.whatsapp ?? null }, ...prev.filter((p) => p.id !== req.id)]);
       }
       if (res.ok) mutate();
     } catch {
@@ -406,6 +408,7 @@ export default function EntryQueuePage() {
   const blockAgain = async (member: EntryQueueMember) => {
     if (!canEditAllowlist) return;
     setBusyId(member.id);
+    setAccessFailed(null);
     try {
       const handles = [member.id, member.email]
         .map((h) => String(h || '').toLowerCase().trim())
@@ -418,7 +421,9 @@ export default function EntryQueuePage() {
       if (res.ok) {
         mutate();
         mutateMaintenance();
-      }
+      } else setAccessFailed(member.id);
+    } catch {
+      setAccessFailed(member.id);
     } finally {
       setBusyId(null);
     }
@@ -426,6 +431,7 @@ export default function EntryQueuePage() {
 
   const turnMaintenanceOff = async () => {
     setTurningOff(true);
+    setAccessFailed(null);
     try {
       const res = await fetch('/api/maintenance', {
         method: 'PUT',
@@ -435,7 +441,9 @@ export default function EntryQueuePage() {
       if (res.ok) {
         mutate();
         mutateMaintenance();
-      }
+      } else setAccessFailed('off');
+    } catch {
+      setAccessFailed('off');
     } finally {
       setTurningOff(false);
     }
@@ -571,6 +579,7 @@ export default function EntryQueuePage() {
                 <p className="text-sm text-ink-400 mt-0.5">
                   {t('maintenanceBlockedCount', { count: members.filter((m) => m.blocked).length })}
                 </p>
+                {accessFailed === 'off' && <SaveFailed />}
               </div>
             </div>
             {canApprove && (
@@ -1095,6 +1104,7 @@ export default function EntryQueuePage() {
                   )}
                   {/* The undo, and only where it means something: an open window and
                       somebody who is currently exempt. */}
+                  {accessFailed === m.id && <SaveFailed className="self-center" />}
                   {maintenanceOn && !m.blocked && canEditAllowlist && (
                     <Button variant="ghost" onClick={() => blockAgain(m)} disabled={busy} title={t('blockAgain')}>
                       <Lock className="h-4 w-4" />

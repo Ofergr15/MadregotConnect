@@ -52,8 +52,9 @@ const WEEK = '2026-11-15';
 const NEXT_WEEK = '2026-11-22';
 const [SUN, MON, TUE, SAT] = [0, 1, 2, 6];
 
+/** In a pack too, so the club's week is theirs while they have none of their own (academyOnlyNoWeek.test.ts has the others). */
 const trainee = (id: string): Row =>
-  ({ id, name: `Runner ${id}`, coach_id: COACH_ID, is_academy: true, approved: true, status: 'active', group_id: null });
+  ({ id, name: `Runner ${id}`, coach_id: COACH_ID, is_academy: true, approved: true, status: 'active', group_id: 'g1' });
 
 /** A plan of 10 km days. `athleteId` null = the shared club plan. */
 const plan = (weekStart: string, days: number[], athleteId: string | null = null, extra: Row = {}): Row => ({
@@ -61,6 +62,7 @@ const plan = (weekStart: string, days: number[], athleteId: string | null = null
   coach_id: COACH_ID,
   athlete_id: athleteId,
   week_start_date: weekStart,
+  status: 'pushed',
   created_at: '2026-11-01T08:00:00Z',
   parsed_workouts: {
     workouts: days.map((dayOfWeek) => ({ dayOfWeek, name: `Day ${dayOfWeek}`, distanceMinKm: 10, steps: [], ...extra })),

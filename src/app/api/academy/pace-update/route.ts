@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
-import { randomUUID } from 'crypto';
+import { createHash } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { apiError } from '@/lib/api-error';
 import { buildCoachTools } from '@/lib/academy/coach-tools-build';
 import { activeAdjust, addAdjust, adjustFor } from '@/lib/academy/coach-tools';
-import { recordDecision, reresolveFuturePlans } from '@/lib/academy/coach-tools-server';
+import { recordDecision, recordDecisionOnce, reresolveFuturePlans } from '@/lib/academy/coach-tools-server';
 import {
   claimPaceWork, isRunning, loadOpenPaceUpdates, savePaceWork, startWork, type PaceWork,
 } from '@/lib/academy/pace-update-work';
@@ -36,6 +37,8 @@ export const maxDuration = 120;
  * `error: 'unfinished'`, with the words in `message`. The same button again finishes that
  * update (never a second change on top of it); so does a call after one that stopped.
  *
+ * What it stands on could not be read: 503, `code: 'unavailable'`, and nothing was saved. A 500 may come after a write.
+ *
  * WHO: `requireTraineeAccess` — the manager, or one of the trainee's own coaches.
  */
 export async function POST(request: Request) {
@@ -50,21 +53,22 @@ export async function POST(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const tools = await buildCoachTools(supabase, [athleteId], { withMissedKm: false });
+    const tools = await buildCoachTools(supabase, [athleteId], { withMissedKm: false }).catch(unread);
+    if (!tools) return nothingSaved();
     const sug = tools.pace.find(p => p.athleteId === athleteId);
     const basis = tools.context.basis[athleteId];
     const today = israelToday();
     const nextWeek = addDaysToDateStr(planWeekStartOf(today), 7);
 
-    const open = basis
-      ? (await loadOpenPaceUpdates(supabase, [athleteId], { orThrow: true })).find(o => o.basisTestDate === basis.testDate)
-      : undefined;
+    const opens = basis ? await loadOpenPaceUpdates(supabase, [athleteId], { orThrow: true }).catch(unread) : [];
+    if (!opens) return nothingSaved();
+    const open = basis ? opens.find(o => o.basisTestDate === basis.testDate) : undefined;
     if (open && basis) {
       if (open.action !== action) return unfinished(action, { message: OTHER_ACTION[open.action] });
       if (isRunning(open.work, Date.now())) return unfinished(action, { message: STILL_RUNNING });
       // Without the open decision itself in what was read, the target would take the update back.
       const decisions = tools.context.decisions.filter(d => d.athleteId === athleteId);
-      if (!decisions.some(d => d.createdAt === open.createdAt)) throw new Error('the unfinished pace update could not be read');
+      if (!decisions.some(d => d.createdAt === open.createdAt)) { unread('the open decision'); return nothingSaved(); }
       const work: PaceWork = { ...startWork(), owed: open.work.owed, told: open.work.told };
       if (!await claimPaceWork(supabase, open, work)) return unfinished(action, { message: STILL_RUNNING });
       return carryOut(supabase, {
@@ -75,6 +79,13 @@ export async function POST(request: Request) {
       });
     }
 
+    // Listed as unfinished, and open no more: another press finished it after it was read. Going on would add its change again.
+    if (sug?.unfinished) {
+      return NextResponse.json({ ok: false, stored: tools.stored, action, error: 'no-suggestion' } satisfies PaceUpdateResponse, { status: 409 });
+    }
+
+    // The runs, the readiness, the tests or the past decisions were not read: "no suggestion" is not known, and the screen closes on it as if it were done.
+    if (!sug && tools.missing?.includes('weeks')) return nothingSaved();
     if (!sug || !basis) {
       return NextResponse.json({ ok: false, stored: tools.stored, action, error: 'no-suggestion' } satisfies PaceUpdateResponse, { status: 409 });
     }
@@ -108,9 +119,9 @@ export async function POST(request: Request) {
         sessions: k.sessions,
       })),
     };
-    const id = randomUUID();
+    const id = approvalId(athleteId, basis.testDate, active.last?.createdAt ?? null);
     const work = startWork();
-    const stored = await recordDecision(supabase, {
+    const stored = await recordDecisionOnce(supabase, {
       id,
       athleteId,
       coachId: caller.athleteId,
@@ -122,10 +133,13 @@ export async function POST(request: Request) {
       evidence: { ...evidence, work },
     });
 
+    // Two presses that both read before either wrote: the other one is carrying it out.
+    if (stored === 'exists') return unfinished(action, { message: STILL_RUNNING });
+
     // Not recorded = the decisions table (migration 141) is missing. The coach used to see
     // `ok:true` while nothing reached the trainee (launch N26): the card, the paces and every
     // later re-price read the decision row. Say so, and change nothing.
-    if (!stored) return notStored(action);
+    if (stored === 'failed') return notStored(action);
 
     return carryOut(supabase, {
       id, athleteId, actorId: caller.athleteId, action, changes, evidence, work,
@@ -193,11 +207,25 @@ async function carryOut(supabase: SupabaseClient, u: {
   });
 }
 
+/**
+ * The row id of the next approval on this test: the same until one is recorded, so the table takes one suggestion
+ * once, whichever button or coach was first.
+ */
+function approvalId(athleteId: string, testDate: string, lastApproval: string | null): string {
+  const h = createHash('sha256').update(`pace-update:${athleteId}:${testDate}:${lastApproval ?? ''}`).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
+}
+
 const STILL_RUNNING = 'העדכון הקודם עוד רץ. אפשר לנסות שוב בעוד כמה דקות.';
 const OTHER_ACTION = {
   apply: 'עדכון קודם, של כל השינוי, עוד לא הושלם. קודם מאשרים אותו שוב כדי להשלים.',
   half: 'עדכון קודם, של חצי מהשינוי, עוד לא הושלם. קודם מאשרים אותו שוב כדי להשלים.',
 };
+
+const unread = (err: unknown) => { console.error('pace-update: not read, nothing saved:', err); return null; };
+
+/** Only before the first write of this press: 503 `unavailable` is the server's "not now, nothing was done". */
+const nothingSaved = () => apiError(503, 'Could not read what the suggestion stands on. Nothing was saved.');
 
 /** 422: the app prints `message` for it (409, 503 and 5xx have their own words there). */
 function unfinished(action: PaceUpdateResponse['action'], more: Partial<PaceUpdateResponse>) {

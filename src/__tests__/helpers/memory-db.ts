@@ -36,6 +36,9 @@ export interface QueryLog {
 /** A column, or one text key of a jsonb column (`source->>rev`). */
 const cell = (r: Row, c: string) => { const [col, key] = c.split('->>'); return key ? r[col]?.[key] ?? null : r[c]; };
 
+/** A text[] column is compared as PostgREST does it, with the literal `{a,b}`. */
+const same = (x: unknown, v: unknown) => x === v || (Array.isArray(x) && v === `{${x.join(',')}}`);
+
 let seq = 0;
 export const uid = () => {
   seq += 1;
@@ -164,7 +167,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       return this;
     }
     private add(desc: string, f: Filter) { this.filters.push(f); this.filterLog.push(desc); return this; }
-    eq(c: string, v: unknown) { return this.add(`${c}=eq.${v}`, (r) => cell(r, c) === v); }
+    eq(c: string, v: unknown) { return this.add(`${c}=eq.${v}`, (r) => same(cell(r, c), v)); }
     neq(c: string, v: unknown) { return this.add(`${c}=neq.${v}`, (r) => r[c] !== v); }
     is(c: string, v: unknown) { return this.add(`${c}=is.${v}`, (r) => (v === null ? cell(r, c) == null : cell(r, c) === v)); }
     like(c: string, pattern: string) {

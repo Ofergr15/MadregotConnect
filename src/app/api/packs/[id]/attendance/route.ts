@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requirePackLeader } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { editableUntil, isEditable, parseMarks } from '@/lib/packs/attendance';
-import { attendanceRows, loadPack, packMembers, packRegister, packSession } from '@/lib/packs/server';
+import { attendanceRows, loadPack, packMembers, packRegister, savedPractice } from '@/lib/packs/server';
 import { forLeader } from '@/lib/packs/leader-safe';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -13,9 +13,9 @@ export const dynamic = 'force-dynamic';
 
 type Viewer = { athleteId?: string | null; isStaff?: boolean };
 
-async function respond(db: ReturnType<typeof createServerClient>, packId: string, date: string, groupIndex: number, viewer: Viewer) {
+async function respond(db: ReturnType<typeof createServerClient>, packId: string, date: string, viewer: Viewer) {
   const members = await packMembers(db, packId, viewer);
-  const { session, rows, watchMissing, planRead } = await packRegister(db, packId, date, members, groupIndex);
+  const { session, rows, watchMissing, planRead } = await packRegister(db, packId, date, members);
   return {
     session: session ? { date: session.date, title: session.title, place: session.place } : null,
     editableUntil: editableUntil(date),
@@ -39,7 +39,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const db = createServerClient();
     const pack = await loadPack(db, id);
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
-    return NextResponse.json(forLeader(await respond(db, id, date, pack.groupIndex, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
+    return NextResponse.json(forLeader(await respond(db, id, date, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
   } catch (err: any) {
     console.error('GET /api/packs/[id]/attendance error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });
@@ -78,7 +78,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     // or a later save) always wins; and if this fails nothing was saved. A failed read is such a failure: saved without
     // the watch, the practice would be kept as if only the ones marked by hand had come.
     const byHand = new Set(marks.map((m) => m.athleteId));
-    const watched = (await attendanceRows(db, id, date, members, await packSession(db, date, pack.groupIndex, { strict: true }), { strict: true }))
+    const watched = (await attendanceRows(db, id, date, members, await savedPractice(db, date, id), { strict: true }))
       .filter((r) => r.source === 'watch' && !byHand.has(r.athleteId));
     if (watched.length) {
       const { error } = await db.from('pack_attendance').upsert(
@@ -100,7 +100,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       );
       if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
     }
-    return NextResponse.json(forLeader(await respond(db, id, date, pack.groupIndex, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
+    return NextResponse.json(forLeader(await respond(db, id, date, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser })));
   } catch (err: any) {
     console.error('POST /api/packs/[id]/attendance error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });

@@ -8,7 +8,7 @@ import { COACH_ID } from '@/lib/constants';
 import {
   activityLocalDateStr, addDaysToDateStr, groupDisplayName, israelDateAnchor, israelToday, planWeekStartOf,
 } from '@/lib/utils';
-import { computeAcademyWeekAdherence, sundayOf } from '@/lib/academy/report';
+import { computeAcademyWeekAdherence, isRosterTrainee, sundayOf } from '@/lib/academy/report';
 import {
   completionRateOf, deriveAttention, emptyTeamTotals, noCoachCountOf, rollupBands, rollupCoaches, rollupGroups, rollupTeam,
   type AcademyCoachRef, type AcademyCoachSummary, type AcademyGroupSummary, type AcademyMember, type MembersPart,
@@ -17,6 +17,7 @@ import { toBand, type AcademyBand } from '@/lib/academy/bands';
 import { isStaffRole, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { academyCoachIds } from '@/lib/academy/coaches';
+import { tracksFor } from '@/lib/academy/online-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
@@ -50,6 +51,11 @@ const round1 = (meters: number) => Math.round(meters / 100) / 10;
 /** How far back the runs are read when all of them could not be: well past INACTIVE_DAYS, and small. */
 const RECENT_DAYS = 60;
 const toMin = (sec: number) => Math.round(sec / 60);
+/**
+ * Who is in the list: the trainees (isRosterTrainee, the one rule every academy number goes by) and the people waiting to
+ * be let in, who are the manager's work. Somebody who left the club is in neither. Every total counts the trainees alone.
+ */
+const inList = (a: { is_academy?: boolean | null; approved?: boolean | null; status?: string | null }) => isRosterTrainee({ ...a, approved: true });
 
 // Selected in three tiers, widest first. The pairing columns
 // (`academy_coach_id`, the goal band and the pace override) arrive in migration
@@ -109,7 +115,11 @@ export async function GET(request: Request) {
     // The bands and the multi-coach check need nothing from the roster either: sent with
     // it, read below (they were two more trips after it).
     const bandsRead = Promise.resolve(supabase.from('academy_bands').select('id, band_number, name, goal, pace_profile').eq('active', true));
-    const multiCoachRead = isManager ? hasTraineeCoachesTable(supabase) : Promise.resolve(undefined);
+    const multiCoachRead = isManager
+      // Not read: left out, which the screens take as "several". "false" would say the database update is missing.
+      ? hasTraineeCoachesTable(supabase, { orThrow: true })
+        .catch((err: unknown) => { console.error('academy members: shared coaches table not read:', err); return undefined; })
+      : Promise.resolve(undefined);
     const paired = await supabase.from('athletes').select(COLS_PAIRED).eq('coach_id', COACH_ID);
     // Only a missing column steps down a tier. A read that failed is an error: the narrower
     // tiers would say nobody has a coach, and the last one that there is no academy.
@@ -140,25 +150,25 @@ export async function GET(request: Request) {
     // Every trainee's coaches — the whole set since migration 135, the legacy
     // column alone before it (lib/academy/trainee-coaches.ts).
     const coachMap = hasPairing
-      ? await coachIdsByTrainee(supabase, undefined, rows.filter((a) => a.is_academy))
+      ? await coachIdsByTrainee(supabase, undefined, rows.filter((a) => a.is_academy), { orThrow: true })
       : new Map<string, string[]>();
 
     let coachRoster: AcademyCoachRef[] = [];
     if (isManager && hasPairing) {
       const extra = await extraRolesRead!;
-      const academyRows = rows.filter((a) => a.is_academy).map((a) => ({ ...a, academy_coach_ids: coachesOf(coachMap, a.id) }));
+      const academyRows = rows.filter(isRosterTrainee).map((a) => ({ ...a, academy_coach_ids: coachesOf(coachMap, a.id) }));
       const isCoach = extra.error
         ? (a: any) => isStaffRole(a.role)
         : (() => {
           const extraOf = new Map(((extra.data || []) as Array<{ id: string; extra_roles: string[] | null }>).map((r) => [r.id, r.extra_roles]));
-          const ids = academyCoachIds(rows.map((a) => ({ id: a.id, role: a.role, extra_roles: extraOf.get(a.id) ?? null })), academyRows);
+          const ids = academyCoachIds(rows.map((a) => ({ id: a.id, role: a.role, extra_roles: extraOf.get(a.id) ?? null, status: a.status, approved: a.approved })), academyRows);
           return (a: any) => ids.has(a.id);
         })();
       coachRoster = rows.filter(isCoach).map((a) => ({ coachId: a.id, coachName: a.name }));
     }
     const coachNames = new Map<string, string>(rows.map((a) => [a.id, a.name]));
 
-    const academyRows = rows.filter((a) => a.is_academy);
+    const academyRows = rows.filter(inList);
     const members = isManager
       ? academyRows
       // Shared trainees included: every coach of a trainee sees them.
@@ -215,6 +225,8 @@ export async function GET(request: Request) {
     // six, so in practice this is only false on an unmigrated schema.
     const academyHasBands = hasPairing && allBands.length > 0;
 
+    // Only of the members already in this answer, and only where the online academy is on for the caller.
+    const tracksRead = tracksFor(supabase, caller.athleteId, memberIds);
     // Activity aggregation. Paged because PostgREST caps a response at 1000
     // rows and all-time totals would silently undercount past that — the same
     // trap /api/academy/stats already guards.
@@ -300,6 +312,7 @@ export async function GET(request: Request) {
       for (const r of testsRes.data || []) if ((r.status ?? 'approved') === 'approved') tested.add(r.athlete_id);
     }
 
+    const tracks = await tracksRead;
     const nowMs = israelDateAnchor().getTime();
 
     const result: AcademyMember[] = members.map((a) => {
@@ -313,13 +326,14 @@ export async function GET(request: Request) {
       const hasGarmin = !!a.garmin_auth;
       const hasStrava = !!a.strava_auth;
       // `approved` predates the column guard above; absent means "not gated".
-      const approved = a.approved === undefined ? true : !!a.approved;
+      const approved = a.approved !== false;
       const planned = adh?.plannedCount ?? 0;
       const completed = adh?.completedCount ?? 0;
       const completionRate = completionRateOf(planned, completed);
       const academyCoachIds = coachesOf(coachMap, a.id);
       const academyCoachId = academyCoachIds[0] ?? null;
       const band = a.academy_band_id ? bandById.get(a.academy_band_id) || null : null;
+      const track = tracks?.get(a.id);
       // A stored 0 is a real decision ("runs exactly at band pace"), so this
       // cannot be `|| null` — that would erase it and silently fall back to the
       // band's own offset.
@@ -359,6 +373,7 @@ export async function GET(request: Request) {
         plannedCount: planned,
         hasPersonalPlan: personalKnown ? personal.has(a.id) : undefined,
         hasTest: testsKnown ? tested.has(a.id) : undefined,
+        ...(track ? { academyTrack: track } : {}),
         lastSeenAt: a.last_seen_at || null,
         completedCount: completed,
         completionRate,
@@ -376,14 +391,15 @@ export async function GET(request: Request) {
       };
     });
 
+    const trainees = result.filter((m) => m.approved);
     return NextResponse.json({
       weekStart,
       members: result.sort((x, y) => y.weekKm - x.weekKm || x.name.localeCompare(y.name)),
-      groups: rollupGroups(result),
-      coaches: rollupCoaches(result, coachRoster) as AcademyCoachSummary[],
+      groups: rollupGroups(trainees),
+      coaches: rollupCoaches(trainees, coachRoster) as AcademyCoachSummary[],
       // Doc p.2: a pack takes up to 20 (settings packCapacity) — the rollup says which is over.
-      bands: rollupBands(result, allBands, (await loadAcademySettings()).packCapacity),
-      team: rollupTeam(result),
+      bands: rollupBands(trainees, allBands, (await loadAcademySettings()).packCapacity),
+      team: rollupTeam(trainees),
       pending: {
         registrations: result.filter((m) => !m.approved).length,
         results: pendingResults,

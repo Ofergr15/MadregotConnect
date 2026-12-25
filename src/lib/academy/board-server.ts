@@ -19,6 +19,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { RECORD_DAYS, RECORD_MIN_M } from './records';
 import { readAll } from './load-server';
 import { academyChannelId, replyDates, type StreamMessageLike } from './thread';
@@ -61,9 +62,18 @@ export interface BoardMarks {
   byActivity: Map<string, { feel?: number; pr?: string; comment?: string; commentWithPain?: true }>;
   /** Per date: the comment count. */
   commentsByDate: Map<string, number>;
-  /** Stream answered (false: the counts are the coach's reviews only). */
+  /** Stream answered (false: the counts are the coach's reviews only, and `otherUnreadParts` has 'reviews'). */
   threadRead: boolean;
+  /** What the trainee reported (feel, note) was not read: a run without it is then not "nothing said". Absent otherwise. */
+  unread?: true;
+  /** The 💬 (the coach's reviews, or the thread) or the records were not read: what is shown of them is then not all. Absent otherwise. */
+  otherUnread?: true;
+  /** Which of the two `otherUnread` is about. */
+  otherUnreadParts?: OtherMarksPart[];
 }
+
+/** The marks that are not the trainee's own words: what is counted in 💬 (the coach's reviews and the thread) and the records (🏅). */
+export type OtherMarksPart = 'reviews' | 'records';
 
 /**
  * Count the thread's messages about each day of the week — tagged, or a coach's reply to a
@@ -144,8 +154,21 @@ export async function loadBoardMarks(
     commentsByDate.set(date, (commentsByDate.get(date) ?? 0) + 1);
   }
 
+  const failed = (...results: Array<{ error: unknown }>) => {
+    const errors = results.map((r) => r.error).filter((e) => e && !isSchemaMissing(e));
+    if (errors.length) console.error('week-board marks: not read:', errors[0]);
+    return errors.length > 0;
+  };
+  // Without the runs neither what was said about them nor their records can be read.
+  const actsUnread = failed(actsRes);
+  // One 💬 counts both, so either of them unread makes it too low.
+  const reviewsUnread = failed(reviewsRes) || !thread;
+  const marked = (reports: boolean, records: boolean) => {
+    const parts: OtherMarksPart[] = [...(reviewsUnread ? ['reviews' as const] : []), ...(records ? ['records' as const] : [])];
+    return { ...(reports ? { unread: true as const } : {}), ...(parts.length ? { otherUnread: true as const, otherUnreadParts: parts } : {}) };
+  };
   const acts = (actsRes.error ? [] : actsRes.data || []).map(toRun);
-  if (!acts.length) return { byActivity, commentsByDate, threadRead: !!thread };
+  if (!acts.length) return { byActivity, commentsByDate, threadRead: !!thread, ...marked(actsUnread, actsUnread) };
 
   // ── 🙂, and the trainee's note ──
   const garminIds = [...new Set(acts.flatMap(a => feedbackKeysOf(a)))];
@@ -192,7 +215,8 @@ export async function loadBoardMarks(
     }
     byActivity.set(a.id, marks);
   }
-  return { byActivity, commentsByDate, threadRead: !!thread };
+  const seasonUnread = failed(seasonRes);
+  return { byActivity, commentsByDate, threadRead: !!thread, ...marked(failed(feelRes), seasonUnread) };
 }
 
 /** The marks one row shows: only the true ones (no 💬 0). */

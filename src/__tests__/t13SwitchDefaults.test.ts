@@ -12,7 +12,7 @@ import { DEFAULT_AUDIENCE, FEATURES, defaultReaches, type EnablementRow, type Fe
  */
 
 const SCHEMA = {
-  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'extra_roles', 'availability', 'availability_set_by', 'garmin_auth', 'academy_coach_id'],
+  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'extra_roles', 'availability', 'availability_set_by', 'availability_since', 'approved_at', 'garmin_auth', 'academy_coach_id'],
   groups: ['id', 'name'],
   pack_leaders: ['pack_id', 'athlete_id'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],

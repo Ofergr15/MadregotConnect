@@ -62,7 +62,7 @@ async function loadRuns(ids: string[], kmWeekStart: string, kmWeekEnd: string) {
   if (!ids.length) return [];
   const supabase = createServerClient();
   const out: Array<{ athlete_id: string | null; distance: number | null; start_time: string | null; activity_type?: string | null }> = [];
-  // Paged: PostgREST caps a read at 1000 rows (the #290 bug).
+  // Paged: PostgREST caps a read at 1000 rows (the #290 bug). In one order, or a run can be on two pages or on none.
   for (let offset = 0; ; offset += 1000) {
     const { data, error } = await supabase
       .from('athlete_activities')
@@ -70,6 +70,7 @@ async function loadRuns(ids: string[], kmWeekStart: string, kmWeekEnd: string) {
       .in('athlete_id', ids)
       .gte('start_time', `${kmWeekStart}T00:00:00`)
       .lt('start_time', `${addDaysToDateStr(kmWeekEnd, 1)}T00:00:00`)
+      .order('id')
       .range(offset, offset + 999);
     if (error) throw error;
     out.push(...((data || []) as typeof out));
@@ -95,6 +96,7 @@ export async function buildWeeklyReport(weekStart: string, opts: { onlyAthleteId
       completionRate: a.week.completionRate,
       avgScore: a.week.avgScore,
       kmWeek: Math.round((km.get(a.athleteId) ?? 0) * 10) / 10,
+      ...(a.noPlan ? { noPlan: true as const } : {}),
     })),
   };
 }

@@ -56,7 +56,7 @@ export async function GET(request: Request) {
     let scope: Set<string> | null, data: Row[], msgs: Msg[];
     try {
       [scope, data, msgs] = await Promise.all([
-        staffAthleteScope(supabase, caller),
+        staffAthleteScope(supabase, caller, { orThrow: true }),
         fetchAllRows<Row>((from, to) => supabase
           .from('workout_feedback')
           .select('id, athlete_id, created_at, pain, wants_feedback, comment, coach_reply_at')

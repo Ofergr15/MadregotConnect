@@ -43,6 +43,8 @@ vi.mock('@/lib/academy/book-server', () => ({
   loadPlanBasis: async () => ({ fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 }),
   loadThresholds: async () => ({ [TRAINEE]: 252 }),
   loadClubWeek: async () => null,
+  loadShownPacks: async () => ({ refs: { 1: 252, 2: 260, 3: 270 }, versionOf: () => 2 }),
+  loadTraineeWeeks: async () => ({}),
   loadTrainees: async () => [],
 }));
 vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({ queryChannels: async () => [] }) }));

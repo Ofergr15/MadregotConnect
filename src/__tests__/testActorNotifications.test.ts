@@ -10,7 +10,7 @@ const REAL = 'real-athlete';
 const COACH = 'coach-1';
 
 const h = vi.hoisted(() => ({
-  inbox: [] as Array<{ audience_id: string; kind: string }>,
+  inbox: [] as Array<{ audience_id: string; kind: string; actor_athlete_id?: string | null }>,
   emails: [] as string[],
   testColumn: true,
 }));
@@ -115,6 +115,25 @@ describe('notifyStaff — problem_report, feedback_alert (pain), store_order, ac
   it('a system alert (no actor) is untouched', async () => {
     await send(null);
     expect(recipients().sort()).toEqual([COACH, TEST].sort());
+  });
+});
+
+describe('notifyStaff — S66 (B8): an alert that hides who caused it', () => {
+  const send = (actorAthleteId: string, hideActor: boolean) =>
+    notifyStaff({ kind: 'content_report', url: '/x', tag: 't', category: 'management', actorAthleteId, hideActor, copy: () => ({ title: 't', body: 'b' }) });
+  const actors = () => h.inbox.map((x) => x.actor_athlete_id);
+
+  it('writes the inbox rows with no actor, and only when asked', async () => {
+    await send(REAL, true);
+    expect(actors()).toEqual([null, null]);
+    h.inbox = [];
+    await send(REAL, false);
+    expect(actors()).toEqual([REAL, REAL]);
+  });
+
+  it('a test actor still reaches no other staff member', async () => {
+    await send(TEST, true);
+    expect(recipients()).toEqual([TEST]);
   });
 });
 

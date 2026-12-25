@@ -7,17 +7,21 @@ import { planDayKey } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
-import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { chooseOwnPlan } from '@/lib/watch/own-plan';
-import { academyAlarms } from '@/lib/watch/own-week';
+import { academyAlarms, providerFor } from '@/lib/watch/own-week';
+import { sendOwn } from '@/lib/watch/own-send';
+import { leftBehind, type LeftBehind } from '@/lib/watch/old-stays';
 import { SEND_RUNNING } from '@/lib/watch/send-lock';
 import { planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
-// "שלח שוב לשעון": ONE day of the caller's own plan back onto their own Garmin watch.
+// "שלח שוב לשעון": ONE day of the caller's own plan back onto their own watch,
+// Garmin or Apple.
 // Same plan resolution as lib/watch/own-week.ts (lib/watch/own-plan.ts). The trainee's
 // individual academy week alone carries pace-zone alarms (paceTarget per is_academy, exactly the
 // rule in POST /api/garmin/push-workouts: never on the club's week).
+//
+// `today`: the runner's own date when their phone said its zone (./local-day).
 //
 // ⚠️ No authorization here: the caller passes an athlete id taken from the session.
 
@@ -25,11 +29,12 @@ type Db = ReturnType<typeof createServerClient>;
 type PlanRow = { id: string; parsed_workouts: unknown; status?: string; athlete_id?: string | null };
 
 export type ResendDayResult =
-  | { status: 'ok'; sent: number }
+  /** `movedByCoach`: nothing was sent, and a session of the day stands on another day, where a coach moved it. */
+  | { status: 'ok'; sent: number; movedByCoach?: true; left?: LeftBehind }
   | { status: 'garmin-not-connected' | 'no-workout' | typeof SEND_RUNNING }
   | { status: 'failed'; error: string };
 
-export async function resendOwnDay(athleteId: string, date: string, supabase: Db = createServerClient()): Promise<ResendDayResult> {
+export async function resendOwnDay(athleteId: string, date: string, supabase: Db = createServerClient(), today?: string): Promise<ResendDayResult> {
   const weekStartDate = planWeekStartOf(date);
   const [{ data: athlete, error: athleteError }, { data: clubRow, error: clubError }, { data: ownRows, error: ownError }, youth] = await Promise.all([
     supabase.from('athletes')
@@ -42,10 +47,14 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
       .eq('week_start_date', weekStartDate).eq('athlete_id', athleteId)
       .order('created_at', { ascending: false }),
     // A youth's day is only from a week written for them (Y2, scope-server.ts). null = not read.
-    youthPlanReader(athleteId, { orThrow: true }).catch(() => null),
+    youthPlanReader(athleteId),
   ]);
   if (athleteError) return { status: 'failed', error: 'plan-not-read' };
-  if (!athlete?.garmin_auth) return { status: 'garmin-not-connected' };
+  // The provider the whole week goes to (own-week.ts): with no Garmin, an Apple Watch.
+  // Which one is theirs, not read: as there, nothing goes, and it is not "no Garmin".
+  const provider = await providerFor(supabase, athlete).catch(() => null);
+  if (!provider) return { status: 'failed', error: 'plan-not-read' };
+  if (!athlete || (!athlete.garmin_auth && provider !== 'apple')) return { status: 'garmin-not-connected' };
 
   // Only a plan given to them goes to their watch: a draft is not one (lib/plans/given-plan.ts).
   const split = await splitGivenPlans(supabase, [...((ownRows || []) as PlanRow[]), ...(clubRow ? [clubRow as PlanRow] : [])]);
@@ -70,13 +79,23 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   const day = week.filter((w) => typeof w.dayOfWeek === 'number' && planDayKey(weekStartDate, w.dayOfWeek) === date);
   if (!day.length) return { status: 'no-workout' };
 
-  const result = await pushWeekToAthlete({
+  const out = await sendOwn(provider, {
     supabase, athlete: athlete as never, plannedWorkouts: day, weekStartDate, planId: plan.id,
     paceTarget: kind === 'academy' && await academyAlarms(athleteId),
+    today,
     notify: false, // they are holding the phone that just did it
-    cleanDayOnce: true,
   });
-  if (result.busy) return { status: SEND_RUNNING };
-  if (result.status === 'failed') return { status: 'failed', error: result.error || 'push-failed' };
-  return { status: 'ok', sent: day.length };
+  if (out.status === 'busy') return { status: SEND_RUNNING };
+  if (out.status === 'not-read') return { status: 'failed', error: 'plan-not-read' };
+  const { result } = out;
+  const anyMoved = out.sent < day.length;
+  if (result?.busy) return { status: SEND_RUNNING };
+  if (result?.status === 'failed') return { status: 'failed', error: result.error || 'push-failed' };
+  if (!result || result.nothingSent) {
+    // What a coach moved to another day is on the watch there: nothing to send, and nothing wrong.
+    // Otherwise the day has passed, or it was already run.
+    return anyMoved ? { status: 'ok', sent: 0, movedByCoach: true } : { status: 'no-workout' };
+  }
+  const sent = result.workoutIds?.length ?? out.workouts;
+  return { status: 'ok', sent, ...(anyMoved && !sent ? { movedByCoach: true as const } : {}), left: leftBehind(result) };
 }

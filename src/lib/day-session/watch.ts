@@ -1,3 +1,5 @@
+import { changeOn, onThisAccount } from '@/lib/garmin/account-change';
+import { onEarlierAccount } from '@/lib/garmin/earlier-account';
 import { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { COACH_ID } from '@/lib/constants';
@@ -14,12 +16,14 @@ import { daySessionWatchCopy, watchSyncCopy } from '@/lib/notifications/catalog'
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { SEND_RUNNING_ERROR, withSendLock } from '@/lib/watch/send-lock';
 import { approvedForWatch } from '@/lib/watch/approved';
+import { ranDeliveries } from '@/lib/watch/ran';
 import { addDaysToDateStr, getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
+import { firstOpenDay } from '@/lib/watch/local-day';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { EVENING_KIND } from '@/lib/watch/evening-reminder';
 import type { DaySession } from './model';
 import { keptOwnDay, type KeptOwn } from './own-day';
-import { countsOf, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
+import { answerReason, countsOf, GENERAL_REASON, reasonText, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 
@@ -53,8 +57,8 @@ interface Row extends DeliveryLike { id: string; workout_key?: string | null }
 const ROW_COLS = 'id, athlete_id, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, workout_data, workout_key, created_at';
 
 /** What a screen or a removal says about the watches has to be read: "nobody has it" would delete a session that is on them. */
-async function readRows(db: Db, date: string): Promise<Row[]> {
-  const rows = await tryRows(db, date);
+async function readRows(db: Db, date: string, athleteIds?: string[]): Promise<Row[]> {
+  const rows = await tryRows(db, date, athleteIds);
   if (!rows) throw new Error('the deliveries of the day could not be read');
   return rows;
 }
@@ -157,11 +161,52 @@ export class RunnersNotRead extends Error {
 }
 
 /**
+ * The earlier copies off the watch. Answers the rows whose workout is, or may be, still there: a delete
+ * that failed is not a workout that is gone, so Garmin is asked (as the weekly send does,
+ * lib/garmin/push-week.ts), and only a clear "not found" lets the record go. When Garmin does not
+ * answer that either, it is not asked about the next one: each question can wait out a whole timeout.
+ */
+async function takeOldCopiesOff(garmin: GarminClient, old: Row[]): Promise<string[]> {
+  const stays: string[] = [];
+  let answers = true;
+  for (const r of old) {
+    if (!r.garmin_workout_id) continue;
+    try {
+      await garmin.deleteWorkout(r.garmin_workout_id);
+    } catch {
+      const there = answers ? await garmin.workoutExists(r.garmin_workout_id).catch(() => null) : null;
+      if (there === null) answers = false;
+      if (there !== false) stays.push(r.id);
+    }
+  }
+  return stays;
+}
+
+const REPLACED = 'replaced by a later send, not confirmed gone';
+const isOldCopy = (r: Row) => r.status === 'failed' && r.error_message === REPLACED && !!r.garmin_workout_id;
+
+/**
+ * The record of a copy that could not be taken off stays: it holds the only id the next send, or
+ * taking the session off the watches, can remove it by. Marked as replaced, so that no screen reads
+ * it as the session being on the watch.
+ */
+async function keepAsReplaced(db: Db, ids: string[]): Promise<void> {
+  console.error(`[day-session/watch] an earlier copy may still be on the watch, its record is kept: ${ids.length}`);
+  const failed = { status: 'failed', error_message: REPLACED };
+  const { error } = await db.from('workout_deliveries').update({ ...failed, superseded_at: new Date().toISOString() }).in('id', ids);
+  // Before the Apple columns (migration 138).
+  if (error) await db.from('workout_deliveries').update(failed).in('id', ids);
+}
+
+/**
  * Queue the runners and start delivering. `work` is the delivery itself, for the route to keep
  * alive past its answer (`after`). Runners with no watch to write to are skipped, not queued.
  * Throws RunnersNotRead when that is not known: "skipped" would say they have no watch.
+ * `today`: the runner's own date, on their own reconnect (lib/watch/reconnect.ts). A coach's send doesn't know it.
  */
-export async function startDaySessionSend(s: DaySession, athleteIds: string[], senderId: string | null): Promise<StartedSend> {
+export async function startDaySessionSend(s: DaySession, athleteIds: string[], senderId: string | null, today?: string): Promise<StartedSend> {
+  // A day that has passed is not sent, and what is on the watches from it stays.
+  if (s.date < firstOpenDay(today)) return { queued: 0, skipped: athleteIds.length, work: Promise.resolve() };
   const db = createServerClient();
   const { athletes, appleIds } = await daySessionTargets(db, athleteIds, { orThrow: true }).catch((err) => { throw new RunnersNotRead(err); });
   const skipped = athleteIds.length - athletes.length;
@@ -199,25 +244,28 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       const rowsNow = (read ?? []).filter((r) => r.workout_key === dayKey(s.date));
       // A long send can get here after a newer, corrected one: that one stands, and nothing is touched.
       if (queueId && read && isSuperseded(rowsNow, queueId)) return null;
+      // Already run off the watch: that copy, and the row that ties the run to it, stay.
+      if ((await ranDeliveries(db, athlete.id, s.date, s.date)).some((r) => !r.plan_id && r.workout_key === dayKey(s.date))) return null;
       const queuedAt = rowsNow.find((r) => r.id === queueId)?.created_at ?? '';
       // Not this send's own place in the queue, nor that of one asked for after it.
-      const old = rowsNow.filter((r) => r.id !== queueId
+      const old = (await onThisAccount(db, rowsNow)).filter((r) => r.id !== queueId
         && !(r.workout_data?.queued === true && r.status === 'pending' && r.created_at > queuedAt));
+      const stays: string[] = [];
       if (provider !== 'apple' && athlete.garmin_auth) {
         // The send below stops when it can't read whose day it is: asked before the earlier copy goes.
         if (old.length) await personalDeliveryDays(db, athlete.id, weekStartDate, { orThrow: true });
         const garmin = new GarminClient(athlete.garmin_auth as never);
-        for (const r of old) {
-          if (!r.garmin_workout_id) continue;
-          try { await garmin.deleteWorkout(r.garmin_workout_id); } catch { /* already gone: send the new one regardless */ }
-        }
+        stays.push(...await takeOldCopiesOff(garmin, old));
         await persistRefreshedGarminTokens(db, athlete.id, garmin);
       }
-      if (old.length) await db.from('workout_deliveries').delete().in('id', old.map((r) => r.id));
+      const gone = old.filter((r) => !stays.includes(r.id));
+      if (gone.length) await db.from('workout_deliveries').delete().in('id', gone.map((r) => r.id));
+      if (stays.length) await keepAsReplaced(db, stays);
       const input = {
         supabase: db, athlete: athlete as never, plannedWorkouts, weekStartDate, planId: null,
         // A club session: the pace is text on the watch, never an alarm.
         paceTarget: false,
+        today,
         // The session's own push already told everyone; one more about the watch is noise.
         notify: false,
         lockHeld: true,
@@ -239,7 +287,11 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       return;
     }
     results.push(result);
-    if (result.status !== 'success') failed.push(athlete.id);
+    if (result.status !== 'success') {
+      failed.push(athlete.id);
+      // The screens get a reason of ours (watchStatus); what was really said is here.
+      console.error('[day-session/watch] send failed:', athlete.id, result.error);
+    }
     if (queueId) {
       if (result.status === 'success') await db.from('workout_deliveries').delete().eq('id', queueId);
       else await db.from('workout_deliveries').update({ status: 'failed', error_message: result.error || 'failed', workout_data: { queued: true, started: true } }).eq('id', queueId);
@@ -338,15 +390,20 @@ export async function watchHolders(date: string): Promise<WatchHolder[]> {
     readRows(db, date),
     db.from('day_sessions').select('watch_deliveries').eq('session_date', date).maybeSingle(),
   ]);
+  // Not read is not "sent to nobody the old way": the session would stay on their watches.
   if (legacy.error && !isSchemaMissing(legacy.error)) throw legacy.error;
-  const by = mergeHolders(date, rows, (legacy.data as { watch_deliveries?: unknown } | null)?.watch_deliveries);
+  // A copy on a Garmin account they left can't be reached from this one, and must not stop taking this one off.
+  const by = mergeHolders(date, await onThisAccount(db, rows), (legacy.data as { watch_deliveries?: unknown } | null)?.watch_deliveries);
   if (!by.size) return [];
-  const { data } = await db.from('athletes').select('id, name').in('id', [...by.keys()]);
+  const { data, error: namesError } = await db.from('athletes').select('id, name').in('id', [...by.keys()]);
+  if (namesError) throw namesError;
   const names = new Map(((data || []) as Array<{ id: string; name: string | null }>).map((a) => [a.id, a.name || '']));
   return [...by.entries()]
     .map(([athleteId, e]) => ({ athleteId, name: names.get(athleteId) || '', garminIds: [...e.garmin], apple: e.apple }))
     .sort((x, y) => x.name.localeCompare(y.name));
 }
+
+const NOT_REMOVED = 'לא הצלחנו להסיר את האימון. אפשר לנסות שוב.';
 
 export type RemoveResult =
   | { athleteId: string; status: 'removed' }
@@ -361,8 +418,11 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
   const holder = (await watchHolders(date)).find((h) => h.athleteId === athleteId);
   if (!holder) return { athleteId, status: 'removed' };
   const db = createServerClient();
+  // What is on an earlier account is not taken off it, so its row stays. Not read: throws before anything is taken off.
+  const elsewhere = (await changeOn(db)) ? (await readRows(db, date, [athleteId])).filter(onEarlierAccount).map((r) => r.id) : [];
   if (holder.garminIds.length) {
     const { data, error } = await db.from('athletes').select('garmin_auth').eq('id', athleteId).maybeSingle();
+    // The caller answers it as a failure to try again, not as a watch that is gone.
     if (error) throw error;
     const auth = (data as { garmin_auth?: unknown } | null)?.garmin_auth;
     if (!auth) return { athleteId, status: 'failed', error: 'השעון כבר לא מחובר — אי אפשר להגיע אליו' };
@@ -373,21 +433,27 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
         if (await garmin.workoutExists(id)) return { athleteId, status: 'failed', error: 'Garmin עדיין מראה את האימון' };
       }
     } catch (err) {
-      return { athleteId, status: 'failed', error: err instanceof Error ? err.message.slice(0, 140) : String(err) };
+      const said = err instanceof Error ? err.message : String(err);
+      console.error('[day-session/watch] not removed:', athleteId, said);
+      const reason = reasonText(said);
+      return { athleteId, status: 'failed', error: reason === GENERAL_REASON ? NOT_REMOVED : reason };
     } finally {
       await persistRefreshedGarminTokens(db, athleteId, garmin);
     }
   }
-  const { error } = await db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId)
-    .or(`workout_key.eq.${dayKey(date)},provider.eq.apple`);
+  const drop = () => {
+    const q = db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId);
+    return elsewhere.length ? q.not('id', 'in', `(${elsewhere.join(',')})`) : q;
+  };
+  const { error } = await drop().or(`workout_key.eq.${dayKey(date)},provider.eq.apple`);
   // Before the Apple columns (migration 138): ours alone, by key. After any other error that would leave Apple's row and look done.
   const { error: left } = isMissingColumn(error)
-    ? await db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId).eq('workout_key', dayKey(date))
+    ? await drop().eq('workout_key', dayKey(date))
     : { error };
   // For an Apple Watch the rows are the workout: still there, it was not removed. A second try finishes it.
   if (left) {
     console.error('[day-session/watch] rows not removed:', left.message);
-    return { athleteId, status: 'failed', error: 'לא הצלחנו להסיר את האימון. אפשר לנסות שוב.' };
+    return { athleteId, status: 'failed', error: NOT_REMOVED };
   }
   return { athleteId, status: 'removed' };
 }
@@ -412,13 +478,21 @@ export interface WatchStatusAnswer {
   counts: ReturnType<typeof countsOf>;
   /** Active members with no watch to write to — "בלי שעון מחובר". */
   noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
+  /**
+   * Whose watch may still hold an earlier version of this session: Garmin did not confirm that it is gone.
+   * Said beside their state in `runners`, not instead of it. Emptied by the next send or removal that works.
+   */
+  oldCopies: Array<{ athleteId: string; name: string }>;
 }
 
 export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
   const db = createServerClient();
   const rows = await readRows(db, date);
   const runners = statusOf(rows);
+  // A Garmin copy kept only so that it can still be removed (keepAsReplaced) is not this send.
+  const sends = rows.filter((r) => !isOldCopy(r));
   const { data: members, error: membersError } = await db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
+  // Not read: the runners would have no names, and nobody would be listed as without a watch.
   if (membersError) throw membersError;
   const all = (members || []) as Athlete[];
   const appleIds = await appleCandidates(db, all as never, { orThrow: true });
@@ -436,14 +510,17 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
   }
   const pack = (id: string) => PACK[packKey(byId.get(id)?.group_id)] ?? 1;
   return {
-    sentAt: rows.length ? rows.map((r) => r.created_at).sort()[0] : null,
+    sentAt: sends.length ? sends.map((r) => r.created_at).sort()[0] : null,
     runners: runners
       .map((r) => ({
-        ...r, name: byId.get(r.athleteId)?.name || '', pack: pack(r.athleteId),
+        ...r, error: r.state === 'failed' ? answerReason(r.error) : null, name: byId.get(r.athleteId)?.name || '', pack: pack(r.athleteId),
         reminder: remindable && fixableIds.includes(r.athleteId) ? sentAt.get(r.athleteId) ?? 'tonight' : null,
       }))
       .sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),
     counts: countsOf(runners),
+    oldCopies: [...new Set(rows.filter(isOldCopy).map((r) => r.athlete_id))]
+      .map((athleteId) => ({ athleteId, name: byId.get(athleteId)?.name || '' }))
+      .sort((a, b) => a.name.localeCompare(b.name)),
     noWatch: all.filter((a) => !a.garmin_auth && !appleIds.has(a.id))
       .map((a) => ({ athleteId: a.id, name: a.name || '', pack: pack(a.id) }))
       .sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),

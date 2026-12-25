@@ -29,6 +29,7 @@ Every 4xx/5xx body is
 | `view_as_read_only` | 403 | a write while viewing as someone | disable writes in view-as |
 | `not_found` | 404 | the thing does not exist (or is not yours) | show empty / gone |
 | `conflict` | 409 | state changed under you | reload and retry |
+| `newer_draft` | 409 | a club week is sent again while its newest saved version is a draft; nothing was sent | publish the draft or drop it, then send |
 | `payload_too_large` | 413 | body or file too big | shrink |
 | `rate_limited` | 429 | too many requests | back off |
 | `internal` | 500 | server error (logged) | retry later |

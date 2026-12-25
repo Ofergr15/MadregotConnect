@@ -16,7 +16,7 @@ const { pushOwnWeek } = await import('@/lib/watch/own-week');
 const { resendOwnDay } = await import('@/lib/watch/resend-day');
 const { missingForAthletes } = await import('@/lib/watch/missing');
 const { sendWaitingAfterReconnect } = await import('@/lib/watch/reconnect');
-const { pushWeekToAthlete } = await import('@/lib/garmin/push-week');
+const { pushWeekToAthlete, DAYS_NOT_READ_ERROR } = await import('@/lib/garmin/push-week');
 
 const FRI = dateOf(5);
 /** What POST /api/staff/personal-workout does. */
@@ -66,6 +66,23 @@ describe.each([['academy only', null], ['academy and a club pack', 'g1']])('a tr
     expect(onAccount()).toEqual([`${dateOf(4)} אישי`, `${FRI} מרוץ`]);
   });
 
+  it('the race cannot be sent: the other days go all the same, and the answer is a failure', async () => {
+    w.plan('a', [4, 5], 'אישי');
+    w.tables.athletes[0].garmin_auth = null;
+    await race();
+    w.tables.athletes[0].garmin_auth = { t: 1 };
+    const real = FakeGarminClient.prototype.createWorkout;
+    const spy = vi.spyOn(FakeGarminClient.prototype, 'createWorkout').mockImplementation(function (this: FakeGarminClient, x: { workoutName: string }) {
+      return x.workoutName === 'מרוץ' ? Promise.reject(new Error('400 bad workout')) : real.call(this, x);
+    });
+    expect(await pushOwnWeek('a', WEEK)).toEqual({ status: 'failed', error: '400 bad workout' });
+    spy.mockRestore();
+    expect(onAccount()).toEqual([`${dateOf(4)} אישי`]); // not the coach's ordinary workout on the day of the race
+    expect(await missing()).toEqual([FRI]);
+    expect(await pushOwnWeek('a', WEEK)).toMatchObject({ status: 'ok' });
+    expect(onAccount()).toEqual([`${dateOf(4)} אישי`, `${FRI} מרוץ`]);
+  });
+
   it('no watch then: a reconnect sends the race and their own week', async () => {
     w.plan('a', [4, 5], 'אישי');
     w.tables.athletes[0].garmin_auth = null;
@@ -89,4 +106,34 @@ it("a club runner's race week goes whole, as before", async () => {
   w.runner('a');
   await race();
   expect(onAccount()).toEqual([`${dateOf(3)} מועדון`, `${dateOf(4)} מועדון`, `${FRI} מרוץ`, `${dateOf(6)} מועדון`]);
+});
+
+/** Every read of `columns` from `table` fails from here on. */
+const readFails = (table: string, columns: string) => {
+  const from = w.client.from.bind(w.client);
+  w.client.from = ((t: string) => {
+    const q = from(t);
+    if (t !== table) return q;
+    const select = q.select.bind(q);
+    q.select = ((c: string) => {
+      if (c !== columns) return select(c);
+      const down: unknown = new Proxy({}, { get: (_o, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }).then(ok) : () => down) });
+      return down;
+    }) as never;
+    return q;
+  }) as never;
+};
+
+it.each([
+  ['whose week it is', 'weekly_plans', 'id, athlete_id'],
+  ['their race weeks', 'weekly_plans', 'id, athlete_id, parsed_workouts'],
+  ['what is on the watch', 'workout_deliveries', 'plan_id, workout_date, status'],
+])("%s was not read: the coach's send fails, and the race stays on the watch", async (_n, table, columns) => {
+  w.runner('a', { is_academy: true, group_id: null });
+  const own = w.plan('a', [4, 5], 'אישי');
+  await race();
+  const before = onAccount();
+  readFails(table, columns);
+  expect(await coachSends(own, [4, 5])).toMatchObject({ status: 'failed', error: DAYS_NOT_READ_ERROR });
+  expect(onAccount()).toEqual(before);
 });

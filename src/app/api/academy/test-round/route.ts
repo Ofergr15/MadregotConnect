@@ -110,7 +110,7 @@ export async function POST(request: Request) {
 
     const isManager = isAcademyManager(caller);
     const academyPeople = (people || []).filter(p => p.is_academy);
-    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyPeople);
+    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyPeople, { orThrow: true });
     const allowed = new Set(
       academyPeople
         .filter(p => !coachMap || coachesTrainee(coachMap, p.id, caller.athleteId))

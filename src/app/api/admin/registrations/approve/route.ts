@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { carryAppleSubToAthlete } from '@/lib/auth/apple-signup';
+import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { APP_URL, COACH_ID } from '@/lib/constants';
@@ -21,7 +22,8 @@ import { notifyUserApproved, notifyRegistrationApproved } from '@/lib/email';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { notifyAthlete } from '@/lib/push';
 import { approvalCopy } from '@/lib/notifications/copy';
-import { groupDisplayName } from '@/lib/utils';
+import { recordPackChange } from '@/lib/groups/pack-history';
+import { groupDisplayName, israelToday } from '@/lib/utils';
 import { placeholderNameFromEmail } from '@/lib/signup';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
@@ -90,12 +92,19 @@ export async function POST(request: Request) {
     }
 
     if (action === 'reject') {
-      const { error } = await supabase
+      const { data: declined, error } = await supabase
         .from('signup_requests')
         .update({ status: 'rejected', rejected_at: new Date().toISOString(), rejected_by: approverEmail || null })
         .eq('id', id)
-        .eq('status', 'pending');
+        .eq('status', 'pending')
+        .select('id');
       if (error) throw error;
+      if (!declined?.length) {
+        // Somebody else decided between the read above and this write: their decision, not "declined".
+        const { data: now, error: nowError } = await supabase.from('signup_requests').select('status').eq('id', id).maybeSingle();
+        if (nowError) throw nowError;
+        return NextResponse.json({ ok: true, alreadyHandled: now?.status ?? 'missing' });
+      }
       return NextResponse.json({ ok: true, status: 'rejected' });
     }
 
@@ -234,10 +243,10 @@ export async function POST(request: Request) {
       const { data } = await supabase
         .from('athletes')
         // PRESENCE only (has_strava, migration 165): the OAuth credential is never read.
-        .select('id, name, status, strava_auth:has_strava')
+        .select('id, name, status, group_id, strava_auth:has_strava')
         .eq(column, value)
         .maybeSingle();
-      return (data || null) as { id: string; name: string | null; status?: string | null; strava_auth: boolean | null } | null;
+      return (data || null) as { id: string; name: string | null; status?: string | null; group_id: string | null; strava_auth: boolean | null } | null;
     };
 
     let existing: Awaited<ReturnType<typeof readAthlete>> = null;
@@ -266,9 +275,8 @@ export async function POST(request: Request) {
       if (existing) {
         athleteId = existing.id;
         activated = !!existing.strava_auth;
-        const { error: athleteUpdateError } = await supabase
-          .from('athletes')
-          .update({
+        const { error: athleteUpdateError } = await writeDated(
+          {
             approved: true,
             approved_at: nowIso,
             approved_by: approverEmail || null,
@@ -277,12 +285,15 @@ export async function POST(request: Request) {
             // Not written when they are NOT connected: an academy applicant adopted
             // here still owes us a watch, and 'active' would end the onboarding
             // before it started.
-            ...(activated ? { status: 'active' } : {}),
-          })
-          .eq('id', existing.id);
+            ...(activated ? { status: 'active', ...BACK_IN } : {}),
+          },
+          (values) => supabase.from('athletes').update(values).eq('id', existing!.id),
+        );
         if (athleteUpdateError) throw athleteUpdateError;
         // Removed once, approved again now: the link mailed below must let them in.
         if (!activated && existing.status === 'removed') await reopenForInvite(supabase, { id: existing.id });
+        // Best effort inside: a row that was not written never fails the approval.
+        await recordPackChange(supabase, { athleteId: existing.id, fromGroupId: existing.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'coach' });
       }
     } catch (athleteWriteError) {
       // The request must stay pending if the athlete write failed, so it can be tried again.

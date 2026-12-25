@@ -10,6 +10,9 @@ import { enqueueAppleWeek, workoutDate } from '@/lib/watch/providers/apple';
 import { resetWatchSchemaCache } from '@/lib/watch/schema';
 import { garminProvider } from '@/lib/watch/providers/garmin';
 
+// A send skips the days that have passed (lib/garmin/push-week.ts): these stand in the week they send.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T06:00:00Z') });
+
 const DELIVERY_COLS = ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'workout_key', 'device_confirmed_at'];
 const SCHEMA = {
   athletes: ['id', 'max_hr_bpm', 'approved', 'status', 'role', 'email', 'extra_roles', 'is_super_user'],

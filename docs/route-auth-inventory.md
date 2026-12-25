@@ -89,7 +89,6 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/[[...unknown]]` | DELETE,GET,HEAD,OPTIONS,PATCH,POST,PUT | - | allowlisted |
 | `/api/academy/activity-load` | GET | requireCallerForAthlete | verified |
 | `/api/academy/adherence` | GET | requireCallerForAthlete | verified |
-| `/api/academy/assign` | POST | requireAcademyManager | verified |
 | `/api/academy/bands` | PATCH,PUT | requireAcademyManager, requireTraineeAccess | verified |
 | `/api/academy/benchmark-zones` | GET | resolveVerifiedCaller | verified |
 | `/api/academy/benchmarks` | DELETE,GET,PATCH,POST | resolveVerifiedCaller | verified |
@@ -379,6 +378,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/club/today` | GET | resolveVerifiedCaller | verified |
 | `/api/club/upcoming` | GET | requireMember | verified |
 | `/api/coach-space/switch` | GET,PUT | requireSession | verified |
+| `/api/coach/athlete/[id]/month` | GET | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes/[noteId]` | DELETE,PATCH | requireStaffCaller | verified |
 | `/api/coach/athlete/[id]/notes` | GET,POST | requireStaffCaller | verified |
 | `/api/coach/compliance-grid` | GET | requireStaffCaller | verified |

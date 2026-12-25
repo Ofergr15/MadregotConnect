@@ -181,6 +181,8 @@ export interface DaySessionInput {
   nutrition: NutritionLine[];
   publish: boolean;
   notify: boolean;
+  /** Which save of the date the form was opened on; null = it had none, left out = not said. */
+  seen?: string | null;
 }
 
 const pace = (v: unknown): number | null => {
@@ -215,6 +217,9 @@ export function readInput(body: unknown): DaySessionInput | string {
     })
     .filter((l): l is NutritionLine => !!l)
     .slice(0, MAX_NUTRITION_LINES);
+  // The `updatedAt` of the session the form was opened on, null when that date had none.
+  const seen = b.updatedAt === undefined ? undefined : b.updatedAt === null ? null : String(b.updatedAt);
+  if (seen && Number.isNaN(Date.parse(seen))) return 'updatedAt must be a time';
   return {
     date,
     startTime: time || null,
@@ -229,6 +234,7 @@ export function readInput(body: unknown): DaySessionInput | string {
     pushBody: typeof b.pushBody === 'string' && b.pushBody.trim() ? b.pushBody.trim().slice(0, MAX_PUSH_BODY) : null,
     publish: b.publish !== false,
     notify: b.notify !== false,
+    ...(seen === undefined ? {} : { seen }),
   };
 }
 

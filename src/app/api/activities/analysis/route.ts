@@ -24,7 +24,7 @@ import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-privacy';
-import { packIndexForGrading } from '@/lib/plans/pack-key';
+import { packIndexOn } from '@/lib/groups/pack-moves';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
 import { priorRecordFromSnapshot } from '@/lib/prs/prior-record';
@@ -103,7 +103,7 @@ async function handleGET(request: Request) {
     // closes the trace here, as /api/activities/stream already did.
     const selfOrStaff = mayActFor(caller, row.athlete_id);
     const day = String(row.start_time).slice(0, 10);
-    const [pendingHidden, testHidden, privateHidden, hidden, runnerAllows, stream, packIndex, te, sameDayRes] = await Promise.all([
+    const [pendingHidden, testHidden, privateHidden, hidden, runnerAllows, stream, packOf, te, sameDayRes] = await Promise.all([
       row.athlete_id && !seesPending(caller, row.athlete_id) ? isPendingAthlete(supabase, row.athlete_id) : false,
       // A QA test account's runs read as not there to everyone but itself and staff (migration 201).
       // …and a test-account caller sees only its demo group's runs (App Review).
@@ -113,7 +113,7 @@ async function handleGET(request: Request) {
       selfOrStaff ? new Set<MaskedStat>() : readHiddenStats(supabase, row.id),
       selfOrStaff ? null : readHrTracePublic(supabase, row.athlete_id),
       loadActivityStream(supabase, row.id),
-      packIndexForGrading(supabase, supabase.from('athletes').select('group_id').eq('id', row.athlete_id).maybeSingle()),
+      packIndexOn(supabase, row.athlete_id),
       // Migration 160; until it is applied the read fails and the card stays away.
       supabase.from('athlete_activities').select('training_effect').eq('id', row.id).maybeSingle(),
       // The cool-down (or warm-up) saved as a run of its own the same morning.
@@ -121,6 +121,7 @@ async function handleGET(request: Request) {
         .eq('athlete_id', row.athlete_id).neq('id', row.id)
         .gte('start_time', `${day}T00:00:00`).lte('start_time', `${day}T23:59:59`),
     ]);
+    const packIndex = packOf && packOf(day);
     if (pendingHidden || testHidden || privateHidden) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
@@ -187,7 +188,7 @@ async function handleGET(request: Request) {
         const { data: past } = await supabase.from('athlete_activities').select('id, start_time, laps, executed_workout')
           .in('id', ids.slice(i, i + SIMILAR_BATCH));
         for (const a of past || []) {
-          const w = readWorkout(normalizeStoredLaps(a.laps) as never, a.executed_workout as { steps?: WStep[] } | null, packIndex ?? 0);
+          const w = readWorkout(normalizeStoredLaps(a.laps) as never, a.executed_workout as { steps?: WStep[] } | null, packOf?.(String(a.start_time)) ?? 0);
           const m = w?.reps[0]?.meters;
           if (w && m && Math.abs(m - len) / len <= 0.25) found.push({ id: a.id, date: String(a.start_time).slice(0, 10), title: w.title, avgPace: w.avgPace });
         }

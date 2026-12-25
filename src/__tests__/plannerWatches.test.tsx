@@ -10,8 +10,10 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 
 const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
 const changes = vi.hoisted(() => ({ now: undefined as undefined | { days: Array<{ key: string; dayOfWeek: number; date: string; stale: string[] }>; staleAthletes: string[] } }));
+const track = vi.hoisted(() => ({ data: undefined as unknown, error: undefined as unknown, asked: 0 }));
 vi.mock('@/lib/api', () => ({
-  useApi: (key: string | null) => ({ data: key?.startsWith('/api/watch/changes') ? changes.now : undefined, mutate: async () => {} }), apiHeaders: async () => ({}),
+  useApi: (key: string | null) => (key?.startsWith('/api/plans/watch-status') ? { data: track.data, error: track.error, mutate: async () => { track.asked += 1; } }
+    : { data: key?.startsWith('/api/watch/changes') ? changes.now : undefined, mutate: async () => {} }), apiHeaders: async () => ({}),
 }));
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}) }));
 vi.mock('@/lib/impersonation', async (orig) => ({ ...(await orig<object>()), useIsSuperUser: () => false }));
@@ -43,11 +45,12 @@ const RUNNERS = [
 const PACKS = [{ id: 'g1', marathonGoal: 'SUB 2:30' }, { id: 'g2', marathonGoal: 'SUB 2:35' }, { id: 'g3', marathonGoal: 'SUB 2:45' }];
 
 type Put = { plan_id?: string; status?: string; onlyWhileDraft?: boolean; parsed_workouts?: ReturnType<typeof packs> };
-type Sent = { wholeWeek: boolean; notifyAthletes: boolean; batches: Array<{ workouts: ParsedWorkout[]; athleteIds: string[] }> };
+type Sent = { wholeWeek: boolean; resend?: boolean; notifyAthletes: boolean; batches: Array<{ workouts: ParsedWorkout[]; athleteIds: string[] }> };
 let status: string, puts: Put[], sent: Sent[], published: number, first: string | null;
 let packsAnswer: () => Promise<Response> | Response, runnersAnswer: () => Promise<Response> | Response;
 let reading: Promise<void> | null, publishing: Promise<void> | null;
 /** The first week as somebody else published it meanwhile; and a page that was told of no week. */
+let refuse: (b: Sent) => Response | null;
 let elsewhere: boolean, unknown: boolean, posts: number, postedTo: string[], postAnswer: () => Response;
 const theirs = () => ({ id: 'p', week_start_date: first, status: 'pushed', created_at: '2026-12-01T00:00:00Z', parsed_workouts: packs('theirs') });
 const t = he.planner, r = he.publishReview;
@@ -55,6 +58,7 @@ const answer = (code: number, body: unknown) => new Response(JSON.stringify(body
 
 beforeEach(() => {
   status = 'draft'; puts = []; sent = []; published = 0; first = null; reading = null; publishing = null; changes.now = undefined;
+  refuse = () => null; track.data = undefined; track.error = undefined; track.asked = 0;
   elsewhere = false; unknown = false; posts = 0; postedTo = []; postAnswer = () => answer(409, { code: 'week_sent', plan: theirs() });
   runnersAnswer = () => answer(200, { athletes: RUNNERS }); packsAnswer = () => answer(200, { groups: PACKS });
   nav.push.mockClear(); nav.replace.mockClear();
@@ -75,7 +79,7 @@ beforeEach(() => {
       if ((JSON.parse(init?.body ?? '{}') as { action?: string }).action !== 'publish') return answer(404, {});
       await publishing; published += 1; return answer(200, { plan: { parsed_workouts: packs('published') } });
     }
-    if (url === '/api/garmin/push-workouts') { const b = JSON.parse(init!.body!) as Sent; sent.push(b); return answer(200, { results: b.batches.flatMap((x) => x.athleteIds).map((id) => ({ athleteId: id, athleteName: id, status: 'success' })) }); }
+    if (url === '/api/garmin/push-workouts') { const b = JSON.parse(init!.body!) as Sent; sent.push(b); const no = refuse(b); if (no) return no; return answer(200, { results: b.batches.flatMap((x) => x.athleteIds).map((id) => ({ athleteId: id, athleteName: id, status: 'success' })) }); }
     return answer(404, {});
   });
 });
@@ -236,6 +240,111 @@ describe('"update the watches" on a fresh page', () => {
     expect(sent).toEqual([]);
     expect(body()).toContain(t.errors.nobodyToUpdate);
   });
+});
+
+describe('"send to who did not get it"', () => {
+  const line = (id: string, state: 'ok' | 'failed') => ({ athleteId: id, name: id, pack: 0, days: Array(7).fill(state), state, error: null, ok: 1, total: 1, at: null });
+  /** Two sessions in the week, and the first day alone is chosen in the picker. */
+  const twoDays = () => {
+    const both = splitIntoGroups({ workouts: [run('sun'), { ...run('mon'), dayOfWeek: 1 }] } as never);
+    const real = globalThis.fetch;
+    vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+      const res = await real(url, init as never);
+      if (!url.startsWith('/api/plans?')) return res;
+      const json = await res.json(); json.plans[0].parsed_workouts = both;
+      return answer(200, json);
+    });
+  };
+  const openTrack = async () => {
+    render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>);
+    await waitFor(() => expect(week()).toContain('sun'), { timeout: 20_000 });
+    await settle();
+  };
+  const again = async () => {
+    fireEvent.click(Array.from(document.querySelectorAll('button')).find((b) => b.textContent!.includes(t.onWatches))!); await settle();
+    fireEvent.click(Array.from(document.querySelectorAll('button')).find((b) => b.textContent!.includes('רק למי שלא קיבל'))!); await settle();
+  };
+  const sentTo = (s: Sent) => s.batches.flatMap((b) => b.athleteIds.map((id) => [id, b.workouts.map((x) => x.dayOfWeek)]));
+  beforeEach(() => {
+    status = 'pushed'; twoDays();
+    track.data = { planDays: [0, 1], runners: [line('a', 'ok'), line('b', 'failed')], noWatch: [], notSent: [{ athleteId: 'c', name: 'c', pack: 2 }] };
+  });
+
+  it('the whole week, as a resend: the record of the others is kept', async () => {
+    await openTrack(); await again();
+    expect(sent.map(sentTo)).toEqual([[['b', [0, 1]], ['c', [0, 1]]]]);
+    expect(sent[0]).toMatchObject({ resend: true, wholeWeek: true });
+  });
+
+  /** Monday is taken off in the picker: Sunday stays. */
+  const sundayOnly = async () => {
+    await press(t.pushToAthletesShort + t.pushToAthletes);
+    fireEvent.click(document.querySelector(`button[title="${he.activities.dayMon}"]`)!); await settle();
+  };
+
+  it('one day is chosen in the picker: who never got the week gets all of it, who failed that day, each in a request of its own', async () => {
+    await openTrack(); await sundayOnly(); await again();
+    expect(sent.map(sentTo)).toEqual([[['c', [0, 1]]], [['b', [0]]]]);
+    expect(sent.map((s) => [s.wholeWeek, s.resend])).toEqual([[true, true], [false, true]]);
+    for (const s of ['reachedNobody', 'onlyWholeWeek', 'onlyPickedDays'] as const) expect(body()).not.toContain(t.errors[s].split('{')[0]);
+  });
+
+  it.each([
+    ['the whole week', true, 'onlyPickedDays'], ['the picked days', false, 'onlyWholeWeek'],
+  ] as const)('%s did not go through: the other did, and both are said', async (_what, wholeWeek, key) => {
+    refuse = (b) => (b.wholeWeek === wholeWeek ? answer(409, { error: 'refused' }) : null);
+    await openTrack(); await sundayOnly(); await again();
+    expect(sent).toHaveLength(2);
+    expect(body()).toContain(t.errors[key].replace('{reason}', 'refused'));
+  });
+
+  it('answered, and nobody of them got it: said as well', async () => {
+    refuse = (b) => (b.wholeWeek ? null : answer(200, { results: [{ athleteId: 'b', athleteName: 'b', status: 'failed' }] }));
+    await openTrack(); await sundayOnly(); await again();
+    expect(body()).toContain(t.errors.onlyWholeWeek.replace('{reason}', t.errors.reachedNobody));
+  });
+
+  it.each([['one reason', 'refused', 'refused'], ['two reasons', 'other', 'refused · other']])('both were refused, %s: said once each', async (_n, second, said) => {
+    refuse = (b) => answer(409, { error: b.wholeWeek ? 'refused' : second });
+    await openTrack(); await sundayOnly(); await again();
+    expect(body()).toContain(said);
+    expect(body().split('refused')).toHaveLength(body().split(said).length);
+    expect(body()).not.toContain('refused · refused');
+    for (const k of ['onlyWholeWeek', 'onlyPickedDays'] as const) expect(body()).not.toContain(t.errors[k].split('{')[0]);
+  });
+
+  it('the server skipped everybody of one request, or of the only one: nobody got it, and it is said', async () => {
+    refuse = (b) => (b.wholeWeek ? null : answer(200, { results: [] }));
+    await openTrack(); await sundayOnly(); await again();
+    expect(body()).toContain(t.errors.onlyWholeWeek.replace('{reason}', t.errors.reachedNobody));
+    cleanup(); refuse = () => answer(200, { results: [] });
+    await openTrack(); await again();
+    expect(body()).toContain(t.errors.reachedNobody);
+  });
+
+  it('a first send nobody got left a draft: the button is that send, and only the next one is a resend', async () => {
+    status = 'draft';
+    await openTrack(); await sundayOnly(); await again();
+    expect(sent.map(sentTo)).toEqual([[['b', [0]], ['c', [0]]]]);
+    expect(sent[0]).not.toHaveProperty('resend');
+    fireEvent.click(Array.from(document.querySelectorAll('button')).find((b) => b.textContent!.includes('רק למי שלא קיבל'))!); await settle();
+    expect(sent.slice(1).map((s) => s.resend)).toEqual([true, true]);
+  });
+});
+
+it('the tracking that was not read on a first open: it is said, with a retry, and no spinner', async () => {
+  status = 'pushed'; changes.now = { days: [{ key: 'k', dayOfWeek: 0, date: '2026-12-20', stale: ['a'] }], staleAthletes: ['a'] };
+  track.error = new Error('500');
+  await open();
+  fireEvent.click(updateButton()); await settle();
+  expect(body()).toContain(he.planWatch.notRead);
+  await press(he.planWatch.readAgain);
+  expect(track.asked).toBe(1);
+  // Read, or still being read: no such line.
+  cleanup(); track.error = undefined;
+  await open();
+  fireEvent.click(updateButton()); await settle();
+  expect(body()).not.toContain(he.planWatch.notRead);
 });
 
 it('the send sheet: packs not read, so it says so and has nobody to send to', async () => {

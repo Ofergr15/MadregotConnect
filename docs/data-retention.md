@@ -98,6 +98,10 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | Supabase login | deleted | **stays: delete it by hand** | deleted | deleted | kept |
 | `email_log.recipients` | **kept up to 365 days, bounces and complaints for good** | same | deleted if it has the `athlete_id` | same as self-delete | kept |
 
+`view_as_log` (migration 465: which admin viewed whose account, and when) holds ids and times only. The rows about a member go with their
+`athletes` row (cascade); after a self-delete they point at the blanked row. The viewer's id stays when the viewer is deleted. An admin
+with no `athletes` row leaves a log line and no row. No window yet.
+
 A login another row still signs in with is never deleted (`src/lib/admin/logins.ts`).
 
 A hard delete is refused before anything is touched (`src/lib/admin/delete-guard.ts`): 403 for an admin (only a super

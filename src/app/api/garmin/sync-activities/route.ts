@@ -338,11 +338,17 @@ export async function runSyncRequest(request: Request) {
         // Only the ids in this list (≤100). Reading ALL of the athlete's rows hit
         // PostgREST's 1,000-row cap for long-time members: their newest runs fell off
         // the answer, looked new on every sync, and the #136 backfill below never saw them.
-        const { data: existing } = await supabase
+        const { data: existing, error: existingError } = await supabase
           .from('athlete_activities')
           .select('garmin_activity_id')
           .eq('athlete_id', athlete.id)
           .in('garmin_activity_id', runActivities.map(a => a.activityId));
+        // Not read is not "all new": every run would cost its Garmin calls again. The next sync brings what is new.
+        if (existingError) {
+          console.error('Garmin sync: stored runs not read:', existingError.message);
+          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(strength?.inserted || strength?.upgraded ? { strength } : {}), error: 'Internal error' });
+          continue;
+        }
 
         const existingIds = new Set((existing || []).map(e => e.garmin_activity_id));
         const freshActivities = runActivities.filter(a => !existingIds.has(a.activityId));
@@ -996,11 +1002,12 @@ export async function PATCH(request: Request) {
     const nextBefore = (activities[activities.length - 1] as { start_time: string }).start_time;
 
     const athleteIds = [...new Set(activities.map(a => a.athlete_id))];
-    const { data: athletes } = await supabase
+    const { data: athletes, error: athletesError } = await supabase
       .from('athletes')
       .select('id, garmin_auth')
       .in('id', athleteIds)
       .not('garmin_auth', 'is', null);
+    if (athletesError) throw athletesError;
 
     if (!athletes || athletes.length === 0) {
       return NextResponse.json({ error: 'No athletes with Garmin auth' }, { status: 404 });
@@ -1113,12 +1120,13 @@ export async function PUT(request: Request) {
     }
 
     const supabase = createServerClient();
-    const { data: athletes } = await supabase
+    const { data: athletes, error: athletesError } = await supabase
       .from('athletes')
       .select('id, name, garmin_auth')
       .eq('coach_id', COACH_ID)
       .not('garmin_auth', 'is', null)
       .limit(1);
+    if (athletesError) throw athletesError;
 
     if (!athletes || athletes.length === 0) {
       return NextResponse.json({ error: 'No athletes' }, { status: 404 });

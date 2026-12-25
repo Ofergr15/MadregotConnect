@@ -5,8 +5,9 @@ import { TIMEOUT } from './helpers/failing-reads';
 
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ report: { recipients: [], day: 0 } }) }));
-const send = vi.fn(async () => ({ ok: true }));
-vi.mock('@/lib/email', () => ({ sendAcademyWeeklyReport: () => send() }));
+type Answer = { ok: true } | { ok: false; status: string; code: string; reason: string };
+const send = vi.fn(async (_mail: { idempotencyKey?: string }): Promise<Answer> => ({ ok: true }));
+vi.mock('@/lib/email', () => ({ sendAcademyWeeklyReport: (m: { idempotencyKey?: string }) => send(m) }));
 const build = vi.fn();
 vi.mock('@/lib/academy/weekly-report', () => ({
   buildWeeklyReport: (w: string) => build(w),
@@ -32,7 +33,8 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   build.mockReset();
-  send.mockClear();
+  send.mockReset();
+  send.mockResolvedValue({ ok: true });
 });
 afterEach(() => { vi.useRealTimers(); });
 
@@ -50,5 +52,49 @@ describe('the weekly report when a read fails', () => {
     expect(res.status).toBe(500);
     expect(send).not.toHaveBeenCalled();
     expect(await res.json()).toMatchObject({ sent: false, error: expect.stringContaining(TIMEOUT.message) });
+    expect(lastLogged()).toMatchObject({ name: 'AcademyWeeklyMailNotSent', message: expect.stringContaining(TIMEOUT.message) });
+  });
+});
+
+/** The error that reaches Sentry with the 500. */
+const lastLogged = () => (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.at(-1)?.[1];
+const no = (code: string): Answer => ({ ok: false, status: 'refused', code, reason: code });
+
+describe('the weekly report when the mail service does not take it', () => {
+  it.each([
+    ['validation_error', 'the mail service refused it: validation_error', 1],
+    ['daily_quota_exceeded', 'the mail service refused it: daily_quota_exceeded', 1],
+    ['application_error', 'may have gone out', 1],
+    ['outbound_timeout', 'may have gone out', 1],
+    ['exception', 'may have gone out', 1],
+    ['rate_limit_exceeded', 'the mail service refused it: rate_limit_exceeded', 2],
+  ])('%s: a failed run with the reason, and only a rate limit is tried again', async (code, says, tries) => {
+    build.mockResolvedValue(REPORT);
+    send.mockResolvedValue(no(code));
+    const res = await run();
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ sent: false, loads: { athletes: 0 } });
+    expect(send).toHaveBeenCalledTimes(tries);
+    expect(lastLogged()).toMatchObject({ name: 'AcademyWeeklyMailNotSent', message: expect.stringContaining(says) });
+  });
+
+  it('a rate limit, then taken: a good run, and the second try is the same mail under the same key', async () => {
+    build.mockResolvedValue(REPORT);
+    send.mockResolvedValueOnce(no('rate_limit_exceeded'));
+    const res = await run();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ sent: true, athletes: 1 });
+    expect(build).toHaveBeenCalledTimes(1);
+    const [first, second] = send.mock.calls.map((c) => c[0]);
+    expect(first.idempotencyKey).toBeTruthy();
+    expect(second).toEqual(first);
+  });
+
+  it('the dev deployment, which writes to nobody on purpose, is not a failed run', async () => {
+    build.mockResolvedValue(REPORT);
+    send.mockResolvedValue({ ok: false, status: 'skipped', code: 'dev-surface-guard', reason: 'dev' });
+    const res = await run();
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ sent: false, reason: 'dev' });
   });
 });

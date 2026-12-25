@@ -116,6 +116,14 @@ describe('publish with draftVersion', () => {
     expect(next.draftVersion).not.toBe(draftVersion);
   });
 
+  it('a new hour without draftVersion, while the clock publishes the week: refused, and it stays published', async () => {
+    await save('avi', 'one');
+    justBefore((p) => p.state === 'scheduled', () => { rows()[0].state = 'published'; });
+    const r = await tap('avi', { mode: 'scheduled', publishAt: new Date(Date.now() + 3_600_000).toISOString() });
+    expect(r).toMatchObject({ status: 409, body: { code: 'draft_changed' } });
+    expect(rows()[0]).toMatchObject({ state: 'published' });
+  });
+
   it('scheduling checks it too, and leaves nothing scheduled', async () => {
     const { draftVersion } = await save('avi', 'A');
     await save('dana', 'B');

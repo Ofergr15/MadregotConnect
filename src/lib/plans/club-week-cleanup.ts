@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from '@/lib/garmin/client';
+import { onThisAccount } from '@/lib/garmin/account-change';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { PACE_GROUPS_UNCLEAR, clubPaceGroupOf, clubPaceGroupsClear, type PaceGroupSource } from '@/lib/plans/pace-group';
@@ -106,15 +107,16 @@ export async function findClubWeekStrays(supabase: Db, opts: { week?: string | n
   if (!planWeek.size || (opts.athleteIds && !opts.athleteIds.length)) return { status: 'applied', weeks, athletes: [] };
 
   let delQuery = supabase.from('workout_deliveries')
-    .select('id, plan_id, athlete_id, workout_date, workout_key, garmin_workout_id, device_confirmed_at')
+    .select('id, plan_id, athlete_id, workout_date, workout_key, garmin_workout_id, device_confirmed_at, status, error_message')
     .in('plan_id', [...planWeek.keys()])
     .gt('workout_date', today)
     .not('garmin_workout_id', 'is', null);
   if (opts.athleteIds) delQuery = delQuery.in('athlete_id', opts.athleteIds);
   const { data: rows, error: delErr } = await delQuery;
   if (delErr) throw new Error(`deliveries: ${delErr.message}`);
-  type Row = { id: string; plan_id: string; athlete_id: string; workout_date: string; workout_key: string | null; garmin_workout_id: string | null; device_confirmed_at?: string | null };
-  const future = ((rows ?? []) as Row[])
+  type Row = { id: string; plan_id: string; athlete_id: string; workout_date: string; workout_key: string | null; garmin_workout_id: string | null; device_confirmed_at?: string | null; status?: string | null; error_message?: string | null };
+  // A copy on a Garmin account they left can't be deleted from this one, and its row is the record of it.
+  const future = (await onThisAccount(supabase, (rows ?? []) as Row[]))
     .filter((r) => !!r.garmin_workout_id && String(r.workout_date).slice(0, 10) > today && !r.device_confirmed_at);
   if (!future.length) return { status: 'applied', weeks, athletes: [] };
 

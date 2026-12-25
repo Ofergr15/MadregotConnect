@@ -1,6 +1,6 @@
 'use client';
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
 import {
   Send, CheckCircle2, XCircle, Calendar, ChevronLeft, ChevronRight,
@@ -9,11 +9,12 @@ import {
 import { cn, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { COACH_ID } from '@/lib/constants';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 import { formatPace } from '@/lib/garmin/pace';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
-import { Spinner, EmptyState, Sheet, Button } from '@/components/ui';
+import { Spinner, EmptyState, Sheet, Button, SaveFailed } from '@/components/ui';
 import { effectiveOffsetSec, fmtOffsetSec, type AcademyBand } from '@/lib/academy/bands';
 import { laneForBand, laneWorkouts, lanesDiffer, LANE_MARKS, type Lane } from '@/lib/academy/group-lane';
 import {
@@ -44,6 +45,21 @@ interface LibraryWorkout {
   name: string;
   workout: ParsedWorkout;
   created_at: string;
+}
+
+/** POST /api/plans with `trainees`: what was saved, or who has a day that somebody else changed. */
+interface SaveAnswer {
+  code?: string;
+  plans?: Array<{ athlete_id: string; plan: { id: string; weekVersion: string; status?: string } | null }>;
+  trainees?: Array<{ athleteId: string; days: number[]; weekVersion: string }>;
+}
+
+/** Keeps which week GET /api/plans gave for this trainee: '' = they have none, and nothing kept = not read. */
+function noteWeek(seen: Record<string, string>, id: string, week: string, answer: { plans?: Array<{ week_start_date: string; weekVersion?: string }> } | null) {
+  const key = `${id} ${week}`;
+  const plan = answer?.plans?.find((p) => p.week_start_date === week);
+  const version = plan ? plan.weekVersion : answer?.plans ? '' : undefined;
+  if (version === undefined) delete seen[key]; else seen[key] = version;
 }
 
 interface PushOutcome {
@@ -168,6 +184,11 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   // below: switching recipient mid-build must not silently discard the workout
   // the coach just wrote.
   const [dirty, setDirty] = useState(false);
+  /**
+   * `athleteId week` → which week of theirs this screen knows, for everybody selected and not only whose week seeds the
+   * board: the save writes over all of theirs, and it is stopped when somebody else changed a day since (api/plans).
+   */
+  const seen = useRef<Record<string, string>>({});
   const [editingDay, setEditingDay] = useState<number | null>(null);
   const [library, setLibrary] = useState<LibraryWorkout[]>([]);
   const [book, setBook] = useState<LibraryEntry[]>([]);
@@ -192,6 +213,10 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   const [groupPlans, setGroupPlans] = useState<any[]>([]);
   const [pushing, setPushing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The coach's own list of workouts: a workout that did not get into it, or was not taken off it.
+  const [libraryFailed, setLibraryFailed] = useState<'save' | 'delete' | null>(null);
+  const tb = useTranslations('academyBookList');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const [pushResults, setPushResults] = useState<PushOutcome[] | null>(null);
 
   const byId = useMemo(() => new Map(athletes.map(a => [a.id, a])), [athletes]);
@@ -322,6 +347,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       .then(d => {
         if (cancelled) return;
         const plan = (d?.plans || []).find((p: any) => p.week_start_date === weekStart);
+        noteWeek(seen.current, primary.id, weekStart, d);
         const workouts: ParsedWorkout[] = plan?.parsed_workouts?.workouts || [];
         const next: Record<number, PlanSlot> = {};
         // A saved plan row is `written` by definition, whatever it was picked from: it holds
@@ -333,6 +359,21 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       .catch(() => {});
     return () => { cancelled = true; };
   }, [primary, weekStart, dirty]);
+
+  // The week of whoever else is selected, as it was when they were picked. The board's own trainee is read above,
+  // unless the board holds edits. Not read = their save is not checked, as before.
+  useEffect(() => {
+    if (!selectedKey) return;
+    let cancelled = false;
+    const others = selectedKey.split(',').filter((id, i) => (i > 0 || dirty) && seen.current[`${id} ${weekStart}`] === undefined);
+    if (!others.length) return;
+    bearerHeaders(false).then((headers) => Promise.all(others.map(async (id) => {
+      const r = await fetch(`/api/plans?coach_id=${COACH_ID}&athlete_id=${id}&week_start_date=${weekStart}`, { headers });
+      const d = r.ok ? await r.json() : null;
+      if (!cancelled) noteWeek(seen.current, id, weekStart, d);
+    }))).catch(() => {});
+    return () => { cancelled = true; };
+  }, [selectedKey, weekStart, dirty]);
 
   const filledDays = Object.keys(slots).map(Number).sort((a, b) => a - b);
 
@@ -364,21 +405,25 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
 
   // Save a workout to the reusable library (fire-and-forget, refresh list).
   const saveToLibrary = useCallback(async (w: ParsedWorkout) => {
+    setLibraryFailed(null);
     try {
-      await fetch('/api/academy/workouts', {
+      const res = await fetch('/api/academy/workouts', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify({ name: w.name, workout: w }),
       });
+      if (!res.ok) setLibraryFailed('save');
       fetchLibrary();
-    } catch { /* non-blocking */ }
+    } catch { setLibraryFailed('save'); /* non-blocking */ }
   }, [fetchLibrary]);
 
   const deleteLibraryWorkout = async (id: string) => {
+    setLibraryFailed(null);
     try {
-      await fetch(`/api/academy/workouts?id=${id}`, { method: 'DELETE', headers: await bearerHeaders(false) });
-      setLibrary(prev => prev.filter(w => w.id !== id));
-    } catch { /* ignore */ }
+      const res = await fetch(`/api/academy/workouts?id=${id}`, { method: 'DELETE', headers: await bearerHeaders(false) });
+      if (res.ok) setLibrary(prev => prev.filter(w => w.id !== id));
+      else setLibraryFailed('delete');
+    } catch { setLibraryFailed('delete'); }
   };
 
   // Which recipients have no resolvable paces. Today that is everybody — no band
@@ -440,7 +485,8 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   /**
    * Send the board to every selected trainee.
    *
-   * One request pair per trainee, not one push for the whole selection, because
+   * One save for all of them, checked before anything is written (a day somebody else changed stops it for everybody),
+   * and then one watch send per trainee, not one for the whole selection, because
    * each trainee's copy is genuinely different: their band offset shifts every
    * pace, and their plan row is what their own app and adherence read. A shared
    * plan row would attribute one trainee's deliveries to another's plan.
@@ -459,6 +505,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
     const usedEntries = bookEntryIds(slots);
 
     try {
+      const ready: Array<{ athlete: AcademyAthlete; workouts: ParsedWorkout[]; paceAlerts: boolean; offset: number | null; skippedNote: string }> = [];
       for (const athlete of selected) {
         const recipient = recipientOf(athlete);
         const offset = recipient.offsetSec;
@@ -480,23 +527,51 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           continue;
         }
 
-        // Save the plan (individual, flat, at THIS trainee's paces) so their app
-        // and their adherence show the same numbers their watch got.
-        const saveRes = await fetch('/api/plans', {
-          method: 'POST',
-          headers: await bearerHeaders(),
-          body: JSON.stringify({
-            coach_id: COACH_ID,
-            week_start_date: weekStart,
-            original_input: '[built in-app]',
-            parsed_workouts: { workouts },
-            status: 'draft',
-            athlete_id: athlete.id,
-          }),
-        });
-        const saveData = await saveRes.json().catch(() => ({}));
-        const planId = saveRes.ok ? saveData.plan?.id : null;
-        if (planId && workouts.length > writtenDays) bookTrainees += 1;
+        ready.push({ athlete, workouts, paceAlerts, offset, skippedNote });
+      }
+
+      // Save the plans (individual, flat, each at THAT trainee's paces) so their app
+      // and their adherence show the same numbers their watch got.
+      const saveRes = ready.length ? await fetch('/api/plans', {
+        method: 'POST',
+        headers: await bearerHeaders(),
+        body: JSON.stringify({
+          coach_id: COACH_ID,
+          week_start_date: weekStart,
+          original_input: '[built in-app]',
+          status: 'draft',
+          trainees: ready.map(({ athlete, workouts }) => ({
+            athlete_id: athlete.id, parsed_workouts: { workouts }, weekVersion: seen.current[`${athlete.id} ${weekStart}`],
+          })),
+        }),
+      }) : null;
+      const saveData: SaveAnswer = await saveRes?.json().catch(() => null) ?? {};
+      // Somebody else changed a day, or is saving right now: nothing was saved for anybody, so nothing is sent. The board
+      // stays as it is, and pressing again is a choice made knowing what it replaces.
+      if (saveRes?.status === 409 && (saveData.code === 'week_changed' || saveData.code === 'week_busy')) {
+        const changed = new Map((saveData.trainees ?? []).map((c) => [c.athleteId, c]));
+        for (const c of changed.values()) seen.current[`${c.athleteId} ${weekStart}`] = c.weekVersion;
+        for (const { athlete } of ready) {
+          const theirs = changed.get(athlete.id);
+          outcomes.push({ id: athlete.id, name: athlete.name, ok: false, msg: saveData.code === 'week_busy' ? t('weekBusy')
+            : theirs ? t('weekChanged', { days: theirs.days.map((d) => days.short[d]).join(', ') }) : t('weekChangedOther') });
+        }
+        setPushResults(outcomes);
+        return;
+      }
+      const saved = new Map((saveRes?.ok ? saveData.plans ?? [] : []).map((p) => [p.athlete_id, p.plan]));
+      for (const [id, plan] of saved) if (plan) seen.current[`${id} ${weekStart}`] = plan.weekVersion;
+
+      for (const { athlete, workouts, paceAlerts, offset, skippedNote } of ready) {
+        const planId = saved.get(athlete.id)?.id;
+        // A week that is up stays up through the send, and its end moves it only while it is still up.
+        const whileUp = ['pushed', 'partial'].includes(saved.get(athlete.id)?.status ?? '') ? { onlyWhileSent: true } : {};
+        // Not saved = not sent: their app would not show what the watch got.
+        if (!planId) {
+          outcomes.push({ id: athlete.id, name: athlete.name, ok: false, msg: t('saveFailed') });
+          continue;
+        }
+        if (workouts.length > writtenDays) bookTrainees += 1;
 
         if (!athlete.hasGarmin) {
           // Worth saving anyway: adherence works off the plan row, and a trainee
@@ -506,7 +581,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           if (planId) {
             bearerHeaders().then((headers) => fetch('/api/plans', {
               method: 'PUT', headers,
-              body: JSON.stringify({ plan_id: planId, status: 'pushed' }),
+              body: JSON.stringify({ plan_id: planId, status: 'pushed', ...whileUp }),
             })).catch(() => {});
           }
           outcomes.push({
@@ -531,10 +606,12 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
             // and a week with one unpriced day is not fully priced even if they do.
             paceAlerts,
           }),
-        });
-        const data = await res.json().catch(() => ({}));
+        }).catch(() => null);
+        const answer = await res?.json().catch(() => null);
+        const noAnswer = !res || gotNoAnswer(res, answer);
+        const data = answer ?? {};
         const results = data.results || [];
-        const ok = res.ok && results.length > 0 && results.every((r: any) => r.status === 'success');
+        const ok = !!res?.ok && results.length > 0 && results.every((r: any) => r.status === 'success');
         const failed = results.find((r: any) => r.status === 'failed');
         const count = t('workoutCount', { count: workouts.length });
         // The two mechanisms are reported separately because they are separate claims: the
@@ -550,13 +627,14 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           ok,
           msg: ok
             ? `${t('sent', { workouts: count })}${how ? ` · ${how}` : ''}${skippedNote}`
-            : (failed?.error || data.message || data.error || t('pushFailed')),
+            : noAnswer ? tDoubt('noAnswer') : (failed?.error || data.message || data.error || t('pushFailed')),
         });
 
+        // Also when nothing came back: the server does not write this plan's status, and a draft is hidden from the trainee.
         if (planId) {
           bearerHeaders().then((headers) => fetch('/api/plans', {
             method: 'PUT', headers,
-            body: JSON.stringify({ plan_id: planId, status: ok ? 'pushed' : 'partial' }),
+            body: JSON.stringify({ plan_id: planId, status: ok ? 'pushed' : 'partial', ...whileUp }),
           })).catch(() => {});
         }
       }
@@ -579,15 +657,15 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           : e)));
       }
       setPushResults(outcomes);
-      // Saved — the board now matches what's stored, so let it re-seed.
-      setDirty(false);
+      // Saved — the board now matches what's stored, so let it re-seed. A save that was lost keeps the board as it is.
+      if (ready.every(({ athlete }) => saved.get(athlete.id))) setDirty(false);
     } catch (err: any) {
       setError(err.message || t('pushFailed'));
       if (outcomes.length) setPushResults(outcomes);
     } finally {
       setPushing(false);
     }
-  }, [filledDays, slots, selected, weekStart, recipientOf, t, days.short]);
+  }, [filledDays, slots, selected, weekStart, recipientOf, t, tDoubt, days.short]);
 
   if (!athletes.length) {
     return (
@@ -881,6 +959,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         </div>
       )}
 
+      {libraryFailed === 'save' && <SaveFailed text={tb('saveFailed')} className="px-1" />}
       {error && (
         <div className="flex items-center gap-2 bg-accent-red/10 border border-accent-red/30 text-accent-red-ink rounded-xl px-4 py-3 text-sm">
           <XCircle className="h-4 w-4 shrink-0" /> {error}
@@ -1009,7 +1088,8 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           library={library}
           onPick={(w) => { setSlot(pickerDay, w); setPickerDay(null); }}
           onDelete={deleteLibraryWorkout}
-          onClose={() => setPickerDay(null)}
+          deleteFailed={libraryFailed === 'delete'}
+          onClose={() => { setPickerDay(null); setLibraryFailed(null); }}
         />
       )}
     </div>
@@ -1220,12 +1300,13 @@ function GroupPlanPicker({
 }
 
 function LibraryPicker({
-  day, library, onPick, onDelete, onClose,
+  day, library, onPick, onDelete, deleteFailed, onClose,
 }: {
   day: number;
   library: LibraryWorkout[];
   onPick: (w: ParsedWorkout) => void;
   onDelete: (id: string) => void;
+  deleteFailed?: boolean;
   onClose: () => void;
 }) {
   const t = useTranslations('academyPlanComposer');
@@ -1241,6 +1322,7 @@ function LibraryPicker({
       bodyClassName="px-2"
     >
       <div dir="rtl">
+        {deleteFailed && <SaveFailed action className="px-3 pb-2" />}
         {library.length === 0 ? (
           <p className="text-sm text-ink-400 text-center py-8">
             {t('libraryEmpty')}

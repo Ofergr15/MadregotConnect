@@ -1,4 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { noteSwallowed } from '@/lib/errors/swallowed';
+import { storedJson } from '@/lib/access/stored-json';
 import { israelToday } from '@/lib/utils';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -25,12 +28,17 @@ export const mayViewPartnerOrders = (c: { isSuperUser: boolean; role?: string | 
 let managers: { at: number; ids: string[] } | null = null;
 export async function clubManagers(supabase: Db): Promise<string[]> {
   if (managers && Date.now() - managers.at < 60_000) return managers.ids;
-  const { data } = await supabase.from('app_settings').select('value').eq('key', MANAGERS_KEY).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', MANAGERS_KEY).maybeSingle();
+  // Nobody is let in on a guess, but the next request asks again instead of reading "no managers" for a minute.
+  if (error && !isSchemaMissing(error)) { noteSwallowed('club-numbers.managers', error); return []; }
   let ids: string[] = [];
   try { const v = JSON.parse((data as { value?: string } | null)?.value || '[]'); ids = Array.isArray(v) ? v.filter((s) => typeof s === 'string') : []; } catch { ids = []; }
   managers = { at: Date.now(), ids };
   return ids;
 }
+/** The list to show for editing, or to change and write back: never the cache, and it throws when it was not read. */
+export const clubManagersToChange = async (supabase: Db): Promise<string[]> =>
+  ((await storedJson(supabase, MANAGERS_KEY, (v): v is unknown[] => Array.isArray(v))) ?? []).filter((s): s is string => typeof s === 'string');
 export async function setClubManagers(supabase: Db, ids: string[]): Promise<void> {
   const clean = [...new Set(ids)].slice(0, 100);
   const { error } = await supabase.from('app_settings').upsert({ key: MANAGERS_KEY, value: JSON.stringify(clean), updated_at: new Date().toISOString() }, { onConflict: 'key' });

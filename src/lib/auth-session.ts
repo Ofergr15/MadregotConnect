@@ -10,7 +10,8 @@ import { membershipFor, type Membership } from '@/lib/auth/membership';
 import { blockedFromApp, openToRemoved, pathnameOf, requiresApproval } from '@/lib/auth/approval-gate';
 import { isClosedRow, livingRows } from '@/lib/auth/closed-row';
 import { errorCodeForStatus, type ErrorCode } from '@/lib/api-error';
-import { looksLikeAthleteId, VIEW_AS_HEADER, viewAsApplies } from '@/lib/auth/view-as';
+import { looksLikeAthleteId, VIEW_AS_HEADER, VIEW_AS_ID_HEADER, viewAsApplies } from '@/lib/auth/view-as';
+import { recordViewAs } from '@/lib/auth/view-as-log';
 import {
   entryExpiry,
   isTokenExpired,
@@ -369,6 +370,7 @@ async function viewAsSession(request: Request, real: SessionUser): Promise<AuthR
   const { rows, approvalKnown } = read;
   const athlete = rows[0];
   if (!athlete) return { ok: false, status: 404, error: 'Viewed athlete not found' };
+  recordViewAs({ viewer: real.athleteId, viewed: athlete.id, viewId: request.headers.get(VIEW_AS_ID_HEADER) });
   // Their own address, so nothing keyed on the email (the super-user list, the
   // approver list) carries the real user's privileges into the view.
   const user = athleteSessionUser(athlete, athlete.email || '', approvalKnown);

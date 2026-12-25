@@ -8,6 +8,8 @@ let mem = createMemoryDb({ schema: {} });
 /** table → which of its reads fail (1 = the first). One bad moment: every other read and write works. */
 let failAt: Record<string, number[]> = {};
 let reads: Record<string, number> = {};
+/** Upserts that time out as a whole, as one statement does. */
+let failUpsert: ((rows: Array<{ key?: string }>) => boolean) | null = null;
 const failed = () => {
   const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: TIMEOUT }).then(ok) };
   for (const m of ['eq', 'in', 'is', 'order', 'limit', 'gte']) q[m] = () => q;
@@ -18,6 +20,9 @@ const client = {
   from: (t: string) => new Proxy(mem.client.from(t), {
     get: (o, k) => {
       const v = (o as Record<PropertyKey, unknown>)[k];
+      if (k === 'upsert' && failUpsert) {
+        return (rows: object | object[], ...rest: unknown[]) => (failUpsert!([rows].flat() as Array<{ key?: string }>) ? failed() : (v as (...x: unknown[]) => unknown).call(o, rows, ...rest));
+      }
       if (k !== 'select') return typeof v === 'function' ? v.bind(o) : v;
       return (...a: unknown[]) => {
         reads[t] = (reads[t] ?? 0) + 1;
@@ -60,7 +65,7 @@ const body = (path: string, method: string, b: unknown) => new Request(`https://
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   notified.mockClear(); pushed.mockClear();
-  failAt = {}; reads = {};
+  failAt = {}; reads = {}; failUpsert = null;
   user = { athleteId: 'pub', email: 'p@x', canApprove: false, isSuperUser: false, isStaff: false };
   mem = createMemoryDb({
     schema: {
@@ -86,7 +91,7 @@ describe('POST /api/academy/missed-week', () => {
   const club = () => mem.tables.weekly_plans.push(week('missed', '2026-10-18', 't1', run(1, 'old')), week('club', '2026-10-25', null, run(2, 'A'), run(4, 'B')));
   const nothingHappened = async (res: Response, before: string) => {
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Failed to update the week' });
+    expect(await res.json()).toEqual({ error: 'Failed to update the week', code: 'save-failed' });
     expect(JSON.stringify(mem.tables)).toBe(before);
     expect(notified).not.toHaveBeenCalled();
     expect(pushed).not.toHaveBeenCalled();
@@ -111,6 +116,14 @@ describe('POST /api/academy/missed-week', () => {
     const before = JSON.stringify(mem.tables);
     failAt = { weekly_plans: [3] };
     await nothingHappened(await post('light'), before);
+  });
+
+  it('a failure after the week was written is not called "not saved"', async () => {
+    own();
+    notified.mockRejectedValueOnce(new Error('x'));
+    const res = await post('light');
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to update the week' });
   });
 
   it('read, it is lightened as before; and what writes no week does not stop for a read', async () => {
@@ -156,6 +169,26 @@ describe('access grants, their log, and drafts', () => {
     expect((await put(b)).status).toBe(500);
     expect(stored('access_grants')).toEqual(OTHERS);
     expect(stored('access_log')).toEqual(LOG);
+  });
+
+  it('the log line that cannot be written takes the grant with it, and the grant its log line', async () => {
+    failUpsert = (rows) => rows.some((r) => r.key === 'access_log');
+    expect((await put({ kind: 'cheers', level: 3 })).status).toBe(500);
+    expect(stored('access_grants')).toEqual(OTHERS);
+    expect(stored('access_log')).toEqual(LOG);
+    await expect(appendLog(client as never, { by: null, athleteId: 't1', what: 'x' })).rejects.toMatchObject({ code: '57014' });
+  });
+
+  it('one failed read of the grants is not "no grants" for the next minute', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.resetModules();
+    const { readGrants } = await import('@/lib/access/grants');
+    failAt = { app_settings: [1] };
+    expect(await readGrants(client as never)).toEqual({});
+    expect(await readGrants(client as never)).toEqual(OTHERS);
+    // Read, it is kept: no third read.
+    expect(await readGrants(client as never)).toEqual(OTHERS);
+    expect(reads.app_settings).toBe(2);
   });
 
   it('a value that is not a list of grants is not replaced', async () => {

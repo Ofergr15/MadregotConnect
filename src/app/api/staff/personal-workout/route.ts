@@ -6,7 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { hasRole } from '@/lib/auth/roles';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { savePersonalWorkout } from '@/lib/plans/personal-week';
+import { PersonalWeekUnclear, savePersonalWorkout } from '@/lib/plans/personal-week';
 import { pushOwnWeek } from '@/lib/watch/own-week';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -17,7 +17,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 // Gate, in order: a signed-in session → a club coach / admin / super user (an academy
 // coach is not enough: this writes a plan row and a Garmin push for any member) → the
 // `personal_race_workout` flag, resolved for the CALLER. Off → 404, as if it didn't exist.
-// The answer is only as strong as Garmin's read-back: `onGarmin` is true only when a
+// The answer is only as strong as Garmin's read-back: `onGarmin` is true only when this send went through and a
 // workout_deliveries row for that date says 'success' (the same rule /api/my-watch uses).
 
 export const dynamic = 'force-dynamic';
@@ -87,10 +87,12 @@ export async function POST(request: Request) {
       .eq('workout_date', date)
       .eq('status', 'success')
       .limit(1);
-    const onGarmin = (delivered || []).length > 0;
+    // Of THIS send: the day may hold the record of an earlier version, which is what is on the watch when a correction did not go.
+    const onGarmin = push.status === 'ok' && (delivered || []).length > 0;
 
     return NextResponse.json({ planId, weekStartDate, push: push.status, error: 'error' in push ? push.error : undefined, onGarmin });
   } catch (e) {
+    if (e instanceof PersonalWeekUnclear) return apiError(409, e.message);
     console.error('[staff/personal-workout]', e);
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }

@@ -77,7 +77,8 @@ export interface ThreadSnapshot {
   name: string;
   /** The trainee's last message, ISO. Null = they have never written. */
   lastTraineeMessageAt: string | null;
-  /** The last message from ANY staff seat — coach or manager. Null = never. */
+  /** The last message a person on the staff side wrote — coach or manager, never a line the app
+   *  wrote in their name (`isAppWritten`). Null = never. */
   lastStaffMessageAt: string | null;
   /** Unread for the person looking, straight from Stream. */
   unreadCount: number;
@@ -101,10 +102,30 @@ export interface ThreadSnapshot {
  * has to be ISO either way.
  */
 export interface ThreadMessageRef {
+  id?: string | null;
   created_at?: string | Date | null;
   text?: string | null;
   user?: { id?: string | null } | null;
   user_id?: string | null;
+  /** The review, carried as a custom field on the message. */
+  academy_feedback?: { feedback?: { note?: string | null; lapComments?: Array<{ text?: string | null }> | null } | null } | null;
+}
+
+/** A review with words the coach typed: the note, or a comment on a lap. Tags alone are not words. */
+function hasWrittenNote(m: ThreadMessageRef): boolean {
+  const f = m.academy_feedback?.feedback;
+  return !!f?.note?.trim() || !!f?.lapComments?.some((c) => !!c?.text?.trim());
+}
+
+/**
+ * Lines the app posts in the coach's name: a day that was sent, a weekly review, a test
+ * summary. The ids are built in thread-server.ts (`academyDayWorkoutMessageId`,
+ * `academyFeedbackMessageId`, `academyTestSummaryMessageId`).
+ * A review with a written note is the coach speaking, so it is not one of them (R2-02).
+ */
+const APP_WRITTEN_ID = /^acad(day|fb|test)-/;
+export function isAppWritten(m: Pick<ThreadMessageRef, 'id' | 'academy_feedback'>): boolean {
+  return !!m.id && APP_WRITTEN_ID.test(m.id) && !hasWrittenNote(m);
 }
 
 /**
@@ -114,6 +135,11 @@ export interface ThreadMessageRef {
  * admin and every `academy_manager`, see thread-server.ts). For the one question this
  * inbox asks — is somebody waiting on a human reply — the coach and the manager are
  * the same side.
+ *
+ * A line the app wrote (`isAppWritten`) is nobody's reply: sending tomorrow's workout used
+ * to clear "my knee hurts, should I skip?" from every list of who is waiting (E-01). It
+ * still counts as the newest line of a thread nobody is waiting in; while the trainee is
+ * waiting, the newest line reported is their question.
  *
  * SAFE ON A TRUNCATED WINDOW, which matters because the caller passes the last N
  * messages and not the whole thread. If staff last spoke before the window,
@@ -130,7 +156,9 @@ export function snapshotFromMessages(
 ): ThreadSnapshot {
   let lastTraineeMessageAt: string | null = null;
   let lastStaffMessageAt: string | null = null;
-  let newest: { at: number; text: string | null; fromTrainee: boolean; author: string | null } | null = null;
+  type Line = { at: number; text: string | null; fromTrainee: boolean; author: string | null };
+  let newestLine: Line | null = null;
+  let newestQuestion: Line | null = null;
 
   for (const m of messages) {
     if (!m.created_at) continue;
@@ -139,10 +167,11 @@ export function snapshotFromMessages(
     const at = stamp.toISOString();
     const author = m.user?.id ?? m.user_id ?? null;
     const isTrainee = author === athleteId;
-    if (!newest || stamp.getTime() > newest.at) {
-      const text = typeof m.text === 'string' && m.text.trim() ? m.text.trim().slice(0, 140) : null;
-      newest = { at: stamp.getTime(), text, fromTrainee: isTrainee, author };
-    }
+    const text = typeof m.text === 'string' && m.text.trim() ? m.text.trim().slice(0, 140) : null;
+    const line: Line = { at: stamp.getTime(), text, fromTrainee: isTrainee, author };
+    if (!newestLine || line.at > newestLine.at) newestLine = line;
+    if (isTrainee && (!newestQuestion || line.at > newestQuestion.at)) newestQuestion = line;
+    if (!isTrainee && isAppWritten(m)) continue;
     const slot = isTrainee ? lastTraineeMessageAt : lastStaffMessageAt;
     // Not assuming the caller sorted them: Stream returns oldest-first here and
     // newest-first elsewhere, and a wrong "who spoke last" is the one error this
@@ -153,6 +182,7 @@ export function snapshotFromMessages(
     }
   }
 
+  const newest = awaitingReply({ lastTraineeMessageAt, lastStaffMessageAt }) ? newestQuestion : newestLine;
   return {
     athleteId, name, lastTraineeMessageAt, lastStaffMessageAt, unreadCount,
     lastText: newest?.text ?? null,
@@ -322,15 +352,15 @@ function hoursBetween(fromIso: string, now: number): number {
  * count as an answer, which is the whole point — "I replied last week" is not a
  * reply to what they asked yesterday.
  */
-export function awaitingReply(s: ThreadSnapshot): boolean {
+export function awaitingReply(s: Pick<ThreadSnapshot, 'lastTraineeMessageAt' | 'lastStaffMessageAt'>): boolean {
   if (!s.lastTraineeMessageAt) return false;
   if (!s.lastStaffMessageAt) return true;
   return new Date(s.lastStaffMessageAt).getTime() < new Date(s.lastTraineeMessageAt).getTime();
 }
 
-/** The most recent message either way, or null in a thread nobody has used. */
+/** The most recent message either way, the app's own lines included (`lastAt`), or null in a thread nobody has used. */
 export function lastActivityAt(s: ThreadSnapshot): string | null {
-  const times = [s.lastTraineeMessageAt, s.lastStaffMessageAt].filter(Boolean) as string[];
+  const times = [s.lastTraineeMessageAt, s.lastStaffMessageAt, s.lastAt].filter(Boolean) as string[];
   if (!times.length) return null;
   return times.reduce((a, b) => (new Date(a).getTime() >= new Date(b).getTime() ? a : b));
 }

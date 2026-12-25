@@ -11,6 +11,9 @@ import { GARMIN_RETURN, isPlausibleGarminTicket } from '@/lib/data-sources/nativ
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
 
+// The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
+export const maxDuration = 300;
+
 export const dynamic = 'force-dynamic';
 
 /**
@@ -63,10 +66,10 @@ export async function POST(request: Request) {
   }
 
   try {
-    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, 'sso-login', 'sso');
+    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, 'sso-login', 'sso', body?.timeZone);
     // Removed during the exchange: the refusal the gate above gives.
     if (saved === 'removed') return accountNotActiveResponse();
-    const { watchResent } = await afterGarminConnect(auth.user.athleteId);
+    const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
   } catch (error: any) {
     console.error('garmin native sso: store failed', error?.code);

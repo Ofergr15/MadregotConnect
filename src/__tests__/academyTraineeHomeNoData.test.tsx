@@ -15,7 +15,7 @@ vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${TODAY}T10:00:00Z`) });
 
 let bare = false;
 vi.mock('@anthropic-ai/sdk', () => ({ default: class {} }));
-vi.mock('@/lib/academy/no-data-server', () => ({ loadNoDataIds: async (_: unknown, ids: string[]) => new Set(bare ? ids : []) }));
+vi.mock('@/lib/academy/no-data-server', async (orig) => ({ ...(await orig<object>()), loadNoDataIds: async (_: unknown, ids: string[]) => new Set(bare ? ids : []) }));
 vi.mock('@/lib/auth/self-or-staff', () => {
   const answer = async () => ({ denied: null, caller: { athleteId: 'a1', isStaff: false, isSuperUser: false, role: 'runner' } });
   return { requireCallerForAthlete: answer, resolveVerifiedCaller: answer };

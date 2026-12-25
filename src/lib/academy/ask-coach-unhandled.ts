@@ -5,8 +5,9 @@
 // No column to keep in sync and no migration: the first staff reply clears it, whoever
 // writes it and from wherever (web, native, Stream directly).
 //
-// After ASK_COACH_LEADER_REMINDER_HOURS the leader of the trainee's own pack is reminded,
-// once per unanswered question (the cron tick's ledger, keyed by the question's time).
+// After ASK_COACH_LEADER_REMINDER_HOURS the trainee's own coaches and the leader of their pack are
+// reminded: one push a person an evening about everything that waits for them, and each question once
+// (the cron tick's ledger, keyed by the person and the question's time).
 // Behind `ask_coach_unhandled` (club scope, default off).
 
 import { awaitingReply, type ThreadSnapshot } from './thread';
@@ -71,12 +72,28 @@ export function unhandledList(snapshots: ThreadSnapshot[], nowMs: number): Unhan
     .sort((a, b) => b.waitingHours - a.waitingHours || a.name.localeCompare(b.name, 'he'));
 }
 
-/** Waited at least the threshold: the pack leader should hear about it. */
+/** Waited at least the threshold: somebody should hear about it. */
 export function dueForLeaderReminder(u: UnhandledAskCoach, hours = ASK_COACH_LEADER_REMINDER_HOURS): boolean {
   return u.waitingHours >= hours;
 }
 
-/** One reminder per unanswered question: a new message from the trainee is a new question. */
-export function leaderReminderTag(u: Pick<UnhandledAskCoach, 'athleteId' | 'askedAt'>): string {
-  return `askCoachUnhandled:${u.athleteId}:${u.askedAt}`;
+/** The reminder goes out in these hours of the evening, Israel time: [from, to). */
+export const REMINDER_EVENING = [19, 22] as const;
+
+/**
+ * A question somebody is reminded about: due, and asked in the last 72 hours. The older ones were waiting before
+ * this reminder existed (or while its switch was off) and stay in the staff's list. With a setting over 48 hours the
+ * window follows it, a day long, so that an evening always falls inside it.
+ */
+export function dueForEveningReminder(u: UnhandledAskCoach, hours = ASK_COACH_LEADER_REMINDER_HOURS): boolean {
+  return dueForLeaderReminder(u, hours) && u.waitingHours < Math.max(72, hours + 24);
+}
+
+/** This person was told about this question. A new message from the trainee is a new question. */
+export function reminderTag(personId: string, u: Pick<UnhandledAskCoach, 'athleteId' | 'askedAt'>): string {
+  return `askCoachUnhandled:${personId}:${u.athleteId}:${u.askedAt}`;
+}
+/** This person had their one reminder of this evening. */
+export function eveningTag(personId: string, day: string): string {
+  return `askCoachUnhandledEvening:${personId}:${day}`;
 }

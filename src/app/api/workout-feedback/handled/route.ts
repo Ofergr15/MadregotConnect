@@ -26,10 +26,10 @@ export async function POST(request: Request) {
   if (!ids.length) return NextResponse.json({ error: 'ids required' }, { status: 400 });
   const supabase = createServerClient();
   const [scope, { data, error }] = await Promise.all([
-    staffAthleteScope(supabase, caller),
+    staffAthleteScope(supabase, caller, { orThrow: true }).catch((err: unknown) => { console.error('[workout-feedback/handled] scope not read:', err); return 'unread' as const; }),
     supabase.from('workout_feedback').select('id, athlete_id, coach_reply, coach_reply_at').in('id', ids),
   ]);
-  if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
+  if (error || scope === 'unread') return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   type Row = { id: string; athlete_id: string; coach_reply?: string | null; coach_reply_at: string | null };
   const mine = inScope((data || []) as Row[], scope, (r) => r.athlete_id);
   if (!mine.length) return NextResponse.json({ handled: 0 });

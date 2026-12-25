@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const db = createServerClient();
     if (!(await unhandledEnabled(db))) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
-    const onlyIds = isAcademyManager(caller) ? null : caller.athleteId ? await traineeIdsOfCoach(db, caller.athleteId) : [];
+    const onlyIds = isAcademyManager(caller) ? null : caller.athleteId ? await traineeIdsOfCoach(db, caller.athleteId, { orThrow: true }) : [];
     const [{ rows, degraded }, { hours }] = await Promise.all([loadUnhandled(db, { onlyIds }), readReminderHours(db)]);
     return NextResponse.json({
       rows: rows.map((r) => ({ ...r, reminderDue: dueForLeaderReminder(r, hours) })),

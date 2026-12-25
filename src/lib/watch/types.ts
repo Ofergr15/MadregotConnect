@@ -30,12 +30,18 @@ export interface DeliverWeekInput {
   planId: string | null;
   /** Whether alerts (pace/HR range) are allowed — the academy gate, unchanged. */
   paceTarget: boolean;
+  /** The runner's own date, when their phone said its zone (./local-day). Not given = not known. */
+  today?: string;
   notify?: boolean;
   cleanDayOnce?: boolean;
   /** What the "sent to your watch" push names (lib/notifications/watch-push-copy.ts). */
   pushCopy?: WatchPushContext;
+  /** Rows left on the watch though their day is in this send (moved-sessions.ts). */
+  leave?: ReadonlySet<string>;
   /** The caller already holds these days (send-lock.ts). */
   lockHeld?: boolean;
+  /** Garmin: the earlier copy goes only once the new one is there (lib/garmin/push-week.ts). The iPhone's queue always works so. */
+  keepUntilSent?: boolean;
 }
 
 /**

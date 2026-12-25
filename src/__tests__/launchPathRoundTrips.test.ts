@@ -181,15 +181,16 @@ describe('launch path, admin with every flag ON (R16)', () => {
     expect(cold.body).toMatchObject({ role: 'admin', membership: 'active', athleteId: ADMIN, firstName: 'Admin', groupId: 'g-1' });
   });
 
-  it('academy/today: three round trips cold and warm (was 6 cold / 5 warm), 22 queries cold (was 23)', async () => {
+  it('academy/today: three round trips cold and warm (was 6 cold / 5 warm), 23 queries cold', async () => {
     // The trainee row beside the auth gate, the stored day loads beside the pricing, the call's
     // answers beside the goal row and read once (academyTodayRtEquivalence.test.ts pins that the
-    // answer is the same). Only ever lower these.
+    // answer is the same). Only ever lower these. 22 became 23 on 24.12: the pack at the week's start, read beside
+    // the others, says whether the club's week is theirs.
     const cold = await measure(routes['academy/today']);
     expect(cold.status, JSON.stringify(cold.body)).toBe(200);
     expect(cold.errored).toEqual([]);
     expect(cold.roundTrips).toBeLessThanOrEqual(3);
-    expect(cold.queries).toBeLessThanOrEqual(22);
+    expect(cold.queries).toBeLessThanOrEqual(23);
     const warm = await measure(routes['academy/today']);
     expect(warm.roundTrips).toBeLessThanOrEqual(3);
     expect(warm.body).toEqual(cold.body);

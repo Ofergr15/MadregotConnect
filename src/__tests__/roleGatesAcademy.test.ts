@@ -39,7 +39,6 @@ beforeAll(() => {
 
 const ROWS: GateRow[] = [
   ['GET', 'academy/adherence', 'staff', 200],
-  ['POST', 'academy/assign', 'manager', 400],
   ['PATCH', 'academy/bands', 'manager', 400],
   // Validates the body before the session, so these rows send a well-formed one. The academy
   // roles are refused by refuseOutOfScope: an empty club has no result inside their trainees.

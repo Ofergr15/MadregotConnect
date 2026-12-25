@@ -13,6 +13,9 @@ export type Sees = (athleteId: string | null | undefined) => boolean;
 /** App builds before `painHidden` print "אין דיווח כאב" over a last feedback with no pain and no text, so it is never sent without one. */
 export const PAIN_HIDDEN_NOTICE = 'דיווחי כאב מוצגים רק למי שמאמנים את הרץ ולהנהלה.';
 
+/** In place of the last feedback when it was not read. App builds that do not know `unread` print "nothing was written in 60 days" over a missing one, so it is never sent as missing. */
+export const FEEDBACK_UNREAD_NOTICE = 'המשוב האחרון לא נקרא כרגע. כדאי לנסות שוב.';
+
 /** A runner's own words, for a reader who may not see their pain: nothing of them when they came with a pain, and always the notice, so neither case reads as "no pain". */
 export const commentWithNotice = (f: { pain?: boolean | null; comment?: string | null } | null | undefined): string =>
   [f?.pain ? null : f?.comment?.trim(), PAIN_HIDDEN_NOTICE].filter(Boolean).join('\n');

@@ -82,7 +82,11 @@ export async function DELETE(request: Request) {
   if ('denied' in g) return g.denied;
   const date = new URL(request.url).searchParams.get('date') || '';
   if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
-  const row = await cardFor(g.supabase, date);
+  const row = await cardFor(g.supabase, date).catch((err: unknown) => {
+    console.error('[quality-session/photos] DELETE failed:', err);
+    return undefined;
+  });
+  if (row === undefined) return NextResponse.json({ error: 'Failed to remove' }, { status: 500 });
   if (!row) return NextResponse.json({ ok: true });
   const { error } = await g.supabase.from('feed_items').update({ deleted_at: new Date().toISOString() }).eq('id', row.id);
   if (error) return NextResponse.json({ error: 'Failed to remove' }, { status: 500 });

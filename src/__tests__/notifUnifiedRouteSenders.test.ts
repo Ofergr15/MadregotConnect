@@ -115,9 +115,11 @@ describe('admin/publish/message', () => {
     const { off, on, call } = await run(() => POST(post({ text: 'שלום לכולם', audience: { mode: 'all' }, push: true, imageUrl: 'https://img/x.png' })));
     expect(off[0]).toEqual(['resolveAudience', 'all', null]);
     const he = (off[1] as unknown[])[2];
-    expect(he).toMatchObject({ url: '/feed', tag: 'notif-scheduled_notifications-1', category: 'news', icon: 'https://img/x.png', image: 'https://img/x.png' });
+    expect(he).toMatchObject({ url: '/feed', tag: expect.stringMatching(/^notif-[0-9a-f-]{36}$/), category: 'news', icon: 'https://img/x.png', image: 'https://img/x.png' });
     expect(call?.slice(0, 2)).toEqual(['custom', { audience: 'all', id: null }]);
-    expect(on).toEqual(off);
+    // Each send has a row id of its own (lib/publish/earlier-try), so the tags differ and nothing else does.
+    const noTag = (x: unknown) => JSON.parse(JSON.stringify(x).replace(/notif-[0-9a-f-]{36}/g, 'notif-ID'));
+    expect(noTag(on)).toEqual(noTag(off));
   });
 });
 

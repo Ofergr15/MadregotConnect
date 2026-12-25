@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { useSWRConfig } from 'swr';
 import { useTranslations } from 'next-intl';
 import { Check, Loader2, X } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
@@ -42,6 +43,7 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
   const tc = useTranslations('common');
   const dayNames = tc.raw('dayNames') as string[];
   const { data, error, mutate } = useApi<ListAnswer>('/api/day-session?list=1');
+  const { mutate: refresh } = useSWRConfig();
   const [deleting, setDeleting] = useState<DaySession | null>(null);
   const [toast, setToast] = useState<string | null>(null);
 
@@ -108,6 +110,8 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
             setDeleting(null);
             setToast(t('deletedDay', { day: label }));
             void mutate();
+            // The form may be holding this date: it is empty now.
+            void refresh(`/api/day-session?date=${deleting.date}`, { setup: true, session: null });
             setTimeout(() => setToast(null), 4000);
           }}
         />

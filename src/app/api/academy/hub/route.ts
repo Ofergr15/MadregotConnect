@@ -21,7 +21,8 @@ export async function GET(request: Request) {
     if (denied) return denied;
     let isTrainee = false;
     if (caller.athleteId) {
-      const { data } = await createServerClient().from('athletes').select('is_academy').eq('id', caller.athleteId).maybeSingle<{ is_academy: boolean | null }>();
+      const { data, error } = await createServerClient().from('athletes').select('is_academy').eq('id', caller.athleteId).maybeSingle<{ is_academy: boolean | null }>();
+      if (error) throw error;
       isTrainee = !!data?.is_academy;
     }
     const hc = { isSuperUser: caller.isSuperUser, isStaff: caller.isStaff, isManager: isAcademyManager(caller), isTrainee };
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
     let scope: Set<string> | null = null;
     if (view === 'coach') {
       const narrowed = new Request(`http://x/?scope=coach`);
-      scope = await visibleTraineeIds(caller, narrowed);
+      scope = await visibleTraineeIds(caller, narrowed, { orThrow: true });
     }
     const payload = await readHub({ view, views: availableViews(hc), callerId: caller.athleteId, scope });
     return NextResponse.json(payload);

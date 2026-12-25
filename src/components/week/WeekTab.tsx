@@ -5,6 +5,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, ChevronLeft, Share2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
+import { LoadError } from '@/components/ui';
 import { cn, israelToday } from '@/lib/utils';
 import { useStoryAccess } from '@/lib/stories/client';
 import { ShareSheet } from '@/components/ShareSheet';
@@ -15,7 +16,7 @@ import { sessionHeadline } from '@/lib/plans/session-summary';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { roundKm } from '@/lib/plans/week-summary';
 import { dayStatus } from '@/lib/plans/week-status';
-import { lastWeekKm, plannedMin, ringNumbers, weekDayRows, weekLeft, type WeekPlan } from '@/lib/plans/week-tab';
+import { dayAsksRsvp, lastWeekKm, plannedMin, ringNumbers, weekDayRows, weekLeft, type WeekPlan } from '@/lib/plans/week-tab';
 import type { PlanWeekStats } from '@/lib/athletes/plan-week';
 import type { Last7Report } from '@/lib/reports/last-7-days';
 
@@ -60,7 +61,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
   const col = WEEK_ACCENT.club;
 
   // The same two reads as the profile's "השבוע שלי" card (SWR shares them).
-  const { data: stats } = useApi<Stats>(athleteId ? `/api/athletes/${athleteId}/stats` : null);
+  const { data: stats, error: statsError, mutate: mutateStats } = useApi<Stats>(athleteId ? `/api/athletes/${athleteId}/stats` : null);
   const pw = stats?.planWeek;
   const { data: plan, error: planError } = useApi<WeekPlan & { hasPlan?: boolean }>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=mine` : null);
   const [sharing, setSharing] = useState(false);
@@ -69,6 +70,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
   // Not read, and nothing kept from before: that is not "no plan".
   const unread = !plan && !!planError;
 
+  if (!pw && statsError) return <div className="rounded-card bg-card p-4"><LoadError onRetry={() => { void mutateStats(); }} /></div>;
   if (!pw) return <div className="h-[420px] animate-pulse rounded-card bg-card" />;
 
   const today = israelToday();
@@ -127,7 +129,7 @@ export function WeekTab({ athleteId, teamDays = [2, 5], workoutHour = 18, onOpen
         {rows.map((r) => {
           const ran = r.km > 0;
           const isToday = r.when === 'today';
-          const rsvp = (r.when === 'today' || r.when === 'tomorrow') && teamDays.includes(r.d) && r.prescribed;
+          const rsvp = dayAsksRsvp(r, teamDays);
           return (
             <div key={r.d} className={cn('border-b border-page px-4 py-3 last:border-0', isToday && 'bg-brand-600/[0.04]')}>
               <div className="flex items-center gap-2">

@@ -20,6 +20,7 @@ vi.mock('@/lib/auth-session', () => ({
 const { POST } = await import('@/app/api/garmin/push-workouts/route');
 const { pushWeekToAthlete, DAYS_NOT_READ_ERROR } = await import('@/lib/garmin/push-week');
 const { removeFromOneWatch, startDaySessionSend, watchHolders, watchStatus } = await import('@/lib/day-session/watch');
+const { previewWatchEffect } = await import('@/lib/groups/pack-move');
 const { planWatchStatus } = await import('@/lib/plans/watch-status');
 const { classifyDeliveryFailure } = await import('@/lib/garmin/delivery-failure');
 const { classifyPushError } = await import('@/lib/plan-builder/push-status');
@@ -106,9 +107,9 @@ describe('one runner in a batch', () => {
   });
 
   it.each([
-    ['what was sent of this plan', /^id, garmin_workout_id, workout_date$/, null],
-    ["the club's workout of the day", /^id, plan_id, garmin_workout_id, workout_date$/, 'a'],
-    ['a session taken out of the week', /^id, garmin_workout_id$/, null],
+    ['what was sent of this plan', /^id, garmin_workout_id, workout_date(, workout_key)?, status, error_message$/, null],
+    ["the club's workout of the day", /^id, plan_id, garmin_workout_id, workout_date, status, error_message$/, 'a'],
+    ['a session taken out of the week', /^id, garmin_workout_id, status, error_message$/, null],
   ] as const)('%s not read: no second workout beside it', async (_n, cols, who) => {
     const id = w.plan(who, [4], 'x');
     w.delivery('a', who ? w.plan(null, [4], 'מועדון') : id, 4);
@@ -126,7 +127,7 @@ describe('one runner in a batch', () => {
     w.client.from = from;
     // The first day goes out, and the second day's earlier copy can't be read.
     let reads = 0;
-    fails('workout_deliveries', { test: (c: string) => c === 'id, garmin_workout_id, workout_date' && ++reads === 3 } as RegExp);
+    fails('workout_deliveries', { test: (c: string) => c.startsWith('id, garmin_workout_id, workout_date') && ++reads === 3 } as RegExp);
     const r = await push('a', id, [4, 5]);
     expect(r).toMatchObject(refused);
     expect(r).not.toHaveProperty('notReadOnly');
@@ -140,7 +141,7 @@ describe('one runner in a batch', () => {
   it("their coach's week: what was sent before is read first, so the club's workout stays while it can't be", async () => {
     w.delivery('a', w.plan(null, [4], 'מועדון'), 4);
     const own = w.plan('a', [4], 'אישי');
-    fails('workout_deliveries', /^id, garmin_workout_id, workout_date$/);
+    fails('workout_deliveries', /^id, garmin_workout_id, workout_date(, workout_key)?, status, error_message$/);
     expect(await push('a', own, [4])).toMatchObject({ ...refused, notReadOnly: true });
     expect(onAccount()).toEqual([`${dateOf(4)} קודם`]);
   });
@@ -188,6 +189,16 @@ describe('a one-day session', () => {
     expect((await list()).watches).toEqual({});
     expect(onAccount()).toHaveLength(1);
   });
+});
+
+it("a pack move: the runner's own days not read is \"could not check\", not a day that will be sent again", async () => {
+  const long = w.workout(4, 'x'); long.steps[0].durationValue = 9000;
+  const club = w.plan(null, [], '', {}, { group1: { workouts: [w.workout(4, 'x')] }, group2: { workouts: [long] }, group3: { workouts: [long] } });
+  w.delivery('a', club, 4);
+  const ask = () => previewWatchEffect(w.client as never, { athleteId: 'a', fromGroupId: 'g1', toGroupId: 'g2', fromDate: dateOf(3) });
+  expect(await ask()).toMatchObject({ reason: 'resend', resendDays: [4] });
+  fails('weekly_plans', /^id, athlete_id, week_start_date, parsed_workouts$/);
+  expect(await ask()).toBeNull();
 });
 
 it.each([['weekly_plans', /parsed_workouts/], ['workout_deliveries', /workout_date/], ['athletes', /name/], ['athlete_devices', /athlete_id/]] as const)(

@@ -124,6 +124,14 @@ describe('the four questions, answered by the trainee', () => {
     expect((await res.json()).limitations).toBeNull();
     expect(db.academy_characterizations[0]).toMatchObject({ limitations: null, recorded_by: 'coach@club.co' });
   });
+  it('a note longer than 500 characters is kept whole: the coach wrote it, and the form sends it back', async () => {
+    const long = `${'ברך ימין. '.repeat(80)}לא בירידות`;
+    db.academy_candidates = [{ id: 'c1', athlete_id: 'shahar', source: 'instagram' }];
+    db.academy_characterizations = [{ candidate_id: 'c1', limitations: long, recorded_by: 'coach@club.co' }];
+    const res = await put({ availableDays: [1], weeklyKm: 30, limitations: long });
+    expect((await res.json()).limitations).toBe(long);
+    expect(db.academy_characterizations[0].limitations).toBe(long);
+  });
   it('a new row records the trainee as recorder', async () => {
     await put({ availableDays: [1], weeklyKm: 30 });
     expect(db.academy_characterizations[0]).toMatchObject({ recorded_by: 'me@x.co' });

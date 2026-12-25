@@ -25,8 +25,9 @@
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { ZONE_INTENSITY } from './library';
 import { laneWorkouts, type Lane } from './group-lane';
+import { withoutPackPace } from './pack-pace';
 import { holdsTime, pacesOf, withoutPaces } from './pace-text';
-import { absoluteToLibrary, bookTotals, centrePct, fromLibrarySteps, stripPaceText, structureName, toneOf, type BookStep } from './book-steps';
+import { absoluteToLibrary, bookTotals, centrePct, fromLibrarySteps, structureName, toneOf, type BookStep } from './book-steps';
 
 /** From here an easy run is the long run, and is listed. */
 const LONG_RUN_M = 14000;
@@ -84,19 +85,6 @@ export interface SeniorWorkout {
   /** The coach's note on the day, paces stripped. */
   notes: string | null;
   review: string[];
-}
-
-/** The step without the pack's pace, in its fields or in its note. A step that names only a zone keeps it. */
-function withoutPackPace(step: WorkoutStep): WorkoutStep {
-  const { targetPaceMinPerKm, targetPaceMaxPerKm, group2Pace, group3Pace, ...rest } = step;
-  void group2Pace; void group3Pace;
-  const out: WorkoutStep = { ...rest, notes: stripPaceText(step.notes) };
-  if (targetPaceMinPerKm || targetPaceMaxPerKm) {
-    out.targetType = 'no_target';
-    delete out.targetZone;
-  }
-  if (step.repeatSteps) out.repeatSteps = step.repeatSteps.map(withoutPackPace);
-  return out;
 }
 
 /**

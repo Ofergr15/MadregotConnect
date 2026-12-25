@@ -27,7 +27,7 @@ export const dynamic = 'force-dynamic';
 // The writers in THIS file do clear it, since those are the edits somebody is
 // watching the result of.
 const MEMO_TTL_MS = 10_000;
-type GroupsBody = { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }>; academyCount: number | null };
+type GroupsBody = { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }>; academyCount: number | null; garminUnread?: true };
 const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; expires: number }>();
 
 /** Called by this file's own POST/PUT/DELETE. */
@@ -178,8 +178,9 @@ export async function GET(request: Request) {
     const { data: groups, error } = groupsRes;
     if (error) throw error;
 
-    // A failure on either connection lookup degrades to "not connected" rather
-    // than failing the whole group list — the badges it drives are advisory.
+    // A failure on either connection lookup does not fail the whole group list —
+    // the badges it drives are advisory. `garminUnread` says that `hasGarmin: false`
+    // is then "not known", not "not connected"; readers that don't know it are as before.
     const garminIds = new Set((garminRes.data || []).map((a: { id: string }) => a.id));
     const stravaIds = new Set((stravaRes.data || []).map((a: { id: string }) => a.id));
 
@@ -234,11 +235,12 @@ export async function GET(request: Request) {
     // should do that.
     const academyCount = academyRes.error ? null : (academyRes.data || []).length;
 
-    const body = { groups: transformedGroups || [], academyCount };
+    const body: GroupsBody = { groups: transformedGroups || [], academyCount, ...(garminRes.error ? { garminUnread: true as const } : {}) };
     // Only a read that answered — the catch below is a 500, so there is no
     // empty-club response to memoise.
     const testIds = await testRead;
-    memo.set(coachId, { body, testIds, expires: Date.now() + MEMO_TTL_MS });
+    // Nor one with a connection lookup that failed: the next reader asks again.
+    if (!garminRes.error && !stravaRes.error) memo.set(coachId, { body, testIds, expires: Date.now() + MEMO_TTL_MS });
 
     const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
     return NextResponse.json(forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth));
@@ -322,12 +324,13 @@ export async function PUT(request: Request) {
 
     // Update pace_profile if offset, level, or marathonGoal is provided
     if (paceOffsetSeconds !== undefined || level !== undefined || marathonGoal !== undefined) {
-      // Get existing pace_profile to merge
-      const { data: existing } = await supabase
+      // The stored pace_profile, to keep what was not sent. Not read = not saved: the rest would become an empty goal and pace 0.
+      const { data: existing, error: notRead } = await supabase
         .from('groups')
         .select('pace_profile')
         .eq('id', id)
         .single();
+      if (notRead) throw notRead;
 
       const existingProfile = (existing?.pace_profile as any) || {};
       const nextOffsetSeconds = paceOffsetSeconds ?? existingProfile.offsetSeconds ?? 0;

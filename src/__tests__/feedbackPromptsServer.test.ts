@@ -1,9 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
 vi.mock('@/lib/plans/scope-server', async () => {
   const actual = await vi.importActual<typeof import('@/lib/plans/scope-server')>('@/lib/plans/scope-server');
-  return { ...actual, ownPlanRowsCount: async () => true };
+  return { ...actual, ownPlanRowsCount: async () => true, youthPlanReader: async () => false };
 });
 
 import { COACH_ID } from '@/lib/constants';
@@ -19,7 +20,7 @@ const PROMPT_COLS = [
   'answered_at', 'dismissed_at',
 ];
 
-function makeDb(opts: { workouts?: unknown[]; availability?: string; noPromptTable?: boolean } = {}) {
+function makeDb(opts: { workouts?: unknown[]; week?: { start: string; saved: unknown }; availability?: string; noPromptTable?: boolean } = {}) {
   const schema: Record<string, string[]> = {
     athletes: ['id', 'availability', 'is_academy'],
     weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts', 'created_at'],
@@ -27,10 +28,10 @@ function makeDb(opts: { workouts?: unknown[]; availability?: string; noPromptTab
   if (!opts.noPromptTable) schema.feedback_prompts = PROMPT_COLS;
   const db = createMemoryDb({ schema });
   db.tables['athletes'].push(...([{ id: ATHLETE, availability: opts.availability ?? 'active', is_academy: true }]));
-  if (opts.workouts) {
+  if (opts.workouts || opts.week) {
     db.tables['weekly_plans'].push(...([{
-      id: 'p1', coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, status: 'pushed',
-      parsed_workouts: opts.workouts, created_at: '2026-12-10T00:00:00Z',
+      id: 'p1', coach_id: COACH_ID, athlete_id: null, week_start_date: opts.week?.start ?? WEEK, status: 'pushed',
+      parsed_workouts: opts.week?.saved ?? { workouts: opts.workouts }, created_at: '2026-12-10T00:00:00Z',
     }]));
   }
   return db;
@@ -55,6 +56,37 @@ describe('plannedKindForDate', () => {
   it('reads an interval day as quality', async () => {
     const db = makeDb({ workouts: [qualityDay(3)] });
     expect(await plannedKindForDate(db.client as never, WED, ATHLETE)).toBe('quality');
+  });
+});
+
+// Two of the club's weeks as they are stored (fixtures/plan-verify): the three packs' lists under one object.
+// This reader took the object for a list, so every run was an unplanned one.
+describe('a week as it is really saved', () => {
+  const saved = (start: string) => JSON.parse(readFileSync(`src/__tests__/fixtures/plan-verify/${start}.plan.json`, 'utf8'));
+  const DAYS = [
+    ['2026-09-06', '2026-09-07', 'easy'], // Monday, 12 km easy
+    ['2026-09-06', '2026-09-08', 'quality'], // Tuesday, intervals
+    ['2026-09-06', '2026-09-09', 'long'], // Wednesday, 13 to 17 km: a planned range goes by its upper end, and 16 is long
+    ['2026-10-11', '2026-10-13', 'quality'],
+    ['2026-10-11', '2026-10-14', 'long'], // Wednesday, over 16 km without the optional evening
+  ] as const;
+
+  it.each(DAYS)('week %s, %s: %s, by pack and as one list', async (start, date, kind) => {
+    const packs = saved(start);
+    expect(Object.keys(packs)).toEqual(['group1', 'group2', 'group3']);
+    for (const week of [packs, packs.group1]) {
+      const db = makeDb({ week: { start, saved: week } });
+      expect(await plannedKindForDate(db.client as never, date, ATHLETE)).toBe(kind);
+    }
+  });
+
+  it('a run on a quality day is recorded as quality, not as unplanned', async () => {
+    const db = makeDb({ week: { start: '2026-09-06', saved: saved('2026-09-06') } });
+    const decision = await evaluateFeedbackPrompt(db.client as never, {
+      athleteId: ATHLETE, activityId: 'act-1', dateStr: '2026-09-08', distanceKm: 20, now: new Date('2026-09-08T12:00:00Z'),
+    });
+    expect(decision).toMatchObject({ mode: 'card', reason: 'quality' });
+    expect(db.tables.feedback_prompts[0]).toMatchObject({ planned_kind: 'quality' });
   });
 });
 

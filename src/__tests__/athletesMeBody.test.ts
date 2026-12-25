@@ -13,7 +13,7 @@ const { GET, PUT } = await import('@/app/api/athletes/me/route');
 
 const COLS = ['id', 'name', 'email', 'garmin_auth', 'strava_auth', 'strava_enabled', 'data_source', 'onboarding_status', 'avatar_url', 'created_at', 'approved_at',
   'birth_date', 'gender', 'shoe_size', 'group_id', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at',
-  'shirt_size', 'phone', 'discoverable', 'pants_size', 'tights_size', 'socks_size', 'week_start_day'];
+  'shirt_size', 'phone', 'discoverable', 'pants_size', 'tights_size', 'socks_size', 'week_start_day', 'hr_trace_public'];
 let id: string;
 let row: () => Record<string, unknown>;
 const world = (o: { columns?: boolean; fail?: MemoryDbOptions['fail'] } = {}) => {
@@ -77,4 +77,24 @@ describe('height and weight that could not be read', () => {
     expect(r.athlete).not.toHaveProperty('weightKg');
     expect(row()).toMatchObject('phone' in change ? { phone: '0511111111', weight_kg: 70 } : { weight_kg: 72.5 });
   });
+});
+
+describe('the heart-rate setting', () => {
+  const get = async () => (await (await GET(new NextRequest(`http://x/api/athletes/me?id=${id}`))).json()).athlete;
+  const on = (code: string | null, value: boolean | null = false) => {
+    world({ fail: (q) => (code && q.op === 'select' && q.columns?.includes('hr_trace_public') ? { code, message: 'x' } : null) });
+    row().hr_trace_public = value;
+  };
+  it('not read: null and a flag, never a made-up "on"', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    on('57014');
+    expect(await get()).toMatchObject({ hrTracePublic: null, hrTraceUnread: true, name: 'Synthetic Runner' });
+  });
+  it.each([[null, false, false], [null, true, true], [null, null, true], ['42703', false, null]] as const)(
+    'error %s, stored %s: %s, and no flag', async (code, stored, shown) => {
+      on(code, stored);
+      const athlete = await get();
+      expect(athlete.hrTracePublic).toBe(shown);
+      expect(athlete).not.toHaveProperty('hrTraceUnread');
+    });
 });

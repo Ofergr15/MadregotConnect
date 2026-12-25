@@ -1,11 +1,16 @@
 import { createServerClient } from '@/lib/supabase/server';
-import { fetchAllRows } from '@/lib/supabase/paginate';
 import { COACH_ID } from '@/lib/constants';
-import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
+import { changeOn } from '@/lib/garmin/account-change';
+import { EARLIER_ACCOUNT, onEarlierAccount } from '@/lib/garmin/earlier-account';
+import { packDays, planKeys } from '@/lib/plans/pack-copies';
 import type { PaceGroupKey } from '@/lib/plans/pace-group';
-import { packKeyReader } from '@/lib/plans/pack-key';
+import { packReaders } from '@/lib/plans/pack-key';
+import { noClubWeekIds } from '@/lib/plans/scope-server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { approvedForWatch } from '@/lib/watch/approved';
 import { addDaysToDateStr } from '@/lib/utils';
 import { appleCandidates } from '@/lib/watch';
+import { datesLeft, onEarlierOnly } from '@/lib/watch/session-day';
 
 // Where a week's send to the watches stands, runner by runner and day by day (mockup
 // watch-send-next, C3): the planner's tracking. Read from workout_deliveries for the plan —
@@ -32,64 +37,87 @@ export interface PlanRunner {
 
 export interface PlanWatchStatus {
   runners: PlanRunner[];
+  /** Active runners with nothing to receive a workout on. Not somebody waiting for approval, nor one with no club week. */
   noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
+  /** The club's send would take them, Garmin is connected, and this week was never sent to them (they joined after it). */
+  notSent: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
+  /** The first pack's days; each runner is judged by their own pack's. */
   planDays: number[];
 }
 
-interface Row { athlete_id: string; workout_date: string; status: string; garmin_workout_id: string | null; provider?: string | null; device_confirmed_at?: string | null; superseded_at?: string | null; error_message: string | null; created_at: string }
+interface Row { athlete_id: string; plan_id?: string | null; workout_key?: string | null; workout_date: string; status: string; garmin_workout_id: string | null; provider?: string | null; device_confirmed_at?: string | null; superseded_at?: string | null; error_message: string | null; created_at: string }
 
 const PACK: Record<PaceGroupKey, 0 | 1 | 2> = { group1: 0, group2: 1, group3: 2 };
 
-/** Pure: one runner's rows → their week. */
-export function runnerWeek(rows: Row[], weekStart: string, planDays: number[]): Omit<PlanRunner, 'athleteId' | 'name' | 'pack'> {
+/**
+ * Pure: one runner's rows → their week. `keys`: the plan's sessions, given only when garmin_account_change is on. Then a
+ * session that is only on a Garmin account they have left did not arrive, on the day it was sent to: the day and the week failed.
+ */
+export function runnerWeek(rows: Row[], weekStart: string, planDays: number[], keys?: ReadonlySet<string>): Omit<PlanRunner, 'athleteId' | 'name' | 'pack'> {
   const live = rows.filter((r) => !r.superseded_at);
-  const lastFailed = live.filter((r) => r.status === 'failed').sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1) ?? null;
+  const lastFailed = live.filter((r) => r.status === 'failed' && !(keys && onEarlierAccount(r))).sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1) ?? null;
   const sessionRows = live.filter((r) => r.status !== 'failed');
   const lastWork = sessionRows.map((r) => r.created_at).sort().at(-1) ?? null;
   // A failure newer than every session row is the latest attempt's outcome.
   const failedNow = !!lastFailed && (!lastWork || lastFailed.created_at > lastWork);
+  const lost = keys ? [...onEarlierOnly(live, keys, (r) => r.status !== 'failed').values()] : [];
+  const lostDays = new Set(lost.map((r) => r.workout_date));
+  // The day a session left for another one was not refused: the session is there, on its new day.
+  const left = datesLeft(lost.length ? live.map((r) => (lost.includes(r) ? { ...r, status: 'success' } : r)) : live);
   const days: DayCell[] = Array.from({ length: 7 }, (_, d) => {
     const date = addDaysToDateStr(weekStart, d);
     const mine = sessionRows.filter((r) => r.workout_date === date);
     if (mine.some((r) => r.provider === 'apple')) return mine.some((r) => r.device_confirmed_at) ? 'ok' : 'waiting';
+    if (lostDays.has(date)) return !failedNow && mine.some((r) => r.status !== 'success') ? 'sending' : 'failed';
     if (mine.some((r) => r.status === 'success')) return 'ok';
     if (mine.length) return failedNow ? 'failed' : 'sending';
-    return planDays.includes(d) && failedNow ? 'failed' : 'none';
+    return planDays.includes(d) && failedNow && !left.has(date) ? 'failed' : 'none';
   });
   const sent = days.filter((c) => c !== 'none');
   const ok = sent.filter((c) => c === 'ok').length;
-  const state: RunnerWeekState = failedNow ? 'failed' : sent.some((c) => c === 'sending') ? 'sending' : sent.some((c) => c === 'waiting') ? 'waiting' : 'ok';
-  return { days, state, error: failedNow ? lastFailed!.error_message : null, ok, total: sent.length, at: failedNow ? lastFailed!.created_at : lastWork };
+  const state: RunnerWeekState = failedNow ? 'failed' : sent.some((c) => c === 'sending') ? 'sending' : lost.length ? 'failed' : sent.some((c) => c === 'waiting') ? 'waiting' : 'ok';
+  return { days, state, error: failedNow ? lastFailed!.error_message : state === 'failed' ? EARLIER_ACCOUNT : null, ok, total: sent.length, at: failedNow ? lastFailed!.created_at : lastWork };
 }
 
-/** Any read that failed throws: a runner whose rows are not here is shown as one who did not get the week, and the coach
- *  is invited to send to the club again. The rows of a week pass 1,000, where one read is cut. */
+/** Throws when anything it counts by could not be read: "not read" is not "nobody". */
 export async function planWatchStatus(planId: string, weekStart: string): Promise<PlanWatchStatus> {
   const db = createServerClient();
-  const [planRes, rows, membersRes, packKey] = await Promise.all([
-    db.from('weekly_plans').select('parsed_workouts').eq('id', planId).maybeSingle(),
+  const [{ data: plan, error: planError }, rows, { data: members, error: membersError }, { keyOf, clubPackOf }] = await Promise.all([
+    db.from('weekly_plans').select('parsed_workouts, athlete_id').eq('id', planId).maybeSingle(),
     fetchAllRows<Row>((from, to) => db.from('workout_deliveries')
-      .select('athlete_id, workout_date, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, created_at')
+      .select('athlete_id, plan_id, workout_key, workout_date, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, created_at')
       .eq('plan_id', planId).order('id').range(from, to) as never),
     db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active'),
-    packKeyReader(db),
+    packReaders(db),
   ]);
-  const failed = planRes.error ?? membersRes.error;
-  if (failed) throw failed;
-  const planDays = [...new Set(extractWorkouts(planRes.data?.parsed_workouts).filter(hasSteps).map((w) => w.dayOfWeek))];
-  const all = (membersRes.data || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
-  const pack = (gid?: string | null) => PACK[packKey(gid)] ?? 1;
+  if (planError) throw planError;
+  if (membersError) throw membersError;
+  const days = packDays(plan);
+  const keys = rows.some(onEarlierAccount) && (await changeOn(db)) ? planKeys(plan) : undefined;
+  const all = (members || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
+  const pack = (gid?: string | null) => PACK[keyOf(gid)] ?? 1;
   const apple = await appleCandidates(db, all.map((a) => ({ id: a.id, name: a.name || '', garmin_auth: a.garmin_auth })) as never, { orThrow: true });
-  const ids = [...new Set(rows.map((r) => r.athlete_id))];
   const byId = new Map(all.map((a) => [a.id, a]));
+  // Who left the club keeps their rows, and is nobody the coach waits for.
+  const ids = [...new Set(rows.map((r) => r.athlete_id))].filter((id) => byId.has(id));
+  const named = (list: typeof all) => list.map((a) => ({ athleteId: a.id, name: a.name || '', pack: pack(a.group_id) }))
+    .sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name));
+  // Never sent to: only for the club's week, and only people its send takes.
+  const seen = new Set(ids);
+  const waiting = plan && !plan.athlete_id ? all.filter((a) => a.garmin_auth && !seen.has(a.id) && clubPackOf(a.group_id) && days.of(keyOf(a.group_id)).length) : [];
+  const bare = all.filter((a) => !a.garmin_auth && !apple.has(a.id));
+  const asked = [...waiting, ...bare].map((a) => a.id);
+  const [mayGet, noClubWeek] = await Promise.all([approvedForWatch(db, asked, { orThrow: true }), noClubWeekIds(db, [...new Set([...asked, ...ids])])]);
+  const theirs = (a: { id: string }) => mayGet.has(a.id) && !noClubWeek.has(a.id);
+  // The club's week that did not reach somebody who is not to have it is nothing to send again.
+  const notTheirs = (r: PlanRunner) => r.state === 'failed' && !plan?.athlete_id && noClubWeek.has(r.athleteId);
   return {
-    planDays,
+    planDays: days.of('group1'),
+    notSent: named(waiting.filter(theirs)),
     runners: ids.map((id) => ({
       athleteId: id, name: byId.get(id)?.name || '', pack: pack(byId.get(id)?.group_id),
-      ...runnerWeek(rows.filter((r) => r.athlete_id === id), weekStart, planDays),
-    })).sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),
-    noWatch: all.filter((a) => !a.garmin_auth && !apple.has(a.id))
-      .map((a) => ({ athleteId: a.id, name: a.name || '', pack: pack(a.group_id) }))
-      .sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),
+      ...runnerWeek(rows.filter((r) => r.athlete_id === id), weekStart, days.of(keyOf(byId.get(id)?.group_id)), keys),
+    })).filter((r) => !notTheirs(r)).sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),
+    noWatch: named(bare.filter(theirs)),
   };
 }

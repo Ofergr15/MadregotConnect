@@ -1,4 +1,7 @@
 import { isAcademyOnly } from '@/lib/plans/scope';
+import { givenPlans } from '@/lib/plans/given-plan';
+import { publishedOf, type ClubWeekRow } from '@/lib/plans/published-week';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { youthPlanReader } from '@/lib/plans/scope-server';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -202,19 +205,29 @@ async function resolveWeekTarget(
 ): Promise<{ targetMin: number; targetMax: number }> {
   const none = { targetMin: 0, targetMax: 0 };
 
-  const pick = async (own: boolean) => {
+  const pick = async (own: boolean): Promise<{ parsed_workouts?: unknown; firstPackOnly?: true } | null> => {
     let query = supabase
       .from('weekly_plans')
-      .select('parsed_workouts, status')
+      .select('id, week_start_date, athlete_id, parsed_workouts, status, created_at')
       .eq('week_start_date', weekStart);
     query = own ? query.eq('athlete_id', athleteId) : query.eq('coach_id', COACH_ID).is('athlete_id', null);
     const { data, error } = await query;
     // Their own week not read is not "no week of their own".
     if (error && own && !isSchemaMissing(error)) throw error;
+    if (error) noteSwallowed('feed.highlight.plan', error);
     if (error || !data?.length) return null;
-    // Several drafts can exist for one week; the pushed one is what the athlete's
-    // watch actually got, so it's the one to measure against.
-    return data.find((p) => p.status === 'pushed') ?? data[0];
+    // Several rows can exist for one week; the pushed one is what the athlete's
+    // watch actually got, so it's the one to measure against. With none, a draft counts
+    // only as far as it was given to them (lib/plans/given-plan, published-week).
+    const rows = data as Array<ClubWeekRow & { created_at?: string | null }>;
+    const pushed = rows.find((p) => p.status === 'pushed');
+    if (pushed) return pushed;
+    if (own) return (await givenPlans(supabase, rows))[0] ?? null;
+    try {
+      const newest = [...rows].sort((a, b) => String(b.created_at ?? '').localeCompare(String(a.created_at ?? '')));
+      const plan = await publishedOf(supabase, weekStart, newest);
+      return plan && { parsed_workouts: plan.parsed, firstPackOnly: plan.firstPackOnly };
+    } catch (err) { noteSwallowed('feed.highlight.plan', err); return null; } // no target; their own week still counts
   };
 
   try {
@@ -232,14 +245,18 @@ async function resolveWeekTarget(
     // nothing, never the club's (QA 11-18: a new trainee saw "מתוך 113 ק״מ").
     // A youth likewise: their own week or nothing (Y2, lib/plans/scope-server.ts).
     if (!own && who.error && !isSchemaMissing(who.error)) return none;
-    const plan = youth ? own : own ?? (isAcademyOnly(who.data as never) ? null : club);
+    // Not known whether they are a youth (null): the same.
+    const plan = youth !== false ? own : own ?? (isAcademyOnly(who.data as never) ? null : club);
     if (!plan) return none;
     // The club week is read in the member's own pace lane, like the profile ring.
     const lane = own ? null : ((await laneRead) as Lane | null);
     if (!own && !lane) return none;
+    // The sent copy holds pack 1's week alone: its kilometres are nobody else's target.
+    if (!own && plan.firstPackOnly && lane !== 1) return none;
     return planWeekTarget(plan.parsed_workouts, lane);
-  } catch {
-    // A plan that fails to parse must not take the whole card down with it.
+  } catch (err) {
+    // A plan that fails to parse, or was not read, must not take the whole card down with it.
+    noteSwallowed('feed.highlight.target', err);
     return none;
   }
 }

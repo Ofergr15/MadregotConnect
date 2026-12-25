@@ -6,7 +6,7 @@ import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 
 const db = createMemoryDb({
-  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name', 'email', 'approved', 'created_at', 'garmin_auth', 'strava_auth', 'invite_token', 'academy_coach_id'],
+  schema: { athletes: ['id', 'coach_id', 'group_id', 'status', 'is_academy', 'pending_group_id', 'pending_group_from', 'name', 'email', 'approved', 'removed_at', 'created_at', 'garmin_auth', 'strava_auth', 'invite_token', 'academy_coach_id'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'] },
 });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -151,6 +151,19 @@ describe('PUT /api/athletes contract', () => {
     expect(r.status).toBe(200);
     expect(r.body.athlete).toMatchObject({ id: 'other', group_id: 'g3', is_academy: true });
     expect(effects).toEqual({ afterPackMove: 1, notifyPackScheduled: 0, applyAcademyMembership: 1, syncClubFollows: 1 });
+  });
+  it('out of the club is dated once; back in clears the date, with a pack move too', async () => {
+    session = as('coach', true);
+    await put({ id: 'other', status: 'removed' });
+    expect(row('other').removed_at).toEqual(expect.any(String));
+    row('other').removed_at = '2026-10-01T08:00:00Z';
+    await put({ id: 'other', status: 'removed' });
+    expect(row('other')).toMatchObject({ status: 'removed', removed_at: '2026-10-01T08:00:00Z' });
+    await put({ id: 'other', groupId: 'g3' });
+    expect(row('other').removed_at).toBe('2026-10-01T08:00:00Z');
+    expect((await put({ id: 'other', status: 'active', groupId: 'g1' })).status).toBe(200);
+    expect(row('other')).toMatchObject({ status: 'active', group_id: 'g1', removed_at: null });
+    expect(effects.afterPackMove).toBe(2);
   });
   it('never answers with the credentials or the invite token, to staff or to the member', async () => {
     Object.assign(row('me'), { garmin_auth: 'SECRET-G', strava_auth: 'SECRET-S', invite_token: 'SECRET-T' });

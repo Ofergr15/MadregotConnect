@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ChevronLeft, Loader2 } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { Sheet } from '@/components/ui';
+import { PartialNote, Sheet } from '@/components/ui';
 import { RouteMinimap } from '@/components/RouteMinimap';
 import {
   PACE_DOT, PACE_INK, PACE_TINT, amountLook, distancePillText, fmtClock, fmtKm, fmtPace, timePillText,
@@ -50,7 +50,7 @@ export function WorkoutPlanSheet({
   onOpenThread: () => void;
 }) {
   const t = useTranslations('academy.workoutPlanSheet');
-  const { data, error } = useApi<{ sheet: WorkoutSheet }>(
+  const { data, error, mutate } = useApi<{ sheet: WorkoutSheet; reviewUnread?: true }>(
     date ? `/api/academy/workout?athleteId=${encodeURIComponent(athleteId)}&date=${date}` : null,
   );
   const sheet = data?.sheet && data.sheet.date === date ? data.sheet : null;
@@ -69,20 +69,22 @@ export function WorkoutPlanSheet({
       {!sheet ? (
         <div className="flex justify-center py-12">
           {error
-            ? <p className="text-sm text-ink-400">{t('loadError')}</p>
+            ? <p className="text-sm text-ink-400">{t((error as { status?: number }).status === 404 ? 'noneThatDay' : 'loadError')}</p>
             : <Loader2 className="h-5 w-5 animate-spin text-brand-600" />}
         </div>
       ) : (
-        <SheetBody sheet={sheet} coachName={coachName} onOpenThread={onOpenThread} />
+        <SheetBody sheet={sheet} coachName={coachName} onOpenThread={onOpenThread} onReadReview={data?.reviewUnread ? () => { void mutate(); } : undefined} />
       )}
     </Sheet>
   );
 }
 
-function SheetBody({ sheet, coachName, onOpenThread }: {
+function SheetBody({ sheet, coachName, onOpenThread, onReadReview }: {
   sheet: WorkoutSheet;
   coachName: string | null;
   onOpenThread: () => void;
+  /** Given only when the coach's review was not read: reads it again. */
+  onReadReview?: () => void;
 }) {
   const t = useTranslations('academy.workoutPlanSheet');
   const tp = useTranslations('paceMark');
@@ -239,10 +241,12 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
         </div>
       ) : (
         <div className="rounded-2xl border-s-4 border-ink-300 bg-card px-3 py-2.5">
-          <div className="flex items-center gap-2">
-            <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-ink-300 text-3xs font-extrabold text-white">?</span>
-            <b className="text-13 font-bold text-ink-400">{t('noFeedbackYet')}</b>
-          </div>
+          {onReadReview ? <PartialNote text={t('reviewUnread')} onRetry={onReadReview} /> : (
+            <div className="flex items-center gap-2">
+              <span className="grid h-[26px] w-[26px] place-items-center rounded-full bg-ink-300 text-3xs font-extrabold text-white">?</span>
+              <b className="text-13 font-bold text-ink-400">{t('noFeedbackYet')}</b>
+            </div>
+          )}
           <p className="mt-1 text-13 leading-relaxed text-ink-500">
             {sheet.status.kind === 'partial'
               ? t('askWhyStopped', coach)

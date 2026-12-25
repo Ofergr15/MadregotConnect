@@ -3,6 +3,9 @@ import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERRO
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
 
+// The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
+export const maxDuration = 300;
+
 export const dynamic = 'force-dynamic';
 
 /**
@@ -53,7 +56,7 @@ export async function POST(req: NextRequest) {
       tokens = result.tokens as unknown as Record<string, unknown>;
     }
 
-    const saved = await storeGarminAuth(req, supabase, resolved.target, { email: email || 'garmin-login', tokens });
+    const saved = await storeGarminAuth(req, supabase, resolved.target, { email: email || 'garmin-login', tokens }, body?.timeZone);
     if (!saved.ok) return saved.denied ?? NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
     return NextResponse.json({ connected: true, watchResent: saved.watchResent });
   } catch (error: any) {

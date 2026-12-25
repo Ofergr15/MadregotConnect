@@ -12,6 +12,13 @@
 export const GRANTABLE_ROLES = ['coach', 'academy_coach', 'academy_manager', 'admin'] as const;
 export type GrantableRole = (typeof GRANTABLE_ROLES)[number];
 
+/** PUT /api/admin/roles refused because the roles are not the ones the admin saw (`seenRoles`): the current ones. Null = another answer. */
+export function rolesChangedTo(status: number, body: unknown): GrantableRole[] | null {
+  const b = body as { code?: unknown; roles?: unknown } | null;
+  if (status !== 409 || b?.code !== 'roles_changed' || !Array.isArray(b.roles)) return null;
+  return GRANTABLE_ROLES.filter((r) => (b.roles as unknown[]).includes(r));
+}
+
 /** One row of the admin "תפקידים" screen (GET /api/admin/roles). */
 export interface RolePerson {
   id: string;

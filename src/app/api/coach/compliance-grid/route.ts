@@ -39,7 +39,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'bad pack' }, { status: 400 });
     }
     const db = createServerClient();
-    const scope = await staffAthleteScope(db, caller);
+    const scope = await staffAthleteScope(db, caller, { orThrow: true });
     const body = await computeTeamGrid(db, { scope, center: date || null, groupId: pack || null });
     return NextResponse.json(body, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {

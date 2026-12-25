@@ -17,6 +17,7 @@ vi.mock('@/lib/academy/report', async () => {
     computeAcademyWeekAdherence: () => computeAcademyWeekAdherence(),
     computeAthleteWeekHistory: async () => [],
     sundayOf: (d?: string | null) => utils.planWeekStartOf(d),
+    extractWorkouts: () => [],
   };
 });
 const loadPlanBasis = vi.fn();

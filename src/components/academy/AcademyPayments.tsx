@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, Banknote, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
-import { Sheet } from '@/components/ui';
+import { Sheet, SaveFailed } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 import { cn, israelToday } from '@/lib/utils';
 import { initialsOf } from './types';
@@ -85,6 +85,7 @@ export function PaymentsView({
   onShiftMonth,
   onAction,
   busy,
+  failed,
 }: {
   board: PaymentBoard;
   payouts: MentorPayout[];
@@ -94,6 +95,7 @@ export function PaymentsView({
   onShiftMonth?: (delta: number) => void;
   onAction?: (row: PaymentRowView, action: 'mark_paid' | 'unmark_paid' | 'link_sent' | 'activate' | 'failed') => void;
   busy?: string | null;
+  failed?: string | null;
 }) {
   const t = useTranslations('academyPayments');
   const { month, year } = monthLabel(board.period, t);
@@ -181,6 +183,7 @@ export function PaymentsView({
               key={row.athleteId}
               row={row}
               busy={busy === row.athleteId}
+              failed={failed === row.athleteId}
               onRemind={() => { setCopied(false); setReminder(row); }}
               onAction={onAction}
             />
@@ -192,7 +195,7 @@ export function PaymentsView({
         <section className="space-y-1.5">
           <h3 className="px-1 text-xs font-bold text-ink-900">{t('paidThisMonth')}</h3>
           {board.paid.map(row => (
-            <PaymentRow key={row.athleteId} row={row} busy={busy === row.athleteId} onAction={onAction} />
+            <PaymentRow key={row.athleteId} row={row} busy={busy === row.athleteId} failed={failed === row.athleteId} onAction={onAction} />
           ))}
         </section>
       )}
@@ -317,10 +320,11 @@ function MoneyRow({ label, value, bold, tone }: { label: string; value: number; 
 }
 
 function PaymentRow({
-  row, busy, onRemind, onAction,
+  row, busy, failed, onRemind, onAction,
 }: {
   row: PaymentRowView;
   busy?: boolean;
+  failed?: boolean;
   onRemind?: () => void;
   onAction?: (row: PaymentRowView, action: 'mark_paid' | 'unmark_paid' | 'link_sent' | 'activate' | 'failed') => void;
 }) {
@@ -338,6 +342,7 @@ function PaymentRow({
             {t(`state_${row.state}`)}
           </span>
         </div>
+        {failed && <SaveFailed />}
         <p className="mt-0.5 text-[11px] text-ink-400">
           {/* Band and mentor on the payment row on purpose: this is the screen where "who is
               getting coaching" and "who is paying for it" are supposed to sit together. */}
@@ -413,6 +418,8 @@ export function AcademyPayments() {
   } | null>(null);
   const [state, setState] = useState<'loading' | 'ready' | 'missing' | 'forbidden' | 'error'>('loading');
   const [busy, setBusy] = useState<string | null>(null);
+  /** The trainee whose mark was not saved. */
+  const [failed, setFailed] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     try {
@@ -437,6 +444,7 @@ export function AcademyPayments() {
     action: 'mark_paid' | 'unmark_paid' | 'link_sent' | 'activate' | 'failed',
   ) => {
     setBusy(row.athleteId);
+    setFailed(null);
     try {
       const res = await fetch('/api/academy/payments', {
         method: 'POST',
@@ -444,6 +452,9 @@ export function AcademyPayments() {
         body: JSON.stringify({ athleteId: row.athleteId, action, period }),
       });
       if (res.ok) await load();
+      else setFailed(row.athleteId);
+    } catch {
+      setFailed(row.athleteId);
     } finally {
       setBusy(null);
     }
@@ -478,9 +489,10 @@ export function AcademyPayments() {
       economics={data.economics ?? null}
       economicsBasis={data.economicsBasis}
       ratesMissing={data.ratesMissing}
-      onShiftMonth={delta => setPeriod(p => shiftMonth(p, delta))}
+      onShiftMonth={delta => { setFailed(null); setPeriod(p => shiftMonth(p, delta)); }}
       onAction={act}
       busy={busy}
+      failed={failed}
     />
   );
 }

@@ -22,6 +22,7 @@ vi.mock('@/lib/academy/report', async () => {
     computeAcademyWeekAdherence: (o: unknown) => computeAcademyWeekAdherence(o),
     computeAthleteWeekHistory: async () => [],
     sundayOf: (d?: string | null) => utils.planWeekStartOf(d),
+    extractWorkouts: () => [],
   };
 });
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ tolerances: DEFAULT_TOLERANCES }) }));

@@ -3,6 +3,8 @@ import { ackDeliveries } from '@/lib/watch/pending';
 import { json, readJson } from '@/lib/watch/http';
 import { notifyAthlete } from '@/lib/push';
 import { watchOnWatchCopy } from '@/lib/notifications/watch-push-copy';
+import { programWeekUrl } from '@/lib/academy/member-links';
+import { getPlanWeekStart } from '@/lib/utils';
 
 /**
  * POST /api/device/deliveries/ack — `{ scheduled?: id[], removed?: id[],
@@ -30,11 +32,13 @@ export async function POST(request: Request) {
           .eq('status', 'success');
         const dows = [...new Set((data || []).map((r: { workout_date: string }) => new Date(`${r.workout_date}T12:00:00Z`).getUTCDay()))];
         if (dows.length) {
+          // The phone may confirm days of two weeks at once: the week of the first.
+          const first = (data || []).map((r: { workout_date: string }) => r.workout_date).sort()[0];
           await notifyAthlete({
             athleteId: auth.device.athleteId,
             kind: 'plan_pushed',
             copy: (locale) => watchOnWatchCopy(locale, dows),
-            url: '/dashboard/program',
+            url: programWeekUrl(getPlanWeekStart(new Date(`${first}T12:00:00`))),
             tag: `on-watch-${(data || []).map((r: { workout_date: string }) => r.workout_date).sort().join(',')}`,
             category: 'program',
           });

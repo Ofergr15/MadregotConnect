@@ -1,31 +1,55 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
-import { israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { readDaySession } from '@/lib/day-session/server';
 import { startDaySessionSend } from '@/lib/day-session/watch';
+import { firstOpenDay } from './local-day';
 import { missingForAthletes } from './missing';
 import { pushOwnWeek } from './own-week';
-import { mayReceiveWorkouts } from './approved';
+import { approvedForWatch } from './approved';
 
 // A runner reconnects Garmin → what was waiting for them goes to the watch by itself
 // (mockup watch-send-next, A3): the one-day sessions they were sent, and their week (their own,
 // or the club's once the coach sent it), from today on. Answers how many days went, for the "האימונים שחיכו נשלחו לשעון
 // שלך" line on the screen that just connected them.
 
-export async function sendWaitingAfterReconnect(athleteId: string): Promise<number> {
+/**
+ * `today`: the runner's own date when their phone said its zone (./local-day). null = the runner, their approval or their
+ * one-day sessions could not be read, so nothing was sent: not the same as 0, "nothing was waiting".
+ */
+export async function sendWaitingAfterReconnect(athleteId: string, today?: string): Promise<number | null> {
+  return sendWaitingOfWeek(athleteId, getDisplayWeekStart(new Date()), today);
+}
+
+/**
+ * The week after this one, by the very same rules: a week that was given to them (or the club's, once it went to the
+ * watches). It was published while their watch was off, and no later run sends it by itself. From Saturday evening the
+ * week above is that one already. `now`: when they connected, which decided what "this week" was; the send comes later.
+ */
+export async function sendNextWeekAfterReconnect(athleteId: string, today?: string, now: Date = new Date()): Promise<number | null> {
+  const next = addDaysToDateStr(planWeekStartOf(israelToday(now)), 7);
+  return next === getDisplayWeekStart(now) ? 0 : sendWaitingOfWeek(athleteId, next, today);
+}
+
+async function sendWaitingOfWeek(athleteId: string, weekStart: string, today?: string): Promise<number | null> {
   const db = createServerClient();
-  const { data: athlete } = await db.from('athletes').select('id, garmin_auth, is_academy, group_id').eq('id', athleteId).maybeSingle();
+  const { data: athlete, error: athleteError } = await db.from('athletes').select('id, garmin_auth, is_academy, group_id').eq('id', athleteId).maybeSingle();
+  if (athleteError) return notRead(athleteError);
   if (!athlete?.garmin_auth) return 0;
   // A pending runner may connect their watch; the club's workouts wait for the approval.
-  if (!(await mayReceiveWorkouts(db, athleteId))) return 0;
-  const weekStart = getDisplayWeekStart(new Date());
-  const m = (await missingForAthletes([athlete], weekStart, israelToday(), db, { reconnected: true })).get(athleteId);
+  const approved = await approvedForWatch(db, [athleteId], { orThrow: true }).catch(notRead);
+  if (!approved) return null;
+  if (!approved.has(athleteId)) return 0;
+  // It throws when whose pack this is could not be read.
+  const all = await missingForAthletes([athlete], weekStart, firstOpenDay(today), db, { reconnected: true }).catch(notRead);
+  if (!all) return null;
+  const m = all.get(athleteId);
   if (!m?.missing.length) return 0;
 
   const { data: dayRows, error: dayError } = await db.from('workout_deliveries').select('workout_date')
     .eq('athlete_id', athleteId).is('plan_id', null).like('workout_key', 'day:%').in('workout_date', m.missing);
   // Which dates are a one-day session's is not known: the club's week could take their place.
-  if (dayError) return 0;
+  if (dayError) return notRead(dayError);
   // A day of a week written for them is that week's workout, never the club's session of the date.
   const own = new Set(m.ownDates);
   const dayDates = new Set(((dayRows || []) as Array<{ workout_date: string }>).map((r) => r.workout_date).filter((d) => !own.has(d)));
@@ -39,7 +63,7 @@ export async function sendWaitingAfterReconnect(athleteId: string): Promise<numb
       const { session } = await readDaySession(date);
       // No session to send any more: the date is the week's, and goes with it below.
       if (!session?.publishedAt || !session.steps.length) { dayDates.delete(date); continue; }
-      const send = await startDaySessionSend(session, [athleteId], null);
+      const send = await startDaySessionSend(session, [athleteId], null, today);
       await send.work;
       if (!send.queued || send.failed?.length) failed.add(date);
       else sent += send.queued;
@@ -49,10 +73,15 @@ export async function sendWaitingAfterReconnect(athleteId: string): Promise<numb
     }
   }
   if (m.missing.some((d) => !dayDates.has(d))) {
-    const r = await pushOwnWeek(athleteId, weekStart, { without: failed });
-    if (r.status === 'ok') sent += m.missing.filter((d) => !dayDates.has(d)).length;
+    const r = await pushOwnWeek(athleteId, weekStart, { without: failed, today });
+    if (r.status === 'ok') sent += m.missing.filter((d) => !dayDates.has(d) && !r.moved?.includes(d)).length;
   }
   return sent;
+}
+
+function notRead(err: unknown): null {
+  console.error('[watch/reconnect] not read, nothing sent:', (err as { message?: string } | null)?.message);
+  return null;
 }
 
 /** At most `ms`: a reconnect screen must never hang on Garmin. */

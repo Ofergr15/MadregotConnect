@@ -59,6 +59,7 @@ export async function GET(request: Request) {
 
     const selfOrStaff = mayActFor(caller, row.athlete_id);
     let hrVisible = true;
+    let hrTraceUnread = false;
     // Stats the runner hid in the share sheet. Read once; a failed read hides them all
     // (lib/activities/hidden-stats). The runner and staff are never masked.
     let hidden = new Set<MaskedStat>();
@@ -69,6 +70,8 @@ export async function GET(request: Request) {
       ]);
       hidden = hiddenStats;
       hrVisible = mayViewHrTrace({ isSelfOrStaff: false, runnerAllows, hiddenOnThisRun: hidden.has('heart_rate') });
+      // Hidden because the switch could not be read, not because the runner chose it: the page must not say that they did.
+      hrTraceUnread = runnerAllows === 'unread' && !hidden.has('heart_rate');
     }
     const hidePace = hidden.has('pace');
     const hideHr = hidden.has('heart_rate');
@@ -103,6 +106,7 @@ export async function GET(request: Request) {
       zones: hrVisible ? streamHrZones(series, maxHr) : null,
       maxHr,
       hrVisible,
+      ...(hrTraceUnread ? { hrTraceUnread: true } : {}),
       ...(hidePace ? { paceHidden: true } : {}),
     }, { headers: { 'Cache-Control': activityCacheControl(selfOrStaff) } });
   } catch (error) {

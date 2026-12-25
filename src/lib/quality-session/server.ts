@@ -14,7 +14,9 @@ import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { segmentsFromSteps } from '@/lib/share/plan-segments';
 import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
 import { easyPaceBand } from '@/lib/plans/step-estimate';
+import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
+import { publishedClubWeek } from '@/lib/plans/published-week';
 import { buildSession, type ActivityRow, type AthleteRow, type AttendanceRow, type GroupRow } from '@/lib/pack-stories/build';
 import { sessionLabel } from '@/lib/pack-stories/model';
 import type { Pack } from '@/lib/pack-stories/model';
@@ -71,6 +73,11 @@ async function loadPlan(supabase: Db, date: string): Promise<unknown> {
     .maybeSingle();
   if (error) throw error;
   return plan?.parsed_workouts ?? null;
+}
+
+/** The club's PUBLISHED plan of the date's week (lib/plans/published-week.ts), or null. A failed read throws: it is not "no week". */
+async function loadPublishedPlan(supabase: Db, date: string): Promise<unknown> {
+  return (await publishedClubWeek(supabase, getPlanWeekStart(new Date(`${date}T12:00:00`))))?.parsed ?? null;
 }
 
 const workoutOf = (stored: unknown, date: string, types: WorkoutType[] = SHARE_TYPES): QualityWorkout | null => {
@@ -133,18 +140,38 @@ const dayWorkout = (stored: unknown, date: string, special: string[], planDays: 
   return planned ?? (special.includes(date) ? markedOf(stored, date, true) : null);
 };
 
-/** The date's quality session from the latest uploaded plan of its week (or the mark), or null. */
-export async function loadQualityWorkout(supabase: Db, date: string): Promise<QualityWorkout | null> {
-  const [stored, special, planDays] = await Promise.all([loadPlan(supabase, date), loadSpecialDays(supabase), loadPlanDays(supabase)]);
-  return dayWorkout(stored, date, special, planDays);
+/** Only a published week decides. `weeks`: the plans already read, for a caller with many days. */
+export interface PublishedOnly { published: true; weeks?: Map<string, Promise<unknown>> }
+
+/**
+ * The date's quality session from the latest uploaded plan of its week (or the mark), or null.
+ *
+ * As staff see it, drafts included, unless `published`: what goes out by itself (the 07:30 push, the name of a run) is
+ * decided by the published week alone. The days picked on the plan screen are part of the week, so they don't count
+ * before it is published; a day marked special by hand does.
+ */
+export async function loadQualityWorkout(supabase: Db, date: string, only?: PublishedOnly): Promise<QualityWorkout | null> {
+  const [stored, special, planDays] = await Promise.all([planFor(supabase, date, only), loadSpecialDays(supabase), loadPlanDays(supabase)]);
+  return dayWorkout(stored, date, special, only && stored == null ? {} : planDays);
+}
+
+/** The date's week as the caller may see it: the latest row, or with `only` the published one (read once per week). */
+function planFor(supabase: Db, date: string, only?: PublishedOnly): Promise<unknown> {
+  if (!only) return loadPlan(supabase, date);
+  const read = only.weeks?.get(weekOf(date)) ?? loadPublishedPlan(supabase, date);
+  only.weeks?.set(weekOf(date), read);
+  return read;
 }
 
 /**
  * Each pack's work steps on the day's morning, repeats spelled out, with its own
- * paces (a per-pack plan holds each pack's pace in its own copy). An older
- * single plan is every pack's.
+ * paces (a per-pack plan holds each pack's pace in its own copy). A week stored as one
+ * list (the plan builder, the PDF import) is split first, as the watch senders do: a step
+ * with one pace is every pack's.
  */
-export function planTargets(stored: unknown, dow: number, includeOptional = false): PlanTargets {
+export function planTargets(saved: unknown, dow: number, includeOptional = false): PlanTargets {
+  const one = Array.isArray(saved) ? saved : (saved as { workouts?: unknown } | null | undefined)?.workouts;
+  const stored: unknown = Array.isArray(one) ? splitIntoGroups({ workouts: one as ParsedWorkout[] }) : saved;
   const v = (stored && typeof stored === 'object' && !Array.isArray(stored) ? stored : {}) as Record<string, unknown>;
   const perPack = ([1, 2, 3] as Pack[]).some(n => v[`group${n}`]);
   const out: PlanTargets = {};
@@ -189,16 +216,21 @@ export function planWorkoutLists(value: unknown): ParsedWorkout[][] {
     .filter((w): w is ParsedWorkout[] => Array.isArray(w));
 }
 
+/** How many people have a run of 1 km or more from that morning: a ride or a walk is not one, and two runs are one person. */
+async function ranThatMorning(supabase: Db, day: string): Promise<number> {
+  const { data } = await supabase.from('athlete_activities').select('athlete_id').or(RUNS_ONLY_OR)
+    .gte('start_time', `${day}T00:00:00`).lt('start_time', `${day}T12:00:00`).gte('distance', 1000);
+  return new Set(((data || []) as { athlete_id: string }[]).map((r) => r.athlete_id)).size;
+}
+
 /**
- * The 7:30 push for the date, or null when the plan does not call it a quality
- * day. One wording for the tick and for the screen's "send it to me".
+ * The 7:30 push for the date, or null when the published week does not call it a quality
+ * day (a draft is nobody's session yet). One wording for the tick and for the screen's "send it to me".
  */
 export async function qualityPush(supabase: Db, date: string): Promise<{ copy: (locale: NotificationLocale) => PushCopy } | null> {
-  const workout = await loadQualityWorkout(supabase, date);
+  const workout = await loadQualityWorkout(supabase, date, { published: true });
   if (!workout) return null;
-  const { count } = await supabase.from('athlete_activities').select('id', { count: 'exact', head: true })
-    .gte('start_time', `${date}T00:00:00`).lt('start_time', `${date}T12:00:00`).gte('distance', 1000);
-  const n = count || 0;
+  const n = await ranThatMorning(supabase, date);
   // A builder, not strings: the tick sends one push to several staff, each in their own language.
   return { copy: (locale) => qualitySessionCopy(locale, { workout: workout.name, finished: n }) };
 }
@@ -212,27 +244,25 @@ export async function qualityPush(supabase: Db, date: string): Promise<{ copy: (
  */
 export async function qualityPushReady(supabase: Db, date: string, minutes: number): Promise<boolean> {
   const dow = dowOf(date);
-  const ranOn = async (day: string) => {
-    const { data } = await supabase.from('athlete_activities').select('athlete_id')
-      .gte('start_time', `${day}T00:00:00`).lt('start_time', `${day}T12:00:00`).gte('distance', 1000);
-    return new Set(((data || []) as { athlete_id: string }[]).map((r) => r.athlete_id)).size;
-  };
   const [att, lastWeek, synced] = await Promise.all([
     supabase.from('workout_attendance').select('athlete_id')
       .eq('week_start_date', addDays(date, -dow)).eq('day_of_week', dow).eq('attending', true),
-    ranOn(addDays(date, -7)),
-    ranOn(date),
+    ranThatMorning(supabase, addDays(date, -7)),
+    ranThatMorning(supabase, date),
   ]);
   const coming = new Set(((att.data || []) as { athlete_id: string }[]).map((r) => r.athlete_id)).size;
   return pushReady(minutes, Math.max(coming, lastWeek), synced);
 }
 
-/** The day's runs, placed in packs the way the pack stories place them, with their reps. */
-export async function loadQualitySession(supabase: Db, date: string): Promise<QsSession> {
+/**
+ * The day's runs, placed in packs the way the pack stories place them, with their reps. The workout and its paces are the
+ * staff's view, drafts included, unless `only` (as in loadQualityWorkout).
+ */
+export async function loadQualitySession(supabase: Db, date: string, only?: PublishedOnly): Promise<QsSession> {
   // Attendance weeks start on Sunday; the day is an offset into the week.
   const dow = dowOf(date);
   // start_time is local wall-clock time stored as +00:00, so a naive day range is the local day.
-  const [acts, att, aths, grps, stored, special, planDays, pending] = await Promise.all([
+  const [acts, att, aths, grps, stored, special, picked, pending] = await Promise.all([
     supabase.from('athlete_activities')
       .select('id, athlete_id, start_time, distance, duration, average_pace, average_hr, laps').or(RUNS_ONLY_OR)
       .gte('start_time', `${date}T00:00:00`)
@@ -244,7 +274,7 @@ export async function loadQualitySession(supabase: Db, date: string): Promise<Qs
       .eq('attending', true),
     supabase.from('athletes').select('id, name, group_id'),
     supabase.from('groups').select('id, name'),
-    loadPlan(supabase, date),
+    planFor(supabase, date, only),
     loadSpecialDays(supabase),
     loadPlanDays(supabase),
     pendingAthleteIds(supabase as never),
@@ -256,6 +286,7 @@ export async function loadQualitySession(supabase: Db, date: string): Promise<Qs
   const youth = await youthAthleteIds(supabase as never);
   if (youth.failed) throw new Error('youth read failed');
 
+  const planDays = only && stored == null ? {} : picked;
   const workout = dayWorkout(stored, date, special, planDays);
   // Unapproved runners (#77) are in no session the story editor publishes from.
   const rows = ((acts.data || []) as Array<Omit<ActivityRow, 'gps_points'>>)

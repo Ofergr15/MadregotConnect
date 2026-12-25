@@ -11,7 +11,7 @@ import { LOAD_VERSION } from '@/lib/academy/load';
  */
 
 const SCHEMA = {
-  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by'],
+  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by', 'availability_since', 'approved_at'],
   groups: ['id', 'name'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'activity_type', 'source', 'laps', 'splits'],
   feed_items: ['activity_id', 'payload'],

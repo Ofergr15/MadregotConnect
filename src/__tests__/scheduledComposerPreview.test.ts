@@ -30,7 +30,7 @@ const fakeDb = () => ({
     const q: Record<string, unknown> = {};
     for (const m of ['select', 'eq', 'or', 'in']) q[m] = () => q;
     for (const m of ['insert', 'update', 'upsert', 'delete']) q[m] = () => { writes.push(`${m} ${t}`); return q; };
-    q.then = (ok: (v: unknown) => unknown) => Promise.resolve(t === 'athletes' ? { data: [{ id: 'a' }, { id: 'b' }], error: null } : { count: 1, error: null }).then(ok);
+    q.then = (ok: (v: unknown) => unknown) => Promise.resolve(t === 'athletes' ? { data: [{ id: 'a', status: 'active' }, { id: 'b', status: 'active' }], error: null } : { data: [{ id: 's1', athlete_id: 'a' }], error: null }).then(ok);
     return q;
   },
 });

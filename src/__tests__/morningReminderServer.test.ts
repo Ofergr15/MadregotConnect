@@ -40,14 +40,21 @@ vi.mock('@/lib/wellness/sweep', () => ({ fetchNight: (...a: unknown[]) => fetchN
 
 const { dispatchMorningReminders, LEDGER_KIND, ranBefore, reminderTag } = await import('@/lib/academy/morning-reminder-server');
 
+const { clearYouthCache } = await import('@/lib/youth/world');
+
 const SHAHAR = uid();
 const DANA = uid();
 const GROUP = uid();
 
 const SCHEMA: Record<string, string[]> = {
-  athletes: ['id', 'coach_id', 'name', 'role', 'status', 'group_id', 'is_academy', 'notification_prefs', 'garmin_auth'],
-  groups: ['id', 'name', 'coach_id'],
+  athletes: ['id', 'coach_id', 'name', 'role', 'status', 'group_id', 'is_academy', 'notification_prefs', 'garmin_auth', 'is_youth'],
+  groups: ['id', 'name', 'coach_id', 'pace_profile'],
+  athlete_pack_history: ['athlete_id', 'group_id', 'from_date', 'created_at'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
+  // The traces of a send (given-plan.ts).
+  weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'state', 'published_at', 'source'],
+  activity_plan_matches: ['id', 'weekly_plan_id', 'workout_key'],
+  app_settings: ['key', 'value'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id'],
   scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
@@ -69,18 +76,25 @@ const EASY = { dayOfWeek: 2, name: 'ריצה קלה', steps: [run(1, 'run', 1200
 
 let db: ReturnType<typeof createMemoryDb>;
 
-function plan(athleteId: string | null, workouts: unknown[]) {
+function plan(athleteId: string | null, workouts: unknown[], opts: { status?: string; manual?: boolean; version?: string } = {}) {
+  const id = uid();
   db.tables.weekly_plans.push({
-    id: uid(), coach_id: COACH_ID, athlete_id: athleteId, week_start_date: WEEK,
-    parsed_workouts: { workouts }, status: 'pushed', created_at: '2026-10-10T10:00:00Z',
+    id, coach_id: COACH_ID, athlete_id: athleteId, week_start_date: WEEK,
+    parsed_workouts: { workouts, ...(opts.manual ? { manual: true } : {}) }, status: opts.status ?? 'pushed', created_at: '2026-10-10T10:00:00Z',
   });
+  if (opts.version) {
+    db.tables.weekly_plan_versions.push({ id: uid(), week_start: WEEK, athlete_id: athleteId, plan_id: id, state: opts.version, published_at: '2026-10-10T10:00:00Z', source: null });
+  }
+  return id;
 }
 
 const ON = { morningReminder: { enabled: true, time: '06:00' } };
 
-function seed(opts: { prefs?: unknown } = {}) {
-  db = createMemoryDb({ schema: SCHEMA, defaults: { scheduled_notifications: () => ({ id: uid() }) } });
-  db.tables.groups.push({ id: GROUP, name: 'Group B 2:30-2:45', coach_id: COACH_ID });
+function seed(opts: { prefs?: unknown; maxRows?: number } = {}) {
+  db = createMemoryDb({ maxRows: opts.maxRows, schema: SCHEMA, defaults: { scheduled_notifications: () => ({ id: uid() }) } });
+  // No boards were drawn: a draft with no images is not a sent week (given-plan.ts).
+  Object.assign(db.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
+  db.tables.groups.push(...[[uid(), 'A', 'SUB 2:30'], [GROUP, 'Group B 2:30-2:45', 'SUB 2:35'], [uid(), 'C', 'SUB 2:45']].map(([id, name, marathonGoal]) => ({ id, name, coach_id: COACH_ID, pace_profile: { marathonGoal } })));
   db.tables.athletes.push(
     { id: SHAHAR, coach_id: COACH_ID, name: 'Shahar', role: 'runner', status: 'active', group_id: GROUP, is_academy: true, notification_prefs: 'prefs' in opts ? opts.prefs : ON, garmin_auth: null },
     { id: DANA, coach_id: COACH_ID, name: 'Dana', role: 'runner', status: 'active', group_id: GROUP, is_academy: true, notification_prefs: null, garmin_auth: null },
@@ -131,6 +145,21 @@ describe('dispatchMorningReminders', () => {
     expect(next.sent).toBe(1);
   });
 
+  it("the club's workout while the packs are not clear: announced once, with its distance and without a pace", async () => {
+    const said = async (goal: string) => {
+      seed();
+      db.tables.groups[0].pace_profile = { marathonGoal: goal };
+      plan(null, [FIVE_BY_ONE]);
+      notifyAthlete.mockClear();
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(1);
+      return JSON.stringify(notifyAthlete.mock.calls[0][0].copy('he'));
+    };
+    expect(await said('SUB 2:30')).toMatch(/[3-6]:\d\d/);
+    const unclear = await said('TBD');
+    expect(unclear).toContain('5 × 1');
+    expect(unclear).not.toMatch(/(?<!\d)[3-6]:\d\d(?!\d)/);
+  });
+
   it('the personal weeks not read: the club\'s workout is not announced instead, and the next tick sends their own', async () => {
     seed();
     plan(null, [EASY]);
@@ -175,6 +204,22 @@ describe('dispatchMorningReminders', () => {
     expect(notifyAthlete).toHaveBeenCalledTimes(1);
   });
 
+  it('past 1,000 nights of everybody due, this morning of theirs is still read (R5-07)', async () => {
+    seed();
+    plan(SHAHAR, [FIVE_BY_ONE]);
+    db.tables.athlete_wellness.push({ athlete_id: SHAHAR, date: TODAY, sleep_seconds: 26000, resting_hr: 51 });
+    const rows = db.tables;
+    db = createMemoryDb({ schema: SCHEMA, maxRows: 1000 });
+    Object.assign(db.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
+    for (const [t, list] of Object.entries(rows)) db.tables[t].push(...list);
+    db.tables.athletes.find((a) => a.id === DANA)!.notification_prefs = ON;
+    db.tables.athlete_wellness.unshift(...Array.from({ length: 1000 }, (_, i) => ({ athlete_id: DANA, date: day(-(i % 30)), sleep_seconds: 26000, resting_hr: 50 })));
+    await dispatchMorningReminders(db.client as never, SIX_AM);
+    const sent = notifyAthlete.mock.calls.map(([o]) => o).find((o) => o.athleteId === SHAHAR);
+    expect(sent.copy('he').body).toContain('הדופק קצת גבוה הבוקר');
+    expect(fetchNight).not.toHaveBeenCalledWith(expect.anything(), SHAHAR, expect.anything(), expect.anything());
+  });
+
   it('reads the trainee\'s own row, never another trainee\'s', async () => {
     seed();
     plan(DANA, [FIVE_BY_ONE]);   // Dana's personal week
@@ -191,6 +236,18 @@ describe('dispatchMorningReminders', () => {
     await dispatchMorningReminders(db.client as never, SIX_AM);
     expect(fetchNight).toHaveBeenCalledWith(expect.anything(), SHAHAR, TODAY, { timeoutMs: 3000 });
     expect(notifyAthlete.mock.calls[0][0].copy('he').body).not.toContain('\n');
+  });
+
+  it('40 people due at once: the line about the night is still judged on all of it', async () => {
+    seed({ maxRows: 1000 });
+    plan(SHAHAR, [FIVE_BY_ONE]);
+    db.tables.athlete_wellness.push({ athlete_id: SHAHAR, date: TODAY, sleep_seconds: 26000, resting_hr: 51 });
+    const others = Array.from({ length: 40 }, () => uid());
+    db.tables.athletes.push(...others.map((id) => ({ ...db.tables.athletes[0], id, name: 'Other' })));
+    db.tables.athlete_wellness.unshift(...others.flatMap((id) => Array.from({ length: 29 }, (_, i) => ({ athlete_id: id, date: day(-i), sleep_seconds: 26000, resting_hr: 48 }))));
+    await dispatchMorningReminders(db.client as never, SIX_AM);
+    const mine = notifyAthlete.mock.calls.map(([o]) => o).find((o) => o.athleteId === SHAHAR)!;
+    expect(mine.copy('he').body).toContain('הדופק קצת גבוה הבוקר');
   });
 
   it('uses a fetched night for line 3', async () => {
@@ -289,7 +346,7 @@ describe('dispatchMorningReminders', () => {
     };
     const devicesAndAthletesReads = () => db.log.filter((q) => q.table === 'athletes').length;
 
-    it('3 or 12 trainees due: one device read and one athletes read either way', async () => {
+    it('3 or 12 trainees due: one device read and the same two athletes reads either way', async () => {
       for (const n of [3, 12]) {
         deviceReads.length = 0;
         notifyAthlete.mockClear();
@@ -298,7 +355,8 @@ describe('dispatchMorningReminders', () => {
         expect(r.sent).toBe(n + 1); // the crowd and Shahar
         expect(deviceReads).toHaveLength(1);
         expect(new Set(deviceReads[0])).toEqual(new Set([SHAHAR, ...ids]));
-        expect(devicesAndAthletesReads()).toBe(1);
+        // Who is due, and which accounts are the review group's (it is no pack).
+        expect(devicesAndAthletesReads()).toBe(2);
         // Each push in its person's language, without notifyAthlete reading it again.
         for (const call of notifyAthlete.mock.calls) {
           const i = ids.indexOf(call[0].athleteId);
@@ -330,6 +388,117 @@ describe('dispatchMorningReminders', () => {
       seed();
       await dispatchMorningReminders(db.client as never, SIX_AM);
       expect(deviceReads).toHaveLength(0);
+    });
+  });
+
+  describe('S30: a plan that was never published is not pushed', () => {
+    const title = () => notifyAthlete.mock.calls[0][0].copy('he').title.replace(/[\u2066-\u2069]/g, '');
+    const send = (at = SIX_AM) => dispatchMorningReminders(db.client as never, at);
+    const draft = { status: 'draft' };
+
+    it('only a never-published draft, personal or club: nothing is sent, no ledger row', async () => {
+      for (const who of [SHAHAR, null]) {
+        seed();
+        plan(who, [FIVE_BY_ONE], draft);
+        const r = await send();
+        expect(r.sent).toBe(0);
+        expect(r.skipped.noPlan).toBe(1);
+        expect(db.tables.scheduled_notifications).toHaveLength(0);
+      }
+      expect(notifyAthlete).not.toHaveBeenCalled();
+    });
+
+    it('the evening preview goes by the same rule', async () => {
+      const at20 = '2026-10-12T17:00:00Z'; // Monday 20:00 in Israel: speaks for TODAY's workout
+      const evening = { morningReminder: { enabled: true, time: '20:00' } };
+      seed({ prefs: evening });
+      plan(SHAHAR, [FIVE_BY_ONE], draft);
+      expect((await send(at20)).skipped.noPlan).toBe(1);
+      expect(notifyAthlete).not.toHaveBeenCalled();
+      seed({ prefs: evening });
+      plan(SHAHAR, [FIVE_BY_ONE]);
+      expect((await send(at20)).sent).toBe(1);
+    });
+
+    it('a week the coach took back is not pushed either, whatever reached a watch before', async () => {
+      seed();
+      db.tables.workout_deliveries[0].plan_id = plan(SHAHAR, [FIVE_BY_ONE], { ...draft, version: 'unpublished' });
+      expect((await send()).skipped.noPlan).toBe(1);
+      expect(notifyAthlete).not.toHaveBeenCalled();
+    });
+
+    it('a published week edited since is pushed as before', async () => {
+      seed();
+      plan(null, [EASY]);
+      plan(SHAHAR, [FIVE_BY_ONE], { ...draft, version: 'published' });
+      expect((await send()).sent).toBe(1);
+      expect(title()).toContain('5 × 1');
+    });
+
+    it("a week taken back, with a published club week: the club's workout, not marked as on the watch by the old delivery", async () => {
+      seed();
+      plan(null, [EASY]);
+      db.tables.workout_deliveries[0].plan_id = plan(SHAHAR, [FIVE_BY_ONE], { ...draft, version: 'unpublished' });
+      expect((await send()).sent).toBe(1);
+      expect(title()).not.toContain('5 × 1');
+      expect(notifyAthlete.mock.calls[0][0].copy('he').body).not.toContain('נשלח לגרמין');
+    });
+
+    it('the same with no club group: nothing, their screens never show the club week', async () => {
+      seed();
+      db.tables.athletes[0].group_id = null;
+      plan(null, [EASY]);
+      plan(SHAHAR, [FIVE_BY_ONE], draft);
+      expect((await send()).skipped.noPlan).toBe(1);
+      expect(notifyAthlete).not.toHaveBeenCalled();
+    });
+
+    it("the club's week is not a youth's, nor a trainee's with no pack: nothing, as on their home", async () => {
+      for (const [change, table] of [[{ group_id: null }, null], [{ is_youth: true }, null], [{ group_id: null }, 'athlete_pack_history']] as const) {
+        vi.spyOn(console, 'error').mockImplementation(() => {});
+        clearYouthCache();
+        seed();
+        Object.assign(db.tables.athletes[0], change);
+        plan(null, [EASY]);
+        const r = await dispatchMorningReminders(failingReads(db.client, (t) => t === table) as never, SIX_AM);
+        expect(r.skipped, JSON.stringify([change, table])).toMatchObject(table ? { unread: 1 } : { noPlan: 1 });
+      }
+      // Taken out of their pack in the middle of the week: their home hides the club's week at once.
+      seed();
+      db.tables.athletes[0].group_id = null;
+      db.tables.athlete_pack_history.push({ athlete_id: SHAHAR, group_id: GROUP, from_date: '2026-09-01', created_at: '2026-09-01' }, { athlete_id: SHAHAR, group_id: null, from_date: TODAY, created_at: TODAY });
+      plan(null, [EASY]);
+      expect((await send()).skipped.noPlan).toBe(1);
+      expect(notifyAthlete).not.toHaveBeenCalled();
+      // Their own week goes out whatever is known about the club's.
+      seed();
+      plan(null, [EASY]);
+      plan(SHAHAR, [FIVE_BY_ONE]);
+      expect((await dispatchMorningReminders(failingReads(db.client, (t) => t === 'athlete_pack_history') as never, SIX_AM)).sent).toBe(1);
+      clearYouthCache();
+    });
+
+    it("the versions are not read: that trainee waits for the next tick and never gets the club's workout; a sent week goes out", async () => {
+      const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+      try {
+        seed();
+        plan(null, [EASY]);
+        plan(SHAHAR, [FIVE_BY_ONE], { ...draft, version: 'published' });
+        // A race written by hand beside it answers nothing about the coach's week.
+        plan(SHAHAR, [EASY], { ...draft, manual: true });
+        db.tables.athletes[1].notification_prefs = ON;
+        plan(DANA, [FIVE_BY_ONE]);
+        const failing = failingReads(db.client, (t) => t === 'weekly_plan_versions');
+        const r = await dispatchMorningReminders(failing as never, SIX_AM);
+        expect(r.sent).toBe(1);
+        expect(r.skipped.unread).toBe(1);
+        expect(notifyAthlete.mock.calls.map((c) => c[0].athleteId)).toEqual([DANA]);
+        expect(JSON.stringify(log.mock.calls)).not.toContain(SHAHAR);
+        expect((await send('2026-10-13T03:05:00Z')).sent).toBe(1);
+        expect(notifyAthlete.mock.calls.map((c) => c[0].athleteId)).toEqual([DANA, SHAHAR]);
+      } finally {
+        log.mockRestore();
+      }
     });
   });
 

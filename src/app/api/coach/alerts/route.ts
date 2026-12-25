@@ -38,7 +38,7 @@ export async function GET(request: Request) {
   }
   try {
     const db = createServerClient();
-    const scope = await staffAthleteScope(db, caller);
+    const scope = await staffAthleteScope(db, caller, { orThrow: true });
     let health: 'all' | 'trainees' | 'none' = 'none';
     let healthIds: Set<string> | null = new Set();
     // Off for everybody (HEALTH_ALERTS_ON): then nobody's sleep or resting HR is read or sent.
@@ -48,7 +48,7 @@ export async function GET(request: Request) {
       health = 'all';
       healthIds = null;
     } else if (caller.athleteId) {
-      const mine = await traineeIdsOfCoach(db as never, caller.athleteId).catch(() => [] as string[]);
+      const mine = await traineeIdsOfCoach(db as never, caller.athleteId, { orThrow: true });
       if (mine.length) {
         health = 'trainees';
         healthIds = new Set(mine);

@@ -6,7 +6,7 @@ import { useTranslations } from 'next-intl';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import type { BirthdayStory, PhotoSlot } from '@/lib/birthday-year/server';
 import {
-  AZRIELI_ROUND_M, EVEREST_M, PIZZA_KCAL, TLV_VALENCIA_KM,
+  AZRIELI_ROUND_M, EVEREST_M, PIZZA_KCAL, TLV_VALENCIA_KM, daysBetweenIso,
 } from '@/lib/birthday-year/stats';
 import { EXPORT_H, EXPORT_W, captureSlide, shareImages } from './capture';
 import { SLIDE_MS, blobImage, canRecordVideo, recordStory, reportVideoFail, shareVideo, videoLength } from './video';
@@ -75,7 +75,11 @@ function routePath(pts: Array<{ lat: number; lng: number }>, w: number, h: numbe
 
 interface Slide { key: string; dur: number; node: (live: boolean) => React.ReactNode }
 
-export function YearStory({ story, onClose }: { story: BirthdayStory; onClose: () => void }) {
+/**
+ * `annual`: the same slides over January to December (the Dec 31 story). It has its own
+ * opener and says nothing about a birthday; without it this is the birthday story.
+ */
+export function YearStory({ story, onClose, annual = false }: { story: BirthdayStory; onClose: () => void; annual?: boolean }) {
   const { stats: s, config, name } = story;
   // Spoken to the birthday person when it is theirs, and about them to everybody else
   // (Ofer, 2026-10-18: "השיאים של שליו" when I open it, "השיאים שלך" when he does).
@@ -125,7 +129,15 @@ export function YearStory({ story, onClose }: { story: BirthdayStory; onClose: (
 
   const slides = useMemo<Slide[]>(() => {
     const out: Slide[] = [];
-    out.push({ key: 'intro', dur: 5500, node: () => (<>
+    const calendarYear = s.from.slice(0, 4);
+    if (annual) out.push({ key: 'intro', dur: 5500, node: () => (<>
+      <Bg src={photo('intro')} kind={hasMine ? 'photo' : 'duo'} pos="50% 35%" />
+      <div className="c end">
+        <h1 className="rise d1">{tx('annualTitle', { who, name })}<br /><span className="name"><bdi>{calendarYear}</bdi></span> 🏁</h1>
+        <p className="lead rise d2">{tx('annualIntro', { who, name, end: s.to.endsWith('-12-31') ? tx('month_12') : dm(s.to) })}</p>
+        <p className="hint rise d3">{tx('tapHint')}</p>
+      </div></>) });
+    else out.push({ key: 'intro', dur: 5500, node: () => (<>
       <Bg src={photo('intro')} kind={hasMine ? 'photo' : 'duo'} pos="50% 35%" />
       <div className="c end">
         <h1 className="rise d1">{tx('congrats')}<br /><span className="name">{name}!</span> 🎂</h1>
@@ -141,7 +153,7 @@ export function YearStory({ story, onClose }: { story: BirthdayStory; onClose: (
           {config.message!.split(/\n+/).map((line, i) => (
             <p key={i} className={`lead ded-b rise slow ${i === 0 ? 's2' : 's3'}`}>{line}</p>
           ))}
-          <p className="sig rise slow s4">{tx('thanksSig')}</p>
+          <p className="sig rise slow s4">{annual ? tx('annualSig') : tx('thanksSig')}</p>
         </div></>) });
     }
     out.push({ key: 'km', dur: 5500, node: (live) => (<>
@@ -155,13 +167,19 @@ export function YearStory({ story, onClose }: { story: BirthdayStory; onClose: (
           <p className="big2 rise d3">{tx('tripLine')}<br />{times(s.km / TLV_VALENCIA_KM)}.</p>
         </>)}
       </div></>) });
+    // Somebody whose runs start in the middle of the year did not rest before the first one, so
+    // the annual line counts from there (stats.restDays counts from January 1).
+    const firstRun = s.runDates[0];
+    const annualDaysLead = firstRun
+      ? tx('annualDaysLead', { rest: daysBetweenIso(firstRun, s.to) + 1 - s.runDates.length })
+      : tx('annualDaysOnly');
     out.push({ key: 'days', dur: 8000, node: (live) => (<>
       <Bg kind="plain" />
       <div className="c">
         <p className="k rise">{s.restDays <= s.totalDays * 0.2 ? tx('daysAlmostAll') : tx('daysRan', { who, name })}</p>
         <div className="hero sm rise d1"><b><Count to={s.runDates.length} run={live} /></b><u>{tx('daysOutOf', { total: s.totalDays })}</u></div>
-        <p className="lead rise d1">{tx('daysLead', { rest: s.restDays })}</p>
-        <MonthGrid story={story} ranLabel={tx('legendRan', { who })} />
+        <p className="lead rise d1">{annual ? annualDaysLead : tx('daysLead', { rest: s.restDays })}</p>
+        <MonthGrid story={story} ranLabel={tx('legendRan', { who })} offLabel={annual ? tx('legendNoRun') : tx('legendRest')} />
       </div></>) });
     if (s.streak && s.streak.days >= 3) {
       out.push({ key: 'streak', dur: 5500, node: (live) => (<>
@@ -267,9 +285,9 @@ export function YearStory({ story, onClose }: { story: BirthdayStory; onClose: (
     const tail = out.filter((x) => x.key === 'more');
     out.length = 0;
     out.push(...head, ...mid, ...tail);
-    out.push({ key: 'summary', dur: 20000, node: () => <Poster story={story} photo={photo('poster')} onShareThis={() => void shareOneRef.current()} onShareAll={() => void shareAll()} busy={busy} busyAll={busyAll} onVideo={canVideo ? () => void videoRef.current() : undefined} busyVideo={!!video} /> });
+    out.push({ key: 'summary', dur: 20000, node: () => <Poster story={story} wish={annual ? tx('annualWish', { year: calendarYear }) : tx('posterWish')} photo={photo('poster')} onShareThis={() => void shareOneRef.current()} onShareAll={() => void shareAll()} busy={busy} busyAll={busyAll} onVideo={canVideo ? () => void videoRef.current() : undefined} busyVideo={!!video} /> });
     return out;
-  }, [story, s, config, name, photo, busy, busyAll, canVideo, video, mine, who, she, variant, tx]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [story, s, config, name, photo, busy, busyAll, canVideo, video, mine, who, she, variant, tx, annual]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const [at, setAt] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -340,7 +358,7 @@ export function YearStory({ story, onClose }: { story: BirthdayStory; onClose: (
       // longer than that — so the ready video waits for one more tap.
       setVideoFile(blob);
     } catch (err) {
-      if ((err as Error).name !== 'AbortError') { reportVideoFail('birthday', phase, err); setNotice(tx('videoUnsupported')); }
+      if ((err as Error).name !== 'AbortError') { reportVideoFail(annual ? 'annual' : 'birthday', phase, err); setNotice(tx('videoUnsupported')); }
     } finally {
       pictures.forEach((im) => URL.revokeObjectURL(im.src));
       setExporting(null); setVideo(null); videoAbort.current = null;
@@ -448,7 +466,7 @@ function SlideBody({ children }: { live: boolean; children: React.ReactNode }) {
 }
 
 /** 13 small month calendars, Sunday first: blue = ran, empty = rest, orange = the streak. */
-function MonthGrid({ story, ranLabel }: { story: BirthdayStory; ranLabel: string }) {
+function MonthGrid({ story, ranLabel, offLabel }: { story: BirthdayStory; ranLabel: string; offLabel: string }) {
   const tx = useTranslations('yearStory');
   const s = story.stats;
   const ran = new Set(s.runDates);
@@ -478,13 +496,13 @@ function MonthGrid({ story, ranLabel }: { story: BirthdayStory; ranLabel: string
   return (
     <div className="cal4 rise d2">
       {cards}
-      <div className="mc lg"><p><i className="on" />{ranLabel}</p><p><i className="off" />{tx('legendRest')}</p>{s.streak && s.streak.days >= 3 && <p><i className="st" />{tx('legendStreak', { days: s.streak.days })}</p>}</div>
+      <div className="mc lg"><p><i className="on" />{ranLabel}</p><p><i className="off" />{offLabel}</p>{s.streak && s.streak.days >= 3 && <p><i className="st" />{tx('legendStreak', { days: s.streak.days })}</p>}</div>
     </div>
   );
 }
 
-function Poster({ story, photo, onShareThis, onShareAll, busy, busyAll, onVideo, busyVideo }: {
-  story: BirthdayStory; photo: string | null; onShareThis: () => void; onShareAll: () => void; busy: boolean; busyAll: boolean;
+function Poster({ story, wish, photo, onShareThis, onShareAll, busy, busyAll, onVideo, busyVideo }: {
+  story: BirthdayStory; /** The line at the foot of the poster. */ wish: string; photo: string | null; onShareThis: () => void; onShareAll: () => void; busy: boolean; busyAll: boolean;
   /** The whole story as one video — absent where the browser cannot record one. */
   onVideo?: () => void; busyVideo: boolean;
 }) {
@@ -513,7 +531,7 @@ function Poster({ story, photo, onShareThis, onShareAll, busy, busyAll, onVideo,
       <div className="pbig"><b><bdi>{n(s.km)}</bdi></b><u>{tx('kmUnit')}</u></div>
       <div className="pg">{grid.map(([v, l, ltr]) => <div key={l}><b dir={ltr ? 'ltr' : undefined}>{v}</b><small>{l}</small></div>)}</div>
       {/* eslint-disable-next-line @next/next/no-img-element */}
-      <div className="pft"><img src="/images/wordmark-white.png" alt="" /><span>{tx('posterWish')}</span></div>
+      <div className="pft"><img src="/images/wordmark-white.png" alt="" /><span>{wish}</span></div>
     </div>
     <div className="acts rise d2">
       {onVideo && <button type="button" className="v" onClick={onVideo} disabled={busyVideo}>{tx('videoForStory')}</button>}

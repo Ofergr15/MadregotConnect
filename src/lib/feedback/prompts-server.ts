@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
 import { getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
-import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
-import { ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
-import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
+import { pickPlan, planRowsFilter, rowsForReader } from '@/lib/plans/scope';
+import { noteSwallowed } from '@/lib/errors/swallowed';
+import { publishedForRunner } from '@/lib/plans/published-week';
+import { clubWeekRuleOn, withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
+import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
+import { buildWeekBreakdown, extractWorkouts } from '@/lib/plans/workout-parsing';
 import { normalizeAvailability, sessionKind } from '@/lib/coach/attention';
-import type { ParsedWorkout } from '@/lib/ai/types';
 import {
   plannedKindOf, shouldAskFeedback, type PlannedKind, type PromptDecision, type PromptHistoryRow,
 } from './prompt-rules';
@@ -15,18 +17,23 @@ type Db = SupabaseClient<any, any, any>;
 
 const LONG_NAME = /ארוכ|long/i;
 
-/** The plan's kind for one date — the athlete's own academy week wins (lib/plans/scope). */
+/** The plan's kind for one date — the athlete's own academy week wins (lib/plans/scope); a youth, or a trainee with no pack when the week started, has only their own. A week nobody was given is none; not read, it throws. */
 export async function plannedKindForDate(db: Db, dateStr: string, athleteId: string): Promise<PlannedKind | null> {
   const weekStart = getPlanWeekStart(new Date(`${dateStr}T12:00:00`));
-  const [{ data: rowsRaw }, ownCounts] = await Promise.all([
-    db.from('weekly_plans').select('parsed_workouts, status, athlete_id').eq('coach_id', COACH_ID)
+  const [{ data: rowsRaw, error }, ownCounts, youth] = await Promise.all([
+    db.from('weekly_plans').select('id, week_start_date, parsed_workouts, status, athlete_id, created_at').eq('coach_id', COACH_ID)
       .or(planRowsFilter(athleteId)).eq('week_start_date', weekStart).order('created_at', { ascending: true }),
     ownPlanRowsCount(athleteId),
+    youthPlanReader(athleteId),
   ]);
-  const plan = pickPlan(withoutOwnRows(rowsRaw, ownCounts), athleteId);
+  if (error) throw error;
+  const rows = rowsForReader(withoutOwnRows(rowsRaw, ownCounts), athleteId, clubWeekRuleOn(weekStart) && youth !== false);
+  // Whose the club's week is, not read: not known to be theirs (lib/plans/club-week.ts).
+  const theirs = await withoutClubWeeksNotTheirs(db as never, athleteId, rows).catch(() => rows.filter((r) => r.athlete_id));
+  const plan = pickPlan(await publishedForRunner(db, theirs, athleteId), athleteId);
   if (!plan?.parsed_workouts) return null;
   const dow = new Date(`${dateStr}T12:00:00`).getDay();
-  const workouts = (plan.parsed_workouts as ParsedWorkout[]).filter((w) => w.dayOfWeek === dow);
+  const workouts = extractWorkouts(plan.parsed_workouts).filter((w) => w.dayOfWeek === dow);
   if (!workouts.length) return null;
   const day = buildWeekBreakdown(plan.parsed_workouts).dailyDistances.find((d) => d.dayOfWeek === dow);
   const km = day?.requiredMax ?? day?.max ?? 0; // km
@@ -63,7 +70,7 @@ export async function evaluateFeedbackPrompt(
   if (exErr || existing) return null;
   const [{ data: a }, kind, history] = await Promise.all([
     db.from('athletes').select('availability').eq('id', opts.athleteId).maybeSingle(),
-    plannedKindForDate(db, opts.dateStr, opts.athleteId).catch(() => null),
+    plannedKindForDate(db, opts.dateStr, opts.athleteId).catch((err) => { noteSwallowed('feedback.plan', err); return null; }),
     promptHistory(db, opts.athleteId),
   ]);
   const decision = shouldAskFeedback(

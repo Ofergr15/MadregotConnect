@@ -2645,6 +2645,15 @@
     "updated_at": "199_u21_registrations.sql"
    }
   },
+  "view_as_log": {
+   "from": "465_view_as_log.sql",
+   "columns": {
+    "id": "465_view_as_log.sql",
+    "started_at": "465_view_as_log.sql",
+    "viewed_athlete_id": "465_view_as_log.sql",
+    "viewer_athlete_id": "465_view_as_log.sql"
+   }
+  },
   "week_suggestions": {
    "from": "409_week_suggestions.sql",
    "columns": {

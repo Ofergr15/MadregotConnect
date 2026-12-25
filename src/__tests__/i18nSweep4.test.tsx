@@ -32,10 +32,11 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {} }),
   usePathname: () => '/dashboard',
 }));
+const reads = { again: 0 };
 let apiData: (url: string) => unknown = () => undefined;
 vi.mock('@/lib/api', () => ({
   apiHeaders: async () => ({}),
-  useApi: (url: string | null) => ({ data: url ? apiData(url) : undefined, error: undefined, isLoading: false, mutate: async () => {} }),
+  useApi: (url: string | null) => ({ data: url ? apiData(url) : undefined, error: undefined, isLoading: false, mutate: async () => { reads.again += 1; } }),
 }));
 vi.mock('@/components/academy/AcademyTrendChart', () => ({ AcademyTrendChart: () => null }));
 vi.mock('@/components/academy/BandPaces', () => ({ BandPaces: () => null }));
@@ -47,7 +48,9 @@ vi.mock('@/components/academy/AcademyThreadPanel', () => ({ AcademyThreadPanel: 
 vi.mock('@/components/academy/MyInvitation', () => ({ MyInvitation: none }));
 vi.mock('@/components/academy/MyTestsCard', () => ({ MyTestsCard: none }));
 vi.mock('@/components/GoalRaceBanner', () => ({ PersonalRaceBanner: none }));
-vi.mock('@/components/academy/RaceResultCard', () => ({ RaceResultCard: none }));
+vi.mock('@/components/academy/RaceResultCard', () => ({
+  RaceResultCard: (p: { onRaceChanged?: (changed: boolean) => void }) => <button data-testid="race-changed" onClick={() => p.onRaceChanged?.(true)} />,
+}));
 vi.mock('@/components/academy/QuickQuestionsCard', () => ({ QuickQuestionsCard: none }));
 vi.mock('@/components/academy/completion/TestEntryCard', () => ({ TestEntryCard: none }));
 vi.mock('@/components/academy/WorkoutPlanSheet', () => ({ WorkoutPlanSheet: none }));
@@ -394,6 +397,17 @@ describe('AcademyMyView', () => {
     for (const a of ['הודעה חדשה מGuy · לפתיחת השיחה', 'יש משוב מהמאמן', 'דיוק 92', 'בוצע 60% מהמרחק', 'לא בוצע', 'מתוכנן']) {
       expect(aria(a), a).not.toBeNull();
     }
+  });
+  it('a race result for a goal that changed: reads again, and says so after the card is gone (R126-05)', async () => {
+    await myView('he', home({ raceResult: { name: 'Race A', raceDate: '2026-12-18', distanceKm: null, goalTimeSec: null, run: null } }));
+    const said = (he as unknown as { raceResult: { raceChanged: string } }).raceResult.raceChanged;
+    expect(text()).not.toContain(said);
+    reads.again = 0;
+    apiData = (url) => (url.startsWith('/api/academy/me') ? home() : undefined);
+    await act(async () => { (document.querySelector('[data-testid="race-changed"]') as HTMLElement).click(); });
+    expect(reads.again).toBe(1);
+    expect(document.querySelector('[data-testid="race-changed"]')).toBeNull();
+    expect(text()).toContain(said);
   });
   it('today says so, with the time when it has one', async () => {
     const n = Math.round((Date.parse(`${israelToday()}T12:00:00Z`) - Date.parse(`${weekStart()}T12:00:00Z`)) / 86_400_000);

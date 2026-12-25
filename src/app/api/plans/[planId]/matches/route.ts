@@ -198,13 +198,14 @@ export async function PUT(
       return NextResponse.json({ error: 'Workout part not found in this plan' }, { status: 400 });
     }
 
-    const { data: occupied } = await supabase
+    const { data: occupied, error: occupiedError } = await supabase
       .from('activity_plan_matches')
       .select('id, activity_id, match_method')
       .eq('athlete_id', activity.athlete_id)
       .eq('weekly_plan_id', planId)
       .eq('workout_key', workoutKey)
       .maybeSingle();
+    if (occupiedError) throw occupiedError;
     if (occupied?.match_method === 'manual' && occupied.activity_id !== activityId) {
       return NextResponse.json(
         { error: 'That workout part is already manually matched to another activity' },

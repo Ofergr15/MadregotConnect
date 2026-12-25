@@ -9,7 +9,7 @@ vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 const pushes: Array<{ days: number[]; planId: string | null }> = [];
 /** What goes wrong in a test. */
-const fail: { push?: boolean; save?: string; readPlans?: boolean; duringPush?: () => void } = {};
+const fail: { push?: boolean; save?: string; readPlans?: boolean; readVersions?: boolean; duringPush?: () => void } = {};
 vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null }) => {
     pushes.push({ days: args.plannedWorkouts.map(w => w.dayOfWeek), planId: args.planId });
@@ -43,6 +43,7 @@ function from(table: string) {
     }
     let out = rows.filter(r => filters.every(f => f(r)));
     if (table === 'weekly_plans' && (patch ? out.some(r => r.id === fail.save) : fail.readPlans)) return { data: null, error: { code: '57014', message: 'timeout' } };
+    if (table === 'weekly_plan_versions' && fail.readVersions && !patch) return { data: null, error: { code: '57014', message: 'timeout' } };
     if (patch) { out.forEach(r => Object.assign(r, patch)); }
     if (order) out = [...out].sort((a, b) => (a[order!.col] < b[order!.col] ? -1 : 1) * (order!.asc ? 1 : -1));
     if (limit !== null) out = out.slice(0, limit);
@@ -57,6 +58,7 @@ function from(table: string) {
     gte: (c: string, v: string) => { filters.push(r => r[c] >= v); return b; },
     lte: (c: string, v: string) => { filters.push(r => r[c] <= v); return b; },
     order: (col: string, o?: { ascending?: boolean }) => { order = { col, asc: o?.ascending !== false }; return b; },
+    range: (a: number, z: number) => { limit = z - a + 1; return b; },
     limit: (n: number) => { limit = n; return b; },
     update: (p: Row) => { patch = p; return b; },
     insert: (p: Row) => { insert = p; return b; },
@@ -141,6 +143,57 @@ describe('reresolveFuturePlans', () => {
     expect(again.weeks).toEqual([]);
     const rep = db.weekly_plans.find(p => p.id === 'p1')!.parsed_workouts.workouts[0].steps[1].repeatSteps[0];
     expect(rep.targetPaceMinPerKm).toBe(236);
+  });
+});
+
+describe('reresolveFuturePlans over a week that is a draft now', () => {
+  const version = (state: string, more: Row = {}) => ({ id: 'v1', plan_id: 'p1', athlete_id: 'a1', week_start: '2026-10-11', version: 1, state, published_at: '2026-10-02T08:00:00Z', source: {}, body: { workouts: week(245) }, ...more });
+  const takenBack = () => version('unpublished', { source: { takenBackAt: '2026-10-05T08:00:00Z' } });
+  const run = async (more: object = {}) => {
+    const { reresolveFuturePlans } = await import('@/lib/academy/coach-tools-server');
+    return reresolveFuturePlans(supabase, { athleteId: 'a1', fromWeek: '2026-10-11', thresholdSec: T, target: { reps: -7 }, today: '2026-10-10', ...more });
+  };
+  const p1 = () => db.weekly_plans.find(p => p.id === 'p1')!;
+  const rep = () => p1().parsed_workouts.workouts[0].steps[1].repeatSteps[0].targetPaceMinPerKm;
+  beforeEach(() => { p1().status = 'draft'; });
+
+  it('taken back: it gets the new paces, stays off the phone and the watch, and no version is recorded', async () => {
+    db.weekly_plan_versions = [takenBack()];
+    const r = await run();
+    expect(r).toMatchObject({ weeks: ['2026-10-11', '2026-10-18'], sent: 0, unfinished: [] });
+    expect(rep()).toBe(236);
+    expect(p1().status).toBe('draft');
+    expect(pushes).toEqual([]);
+    // The mark of what was taken back goes with the new paces, or the week would pass for a coach's new work (B-04).
+    const { storedWeekVersion } = await import('@/lib/plans/week-guard');
+    expect(db.weekly_plan_versions).toEqual([version('unpublished', { source: { takenBackAt: '2026-10-05T08:00:00Z', takenBackWeek: storedWeekVersion(p1().parsed_workouts) } })]);
+  });
+
+  it('taken back while days were owed to the watch: they are owed no more, and the update ends', async () => {
+    db.weekly_plan_versions = [takenBack()];
+    await run();
+    const onSend = vi.fn();
+    const r = await run({ owed: [{ weekStart: '2026-10-11', days: [0] }], onSend });
+    expect(r).toMatchObject({ weeks: [], sent: 0, unfinished: [] });
+    expect(onSend).not.toHaveBeenCalled();
+    expect(pushes).toEqual([]);
+    expect(p1().status).toBe('draft');
+  });
+
+  it('sent, then edited on the web: still sent', async () => {
+    db.weekly_plan_versions = [version('published')];
+    expect(await run()).toMatchObject({ sent: 1, unfinished: [] });
+    expect(pushes).toEqual([{ days: [0], planId: 'p1' }]);
+  });
+
+  it('not known whether it was taken back: nothing is written or sent, and the week is left to finish', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    fail.readVersions = true;
+    const r = await run();
+    expect(r.unfinished).toEqual([{ weekStart: '2026-10-11', days: [0], stage: 'save' }]);
+    expect(rep()).toBe(243);
+    expect(pushes).toEqual([]);
+    vi.restoreAllMocks();
   });
 });
 
@@ -355,5 +408,47 @@ describe('loadNotes', () => {
     const at = '2026-12-10T08:00:00Z';
     await expect(loadNotes(supabase, ['n1'], at)).resolves.toEqual({ n1: [] });
     await expect(loadNotes(failingReads(supabase, (t) => t === table), ['n1'], at)).rejects.toMatchObject({ code: '57014' });
+  });
+});
+
+describe('each pace update counts from its own week', () => {
+  const TEST = '2026-09-16';
+  const decision = (over: Row): Row => ({ athlete_id: 'a1', kind: 'pace', action: 'apply', basis_test_date: TEST, ...over });
+  const first = decision({ week_start: '2026-10-04', created_at: '2026-09-30T08:00:00Z', changes: { reps: -7 } });
+  const second = decision({ action: 'half', week_start: '2026-10-11', created_at: '2026-10-08T08:00:00Z', changes: { reps: -3 } });
+  const zones = decision({ action: 'zones', week_start: '2026-09-27', created_at: '2026-09-28T08:00:00Z', changes: { zones: { tempo: 262 } } });
+  const inWeek = async (rows: Row[], weekStart: string) => {
+    db.academy_tests = [{ athlete_id: 'a1', test_date: TEST, protocol: '30min', duration_sec: 1800, distance_m: 6716, excluded_reason: null, status: 'approved' }];
+    db.academy_coach_decisions = rows;
+    const { loadPaceAdjusts } = await import('@/lib/academy/coach-tools-server');
+    return (await loadPaceAdjusts(supabase, ['a1'], weekStart)).a1;
+  };
+
+  it('a second update, from next week, does not take the first one out of this week', async () => {
+    expect(await inWeek([first, second], '2026-10-04')).toEqual({ reps: -7 });
+    expect(await inWeek([first, second], '2026-10-11')).toEqual({ reps: -10 });
+    expect(await inWeek([first, second], '2026-09-27')).toEqual({});
+  });
+
+  it('with paces set by hand, an update from next week does not move this week', async () => {
+    expect(await inWeek([zones, second], '2026-10-04')).toEqual({ zones: { tempo: 262 } });
+    expect(await inWeek([zones, second], '2026-10-11')).toEqual({ reps: -3, zones: { tempo: 262 } });
+  });
+
+  it("the trainee's own paces page follows the same rule", async () => {
+    await inWeek([first, second], '2026-10-04');
+    const { loadPaceUpdateCard } = await import('@/lib/academy/coach-tools-server');
+    expect((await loadPaceUpdateCard(supabase, 'a1', '2026-10-09')).adjust).toEqual({ reps: -7 });
+    expect((await loadPaceUpdateCard(supabase, 'a1', '2026-10-11')).adjust).toEqual({ reps: -10 });
+    db.academy_coach_decisions = [zones, second];
+    expect((await loadPaceUpdateCard(supabase, 'a1', '2026-10-09')).adjust).toEqual({ zones: { tempo: 262 } });
+  });
+
+  it('one update, hand-set paces alone, or neither: as before', async () => {
+    expect(await inWeek([], '2026-10-04')).toEqual({});
+    expect(await inWeek([second], '2026-10-04')).toEqual({});
+    expect(await inWeek([second], '2026-10-11')).toEqual({ reps: -3 });
+    expect(await inWeek([zones], '2026-10-04')).toEqual({ zones: { tempo: 262 } });
+    expect(await inWeek([zones], '2026-09-20')).toEqual({});
   });
 });

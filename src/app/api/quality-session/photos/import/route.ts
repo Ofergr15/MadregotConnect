@@ -14,7 +14,8 @@ export const maxDuration = 60;
 //   the first photos, shrinks each to 1600 px JPEG and files it in feed-media under
 //   the caller's id — so publishing goes through the same ownership check as a
 //   photo picked from the phone. Errors: 'unsupported' (not a Drive folder /
-//   Photos album: keep it as a link), 'not-shared' (Google wants a login), 'no-photos'.
+//   Photos album: keep it as a link), 'not-shared' (Google wants a login), 'no-photos',
+//   'tags-unread' (who is tagged could not be read: nothing is copied).
 export async function POST(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);

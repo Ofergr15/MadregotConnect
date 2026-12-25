@@ -19,7 +19,7 @@
  *    the trainee is never counted under "עוד אין תוכנית".
  */
 
-import { RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
+import { DAYS_NOT_READ_ERROR, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
 import type { ConnectionState } from '../providers/health';
 import type { DispatchReport, DispatchRow } from './dispatch';
 
@@ -32,6 +32,11 @@ export interface DispatchRosterEntry {
   connection: ConnectionState;
   /** Workouts in their OWN plan for this week; 0 = none built; null = could not read. */
   planWorkouts: number | null;
+  /**
+   * Of those, the ones a send writes to the watch: a rest row has no steps and never goes. So 0 beside a
+   * `planWorkouts` above 0 is a week of rest, which cannot be "not sent". null (or absent) = could not read.
+   */
+  sendableWorkouts?: number | null;
 }
 
 /** `{ workouts: [...] }` (an academy plan) or the club's grouped shape — the count either way. */
@@ -100,6 +105,8 @@ export function undeliveredReason(entry: DispatchRosterEntry, failing: DispatchR
     case 'send_failed':
       // No count: a dead connection fails the whole week, and the line has to fit.
       if (worst.blame === 'reconnect') return 'Garmin לא מחובר, צריך לחבר מחדש';
+      // The sentence itself: nothing went, and a new send can help.
+      if (worst.detail === DAYS_NOT_READ_ERROR) return worst.detail;
       if (worst.blame === 'ours') return `תקלה אצל Garmin או אצלנו${many}`;
       return `השליחה נכשלה${many}`;
     case 'unconfirmed':
@@ -155,6 +162,11 @@ export function buildPlanWeekStatus(
       continue;
     }
 
+    // A week of rest rows only: they have a plan, and a send has nothing to write. Not undelivered (a resend could
+    // never clear it) and not delivered either, so it is left out of the tiles. Only when the count says 0: a
+    // count that did not arrive is a saved week that never went, as before.
+    if (rows.length === 0 && entry.planWorkouts > 0 && entry.sendableWorkouts === 0) continue;
+
     if (failing.length || rows.length === 0) {
       undelivered.push({
         athleteId: entry.athleteId,
@@ -178,14 +190,14 @@ export function buildPlanWeekStatus(
   };
 }
 
-/** What the resend answered, in the coach's words. */
-export function resendErrorText(code: string | null | undefined): string {
+/** What the resend answered, in the coach's words. `said`: the answer's own sentence, for a send that had nothing to send. */
+export function resendErrorText(code: string | null | undefined, said?: string | null): string {
   switch (code) {
     case 'garmin-not-connected': return 'אין Garmin מחובר';
     case 'no-plan': return 'אין תוכנית לשבוע הזה';
     case 'not-academy': return 'לא באקדמיה';
     case 'Not your trainee': return 'לא המתאמן שלך';
-    case RACE_KEEPS_DAY: return RACE_KEEPS_DAY_MESSAGE;
+    case RACE_KEEPS_DAY: return said || RACE_KEEPS_DAY_MESSAGE;
     case SEND_RUNNING: return SEND_RUNNING_MESSAGE;
     default: return 'השליחה נכשלה';
   }

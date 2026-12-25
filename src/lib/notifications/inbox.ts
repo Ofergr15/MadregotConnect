@@ -12,6 +12,11 @@ const SOMEONE: Record<NotificationLocale, string> = { he: 'מישהו', en: 'Som
 export interface RawItem {
   id: string; kind: string; title: string; body: string; url: string; sentAt: string; unread: boolean;
   actorName: string | null; actorAvatarUrl: string | null;
+  /**
+   * Whose name `actorName` is, for the reader's block list (two members may share a name). Only beside a
+   * name. On a merged row: the newest person, the one its title names.
+   */
+  actorAthleteId?: string;
   /** Prefetched row state — see applyRowActions. `undefined` = not prefetched. */
   kudosGiven?: boolean;
   rsvpAttending?: boolean | null;
@@ -20,6 +25,12 @@ export interface RawItem {
   /** Sent to the whole club (audience "all") — a broadcast belongs on the club tab. */
   toAll?: boolean;
 }
+
+/**
+ * Rows whose text names nobody on purpose: a member's report of content never says who reported. New ones are written
+ * with no actor (notifyStaff `hideActor`); the ones from before that still have it, so it is dropped here too.
+ */
+const UNNAMED_KINDS = new Set(['content_report']);
 
 interface InboxRow {
   id: string;
@@ -50,6 +61,7 @@ export function shapeInboxItem(
 ): RawItem {
   const stored = row.url && !row.url.startsWith('#') ? row.url : '/dashboard';
   const actorAthleteId = row.actor_athlete_id ?? null;
+  const actor = UNNAMED_KINDS.has(row.kind) ? null : row.actor;
   return {
     id: row.id,
     kind: row.kind,
@@ -65,8 +77,9 @@ export function shapeInboxItem(
       : stored,
     sentAt: row.last_sent_at || '',
     unread: !!row.last_sent_at && row.last_sent_at > sinceIso,
-    actorName: row.actor?.name || null,
-    actorAvatarUrl: row.actor?.avatar_url || null,
+    actorName: actor?.name || null,
+    actorAvatarUrl: actor?.avatar_url || null,
+    ...(actorAthleteId && actor?.name ? { actorAthleteId } : {}),
     toAll: row.audience_type === 'all',
   };
 }

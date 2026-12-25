@@ -1,7 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
-import { loadPackLane, packLaneOf, packWorkouts } from '@/lib/groups/pack-lane';
+import { loadPackLane, packLaneOf, packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
+import { packWeekWorkouts } from '@/lib/packs/leader-status';
+import { packRegister, packSession, savedPractice } from '@/lib/packs/server';
 
 /**
  * Which of a club week's three lists is a pack's: by the marathon goals, as on the watch. By the name alone a renamed
@@ -33,7 +35,7 @@ describe('packLaneOf', () => {
   });
 });
 
-const WEEK = '2026-12-20';
+const WEEK = '2026-12-20', TUE = '2026-12-22', WED = '2026-12-23';
 const w = (dayOfWeek: number, workoutName: string) => ({ dayOfWeek, workoutName, steps: [] });
 const PER_PACK = { group1: { workouts: [w(3, 'one')] }, group2: { workouts: [w(2, 'two')] }, group3: { workouts: [w(2, 'three')] } };
 let db: ReturnType<typeof createMemoryDb>;
@@ -57,12 +59,45 @@ const seed = (groups: ReturnType<typeof pack>[]) => {
 const RENAMED = [pack('g3', 'הצבים', 'SUB 2:45'), pack('g1', 'הארנבות', 'SUB 2:30'), pack('g2', 'השועלים', 'SUB 2:35')];
 const c = () => db.client as never;
 
+describe('the screens of a pack with no number in its name', () => {
+  beforeEach(() => seed(RENAMED));
+
+  it('read its own week', async () => {
+    expect((await packSession(c(), TUE, 'g2'))?.title).toBe('two');
+    expect((await packSession(c(), TUE, 'g3'))?.title).toBe('three');
+    expect(await packSession(c(), TUE, 'g1')).toBeNull();
+    expect((await packWeekWorkouts(c(), WED, 'g2')).workouts.map((x) => x.workoutName)).toEqual(['two']);
+  });
+
+  it("a one-day session carries the pack's own pace, and none when it is not sure whose", async () => {
+    db.tables.day_sessions.push({ session_date: WED, start_time: '05:30', place: null, title: 'Tempo', pack_paces: [200, 215, 230], published_at: 'p' });
+    expect((await packSession(c(), WED, 'g3'))?.paceText).toBe('3:50');
+    db.tables.groups[0].pace_profile = null;
+    expect(await packSession(c(), WED, 'g3')).toMatchObject({ title: 'Tempo', paceText: null });
+  });
+});
+
 describe('not known is not "no plan"', () => {
+  const member = { athleteId: 'm1', name: 'Dana', avatarUrl: null, lastSeenAt: null };
   beforeEach(() => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     seed([pack('g1', 'הארנבות'), pack('g2', 'השועלים')]);
+    db.tables.athlete_activities.push({ id: 'r', athlete_id: 'm1', start_time: `${TUE}T05:40:00+00:00`, distance: 12_000 });
   });
 
+  it('the session and the week throw, and the register says the plan was not read', async () => {
+    await expect(packSession(c(), TUE, 'g1')).rejects.toBeInstanceOf(PackLaneUnknownError);
+    await expect(packWeekWorkouts(c(), TUE, 'g1')).rejects.toBeInstanceOf(PackLaneUnknownError);
+    expect(await packRegister(c(), 'g1', TUE, [member])).toMatchObject({ session: null, planRead: false, watchMissing: true });
+  });
+  it("the leader's week: a plan that was not read is an error, not an empty week for everybody", async () => {
+    seed(RENAMED);
+    broken = 'weekly_plans';
+    await expect(packWeekWorkouts(c(), WED, 'g2')).rejects.toThrow('down');
+  });
+  it('a practice whose register is saved was held, so the watch still counts', async () => {
+    expect(await savedPractice(c(), TUE, 'g1')).toMatchObject({ date: TUE, startMin: null });
+  });
   it('a week written once for the whole club needs no lane', async () => {
     expect(await packWorkouts(c(), { workouts: [w(2, 'all')] }, 'g1')).toHaveLength(1);
     expect(await packWorkouts(c(), { group1: { workouts: [w(2, 'all')] } }, 'g1')).toHaveLength(1); // stored as group1 only
@@ -78,5 +113,6 @@ describe('not known is not "no plan"', () => {
   it.each(['groups', 'athletes'])('%s not read: an error of its own', async (t) => {
     broken = t;
     await expect(loadPackLane(c(), 'g1')).rejects.toThrow('packs-not-read');
+    await expect(savedPractice(c(), TUE, 'g1')).rejects.toThrow('packs-not-read');
   });
 });

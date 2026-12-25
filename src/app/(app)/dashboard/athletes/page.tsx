@@ -11,7 +11,7 @@ import {
 import { cn, getGroupChip, memberPackName } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
 import { isProtectedEmail } from '@/lib/constants';
-import { Skeleton, SkeletonCard, Sheet, ConfirmSheet, SegmentedControl, InsetSection, InsetRow, Card, Button, EmptyState, BigStat } from '@/components/ui';
+import { Skeleton, SkeletonCard, Sheet, ConfirmSheet, SegmentedControl, InsetSection, InsetRow, Card, Button, EmptyState, BigStat, SaveFailed, LoadError, PartialNote } from '@/components/ui';
 import { useTranslations } from 'next-intl';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { PackMoveToast, PackSwitchSheet, usePackMove } from '@/components/packs/PackSwitch';
@@ -52,8 +52,8 @@ export default function AthletesPage() {
   // instantly instead of a blank spinner, matching the fix already applied to
   // Home. Mutations call `mutateAthletes()` (a plain revalidate, no optimistic
   // patch) in place of the old manual re-fetch.
-  const { data: athletesData, isLoading: loading, mutate: mutateAthletes } = useApi<{ athletes: Athlete[] }>('/api/athletes');
-  const { data: groupsData } = useApi<{ groups: Group[] }>('/api/groups');
+  const { data: athletesData, error: athletesError, isLoading: loading, mutate: mutateAthletes } = useApi<{ athletes: Athlete[] }>('/api/athletes');
+  const { data: groupsData, error: groupsError, mutate: mutateGroups } = useApi<{ groups: Group[] }>('/api/groups');
   const athletes = athletesData?.athletes || [];
   const groups = groupsData?.groups || [];
   const [showInvite, setShowInvite] = useState(false);
@@ -93,6 +93,8 @@ export default function AthletesPage() {
   );
   const [releasing, setReleasing] = useState<string | null>(null);
   const [turningOff, setTurningOff] = useState(false);
+  // Where the last change was not saved: said beside the button that was pressed.
+  const [failedAt, setFailedAt] = useState<'menu' | 'window' | 'invite' | 'link' | null>(null);
 
   // Same predicate the API gate uses (maintenance-rule.ts), given the handles this
   // screen has. Never the JWT address — a Strava login's is synthetic, so it can
@@ -114,17 +116,21 @@ export default function AthletesPage() {
       body: JSON.stringify({ allowlist }),
     });
     if (res.ok) mutateMaintenance();
+    return res.ok;
   };
 
   const toggleMaintenanceFor = async (athlete: Athlete, release: boolean) => {
     setReleasing(athlete.id);
+    setFailedAt(null);
     try {
       const handles = handlesFor(athlete);
       const next = release
         ? [...new Set([...maintenanceState.allow, ...handles])]
         : maintenanceState.allow.filter((entry) => !handles.includes(entry));
-      await setMaintenanceAllow(next);
-      setActiveMenu(null);
+      if (await setMaintenanceAllow(next)) setActiveMenu(null);
+      else setFailedAt('menu');
+    } catch {
+      setFailedAt('menu');
     } finally {
       setReleasing(null);
     }
@@ -132,6 +138,7 @@ export default function AthletesPage() {
 
   const turnMaintenanceOff = async () => {
     setTurningOff(true);
+    setFailedAt(null);
     try {
       const res = await fetch('/api/maintenance', {
         method: 'PUT',
@@ -139,6 +146,9 @@ export default function AthletesPage() {
         body: JSON.stringify({ on: false }),
       });
       if (res.ok) mutateMaintenance();
+      else setFailedAt('window');
+    } catch {
+      setFailedAt('window');
     } finally {
       setTurningOff(false);
     }
@@ -147,6 +157,7 @@ export default function AthletesPage() {
   const createInvite = async () => {
     if (!inviteName.trim() || !inviteEmail.trim()) return;
     setSubmitting(true);
+    setFailedAt(null);
     setInviteRemoved(false);
     try {
       const response = await fetch('/api/athletes', {
@@ -162,22 +173,29 @@ export default function AthletesPage() {
         setInviteGroup('');
         mutateAthletes();
       } else if (data.code === 'removed_use_restore') setInviteRemoved(true);
+      else setFailedAt('invite');
     } catch (error) {
+      setFailedAt('invite');
       console.error('Failed to create invite:', error);
     } finally {
       setSubmitting(false);
     }
   };
 
-  const toggleDataSource = async (athleteId: string, source: 'garmin' | 'strava') => {
+  /** The watch source, or Strava on and off. The menu closes only when it was saved. */
+  const saveSource = async (body: { athleteId: string; dataSource?: 'garmin' | 'strava'; stravaEnabled?: boolean }) => {
+    setFailedAt(null);
     try {
-      await fetch('/api/admin/athlete-source', {
+      const res = await fetch('/api/admin/athlete-source', {
         method: 'PATCH',
         headers: await bearerHeaders(),
-        body: JSON.stringify({ athleteId, dataSource: source }),
+        body: JSON.stringify(body),
       });
+      if (!res.ok) { setFailedAt('menu'); return; }
       mutateAthletes();
+      setActiveMenu(null);
     } catch (error) {
+      setFailedAt('menu');
       console.error('Failed to toggle source:', error);
     }
   };
@@ -200,15 +218,18 @@ export default function AthletesPage() {
   };
 
   const updateAthleteStatus = async (athleteId: string, status: string) => {
+    setFailedAt(null);
     try {
-      await fetch('/api/athletes', {
+      const res = await fetch('/api/athletes', {
         method: 'PUT',
         headers: await bearerHeaders(),
         body: JSON.stringify({ id: athleteId, status }),
       });
+      if (!res.ok) { setFailedAt('menu'); return; }
       mutateAthletes();
       setActiveMenu(null);
     } catch (error) {
+      setFailedAt('menu');
       console.error('Failed to update status:', error);
     }
   };
@@ -240,6 +261,7 @@ export default function AthletesPage() {
 
   const generatePublicLink = async () => {
     setGeneratingPublicLink(true);
+    setFailedAt(null);
     try {
       const response = await fetch('/api/athletes', {
         method: 'POST',
@@ -249,8 +271,9 @@ export default function AthletesPage() {
       const data = await response.json();
       if (response.ok) {
         setPublicLink(data.inviteLink);
-      }
+      } else setFailedAt('link');
     } catch (error) {
+      setFailedAt('link');
       console.error('Failed to generate public link:', error);
     } finally {
       setGeneratingPublicLink(false);
@@ -339,6 +362,16 @@ ${inviteLink}`;
     }
   };
 
+  // Not read is not "no athletes yet": no zeros, no "invite the first", and nothing to press but "try again".
+  if (athletesError && !athletesData) {
+    return (
+      <div className="space-y-6">
+        <h1 className="text-2xl font-bold">{t('title')}</h1>
+        <LoadError onRetry={() => { void mutateAthletes(); }} />
+      </div>
+    );
+  }
+
   if (loading) {
     return (
       <div className="max-w-5xl mx-auto space-y-3">
@@ -396,6 +429,7 @@ ${inviteLink}`;
                 <Wrench className="h-4 w-4" />
                 {turningOff ? t('maintenanceTurningOff') : t('maintenanceTurnOff')}
               </Button>
+              {failedAt === 'window' && <SaveFailed className="self-center" />}
             </div>
           </div>
         </Card>
@@ -500,6 +534,7 @@ ${inviteLink}`;
               <ChevronDown className="h-4 w-4 text-ink-400 shrink-0" />
             </button>
           </div>
+          {failedAt === 'invite' && <SaveFailed action />}
           <Button variant="primary" className="w-full" onClick={createInvite} disabled={submitting || !inviteName.trim() || !inviteEmail.trim()}>
             <Mail className="h-4 w-4" />
             {submitting ? t('generating') : t('generateInviteLink')}
@@ -528,6 +563,7 @@ ${inviteLink}`;
 
       {/* Group picker Sheet for the invite form above. */}
       <Sheet open={groupPickerOpen} onOpenChange={setGroupPickerOpen} title={t('group')}>
+        {groupsError && !groupsData && <PartialNote onRetry={() => { void mutateGroups(); }} />}
         <InsetSection>
           <InsetRow
             label={t('noGroup')}
@@ -554,6 +590,7 @@ ${inviteLink}`;
             <p className="text-sm text-ink-400 mt-1">
               {t('publicInviteDesc')}
             </p>
+            {failedAt === 'link' && <SaveFailed action className="mt-1" />}
           </div>
           {!publicLink && (
             <Button variant="primary" onClick={generatePublicLink} disabled={generatingPublicLink}>
@@ -648,13 +685,15 @@ ${inviteLink}`;
           dropdowns, the classic desktop-menu tell). */}
       <Sheet
         open={!!activeMenu}
-        onOpenChange={(o) => { if (!o) setActiveMenu(null); }}
+        onOpenChange={(o) => { if (!o) { setActiveMenu(null); setFailedAt(null); } }}
         title={athletes.find((a) => a.id === activeMenu)?.name}
       >
         {(() => {
           const athlete = athletes.find((a) => a.id === activeMenu);
           if (!athlete) return null;
           return (
+            <>
+            {failedAt === 'menu' && <SaveFailed className="px-4 pb-2" />}
             <InsetSection>
               {/* The roster row itself cannot be the link: it is a <button> that
                   opens this sheet, and an <a> inside a <button> is invalid markup
@@ -713,23 +752,14 @@ ${inviteLink}`;
                 icon={Wifi}
                 iconBg="bg-band-3"
                 label={athlete.stravaEnabled ? t('disableStrava') : t('enableStrava')}
-                onClick={async () => {
-                  const newEnabled = !athlete.stravaEnabled;
-                  await fetch('/api/admin/athlete-source', {
-                    method: 'PATCH',
-                    headers: await bearerHeaders(),
-                    body: JSON.stringify({ athleteId: athlete.id, stravaEnabled: newEnabled }),
-                  });
-                  mutateAthletes();
-                  setActiveMenu(null);
-                }}
+                onClick={() => void saveSource({ athleteId: athlete.id, stravaEnabled: !athlete.stravaEnabled })}
               />
               {athlete.hasStrava && (
                 <InsetRow
                   icon={ArrowRightLeft}
                   iconBg="bg-band-3"
                   label={athlete.dataSource === 'strava' ? t('switchToGarmin') : t('switchToStrava')}
-                  onClick={() => { toggleDataSource(athlete.id, athlete.dataSource === 'strava' ? 'garmin' : 'strava'); setActiveMenu(null); }}
+                  onClick={() => void saveSource({ athleteId: athlete.id, dataSource: athlete.dataSource === 'strava' ? 'garmin' : 'strava' })}
                 />
               )}
               {!isProtectedEmail(athlete.email) && (
@@ -742,13 +772,18 @@ ${inviteLink}`;
                 />
               )}
             </InsetSection>
+            </>
           );
         })()}
       </Sheet>
 
       {/* Move to another pack — the shared pack sheet (components/packs/PackSwitch). */}
+      {/* The packs were not read: no move is offered, and nobody is called "without a pack". */}
+      <Sheet open={!!moveModal && !groupsData} onOpenChange={(o) => { if (!o) setMoveModal(null); }} title={t('moveToGroup')}>
+        {groupsError ? <LoadError onRetry={() => { void mutateGroups(); }} /> : <Skeleton className="mb-4 h-24 w-full rounded-xl" />}
+      </Sheet>
       <PackSwitchSheet
-        open={!!moveModal}
+        open={!!moveModal && !!groupsData}
         onOpenChange={(o) => { if (!o) setMoveModal(null); }}
         person={moveModal ? (() => {
           const a = athletes.find(x => x.id === moveModal.athleteId);

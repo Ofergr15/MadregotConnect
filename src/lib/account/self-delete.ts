@@ -7,6 +7,7 @@ import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { claimOwnRequests, eraseIdentityCopies, eraseSignInTraces } from '@/lib/account/leftovers';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
 import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
 
@@ -292,6 +293,10 @@ export async function eraseCharacterization(db: SupabaseClient, athleteId: strin
 export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean } = {}): Promise<SelfDeleteResult> {
   const failed: string[] = [];
   const startedAt = new Date().toISOString();
+  // Staff are refused before this, but somebody who used to coach may still have trainees. While nothing has changed, so
+  // they can try again. On a resume the login is gone: `softRemove` below does it, and a failure there is reported.
+  const stop = opts.resume ? null : await releaseBeforeLeaving(db, { id: row.id }, row.id);
+  if (stop) return { ok: false, error: stop.code, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [stop.code] };
   const requestIds = await pendingRequestIds(db, row.id);
   // Not on a resume: this already succeeded, and a request with the same address may by now be a new one.
   const claimError = opts.resume ? null : await claimOwnRequests(db, row.id, [sessionEmail, row.email]);
@@ -320,7 +325,7 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email]))];
   if (leftovers.length) console.error(`[account/delete] ${row.id}: copies left for the nightly job:`, leftovers.join('; '));
 
-  const soft = await softRemove(db, row.id);
+  const soft = await softRemove(db, row.id, row.id);
   if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
 
   failed.push(...(await eraseMemberContent(db, row.id)));

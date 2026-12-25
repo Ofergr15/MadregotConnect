@@ -3,7 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { loadPair, pairLookupError, requireAcademyManager, setPairCoaches } from '@/lib/academy/pairing-server';
-import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
+import { canTakeTrainees } from '@/lib/academy/coaches';
+import { notifyCoachChange } from '@/lib/academy/coach-change-notify';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -36,7 +37,7 @@ export const dynamic = 'force-dynamic';
  */
 export async function PUT(request: Request) {
   try {
-    const { denied } = await requireAcademyManager(request);
+    const { denied, caller } = await requireAcademyManager(request);
     if (denied) return denied;
 
     const body = await request.json().catch(() => ({}));
@@ -84,18 +85,18 @@ export async function PUT(request: Request) {
     // One read for all of them, not one per coach (coach-area audit 10-21, P3).
     const { data: coachRows, error: coachErr } = await supabase
       .from('athletes')
-      .select('id, name, role, extra_roles')
+      .select('id, name, role, extra_roles, status, approved')
       .in('id', coachIds)
       .eq('coach_id', COACH_ID);
-    const byId = new Map(((coachRows || []) as Array<{ id: string; name: string; role: string | null; extra_roles: string[] | null }>).map((c) => [c.id, c]));
+    const byId = new Map(((coachRows || []) as Array<{ id: string; name: string; role: string | null; extra_roles: string[] | null; status: string | null; approved: boolean | null }>).map((c) => [c.id, c]));
     for (const coachId of coachIds) {
       const coach = byId.get(coachId);
       const error = coachErr;
       if (error || !coach) {
         return NextResponse.json({ error: 'No such coach in this club' }, { status: 404 });
       }
-      // An academy coach only (2026-10-06): not every admin or club coach.
-      if (!holdsAcademyCoachRole(coach)) {
+      // An academy coach only (2026-10-06): not every admin or club coach, nor one who left.
+      if (!canTakeTrainees(coach)) {
         return NextResponse.json(
           { error: `${coach.name} is not an academy coach — add them as one first` },
           { status: 400 },
@@ -125,6 +126,17 @@ export async function PUT(request: Request) {
           { status: 409 },
         )
         : NextResponse.json({ error: 'Failed to assign the coach' }, { status: 500 });
+    }
+
+    // The same messages as the members list, only for a change this request made.
+    if (!result.unchanged) {
+      await notifyCoachChange({
+        athleteId,
+        traineeName: pair.name,
+        actorId: caller.athleteId,
+        change: result,
+        nameOf: (id) => byId.get(id)?.name || '',
+      });
     }
 
     return NextResponse.json({

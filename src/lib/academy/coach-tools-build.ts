@@ -12,7 +12,7 @@ import { loadTrainees, loadTraineeWeeks } from './book-server';
 import type { ZoneOverrides } from './pace-kinds';
 import { ZONE_INTENSITY, resolveIntensity } from './library';
 import {
-  activeAdjust, copyWeek, detectMissed, detectPaceSuggestion, gatePaceSuggestion, isMissedDecided, isPaceSnoozed, missedKey, pickNote,
+  activeAdjust, copyWeek, detectMissed, detectPaceSuggestion, evidenceSince, gatePaceSuggestion, isMissedDecided, isPaceSnoozed, missedKey, pickNote,
   preselectMissed, type CoachDecision, type PaceKind, type PaceSuggestion,
 } from './coach-tools';
 import {
@@ -92,18 +92,28 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
     if (!missing.includes(part)) missing.push(part);
     return null;
   });
-  const [basis, decided, notesRead, nextWeeks, thisWeeks, open] = await Promise.all([
-    loadTestBasis(supabase, ids),
-    loadDecisions(supabase, ids),
+  // Without the tests or the past decisions a suggestion would stand on other paces than the trainee's: what the coach set
+  // by hand would be missing from it, and from the weeks its approval writes. No new one is made then, and it is said.
+  const orWeeks = <T>(what: string, p: Promise<T>) => p.catch((err: unknown) => {
+    console.error(`coach-tools: ${what} not read:`, err);
+    if (!missing.includes('weeks')) missing.push('weeks');
+    return null;
+  });
+  const [basisRead, decided, notesRead, nextWeeks, thisWeeks, open] = await Promise.all([
+    orWeeks('tests', loadTestBasis(supabase, ids, { orThrow: true })),
+    orWeeks('decisions', loadDecisions(supabase, ids, { orThrow: true })),
     orMissing('notes', loadNotes(supabase, ids, new Date(now.getTime() - 14 * 86_400_000).toISOString())),
-    orMissing('nextWeek', loadTraineeWeeks(supabase, ids, nextWeek, { orThrow: true })),
+    // A next week the coach took back is an empty one: the trainee has no plan in it.
+    orMissing('nextWeek', loadTraineeWeeks(supabase, ids, nextWeek, { orThrow: true, skipTakenBack: true })),
     // Who trains this week decides whose empty next week is worth saying, so it is the same part.
     orMissing('nextWeek', loadTraineeWeeks(supabase, ids, thisWeek, { orThrow: true })),
     loadOpenPaceUpdates(supabase, ids, { now }),
   ]);
+  const basis: Record<string, TestBasis | null> = basisRead ?? {};
   const thresholds = Object.fromEntries(ids.map(id => [id, basis[id]?.thresholdSec ?? null]));
-  const evidence = await loadEvidence(supabase, ids, thresholds, today);
-  const decisions = decided.rows;
+  const evidence = await loadEvidence(supabase, ids, thresholds, today, () => { if (!missing.includes('weeks')) missing.push('weeks'); });
+  const decisions = decided?.rows ?? [];
+  const stored = decided?.stored ?? false;
   const notes = notesRead ?? {};
 
   // ── Pace ──
@@ -119,11 +129,12 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
       found.push({ id, sug: approvedSuggestion(left, nameOf.get(id) ?? '', b.testDate), testDate: b.testDate, zones: active.adjust.zones, left });
       continue;
     }
+    if (!decided) continue;
     const sug = detectPaceSuggestion({
       athleteId: id,
       name: nameOf.get(id) ?? '',
       basisTestDate: b.testDate,
-      since: active.fromWeek,
+      since: evidenceSince(active),
       sessions: evidence[id]?.paceSessions ?? [],
       fallbackCurrent: zoneCurrent(b.thresholdSec, active.adjust),
     });
@@ -133,10 +144,15 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   // none or one, so the home pays nothing for it on most days. Before the snooze check: a
   // held suggestion is listed as held whatever was decided about it.
   const need = found.map(f => f.id).filter(id => !opts.readiness?.[id]);
-  const readiness: Record<string, ReadinessRead> = {
-    ...(opts.readiness ?? {}),
-    ...(need.length ? await loadReadinessInputs(supabase, need, today, { write: opts.write ?? true }) : {}),
-  };
+  // Not read, or not all of it (`gateUnread`): nobody knows whom the gate would hold, so their faster paces stay out (a
+  // slower one is never held), and the answer says that a trainee absent from `pace` is not "nothing to do". An app from before that part says there is no suggestion.
+  const gateRead = need.length
+    ? await loadReadinessInputs(supabase, need, today, { write: opts.write ?? true }).catch((err: unknown) => {
+      console.error('coach-tools: readiness not read:', err);
+      return null;
+    })
+    : {};
+  const readiness: Record<string, ReadinessRead> = { ...(opts.readiness ?? {}), ...(gateRead ?? {}) };
   const pace: PaceSuggestionPayload[] = [];
   const paused: PausedPacePayload[] = [];
   for (const { id, sug, testDate, zones, left } of found) {
@@ -144,6 +160,10 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
     const gated = read && !left ? gatePaceSuggestion(sug, read.inputs.gate) : { held: false as const, suggestion: sug };
     if (gated.held) {
       paused.push({ athleteId: id, name: sug.name, reasons: gated.reasons });
+      continue;
+    }
+    if (!left && (read ? read.gateUnread : !gateRead) && sug.kinds.some(k => k.direction === 'faster')) {
+      if (!missing.includes('weeks')) missing.push('weeks');
       continue;
     }
     if (!left && isPaceSnoozed(decisions, id, testDate, now.getTime())) continue;
@@ -160,7 +180,8 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
 
   // ── Missed ──
   const missed: MissedPayload[] = [];
-  for (const id of ids) {
+  // The decisions not read: a missed week that was answered already is not asked about again (a second "light" cuts it twice).
+  for (const id of decided ? ids : []) {
     const weeks = evidence[id]?.weeks ?? [];
     const found = detectMissed(weeks, today);
     if (!found || noData.has(id)) continue;
@@ -169,17 +190,20 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
     const targetWeek = addDaysToDateStr(found.weekStart, 7);
     const note = pickNote(notes[id] ?? [], addDaysToDateStr(found.weekStart, -3));
     let targetKm: number | null = null, lightKm: number | null = null, missedKm: number | null = null;
+    let kmUnread = false;
     if (opts.withMissedKm !== false) {
       const T = thresholds[id];
       const [target, missedPlan] = await Promise.all([
-        loadTraineeWeeks(supabase, [id], targetWeek),
-        loadTraineeWeeks(supabase, [id], found.weekStart),
+        orWeeks('the plan a missed week moves into', loadTraineeWeeks(supabase, [id], targetWeek, { orThrow: true, skipTakenBack: true })), // as missed-week writes it
+        orWeeks('the plan of a missed week', loadTraineeWeeks(supabase, [id], found.weekStart, { orThrow: true })),
       ]);
-      const targetWorkouts = target[id]?.workouts ?? [];
-      const missedWorkouts = missedPlan[id]?.workouts ?? [];
+      kmUnread = !target || !missedPlan;
+      const targetWorkouts = target?.[id]?.workouts ?? [];
+      const missedWorkouts = missedPlan?.[id]?.workouts ?? [];
       targetKm = km(targetWorkouts, T, id);
       missedKm = km(missedWorkouts, T, id);
-      const base = targetWorkouts.length ? targetWorkouts : missedWorkouts;
+      // The light week is made of the target week, and of the missed one only when the target is empty: not read is not empty.
+      const base = targetWorkouts.length ? targetWorkouts : target ? missedWorkouts : [];
       if (base.length) {
         const light = copyWeek({ workouts: base, sourceThresholdSec: T, targetThresholdSec: T, sameTrainee: true, mode: 'light' });
         lightKm = Math.round(light.reduce((s, c) => s + c.distanceM, 0) / 100) / 10;
@@ -200,6 +224,7 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
       targetKm,
       lightKm,
       missedKm,
+      ...(kmUnread ? { kmUnread: true as const } : {}),
     });
   }
 
@@ -233,9 +258,9 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
   }).sort((a, b) => a.name.localeCompare(b.name));
 
   return {
-    today, thisWeek, nextWeek, stored: decided.stored, pace, paused, missed, emptyNext, strips,
+    today, thisWeek, nextWeek, stored, pace, paused, missed, emptyNext, strips,
     // In a fixed order, not the order the reads failed in.
-    ...(missing.length ? { missing: (['notes', 'nextWeek'] as const).filter(p => missing.includes(p)) } : {}),
-    context: { basis, decisions, stored: decided.stored },
+    ...(missing.length ? { missing: (['notes', 'nextWeek', 'weeks'] as const).filter(p => missing.includes(p)) } : {}),
+    context: { basis, decisions, stored },
   };
 }

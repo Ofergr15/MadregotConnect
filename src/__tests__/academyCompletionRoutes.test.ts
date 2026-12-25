@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
 
 /**
@@ -45,8 +46,10 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 let db: ReturnType<typeof createMemoryDb>;
 /** The goals table answers a timeout. */
 let goalsFail = false;
+/** The read of these columns answers a timeout. */
+let unreadColumns: string | null = null;
 const timedOut = () => { const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) }; q.select = q.in = () => q; return q; };
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => (goalsFail && t === 'academy_goals' ? timedOut() : db.client.from(t)) }) }));
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => (goalsFail && t === 'academy_goals' ? timedOut() : failingReads(db.client, (_t, calls) => calls.some(([m, a]) => m === 'select' && a[0] === unreadColumns)).from(t)) }) }));
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => { throw new Error('no Stream in tests'); } }));
 
 // The pairing gates over the fake roster: the legacy `academy_coach_id` is the pair.
@@ -112,7 +115,7 @@ function seed({ goals = true }: { goals?: boolean } = {}) {
   );
 }
 
-beforeEach(() => { notified.length = 0; goalsFail = false; seed(); });
+beforeEach(() => { notified.length = 0; goalsFail = false; unreadColumns = null; seed(); });
 
 const req = (path: string, init?: RequestInit) => new Request(`http://x${path}`, init);
 const json = (body: unknown) => ({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -214,6 +217,16 @@ describe('POST /api/academy/completion/request', () => {
     const first = await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json();
     expect(first).toMatchObject({ asked: 1 });
     expect(notified.map(n => n.athleteId)).toEqual([SHAHAR]);
+  });
+
+  it.each(['id, academy_joined_on', 'athlete_id, source', 'athlete_id'])('who must not be asked was not read (%s): an error, and nobody is asked', async (columns) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    asCoach();
+    unreadColumns = columns;
+    expect((await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).status).toBe(500);
+    expect(notified).toEqual([]);
+    unreadColumns = null;
+    expect(await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json()).toMatchObject({ asked: 2 });
   });
 
   it('a coach never reaches another coach\'s trainee', async () => {

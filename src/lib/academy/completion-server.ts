@@ -11,6 +11,7 @@ import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { thresholdPaceSec } from './tests';
 import { buildCompletion, type Completion, type CompletionRow } from './completion';
 import { loadGoals } from './goal-server';
+import { isRosterTrainee } from './report';
 import { EMPTY_GOAL, type Goal } from './goal';
 import type { TestRow as StateRow } from './test-state';
 import { coachIdsByTrainee } from './trainee-coaches';
@@ -79,7 +80,7 @@ async function readRoster(db: Db, visible: Set<string> | null) {
     .eq('coach_id', COACH_ID);
   if (error) return { error };
   const rows = ((data || []) as any[])
-    .filter(a => a.is_academy && a.approved !== false && a.status !== 'removed' && (!visible || visible.has(a.id)));
+    .filter(a => isRosterTrainee(a) && (!visible || visible.has(a.id)));
   return { rows };
 }
 
@@ -100,7 +101,7 @@ export async function loadCompletion(db: Db, visible: Set<string> | null, today:
       if (res.error && isMissingColumn(res.error)) res = await readTests(TEST_COLS.replace(', status', ''));
       return res;
     })(),
-    coachIdsByTrainee(db, undefined, people.map(p => ({ id: p.id, academy_coach_id: p.academy_coach_id ?? null }))),
+    coachIdsByTrainee(db, undefined, people.map(p => ({ id: p.id, academy_coach_id: p.academy_coach_id ?? null })), { orThrow: true }),
     // The list is about tests, bands and coaches (and "ask for tests" needs no goal): it stands without the goals.
     loadGoals(db, ids).catch((err: unknown) => {
       console.error('academy completion: goals read failed:', err);

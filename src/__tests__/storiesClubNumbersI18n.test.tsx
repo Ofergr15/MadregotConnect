@@ -280,8 +280,8 @@ function clubNumbers() {
 
 const TAB_ORDER = ['overview', 'academy', 'core', 'growth', 'packs', 'insights', 'stability', 'attention'];
 
-async function walkClub(locale: 'he' | 'en') {
-  clubData = clubNumbers();
+async function walkClub(locale: 'he' | 'en', data = clubNumbers()) {
+  clubData = data;
   const { ClubNumbers } = await import('@/components/club-numbers/ClubNumbers');
   const { container } = render(wrap(locale, <ClubNumbers />));
   const messages = (locale === 'he' ? HE : EN).clubNumbers;
@@ -322,5 +322,18 @@ describe('ClubNumbers', () => {
     expect(text).toContain('Trainees in the academy');
     expect(text).toContain('Needs attention');
     expect(text).not.toMatch(HEBREW);
+  });
+
+  // 1.1 and 2.1.2027: the year's first Sunday is 3.1, so no week of it counts yet.
+  it.each(['he', 'en'] as const)('before the first week of the year is over, "every week since January" is not said (%s)', async (locale) => {
+    const words = (locale === 'he' ? HE : EN).clubNumbers;
+    const whole = clubNumbers();
+    const early = { ...whole, stability: { ...whole.stability, everyWeekSinceJan: 0, weeksSinceJan: 0 } };
+    const text = await walkClub(locale, early);
+    expect(text).not.toContain(words.everyWeekSinceJan);
+    expect(text).not.toContain(words.weeksStraight.replace('<num>{n}</num>', '0'));
+    expect(text).toContain(words.threePlus8);
+    cleanup();
+    expect(await walkClub(locale, { ...early, stability: { ...early.stability, weeksSinceJan: 1 } })).toContain(words.everyWeekSinceJan);
   });
 });

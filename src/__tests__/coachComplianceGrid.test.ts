@@ -11,9 +11,9 @@ import { COACH_ID } from '@/lib/constants';
  */
 
 const SCHEMA = {
-  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by'],
+  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by', 'availability_since', 'approved_at'],
   groups: ['id', 'name'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'activity_type', 'source'],
   activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
 };
@@ -48,7 +48,7 @@ beforeEach(() => {
   mem = createMemoryDb({ schema: SCHEMA });
   mem.tables.groups.push({ id: 'g1', name: 'Group 1' }, { id: 'g2', name: 'Group 2' });
   for (const [i, w] of ['2026-12-06', '2026-12-13', '2026-12-20'].entries()) {
-    mem.tables.weekly_plans.push({ id: `p${i}`, coach_id: COACH_ID, athlete_id: null, week_start_date: w, parsed_workouts: WEEK, created_at: '2026-12-01T00:00:00Z' });
+    mem.tables.weekly_plans.push({ id: `p${i}`, coach_id: COACH_ID, athlete_id: null, week_start_date: w, parsed_workouts: WEEK, created_at: '2026-12-01T00:00:00Z', status: 'pushed' });
   }
 });
 
@@ -84,12 +84,47 @@ describe('computeTeamGrid', () => {
     expect(g.packs[0].runners[0].past).toEqual({ green: 1, yellow: 0, orange: 1, red: 2, grey: 1 });
   });
 
+  it.each([
+    ['one number', easy(0, 'Sun easy')],
+    ['a range the coach wrote', { ...easy(0, 'Sun easy'), distanceMinKm: 8, distanceMaxKm: 13 }],
+  ])('a session in km run with no distance (a treadmill) is done, without a percent: %s', async (_n, session) => {
+    mem.tables.athletes.push(athlete(A));
+    mem.tables.weekly_plans.find((p) => p.id === 'p1')!.parsed_workouts = { workouts: [session] };
+    mem.tables.athlete_activities.push({ ...run('r1', A, '2026-12-13', 0), duration: 3000, average_pace: null });
+    const g = await computeTeamGrid(mem.client, { scope: null, now: NOW });
+    const [runner] = g.packs[0].runners;
+    const cell = runner.cells.find((c) => c.date === '2026-12-13')!;
+    expect(cell).toMatchObject({ kind: 'planned', color: 'green', caret: null, pct: null, measure: null, doneKm: null });
+    expect(cell).not.toHaveProperty('rangePct');
+    expect(cell.plannedKm).toBeGreaterThan(0);
+    expect(runner.past.green).toBe(1);
+  });
+
+  it('a very short run that has a distance is still measured', async () => {
+    mem.tables.athletes.push(athlete(A));
+    mem.tables.athlete_activities.push(run('r1', A, '2026-12-13', 400));
+    const g = await computeTeamGrid(mem.client, { scope: null, now: NOW });
+    expect(g.packs[0].runners[0].cells.find((c) => c.date === '2026-12-13')).toMatchObject({ color: 'orange', caret: 'down', pct: 4, measure: 'distance' });
+  });
+
   it('days before the runner joined are not theirs to miss', async () => {
     mem.tables.athletes.push(athlete(A, { created_at: '2026-12-14T08:00:00Z' }));
     const g = await computeTeamGrid(mem.client, { scope: null, now: NOW });
     const cells = new Map(g.packs[0].runners[0].cells.map((c) => [c.date, c]));
     expect(cells.get('2026-12-13')?.kind).toBe('rest');
     expect(cells.get('2026-12-14')).toMatchObject({ kind: 'planned', color: 'red' });
+  });
+
+  it('joined by the approval, not by the sign-up before it; an earlier session they did stays', async () => {
+    mem.tables.athletes.push(athlete(A, { created_at: '2026-12-08T08:00:00Z', approved_at: '2026-12-16T06:00:00Z' }));
+    mem.tables.athlete_activities.push(run('r0', A, '2026-12-11', 10000), run('r1', A, '2026-12-13', 10000));
+    const g = await computeTeamGrid(mem.client, { scope: null, now: NOW });
+    const cells = new Map(g.packs[0].runners[0].cells.map((c) => [c.date, c]));
+    expect(cells.get('2026-12-13')).toMatchObject({ kind: 'planned', color: 'green' });
+    expect(cells.get('2026-12-14')?.kind).toBe('rest');
+    // The week before was not theirs at all: a run in it is only a run.
+    expect(cells.get('2026-12-09')?.kind).toBe('rest');
+    expect(cells.get('2026-12-11')?.kind).toBe('unplanned');
   });
 
   it('reads only the runners in the caller scope, and only their runs', async () => {

@@ -120,11 +120,11 @@ describe('saving a scheduled one from the week screen', () => {
     const { readFileSync } = await import('node:fs');
     const screen = readFileSync('src/components/week-setup/WeekSetup.tsx', 'utf8');
     const puts = screen.split("send('/api/notifications', 'PUT', ").slice(1).map((x) => x.slice(0, 200));
-    // The edit, "not this week" of a repeating one, and the cancel: no body names a type.
-    expect(puts).toHaveLength(3);
-    for (const put of puts) expect(put.split(')))')[0]).not.toContain('schedule_type');
+    // The edit and the cancel: no body names a type. "Not this week" goes out in lib/week-setup/skip-notification.ts.
+    expect(puts).toHaveLength(2);
+    for (const put of puts) expect(put.split('))')[0]).not.toContain('schedule_type');
     // "Not this week" on a repeating one skips the week; what cancels it says it is the whole series.
-    expect(screen).toContain("{ id: r.id, skip_week: week }");
-    expect(screen).toMatch(/status: 'cancelled' \}\)\)\)\}>\{t\(r\.schedule_type === 'recurring' \? 'stopSeries' : 'offThisWeek'\)\}/);
+    expect(screen).toContain("act(() => skipNotificationWeek(r.id, week))");
+    expect(screen).toMatch(/status: 'cancelled' \}\)\)\}>\{t\(r\.schedule_type === 'recurring' \? 'stopSeries' : 'offThisWeek'\)\}/);
   });
 });

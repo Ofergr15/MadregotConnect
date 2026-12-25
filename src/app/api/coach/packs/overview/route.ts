@@ -55,7 +55,7 @@ export async function GET(request: Request) {
     const plan = ((planRes.data || []) as Array<{ id: string; parsed_workouts: unknown }>)[0] ?? null;
     if (seesPacksAsNumbers(caller)) {
       const groups = (groupsRes.data || []) as Array<{ id: string; name: string | null }>;
-      const weeks = await Promise.all(groups.map((g) => loadPackWeekAggregate(db, g.id, { week: weekStart, now })));
+      const weeks = await Promise.all(groups.map((g) => loadPackWeekAggregate(db, g.id, { week: weekStart, now, drafts: true })));
       return NextResponse.json(buildPacksNumbers({ weekStart, today: israelToday(now), plan, packs: groups.map((g, i) => ({ name: g.name, week: weeks[i] })) }));
     }
     return NextResponse.json(buildOverview({
@@ -105,7 +105,7 @@ export async function POST(request: NextRequest) {
     const forwarded = new NextRequest(new URL('/api/garmin/push-workouts', request.url), {
       method: 'POST',
       headers,
-      body: JSON.stringify({ workouts: [workout], athleteIds, weekStartDate: planWeekStartOf(date) }),
+      body: JSON.stringify({ workouts: [workout], athleteIds, weekStartDate: planWeekStartOf(date), packWorkout: true }),
     });
     const res = await pushWorkouts(forwarded);
     const answer = await res.json().catch(() => ({}));

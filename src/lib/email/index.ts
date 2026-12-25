@@ -962,6 +962,8 @@ export interface AcademyReportRow {
    * trainee's watch shows. Absent → the column is not drawn.
    */
   kmWeek?: number;
+  /** No week was written for them: said in words, last in the table, never 0%. */
+  noPlan?: true;
 }
 
 function pct(n: number): string {
@@ -983,6 +985,7 @@ export interface AcademyWeeklyReportParams {
   kmWeekEnd?: string;
   rows: AcademyReportRow[];
   to?: string;
+  idempotencyKey?: string;
 }
 
 export async function sendAcademyWeeklyReport(params: AcademyWeeklyReportParams): Promise<SendResult> {
@@ -990,7 +993,7 @@ export async function sendAcademyWeeklyReport(params: AcademyWeeklyReportParams)
     return { ok: false, status: 'skipped', code: 'no-rows', reason: 'No athletes to report on', logId: null };
   }
   const { subject, html } = academyWeeklyReportEmail(params);
-  return sendEmail({ template: 'academy_weekly_report', to: params.to || ADMIN_EMAIL, subject, html });
+  return sendEmail({ template: 'academy_weekly_report', to: params.to || ADMIN_EMAIL, subject, html, idempotencyKey: params.idempotencyKey });
 }
 
 /**
@@ -1012,13 +1015,13 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
   const cell = 'padding: 10px 8px; border-bottom: 1px solid #EFEFEF; text-align: center;';
   const tableRows = rows
     .slice()
-    .sort((a, b) => a.completionRate - b.completionRate)
+    .sort((a, b) => Number(!!a.noPlan) - Number(!!b.noPlan) || a.completionRate - b.completionRate)
     .map(r => `
       <tr>
         <td style="${cell} text-align: right; font-weight: 700; color: #1D1E26;">${esc(r.name)}</td>
-        <td style="${cell} color: #2D2E38;">${r.completedCount}/${r.plannedCount}</td>
+        ${r.noPlan ? `<td colspan="3" style="${cell} color: #5F5F5F;">אין תוכנית לשבוע הזה</td>` : `<td style="${cell} color: #2D2E38;">${r.completedCount}/${r.plannedCount}</td>
         <td style="${cell} font-weight: 800; color: ${rateColor(r.completionRate)};">${pct(r.completionRate)}</td>
-        <td style="${cell} color: #5F5F5F;">${pct(r.avgScore)}</td>${showKm ? `
+        <td style="${cell} color: #5F5F5F;">${pct(r.avgScore)}</td>`}${showKm ? `
         <td style="${cell} color: #2D2E38;">${(r.kmWeek ?? 0).toFixed(1)}</td>` : ''}
       </tr>`)
     .join('');

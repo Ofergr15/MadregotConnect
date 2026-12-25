@@ -13,6 +13,8 @@ vi.mock('@/lib/auth-session', () => ({ requireAthlete: async () => ({ ok: true, 
 
 const { POST } = await import('@/app/api/my-watch/route');
 const { sendWaitingAfterReconnect } = await import('@/lib/watch/reconnect');
+const { resendOwnDay } = await import('@/lib/watch/resend-day');
+const { refusedBody } = await import('@/lib/watch/refused-words');
 const press = async () => { const r = await POST(new Request('http://x', { method: 'POST' })); return { status: r.status, body: await r.json() }; };
 const CLUB = [`${dateOf(4)} מועדון`, `${dateOf(5)} מועדון`];
 const OWN = [`${dateOf(3)} אישי`, `${dateOf(4)} אישי`];
@@ -81,8 +83,36 @@ describe('what the runner is answered', () => {
     expect(r).toMatchObject({ status: 502, body: { code: 'plan-not-read' } });
     expect(r.body.error).toMatch(/לא הצלחנו לקרוא את האימונים שלך/);
   });
+  it('a dead Garmin link keeps the text the installed apps know it by, with the sentence beside it', () => {
+    expect(refusedBody('No Garmin auth token')).toMatchObject({ error: 'No Garmin auth token', message: expect.stringMatching(/לחבר את השעון מחדש/) });
+    expect(refusedBody('Request failed with status code 401').error).toContain('401');
+    const ours = refusedBody('Request failed with status code 502');
+    expect(ours.error).toMatch(/אפשר לנסות שוב/);
+    expect(ours).not.toHaveProperty('message');
+  });
   it('academy only, a draft: no plan', async () => {
     w.plan(w.runner('a', { is_academy: true, group_id: null }), [3], 'טיוטה', { status: 'draft' });
     expect(await press()).toEqual({ status: 409, body: { error: 'no-plan' } });
+  });
+});
+
+describe('an earlier workout Garmin would not delete (S97)', () => {
+  beforeEach(() => {
+    w.delivery(w.runner('a'), w.tables.weekly_plans[0].id as string, 4);
+    vi.spyOn(FakeGarminClient.prototype, 'deleteWorkout').mockRejectedValue(new Error('Garmin (500)'));
+  });
+  it('"send my week": still a 200 with the week, and the answer says it', async () => {
+    const { status, body } = await press();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ oldStays: true, code: 'old-not-removed', message: expect.stringContaining('אולי עדיין בשעון'), oldDays: [dateOf(4)] });
+    // The week's own `days` keeps its shape.
+    expect(Object.keys(body.days)).toEqual([dateOf(4), dateOf(5)]);
+  });
+  it('"send again" for the day says it too', async () => {
+    expect(await resendOwnDay('a', dateOf(4))).toMatchObject({ status: 'ok', left: { days: [dateOf(4)], arrived: true } });
+  });
+  it('a clean send adds nothing', async () => {
+    vi.restoreAllMocks();
+    expect((await press()).body).not.toHaveProperty('oldStays');
   });
 });

@@ -406,7 +406,18 @@ describe('POST /api/device/deliveries/ack', () => {
     expect(byId[uuid(5)].status).toBe('pending');
     // "on your watch" push, once, for the newly scheduled day(s)
     expect(notifyAthlete).toHaveBeenCalledTimes(1);
-    expect(notifyAthlete.mock.calls[0]).toEqual([expect.objectContaining({ athleteId: ME, kind: 'plan_pushed', category: 'program' })]);
+    expect(notifyAthlete.mock.calls[0]).toEqual([expect.objectContaining({ athleteId: ME, kind: 'plan_pushed', category: 'program', url: '/dashboard/program?week=2026-11-15' })]);
+  });
+  it('the push opens the week of the first workout confirmed: next week when only its days are', async () => {
+    const reg = await registered();
+    tables.workout_deliveries = [
+      delivery(1, { workout_date: '2026-11-24' }), delivery(2, { workout_date: '2026-11-22' }), // Tuesday, and that week's Sunday
+      delivery(3, { workout_date: '2026-11-21' }), // the Saturday before
+    ];
+    await ack.POST(post({ scheduled: [uuid(1), uuid(2)] }, reg.accessToken));
+    await ack.POST(post({ scheduled: [uuid(1), uuid(3)] }, reg.accessToken));
+    expect(notifyAthlete.mock.calls.map((c) => (c as unknown as [{ url: string }])[0].url))
+      .toEqual(['/dashboard/program?week=2026-11-22', '/dashboard/program?week=2026-11-15']);
   });
   it('a body with nothing recognisable is fine → { 0, 0, 0 }; no body → 400', async () => {
     const reg = await registered();

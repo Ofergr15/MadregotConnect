@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
+import { loadFeedPlanVerdicts, type FeedPlanVerdict, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
 import { readHiddenFields } from '@/lib/feed/project';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
@@ -11,11 +11,16 @@ import { isCalendarDate } from '@/lib/calendar-date';
 export const dynamic = 'force-dynamic';
 
 // GET /api/me/plan-scores?weekStart=YYYY-MM-DD
-//   -> { weekStart, scores: [{ activityId, score, paceStatus, paceHidden? }] }
+//   -> { weekStart, scores: [{ activityId, score, paceStatus, paceHidden?,
+//          plannedType?, plannedKm?, plannedKmMin?, plannedKmMax?, mainBlock? }] }
 //
 // The plan score ("N% מהתוכנית") for each of the CALLER's own runs in one plan week
 // (Sunday anchor), so the native Week screen need not read the whole feed for it.
-// Read-only and, for now, called by nothing.
+// Read-only.
+//
+// `score` is the raw one. What a screen shows is that score through the app's one rule
+// (no percent for an easy run, a short run capped by its distance), so a graded run also
+// carries what the rule reads: the feed's own `planVerdict` fields, by the same names.
 //
 // Grading is `loadFeedPlanVerdicts` — the very function the feed uses — so this can
 // never be a second answer for the same run. Its viewer is the caller as a plain
@@ -63,13 +68,18 @@ export async function GET(request: Request) {
     const scores = rows.map(r => {
       if (hiddenPace.has(r.id)) return { activityId: r.id, score: null, paceStatus: null, paceHidden: true };
       const v = verdicts.get(r.id);
-      return { activityId: r.id, score: v?.score ?? null, paceStatus: v?.direction ?? null };
+      return { activityId: r.id, score: v?.score ?? null, paceStatus: v?.direction ?? null, ...(v ? ruleFacts(v) : {}) };
     });
     return NextResponse.json({ weekStart, scores });
   } catch (err: any) {
     console.error('[me/plan-scores] failed:', err);
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });
   }
+}
+
+// The facts of the plan only: `reps` and the paces of the verdict are not what the rule reads.
+function ruleFacts({ plannedType, plannedKm, plannedKmMin, plannedKmMax, mainBlock }: FeedPlanVerdict) {
+  return { plannedType, plannedKm, plannedKmMin, plannedKmMax, mainBlock };
 }
 
 /** Activity ids whose feed item hides pace. Fails closed: on error, all of them. */

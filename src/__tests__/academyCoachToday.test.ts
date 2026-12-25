@@ -48,6 +48,17 @@ describe('buildCoachBoard', () => {
     expect(trainees[1].today.state).toBe('done');
   });
 
+  it('what they missed before they came back from an injury is no streak', () => {
+    const streak = (back?: Map<string, string>) => buildCoachBoard({
+      today: TODAY, feedback: [], back,
+      reports: [[athlete('a', 'A', [row('2026-10-12', false), row('2026-10-13', false), row('2026-10-15', false), row('2026-10-16', false)])]],
+    }).trainees[0].reasons;
+    expect(streak()).toEqual([{ kind: 'missedStreak', count: 4 }]);
+    expect(streak(new Map([['other', TODAY]]))).toEqual([{ kind: 'missedStreak', count: 4 }]);
+    expect(streak(new Map([['a', '2026-10-15']]))).toEqual([{ kind: 'missedStreak', count: 2 }]);
+    expect(streak(new Map([['a', '2026-10-16']]))).toEqual([]); // one is no streak
+  });
+
   it('draws the last seven days with rest days grey and today last', () => {
     const { trainees } = buildCoachBoard({
       today: TODAY,
@@ -84,6 +95,19 @@ describe('buildCoachBoard', () => {
       feedback: [],
     });
     expect(trainees[0].weekKm).toEqual({ done: 9, planned: 18, plannedMin: 18, plannedMax: 18 });
+  });
+
+  it('counts every run of the plan week as done, also one no session claims and an optional one (G-02)', () => {
+    const optional = row('2026-10-15', true);
+    optional.planned = { ...optional.planned, optional: true } as never;
+    const loose = (date: string, distance: number) => ({ id: `u-${date}`, date, distance, duration: 1800 }) as never;
+    const a = athlete('a', 'A', [row('2026-10-11', true), optional]);
+    const last = athlete('a', 'A', [row('2026-10-04', true)]);
+    a.week.unmatched = [loose('2026-10-13', 5000)];
+    last.week.unmatched = [loose('2026-10-06', 6000)];
+    const [t] = buildCoachBoard({ today: TODAY, reports: [[a], [last]], feedback: [] }).trainees;
+    expect(t.weekKm).toEqual({ done: 23, planned: 9, plannedMin: 9, plannedMax: 9 }); // 9 + 9 + 5; last week's stay out
+    expect(t).not.toHaveProperty('noPlan');
   });
 
   it('lists recent runs and feedback, newest first', () => {

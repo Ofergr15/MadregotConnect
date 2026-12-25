@@ -3,15 +3,20 @@ import { notifyAthlete } from '@/lib/push';
 import { postWorkoutPromptCopy } from '@/lib/notifications/copy';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
+import { runPageScore } from '@/lib/plan-execution/run-page-score';
 import { paceBandTolerancesForActivities } from '@/lib/pace-band/server';
 import { getPlanWeekStart } from '@/lib/utils';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { COACH_ID } from '@/lib/constants';
-import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
-import { ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
+import { pickPlan, planRowsFilter, rowsForReader } from '@/lib/plans/scope';
+import { clubWeekRuleOn, withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
+import { plansForRunner } from '@/lib/plans/given-plan';
+import { publishedForRunner } from '@/lib/plans/published-week';
+import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { evaluateFeedbackPrompt } from '@/lib/feedback/prompts-server';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { isRunType } from '@/lib/activities/sport';
 
 // Activities recorded within this many ms of each other are treated as one
 // session (e.g. a watch auto-splitting a long run around a pause, or a
@@ -24,26 +29,38 @@ interface Act { id: string; garmin_activity_id: number; distance: number; activi
 /**
  * The planned distance/type for one specific date, or null (rest day / no plan
  * loaded). With an athlete, their own academy week wins over the club plan
- * (lib/plans/scope.ts); without one, only the club plan is read.
+ * (lib/plans/scope.ts); without one, only the club plan is read. A youth, or a trainee
+ * with no pack when the week started, has only their own week (lib/plans/club-week.ts; not a week before that rule).
  * A failed plan read is null too (the feedback push must still go out), unless
- * `throwOnError`: then it throws, for a caller that shows "no plan" to a person.
+ * `throwOnError`: then it throws, for a caller that shows "no plan" to a person. A week that was taken back or
+ * never sent is no plan (lib/plans/given-plan.ts), also when the push picks the run it asks about: there a draft
+ * over a sent week is the copy that was sent (lib/plans/published-week.ts).
  */
 export async function planTargetForDate(dateStr: string, athleteId?: string | null, opts: { throwOnError?: boolean } = {}): Promise<{ min: number; max: number; type: string; written?: true } | null> {
   const supabase = createServerClient();
   const weekStart = getPlanWeekStart(new Date(`${dateStr}T12:00:00`));
-  const [{ data: rowsRaw, error }, ownCounts] = await Promise.all([
+  const [{ data: rowsRaw, error }, ownCounts, youth] = await Promise.all([
     supabase
       .from('weekly_plans')
-      .select('parsed_workouts, status, athlete_id')
+      .select('id, week_start_date, parsed_workouts, status, athlete_id, created_at')
       .eq('coach_id', COACH_ID)
       .or(planRowsFilter(athleteId))
       .eq('week_start_date', weekStart)
       .order('created_at', { ascending: true }),
     ownPlanRowsCount(athleteId),
+    youthPlanReader(athleteId),
   ]);
   if (error && opts.throwOnError) throw error;
-  const rows = withoutOwnRows(rowsRaw, ownCounts);
+  if (error) noteSwallowed('post-workout.plan', error);
+  let rows = rowsForReader(withoutOwnRows(rowsRaw, ownCounts), athleteId, clubWeekRuleOn(weekStart) && youth !== false);
+  // Whose the club's week is, not read: an error to a person, and for the push no plan to measure by.
+  rows = await withoutClubWeeksNotTheirs(supabase, athleteId, rows)
+    .catch((err) => { if (opts.throwOnError) throw err; return rows.filter((r) => r.athlete_id); });
+  rows = opts.throwOnError ? await plansForRunner(supabase, rows, athleteId)
+    : await publishedForRunner(supabase, rows, athleteId).catch((err) => { noteSwallowed('post-workout.plan', err); return []; });
   const plan = pickPlan(rows, athleteId);
+  // Not known whether they are a youth, and no week of their own: not "no plan".
+  if (!plan && youth === null && clubWeekRuleOn(weekStart) && opts.throwOnError) throw new YouthNotRead();
   if (!plan?.parsed_workouts) return null;
 
   const dow = new Date(`${dateStr}T12:00:00`).getDay();
@@ -115,10 +132,9 @@ async function pickMainActivity(acts: Act[], dateStr: string, athleteId: string)
  * itself here — and its result is persisted, so the screen the push opens reads
  * the same match rather than recomputing a different one.
  *
- * Watch laps aren't stored by the Garmin sync, so a grade computed here is from
- * distance/duration/pace. The percentage can therefore tighten once the athlete
- * opens the run and the laps get cached — which is the honest behaviour: the
- * per-rep detail genuinely wasn't known yet.
+ * The number is the one the run's page shows (run-page-score), not this verdict's own: the page grades by the
+ * watch's steps and the stream, has no score for an easy run, and lowers a run that was cut short. A push that
+ * said "92%" over a page saying "done" or "61%" was wrong either way, so without the page's own number there is none.
  */
 async function gradeForPush(
   activityId: string,
@@ -130,7 +146,7 @@ async function gradeForPush(
     const verdict = await resolveExecutionVerdict(supabase, activityId, await paceBandTolerancesForActivities(supabase, tolerances, [activityId]));
     if (!verdict || verdict.status !== 'graded' || verdict.score == null) return null;
     if (verdict.direction === 'unknown') return null;
-    return { score: verdict.score, direction: verdict.direction };
+    return await runPageScore(supabase, activityId);
   } catch {
     return null;
   }
@@ -192,8 +208,9 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     // feedback_pain ON, the new rule set decides (lib/feedback/prompt-rules.ts) —
     // quality / long ≥ 18 km push, easy 1-in-4 quiet card, caps, mute, quiet hours,
     // nothing while injured or paused. The card in פיד/השבוע reads the same row.
-    // Everyone else keeps the existing one-push-per-day behaviour, unchanged.
-    if (await isFeatureEnabled('feedback_pain', opts.athleteId, supabase)) {
+    // Everyone else keeps the existing one push per day, without the question: their app shows none.
+    const asks = await isFeatureEnabled('feedback_pain', opts.athleteId, supabase);
+    if (asks) {
       const decision = await evaluateFeedbackPrompt(supabase, {
         athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), dateStr: dateStr, distanceKm: km ?? 0,
       });
@@ -208,10 +225,12 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
         activityType: main.activity_type as string | null,
         km,
         execution,
+        asks,
       }),
-      // `activity` stays the Garmin id (the PWA form and workout_feedback key on it);
-      // `run` is the athlete_activities uuid the app opens the run by (Q-108).
-      url: postWorkoutPromptUrl(main.garmin_activity_id, main.id),
+      // With the question: the feedback link. `activity` stays the Garmin id (the PWA form and workout_feedback
+      // key on it); `run` is the athlete_activities uuid the app opens the run by (Q-108).
+      // Without it: the run itself, when that link can open it.
+      url: (asks ? null : await runInFeedUrl(supabase, main)) ?? postWorkoutPromptUrl(main.garmin_activity_id, main.id),
       tag: `post-workout-${main.garmin_activity_id}`,
       category: 'workouts',
     });
@@ -228,7 +247,36 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
 }
 
 /**
- * The post-workout push url. `activity` = the Garmin id (what /dashboard/feedback and
+ * The feed item a runner's own run opens by, or null when its link would open an empty feed or an error: the run was
+ * taken out of the feed, has no distance (the app draws no run without one), is not a run, or could not be read.
+ * A private run is fine: its author may open it.
+ */
+export async function feedItemOfRun(
+  supabase: ReturnType<typeof createServerClient>,
+  run: { id: string; distance?: number | null; activity_type?: string | null },
+): Promise<string | null> {
+  if (!((run.distance ?? 0) > 0) || !isRunType(run.activity_type)) return null;
+  try {
+    const { data, error } = await supabase.from('feed_items').select('id').eq('activity_id', run.id).is('deleted_at', null).maybeSingle();
+    if (error) throw error;
+    return data?.id ? String(data.id) : null;
+  } catch (err) { noteSwallowed('post-workout.run-link', err); return null; }
+}
+
+/**
+ * The link to the run for a runner who is asked nothing, or null (feedItemOfRun).
+ *
+ * By the feed item and not `/feed?activity=`: this push leaves an inbox row of kind `post_workout_prompt`, and the
+ * website and the installed apps read `activity=` in such a row as an open question about that Garmin id. With a run's
+ * uuid there they would ask it, and save the answer under a wrong id.
+ */
+async function runInFeedUrl(supabase: ReturnType<typeof createServerClient>, run: Act): Promise<string | null> {
+  const item = await feedItemOfRun(supabase, run);
+  return item ? `/feed?item=${encodeURIComponent(item)}` : null;
+}
+
+/**
+ * The post-workout push url for a runner who is asked, and the fallback for one who is not. `activity` = the Garmin id (what /dashboard/feedback and
  * workout_feedback key on — unchanged); `run` = the athlete_activities uuid, which the native
  * app opens the run by. The Garmin id alone was useless to the app, and for some rows negative.
  */

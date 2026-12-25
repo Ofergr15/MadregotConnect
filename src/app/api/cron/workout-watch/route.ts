@@ -9,7 +9,7 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutDetectedCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday, getPlanWeekStart } from '@/lib/utils';
-import { postWorkoutPromptUrl } from '@/lib/post-workout';
+import { feedItemOfRun, postWorkoutPromptUrl } from '@/lib/post-workout';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 
@@ -146,10 +146,15 @@ async function run(request: Request) {
       // time (start_time stores Garmin's own wall-clock, same read as todayStr
       // above — no timezone math needed).
       const timeStr = (a.start_time || '').split('T')[1]?.slice(0, 5) || '';
+      // The run itself. This push asks nothing, so not the feedback link: apps before 24.12.2026 ignore its `run=`
+      // and open the week, while this one has opened the run in every app since 22.11.2026 (as activity_synced does).
+      // A run that link can't open (out of the feed, no distance, a failed read) keeps the feedback link.
+      const url = (await feedItemOfRun(supabase, a))
+        ? `/feed?activity=${encodeURIComponent(a.id)}`
+        : postWorkoutPromptUrl(a.garmin_activity_id, a.id);
       const push = (locale: NotificationLocale) => ({
         ...workoutDetectedCopy(locale, { activityType: a.activity_type, timeStr }),
-        // `run` too, as the post-workout prompt has it: the app opens that run by it, older apps ignore it.
-        url: postWorkoutPromptUrl(a.garmin_activity_id, a.id),
+        url,
         tag: `workout-detected-${a.garmin_activity_id}`,
         category: 'workouts' as const,
       });

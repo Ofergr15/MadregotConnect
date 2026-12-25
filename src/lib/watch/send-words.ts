@@ -10,4 +10,18 @@ export const SEND_RUNNING_MESSAGE = 'שליחה לשעון כבר רצה עכש�
 export const RACE_KEEPS_DAY = 'nothing-to-send';
 /** Beside it in an answer (`kept`): it was the race, not a day that passed or was run. The app picks its words by this. */
 export const KEPT_BY_RACE = 'race';
-export const RACE_KEEPS_DAY_MESSAGE = 'לא נשלח לשעון: ביום הזה נשאר בשעון אימון המרוץ שהצוות כתב לרץ';
+export const RACE_KEEPS_DAY_MESSAGE = 'לא נשלח לשעון: ביום הזה נשאר בשעון אימון המרוץ שהצוות כתב';
+
+/**
+ * The `error` of a send that stopped because the runner's days could not be read (push-week). It is stored with the
+ * delivery and the installed apps show it to the coach as it is, so it is the sentence itself. Fixed, never the
+ * database's own words: those can look like a Garmin login that expired (lib/garmin/delivery-failure.ts).
+ */
+export const DAYS_NOT_READ_ERROR = 'לא הצלחנו לבדוק את השבוע האישי, ולכן שום אימון לא נשלח לשעון. צריך לשלוח שוב.';
+
+/** The `error` of a send refused by lib/watch/approved.ts. The app knows it by its first words. */
+export const NOT_APPROVED_ERROR = 'Not sent: this runner is not approved yet, or approval could not be checked';
+export const NOT_APPROVED_MESSAGE = 'לא נשלחו אימונים לשעון: ההצטרפות למועדון עוד לא אושרה, או שלא הצלחנו לבדוק אותה.';
+
+/** In what a screen reads before a week is sent again: days that passed are left alone. An app that does not see it says they go too. */
+export const PAST_DAYS_STAY = { pastDaysStay: true } as const;

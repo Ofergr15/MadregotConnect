@@ -49,6 +49,8 @@ export async function recordFormCandidate(
         .eq('invite_token', p.inviteToken)
         .maybeSingle();
       if (error && isMissingTable(error)) return null;
+      // Not read is not "no card": a second one would be opened. The catch below ends the card step, as when it fails.
+      if (error && !isMissingColumn(error)) throw error;
       if (data && isInviteFresh((data as any).invited_at)) card = data as Card;
     }
 
@@ -63,15 +65,17 @@ export async function recordFormCandidate(
         .order('created_at', { ascending: true })
         .limit(1);
       if (error && isMissingTable(error)) return null;
+      if (error) throw error;
       card = (data?.[0] as Card) ?? null;
     }
 
     if (!card && p.athleteId) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('academy_candidates')
         .select(cols)
         .eq('athlete_id', p.athleteId)
         .maybeSingle();
+      if (error) throw error;
       card = (data as Card) ?? null;
     }
 
@@ -104,10 +108,19 @@ export async function recordFormCandidate(
       if (!card.athlete_id && p.athleteId) {
         // Separate write: the partial unique index refuses it when this athlete already
         // has another card, and that refusal must not also lose the phone above.
-        const { error: linkError } = await supabase
-          .from('academy_candidates')
-          .update({ athlete_id: p.athleteId })
-          .eq('id', card.id);
+        const link = () => supabase.from('academy_candidates').update({ athlete_id: p.athleteId }).eq('id', card!.id);
+        let { error: linkError } = await link();
+        // An archived card that still holds the account gives it up: they came back, on this card.
+        // Kept there, the account would read as turned down (manage-server archivedApplicants).
+        if (linkError && String((linkError as { code?: string }).code) === '23505') {
+          const { data: holder } = await supabase
+            .from('academy_candidates').select('id, archived_at').eq('athlete_id', p.athleteId).maybeSingle();
+          const h = holder as { id: string; archived_at: string | null } | null;
+          if (h?.archived_at) {
+            const { error: freeError } = await supabase.from('academy_candidates').update({ athlete_id: null }).eq('id', h.id).not('archived_at', 'is', null);
+            if (!freeError) ({ error: linkError } = await link());
+          }
+        }
         if (linkError && String((linkError as any).code) !== '23505') {
           console.error('academy form: card link failed:', linkError.message);
         }
@@ -119,9 +132,14 @@ export async function recordFormCandidate(
     // (sheet-import mergeIntake); any other card's intake is simply the form's.
     if (p.intake) {
       const prev = await supabase.from('academy_candidates').select('intake').eq('id', card.id).maybeSingle();
-      const intake = mergeIntake(prev.error ? null : (prev.data as { intake?: unknown } | null)?.intake, p.intake);
-      const { error: intakeError } = await supabase.from('academy_candidates').update({ intake }).eq('id', card.id);
-      if (intakeError && !isMissingColumn(intakeError)) console.error('academy form: card intake failed:', intakeError.message);
+      if (prev.error) {
+        // Not read is not "nothing there": written now, the form would erase what the file said and the staff block.
+        if (!isMissingColumn(prev.error)) console.error('academy form: card intake not read, so not written:', prev.error.message);
+      } else {
+        const intake = mergeIntake((prev.data as { intake?: unknown } | null)?.intake, p.intake);
+        const { error: intakeError } = await supabase.from('academy_candidates').update({ intake }).eq('id', card.id);
+        if (intakeError && !isMissingColumn(intakeError)) console.error('academy form: card intake failed:', intakeError.message);
+      }
     }
 
     // ignoreDuplicates: a second submit keeps the first date, which is when the form

@@ -12,6 +12,7 @@ vi.mock('@/lib/api', () => ({
 
 import { JourneyTiles } from '@/components/trainee/JourneyTiles';
 import { MonthBoard } from '@/components/trainee/MonthBoard';
+import { ProgressScreen } from '@/components/trainee/ProgressScreen';
 
 const html = (node: React.ReactNode) => renderToStaticMarkup(
   <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>,
@@ -20,6 +21,30 @@ const tile = (out: string, label: string) => new RegExp(`<bdi dir="ltr">([^<]*)<
 const STREAK = he.trainee.tests.journey.streak;
 const PARTIAL = he.loadError.partial;
 const LEARNING = he.trainee.month.kmLearning;
+
+describe('the tests behind the numbers were not read', () => {
+  const progress = (over: object) => {
+    api = () => ({
+      status: { kind: 'ok' }, range: '3m', today: { fitness: 47, fatigue: 50, form: -3, ramp: 1, band: 'maintain', rampWord: 'maintaining' }, series: [], weekly: [],
+      thresholdSec: null, basisTestDate: null, previousTest: null, firstLoadDate: null, formWeeks: [], raceDate: null, formTomorrow: null, testKind: 'none', ...over,
+    });
+    return html(<ProgressScreen athleteId="a1" gender="male" testsHref="/tests" />);
+  };
+  const NONE = [he.trainee.progress.threshold.none, he.trainee.home.form.hrEstimate];
+
+  it('a part did not load, not "no test yet"', () => {
+    const none = progress({});
+    for (const words of NONE) expect(none).toContain(words);
+    expect(none).not.toContain(PARTIAL);
+    const out = progress({ testKind: null, testsUnread: true });
+    for (const words of NONE) expect(out).not.toContain(words);
+    expect(out).toContain(PARTIAL);
+  });
+
+  it('the plan was not read: a part did not load', () => {
+    expect(progress({ planUnread: true })).toContain(PARTIAL);
+  });
+});
 
 describe('the weeks behind the numbers were not read', () => {
   const journey = { monthsWithUs: 3, runs: 47, km: 486, planPct: null, streakWeeks: 0, longestKm: 21.3 };

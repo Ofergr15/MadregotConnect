@@ -15,11 +15,12 @@ const MANAGER = uid();
 const BAND = uid();
 
 let db: ReturnType<typeof createMemoryDb>;
-/** Writes to the tests table that answer a timeout and change nothing. */
+/** Reads and writes of the tests table that answer a timeout and change nothing. */
 let failWrites: string[] = [];
+let decisionsDown = false;
 const timedOut = () => {
-  const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) };
-  q.eq = q.neq = q.lt = () => q;
+  const q: Record<string, unknown> = { select: () => q, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) };
+  q.eq = q.neq = q.lt = q.in = q.order = () => q;
   return q;
 };
 const client = {
@@ -52,7 +53,7 @@ vi.mock('@/lib/academy/coach-tools-server', async (orig) => {
   const real = await orig<typeof import('@/lib/academy/coach-tools-server')>();
   return {
     ...real,
-    loadDecisions: async (_s: unknown, ids: string[]) => ({
+    loadDecisions: async (_s: unknown, ids: string[], opts?: { orThrow?: boolean }) => (decisionsDown ? real.loadDecisions({ from: timedOut } as never, ids, opts) : {
       stored: true,
       rows: db.tables.academy_coach_decisions.filter((r) => ids.includes(r.athlete_id as string)).map((r) => ({
         athleteId: r.athlete_id, kind: r.kind, action: r.action, basisTestDate: r.basis_test_date, weekStart: r.week_start,
@@ -82,6 +83,7 @@ const req = (url: string, method = 'GET', body?: unknown) =>
 
 beforeEach(() => {
   failWrites = [];
+  decisionsDown = false;
   db = createMemoryDb({ schema: SCHEMA, unique: { academy_tests: [['athlete_id', 'test_date', 'protocol']] }, defaults: { academy_coach_decisions: () => ({ id: uid(), created_at: new Date().toISOString() }) } } as never);
   caller = { athleteId: COACH, isStaff: true, isSuperUser: false, role: 'academy_coach' };
   db.tables.athletes.push({
@@ -197,6 +199,18 @@ describe('/api/academy/zones', () => {
     expect(body.basis).toBe('test');
     expect(body.zones.find((z: { zone: string }) => z.zone === 'tempo').set).toBeNull();
     expect(body.lapsed).toMatchObject({ since: '2026-10-25', zones: { tempo: 257 } });
+  });
+
+  it('the tests or the paces set by hand not read: an error, never "none", and nothing is saved over them', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await zones.PUT(req('/api/academy/zones', 'PUT', { athleteId: TRAINEE, zones: { tempo: 257 } }));
+    for (const down of [() => { decisionsDown = true; }, () => { decisionsDown = false; failWrites = ['select']; }]) {
+      down();
+      expect((await zones.GET(req(`/api/academy/zones?athleteId=${TRAINEE}`))).status).toBe(500);
+      expect((await zones.PUT(req('/api/academy/zones', 'PUT', { athleteId: TRAINEE, zones: { easy: 330 } }))).status).toBe(500);
+    }
+    expect(db.tables.academy_coach_decisions.map((r) => r.changes)).toEqual([{ zones: { tempo: 257 } }]);
+    vi.mocked(console.error).mockRestore();
   });
 
   it('is closed to the trainee and to strangers', async () => {

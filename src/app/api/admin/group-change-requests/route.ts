@@ -4,6 +4,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { writePackMove } from '@/lib/groups/write-pack-move';
+import { inAcademyNow, packMoveRight, type PackMoveRight } from '@/lib/groups/pack-move-right';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,7 +16,9 @@ export const dynamic = 'force-dynamic';
  *        approve that cannot be done → 409 { error, code: 'conflict' }, the request stays open:
  *        'pack-gone' | 'member-gone' (removed, or access revoked) | 'moved-meanwhile'
  * Staff-gated from the verified JWT. Approving is a move like any other
- * (lib/groups/write-pack-move.ts): history, chats, watch, and the pack_moved push.
+ * (lib/groups/write-pack-move.ts): history, chats, watch, and the pack_moved push. So it takes the right to make one by hand
+ * (pack-move-right.ts, as POST /api/admin/pack-move): 403 'staff_required', or 'not_in_academy' for an academy manager and
+ * somebody outside the academy. The other staff still read the list and decline.
  * `approveNotifies` tells the app so. Declining is silent: nobody is told.
  */
 export async function GET(request: Request) {
@@ -47,10 +50,14 @@ export async function POST(request: Request) {
   const body = (await request.json().catch(() => ({}))) as { id?: unknown; decision?: unknown };
   const id = typeof body.id === 'string' ? body.id : '';
   if (!id || (body.decision !== 'approve' && body.decision !== 'decline')) return NextResponse.json({ error: 'bad-request' }, { status: 400 });
+  const right = packMoveRight(gate.caller);
+  if (body.decision === 'approve' && right === 'none') {
+    return NextResponse.json({ error: 'Admin or club coach access required', code: 'staff_required' }, { status: 403 });
+  }
   const supabase = createServerClient();
   const decidedBy = gate.caller.athleteId;
   try {
-    return NextResponse.json(...(body.decision === 'approve' ? await approve(supabase, id, decidedBy) : await decline(supabase, id, decidedBy)));
+    return NextResponse.json(...(body.decision === 'approve' ? await approve(supabase, id, decidedBy, right) : await decline(supabase, id, decidedBy)));
   } catch (error) {
     console.error('[api/admin/group-change-requests]', error);
     return NextResponse.json({ error: 'failed' }, { status: 500 });
@@ -82,7 +89,7 @@ async function decline(supabase: Db, id: string, decidedBy: string | null): Prom
  * approved again. Two staff at once are settled by the move itself, which only matches
  * while the member is still in the pack that was read, so one of them moves and notifies.
  */
-async function approve(supabase: Db, id: string, decidedBy: string | null): Promise<Answer> {
+async function approve(supabase: Db, id: string, decidedBy: string | null, right: PackMoveRight): Promise<Answer> {
   const { data: asked, error: askedError } = await supabase
     .from('group_change_requests').select('athlete_id, to_group_id').eq('id', id).eq('status', 'pending').maybeSingle();
   if (askedError) throw askedError;
@@ -90,7 +97,7 @@ async function approve(supabase: Db, id: string, decidedBy: string | null): Prom
   const athleteId = asked.athlete_id as string;
   const toGroupId = asked.to_group_id as string;
 
-  const readMember = () => supabase.from('athletes').select('group_id, status, approved').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+  const readMember = () => supabase.from('athletes').select('group_id, status, approved, is_academy').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   const [pack, member] = await Promise.all([
     supabase.from('groups').select('id').eq('id', toGroupId).eq('coach_id', COACH_ID).maybeSingle(),
     readMember(),
@@ -98,6 +105,7 @@ async function approve(supabase: Db, id: string, decidedBy: string | null): Prom
   if (pack.error || member.error) throw pack.error ?? member.error;
   if (!pack.data) return conflict('pack-gone');
   if (!member.data || member.data.status === 'removed' || member.data.status === 'inactive') return conflict('member-gone');
+  if (right === 'academy' && !inAcademyNow(member.data)) return [{ error: 'Only people in the academy can be moved', code: 'not_in_academy' }, { status: 403 }];
 
   // From the pack they are in now, which a move by hand may have changed since they asked.
   // Already in the pack they asked for: nothing moves, and a Saturday change is still cancelled.

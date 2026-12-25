@@ -69,6 +69,12 @@ describe('sending', () => {
     expect(pushed.mock.calls[0][0].map((x) => x.athleteId).sort()).toEqual(['a', 'b']);
   });
 
+  it('nobody was reached and the mark could not be taken back: it is said', async () => {
+    fail = (q) => q.table === 'academy_week_moment_receipts' || (q.table === 'academy_week_moments' && q.op === 'update' && (q.payload as { sent_at?: string | null }).sent_at === null);
+    expect((await press()).status).toBe(500);
+    expect(vi.mocked(console.error).mock.calls.some(([m]) => String(m).includes('still reads as sent'))).toBe(true);
+  });
+
   it('a coach with no trainees: refused in words the app shows, and not marked as sent', async () => {
     db.tables.athletes.forEach((a) => { a.academy_coach_id = null; });
     db.tables.academy_trainee_coaches = [];

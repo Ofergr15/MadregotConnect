@@ -128,7 +128,8 @@ export async function POST(request: Request) {
     }
   }
   if (b.action === 'groupUpdate' && b.orderId) {
-    const o = await loadOrderById(db, b.orderId);
+    const o = await loadOrderById(db, b.orderId).catch((err: unknown) => { console.error('[admin/podium] order not read', err); return undefined; });
+    if (o === undefined) return NextResponse.json({ error: 'not read', message: 'ההזמנה לא נטענה. נסו שוב.' }, { status: 503 });
     if (!o || o.athleteId) return NextResponse.json({ error: 'no such group order' }, { status: 404 });
     const patch: Record<string, unknown> = {};
     if (typeof b.label === 'string') {

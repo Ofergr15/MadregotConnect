@@ -148,6 +148,20 @@ describe('POST /api/moderation/report', () => {
     expect(opts.kind).toBe('content_report');
     expect(opts.copy('en').body).not.toContain(ME);
     expect(opts.copy('he').body).not.toContain(AUTHOR);
+    // S66 (B8): the inbox row would show the picture of whoever is its actor.
+    expect(opts).toMatchObject({ actorAthleteId: ME, hideActor: true });
+  });
+
+  it('a reported staff member is not told: only by an author we read ourselves, and never leaving nobody', async () => {
+    const narrowOf = (i: number) => ((notifyStaff.mock.calls[i] as unknown[])[0] as { narrow: (ids: string[]) => Promise<string[]> }).narrow;
+    const item = uid();
+    db.tables.feed_items.push({ id: item, author_athlete_id: AUTHOR });
+    await report.POST(req('POST', { targetType: 'feed_item', targetId: item, reason: 'offensive' }));
+    expect(await narrowOf(0)([AUTHOR, SOMEONE])).toEqual([SOMEONE]);
+    expect(await narrowOf(0)([AUTHOR])).toEqual([AUTHOR]);
+    // The author of a photo is only what the reporter's app says: it takes nobody off.
+    await report.POST(req('POST', { targetType: 'photo', targetId: 'drive-1', authorId: AUTHOR, reason: 'privacy' }));
+    expect(await narrowOf(1)([AUTHOR, SOMEONE])).toEqual([AUTHOR, SOMEONE]);
   });
 
   it('400 on a bad body, 503 when 203 is unapplied', async () => {

@@ -19,6 +19,7 @@ import { fetchFeedItemByActivity } from '@/lib/feed-client';
 import { packPaces, rangeBar, runClock, runVerdict, steadyTarget, todayRunCards, type SteadyTarget } from '@/lib/home/today';
 import type { PlanWeekStats } from '@/lib/athletes/plan-week';
 import type { ShareSubject } from '@/lib/share/sheet-model';
+import { LoadError, PartialNote } from '@/components/ui';
 import { WatchStatus } from '@/components/WatchStatus';
 import type { WorkoutDetailSession } from '@/components/WorkoutDetailModal';
 import { TomorrowCard } from './TomorrowCard';
@@ -90,11 +91,11 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
   const dayNames = tc.raw('dayNames') as string[];
 
   const today = israelToday();
-  const { data: stats } = useApi<{ planWeek?: PlanWeekStats }>(`/api/athletes/${athleteId}/stats`);
+  const { data: stats, error: statsError, mutate: mutateStats } = useApi<{ planWeek?: PlanWeekStats }>(`/api/athletes/${athleteId}/stats`);
   const pw = stats?.planWeek;
-  const { data: week, error: weekError } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=mine` : null);
+  const { data: week, error: weekError, mutate: mutateWeek } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=mine` : null);
   const { data: lastWeek } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${addDaysToDateStr(pw.weekStart, -7)}&lane=mine` : null);
-  const { data: acts } = useApi<{ activities?: TodayActivity[] }>(
+  const { data: acts, error: actsError, mutate: mutateActs } = useApi<{ activities?: TodayActivity[] }>(
     `/api/activities?${new URLSearchParams({ athleteId, scope: 'self', since: today })}`,
   );
   const tomorrow = addDaysToDateStr(today, 1);
@@ -126,7 +127,8 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     return (key: string) => (byDate.get(key) || []).filter((s) => s.kmMax > 0);
   })();
 
-  if (pw && !week && weekError) return <p role="alert" className={cn(CARD, 'py-5 text-center text-[15.5px] text-ink-500')}>{tErr('error')}</p>;
+  if (!pw && statsError) return <div className={CARD}><LoadError onRetry={() => { void mutateStats(); }} /></div>;
+  if (pw && !week && weekError) return <div className={CARD}><LoadError title={tErr('error')} onRetry={() => { void mutateWeek(); }} /></div>;
   if (!pw || !week) return <div className={cn(CARD, 'h-[260px] animate-pulse')} />;
 
   const next = pickNextSession({
@@ -170,6 +172,8 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
   return (
     <div className="space-y-3">
       <OpenPolls />
+      {/* Today's runs were not read: said, so a day that was run does not look like one that was not. */}
+      {!acts && actsError && <PartialNote onRetry={() => { void mutateActs(); }} />}
       {runCards.map(({ run, session }) => (
         <RunResult key={run.id} run={run} session={session} lane={week.lane ?? null} packIndex={packIndex} onShare={() => openShare(run.id)} />
       ))}

@@ -141,7 +141,6 @@ const UNRESOLVED: readonly string[] = [
   'api/athletes/:param/pack-rank',
   'api/auth/email-link/redeem',
   'api/client-metrics',
-  'api/coach/athlete/:param/month',
   'api/pro/white-papers',
 ];
 

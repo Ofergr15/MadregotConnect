@@ -64,7 +64,8 @@ export async function PUT(request: Request) {
     if (issues.length) return NextResponse.json({ error: 'Invalid goal', fields: issues }, { status: 400 });
 
     const supabase = createServerClient();
-    const { data: target } = await supabase.from('athletes').select('id, name, is_academy, academy_coach_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+    const { data: target, error: readError } = await supabase.from('athletes').select('id, name, is_academy, academy_coach_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+    if (readError) throw readError;
     if (!target?.is_academy) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
     const saved = await saveGoal(supabase, athleteId, sent, caller.athleteId, unsentGoalFields(body));

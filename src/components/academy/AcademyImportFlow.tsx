@@ -7,7 +7,7 @@ import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { readWorkbook } from '@/lib/xlsx/read';
 import { coachForNick, coachNicks, parseAcademyWorkbook, type ParsedImport } from '@/lib/academy/sheet-import';
-import type { BoardRow, ImportBand, ImportCoach, PreviewNeed } from '@/lib/academy/sheet-import-server';
+import type { BoardRow, CommitResult, ImportBand, ImportCoach, PreviewNeed } from '@/lib/academy/sheet-import-server';
 import { BarButton, CARD, FlowOverlay, FlowScreen, PrimaryButton, SectionLabel, initials } from './book/ui';
 import { Avatar, sendJson } from './completion/shared';
 import { InviteMailFailed } from './InviteMailFailed';
@@ -22,6 +22,8 @@ import { InviteMailFailed } from './InviteMailFailed';
 
 interface Board { coaches: ImportCoach[]; bands: ImportBand[]; rows: BoardRow[] }
 interface Preview { needs: PreviewNeed[]; ready: string[]; coaches: ImportCoach[]; bands: ImportBand[] }
+/** What the save did, for the manager to read. `failed`: rows that are in no other number. */
+interface Saved { created: number; linked: number; alreadyThere: number; failed: number; unsure: CommitResult['unsure'] }
 
 const first = (n: string) => n.trim().split(/\s+/)[0] || n;
 // Rich-text tags for the message strings: a number stays LTR, a name keeps its own direction.
@@ -54,14 +56,16 @@ export function AcademyImportFlow({ onClose }: { onClose: () => void }) {
   const t = useTranslations('academyImportFlow');
   const { data: board, error: boardError, mutate } = useApi<Board>('/api/academy/import');
   const [screen, setScreen] = useState<'auto' | 'upload' | 'preview' | 'board'>('auto');
+  // Kept until the next file: nobody else tells the manager who was left out.
+  const [saved, setSaved] = useState<Saved | null>(null);
   const current = screen === 'auto' ? (board ? (board.rows.length ? 'board' : 'upload') : null) : screen;
 
   return (
     <FlowOverlay label={t('title')}>
       {current === 'upload' && <UploadScreen onClose={onClose} hasBoard={!!board?.rows.length} onBoard={() => setScreen('board')}
-        onParsed={() => setScreen('preview')} />}
-      {current === 'preview' && <PreviewScreen onBack={() => setScreen('upload')} onDone={async () => { await mutate(); setScreen('board'); }} />}
-      {current === 'board' && board && <BoardScreen board={board} onClose={onClose} onUpload={() => setScreen('upload')} reload={async () => { await mutate(); }} />}
+        onParsed={() => { setSaved(null); setScreen('preview'); }} />}
+      {current === 'preview' && <PreviewScreen onBack={() => setScreen('upload')} onDone={async (r) => { setSaved(r); await mutate().catch(() => undefined); setScreen('board'); }} />}
+      {current === 'board' && board && <BoardScreen board={board} saved={saved} onClose={onClose} onUpload={() => setScreen('upload')} reload={async () => { await mutate(); }} />}
       {current === null && (
         <FlowScreen title={t('title')} leading={<BarButton onClick={onClose}><ChevronRight className="h-5 w-5" />{t('back')}</BarButton>}>
           {boardError ? <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{t('loadFailed')}</p>
@@ -110,7 +114,7 @@ function UploadScreen({ onClose, onParsed, hasBoard, onBoard }: { onClose: () =>
   );
 }
 
-function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: () => Promise<void> }) {
+function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: (r: Saved) => Promise<void> }) {
   const t = useTranslations('academyImportFlow');
   const file = parsedFile;
   const rows = useMemo(() => file?.parsed.rows ?? [], [file]);
@@ -119,7 +123,6 @@ function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: () => P
   const [busy, setBusy] = useState(false);
   const [coachMap, setCoachMap] = useState<Record<string, string | null>>({});
   const [link, setLink] = useState<Record<string, boolean>>({});
-  const [include, setInclude] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
     if (!rows.length) return;
@@ -143,19 +146,25 @@ function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: () => P
 
   // What the commit will do with each row: a club member is linked (moved in as one) or left
   // out — never a second account; an account still waiting for its form is left out; a person
-  // already on the funnel is left out unless the manager asks.
+  // already on the funnel is left out: the server opens no second card.
   const skip = needs.filter((n) =>
     ((n.kind === 'in_app' || n.kind === 'club_member') && (!n.member || !link[n.key])) ||
-    (n.kind === 'has_card' && !include[n.key])).map((n) => n.key);
+    n.kind === 'has_card').map((n) => n.key);
   const links = Object.fromEntries(needs.filter((n) => link[n.key] && n.athleteId).map((n) => [n.key, n.athleteId!]));
   const importing = rows.length - skip.length;
 
   const commit = async () => {
     setBusy(true); setError(null);
     try {
-      await sendJson('POST', '/api/academy/import', { action: 'commit', rows, coachMap, links, skip });
+      const r = await sendJson<Partial<CommitResult>>('POST', '/api/academy/import', { action: 'commit', rows, coachMap, links, skip });
+      const unsure = r.unsure ?? [];
+      const there = r.alreadyThere ?? 0;
       parsedFile = null;
-      await onDone();
+      await onDone({
+        created: r.created ?? 0, linked: r.linked ?? 0, unsure,
+        alreadyThere: there + of('has_card').length,
+        failed: Math.max(0, (r.skipped ?? 0) - skip.length - there - unsure.length),
+      });
     } catch {
       setError(t('commitFailed'));
     } finally {
@@ -256,7 +265,7 @@ function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: () => P
                       <b className="block truncate text-[16px] font-bold text-ink-900" dir="auto">{byKey.get(n.key)?.name}</b>
                       <span className="block text-[13.5px] text-ink-500">{t('hasCardSub')}</span>
                     </span>
-                    <Toggle on={!!include[n.key]} onChange={(v) => setInclude((x) => ({ ...x, [n.key]: v }))} label={include[n.key] ? t('includeOn') : t('include')} />
+                    <span className="shrink-0 text-[13px] font-bold text-ink-400">{t('notImporting')}</span>
                   </Row>
                 ))}
               </div>
@@ -294,7 +303,39 @@ function PreviewScreen({ onBack, onDone }: { onBack: () => void; onDone: () => P
   );
 }
 
-function BoardScreen({ board, onClose, onUpload, reload }: { board: Board; onClose: () => void; onUpload: () => void; reload: () => Promise<void> }) {
+/** What the save did, and by name who was left out because it is not clear whether they have a card. */
+function SavedCard({ saved }: { saved: Saved }) {
+  const t = useTranslations('academyImportFlow');
+  const line = [
+    t('savedCreated', { n: saved.created }),
+    saved.linked ? t('savedLinked', { n: saved.linked }) : null,
+    saved.alreadyThere ? t('savedThere', { n: saved.alreadyThere }) : null,
+  ].filter(Boolean).join(' · ');
+  return (
+    <div className={cn(CARD, 'overflow-hidden')} role="status" data-testid="import-saved">
+      <div className="p-4">
+        <p className="text-[16px] font-bold text-ink-900">{line}</p>
+        {saved.failed > 0 && <p className="mt-1 text-[14px] font-bold text-accent-red-ink">{t('savedFailed', { n: saved.failed })}</p>}
+        {saved.unsure.length > 0 && <p className="mt-1 text-[14px] leading-relaxed text-ink-500">{t('unsureIntro')}</p>}
+      </div>
+      {saved.unsure.length > 0 && (
+        <div className="divide-y divide-[#EFEFF4] border-t border-[#EFEFF4]">
+          {saved.unsure.map((u) => (
+            <Row key={u.key}>
+              <span className="h-2 w-2 shrink-0 rounded-full bg-[#F59E0B]" />
+              <span className="min-w-0 flex-1">
+                <b className="block truncate text-[16px] font-bold text-ink-900" dir="auto">{u.name}</b>
+                <span className="block text-[13.5px] text-ink-500">{t(`unsure_${u.why}`)}</span>
+              </span>
+            </Row>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function BoardScreen({ board, saved, onClose, onUpload, reload }: { board: Board; saved: Saved | null; onClose: () => void; onUpload: () => void; reload: () => Promise<void> }) {
   const t = useTranslations('academyImportFlow');
   const stageText = (s: BoardRow['stage']) => t(`stage_${s}`);
   const [picked, setPicked] = useState<Set<string>>(new Set());
@@ -359,6 +400,7 @@ function BoardScreen({ board, onClose, onUpload, reload }: { board: Board; onClo
         <PrimaryButton onClick={() => setConfirm(true)}>{t.rich('sendPicked', { n: picked.size, num })}</PrimaryButton>
       )}
     >
+      {saved && <SavedCard saved={saved} />}
       <div className="grid grid-cols-4 gap-2">
         {([[t('tileNotInvited'), count('not_invited')], [t('tileInvited'), count('invited')], [t('tileConfirmed'), count('confirmed')], [t('tileInApp'), count('in_app')]] as const).map(([label, n]) => (
           <div key={label} className={cn(CARD, 'p-2.5 text-center')}>

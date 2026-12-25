@@ -4,8 +4,9 @@ import { useEffect, useRef, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
+import { isNoAnswer } from '@/lib/no-answer';
 import { cn, israelToday } from '@/lib/utils';
-import { Sheet } from '@/components/ui';
+import { PartialNote, Sheet } from '@/components/ui';
 import type { Characterization } from '@/lib/academy/characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
 import { loadCharacterization, saveCharacterization } from '@/lib/academy/load-characterization';
@@ -55,7 +56,7 @@ export function openTraineeSetup(athleteId: string) {
 
 export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
   const t = useTranslations('traineeSetup');
-  const { data, mutate } = useApi<Setup>(`/api/academy/trainee-setup?athleteId=${encodeURIComponent(athleteId)}`, { shouldRetryOnError: false });
+  const { data, error, mutate } = useApi<Setup>(`/api/academy/trainee-setup?athleteId=${encodeURIComponent(athleteId)}`, { shouldRetryOnError: false });
   const [open, setOpen] = useState(false);
   // Opened from the coach's push ("אפשר כבר להשלים את טופס ההתאמה"): straight in.
   useEffect(() => {
@@ -66,6 +67,8 @@ export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
     window.addEventListener(OPEN_TRAINEE_SETUP_EVENT, on);
     return () => window.removeEventListener(OPEN_TRAINEE_SETUP_EVENT, on);
   }, [athleteId]);
+  // The server could not read it: said, with a retry. A refusal (not their coach) still shows nothing.
+  if (!data && ((error as { status?: number } | undefined)?.status ?? 0) >= 500) return <PartialNote onRetry={() => { void mutate(); }} />;
   if (!data || !Array.isArray(data.missing)) return null;
   const left = data.missing.length;
   return (
@@ -119,10 +122,23 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
     return () => { live = false; };
   }, [reading, attempt]);
 
+  /** Stored since the setup was last read. */
+  const kept = useRef<{ coachingType?: string | null; bandId?: string | null }>({});
+  useEffect(() => { kept.current = {}; }, [setup]);
   const save = async (patch: { coachingType?: string | null; bandId?: string | null }) => {
     setErr(null);
-    const res = await fetch('/api/academy/trainee-setup', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, ...patch }) });
-    if (!res.ok) { setErr(t('saveFailed')); return; }
+    const res = await fetch('/api/academy/trainee-setup', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, ...patch }) }).catch(() => null);
+    if (!res?.ok) {
+      setErr(t('saveFailed'));
+      // The mark goes back to what is stored, unless another one was chosen meanwhile.
+      const stored = { ...setup, ...kept.current };
+      if (patch.coachingType !== undefined) setCoachingType((now) => (now === patch.coachingType ? stored.coachingType : now));
+      if (patch.bandId !== undefined) setBandId((now) => (now === patch.bandId ? stored.bandId : now));
+      // No answer: it may be stored after all, so what is stored is read.
+      if (!res || isNoAnswer(res.status)) onSaved();
+      return;
+    }
+    kept.current = { ...kept.current, ...patch };
     onSaved();
   };
 
@@ -194,14 +210,14 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
               onSave={async (next) => {
                 const ticket = echoes.current.begin();
                 const of = setup.candidateId!;
-                const { ok, echo } = await saveCharacterization(of, next);
+                const { ok, echo, answer } = await saveCharacterization(of, next);
                 if (!ok) return false;
                 // Only the newest save's echo may replace the answers (lib/academy/latest-echo), and only this person's own.
                 if (echo && echoes.current.isLatest(ticket)) {
                   setAnswers((now) => (typeof now === 'object' && now.of === of ? { of, value: echo } : now));
                 }
                 onSaved();
-                return true;
+                return answer;
               }}
             />
           )}

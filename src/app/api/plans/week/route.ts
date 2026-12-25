@@ -7,7 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { pickPlan, planRowsFilter, isAcademyOnly, rowsForReader } from '@/lib/plans/scope';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
-import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
+import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
@@ -99,7 +99,9 @@ export async function GET(req: NextRequest) {
     // Their row not read: whose week it is, is not known, and the club's would be shown to a trainee who has none.
     const ownWeek = !forOther || !!asTrainee;
     if (ownWeek && !whoseYouth && whoseRead?.error) throw whoseRead.error;
-    const academyOnly = ownWeek && (isAcademyOnly(whoseRead?.data) || whoseYouth);
+    const academyOnly = ownWeek && (isAcademyOnly(whoseRead?.data) || !!whoseYouth);
+    // Not known whether they are a youth: an error, never the club's week and never "no plan".
+    if (ownWeek && whoseYouth === null && !academyOnly) throw new YouthNotRead();
     const rows = forOther && !asTrainee ? (rowsRaw || []).filter((r) => !r.athlete_id) : rowsForReader(withoutOwnRows(rowsRaw, ownCounts), whose, academyOnly);
 
     // The caller's own academy week first, never another trainee's (lib/plans/scope.ts).

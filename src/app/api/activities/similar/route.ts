@@ -22,7 +22,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
-import { packIndexForGrading } from '@/lib/plans/pack-key';
+import { packIndexOn } from '@/lib/groups/pack-moves';
 import { readWorkout, type Workout, type WStep } from '@/lib/run-analysis/workout';
 import { matchesScope, paceAtHrOf, type SimilarScope, type SimilarSession } from '@/lib/run-analysis/similar';
 import { internalErrorBody } from '@/lib/api-error';
@@ -82,8 +82,9 @@ export async function GET(request: Request) {
     if (hidden.has('pace')) return NextResponse.json({ kind: null, scope, sessions: [], masked: true });
     const hideHr = hidden.has('heart_rate');
 
-    const packIndex = await packIndexForGrading(supabase, supabase.from('athletes').select('group_id').eq('id', todayRow.athlete_id).maybeSingle());
-    const read = (r: Row) => readWorkout(normalizeStoredLaps(r.laps as never) as never, r.executed_workout as { steps?: WStep[] } | null, packIndex ?? 0);
+    // Each run by the pack of its own day.
+    const packOf = await packIndexOn(supabase, todayRow.athlete_id);
+    const read = (r: Row) => readWorkout(normalizeStoredLaps(r.laps as never) as never, r.executed_workout as { steps?: WStep[] } | null, packOf?.(String(r.start_time)) ?? 0);
     const facts = (r: Row, w: Workout | null) => ({
       quality: !!w && w.reps.length > 0,
       repLen: w?.reps[0]?.meters ?? 0,
@@ -109,10 +110,10 @@ export async function GET(request: Request) {
       if (picked.length >= MAX_SESSIONS) break;
       if (!isRunType(r.activity_type)) continue;
       const w = read(r);
-      if (matchesScope(scope, todayFacts, facts(r, w))) picked.push(shape(r, w, hideHr, packIndex != null));
+      if (matchesScope(scope, todayFacts, facts(r, w))) picked.push(shape(r, w, hideHr, packOf != null));
     }
     picked.sort((a, b) => a.date.localeCompare(b.date));
-    const sessions: SimilarSession[] = [...picked, { ...shape(todayRow, todayW, hideHr, packIndex != null), today: true }];
+    const sessions: SimilarSession[] = [...picked, { ...shape(todayRow, todayW, hideHr, packOf != null), today: true }];
 
     // Pace-at-HR only for an easy run, only for the ≤9 rows returned, in one read.
     if (kind === 'easy' && !hideHr) {

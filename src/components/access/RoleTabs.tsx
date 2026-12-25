@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { SaveFailed } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // הרשאות, stage 3 (mockups/access-hub.html, Ofer 10-23: one area; sentences, not a
@@ -50,13 +51,16 @@ export function PagesTab() {
   const roleLabel = useRoleLabel();
   const { data, mutate } = useApi<{ permissions?: Array<{ role: string; tab: string; enabled: boolean }> }>('/api/admin/tab-permissions');
   const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const has = (role: string, tab: string) => !!data?.permissions?.some((p) => p.role === role && p.tab === tab && p.enabled);
   const toggle = async (role: string, tab: string) => {
     setBusy(`${role}:${tab}`);
+    setFailed(null);
     try {
-      await fetch('/api/admin/tab-permissions', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ role, tab, enabled: !has(role, tab) }) });
+      const res = await fetch('/api/admin/tab-permissions', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ role, tab, enabled: !has(role, tab) }) });
+      if (!res.ok) setFailed(tab);
       await mutate();
-    } finally { setBusy(null); }
+    } catch { setFailed(tab); } finally { setBusy(null); }
   };
   if (!data) return <div className="h-48 animate-pulse rounded-[16px] bg-card" />;
   return (
@@ -73,6 +77,7 @@ export function PagesTab() {
               <Chip on locked label={roleLabel('admin')} />
               {PAGE_ROLES.map((r) => <Chip key={r} on={on.includes(r)} label={roleLabel(r)} busy={busy === `${r}:${pg.key}`} onClick={() => void toggle(r, pg.key)} />)}
             </div>
+            {failed === pg.key && <SaveFailed className="mt-1.5" />}
           </section>
         );
       })}
@@ -86,12 +91,15 @@ export function AlertsTab() {
   const roleLabel = useRoleLabel();
   const { data, mutate } = useApi<{ migrated: boolean; roles: Array<{ role: string; people: number }>; kinds: Routed[] }>('/api/admin/notifications');
   const [busy, setBusy] = useState<string | null>(null);
+  const [failed, setFailed] = useState<string | null>(null);
   const toggle = async (k: Routed, role: string) => {
     setBusy(`${k.kind}:${role}`);
+    setFailed(null);
     try {
-      await fetch('/api/admin/notifications', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ kind: k.kind, role, enabled: !k.roles[role] }) });
+      const res = await fetch('/api/admin/notifications', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ kind: k.kind, role, enabled: !k.roles[role] }) });
+      if (!res.ok) setFailed(k.kind);
       await mutate();
-    } finally { setBusy(null); }
+    } catch { setFailed(k.kind); } finally { setBusy(null); }
   };
   if (!data) return <div className="h-48 animate-pulse rounded-[16px] bg-card" />;
   if (!data.migrated) return <p className="rounded-[16px] bg-card px-4 py-4 text-[14px] text-ink-600">{tr('alertsNeedMigration')}</p>;
@@ -109,6 +117,7 @@ export function AlertsTab() {
               <span className="w-[52px] shrink-0 text-[12px] font-extrabold text-[#15803d]">{tr('receive')}</span>
               {roles.map((r) => <Chip key={r} on={!!k.roles[r]} label={roleLabel(r)} busy={busy === `${k.kind}:${r}`} onClick={() => void toggle(k, r)} />)}
             </div>
+            {failed === k.kind && <SaveFailed className="mt-1.5" />}
             {names.length > 0 && <p className="mt-1.5 text-[11.5px] text-ink-500">{tr('inPractice', { names: names.join(', ') })}</p>}
             {names.length === 0 && <p className="mt-1.5 text-[11.5px] font-bold text-[#b91c1c]">{tr('nobody')}</p>}
           </section>

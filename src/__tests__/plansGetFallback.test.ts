@@ -102,7 +102,7 @@ describe('GET /api/plans without the athlete_id column', () => {
   it('never selects athlete_id or original_input', async () => {
     const { body } = await get();
     for (const l of db.log) expect(l.columns).not.toMatch(/athlete_id|original_input/);
-    expect(Object.keys(body.plans[0]).sort()).toEqual(['coach_id', 'created_at', 'id', 'parsed_workouts', 'status', 'week_start_date']);
+    expect(Object.keys(body.plans[0]).sort()).toEqual(['coach_id', 'created_at', 'id', 'parsed_workouts', 'status', 'weekVersion', 'week_start_date']);
   });
 
   it('refuses a non-staff caller before any query', async () => {

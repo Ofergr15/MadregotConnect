@@ -47,13 +47,15 @@ import { slotKey, watchSentCopy, workoutLine } from '@/lib/notifications/watch-p
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
 import { WatchPreview } from '@/components/WatchPreview';
 import { EVERYONE, RecipientPicker, recipientIds, type Recipients, type RosterPerson } from '@/components/day-session/WatchSend';
-import { PlanWatchTrack, usePlanWatch } from '@/components/plans/PlanWatchTrack';
+import { PlanWatchNotRead, PlanWatchTrack, usePlanWatch } from '@/components/plans/PlanWatchTrack';
 import { DayByDayReview } from '@/components/DayByDayReview';
 import { ParsedWorkout, ParsedWeeklyPlan, GroupedWeeklyPlans, WorkoutStep } from '@/lib/ai/types';
 import { splitIntoGroups, mergeGroupsToUnified, applyUnifiedEditsToGroups, openStoredWeek, packSession, putWorkout, type EditedSession } from '@/lib/ai/splitGroups';
 import { PackStepsDiffer } from '@/lib/plans/carry-steps';
 import type { StepOrigin } from '@/lib/plans/step-tree';
 import { undoAutoFixes } from '@/lib/plans/auto-fix';
+import { weekSaves } from '@/lib/plans/week-saves';
+import { weekSender } from '@/lib/plans/week-sender';
 import { clubPaceGroupOf } from '@/lib/plans/pace-group';
 import {
   planDaysOf,
@@ -68,6 +70,7 @@ import {
 import { cn, activityLocalDay, formatActivityTime, formatWeekRange, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { getSupabase } from '@/lib/supabase/client';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { resendWarning, type SentDay } from '@/lib/plans/resend-warning';
 import { israelClock } from '@/lib/watch/day-status';
 import { useIsSuperUser } from '@/lib/impersonation';
@@ -84,6 +87,8 @@ interface SavedPlanSummary {
   status: 'draft' | 'pushed' | 'partial';
   created_at: string;
   parsed_workouts: GroupedWeeklyPlans | ParsedWeeklyPlan;
+  /** Which save of the week this is, for the next save to send back. */
+  weekVersion?: string;
   // No `original_input`: /api/plans stopped sending it (nothing here ever read
   // it), so declaring it would describe a field that is never present.
 }
@@ -164,6 +169,9 @@ function getCurrentWeekSunday(offset: number = 0): string {
   return shiftWeekStart(planWeekStartOf(), offset);
 }
 
+/** Sunday to Saturday, as `activities` names them. */
+const DAY_KEYS = ['daySun', 'dayMon', 'dayTue', 'dayWed', 'dayThu', 'dayFri', 'daySat'] as const;
+
 function isSaturday(): boolean {
   return new Date().getDay() === 6;
 }
@@ -194,6 +202,7 @@ export default function WeeklyPlannerPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const t = useTranslations('planner');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const superUser = useIsSuperUser();
   const tDays = useTranslations('activities');
   const locale = useLocale();
@@ -201,6 +210,9 @@ export default function WeeklyPlannerPage() {
     tDays('daySun'), tDays('dayMon'), tDays('dayTue'), tDays('dayWed'),
     tDays('dayThu'), tDays('dayFri'), tDays('daySat'),
   ];
+  // Not from DAY_LABELS: a callback that hands on its entries makes the React compiler count the array as changeable
+  // from here on, and every useCallback below fails react-hooks/preserve-manual-memoization.
+  const namesOfDays = (days: number[]) => days.map((d) => tDays(DAY_KEYS[d])).join(', ');
 
   // --- Week navigation ---
   const [weekOffset, setWeekOffsetState] = useState(() => {
@@ -273,8 +285,6 @@ export default function WeeklyPlannerPage() {
   // hand. Unchecked, it must not reach them, and the week they have must not go. The ref is for what runs before the next draw.
   const [textOnly, setTextOnly] = useState<string | null>(null);
   const textOnlyRef = useRef<string | null>(null);
-  /** Changes of that text. One made while the week was being saved is not in what was saved. */
-  const textEdits = useRef(0);
   const keepTextOnly = (planId: string | null) => { textOnlyRef.current = planId; setTextOnly(planId); };
   const leaving = useLeaveWarning(!!textOnly, (href) => router.push(href));
   const [savedPlanId, setSavedPlanId] = useState<string | null>(null);
@@ -387,6 +397,27 @@ export default function WeeklyPlannerPage() {
     setError(null);
   }, [weekOffset]);
 
+  /** Edits not stored yet: nothing is sent to a watch while there are any (lib/plans/week-saves). */
+  const [saves] = useState(() => weekSaves<GroupedWeeklyPlans>());
+  /** Every save of the whole week goes through here, with the version it was made on (lib/plans/week-sender). */
+  const [sender] = useState(weekSender);
+  // Somebody else changed this plan since it was read here: nothing is saved until their week is loaded.
+  const [changed, setChanged] = useState<{ planId: string; days: number[] } | null>(null);
+  const changedText = changed && changed.planId === savedPlanId
+    ? t('errors.weekChanged', { days: namesOfDays(changed.days) }) : null;
+  /** A save of the week. Throws, in the coach's language, when somebody else changed or is saving it. */
+  const sendWeek = async (init: RequestInit & { body: string }) => {
+    const { res, stopped } = await sender.send(init);
+    if (stopped?.why === 'busy') throw new Error(t('errors.weekBusy'));
+    if (stopped) {
+      setChanged(stopped);
+      setShowClipboardReview(false); // the sheet would cover the words
+      throw new Error(t('errors.weekChanged', { days: namesOfDays(stopped.days) }));
+    }
+    if (res.ok) setChanged(null);
+    return res;
+  };
+
   // --- Fetch the displayed week's plan ---
   // Re-runs on week navigation rather than fetching once, which is the trade the
   // `week_start_date` narrowing buys: one ~22 KB request per week actually looked
@@ -404,7 +435,7 @@ export default function WeeklyPlannerPage() {
         );
         if (res.ok) {
           const data = await res.json();
-          if (!cancelled) setWeekPlans(data.plans || []);
+          if (!cancelled) { sender.saw(data.plans); setWeekPlans(data.plans || []); }
         }
       } catch {
         // silent
@@ -414,7 +445,7 @@ export default function WeeklyPlannerPage() {
     };
     fetchPlans();
     return () => { cancelled = true; };
-  }, [weekStartDate]);
+  }, [weekStartDate, sender]);
 
   // --- Find this week's uploaded training program PDF (Sunday-keyed) ---
   useEffect(() => {
@@ -444,8 +475,12 @@ export default function WeeklyPlannerPage() {
   // --- Load plan into editor when current plan changes ---
   useEffect(() => {
     // Only the week's status changed: the new text that is not saved stays on the screen.
-    if (currentPlan && textOnlyRef.current === currentPlan.id) return;
+    if (currentPlan && textOnlyRef.current === currentPlan.id && saves.holds(currentPlan.id)) return;
     if (currentPlan) {
+      // An earlier save of the plan on the screen came back: what was edited since stays on the screen.
+      if (currentPlan.id === savedPlanId && saves.holds(currentPlan.id)) { setEditMode(false); return; }
+      saves.loaded(currentPlan.id);
+      setChanged(null);
       const { grouped, one } = openStoredWeek(currentPlan.parsed_workouts as ParsedWeeklyPlan | GroupedWeeklyPlans);
       setGroupedPlans(grouped);
       setParsedPlan(one);
@@ -462,8 +497,56 @@ export default function WeeklyPlannerPage() {
       keepTextOnly(null);
       setEditMode(false);
     }
+    // savedPlanId is read, not followed: only a plan that arrives is loaded.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [currentPlan]);
+  }, [currentPlan, saves]);
+
+  /** The stored week in place of the one on the screen. `still`: asked again when it has arrived. */
+  const readAgain = async (still: () => boolean, always = false): Promise<boolean> => {
+    const seen = sender.marks();
+    const res = await fetch(`/api/plans?coach_id=${HARDCODED_COACH_ID}&week_start_date=${weekStartDate}`, { headers: await bearerHeaders(false) }).catch(() => null);
+    const plans = (res?.ok ? (await res.json().catch(() => null))?.plans : null) as SavedPlanSummary[] | null;
+    if (!plans || !still() || sender.marks() !== seen) return false;
+    if (!always && plans.length === weekPlans.length && plans.every((p) => sender.isSeen(p) && weekPlans.some((w) => w.id === p.id && w.status === p.status))) return true;
+    sender.saw(plans);
+    setWeekPlans(plans);
+    return true;
+  };
+
+  /** "Load it": what was edited here goes, because the coach asked for it. */
+  const loadTheirs = async () => {
+    const planId = savedPlanId;
+    if (!planId) return;
+    await saves.idle();
+    saves.drop(planId);
+    setError(null);
+    // An edit confirmed while it is on its way keeps the screen, and with it the version the screen was made on.
+    if (await readAgain(() => shown.current.week === weekStartDate && !saves.holds(planId), true)) setChanged(null);
+    else if (!saves.holds(planId)) { if (groupedPlans) saves.hold(planId, groupedPlans); setError(t('errors.weekNotRead')); }
+  };
+
+  // Back on this page after a while: the week is read again, unless something here is not stored yet or is being typed.
+  const shown = useRef({ week: weekStartDate, quiet: (): boolean => false, readAgain });
+  shown.current = {
+    week: weekStartDate,
+    readAgain,
+    quiet: () => !loadingPlans && !editMode && !showCreate && !parsing && !saving && !clipboardLoading && !showClipboardReview && !clipboardEditing && !showPush && !pushing
+      && !confirmDelete && !deleting && !(savedPlanId && saves.holds(savedPlanId))
+      && !document.activeElement?.matches('input, textarea, [contenteditable="true"]'),
+  };
+  useEffect(() => {
+    let asking = false;
+    const back = async () => {
+      const { week, quiet, readAgain: read } = shown.current;
+      if (asking || document.visibilityState !== 'visible' || !quiet()) return;
+      asking = true;
+      await read(() => shown.current.week === week && shown.current.quiet()).catch(() => false);
+      asking = false;
+    };
+    document.addEventListener('visibilitychange', back);
+    window.addEventListener('focus', back);
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('focus', back); };
+  }, []);
 
   // When each date of this plan was last confirmed on Garmin, for the re-send
   // warning (lib/plans/resend-warning). Read each time the sheet opens.
@@ -596,6 +679,7 @@ export default function WeeklyPlannerPage() {
     const body = await res.json().catch(() => null);
     if (body?.code !== 'week_sent') return;
     if (onScreen.current.week !== weekStartDate) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+    sender.saw([body.plan]);
     setWeekPlans([body.plan]);
     throw new Error(t('errors.weekSentMeanwhile'));
   };
@@ -665,6 +749,7 @@ export default function WeeklyPlannerPage() {
       // Another week is on the screen by now: this one is saved, and not drawn there.
       const here = () => onScreen.current.week === weekStartDate;
       if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
+      const stored = savedPlanId ? saves.hold(savedPlanId, grouped) : null;
 
       // Save immediately
       setSavingAfterParse(true);
@@ -685,6 +770,8 @@ export default function WeeklyPlannerPage() {
 
       if (saveRes.ok) {
         const saveData = await saveRes.json();
+        sender.saw([saveData.plan]);
+        stored?.();
         if (here()) { setSavedPlanId(saveData.plan.id); setLastSavedAt(new Date()); }
         // Filter by id first, same as the import path below. POST /api/plans is
         // check-then-update, so re-saving a week returns the id already in `prev`
@@ -777,22 +864,26 @@ export default function WeeklyPlannerPage() {
       if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
       const plan = here() ? onScreen.current.plan : null;
       // Its runners have this week, or are getting it now: nothing is written until the coach saves or publishes.
-      const sent = !!plan && (plan.status !== 'draft' || onScreen.current.sending);
+      const sent = () => !!plan && onScreen.current.plan?.id === plan.id && (onScreen.current.plan.status !== 'draft' || onScreen.current.sending);
+      const onlyHere = (planId: string) => { keepTextOnly(planId); saves.hold(planId, grouped); };
 
       // If a plan already exists, replace it in place; otherwise create a new one.
-      const onlyHere = (id: string) => { textEdits.current += 1; keepTextOnly(id); };
-      if (plan && sent) onlyHere(plan.id);
+      if (plan && sent()) onlyHere(plan.id);
       else if (plan) {
         const planId = plan.id;
-        const putRes = await fetch('/api/plans', {
+        const stored = saves.hold(planId, grouped);
+        await saves.idle();
+        if (sent()) { onlyHere(planId); return; }
+        // The coach was asked, and said to replace the draft whatever it holds; published meanwhile is refused.
+        const { res: putRes } = await sender.send({
           method: 'PUT',
           headers: await bearerHeaders(),
-          // Published meanwhile is refused: its runners would get a text nobody has checked.
           body: JSON.stringify({ plan_id: planId, parsed_workouts: grouped, onlyWhileDraft: true }),
           signal: controller.signal,
-        });
+        }, { replace: true });
         if (putRes.ok) {
-          if (textOnlyRef.current === planId) keepTextOnly(null);
+          stored();
+          setChanged(null);
           if (here()) setLastSavedAt(new Date());
           setWeekPlans((prev) =>
             prev.map((p) => (p.id === planId ? { ...p, parsed_workouts: grouped } : p))
@@ -800,8 +891,8 @@ export default function WeeklyPlannerPage() {
         } else {
           const said = await putRes.json().catch(() => null);
           if (said?.code !== 'week_sent') setError(t('errors.failedToSaveDraft'));
-          // Published from somewhere else: the new text stays here only, over the week as it is now.
-          else if (here()) { onlyHere(planId); setWeekPlans([said.plan]); }
+          // Published meanwhile from somewhere else: the new text stays here only, over the week as it is now.
+          else if (here()) { onlyHere(planId); sender.saw([said.plan]); setWeekPlans([said.plan]); }
           else throw new Error(t('errors.weekMoved', { week: weekLabel }));
         }
       } else {
@@ -821,6 +912,7 @@ export default function WeeklyPlannerPage() {
         await stopIfSent(saveRes);
         if (saveRes.ok) {
           const saveData = await saveRes.json();
+          sender.saw([saveData.plan]);
           if (here()) { setSavedPlanId(saveData.plan.id); setLastSavedAt(new Date()); }
           if (here()) setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
         } else setError(t('errors.failedToSaveDraft'));
@@ -859,14 +951,13 @@ export default function WeeklyPlannerPage() {
   // leaving the app after editing a session threw the edit away. Only the workouts
   // are sent — never a status — so a published week stays published. Saves run one
   // after another, so a slow earlier save can't land after (and undo) a later one.
-  const persistQueue = useRef<Promise<void>>(Promise.resolve());
   const persistPlan = (next: GroupedWeeklyPlans) => {
     if (!savedPlanId) return;
     const planId = savedPlanId;
-    if (textOnlyRef.current === planId) { textEdits.current += 1; return; }
-    persistQueue.current = persistQueue.current.then(async () => {
+    if (textOnlyRef.current === planId) { saves.hold(planId, next); return; }
+    saves.run(planId, next, async () => {
       try {
-        const res = await fetch('/api/plans', {
+        const res = await sendWeek({
           method: 'PUT',
           headers: await bearerHeaders(),
           body: JSON.stringify({ plan_id: planId, parsed_workouts: next }),
@@ -876,9 +967,13 @@ export default function WeeklyPlannerPage() {
           throw new Error(err.error || t('errors.failedToSaveDraft'));
         }
         setLastSavedAt(new Date());
+        // An edit made before the new text was read: stored, and the new text stays on the screen.
+        if (textOnlyRef.current === planId) return true;
         setWeekPlans((prev) => prev.map((p) => (p.id === planId ? { ...p, parsed_workouts: next } : p)));
+        return true;
       } catch (err: unknown) {
         setError(err instanceof Error ? err.message : t('errors.failedToSaveDraft'));
+        return false;
       }
     });
   };
@@ -1020,6 +1115,7 @@ export default function WeeklyPlannerPage() {
         next[`group${group}`].workouts[at] = body.workout;
         if (group === activeGroup) activePreview = body;
       }
+      saves.hold(savedPlanId, next);
       setGroupedPlans(next);
       setParsedPlan(mergeGroupsToUnified(next));
       if (without.length < groupsToRefine.length) setClipboardInstruction('');
@@ -1040,9 +1136,11 @@ export default function WeeklyPlannerPage() {
     setClipboardLoading(true);
     setClipboardPublishing(true);
     setError(null);
-    const edits = textEdits.current;
+    const textStored = textOnlyRef.current === savedPlanId ? saves.saving(savedPlanId) : null;
     try {
-      const saveRes = await fetch('/api/plans', {
+      await saves.idle();
+      const stored = saves.saving(savedPlanId);
+      const saveRes = await sendWeek({
         method: 'PUT',
         headers: await bearerHeaders(),
         body: JSON.stringify({
@@ -1052,7 +1150,9 @@ export default function WeeklyPlannerPage() {
         }),
       });
       if (!saveRes.ok) throw new Error(t('errors.couldNotSaveReviewed'));
-      if (textOnlyRef.current === savedPlanId && textEdits.current === edits) keepTextOnly(null);
+      (textStored ?? stored)();
+      // An edit made while it was being saved is not stored yet: it stays on the screen, and so does the line.
+      if (textStored && textOnlyRef.current === savedPlanId && !saves.holds(savedPlanId)) keepTextOnly(null);
 
       const res = await fetch(`/api/plans/${savedPlanId}/clipboards`, {
         method: 'POST',
@@ -1060,6 +1160,8 @@ export default function WeeklyPlannerPage() {
         body: JSON.stringify({ action: 'publish' }),
       });
       const body = await res.json();
+      if (res.status === 409 && body.code === 'week_changed') throw new Error(t('errors.boardsWeekChanged'));
+      if (res.status === 409 && body.code === 'week_busy') throw new Error(t('errors.weekBusy'));
       if (!res.ok) throw new Error(body.error || t('errors.clipboardPublishingFailed'));
       const published = body.plan.parsed_workouts as GroupedWeeklyPlans;
       // Not over a newer text on the screen, nor over another week.
@@ -1150,9 +1252,11 @@ export default function WeeklyPlannerPage() {
     if (!groupedPlans || !savedPlanId) return;
     setSaving(true);
     setError(null);
-    const edits = textEdits.current;
+    const textStored = textOnlyRef.current === savedPlanId ? saves.saving(savedPlanId) : null;
     try {
-      const res = await fetch('/api/plans', {
+      await saves.idle();
+      const stored = saves.saving(savedPlanId);
+      const res = await sendWeek({
         method: 'PUT',
         headers: await bearerHeaders(),
         body: JSON.stringify({
@@ -1165,7 +1269,9 @@ export default function WeeklyPlannerPage() {
         const err = await res.json();
         throw new Error(err.error || t('errors.failedToSaveDraft'));
       }
-      if (textOnlyRef.current === savedPlanId && textEdits.current === edits) keepTextOnly(null);
+      (textStored ?? stored)();
+      // An edit made while it was being saved is not stored yet: it stays on the screen, and so does the line.
+      if (textStored && textOnlyRef.current === savedPlanId && !saves.holds(savedPlanId)) keepTextOnly(null);
       setLastSavedAt(new Date());
       setWeekPlans((prev) =>
         prev.map((p) => (p.id === savedPlanId ? { ...p, parsed_workouts: groupedPlans } : p))
@@ -1211,13 +1317,15 @@ export default function WeeklyPlannerPage() {
    * `groupedPlans.group1` for every failed athlete regardless of their group — so
    * a group-3 athlete whose first delivery failed was retried with group-1 paces.
    */
-  const pushToAthletes = async (athletes: Athlete[], daysOverride?: number[] | null, plansOverride?: GroupedWeeklyPlans): Promise<PushResultItem[]> => {
+  const pushToAthletes = async (athletes: Athlete[], daysOverride?: number[] | null, plansOverride?: GroupedWeeklyPlans, again = false): Promise<PushResultItem[]> => {
+    if (!savedPlanId) return [];
+    // Saved first: an edit still on its way is waited for, and one that was lost sends nothing.
+    const stored = await saves.settled(savedPlanId);
+    if (!stored.ok) throw new Error(t('errors.weekNotSaved'));
     // `plansOverride`: the plan the publish just returned — state set a moment ago is
     // not yet in this closure, and the watches must get what was published.
-    const plans = plansOverride ?? groupedPlans;
-    if (!plans || !savedPlanId) return [];
-    // The text on the screen is not the week its runners have, and it is not saved.
-    if (textOnlyRef.current === savedPlanId) throw new Error(t('errors.weekNotSaved'));
+    const plans = plansOverride ?? stored.week ?? groupedPlans;
+    if (!plans) return [];
     // Without the packs everybody would get pack 2's workouts and paces.
     if (club.state !== 'read') throw new Error(t('errors.runnersNotRead'));
     // "לעדכן בשעונים" sends only the changed days; every other send, the picker's.
@@ -1242,10 +1350,12 @@ export default function WeeklyPlannerPage() {
         body: JSON.stringify({ planId: savedPlanId, weekStartDate, notifyAthletes, notifyLines, ...body }),
       });
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || t('errors.failedToPushWorkouts'));
+        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        if (gotNoAnswer(res, err)) throw new Error(tDoubt('noAnswer'));
+        throw new Error(err?.error || t('errors.failedToPushWorkouts'));
       }
-      const data = await res.json();
+      const data = await res.json().catch(() => null);
+      if (gotNoAnswer(res, data)) throw new Error(tDoubt('noAnswer'));
       results.push(...(data.results || []));
       takenBackRef.current = data.takenBack === true;
     };
@@ -1278,7 +1388,10 @@ export default function WeeklyPlannerPage() {
     // #88). Every sender since 2026-10-16; the super user only before.
     if (jobs.length === 0) return results;
     try {
-      await post({ batches: jobs, wholeWeek: days === null });
+      // Again, to some of them: the others' lines stay in the week's record. Not while the week is a draft: `resend` never
+      // publishes one (the route's newer_draft), and after a first send nobody got, this is that send.
+      const isUp = weekPlans.some((p) => p.id === savedPlanId && (p.status === 'pushed' || p.status === 'partial'));
+      await post({ batches: jobs, wholeWeek: days === null, ...(again && isUp ? { resend: true } : {}) });
     } catch (err) {
       // A dropped connection, not a refusal: the server carries on without us.
       if (err instanceof TypeError) throw new Error(t('errors.pushContinuesOnServer'));
@@ -1358,7 +1471,20 @@ export default function WeeklyPlannerPage() {
     if (!people.length) { setError(t('errors.nobodyToUpdate')); return; }
     setPushing(true); setError(null); setPushResults(null); setTrackOpen(true); setShowPush(true);
     try {
-      setPushResults(await pushToAthletes(people, [...new Set(watchChanges.days.map((d) => d.dayOfWeek))]));
+      // Each runner only the days they were named for: another day may have been left out for them on purpose.
+      const byDays = new Map<string, Athlete[]>();
+      for (const a of people) {
+        const theirs = [...new Set(watchChanges.days.filter((d) => d.stale.includes(a.id)).map((d) => d.dayOfWeek))].sort().join(',');
+        byDays.set(theirs, [...(byDays.get(theirs) ?? []), a]);
+      }
+      const results: PushResultItem[] = [];
+      let refused: { err: unknown } | null = null;
+      for (const [theirs, who] of byDays) {
+        // One set that is refused (a race keeps their day, say) does not stop the others; what it answered is shown at the end.
+        try { results.push(...await pushToAthletes(who, theirs.split(',').map(Number), undefined, true)); } catch (err) { refused ??= { err }; }
+        setPushResults([...results]);
+      }
+      if (refused) throw refused.err;
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('errors.pushFailed'));
     } finally {
@@ -1382,7 +1508,7 @@ export default function WeeklyPlannerPage() {
       // Through the same batching as the first attempt, which is the point: a
       // retry has to reproduce the delivery, not approximate it.
       const retryResults = await pushToAthletes(
-        activeAthletes.filter((a) => failedIds.includes(a.id))
+        activeAthletes.filter((a) => failedIds.includes(a.id)), undefined, undefined, true
       );
 
       const merged = pushResults.map((prev) => {
@@ -1406,7 +1532,35 @@ export default function WeeklyPlannerPage() {
     setPushing(true);
     setError(null);
     try {
-      await pushToAthletes(activeAthletes.filter((a) => ids.includes(a.id)));
+      const people = activeAthletes.filter((a) => ids.includes(a.id));
+      const now = weekPlans.find((p) => p.id === savedPlanId)?.status;
+      const up = now === 'pushed' || now === 'partial';
+      const neverSent = new Set((watch.data?.notSent ?? []).map((p) => p.athleteId));
+      const got = (rs: PushResultItem[]) => rs.some((r) => r.status === 'success');
+      if (up && pushDays !== null && people.some((a) => neverSent.has(a.id))) {
+        // Whoever the week was never sent to gets all of it (the route leaves out the days that passed), whatever the picker
+        // says. Two requests: one that holds picked days is recorded as "some days", for everybody in it.
+        const tell = async (who: Athlete[], days: null | undefined) => {
+          if (!who.length) return null;
+          try {
+            const rs = await pushToAthletes(who, days, undefined, true);
+            return { ok: got(rs), why: got(rs) ? null : t('errors.reachedNobody') };
+          } catch (err) { return { ok: false, why: err instanceof Error ? err.message : t('errors.retryFailedErr') }; }
+        };
+        const whole = await tell(people.filter((a) => neverSent.has(a.id)), null);
+        const picked = await tell(people.filter((a) => !neverSent.has(a.id)), undefined);
+        if (whole?.ok && picked?.why) setError(t('errors.onlyWholeWeek', { reason: picked.why }));
+        else if (picked?.ok && whole?.why) setError(t('errors.onlyPickedDays', { reason: whole.why }));
+        else setError([...new Set([whole?.why, picked?.why].filter(Boolean))].join(' · ') || null);
+        return;
+      }
+      const sentNow = await pushToAthletes(people, undefined, undefined, true);
+      if (!sentNow.length) setError(t('errors.reachedNobody'));
+      // The first send that reached somebody: from now the week is up, and the next "again" keeps the others' lines.
+      if (!up && got(sentNow) && !takenBackRef.current) {
+        const status = pushDays === null && sentNow.every((r) => r.status === 'success') ? 'pushed' as const : 'partial' as const;
+        setWeekPlans((prev) => prev.map((p) => (p.id === savedPlanId ? { ...p, status } : p)));
+      }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('errors.retryFailedErr'));
     } finally {
@@ -1611,6 +1765,7 @@ export default function WeeklyPlannerPage() {
                       );
                       if (plansRes.ok) {
                         const plansData = await plansRes.json();
+                        sender.saw(plansData.plans);
                         setWeekPlans(plansData.plans || []);
                       }
                     } else {
@@ -1896,7 +2051,7 @@ export default function WeeklyPlannerPage() {
                     onClick={() => { setError(null); setTrackOpen(true); setShowPush(true); }}
                     className={cn('flex min-h-[32px] items-center gap-1 rounded-full px-2.5 text-xs font-bold', watchFailed ? 'bg-accent-red/10 text-accent-red' : 'bg-accent-600/10 text-accent-900')}
                   >
-                    ⌚ {t('onWatches')} {watchFailed ? '!' : '✓'} <bdi dir="ltr">{watchFull}/{watch.data!.runners.length}</bdi>
+                    ⌚ {t('onWatches')} {watchFailed ? '!' : '✓'} <bdi dir="ltr">{watchFull}/{watch.data!.runners.length + (watch.data!.notSent?.length ?? 0)}</bdi>
                   </button>
                 )}
               </div>
@@ -1965,7 +2120,7 @@ export default function WeeklyPlannerPage() {
               (Group ❷)/((Group ❸)) show inline wherever they actually
               differ, instead of three separate tabs to switch between. */}
           <div className="flex-1 px-6 py-6 w-full">
-            {error && <ErrorBanner message={error} className="mb-4" />}
+            {error && error !== changedText && <ErrorBanner message={error} className="mb-4" />}
 
             {superUser && <QualityDaysCard state={qualityDays} />}
 
@@ -1983,6 +2138,13 @@ export default function WeeklyPlannerPage() {
 
           {/* Bottom action bar */}
           <div className="border-t border-page bg-page/80 backdrop-blur px-6 py-4 sticky bottom-0">
+            {/* Here and not on top: an edit far down the week is refused where its coach is looking. */}
+            {changedText && (
+              <div role="alert" className="mb-3 rounded-lg border border-accent-red/30 bg-accent-red/10 p-3 text-sm text-accent-red-ink">
+                <p>{changedText}</p>
+                <button type="button" onClick={() => void loadTheirs()} className="min-h-[44px] font-bold underline">{t('loadChangedWeek')}</button>
+              </div>
+            )}
             {/* On a phone the saved line goes on top and the two actions share a
                 full-width row with short labels. Side by side with the saved
                 time at 375px, "בדיקה ופרסום לאפליקציה" wrapped to three lines
@@ -2278,7 +2440,7 @@ export default function WeeklyPlannerPage() {
         description={t('leaveText')}
         confirmLabel={t('leaveTextYes')}
         cancelLabel={t('leaveTextNo')}
-        onConfirm={() => { const go = leaving.asking?.leave; leaving.stay(); keepTextOnly(null); go?.(); }}
+        onConfirm={() => { const go = leaving.asking?.leave; leaving.stay(); if (textOnly) saves.drop(textOnly); keepTextOnly(null); go?.(); }}
       />
 
       {/* Sync-from-program overwrite confirmation */}
@@ -2317,6 +2479,8 @@ export default function WeeklyPlannerPage() {
                 {error && <ErrorBanner message={error} className="p-3" />}
                 {watch.data ? (
                   <PlanWatchTrack data={watch.data} pushing={pushing} busy={pushing} onRetry={retryIds} />
+                ) : watch.error ? (
+                  <PlanWatchNotRead onRetry={() => watch.mutate()} />
                 ) : (
                   <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-ink-400" /></div>
                 )}

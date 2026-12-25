@@ -1,0 +1,58 @@
+// @vitest-environment happy-dom
+/**
+ * R125-08: two staff members decide on the same applicant. The second one's answer is still ok,
+ * with `alreadyHandled` naming the FIRST decision, and the card said what the second one had tapped:
+ * "approved" for somebody turned down, and the other way round. Synthetic data only.
+ */
+import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import he from '../../messages/he.json';
+
+const h = vi.hoisted(() => ({ mutate: vi.fn(async () => undefined) }));
+const DATA = {
+  maintenance: false, canApprove: true, members: [], groups: [{ id: 'g1', name: 'Pack 1' }],
+  orphanRequests: [{ id: 'r1', email: 'a@example.com', groupId: 'g1', createdAt: '2030-01-01T10:00:00Z', fullName: 'Applicant One' }],
+};
+vi.mock('@/lib/api', () => ({
+  useApi: (k: string | null) => ({ data: k === '/api/admin/entry-queue' ? DATA : undefined, error: undefined, isLoading: false, mutate: h.mutate }),
+  apiHeaders: async () => ({}),
+}));
+vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}) }));
+vi.mock('next/navigation', () => ({
+  useRouter: () => ({ push: vi.fn(), back: vi.fn(), replace: vi.fn() }), usePathname: () => '/dashboard/entry-queue', useSearchParams: () => new URLSearchParams(''),
+}));
+const { default: Page } = await import('@/app/(app)/dashboard/entry-queue/page');
+const t = he.entryQueue;
+
+const decide = async (tap: string, answer: unknown, ok = true) => {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok, status: ok ? 200 : 500, json: async () => answer })));
+  const ui = render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>);
+  fireEvent.click(ui.getByRole('button', { name: tap }));
+  const shown = await waitFor(() => {
+    const text = [t.orphanApproved, t.orphanRejected, t.resultFailed].filter((x) => ui.queryByText(x));
+    expect(text).toHaveLength(1);
+    return text[0];
+  });
+  return shown;
+};
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('the card says what was decided, not what was tapped', () => {
+  it('approve, after somebody else turned the request down', async () => {
+    expect(await decide(t.orphanApprove, { ok: true, alreadyHandled: 'rejected' })).toBe(t.orphanRejected);
+  });
+  it('decline, after somebody else approved', async () => {
+    expect(await decide(t.orphanReject, { ok: true, alreadyHandled: 'approved' })).toBe(t.orphanApproved);
+  });
+  it('a request that is gone was neither approved nor declined', async () => {
+    expect(await decide(t.orphanReject, { ok: true, alreadyHandled: 'missing' })).toBe(t.resultFailed);
+  });
+  it('the first decision, and a failure, read as before', async () => {
+    expect(await decide(t.orphanApprove, { ok: true, status: 'approved' })).toBe(t.orphanApproved);
+    cleanup();
+    expect(await decide(t.orphanReject, { ok: true, status: 'rejected' })).toBe(t.orphanRejected);
+    cleanup();
+    expect(await decide(t.orphanApprove, { error: 'x' }, false)).toBe(t.resultFailed);
+  });
+});

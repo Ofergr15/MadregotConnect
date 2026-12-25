@@ -39,10 +39,3 @@ describe("the club's week", () => {
     expect(line()).toMatchObject({ state: 'skipped', error_code: 'nothing_to_send', retry_at: null });
   });
 });
-
-it("a trainee's own week goes whole, as before", async () => {
-  Object.assign(w.tables.athletes[0], { is_academy: true });
-  await send([0, 4], 'a');
-  expect(onAccount()).toEqual([`${dateOf(0)} חדש`, `${dateOf(4)} חדש`]);
-  expect(line()).toMatchObject({ state: 'sent' });
-});

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => { throw new Error('no default db in tests'); } }));
 vi.mock('@/lib/notifications/copy', () => ({ birthdayYearCopy: (_l: string, p: { name: string; km: number }) => ({ title: `🎂 ${p.name}`, body: `${p.km}` }) }));
@@ -7,6 +7,7 @@ const { decideStoryGate, storyGateMany } = await import('@/lib/stories/gate');
 const inst = await import('@/lib/stories/instances');
 const { recentBirthday, upcomingBirthday, annualPeriod, nextAnnualPeriod, bucketOf } = await import('@/lib/stories/schedule');
 const { runBirthdayStoryPushes, runAnnualStoryPushes } = await import('@/lib/stories/runners');
+const { clearYouthCache } = await import('@/lib/youth/world');
 const { storyAccess } = await import('@/lib/stories/access');
 const { birthdayPostAllowed } = await import('@/lib/feed/birthday');
 const { settingsPatch, rowStatus, nextSaturday } = await import('@/lib/stories/admin');
@@ -209,6 +210,53 @@ describe('annual', () => {
     await runAnnualStoryPushes(db as never, new Date('2026-12-31T16:05:00Z'), ledger(), d);
     await runAnnualStoryPushes(db as never, new Date('2026-12-31T16:10:00Z'), ledger(), d);
     expect(sent).toEqual(['dana']);
+  });
+
+  describe('youth', () => {
+    const at = (hhmm: string) => new Date(`2026-12-31T${hhmm}:00Z`); // Israel = UTC+2
+    beforeEach(() => clearYouthCache());
+    afterEach(() => { clearYouthCache(); vi.restoreAllMocks(); });
+    /** The same database, with the read of who is youth failing while `down`. */
+    const flaky = (db: ReturnType<typeof memDb>, state: { down: boolean }) => ({
+      tables: db.tables,
+      from(table: string) {
+        const b = db.from(table);
+        const eq = b.eq as (k: string, v: unknown) => unknown;
+        b.eq = (k: string, v: unknown) => (k === 'is_youth' && state.down ? Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }) : eq(k, v));
+        return b;
+      },
+    });
+
+    it('never pushes to a youth athlete, and claims nothing for them', async () => {
+      const db = memDb({ athletes: [athlete('dana', null), { ...athlete('teen', null), is_youth: true }], story_instances: [] });
+      const { d, sent } = deps();
+      expect(await runAnnualStoryPushes(db as never, at('16:05'), ledger(), d)).toBe(1);
+      expect(sent).toEqual(['dana']);
+      expect(db.tables.story_instances.map((r) => r.athlete_id)).toEqual(['dana']);
+    });
+
+    it('sends nothing while who is youth cannot be read, and the next tick sends the round', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      const db = memDb({ athletes: [athlete('dana', null), { ...athlete('teen', null), is_youth: true }], story_instances: [] });
+      const state = { down: true };
+      const { d, sent } = deps();
+      const l = ledger();
+      expect(await runAnnualStoryPushes(flaky(db, state) as never, at('16:00'), l, d)).toBe(0);
+      expect(await runAnnualStoryPushes(flaky(db, state) as never, at('16:05'), l, d)).toBe(0);
+      expect(sent).toEqual([]);
+      expect(db.tables.story_instances).toEqual([]);
+      expect([...l.tags]).toEqual([]);
+      state.down = false;
+      expect(await runAnnualStoryPushes(flaky(db, state) as never, at('18:55'), l, d)).toBe(1);
+      expect(sent).toEqual(['dana']);
+    });
+
+    it('past 21:00 the round is lost, as for any late push', async () => {
+      const db = memDb({ athletes: [athlete('dana', null)], story_instances: [] });
+      const { d, sent } = deps();
+      await runAnnualStoryPushes(db as never, at('19:00'), ledger(), d);
+      expect(sent).toEqual([]);
+    });
   });
 });
 

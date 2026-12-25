@@ -1,6 +1,8 @@
 import { notifyAthlete } from '@/lib/push';
 import { watchSentCopy } from '@/lib/notifications/watch-push-copy';
+import { programWeekUrl } from '@/lib/academy/member-links';
 import { israelToday } from '@/lib/utils';
+import { firstOpenDay } from '@/lib/watch/local-day';
 import { randomUUID } from 'crypto';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
@@ -8,10 +10,11 @@ import { serializeWatchWorkout, type WatchWorkoutV1 } from '../serialize';
 import { hasWatchSchema, WATCH_TABLES } from '../schema';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import type { Db, DeliverWeekInput, DeliverWeekResult, WatchProviderAdapter, WatchTargetAthlete } from '../types';
-import { hasSteps, planDayKey } from '@/lib/plans/workout-parsing';
+import { firstDayToSend, hasSteps, planDayKey } from '@/lib/plans/workout-parsing';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { SEND_RUNNING_ERROR, withSendLock } from '../send-lock';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '../approved';
+import { clearedBy, overAtHome } from '../session-day';
 
 /**
  * Apple Watch delivery: write the week for the athlete's iPhone to collect.
@@ -66,8 +69,20 @@ const keyOf = (w: ParsedWorkout, i: number) => w.workoutKey || `idx-${w.dayOfWee
 export async function enqueueAppleWeek(
   input: DeliverWeekInput,
   now = new Date(),
-): Promise<{ inserted: number; kept: number; superseded: number }> {
-  const { supabase, athlete, plannedWorkouts, weekStartDate, planId, paceTarget } = input;
+): Promise<{ inserted: number; kept: number; superseded: number; stayed?: Set<ParsedWorkout> }> {
+  const { supabase, athlete, weekStartDate, planId, paceTarget } = input;
+  // A session that was moved to a later day is not pulled back to its own one when that is over (as in lib/garmin/push-week.ts).
+  const over = overAtHome(input.plannedWorkouts, (d) => workoutDate(weekStartDate, d), israelToday(now));
+  let stays = over.stays([]);
+  if (planId && over.keys.length) {
+    const { data, error } = await supabase.from('workout_deliveries').select('id, workout_key, workout_date')
+      .eq('athlete_id', athlete.id).eq('provider', 'apple').eq('plan_id', planId).in('workout_key', over.keys)
+      .is('superseded_at', null).in('status', ['pending', 'success']);
+    if (error) throw new Error(`Could not read Apple deliveries: ${error.message}`);
+    stays = over.stays(data || []);
+  }
+  const stayed = stays.sessions.size ? { stayed: stays.sessions } : {};
+  const plannedWorkouts = input.plannedWorkouts.filter((w) => !stays.sessions.has(w));
   const paceProfile = (athlete.groups?.pace_profile || {}) as StoredPaceProfile;
   const maxHrBpm = athlete.max_hr_bpm !== undefined ? athlete.max_hr_bpm : await loadMaxHr(supabase, athlete.id);
 
@@ -78,7 +93,7 @@ export async function enqueueAppleWeek(
     workout: serializeWatchWorkout(w, { paceProfile, maxHrBpm, alerts: paceTarget }),
   }));
   const dates = [...new Set(plannedWorkouts.map((w) => workoutDate(weekStartDate, w.dayOfWeek)))];
-  if (dates.length === 0) return { inserted: 0, kept: 0, superseded: 0 };
+  if (dates.length === 0) return { inserted: 0, kept: 0, superseded: 0, ...stayed };
 
   let query = supabase
     .from('workout_deliveries')
@@ -118,8 +133,10 @@ export async function enqueueAppleWeek(
       provider_plan_id: randomUUID(),
     });
   }
-  // Everything live on a pushed date that this push didn't keep is out of date.
-  for (const r of live) if (!claimed.has(r.id)) supersede.push(r.id);
+  // Everything live on a pushed date that this push didn't keep is out of date, but for a session moved there from a
+  // day that is not in it (../session-day).
+  const cleared = clearedBy(plannedWorkouts, input.leave);
+  for (const r of live) if (!claimed.has(r.id) && !stays.rows.has(r.id) && cleared(r)) supersede.push(r.id);
 
   // New rows first: a failure between the two writes leaves the old version
   // live (the phone keeps it) rather than nothing at all.
@@ -134,7 +151,7 @@ export async function enqueueAppleWeek(
       .in('id', supersede);
     if (error) throw new Error(`Could not supersede Apple deliveries: ${error.message}`);
   }
-  return { inserted: inserts.length, kept, superseded: supersede.length };
+  return { inserted: inserts.length, kept, superseded: supersede.length, ...stayed };
 }
 
 /** Athletes (from `ids`) with a live, scheduler-authorized Apple device. Empty before 138. */
@@ -171,22 +188,29 @@ export const appleProvider: WatchProviderAdapter = {
       if (!(await mayReceiveWorkouts(input.supabase, input.athlete.id))) {
         return { ...base, status: 'failed', error: NOT_APPROVED_ERROR };
       }
+      // A day that has passed is not queued for the phone (lib/garmin/push-week.ts does the same).
+      const ahead = input.plannedWorkouts.filter((w) => workoutDate(input.weekStartDate, w.dayOfWeek) >= firstOpenDay(input.today));
+      if (input.plannedWorkouts.length && !ahead.length) return { ...base, status: 'success', nothingSent: true, behind: true };
+      input = { ...input, plannedWorkouts: ahead };
       const days = input.plannedWorkouts.map((w) => workoutDate(input.weekStartDate, w.dayOfWeek));
       const out = input.lockHeld
         ? { busy: false, value: await enqueueAppleWeek(input) }
         : await withSendLock(input.supabase, input.athlete.id, days, () => enqueueAppleWeek(input));
       if (out.busy) return { ...base, status: 'failed', error: SEND_RUNNING_ERROR, busy: true };
+      const stayed = out.value.stayed;
+      const queued = input.plannedWorkouts.filter((w) => !stayed?.has(w));
+      if (stayed && !queued.length) return { ...base, status: 'success', nothingSent: true, behind: true };
       // Step 1 of 2: "sent" — the workouts are queued for the iPhone, not yet on
       // the watch. Step 2 ("on your watch") goes out from the device ack
       // (api/device/deliveries/ack), once the phone confirms it scheduled them.
-      const running = input.plannedWorkouts.filter(hasSteps);
+      const running = queued.filter(hasSteps);
       if (input.notify !== false && running.length) {
         try {
           await notifyAthlete({
             athleteId: input.athlete.id,
             kind: 'plan_pushed',
             copy: (locale) => watchSentCopy(locale, running, { ...input.pushCopy, weekStartDate: input.weekStartDate, today: israelToday() }),
-            url: '/dashboard/program',
+            url: programWeekUrl(input.weekStartDate),
             tag: `plan-push-${input.planId || input.weekStartDate}`,
             category: 'program',
           });
@@ -200,7 +224,7 @@ export const appleProvider: WatchProviderAdapter = {
           await input.supabase.from('workout_deliveries').insert({
             plan_id: input.planId,
             athlete_id: input.athlete.id,
-            workout_date: input.weekStartDate,
+            workout_date: firstDayToSend(input.plannedWorkouts, input.weekStartDate, israelToday()),
             workout_data: {},
             status: 'failed',
             error_message: message,

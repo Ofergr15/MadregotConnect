@@ -1,7 +1,7 @@
 import { randomUUID } from 'crypto';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { ContentKind } from '@/lib/access/grants';
-import { storedJson } from './stored-json';
+import { storedRow } from './stored-json';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -18,15 +18,41 @@ export type DraftPath = '/api/admin/publish/message' | '/api/admin/cheers' | '/a
 export interface Draft {
   id: string; kind: ContentKind; path: DraftPath; body: unknown;
   byId: string | null; byName: string | null; at: string; title: string;
+  /**
+   * An approver started publishing it. It goes when that ends well, so one that is still here is either
+   * going out now, or (`unclear`, or older than HOLD_MS) nobody knows whether it went out.
+   */
+  publishing?: { at: string; unclear?: true };
 }
+/** Longer than any request can run: a mark older than this belongs to one that died. */
+const HOLD_MS = 5 * 60_000;
 
 export async function readDrafts(db: Db): Promise<Draft[]> {
   const { data } = await db.from('app_settings').select('value').eq('key', DRAFTS_KEY).maybeSingle();
   try { const v = JSON.parse((data as { value?: string } | null)?.value || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
-async function writeDrafts(db: Db, list: Draft[]): Promise<void> {
-  const { error } = await db.from('app_settings').upsert({ key: DRAFTS_KEY, value: JSON.stringify(list.slice(0, 100)), updated_at: new Date().toISOString() }, { onConflict: 'key' });
-  if (error) throw error;
+/**
+ * The one way the list is changed: on top of what is stored, and only if nobody wrote it since (else
+ * read again). A failed read throws, or the others' drafts would be replaced. `list` absent = no write.
+ */
+async function changeDrafts<T>(db: Db, change: (list: Draft[]) => { list?: Draft[]; out: T }): Promise<T> {
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const row = await storedRow(db, DRAFTS_KEY, (v): v is Draft[] => Array.isArray(v));
+    const { list, out } = change(row?.value ?? []);
+    if (!list) return out;
+    const next = { value: JSON.stringify(list.slice(0, 100)), updated_at: new Date(Math.max(Date.now(), Date.parse(row?.updatedAt ?? '') + 1 || 0)).toISOString() };
+    if (!row) {
+      const { error } = await db.from('app_settings').insert({ key: DRAFTS_KEY, ...next });
+      if (!error) return out;
+      if (error.code !== '23505') throw error;
+      continue;
+    }
+    const same = db.from('app_settings').update(next).eq('key', DRAFTS_KEY);
+    const { data, error } = await (row.updatedAt === null ? same.is('updated_at', null) : same.eq('updated_at', row.updatedAt)).select('key');
+    if (error) throw error;
+    if (data?.length) return out;
+  }
+  throw new Error('content drafts: changed by others on every try');
 }
 
 /** The line an admin reads in "מחכה לאישורך": the text, the question, the cheer. */
@@ -38,14 +64,45 @@ export function draftTitle(path: DraftPath, body: unknown): string {
 
 export async function addDraft(db: Db, d: Omit<Draft, 'id' | 'at' | 'title'>): Promise<Draft> {
   const draft: Draft = { ...d, id: randomUUID(), at: new Date().toISOString(), title: draftTitle(d.path, d.body) };
-  // On top of what is really stored: a failed read throws, or the others' drafts would be replaced by this one.
-  const waiting = await storedJson(db, DRAFTS_KEY, (v): v is Draft[] => Array.isArray(v));
-  await writeDrafts(db, [draft, ...(waiting ?? [])]);
+  await changeDrafts(db, (list) => ({ list: [draft, ...list], out: null }));
   return draft;
 }
-export async function takeDraft(db: Db, id: string): Promise<Draft | null> {
-  const list = await readDrafts(db);
-  const d = list.find((x) => x.id === id) ?? null;
-  if (d) await writeDrafts(db, list.filter((x) => x.id !== id));
-  return d;
+
+const stillRunning = (d: Draft) => !!d.publishing && !d.publishing.unclear && Date.now() - Date.parse(d.publishing.at) < HOLD_MS;
+export type Refused = 'gone' | 'busy' | 'unclear';
+
+/**
+ * Marks the draft as going out, before it does: of two approvers one gets it, and one that may
+ * already be out is handed over again only to somebody who asked for exactly that (`again`).
+ */
+export function claimDraft(db: Db, id: string, again: boolean): Promise<Draft | Refused> {
+  return changeDrafts<Draft | Refused>(db, (list) => {
+    const d = list.find((x) => x.id === id);
+    if (!d) return { out: 'gone' };
+    if (stillRunning(d)) return { out: 'busy' };
+    if (d.publishing && !again) return { out: 'unclear' };
+    const mine: Draft = { ...d, publishing: { at: new Date().toISOString() } };
+    return { list: list.map((x) => (x.id === id ? mine : x)), out: mine };
+  });
+}
+
+/** How the claimed draft ended: `out` leaves the list, `back` waits as before, `unclear` waits marked. */
+export function settleDraft(db: Db, claimed: Draft, end: 'out' | 'back' | 'unclear'): Promise<void> {
+  return changeDrafts<void>(db, (list) => {
+    if (!list.some((x) => x.id === claimed.id && x.publishing?.at === claimed.publishing?.at)) return { out: undefined };
+    if (end === 'out') return { list: list.filter((x) => x.id !== claimed.id), out: undefined };
+    const { publishing, ...plain } = claimed;
+    const next: Draft = end === 'back' ? plain : { ...plain, publishing: { at: publishing!.at, unclear: true } };
+    return { list: list.map((x) => (x.id === claimed.id ? next : x)), out: undefined };
+  });
+}
+
+/** Turned down: off the list, unless it is going out right now. */
+export function rejectDraft(db: Db, id: string): Promise<Draft | Refused> {
+  return changeDrafts<Draft | Refused>(db, (list) => {
+    const d = list.find((x) => x.id === id);
+    if (!d) return { out: 'gone' };
+    if (stillRunning(d)) return { out: 'busy' };
+    return { list: list.filter((x) => x.id !== id), out: d };
+  });
 }

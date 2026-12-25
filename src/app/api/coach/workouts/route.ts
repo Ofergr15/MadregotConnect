@@ -32,12 +32,12 @@ export async function GET(request: Request) {
   if ('error' in q) return NextResponse.json({ error: q.error }, { status: 400 });
   try {
     const db = createServerClient();
-    const scope = await staffAthleteScope(db, caller);
+    const scope = await staffAthleteScope(db, caller, { orThrow: true });
     // `load` keeps GET /api/academy/load's line (`mayCoach`): an academy manager / admin / the owner for everyone in
     // scope, a coach for their own trainees (and themselves), a club coach for nobody else: those rows say null.
     let loadIds: Set<string> | null = null;
     if (!isAcademyManager(caller)) {
-      const mine = caller.athleteId ? await traineeIdsOfCoach(db as never, caller.athleteId).catch(() => [] as string[]) : [];
+      const mine = caller.athleteId ? await traineeIdsOfCoach(db as never, caller.athleteId, { orThrow: true }) : [];
       loadIds = new Set([...mine, ...(caller.athleteId ? [caller.athleteId] : [])]);
     }
     const body = await computeWorkoutsTable(db, q, { scope, viewerId: caller.athleteId, loadIds });

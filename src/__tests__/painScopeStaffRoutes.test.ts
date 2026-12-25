@@ -15,7 +15,7 @@ const SCHEMA = {
   academy_workout_feedback: ['id', 'athlete_id', 'workout_date', 'activity_id', 'author_id', 'execution', 'effort', 'action', 'lap_comments', 'note', 'rendered', 'metric', 'sent_at'],
   academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'is_lead', 'created_at', 'assigned_at'],
   groups: ['id', 'name'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],
   workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'difficulty', 'feel', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply', 'coach_reply_at', 'coach_reply_by', 'reply_seen_at', 'created_at', 'coach_last_read_at', 'athlete_last_read_at'],
   workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
   athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'activity_name', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'start_time', 'laps', 'perceived_rpe', 'perceived_feel'],

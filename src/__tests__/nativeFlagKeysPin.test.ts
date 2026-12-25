@@ -346,6 +346,7 @@ const NATIVE_KEYS = [
   'native_watch_older_version',
   'native_academy_coach_bulk',
   'native_send_waiting',
+  'native_notif_skip_week',
   'native_back_online_reads',
 ] as const;
 

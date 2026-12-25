@@ -264,17 +264,18 @@ export function recipientsFor(p: {
   return [...new Set(pool)].filter((id) => id !== p.runnerId && enabled.has(id));
 }
 
-export function milestoneCopy(locale: 'he' | 'en', p: { name: string; milestone: Milestone; elapsedSec: number; predictedSec: number | null }): { title: string; body: string } {
+/** `race`: the race's name as the reader sees it (raceNames in ./server). */
+export function milestoneCopy(locale: 'he' | 'en', p: { race: string; name: string; milestone: Milestone; elapsedSec: number; predictedSec: number | null }): { title: string; body: string } {
   const name = p.name.trim() || (locale === 'he' ? 'מישהו מהמועדון' : 'A club runner');
   const t = formatClock(p.elapsedSec);
   if (locale === 'en') {
-    if (p.milestone === 'start') return { title: 'Valencia Marathon', body: `${name} crossed the start 🏁` };
-    if (p.milestone === 'half') return { title: 'Valencia Marathon', body: `${name} passed halfway in ${t}${p.predictedSec ? ` · on course for ${formatClock(p.predictedSec)}` : ''}` };
-    return { title: 'Valencia Marathon 🎉', body: `${name} finished in ${t} 🎉` };
+    if (p.milestone === 'start') return { title: p.race, body: `${name} crossed the start 🏁` };
+    if (p.milestone === 'half') return { title: p.race, body: `${name} passed halfway in ${t}${p.predictedSec ? ` · on course for ${formatClock(p.predictedSec)}` : ''}` };
+    return { title: `${p.race} 🎉`, body: `${name} finished in ${t} 🎉` };
   }
-  if (p.milestone === 'start') return { title: 'מרתון ולנסיה', body: `${name} · יציאה לדרך 🏁` };
-  if (p.milestone === 'half') return { title: 'מרתון ולנסיה', body: `${name} · חצי מרתון ב-${t}${p.predictedSec ? ` · צפי ${formatClock(p.predictedSec)}` : ''}` };
-  return { title: 'מרתון ולנסיה 🎉', body: `${name} · סיום ב-${t} 🎉` };
+  if (p.milestone === 'start') return { title: p.race, body: `${name} · יציאה לדרך 🏁` };
+  if (p.milestone === 'half') return { title: p.race, body: `${name} · חצי מרתון ב-${t}${p.predictedSec ? ` · צפי ${formatClock(p.predictedSec)}` : ''}` };
+  return { title: `${p.race} 🎉`, body: `${name} · סיום ב-${t} 🎉` };
 }
 
 // ─── poll schedule ─────────────────────────────────────────────────────────────

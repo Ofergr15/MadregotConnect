@@ -154,7 +154,7 @@ async function refuseUnlessTheirTrainee(
   if (!data) return NextResponse.json({ error: 'No such athlete' }, { status: 404 });
 
   const isManager = isAcademyManager(caller);
-  if (!isManager && !(await coachIdsOf(supabase, data.id, data.academy_coach_id ?? null)).includes(caller.athleteId ?? '')) {
+  if (!isManager && !(await coachIdsOf(supabase, data.id, data.academy_coach_id ?? null, { orThrow: true, unless: caller.athleteId })).includes(caller.athleteId ?? '')) {
     return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
   }
   if (opts.inviting && !isRosterTrainee({ is_academy: true, approved: data.approved, status: data.status })) {

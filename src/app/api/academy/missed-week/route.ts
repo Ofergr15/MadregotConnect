@@ -17,6 +17,9 @@ import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/
 export const dynamic = 'force-dynamic';
 export const maxDuration = 120;
 
+/** `error` is the word every installed app already has a sentence for; to any other one it says "try again". `reason` is the exact one. */
+const NO_DAYS_LEFT = { error: 'nothing-to-build', reason: 'no-days-left', detail: 'No day of that week is left to change' };
+
 
 /**
  * POST /api/academy/missed-week { athleteId, weekStart, option } — "לעדכן את השבוע הבא" on
@@ -32,10 +35,14 @@ export const maxDuration = 120;
  * Next week taken from the club's goes by the packs' marathon goals: packs that are not clear answer 400
  * (pace-groups-unclear) before anything is written.
  *
- * Only days from today on are rewritten: a session already past is history. The rewritten
- * days go to the watch when the trainee has one. WHO: the manager or one of their coaches.
+ * Only days from tomorrow on are rewritten: a session already past is history. With no such day left, or nothing on the
+ * days that are left, "light" and "repeat" write nothing and tell nobody: 409 (NO_DAYS_LEFT / nothing-to-build). The rewritten
+ * days go to the watch when the trainee has one. A 500 with code `save-failed` = nothing was changed;
+ * without it, the week may have been. WHO: the manager or one of their coaches.
  */
 export async function POST(request: Request) {
+  /** The week is being written: a failure after this is not called "not saved". */
+  let writing = false;
   try {
     const body = await request.json().catch(() => ({}));
     const athleteId = typeof body?.athleteId === 'string' ? body.athleteId.trim() : '';
@@ -53,11 +60,15 @@ export async function POST(request: Request) {
     // These two rewrite next week whole, priced by what is read here: a failed read stops them
     // before anything is saved or sent. The other two write no week, and read as before.
     const rewrites = option === 'light' || option === 'repeat';
+    // From TOMORROW on (launch N31): today and the days before it are what the trainee has
+    // already run or is running — the screen used to rewrite them with no notice.
+    const open = new Set(daysFrom(targetWeek, addDaysToDateStr(today, 1)));
+    if (rewrites && !open.size) return NextResponse.json(NO_DAYS_LEFT, { status: 409 });
     const read = { orThrow: rewrites };
     const [basis, decisions, target, missed, trainees] = await Promise.all([
       loadTestBasis(supabase, [athleteId], read),
       loadDecisions(supabase, [athleteId], read),
-      loadTraineeWeeks(supabase, [athleteId], targetWeek, read),
+      loadTraineeWeeks(supabase, [athleteId], targetWeek, { ...read, skipTakenBack: true }),
       loadTraineeWeeks(supabase, [athleteId], weekStart, read),
       loadTrainees(supabase, [athleteId], read),
     ]);
@@ -68,9 +79,7 @@ export async function POST(request: Request) {
     const adjust = activeAdjust(decisions.rows, b?.testDate ?? null).adjust;
 
     let changed: ParsedWorkout[] | null = null;
-    // From TOMORROW on (launch N31): today and the days before it are what the trainee has
-    // already run or is running — the screen used to rewrite them with no notice.
-    const open = new Set(daysFrom(targetWeek, addDaysToDateStr(today, 1)));
+    let from: ParsedWorkout[] = [];
     if (rewrites) {
       // No row of their own for that week: they follow the senior week, which is what the
       // untouched days keep (as day-plan seeds it, BL7) — not nothing. An academy-only trainee and a
@@ -84,9 +93,11 @@ export async function POST(request: Request) {
         : usesNext && !(await noClubWeekIds(supabase, [athleteId])).has(athleteId)
           ? await loadSeniorSeed(supabase, athleteId, targetWeek, T, { ...read, clearPacks: true })
           : [];
+      from = targetWorkouts;
       const base = option === 'repeat' || !targetWorkouts.length ? missedWorkouts : targetWorkouts;
-      if (!base.length) {
-        return NextResponse.json({ error: 'nothing-to-build', detail: 'Neither week has workouts' }, { status: 409 });
+      // Also when neither week has anything on the days that are left: saving would change nothing.
+      if (!base.length || ![...base, ...targetWorkouts].some(w => open.has(w.dayOfWeek))) {
+        return NextResponse.json({ error: 'nothing-to-build', detail: 'Neither week has workouts on the days that are left' }, { status: 409 });
       }
       const built = markBandPriced(copyWeek({
         workouts: base.filter(w => open.has(w.dayOfWeek)),
@@ -102,15 +113,18 @@ export async function POST(request: Request) {
 
     let result: Awaited<ReturnType<typeof writeWeek>> | null = null;
     if (changed) {
+      writing = true;
       result = await writeWeek(supabase, {
         athleteId,
         weekStart: targetWeek,
         workouts: changed,
+        from,
         pushDays: changed.filter(w => open.has(w.dayOfWeek)).map(w => w.dayOfWeek),
         enteredBy: caller.athleteId ?? null,
+        takenBackIsEmpty: { hadWeek: !!target[athleteId]?.planId },
       }, { cleanDayOnce: true });
       if (result.status === 'failed' && result.stage === 'save') {
-        return NextResponse.json({ error: 'save-failed', detail: result.detail }, { status: 500 });
+        return NextResponse.json({ error: 'save-failed', code: 'save-failed', detail: result.detail }, { status: 500 });
       }
       // The trainee is told their plan moved (launch BL8), on the first day that changed.
       const firstOpen = [...open].sort((a, b2) => a - b2)[0];
@@ -135,6 +149,6 @@ export async function POST(request: Request) {
     // Thrown while the club's week was read, before the first write.
     if (error instanceof PaceGroupsUnclearError) return NextResponse.json(PACE_GROUPS_UNCLEAR_ANSWER, { status: 400 });
     console.error('missed-week error:', error);
-    return NextResponse.json({ error: 'Failed to update the week' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to update the week', ...(writing ? {} : { code: 'save-failed' }) }, { status: 500 });
   }
 }

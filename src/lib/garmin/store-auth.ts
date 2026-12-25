@@ -6,7 +6,9 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { inviteTokenSpent, inviteTokenSpentResponse } from '@/lib/auth/invite-token';
 import { NOT_REMOVED, accountNotActiveResponse, wroteNothing } from '@/lib/auth/account-inactive';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
-import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
+import { accountConnected, connectedAccountRef } from './account-change';
+import { runnerDay } from '@/lib/watch/local-day';
+import { resendAfterConnect } from '@/lib/watch/after-connect';
 
 /**
  * Server-side home of the Garmin credential.
@@ -34,7 +36,8 @@ import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
  *
  * No door opens on a row staff removed: 403 `account_not_active`, before Garmin is called.
  */
-export type GarminTarget = { athleteId: string };
+/** `forOther`: staff connecting somebody else's watch, so the phone in hand is not the runner's. */
+export type GarminTarget = { athleteId: string; forOther?: true };
 
 export async function resolveGarminTarget(
   req: Request,
@@ -42,11 +45,16 @@ export async function resolveGarminTarget(
   body: { inviteToken?: unknown; athleteId?: unknown; signupEmail?: unknown },
 ): Promise<{ denied: Response } | { target: GarminTarget }> {
   if (typeof body.inviteToken === 'string' && body.inviteToken) {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('athletes')
       .select('id, status')
       .eq('invite_token', body.inviteToken)
       .maybeSingle();
+    // Not read is not "invalid": they would ask for a new link when this one is good.
+    if (error) {
+      console.error('Garmin connect: the invitation was not read:', error.message);
+      return { denied: NextResponse.json({ error: 'Internal error' }, { status: 500 }) };
+    }
     if (!data) return { denied: NextResponse.json({ error: 'Invalid or expired invite link' }, { status: 404 }) };
     if (data.status === 'removed') return { denied: accountNotActiveResponse() };
     if (await inviteTokenSpent(supabase, data.id)) return { denied: inviteTokenSpentResponse() };
@@ -87,13 +95,14 @@ export async function resolveGarminTarget(
   }
   const { data: row } = await supabase.from('athletes').select('status').eq('id', wanted).maybeSingle();
   if (row?.status === 'removed') return { denied: accountNotActiveResponse() };
-  return { target: { athleteId: wanted } };
+  return { target: { athleteId: wanted, ...(wanted !== caller.athleteId ? { forOther: true as const } : {}) } };
 }
 
 
 /**
  * Encrypts and writes the credential onto the target row, and does what a fresh
  * connection does (onboarding event, resend of workouts waiting for the watch).
+ * `timeZone`: the phone's own, when it sent one (lib/watch/local-day).
  * Returns the public result — never anything derived from the tokens.
  */
 export async function storeGarminAuth(
@@ -101,8 +110,10 @@ export async function storeGarminAuth(
   supabase: SupabaseClient,
   target: GarminTarget,
   auth: { email: string; tokens: Record<string, unknown> },
-): Promise<{ ok: true; watchResent: number } | { ok: false; denied?: Response }> {
+  timeZone?: unknown,
+): Promise<{ ok: true; watchResent: number | null } | { ok: false; denied?: Response }> {
   const now = new Date().toISOString();
+  const before = await connectedAccountRef(supabase, target.athleteId);
   const { data: written, error } = await supabase
     .from('athletes')
     .update({
@@ -120,6 +131,9 @@ export async function storeGarminAuth(
   // Removed while they were signing in to Garmin: the credential is not kept.
   if (wroteNothing(written)) return { ok: false, denied: accountNotActiveResponse() };
   await clearConnectFailure(supabase, 'garmin', target.athleteId);
+  // Somebody else's phone says nothing of where the runner is.
+  const today = runnerDay(target.forOther ? undefined : timeZone);
+  await accountConnected(supabase, target.athleteId, before, auth.tokens, today);
   // Forward-only: a row already past this step ('complete', 'academy_pending')
   // keeps its status. Best-effort — the credential is what matters.
   await supabase
@@ -128,6 +142,6 @@ export async function storeGarminAuth(
     .eq('id', target.athleteId)
     .or('onboarding_status.is.null,onboarding_status.in.(google_authed,strava_authed,invited)');
   await recordOnbEvent({ step: 'garmin_connected', athleteId: target.athleteId, device: deviceFromUa(req.headers.get('user-agent')) });
-  const watchResent = await withinMs(sendWaitingAfterReconnect(target.athleteId), 25000, 0);
+  const watchResent = await resendAfterConnect(target.athleteId, today);
   return { ok: true, watchResent };
 }

@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
 
 /**
@@ -15,6 +16,7 @@ const stream = vi.fn(() => { throw new Error('no Stream in tests'); });
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => stream() }));
 
 const { loadTraineeToday } = await import('@/lib/academy/today-server');
+const { clearYouthCache } = await import('@/lib/youth/world');
 
 // Tuesday 13 October 2026, Israel (UTC+3).
 const MORNING = new Date('2026-10-13T06:42:00+03:00');
@@ -28,12 +30,14 @@ const COACH = uid();
 const GROUP = uid();
 
 const ATHLETE_COLS = ['id', 'coach_id', 'name', 'gender', 'group_id', 'is_academy', 'academy_coach_id', 'academy_band_id', 'avatar_url',
-  'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at'];
+  'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'is_youth'];
 
 const SCHEMA: Record<string, string[]> = {
   athletes: ATHLETE_COLS,
-  groups: ['id', 'name', 'coach_id'],
+  groups: ['id', 'name', 'coach_id', 'pace_profile'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
+  weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
+  activity_plan_matches: ['weekly_plan_id', 'workout_key'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
@@ -60,7 +64,8 @@ function plan(athleteId: string | null, workouts: unknown[], weekStart = WEEK) {
 
 function seed(schema: Record<string, string[]> = SCHEMA, me: Record<string, unknown> = {}) {
   db = createMemoryDb({ schema });
-  db.tables.groups.push({ id: GROUP, name: 'Group B', coach_id: COACH_ID });
+  // The trainee's pack is the middle one by its goal, whatever its name says.
+  db.tables.groups.push(...[[uid(), 'A', 'SUB 2:30'], [GROUP, 'Group B', 'SUB 2:35'], [uid(), 'C', 'SUB 2:45']].map(([id, name, marathonGoal]) => ({ id, name, coach_id: COACH_ID, pace_profile: { marathonGoal } })));
   db.tables.athletes.push(
     { id: TRAINEE, coach_id: COACH_ID, name: 'Shahar', gender: 'male', group_id: GROUP, is_academy: true, academy_coach_id: COACH, academy_band_id: null, avatar_url: null, ...me },
     { id: COACH, coach_id: COACH_ID, name: 'Sahar Ben Ami', gender: 'male', group_id: null, is_academy: false, academy_coach_id: null, academy_band_id: null, avatar_url: 'https://x/a.png' },
@@ -77,6 +82,7 @@ async function member(opts: Partial<Parameters<typeof loadTraineeToday>[2]> = {}
 }
 
 beforeEach(() => {
+  clearYouthCache();
   stream.mockClear();
   seed();
 });
@@ -105,11 +111,101 @@ describe('the member gate', () => {
   });
 });
 
+describe('an own week the coach took back', () => {
+  /** The metres of the day's card: the club's run is 9 km, the withdrawn one 8. */
+  const home = async () => (await member()).payload.card?.distanceM ?? null;
+  const own = () => db.tables.weekly_plans.find((p) => p.athlete_id === TRAINEE)!;
+  beforeEach(() => {
+    plan(null, [easy(2, 'easy', 9000)]);
+    plan(TRAINEE, [easy(2, 'easy', 8000)]);
+    own().status = 'draft';
+    db.tables.weekly_plan_versions.push({ id: uid(), plan_id: own().id, state: 'unpublished', week_start: WEEK, athlete_id: TRAINEE, published_at: '2026-10-10T11:00:00Z', source: { takenBackAt: '2026-10-12T00:00:00Z' } });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+  });
+
+  it("is not on the home: the club's day is, and for a trainee with no pack there is no plan", async () => {
+    expect(await home()).toBe(9000);
+    db.tables.athletes[0].group_id = null;
+    expect(await home()).toBeNull();
+  });
+
+  it('a youth in a pack has no club day in its place, nor when their week was not written yet', async () => {
+    db.tables.athletes[0].is_youth = true;
+    expect(await home()).toBeNull();
+    db.tables.weekly_plans.splice(1);
+    expect(await home()).toBeNull();
+  });
+
+  it('sent again it is back, and so is a sent week that is being edited', async () => {
+    own().status = 'pushed';
+    expect(await home()).toBe(8000);
+    own().status = 'draft';
+    db.tables.weekly_plan_versions.length = 0;
+    db.tables.workout_deliveries.push({ athlete_id: TRAINEE, workout_date: TODAY, status: 'success', plan_id: own().id, workout_key: null });
+    expect(await home()).toBe(8000);
+  });
+
+  it("whose the club's week is, not read: an error only for who has no week of their own", async () => {
+    own().status = 'pushed';
+    const failing = failingReads(db.client, (t) => t === 'athlete_pack_history');
+    const day = async () => {
+      const { payload } = await loadTraineeToday(failing as never, TRAINEE, { write: false, unread: false, now: MORNING });
+      return 'card' in payload ? payload.card?.distanceM : null;
+    };
+    expect(await day()).toBe(8000);
+    db.tables.weekly_plans.splice(1);
+    await expect(day()).rejects.toBeTruthy();
+  });
+
+  it('not known whether it was taken back: an error, not the club day; a race beside it is no answer', async () => {
+    delete (db.tables as Record<string, unknown>).weekly_plan_versions;
+    await expect(read()).rejects.toMatchObject({ name: 'PlanNotRead' });
+    db.tables.weekly_plans.push({ ...own(), id: uid(), parsed_workouts: { manual: true, workouts: [easy(5, 'race', 5000)] } });
+    await expect(read()).rejects.toMatchObject({ name: 'PlanNotRead' });
+  });
+});
+
+describe('a failed read', () => {
+  // The columns only this screen's own reads ask for.
+  it.each([
+    ['the plan', 'id, week_start_date, parsed_workouts, status, athlete_id, created_at'],
+    ['the watch', 'workout_date, status, plan_id, workout_key'],
+    ['the invitation', 'id, athlete_id, protocol, proposed_slots, confirmed_slot, status'],
+    ['the runs', 'id, start_time, distance, activity_type, average_hr'],
+  ])('%s: an error, not an empty day', async (_name, columns) => {
+    let asked = 0;
+    const db1 = failingReads(db.client, (_t, calls) => {
+      const mine = calls.some(([m, a]) => m === 'select' && a[0] === columns);
+      if (mine) asked += 1;
+      return mine;
+    });
+    await expect(loadTraineeToday(db1, TRAINEE, { write: false, unread: false, now: MORNING })).rejects.toMatchObject({ code: '57014' });
+    expect(asked).toBe(1);
+  });
+
+  it('nights that were not read still leave the day', async () => {
+    plan(TRAINEE, [easy(2, 'easy', 8000)]);
+    const db1 = failingReads(db.client, (t) => t === 'athlete_wellness');
+    expect((await loadTraineeToday(db1, TRAINEE, { write: false, unread: false, now: MORNING })).payload).toMatchObject({ dayState: 'workout' });
+  });
+});
+
 describe('the plan rows', () => {
   it('a club-group trainee gets the club week when they have none of their own', async () => {
     plan(null, [easy(2, 'club easy', 8000)]);
     const { payload } = await member();
     expect(payload).toMatchObject({ dayState: 'workout', focus: 'today', date: TODAY, weekStart: WEEK });
+  });
+
+  it("the club's session: at the trainee's pace; without one while the packs' goals are not clear", async () => {
+    plan(null, [easy(2, 'club easy', 8000)]);
+    db.tables.academy_tests.push({ id: uid(), athlete_id: TRAINEE, test_date: '2026-09-16', protocol: '30min', duration_sec: 1800, distance_m: 7143, excluded_reason: null, status: 'approved' });
+    const clear = (await member()).payload.card!;
+    expect(clear.paceSec).toBeGreaterThan(360);
+    expect(clear.paceBasis).toBe('own');
+    db.tables.groups[0].pace_profile = { marathonGoal: 'TBD' };
+    const card = (await member()).payload.card!;
+    expect(card).toMatchObject({ distanceM: clear.distanceM, paceSec: null, durationSec: null, expectedLoad: null, paceBasis: 'none' });
   });
 
   it('an academy-only trainee (no group) is never handed the club week', async () => {

@@ -1,5 +1,5 @@
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { loadNoDataIds } from '@/lib/academy/no-data-server';
+import { NEVER_CAME, loadNoDataIds } from '@/lib/academy/no-data-server';
 import { NextResponse } from 'next/server';
 import { pricingRows } from '@/lib/academy/coach-baseline';
 import { createServerClient } from '@/lib/supabase/server';
@@ -9,6 +9,7 @@ import { computeAcademyWeekAdherence, computeAthleteWeekHistory, sundayOf } from
 import { loadPlanBasis } from '@/lib/academy/book-server';
 import { sessionSize } from '@/lib/academy/book-steps';
 import { boardRow, plannedKmEnds, plannedRangeFields } from '@/lib/academy/board';
+import { rowWithoutPackPaces } from '@/lib/academy/pack-pace';
 import { feedBroken } from '@/lib/academy/data-feed';
 import { readAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { shiftDate } from '@/lib/academy/load';
@@ -270,6 +271,10 @@ export async function GET(request: Request) {
       strengthVerdictsByDate(supabase, athleteId, weekStart, rows, caller.athleteId),
     ]);
     const referenceSec = basis?.referenceSec ?? sizeT ?? DISPLAY_REFERENCE;
+    // Nobody knows whose paces the club's week is in: its rows are drawn without them, as without a test.
+    const noPackPace = !!basis?.packsUnclear;
+    const shown = noPackPace ? rows.map(rowWithoutPackPaces) : rows;
+    const paceT = noPackPace ? null : sizeT;
     const { run: runs } = watchFeed.feeds;
     // Undefined only when the wide select of `me` failed: then a day without a run may be before they joined.
     const joinUnread = me.academy_joined_on === undefined;
@@ -279,10 +284,10 @@ export async function GET(request: Request) {
       excuse: watchFeed.unread || joinUnread,
       size: !basis || !!(tests as { error?: unknown }).error,
     };
-    const sized = rows.map(w => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
-      optional: !!w.detail?.workout.optional, joinedOn, feedLostOn,
+    const sized = shown.map(w => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
+      optional: !!w.detail?.workout.optional, joinedOn, feedLostOn: noData ? NEVER_CAME : feedLostOn,
     }));
-    const workouts: HomeWorkout[] = rows.map((w, i) => {
+    const workouts: HomeWorkout[] = shown.map((w, i) => {
       const plannedM = Math.round(sized[i].plannedM ?? (w.distance.plannedMin + w.distance.plannedMax) / 2);
       // In the trainee's own terms: the club week's lane paces restated to their
       // threshold (none without one), and the session's name, not the weekday's.
@@ -294,7 +299,7 @@ export async function GET(request: Request) {
         comparedMin: w.pace.comparedMin,
         comparedMax: w.pace.comparedMax,
         basis: basis ?? { scale: 1, referenceSec },
-        thresholdSec: sizeT,
+        thresholdSec: paceT,
       });
       const out: HomeWorkout = {
         date: w.date,
@@ -319,7 +324,7 @@ export async function GET(request: Request) {
             averagePace: w.pace.actual,
             comparedMin: mine.comparedMin,
             comparedMax: mine.comparedMax,
-            workPace: sizeT && w.workPace
+            workPace: paceT && w.workPace
               ? { ...w.workPace, min: Math.round(w.workPace.min * (basis?.scale ?? 1)), max: Math.round(w.workPace.max * (basis?.scale ?? 1)) }
               : null,
             toleranceSec: tolerances.paceSec,
@@ -349,10 +354,12 @@ export async function GET(request: Request) {
     const hasWatch = !!(watch.data as { garmin_auth?: unknown } | null)?.garmin_auth
       || !!(watch.data as { strava_auth?: unknown } | null)?.strava_auth;
 
+    const missing: NonNullable<TraineeHome['missing']> = [...(history ? [] : ['history' as const]), ...(coachRes.unread ? ['coaches' as const] : [])];
+
     const body: TraineeHome = {
       isMember: true,
       weekStart,
-      ...(history ? {} : { missing: ['history' as const] }),
+      ...(missing.length ? { missing } : {}),
       test: testStateOf((((tests as { data: any[] | null }).data) || []) as TestRow[], today),
       athlete: {
         athleteId: me.id, name: me.name, avatarUrl: me.avatar_url || null, hasWatch,

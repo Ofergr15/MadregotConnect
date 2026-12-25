@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { academyManagerAthleteIds } from '@/lib/academy/thread-server';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 // Who hears a runner's flagged workout feedback — pain, "very hard", or "I'd like a
 // reply" — besides the routed staff list (2026-10-19).
@@ -69,47 +70,58 @@ export async function academyMembership(supabase: Db, runnerId: string): Promise
   return null;
 }
 
-/** Who sees every runner's pain whatever their club: the admins and the super user. For an alert whose runner's side is not known. */
-export async function adminRecipientIds(supabase: Db): Promise<string[]> {
+/** Who sees every runner's pain whatever their club: the admins and the super user. For an alert whose runner's side is not known. `onUnread`: told once when one of the reads failed. */
+export async function adminRecipientIds(supabase: Db, onUnread?: () => void): Promise<string[]> {
   const none = { data: [], error: null };
+  let threwOne = false;
+  const threw = () => { threwOne = true; return none; };
   const from = () => supabase.from('athletes').select('id, email, status');
   const reads = await Promise.all([
-    Promise.resolve().then(() => from().eq('role', 'admin')).catch(() => none),
-    Promise.resolve().then(() => from().contains('extra_roles', ['admin'])).catch(() => none),
-    Promise.resolve().then(() => from().eq('is_super_user', true)).catch(() => none),
-    Promise.resolve().then(() => from().eq('email', SUPER_USER_EMAIL)).catch(() => none),
+    Promise.resolve().then(() => from().eq('role', 'admin')).catch(threw),
+    Promise.resolve().then(() => from().contains('extra_roles', ['admin'])).catch(threw),
+    Promise.resolve().then(() => from().eq('is_super_user', true)).catch(threw),
+    Promise.resolve().then(() => from().eq('email', SUPER_USER_EMAIL)).catch(threw),
   ]);
+  if (threwOne || reads.some((r) => r.error && !isSchemaMissing(r.error))) onUnread?.();
   const rows = reads.flatMap((r) => (r.error ? [] : r.data || [])) as Array<{ id: string; email: string | null; status?: string | null }>;
   return [...new Set(rows.filter((r) => !isFixtureEmail(r.email) && (r.status ?? 'active') === 'active').map((r) => r.id))];
 }
 
-/** Reads the facts and picks. Best-effort: a failed read costs only that source; an unknown side reaches the admins only. */
+/**
+ * Reads the facts and picks. Best-effort: a failed read costs only that source; an unknown side reaches the admins only.
+ * `incomplete` says that happened, so a caller that must not lose anybody (the pain alert) can ask again.
+ */
 export async function feedbackRecipients(
   supabase: Db,
   runnerId: string,
-): Promise<ReturnType<typeof pickFeedbackRecipients>> {
+): Promise<ReturnType<typeof pickFeedbackRecipients> & { incomplete?: true }> {
   const isAcademy = await academyMembership(supabase, runnerId);
   if (isAcademy === null) {
     const ids = (await adminRecipientIds(supabase)).filter((id) => id !== runnerId);
-    return { ids, to: ids.length ? 'managers' : null, academy: false };
+    return { ids, to: ids.length ? 'managers' : null, academy: false, incomplete: true };
   }
+  let incomplete = false;
   let academyCoaches: string[] = [];
   let managers: string[] = [];
   let clubCoaches: string[] = [];
   if (isAcademy) {
     [academyCoaches, managers] = await Promise.all([
-      coachIdsOf(supabase, runnerId).catch(() => [] as string[]),
-      academyManagerAthleteIds(supabase),
+      coachIdsOf(supabase, runnerId, undefined, { orThrow: true })
+        .catch(() => { incomplete = true; return coachIdsOf(supabase, runnerId).catch(() => [] as string[]); }),
+      academyManagerAthleteIds(supabase, { strict: true })
+        .catch(() => { incomplete = true; return academyManagerAthleteIds(supabase); }),
     ]);
   } else {
-    const none = { data: [], error: null };
+    const none = { data: [], error: { message: 'read threw' } };
     const [primary, extra] = await Promise.all([
       Promise.resolve().then(() => supabase.from('athletes').select('id, email, status').eq('role', 'coach')).catch(() => none),
       // `extra_roles` is migration 127; a database without it is primary roles only.
       Promise.resolve().then(() => supabase.from('athletes').select('id, email, status').contains('extra_roles', ['coach'])).catch(() => none),
     ]);
+    incomplete = [primary.error, extra.error].some((e) => e && !isSchemaMissing(e));
     const rows = [...(primary.error ? [] : primary.data || []), ...(extra.error ? [] : extra.data || [])] as Array<{ id: string; email: string | null; status?: string | null }>;
     clubCoaches = rows.filter((r) => !isFixtureEmail(r.email) && (r.status ?? 'active') === 'active').map((r) => r.id);
   }
-  return pickFeedbackRecipients(runnerId, { isAcademy, academyCoaches, managers, clubCoaches });
+  const picked = pickFeedbackRecipients(runnerId, { isAcademy, academyCoaches, managers, clubCoaches });
+  return incomplete ? { ...picked, incomplete: true } : picked;
 }

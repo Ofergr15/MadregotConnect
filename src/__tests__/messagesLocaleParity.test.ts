@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { createTranslator } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { CATEGORIES, categoriesFor } from '@/lib/notifications/prefs';
+import { CATEGORIES, SPLIT_CATEGORIES, categoriesFor } from '@/lib/notifications/prefs';
 
 /**
  * The two message files are edited by hand, one screen at a time, and next-intl
@@ -76,7 +76,7 @@ describe('notificationPrefs', () => {
   it('labels every category the toggles actually render', () => {
     // NotificationPrefs.tsx looks these up by category name (t(`categories.${key}`)),
     // so a missing one renders the literal key next to a live switch.
-    for (const category of CATEGORIES) {
+    for (const category of [...CATEGORIES, ...SPLIT_CATEGORIES]) {
       for (const [name, messages] of [['he', HE], ['en', EN]] as const) {
         expect(messages[`notificationPrefs.categories.${category}`], `${name}: ${category}`)
           .toBeTruthy();
@@ -88,8 +88,8 @@ describe('notificationPrefs', () => {
     const labelled = Object.keys(HE)
       .filter((k) => k.startsWith('notificationPrefs.categories.'))
       .map((k) => k.split('.').pop());
-    // Every switch, the flag-gated `group_chat` (S2) included: its row renders once the flag is on.
-    expect(labelled.sort()).toEqual([...categoriesFor({ groupChatKind: true })].sort());
+    // Every switch: the flag-gated `group_chat` (S2), whose row renders once the flag is on, and S21's own two.
+    expect(labelled.sort()).toEqual([...categoriesFor({ groupChatKind: true }), ...SPLIT_CATEGORIES].sort());
   });
 
   it('keeps the language row bilingual in BOTH locales', () => {

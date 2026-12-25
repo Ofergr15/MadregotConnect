@@ -238,6 +238,12 @@ describe('closed world, per route: adults never see youth, youth see only self +
   it('GET /api/attendance/lineup', async () => {
     const { GET } = await import('@/app/api/attendance/lineup/route');
     await worlds(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2')));
+    vi.setSystemTime(new Date('2026-11-30T10:00:00Z'));   // names=all: from today to the end of next week
+    try {
+      await worlds(() => GET(req('/api/attendance/lineup?weekStart=2026-11-29&day=2&names=all')));
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('GET /api/events/[id]/registrations', async () => {

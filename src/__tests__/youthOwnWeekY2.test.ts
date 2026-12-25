@@ -43,7 +43,7 @@ function query(table: string) {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => query(t) }) }));
 
 const { clearYouthCache } = await import('@/lib/youth/world');
-const { youthPlanReader, academyOnlyReader, ownPlanRowsCount } = await import('@/lib/plans/scope-server');
+const { youthPlanReader, academyOnlyReader, ownPlanRowsCount, YouthNotRead } = await import('@/lib/plans/scope-server');
 const { loadOwnWeek } = await import('@/lib/watch/own-week');
 const { GET } = await import('@/app/api/me/plan-history/route');
 const history = async () => (await (await GET(new Request('http://x/api/me/plan-history'))).json()).weeks.map((w: any) => w.planId);
@@ -81,10 +81,14 @@ describe('Y2 — youthPlanReader and the scope helpers', () => {
     expect(await ownPlanRowsCount(ADULT)).toBe(false);
     expect(await youthPlanReader(null)).toBe(false);
   });
-  it('a failed youth read keeps today\'s behaviour (club member)', async () => {
+  // It answered "a club member", and a youth got the club's week. youthListUnread.test.ts has the screens.
+  it('a failed youth read is "not known", never a club member', async () => {
     youthReadFails = true;
-    expect(await youthPlanReader(YOUTH)).toBe(false);
-    expect(await academyOnlyReader(YOUTH)).toBe(false);
+    for (const id of [YOUTH, ADULT]) {
+      expect(await youthPlanReader(id)).toBeNull();
+      await expect(academyOnlyReader(id)).rejects.toBeInstanceOf(YouthNotRead);
+      expect(await ownPlanRowsCount(id)).toBe(true);
+    }
   });
 });
 

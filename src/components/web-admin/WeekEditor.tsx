@@ -25,7 +25,9 @@ interface WeekState {
   week: string;
   published: Version | null;
   draft: Version | null;
-  audience?: { runners: number; garmin: number; academy: number };
+  /** Null with `audienceUnread`: who a publish reaches was not read. Never shown as 0. */
+  audience?: { runners: number; garmin: number; academy: number } | null;
+  audienceUnread?: true;
   diff?: { message: string | null; changes: unknown[] };
   lock?: { state: 'free' | 'mine' | 'other'; editorName: string | null };
   push: Push | null;
@@ -173,7 +175,7 @@ export function WeekEditor() {
 
   const publish = async (mode: 'scheduled' | 'now') => {
     const a = data?.audience;
-    if (mode === 'now' && !window.confirm(t('publishConfirm', { runners: a?.runners ?? 0, garmin: a?.garmin ?? 0 }))) return;
+    if (mode === 'now' && !window.confirm(a ? t('publishConfirm', { runners: a.runners, garmin: a.garmin }) : t('publishConfirmUnread'))) return;
     if (dirty && !(await save())) return;
     setBusy('publish');
     try {

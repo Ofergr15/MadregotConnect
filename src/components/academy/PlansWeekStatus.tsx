@@ -4,8 +4,10 @@ import { useMemo, useState } from 'react';
 import { Check } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi, apiHeaders } from '@/lib/api';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
+import { SaveFailed } from '@/components/ui';
 import type { DispatchReport } from '@/lib/academy/dispatch';
 import {
   buildPlanWeekStatus,
@@ -44,7 +46,8 @@ export function ResendButton({
   className?: string;
 }) {
   const t = useTranslations('plansWeekStatus');
-  const [state, setState] = useState<'idle' | 'busy' | 'sent' | { error: string }>('idle');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'unclear' | { error: string }>('idle');
   const send = async () => {
     setState('busy');
     try {
@@ -52,10 +55,11 @@ export function ResendButton({
         method: 'POST',
         headers: await apiHeaders(true),
         body: JSON.stringify({ athleteId, weekStart }),
-      });
-      const body = await res.json().catch(() => ({}));
+      }).catch(() => null);
+      const body = await res?.json().catch(() => null);
+      if (!res || gotNoAnswer(res, body)) { setState('unclear'); return; }
       if (!res.ok) {
-        setState({ error: body?.blame === 'reconnect' ? t('garminNotConnected') : resendErrorText(body?.error) });
+        setState({ error: body?.blame === 'reconnect' ? t('garminNotConnected') : resendErrorText(body?.error, body?.message) });
         return;
       }
       setState('sent');
@@ -73,7 +77,7 @@ export function ResendButton({
     );
   }
   const error = typeof state === 'object' ? state.error : null;
-  return (
+  const button = (
     <button
       type="button"
       onClick={() => void send()}
@@ -87,6 +91,8 @@ export function ResendButton({
       {state === 'busy' ? t('sending') : error ? t('resendRetry', { error }) : t('resend')}
     </button>
   );
+  if (state !== 'unclear') return button;
+  return <span className="flex max-w-[190px] shrink-0 flex-col items-end gap-1">{button}<SaveFailed text={tDoubt('noAnswer')} /></span>;
 }
 
 export function BuildButton({ onClick, className }: { onClick: () => void; className?: string }) {
@@ -205,7 +211,7 @@ function NeedRow({
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-extrabold text-ink-900" dir="auto">{row.name}</span>
-        <span className="block truncate text-xs text-ink-400">{row.reason}</span>
+        <span className="block text-xs leading-snug text-ink-400">{row.reason}</span>
       </span>
       {row.kind === 'no_plan'
         ? <BuildButton onClick={() => onBuild(row.athleteId)} />

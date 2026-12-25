@@ -12,6 +12,9 @@ import { isAcademyOnly } from '@/lib/plans/scope';
  * academy-only trainee and a youth have no club week. Rows come already split by whether they were
  * given (lib/plans/given-plan.ts): a draft is not a plan, and one that could not be read is not
  * "no plan", so nothing else goes in its place.
+ *
+ * `youth` null = could not be read. Only an academy trainee's own week is sure then; anything else is
+ * "not read". `ownOnly` is true, so no day of the club's goes with a workout written for them.
  */
 export interface OwnPlanRow { id: string; parsed_workouts?: unknown; athlete_id?: string | null }
 export interface OwnPlanRunner { id: string; is_academy?: boolean | null; group_id?: string | null }
@@ -28,12 +31,9 @@ export interface OwnPlan<T> {
 /** The reads of the weeks themselves that failed: the runner's own rows, the club's row. */
 export interface FailedReads { own?: boolean; club?: boolean }
 
-/**
- * Pure. Within a kind the first row wins: pass them newest first. `youth` null = it could not be read: only an academy
- * week of somebody in the academy is known to be theirs then, and never the club's.
- */
+/** Pure. Within a kind the first row wins: pass them newest first. */
 export function chooseOwnPlan<T extends OwnPlanRow>(runner: OwnPlanRunner, youth: boolean | null, split: { given: T[]; unread: T[] }, failed: FailedReads = {}): OwnPlan<T> {
-  const ownOnly = youth === true || isAcademyOnly(runner);
+  const ownOnly = youth !== false || isAcademyOnly(runner);
   const ownFirst = !!runner.is_academy || youth === true;
   const mine = split.given.filter((p) => p.athlete_id === runner.id);
   const academy = ownFirst ? mine.find((p) => !isManualPlan(p)) ?? null : null;
@@ -41,8 +41,8 @@ export function chooseOwnPlan<T extends OwnPlanRow>(runner: OwnPlanRunner, youth
   // No rows because the read failed is not "no week of their own".
   if (failed.own) return none(true);
   if (academy) return { plan: academy, kind: 'academy', ownOnly, notRead: false };
-  if (youth === null) return none(true);
   if (ownFirst && split.unread.some((p) => p.athlete_id === runner.id)) return none(true);
+  if (youth === null && !isAcademyOnly(runner)) return none(true);
   const manual = mine.find(isManualPlan);
   if (manual) return { plan: manual, kind: 'manual', ownOnly, notRead: false };
   if (ownOnly) return none(false);

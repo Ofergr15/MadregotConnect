@@ -7,7 +7,7 @@ import { CheckCircle2, Pencil, Star } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
 import { useIsSuperUser } from '@/lib/impersonation';
-import { Sheet, Spinner } from '@/components/ui';
+import { Sheet, Spinner, SaveFailed } from '@/components/ui';
 import { WhatsNewWeeks } from '@/components/whats-new/WhatsNewWeeks';
 import { splitByApproval, unstarredForMembers, type ApprovalRow, type ShownNote, type WhatsNewRelease } from '@/lib/release-notes';
 
@@ -35,31 +35,39 @@ export default function WhatsNewPage() {
   const [editing, setEditing] = useState<ShownNote | null>(null);
   const [draft, setDraft] = useState({ title: '', body: '' });
   const [busy, setBusy] = useState(false);
+  /** 'release' for the approval, or the id of the note that was not saved. */
+  const [failed, setFailed] = useState<string | null>(null);
 
   const decide = async (method: 'POST' | 'DELETE') => {
     setBusy(true);
-    await fetch('/api/whats-new', {
+    setFailed(null);
+    const res = await fetch('/api/whats-new', {
       method,
       headers: await apiHeaders(true),
       body: method === 'POST' ? JSON.stringify({ sha: data?.mainSha }) : undefined,
-    }).catch(() => {});
+    }).catch(() => null);
+    if (!res?.ok) setFailed('release');
     await mutate();
     setBusy(false);
   };
 
   const save = async (note: ShownNote, patch: { featured?: boolean; title?: string; body?: string }) => {
     // Optimistic: flip it here, then let the refetch settle it.
+    const before = data;
+    setFailed(null);
     mutate(d => d && ({
       ...d,
       pending: d.pending.map(n => n.id === note.id ? { ...n, ...patch } : n),
       releases: d.releases.map(r => ({ ...r, notes: r.notes.map(n => n.id === note.id ? { ...n, ...patch } : n) })),
     }), false);
-    await fetch('/api/whats-new', {
+    const res = await fetch('/api/whats-new', {
       method: 'PATCH',
       headers: await apiHeaders(true),
       body: JSON.stringify({ note_id: note.id, ...patch }),
-    }).catch(() => {});
+    }).catch(() => null);
+    if (!res?.ok) { setFailed(note.id); mutate(before, false); }
     mutate();
+    return !!res?.ok;
   };
 
   const day = (iso: string) => new Date(iso).toLocaleDateString(locale === 'he' ? 'he-IL' : 'en-GB', {
@@ -79,6 +87,7 @@ export default function WhatsNewPage() {
           {n.audience === 'staff' && <span className="ms-1.5 rounded bg-page px-1.5 py-0.5 text-2xs font-semibold text-ink-500">{t('staffOnly')}</span>}
         </p>
         <p className="mt-0.5 text-13 leading-snug text-ink-500">{n.body}</p>
+        {failed === n.id && <SaveFailed className="mt-0.5" />}
       </div>
       {pickable && (
         <div className="flex shrink-0 items-center">
@@ -147,6 +156,7 @@ export default function WhatsNewPage() {
                 </button>
               )}
             </div>
+            {failed === 'release' && <SaveFailed className="mb-2 px-4" />}
             {approved.length > 0 && (
               <div className="mb-2 overflow-hidden rounded-card bg-card divide-y divide-page">
                 {approved.map(n => noteRow(n, true))}
@@ -232,9 +242,16 @@ export default function WhatsNewPage() {
               aria-label={t('fieldBody')}
               className="w-full resize-none rounded-xl bg-page px-3 py-2.5 text-base leading-relaxed text-ink-900 focus:outline-none focus:ring-2 focus:ring-brand-600/40"
             />
+            {failed === editing.id && <SaveFailed />}
             <button
-              onClick={async () => { const n = editing; setEditing(null); await save(n, { title: draft.title, body: draft.body }); }}
-              className="h-12 w-full rounded-2xl bg-brand-600 text-base font-extrabold text-white"
+              disabled={busy}
+              onClick={async () => {
+                setBusy(true);
+                const ok = await save(editing, { title: draft.title, body: draft.body });
+                setBusy(false);
+                if (ok) setEditing(null); // the text stays when it was not saved
+              }}
+              className="h-12 w-full rounded-2xl bg-brand-600 text-base font-extrabold text-white disabled:opacity-60"
             >
               {t('save')}
             </button>

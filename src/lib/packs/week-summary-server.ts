@@ -1,7 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr } from '@/lib/utils';
 import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
-import { attendanceRows, packChannelId, packMembers, packSession } from './server';
+import { attendanceRows, packChannelId, packMembers, savedPractice } from './server';
 import { summariseWeek, type ChatMessage } from './summary';
 
 /** Sunday 07:00 Israel (cron/tick): the week that just closed. */
@@ -56,7 +56,7 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
       let attendance: { date: string; present: number; total: number }[];
       try {
         attendance = await Promise.all(dates.map(async (date) => {
-          const rows = await attendanceRows(db, g.id, date, members, await packSession(db, date, 0, { strict: true }), { strict: true });
+          const rows = await attendanceRows(db, g.id, date, members, await savedPractice(db, date, g.id), { strict: true });
           return { date, present: rows.filter((r) => r.status === 'present').length, total: members.length };
         }));
       } catch (err) {

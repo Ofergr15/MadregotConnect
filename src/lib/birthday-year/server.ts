@@ -72,8 +72,10 @@ export async function sendingOn(supabase: Db): Promise<boolean> {
   return (data as { value?: string } | null)?.value === 'on';
 }
 
+/** What was prepared; {} only when nothing is stored. A failed read throws: an empty form is what the next save would store. */
 export async function readConfig(supabase: Db, athleteId: string, birthday: string): Promise<BirthdayConfig> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', key(athleteId, birthday)).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', key(athleteId, birthday)).maybeSingle();
+  if (error) throw error;
   try {
     return JSON.parse((data as { value?: string } | null)?.value || '{}') as BirthdayConfig;
   } catch {

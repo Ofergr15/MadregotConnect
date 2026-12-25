@@ -24,6 +24,7 @@ import { useContentLevels } from '@/components/content/use-hub';
 import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
 import { useFeature } from '@/lib/features/use-feature';
 import { PEOPLE_NEED_PUSH, PEOPLE_NO_CIRCLE } from '@/lib/publish/reach';
+import { isNoAnswer } from '@/lib/no-answer';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // לפרסם (mockup publish, C1–C3): a message, a cheer, a survey — each a post on the feed with
@@ -35,6 +36,11 @@ import { PEOPLE_NEED_PUSH, PEOPLE_NO_CIRCLE } from '@/lib/publish/reach';
 // ═════════════════════════════════════════════════════════════════════════════
 
 type Kind = 'message' | 'cheer' | 'survey';
+/**
+ * How the circle half of "both" ended. `none`: there was none. `waits`: kept for an admin's approval. `retry`: surely not
+ * up, and asking again may help. `unclear`: no answer.
+ */
+type CircleEnd = 'none' | 'ok' | 'waits' | 'retry' | 'refused' | 'unclear';
 interface Athlete { id: string; name: string; group_id?: string; status: string }
 interface Group { id: string; name: string; marathonGoal?: string; testOnly?: boolean }
 interface Suggestion { athleteId: string; name: string; reason: 'race' | 'record'; detail: string; line: string; at: string }
@@ -161,6 +167,8 @@ export default function PublishPage() {
   const [days, setDays] = useState<1 | 2 | 7>(1);
   const [cheerDays, setCheerDays] = useState<1 | 3 | 7>(1);
   const [circlePush, setCirclePush] = useState(false);
+  // "Both" went out halfway: from here this message goes only to the half that is missing, so a retry cannot publish the other one twice.
+  const [onlyTo, setOnlyTo] = useState<'feed' | 'circle' | null>(null);
   // "נעוץ בראש הפיד" (160): a message's or a survey's post first in the feed until its time.
   const [pin, setPin] = useState(false);
   const [pinChoice, setPinChoice] = useState<PinChoice>('day');
@@ -203,22 +211,37 @@ export default function PublishPage() {
     } catch { setMsg({ ok: false, text: t('uploadFailed') }); } finally { setUploading(false); }
   };
 
-  const send = async (url: string, body: unknown) => {
+  const send = async (url: string, body: unknown, circle: CircleEnd = 'none') => {
     setBusy(true); setMsg(null);
+    /** The feed half did not go out, or is not known to have. `why`: the server's reason, when there is one. */
+    const feedMissed = (end: 'retry' | 'refused' | 'unclear', why?: string) => {
+      const up = circle === 'ok' ? t('circleUp') : circle === 'waits' ? t('circleWaits') : null;
+      if (up) { setOnlyTo('feed'); setPlace('feed'); }
+      const parts: Array<string | null | undefined> = up ? [up, end === 'unclear' ? t('feedUnclear') : t('feedMissed'), why ?? (end === 'retry' ? t('feedRetry') : null)]
+        : end === 'unclear' ? [t('noAnswer')]
+          : circle === 'unclear' ? [t('feedMissed'), why, t('circleNotKnown')] : [why ?? t('failed')];
+      setMsg({ ok: false, text: parts.filter(Boolean).join(' ') });
+    };
     // Stays busy once it went out: the button must not come back during the redirect's
     // wait, or a second tap publishes the same survey again (P1 #15, two identical polls).
     let sent = false;
     try {
-      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) }).catch(() => null);
+      if (!res || isNoAnswer(res.status)) { feedMissed('unclear'); return; }
       if (!res.ok) {
         const out = await res.json().catch(() => ({}));
         // Pin / more than one answer before 160 is in the database: said plainly, nothing was posted.
-        if ((out as { error?: string }).error === MIGRATION_161) { setMsg({ ok: false, text: MIGRATION_TEXT }); return; }
-        if ((out as { error?: string }).error === MIGRATION_164) { setMsg({ ok: false, text: MIGRATION_164_TEXT }); return; }
-        if ((out as { code?: string }).code === PEOPLE_NEED_PUSH.code) { setMsg({ ok: false, text: PEOPLE_NEED_PUSH.error }); return; }
-        throw new Error();
+        if ((out as { error?: string }).error === MIGRATION_161) { feedMissed('refused', MIGRATION_TEXT); return; }
+        if ((out as { error?: string }).error === MIGRATION_164) { feedMissed('refused', MIGRATION_164_TEXT); return; }
+        if ((out as { code?: string }).code === PEOPLE_NEED_PUSH.code) { feedMissed('refused', PEOPLE_NEED_PUSH.error); return; }
+        // To several, stopped part-way: how many got it, and whether a second try is safe (lib/publish/earlier-try).
+        const { code, error: why, message } = out as { code?: string; error?: string; message?: string };
+        if (code === 'partly_sent' && message) { feedMissed('refused', message); return; }
+        if (code === 'earlier_try_unsure' && why) { feedMissed('refused', why); return; }
+        feedMissed(res.status >= 500 || res.status === 429 ? 'retry' : 'refused');
+        return;
       }
-      const done = (await res.json().catch(() => ({}))) as { joinedAt?: string | null; draft?: boolean; notice?: string };
+      const done = (await res.json().catch(() => ({}))) as { joinedAt?: string | null; draft?: boolean; notice?: string; pinned?: boolean; waiting?: boolean };
       // "מפרסם באישור" (lib/access/drafts): kept for an admin, not posted yet.
       sent = true;
       if (done.draft) {
@@ -226,12 +249,21 @@ export default function PublishPage() {
         setTimeout(() => router.push('/dashboard/content'), 1600);
         return;
       }
+      if (circle === 'retry' || circle === 'refused' || circle === 'unclear') {
+        const said = circle === 'unclear' ? t('circleUnclear') : circle === 'retry' ? `${t('circleMissed')} ${t('circleRetry')}` : t('circleMissed');
+        setMsg({ ok: false, text: done.notice ? `${said} · ${done.notice}` : said });
+        if (circle === 'retry') { setOnlyTo('circle'); setPlace('circle'); setCirclePush(false); sent = false; return; }
+        setTimeout(() => router.push('/dashboard/content'), 5000);
+        return;
+      }
       // One push a day: said, so nobody wonders why their phone stayed quiet.
       const said = done.joinedAt ? t('publishedJoined', { time: israelDateTime(done.joinedAt).time }) : t('published');
       // Wider than who was picked (a pack's post on the club feed): said, with time to read it.
-      setMsg({ ok: true, text: done.notice ? `${said} · ${done.notice}` : said });
+      // Still waiting to be sent, and so not pinned: the notice says it, and "published" beside it would not be true.
+      const notYet = done.waiting && done.pinned === false && done.notice;
+      setMsg({ ok: true, text: notYet ? notYet : done.notice ? `${said} · ${done.notice}` : said });
       setTimeout(() => router.push('/dashboard/content'), done.notice ? 5000 : 900);
-    } catch { setMsg({ ok: false, text: t('failed') }); } finally { if (!sent) setBusy(false); }
+    } catch { if (!sent) feedMissed('retry'); } finally { if (!sent) setBusy(false); }
   };
 
   // This account's level in the part being published (הרשאות): 3 publishes, 2 sends for approval.
@@ -271,9 +303,15 @@ export default function PublishPage() {
       if (place === 'circle') { void send('/api/admin/club-stories', toCircle); return; }
       if (place === 'both') {
         // The circle first, quietly; the feed post (and its push, if on) is the send below.
+        // Busy from here, not from `send`: a second tap while the circle is asked would publish both again.
+        setBusy(true); setMsg(null);
         void (async () => {
-          await fetch('/api/admin/club-stories', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ ...toCircle, push: false, audience }) }).catch(() => null);
-          void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt: push && when === 'later' && at ? new Date(at).toISOString() : null, ...pinBody });
+          const headers = await bearerHeaders().catch(() => null);
+          if (!headers) { setMsg({ ok: false, text: t('failed') }); setBusy(false); return; }
+          const res = await fetch('/api/admin/club-stories', { method: 'POST', headers, body: JSON.stringify({ ...toCircle, push: false, audience }) }).catch(() => null);
+          const kept = res?.ok ? ((await res.json().catch(() => null)) as { draft?: boolean } | null)?.draft : false;
+          const circle: CircleEnd = !res || isNoAnswer(res.status) ? 'unclear' : res.ok ? (kept ? 'waits' : 'ok') : res.status >= 500 || res.status === 429 ? 'retry' : 'refused';
+          void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt: push && when === 'later' && at ? new Date(at).toISOString() : null, ...pinBody }, circle);
         })();
         return;
       }
@@ -347,7 +385,7 @@ export default function PublishPage() {
             </div>
           )}
           <p className={LABEL}>{t('whereShown')}</p>
-          <Seg value={place} options={[['feed', t('placeFeed')], ['circle', t('placeCircle')], ['both', t('placeBoth')]]} onChange={setPlace} />
+          <Seg value={place} options={onlyTo === 'circle' ? [['circle', t('placeCircle')]] : onlyTo === 'feed' ? [['feed', t('placeFeed')]] : [['feed', t('placeFeed')], ['circle', t('placeCircle')], ['both', t('placeBoth')]]} onChange={setPlace} />
           {place !== 'feed' && (
             <>
               <p className="px-1 text-13 leading-snug text-ink-400">{t('circleSub')}</p>
@@ -355,7 +393,7 @@ export default function PublishPage() {
               <Seg value={String(days) as '1' | '2' | '7'} options={[['1', t('days_1')], ['2', t('days_2')], ['7', t('days_7')]]} onChange={(v) => setDays(Number(v) as 1 | 2 | 7)} />
             </>
           )}
-          {place === 'circle' && (
+          {place === 'circle' && !onlyTo && (
             <div className={cn(CARD, 'overflow-hidden')}>
               <div className="flex min-h-[56px] items-center justify-between gap-3 px-4 py-2">
                 <span className="min-w-0"><b className="block text-[15px] text-ink-900">{t('circlePush')}</b><small className="block text-13 text-ink-400">{t('circlePushSub')}</small></span>

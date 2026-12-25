@@ -14,15 +14,19 @@ import { COACH_ID } from '@/lib/constants';
  */
 
 const SCHEMA = {
-  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by'],
+  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by', 'availability_since', 'approved_at'],
   groups: ['id', 'name'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr',
     'activity_type', 'source', 'laps', 'executed_workout', 'elevation_gain'],
   workout_feedback: ['athlete_id', 'pain', 'pain_detail', 'difficulty', 'created_at'],
   activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
   athlete_lists: ['id', 'name', 'note', 'created_at'],
   athlete_list_members: ['list_id', 'athlete_id'],
+  // What tells a sent week from a draft (lib/plans/given-plan.ts).
+  weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
+  workout_deliveries: ['plan_id'],
+  app_settings: ['key', 'value'],
 };
 
 let mem = createMemoryDb({ schema: SCHEMA });
@@ -53,8 +57,10 @@ const run = (id: string, athleteId: string, day: string, meters: number) => ({
 
 function seed() {
   mem = createMemoryDb({ schema: SCHEMA });
+  // No boards were drawn: a draft with no images is not a sent week (given-plan.ts).
+  Object.assign(mem.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
   mem.tables.groups.push({ id: 'g1', name: 'Group 1' }, { id: 'g2', name: 'Group 2' });
-  mem.tables.weekly_plans.push({ id: 'p-shared', coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-13', parsed_workouts: SHARED_WEEK, created_at: '2026-12-10T00:00:00Z' });
+  mem.tables.weekly_plans.push({ id: 'p-shared', coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: '2026-12-13', parsed_workouts: SHARED_WEEK, created_at: '2026-12-10T00:00:00Z' });
 }
 
 beforeEach(seed);
@@ -136,15 +142,56 @@ describe('computeRoster', () => {
     expect(r.club.runners).toBe(1);
   });
 
+  it('sessions missed while out are no streak: it counts from the day they came back', async () => {
+    mem.tables.weekly_plans.push({ id: 'p-last', coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: '2026-12-06', parsed_workouts: SHARED_WEEK, created_at: '2026-12-03T00:00:00Z' });
+    // Missed: Sun 6, Mon 7, Wed 9, Fri 11, Sun 13, Mon 14.
+    const streak = async (over: Record<string, unknown>, opts: { week?: string } = {}) => {
+      mem.tables.athletes.splice(0, 9, athlete(A, over));
+      return (await computeRoster(mem.client, { now: NOW, ...opts })).runners[0].missedRun;
+    };
+    expect(await streak({ availability_since: null })).toBe(6); // never changed it: as before
+    expect(await streak({ availability_since: '2026-12-14T07:00:00Z' })).toBe(1);
+    expect(await streak({ availability_since: '2026-12-15T07:00:00Z' })).toBe(0);
+    expect(await streak({ availability_since: '2026-06-01T07:00:00Z' })).toBe(6);
+    // The later of the two days counts.
+    expect(await streak({ availability_since: '2026-12-08T07:00:00Z', created_at: '2026-12-13T07:00:00Z' })).toBe(2);
+    // A week that closed before they came back is read as it was.
+    expect(await streak({ availability_since: '2026-12-14T07:00:00Z' }, { week: '2026-12-06' })).toBe(4);
+  });
+
+  it('joined in the middle of the week: by the approval, as the runner\'s own summary; an earlier session they did stays', async () => {
+    const read = async (over: Record<string, unknown>) => {
+      mem.tables.athletes.splice(0, 9, athlete(A, over));
+      const r = (await computeRoster(mem.client, { now: NOW })).runners[0];
+      return { joined: r.joined, missed: r.missedRun, of: r.weekExec.of, done: r.weekExec.done, strip: r.strip.slice(0, 3).map((d) => d.s) };
+    };
+    // Planned on Sunday, Monday and Wednesday (today). Approved on Tuesday, a week after signing up.
+    const late = { created_at: '2026-12-08T07:00:00Z', approved_at: '2026-12-15T07:00:00Z' };
+    expect(await read(late)).toEqual({ joined: '2026-12-15', missed: 0, of: 0, done: 0, strip: ['rest', 'rest', 'rest'] });
+    // An old member approved again: every day counts, as before.
+    expect(await read({ approved_at: '2026-12-15T07:00:00Z' })).toMatchObject({ joined: '2026-01-01', missed: 2, of: 2 });
+    mem.tables.athlete_activities.push({ ...run('ride', A, '2026-12-14', 30000), activity_type: 'cycling' }); // no run: not that day's session
+    expect(await read(late)).toMatchObject({ missed: 0, of: 0 });
+    mem.tables.athlete_activities.push(run('r1', A, '2026-12-13', 10000));
+    expect(await read(late)).toEqual({ joined: '2026-12-15', missed: 0, of: 1, done: 1, strip: ['done', 'extra', 'rest'] });
+  });
+
   it('an individual plan beats the shared one for that runner only', async () => {
     mem.tables.athletes.push(athlete(A), athlete(B));
-    mem.tables.weekly_plans.push({ id: 'p-own', coach_id: COACH_ID, athlete_id: A, week_start_date: '2026-12-13', parsed_workouts: { workouts: [easy(2, 'Tue own', 6)] }, created_at: '2026-12-11T00:00:00Z' });
+    mem.tables.weekly_plans.push({ id: 'p-own', coach_id: COACH_ID, athlete_id: A, status: 'pushed', week_start_date: '2026-12-13', parsed_workouts: { workouts: [easy(2, 'Tue own', 6)] }, created_at: '2026-12-11T00:00:00Z' });
     const r = await computeRoster(mem.client, { now: NOW });
     const a = r.runners.find((x) => x.id === A)!;
     const b = r.runners.find((x) => x.id === B)!;
     expect(a.weekTarget).toBe(6);
     expect(a.strip[2]).toMatchObject({ name: 'Tue own', s: 'missed' });
     expect(b.weekTarget).toBe(40);
+  });
+
+  it('an individual week that was taken back is not graded: the club week is theirs again', async () => {
+    mem.tables.athletes.push(athlete(A));
+    mem.tables.weekly_plans.push({ id: 'p-own', coach_id: COACH_ID, athlete_id: A, status: 'draft', week_start_date: '2026-12-13', parsed_workouts: { workouts: [easy(2, 'Tue own', 6)] }, created_at: '2026-12-11T00:00:00Z' });
+    mem.tables.weekly_plan_versions.push({ id: 'v', plan_id: 'p-own', state: 'unpublished', week_start: '2026-12-13', athlete_id: A, published_at: '2026-12-11T00:00:00Z', source: { takenBackAt: '2026-12-12T00:00:00Z' } });
+    expect((await computeRoster(mem.client, { now: NOW })).runners[0].weekTarget).toBe(40);
   });
 
   it('sessions before the runner joined are not theirs to miss', async () => {
@@ -195,16 +242,43 @@ describe('computeRoster', () => {
   });
 
   it('next week published, and routing answers null roles without the routing table', async () => {
-    mem.tables.weekly_plans.push({ id: 'p-next', coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-20', parsed_workouts: SHARED_WEEK, created_at: '2026-12-15T00:00:00Z' });
+    mem.tables.weekly_plans.push({ id: 'p-next', coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: '2026-12-20', parsed_workouts: SHARED_WEEK, created_at: '2026-12-15T00:00:00Z' });
     const r = await computeRoster(mem.client, { now: NOW });
     expect(r.nextWeekPublished).toBe(true);
     expect(r.routing.length).toBeGreaterThan(0);
     expect(r.routing.every((x) => x.roles === null)).toBe(true);
   });
 
+  describe('a club week that is only a draft', () => {
+    const plan = (id: string, week: string, status: string, km: number, created: string) => mem.tables.weekly_plans.push({
+      id, coach_id: COACH_ID, athlete_id: null, status, week_start_date: week, parsed_workouts: { workouts: [easy(0, `Sun ${km}`, km)] }, created_at: `${created}T00:00:00Z`,
+    });
+
+    it.each([['draft', false], ['pushed', true], ['partial', true]])('next week %s: published = %s', async (status, published) => {
+      plan('p-next', '2026-12-20', status, 10, '2026-12-15');
+      expect((await computeRoster(mem.client, { now: NOW })).nextWeekPublished).toBe(published);
+    });
+
+    it('a newer draft beside a published week: the published one is graded', async () => {
+      mem.tables.weekly_plans = [];
+      mem.tables.athletes.push(athlete(A));
+      plan('p-old', '2026-12-13', 'pushed', 10, '2026-12-10');
+      plan('p-new', '2026-12-13', 'draft', 30, '2026-12-14');
+      mem.tables.athlete_activities.push(run('r1', A, '2026-12-13', 10000));
+      const r = await computeRoster(mem.client, { now: NOW });
+      expect(r.runners[0].weekExec).toMatchObject({ done: 1, of: 1 });
+    });
+
+    it('a week that was sent and is being edited is still published (lib/plans/given-plan.ts)', async () => {
+      plan('p-next', '2026-12-20', 'draft', 10, '2026-12-15');
+      mem.tables.workout_deliveries.push({ plan_id: 'p-next' });
+      expect((await computeRoster(mem.client, { now: NOW })).nextWeekPublished).toBe(true);
+    });
+  });
+
   it('a past week is closed: every day of it is judged, and accuracy covers weeksBack weeks', async () => {
     mem.tables.athletes.push(athlete(A));
-    mem.tables.weekly_plans.push({ id: 'p-prev', coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-12-06', parsed_workouts: SHARED_WEEK, created_at: '2026-12-01T00:00:00Z' });
+    mem.tables.weekly_plans.push({ id: 'p-prev', coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: '2026-12-06', parsed_workouts: SHARED_WEEK, created_at: '2026-12-01T00:00:00Z' });
     mem.tables.athlete_activities.push(run('r1', A, '2026-12-06', 10000));
     const r = await computeRoster(mem.client, { now: NOW, week: '2026-12-08', weeksBack: 5 });
     expect(r.meta).toMatchObject({ planWeek: '2026-12-06', today: '2026-12-12' });

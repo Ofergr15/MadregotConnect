@@ -30,13 +30,15 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 
 type Row = Record<string, unknown>;
 
-const db: { academy_candidates: Row[]; academy_candidate_events: Row[]; athletes: Row[] } = {
+const db: { academy_candidates: Row[]; academy_candidate_events: Row[]; athletes: Row[]; academy_trainee_coaches: Row[] } = {
   academy_candidates: [],
   academy_candidate_events: [],
   // The roster, because linking now reads it: the athlete has to exist, and the academy flag
   // has to be set on them. `a1` is an existing club member who never touched the academy —
   // which is the case the flag is FOR.
   athletes: [],
+  // Read for every card with an account; a table the fake lacks would throw, which is a failed read, not "nobody".
+  academy_trainee_coaches: [],
 };
 let seq = 0;
 
@@ -192,6 +194,7 @@ const get = () => GET(new Request('http://localhost/api/academy/candidates'));
 beforeEach(() => {
   db.academy_candidates = [];
   db.academy_candidate_events = [];
+  db.academy_trainee_coaches = [];
   db.athletes = [
     { id: 'a1', name: 'Noa Shemesh', is_academy: false },
     { id: 'a2', name: 'Dor Alon', is_academy: true },
@@ -216,6 +219,10 @@ describe('who may read the funnel', () => {
     });
     expect((await get()).status).toBe(401);
   });
+});
+
+it('tells the app that turning somebody down takes them off the waiting lists', async () => {
+  expect((await (await get()).json()).rejectLeavesQueue).toBe(true);
 });
 
 describe('opening a row', () => {

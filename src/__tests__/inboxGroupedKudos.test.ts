@@ -33,6 +33,15 @@ describe('grouped kudos (F-07)', () => {
     expect(out[0].title).toBe('Noa ו2 אחרים נתנו לך כיף על הריצה 👍');
   });
 
+  it('a merged row carries the id of the one person its title names', () => {
+    const out = aggregate([
+      item({ id: '1', actorAthleteId: 'noa' }), item({ id: '2', actorName: 'Tal', actorAthleteId: 'tal' }),
+    ], 'he');
+    expect(out).toHaveLength(1);
+    expect(out[0]).toMatchObject({ actorName: 'Noa', actorAthleteId: 'noa' });
+    expect(JSON.stringify(out)).not.toContain('tal');
+  });
+
   it('English wording', () => {
     const out = aggregate([item({ id: '1' }), item({ id: '2' })], 'en');
     expect(out[0].title).toBe('Noa and 1 other gave you kudos on your run 👍');

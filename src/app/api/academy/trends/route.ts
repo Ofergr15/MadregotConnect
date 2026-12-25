@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   try {
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const count = Math.min(MAX_WEEKS, Math.max(2, Number(new URL(request.url).searchParams.get('weeks')) || MAX_WEEKS));
     const weeks = trendWeeks(planWeekStartOf(), count);
 

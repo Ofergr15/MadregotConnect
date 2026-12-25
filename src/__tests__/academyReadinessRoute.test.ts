@@ -56,9 +56,10 @@ vi.mock('@/lib/academy/readiness-server', () => ({
   loadReadinessInputs: (...a: Parameters<typeof loadReadinessInputs>) => loadReadinessInputs(...a),
   loadWeekCounts: async (ids: string[]) => Object.fromEntries(ids.map(id => [id, { done: 3, planned: 5 }])),
 }));
+let testsFail = false;
 const plannedLoads = vi.fn();
 vi.mock('@/lib/academy/load-server', () => ({
-  loadTestsFor: async (_: unknown, ids: string[]) => Object.fromEntries(ids.map(id => [id, [{ date: '2026-01-01', thresholdSec: 252 }]])),
+  loadTestsFor: async (_: unknown, ids: string[], onUnread?: () => void) => { if (testsFail) { onUnread?.(); return {}; } return Object.fromEntries(ids.map(id => [id, [{ date: '2026-01-01', thresholdSec: 252 }]])); },
   plannedLoads: (...a: unknown[]) => plannedLoads(...a),
 }));
 const buildCoachTools = vi.fn();
@@ -73,6 +74,7 @@ const staff = (athleteId: string, extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   seesPain = true;
+  testsFail = false;
   loadReadinessInputs.mockClear();
   plannedLoads.mockReset();
   buildCoachTools.mockReset();
@@ -160,6 +162,74 @@ describe('C2: one trainee', () => {
     expect(ids).toEqual(['yoav']);
     expect(opts.readiness.yoav).toBe(READS.yoav);
     expect(opts).toMatchObject({ withMissedKm: false, write: true });
+  });
+});
+
+describe('the nights or new runs were not read', () => {
+  const plan = () => {
+    const nextWeek = shiftDate(weekStartOf(TODAY), 7);
+    plannedLoads.mockResolvedValue({ byWeek: { [nextWeek]: 100 }, byDate: { [nextWeek]: 100 } });
+  };
+  const detail = async (extra: object) => {
+    loadReadinessInputs.mockResolvedValueOnce({ shahar: { ...READS.shahar, ...extra } });
+    return (await get('?athleteId=shahar')).json();
+  };
+
+  it('C2 stands with the mark, and never says there is room to add', async () => {
+    requireCallerForAthlete.mockResolvedValue(staff('c1'));
+    plan();
+    const read = await detail({});
+    expect(read.projection.verdict).toBe('room');
+    expect(read).not.toHaveProperty('gateUnread');
+    expect((await detail({ planUnread: true })).gateUnread).toBe(true);
+    const unread = await detail({ gateUnread: true });
+    expect(unread.projection.verdict).toBe('hold');
+    expect(unread.gateUnread).toBe(true);
+    expect(unread.numbers).toEqual(read.numbers);
+  });
+
+  it('C2 when the tests or the plan were not read: no projection, so nobody is told that next week has no plan', async () => {
+    requireCallerForAthlete.mockResolvedValue(staff('c1'));
+    expect((await detail({})).projection.nextWeekLoad).toBeNull(); // read, and there is none
+    testsFail = true;
+    expect(await detail({})).toMatchObject({ projection: null, gateUnread: true });
+    testsFail = false;
+    plannedLoads.mockImplementationOnce(async (_d, _i, _w, _t, onUnread: () => void) => { onUnread(); return { byWeek: {}, byDate: {} }; });
+    const body = await detail({});
+    expect(body).toMatchObject({ projection: null, gateUnread: true });
+    expect(body.numbers).not.toBeNull();
+  });
+
+  it('C2 with no suggestion because what it stands on was not read: said, and the plan is still projected', async () => {
+    requireCallerForAthlete.mockResolvedValue(staff('c1'));
+    plan();
+    buildCoachTools.mockResolvedValue({ pace: [], paused: [], missing: ['weeks'] });
+    const body = await detail({});
+    expect(body).toMatchObject({ gateUnread: true, pace: { suggestion: null } });
+    expect(body.projection.nextWeekLoad).toBe(100);
+    // Another part, or a suggestion that is there: nothing to say.
+    buildCoachTools.mockResolvedValue({ pace: [], paused: [], missing: ['notes'] });
+    expect(await detail({})).not.toHaveProperty('gateUnread');
+    buildCoachTools.mockResolvedValue({ pace: [{ athleteId: 'shahar' }], paused: [], missing: ['weeks'] });
+    expect(await detail({})).not.toHaveProperty('gateUnread');
+    // Who may not see the pain is never offered one, so there is nothing missing either.
+    seesPain = false;
+    buildCoachTools.mockResolvedValue({ pace: [], paused: [], missing: ['weeks'] });
+    expect(await detail({})).not.toHaveProperty('gateUnread');
+  });
+
+  it('C1 stands, and says so', async () => {
+    resolveVerifiedCaller.mockResolvedValue(staff('admin', { isManager: true }));
+    const ids = Object.keys(READS);
+    const list = async (extra: object) => {
+      loadReadinessInputs.mockResolvedValueOnce(Object.fromEntries(ids.map(id => [id, { ...READS[id], ...(id === 'michal' ? extra : {}) }])));
+      return (await get()).json();
+    };
+    expect(await list({})).not.toHaveProperty('gateUnread');
+    expect((await list({ planUnread: true })).gateUnread).toBe(true);
+    const body = await list({ gateUnread: true });
+    expect(body.gateUnread).toBe(true);
+    expect(body.rows).toHaveLength(ids.length);
   });
 });
 

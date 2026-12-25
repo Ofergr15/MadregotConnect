@@ -30,12 +30,13 @@ export async function POST(request: Request) {
 
   for (const week of PROGRAM_WEEKS) {
     try {
-      const { data: existing } = await supabase
+      const { data: existing, error: existingError } = await supabase
         .from('weekly_plans')
         .select('id')
         .eq('coach_id', COACH_ID)
         .eq('week_start_date', week.weekStart)
         .maybeSingle();
+      if (existingError) throw existingError;
 
       if (existing) {
         results.push({ week: week.dateRange, status: 'skipped (already exists)' });

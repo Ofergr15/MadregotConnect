@@ -179,7 +179,7 @@ const ROWS: GateRow[] = [
   ['DELETE', 'plans/training', 'staff', 400],
   ['GET', 'plans/verify', 'staff', 400],
   ['GET', 'plans/watch-status', 'staff', 400],
-  ['PUT', 'practice-videos', 'approver', 200],
+  ['PUT', 'practice-videos', 'approver', 400], // no list sent: past the gate, nothing saved
   ['POST', 'program-weeks', 'staff', 400, { form: { week_number: '1' } }],
   ['GET', 'quality-session', 'super', 400],
   ['POST', 'quality-session', 'super', 400],

@@ -27,7 +27,12 @@ import { assessWeek, plannedMidpointMetres, type ActualActivity } from '@/lib/ac
 import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { isRunType } from '@/lib/academy/load';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { runnerWeekReader, type PackWeek } from '@/lib/academy/pack-week';
+import { loadPackMoves } from '@/lib/groups/pack-moves';
+import { loadShownPacks } from '@/lib/academy/book-server';
 import { withoutTwins } from '@/lib/academy/twins';
+import { noteSwallowed } from '@/lib/errors/swallowed';
+import { publishedByWeek, type ClubWeekRow } from '@/lib/plans/published-week';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { activityLocalDateStr, addDaysToDateStr, israelToday, planWeekStartOf, resolveGroup, shiftWeekStart } from '@/lib/utils';
 
@@ -107,7 +112,7 @@ export interface PackWeekAggregate {
   kmPlannedMin: number | null;
   kmPlannedMax: number | null;
   kmDone: number | null;
-  /** done km / planned km (whole plan week), %; null when nothing is planned. */
+  /** done km / planned km (whole plan week), %; null when nothing is planned, or when this pack's paces are not known. */
   kmDonePct: number | null;
   /** done / planned sessions due so far, %; the adherence.byPack number for this pack. */
   sessionsDonePct: number | null;
@@ -130,6 +135,8 @@ export interface PackMemberRow { id: string; created_at: string | null }
 export function buildPackWeekAggregate(o: {
   packId: string;
   lane: number;
+  /** The club's week as this member's watch had it, by their pack of that day; without it, `lane`'s version as stored. */
+  weekOf?: (club: unknown, memberId: string, week: string) => PackWeek;
   weeks: string[];
   today: string;
   members: PackMemberRow[];
@@ -146,9 +153,11 @@ export function buildPackWeekAggregate(o: {
   }
   const perWeek = o.weeks.map((w) => {
     const plan = o.planByWeek.get(w);
-    const workouts = plan ? extractWorkouts(plan.parsed_workouts, o.lane) : [];
-    const t = { planned: 0, done: 0, plannedM: 0, minM: 0, maxM: 0, doneM: 0, ran: 0 };
+    const stored = plan && !o.weekOf ? extractWorkouts(plan.parsed_workouts, o.lane) : [];
+    const t = { noKmShare: false, planned: 0, done: 0, plannedM: 0, minM: 0, maxM: 0, doneM: 0, ran: 0 };
     for (const m of o.members) {
+      const { workouts, noKmShare } = (plan && o.weekOf?.(plan.parsed_workouts, m.id, w)) || { workouts: stored, noKmShare: false };
+      t.noKmShare ||= noKmShare;
       const a = tallyAthleteWeek({
         workouts, week: w, today: o.today, joined: m.created_at ? String(m.created_at).slice(0, 10) : null,
         acts: o.actsBy.get(m.id) || [],
@@ -174,12 +183,12 @@ export function buildPackWeekAggregate(o: {
     kmPlannedMin: km1(cur.minM),
     kmPlannedMax: km1(cur.maxM),
     kmDone: km1(cur.doneM),
-    kmDonePct: pct(cur.doneM, cur.plannedM),
+    kmDonePct: cur.noKmShare ? null : pct(cur.doneM, cur.plannedM),
     sessionsDonePct: pct(cur.done, cur.planned),
     ranThisWeek: cur.ran,
     ranToday,
     trend: o.weeks.map((w, i) => ({
-      weekStart: w, kmDone: km1(perWeek[i].doneM), kmPlanned: km1(perWeek[i].plannedM), kmPlannedMin: km1(perWeek[i].minM), kmPlannedMax: km1(perWeek[i].maxM), donePct: pct(perWeek[i].doneM, perWeek[i].plannedM),
+      weekStart: w, kmDone: km1(perWeek[i].doneM), kmPlanned: km1(perWeek[i].plannedM), kmPlannedMin: km1(perWeek[i].minM), kmPlannedMax: km1(perWeek[i].maxM), donePct: perWeek[i].noKmShare ? null : pct(perWeek[i].doneM, perWeek[i].plannedM),
     })),
   };
 }
@@ -201,32 +210,34 @@ export async function readPackMembers(db: Db, packId: string): Promise<PackMembe
 
 /**
  * Reads + builds. `week` = any date in the wanted plan week (default: this one).
- * Returns null when the pack does not exist.
+ * Returns null when the pack does not exist. The weeks are the published ones; `drafts`: a staff reader's, the latest row
+ * of each week. A plan that could not be read leaves its week without one, and is logged.
  */
 export async function loadPackWeekAggregate(
-  db: Db, packId: string, opts: { week?: string | null; now?: Date; members?: PackMemberRow[] } = {},
+  db: Db, packId: string, opts: { week?: string | null; now?: Date; members?: PackMemberRow[]; drafts?: boolean } = {},
 ): Promise<PackWeekAggregate | null> {
   const now = opts.now ?? new Date();
   const today = israelToday(now);
   const week = planWeekStartOf(opts.week || today);
   const weeks = Array.from({ length: PACK_TREND_WEEKS }, (_, i) => shiftWeekStart(week, i - (PACK_TREND_WEEKS - 1)));
 
-  const [groupRes, members, plansRes] = await Promise.all([
+  const [groupRes, members, plansRes, packs] = await Promise.all([
     db.from('groups').select('id, name').eq('id', packId).maybeSingle(),
     opts.members ? Promise.resolve(opts.members) : readPackMembers(db, packId),
     // The club summary's plan read: the shared plan, newest row per week.
-    db.from('weekly_plans').select('id, week_start_date, parsed_workouts, created_at')
+    db.from('weekly_plans').select('id, week_start_date, athlete_id, status, parsed_workouts, created_at')
       .eq('coach_id', COACH_ID).in('week_start_date', weeks).is('athlete_id', null)
       .order('created_at', { ascending: false }),
+    loadShownPacks(db),
   ]);
   if (groupRes.error) throw groupRes.error;
   const group = groupRes.data as { id: string; name: string | null } | null;
   if (!group) return null;
   const lane = laneForPackIndex(resolveGroup(group.name ?? undefined).index);
-  const planByWeek = new Map<string, { parsed_workouts: unknown }>();
-  for (const p of (plansRes.data || []) as Array<{ week_start_date: string; parsed_workouts: unknown }>) {
-    if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
-  }
+  if (plansRes.error) noteSwallowed('club.pack-week.plans', plansRes.error);
+  const planRows = (plansRes.data || []) as ClubWeekRow[];
+  const planByWeek = opts.drafts ? new Map<string, { parsed_workouts: unknown }>() : await publishedByWeek(db, planRows, 'club.pack-week.plan');
+  if (opts.drafts) for (const p of planRows) if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
 
   const actsBy = new Map<string, ActualActivity[]>();
   if (members.length >= PACK_MIN_MEMBERS) {
@@ -249,5 +260,7 @@ export async function loadPackWeekAggregate(
     }
   }
 
-  return buildPackWeekAggregate({ packId, lane, weeks, today, members, planByWeek, actsBy });
+  // Who is counted is who is in the pack today; what each of them had to run is their pack's of that day.
+  const read = runnerWeekReader(packs, await loadPackMoves(db, members.length >= PACK_MIN_MEMBERS ? members.map((m) => m.id) : []));
+  return buildPackWeekAggregate({ packId, lane, weekOf: (club, id, w) => read(club, { id, group_id: packId }, w), weeks, today, members, planByWeek, actsBy });
 }

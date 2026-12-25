@@ -26,11 +26,11 @@ const lane = (min: number, max: number) => ({ workouts: [{ workoutKey: 'k1', ste
 const WEEK = '2026-12-13';
 
 function seed(rows: Array<Record<string, unknown>>) {
-  db = createMemoryDb({ schema: { weekly_plans: ['id', 'coach_id', 'week_start_date', 'athlete_id', 'parsed_workouts', 'created_at'] } });
+  db = createMemoryDb({ schema: { weekly_plans: ['id', 'coach_id', 'week_start_date', 'athlete_id', 'parsed_workouts', 'created_at', 'status'] } });
   db.tables.weekly_plans.push(...rows);
 }
 const clubRow = (extra: Record<string, unknown> = {}) => ({
-  id: 'p1', coach_id: COACH_ID, week_start_date: WEEK, athlete_id: null, created_at: '2026-12-10T08:00:00Z',
+  id: 'p1', coach_id: COACH_ID, week_start_date: WEEK, athlete_id: null, status: 'pushed', created_at: '2026-12-10T08:00:00Z',
   parsed_workouts: { group1: lane(240, 250), group2: lane(260, 270), group3: lane(280, 290) }, ...extra,
 });
 

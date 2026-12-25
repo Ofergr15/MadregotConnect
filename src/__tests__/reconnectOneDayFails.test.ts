@@ -2,9 +2,11 @@
 // have the club's workout of its date put on the watch instead, and then nothing said it was missing.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGarminClient, NOW, WEEK, dateOf, onAccount, watchWorld } from './helpers/watch-world';
+import { failingReads, filtersBy, type ReadCall } from './helpers/failing-reads';
 
 let w: ReturnType<typeof watchWorld>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => w.client }));
+let fails: (table: string, calls: ReadCall[]) => boolean = () => false;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(w.client, (t, c) => fails(t, c)) }));
 vi.mock('@/lib/garmin/client', () => ({ GarminClient: FakeGarminClient }));
 vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: vi.fn() }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(), notifyAthletes: vi.fn() }));
@@ -20,6 +22,7 @@ const missing = async () => (await missingForAthletes([w.tables.athletes[0] as n
 const mine = () => onAccount().filter((x) => !x.includes('קודם'));
 
 beforeEach(() => {
+  fails = () => false;
   vi.useFakeTimers({ toFake: ['Date'], now: NOW });
   vi.spyOn(console, 'error').mockImplementation(() => {});
   w = watchWorld();
@@ -40,6 +43,13 @@ it.each([
   expect(await sendWaitingAfterReconnect('a')).toBe(1);
   expect(mine()).toEqual([`${dateOf(4)} club`]);
   expect(await missing()).toEqual([dateOf(5)]);
+});
+
+it("the packs train on different days and could not be read: \"not read\", not \"nothing was waiting\", and nothing goes", async () => {
+  w.tables.weekly_plans[0].parsed_workouts = { group1: { workouts: [w.workout(4, 'club')] }, group2: { workouts: [w.workout(4, 'club')] }, group3: { workouts: [w.workout(6, 'club')] } };
+  fails = (table) => table === 'groups';
+  expect(await sendWaitingAfterReconnect('a')).toBeNull();
+  expect(mine()).toEqual([]);
 });
 
 it("the club's workout on the watch does not stand for a session that failed; the session itself does", async () => {
@@ -84,4 +94,21 @@ it('the sessions could not be read: the rows count as they did, and a caller tha
   await pushOwnWeek('a', WEEK);
   expect(await missing()).toEqual([dateOf(5)]);
   await expect(missingForAthletes([w.tables.athletes[0] as never], WEEK, dateOf(3), w.client as never, { orThrow: true })).rejects.toThrow('one-day sessions');
+});
+
+describe('R119-11: what waits for them was not read', () => {
+  it.each<[string, (table: string, calls: ReadCall[]) => boolean]>([
+    ['the runner', (t, c) => t === 'athletes' && filtersBy(c, 'eq', 'id')],
+    ['whether they are approved', (t, c) => t === 'athletes' && filtersBy(c, 'in', 'id')],
+    ['the one-day sessions', (t, c) => t === 'workout_deliveries' && filtersBy(c, 'like', 'workout_key')],
+  ])('%s: nothing is sent, and it is "not known", not 0', async (_what, pick) => {
+    fails = pick;
+    expect(await sendWaitingAfterReconnect('a')).toBeNull();
+    expect(mine()).toEqual([]);
+  });
+
+  it('no watch: 0', async () => {
+    w.tables.athletes[0].garmin_auth = null;
+    expect(await sendWaitingAfterReconnect('a')).toBe(0);
+  });
 });

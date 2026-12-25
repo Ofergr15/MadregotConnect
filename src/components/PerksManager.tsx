@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react';
 import { Gift, Loader2, Plus, ImagePlus, X, Trash2, Pencil, Eye, EyeOff } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
-import { Sheet, Button, LoadingBlock, EmptyState, ConfirmSheet, SegmentedControl } from '@/components/ui';
+import { Sheet, Button, LoadingBlock, EmptyState, ConfirmSheet, SegmentedControl, SaveFailed } from '@/components/ui';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { authedFetch } from '@/lib/auth/authed-fetch';
 
@@ -66,6 +66,7 @@ export function PerksManager() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [failed, setFailed] = useState<'update' | 'delete' | null>(null);
   const [actionsTarget, setActionsTarget] = useState<Perk | null>(null);
 
   const fetchPerks = () => {
@@ -161,22 +162,28 @@ export function PerksManager() {
   };
 
   const toggleActive = async (perk: Perk) => {
+    setFailed(null);
     setPerks((prev) => prev.map((p) => (p.id === perk.id ? { ...p, active: !p.active } : p)));
     try {
-      await authedFetch(`/api/admin/perks/${perk.id}`, {
+      const res = await authedFetch(`/api/admin/perks/${perk.id}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ active: !perk.active }),
       });
+      if (!res.ok) throw new Error(String(res.status));
     } catch {
+      setFailed('update');
       setPerks((prev) => prev.map((p) => (p.id === perk.id ? { ...p, active: perk.active } : p)));
     }
   };
 
   const removePerk = async (id: string) => {
     setPerks((prev) => prev.filter((p) => p.id !== id));
-    try { await authedFetch(`/api/admin/perks/${id}`, { method: 'DELETE' }); }
-    catch { fetchPerks(); }
+    setFailed(null);
+    try {
+      const res = await authedFetch(`/api/admin/perks/${id}`, { method: 'DELETE' });
+      if (!res.ok) throw new Error(String(res.status));
+    } catch { setFailed('delete'); fetchPerks(); }
   };
 
   if (loading) return <LoadingBlock />;
@@ -191,6 +198,7 @@ export function PerksManager() {
         </Button>
       </div>
 
+      {failed && <SaveFailed action={failed === 'delete'} text={failed === 'update' ? t('updateError') : undefined} className="mb-2" />}
       {perks.length === 0 ? (
         <EmptyState icon={Gift} title={t('noPerks')} />
       ) : (

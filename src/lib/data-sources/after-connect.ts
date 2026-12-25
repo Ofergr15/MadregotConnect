@@ -1,5 +1,6 @@
 import { after } from 'next/server';
-import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
+import { runnerDay } from '@/lib/watch/local-day';
+import { resendAfterConnect } from '@/lib/watch/after-connect';
 
 /**
  * What a fresh Garmin connection does on the native routes, in parity with the web
@@ -7,14 +8,16 @@ import { sendWaitingAfterReconnect, withinMs } from '@/lib/watch/reconnect';
  * profile page's follow-up sync):
  *
  *  1. Re-send the workouts waiting for the watch — same helper, same 25 s ceiling, 0 on
- *     timeout or failure. Never fails the connect.
+ *     timeout or failure, null when what waits could not be read. Never fails the connect.
+ *     Next week's go after the response (lib/watch/after-connect.ts).
  *  2. Start this athlete's activity sync, after the response (next/server `after`), so the
  *     connect answers at once. Best-effort: a throw is logged by kind and swallowed.
  *
- * Takes only the athlete id the caller resolved from the JWT; never sees the credential.
+ * Takes only the athlete id the caller resolved from the JWT, and the phone's own zone when it sent one
+ * (lib/watch/local-day); never sees the credential.
  */
-export async function afterGarminConnect(athleteId: string): Promise<{ watchResent: number }> {
-  const watchResent = await withinMs(sendWaitingAfterReconnect(athleteId), 25000, 0);
+export async function afterGarminConnect(athleteId: string, timeZone?: unknown): Promise<{ watchResent: number | null }> {
+  const watchResent = await resendAfterConnect(athleteId, runnerDay(timeZone));
   try {
     after(async () => {
       try {

@@ -45,7 +45,7 @@ export async function postBulk(t: ManageMembersT, body: {
     });
     const json = await res.json().catch(() => ({}));
     if (json?.code === 'no_schema') return { ok: false, failed: body.athleteIds.length, error: t('noSchema') };
-    if (!res.ok) return { ok: false, failed: body.athleteIds.length, error: json.error || t('saveFailed') };
+    if (!res.ok) return { ok: false, failed: body.athleteIds.length, error: (res.status !== 503 && json.error) || t('saveFailed') };
     // Several coaches for one trainee need migration 135; until it is pasted the
     // server refuses a set of more than one, and says so per trainee.
     const noSchema = Array.isArray(json.results) && json.results.some((r: { error?: string }) => r?.error === 'no_schema');

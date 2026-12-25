@@ -7,7 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 
 const h = vi.hoisted(() => ({
-  db: null as any, caller: { athleteId: 'coach' as string | null, isStaff: true }, denied: null as Response | null,
+  db: null as any, caller: { athleteId: 'coach' as string | null, isStaff: true, role: 'coach' }, denied: null as Response | null,
   after: [] as Array<() => unknown>, push: vi.fn(async (_o: any) => ({})), deliver: vi.fn(async (..._a: any[]): Promise<any> => ({ status: 'success' })),
   chats: vi.fn(async (..._a: any[]) => {}), follows: vi.fn(async (..._a: any[]) => {}),
 }));
@@ -51,7 +51,7 @@ beforeEach(() => {
   mem.tables.weekly_plans.push({ id: 'p', coach_id: COACH_ID, week_start_date: week, athlete_id: null, status: 'pushed', parsed_workouts: { group1: plan(10), group2: plan(20), group3: plan(30) } });
   mem.tables.workout_deliveries.push({ id: 'd', athlete_id: 'm', workout_date: today, status: 'success' });
   h.db = mem.client;
-  h.caller = { athleteId: 'coach', isStaff: true };
+  h.caller = { athleteId: 'coach', isStaff: true, role: 'coach' };
   h.denied = null;
   h.after.length = 0;
   for (const f of [h.push, h.deliver, h.chats, h.follows]) f.mockClear();
@@ -125,7 +125,8 @@ describe('approve', () => {
     await decide('approve');
     const { packMovedCopy } = await import('@/lib/notifications/copy');
     expect(h.deliver).toHaveBeenCalledTimes(1);
-    expect(body()).toBe(packMovedCopy('en', { lane: 2, resent: false }).body);
+    expect(body()).toBe(packMovedCopy('en', { lane: 2, resent: false, notUpdated: [dow] }).body);
+    expect(body()).toMatch(/^Not updated on your watch: /);
   });
 
   it('a move that fails leaves the request open, and approving again works', async () => {
@@ -244,7 +245,7 @@ describe('approve', () => {
   });
 
   it('staff approving their own request are not messaged, as in a move of their own', async () => {
-    h.caller = { athleteId: 'm', isStaff: true };
+    h.caller = { athleteId: 'm', isStaff: true, role: 'coach' };
     expect((await decide('approve')).body).toMatchObject({ moved: true });
     expect(h.push).not.toHaveBeenCalled();
   });
@@ -255,6 +256,24 @@ describe('the rest of the route', () => {
     expect(await decide('decline')).toEqual({ status: 200, body: { ok: true, status: 'declined' } });
     expect(asked()).toMatchObject({ status: 'declined', decided_by: 'coach' });
     nothingMoved();
+  });
+
+  it('approving takes the right to move somebody by hand; the other staff still read and decline (A-06)', async () => {
+    h.caller = { athleteId: 'ac', isStaff: true, role: 'academy_coach' };
+    expect(await decide('approve')).toMatchObject({ status: 403, body: { code: 'staff_required' } });
+    nothingMoved();
+    expect(asked().status).toBe('pending');
+    expect((await (await GET(new Request('http://x'))).json()).requests).toHaveLength(1);
+    expect((await decide('decline')).body).toMatchObject({ status: 'declined' });
+  });
+
+  it('an academy manager approves for somebody in the academy only, as by hand (A-06)', async () => {
+    h.caller = { athleteId: 'am', isStaff: true, role: 'academy_manager' };
+    expect(await decide('approve')).toMatchObject({ status: 403, body: { code: 'not_in_academy' } });
+    nothingMoved();
+    member().is_academy = true;
+    expect((await decide('approve')).body).toMatchObject({ status: 'approved', moved: true });
+    expect(member().group_id).toBe('g2');
   });
 
   it('only staff', async () => {

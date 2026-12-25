@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslations } from 'next-intl';
-import { Calendar, MessageSquare, MessagesSquare, Flame, ClipboardList, Users, Megaphone, PartyPopper, BellRing, Send, RefreshCw, Globe, ShieldCheck, Share, ExternalLink, BellOff } from 'lucide-react';
+import { Calendar, MessageSquare, MessagesSquare, Flame, ClipboardList, Users, Megaphone, PartyPopper, BellRing, Send, RefreshCw, Globe, ShieldCheck, Share, ExternalLink, BellOff, Images, ChartColumn } from 'lucide-react';
 import { useApi, apiHeaders } from '@/lib/api';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { Switch } from '@/components/ui';
@@ -14,10 +14,24 @@ import { useNavIdentity } from '@/lib/nav-items';
 import { LANGUAGE_ENDONYM } from '@/lib/i18n/endonyms';
 import { MorningReminderRow, type MorningReminderValue } from '@/components/trainee/MorningReminderRow';
 
-type Category = 'workouts' | 'coach' | 'achievements' | 'program' | 'teammates' | 'news' | 'events' | 'management' | 'group_chat';
+// Only in the answer of a server that has them: `group_chat` while group_chat_notif_kind is on (S2), `photos` and
+// `week_summary` since S21 (lib/notifications/prefs.ts SPLIT_FROM).
+type OptionalCategory = 'group_chat' | 'photos' | 'week_summary';
+type Category = 'workouts' | 'coach' | 'achievements' | 'program' | 'teammates' | 'news' | 'events' | 'management' | OptionalCategory;
 type Language = 'he' | 'en';
-// `group_chat` is only in the answer while group_chat_notif_kind is on (S2) — hence optional.
-type Prefs = Record<Exclude<Category, 'group_chat'>, boolean> & { group_chat?: boolean; language?: Language };
+type Prefs = Record<Exclude<Category, OptionalCategory>, boolean> & Partial<Record<OptionalCategory, boolean>> & { language?: Language };
+
+// While a member never set one of these, the server answers with the value of the switch it follows (teammates, news,
+// achievements). So a change of any switch may move them: after a save they are taken from the answer.
+const FOLLOWERS: OptionalCategory[] = ['group_chat', 'photos', 'week_summary'];
+function withFollowers(prefs: Prefs, answered: Partial<Prefs> | undefined): Prefs {
+  const next = { ...prefs };
+  for (const k of FOLLOWERS) {
+    const on = answered?.[k];
+    if (typeof on === 'boolean') next[k] = on;
+  }
+  return next;
+}
 
 // Each language named in itself (lib/i18n/endonyms), never translated — the same reason the section
 // header below stays bilingual: someone stuck in a language they can't read has
@@ -45,17 +59,21 @@ function readLocaleCookie(): Language {
 // prefs API (derived from the athlete's role server-side) rather than being
 // guessed here, so this screen and the send path agree on who counts as staff.
 // `serverGated` rows render only when the prefs answer carries their key: `group_chat` (S2) is
-// sent by the server only while group_chat_notif_kind is on, so off = the screen as before.
-const ROWS: { key: Category; icon: typeof Calendar; bg: string; staffOnly?: boolean; serverGated?: boolean }[] = [
+// sent by the server only while group_chat_notif_kind is on, so off = the screen as before. `photos` and
+// `week_summary` (S21) sit under the switch each came out of, with the app's own words.
+// `hint` = the second line, for a label that does not say by itself what it covers.
+const ROWS: { key: Category; icon: typeof Calendar; bg: string; staffOnly?: boolean; serverGated?: boolean; hint?: 'managementHint' | 'photosHint' | 'weekSummaryHint' }[] = [
   { key: 'workouts', icon: Calendar, bg: 'bg-brand-600' },
   { key: 'coach', icon: MessageSquare, bg: 'bg-band-2' },
   { key: 'achievements', icon: Flame, bg: 'bg-accent-600' },
+  { key: 'week_summary', icon: ChartColumn, bg: 'bg-brand-600', serverGated: true, hint: 'weekSummaryHint' },
   { key: 'program', icon: ClipboardList, bg: 'bg-band-3' },
   { key: 'teammates', icon: Users, bg: 'bg-band-3' },
   { key: 'group_chat', icon: MessagesSquare, bg: 'bg-band-2', serverGated: true },
   { key: 'news', icon: Megaphone, bg: 'bg-accent-red' },
+  { key: 'photos', icon: Images, bg: 'bg-band-2', serverGated: true, hint: 'photosHint' },
   { key: 'events', icon: PartyPopper, bg: 'bg-violet-500' },
-  { key: 'management', icon: ShieldCheck, bg: 'bg-ink-700', staffOnly: true },
+  { key: 'management', icon: ShieldCheck, bg: 'bg-ink-700', staffOnly: true, hint: 'managementHint' },
 ];
 
 // Per-user notification preferences — each athlete chooses which categories of
@@ -278,12 +296,15 @@ export function NotificationPrefs({ athleteId }: { athleteId: string }) {
   };
 
   const toggle = async (key: Category) => {
-    if (!prefs) return;
+    if (!data || !prefs) return;
+    const before = prefs[key];
+    // The switch goes back by itself, not only through the refetch: offline, that one fails too.
+    const putBack = () => mutate((cur) => (cur ? { ...cur, prefs: { ...cur.prefs, [key]: before } } : cur), { revalidate: true });
     const next = { ...prefs, [key]: !prefs[key] };
     const actionId = crypto.randomUUID();
     setSaving(key);
     setSaveError(null);
-    mutate({ prefs: next }, false); // optimistic
+    mutate({ ...data, prefs: next }, false); // optimistic
     // Logged before the real request so we have server-side proof the tap
     // happened even if the PUT below never leaves the device (the exact
     // silent-drop failure mode we've been chasing all night on real iOS).
@@ -301,15 +322,17 @@ export function NotificationPrefs({ athleteId }: { athleteId: string }) {
         const body = await res.text().catch(() => '');
         setSaveError(t('serverErrorBody', { status: res.status, body: body.slice(0, 200) }));
         logClient('notif-toggle-server-error', { actionId, status: res.status, body: body.slice(0, 200) });
-        mutate(); // revalidate → roll back on failure/501
+        putBack();
       } else {
         logClient('notif-toggle-ok', { actionId });
+        const answer = (await res.json().catch(() => null)) as { prefs?: Partial<Prefs> } | null;
+        mutate((cur) => (cur ? { ...cur, prefs: withFollowers(cur.prefs, answer?.prefs) } : cur), { revalidate: false });
       }
     } catch (err) {
       const message = err instanceof Error ? err.message : String(err);
       setSaveError(t('requestFailed', { message }));
       logClient('notif-toggle-client-throw', { actionId, message });
-      mutate();
+      putBack();
     } finally {
       setSaving(null);
     }
@@ -411,7 +434,7 @@ export function NotificationPrefs({ athleteId }: { athleteId: string }) {
         </InsetSection>
       )}
       <InsetSection header={t('categoriesHeader')}>
-        {ROWS.filter((r) => (!r.staffOnly || data?.isStaff) && (!r.serverGated || typeof prefs[r.key] === 'boolean')).map(({ key, icon, bg, staffOnly }) => {
+        {ROWS.filter((r) => (!r.staffOnly || data?.isStaff) && (!r.serverGated || typeof prefs[r.key] === 'boolean')).map(({ key, icon, bg, hint }) => {
           const on = !!prefs[key];
           const label = t(`categories.${key}`);
           return (
@@ -420,23 +443,22 @@ export function NotificationPrefs({ athleteId }: { athleteId: string }) {
               icon={icon}
               iconBg={bg}
               label={label}
-              // Only the management row is explained: the others say what they
-              // are in their own label, but "running the club" needs to name the
-              // four things it actually covers before anyone will trust it enough
-              // to leave it on.
-              sublabel={staffOnly ? t('managementHint') : undefined}
+              // Most rows say what they are in their own label, but "running the
+              // club" needs to name the things it actually covers before anyone
+              // will trust it enough to leave it on.
+              sublabel={hint ? t(hint) : undefined}
               sublabelClamp
               trailing={<Switch checked={on} onChange={() => toggle(key)} disabled={saving === key} activeColor="bg-accent-600" ariaLabel={label} />}
             />
           );
         })}
       </InsetSection>
-      <StoryPrefsSection />
       {/* A failed toggle was set into state and then never rendered, so the
           optimistic switch just flicked back with no explanation. */}
       {saveError && (
-        <p className="px-4 pb-2 text-xs text-accent-red" dir="auto">{saveError}</p>
+        <p role="alert" className="px-4 pb-2 text-xs text-accent-red" dir="auto">{saveError}</p>
       )}
+      <StoryPrefsSection />
     </div>
   );
 }

@@ -13,7 +13,7 @@ import { academyApplicantCopy } from '@/lib/notifications/copy';
 import { likelyClubMember } from '@/lib/academy/link-server';
 import { mayRegister } from '@/lib/academy/registration';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
@@ -158,23 +158,27 @@ export async function POST(request: Request) {
       let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
       // Before migration 128 (no intake column): the card still names the row.
       if (cardError && isMissingColumn(cardError)) {
-        ({ data: card } = await supabase.from('academy_candidates').select('athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
+        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
       }
+      // Not read is not "no such card", nor "nobody yet" below: the form would open a second account.
+      if (cardError && !isMissingTable(cardError)) throw cardError;
       const c = card as { athlete_id?: string | null; source?: string | null; intake?: unknown } | null;
       imported = c?.source === 'existing' && isImportedIntake(c?.intake);
       const cardAthlete = c?.athlete_id;
       if (cardAthlete) {
-        const { data } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', cardAthlete).maybeSingle();
+        const { data, error } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', cardAthlete).maybeSingle();
+        if (error && !isMissingColumn(error)) throw error;
         if (data) { existing = data as Existing; byCard = true; }
       }
     }
     if (!existing) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('athletes')
         .select(ATHLETE_COLS)
         .eq('coach_id', COACH_ID)
         .eq('email', normEmail)
         .maybeSingle();
+      if (error && !isMissingColumn(error)) throw error;
       existing = (data as Existing | null) ?? null;
     }
     // Same block as the join link's (api/athletes/connect): an address that carries staff powers is

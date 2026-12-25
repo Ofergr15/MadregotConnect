@@ -137,7 +137,7 @@ async function academyPart(db: Db, people: Row[], date: string, primaryId: strin
   const [trainees, thresholds, weeks, approved] = await Promise.all([
     loadTrainees(db, ids, { orThrow: true }),
     loadThresholdSources(db, ids, { orThrow: true }),
-    loadTraineeWeeks(db, ids, planWeekStartOf(date), { orThrow: true }),
+    loadTraineeWeeks(db, ids, planWeekStartOf(date), { orThrow: true, skipTakenBack: true }),
     approvedForWatch(db, ids, { orThrow: true }),
   ]);
   // Before the academy's columns exist loadTrainees answers with nobody, which would only make the number small.

@@ -8,6 +8,7 @@ import { DEFAULT_PACK_CAPACITY } from './settings';
 // into judgements lives here.
 
 import { canResolvePaces, sortBands, type AcademyBand } from './bands';
+import type { AcademyTrack } from './online';
 
 /**
  * "Dana", "Dana ו־Guy", "Dana, Guy ו־Avi" — names joined the Hebrew way, with the
@@ -155,6 +156,8 @@ export interface AcademyMember {
   hasPersonalPlan?: boolean;
   /** An approved academy test exists. Undefined = could not read. */
   hasTest?: boolean;
+  /** Their track. Absent = not said: the online academy is off for the caller, or the track could not be read. */
+  academyTrack?: AcademyTrack;
   /** Last time the app was open (athletes.last_seen_at). */
   lastSeenAt?: string | null;
   completedCount: number;

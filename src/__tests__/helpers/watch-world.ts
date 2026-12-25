@@ -32,6 +32,7 @@ export class FakeGarminClient {
   }
   async scheduleWorkout(id: string, date: string) { garmin.account.get(id)!.date = date; }
   async deleteWorkout(id: string) { garmin.account.delete(id); }
+  async workoutExists(id: string) { return garmin.account.has(id); }
   async verifyWorkoutOnAccount(id: string) { if (!garmin.account.has(id)) throw new Error('not on account'); }
 }
 
@@ -41,13 +42,17 @@ export function watchWorld() {
   const db = createMemoryDb({
     schema: {
       athletes: ['id', 'name', 'email', 'coach_id', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'group_id',
-        'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'max_hr_bpm'],
+        'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'max_hr_bpm',
+        // What connecting and disconnecting a source writes and reads.
+        'garmin_authed_at', 'garmin_auth_failed_at', 'garmin_last_sync_at', 'garmin_connected_at', 'garmin_connected_via', 'onboarding_status',
+        'strava_auth', 'strava_athlete_id', 'strava_connected_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'data_source'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
       weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'published_by', 'publish_at', 'publish_opts', 'created_by', 'created_at', 'source', 'version', 'body'],
       workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'workout_key', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'device_confirmed_at', 'provider', 'superseded_at', 'provider_plan_id'],
-      athlete_activities: ['id', 'athlete_id', 'garmin_workout_id'],
+      athlete_activities: ['id', 'athlete_id', 'garmin_workout_id', 'activity_name', 'start_time', 'distance', 'duration', 'source', 'activity_type'],
       activity_plan_matches: ['id', 'weekly_plan_id', 'athlete_id', 'workout_key'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
       app_settings: ['key', 'value', 'updated_at'],
       day_sessions: ['session_date', 'published_at'],
       plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
@@ -99,7 +104,7 @@ export function watchWorld() {
     /** A delivery row and, when it succeeded, its workout on the Garmin account. */
     delivery(athlete_id: string, plan_id: string | null, dow: number, o: Record<string, unknown> = {}) {
       const id = uid();
-      const gid = `old-${Number(id.slice(-6))}`;
+      const gid = `old-${parseInt(id.slice(-6), 16)}`; // the id is hex: Number() gave NaN, so two workouts could share one
       db.tables.workout_deliveries.push({ id, athlete_id, plan_id, workout_date: dateOf(dow), workout_key: `day-${dow}-part-1-single`, workout_data: null, garmin_workout_id: gid, status: 'success', error_message: null, created_at: '2026-12-19T10:00:00Z', device_confirmed_at: null, ...o });
       if (o.garmin_workout_id === undefined) garmin.account.set(gid, { date: dateOf(dow), name: 'קודם', target: null });
       return id;

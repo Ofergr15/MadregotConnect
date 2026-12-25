@@ -107,8 +107,8 @@ describe('one person', () => {
   });
 });
 
-it('the right is asked by the move and by the capabilities answer only: no other route opens with it', () => {
+it('the right is asked by the move, by approving a request to move and by the capabilities answer only: no other route opens with it', () => {
   const files = (d: string): string[] => readdirSync(d).flatMap((f) => { const p = join(d, f); return statSync(p).isDirectory() ? (f === '__tests__' ? [] : files(p)) : /\.tsx?$/.test(f) ? [p] : []; });
   const users = files('src').filter((f) => /packMoveRight|inAcademyNow/.test(readFileSync(f, 'utf8')));
-  expect(users.sort()).toEqual(['src/app/api/admin/pack-move/route.ts', 'src/app/api/me/capabilities/route.ts', 'src/lib/groups/pack-move-right.ts']);
+  expect(users.sort()).toEqual(['src/app/api/admin/group-change-requests/route.ts', 'src/app/api/admin/pack-move/route.ts', 'src/app/api/me/capabilities/route.ts', 'src/lib/groups/pack-move-right.ts']);
 });

@@ -1,8 +1,11 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { COACH_ID } from '@/lib/constants';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
+import { readPackHistory } from '@/lib/groups/pack-history';
+import { writePackMove } from '@/lib/groups/write-pack-move';
 
 /**
  * Sets an athlete's pace group during sign-up. Session-gated since 2026-11-22: its
@@ -32,6 +35,33 @@ async function gateEstablishedMember(req: Request, athleteId: string): Promise<R
   return null;
 }
 
+const COLUMNS = 'id, name, email, group_id';
+
+/**
+ * An approved member changes their own pack (R131-02): the same write as every other move, so earlier runs keep the
+ * pack they were run in and a change waiting for Saturday is cancelled. Nobody is notified (it is their own change).
+ * The watch is left alone: whether this replaces a workout already on it is the owner's decision.
+ */
+async function moveOwnPack(
+  supabase: ReturnType<typeof createServerClient>,
+  p: { athleteId: string; from: string | null; to: string; alsoWrite: Record<string, unknown> },
+): Promise<{ row: Record<string, unknown> } | { refused: Response }> {
+  // Not readable = nothing is written: without its history row the move would re-score their earlier runs.
+  await readPackHistory(supabase, [p.athleteId], { orThrow: true });
+  const { row, error } = await writePackMove(supabase, {
+    athleteId: p.athleteId, toGroupId: p.to, byAthleteId: p.athleteId, columns: COLUMNS,
+    alsoWrite: p.alsoWrite, onlyFrom: p.from, skipWatch: true, notRemoved: true,
+  });
+  if (error) throw error;
+  if (row) return { row };
+  // Moved between the read and the write: by a second tap to the same pack, or by a coach to another one.
+  const { data: now, error: nowError } = await supabase.from('athletes').select(`${COLUMNS}, status`).eq('id', p.athleteId).maybeSingle();
+  if (nowError) throw nowError;
+  if (now?.status === 'removed') return { refused: accountNotActiveResponse() }; // removed since the read
+  if (now && now.group_id === p.to) return { row: { id: now.id, name: now.name, email: now.email, group_id: now.group_id } };
+  return { refused: NextResponse.json({ error: 'The pack changed meanwhile', code: 'conflict' }, { status: 409 }) };
+}
+
 export async function POST(req: NextRequest) {
   try {
     const { email, groupId, weekStartDay } = await req.json();
@@ -50,7 +80,7 @@ export async function POST(req: NextRequest) {
 
     const { data: athlete, error: findError } = await supabase
       .from('athletes')
-      .select('id, name, email, group_id, approved, status')
+      .select('id, name, email, group_id, approved, status, coach_id')
       .eq('email', email.toLowerCase())
       .maybeSingle();
 
@@ -95,17 +125,33 @@ export async function POST(req: NextRequest) {
     // same row, same gate.
     if (weekStartDay === 0 || weekStartDay === 1) updates.week_start_day = weekStartDay;
 
-    const { data: updated, error: updateError } = await supabase
-      .from('athletes')
-      .update(updates)
-      .eq('id', athlete.id)
-      .or(NOT_REMOVED)
-      .select('id, name, email, group_id')
-      .maybeSingle();
+    // A member's own change. Sign-up, an applicant who waits, and staff acting for somebody else keep the write below.
+    // So does a row that is not under the club's coach_id: the move writes only the club's rows, and would refuse every try.
+    const ownChange = athlete.coach_id === COACH_ID && athlete.status === 'active' && athlete.approved !== false && caller.athleteId === athlete.id && !!groupId;
+    const from = (athlete.group_id as string | null) ?? null;
+    let updated: Record<string, unknown> | null;
+    if (ownChange && groupId !== from) {
+      // Not `status`: they are active, and somebody removed meanwhile must not come back by it.
+      const alsoWrite = 'week_start_day' in updates ? { week_start_day: updates.week_start_day } : {};
+      const moved = await moveOwnPack(supabase, { athleteId: athlete.id, from, to: groupId, alsoWrite });
+      if ('refused' in moved) return moved.refused;
+      updated = moved.row;
+    } else {
+      // The pack they are in already: not written, so a coach's move meanwhile stands, and so does a change for Saturday.
+      if (ownChange) delete updates.group_id;
+      const { data, error: updateError } = await supabase
+        .from('athletes')
+        .update(updates)
+        .eq('id', athlete.id)
+        .or(NOT_REMOVED)
+        .select(COLUMNS)
+        .maybeSingle();
 
-    if (!updateError && !updated) return accountNotActiveResponse(); // removed since the read
-    if (updateError) {
-      return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
+      if (updateError) {
+        return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
+      }
+      if (!data) return accountNotActiveResponse(); // removed since the read
+      updated = data;
     }
 
     try {

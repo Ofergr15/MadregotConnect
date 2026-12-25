@@ -194,7 +194,7 @@ export interface MonthDay {
   /** The characterization's target race is on this day. */
   race: boolean;
   today: boolean;
-  /** Kilometres run on the day's done sessions, for the summary. */
+  /** Kilometres run that day, planned or not, for the summary. */
   km: number;
 }
 
@@ -245,8 +245,12 @@ export function monthDays(input: {
   month: string;
   today: string;
   sessions: Array<{ date: string; color: ComplianceColor; actualM: number | null; excuse?: RowExcuse }>;
+  /** Runs no session claimed: their km count, the day's colour does not change. */
+  unplanned?: Array<{ date: string; distanceM: number }>;
   raceDate?: string | null;
 }): MonthDay[] {
+  const extraM = new Map<string, number>();
+  for (const r of input.unplanned ?? []) extraM.set(r.date, (extraM.get(r.date) ?? 0) + r.distanceM);
   const byDate = new Map<string, Array<{ color: ComplianceColor; actualM: number | null }>>();
   for (const s of input.sessions) {
     // A day before the trainee joined is not a day of their plan: left uncoloured.
@@ -258,24 +262,24 @@ export function monthDays(input: {
   return monthDates(input.month).map((date) => {
     const list = byDate.get(date) ?? [];
     const color = dayColor(list.map(s => s.color));
-    const km = list.filter(s => isDone(s.color)).reduce((sum, s) => sum + (s.actualM ?? 0), 0) / 1000;
+    const km = list.filter(s => isDone(s.color)).reduce((sum, s) => sum + (s.actualM ?? 0), extraM.get(date) ?? 0) / 1000;
     return { date, color, race: !!input.raceDate && input.raceDate === date, today: date === input.today, km };
   });
 }
 
 /**
  * The line under the grid, counted from the grid itself, so it can only say what the
- * grid shows: "9 מתוך 10 אימונים · 127 ק״מ · 7 לפי התוכנית, 2 קצת שונה, 1 לא בוצע".
+ * grid shows (the km are the month's, with the runs that were not planned): "9 מתוך 10 אימונים · 127 ק״מ · 7 לפי התוכנית, 2 קצת שונה, 1 לא בוצע".
  */
 export function monthSummary(days: MonthDay[]): MonthSummary {
   const out: MonthSummary = { done: 0, planned: 0, km: 0, onPlan: 0, bitOff: 0, farOff: 0, missed: 0 };
   let km = 0;
   for (const d of days) {
+    km += d.km;
     if (!d.color || d.color === 'grey') continue;
     out.planned += 1;
     if (d.color === 'red') { out.missed += 1; continue; }
     out.done += 1;
-    km += d.km;
     if (d.color === 'green') out.onPlan += 1;
     else if (d.color === 'yellow') out.bitOff += 1;
     else out.farOff += 1;

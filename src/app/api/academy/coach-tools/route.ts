@@ -29,7 +29,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
     const supabase = createServerClient();
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const ids = visible === null ? await allAcademyTraineeIds(supabase) : [...visible];
     const { context, ...body } = await buildCoachTools(supabase, ids, { write: !caller.viewingAsBy });
     void context;

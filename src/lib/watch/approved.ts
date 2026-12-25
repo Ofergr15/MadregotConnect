@@ -79,4 +79,4 @@ export async function mayReceiveWorkouts(db: SupabaseClient, athleteId: string):
 }
 
 /** What a refused delivery reports to whoever asked for it. */
-export const NOT_APPROVED_ERROR = 'Not sent: this runner is not approved yet, or approval could not be checked';
+export { NOT_APPROVED_ERROR } from './send-words';

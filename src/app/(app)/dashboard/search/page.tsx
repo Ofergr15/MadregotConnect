@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { Search as SearchIcon, Users, Trophy, Tent, BookOpen, PartyPopper, Camera, Gift, Dumbbell, Package, Medal, ClipboardList, CalendarDays, Images, X, ChevronLeft, Video } from 'lucide-react';
 import { useTranslations, useLocale } from 'next-intl';
 import { useApi } from '@/lib/api';
-import { EmptyState, Spinner } from '@/components/ui';
+import { EmptyState, LoadError, Spinner } from '@/components/ui';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import type { EventKind } from '@/lib/events';
 import { useNavItems, STORE_ITEM, STORE_OPEN, STORE_TAB_OPEN, BENEFITS_ITEM, RUN_TOGETHER_ITEM, type NavItem } from '@/lib/nav-items';
@@ -111,6 +111,12 @@ interface StartData {
   today: string;
 }
 
+// An answer without its lists can't be read: that is a failed search, not an empty one.
+const lists = (...all: unknown[]) => all.every(Array.isArray);
+const readSearch = (d: SearchData | null | undefined) =>
+  d && lists(d.members, d.events, d.products, d.perks) && (!d.runs || lists(d.runs.today, d.runs.runs)) ? d : undefined;
+const readStart = (d: StartData | null | undefined) => (d && lists(d.pack, d.races, d.albums) ? d : undefined);
+
 const DAY_MS = 86_400_000;
 const daysUntil = (iso: string, today: string) => Math.round((Date.parse(`${iso}T12:00:00Z`) - Date.parse(`${today}T12:00:00Z`)) / DAY_MS);
 const albumHref = (id: string) => `/dashboard/photos?folder=${encodeURIComponent(id)}`;
@@ -148,11 +154,17 @@ export default function SearchPage() {
 
   // athleteId dropped from the query string — the route takes the caller's perk
   // tier from the session now, so sending it decided nothing.
-  const { data, isLoading } = useApi<SearchData>(
-    debounced.length >= 2 ? `/api/search?q=${encodeURIComponent(debounced)}` : null,
+  // Not the answer to the text before (`keepPreviousData`): after a failure it would stand as the answer to this one.
+  const search = useApi<SearchData>(
+    debounced.length >= 2 ? `/api/search?q=${encodeURIComponent(debounced)}` : null, { keepPreviousData: false },
   );
+  const { isLoading } = search;
+  const data = readSearch(search.data);
+  const failed = debounced.length >= 2 && !isLoading && !data && (!!search.error || search.data !== undefined);
   // The screen before typing: something to tap straight away (mockup search-mockup.html).
-  const { data: start } = useApi<StartData>('/api/search?start=1');
+  const startRead = useApi<StartData>('/api/search?start=1');
+  const start = readStart(startRead.data);
+  const startFailed = !startRead.isLoading && !start && (!!startRead.error || startRead.data !== undefined);
   // This week's plan in my pack, read the way the home reads it, matched here.
   const typed = debounced.length >= 2;
   const { data: week } = useApi<{ sessions?: WeekSession[] }>(typed ? `/api/plans/week?weekStart=${getPlanWeekStart(new Date())}&lane=mine` : null);
@@ -195,7 +207,7 @@ export default function SearchPage() {
   const hasResults = sections.length > 0 || places.length > 0 || runCount > 0 || planHits.length > 0 || recordCount > 0
     || (data?.members.length || 0) > 0 || (data?.events.length || 0) > 0
     || (data?.products.length || 0) > 0 || (data?.perks.length || 0) > 0 || (data?.albums?.length || 0) > 0;
-  const showEmpty = debounced.length >= 2 && !isLoading && !hasResults;
+  const showEmpty = debounced.length >= 2 && !isLoading && !failed && !hasResults;
   const showPrompt = debounced.length < 2;
 
   return (
@@ -227,13 +239,18 @@ export default function SearchPage() {
       {!showPrompt && <SearchTabs tab={tab} onTab={setTab} counts={counts} />}
 
       {showPrompt && <RecentSearches onPick={(r) => { setQuery(r); setDebounced(r); }} />}
-      {showPrompt && (start ? <StartView start={start} /> : <div className="flex justify-center py-10"><Spinner size={22} /></div>)}
+      {showPrompt && (start ? <StartView start={start} /> : startFailed ? <LoadError onRetry={() => { void startRead.mutate(); }} className="py-10" /> : <div className="flex justify-center py-10"><Spinner size={22} /></div>)}
 
       {/* What was searched AND opened is what "recent" keeps. */}
       <div className="space-y-4" onClickCapture={(e) => { if ((e.target as HTMLElement).closest('a')) rememberSearch(debounced); }}>
 
       {isLoading && debounced.length >= 2 && (
         <div className="flex justify-center py-10"><Spinner size={22} /></div>
+      )}
+
+      {/* The search itself was not read. The screens and the plan are matched here and stay. */}
+      {failed && tab !== 'plan' && tab !== 'places' && (
+        <LoadError onRetry={() => { void search.mutate(); }} className="py-10" />
       )}
 
       {showEmpty && (

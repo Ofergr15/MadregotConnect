@@ -3,10 +3,11 @@ import { planWeekStartOf } from '@/lib/utils';
 import { pickPlan } from '@/lib/plans/scope';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
-import type { Lane } from './group-lane';
 import { plannedLoad, restateOptions, restateSteps, thresholdOn, type TestPoint } from './load';
-import { DISPLAY_REFERENCE, planPaceBasis } from './plan-basis';
-import { extractWorkouts, groupNumberFor } from './report';
+import type { ShownPacks } from './book-server';
+import { workoutWithoutPackPaces } from './pack-pace';
+import { DISPLAY_REFERENCE, forNoTest, planPaceBasis } from './plan-basis';
+import { extractWorkouts } from './report';
 import { mainWorkoutOf, todayCard, type TodayCard } from './trainee-today';
 
 /**
@@ -27,8 +28,8 @@ export interface DayCardsInput {
   athleteId: string;
   groupId: string | null;
   planRows: Array<{ week_start_date: string; parsed_workouts: unknown; athlete_id: string | null; created_at?: string }>;
-  groupNames: Map<string, string>;
-  laneRefs: Record<Lane, number>;
+  /** The club's packs by goal (book-server loadShownPacks): whose version of the week, and what its paces were written for. */
+  packs: ShownPacks;
   /** Usable tests, oldest first (loadTestsFor). */
   tests: TestPoint[];
   /** Dates whose workout is on the watch. */
@@ -38,16 +39,17 @@ export interface DayCardsInput {
 }
 
 export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCard>; planWeeks: Record<string, boolean> } {
-  const { athleteId, groupNames, tests } = input;
-  const groupNumber = groupNumberFor(input.groupId, groupNames);
+  const { athleteId, packs, tests } = input;
+  const lane = packs.versionOf(input.groupId);
   const newest = tests.length ? tests[tests.length - 1].thresholdSec : null;
   const weekStarts = [...new Set(input.dates.map(d => planWeekStartOf(d)))];
 
   const planWeeks: Record<string, boolean> = {};
-  const byWeek = new Map<string, { workouts: ParsedWorkout[]; referenceSec: number; drawAtSec: number; scale: number }>();
+  const byWeek = new Map<string, { workouts: ParsedWorkout[]; referenceSec: number; drawAtSec: number; scale: number; noPace: boolean }>();
   for (const weekStart of weekStarts) {
     const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), athleteId);
-    const workouts = plan ? extractWorkouts(plan.parsed_workouts as never, groupNumber) : [];
+    const stored = plan ? extractWorkouts(plan.parsed_workouts as never, lane) : [];
+    const workouts = plan && !plan.athlete_id ? forNoTest(plan.parsed_workouts, stored, lane, newest) : stored;
     planWeeks[weekStart] = workouts.length > 0;
     if (!plan) continue;
     // Whose paces the steps are in (lib/academy/plan-basis.ts): the trainee's own row is at
@@ -55,11 +57,16 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
     const basis = planPaceBasis({
       planAthleteId: plan.athlete_id,
       parsedWorkouts: plan.parsed_workouts,
-      groupName: groupNames.get(input.groupId ?? '') ?? null,
-      laneRefs: input.laneRefs,
+      lane,
+      laneRefs: packs.refs,
       thresholdSec: newest,
     });
-    byWeek.set(weekStart, { workouts, referenceSec: basis.referenceSec, drawAtSec: basis.drawAtSec, scale: basis.scale });
+    // Nobody knows whose paces the club's week is in: the card has the session, and no pace, time or ⚡.
+    const noPace = !!basis.packsUnclear;
+    byWeek.set(weekStart, {
+      workouts: noPace ? workouts.map(workoutWithoutPackPaces) : workouts,
+      referenceSec: basis.referenceSec, drawAtSec: basis.drawAtSec, scale: basis.scale, noPace,
+    });
   }
 
   const cards: Record<string, TodayCard> = {};
@@ -79,10 +86,10 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
       referenceSec: week.referenceSec,
       drawAtSec: week.drawAtSec,
       onWatch: input.onWatch.has(date),
-      expectedLoad: T ? plannedLoad(steps, T, opts) : null,
+      expectedLoad: T && !week.noPace ? plannedLoad(steps, T, opts) : null,
       done: input.doneOn(date),
       // No test: the steps are the plan's shape at a lane's paces, not the trainee's.
-      ownPace: newest != null,
+      ownPace: newest != null && !week.noPace,
     });
   }
   return { cards, planWeeks };

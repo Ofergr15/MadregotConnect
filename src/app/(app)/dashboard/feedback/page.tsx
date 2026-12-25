@@ -6,7 +6,7 @@ import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Loader2, CheckCircle2, Gauge, MessageCircle } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Switch } from '@/components/ui';
+import { LoadError, Switch } from '@/components/ui';
 import { requestPushOptInPrompt } from '@/components/PushOptIn';
 import { FeedbackThread } from '@/components/FeedbackThread';
 import { ExecutionQuality } from '@/components/activity/ExecutionQuality';
@@ -47,6 +47,9 @@ function FeedbackForm() {
 
   const [athleteId, setAthleteId] = useState('');
   const [loading, setLoading] = useState(true);
+  // The saved answer was not read: no form, since saving an empty one would replace it.
+  const [failed, setFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
   const tCommon = useTranslations('common');
   // Name and distance are kept apart so the unit is translated at render time, not baked into state.
   const [activityTitle, setActivityTitle] = useState<{ name: string; km: string }>({ name: '', km: '' });
@@ -76,9 +79,9 @@ function FeedbackForm() {
     if (!id || !activityId) { setLoading(false); return; }
     apiHeaders()
       .then(headers => fetch(`/api/workout-feedback?athleteId=${id}&activityId=${activityId}`, { headers }))
-      .then(r => r.ok ? r.json() : null)
+      .then(r => { if (!r.ok) throw new Error('not read'); return r.json(); })
       .then(data => {
-        if (!data) return;
+        setFailed(false);
         if (data.activity) {
           const km = data.activity.distance ? (data.activity.distance / 1000).toFixed(1) : '';
           setActivityTitle({ name: data.activity.activity_name || '', km });
@@ -111,7 +114,7 @@ function FeedbackForm() {
           }
         }
       })
-      .catch(() => {})
+      .catch(() => { setFailed(true); })
       .finally(() => {
         // The home's "איך הרגשת?" faces open this form on the face that was tapped
         // (`&feel=0..4`, components/home/TodayHome.tsx) — the tap wins over the watch.
@@ -120,7 +123,7 @@ function FeedbackForm() {
         setLoading(false);
       });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once with the run, as activityId is
-  }, [activityId]);
+  }, [activityId, attempt]);
 
   // Always the athlete's own run — the form is reached from their own push and
   // the API it reads is scoped to them.
@@ -157,6 +160,7 @@ function FeedbackForm() {
   if (loading) {
     return <div className="flex justify-center py-20"><Loader2 className="h-8 w-8 text-brand-600 animate-spin" /></div>;
   }
+  if (failed) return <LoadError onRetry={() => { setLoading(true); setAttempt(n => n + 1); }} />;
   if (done) {
     return (
       <div className="flex flex-col items-center justify-center py-20 gap-3">

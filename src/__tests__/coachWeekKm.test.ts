@@ -11,9 +11,9 @@ import { COACH_ID } from '@/lib/constants';
  */
 
 const SCHEMA = {
-  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by'],
+  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by', 'availability_since', 'approved_at'],
   groups: ['id', 'name'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr',
     'activity_type', 'source', 'laps', 'executed_workout', 'elevation_gain'],
   workout_feedback: ['athlete_id', 'pain', 'pain_detail', 'difficulty', 'created_at'],
@@ -51,7 +51,7 @@ beforeEach(() => {
   mem = createMemoryDb({ schema: SCHEMA, maxRows: 1000 });
   mem.tables.groups.push({ id: 'g1', name: 'Group 1' }, { id: 'g2', name: 'Group 2' });
   for (const [i, w] of ['2026-11-22', '2026-11-29', '2026-12-06', '2026-12-13'].entries()) {
-    mem.tables.weekly_plans.push({ id: `p${i}`, coach_id: COACH_ID, athlete_id: null, week_start_date: w, parsed_workouts: WEEK, created_at: '2026-11-01T00:00:00Z' });
+    mem.tables.weekly_plans.push({ id: `p${i}`, coach_id: COACH_ID, athlete_id: null, week_start_date: w, parsed_workouts: WEEK, created_at: '2026-11-01T00:00:00Z', status: 'pushed' });
   }
 });
 

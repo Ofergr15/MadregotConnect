@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
@@ -102,7 +102,9 @@ function fresh(withLibrary = true) {
   db.tables.athletes.push(...[STAFF, OTHER, TRAINEE].map((id) => ({ id, name: 'x', group_id: null, role: id === TRAINEE ? 'athlete' : 'admin', extra_roles: [], is_academy: id === TRAINEE })));
   on({ person: STAFF });
 }
-beforeEach(() => fresh());
+// A row carries the time it was made, and the private paces are looked for in the whole row: at 11:24:11 the clock said "4:11".
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-21T08:00:00Z') }); fresh(); });
+afterEach(() => { vi.useRealTimers(); });
 
 /** Every path a person enters a workout by. `one` = written for a single trainee. */
 const PATHS: Array<{ path: string; one: boolean; enter: (w: ParsedWorkout) => Promise<unknown> }> = [

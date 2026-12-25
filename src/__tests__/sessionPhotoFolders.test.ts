@@ -30,8 +30,8 @@ vi.mock('@/lib/photos/drive-browse', () => ({
   signedImageUrl: (id: string) => `/img/${id}`,
 }));
 vi.mock('@/lib/quality-session/album-fetch', () => ({
-  pullDrivePhotos: async (_s: unknown, ids: string[], o: { max: number }) => (ids.length
-    ? { ok: true, found: ids.length, media: ids.slice(0, o.max).map((id) => ({ path: id, url: 'x', w: 1, h: 1 })) }
+  pullDrivePhotos: async (_s: unknown, ids: string[], o: { max: number; skip?: number }) => (ids.length > (o.skip ?? 0)
+    ? { ok: true, found: ids.length, media: ids.slice(o.skip ?? 0).slice(0, o.max).map((id) => ({ path: id, url: 'x', w: 1, h: 1 })) }
     : { ok: false, error: 'no-photos' }),
   albumPhotoUrls: async () => (h.photos ? { ok: true, urls: Array.from({ length: h.photos }, (_, i) => `u${i}`) } : { ok: false, error: 'no-photos' }),
   pullAlbumPhotos: async (_s: unknown, _l: string, o: { max: number; skip?: number }) => ({
@@ -431,6 +431,10 @@ describe('two publishes of the same day at once (Q-178)', () => {
 
   it('without the lease (355 not applied) it fails open and still publishes', async () => {
     expect(await pub(db())).toMatchObject({ told: 2 });
+    // S21: both senders (publish and approve) name the photos switch.
+    for (const c of h.notify.mock.calls as unknown as Array<[{ kind: string; category?: string }]>) {
+      if (c[0].kind === 'session_photos') expect(c[0].category).toBe('photos');
+    }
     expect(h.cards).toHaveLength(1);
   });
 });

@@ -56,7 +56,7 @@ async function list(request: Request) {
     return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
   }
   const supabase = createServerClient();
-  const visible = await visibleTraineeIds(caller, request);
+  const visible = await visibleTraineeIds(caller, request, { orThrow: true });
   const ids = visible === null ? await allAcademyTraineeIds(supabase) : [...visible];
   const today = israelToday();
   const [reads, weeks] = await Promise.all([
@@ -69,7 +69,8 @@ async function list(request: Request) {
   const inputsBy: Record<string, ReadinessInputs> = Object.fromEntries(trainees.map(t => [t.athleteId, reads[t.athleteId].inputs]));
   const alert = readinessAlert(trainees, inputsBy);
   const rows = sortReadiness(readinessRows(trainees, inputsBy, weeks, alert?.athleteId ?? null), 'tired');
-  return NextResponse.json({ today, rows, alert } satisfies ReadinessListResponse);
+  const gateUnread = trainees.some(t => reads[t.athleteId].gateUnread || reads[t.athleteId].planUnread);
+  return NextResponse.json({ today, rows, alert, ...(gateUnread ? { gateUnread: true as const } : {}) } satisfies ReadinessListResponse);
 }
 
 async function detail(request: Request, athleteId: string) {
@@ -87,10 +88,13 @@ async function detail(request: Request, athleteId: string) {
   const write = !caller.viewingAsBy;
   const thisWeek = planWeekStartOf(today);
   const nextWeek = addDaysToDateStr(thisWeek, 7);
+  // No test and no plan each mean "nothing planned"; a failed read of one does not.
+  let planUnread = false;
+  const onUnread = () => { planUnread = true; };
   const [reads, weeks, tests] = await Promise.all([
     loadReadinessInputs(supabase, [athleteId], today, { write }),
     loadWeekCounts([athleteId], today),
-    loadTestsFor(supabase, [athleteId]),
+    loadTestsFor(supabase, [athleteId], onUnread),
   ]);
   if (!reads[athleteId]) return NextResponse.json({ error: 'not found' }, { status: 404 });
   // An academy manager may open a club runner here (mayCoach) but not their pain. It also gates the
@@ -99,10 +103,15 @@ async function detail(request: Request, athleteId: string) {
   const read = painHidden ? { ...reads[athleteId], inputs: inputsWithoutPain(reads[athleteId].inputs) } : reads[athleteId];
   const T = thresholdOn(today, tests[athleteId] || [])?.thresholdSec ?? null;
   const [planned, tools] = await Promise.all([
-    plannedLoads(supabase, athleteId, [thisWeek, nextWeek], T),
+    plannedLoads(supabase, athleteId, [thisWeek, nextWeek], T, onUnread),
     // The same suggestion the home lists, gated with the readiness just read.
     buildCoachTools(supabase, [athleteId], { withMissedKm: false, write, readiness: { [athleteId]: read } }),
   ]);
+
+  const suggestion = painHidden ? null : tools.pace.find(p => p.athleteId === athleteId) ?? null;
+  const held = tools.paused?.find(p => p.athleteId === athleteId)?.reasons ?? null;
+  // What a suggestion stands on was not read: having none is then not "nothing to change".
+  const suggestionUnread = !painHidden && !suggestion && !held && !!tools.missing?.includes('weeks');
 
   const i = read.inputs;
   const ranRows = read.rows.filter(r => r.date === today && r.load != null);
@@ -118,7 +127,7 @@ async function detail(request: Request, athleteId: string) {
       ? { ...i.pmcToday, bandKey: i.bandKey, rampWordKey: i.rampWordKey, heavyLastWeek: i.heavyLastWeek }
       : null,
     series: weeklySeries(read.series, today),
-    projection: projectionOf({ pmc: { status: i.status, series: read.series }, today, ranToday, plannedByDate: planned.byDate, held: i.gate.paused }),
+    projection: planUnread ? null : projectionOf({ pmc: { status: i.status, series: read.series }, today, ranToday, plannedByDate: planned.byDate, held: i.gate.paused || !!read.gateUnread }),
     feel: {
       face: i.feelFace,
       effort: i.effortAvg4,
@@ -137,10 +146,11 @@ async function detail(request: Request, athleteId: string) {
     },
     pace: {
       // Never offered without the whole gate behind it: "no pain" is one of the reasons it gives.
-      suggestion: painHidden ? null : tools.pace.find(p => p.athleteId === athleteId) ?? null,
-      held: tools.paused?.find(p => p.athleteId === athleteId)?.reasons ?? null,
+      suggestion,
+      held,
       gate: i.gate,
     },
+    ...(read.gateUnread || read.planUnread || planUnread || suggestionUnread ? { gateUnread: true as const } : {}),
   };
   return NextResponse.json(body);
 }

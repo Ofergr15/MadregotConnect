@@ -27,6 +27,13 @@ describe('readMoveBody', () => {
 
 describe('summariseMove', () => {
   const effect = (o: Partial<WatchEffect>): WatchEffect => ({ weekStart: '2026-11-22', fromKey: 'group3', toKey: 'group2', onWatchDays: [4, 6], resendDays: [], reason: 'same_workouts', ...o });
+  it('days that stay on the watch: "the previous pack" only for a runner who had one', () => {
+    const line = (from: string | null) => summariseMove({ packs, fromGroupId: from, toGroupId: G2, fromDate: '2026-11-25', watch: effect({ leftDays: [4] }), pending: null }).watch.summaryHe;
+    expect(line(G3)).toContain('נשארים בשעון אימונים של הדבוקה הקודמת: יום חמישי.');
+    expect(line(null)).toContain('נשארים בשעון אימונים שכבר נשלחו: יום חמישי.');
+    expect(line(null)).not.toContain('הקודמת');
+  });
+
   it('names both packs, says the watch keeps its workouts, and that the runner is told', () => {
     const s = summariseMove({ packs, fromGroupId: G3, toGroupId: G2, fromDate: '2026-11-25', watch: effect({}), pending: null });
     expect(s.from).toEqual({ id: G3, name: 'SUB 2:45', lane: 3 });

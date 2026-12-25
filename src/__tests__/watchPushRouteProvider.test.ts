@@ -58,7 +58,7 @@ describe('coach push by provider', () => {
   it('Garmin and no-watch athletes take the old path; the Apple athlete is queued', async () => {
     const res = await POST(new Request('http://x', {
       method: 'POST',
-      body: JSON.stringify({ planId: 'p', weekStartDate: '2026-10-04', workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1', 'apple-1', 'none-1'] }),
+      body: JSON.stringify({ packWorkout: true, weekStartDate: '2026-10-04', workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1', 'apple-1', 'none-1'] }),
     }) as never);
     const body = await res.json();
     expect(body.results.map((r: any) => r.athleteId)).toEqual(['garmin-1', 'apple-1', 'none-1']);
@@ -74,7 +74,7 @@ describe('coach push by provider', () => {
     h.garmin.length = 0;
     await POST(new Request('http://x', {
       method: 'POST',
-      body: JSON.stringify({ planId: 'p', weekStartDate: '2026-10-04', notifyAthletes: false, workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1'] }),
+      body: JSON.stringify({ packWorkout: true, weekStartDate: '2026-10-04', notifyAthletes: false, workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1'] }),
     }) as never);
     expect(h.garmin.map((a: any) => a.notify)).toEqual([false]);
   });

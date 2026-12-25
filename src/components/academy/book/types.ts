@@ -23,10 +23,14 @@ export interface DayPlanData {
     paceAdjust?: PaceAdjust;
     hasGarmin: boolean;
   };
+  /** Every `paceAdjust` was not read: {} is then not "none". */
+  paceAdjustUnread?: true;
   lanesDiffer: boolean;
   hasClubWeek: boolean;
   senior: SeniorPick;
   existing: ParsedWorkout[];
+  /** The server checks a send's `expected` (lib/academy/day-expected). Absent: it would ignore it, so it is not sent. */
+  checksExpected?: boolean;
   /** That day, already in their plan, as an editable draft — re-open, fix, resend. */
   existingEdit?: SeniorPick['today'] | null;
   others: Array<{ id: string; name: string; thresholdSec: number | null; paceBasis?: 'test' | 'band' | 'coach' | null; paceAdjust?: PaceAdjust; hasGarmin: boolean; lane: Lane | null; busy: boolean }>;

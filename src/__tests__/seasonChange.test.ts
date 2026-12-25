@@ -10,6 +10,7 @@ type Row = Record<string, unknown>;
 let caller: Record<string, unknown> | null = null;
 let flagOn = true;
 let missing = false;
+const records = vi.hoisted(() => ({ is: 'read' as 'read' | 'failed' | 'none' | 'old' }));
 let tables: Record<string, Row[]> = {};
 const writes: Array<{ table: string; op: string; row: Row }> = [];
 
@@ -65,7 +66,7 @@ vi.mock('@/lib/auth/self-or-staff', () => {
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn, enablementRows: async () => [] }));
 vi.mock('@/lib/athletes/test-accounts', () => ({ testAccountIds: async () => new Set(['qa']) }));
 vi.mock('@/lib/prs/club-records-store', () => ({
-  readClubRecords: async () => ({ breaks: { '5k': { r1: [{ date: '2026-03-01T07:00:00', seconds: 1200 }], other: [{ date: '2026-03-01T07:00:00', seconds: 1 }] },
+  readClubRecords: async () => (records.is === 'failed' ? Promise.reject(new Error('x')) : records.is === 'none' ? null : records.is === 'old' ? { buckets: [] } : { breaks: { '5k': { r1: [{ date: '2026-03-01T07:00:00', seconds: 1200 }], other: [{ date: '2026-03-01T07:00:00', seconds: 1 }] },
     '10k': { r1: [{ date: '2025-12-01T07:00:00', seconds: 2500 }, { date: '2026-06-01T07:00:00', seconds: 2450 }] } } }),
 }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<typeof import('@/lib/utils')>()), israelToday: () => '2026-12-13' }));
@@ -75,7 +76,7 @@ const staff = { isStaff: true, isSuperUser: false, role: 'coach', athleteId: 'da
 const draft: Row = { id: 's27', name: 'עונת 2027', starts_on: '2027-01-04', ends_on: '2027-06-28', status: 'draft', opened_at: null };
 
 beforeEach(() => {
-  caller = runner; flagOn = true; missing = false; writes.length = 0;
+  caller = runner; flagOn = true; missing = false; records.is = 'read'; writes.length = 0;
   tables = {
     seasons: [{ ...draft }],
     season_answers: [],
@@ -174,6 +175,18 @@ describe('runner', () => {
       me: { pack: { id: 'g2', name: 'Group 2', groupIndex: 2 }, answer: null },
       ending: { name: '2026', km: 31.2, runs: 2, prs: 2 },   // 5k in March + 10k in June; the 2025 break and another athlete's are not counted
     });
+  });
+  it.each(['failed', 'none', 'old'] as const)('records not read (%s): said, and never 0', async (is) => {
+    records.is = is;
+    const j = await (await (await runnerRoute()).GET(req('season/next'))).json();
+    expect(j.ending).toEqual({ name: '2026', km: 31.2, runs: 2, prs: null });
+    expect(j.missing).toEqual(['records']);
+  });
+  it('records read, and none of them the caller\'s: 0, and nothing is missing', async () => {
+    caller = { ...runner, athleteId: 'r2' };
+    const j = await (await (await runnerRoute()).GET(req('season/next'))).json();
+    expect(j.ending.prs).toBe(0);
+    expect(j).not.toHaveProperty('missing');
   });
   it('POST answer: 400 on a bad answer, then the caller\'s own row, then 409 once open', async () => {
     const { POST } = await answerRoute();

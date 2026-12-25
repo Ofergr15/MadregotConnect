@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { feedHiddenIds, meetupVisibleTo, meetupWaText } from '@/lib/runs/meetups';
 import { feedRuns } from '@/components/run-together/FeedStrip';
@@ -160,5 +160,50 @@ describe('WhatsApp straight to a person', () => {
   it('the message text', () => {
     const t = meetupWaText('Ran Alterman', { id: 'r1', date: '2026-10-21', start_time: '06:00', location: 'הטיילת', kind: 'long' }, '2026-10-20');
     expect(t).toBe('היי Ran, לגבי הריצה הארוכה מחר ב־06:00 · הטיילת 👟 https://www.madregot.app/dashboard/run-together/r1');
+  });
+});
+
+/** RG-15: this morning's run could be joined in the evening, and the host got an alert. */
+describe('joining a run that has already gone', () => {
+  const TODAY = '2026-12-24';
+  const at = (hhmm: string) => vi.setSystemTime(new Date(`${TODAY}T${hhmm}:00+02:00`));
+  const statusOf = (id: string) => db.tables.run_meetup_requests.find((r) => r.meetup_id === CLUB_RUN && r.athlete_id === id)?.status;
+  const tap = async (as: string) => {
+    who.id = as;
+    const r = await join.POST(req('/api/runs/meetups/requests', { method: 'POST', body: JSON.stringify({ meetupId: CLUB_RUN }) }));
+    return r.status;
+  };
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    db.tables.run_meetups.find((r) => r.id === CLUB_RUN)!.date = TODAY;
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  it('open until 30 minutes after the start, by Israel\'s clock; then 409 and nobody is added', async () => {
+    at('05:00');
+    expect(await tap(OTHER)).toBe(200);
+    at('06:30');
+    expect(await tap(MATE)).toBe(200);
+    at('06:31');
+    expect(await tap(GOER)).toBe(409);
+    expect([OTHER, MATE, GOER].map(statusOf)).toEqual(['accepted', 'accepted', undefined]);
+  });
+
+  it('somebody already in who asks again after the start still gets their own answer', async () => {
+    at('05:00');
+    await tap(OTHER);
+    at('19:00');
+    expect(await tap(OTHER)).toBe(200);
+  });
+
+  it('leaving after the start moves nobody up from the waiting list', async () => {
+    db.tables.run_meetup_requests.push(
+      { id: uid(), meetup_id: CLUB_RUN, athlete_id: OTHER, status: 'accepted', created_at: `${TODAY}T01:00:00Z` },
+      { id: uid(), meetup_id: CLUB_RUN, athlete_id: MATE, status: 'waitlist', created_at: `${TODAY}T02:00:00Z` },
+    );
+    at('19:00');
+    who.id = OTHER;
+    await join.DELETE(req(`/api/runs/meetups/requests?meetupId=${CLUB_RUN}`, { method: 'DELETE' }));
+    expect(statusOf(MATE)).toBe('waitlist');
   });
 });

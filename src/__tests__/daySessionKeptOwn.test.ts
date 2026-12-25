@@ -21,6 +21,8 @@ vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: as
 vi.mock('@/lib/push', () => ({ notifyAthlete: async (p: { athleteId: string; kind: string }) => { h.pushes.push({ athleteId: p.athleteId, kind: p.kind }); } }));
 
 const DATE = '2026-12-23', WEEK = '2026-12-20';
+// A date that has passed is not sent (lib/day-session/watch.ts): these stand on the day itself.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T08:00:00Z') });
 vi.mock('@/lib/day-session/server', async (orig) => ({
   ...(await orig<object>()),
   readDaySession: async () => ({ setup: true, session: { id: 's', date: DATE, title: 'טמפו', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target' }] } }),

@@ -28,6 +28,8 @@ const db: { academy_candidates: Row[]; academy_characterizations: Row[] } = {
 
 /** Which table should read as absent, mimicking an unpasted migration. */
 let missingTable: string | null = null;
+/** The n-th read of a table that fails (0 = the first). */
+let failsAt: { table: string; read: number } | null = null;
 
 /** Every `.in()` the route made, so the id cap can be asserted. */
 const inCalls: Array<{ table: string; column: string; values: unknown[] }> = [];
@@ -49,7 +51,10 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     onfulfilled?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
     onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
   ): PromiseLike<R1 | R2> {
-    const settled = missingTable === this.table
+    const read = inCalls.filter(c => c.table === this.table).length - 1;
+    const settled = failsAt?.table === this.table && failsAt.read === read
+      ? { data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }
+      : missingTable === this.table
       ? { data: null, error: { code: 'PGRST205', message: 'Could not find the table' } }
       : { data: db[this.table].filter(r => this.filters.every(f => f(r))), error: null };
     return Promise.resolve(settled).then(onfulfilled, onrejected);
@@ -99,6 +104,7 @@ beforeEach(() => {
     },
   ];
   missingTable = null;
+  failsAt = null;
   inCalls.length = 0;
   asStaff();
 });
@@ -188,11 +194,39 @@ describe('absence is not an error', () => {
     expect(body).toMatchObject({ inputs: {}, tableMissing: true });
   });
 
-  it('caps how many trainees can be asked about at once', async () => {
+  const crowd = (n: number) => {
+    const ids = Array.from({ length: n }, (_, i) => `id-${i}`);
+    db.academy_candidates = ids.map(id => ({ id: `c-${id}`, athlete_id: id }));
+    db.academy_characterizations = ids.map(id => ({ candidate_id: `c-${id}`, goal_type: 'half', weekly_km: 30, available_days: [0, 2] }));
+    return ids;
+  };
+
+  it('looks up everybody, 40 to a read', async () => {
     visible.mockResolvedValueOnce(null); // the manager, who may ask about anyone
-    const many = Array.from({ length: 60 }, (_, i) => `id-${i}`).join(',');
-    await get(`athleteIds=${many}`);
-    expect((inCalls[0].values as string[]).length).toBe(40);
+    const ids = crowd(60);
+    const body = await (await get(`athleteIds=${ids.join(',')}`)).json();
+    expect(Object.keys(body.inputs).sort()).toEqual([...ids].sort());
+    expect(body).not.toHaveProperty('notAsked');
+    expect(inCalls.filter(c => c.table === 'academy_candidates').map(c => c.values.length)).toEqual([40, 20]);
+  });
+
+  it('past 200 it names whom it did not look up', async () => {
+    visible.mockResolvedValueOnce(null);
+    const ids = crowd(203);
+    const body = await (await get(`athleteIds=${ids.join(',')}`)).json();
+    expect(Object.keys(body.inputs)).toHaveLength(200);
+    expect(body.notAsked).toEqual(ids.slice(200));
+  });
+
+  it('a later read that fails is an error, not a part of the answer', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const table of ['academy_candidates', 'academy_characterizations']) {
+      visible.mockResolvedValueOnce(null);
+      const ids = crowd(60);
+      inCalls.length = 0;
+      failsAt = { table, read: 1 };
+      expect((await get(`athleteIds=${ids.join(',')}`)).status).toBe(500);
+    }
   });
 
   it('does not ask twice about the same athlete', async () => {

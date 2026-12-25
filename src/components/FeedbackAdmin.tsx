@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders } from '@/lib/api';
+import { putBack } from '@/lib/feedback/put-back';
 import { reviewContextRows, type ReviewContext } from '@/lib/review-context';
 import {
   FEEDBACK_STATUS_ORDER, normalizeStatus, STATUS_LABEL_KEY, STATUS_PILL,
@@ -18,7 +19,7 @@ import {
   FEEDBACK_VIEWS, feedbackView, groupDuplicates, reporterNeedsReload, VIEW_LABEL_KEY,
   viewCounts, type FeedbackView,
 } from '@/lib/feedback/lifecycle';
-import { Sheet, ConfirmSheet, SegmentedControl, EmptyState, LoadingBlock, Spinner } from '@/components/ui';
+import { Sheet, ConfirmSheet, SegmentedControl, EmptyState, LoadingBlock, Spinner, SaveFailed } from '@/components/ui';
 import { InsetSection } from '@/components/ui/InsetList';
 import { FeedbackQueue } from '@/components/FeedbackQueue';
 import { personMatches } from '@/lib/search/match';
@@ -160,6 +161,7 @@ export function FeedbackAdmin() {
   const [copied, setCopied] = useState<string | null>(null);
   const [query, setQuery] = useState('');
   const [updating, setUpdating] = useState<string | null>(null);
+  const [failed, setFailed] = useState<'save' | 'delete' | null>(null);
   const [adminNotes, setAdminNotes] = useState('');
   // The fix link, edited as one form and saved as one PATCH: a version without
   // the branch it came from is half an answer six weeks later.
@@ -196,15 +198,18 @@ export function FeedbackAdmin() {
     }
   };
 
-  const fetchFeedback = async () => {
+  /** Reads the list, and hands it back: null when it could not be read. */
+  const fetchFeedback = async (): Promise<FeedbackItem[] | null> => {
     try {
       setLoading(true);
       const res = await fetch('/api/feedback', { headers: await apiHeaders() });
-      if (!res.ok) return;
+      if (!res.ok) return null;
       const data = await res.json();
       setItems(data.feedback || []);
+      return data.feedback || [];
     } catch {
       /* leaves the previous list up rather than blanking it */
+      return null;
     } finally {
       setLoading(false);
     }
@@ -222,6 +227,8 @@ export function FeedbackAdmin() {
    */
   const patch = async (id: string, changes: Partial<FeedbackItem> & { archived?: boolean }) => {
     const { archived, ...fields } = changes;
+    const before = items.find(f => f.id === id);
+    setFailed(null);
     const patched: Partial<FeedbackItem> = { ...fields };
     if (archived !== undefined) patched.archived_at = archived ? new Date().toISOString() : null;
     setItems(prev => prev.map(f => f.id === id ? { ...f, ...patched } : f));
@@ -232,15 +239,20 @@ export function FeedbackAdmin() {
         headers: await apiHeaders(true),
         body: JSON.stringify({ id, ...fields, ...(archived !== undefined ? { archived } : {}) }),
       });
+      if (!res.ok) throw new Error(String(res.status));
       const data = await res.json().catch(() => ({}));
       if (data?.lifecycleSaved === false) setLifecycleMissing(true);
     } catch {
-      await fetchFeedback();
+      // Not saved: the list is read again, and this change alone goes back on the open report.
+      setFailed('save');
+      const stored = (await fetchFeedback())?.find(f => f.id === id) ?? before;
+      if (stored) setSelected(prev => (prev && prev.id === id ? putBack(prev, patched, stored) : prev));
     }
   };
 
   const remove = async (id: string) => {
     setUpdating(id);
+    setFailed(null);
     try {
       const res = await fetch('/api/feedback', {
         method: 'DELETE',
@@ -248,8 +260,9 @@ export function FeedbackAdmin() {
         body: JSON.stringify({ id }),
       });
       if (res.ok) { setSelected(null); await fetchFeedback(); }
+      else setFailed('delete');
     } catch {
-      /* the sheet stays open, so the failure is visible as "nothing happened" */
+      setFailed('delete'); // the sheet stays open, and says it
     } finally {
       setUpdating(null);
     }
@@ -295,6 +308,7 @@ export function FeedbackAdmin() {
       const u = byId.get(f.id);
       return u ? { ...f, sort_order: u.sort_order, priority: u.priority } : f;
     };
+    setFailed(null);
     setItems(prev => prev.map(merge));
     setSelected(prev => (prev ? merge(prev) : prev));
     try {
@@ -303,8 +317,9 @@ export function FeedbackAdmin() {
         headers: await apiHeaders(true),
         body: JSON.stringify({ order: updates }),
       });
-      if (!res.ok) await fetchFeedback();
+      if (!res.ok) throw new Error(String(res.status));
     } catch {
+      setFailed('save');
       await fetchFeedback();
     }
   };
@@ -332,7 +347,8 @@ export function FeedbackAdmin() {
   return (
     <>
       {selected && (
-        <Sheet open onOpenChange={(o) => { if (!o) { setSelected(null); setConfirmDeleteOpen(false); } }}>
+        <Sheet open onOpenChange={(o) => { if (!o) { setSelected(null); setConfirmDeleteOpen(false); setFailed(null); } }}>
+          {failed && <SaveFailed action={failed === 'delete'} className="pb-2" />}
           {/* min-w-0 + truncate the whole way down: an email address is a single
               unbreakable word, and a synthetic Strava one
               (strava_106828158@strava.madregot.local) is long enough to widen the
@@ -816,6 +832,8 @@ export function FeedbackAdmin() {
         cancelLabel={tc('cancel')}
         onConfirm={() => { if (selected) remove(selected.id); }}
       />
+
+      {failed && !selected && <SaveFailed action={failed === 'delete'} className="mb-2" />}
 
       {/* ── The five drawers ──
           Horizontally scrollable with the counts inside the chips: five Hebrew

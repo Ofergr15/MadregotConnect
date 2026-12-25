@@ -4,8 +4,9 @@ import { hasRole, seesPacksAsNumbers } from '@/lib/auth/roles';
 import { coachPacksOn } from '@/lib/coach/packs-overview';
 import { createServerClient } from '@/lib/supabase/server';
 import { levelsFor, readGrants } from '@/lib/access/grants';
-import { accessFor } from '@/lib/club-updates/model';
+import { accessFor, DEFAULT_CONFIG } from '@/lib/club-updates/model';
 import { readConfig } from '@/lib/club-updates/server';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { packMoveRight } from '@/lib/groups/pack-move-right';
 
 export const dynamic = 'force-dynamic';
@@ -49,7 +50,11 @@ export async function GET(request: Request) {
     const admin = u.isSuperUser || hasRole(u, 'admin');
 
     const db = createServerClient();
-    const [grants, cfg] = await Promise.all([readGrants(db), readConfig(db)]);
+    const [grants, cfg] = await Promise.all([
+      readGrants(db),
+      // Not read = off with no writers, for this one part; the rest of the answer does not depend on it.
+      readConfig(db).catch((err: unknown) => { noteSwallowed('capabilities.club-updates', err); return DEFAULT_CONFIG; }),
+    ]);
     // publishGate passes role 'runner' to levelsFor: only the grant counts beside canApprove.
     const levels = levelsFor({ role: 'runner' }, u.athleteId ? grants[u.athleteId] : undefined);
     const level = levels.messages;

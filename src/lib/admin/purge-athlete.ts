@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
@@ -49,8 +50,10 @@ const missing = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e
 
 export interface PurgeReport { removed: Record<string, number>; failed: string[]; authUsers: number }
 
-/** Soft: out of the club and no more data pulled. Returns what it changed. */
-export async function softRemove(db: SupabaseClient, athleteId: string): Promise<{ ok: boolean; error?: string }> {
+/** Soft: out of the club and no more data pulled. Whoever they coach is released first, or nothing changes. */
+export async function softRemove(db: SupabaseClient, athleteId: string, actorId: string | null = null): Promise<{ ok: boolean; error?: string; code?: 'trainees_not_released' }> {
+  const stop = await releaseBeforeLeaving(db, { id: athleteId }, actorId);
+  if (stop) return { ok: false, ...stop };
   const patch = { status: 'removed', garmin_auth: null, strava_auth: null };
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
   // Somebody already out keeps the first date: a second removal does not move the month they left.
@@ -64,9 +67,11 @@ export async function softRemove(db: SupabaseClient, athleteId: string): Promise
 }
 
 /** Full: every row about them, the athlete row, and their login(s). */
-export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }): Promise<PurgeReport & { ok: boolean; error?: string }> {
+export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }, actorId: string | null = null): Promise<PurgeReport & { ok: boolean; error?: string; code?: 'trainees_not_released' }> {
   const removed: Record<string, number> = {};
   const failed: string[] = [];
+  const stop = await releaseBeforeLeaving(db, { id: a.id }, actorId);
+  if (stop) return { ok: false, ...stop, removed, failed, authUsers: 0 };
   for (const key of ABOUT_THEM_PAYLOAD_KEYS) {
     const { data, error } = await db.from('feed_items').delete().eq(`payload->>${key}`, a.id).select('id');
     if (error && !missing(error)) failed.push(`feed_items.payload.${key}`);

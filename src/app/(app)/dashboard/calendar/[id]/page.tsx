@@ -141,7 +141,7 @@ export default function EventDetailPage() {
   // sides — and the same check the PATCH route enforces server-side, so this is
   // which button to draw and not where the permission lives.
   const [isStaff, setIsStaff] = useState(false);
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState<false | 'form' | 'publish'>(false);
   useEffect(() => {
     const coachEmail = localStorage.getItem('coach_email');
     const viewMode = getViewMode();
@@ -154,7 +154,7 @@ export default function EventDetailPage() {
   const [registrations, setRegistrations] = useState<RegistrationsPayload | null>(null);
   const [registrationsLoading, setRegistrationsLoading] = useState(true);
   const [actionPending, setActionPending] = useState(false);
-  const [actionError, setActionError] = useState(false);
+  const [actionError, setActionError] = useState<'actionError' | 'rsvpEventOver' | 'rsvpClosed' | null>(null);
 
   // Requires a real Supabase session JWT (requireSession server-side), so this
   // uses authedFetch rather than the plain SWR fetcher used for the public
@@ -181,13 +181,19 @@ export default function EventDetailPage() {
 
   const handleRegister = async () => {
     setActionPending(true);
-    setActionError(false);
+    setActionError(null);
     try {
       const res = await authedFetch(`/api/events/${id}/register`, { method: 'POST' });
+      if (res.status === 409) {
+        // Over, or registration closed (api/events/[id]/register): the reason, not "try again".
+        const code = ((await res.json().catch(() => null)) as { code?: string } | null)?.code;
+        setActionError(code === 'event_over' ? 'rsvpEventOver' : 'rsvpClosed');
+        return;
+      }
       if (!res.ok) throw new Error('Failed to register');
       await loadRegistrations();
     } catch {
-      setActionError(true);
+      setActionError('actionError');
     } finally {
       setActionPending(false);
     }
@@ -195,13 +201,13 @@ export default function EventDetailPage() {
 
   const handleCancel = async () => {
     setActionPending(true);
-    setActionError(false);
+    setActionError(null);
     try {
       const res = await authedFetch(`/api/events/${id}/register`, { method: 'DELETE' });
       if (!res.ok) throw new Error('Failed to cancel registration');
       await loadRegistrations();
     } catch {
-      setActionError(true);
+      setActionError('actionError');
     } finally {
       setActionPending(false);
     }
@@ -209,16 +215,19 @@ export default function EventDetailPage() {
 
   if (isLoading) return <LoadingBlock className="min-h-[60vh]" />;
 
-  if (error || !event) {
+  // An event that was read stays on screen when a later read fails: the form over it holds text that is not saved yet.
+  const errorStatus = (error as { status?: number } | undefined)?.status;
+  if (!event || errorStatus === 404) {
+    const unread = !!error && errorStatus !== 404;
     return (
       <div className="max-w-2xl mx-auto px-4 py-10">
         <EmptyState
           icon={AlertCircle}
-          title={t('notFound')}
-          description={t('notFoundHint')}
+          title={t(unread ? 'loadFailed' : 'notFound')}
+          description={unread ? undefined : t('notFoundHint')}
           action={
-            <Button variant="secondary" onClick={() => router.back()}>
-              {tc('back')}
+            <Button variant="secondary" onClick={() => { if (unread) void mutate(); else router.back(); }}>
+              {unread ? t('retry') : tc('back')}
             </Button>
           }
         />
@@ -277,11 +286,16 @@ export default function EventDetailPage() {
             {t(event.status === 'draft' ? 'statusDraft' : 'statusScheduled')}
           </span>
         )}
-        {event.has_pending && (
+        {event.has_pending && (isStaff ? (
+          // Opens the step that publishes it. 44 px to press, the label itself stays small.
+          <button type="button" onClick={() => setEditing('publish')} className="inline-flex min-h-[44px] items-center me-2 align-middle">
+            <span className="text-2xs font-bold px-2 py-0.5 rounded-md bg-amber-100 text-amber-800 underline">{t('pendingUpdate')}</span>
+          </button>
+        ) : (
           <span className="inline-block me-2 text-2xs font-bold px-2 py-0.5 rounded-md mb-2 bg-amber-100 text-amber-800">
             {t('pendingUpdate')}
           </span>
-        )}
+        ))}
         <span className={cn('inline-block text-2xs font-bold px-2 py-0.5 rounded-md mb-2', kindStyle.bg, kindStyle.text)}>
           {t(`kinds.${event.kind}`)}
         </span>
@@ -292,7 +306,7 @@ export default function EventDetailPage() {
           {isStaff && (
             <button
               type="button"
-              onClick={() => setEditing(true)}
+              onClick={() => setEditing('form')}
               aria-label={t('edit')}
               className="shrink-0 -me-1 -mt-1 inline-flex h-11 w-11 items-center justify-center rounded-full text-ink-400 active:bg-page"
             >
@@ -493,7 +507,7 @@ export default function EventDetailPage() {
                 {actionPending ? <Spinner size={16} /> : t('registerCta')}
               </Button>
             )}
-            {actionError && <p className="mt-2 text-xs text-accent-red text-center">{t('actionError')}</p>}
+            {actionError && <p className="mt-2 text-xs text-accent-red text-center">{t(actionError)}</p>}
           </div>
         )}
       </Card>
@@ -502,14 +516,16 @@ export default function EventDetailPage() {
       {event.faqs && event.faqs.length > 0 && <FaqAccordion items={event.faqs} title={t('faqTitle')} />}
 
       {/* The same form the calendar creates events with, in edit mode. Mounted
-          only while open so it seeds from a freshly-loaded row rather than from
-          whatever was on screen when the page first rendered. A delete sends the
+          only while open; it reads the event itself, with the changes that wait. A delete sends the
           reader back to the calendar — there is no page left to stay on. */}
       {isStaff && editing && (
         <EventSheet
-          open={editing}
+          key={event.id}
+          open
+          start={editing}
           onClose={() => setEditing(false)}
-          onSaved={() => mutate()}
+          // The places too: more of them are filled from the waiting list.
+          onSaved={() => { void mutate(); void loadRegistrations(); }}
           onDeleted={() => router.replace('/dashboard/calendar')}
           event={{
             id: event.id,
@@ -521,6 +537,7 @@ export default function EventDetailPage() {
             capacity: event.capacity,
             lat: event.lat,
             lng: event.lng,
+            has_pending: event.has_pending,
           }}
         />
       )}

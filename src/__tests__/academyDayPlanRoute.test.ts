@@ -99,6 +99,12 @@ const erring = (error: { code: string }) => {
   return { from: () => q };
 };
 const planSaved = vi.fn(async () => {});
+const lines: Array<{ athleteId: string; onlyUpdate?: boolean }> = [];
+vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => ({}) }));
+vi.mock('@/lib/academy/thread-server', async (o) => ({
+  ...(await o<typeof import('@/lib/academy/thread-server')>()),
+  postAcademyDayWorkout: async (_s: unknown, _db: unknown, line: { athleteId: string; onlyUpdate?: boolean }) => { lines.push(line); },
+}));
 vi.mock('@/lib/academy/loop-notify', () => ({ notifyPlanSaved: (...a: unknown[]) => planSaved(...(a as [])) }));
 vi.mock('@/lib/academy/book-server', async (orig) => ({
   loadTrainees: async (_s: unknown, ids: string[], opts?: { orThrow?: boolean }) => state.unread?.read === 'trainees'
@@ -131,10 +137,13 @@ vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 
 let busy = false;
 let raceDay = false;
-const pushes: Array<{ athleteId: string; workouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean }> = [];
+/** Runs while a workout is being sent. */
+let duringPush = () => {};
+const pushes: Array<{ athleteId: string; workouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean; notify?: boolean }> = [];
 vi.mock('@/lib/garmin/push-week', () => ({
-  pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean }) => {
-    pushes.push({ athleteId: args.athlete.id, workouts: args.plannedWorkouts, planId: args.planId, paceTarget: args.paceTarget });
+  pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean; notify?: boolean }) => {
+    pushes.push({ athleteId: args.athlete.id, workouts: args.plannedWorkouts, planId: args.planId, paceTarget: args.paceTarget, notify: args.notify });
+    duringPush();
     if (busy) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'send-running: x', busy: true };
     if (raceDay) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: [], nothingSent: true };
     return { athleteId: args.athlete.id, athleteName: '', status: 'success' };
@@ -145,6 +154,7 @@ type Row = Record<string, any>;
 const tables: { decisions: { data: Row[] | null; error: unknown }; tests: Row[] } = { decisions: { data: [], error: null }, tests: [] };
 const writes: Array<{ table: string; op: string; row: Row; id?: unknown }> = [];
 const tokens: Row[] = [];
+let tokensError: { code: string } | null = null;
 function query(table: string) {
   let op = 'select';
   let row: Row = {};
@@ -160,7 +170,7 @@ function query(table: string) {
     maybeSingle: async () => ({ data: table === 'academy_workout_library' ? { use_count: 3 } : null, error: null }),
     then: (ok: (v: unknown) => unknown) => {
       if (op !== 'select') writes.push({ table, op, row, id });
-      const answer = table === 'athletes' && op === 'select' ? { data: tokens, error: null }
+      const answer = table === 'athletes' && op === 'select' ? { data: tokensError ? null : tokens, error: tokensError }
         // The coach tools' reads (migration 141 and the tests it is keyed to).
         : table === 'academy_coach_decisions' ? tables.decisions
           : table === 'academy_tests' && op === 'select' ? { data: tables.tests, error: null }
@@ -189,7 +199,9 @@ describe('POST /api/academy/day-plan', () => {
     pushes.length = 0;
     busy = false;
     raceDay = false;
+    duringPush = () => {};
     tokens.length = 0;
+    tokensError = null;
     access.mockImplementation(async () => ({ denied: null, caller: { athleteId: 'coach', isSuperUser: false }, pair: null }));
     state.trainees = [
       { id: 'shahar', name: 'Shahar', isAcademy: true, active: true, bandNumber: 4, hasGarmin: true },
@@ -219,6 +231,54 @@ describe('POST /api/academy/day-plan', () => {
     state.refsError = false;
     state.packsUnclear = false;
     planSaved.mockClear();
+    lines.length = 0;
+  });
+
+  describe('a quiet send', () => {
+    const send = (extra: object) => post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) }, ...extra });
+
+    it('saves and sends the same, and tells nobody', async () => {
+      const loud = await (await send({})).json();
+      expect(planSaved).toHaveBeenCalled();
+      expect(pushes.map((p) => p.notify)).toEqual([true]);
+      expect(lines.map((l) => [l.athleteId, l.onlyUpdate])).toEqual(expect.arrayContaining([['shahar', false], ['yoav', false]]));
+      planSaved.mockClear(); pushes.length = 0; lines.length = 0;
+      const quiet = await (await send({ notifyAthletes: false })).json();
+      expect(quiet.results).toEqual(loud.results);
+      expect(planSaved).not.toHaveBeenCalled();
+      expect(pushes.map((p) => p.notify)).toEqual([false]);
+      expect(lines.map((l) => l.onlyUpdate)).toEqual(lines.map(() => true));
+    });
+
+    it('tells nobody when the watch refused or is busy either', async () => {
+      busy = true;
+      try { await send({ notifyAthletes: false }); } finally { busy = false; }
+      expect(planSaved).not.toHaveBeenCalled();
+    });
+
+    it('true or null is as today; anything that is not a boolean is refused with nothing written', async () => {
+      for (const notifyAthletes of [true, null]) await send({ notifyAthletes });
+      expect(pushes.map((p) => p.notify)).toEqual([true, true]);
+      writes.length = 0; pushes.length = 0;
+      const res = await send({ notifyAthletes: 'false' });
+      expect([res.status, (await res.json()).reason]).toEqual([400, 'bad-notify']);
+      expect([writes, pushes]).toEqual([[], []]);
+    });
+
+    it('GET says the choice is read here', async () => {
+      const got = await (await GET(new Request('http://x/api/academy/day-plan?athleteId=alon&date=2026-10-13'))).json();
+      expect(got.takesQuiet).toBe(true);
+    });
+
+    it('the thread: only the line this day already has is edited, and none is added', async () => {
+      const { postAcademyDayWorkout } = await vi.importActual<typeof import('@/lib/academy/thread-server')>('@/lib/academy/thread-server');
+      const has = { updateMessage: vi.fn(async () => ({})) };
+      const line = { athleteId: 'shahar', authorStreamId: 'coach', date: '2026-10-13', text: 'x', onlyUpdate: true };
+      expect(await postAcademyDayWorkout(has as never, {} as never, line)).toEqual({ posted: true, updated: true });
+      expect(has.updateMessage).toHaveBeenCalledTimes(1);
+      const none = { updateMessage: vi.fn(async () => { throw new Error('not found'); }) };
+      expect(await postAcademyDayWorkout(none as never, {} as never, line)).toEqual({ posted: false, updated: false });
+    });
   });
 
   it('refuses absolute paces in the body', async () => {
@@ -296,7 +356,7 @@ describe('POST /api/academy/day-plan', () => {
     state.weekError = { code: '57014' };
     const res = await post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) } });
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Failed to send' });
+    expect(await res.json()).toEqual({ error: 'Failed to send', code: 'save-failed' });
     expect(writes).toEqual([]);
     expect(pushes).toEqual([]);
   });
@@ -326,6 +386,27 @@ describe('POST /api/academy/day-plan', () => {
     expect((await post({ date: '2026-10-13', recipients: ['shahar'], workout })).status).toBe(200);
   });
 
+  it('a trial send is refused where the send is: packs unclear for a week filled from the club’s, or a week not read', async () => {
+    const ask = (id: string, dryRun: boolean) => post({ date: '2026-10-13', recipients: [id], dryRun, workout: { name: 'x', steps: toLibrarySteps(model) } });
+    state.packsUnclear = true;
+    const trial = await ask('yoav', true);
+    const real = await ask('yoav', false);
+    expect(trial.status).toBe(400);
+    expect(await trial.json()).toEqual(await real.json());
+    // A trainee with a week of their own needs no pack, and is told the workout as before.
+    const own = await ask('shahar', true);
+    expect(own.status).toBe(200);
+    expect(Object.keys(await own.json()).sort()).toEqual(['dryRun', 'workout']);
+    state.packsUnclear = false;
+    expect((await ask('yoav', true)).status).toBe(200);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    state.weekError = { code: '57014' };
+    expect((await ask('shahar', true)).status).toBe(500);
+    expect(writes).toEqual([]);
+    expect(pushes).toEqual([]);
+    expect(planSaved).not.toHaveBeenCalled();
+  });
+
   it('no plans table yet is still an empty week', async () => {
     state.weekError = { code: '42P01' };
     const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
@@ -351,6 +432,115 @@ describe('POST /api/academy/day-plan', () => {
     const body = await res.json();
     expect(body.results.find((r: any) => r.athleteId === 'yoav')).toMatchObject({ status: 'skipped', reason: 'not-yours' });
     expect(writes.some(w => w.row?.athlete_id === 'yoav')).toBe(false);
+  });
+
+  it('more than 30 people: the first 30 are planned, and everybody else is in the answer as not saved and not sent', async () => {
+    const many = Array.from({ length: 33 }, (_, i) => `t${i}`);
+    state.trainees = many.map((id) => ({ id, name: `Name ${id}`, isAcademy: true, active: true, bandNumber: 4, hasGarmin: false }));
+    state.thresholds = Object.fromEntries(many.map((id) => [id, 270]));
+    tokens.push(...many.map((id) => ({ id, garmin_auth: null, is_academy: true, group_id: 'pack-1' })));
+    access.mockImplementation(async (id: string) => (id === 't31'
+      ? { denied: new Response('no', { status: 403 }), caller: { athleteId: 'coach' }, pair: null }
+      : { denied: null, caller: { athleteId: 'coach', isSuperUser: false }, pair: null }));
+    const ask = (recipients: string[], dryRun = false) => post({ date: '2026-10-13', recipients, dryRun, workout: { name: 'x', steps: toLibrarySteps(model) } });
+    // The trial says it too, and only when there is somebody to name.
+    expect((await (await ask(many, true)).json()).tooMany).toEqual([{ athleteId: 't30', name: 'Name t30' }, { athleteId: 't32', name: 'Name t32' }]);
+    expect(await (await ask(many.slice(0, 30), true)).json()).not.toHaveProperty('tooMany');
+    expect(writes).toEqual([]);
+    // A name twice is one person: it takes no place of another.
+    const body = await (await ask(['t0', 't0', ...many])).json();
+    expect(body.results.map((r: any) => r.athleteId).sort()).toEqual([...many].sort());
+    expect(body.assigned).toBe(30);
+    expect(body.results.filter((r: any) => r.status === 'failed')).toEqual([
+      { athleteId: 't30', name: 'Name t30', status: 'failed', reason: 'too-many' },
+      { athleteId: 't32', name: 'Name t32', status: 'failed', reason: 'too-many' },
+    ]);
+    // Somebody else's trainee is not named, past the limit too.
+    expect(body.results.find((r: any) => r.athleteId === 't31')).toEqual({ athleteId: 't31', name: '', status: 'skipped', reason: 'not-yours' });
+    const planned = writes.filter((w) => w.table === 'weekly_plans' && w.op === 'insert').map((w) => w.row.athlete_id);
+    expect(planned.sort()).toEqual(many.slice(0, 30).sort());
+    expect(planSaved).toHaveBeenCalledTimes(30);
+
+    writes.length = 0;
+    expect((await (await ask(many.slice(0, 30))).json()).results.every((r: any) => r.status === 'saved')).toBe(true);
+    writes.length = 0;
+    access.mockClear();
+    const all = await ask(Array.from({ length: 301 }, (_, i) => `x${i}`));
+    expect([all.status, (await all.json()).reason]).toEqual([400, 'too-many']);
+    expect(access).not.toHaveBeenCalled();
+    expect(writes).toEqual([]);
+  });
+
+  it('no time left: whoever was not reached is in the answer as not saved and not sent, and nothing is written for them', async () => {
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    try {
+      tokens.push({ id: 'noa', garmin_auth: { token: 'x' }, is_academy: true, group_id: 'pack-1' });
+      const ask = () => post({ date: '2026-10-13', recipients: ['shahar', 'yoav', 'alon', 'noa'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+      duringPush = () => now.mockReturnValue(start + 80_000);
+      const body = await (await ask()).json();
+      expect(body.results.map((r: any) => [r.athleteId, r.status, r.reason ?? null])).toEqual([
+        ['shahar', 'sent', null],
+        ['yoav', 'failed', 'no-time-left'],
+        // Skipped for their own reason, time or not.
+        ['alon', 'skipped', 'has-workout'],
+        ['noa', 'failed', 'no-time-left'],
+      ]);
+      expect(body.assigned).toBe(1);
+      expect(pushes.map((p) => p.athleteId)).toEqual(['shahar']);
+      expect(writes.filter((w) => ['yoav', 'noa'].includes(w.row?.athlete_id))).toEqual([]);
+      expect(planSaved).not.toHaveBeenCalled();
+
+      now.mockReturnValue(start);
+      duringPush = () => now.mockReturnValue(start + 79_999);
+      expect((await (await ask()).json()).results.map((r: any) => r.status)).toEqual(['sent', 'saved', 'skipped', 'sent']);
+    } finally { now.mockRestore(); }
+  });
+
+  it('it broke after the first save: 500 with no code, because something may have gone out', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    duringPush = () => { throw new Error('socket hang up'); };
+    const res = await post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: 'Failed to send' });
+    expect(writes).not.toEqual([]);
+  });
+
+  it('whose watch is connected was not read: an error, nothing saved and nothing sent', async () => {
+    tokensError = { code: '57014' };
+    const res = await post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect(res.status).toBe(500);
+    expect((await res.json()).code).toBe('save-failed');
+    expect([writes, pushes]).toEqual([[], []]);
+    expect(planSaved).not.toHaveBeenCalled();
+  });
+
+  it('the tests, the trainees or the paces set by hand not read: 500, nothing written, nothing on a watch', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const send = () => post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    for (const read of ['trainees', 'thresholds'] as const) {
+      state.unread = { read, code: '57014' };
+      expect([read, (await send()).status]).toEqual([read, 500]);
+    }
+    state.unread = null;
+    tables.decisions = { data: null, error: { code: '57014' } };
+    expect((await send()).status).toBe(500);
+    expect([writes, pushes]).toEqual([[], []]);
+    expect(planSaved).not.toHaveBeenCalled();
+    // The table is not there yet: nobody has any, as before.
+    tables.decisions = { data: null, error: { code: '42P01' } };
+    expect((await send()).status).toBe(200);
+    expect(pushes.map((p) => p.athleteId)).toEqual(['shahar']);
+  });
+
+  it('GET: the paces set by hand not read: the day opens and says so; none is none', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const day = async () => { const res = await GET(new Request('http://x/api/academy/day-plan?athleteId=alon&date=2026-10-13')); return [res.status, await res.json()] as const; };
+    expect((await day())[1]).not.toHaveProperty('paceAdjustUnread');
+    tables.decisions = { data: null, error: { code: '57014' } };
+    const [status, body] = await day();
+    expect(status).toBe(200);
+    expect(body).toMatchObject({ paceAdjustUnread: true, trainee: { paceAdjust: {} } });
   });
 
   it('GET: a day that was not read is an error, never an empty day', async () => {
@@ -423,6 +613,44 @@ describe('POST /api/academy/day-plan', () => {
       const res = await send(['his']);
       expect(res.status).toBe(200);
       expect((await res.json()).results[0]).toMatchObject({ athleteId: 'alon', status: 'saved' });
+    });
+
+    describe('expectedVersions', () => {
+      const ask = async () => (await GET(new Request('http://x/api/academy/day-plan?athleteId=alon&date=2026-10-13'))).json();
+      const sendSeen = (over: object, recipients = ['alon']) => post({ date: '2026-10-13', recipients, workout: { name: 'x', steps: toLibrarySteps(model) }, ...over });
+      const otherSteps = () => { const [w] = state.weeks.alon.workouts; state.weeks.alon.workouts = [{ ...w, steps: [...w.steps, ...w.steps] }]; };
+
+      it('GET gives one for each workout of the day, and they pass', async () => {
+        const got = await ask();
+        expect(got.existingVersions).toHaveLength(got.existing.length);
+        expect(got.existingVersions).toHaveLength(1);
+        expect((await sendSeen({ expected: ['his'], expectedVersions: got.existingVersions })).status).toBe(200);
+      });
+
+      it('the same name with other steps: 409 with the day as it is now, and nothing written for anybody', async () => {
+        const { existingVersions: seen } = await ask();
+        otherSteps();
+        const res = await sendSeen({ expected: ['his'], expectedVersions: seen }, ['alon', 'shahar']);
+        expect(res.status).toBe(409);
+        const now = (await ask()).existingVersions;
+        expect(now).not.toEqual(seen);
+        expect(await res.json()).toEqual({ error: 'The day holds something else', code: 'day-changed', athleteId: 'alon', existing: ['his'], existingVersions: now });
+        nothingHappened();
+      });
+
+      it('they are checked without the names too, and an app that sends only names is answered as before', async () => {
+        const { existingVersions: seen } = await ask();
+        otherSteps();
+        expect((await sendSeen({ expectedVersions: seen })).status).toBe(409);
+        expect((await sendSeen({ expectedVersions: [] })).status).toBe(409);
+        nothingHappened();
+        expect((await send(['his'])).status).toBe(200);
+      });
+
+      it.each([['text', 'abc'], ['numbers', [1]], ['null', null]])('%s is no list of versions: 400, nothing written', async (_n, bad) => {
+        expect((await sendSeen({ expectedVersions: bad })).status).toBe(400);
+        nothingHappened();
+      });
     });
 
     it('a free day believed free is sent, whatever the other days hold', async () => {
