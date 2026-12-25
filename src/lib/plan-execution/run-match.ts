@@ -1,5 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -36,24 +36,27 @@ const toMatch = (row: Row): RunMatch => ({
 /**
  * The stored plan match for one run, or null when there is none (or the table isn't
  * there). Falls back to the pre-227 / pre-221 shapes when those aren't pasted in yet.
+ * Throws when it could not be read: that is not "no match", and the run would be graded by another workout.
  */
 export async function readRunMatch(supabase: SupabaseServer, activityId: string): Promise<RunMatch | null> {
   for (const cols of SHAPES) {
     const res = await supabase.from('activity_plan_matches').select(cols).eq('activity_id', activityId).maybeSingle();
     if (res.error && missingAny(res.error)) continue;
+    if (res.error && !isMissingTable(res.error)) throw res.error;
     if (res.error || !res.data) return null;
     return toMatch(res.data as unknown as Row);
   }
   return null;
 }
 
-/** Batch form for the feed: activity id → match. Same fallback. */
+/** Batch form for the feed: activity id → match. Same fallback, and throws the same. */
 export async function readRunMatches(supabase: SupabaseServer, activityIds: string[]): Promise<Map<string, RunMatch>> {
   const out = new Map<string, RunMatch>();
   if (!activityIds.length) return out;
   for (const cols of SHAPES) {
     const res = await supabase.from('activity_plan_matches').select(`activity_id, ${cols}`).in('activity_id', activityIds);
     if (res.error && missingAny(res.error)) continue;
+    if (res.error && !isMissingTable(res.error)) throw res.error;
     if (res.error) return out;
     for (const row of (res.data || []) as unknown as Row[]) out.set(row.activity_id!, toMatch(row));
     return out;

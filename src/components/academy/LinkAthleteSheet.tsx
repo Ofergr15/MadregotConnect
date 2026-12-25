@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, Search, UserCheck, X } from 'lucide-react';
 import { cn } from '@/lib/utils';
-import { Sheet } from '@/components/ui';
+import { Sheet, SaveFailed } from '@/components/ui';
 import {
   filterAthletes,
   isFormMadeAccount,
@@ -69,6 +69,8 @@ export function LinkAthleteSheet({
   onLink,
   onUnlink,
   busy,
+  failed,
+  problem,
   loadFailed,
 }: {
   open: boolean;
@@ -85,6 +87,10 @@ export function LinkAthleteSheet({
   onLink: (athleteId: string) => void;
   onUnlink?: () => void;
   busy?: boolean;
+  /** The last link or unlink was not saved. */
+  failed?: boolean;
+  /** Why the server refused the last link, in its own words. */
+  problem?: string | null;
   /** The roster could not be read. A search box over nothing is worse than saying so. */
   loadFailed?: boolean;
 }) {
@@ -146,6 +152,7 @@ export function LinkAthleteSheet({
                 {busy ? t('unlinking') : t('unlink')}
               </button>
             )}
+            {failed && <SaveFailed className="text-center" />}
           </>
         ) : loadFailed ? (
           <p className="flex items-center gap-1.5 rounded-card bg-page px-3.5 py-3 text-xs text-accent-red-ink" dir="auto">
@@ -306,6 +313,8 @@ export function LinkAthleteSheet({
             {fromForm && <li>{t('effectFormAccountDeleted')}</li>}
             <li>{t('effectAppUnchanged')}</li>
           </ul>
+          {failed && <SaveFailed className="mt-1.5" />}
+          {problem && <p role="alert" className="mt-2 text-xs font-bold text-red-700" dir="auto">{problem}</p>}
           <div className="mt-2.5 flex gap-2">
             <button
               type="button"

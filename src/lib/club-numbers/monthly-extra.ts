@@ -53,6 +53,11 @@ export interface XInput {
   rsvps: Array<{ athleteId: string; date: string; attending: boolean }>;
   /** practice_presence turned into dates. A date with any row is a day the coach marked. */
   presence: Array<{ athleteId: string; date: string; present: boolean }>;
+  /**
+   * Who ran with the group on those marked dates (lib/attendance/real-server ranTogetherOn): what the day view shows
+   * as "came" for somebody the coach has not marked. A date without a mark never becomes a day here.
+   */
+  ranTogether?: Array<{ athleteId: string; date: string }>;
   /** race_results, every date (PRs need the races before the window). */
   races: Array<{ athleteId: string; distance: string; seconds: number; date: string }>;
   /** Group plan weeks in the window: the quality days, and each workout_key's day. */
@@ -101,7 +106,14 @@ export function computeMonthlyExtra(x: XInput) {
 
   // Attendance: only the dates a coach marked count, so the months before marking began read null.
   const markedDates = new Set(x.presence.map((p) => p.date));
+  // A mark decides for the person it is about, not for the whole day: one correction on a day known from GPS used to
+  // turn everybody else into "did not come". A day marked in full has nobody left for the GPS to speak for.
+  const markedKey = new Set(x.presence.map((p) => `${p.athleteId}|${p.date}`));
   const presentKey = new Set(x.presence.filter((p) => p.present).map((p) => `${p.athleteId}|${p.date}`));
+  for (const r of x.ranTogether ?? []) {
+    const k = `${r.athleteId}|${r.date}`;
+    if (markedDates.has(r.date) && !markedKey.has(k)) presentKey.add(k);
+  }
 
   // Quality session: per plan week, the share of the members who ran that week who ran a quality day's workout.
   const matchedWeek = new Map<string, Set<string>>();
@@ -150,7 +162,7 @@ export function computeMonthlyExtra(x: XInput) {
     const marked = [...markedDates].filter((d) => monthOf(d) === ym);
     const attendance = marked.length
       ? { days: marked.length, rsvp: rsvpd.length, came: rsvpd.filter((r) => presentKey.has(`${r.athleteId}|${r.date}`)).length,
-          present: x.presence.filter((p) => p.present && monthOf(p.date) === ym).length }
+          present: [...presentKey].filter((k) => monthOf(k.slice(k.lastIndexOf('|') + 1)) === ym).length }
       : null;
 
     const races = x.races.filter((r) => monthOf(r.date) === ym).length;

@@ -55,8 +55,8 @@ export interface WeeklyBoard {
   me: BoardRow | null;
   /** How many runners are on the board (with ≥1 run, not opted out). */
   of: number;
-  /** Distance to the person ranked just above the caller. Null at #1 / light week / out. */
-  gap: { name: string; meters: number; seconds: number } | null;
+  /** Distance to the person ranked just above the caller. Null at #1 / light week / out. The id is for a reader's block list: that person may not be in `rows`. */
+  gap: { athleteId: string; name: string; meters: number; seconds: number } | null;
   /** The caller is in the bottom three outside the top 5 — the "light week" copy. */
   lightWeek: boolean;
   /** The caller opted out: they see the board, it doesn't see them. */
@@ -126,6 +126,7 @@ export function weeklyBoard(
   if (myIdx > 0 && !lightWeek) {
     const above = ranked[myIdx - 1];
     gap = {
+      athleteId: above.p.id,
       name: above.p.name,
       meters: Math.max(0, Math.round(above.t.meters - ranked[myIdx].t.meters)),
       seconds: Math.max(0, Math.round(above.t.seconds - ranked[myIdx].t.seconds)),

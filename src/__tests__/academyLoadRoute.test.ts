@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { failingReads } from './helpers/failing-reads';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
 /**
@@ -23,7 +24,12 @@ vi.mock('@/lib/academy/pairing-server', () => ({
 }));
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+/** The tests are not read, after this many good reads of them. */
+let testsDown = false;
+let testsReadOk = 0;
+let testsRead = 0;
+let planTableDown = '';
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client as never, (table) => table === planTableDown || testsDown && table === 'academy_tests' && testsRead++ >= testsReadOk) }));
 
 const { GET } = await import('@/app/api/academy/load/route');
 const get = (q: string) => GET(new Request(`http://x/api/academy/load?${q}`));
@@ -63,6 +69,7 @@ const as = (athleteId: string, extra: Record<string, unknown> = {}) =>
   requireCallerForAthlete.mockResolvedValue({ denied: null, caller: { athleteId, isStaff: athleteId !== TRAINEE, isSuperUser: false, role: 'runner', ...extra } });
 
 beforeEach(() => {
+  testsDown = false; testsReadOk = 0; testsRead = 0; planTableDown = '';
   seed(true);
   as(TRAINEE);
 });
@@ -116,6 +123,23 @@ describe('the answer', () => {
     expect(db.log.some(l => l.op !== 'select')).toBe(false);
   });
 
+  it('the tests not read: said, never "no test"; none at all is none', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const ask = async () => { const res = await get(`athleteId=${TRAINEE}`); expect(res.status).toBe(200); return res.json(); };
+    expect(await ask()).not.toHaveProperty('testsUnread');
+    testsDown = true;
+    expect(await ask()).toMatchObject({ testsUnread: true, testKind: null, thresholdSec: null });
+    // Read, and without one that prices: which one there is, was not.
+    db.tables.academy_tests.length = 0;
+    testsReadOk = 1; testsRead = 0;
+    expect(await ask()).toMatchObject({ testsUnread: true, testKind: null });
+    testsDown = false;
+    const none = await ask();
+    expect(none.testKind).toBe('none');
+    expect(none).not.toHaveProperty('testsUnread');
+    vi.mocked(console.error).mockRestore();
+  });
+
   it('under view-as prices in memory and upserts nothing', async () => {
     as(TRAINEE, { viewingAsBy: 'admin@club' });
     const res = await get(`athleteId=${TRAINEE}`);
@@ -123,5 +147,17 @@ describe('the answer', () => {
     expect((await res.json()).series.length).toBeGreaterThan(30);
     expect(db.log.some(l => l.op === 'upsert')).toBe(false);
     expect(db.tables.activity_loads).toHaveLength(0);
+  });
+});
+
+describe('the plan behind the planned bars', () => {
+  it('not read: said, and the numbers stand; read and empty: nothing is said', async () => {
+    const none = await (await get(`athleteId=${TRAINEE}`)).json();
+    expect(none).not.toHaveProperty('planUnread');
+    planTableDown = 'weekly_plans';
+    const body = await (await get(`athleteId=${TRAINEE}`)).json();
+    expect(body.planUnread).toBe(true);
+    expect(body).not.toHaveProperty('testsUnread');
+    expect({ ...body, planUnread: undefined }).toEqual({ ...none, planUnread: undefined });
   });
 });

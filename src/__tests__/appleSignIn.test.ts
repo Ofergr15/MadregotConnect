@@ -162,6 +162,8 @@ describe('POST /api/auth/apple', () => {
     const body = await res.json();
     expect(body.session.refresh_token).toBe('r');
     expect(minted.map((m) => m.id)).toEqual(['ath-1']);
+    // Stamped with the session, so their old join link is spent from this moment (lib/auth/invite-token).
+    expect(athletes[0].last_seen_at).toEqual(expect.any(String));
   });
 
   it('unknown sub + verified matching email → links the sub and signs in', async () => {
@@ -204,6 +206,7 @@ describe('POST /api/auth/apple', () => {
     athletes = [member({ approved: false })];
     const res = await POST(req({ identityToken: token(), nonce: RAW_NONCE }));
     expect(await res.json()).toEqual({ error: 'account-closed' });
+    expect(athletes[0].last_seen_at).toBeUndefined();
     expect(athletes[0].apple_sub).toBeNull();
     expect(minted).toEqual([]);
   });

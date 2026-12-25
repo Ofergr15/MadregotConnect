@@ -16,6 +16,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | content items (12) | #535 | `content-items.md` | `content_items` |
 | season change (B5) | this PR | `season-change.md` | `native_season_change` |
 | questionnaire assignment (13) | #536 | `signup-assignment.md` | `signup_assignment` |
+| correct a waiting join request | S15 | `signup-correction.md` | none (only with `request`) |
 | pack page — Sub 3 (17) | this PR | `pack-page.md` | `native_pack_page` |
 | pro tab: focus / strength / nutrition (4) | this PR | `pro-week.md` | `native_pro_tab` |
 | sponsors (18) | #550 | `sponsors.md` | `native_sponsors` |
@@ -24,6 +25,8 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | week story `highlight.biggestInWeeks` (day 13.12, 9) | #558 | `week-story-highlight.md` | none (additive) |
 | online academy (13.12, E11) | #557 | `academy-online.md` | `native_academy_online` |
 | online academy staff: track + season Zoom (13.12 B5) | #568 | `academy-online.md` | `native_academy_online` |
+| choosing a trainee's track (item 165, 25.12): `academy/members` `academyTrack`, where null = nobody chose yet (in `auth/me` null = under 21); `academyTrackOff: "u21"` = nothing to choose | this PR | `academy-online.md` | `academy_track_choice` |
+| pack leader: who is new, and the welcome (Q11, 25.12) | this PR | `packs-newcomers.md` | `pack_leader_welcome` |
 | pack-leader assign (13.12, staff) | #559 | `packs-leader-assign.md` | `pack_leader_status` |
 | pack-leader list GET (13.12 B9, staff) | this PR | `packs-leader-assign.md` | `pack_leader_status` |
 | week suggestion (12, option a) | this PR | `coach-week-suggestion.md` | `ai_week_suggest` |
@@ -35,6 +38,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | weekly dashboard `planCoach` (13.12 X4) | this PR | `dashboard-weekly-plan-coach.md` | — (additive, no flag) |
 | weekly dashboard `weekTarget`, stats `planKmMax`, one plan week (Q-208/Q-220) | this PR | `q208-week-target.md` | — (additive, no flag) |
 | feed `author.isStaff` (13.12 X3) | #578 | `feed-author-is-staff.md` | — (additive, no flag) |
+| who sees a run's post: `visibilityChosen` (23.12) | #357 | `run-post-visibility.md` | — (needed before `onlyMeEnforced` is turned on; migration 463) |
 | youth ↔ staff messages, tab הודעות (13.12 C10) | this PR | `youth-messages.md` | `youth_u21` (club scope; migration 415) |
 | notifications: mark all read syncs across devices (owner 13.12 F3, migration 417) | this PR | `notifications-read-sync.md` | `notif_read_sync` |
 | pace band setting (F1 13.12) | #583 | `pace-band.md` | `pace_band_setting` |
@@ -45,6 +49,7 @@ behind a default-off flag; a 404 with `code: "feature_off"` / `"not_found"` mean
 | parent sign-off in the queue + enforced on approve (Y7, 14.12) | #600 | `youth-coach-queue.md` § guardian | `youth_u21` (club scope) |
 | youth coach role: queue gated to youth coach + admin; youth-group leaders admin-only, staff-only (Y8, 14.12) | this PR | `youth-coach-queue.md`, `packs-leader-assign.md` | `youth_u21` / `pack_leader_status` |
 | youth photos: no location, closed world (Y3, 14.12) | this PR | `youth-media.md` | — (data-based, `athletes.is_youth`) |
+| own track: `auth/me?setup=1` `academyTrack` `online` / `frontal`; an academy member nobody marked is `frontal`; absent = not read, null = under 21, no label (item 152, 25.12) | this PR | — (this row) | — (own row only) |
 | Apple link: `auth/me` `appleLinked` + link 409 `already-linked-self` / `apple-taken` (M-1, 15.12) | this PR | `apple-link.md` | `apple_signin` (link only; `appleLinked` always sent) |
 
 Native neighbours are paths under `ios/Madregot/` on `native-private/release/tf-12.12`.

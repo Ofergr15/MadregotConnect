@@ -23,3 +23,13 @@ export function strengthVerdicts(plannedDates: string[], sessions: StrengthDay[]
     return { plannedDate: p, done: true, durationSec: hit.durationSec, activityId: hit.activityId };
   });
 }
+
+/**
+ * A planned session that is a strength session — the app's rule (iOS StrengthWeek.isStrength,
+ * which MyWeek's verdicts use): the type or the name says "strength", or the name says "כוח".
+ * classifyWorkout has no strength type, so the name is what usually answers.
+ */
+export function isStrengthSession(name: string | null | undefined, type?: string | null): boolean {
+  const t = (type || '').toLowerCase(), n = (name || '').toLowerCase();
+  return t.includes('strength') || n.includes('strength') || (name || '').includes('כוח');
+}

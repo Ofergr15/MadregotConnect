@@ -53,7 +53,7 @@ export async function POST(request: Request) {
     if (!trainee) return NextResponse.json({ error: 'not found' }, { status: 404, headers: NO_STORE });
 
     const isSelf = caller.athleteId === trainee.id;
-    const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null);
+    const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null, { orThrow: !isAcademyManager(caller) && !isSelf, unless: caller.athleteId });
     const isMentor = coachIds.includes(caller.athleteId);
     if (!isAcademyManager(caller) && !isSelf && !isMentor) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403, headers: NO_STORE });

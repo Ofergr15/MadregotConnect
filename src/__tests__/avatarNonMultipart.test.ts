@@ -94,7 +94,7 @@ describe('POST /api/athletes/avatar happy path (unchanged)', () => {
 
     expect(res.status).toBe(200);
     expect(requireCallerForAthlete).toHaveBeenCalledWith(expect.any(Request), 'a1');
-    expect(upload).toHaveBeenCalledWith('a1.png', expect.any(Buffer), expect.objectContaining({ contentType: 'image/png', upsert: true }));
+    expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^a1\/[0-9a-f-]{36}\.png$/), expect.any(Buffer), expect.objectContaining({ contentType: 'image/png', upsert: false }));
     expect(eq).toHaveBeenCalledWith('id', 'a1');
     expect((await res.json()).avatarUrl).toMatch(/^https:\/\/cdn\/avatars\/a1\.png\?v=\d+/);
   });

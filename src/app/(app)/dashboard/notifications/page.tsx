@@ -11,7 +11,7 @@ import { useApi, apiHeaders } from '@/lib/api';
 import { useSWRConfig } from 'swr';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { useFeature } from '@/lib/features/use-feature';
-import { SkeletonList, EmptyState, InsetSection, InsetRow } from '@/components/ui';
+import { SkeletonList, EmptyState, InsetSection, InsetRow, SaveFailed } from '@/components/ui';
 import {
   type HistoryItem as Item,
   type DateBucket,
@@ -84,6 +84,7 @@ function RsvpInlineButtons({
   // strings — one answer, one wording, wherever the athlete is asked.
   const ta = useTranslations('attendance');
   const [attending, setAttending] = useState<boolean | null>(initialAttending ?? null);
+  const [failed, setFailed] = useState(false);
   const [busy, setBusy] = useState(false);
 
   // The inbox response carries the answer (see withRowActions in the inbox
@@ -109,6 +110,7 @@ function RsvpInlineButtons({
     setBusy(true);
     const prev = attending;
     setAttending(next);
+    setFailed(false);
     try {
       const res = await fetch('/api/attendance', {
         method: 'POST',
@@ -116,7 +118,7 @@ function RsvpInlineButtons({
         body: JSON.stringify({ athleteId, weekStart, day, attending: next }),
       });
       if (!res.ok) throw new Error();
-    } catch { setAttending(prev); }
+    } catch { setAttending(prev); setFailed(true); }
     setBusy(false);
   };
 
@@ -132,7 +134,8 @@ function RsvpInlineButtons({
     // aria-label announces as "button"), which on this row means a screen-reader
     // user was offered two identical unnamed buttons that commit to opposite
     // answers.
-    <div className="flex items-center gap-1.5 shrink-0">
+    <div className="shrink-0">
+    <div className="flex items-center gap-1.5">
       <button
         type="button"
         onClick={(e) => submit(e, true)}
@@ -159,6 +162,8 @@ function RsvpInlineButtons({
       >
         <XCircle className="h-3.5 w-3.5" />
       </button>
+    </div>
+    {failed && <SaveFailed className="text-center" />}
     </div>
   );
 }
@@ -203,11 +208,12 @@ function KudosButton({
     const next = !given;
     setGiven(next);
     try {
-      await fetch(`/api/activities/${activityId}/kudos`, {
+      const res = await fetch(`/api/activities/${activityId}/kudos`, {
         method: next ? 'POST' : 'DELETE',
         headers: await apiHeaders(true),
         body: JSON.stringify({ athleteId }),
       });
+      if (!res.ok) throw new Error(String(res.status)); // a refusal is not given either
     } catch { setGiven(!next); } // revert on failure
     setBusy(false);
   };

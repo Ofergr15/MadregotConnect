@@ -99,4 +99,47 @@ describe('POST /api/packs/:id/attendance', () => {
     const rows = up.calls.find(([m]) => m === 'upsert')![1][0] as Array<Record<string, unknown>>;
     expect(rows[0]).toEqual(expect.objectContaining({ athlete_id: 'm1', status: 'present', source: 'leader' }));
   });
+
+  /** The register as the table keeps it: an upsert merges by person, `ignoreDuplicates` keeps what is there. */
+  const register = () => {
+    const kept = new Map<string, Record<string, unknown>>();
+    for (const w of writes.filter((x) => x.table === 'pack_attendance')) {
+      const [, [given, opts]] = w.calls.find(([m]) => m === 'upsert')! as [string, [Array<Record<string, unknown>>, { ignoreDuplicates?: boolean }]];
+      for (const r of given) if (!opts.ignoreDuplicates || !kept.has(String(r.athlete_id))) kept.set(String(r.athlete_id), r);
+    }
+    return [...kept.values()].map((r) => [r.athlete_id, r.status, r.source, r.marked_by]);
+  };
+  const threeOnTheWatch = () => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-11-24T10:00:00Z'));
+    tables.athletes = () => ['m1', 'm2', 'm3', 'm4'].map((id) => ({ id, name: id, avatar_url: null, last_seen_at: null, status: 'active' }));
+    tables.day_sessions = () => [{ session_date: '2026-11-24', start_time: '05:30', place: null, title: 'Tempo', pack_paces: [], published_at: '2026-11-23T10:00:00Z' }];
+    tables.athlete_activities = () => ['m1', 'm2', 'm3'].map((id) => ({ athlete_id: id, start_time: '2026-11-24T05:40:00+00:00', distance: 12_400 }));
+  };
+
+  it('keeps who the watch put there too, so the counts elsewhere agree with this page', async () => {
+    threeOnTheWatch();
+    const res = await post({ date: '2026-11-24', marks: [{ athleteId: 'm4', status: 'absent' }] });
+    expect(res.status).toBe(200);
+    expect(register()).toEqual([
+      ['m1', 'present', 'watch', null], ['m2', 'present', 'watch', null], ['m3', 'present', 'watch', null], ['m4', 'absent', 'leader', 'leader-1'],
+    ]);
+  });
+
+  it('the mark by hand wins over the watch, in this save and in a later one', async () => {
+    threeOnTheWatch();
+    await post({ date: '2026-11-24', marks: [{ athleteId: 'm2', status: 'absent' }, { athleteId: 'm4', status: 'absent' }] });
+    expect(register()).toContainEqual(['m2', 'absent', 'leader', 'leader-1']);
+    await post({ date: '2026-11-24', marks: [{ athleteId: 'm1', status: 'absent' }] });
+    expect(register()).toContainEqual(['m1', 'absent', 'leader', 'leader-1']);
+    await post({ date: '2026-11-24', marks: [] });   // a later save's watch rows change nobody
+    expect(register()).toContainEqual(['m1', 'absent', 'leader', 'leader-1']);
+    expect(register()).toContainEqual(['m2', 'absent', 'leader', 'leader-1']);
+  });
+
+  it('a practice where the watch has everybody is kept with nobody left to mark', async () => {
+    threeOnTheWatch();
+    expect((await post({ date: '2026-11-24', marks: [] })).status).toBe(200);
+    expect(register().map(([id, , source]) => [id, source])).toEqual([['m1', 'watch'], ['m2', 'watch'], ['m3', 'watch']]);
+  });
 });

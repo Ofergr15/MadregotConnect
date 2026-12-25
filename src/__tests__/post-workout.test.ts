@@ -7,18 +7,23 @@ import { COACH_ID } from '@/lib/constants';
 let mem: ReturnType<typeof createMemoryDb>;
 const notifyAthlete = vi.fn();
 const resolveExecutionVerdict = vi.fn();
+const runPageScore = vi.fn();
 const isFeatureEnabled = vi.fn();
 const evaluateFeedbackPrompt = vi.fn();
 
+// Every week here follows the no-club-week rule (lib/plans/club-week-from.ts).
+vi.mock('@/lib/plans/club-week-from', () => ({ CLUB_WEEK_RULE_FROM: '2000-01-02' }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: (...a: unknown[]) => notifyAthlete(...a) }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ tolerances: {} }) }));
 vi.mock('@/lib/pace-band/server', () => ({ paceBandTolerancesForActivities: async (_db: unknown, t: unknown) => t }));
 vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: (...a: unknown[]) => resolveExecutionVerdict(...a) }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (...a: unknown[]) => isFeatureEnabled(...a) }));
+vi.mock('@/lib/plan-execution/run-page-score', () => ({ runPageScore: (...a: unknown[]) => runPageScore(...a) }));
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (...a: unknown[]) => isFeatureEnabled(...a), featureKnown: async (...a: unknown[]) => !!(await isFeatureEnabled(...a)) }));
 vi.mock('@/lib/feedback/prompts-server', () => ({ evaluateFeedbackPrompt: (...a: unknown[]) => evaluateFeedbackPrompt(...a) }));
 vi.mock('@/lib/youth/world', () => ({ youthAthleteIds: async () => ({ ids: new Set<string>(), failed: false }) }));
 
+import { waitingFor } from '@/lib/notifications/history';
 import { notifyMainWorkoutFeedback, planTargetForDate, postWorkoutPromptUrl } from '@/lib/post-workout';
 
 const ME = '11111111-1111-4111-8111-111111111111';
@@ -63,14 +68,17 @@ beforeEach(() => {
   mem = createMemoryDb({
     schema: {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'status', 'week_start_date', 'created_at', 'parsed_workouts'],
-      athletes: ['id', 'is_academy'],
+      weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
+      athletes: ['id', 'is_academy', 'group_id'],
       athlete_activities: ['id', 'garmin_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
+      feed_items: ['id', 'activity_id', 'author_athlete_id', 'visibility', 'deleted_at'],
       scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
     },
   });
-  mem.tables.athletes.push({ id: ME, is_academy: true });
+  mem.tables.athletes.push({ id: ME, is_academy: true, group_id: 'g' });
   notifyAthlete.mockReset().mockResolvedValue(undefined);
   resolveExecutionVerdict.mockReset().mockResolvedValue(null);
+  runPageScore.mockReset().mockResolvedValue({ score: 92, direction: 'on_target' });
   isFeatureEnabled.mockReset().mockResolvedValue(false);
   evaluateFeedbackPrompt.mockReset();
 });
@@ -109,6 +117,38 @@ describe('planTargetForDate', () => {
     addPlan({ 2: 12 });
     addPlan({ 2: 7 }, { athlete_id: ME });
     expect(await planTargetForDate(TUESDAY, ME)).toMatchObject({ max: 12 });
+  });
+
+  it('a failed plan read is null for the push, and thrown for a caller that asks', async () => {
+    addPlan({ 2: 12 });
+    delete (mem.tables as Record<string, unknown>).weekly_plans;
+    expect(await planTargetForDate(TUESDAY)).toBeNull();
+    await expect(planTargetForDate(TUESDAY, null, { throwOnError: true })).rejects.toMatchObject({ code: 'PGRST205' });
+  });
+
+  it("shown to a person, an own week that was taken back is not the plan: the club's is, or none with no pack; not read is an error", async () => {
+    mem.tables.athletes[0].group_id = 'g';
+    addPlan({ 2: 12 }, { id: 'club' });
+    addPlan({ 2: 7 }, { id: 'own', athlete_id: ME, status: 'draft' });
+    mem.tables.weekly_plan_versions.push({ id: 'v', plan_id: 'own', state: 'unpublished', week_start: SUNDAY, athlete_id: ME, published_at: '2026-07-02T00:00:00Z', source: null });
+    const shown = () => planTargetForDate(TUESDAY, ME, { throwOnError: true });
+    expect(await shown()).toMatchObject({ max: 12 });
+    mem.tables.athletes[0].group_id = null;
+    expect(await shown()).toBeNull();
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    delete (mem.tables as Record<string, unknown>).weekly_plan_versions;
+    await expect(shown()).rejects.toMatchObject({ name: 'PlanNotRead' });
+  });
+
+  it("the club's week is not measured by for a trainee with no pack, or when their pack was not read", async () => {
+    addPlan({ 2: 12 });
+    expect(await planTargetForDate(TUESDAY, ME)).toMatchObject({ max: 12 });
+    mem.tables.athletes[0].group_id = null;
+    expect(await planTargetForDate(TUESDAY, ME)).toBeNull();
+    mem.tables.athletes[0].group_id = 'g';
+    delete (mem.tables as Record<string, unknown>).athletes;
+    expect(await planTargetForDate(TUESDAY, ME)).toBeNull();
+    await expect(planTargetForDate(TUESDAY, ME, { throwOnError: true })).rejects.toBeTruthy();
   });
 
   it('prefers a pushed plan over a newer draft', async () => {
@@ -173,6 +213,86 @@ describe('notifyMainWorkoutFeedback', () => {
     expect(ledger()).toHaveLength(1);
   });
 
+  describe('the question in the words', () => {
+    const QUESTION = /איך היה|ספרו לנו|how did it go|tell us|\bnote\b/i;
+    const graded = { status: 'graded', score: 92, direction: 'on_target' };
+    const said = () => (['he', 'en'] as const).map((l) => { const c = sent()[0].copy(l); return `${c.title} ${c.body}`; });
+
+    it.each([['with a score', graded, 10], ['no score', null, 10], ['no score and no distance', null, null]] as const)(
+      'is not asked of a runner whose app shows none: %s', async (_name, verdict, km) => {
+        resolveExecutionVerdict.mockResolvedValue(verdict);
+        addRun('run-a', '06:00', km, 50);
+        await prompt();
+        for (const words of said()) expect(words).not.toMatch(QUESTION);
+        expect(sent()[0].copy('he').body).not.toBe('');
+        if (km) expect(sent()[0].copy('he').body).toContain('10 ק״מ');
+      });
+
+    it('is asked when the app does', async () => {
+      isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
+      evaluateFeedbackPrompt.mockResolvedValue({ push: true });
+      addRun('run-a', '06:00', 10, 50);
+      await prompt();
+      for (const words of said()) expect(words).toMatch(QUESTION);
+    });
+  });
+
+  describe('what the push opens', () => {
+    const OLD = '/dashboard/feedback?activity=101&run=run-a';
+    const addItem = (over: Record<string, unknown> = {}) => mem.tables.feed_items.push({
+      id: 'item-a', activity_id: 'run-a', author_athlete_id: ME, visibility: 'club', deleted_at: null, ...over,
+    });
+
+    it.each(['club', 'private'])('is the run itself when nothing is asked: a %s run', async (visibility) => {
+      addRun('run-a', '06:00', 10, 50);
+      addItem({ visibility });
+      addItem({ id: 'item-b', activity_id: 'run-b' });
+      await prompt();
+      expect(sent()).toEqual([expect.objectContaining({ url: '/feed?item=item-a', tag: 'post-workout-101' })]);
+    });
+
+    it('leaves an inbox row that is not read as a question', async () => {
+      addRun('run-a', '06:00', 10, 50);
+      addItem();
+      await prompt();
+      const row = { id: 'n1', kind: 'post_workout_prompt', url: sent()[0].url as string, title: 't', body: 'b', sentAt: `${TUESDAY}T08:00:00Z`, unread: true };
+      const now = Date.parse(`${TUESDAY}T09:00:00Z`);
+      expect(waitingFor([row], now).prompt).toBeNull();
+      expect(waitingFor([{ ...row, url: OLD }], now).prompt).not.toBeNull(); // the row is one otherwise
+    });
+
+    it.each<[string, () => void]>([
+      ['has no feed item', () => { addRun('run-a', '06:00', 10, 50); }],
+      ['was taken out of the feed', () => { addRun('run-a', '06:00', 10, 50); addItem({ deleted_at: '2026-07-14T08:00:00Z' }); }],
+      ['has no distance', () => { addRun('run-a', '06:00', null, 50); addItem(); }],
+      ['is not a run', () => { addRun('run-a', '06:00', 10, 50, { activity_type: 'cycling' }); addItem(); }],
+    ])('stays the old link when the run %s', async (_name, arrange) => {
+      arrange();
+      await prompt();
+      expect(sent()).toEqual([expect.objectContaining({ url: OLD })]);
+    });
+
+    it('stays the old link, and is still sent, when the feed cannot be read', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+      addRun('run-a', '06:00', 10, 50);
+      delete (mem.tables as Record<string, unknown>).feed_items;
+      await prompt();
+      warn.mockRestore();
+      expect(sent()).toEqual([expect.objectContaining({ url: OLD })]);
+      expect(ledger()).toHaveLength(1);
+    });
+
+    it('stays the feedback link for a runner who is asked', async () => {
+      isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
+      evaluateFeedbackPrompt.mockResolvedValue({ push: true });
+      addRun('run-a', '06:00', 10, 50);
+      addItem();
+      await prompt();
+      expect(sent()).toEqual([expect.objectContaining({ url: OLD })]);
+    });
+  });
+
+  // No feed items here on purpose: the old link carries the run's id, which is what these check.
   describe('which run is the main one', () => {
     it('is the longest when nothing was planned', async () => {
       addRun('short', '06:00', 5, 25);
@@ -249,6 +369,26 @@ describe('notifyMainWorkoutFeedback', () => {
       expect(sent()[0].copy('en').title).not.toContain('%');
     });
 
+    it("says the page's number, not the one graded here", async () => {
+      resolveExecutionVerdict.mockResolvedValue({ status: 'graded', score: 92, direction: 'on_target' });
+      runPageScore.mockResolvedValue({ score: 81, direction: 'too_slow' });
+      await prompt();
+      expect(runPageScore).toHaveBeenCalledWith(mem.client, 'run-a');
+      expect(sent()[0].copy('en').title).toContain('81%');
+    });
+
+    it.each([
+      ['the page shows no score', () => runPageScore.mockResolvedValue(null)],
+      ["the page's score cannot be read", () => runPageScore.mockRejectedValue(new Error('down'))],
+    ])('sends the plain prompt, once, when %s', async (_name, arrange) => {
+      resolveExecutionVerdict.mockResolvedValue({ status: 'graded', score: 92, direction: 'on_target' });
+      arrange();
+      await prompt();
+      expect(sent()).toHaveLength(1);
+      expect(sent()[0].copy('en').title).not.toContain('%');
+      expect(sent()[0].copy('he').title).not.toContain('%');
+    });
+
     it('sends the plain prompt when grading throws', async () => {
       resolveExecutionVerdict.mockRejectedValue(new Error('no table'));
       await prompt();
@@ -259,7 +399,7 @@ describe('notifyMainWorkoutFeedback', () => {
 
   describe('with feedback_pain on', () => {
     beforeEach(() => {
-      isFeatureEnabled.mockResolvedValue(true);
+      isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
       addRun('run-a', '06:00', 18.26, 95);
     });
 

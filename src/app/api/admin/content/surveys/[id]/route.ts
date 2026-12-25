@@ -1,5 +1,6 @@
 import { requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
+import { pushReach } from '@/lib/push';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -8,6 +9,7 @@ import { requireContentLevel } from '@/lib/access/require-content';
 import { cancelSurveyReminders, notifySurveyNonResponders, surveyAudienceIds } from '@/lib/surveys';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
 import { surveyByGroup } from '@/lib/survey-by-group';
+import { SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 
 export const dynamic = 'force-dynamic';
 
@@ -40,20 +42,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const s = await load(db, id);
     if (!s) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     const asked = await surveyAudienceIds(db, s.audience_type, s.audience_id);
-    const [resp, { data: people }, { data: groups }, subs, { data: notes }, { data: post }] = await Promise.all([
+    const [resp, { data: people }, { data: groups }, reach, { data: notes }, { data: post }] = await Promise.all([
       // Paged both: a multi-answer poll has a row per answer, and a member a row per device.
       fetchAllRows<{ athlete_id: string; option_index: number; created_at: string }>((from, to) => db.from('survey_responses')
         .select('athlete_id, option_index, created_at').eq('survey_id', id).order('created_at').order('id').range(from, to)).catch(() => []),
       db.from('athletes').select('id, name, group_id').in('id', asked.length ? asked : ['00000000-0000-0000-0000-000000000000']),
       db.from('groups').select('id, name'),
-      fetchAllRows<{ athlete_id: string }>((from, to) => db.from('push_subscriptions').select('athlete_id')
-        .in('athlete_id', asked.length ? asked : ['00000000-0000-0000-0000-000000000000']).order('id').range(from, to)).catch(() => []),
+      // Browsers and the iPhone app, by the same choice a send makes (MG-01). null = not known.
+      pushReach(asked),
       db.from('scheduled_notifications').select('id, kind, status, next_run_at, scheduled_at, last_sent_at, sent_count').eq('survey_id', id).order('next_run_at'),
       db.from('feed_items').select('id').eq('type', 'announcement').is('deleted_at', null).eq('payload->>surveyId', id).limit(1),
     ]);
     const person = new Map(((people || []) as Array<{ id: string; name: string | null; group_id: string | null }>).map((p) => [p.id, p]));
     const groupName = new Map(((groups || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
-    const pushed = new Set(subs.map((x) => x.athlete_id));
     const rows = resp;
     const answered = new Set(rows.map((r) => r.athlete_id));
     const nameOf = async (ids: string[]) => {
@@ -83,7 +84,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       .sort((a, b) => (a === null ? 1 : b === null ? -1 : (groupName.get(a) || '').localeCompare(groupName.get(b) || '', 'he', { numeric: true })))
       .map((g) => ({
         pack: g ? groupName.get(g) || null : null,
-        people: waiting.filter((p) => p.group_id === g).map((p) => ({ id: p.id, name: p.name || '', push: pushed.has(p.id) }))
+        people: waiting.filter((p) => p.group_id === g).map((p) => ({ id: p.id, name: p.name || '', push: reach ? reach.has(p.id) : null }))
           .sort((a, b) => a.name.localeCompare(b.name)),
       }));
     const n = (notes || []) as Array<{ id: string; kind: string; status: string; next_run_at: string | null; scheduled_at: string | null; last_sent_at: string | null; sent_count: number | null }>;
@@ -145,12 +146,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       if (s.closes_at && Date.parse(s.closes_at) <= Date.now()) return NextResponse.json({ error: 'closed' }, { status: 400 });
       const sent = await notifySurveyNonResponders({
         surveyId: id, audienceType: s.audience_type, audienceId: s.audience_id,
-        copy: () => ({ title: s.question_he, body: 'עוד לא ענית — לחצו לענות' }),
+        // The question is the author's own; the sentence under it is ours, in the reader's language.
+        copy: (locale) => ({ title: s.question_he, body: SURVEY_REMIND_BODY[locale] }),
         tag: `survey-remind-${id}-${Date.now()}`,
       });
       // Kept as a reminder row, so the results screen lists it with the scheduled ones.
       await db.from('scheduled_notifications').insert({
-        kind: REMINDER_KIND, survey_id: id, title_he: s.question_he, body_he: 'עוד לא ענית — לחצו לענות',
+        kind: REMINDER_KIND, survey_id: id, title_he: s.question_he, body_he: SURVEY_REMIND_BODY.he,
         url: `/dashboard/surveys/${id}`, audience_type: s.audience_type, audience_id: s.audience_id,
         schedule_type: 'now', scheduled_at: nowIso, next_run_at: nowIso, status: 'silent', last_sent_at: nowIso, sent_count: sent, created_by: email || null,
       });

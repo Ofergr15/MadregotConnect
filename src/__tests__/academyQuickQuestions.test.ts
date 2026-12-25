@@ -4,7 +4,7 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = {};
-const pushes: Array<{ athleteId: string; kind: string }> = [];
+const pushes: Array<{ athleteId: string; kind: string; url?: string }> = [];
 let me: string | null = 'shahar';
 
 class Q {
@@ -80,6 +80,22 @@ describe('the four questions, answered by the trainee', () => {
     expect(db.academy_characterizations[0]).toMatchObject({ candidate_id: card.id, available_days: [0, 2, 6], weekly_km: 47.5, limitations: 'ברך ימין' });
     expect(pushes.map((p) => [p.athleteId, p.kind])).toEqual([['eldar', 'academy_questions_answered'], ['sahar', 'academy_questions_answered']]);
     expect((await (await get()).json()).answered).toBe(true);
+    // R34-02: that trainee, not the list to look for them in.
+    expect(pushes.map((p) => p.url)).toEqual(Array(2).fill('/dashboard/academy/week?athleteId=shahar&setup=1'));
+  });
+  it('tells the coach who answered, with the days and the km, and never a word about the limitations', async () => {
+    type Sent = { url: string; copy: (l: 'he' | 'en') => { title: string; body: string } };
+    const said = () => (pushes as unknown as Sent[]).flatMap((p) => (['he', 'en'] as const).map((l) => p.copy(l)));
+    db.academy_candidates = [{ id: 'c1', athlete_id: 'shahar', source: 'instagram' }];
+    // Typed now; left empty with the coach's own note still there; and none at all.
+    await put({ availableDays: [0, 2], weeklyKm: 40, limitations: 'ברך ימין' });
+    await put({ availableDays: [0, 2], weeklyKm: 40 });
+    await put({ availableDays: [0, 2], weeklyKm: 40, clearLimitations: true });
+    expect(pushes).toHaveLength(6);
+    for (const { title, body } of said()) expect(`${title} ${body}`).not.toMatch(/ברך|מגבל|limitation/i);
+    expect(said()[0]).toEqual({ title: '📝 תשובות על השאלות מ־Shahar Glazner', body: 'א׳ ג׳ · 40 ק״מ בשבוע' });
+    // The answers themselves are one tap away: the form on the trainee's page.
+    for (const p of pushes as unknown as Sent[]) expect(p.url).toBe('/dashboard/academy/week?athleteId=shahar&setup=1');
   });
   it('uses the card they already have, keeping what the call recorded', async () => {
     db.academy_candidates = [{ id: 'c1', athlete_id: 'shahar', source: 'instagram' }];
@@ -107,6 +123,14 @@ describe('the four questions, answered by the trainee', () => {
     const res = await put({ availableDays: [1], weeklyKm: 30, limitations: '', clearLimitations: true });
     expect((await res.json()).limitations).toBeNull();
     expect(db.academy_characterizations[0]).toMatchObject({ limitations: null, recorded_by: 'coach@club.co' });
+  });
+  it('a note longer than 500 characters is kept whole: the coach wrote it, and the form sends it back', async () => {
+    const long = `${'ברך ימין. '.repeat(80)}לא בירידות`;
+    db.academy_candidates = [{ id: 'c1', athlete_id: 'shahar', source: 'instagram' }];
+    db.academy_characterizations = [{ candidate_id: 'c1', limitations: long, recorded_by: 'coach@club.co' }];
+    const res = await put({ availableDays: [1], weeklyKm: 30, limitations: long });
+    expect((await res.json()).limitations).toBe(long);
+    expect(db.academy_characterizations[0].limitations).toBe(long);
   });
   it('a new row records the trainee as recorder', async () => {
     await put({ availableDays: [1], weeklyKm: 30 });

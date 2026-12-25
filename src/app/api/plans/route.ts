@@ -6,19 +6,35 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { requireSession, authError } from '@/lib/auth-session';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
-import { saveWeekPlanRow } from '@/lib/plans/save-week';
+import { saveTraineeWeeks, saveWeekPlanRow, type TraineeWeek } from '@/lib/plans/save-week';
+import { CLUB, WEEK_BUSY, changedSince, clubChangedBody, clubDaysChanged, clubWeekVersion, holdWeeks, inWeekTurn, storedWeekVersion, weekChangedBody } from '@/lib/plans/week-guard';
+import { isManualPlan } from '@/lib/plans/scope-server';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
+import { carryMark } from '@/lib/plans/carry-mark';
+import { PLAN_STATUSES, normalizePlanStatus } from '@/lib/plans/plan-status';
 
 export const dynamic = 'force-dynamic';
+export const maxDuration = 120; // one save may be for many trainees
+
+const MOST_TRAINEES = 200;
+const badRequest = (error: string) => NextResponse.json({ error, code: 'bad_request' }, { status: 400 });
 
 /**
  * POST /api/plans - Create a new weekly plan
  * Body: { coach_id, week_start_date, original_input, parsed_workouts, status, athlete_id? }
  * athlete_id (optional) scopes the plan to a single academy athlete; omit for a
  * group-wide plan.
+ * weekVersion? (with athlete_id): the one GET gave with the week on the screen, '' when it gave none. A day somebody
+ * else changed since → 409 { error, code: 'week_changed', trainees: [{ athleteId, name, days, weekVersion }] }, nothing
+ * saved. Saved again with the weekVersion of that answer, it goes. Without it the week is replaced whole, as before.
+ * The same week for several trainees: trainees: [{ athlete_id, parsed_workouts, weekVersion? }] in place of athlete_id and
+ * parsed_workouts → { plans: [{ athlete_id, plan }] }, plan null = that one was not saved. One changed day stops them all.
+ * A trainee's week that is up (pushed or partial) and is saved with status 'draft' keeps its status; the answer says which.
+ * The club's week with status 'draft' (or ifWeekExists: 'refuseSent'): one that was sent already stays, 409 { code: 'week_sent', plan }.
+ * 409 code 'week_busy': one of these weeks is being saved at this moment, nothing saved.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
@@ -29,9 +45,17 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id } = body;
+    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id, weekVersion, trainees, ifWeekExists } = body;
 
-    if (!coach_id || !week_start_date || !parsed_workouts) {
+    // Refused rather than ignored: a save that asked for the check never goes out without it.
+    if (weekVersion !== undefined && (typeof weekVersion !== 'string' || !athlete_id)) return badRequest('weekVersion must be a text, with athlete_id');
+    const many = trainees === undefined ? null : traineeWeeks(trainees);
+    if (many === 'bad' || (many && (athlete_id || parsed_workouts))) return badRequest(`trainees must be 1 to ${MOST_TRAINEES} different { athlete_id, parsed_workouts, weekVersion? }, instead of athlete_id and parsed_workouts`);
+
+    const refuseSent = ifWeekExists === 'refuseSent';
+    if (refuseSent && (athlete_id || many)) return badRequest("ifWeekExists: 'refuseSent' is for the club's week; a trainee's is weekVersion");
+
+    if (!coach_id || !week_start_date || !(parsed_workouts || many)) {
       return NextResponse.json(
         { error: 'coach_id, week_start_date, and parsed_workouts are required' },
         { status: 400 }
@@ -45,25 +69,54 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Unknown coach_id' }, { status: 400 });
     }
 
+    // weekly_plans.status is the Postgres enum plan_status: an old client's 'published' is 'pushed',
+    // anything else outside the enum is a 400 here instead of a 22P02 → 500 from the write (R16).
+    // An explicit null is the default too, as an omitted status always was.
+    const checked = normalizePlanStatus(status ?? 'draft');
+    if (!checked.ok) {
+      return NextResponse.json({ error: checked.error, code: 'invalid_plan_status' }, { status: 400 });
+    }
+
     // A personal week for an academy trainee is their coaches' and the manager's
     // to write, not any staff account's (pairing-server.ts academyTraineesNotYours).
     if (athlete_id && (await academyTraineesNotYours(auth.user, [String(athlete_id)])).length) {
       return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
     }
 
+    if (many && (await academyTraineesNotYours(auth.user, many.map((w) => w.athleteId))).length) {
+      return NextResponse.json({ error: 'Not your trainee', code: 'forbidden' }, { status: 403 });
+    }
+
     const supabase = createServerClient();
+
+    const checkedWeeks: TraineeWeek[] | null = many
+      ?? (weekVersion === undefined ? null : [{ athleteId: String(athlete_id), parsed: parsed_workouts, weekVersion }]);
+    if (checkedWeeks) {
+      const saved = await saveTraineeWeeks(supabase, {
+        weekStart: String(week_start_date), status: checked.status, originalInput: original_input || null, by: auth.user.athleteId ?? null, kind: 'pwa', keepSent: true,
+      }, checkedWeeks);
+      if (saved.status === 'busy') return NextResponse.json(WEEK_BUSY, { status: 409 });
+      if (saved.status === 'changed') return NextResponse.json(await weekChangedBody(supabase, saved.changed), { status: 409 });
+      for (const r of saved.rows) if (r.error) console.error('Error creating plan:', r.error);
+      if (saved.rows.every((r) => !r.data)) return NextResponse.json({ error: 'Failed to create plan', code: 'internal' }, { status: 500 });
+      return NextResponse.json(many ? { plans: saved.rows.map((r) => ({ athlete_id: r.athleteId, plan: r.data })) } : { plan: saved.rows[0].data }, { status: 201 });
+    }
 
     // The coach save (normalize → check-then-update/insert → cache → version → workout library)
     // lives in lib/plans/save-week.ts so item 12's coach approve takes the same path.
-    const { data, error, existed } = await saveWeekPlanRow(supabase, {
+    const { data, error, existed, sent } = await saveWeekPlanRow(supabase, {
       weekStart: String(week_start_date),
       parsed: parsed_workouts,
-      status,
+      status: checked.status,
       athleteId: athlete_id ? String(athlete_id) : null,
       originalInput: original_input || null,
       by: auth.user.athleteId ?? null,
       kind: 'pwa',
+      // Asked for or not: a page opened before the planner learned to ask would take the week off every runner's phone.
+      refuseSent: refuseSent || (!athlete_id && checked.status === 'draft'),
+      keepSent: true,
     });
+    if (sent) return NextResponse.json({ error: 'A plan for this week was sent meanwhile', code: 'week_sent', plan: withClubVersion(sent) }, { status: 409 });
 
     if (error) {
       console.error('Error creating plan:', error);
@@ -84,7 +137,7 @@ export async function POST(req: NextRequest) {
           (locale) => weekPlanUploadedCopy(locale, { week: String(week_start_date), name: who.name }));
       });
     }
-    return NextResponse.json({ plan: data }, { status: 201 });
+    return NextResponse.json({ plan: athlete_id || !data ? data : withClubVersion(data) }, { status: 201 });
   } catch (error: any) {
     console.error('Create plan error:', error);
     return NextResponse.json(
@@ -92,6 +145,20 @@ export async function POST(req: NextRequest) {
       { status: 500 }
     );
   }
+}
+
+/** The club's week as an answer gives it: with the weekVersion for the next PUT. */
+const withClubVersion = <T extends object>(row: T) => ({ ...row, weekVersion: clubWeekVersion((row as { parsed_workouts?: unknown }).parsed_workouts) });
+
+/** The `trainees` of a save, or 'bad': each once, with a week, and a version that is a text when it is there. */
+function traineeWeeks(v: unknown): TraineeWeek[] | 'bad' {
+  if (!Array.isArray(v) || !v.length || v.length > MOST_TRAINEES) return 'bad';
+  const out: TraineeWeek[] = [];
+  for (const x of v as Array<{ athlete_id?: unknown; parsed_workouts?: unknown; weekVersion?: unknown } | null>) {
+    if (typeof x?.athlete_id !== 'string' || !x.athlete_id || !x.parsed_workouts || (x.weekVersion !== undefined && typeof x.weekVersion !== 'string')) return 'bad';
+    out.push({ athleteId: x.athlete_id, parsed: x.parsed_workouts, weekVersion: x.weekVersion });
+  }
+  return new Set(out.map((w) => w.athleteId)).size === out.length ? out : 'bad';
 }
 
 /**
@@ -176,7 +243,15 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    return NextResponse.json({ plans: data });
+    // A trainee's rows, newest first in each week. Never a race that staff wrote: it holds the club's days, and the
+    // planner's save would put them over the week their coach wrote.
+    if (athlete_id) {
+      data = (data ?? []).filter((r) => !isManualPlan(r))
+        .sort((a, b) => String(b.week_start_date).localeCompare(String(a.week_start_date)) || String(b.created_at).localeCompare(String(a.created_at)));
+    }
+
+    // A week says which week it is, for the save to send back (weekVersion in POST and PUT).
+    return NextResponse.json({ plans: data?.map((p) => (athlete_id ? { ...p, weekVersion: storedWeekVersion(p.parsed_workouts) } : withClubVersion(p))) ?? data });
   } catch (error: any) {
     console.error('Fetch plans error:', error);
     return NextResponse.json(
@@ -249,7 +324,9 @@ export async function DELETE(req: NextRequest) {
 
 /**
  * PUT /api/plans - Update a plan's status and/or workouts
- * Body: { plan_id, status?, parsed_workouts? }
+ * Body: { plan_id, status?, parsed_workouts?, weekVersion? } (weekVersion: with parsed_workouts, as in POST)
+ * The club's week takes one too: GET, POST and PUT answer it with the week, and a day somebody else changed since →
+ * 409 { error, code: 'week_changed', days, weekVersion }, nothing saved. Without it the week is replaced, as before.
  */
 export async function PUT(req: NextRequest) {
   const auth = await requireSession(req);
@@ -260,7 +337,12 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { plan_id, status, parsed_workouts } = body;
+    const { plan_id, status, parsed_workouts, weekVersion, onlyWhileSent, onlyWhileDraft } = body;
+    // onlyWhileSent: true, with a status alone: what a send ended with. A week taken back meanwhile stays back, 409 week_taken_back.
+    if (onlyWhileSent !== undefined && (onlyWhileSent !== true || !status || parsed_workouts)) return badRequest('onlyWhileSent: true goes with status alone');
+    // onlyWhileDraft: true, with parsed_workouts alone: a new text for the club's draft. Published meanwhile → 409 week_sent, nothing written.
+    if (onlyWhileDraft !== undefined && (onlyWhileDraft !== true || status || !parsed_workouts)) return badRequest('onlyWhileDraft: true goes with parsed_workouts alone');
+    if (weekVersion !== undefined && (typeof weekVersion !== 'string' || !parsed_workouts)) return badRequest('weekVersion must be a text, with parsed_workouts');
 
     if (!plan_id) {
       return NextResponse.json(
@@ -276,12 +358,18 @@ export async function PUT(req: NextRequest) {
       );
     }
 
+    // Same enum check as POST (R16), before any read: 'published' → 'pushed', anything else → 400.
+    const checked = status ? normalizePlanStatus(status) : null;
+    if (checked && !checked.ok) {
+      return NextResponse.json({ error: checked.error, code: 'invalid_plan_status' }, { status: 400 });
+    }
+
     const supabase = createServerClient();
 
     // A trainee's personal row is their coaches' and the manager's, exactly as POST gates
     // it (QA 23.11 #2): load the row's owner before any write.
     const { data: target, error: targetErr } = await supabase
-      .from('weekly_plans').select('athlete_id').eq('id', plan_id).maybeSingle();
+      .from('weekly_plans').select('athlete_id, week_start_date, parsed_workouts').eq('id', plan_id).maybeSingle();
     if (targetErr) {
       return NextResponse.json({ error: 'Failed to load plan' }, { status: 500 });
     }
@@ -292,16 +380,45 @@ export async function PUT(req: NextRequest) {
     }
 
     const updates: Record<string, unknown> = {};
-    if (status) updates.status = status;
+    if (checked?.ok) updates.status = checked.status;
+    if (onlyWhileSent) {
+      const { data: still, error: stillErr } = await supabase.from('weekly_plans').update(updates).eq('id', plan_id).in('status', [...PLAN_STATUSES]).select('id');
+      if (stillErr) return NextResponse.json({ error: 'Failed to update plan' }, { status: 500 });
+      if (!still?.length) return NextResponse.json({ error: 'The week was taken back meanwhile', code: 'week_taken_back' }, { status: 409 });
+    }
     // Same normalization as POST — an edit must not strip the matcher hints.
-    if (parsed_workouts) updates.parsed_workouts = normalizeParsedWorkouts(parsed_workouts);
+    // Nor the mark of a page that doesn't know it (lib/plans/marked-workout.ts).
+    if (parsed_workouts) updates.parsed_workouts = carryMark((target as { parsed_workouts?: unknown }).parsed_workouts, normalizeParsedWorkouts(parsed_workouts));
 
-    const { data, error } = await supabase
+    // onlyWhileSent is written above; what is left is to read the row. onlyWhileDraft is part of the write itself, so it comes after the version's check.
+    const write = async () => onlyWhileSent ? supabase.from('weekly_plans').select().eq('id', plan_id).single()
+      : onlyWhileDraft ? supabase.from('weekly_plans').update(updates).eq('id', plan_id).eq('status', 'draft').select().maybeSingle() : supabase
       .from('weekly_plans')
       .update(updates)
       .eq('id', plan_id)
       .select()
       .single();
+    const week = String((target as { week_start_date?: unknown }).week_start_date).slice(0, 10);
+    let done: Awaited<ReturnType<typeof write>>;
+    if (typeof weekVersion === 'string') {
+      // The check and the write in one step (lib/plans/week-guard.ts).
+      const held = await holdWeeks(supabase, [owner ?? CLUB], week, async () => {
+        const { data: now, error: nowError } = await supabase.from('weekly_plans').select('parsed_workouts').eq('id', plan_id).maybeSingle();
+        if (nowError) throw nowError;
+        const stored = (now as { parsed_workouts?: unknown } | null)?.parsed_workouts;
+        updates.parsed_workouts = carryMark(stored, updates.parsed_workouts);
+        if (!owner) {
+          const days = clubDaysChanged(weekVersion, stored, updates.parsed_workouts);
+          return days.length ? { stop: clubChangedBody(days, stored) } : { done: await write() };
+        }
+        const changed = changedSince(owner, weekVersion, stored, updates.parsed_workouts);
+        return changed ? { stop: await weekChangedBody(supabase, [changed]) } : { done: await write() };
+      });
+      if (held.busy) return NextResponse.json(WEEK_BUSY, { status: 409 });
+      if (held.value.stop) return NextResponse.json(held.value.stop, { status: 409 });
+      done = held.value.done;
+    } else done = owner && parsed_workouts ? await inWeekTurn(supabase, owner, week, write) : await write();
+    const { data, error } = done;
 
     if (error) {
       console.error('Error updating plan:', error);
@@ -310,14 +427,22 @@ export async function PUT(req: NextRequest) {
         { status: 500 }
       );
     }
+    if (onlyWhileDraft && !data) {
+      const { data: plan, error: planErr } = await supabase.from('weekly_plans').select().eq('id', plan_id).maybeSingle();
+      if (planErr || !plan) return NextResponse.json({ error: 'Failed to update plan' }, { status: 500 });
+      return NextResponse.json({ error: 'A plan for this week was sent meanwhile', code: 'week_sent', plan: withClubVersion(plan) }, { status: 409 });
+    }
 
     revalidateWeeklyPlans();
     // Option C (2026-11-22): a sent save is also recorded as a plan-builder version.
     const row = data as any;
     if (row) await recordLegacyPlanWrite(supabase, { weekStart: String(row.week_start_date), athleteId: row.athlete_id ?? null, parsed: row.parsed_workouts, status: row.status, planId: String(row.id), by: auth.user.athleteId ?? null, kind: 'pwa' });
     // T122 (flag workout_library): an edit's workouts into the library too.
-    if (row && updates.parsed_workouts) await saveWorkoutsToLibrary(supabase, { planId: String(row.id), parsed: row.parsed_workouts });
-    return NextResponse.json({ plan: data });
+    if (row && updates.parsed_workouts) {
+      await saveWorkoutsToLibrary(supabase, { planId: String(row.id), parsed: row.parsed_workouts, by: auth.user.athleteId ?? null, personal: !!row.athlete_id });
+    }
+    if (row && !owner) return NextResponse.json({ plan: withClubVersion(row) });
+    return NextResponse.json({ plan: row && weekVersion !== undefined ? { ...row, weekVersion: storedWeekVersion(row.parsed_workouts) } : data });
   } catch (error: any) {
     console.error('Update plan error:', error);
     return NextResponse.json(

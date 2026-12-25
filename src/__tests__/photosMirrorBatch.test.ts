@@ -116,11 +116,12 @@ describe('mirrorBatch', () => {
     const { mirrorBatch, warmMirrorCache } = await import('@/lib/photos/mirror');
     const first = await mirrorBatch(Date.now() + 60_000);
     expect(first).toEqual({ copied: 600, failed: 0, remaining: 0 });
-    expect(shardCalls.up).toBeGreaterThan(64);
     expect(shardCalls.peak).toBeLessThanOrEqual(8);
     expect(shardCalls.peak).toBeGreaterThan(1);
     const shardsWritten = new Set(uploads.filter((p) => p.startsWith('lqip/')));
     expect(shardsWritten.size).toBeGreaterThan(40);
+    // WEB-A: one save at the end of a run inside CHECKPOINT_MS, each shard written once.
+    expect(shardCalls.up).toBe(shardsWritten.size);
 
     // The next run reads the whole record: one download per shard in use, as before, 8 at a time.
     Object.assign(shardCalls, { down: 0, up: 0, inFlight: 0, peak: 0 });
@@ -134,5 +135,50 @@ describe('mirrorBatch', () => {
     await warmMirrorCache([], Date.now() + 60_000);
     expect(shardCalls.down).toBe(64);
     expect(shardCalls.peak).toBeLessThanOrEqual(8);
+  });
+
+  // Sentry MADREGOT-WEB-A: the record's own reads and writes must not grow with the photos copied.
+  const recordCalls = () => {
+    const writes = uploads.filter((p) => p === 'flags.json' || p.startsWith('lqip/')).length;
+    return { writes, reads: shardCalls.down };
+  };
+
+  it('WEB-A: the record costs the same storage calls for 60 photos as for 1,200', async () => {
+    const { mirrorBatch } = await import('@/lib/photos/mirror');
+    const run = async (n: number) => {
+      storage.clear(); uploads.length = 0; Object.assign(shardCalls, { down: 0, up: 0, inFlight: 0, peak: 0 });
+      photoIds = ids(n);
+      expect(await mirrorBatch(Date.now() + 60_000)).toEqual({ copied: n, failed: 0, remaining: 0 });
+      return recordCalls();
+    };
+    const small = await run(60);
+    const large = await run(1200);
+    // Every photo is still copied, one upload per size (the per-photo part is the files themselves).
+    expect(uploads.filter((p) => p.startsWith('t/'))).toHaveLength(1200);
+    // One flags write plus at most one write per shard (64), for either count.
+    expect(small.writes).toBeLessThanOrEqual(65);
+    expect(large.writes).toBeLessThanOrEqual(65);
+    expect(large.reads).toBe(small.reads);
+    // Same record content as before: every photo in the flags, every stand-in stored.
+    const flags = JSON.parse(storage.get('flags.json')!);
+    expect(flags.t).toHaveLength(1200);
+    const lqip = [...storage.entries()].filter(([k]) => k.startsWith('lqip/')).reduce((a, [, v]) => a + Object.keys(JSON.parse(v)).length, 0);
+    expect(lqip).toBe(1200);
+  });
+
+  it('WEB-A: a long run still saves mid-run, on the clock (a kill keeps what was copied)', async () => {
+    const { mirrorBatch, CHECKPOINT_MS } = await import('@/lib/photos/mirror');
+    photoIds = ids(60);
+    // Each Date.now() call moves the clock on: CHECKPOINT_MS passes every few chunks.
+    const real = Date.now;
+    let t = real();
+    const deadline = t + 1e9;
+    vi.spyOn(Date, 'now').mockImplementation(() => (t += CHECKPOINT_MS / 4));
+    try {
+      expect(await mirrorBatch(deadline)).toEqual({ copied: 60, failed: 0, remaining: 0 });
+    } finally { vi.restoreAllMocks(); }
+    const flagWrites = uploads.filter((p) => p === 'flags.json').length;
+    expect(flagWrites).toBeGreaterThan(1);
+    expect(JSON.parse(storage.get('flags.json')!).t).toHaveLength(60);
   });
 });

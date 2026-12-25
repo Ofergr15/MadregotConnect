@@ -126,6 +126,31 @@ describe('GET /api/dashboard/weekly — shape', () => {
     expect(await (await weekly.GET(req())).json()).toMatchObject({ hasPlan: false, prevWeekTotal: 10, weekDelta: 0 });
   });
 
+  it('FX-2: 20+ plans AFTER the displayed week never push it off the page (bounded at currentWeekStart)', async () => {
+    at('2026-12-22T09:00:00Z'); // Tuesday 11:00 Israel → plan week starts Sunday 2026-12-20
+    const future = Array.from({ length: 25 }, (_, i) => {
+      const d = new Date(Date.UTC(2026, 11, 27 + 7 * i));
+      return plan(d.toISOString().slice(0, 10), [run(1, 6000)]);
+    });
+    plans = [plan('2026-12-13', [run(2, 10000)]), plan('2026-12-20', [run(0, 14000, 'ארוכה')]), ...future];
+    // Answer the way Postgres would: honour .lte(week_start_date) and .limit(n) on the newest-first read.
+    answer = (q) => {
+      if (q.table !== 'weekly_plans') return dbFor(q);
+      const lte = q.ops.find((o) => o[0] === 'lte' && o[1] === 'week_start_date')?.[2] as string | undefined;
+      const limit = q.ops.find((o) => o[0] === 'limit')?.[1] as number | undefined;
+      const rows = (plans as any[]).filter((p) => !lte || p.week_start_date <= lte)
+        .sort((a, b) => b.week_start_date.localeCompare(a.week_start_date));
+      return { data: limit ? rows.slice(0, limit) : rows, error: null };
+    };
+    const body = await (await weekly.GET(req())).json();
+    expect(body).toMatchObject({ currentWeekStart: '2026-12-20', hasPlan: true, hasClubPlan: true, prevWeekTotal: 10 });
+    expect(body.sessions.map((s: any) => [s.dayOfWeek, s.name])).toEqual([[0, 'ארוכה']]);
+    // History stops at the displayed week.
+    expect(body.weeklyVolumes.map((w: any) => w.week)).toEqual(['2026-12-13', '2026-12-20']);
+    const q = log.find((x) => x.table === 'weekly_plans')!;
+    expect(q.ops).toContainEqual(['lte', 'week_start_date', '2026-12-20']);
+  });
+
   it('a draft plan is not shown to a runner (hasPlan:false)', async () => {
     at('2026-11-18T09:00:00Z');
     plans = [plan('2026-11-15', [run(1, 5000)], { status: 'draft' })];

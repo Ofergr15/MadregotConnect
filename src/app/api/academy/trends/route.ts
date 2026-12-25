@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { COACH_ID } from '@/lib/constants';
@@ -8,6 +9,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
 import { buildTrend, trendWeeks, type TrendWeek } from '@/lib/academy/trends';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -27,17 +29,18 @@ export async function GET(request: Request) {
   try {
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const count = Math.min(MAX_WEEKS, Math.max(2, Number(new URL(request.url).searchParams.get('weeks')) || MAX_WEEKS));
     const weeks = trendWeeks(planWeekStartOf(), count);
 
     const supabase = createServerClient();
     const athRes = await supabase
       .from('athletes')
-      .select('id, is_academy, approved, academy_joined_on')
+      .select('id, is_academy, approved, status, academy_joined_on')
       .eq('coach_id', COACH_ID);
+    if (athRes.error && !isMissingColumn(athRes.error)) throw athRes.error;
     const members = (athRes.error ? [] : athRes.data || [])
-      .filter((a: any) => a.is_academy && a.approved !== false && (!visible || visible.has(a.id)));
+      .filter((a: any) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
     const ids = members.map((a: any) => a.id as string);
 
     // The activity weeks the chart spans, and which plan week each belongs to.
@@ -65,7 +68,11 @@ export async function GET(request: Request) {
     })();
 
     const adherenceRead = Promise.all(weeks.map(async (weekStart) => {
-      const report = await computeAcademyWeekAdherence({ weekStart });
+      const report = await computeAcademyWeekAdherence({ weekStart }).catch((err: unknown) => {
+        console.error('academy trends: week not graded:', weekStart, err);
+        return null;
+      });
+      if (!report) return [weekStart, null] as const;
       let planned = 0, completed = 0;
       for (const a of report.athletes) {
         if (visible && !visible.has(a.athleteId)) continue;

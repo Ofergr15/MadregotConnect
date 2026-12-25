@@ -15,7 +15,24 @@ const MANAGER = uid();
 const BAND = uid();
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+/** Reads and writes of the tests table that answer a timeout and change nothing. */
+let failWrites: string[] = [];
+let decisionsDown = false;
+const timedOut = () => {
+  const q: Record<string, unknown> = { select: () => q, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) };
+  q.eq = q.neq = q.lt = q.in = q.order = () => q;
+  return q;
+};
+const client = {
+  from: (t: string) => new Proxy(db.client.from(t), {
+    get: (o, k) => {
+      if (t === 'academy_tests' && failWrites.includes(String(k))) return timedOut;
+      const v = (o as unknown as Record<PropertyKey, unknown>)[k];
+      return typeof v === 'function' ? v.bind(o) : v;
+    },
+  }),
+};
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => client }));
 
 let caller: Record<string, unknown> = { athleteId: COACH, isStaff: true, isSuperUser: false, role: 'academy_coach' };
 vi.mock('@/lib/auth/self-or-staff', () => ({
@@ -36,7 +53,7 @@ vi.mock('@/lib/academy/coach-tools-server', async (orig) => {
   const real = await orig<typeof import('@/lib/academy/coach-tools-server')>();
   return {
     ...real,
-    loadDecisions: async (_s: unknown, ids: string[]) => ({
+    loadDecisions: async (_s: unknown, ids: string[], opts?: { orThrow?: boolean }) => (decisionsDown ? real.loadDecisions({ from: timedOut } as never, ids, opts) : {
       stored: true,
       rows: db.tables.academy_coach_decisions.filter((r) => ids.includes(r.athlete_id as string)).map((r) => ({
         athleteId: r.athlete_id, kind: r.kind, action: r.action, basisTestDate: r.basis_test_date, weekStart: r.week_start,
@@ -51,11 +68,12 @@ const SCHEMA: Record<string, string[]> = {
   academy_bands: ['id', 'name', 'band_number', 'active', 'pace_profile', 'goal', 'updated_at'],
   academy_candidates: ['id', 'athlete_id', 'created_at'],
   academy_characterizations: ['candidate_id', 'goal_type', 'available_days'],
-  academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status', 'notes', 'author_id', 'approved_by', 'approved_at'],
+  academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status', 'notes', 'author_id', 'approved_by', 'approved_at', 'updated_at'],
   academy_coach_decisions: ['id', 'athlete_id', 'coach_id', 'kind', 'action', 'basis_test_date', 'week_start', 'changes', 'evidence', 'created_at'],
 };
 
 const { COACH_ID } = await import('@/lib/constants');
+const { loadThresholdSources } = await import('@/lib/academy/book-server');
 const setup = await import('@/app/api/academy/trainee-setup/route');
 const zones = await import('@/app/api/academy/zones/route');
 const bands = await import('@/app/api/academy/bands/route');
@@ -64,7 +82,9 @@ const req = (url: string, method = 'GET', body?: unknown) =>
   new Request(`http://x${url}`, { method, ...(body ? { body: JSON.stringify(body), headers: { 'content-type': 'application/json' } } : {}) });
 
 beforeEach(() => {
-  db = createMemoryDb({ schema: SCHEMA, defaults: { academy_coach_decisions: () => ({ id: uid(), created_at: new Date().toISOString() }) } } as never);
+  failWrites = [];
+  decisionsDown = false;
+  db = createMemoryDb({ schema: SCHEMA, unique: { academy_tests: [['athlete_id', 'test_date', 'protocol']] }, defaults: { academy_coach_decisions: () => ({ id: uid(), created_at: new Date().toISOString() }) } } as never);
   caller = { athleteId: COACH, isStaff: true, isSuperUser: false, role: 'academy_coach' };
   db.tables.athletes.push({
     id: TRAINEE, name: 'Roni Gur', coach_id: COACH_ID, is_academy: true, status: 'active', garmin_auth: null, academy_band_id: BAND,
@@ -100,6 +120,47 @@ describe('טופס התאמה — the baseline', () => {
     expect((await setup.PUT(req('/api/academy/trainee-setup', 'PUT', { athleteId: TRAINEE, baseline: { distance: '10k', sec: 600 } }))).status).toBe(400);
     caller = { athleteId: TRAINEE, isStaff: false, isSuperUser: false, role: 'runner' };
     expect((await setup.PUT(req('/api/academy/trainee-setup', 'PUT', { athleteId: TRAINEE, baseline: { distance: '10k', sec: 2520 } }))).status).toBe(403);
+  });
+
+  describe('replacing one that is there', () => {
+    const OLD = { id: 'old', athlete_id: TRAINEE, test_date: '2026-09-01', protocol: BASELINE_PROTOCOL, duration_sec: 1800, distance_m: 7000, excluded_reason: null, status: 'approved', notes: null };
+    const save = (baseline: unknown) => setup.PUT(req('/api/academy/trainee-setup', 'PUT', { athleteId: TRAINEE, baseline }));
+    const rows = () => db.tables.academy_tests.filter((r) => r.athlete_id === TRAINEE);
+    const inForce = async () => (await loadThresholdSources(client as never, [TRAINEE]))[TRAINEE]?.sec;
+    beforeEach(() => { db.tables.academy_tests.push({ ...OLD }); vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+    it('a value that is refused leaves it', async () => {
+      expect((await save({ distance: '10k', sec: 600 })).status).toBe(400);
+      expect(rows()).toEqual([OLD]);
+    });
+
+    it('a save that fails leaves it, and says so', async () => {
+      failWrites = ['insert', 'upsert'];
+      expect((await save({ distance: '5k', sec: 1200, origin: 'race' })).status).toBe(500);
+      expect(rows()).toEqual([OLD]);
+    });
+
+    it('the new one is in force even while the old one is still there', async () => {
+      failWrites = ['delete'];
+      expect((await save({ distance: '5k', sec: 1200, origin: 'race' })).status).toBe(200);
+      expect(rows()).toHaveLength(2);
+      expect(await inForce()).toBe(thresholdFromRace(5, 1200));
+      const read = await (await setup.GET(req(`/api/academy/trainee-setup?athleteId=${TRAINEE}`))).json();
+      expect(read.baseline.source).toMatchObject({ distance: '5k', sec: 1200 });
+      // The next save clears what was left.
+      failWrites = [];
+      expect((await save({ distance: '10k', sec: 2520, origin: 'race' })).status).toBe(200);
+      expect(rows()).toHaveLength(1);
+    });
+
+    it('clearing it removes it; a clear that fails says so', async () => {
+      failWrites = ['delete'];
+      expect((await save(null)).status).toBe(500);
+      expect(rows()).toEqual([OLD]);
+      failWrites = [];
+      expect((await save(null)).status).toBe(200);
+      expect(rows()).toEqual([]);
+    });
   });
 
   it('is not needed once there is an approved 30-minute test', async () => {
@@ -138,6 +199,18 @@ describe('/api/academy/zones', () => {
     expect(body.basis).toBe('test');
     expect(body.zones.find((z: { zone: string }) => z.zone === 'tempo').set).toBeNull();
     expect(body.lapsed).toMatchObject({ since: '2026-10-25', zones: { tempo: 257 } });
+  });
+
+  it('the tests or the paces set by hand not read: an error, never "none", and nothing is saved over them', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    await zones.PUT(req('/api/academy/zones', 'PUT', { athleteId: TRAINEE, zones: { tempo: 257 } }));
+    for (const down of [() => { decisionsDown = true; }, () => { decisionsDown = false; failWrites = ['select']; }]) {
+      down();
+      expect((await zones.GET(req(`/api/academy/zones?athleteId=${TRAINEE}`))).status).toBe(500);
+      expect((await zones.PUT(req('/api/academy/zones', 'PUT', { athleteId: TRAINEE, zones: { easy: 330 } }))).status).toBe(500);
+    }
+    expect(db.tables.academy_coach_decisions.map((r) => r.changes)).toEqual([{ zones: { tempo: 257 } }]);
+    vi.mocked(console.error).mockRestore();
   });
 
   it('is closed to the trainee and to strangers', async () => {

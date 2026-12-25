@@ -197,6 +197,24 @@
             "null"
           ]
         },
+        "availabilityFrom": {
+          "type": "string"
+        },
+        "availabilityUntil": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "breakType": {
+          "type": "string",
+          "enum": [
+            "trip",
+            "mild_illness",
+            "holiday",
+            "other"
+          ]
+        },
         "lists": {
           "type": "array",
           "items": {
@@ -429,6 +447,9 @@
         },
         "canDelete": {
           "type": "boolean"
+        },
+        "isCoach": {
+          "type": "boolean"
         }
       }
     },
@@ -500,7 +521,7 @@
           "type": "boolean"
         },
         "planVerdict": {
-          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan. mainBlock is the session's main block (warm-up/cool-down excluded, the stretch the pace was graded over): plannedKm = the whole block in km, all repeats, one decimal, null when written in time or unknown; ranKm = how much of it was run, one decimal, null when unknown; mainBlock itself null when there is no main block (a one-step plan such as an easy run, or nothing located).",
+          "$comment": "Only on the viewer's own runs (or for staff); null when absent. plannedKm/plannedType describe the workout the run was graded against, so the card can cap a short run without a copy of the plan. mainBlock is the session's main block (warm-up/cool-down excluded, the stretch the pace was graded over): plannedKm = the whole block in km, all repeats, one decimal, null when written in time or unknown; ranKm = how much of it was run, one decimal, null when unknown; mainBlock itself null when there is no main block (a one-step plan such as an easy run, or nothing located). reps = {inBand, total}: the main block's repeats, total asked for and inBand of them inside the target pace band (tolerance included); null when the main block is not a repeat set or its reps could not be counted. blockPaceSec = the main block's actual average pace and targetPaceSec = the middle of its planned band, both integer sec/km, null when unknown. All of planVerdict (these included) is null when the athlete hid pace.",
           "type": [
             "object",
             "null"
@@ -513,7 +534,10 @@
             "workoutName",
             "plannedKm",
             "plannedType",
-            "mainBlock"
+            "mainBlock",
+            "reps",
+            "blockPaceSec",
+            "targetPaceSec"
           ],
           "properties": {
             "activityId": {
@@ -585,6 +609,36 @@
                   ]
                 }
               }
+            },
+            "reps": {
+              "type": [
+                "object",
+                "null"
+              ],
+              "required": [
+                "inBand",
+                "total"
+              ],
+              "properties": {
+                "inBand": {
+                  "type": "number"
+                },
+                "total": {
+                  "type": "number"
+                }
+              }
+            },
+            "blockPaceSec": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "targetPaceSec": {
+              "type": [
+                "number",
+                "null"
+              ]
             }
           }
         }
@@ -834,6 +888,63 @@
               "$ref": "#/$defs/FeedActivity"
             }
           ]
+        },
+        "kudos": {
+          "type": "object",
+          "required": [
+            "givers",
+            "count"
+          ],
+          "properties": {
+            "givers": {
+              "type": "array",
+              "items": {
+                "$ref": "#/$defs/Liker"
+              }
+            },
+            "count": {
+              "type": "number"
+            }
+          }
+        },
+        "latestComment": {
+          "oneOf": [
+            {
+              "type": "null"
+            },
+            {
+              "$ref": "#/$defs/Comment"
+            }
+          ]
+        },
+        "ranTogether": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": [
+              "athleteId",
+              "name",
+              "avatarUrl",
+              "itemId"
+            ],
+            "properties": {
+              "athleteId": {
+                "type": "string"
+              },
+              "name": {
+                "type": "string"
+              },
+              "avatarUrl": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "itemId": {
+                "type": "string"
+              }
+            }
+          }
         }
       }
     },
@@ -2132,6 +2243,13 @@
               "none"
             ]
           },
+          "requestStatus": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "declined"
+            ]
+          },
           "isAcademy": {
             "type": "boolean"
           },
@@ -2751,6 +2869,10 @@
                     "null"
                   ]
                 },
+                "actorAthleteId": {
+                  "type": "string",
+                  "$comment": "Whose name actorName is (block list). Absent with no name and on content_report."
+                },
                 "actorAvatarUrl": {
                   "type": [
                     "string",
@@ -2938,6 +3060,12 @@
                 ]
               },
               "coach_reply_at": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "coach_reply_name": {
                 "type": [
                   "string",
                   "null"
@@ -4784,7 +4912,7 @@
       "method": "GET",
       "path": "/api/activities/stream",
       "response": {
-        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays.",
+        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays. laps[].wktStepIndex: the watch's own step number (watchSteps[].index in academy.segments), only to the runner and staff and only on a lap that has one; an older server never sends it.",
         "type": "object",
         "required": [
           "stream"
@@ -4814,7 +4942,15 @@
             "type": [
               "array",
               "null"
-            ]
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "wktStepIndex": {
+                  "type": "number"
+                }
+              }
+            }
           },
           "maxHr": {
             "type": [
@@ -6327,6 +6463,18 @@
                   "number",
                   "null"
                 ]
+              },
+              "deliverySuccessRate24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
+              },
+              "deliveryCount24h": {
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             }
           },
@@ -6382,8 +6530,14 @@
               "maintenance": {
                 "type": "boolean"
               },
+              "maintenanceKnown": {
+                "type": "boolean"
+              },
               "syncedLast24h": {
-                "type": "number"
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
             }
           }

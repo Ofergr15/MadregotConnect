@@ -3,9 +3,12 @@ import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
-import { paceGroupKeyFor, type PaceGroupKey } from '@/lib/plans/pace-group';
+import type { PaceGroupKey } from '@/lib/plans/pace-group';
+import { packKeyReader } from '@/lib/plans/pack-key';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
+import { hasSteps } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { personalDeliveryDays } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { notifyAthlete } from '@/lib/push';
 import { packMovedCopy } from '@/lib/notifications/copy';
@@ -71,7 +74,11 @@ export interface WatchEffect {
   onWatchDays: number[];
   /** Of those, the days whose workout is a different workout in the new pack — re-sent. */
   resendDays: number[];
-  reason: 'no_plan' | 'flat_plan' | 'nothing_on_watch' | 'same_variant' | 'same_workouts' | 'resend';
+  /** On the watch, and the new pack runs less or nothing that day: nothing takes its place, so it stays. */
+  leftDays?: number[];
+  /** Only the new pack runs that day. Not on the watch, and not sent. */
+  missingDays?: number[];
+  reason: 'no_plan' | 'flat_plan' | 'nothing_on_watch' | 'same_variant' | 'same_workouts' | 'personal_week' | 'resend' | 'not_updated';
 }
 
 type Loaded = {
@@ -88,36 +95,51 @@ async function loadWatchEffect(
   const weekStart = planWeekStartOf(p.fromDate);
   const fromDow = dowOf(weekStart, p.fromDate);
   const base: WatchEffect = { weekStart, fromKey: null, toKey: null, onWatchDays: [], resendDays: [], reason: 'no_plan' };
-  const [{ data: plan }, { data: groups }, { data: athlete }, { data: delivered }] = await Promise.all([
+  const [{ data: plan, error: e1 }, packKey, { data: athlete, error: e3 }, { data: delivered, error: e4 }] = await Promise.all([
     supabase.from('weekly_plans').select('id, parsed_workouts')
       .eq('coach_id', COACH_ID).eq('week_start_date', weekStart).is('athlete_id', null)
       .in('status', [...PLAN_STATUSES]).order('status', { ascending: false }).limit(1).maybeSingle(),
-    supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+    packKeyReader(supabase),
     supabase.from('athletes').select('id, name, email, garmin_auth').eq('id', p.athleteId).maybeSingle(),
     supabase.from('workout_deliveries').select('workout_date')
       .eq('athlete_id', p.athleteId).eq('status', 'success')
       .gte('workout_date', p.fromDate).lte('workout_date', addDaysToDateStr(weekStart, 6)),
   ]);
+  // Not read is not "no plan" or "nothing on the watch": previewWatchEffect answers null (the screen says it could not check).
+  const unread = e1 ?? e3 ?? e4;
+  if (unread) throw unread;
   const stored = plan?.parsed_workouts as Record<PaceGroupKey, { workouts?: ParsedWorkout[] }> | null;
   if (!plan) return { effect: base };
   if (!stored || !('group1' in stored)) return { effect: { ...base, reason: 'flat_plan' } };
   const onWatchDays = [...new Set((delivered || []).map((d: { workout_date: string }) => dowOf(weekStart, d.workout_date)))].sort((a, b) => a - b);
-  const sources = (groups || []).map((g: { id: string; pace_profile: { marathonGoal?: number | null } | null }) => ({
-    id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null,
-  }));
-  const fromKey = paceGroupKeyFor(sources, p.fromGroupId);
-  const toKey = paceGroupKeyFor(sources, p.toGroupId);
+  const fromKey = packKey(p.fromGroupId);
+  const toKey = packKey(p.toGroupId);
   const effect: WatchEffect = { ...base, fromKey, toKey, onWatchDays, reason: 'nothing_on_watch' };
   // Not sent to this runner this week: nothing on the watch to fix.
   if (!athlete || onWatchDays.length === 0) return { effect };
   if (fromKey === toKey) return { effect: { ...effect, reason: 'same_variant' } };
   const days = daysWithDifferentShape(stored[fromKey]?.workouts || [], stored[toKey]?.workouts || [], fromDow);
-  // Only days that are on the watch now; a day never sent is the coach's to send.
-  const resendDays = days.filter((d) => onWatchDays.includes(d));
-  return {
-    effect: { ...effect, resendDays, reason: resendDays.length ? 'resend' : 'same_workouts' },
-    plan, stored, athlete,
-  };
+  const own = await ownDaysLeft(supabase, athlete, weekStart);
+  const runs = (key: PaceGroupKey, d: number) => normalizeWorkoutParts({ workouts: stored[key]?.workouts || [] }).workouts
+    .filter((w) => w.dayOfWeek === d && hasSteps(w)).length;
+  // Only days that are on the watch now; a day never sent is the coach's to send. Nothing goes without a replacement.
+  const there = days.filter((d) => onWatchDays.includes(d) && !own.has(d));
+  const resendDays = there.filter((d) => runs(toKey, d) > 0 && runs(toKey, d) >= runs(fromKey, d));
+  const leftDays = there.filter((d) => !resendDays.includes(d) && runs(fromKey, d) > 0);
+  // Someone with a week of their own gets what their coach sends, not the club's other days.
+  const missingDays = own.size ? [] : days.filter((d) => !onWatchDays.includes(d) && runs(fromKey, d) === 0 && runs(toKey, d) > 0);
+  const reason = resendDays.length ? 'resend' : leftDays.length || missingDays.length ? 'not_updated'
+    : onWatchDays.some((d) => own.has(d)) ? 'personal_week' : 'same_workouts';
+  return { effect: { ...effect, resendDays, leftDays, missingDays, reason }, plan, stored, athlete };
+}
+
+/**
+ * The week's days (0 = Sunday) that carry a workout of the runner's own week and stay as they are: the
+ * Garmin send leaves these alone. The iPhone's doesn't, so there none is said to stay.
+ */
+async function ownDaysLeft(supabase: SupabaseServer, athlete: Loaded['athlete'], weekStart: string): Promise<Set<number>> {
+  if (!athlete?.garmin_auth) return new Set();
+  return new Set([...await personalDeliveryDays(supabase, athlete.id, weekStart, { orThrow: true })].map((d) => dowOf(weekStart, d)));
 }
 
 /** The effect summary alone: nothing is written and nothing is sent. Never throws (null on a failed read). */
@@ -133,17 +155,32 @@ export async function previewWatchEffect(
   }
 }
 
+/** What the move really did on the watch, in days of the week (0 = Sunday). */
+export interface WatchOutcome {
+  sent: number[];
+  /** Different in the new pack, and the watch doesn't show it: it stayed, it wasn't sent, or the send failed. */
+  notUpdated: number[];
+  /** Sent, but Garmin refused to delete the earlier workout: both are there. */
+  both: number[];
+  /** What is on the watch could not be read. */
+  unread?: boolean;
+}
+
 /**
- * The watch check. Returns the days re-sent (usually none). Never throws.
+ * The watch check: re-sends the days that need it, usually none. An old workout goes only once its
+ * replacement is on the account. Never throws.
  */
 export async function resendIfShapeChanged(
   supabase: SupabaseServer,
   p: { athleteId: string; fromGroupId: string | null; toGroupId: string | null; fromDate: string },
-): Promise<number[]> {
+): Promise<WatchOutcome> {
+  let known: WatchOutcome | null = null; // what is true as long as nothing was sent
   try {
     const { effect, plan, stored, athlete } = await loadWatchEffect(supabase, p);
     const resend = effect.resendDays;
-    if (resend.length === 0 || !plan || !stored || !athlete || !effect.toKey) return [];
+    const stays = [...(effect.leftDays ?? []), ...(effect.missingDays ?? [])].sort((a, b) => a - b);
+    known = { sent: [], notUpdated: [...resend, ...stays].sort((a, b) => a - b), both: [] };
+    if (resend.length === 0 || !plan || !stored || !athlete || !effect.toKey) return known;
     const newCopy = stored[effect.toKey]?.workouts || [];
 
     const plannedWorkouts = withGroupPaces(
@@ -152,7 +189,7 @@ export async function resendIfShapeChanged(
     );
     const target = { id: athlete.id, name: athlete.name || '', garmin_auth: athlete.garmin_auth };
     const provider = resolveWatchProvider(target as never, await appleCandidates(supabase, [target as never]));
-    await deliverWeek(provider, {
+    const out = await deliverWeek(provider, {
       supabase,
       athlete: athlete as never,
       plannedWorkouts,
@@ -163,11 +200,21 @@ export async function resendIfShapeChanged(
       // The move's own push below already tells them; one notification, not two.
       notify: false,
       cleanDayOnce: true,
+      keepUntilSent: true,
     });
-    return resend;
+    // Refused (another send is running) or failed: nothing new is on the watch, so the push must not say so.
+    if (out.status !== 'success') return known;
+    // A day that became the coach's meanwhile was skipped by the send itself: their own workout is there, as it should be.
+    // The same for a workout that was already run: it stays, and nothing was sent.
+    const dates = (out.nothingSent ? [] : out.sentDates)?.map((d) => dowOf(effect.weekStart, d));
+    return {
+      sent: resend.filter((d) => !dates || dates.includes(d)),
+      notUpdated: stays,
+      both: (out.oldStays ?? []).map((d) => dowOf(effect.weekStart, d)),
+    };
   } catch (err) {
     console.error('pack-move: watch check failed', err);
-    return [];
+    return known ?? { sent: [], notUpdated: [], both: [], unread: true };
   }
 }
 
@@ -187,6 +234,8 @@ export async function afterPackMove(
     byAthleteId?: string | null;
     /** The history row is already written (the atomic move, migration 326). */
     historyWritten?: boolean;
+    /** Send nothing to the watch: the member is not approved. The push then does not claim otherwise. */
+    skipWatch?: boolean;
   },
 ): Promise<void> {
   if (p.fromGroupId === p.toGroupId) return;
@@ -195,15 +244,18 @@ export async function afterPackMove(
     const { syncGroupChats } = await import('@/lib/group-chat/server');
     await syncGroupChats(supabase as never, [p.fromGroupId, p.toGroupId]);
   } catch { /* best-effort: the next chat open re-syncs */ }
-  const resent = await resendIfShapeChanged(supabase, p);
+  const watch: WatchOutcome = p.skipWatch ? { sent: [], notUpdated: [], both: [] } : await resendIfShapeChanged(supabase, p);
   if (p.by !== 'coach' || !p.toGroupId) return;
+  // Their own week, this one or the next, has only their own paces in it: not "every pack's pace".
+  const personal = watch.unread || !watch.sent.length && (await Promise.all([0, 7]
+    .map((n) => personalDeliveryDays(supabase, p.athleteId, addDaysToDateStr(planWeekStartOf(p.fromDate), n))))).some((days) => [...days].some((d) => d >= p.fromDate));
   try {
     const { data: group } = await supabase.from('groups').select('name').eq('id', p.toGroupId).maybeSingle();
     await notifyAthlete({
       athleteId: p.athleteId,
       kind: 'pack_moved',
       actorAthleteId: p.byAthleteId ?? null,
-      copy: (locale) => packMovedCopy(locale, { lane: laneOfName(group?.name), resent: resent.length > 0 }),
+      copy: (locale) => packMovedCopy(locale, { lane: laneOfName(group?.name), resent: watch.sent.length > 0, personal, notUpdated: watch.notUpdated, both: watch.both }),
       url: '/dashboard/profile?tab=group', // the pack section, not the profile's top
       tag: 'pack-moved',
     });

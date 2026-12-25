@@ -171,6 +171,27 @@ const REST_RE = new RegExp(`(?<![${H}a-z])(?:${REST_WORD})(?![${H}a-z])`);
 /** Words that are part of the sentence but carry no information. */
 const FILLER = word(`ריצה|ריצת|ריצות|קצב|של|את|עם|ו|חזרות|חזרה|כל|לק"מ|לקמ|ק"מ|אחרי|בין|ה`);
 
+/** "4:75" or "1:04:75", alone or in a range, with the word before it: no such clock. It was read as 5:15. */
+const BAD_CLOCK = String.raw`(?:\d{1,2}:[6-9]\d(?::\d{2})?|\d{1,2}:\d{2}:[6-9]\d)`;
+const BAD_CLOCK_RE = new RegExp(
+  `(?:(?<![${H}a-z])(?:ב\\s*-?|בקצב|@)\\s*)?(?<![\\d:])(${BAD_CLOCK}(?:\\s*-\\s*\\d{1,2}:\\d{2})?|\\d{1,2}:\\d{2}\\s*-\\s*${BAD_CLOCK})(?![\\d:])`, 'g');
+// "0:90" is ninety seconds, but only where a duration stands: the length of a rep, or a rest. A pace is never read so.
+const SHORT_AFTER_RE = new RegExp(
+  `((?:\\dx\\s*\\(?|(?<![${H}a-z])(?:${REST_WORD})(?![${H}a-z])\\s*(?:של|[-:])?)\\s*)0{1,2}:([6-9]\\d)(?![\\d:])(?!\\s*-\\s*\\d)`, 'g');
+const SHORT_BEFORE_RE = new RegExp(
+  `(?<![\\d:])(?<!(?:ב|בקצב|של|@|-|:)\\s?)0{1,2}:([6-9]\\d)(?=\\s*(?:${REST_WORD})(?![${H}a-z])(?!\\s*(?:של|[-:])?\\s*\\d))`, 'g');
+
+/** The sentence without the clocks that cannot be, and each of them as it was typed. */
+export function cleanClocks(normalized: string): { text: string; bad: string[] } {
+  const bad: string[] = [];
+  const text = normalized
+    .replace(SHORT_AFTER_RE, '$1$2 שנ')
+    .replace(SHORT_BEFORE_RE, '$1 שנ ')
+    .replace(BAD_CLOCK_RE, (_, clock: string) => { bad.push(clock); return ' '; })
+    .replace(/\(\s*\)/g, ' ');
+  return { text, bad };
+}
+
 function clockSec(s: string): number {
   const [m, sec] = s.split(':').map(Number);
   return m * 60 + sec;
@@ -388,10 +409,10 @@ function restStart(text: string, inRepeat: boolean): number {
 // ── The parser ─────────────────────────────────────────────────────────────────────────
 
 export function parseQuickText(input: string): QuickParse {
-  const text = normalizeQuick(input);
+  const { text, bad } = cleanClocks(normalizeQuick(input));
   const steps: QuickStep[] = [];
   const assumptions: Assumption[] = [];
-  const unknown: string[] = [];
+  const unknown: string[] = [...bad];
   let kindHint: QuickParse['kindHint'] = null;
   const explicitRole = new Set<number>();
 

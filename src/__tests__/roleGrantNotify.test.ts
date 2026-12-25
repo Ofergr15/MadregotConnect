@@ -23,18 +23,19 @@ vi.mock('@/lib/academy/membership-server', () => ({
 }));
 
 // Losing the academy coach role releases the coach's trainees (the pairing itself is tested
-// in pairing-server); here only that it happens, to whom, and that the managers hear of it.
+// in add-coaches-server); here only that it happens, to whom, and that the managers hear of it.
 const pairs: Record<string, string[]> = {};
-const setPairCoaches = vi.fn(async (id: string, coachIds: string[]) => { pairs[id] = coachIds; return { ok: true }; });
-vi.mock('@/lib/academy/pairing-server', () => ({ setPairCoaches: (id: string, c: string[]) => setPairCoaches(id, c) }));
+/** Runs right before a trainee loses the coach. */
+let meanwhile = (_id: string) => {};
+const removePairCoach = vi.fn(async (id: string, coach: string) => { meanwhile(id); pairs[id] = pairs[id].filter((c) => c !== coach); return { ok: true, unchanged: false, after: pairs[id] }; });
+vi.mock('@/lib/academy/add-coaches-server', () => ({ removePairCoach: (id: string, c: string) => removePairCoach(id, c) }));
 vi.mock('@/lib/academy/trainee-coaches', () => ({
   traineeIdsOfCoach: async (_s: unknown, coach: string) => Object.keys(pairs).filter((t) => pairs[t].includes(coach)),
-  coachIdsOf: async (_s: unknown, id: string) => pairs[id] ?? [],
 }));
 vi.mock('@/lib/notifications/staff', () => ({ academyManagerIds: async () => ['boss'] }));
 
 type Row = Record<string, unknown>;
-const db: { athletes: Row[]; scheduled_notifications: Row[] } = { athletes: [], scheduled_notifications: [] };
+const db: { athletes: Row[]; scheduled_notifications: Row[]; app_settings: Row[] } = { athletes: [], scheduled_notifications: [], app_settings: [] };
 
 class Query {
   private filters: Array<(r: Row) => boolean> = [];
@@ -74,7 +75,8 @@ beforeEach(() => {
   ];
   db.scheduled_notifications = [];
   notifyAthlete.mockClear();
-  setPairCoaches.mockClear();
+  removePairCoach.mockClear();
+  meanwhile = () => {};
   for (const k of Object.keys(pairs)) delete pairs[k];
   applyAcademyMembership.mockClear();
   resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: ADMIN });
@@ -166,7 +168,7 @@ describe('the "רץ אקדמיה" switch', () => {
     const body = await (await PUT(req('PUT', { athleteId: 'maya', roles: [], academy: false }))).json();
     expect(body.academyNotified).toBe(false);
     expect(db.athletes.find(a => a.id === 'maya')!.is_academy).toBe(false);
-    expect(applyAcademyMembership).toHaveBeenCalledWith(expect.anything(), 'maya', false);
+    expect(applyAcademyMembership).toHaveBeenCalledWith(expect.anything(), 'maya', false, { stopOnFailure: true });
     expect(notifyAthlete).not.toHaveBeenCalled();
   });
 
@@ -257,12 +259,21 @@ describe('taking the academy coach role away', () => {
     expect(push.copy('en').body).toBe('2 trainees were unassigned. One has no coach now.');
   });
 
+  it('a coach added in the same moment stays, and the trainee is not counted as one without a coach', async () => {
+    pairs.t1 = ['dan'];
+    meanwhile = (id) => { pairs[id] = [...pairs[id], 'noa']; };
+    const { PUT } = await import('@/app/api/admin/roles/route');
+    const body = await (await PUT(req('PUT', { athleteId: 'dan', roles: ['coach'] }))).json();
+    expect(pairs).toEqual({ t1: ['noa'] });
+    expect(body).toMatchObject({ traineesReleased: 1, traineesOrphaned: 0 });
+  });
+
   it('leaves the trainees alone while they still hold a role that coaches', async () => {
     pairs.t1 = ['dan'];
     const { PUT } = await import('@/app/api/admin/roles/route');
     const body = await (await PUT(req('PUT', { athleteId: 'dan', roles: ['coach', 'academy_manager'] }))).json();
     expect(body.traineesReleased).toBe(0);
-    expect(setPairCoaches).not.toHaveBeenCalled();
+    expect(removePairCoach).not.toHaveBeenCalled();
   });
 
   it('sends nothing when they had nobody', async () => {

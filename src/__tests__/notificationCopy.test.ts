@@ -63,11 +63,11 @@ describe('Hebrew output is byte-identical to the pre-refactor call sites', () =>
   });
 
   it('post-workout prompt (lib/post-workout)', () => {
-    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: 12.4 })).toEqual({
+    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: 12.4, asks: true })).toEqual({
       title: 'כל הכבוד על האימון! 🏃',
       body: 'ריצה של 12.4 ק״מ — איך היה? ספרו לנו במשוב קצר',
     });
-    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: null }).body)
+    expect(postWorkoutPromptCopy('he', { activityType: 'running', km: null, asks: true }).body)
       .toBe('איך היה? ספרו לנו במשוב קצר');
   });
 
@@ -251,7 +251,9 @@ describe('English output', () => {
         kudosCopy(locale, { name: 'Dana' }),
         feedInteractionCopy(locale, { name: 'Dana', kind: 'comment' }),
         feedPostCopy(locale, { name: 'Dana' }),
-        postWorkoutPromptCopy(locale, { activityType: 'running', km: 10 }),
+        postWorkoutPromptCopy(locale, { activityType: 'running', km: 10, asks: true }),
+        postWorkoutPromptCopy(locale, { activityType: 'running', km: 10, asks: false }),
+        postWorkoutPromptCopy(locale, { activityType: 'running', km: null, asks: false }),
         workoutDetectedCopy(locale, { activityType: 'running', timeStr: '07:00' }),
         activitySyncedCopy(locale),
         planPushedCopy(locale, { count: 3 }),

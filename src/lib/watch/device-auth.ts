@@ -60,6 +60,9 @@ export interface AccessClaims {
   expiresAt: number;
 }
 
+/** Whether an access token can be signed at all. Asked before a refresh token is spent on one. */
+export const canSignAccessTokens = (): boolean => keyMaterial() !== null;
+
 export function signAccessToken(
   claims: { deviceId: string; athleteId: string },
   now = Date.now(),
@@ -142,7 +145,7 @@ interface DeviceRow {
 
 export type RotateResult =
   | { ok: true; deviceId: string; athleteId: string; refreshToken: string }
-  | { ok: false; reason: 'unknown' | 'expired' | 'revoked' | 'reused' | 'error' };
+  | { ok: false; reason: 'unknown' | 'expired' | 'revoked' | 'reused' | 'inactive' | 'error' };
 
 /** Revoke a device and every token it holds. Idempotent. */
 export async function revokeDevice(db: Db, deviceId: string, now = Date.now()): Promise<void> {
@@ -151,12 +154,14 @@ export async function revokeDevice(db: Db, deviceId: string, now = Date.now()): 
   await db.from(WATCH_TABLES.tokens).update({ revoked_at: at }).eq('device_id', deviceId).is('revoked_at', null);
 }
 
+/** Null = there is no such token. A read that failed throws: the watch would be signed out over it. */
 async function loadToken(db: Db, column: 'token_hash' | 'id', value: string): Promise<TokenRow | null> {
-  const { data } = await db
+  const { data, error } = await db
     .from(WATCH_TABLES.tokens)
     .select('id, device_id, expires_at, used_at, revoked_at, replaced_by')
     .eq(column, value)
     .maybeSingle();
+  if (error) throw error;
   return (data as TokenRow | null) ?? null;
 }
 
@@ -169,35 +174,65 @@ async function mintSuccessor(db: Db, row: TokenRow, now: number): Promise<string
 
 /**
  * Exchange a refresh token for its successor. The caller signs the access token
- * from the returned ids.
+ * from the returned ids. `error` = the database did not answer: a 500, and the watch asks again with the token it
+ * has. Every other reason signs it out.
+ *
+ * `mayUse` is asked before the token is spent: false = `inactive`, a throw = `error`. Asked after it, a failure would
+ * cost the watch both tokens, and its next try after the grace window would look like a stolen copy.
  */
-export async function rotateRefreshToken(db: Db, presented: string, now = Date.now()): Promise<RotateResult> {
+export async function rotateRefreshToken(
+  db: Db,
+  presented: string,
+  now = Date.now(),
+  mayUse: (athleteId: string) => Promise<boolean> = async () => true,
+): Promise<RotateResult> {
+  try {
+    return await rotate(db, presented, now, mayUse);
+  } catch (err) {
+    console.error('[device-auth] token not refreshed:', err);
+    return { ok: false, reason: 'error' };
+  }
+}
+
+/** The exchange failed after the token was spent: give it back, unless something was already handed out for it. */
+async function giveBack(db: Db, row: TokenRow): Promise<void> {
+  const { error } = await db.from(WATCH_TABLES.tokens).update({ used_at: null }).eq('id', row.id).is('replaced_by', null);
+  if (error) console.error('[device-auth] a spent token was not given back:', error);
+}
+
+async function rotate(db: Db, presented: string, now: number, mayUse: (athleteId: string) => Promise<boolean>): Promise<RotateResult> {
   if (!presented || !presented.startsWith(REFRESH_PREFIX)) return { ok: false, reason: 'unknown' };
   const row = await loadToken(db, 'token_hash', hashToken(presented));
   if (!row) return { ok: false, reason: 'unknown' };
   if (row.revoked_at) return { ok: false, reason: 'revoked' };
   if (new Date(row.expires_at).getTime() <= now) return { ok: false, reason: 'expired' };
 
-  const { data: deviceData } = await db
+  const { data: deviceData, error: deviceError } = await db
     .from(WATCH_TABLES.devices)
     .select('id, athlete_id, revoked_at')
     .eq('id', row.device_id)
     .maybeSingle();
+  if (deviceError) throw deviceError;
   const device = deviceData as DeviceRow | null;
   if (!device || device.revoked_at) return { ok: false, reason: 'revoked' };
 
   if (!row.used_at) {
+    if (!(await mayUse(device.athlete_id))) return { ok: false, reason: 'inactive' };
     // Conditional on still being unused, so two concurrent refreshes with the
     // same token can't both win: the loser falls through to the reuse rules.
-    const { data: claimed } = await db
+    const { data: claimed, error: claimError } = await db
       .from(WATCH_TABLES.tokens)
       .update({ used_at: new Date(now).toISOString() })
       .eq('id', row.id)
       .is('used_at', null)
       .select('id');
+    if (claimError) throw claimError;
     if (Array.isArray(claimed) && claimed.length === 1) {
       const token = await mintSuccessor(db, row, now);
-      if (!token) return { ok: false, reason: 'error' };
+      if (!token) {
+        await giveBack(db, row);
+        return { ok: false, reason: 'error' };
+      }
       return { ok: true, deviceId: device.id, athleteId: device.athlete_id, refreshToken: token };
     }
     const reread = await loadToken(db, 'id', row.id);
@@ -211,11 +246,16 @@ export async function rotateRefreshToken(db: Db, presented: string, now = Date.n
   if (now - usedAt <= ROTATION_GRACE_MS) {
     const successor = row.replaced_by ? await loadToken(db, 'id', row.replaced_by) : null;
     if (!successor || (!successor.used_at && !successor.revoked_at)) {
+      if (!(await mayUse(device.athlete_id))) return { ok: false, reason: 'inactive' };
+      // The new one first: revoked before it exists, a failure here would make the next try look like a stolen copy.
+      const token = await mintSuccessor(db, row, now);
+      if (!token) {
+        await giveBack(db, row);
+        return { ok: false, reason: 'error' };
+      }
       if (successor) {
         await db.from(WATCH_TABLES.tokens).update({ revoked_at: new Date(now).toISOString() }).eq('id', successor.id);
       }
-      const token = await mintSuccessor(db, row, now);
-      if (!token) return { ok: false, reason: 'error' };
       return { ok: true, deviceId: device.id, athleteId: device.athlete_id, refreshToken: token };
     }
   }

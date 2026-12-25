@@ -130,12 +130,12 @@ describe('/api/my-watch scope', () => {
   });
 
   it('does not let a self-push grant itself pace-zone alarms', () => {
-    // The self-push only ever sends the club's week, and a club week carries the
-    // three-pack text, never an alarm on the runner's own pack pace (2026-10-11:
-    // the watch showed 4:35 instead of "4:15 (4:25) ((4:35))"). Nothing the
-    // client sends can turn it on.
+    // A club week carries the three-pack text, never an alarm on the runner's own pack
+    // pace (2026-10-11: the watch showed 4:35 instead of "4:15 (4:25) ((4:35))"), and nor
+    // does a week written by hand. Only a trainee's own academy week can, by the setting.
+    // Nothing the client sends can turn it on.
     expect(route).toMatch(/\.is\('athlete_id', null\)/);
-    expect(route).toMatch(/const paceTarget = false;/);
+    expect(route).toMatch(/const paceTarget = plan\.athlete_id && !isManualPlan\(plan\) \? await academyAlarms\(athleteId\) : false;/);
   });
 
   it('stays silent to the person who just tapped the button', () => {

@@ -5,7 +5,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, ChevronRight, ClipboardCheck, Check, CalendarX, TrendingUp, MessageSquare } from 'lucide-react';
 import { cn, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { useApi } from '@/lib/api';
-import { EmptyState, LoadingBlock } from '@/components/ui';
+import { EmptyState, LoadError, LoadingBlock, PartialNote } from '@/components/ui';
 import { initialsOf } from '@/components/academy/types';
 import { WorkoutFeedbackPanel } from '@/components/academy/WorkoutFeedback';
 import { useSegmentReport } from '@/components/academy/useSegmentReport';
@@ -76,7 +76,7 @@ export function WeeklyQueue() {
   const locale = useLocale();
   const [weekStart, setWeekStart] = useState(() => planWeekStartOf());
 
-  const { data, isLoading } = useApi<QueueWeek & { unmigrated?: boolean }>(
+  const { data, isLoading, error, mutate } = useApi<QueueWeek & { unmigrated?: boolean; reportsUnread?: boolean }>(
     scoped(`/api/academy/queue?weekStart=${weekStart}`),
   );
   const isCurrentWeek = weekStart === planWeekStartOf();
@@ -110,9 +110,17 @@ export function WeeklyQueue() {
       {/* Keyed by the week so moving between weeks closes whatever row was open:
           the open row is a position in THIS week's queue and means nothing in the
           next one. */}
-      {isLoading || !data
+      {!data && error
+        ? <LoadError onRetry={() => { void mutate(); }} />
+        : isLoading || !data
         ? <LoadingBlock />
-        : <QueueList key={weekStart} week={data} unmigrated={data.unmigrated} />}
+        : (
+          <>
+            {/* The runs with pain, a comment or a request were not read: the order below does not know them. */}
+            {data.reportsUnread && <PartialNote onRetry={() => { void mutate(); }} />}
+            <QueueList key={weekStart} week={data} unmigrated={data.unmigrated} />
+          </>
+        )}
     </div>
   );
 }
@@ -203,9 +211,9 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
             <span className="font-semibold text-ink-900 truncate" dir="auto">{row.name}</span>
-            <span className={cn('shrink-0 inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', reason.chip)}>
+            {(h || !row.noPlan) && <span className={cn('shrink-0 inline-flex items-center gap-1 rounded-pill px-2 py-0.5 text-[11px] font-semibold', reason.chip)}>
               <Icon className="h-3 w-3" /> {t(`reason_${row.reason}`)}
-            </span>
+            </span>}
           </div>
           {/* The headline session, i.e. the reason this row is where it is. Naming it
               is what makes the order arguable instead of magic. */}

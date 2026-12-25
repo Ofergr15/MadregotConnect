@@ -35,7 +35,7 @@ export async function GET(request: Request) {
     const weekStart = getActivityWeekStart(israelDateAnchor());
     const weekEnd = addDaysToDateStr(weekStart, 7);
     const [scope, fb, reqs, roster, groups, unpaid, ranRows] = await Promise.all([
-      staffAthleteScope(db, caller),
+      staffAthleteScope(db, caller, { orThrow: true }),
       db.from('workout_feedback').select('id, athlete_id, created_at, pain, wants_feedback, comment, coach_reply_at')
         .gte('created_at', since).eq('pain', true),
       db.from('signup_requests').select('id, created_at, athlete_id, full_name').eq('status', 'pending').neq('source', 'club-backfill'),

@@ -1,14 +1,31 @@
+import { SEND_RUNNING } from '@/lib/watch/send-words';
 import { PUSH_BACKOFF_BASE_SEC, PUSH_BACKOFF_MAX_SEC } from './constants';
 
+/** Garmin was down, the send is tried again by itself. Kept on the line until it is sent, also when a person has to send it (feature plan_push_down_retry). */
+export const GARMIN_DOWN = 'garmin_down';
+
 export type PushState = 'pending' | 'sent' | 'failed' | 'reconnect' | 'backoff' | 'skipped';
+
+/**
+ * Garmin's answer was a 429: garmin-connect's "ERROR: (429), ...", axios' "status code 429", "HTTP 429". By the
+ * status alone: "rate" is also in "generated", and 429 in a workout's id, on the page of any other failure.
+ */
+const TOO_MANY_REQUESTS = /^error: \(429\)|\bstatus code 429\b|\bhttp 429\b/;
 
 /** Map a pushWeekToAthlete error string to a status the coach can act on. */
 export function classifyPushError(err: string | null | undefined): { state: PushState; code: string } {
   const e = (err || '').toLowerCase();
+  // Another send for this runner and day has not finished (lib/watch/send-lock.ts): tried again by itself.
+  if (e.startsWith(SEND_RUNNING)) return { state: 'backoff', code: 'send_running' };
   if (/not connected|no garmin|garmin_auth/.test(e)) return { state: 'reconnect', code: 'not_connected' };
   if (/401|403|expired|unauthori|invalid token|oauth|login/.test(e)) return { state: 'reconnect', code: 'auth_expired' };
-  if (/429|too many|rate/.test(e)) return { state: 'backoff', code: 'rate_limited' };
+  if (TOO_MANY_REQUESTS.test(e)) return { state: 'backoff', code: 'rate_limited' };
   return { state: 'failed', code: 'unknown' };
+}
+
+/** The code the coach's screen reads. A line that keeps GARMIN_DOWN and waits for the runner's own Garmin still says "connect again". */
+export function reasonCode(state: string, code: string | null): string | null {
+  return state === 'reconnect' && code === GARMIN_DOWN ? 'auth_expired' : code;
 }
 
 export function nextRetryAt(attempts: number, now = Date.now()): string {

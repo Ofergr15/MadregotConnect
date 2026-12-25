@@ -7,7 +7,7 @@ import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { notifyAthlete } from '@/lib/push';
 import { meetupPostedCopy, meetupCancelledCopy } from '@/lib/notifications/copy';
-import { CLUB_SPOTS, KIND_LABEL, validateMeetupDraft, sortMeetups, usualPace, addDaysIso, feedHiddenIds, paceToSeconds } from '@/lib/runs/meetups';
+import { CLUB_SPOTS, KIND_LABEL, TIME_PASSED, hourPassed, validateMeetupDraft, sortMeetups, usualPace, addDaysIso, feedHiddenIds, paceToSeconds } from '@/lib/runs/meetups';
 import { rosterFull, toMeetup, factsFor, visibleTo, runBand, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
 import { clubSpots, hostStarts, cancelRun } from '@/lib/runs/together-server';
 import { isYouthCaller } from '@/lib/youth/world';
@@ -109,6 +109,27 @@ export async function GET(request: Request) {
 // POST /api/runs/meetups { date, startTime, spotId? | (location, lat, lng), kind?, plannedPace?, plannedPaceTo?,
 //   distanceKm?, notes?, visibility?, capacity?, planId?, planDay?, invitedIds?, ackHomeWarning? }
 //   → { id } | 409 { error: 'home_proximity' }
+//
+// `clientId` (optional uuid, one per run somebody publishes): sent again after a lost answer it returns
+// the first run, with no second run and no second push. It IS the run's id, so no column is needed and
+// the primary key settles two at once.
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+async function publishedBefore(db: ReturnType<typeof createServerClient>, id: string, hostId: string, invitedIds: string[]) {
+  const { data: run, error } = await db.from('run_meetups').select('id, host_athlete_id, status, visibility').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!run) return null;
+  if (run.host_athlete_id !== hostId) return NextResponse.json({ error: 'clientId is taken', code: 'client_id_taken' }, { status: 409 });
+  // Called off since: it must not read as published. The form takes a new id and the next tap is a new run.
+  if (run.status === 'cancelled') return NextResponse.json({ error: 'The run was cancelled', code: 'cancelled' }, { status: 409 });
+  // The first request may have stopped before the invites, and then nobody could see a private run.
+  if (run.visibility === 'private' && invitedIds.length) {
+    const { error: inviteErr } = await db.from('run_meetup_invites').upsert(invitedIds.map((a) => ({ meetup_id: run.id, athlete_id: a })), { onConflict: 'meetup_id,athlete_id', ignoreDuplicates: true });
+    if (inviteErr) throw inviteErr;
+  }
+  return NextResponse.json({ id: run.id, notified: 0, repeat: true });
+}
+
 export async function POST(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
@@ -120,6 +141,17 @@ export async function POST(request: Request) {
     // U21 youth (migration 414): a youth athlete does not publish a run-together place. Fails closed.
     if (await isYouthCaller(db, auth.user)) return NextResponse.json({ error: 'youth', code: 'youth_no_location' }, { status: 403 });
 
+    if (body.clientId != null && !(typeof body.clientId === 'string' && UUID_RE.test(body.clientId))) {
+      return NextResponse.json({ error: 'clientId must be a uuid', field: 'clientId' }, { status: 400 });
+    }
+    const clientId: string | null = body.clientId ? body.clientId.toLowerCase() : null;
+    const visibility = parseVisibility(body.visibility, body.audience);
+    const invitedIds: string[] = visibility === 'private' && Array.isArray(body.invitedIds)
+      ? [...new Set((body.invitedIds as unknown[]).filter((x): x is string => typeof x === 'string' && x !== hostId))].slice(0, 40) : [];
+    // Before every other rule: its hour may have passed since, and the run is still published.
+    const before = clientId ? await publishedBefore(db, clientId, hostId, invitedIds) : null;
+    if (before) return before;
+
     // A club spot fills the place; a custom pin keeps the host's own name for it.
     const spots = await clubSpots(db);
     const spot = typeof body.spotId === 'string' ? spots.find((s) => s.id === body.spotId) : undefined;
@@ -127,13 +159,12 @@ export async function POST(request: Request) {
     const parsed = validateMeetupDraft(draft, today);
     if (!parsed.ok) return NextResponse.json({ error: 'invalid', field: parsed.field, reason: parsed.reason }, { status: 400 });
     const v = parsed.value;
-    const visibility = parseVisibility(body.visibility, body.audience);
+    // Today, at an hour that already passed: nobody can come, and the pack was still told.
+    if (hourPassed(v.date, v.startTime, new Date())) return NextResponse.json(TIME_PASSED, { status: 400 });
     const paceTo = typeof body.plannedPaceTo === 'string' && paceToSeconds(body.plannedPaceTo) != null ? body.plannedPaceTo.trim() : null;
     const capacity = Number.isInteger(body.capacity) && body.capacity >= 2 && body.capacity <= 60 ? body.capacity : null;
     const planDay = Number.isInteger(body.planDay) && body.planDay >= 0 && body.planDay <= 6 ? body.planDay : null;
     const planId = typeof body.planId === 'string' && planDay != null ? body.planId : null;
-    const invitedIds: string[] = visibility === 'private' && Array.isArray(body.invitedIds)
-      ? [...new Set((body.invitedIds as unknown[]).filter((x): x is string => typeof x === 'string' && x !== hostId))].slice(0, 40) : [];
 
     // Custom pin near where the host usually starts = probably home. Warn once; the
     // host may still go ahead (ackHomeWarning) — the exact point only reaches joiners.
@@ -155,6 +186,7 @@ export async function POST(request: Request) {
     } else area = { label: 'אזור המפגש', lat: null, lng: null };
 
     const base = {
+      ...(clientId ? { id: clientId } : {}),
       host_athlete_id: hostId, date: v.date, start_time: v.startTime, location: v.location,
       planned_pace: v.plannedPace, distance_km: v.distanceKm, notes: v.notes,
     };
@@ -168,6 +200,10 @@ export async function POST(request: Request) {
     if (res.error && (res.error as { code?: string }).code === '42703') {
       if (visibility === 'private') return NextResponse.json({ error: 'Private runs need migration 190' }, { status: 503 });
       res = await db.from('run_meetups').insert({ ...base, kind: v.kind, lat: v.lat, lng: v.lng, audience: visibility === 'squad' ? 'pack' : 'club' }).select('id').single();
+    }
+    if (res.error && clientId && (res.error as { code?: string }).code === '23505') {
+      const first = await publishedBefore(db, clientId, hostId, invitedIds);
+      if (first) return first;
     }
     if (res.error) throw res.error;
     const id = (res.data as { id: string }).id;

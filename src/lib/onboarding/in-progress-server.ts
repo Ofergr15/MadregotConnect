@@ -98,7 +98,7 @@ export async function remindJoiner(db: Db, caller: VerifiedCaller, key: string, 
   if (wasRemindedToday(p, await remindedToday(db, now))) return { ok: false, status: 429, code: 'rate_limited' };
   const world = worldOf(p, cy.youth);
   if (reminder === 'join_link') {
-    const r = await resendJoinLink(db, p.requestId!, caller.isSuperUser);
+    const r = await resendJoinLink(db, p.requestId!, caller.isSuperUser, { reopen: false });
     if (!r.found || !r.approved) return { ok: false, status: 409, code: 'nothing_to_send' };
     return { ok: true, reminder, world, emailed: r.emailed };
   }

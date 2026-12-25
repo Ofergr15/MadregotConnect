@@ -19,6 +19,11 @@ export interface PaceGroupSource {
   id: string;
   /** As `/api/groups` returns it: a string off `pace_profile.marathonGoal`, often ''. */
   marathonGoal?: string | number | null;
+  /**
+   * Only test accounts are in it (the App Review demo group — lib/athletes/test-accounts
+   * `testOnlyGroupIds`). It is not one of the club's packs: the club-week rule below ignores it.
+   */
+  testOnly?: boolean;
 }
 
 /**
@@ -98,13 +103,37 @@ export function paceGroupKeyFor(
  * `group2` default. Readers that would filter or clean check this first and refuse.
  */
 export function clubPaceGroupsClear(groups: PaceGroupSource[]): boolean {
-  if (groups.length !== 3) return false;
-  const goals = groups.map(goalOf);
+  // The App Review demo group is a row in `groups` too. Counted, it made "exactly three" false in
+  // production (22.12) and quietly switched the rule off: runners with no pack got pack 2's week.
+  const packs = groups.filter((g) => !g.testOnly);
+  if (packs.length !== 3) return false;
+  const goals = packs.map(goalOf);
   return goals.every((g) => g !== NO_GOAL) && new Set(goals).size === 3;
+}
+
+/** A marathon goal outside these minutes is a typing mistake or another unit, not a pack's goal. */
+const GOAL_MIN = 120, GOAL_MAX = 480;
+
+/**
+ * The goals of the club's packs 1, 2 and 3 in minutes, by the club week's own order (`clubPaceGroupOf`:
+ * fastest goal first, the test-only group left out). Null when that order would be a guess.
+ */
+export function clubPaceGoals(groups: PaceGroupSource[]): [number, number, number] | null {
+  if (!clubPaceGroupsClear(groups)) return null;
+  const goals = sortByPaceGroup(groups.filter((g) => !g.testOnly)).map(goalOf);
+  return goals.every((g) => g >= GOAL_MIN && g <= GOAL_MAX) ? (goals as [number, number, number]) : null;
 }
 
 /** Why the cleanup refused to run (`clubPaceGroupsClear` false). */
 export const PACE_GROUPS_UNCLEAR = 'pace groups unclear' as const;
+
+/** What such a write answers (400): the app reads `code`. */
+export const PACE_GROUPS_UNCLEAR_ANSWER = { error: PACE_GROUPS_UNCLEAR, reason: 'pace-groups-unclear', code: 'pace-groups-unclear' } as const;
+
+/** For a write that needs the packs' order and found it unclear: nothing may be written on a guess. */
+export class PaceGroupsUnclearError extends Error {
+  constructor() { super(PACE_GROUPS_UNCLEAR); }
+}
 
 /**
  * The owner's rule (Ofer, 2026-12-01): ONLY runners in pace group 1, 2 or 3 receive the
@@ -124,11 +153,21 @@ export function clubPaceGroupOf(
   groups: PaceGroupSource[],
   groupId: string | null | undefined,
 ): PaceGroupKey | null {
-  if (!clubPaceGroupsClear(groups)) return paceGroupKeyFor(groups, groupId);
+  // The App Review group takes no lane, whether the order is clear or a guess.
+  const packs = groups.filter((g) => !g.testOnly);
+  if (!clubPaceGroupsClear(groups)) return paceGroupKeyFor(packs, groupId);
   if (!groupId) return null;
-  const i = sortByPaceGroup(groups).findIndex((g) => g.id === groupId);
+  const i = sortByPaceGroup(packs).findIndex((g) => g.id === groupId);
   return i === 0 ? 'group1' : i === 1 ? 'group2' : i === 2 ? 'group3' : null;
 }
 
 /** Why a club-week send left an athlete out — the `skipped` value in push-workouts' results. */
 export const NOT_IN_PACE_GROUP = 'not-in-pace-group' as const;
+
+/**
+ * Pack 1-3 as 0-2, for a screen that draws or picks by pack: the club's packs, without the App Review group.
+ * No pack is the middle one, as in `paceGroupKeyFor`.
+ */
+export function packIndexOf(groups: PaceGroupSource[], groupId: string | null | undefined): 0 | 1 | 2 {
+  return ({ group1: 0, group2: 1, group3: 2 } as const)[paceGroupKeyFor(groups.filter((g) => !g.testOnly), groupId)];
+}

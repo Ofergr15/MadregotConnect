@@ -47,6 +47,8 @@ async function callback(state: string | null, code: string | null = 'c') {
 const where = (r: Response) => { const l = new URL(r.headers.get('location')!); return l.pathname + l.search; };
 const reserved = async (id = VICTIM) => { const st = signLinkState(id)!; expect(await reserveLinkState(db.client, st, id)).toBe(true); return st; };
 const row = (id: string) => db.tables.athletes.find((a) => a.id === id)!;
+/** Link reservations only: a failed link also leaves its own `connectfail:` trace (connectFailureTrace.test.ts). */
+const reservations = () => db.tables.app_settings.filter((r) => String(r.key).startsWith('stravalink'));
 const athleteWrites = () => db.log.filter((q) => q.table === 'athletes' && q.op !== 'select');
 
 describe('Strava callback, link mode', () => {
@@ -125,7 +127,7 @@ describe('Strava callback, link mode', () => {
     fetchSpy.mockImplementationOnce(async () => new Response('upstream down', { status: 502 }));
     await callback(st);
     expect(row(VICTIM).strava_athlete_id).toBeNull();
-    expect(db.tables.app_settings).toHaveLength(1);
+    expect(reservations()).toHaveLength(1);
     expect(where(await callback(st))).toBe('/dashboard/profile?tab=datasource&strava=connected');
     expect(row(VICTIM).strava_athlete_id).toBe(777);
   });
@@ -133,6 +135,6 @@ describe('Strava callback, link mode', () => {
     const st = await reserved(VICTIM);
     fetchSpy.mockImplementationOnce(async () => new Response(JSON.stringify({ errors: [{ code: 'invalid' }] }), { status: 400 }));
     await callback(st);
-    expect(db.tables.app_settings).toHaveLength(0);
+    expect(reservations()).toHaveLength(0);
   });
 });

@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isOnFeed, mayEditDaySession, maySeeDaySession, notifyOnce,
   parsePaceText, parseWorkout, planCoversDay, planLinks, readInput, resolveWorkout, shouldNotify, totalsOf,
@@ -399,7 +399,12 @@ describe('a row saved before the planner shape', () => {
   });
 });
 
+// A date that has passed is not sent (api/day-session/watch): these stand on the day before.
+const dayBefore = () => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-17T10:00:00Z') });
+
 describe('/api/day-session/watch', () => {
+  beforeEach(dayBefore);
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
     requireSession.mockReset();
     Object.values(server).forEach((f) => f.mockReset());
@@ -418,11 +423,15 @@ describe('/api/day-session/watch', () => {
     server.readDaySession.mockResolvedValue({ setup: true, session: null });
     expect((await POST(post({ date: '2026-10-18' }))).status).toBe(400);
     expect((await POST(post({ date: '2026-10-18', athleteIds: ['a'] }))).status).toBe(404);
+    const past = await POST(post({ date: '2026-10-15', athleteIds: ['a'] }));
+    expect([past.status, (await past.json()).code]).toEqual([409, 'nothing_to_send']);
     expect(server.daySessionRecipients).not.toHaveBeenCalled();
   });
 });
 
 describe('quality session (RSVP) and the watch pick', () => {
+  beforeEach(dayBefore);
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
     requireSession.mockReset();
     Object.values(server).forEach((f) => f.mockReset());

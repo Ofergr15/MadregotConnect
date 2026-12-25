@@ -1,10 +1,15 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { inquiryFor, isYouthInquiry, mayReadInquiries, youthKeys } from '@/lib/admin/inquiries-access';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { describeSwallowed } from '@/lib/errors/swallowed';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { readMaintenance } from '@/lib/maintenance';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import {
-  buildLeads, filterLeads, leadTimeline, redactLead,
+  buildLeads, filterLeads, leadTimeline,
   type AthleteFacts, type CandidateLeadInput, type EmailLogRow, type OnboardingEventRow,
   type SignupLeadInput, type TouchRow, type U21LeadInput,
 } from '@/lib/admin/leads';
@@ -19,46 +24,49 @@ export const revalidate = 0;
 // (lib/admin/leads.ts), each with its timeline: the mails sent, the onboarding
 // events and the staff's own touches.
 //
-// Staff only. Email and phone only for an approver (`caller.canApprove`, off the
-// verified session) — everyone else on staff gets the stage and the timeline, not
-// the means to contact a stranger. Recipients are never copied into the timeline.
+// Only for a person on the personal list `inquiries_access`; what they get inside
+// follows their role (lib/admin/inquiries-access.ts). Not on it = 403, view-as
+// included. Recipients are never copied into the timeline.
 // Never persisted on the device: see NEVER_PERSIST in lib/swr-persist.ts.
 //
 // Tolerant of unapplied migrations: a missing table reads as empty, a missing
 // column (207 `channel`, 208 `decision_note`, 131 `full_name`/`phone`) falls back.
+// Any other failed read refuses the whole answer (503): a part that was not read
+// must not look like nobody, and may be the part that says who is under 21.
 // ═════════════════════════════════════════════════════════════════════════════
 
 type Db = ReturnType<typeof createServerClient>;
 type Row = Record<string, unknown>;
 
-/** Try each column list in turn; a missing table or column is "nothing", never a 500. */
-async function selectFirst(db: Db, table: string, columnSets: string[]): Promise<Row[]> {
-  for (const cols of columnSets) {
-    const { data, error } = await db.from(table).select(cols);
-    if (!error) return (data ?? []) as unknown as Row[];
-  }
-  return [];
-}
+/** Another half of the truth would look like the whole of it: an under-21 person not told apart, or "no inquiries". */
+class NotRead extends Error {}
 
-/** One request caps at 1,000 rows and reports the truncation as success. */
-async function selectAll(db: Db, table: string, cols: string): Promise<Row[]> {
-  const out: Row[] = [];
-  for (let from = 0; from < 50_000; from += 1000) {
-    const { data, error } = await db.from(table).select(cols).order('created_at').range(from, from + 999);
-    if (error) return out;
-    const got = (data ?? []) as unknown as Row[];
-    out.push(...got);
-    if (got.length < 1000) break;
+/**
+ * EVERY row, in pages. The next column list only when a column of this one is not there yet; a missing table is empty.
+ * Anything else that fails throws, so the whole answer is a 503.
+ */
+async function readAll(db: Db, table: string, ...columnSets: string[]): Promise<Row[]> {
+  for (const cols of columnSets) {
+    try {
+      return await fetchAllRows<Row>((from, to) =>
+        db.from(table).select(cols).order('id').range(from, to) as unknown as PromiseLike<{ data: Row[] | null; error: unknown }>);
+    } catch (error) {
+      if (isMissingTable(error)) return [];
+      if (!isMissingColumn(error)) throw new NotRead(`${table}: ${describeSwallowed(error)}`);
+    }
   }
-  return out;
+  throw new NotRead(`${table}: a column is missing`);
 }
 
 const s = (v: unknown) => (typeof v === 'string' && v ? v : null);
 
 export async function GET(request: Request) {
   try {
-    const { denied, caller } = await requireStaffCaller(request);
+    const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
+    const db = createServerClient();
+    const access = await mayReadInquiries(db, caller);
+    if (access.level === 'none') return NextResponse.json({ error: 'forbidden', code: 'not_on_list' }, { status: 403 });
 
     const { searchParams } = new URL(request.url);
     const query = {
@@ -71,31 +79,31 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'track must be club, academy or u21' }, { status: 400 });
     }
 
-    const db = createServerClient();
+    const names = access.view === 'names';
     const REQ = 'id, email, status, source, created_at, athlete_id';
-    const [maintenance, reqRows, athRows, subs, candRows, candEvRows, u21Rows, emailRows, eventRows, touchRows] = await Promise.all([
+    const [maintenance, reqRows, athRows, subs, candRows, candEvRows, u21Rows, youth, emailRows, eventRows, touchRows] = await Promise.all([
       readMaintenance(),
-      selectFirst(db, 'signup_requests', [
+      readAll(db, 'signup_requests',
         `${REQ}, full_name, phone, channel, decision_note, decided_by_id`,
         `${REQ}, full_name, phone, decision_note, decided_by_id`,
         `${REQ}, full_name, phone`,
-        REQ,
-      ]),
-      selectFirst(db, 'athletes', [
+        REQ),
+      readAll(db, 'athletes',
         'id, name, email, phone, approved, last_seen_at, garmin_auth:has_garmin, strava_auth:has_strava',
-        'id, name, email, phone, garmin_auth:has_garmin, strava_auth:has_strava',
-      ]),
-      selectFirst(db, 'push_subscriptions', ['athlete_id']),
-      selectFirst(db, 'academy_candidates', [
+        'id, name, email, phone, garmin_auth:has_garmin, strava_auth:has_strava'),
+      readAll(db, 'push_subscriptions', 'athlete_id'),
+      readAll(db, 'academy_candidates',
         'id, name, email, phone, goal, source, athlete_id, archived_at, archived_reason, created_at, invited_at, accepted_at',
-        'id, name, email, phone, goal, source, athlete_id, archived_at, archived_reason, created_at',
-      ]),
-      selectFirst(db, 'academy_candidate_events', ['candidate_id, stage, occurred_at']),
-      selectFirst(db, 'u21_registrations', ['id, track, first_name, last_name, email, phone, status, red_flag, created_at']),
-      selectAll(db, 'email_log', 'template, subject, status, recipients, athlete_id, signup_request_id, candidate_id, created_at'),
-      selectAll(db, 'onboarding_events', 'athlete_id, signup_request_id, step, created_at'),
-      selectFirst(db, 'lead_touches', ['lead_ref, kind, by_id, at, note']),
+        'id, name, email, phone, goal, source, athlete_id, archived_at, archived_reason, created_at'),
+      readAll(db, 'academy_candidate_events', 'candidate_id, stage, occurred_at'),
+      readAll(db, 'u21_registrations', 'id, track, first_name, last_name, email, phone, status, red_flag, created_at'),
+      access.youth ? null : youthAthleteIds(db as never),
+      // The timeline is not in the names-only answer, so nothing of it is read for it.
+      names ? [] : readAll(db, 'email_log', 'template, subject, status, recipients, athlete_id, signup_request_id, candidate_id, created_at'),
+      names ? [] : readAll(db, 'onboarding_events', 'athlete_id, signup_request_id, step, created_at'),
+      names ? [] : readAll(db, 'lead_touches', 'lead_ref, kind, by_id, at, note'),
     ]);
+    if (youth?.failed) throw new NotRead('who is under 21');
 
     const pushed = new Set(subs.map((r) => r.athlete_id as string));
     const athletes: AthleteFacts[] = athRows.map((a) => ({
@@ -134,7 +142,9 @@ export async function GET(request: Request) {
     }));
 
     const now = new Date().toISOString();
-    const leads = buildLeads({ signups, athletes, candidates, candidateEvents, u21, now });
+    const young = youthKeys(youth?.ids ?? new Set(), athletes);
+    const leads = buildLeads({ signups, athletes, candidates, candidateEvents, u21, now, nameFromMail: access.view === 'full' })
+      .filter((l) => access.youth || !isYouthInquiry(l, young));
     const rows = {
       emails: emailRows as unknown as EmailLogRow[],
       events: eventRows as unknown as OnboardingEventRow[],
@@ -144,14 +154,12 @@ export async function GET(request: Request) {
     const out = filterLeads(leads, query).map((lead) => {
       const timeline = leadTimeline(lead, rows);
       const lastEmail = timeline.find((t) => t.kind === 'email')?.at ?? null;
-      // The match keys are internal; the client gets the refs, not the id lists.
-      const { signupIds: _s, candidateIds: _c, ...rest } = lead;
-      return { ...redactLead({ ...rest, lastEmail }, caller.canApprove), timeline };
+      return inquiryFor({ ...lead, lastEmail, timeline }, access);
     });
 
-    return NextResponse.json({ leads: out, canApprove: caller.canApprove, at: now });
+    return NextResponse.json({ leads: out, canApprove: access.level === 'act', at: now }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (err) {
     console.error('Failed to build the leads list:', err);
-    return NextResponse.json({ error: 'Failed to build the leads list' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to build the leads list' }, { status: err instanceof NotRead ? 503 : 500 });
   }
 }

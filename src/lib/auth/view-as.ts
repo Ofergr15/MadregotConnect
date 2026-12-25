@@ -19,6 +19,12 @@
 //     refused), no push subscription, no analytics (the client skips those).
 
 export const VIEW_AS_HEADER = 'x-view-as';
+/** Which view it is: a random id made when it starts, so it is recorded once (lib/auth/view-as-log.ts). Decides nothing. */
+export const VIEW_AS_ID_HEADER = 'x-view-as-id';
+
+export function viewAsHeaders(person: { id: string; viewId?: string }): Record<string, string> {
+  return { [VIEW_AS_HEADER]: person.id, ...(person.viewId ? { [VIEW_AS_ID_HEADER]: person.viewId } : {}) };
+}
 
 /**
  * Where the header means nothing, and the real signed-in admin answers. Each one

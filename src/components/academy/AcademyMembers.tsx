@@ -491,6 +491,8 @@ function PendingList({
       const json = await res.json().catch(() => ({}));
       if (!res.ok) setError(res.status === 409 ? t('notDeleted', { reason: json.error || t('clubMemberAccount') }) : json.error || t('deleteFailed'));
       await onChanged();
+    } catch {
+      setError(t('deleteFailed'));
     } finally {
       setBusy(null);
     }

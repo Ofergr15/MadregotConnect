@@ -7,7 +7,7 @@ import {
   type NotePick, type ReleaseNote, type ReleaseRow,
 } from '@/lib/release-notes';
 import { BUNDLED_NOTES } from '@/lib/release-notes-bundled';
-import { activeApproval, deployedSha, mainHead, markShipped, notesAt, onProduction } from '@/lib/release-server';
+import { activeApproval, deployedSha, mainNotes, markShipped, notesAt, onProduction } from '@/lib/release-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,6 +48,10 @@ export async function GET(request: Request) {
   if (denied) return denied;
   const staff = caller.isStaff || caller.isSuperUser;
   const supabase = createServerClient();
+  // Staff only: main's head and its notes from GitHub, started now so they run beside the
+  // database reads below, under one short deadline (GITHUB_PAGE_BUDGET_MS). Never rejects:
+  // slow or down, it is null and the page shows without the GitHub part (tickets 189/188).
+  const fromMain = staff ? mainNotes() : Promise.resolve(null);
 
   // The picks don't depend on the releases, so both go out at once (one round
   // trip to the Tokyo DB instead of two, on a request every open makes).
@@ -79,12 +83,13 @@ export async function GET(request: Request) {
 
   // Staff read main at a pinned commit, the same one an approval would pin, so
   // what he approves is exactly what he was shown.
-  // GitHub (main's notes) and the approval row together, not one after the other.
-  const [mainSha, approval] = await Promise.all([
-    staff ? mainHead() : Promise.resolve(null),
+  // GitHub (main's notes, already on its way) and the approval row together.
+  const [main, approval] = await Promise.all([
+    fromMain,
     staff ? activeApproval(supabase) : Promise.resolve(null),
   ]);
-  const notes = (mainSha && await notesAt(mainSha)) || BUNDLED_NOTES;
+  const mainSha = main?.sha ?? null;
+  const notes = main?.notes ?? BUNDLED_NOTES;
   const all = [...new Map([...BUNDLED_NOTES, ...notes].map(n => [n.id, n])).values()];
 
   const body = {

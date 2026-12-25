@@ -12,6 +12,11 @@ const SOMEONE: Record<NotificationLocale, string> = { he: 'מישהו', en: 'Som
 export interface RawItem {
   id: string; kind: string; title: string; body: string; url: string; sentAt: string; unread: boolean;
   actorName: string | null; actorAvatarUrl: string | null;
+  /**
+   * Whose name `actorName` is, for the reader's block list (two members may share a name). Only beside a
+   * name. On a merged row: the newest person, the one its title names.
+   */
+  actorAthleteId?: string;
   /** Prefetched row state — see applyRowActions. `undefined` = not prefetched. */
   kudosGiven?: boolean;
   rsvpAttending?: boolean | null;
@@ -20,6 +25,12 @@ export interface RawItem {
   /** Sent to the whole club (audience "all") — a broadcast belongs on the club tab. */
   toAll?: boolean;
 }
+
+/**
+ * Rows whose text names nobody on purpose: a member's report of content never says who reported. New ones are written
+ * with no actor (notifyStaff `hideActor`); the ones from before that still have it, so it is dropped here too.
+ */
+const UNNAMED_KINDS = new Set(['content_report']);
 
 interface InboxRow {
   id: string;
@@ -50,6 +61,7 @@ export function shapeInboxItem(
 ): RawItem {
   const stored = row.url && !row.url.startsWith('#') ? row.url : '/dashboard';
   const actorAthleteId = row.actor_athlete_id ?? null;
+  const actor = UNNAMED_KINDS.has(row.kind) ? null : row.actor;
   return {
     id: row.id,
     kind: row.kind,
@@ -65,8 +77,9 @@ export function shapeInboxItem(
       : stored,
     sentAt: row.last_sent_at || '',
     unread: !!row.last_sent_at && row.last_sent_at > sinceIso,
-    actorName: row.actor?.name || null,
-    actorAvatarUrl: row.actor?.avatar_url || null,
+    actorName: actor?.name || null,
+    actorAvatarUrl: actor?.avatar_url || null,
+    ...(actorAthleteId && actor?.name ? { actorAthleteId } : {}),
     toAll: row.audience_type === 'all',
   };
 }
@@ -149,7 +162,15 @@ export function clearMutedUnread(
 // actual text, a badge's name, a coach's actual reply, a teammate's specific
 // run stats) — matching how Strava/Instagram themselves only ever collapse
 // likes/follows, never comments or achievements.
-export const GROUPABLE_KINDS = new Set(['like', 'follow']);
+//
+// `kudos` (F-07, screen 11 HANDOFF §9 Q1, default "do it"): a ❤️ on a RUN is stored
+// as 'kudos' (lib/feed/notify likeAnnouncement), so a burst of kudos on one run sat
+// as N rows while the same burst on a post merged into one. Same rule as a like.
+// Not `kudos_activity` ("X finished a run"): its url is one runner's one run, so two
+// adjacent rows with the same url are the same runner told twice, never "N others";
+// those rows are already folded per day by foldRuns (lib/notifications/history).
+// Not `coach_kudos`: the coach's own reaction keeps its own row (Q-012).
+export const GROUPABLE_KINDS = new Set(['like', 'follow', 'kudos']);
 // Plural forms — the singular case never reaches here (a run of one isn't
 // merged), so unlike feedInteractionCopy/followCopy these are only ever the
 // "several people did this" wording.
@@ -157,10 +178,12 @@ export const GROUP_VERB: Record<NotificationLocale, Record<string, string>> = {
   he: {
     like: 'אהבו את הפוסט שלך ❤️',
     follow: 'התחילו לעקוב אחריך 👋',
+    kudos: 'נתנו לך כיף על הריצה 👍',
   },
   en: {
     like: 'liked your post ❤️',
     follow: 'started following you 👋',
+    kudos: 'gave you kudos on your run 👍',
   },
 };
 

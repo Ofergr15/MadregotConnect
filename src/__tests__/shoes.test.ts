@@ -16,10 +16,11 @@ const h = vi.hoisted(() => ({
   updates: [] as { patch: Record<string, any>; id: unknown }[],
   notify: vi.fn(),
   flag: vi.fn(),
+  hidden: vi.fn(),
 }));
 
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.notify }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: h.flag }));
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: h.flag, featureResolution: h.hidden }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
@@ -55,6 +56,8 @@ vi.mock('@/lib/supabase/server', () => ({
 
 import { checkShoeAlert } from '@/lib/shoes';
 
+/** `native_shoes_hidden` turned off by a row: the shoes are back, and so is their alert. */
+const SHOWN = { enabled: false, source: { scopeType: 'club', scopeId: '*', setBy: null, setAt: null } };
 const NOW = new Date('2026-06-01T09:00:00.000Z');
 
 const makeShoe = (over: Row = {}): Row => ({
@@ -87,6 +90,7 @@ beforeEach(() => {
   h.updates = [];
   h.notify.mockReset().mockResolvedValue(undefined);
   h.flag.mockReset().mockResolvedValue(false);
+  h.hidden.mockReset().mockResolvedValue(SHOWN);
   warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
 });
 
@@ -194,6 +198,24 @@ describe('checkShoeAlert: shoes that never alert', () => {
     await checkShoeAlert('s1');
     expect(h.flag).toHaveBeenLastCalledWith('shoe_retire_alert', 'a1');
     expect(push().copy('en').body).toContain('701 of 700 km');
+  });
+});
+
+describe('checkShoeAlert: quiet while the app hides the shoes (item 157)', () => {
+  it.each([
+    ['nobody touched the switch', async () => ({ enabled: true, source: null })],
+    ['the switch could not be read', async () => ({ enabled: false, source: null })],
+    ['the read throws', async () => { throw new Error('flags down'); }],
+  ])('%s: no push and no stamp, so the alert is still due when the shoes are back', async (_name, answer) => {
+    h.acts = [run(120)];
+    h.hidden.mockImplementation(answer);
+    await checkShoeAlert('s1');
+    expect(h.hidden).toHaveBeenCalledWith('native_shoes_hidden', 'a1');
+    expect(h.notify).not.toHaveBeenCalled();
+    expect(h.updates).toEqual([]);
+    h.hidden.mockReset().mockResolvedValue(SHOWN);
+    await checkShoeAlert('s1');
+    expect(h.notify).toHaveBeenCalledTimes(1);
   });
 });
 

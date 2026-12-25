@@ -15,9 +15,9 @@ const loadOwners = vi.fn();
 const writeSetting = vi.fn();
 const logWeek = vi.fn();
 vi.mock('@/lib/week-setup/server', () => ({
-  loadOverrides: (...a: unknown[]) => loadOverrides(...a),
+  // The read, the change and the write are one step there (weekOverridesTwoPeople.test.ts).
+  changeOverrides: async (db: unknown, change: (s: unknown) => unknown) => writeSetting(db, 'week_notif_overrides', change(await loadOverrides(db))),
   loadOwners: (...a: unknown[]) => loadOwners(...a),
-  writeSetting: (...a: unknown[]) => writeSetting(...a),
   logWeek: (...a: unknown[]) => logWeek(...a),
   whoOf: async () => 'someone',
 }));

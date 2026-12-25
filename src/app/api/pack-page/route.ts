@@ -6,11 +6,12 @@ import { resolveClubScope } from '@/lib/features/flags';
 import { internalErrorBody } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf, addDaysToDateStr } from '@/lib/utils';
-import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { readClubRecords } from '@/lib/prs/club-records-store';
 import { readRoster } from '@/lib/records/server';
 import { isOnTimeTable } from '@/lib/records/board';
+import { packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { PACK_PAGE_FEATURE, findPackBySlug, memberPb, packSlug, weekDays, type DaySessionLite } from '@/lib/packs/pack-page';
 
 export const dynamic = 'force-dynamic';
@@ -55,10 +56,21 @@ export async function GET(request: Request) {
       readClubRecords(db).catch(() => null),
     ]);
 
+    // Not read is not "no plan": an error keeps the page the app has, with its retry.
+    if (planRes.error) throw new Error(planRes.error.message);
+    if (daysRes.error && !isSchemaMissing(daysRes.error)) throw new Error(daysRes.error.message);
     const plan = (planRes.data as Array<{ parsed_workouts: unknown }> | null)?.[0];
-    const workouts = plan ? extractWorkouts(plan.parsed_workouts as never) : [];
-    // day_sessions is optional (migration 150): a read error = no one-day sessions.
+    // 'unknown' = nobody can say which week is this pack's: no days, and no claim that there is no plan.
+    let laneUnknown = false;
+    const workouts = await packWorkouts(db, plan?.parsed_workouts, pack.id).catch((err: unknown) => {
+      if (!(err instanceof PackLaneUnknownError)) throw err;
+      laneUnknown = true;
+      return null;
+    });
+    // day_sessions is optional (migration 150): no table = no one-day sessions.
     const daySessions = (daysRes.error ? [] : (daysRes.data || [])) as DaySessionLite[];
+    // No week for this pack = null, and the app leaves the card out. Seven empty days would read as a week of rest.
+    const weekState = laneUnknown ? 'unknown' : workouts || daySessions.some((d) => d.published_at) ? 'known' : 'none';
     const coachName = (coachRes.data as { name?: string | null } | null)?.name?.trim();
 
     const members = roster
@@ -74,7 +86,8 @@ export async function GET(request: Request) {
     return NextResponse.json({
       pack: { slug: packSlug(pack.name) || pack.id, name: pack.name || '', subtitle: null },
       coach: coachName ? { name: coachName, avatarUrl: null } : null,
-      week: { weekStart, days: weekDays(weekStart, workouts, daySessions) },
+      weekState,
+      week: weekState === 'known' ? { weekStart, days: weekDays(weekStart, workouts ?? [], daySessions) } : null,
       members,
     });
   } catch (err: unknown) {

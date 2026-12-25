@@ -50,6 +50,20 @@ describe('buildPlanWeekStatus', () => {
     expect(s.needs[0]).toMatchObject({ reason: 'התוכנית נשמרה ולא נשלחה לשעון', canResend: true });
   });
 
+  it('a week of rest rows only has nothing to send: not undelivered, not "no plan", with or without a Garmin', () => {
+    const rest = { planWorkouts: 7, sendableWorkouts: 0 };
+    const s = buildPlanWeekStatus([entry('a', rest), entry('b', { ...rest, hasGarmin: false })], { rows: [] }, { weekStart: WEEK });
+    expect(s).toMatchObject({ total: 2, delivered: 0, undelivered: 0, noPlan: 0, needs: [] });
+    // An earlier send of the week that failed is still said.
+    expect(buildPlanWeekStatus([entry('a', rest)], { rows: [row('a', 'send_failed', { blame: 'ours' })] }, { weekStart: WEEK }).undelivered).toBe(1);
+  });
+
+  it('a week with real workouts that was not sent is still listed, beside rest rows too', () => {
+    const roster = [entry('a', { planWorkouts: 7, sendableWorkouts: 3 }), entry('b', { planWorkouts: 4, sendableWorkouts: 4 })];
+    const s = buildPlanWeekStatus(roster, { rows: [] }, { weekStart: WEEK });
+    expect(s.needs.map(n => [n.athleteId, n.kind, n.canResend])).toEqual([['a', 'undelivered', true], ['b', 'undelivered', true]]);
+  });
+
   it('a trainee with no Garmin cannot be resent to', () => {
     const s = buildPlanWeekStatus([entry('a', { hasGarmin: false })], { rows: [] }, { weekStart: WEEK });
     expect(s.needs[0]).toMatchObject({ kind: 'undelivered', canResend: false });
@@ -90,6 +104,9 @@ describe('undeliveredReason', () => {
     const e = entry('a');
     expect(undeliveredReason(e, [row('a', 'send_failed', { blame: 'reconnect' })])).toBe('Garmin לא מחובר, צריך לחבר מחדש');
     expect(undeliveredReason(e, [row('a', 'send_failed', { blame: 'ours' }), row('a', 'unconfirmed')])).toBe('תקלה אצל Garmin או אצלנו · 2 אימונים');
+    // Their own week could not be checked: neither Garmin's fault nor a workout count.
+    expect(undeliveredReason(e, [row('a', 'send_failed', { blame: 'ours', detail: 'לא הצלחנו לבדוק את השבוע האישי, ולכן שום אימון לא נשלח לשעון. צריך לשלוח שוב.' }), row('a', 'not_sent')]))
+      .toBe('לא הצלחנו לבדוק את השבוע האישי, ולכן שום אימון לא נשלח לשעון. צריך לשלוח שוב.');
     expect(undeliveredReason(e, [row('a', 'unconfirmed')])).toBe('Garmin קיבל ולא אישר');
     expect(undeliveredReason(e, [row('a', 'not_sent')])).toBe('לא נשלח לשעון');
   });

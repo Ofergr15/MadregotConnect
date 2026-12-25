@@ -10,6 +10,7 @@ import { groupDisplayName } from '@/lib/utils';
 import { isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { signupChannel } from '@/lib/onboarding/channel';
+import { correctPendingRequest } from '@/lib/onboarding/signup-correction';
 import { clientIp, createRateLimiter } from '@/lib/academy/intake';
 
 // Every submission writes a row and fires the approver mail, a staff push and a mail to
@@ -39,7 +40,9 @@ export const dynamic = 'force-dynamic';
  *
  * DELIBERATELY NOT SESSION-GATED — it runs before the person has any account at
  * all. What keeps it safe is that it can only ever insert into this one table, and
- * never rewrites a row already there: it proves nothing about the address it is given.
+ * never rewrites a row already there by its address: it proves nothing about the address it
+ * is given. The one row it may correct is the caller's own waiting request, named by the key
+ * they were handed for it (`request: { id, secret }`, lib/onboarding/signup-correction).
  */
 
 /**
@@ -92,7 +95,7 @@ async function recordMemberSubmission(
 
 export async function POST(request: Request) {
   try {
-    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown };
+    const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown; request?: unknown };
     const email = normaliseEmail(body.email || '');
     const ip = clientIp(request.headers);
     if (!allowFromIp(ip) || !allowSubmit(`${ip}|${email}`)) {
@@ -137,6 +140,28 @@ export async function POST(request: Request) {
       groupName = resolvedGroupId && group?.name ? groupDisplayName(group.name) : null;
     }
 
+    // ── Correcting their own waiting request ─────────────────────────────────
+    // Before anything that could open a second row: a key that does not fit ends here, it
+    // never falls through to a new request. Nobody is alerted or mailed again.
+    if (body.request !== undefined) {
+      const key = (body.request && typeof body.request === 'object' ? body.request : {}) as { id?: unknown; secret?: unknown };
+      const result = await correctPendingRequest(supabase as never, key, {
+        email,
+        // Sent as null or '' = "no pack". A pack that does not resolve keeps the one they chose.
+        ...(!('groupId' in body) || (groupId && !resolvedGroupId) ? {} : { group_id: resolvedGroupId }),
+        ...contact,
+        ...(typeof body.phone === 'string' && !body.phone.trim() ? { phone: null } : {}),
+        ...(intake ? { intake: intake as unknown as Record<string, unknown> } : {}),
+      });
+      if (result === 'updated') return NextResponse.json({ ok: true, state: 'pending', updated: true });
+      if (result === 'member') return NextResponse.json({ ok: true, state: 'member', updated: false });
+      if (result === 'not-found') return NextResponse.json({ error: 'not-found' }, { status: 404 });
+      if (result === 'too-many') {
+        return NextResponse.json({ error: 'too-many-corrections', message: 'תיקנת את הבקשה כמה פעמים בשעה האחרונה. אפשר לנסות שוב בעוד שעה.' }, { status: 429 });
+      }
+      return NextResponse.json({ error: result === 'decided' ? 'already-decided' : 'email-in-queue' }, { status: 409 });
+    }
+
     // ── The three outcomes, and they are now told apart ──────────────────────
     //
     // This used to answer an identical { ok: true } to all three, so that the
@@ -172,8 +197,8 @@ export async function POST(request: Request) {
     if (pending) {
       // Nothing is written. This route is public and proves nothing about the address,
       // so an update here let anybody rewrite another person's pending request (group,
-      // name, phone, intake) by typing their email. Corrections go through the coach
-      // (/dashboard/registrations) or, later, a flow that proves the address first.
+      // name, phone, intake) by typing their email. The person who sent it corrects it with
+      // their key (above); anybody else goes through the coach (/dashboard/registrations).
       return NextResponse.json({ ok: true, state: 'pending' });
     }
 
@@ -287,9 +312,13 @@ export async function POST(request: Request) {
         .eq('status', 'pending');
       await notifyStaff({
         kind: 'signup_request',
+        approversOnly: true,
         // The entry queue — the one destination for "somebody is waiting", shared
-        // with the admin email and the home alert card.
-        url: '/dashboard/entry-queue?at=mine',
+        // with the admin email and the home alert card. `request=<id>` (this row)
+        // lets the iOS app focus the applicant; without an id the url is unchanged.
+        url: created?.id
+          ? `/dashboard/entry-queue?at=mine&request=${encodeURIComponent(created.id)}`
+          : '/dashboard/entry-queue?at=mine',
         // Per-email tag: two different people waiting are two different facts,
         // but the same person pressing submit twice must not stack.
         tag: `signup-request-${email}`,

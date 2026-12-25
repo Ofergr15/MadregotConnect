@@ -24,7 +24,8 @@ import { snapshotRowCopy } from '@/lib/notifications/copy';
  */
 
 let athlete: Record<string, unknown> | null;
-let pushCount: number;
+/** Devices a push reaches, browsers and the iPhone app; null = could not be read. */
+let pushCount: number | null;
 let canApprove: boolean;
 let isStaff: boolean;
 /** What notifyAthlete was handed, so the copy branch is inspectable. */
@@ -33,9 +34,7 @@ let notified: Record<string, unknown> | null;
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
-      if (table === 'push_subscriptions') {
-        return { select: () => ({ eq: async () => ({ count: pushCount, error: null }) }) };
-      }
+      if (table === 'push_subscriptions') throw new Error('counts browsers only: pushReach is the one to ask');
       return {
         select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: athlete, error: null }) }) }),
       };
@@ -53,6 +52,7 @@ vi.mock('@/lib/push', () => ({
   notifyAthlete: async (args: Record<string, unknown>) => {
     notified = args;
   },
+  pushReach: async (ids: string[]) => (pushCount === null ? null : new Map(pushCount ? ids.map((id) => [id, { devices: pushCount, iphone: true }]) : [])),
 }));
 
 /** What notifyEntryNudge was handed, or null when no mail was attempted. */
@@ -180,6 +180,13 @@ describe('POST /api/admin/entry-queue/nudge', () => {
     const res = await nudge('dana-1');
     expect(await res.json()).toMatchObject({ reachable: true, emailed: false });
     expect(mailed).toBeNull();
+  });
+
+  it('the devices could not be read: an error, and neither a push nor a mail', async () => {
+    pushCount = null;
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    expect((await nudge('dana-1')).status).toBe(500);
+    expect([notified, mailed]).toEqual([null, null]);
   });
 
   it('says emailed: false when Resend refuses, without failing the nudge', async () => {

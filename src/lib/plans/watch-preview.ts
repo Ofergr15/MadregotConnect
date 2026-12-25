@@ -6,11 +6,11 @@
 //
 // The preview is built from the same pieces the send uses, so it cannot drift from
 // what the watch gets: the pack copy being sent, `withGroupPaces` against the plan's
-// three copies (what both push routes do), and `buildStepDescription` for the text
-// under each step (what the Garmin converter and the Apple serializer print).
+// three copies (what both push routes do), and `watchStepText` for the text
+// under each step (what the Garmin converter prints).
 
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { buildStepDescription } from '@/lib/garmin/converter';
+import { watchStepText } from '@/lib/garmin/converter';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 
@@ -36,8 +36,8 @@ function duration(s: WorkoutStep): string | null {
   return `${Math.floor(v / 60)}:${pad(v % 60)}`;
 }
 
-const PROFILE = {} as Parameters<typeof buildStepDescription>[1];
-const line = (s: WorkoutStep): PreviewLine => ({ type: s.type, duration: duration(s), text: buildStepDescription(s, PROFILE) });
+const PROFILE = {} as Parameters<typeof watchStepText>[1];
+const line = (s: WorkoutStep): PreviewLine => ({ type: s.type, duration: duration(s), text: watchStepText(s, PROFILE) });
 
 /**
  * Each session exactly as it will be sent: normalized, then every pack's pace

@@ -15,7 +15,7 @@ let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const flag = { on: true };
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async (f: string) => f === 'notif_thread_replies' && flag.on }));
-vi.mock('@/lib/youth/world', () => ({ sameWorldRecipients: async (_db: unknown, _a: string, ids: string[]) => ids }));
+vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), sameWorldRecipients: async (_db: unknown, _a: string, ids: string[]) => ids }));
 const pushed: Array<Record<string, unknown>> = [];
 vi.mock('@/lib/push', () => ({
   notifyAthlete: async (o: Record<string, unknown>) => { pushed.push(o); return { subscriptions: 1, delivered: 1 }; },
@@ -37,7 +37,8 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       feed_comments: ['id', 'feed_item_id', 'athlete_id', 'body', 'created_at', 'deleted_at'],
-      athletes: ['id', 'group_id', 'role', 'is_test_account'],
+      athletes: ['id', 'group_id', 'role', 'is_test_account', 'extra_roles', 'is_super_user', 'email', 'approved', 'is_youth'],
+      feed_items: ['id', 'author_athlete_id', 'payload', 'visibility', 'deleted_at'],
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id'],
     },
   });
@@ -47,6 +48,7 @@ beforeEach(() => {
     { id: TAGGED, group_id: PACK, role: 'runner' }, { id: BLOCKER, group_id: PACK, role: 'runner' },
     { id: COACH, group_id: null, role: 'coach' }, { id: MOVED, group_id: OTHER_PACK, role: 'runner' },
   );
+  db.tables.feed_items.push({ id: ITEM, author_athlete_id: AUTHOR, payload: null, visibility: 'club', deleted_at: null });
   pushed.length = 0;
   flag.on = true;
 });

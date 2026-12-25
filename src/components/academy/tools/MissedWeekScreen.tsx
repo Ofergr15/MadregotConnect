@@ -18,8 +18,10 @@ import { WeekSquares, weekRange } from './shared';
 // pain → the lighter week; otherwise talk to them first. "לדבר איתו קודם" changes nothing
 // and opens the conversation.
 
-export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: {
+export function MissedWeekScreen({ missed, noteUnread = false, thisWeek, onClose, onDone, onTalk }: {
   missed: MissedPayload;
+  /** What they wrote was not read: "wrote nothing" would be a guess. */
+  noteUnread?: boolean;
   thisWeek: string;
   onClose: () => void;
   onDone: () => void;
@@ -27,10 +29,11 @@ export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: 
 }) {
   const t = useTranslations('academyTools');
   const tb = useTranslations('workoutBook');
+  const te = useTranslations('loadError');
   const [option, setOption] = useState<MissedOption>(missed.preselect);
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<string | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<React.ReactNode>(null);
   const first = missed.name.split(' ')[0] || missed.name;
   const when = missed.weekStart === thisWeek ? t('missed.thisWeek') : t('missed.lastWeek');
   const noteDay = missed.note ? WEEKDAY_KEYS[new Date(missed.note.at).getDay()] : null;
@@ -38,13 +41,13 @@ export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: 
   const km = (v: number | null) => (v === null ? '—' : String(v));
   const options: Array<{ value: MissedOption; title: string; sub: React.ReactNode; disabled?: boolean }> = [
     { value: 'light', title: t('missed.lightTitle'), sub: t.rich('missed.lightSub', { ...RICH, km: km(missed.lightKm) }), disabled: missed.lightKm === null },
-    { value: 'planned', title: t('missed.plannedTitle'), sub: missed.targetKm === null ? t('missed.plannedEmpty') : t.rich('missed.plannedSub', { ...RICH, km: km(missed.targetKm) }) },
+    { value: 'planned', title: t('missed.plannedTitle'), sub: missed.targetKm === null && !missed.kmUnread ? t('missed.plannedEmpty') : t.rich('missed.plannedSub', { ...RICH, km: km(missed.targetKm) }) },
     { value: 'repeat', title: t('missed.repeatTitle'), sub: t.rich('missed.repeatSub', { ...RICH, km: km(missed.missedKm) }), disabled: missed.missedKm === null },
     { value: 'talk', title: t('missed.talkTitle'), sub: t('missed.talkSub') },
   ];
 
   const apply = async () => {
-    setBusy(true); setFailed(false);
+    setBusy(true); setFailed(null);
     try {
       const res = await fetch('/api/academy/missed-week', {
         method: 'POST',
@@ -52,12 +55,15 @@ export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: 
         body: JSON.stringify({ athleteId: missed.athleteId, weekStart: missed.weekStart, option }),
       });
       const body = await res.json().catch(() => ({}));
+      // Refused before anything was written: trying again cannot help until the packs' goals are clear.
+      if (!res.ok && body?.code === 'pace-groups-unclear') { setFailed(t.rich('missed.packsUnclear', RICH)); return; }
+      if (body?.reason === 'no-days-left') { setFailed(t('missed.noDaysLeft')); return; }
       if (!res.ok) throw new Error(body?.error || String(res.status));
       onDone();
       if (option === 'talk') { onTalk(missed.athleteId); return; }
       setDone(option === 'planned' ? t('missed.doneSame') : body.status === 'sent' ? t('missed.doneSent') : t('missed.done'));
     } catch {
-      setFailed(true);
+      setFailed(t('error'));
     } finally {
       setBusy(false);
     }
@@ -90,10 +96,11 @@ export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: 
         <p className={cn(CARD, 'px-4 py-3 text-[15.5px] leading-snug text-ink-700')}>
           {missed.note && noteDay
             ? t.rich('missed.wrote', { ...RICH, name: first, day: t(`dayOn.${noteDay}`), text: missed.note.text })
-            : t.rich('missed.noNote', { ...RICH, name: first })}
+            : noteUnread ? t('missed.noteUnread') : t.rich('missed.noNote', { ...RICH, name: first })}
         </p>
 
         <SectionLabel>{t('missed.question')}</SectionLabel>
+        {missed.kmUnread && <p className="px-1 text-[13.5px] font-semibold text-ink-700" role="status">{te('partial')}</p>}
         <div className={cn(CARD, 'overflow-hidden')} role="radiogroup" aria-label={t('missed.question')}>
           {options.map(o => {
             const on = option === o.value;
@@ -120,7 +127,7 @@ export function MissedWeekScreen({ missed, thisWeek, onClose, onDone, onTalk }: 
         </div>
 
         {done && <p className={cn(CARD, 'px-4 py-3 text-[16px] font-extrabold text-[#0E7A3C]')} role="status">✓ {done}</p>}
-        {failed && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{t('error')}</p>}
+        {failed && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{failed}</p>}
       </FlowScreen>
     </FlowOverlay>
   );

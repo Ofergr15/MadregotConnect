@@ -5,7 +5,7 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence, sundayOf, addDaysStr } from '@/lib/academy/report';
 import { isMissingFeedbackTable } from '@/lib/academy/feedback';
-import { buildQueue } from '@/lib/academy/queue';
+import { buildQueue, reviewKey, type FlaggedRun } from '@/lib/academy/queue';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -28,7 +28,7 @@ export async function GET(request: Request) {
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
     // "Whose week do I open first" — of MY trainees, for a coach.
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
 
     const { searchParams } = new URL(request.url);
     const weekStart = sundayOf(searchParams.get('weekStart'));
@@ -43,7 +43,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const { data, error } = await supabase
       .from('academy_workout_feedback')
-      .select('athlete_id, workout_date')
+      .select('athlete_id, workout_date, activity_id')
       .gte('workout_date', weekStart)
       .lte('workout_date', weekEnd);
 
@@ -56,12 +56,17 @@ export async function GET(request: Request) {
     }
     const unmigrated = !!error;
     const reviewed = new Set(
-      (data ?? []).map((r: { athlete_id: string; workout_date: string }) =>
-        `${r.athlete_id}|${r.workout_date}`),
+      (data ?? []).map((r: { athlete_id: string; workout_date: string; activity_id: string | null }) =>
+        reviewKey(r.athlete_id, r.workout_date, r.activity_id)),
     );
 
-    const flagged = await flaggedSessions(supabase, report.athletes.map((a) => a.athleteId), weekStart, weekEnd);
-    return NextResponse.json({ ...buildQueue(report, reviewed, { today: israelToday(), flagged }), unmigrated });
+    // Not read: the queue still answers, with a mark that nobody was lifted for a report.
+    const flagged = await flaggedSessions(supabase, report.athletes.map((a) => a.athleteId), weekStart, weekEnd)
+      .catch((err: unknown) => { console.error('Academy queue: the reports on the runs were not read:', err); return null; });
+    return NextResponse.json({
+      ...buildQueue(report, reviewed, { today: israelToday(), flagged: flagged ?? [] }), unmigrated,
+      ...(flagged ? {} : { reportsUnread: true }),
+    });
   } catch (error: any) {
     console.error('Academy queue error:', error);
     return NextResponse.json(internalErrorBody('Failed to build the queue'), { status: 500 });
@@ -69,40 +74,39 @@ export async function GET(request: Request) {
 }
 
 /**
- * `athleteId|date` of the week's runs whose post-run report carries pain, a comment or a
- * request for feedback (launch N11) — those go first in the queue. Best-effort: a read
- * that fails flags nothing.
+ * The week's runs whose post-run report carries pain, a comment or a
+ * request for feedback (launch N11) — those go first in the queue. Throws when a read fails:
+ * the caller says so.
  */
 async function flaggedSessions(
   supabase: ReturnType<typeof createServerClient>,
   athleteIds: string[],
   weekStart: string,
   weekEnd: string,
-): Promise<Set<string>> {
-  const out = new Set<string>();
+): Promise<FlaggedRun[]> {
+  const out: FlaggedRun[] = [];
   if (!athleteIds.length) return out;
-  try {
-    // Paged: an old `weekStart` reads every report since, not one week of them.
-    const fb = await fetchAllRows<{ athlete_id: string; garmin_activity_id: number | null; pain: boolean | null; comment: string | null; wants_feedback: boolean | null }>((from, to) => supabase
-      .from('workout_feedback')
-      .select('athlete_id, garmin_activity_id, pain, comment, wants_feedback')
-      .in('athlete_id', athleteIds)
-      .gte('created_at', `${weekStart}T00:00:00Z`)
-      .order('id')
-      .range(from, to));
-    const rows = fb
-      .filter((r) => r.garmin_activity_id && (r.pain || r.wants_feedback || (r.comment || '').trim()));
-    if (!rows.length) return out;
-    const { data: acts } = await supabase
-      .from('athlete_activities')
-      .select('athlete_id, garmin_activity_id, start_time')
-      .in('garmin_activity_id', rows.map((r) => r.garmin_activity_id as number));
-    const dateOf = new Map(((acts || []) as Array<{ athlete_id: string; garmin_activity_id: number; start_time: string }>)
-      .map((a) => [`${a.athlete_id}|${a.garmin_activity_id}`, activityLocalDateStr(a.start_time)]));
-    for (const r of rows) {
-      const d = dateOf.get(`${r.athlete_id}|${r.garmin_activity_id}`);
-      if (d && d >= weekStart && d <= weekEnd) out.add(`${r.athlete_id}|${d}`);
-    }
-  } catch { /* nothing flagged */ }
+  // Paged: an old `weekStart` reads every report since, not one week of them.
+  const fb = await fetchAllRows<{ athlete_id: string; garmin_activity_id: number | null; pain: boolean | null; comment: string | null; wants_feedback: boolean | null }>((from, to) => supabase
+    .from('workout_feedback')
+    .select('athlete_id, garmin_activity_id, pain, comment, wants_feedback')
+    .in('athlete_id', athleteIds)
+    .gte('created_at', `${weekStart}T00:00:00Z`)
+    .order('id')
+    .range(from, to));
+  const rows = fb
+    .filter((r) => r.garmin_activity_id && (r.pain || r.wants_feedback || (r.comment || '').trim()));
+  if (!rows.length) return out;
+  const { data: acts, error: actsError } = await supabase
+    .from('athlete_activities')
+    .select('id, athlete_id, garmin_activity_id, start_time')
+    .in('garmin_activity_id', rows.map((r) => r.garmin_activity_id as number));
+  if (actsError) throw actsError;
+  const runOf = new Map(((acts || []) as Array<{ id: string; athlete_id: string; garmin_activity_id: number; start_time: string }>)
+    .map((a) => [`${a.athlete_id}|${a.garmin_activity_id}`, { activityId: a.id, date: activityLocalDateStr(a.start_time) }]));
+  for (const r of rows) {
+    const run = runOf.get(`${r.athlete_id}|${r.garmin_activity_id}`);
+    if (run && run.date >= weekStart && run.date <= weekEnd) out.push({ athleteId: r.athlete_id, ...run });
+  }
   return out;
 }

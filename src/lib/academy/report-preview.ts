@@ -15,6 +15,7 @@ export function reportRows(report: Pick<AcademyWeekReport, 'athletes'>): Academy
     plannedCount: a.week.plannedCount,
     completionRate: a.week.completionRate,
     avgScore: a.week.avgScore,
+    ...(a.noPlan ? { noPlan: true as const } : {}),
   }));
 }
 

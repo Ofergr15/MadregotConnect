@@ -41,6 +41,8 @@ export interface NInput {
   /** Trainee ids with an approved 30-minute test, with an answered characterization form, with a personal week. */
   tested: Set<string>; formed: Set<string>; planned: Set<string>;
   teamDays?: number[];
+  /** Athletes with a run older than `runs` reaches: they did start, so `attention.notStarted` leaves them out. */
+  ranBefore?: Set<string>;
   /** Week anchor for every weekly figure. Default 'sunday' (unchanged behaviour). */
   weekStartsOn?: 'sunday' | 'monday';
 }
@@ -82,6 +84,22 @@ export function loadState(last7: number, weekly28: number): { ratio: number | nu
 /** Weeks of the last eight a runner may miss and still be offered for the core. */
 export const CORE_WEEKS_OFF = 1;
 
+const isMember = (a: Pick<NAthlete, 'name' | 'role'>) => !/^test /i.test(a.name) && a.role !== 'admin';
+/** The day the club's numbers start from: the first account (admin and test accounts aside). */
+export const launchDateOf = (athletes: Array<Pick<NAthlete, 'name' | 'role' | 'createdAt'>>, today: string): string =>
+  athletes.filter(isMember).reduce((m, a) => (a.createdAt.slice(0, 10) < m ? a.createdAt.slice(0, 10) : m), today);
+
+/**
+ * How far back the runs are read. Not from 1 January: on that day every rolling figure (8 and 12 weeks, 120 days, 28
+ * days) would restart from nothing. The earliest of:
+ *  - a week before 1 January (the year's figures, and the week 1 January falls in);
+ *  - 120 days back (the longest rolling window; it covers 12 full weeks plus this one);
+ *  - a week before launch (the growth charts run week by week from launch, in any year).
+ */
+export function runsFrom(today: string, launchDate: string): string {
+  return [addDays(`${today.slice(0, 4)}-01-01`, -7), addDays(today, -120), addDays(launchDate, -7)].sort()[0];
+}
+
 export function computeClubNumbers(x: NInput) {
   const today = x.today;
   const startsOn = x.weekStartsOn ?? 'sunday';
@@ -90,7 +108,7 @@ export function computeClubNumbers(x: NInput) {
   const dayIdx = daysBetween(thisWeek, today);
   const teamWeekdays = x.teamDays?.length ? x.teamDays : TEAM_DAYS_DEFAULT;   // 0 = Sunday
   const teamDays = teamWeekdays.map((d) => weekdayOffset(d, startsOn));          // offsets into this week
-  const people = x.athletes.filter((a) => !/^test /i.test(a.name) && a.role !== 'admin');
+  const people = x.athletes.filter(isMember);
   const byId = new Map(people.map((a) => [a.id, a]));
   const runs = x.runs.filter((r) => byId.has(r.athleteId) && RUN_TYPES.has(r.type) && r.meters > 0)
     .map((r) => ({ ...r, date: localDate(r.start), km: r.meters / 1000 }));
@@ -104,7 +122,7 @@ export function computeClubNumbers(x: NInput) {
   const club = members.filter((a) => !a.isAcademy);
   const trainees = active.filter((a) => a.isAcademy);
   const createdOn = (a: NAthlete) => a.createdAt.slice(0, 10);
-  const launchDate = people.reduce((m, a) => (createdOn(a) < m ? createdOn(a) : m), today);
+  const launchDate = launchDateOf(x.athletes, today);
   const launch = weekOf(launchDate);
   const weeks: string[] = [];
   for (let w = launch; w <= thisWeek; w = addDays(w, 7)) weeks.push(w);
@@ -218,7 +236,7 @@ export function computeClubNumbers(x: NInput) {
     dropping: runnerRows.filter((r) => r.change != null && r.change <= -20).sort((p, q) => (p.change ?? 0) - (q.change ?? 0))
       .map((r) => ({ id: r.id, name: r.name, pack: r.pack, from: r.prev6, to: r.rec2, change: r.change })),
     notOpening: active.filter((a) => a.lastSeenAt && a.lastSeenAt.slice(0, 10) < monthAgo).map((a) => ({ id: a.id, name: a.name, pack: packOf(a), lastSeen: a.lastSeenAt!.slice(0, 10) })),
-    notStarted: active.filter((a) => !(runsBy.get(a.id)?.length)).map(brief),
+    notStarted: active.filter((a) => !runsBy.get(a.id)?.length && !x.ranBefore?.has(a.id)).map(brief),
     invited: people.filter((a) => a.status === 'invited').length,
   };
 
@@ -269,3 +287,10 @@ export function computeClubNumbers(x: NInput) {
 }
 
 export type ClubNumbers = ReturnType<typeof computeClubNumbers>;
+
+/** How much busier the team days are than the other days, in percent. Null while the other days have no runs (the first days of January). */
+export function teamDaysBusier(dow: number[], teamDays: number[]): number | null {
+  const team = teamDays.reduce((a, k) => a + dow[k], 0) / teamDays.length;
+  const other = dow.filter((_, i) => !teamDays.includes(i)); const otherAvg = other.reduce((a, b) => a + b, 0) / (other.length || 1);
+  return teamDays.length && otherAvg > 0 ? Math.round((team / otherAvg - 1) * 100) : null;
+}

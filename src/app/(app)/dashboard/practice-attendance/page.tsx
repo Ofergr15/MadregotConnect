@@ -7,11 +7,11 @@ import { useApi } from '@/lib/api';
 import { useFeature } from '@/lib/features/use-feature';
 import { cn, israelToday } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
-import { SkeletonList } from '@/components/ui';
+import { LoadError, SkeletonList } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import type { Person, SessionDay } from '@/lib/attendance/real-server';
 import {
-  addDays, avg, counts, dm, held, laneAvg, laneLabel, laneOf, LANE_HEX, WEEKDAY, week, weekdayOf,
+  addDays, avg, counts, dm, held, laneAvg, laneLabel, laneOf, LANE_HEX, runsMissing, WEEKDAY, week, weekdayOf,
   type AttendanceData, type Lane,
 } from '@/components/attendance/model';
 
@@ -70,21 +70,41 @@ export default function PracticeAttendancePage() {
         </button>
       )}
 
-      {view.v === 'week' && (wide.data ? <WeekView data={wide.data} onDay={(date) => setView({ v: 'day', date, from: 'week' })} onMonth={() => setView({ v: 'month' })} onNumbers={() => setView({ v: 'numbers' })} /> : <Loading />)}
+      <RunsMissing on={view.v === 'week' || (view.v === 'day' && view.from === 'week') ? [wide] : view.v === 'numbers' ? [month, prev] : [month]} date={view.v === 'day' ? view.date : undefined} />
+      {view.v === 'week' && (wide.data ? <WeekView data={wide.data} onDay={(date) => setView({ v: 'day', date, from: 'week' })} onMonth={() => setView({ v: 'month' })} onNumbers={() => setView({ v: 'numbers' })} /> : <Waiting on={[wide]} />)}
       {view.v === 'month' && (month.data
         ? <MonthView data={month.data} y={ym.y} m={ym.m} onShift={shift} onDay={(date) => setView({ v: 'day', date, from: 'month' })} onNumbers={() => setView({ v: 'numbers' })} />
-        : <Loading />)}
-      {view.v === 'numbers' && (month.data && prev.data ? <NumbersView data={month.data} prev={prev.data} label={MONTHS[ym.m]} prevLabel={MONTHS[(ym.m + 11) % 12]} /> : <Loading />)}
+        : <Waiting on={[month]} />)}
+      {view.v === 'numbers' && (month.data && prev.data ? <NumbersView data={month.data} prev={prev.data} label={MONTHS[ym.m]} prevLabel={MONTHS[(ym.m + 11) % 12]} /> : <Waiting on={[month, prev]} />)}
       {view.v === 'day' && (() => {
-        const src = view.from === 'month' ? month.data : wide.data;
+        const read = view.from === 'month' ? month : wide;
+        const src = read.data;
         const d = src?.days.find((x) => x.date === view.date);
-        return src && d ? <DayView day={d} people={src.people} /> : <Loading />;
+        return src && d ? <DayView day={d} people={src.people} /> : <Waiting on={[read]} />;
       })()}
     </div>
   );
 }
 
-function Loading() { return <div className="mt-4"><SkeletonList count={4} /></div>; }
+/** Still loading, or the read failed: then it says so, with a retry, instead of loading forever. */
+function Waiting({ on }: { on: Array<{ data?: unknown; error?: unknown; mutate: () => unknown }> }) {
+  const failed = on.filter((r) => r.error && !r.data);
+  if (failed.length) return <LoadError onRetry={() => { for (const r of failed) void r.mutate(); }} />;
+  return <div className="mt-4"><SkeletonList count={4} /></div>;
+}
+
+/** The answers arrived, but a morning's runs did not: which days, and a retry. The numbers below leave those days out. */
+function RunsMissing({ on, date }: { on: Array<{ data?: AttendanceData; mutate: () => unknown }>; date?: string }) {
+  const failed = on.filter((r) => runsMissing(r.data?.days ?? []).some((d) => !date || d.date === date));
+  if (!failed.length) return null;
+  const dates = failed.flatMap((r) => runsMissing(r.data?.days ?? [])).map((d) => d.date).filter((d) => !date || d === date).sort();
+  return (
+    <div role="status" className="mt-2.5 flex items-center gap-3 rounded-[20px] bg-[#FFF6EE] p-3.5">
+      <p className="flex-1 text-[13px] font-bold text-ink-900">הריצות לא נטענו, אז המספרים כאן חלקיים: <bdi>{dates.map(dm).join(', ')}</bdi></p>
+      <button type="button" onClick={() => { for (const r of failed) void r.mutate(); }} className="min-h-[44px] shrink-0 text-[13px] font-black text-brand-600">לנסות שוב</button>
+    </div>
+  );
+}
 
 function Face({ p, size = 36 }: { p: Person | undefined; size?: number }) {
   const ring = p ? LANE_HEX[String(laneOf(p) ?? '')] ?? '#9A9BA5' : '#9A9BA5';
@@ -158,10 +178,10 @@ function Bars({ items }: { items: Array<{ key: string; label: string; value: num
 function WeekView({ data, onDay, onMonth, onNumbers }: { data: AttendanceData; onDay: (d: string) => void; onMonth: () => void; onNumbers: () => void }) {
   const w = useMemo(() => week(data), [data]);
   const P = data.people;
-  const sessions = [...w.ahead.sort((a, b) => b.date.localeCompare(a.date)), ...w.last7];
+  const sessions = [...w.ahead.sort((a, b) => b.date.localeCompare(a.date)), ...[...w.last7, ...w.unread].sort((a, b) => b.date.localeCompare(a.date))];
   return (
     <>
-      <Kpis items={[[w.last7.length ? String(Math.round(w.average)) : '—', 'בממוצע באימון'], [String(w.c7.size), 'רצים שונים השבוע'], [w.delta == null ? '—' : `${w.delta >= 0 ? '+' : ''}${w.delta.toFixed(1)}`, 'מול השבוע שלפני']]} />
+      <Kpis items={[[w.last7.length ? String(Math.round(w.average)) : '—', 'בממוצע באימון'], [w.unread.length && !w.last7.length ? '—' : String(w.c7.size), 'רצים שונים השבוע'], [w.delta == null ? '—' : `${w.delta >= 0 ? '+' : ''}${w.delta.toFixed(1)}`, 'מול השבוע שלפני']]} />
       <Card title="האימונים">
         {sessions.length === 0 && <p className="text-[13px] text-ink-400">אין אימוני קבוצה השבוע</p>}
         {sessions.map((d) => (
@@ -170,7 +190,7 @@ function WeekView({ data, onDay, onMonth, onNumbers }: { data: AttendanceData; o
             <span className="w-12 shrink-0 text-center"><b className="block text-[13.5px] font-black text-ink-900">{WEEKDAY[weekdayOf(d.date)]}</b><small className="text-[11.5px] font-bold text-ink-400"><bdi>{dm(d.date)}</bdi></small></span>
             <span className="min-w-0 flex-1">
               {d.held ? (<>
-                <b className="block text-[15px] font-black text-ink-900">{d.came.length ? `${d.came.length} הגיעו` : 'לא נמצאה ריצה קבוצתית'}</b>
+                <b className="block text-[15px] font-black text-ink-900">{d.runsMissing ? 'הריצות לא נטענו' : d.came.length ? `${d.came.length} הגיעו` : 'לא נמצאה ריצה קבוצתית'}</b>
                 <small className="block text-[11.5px] font-bold text-ink-400">{d.said.length} אמרו מראש{d.groups.length ? ` · ${d.groups.length} ${d.groups.length === 1 ? 'קבוצה' : 'קבוצות'}` : ''}</small>
                 {d.came.length > 0 && (
                   <span className="mt-1.5 flex" dir="ltr">{d.came.slice(0, 9).map((id, i) => <span key={id} className={cn('rounded-full border-2 border-card', i > 0 && '-ms-2')}><Face p={P[id]} size={24} /></span>)}
@@ -191,7 +211,7 @@ function WeekView({ data, onDay, onMonth, onNumbers }: { data: AttendanceData; o
           if (lane === 'academy' && data.sizes.academy === 0) return null;
           return (
             <div key={lane} className="border-t border-page py-2 first:border-t-0">
-              <p className="mb-2 flex items-center gap-1.5 text-[13px]"><i className="h-2.5 w-2.5 rounded-full" style={{ background: LANE_HEX[lane] }} /><b className="font-black text-ink-900">{laneLabel(lane)}</b><span className="ms-auto font-extrabold text-ink-400">{xs.length ? xs.length : 'אף אחד השבוע'}</span></p>
+              <p className="mb-2 flex items-center gap-1.5 text-[13px]"><i className="h-2.5 w-2.5 rounded-full" style={{ background: LANE_HEX[lane] }} /><b className="font-black text-ink-900">{laneLabel(lane)}</b><span className="ms-auto font-extrabold text-ink-400">{xs.length ? xs.length : w.unread.length ? '—' : 'אף אחד השבוע'}</span></p>
               {xs.length > 0 && (
                 <div className="flex flex-wrap gap-2.5">
                   {xs.map(([id, n]) => (
@@ -232,7 +252,7 @@ function MonthView({ data, y, m, onShift, onDay, onNumbers }: { data: Attendance
   const saidShare = h.length ? Math.round((100 * h.reduce((s, d) => s + d.said.length, 0)) / Math.max(1, h.reduce((s, d) => s + d.came.length, 0))) : 0;
   return (
     <>
-      <Kpis items={[[h.length ? String(Math.round(avg(h.map((d) => d.came.length)))) : '—', 'בממוצע באימון'], [String(h.length), 'אימוני קבוצה'], [h.length ? `${saidShare}%` : '—', 'אמרו מראש שיגיעו']]} />
+      <Kpis items={[[h.length ? String(Math.round(avg(h.map((d) => d.came.length)))) : '—', 'בממוצע באימון'], [runsMissing(data.days).length ? '—' : String(h.length), 'אימוני קבוצה'], [h.length ? `${saidShare}%` : '—', 'אמרו מראש שיגיעו']]} />
       <div className="mt-3 flex items-center justify-between rounded-2xl bg-card px-1">
         <button type="button" onClick={() => onShift(-1)} aria-label="החודש הקודם" className="flex h-11 w-11 items-center justify-center text-brand-600"><ChevronRight className="h-5 w-5" /></button>
         <b className="text-[16px] font-black text-ink-900">{MONTHS[m]} {y}</b>
@@ -253,11 +273,11 @@ function MonthView({ data, y, m, onShift, onDay, onNumbers }: { data: Attendance
           );
           const c = heat(d.came.length);
           return (
-            <button key={iso} type="button" onClick={() => onDay(iso)} disabled={!d.came.length} className={cn('flex h-[54px] flex-col items-center justify-center rounded-xl bg-card', iso === data.today && 'ring-2 ring-brand-600')}>
+            <button key={iso} type="button" onClick={() => onDay(iso)} disabled={!d.came.length && !d.runsMissing} className={cn('flex h-[54px] flex-col items-center justify-center rounded-xl bg-card', iso === data.today && 'ring-2 ring-brand-600')}>
               <b className="text-[13px] font-extrabold text-ink-900">{i + 1}</b>
               {d.came.length > 0
                 ? <em className="mt-0.5 whitespace-nowrap rounded-md px-1 text-[10.5px] font-black not-italic" style={{ background: c.bg, color: c.fg }}>{d.came.length} רצו</em>
-                : <em className="mt-0.5 text-[10px] font-bold not-italic text-ink-300">—</em>}
+                : <em className="mt-0.5 text-[10px] font-bold not-italic text-ink-300">{d.runsMissing ? '?' : '—'}</em>}
             </button>
           );
         })}
@@ -276,10 +296,12 @@ function NumbersView({ data, prev, label, prevLabel }: { data: AttendanceData; p
   const h = held(data.days).sort((a, b) => a.date.localeCompare(b.date));
   const hp = held(prev.days);
   const P = { ...prev.people, ...data.people };
+  const unread = runsMissing(data.days).length > 0;
+  if (!h.length && unread) return null;   // the note above says why
   if (!h.length) return <p className="mt-8 text-center text-sm font-bold text-ink-400">אין עדיין אימונים ב{label}</p>;
   const a = avg(h.map((d) => d.came.length)), ap = avg(hp.map((d) => d.came.length));
   const c = counts(h), cp = counts(hp);
-  const gone = [...cp.entries()].filter(([id, n]) => n >= 3 && !c.has(id)).map(([id, n]) => ({ id, n }));
+  const gone = unread ? [] : [...cp.entries()].filter(([id, n]) => n >= 3 && !c.has(id)).map(([id, n]) => ({ id, n }));
   const tue = h.filter((d) => weekdayOf(d.date) === 2), fri = h.filter((d) => weekdayOf(d.date) === 5);
   return (
     <>
@@ -332,12 +354,13 @@ function NumbersView({ data, prev, label, prevLabel }: { data: AttendanceData; p
 function DayView({ day, people }: { day: SessionDay; people: Record<string, Person> }) {
   const said = new Set(day.said);
   const came = new Set(day.came);
-  const noShared = day.said.filter((id) => !came.has(id));
+  const known = !day.runsMissing;   // unread runs: nobody is said to have come or not
+  const noShared = known ? day.said.filter((id) => !came.has(id)) : [];
   const unannounced = day.came.filter((id) => !said.has(id)).length;
   return (
     <>
       <h1 className="mt-1 text-[26px] font-black text-ink-900">{WEEKDAY[weekdayOf(day.date)]} <bdi>{dm(day.date)}</bdi></h1>
-      <Kpis items={[[String(day.came.length), 'הגיעו'], [String(day.said.length), 'אמרו שיגיעו'], [String(unannounced), 'הגיעו בלי להגיד']]} />
+      <Kpis items={[[known ? String(day.came.length) : '—', 'הגיעו'], [String(day.said.length), 'אמרו שיגיעו'], [known ? String(unannounced) : '—', 'הגיעו בלי להגיד']]} />
       {day.groups.map((g, k) => {
         const lanes = g.map((id) => laneOf(people[id])).filter(Boolean) as Lane[];
         const main = lanes.sort((a, b) => lanes.filter((x) => x === b).length - lanes.filter((x) => x === a).length)[0];

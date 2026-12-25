@@ -6,7 +6,8 @@ import {
 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import type { GroupedWeeklyPlans, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { mergeGroupsToUnified } from '@/lib/ai/splitGroups';
+import { mergeGroupsToUnified, packSession, packTwins, UNSURE } from '@/lib/ai/splitGroups';
+import type { ClubListState } from '@/lib/plans/club-list';
 import { textDir } from '@/lib/bidi';
 import { cn } from '@/lib/utils';
 import {
@@ -70,7 +71,7 @@ export interface DayByDayReviewProps {
   grouped: GroupedWeeklyPlans;
   /** Sunday ISO of the week being published — the rail's dates. */
   weekStartDate: string;
-  /** Which session is open, as an index into a group's `workouts`. */
+  /** Which session is open, as an index into pack 1's `workouts`. */
   index: number;
   onIndex: (index: number) => void;
   /** Which group's rendered artifacts the board tabs show. */
@@ -90,7 +91,11 @@ export interface DayByDayReviewProps {
   refineScope: 'current' | 'all';
   onRefineScope: (scope: 'current' | 'all') => void;
   onRefine: () => void;
+  /** After a change for all packs: which of them don't have this session. */
+  refineNote?: string | null;
   onSaveDraft: () => void;
+  /** The week is with its runners, and a save keeps it there: the button does not call it a draft. */
+  published: boolean;
   onPublish: () => void;
   /**
    * "וגם לשעונים" (2026-10-20, Ofer: publishing and sending to the watches were two
@@ -100,6 +105,9 @@ export interface DayByDayReviewProps {
   alsoWatches?: boolean;
   onAlsoWatches?: (on: boolean) => void;
   watchCount?: number;
+  /** The runners and packs a send needs. Publishing waits for 'reading'; 'failed' is said, and publishes to the app only. */
+  runners?: ClubListState;
+  onReadRunners?: () => void;
   onMatches: () => void;
   /**
    * Take back the import's repairs to one session, across all three groups — the
@@ -299,7 +307,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
                 disabled={props.saving || props.loading}
               >
                 {props.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {tp('saveDraft')}
+                {tp(props.published ? 'saveChanges' : 'saveDraft')}
               </Button>
               {/* Blocked until all seven are approved — with the reason next to
                   the button, since a disabled button that doesn't say why reads
@@ -309,6 +317,14 @@ export function DayByDayReview(props: DayByDayReviewProps) {
                   {t('publishBlocked', { count: pendingDays.length })}
                 </span>
               )}
+              {props.runners === 'reading' && <span role="status" className="text-2xs font-bold text-ink-500">{t('runnersReading')}</span>}
+              {props.runners === 'failed' && (
+                <span role="alert" className="flex flex-wrap items-center gap-x-2 text-2xs font-bold text-accent-red-ink">
+                  {t('runnersNotRead')}
+                  <button type="button" onClick={props.onReadRunners} className="min-h-[44px] underline">{tp('readRunnersAgain')}</button>
+                </span>
+              )}
+              {props.runners === 'read' && !props.watchCount && <span role="status" className="text-2xs font-bold text-ink-500">{t('nobodyHasWatch')}</span>}
               {props.onAlsoWatches && (props.watchCount ?? 0) > 0 && (
                 <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-semibold text-ink-700">
                   <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={!!props.alsoWatches}
@@ -318,7 +334,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
               )}
               <Button
                 onClick={props.onPublish}
-                disabled={!canPublish || props.loading || props.publishing}
+                disabled={!canPublish || props.loading || props.publishing || props.runners === 'reading'}
                 title={canPublish ? undefined : t('publishBlocked', { count: pendingDays.length })}
                 className="px-5"
               >
@@ -514,6 +530,9 @@ function DayScreen(props: DayScreenProps) {
             day.sessions.map((session, position) => {
               const open = session.index === index;
               const w = session.workout;
+              // The editor opens the picked pack's own copy; without one there is nothing to open, and it says why.
+              const at = packTwins(grouped.group1.workouts, grouped[`group${group}`].workouts)[session.index] ?? -1;
+              const closed = at >= 0 ? null : t(at === UNSURE ? 'editUnsure' : 'editMissing', { n: group });
               return (
                 <section
                   key={session.key}
@@ -566,6 +585,8 @@ function DayScreen(props: DayScreenProps) {
                     <Button
                       variant="secondary"
                       size="sm"
+                      disabled={!!closed}
+                      aria-describedby={closed ? `closed-${session.key}` : undefined}
                       onClick={() => { onIndex(session.index); props.onEditSteps(); }}
                     >
                       <Edit3 className="h-4 w-4" />
@@ -574,6 +595,7 @@ function DayScreen(props: DayScreenProps) {
                         {GROUP_MARKS[group - 1]}
                       </span>
                     </Button>
+                    {closed && <p id={`closed-${session.key}`} className="basis-full text-xs text-ink-500">{closed}</p>}
                   </header>
 
                   <StepTables
@@ -584,7 +606,7 @@ function DayScreen(props: DayScreenProps) {
                   />
                   <Findings
                     findings={session.findings}
-                    onFix={() => { onIndex(session.index); props.onEditSteps(); }}
+                    onFix={closed ? undefined : () => { onIndex(session.index); props.onEditSteps(); }}
                     onUndoAutoFix={
                       props.onUndoAutoFix
                         ? () => props.onUndoAutoFix?.(session.index)
@@ -670,8 +692,8 @@ function DayScreen(props: DayScreenProps) {
                   className="mt-3 max-h-[380px] overflow-auto whitespace-pre-wrap rounded-2xl bg-page/60 p-3 text-start font-mono text-2xs leading-[1.8] text-ink-500"
                 >
                   {props.previewText
-                    || grouped[`group${group}`].workouts[index]?.clipboardText
-                    || t('rendering')}
+                    || grouped[`group${group}`].workouts[packSession(grouped, group, index)]?.clipboardText
+                    || (packSession(grouped, group, index) < 0 ? t('previewUnavailable') : t('rendering'))}
                 </pre>
                 <p className="mt-2 text-2xs text-ink-400">{t('textNote')}</p>
               </>
@@ -711,6 +733,7 @@ function DayScreen(props: DayScreenProps) {
                 {t('refine')}
               </Button>
             </div>
+            {props.refineNote && <p role="status" className="mt-2 text-xs text-ink-700">{props.refineNote}</p>}
           </div>
         </aside>
       </div>
@@ -755,7 +778,8 @@ function GroupCells({ day, grouped }: { day: DayReview; grouped: GroupedWeeklyPl
   }
 
   const columns = GROUPS.map((g) => day.sessions
-    .map((s) => paceSpan(grouped[`group${g}`].workouts[s.index]))
+    .map((s) => grouped[`group${g}`].workouts[packSession(grouped, g, s.index)])
+    .map((w) => (w ? paceSpan(w) : ''))
     .filter(Boolean)
     .join(' · '));
 

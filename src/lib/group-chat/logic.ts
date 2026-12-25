@@ -63,6 +63,14 @@ export function createSyncMemo(ttlMs = GROUP_CHAT_SYNC_TTL_MS, now: () => number
   };
 }
 
+/**
+ * The roster can't say whether they are in it: it was not read (undefined), or only in part and they are not in the
+ * part that was. Null is a group that does not exist, and a full roster without them is a no.
+ */
+export function rosterUnsure(roster: { ids: readonly string[]; complete: boolean } | null | undefined, athleteId: string): boolean {
+  return roster === undefined || (!!roster && !roster.complete && !roster.ids.includes(athleteId));
+}
+
 /** Which group chats a caller's list shows: exactly the ones whose roster holds them (mayEnter), for every role. */
 export function visibleGroupIds(
   actor: ChatActor,
@@ -85,6 +93,8 @@ export interface ChatRow {
   unread: number;
   /** Your own last message was read by someone else (the list's ✓✓). Null when the last isn't yours. */
   lastReadByOthers: boolean | null;
+  /** The group's roster was not read; the chat is here by the caller's own rows (ownGroups). */
+  degraded?: true;
 }
 
 /** Newest conversation first; never-used chats last, by name. */

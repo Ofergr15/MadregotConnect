@@ -4,6 +4,7 @@ import {
   APPROVAL_EXEMPT_PREFIXES,
   blockedFromApp,
   pathnameOf,
+  openToRemoved,
   requiresApproval,
 } from '@/lib/auth/approval-gate';
 import { computeSilencedAthleteIds } from '@/lib/push';
@@ -76,6 +77,25 @@ describe('blockedFromApp — who the server turns away, which is NARROWER than t
 
   it('turns away revoked access', () => {
     expect(of('inactive', true)).toBe('account-inactive');
+  });
+
+  it('turns away a removed member, a coach too, and nobody who is only away', () => {
+    expect(of('removed', true)).toBe('account-inactive');
+    expect(of('removed', null)).toBe('account-inactive');
+    expect(blockedFromApp({ membership: membershipFor({ status: 'removed', approved: true }, true), athleteStatus: 'removed' })).toBe('account-inactive');
+    // Paused, or an old status nobody writes today: as before.
+    expect(of('paused', true)).toBeNull();
+    expect(of('disconnected', true)).toBeNull();
+    // Brought back by staff.
+    expect(of('active', true)).toBeNull();
+  });
+
+  it('leaves a removed member the way out, and no sync', () => {
+    for (const path of ['/api/account/delete', '/api/account/delete-request', '/api/auth/me', '/api/strava/disconnect']) expect(openToRemoved(path)).toBe(true);
+    for (const path of ['/api/account/deleted', '/api/account/delete/x', '/api/feed', '', '/api/strava/sync-activities', '/api/garmin/sync-activities']) expect(openToRemoved(path)).toBe(false);
+    // Somebody who waits: as before, on both.
+    expect(requiresApproval('/api/account/delete')).toBe(true);
+    expect(requiresApproval('/api/strava/sync-activities')).toBe(false);
   });
 
   it('lets an active approved member through, and turns away active-but-unapproved', () => {

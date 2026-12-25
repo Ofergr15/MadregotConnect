@@ -1,0 +1,4 @@
+# Tests are not part of the site. "next build" type-checks every .ts file it finds, so leaving them out
+# of the upload saves the build machine memory. Types of the tests are checked by "npm run typecheck".
+# Only __tests__ folders: playwright.race.config.ts imports from /tests, so that folder stays.
+__tests__

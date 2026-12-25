@@ -21,7 +21,8 @@ export interface SignInMember {
  * in IS joining, the same flip /api/athletes/connect makes.
  */
 export async function mintMemberSession(supabase: Db, member: SignInMember) {
-  if (member.status === 'invited') await supabase.from('athletes').update({ status: 'active' }).eq('id', member.id);
+  // Conditional on still 'invited': a removal since the row was read stands.
+  if (member.status === 'invited') await supabase.from('athletes').update({ status: 'active' }).eq('id', member.id).eq('status', 'invited');
   const admin = createClient(process.env.NEXT_PUBLIC_SUPABASE_URL!, process.env.SUPABASE_SERVICE_ROLE_KEY!, {
     auth: { autoRefreshToken: false, persistSession: false },
   });

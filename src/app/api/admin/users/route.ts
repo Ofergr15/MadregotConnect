@@ -1,6 +1,9 @@
-import { requireAdminCaller } from '@/lib/auth/require-admin';
+import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { removeOwnLogins } from '@/lib/admin/logins';
+import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
@@ -36,7 +39,8 @@ async function requireStaff(request: Request) {
 
 interface User {
   id: string;
-  email: string;
+  /** Null for a caller who is not an admin (ROLE-AUDIT S6): see GET. */
+  email: string | null;
   name: string;
   role: UserRole;
   groupId?: string | null;
@@ -77,8 +81,14 @@ const BASE_COLUMNS =
 
 export async function GET(request: Request) {
   try {
-    const { denied } = await requireStaff(request);
+    const { denied, caller } = await requireStaff(request);
     if (denied) return denied;
+    // ROLE-AUDIT S6: every member's address is the admin's, not every staff account's. A club
+    // coach still opens the roster here (Coach Tools: User Manager, the Garmin history repair,
+    // the notification picker), all of which work by id and name; editing a member (PUT,
+    // DELETE) was already admin-only. So the roster stays staff-wide and the email goes only
+    // to the primary admin, an extra-role admin and the super user.
+    const seesEmail = isAdminCaller(caller);
 
     const supabase = createServerClient();
 
@@ -106,7 +116,7 @@ export async function GET(request: Request) {
 
     const users: User[] = ((athletes || []) as any[]).map((a: any) => ({
       id: a.id,
-      email: a.email,
+      email: seesEmail ? a.email : null,
       name: a.name,
       role: (a.role || 'runner') as UserRole,
       groupId: a.group_id,
@@ -179,6 +189,11 @@ export async function PUT(request: Request) {
       );
     }
 
+    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles. The last admin stays one.
+    if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
+      return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+    }
+
     const { error: updateError } = await supabase
       .from('athletes')
       .update({ role })
@@ -198,7 +213,7 @@ export async function PUT(request: Request) {
 
 export async function DELETE(request: Request) {
   try {
-    const { denied } = await requireAdminCaller(request);   // Q-187: delete is admin-only
+    const { denied, caller } = await requireAdminCaller(request);   // Q-187: delete is admin-only
     if (denied) return denied;
 
     const supabase = createServerClient();
@@ -213,7 +228,7 @@ export async function DELETE(request: Request) {
     // Get the athlete before deleting
     const { data: athlete } = await supabase
       .from('athletes')
-      .select('email, role')
+      .select('email, role, extra_roles, is_super_user, strava_athlete_id')
       .eq('id', id)
       .single();
 
@@ -223,24 +238,38 @@ export async function DELETE(request: Request) {
 
     // Never delete admin users
     if (athlete.role === 'admin') {
-      return NextResponse.json({ error: 'Cannot delete admin users' }, { status: 403 });
+      return NextResponse.json({ error: ADMIN_TARGET, code: 'protected' }, { status: 403 });
     }
+    // …nor one who is admin by an extra role or the super-user flag (a super user may), nor yourself.
+    const refusal = deleteTargetRefusal(caller, id, athlete);
+    if (refusal) return NextResponse.json(refusal, { status: 403 });
 
-    // Delete all related data
-    await supabase.from('athlete_activities').delete().eq('athlete_id', id);
-    await supabase.from('workout_deliveries').delete().eq('athlete_id', id);
-
-    // If user was a coach, delete their weekly plans too
-    const { data: coachRecord } = await supabase
+    // A legacy coaches row, and what would stop the delete. All before the login goes.
+    const { data: coachRecord, error: coachError } = await supabase
       .from('coaches')
       .select('id')
       .eq('email', athlete.email)
       .maybeSingle();
-
-    if (coachRecord) {
-      await supabase.from('weekly_plans').delete().eq('coach_id', coachRecord.id);
-      await supabase.from('coaches').delete().eq('id', coachRecord.id);
+    if (coachError) throw coachError;
+    for (const block of [await athleteDeleteBlock(supabase, id), coachRecord ? await coachDeleteBlock(supabase, coachRecord.id, id) : null]) {
+      if (block?.error) throw new Error(`references not read: ${block.error}`);
+      if (block?.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
     }
+    // Any coaches row refuses, also one that owns no athlete (the rule live since the 22.12 hotfix): its plans,
+    // packs and academy rows are ON DELETE CASCADE too, so it is never deleted from this screen.
+    if (coachRecord) return NextResponse.json({ error: COACH_RECORD, code: 'blocked' }, { status: 409 });
+
+    // Whoever they coach goes before anything of theirs does; not everybody → nothing is deleted.
+    const stop = await releaseBeforeLeaving(supabase, { id }, caller.athleteId);
+    if (stop) return NextResponse.json(stop, { status: 500 });
+
+    // Their login first (lib/admin/logins says why): it fails → nothing was deleted, try again.
+    const loginError = await removeOwnLogins(supabase, { id, email: athlete.email, strava_athlete_id: athlete.strava_athlete_id });
+    if (loginError) throw new Error(`login not removed: ${loginError}`);
+
+    // Delete all related data
+    await supabase.from('athlete_activities').delete().eq('athlete_id', id);
+    await supabase.from('workout_deliveries').delete().eq('athlete_id', id);
 
     // Delete the athlete record
     const { error } = await supabase.from('athletes').delete().eq('id', id);
@@ -249,6 +278,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Failed to delete user:', error);
+    if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });
     return NextResponse.json({ error: 'Failed to delete user' }, { status: 500 });
   }
 }

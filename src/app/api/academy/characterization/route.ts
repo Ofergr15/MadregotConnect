@@ -47,6 +47,12 @@ const COLUMNS =
 /** Migration 111 is pasted in by hand, so every handler has to survive its absence. */
 const NOT_SET_UP = { characterization: null, tableMissing: true };
 
+/** The stored answers with the `updated_at` they were saved at, as the database wrote it: a save sends it back. */
+const answersOf = (row: unknown): Characterization => ({
+  ...readCharacterization(row as Record<string, unknown>),
+  updatedAt: (row as { updated_at?: string | null }).updated_at ?? null,
+});
+
 async function staffOnly(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied };
@@ -63,7 +69,8 @@ async function staffOnly(request: Request) {
  */
 async function mayReadCandidate(caller: VerifiedCaller, candidateId: string): Promise<boolean> {
   if (isAcademyManager(caller)) return true;
-  const { data } = await createServerClient().from('academy_candidates').select('athlete_id').eq('id', candidateId).maybeSingle();
+  const { data, error } = await createServerClient().from('academy_candidates').select('athlete_id').eq('id', candidateId).maybeSingle();
+  if (error) throw error;
   const athleteId = (data as { athlete_id?: string | null } | null)?.athlete_id;
   return !!athleteId && (await mayCoach(caller, athleteId));
 }
@@ -118,7 +125,7 @@ export async function GET(request: Request) {
     // answered nothing" are different facts, and only the caller knows which screen it is
     // building. The pure module's `emptyCharacterization` is there for the second one.
     return NextResponse.json({
-      characterization: data ? readCharacterization(data as unknown as Record<string, unknown>) : null,
+      characterization: data ? answersOf(data) : null,
     });
   } catch {
     return NextResponse.json({ error: 'Failed to read the characterization' }, { status: 500 });
@@ -134,6 +141,10 @@ export async function GET(request: Request) {
  * The WHOLE form every time, not a patch of changed fields: the client holds the form state
  * and an autosave that sent only what moved could never clear an answer — unselecting a
  * training day would leave the old array in place, and the coach would watch the day come back.
+ *
+ * `updatedAt` (optional): the save this form was filled over, null when there were no answers yet. When other answers
+ * stand by now (a second coach, or the trainee's own) nothing is written: 409 `{ code: 'characterization_changed',
+ * characterization }` with the ones that stand. Left out, as the app does: saved over whatever is there.
  */
 export async function PUT(request: Request) {
   try {
@@ -145,6 +156,11 @@ export async function PUT(request: Request) {
     if (!candidateId) return NextResponse.json({ error: 'candidateId is required' }, { status: 400 });
     if (!(await mayReadCandidate(gate.caller!, candidateId))) {
       return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
+    }
+
+    const seen: unknown = body.updatedAt;
+    if (seen !== undefined && seen !== null && (typeof seen !== 'string' || Number.isNaN(Date.parse(seen)))) {
+      return NextResponse.json({ error: 'updatedAt must be a time' }, { status: 400 });
     }
 
     const supabase = createServerClient();
@@ -180,40 +196,50 @@ export async function PUT(request: Request) {
       fit: trimmed(body?.fit),
     });
 
-    const { data, error } = await supabase
-      .from('academy_characterizations')
-      .upsert(
-        {
-          candidate_id: candidateId,
-          goal_type: clean.goalType,
-          target_race: clean.targetRace,
-          target_race_date: clean.targetRaceDate,
-          weekly_km: clean.weeklyKm,
-          years_running: clean.yearsRunning,
-          // An empty selection is stored as an empty array and not as NULL, so "he has no free
-          // mornings" and "nobody asked yet" stay distinguishable in the table itself.
-          available_days: clean.availableDays,
-          limitations: clean.limitations,
-          watch: clean.watch,
-          pr_distance_m: clean.prDistanceM === null ? null : Math.round(clean.prDistanceM),
-          pr_time_sec: clean.prTimeSec === null ? null : Math.round(clean.prTimeSec),
-          fit: clean.fit,
-          // Whoever saved last is who characterised him. The academy has more than one
-          // interviewer and "who spoke to him" is a real question three weeks later.
-          recorded_by: gate.caller!.email,
-          updated_at: new Date().toISOString(),
-        },
-        { onConflict: 'candidate_id' },
-      )
-      .select(COLUMNS)
-      .single();
+    const row = {
+      candidate_id: candidateId,
+      goal_type: clean.goalType,
+      target_race: clean.targetRace,
+      target_race_date: clean.targetRaceDate,
+      weekly_km: clean.weeklyKm,
+      years_running: clean.yearsRunning,
+      // An empty selection is stored as an empty array and not as NULL, so "he has no free
+      // mornings" and "nobody asked yet" stay distinguishable in the table itself.
+      available_days: clean.availableDays,
+      limitations: clean.limitations,
+      watch: clean.watch,
+      pr_distance_m: clean.prDistanceM === null ? null : Math.round(clean.prDistanceM),
+      pr_time_sec: clean.prTimeSec === null ? null : Math.round(clean.prTimeSec),
+      fit: clean.fit,
+      // Whoever saved last is who characterised him. The academy has more than one
+      // interviewer and "who spoke to him" is a real question three weeks later.
+      recorded_by: gate.caller!.email,
+      updated_at: new Date().toISOString(),
+    };
+    const table = supabase.from('academy_characterizations');
+    // The check IS the write: an update that finds only the save the form was opened on, an insert that the
+    // UNIQUE candidate_id refuses when somebody was first.
+    const { data, error } = seen === undefined
+      ? await table.upsert(row, { onConflict: 'candidate_id' }).select(COLUMNS).single()
+      : seen === null
+        ? await table.insert(row).select(COLUMNS).single()
+        : await table.update(row).eq('candidate_id', candidateId).eq('updated_at', seen).select(COLUMNS).maybeSingle();
 
+    if (seen !== undefined && (error ? seen === null && error.code === '23505' : !data)) {
+      const { data: stands, error: standsError } = await supabase
+        .from('academy_characterizations').select(COLUMNS).eq('candidate_id', candidateId).maybeSingle();
+      if (standsError) throw standsError;
+      return NextResponse.json({
+        error: 'The answers were changed by somebody else', code: 'characterization_changed',
+        characterization: stands ? answersOf(stands) : null,
+      }, { status: 409 });
+    }
     if (error) {
       if (isMissingTable(error)) return NextResponse.json(NOT_SET_UP, { status: 503 });
       return NextResponse.json({ error: 'Failed to save the characterization' }, { status: 500 });
     }
 
-    return NextResponse.json({ characterization: readCharacterization(data as unknown as Record<string, unknown>) });
+    return NextResponse.json({ characterization: answersOf(data) });
   } catch {
     return NextResponse.json({ error: 'Failed to save the characterization' }, { status: 500 });
   }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { seesPacksAsNumbers } from '@/lib/auth/roles';
+import { requireStaff, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { internalErrorBody } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
@@ -10,12 +11,16 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { WORKOUT_LIBRARY_TABLE } from '@/lib/workouts/library';
 import { buildOverview, coachPacksOn, workoutForDate } from '@/lib/coach/packs-overview';
+import { buildPacksNumbers } from '@/lib/coach/packs-numbers';
+import { loadPackWeekAggregate } from '@/lib/club/pack-week';
 import { POST as pushWorkouts } from '@/app/api/garmin/push-workouts/route';
+import { markPackSend } from '@/lib/garmin/pack-send';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
 
-// GET  /api/coach/packs/overview            → PacksOverview (lib/coach/packs-overview.ts)
+// GET  /api/coach/packs/overview            → PacksOverview (lib/coach/packs-overview.ts);
+//      an academy manager gets PacksNumbers instead (lib/coach/packs-numbers.ts)
 // POST /api/coach/packs/overview { libraryItemId, packId, date } → the push-workouts answer
 //
 // Roi 12.12 item 10, contract docs/native-contracts/coach-packs-overview.md. Staff only
@@ -27,12 +32,13 @@ const notFound = () => NextResponse.json({ error: 'Not found', code: 'not_found'
 const bad = (error: string) => NextResponse.json({ error, code: 'bad_request' }, { status: 400 });
 
 export async function GET(request: Request) {
-  const denied = await requireStaff(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const db = createServerClient();
   if (!(await coachPacksOn(db))) return notFound();
   try {
-    const weekStart = getDisplayWeekStart(new Date());
+    const now = new Date();
+    const weekStart = getDisplayWeekStart(now);
     const [groupsRes, planRes, athletesRes] = await Promise.all([
       db.from('groups').select('id, name').eq('coach_id', COACH_ID),
       db.from('weekly_plans').select('id, parsed_workouts')
@@ -48,6 +54,11 @@ export async function GET(request: Request) {
       if (a.group_id) counts.set(a.group_id, (counts.get(a.group_id) ?? 0) + 1);
     }
     const plan = ((planRes.data || []) as Array<{ id: string; parsed_workouts: unknown }>)[0] ?? null;
+    if (seesPacksAsNumbers(caller)) {
+      const groups = (groupsRes.data || []) as Array<{ id: string; name: string | null }>;
+      const weeks = await Promise.all(groups.map((g) => loadPackWeekAggregate(db, g.id, { week: weekStart, now, drafts: true })));
+      return NextResponse.json(buildPacksNumbers({ weekStart, today: israelToday(now), plan, packs: groups.map((g, i) => ({ name: g.name, week: weeks[i] })) }));
+    }
     return NextResponse.json(buildOverview({
       weekStart,
       plan,
@@ -92,11 +103,11 @@ export async function POST(request: NextRequest) {
       const v = request.headers.get(h);
       if (v) headers.set(h, v);
     }
-    const forwarded = new NextRequest(new URL('/api/garmin/push-workouts', request.url), {
+    const forwarded = markPackSend(new NextRequest(new URL('/api/garmin/push-workouts', request.url), {
       method: 'POST',
       headers,
       body: JSON.stringify({ workouts: [workout], athleteIds, weekStartDate: planWeekStartOf(date) }),
-    });
+    }));
     const res = await pushWorkouts(forwarded);
     const answer = await res.json().catch(() => ({}));
     return NextResponse.json({ ...answer, packId, date, libraryItemId }, { status: res.status });

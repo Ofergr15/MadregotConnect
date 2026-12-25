@@ -16,7 +16,7 @@ const h = vi.hoisted(() => ({
   caller: null as null | Record<string, unknown>,
   feed: { data: [] as unknown[], error: null as unknown },
   pending: false,
-  runnerAllowsHr: false,
+  runnerAllowsHr: false as boolean | 'unread',
 }));
 
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
@@ -152,6 +152,21 @@ describe('activities/stream — hidden pace and heart rate', () => {
     expect(body.hrVisible).toBe(true);
     expect(body.stream.t.length).toBeGreaterThan(0);
     expect(body.stream.pace.some((p: unknown) => p != null)).toBe(true);
+  });
+  it('the HR switch could not be read: no HR line or zones for a teammate, and it is not called the runner\'s choice', async () => {
+    asTeammate(); const off = (await stream()).body;
+    expect(off).not.toHaveProperty('hrTraceUnread');
+    h.runnerAllowsHr = 'unread';
+    expect((await stream()).body).toEqual({ ...off, hrTraceUnread: true });
+    hide('heart_rate');
+    expect((await stream()).body).not.toHaveProperty('hrTraceUnread');
+  });
+  it.each([['owner', asOwner], ['staff', asStaff]])('%s, and the HR switch could not be read: the HR line, as always', async (_n, as) => {
+    as(); h.runnerAllowsHr = 'unread';
+    const { body } = await stream();
+    expect(body.hrVisible).toBe(true);
+    expect(body.zones).not.toBeNull();
+    expect(body).not.toHaveProperty('hrTraceUnread');
   });
   it('teammate when the hidden-fields read fails: fails closed (no pace, no HR)', async () => {
     asTeammate(); h.runnerAllowsHr = true; h.feed = { data: null as never, error: { message: 'boom' } };

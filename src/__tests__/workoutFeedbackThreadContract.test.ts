@@ -7,7 +7,7 @@ let n = 0;
 const db = createMemoryDb({
   schema: {
     athletes: ['id', 'email', 'role', 'name', 'avatar_url'],
-    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'athlete_last_read_at', 'coach_last_read_at'],
+    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain', 'athlete_last_read_at', 'coach_last_read_at', 'created_at'],
     workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
   },
   defaults: { workout_feedback_messages: () => ({ id: `m${++n}`, created_at: new Date(Date.UTC(2026, 10, 20, 20, 0, n)).toISOString() }) },
@@ -20,7 +20,7 @@ const pushes: unknown[] = [];
 vi.mock('@/lib/push', () => ({ notifyAthlete: async (x: unknown) => { pushes.push(x); } }));
 vi.mock('@/lib/academy/member-links', () => ({ feedbackReplyUrl: async () => '/x' }));
 
-const as = (email: string, extra: object = {}) => ({ denied: null, caller: { email, athleteId: null, isStaff: false, isSuperUser: false, role: '', ...extra } });
+const as = (email: string, extra: object = {}) => ({ denied: null, caller: { email, athleteId: email.split('@')[0], isStaff: email.startsWith('coach'), isSuperUser: false, role: email.startsWith('coach') ? 'coach' : 'runner', ...extra } });
 const route = () => import('@/app/api/workout-feedback/[id]/messages/route');
 const get = async () => { const r = await (await route()).GET(new Request('http://x'), { params: Promise.resolve({ id: 'fb1' }) }); return { status: r.status, body: await r.json() }; };
 const post = async (body: string) => { const r = await (await route()).POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ body }) }), { params: Promise.resolve({ id: 'fb1' }) }); return { status: r.status, body: await r.json() }; };
@@ -68,7 +68,7 @@ describe('workout-feedback thread contract', () => {
     await post('same');
     expect(db.tables.workout_feedback_messages.filter((m) => m.body === 'same')).toHaveLength(2);
   });
-  it('a coach reply notifies the athlete once per POST; an athlete message notifies nobody here', async () => {
+  it('a coach reply notifies the athlete once per POST; an athlete message before any coach reply notifies nobody', async () => {
     caller = as('ath@example.test');
     await post('from athlete');
     expect(pushes).toHaveLength(0);

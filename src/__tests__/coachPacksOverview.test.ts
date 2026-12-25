@@ -32,7 +32,10 @@ function builder(table: string) {
 const fakeDb = { from: (t: string) => builder(t) };
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => denied }));
+vi.mock('@/lib/auth/self-or-staff', () => ({
+  requireStaff: async () => denied,
+  requireStaffCaller: async () => ({ denied, caller: { isStaff: true, isSuperUser: false, role: 'coach' } }),
+}));
 vi.mock('@/lib/features/server', () => ({
   readEnablementRows: async () => ({ rows: flagOn ? [{ feature: 'coach_packs_overview', scope_type: 'club', scope_id: '*', enabled: true }] : [], failed: false }),
 }));

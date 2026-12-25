@@ -19,7 +19,8 @@ export interface SurveyResultsData {
   answered: number;
   /** `count` = people who picked it; `people` is empty on an anonymous poll (never named, task 212). */
   options: Array<{ option: string; count?: number; people: Array<{ id: string; name: string }> }>;
-  waiting: Array<{ pack: string | null; people: Array<{ id: string; name: string; push: boolean }> }>;
+  /** `push` null = could not be read: not known, so never shown as "no notifications". */
+  waiting: Array<{ pack: string | null; people: Array<{ id: string; name: string; push: boolean | null }> }>;
   push: { status: string; sent: number; at: string | null } | null;
   reminders: Array<{ id: string; at: string | null; state: 'scheduled' | 'sent' | 'cancelled'; sent: number; after: number | null }>;
 }
@@ -38,7 +39,8 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
   const t = useTranslations('surveyResults');
   const whenT = (iso: string | null | undefined) => surveyWhen(iso, [0, 1, 2, 3, 4, 5, 6].map((i) => t(`day${i}`)));
   const waitingCount = data.waiting.reduce((n, g) => n + g.people.length, 0);
-  const noPush = data.waiting.flatMap((g) => g.people.filter((p) => !p.push));
+  const noPush = data.waiting.flatMap((g) => g.people.filter((p) => p.push === false));
+  const pushKnown = data.waiting.every((g) => g.people.every((p) => p.push != null));
   const withPush = waitingCount - noPush.length;
   const picked = (o: SurveyResultsData['options'][number]) => o.count ?? o.people.length;
   const total = data.options.reduce((n, o) => n + picked(o), 0);
@@ -105,7 +107,7 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
             <div className="mt-1.5 flex flex-wrap gap-1.5">
               {g.people.map((p) => (
                 <span key={p.id} dir="auto" className={cn('rounded-full px-2.5 py-1 text-[12px] font-semibold', p.push ? 'bg-[#FFF4E5] text-[#B45309]' : 'bg-page text-ink-600')}>
-                  {p.name}{!p.push && t('noPushTag')}
+                  {p.name}{p.push === false && t('noPushTag')}
                 </span>
               ))}
             </div>
@@ -139,7 +141,7 @@ export function SurveyResultsView({ data, busy, note, confirmClose, onAskClose, 
         <div className="mb-2.5 flex items-center gap-3 rounded-[18px] bg-ink-900 px-4 py-3 text-white">
           <span className="min-w-0 flex-1">
             <b className="block text-[15px] font-extrabold">{t('remindNow', { n: waitingCount })}</b>
-            <small className="text-[12px] opacity-80">{t('withPush', { n: withPush })}</small>
+            {pushKnown && <small className="text-[12px] opacity-80">{t('withPush', { n: withPush })}</small>}
           </span>
           <button type="button" disabled={!!busy || withPush === 0} onClick={onRemind} className="min-h-[40px] rounded-full bg-white px-4 text-[14px] font-extrabold text-ink-900 disabled:opacity-50">
             {busy === 'remind' ? t('sending') : t('send')}

@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { useState } from 'react';
 import { act, cleanup, fireEvent, render } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -160,6 +161,61 @@ describe('MoveInPanel', () => {
     expect(text()).toContain('In, but the coaches weren\'t saved');
     expect(strip(text(), ['דנה כהן'])).not.toMatch(HEBREW);
   });
+  it('a partly refused undo: names, not ids, and a second press asks only about who is still in', async () => {
+    const asked: string[][] = [];
+    const answers = [
+      [{ athleteId: 'a1', ok: true }, { athleteId: 'a2', ok: true }],
+      [{ athleteId: 'a1', ok: true }, { athleteId: 'a2', ok: false, error: 'not_undoable' }],
+      [{ athleteId: 'a2', ok: true }],
+    ];
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => {
+      asked.push(JSON.parse(String(init.body)).athleteIds);
+      return new Response(JSON.stringify({ results: answers[asked.length - 1] }), { status: 200 });
+    }));
+    const { MoveInPanel } = await import('@/components/academy/MoveInPanel');
+    // As in the app: after a move the list is read again, without whoever moved in.
+    const Host = () => {
+      const [list, setList] = useState(ADDABLE);
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      return <MoveInPanel addable={list as any} coaches={[]} bands={[]} onDone={() => setList([])} />;
+    };
+    await mount('en', <Host />);
+    await act(async () => { fireEvent.click(button('Noa Levi')); });
+    await act(async () => { fireEvent.click(button('דנה כהן')); });
+    await act(async () => { fireEvent.click(button('Move 2 to the academy')); });
+    expect(text()).toContain('Noa Levi');
+    expect(text()).toContain('דנה כהן');
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).toContain('Not undone for Noa Levi: still in the academy.');
+    expect(text()).toContain('One moved to the academy');
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).not.toContain('Not undone');
+    expect(text()).toContain('Everything is back as it was');
+    expect(button('Undo the move')).toBeUndefined();
+    expect(asked.map((a) => [...a].sort())).toEqual([['a1', 'a2'], ['a1', 'a2'], ['a2']]);
+  });
+  it('an undo that stopped halfway can be pressed again; who was out already is not called "still in"', async () => {
+    let n = 0;
+    const answers = [
+      [{ athleteId: 'a1', ok: true }, { athleteId: 'a2', ok: true }],
+      [{ athleteId: 'a1', ok: false, error: 'already_out' }, { athleteId: 'a2', ok: false, error: 'undo_partial' }],
+      [{ athleteId: 'a2', ok: true }],
+    ];
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ results: answers[n++] }), { status: 200 })));
+    await moveIn('en');
+    await act(async () => { fireEvent.click(button('Noa Levi')); });
+    await act(async () => { fireEvent.click(button('דנה כהן')); });
+    await act(async () => { fireEvent.click(button('Move 2 to the academy')); });
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).not.toContain('still in the academy');
+    expect(text()).toContain('the undo did not finish');
+    expect(text()).toContain('No longer in the academy');
+    await act(async () => { fireEvent.click(button('Undo the move')); });
+    expect(text()).not.toContain('did not finish');
+    expect(text()).toContain('No longer in the academy');
+    expect(text()).not.toContain('Everything is back as it was');
+    expect(button('Undo the move')).toBeUndefined();
+  });
   it('the invite tab, the twin warning and the sent screen, in both languages', async () => {
     for (const locale of ['he', 'en'] as const) {
       vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ url: 'https://x.y/f/1', emailed: true }), { status: 200 })));
@@ -261,6 +317,9 @@ async function watch(locale: Locale) {
 describe('WatchSend', () => {
   it('renders the Hebrew copy as before, on every tab', async () => {
     await watch('he');
+    // The send opens by name with nobody picked (24.12), so everyone's copy is behind its tab.
+    expect(text()).toContain('לשלוח ל־0');
+    await act(async () => { fireEvent.click(button('👥')); });
     for (const s of ['כולם', 'דבוקה', 'יחידים', 'יגיע לשעון אצל', 'רצים, כל אחד בקצב של הדבוקה שלו', 'דבוקה 1 · 3:15', '1 בלי שעון מחובר', '1 לא בדבוקה 1–3',
       'לא יקבלו', 'לשלוח לכולם · 1', 'נשלח ל־Garmin אצל 1 מתוך 2', 'נשלח 20:00', 'בשעון', 'ממתין', 'נכשל', 'בלי שעון', 'צריך טיפול', 'Gil Or · דבוקה 2',
       '🌙 תזכורת ב־20:00, ואחרי שיתחבר יישלח לבד', 'שוב', 'הכל', '✓ הצליחו', '✕ נכשלו', 'בדרך', '✓ בשעון', '✕ לא הגיע', 'בלי שעון מחובר: Noa Levi',
@@ -274,8 +333,17 @@ describe('WatchSend', () => {
     await act(async () => { fireEvent.click(button('Dana Cohen')); });
     expect(text()).toContain('נבחרו:');
   });
+  it('"send again" goes only to whoever failed: not to who has it, and not to who waits for the phone', async () => {
+    const { WatchTrack } = await import('@/components/day-session/WatchSend');
+    const onResend = vi.fn();
+    const more = [['r5', 'waiting'], ['r6', 'failed']].map(([athleteId, state]) => ({ athleteId, name: athleteId, pack: 0 as const, state: state as 'waiting' | 'failed', error: null, at: null, reminder: null }));
+    await mount('en', <WatchTrack data={{ ...TRACK, runners: [...TRACK.runners, ...more] }} busy={false} onResend={onResend} />);
+    await act(async () => { fireEvent.click(button("Resend only to those who didn't get it · 2")); });
+    expect(onResend.mock.calls).toEqual([[['r4', 'r6']]]);
+  });
   it('renders in English with no Hebrew but the Garmin reason', async () => {
     await watch('en');
+    await act(async () => { fireEvent.click(button('👥')); });
     for (const s of ['Everyone', 'Pack 1 · 3:15', 'Send to everyone · 1', 'Sent to Garmin for 1 of 2', 'Needs attention', 'Gil Or · Pack 2', 'Resend only to those who didn\'t get it · 1']) expect(text()).toContain(s);
     expect(strip(text(), [reasonText('boom')])).not.toMatch(HEBREW);
     await act(async () => { fireEvent.click(button('🎽')); });

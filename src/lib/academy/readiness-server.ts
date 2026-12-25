@@ -10,8 +10,11 @@
  * last two days' runs with the season behind them for a record. Before migration 142 the
  * loads come from load-server.ts's in-memory fallback, so the gate still has a form to
  * judge — and a trainee whose numbers are still being learned is never paused on it.
- * Every read that fails reads as "nothing there", never as an error: a missing night or a
- * missing feel must not pause anyone.
+ * A read that fails reads as "nothing there" (a missing night must not pause anyone), except the
+ * loads and "איך הרגשת?": those throw. Pain that was not read is not "no pain": the gate would let a
+ * faster pace through, and an installed app shows anything but `true` as no pain. Nights or new
+ * runs that were not read leave the board up, with `gateUnread` on the trainees they concern; a plan
+ * that was not read, with `planUnread`.
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -20,7 +23,7 @@ import {
   BACKFILL_DAYS, FAN_OUT, ensureActivityLoads, hasActivityLoadsTable, loadDailyRows, loadTestsFor, mapLimit, plannedLoads, readAll,
   type DailyRow,
 } from './load-server';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { DATA_FEED_COLUMNS, DATA_FEED_COLUMNS_FALLBACK, nightFeed, runFeed, type DataFeed } from './data-feed';
 import { shiftDate, thresholdOn } from './load';
 import { RECORD_DAYS, RECORD_MIN_M } from './records';
@@ -52,6 +55,16 @@ export interface ReadinessRead {
   gender: string | null;
   isAcademy: boolean;
   active: boolean;
+  /**
+   * The nights or the new runs' loads were not read, so the gate may have missed a high resting HR or "very tired":
+   * its "not paused" then lets no faster pace through. Absent when they were read, also when there are none.
+   */
+  gateUnread?: true;
+  /**
+   * The plan, or the packs its paces go by, was not read: the ramp word may lack "שבוע קל". Apart from `gateUnread`,
+   * because the gate does not look at the plan and no faster pace waits for it. Absent otherwise.
+   */
+  planUnread?: true;
 }
 
 /** Each trainee's nearest race ahead, from the characterization call (via the candidate row). */
@@ -140,7 +153,8 @@ export async function loadReadinessInputs(
   if (!ids.length) return out;
   const write = opts.write ?? true;
   const since = shiftDate(today, -BACKFILL_DAYS);
-  const testsP = loadTestsFor(db, ids);
+  let testsUnread = false;
+  const testsP = loadTestsFor(db, ids, () => { testsUnread = true; });
 
   const safe = <T>(p: PromiseLike<T>, fallback: T, what: string): Promise<T> =>
     Promise.resolve(p).catch((err) => { console.error(`readiness ${what} failed:`, err); return fallback; });
@@ -151,13 +165,16 @@ export async function loadReadinessInputs(
   // board, never a number from a different pricing path.
   const has = await hasActivityLoadsTable(db);
   const tests = await testsP;
-  const ensured = has
+  // Without the tests every run would be priced again as if there were none, and stored so.
+  const pricing = has && !testsUnread;
+  const ensured = pricing
     ? await mapLimit(ids, FAN_OUT, id => safe(
       ensureActivityLoads(db, id, { maxNew: READINESS_MAX_NEW, write, today, tests: tests[id] || [], newestFirst: true }),
       null,
       'load pricing',
     ))
     : ids.map(() => null);
+  const plansUnread = new Set<string>();
   const [daily, nightsRes, feedbackRes, races, peopleRes, records, planned] = await Promise.all([
     loadDailyRows(db, ids, since, { today }),
     // Paged: 44 mornings × a coach's 41 trainees is past PostgREST's 1,000-row cap, and
@@ -171,21 +188,32 @@ export async function loadReadinessInputs(
       .order('date', { ascending: true })
       .order('athlete_id', { ascending: true })
       .range(from, to)), { data: null, error: true } as any, 'wellness'),
-    safe(db
+    // Paged too: 28 days of a busy academy pass the same cap.
+    safe(readAll<FeedbackRow>((from, to) => db
       .from('workout_feedback')
       .select('athlete_id, feel, difficulty, pain, created_at')
       .in('athlete_id', ids)
-      .gte('created_at', `${shiftDate(today, -FEEDBACK_DAYS)}T00:00:00Z`), { data: null, error: true } as any, 'feedback'),
+      .gte('created_at', `${shiftDate(today, -FEEDBACK_DAYS)}T00:00:00Z`)
+      .order('created_at', { ascending: true })
+      .order('id', { ascending: true })
+      .range(from, to)), { data: null, error: true } as any, 'feedback'),
     safe(loadRaces(db, ids, today), {}, 'races'),
     safe(readPeople(db, ids), { data: null, error: true } as any, 'people'),
     safe(loadRecords(db, ids, today), {}, 'records'),
     // Each trainee's planned weeks, so the ramp word says "שבוע קל" when the coach planned it.
-    mapLimit(ids, FAN_OUT, id => safe(
-      plannedLoads(db, id, plannedWeeksFor(today), thresholdOn(today, tests[id] || [])?.thresholdSec ?? null),
-      { byWeek: {}, byDate: {} },
-      'planned loads',
-    )),
+    mapLimit(ids, FAN_OUT, id => plannedLoads(
+      db, id, plannedWeeksFor(today), thresholdOn(today, tests[id] || [])?.thresholdSec ?? null, () => { plansUnread.add(id); },
+    ).catch((err) => {
+      console.error('readiness planned loads failed:', err);
+      plansUnread.add(id);
+      return { byWeek: {}, byDate: {} };
+    })),
   ]);
+  const feedbackError = (feedbackRes as { error?: unknown }).error;
+  if (feedbackError && !isSchemaMissing(feedbackError)) throw new Error('readiness: the answers about feel and pain were not read');
+  const nightsError = (nightsRes as { error?: unknown }).error;
+  const nightsUnread = !!nightsError && !isSchemaMissing(nightsError);
+  const loadsUnread = new Set(ids.filter((_, k) => testsUnread || (pricing && (!ensured[k] || ensured[k].unread))));
   const pendingBy = new Map(ids.map((id, k) => [id, ensured[k]?.pending ?? 0]));
   const plannedBy = new Map(ids.map((id, k) => [id, planned[k].byWeek]));
 
@@ -224,6 +252,8 @@ export async function loadReadinessInputs(
       gender: p?.gender ?? null,
       isAcademy: p ? !!p.is_academy : true,
       active: p ? (p.status ?? 'active') === 'active' : true,
+      ...(nightsUnread || loadsUnread.has(id) ? { gateUnread: true as const } : {}),
+      ...(plansUnread.has(id) ? { planUnread: true as const } : {}),
     };
   }
   return out;

@@ -49,6 +49,9 @@ export function membershipFor(
   staff = false,
 ): Exclude<Membership, 'none'> {
   if (staff) return row.status === 'inactive' ? 'inactive' : 'active';
+  // Removed by staff: nothing is coming, approved or not. (A removed staff row is not `staff`
+  // here: lib/auth/closed-row.)
+  if (row.status === 'removed') return 'inactive';
   // Owner rule, 2026-12-02: `approved === false` means NOT in the app, whatever
   // `status` says. It used to read "status wins", which let an `active` row with
   // approved=false read the whole club. Only an explicit false is pending.

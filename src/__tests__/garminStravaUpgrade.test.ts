@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { needsStravaEnrich } from '@/lib/strava/enrich';
 
 /**
@@ -76,12 +76,15 @@ let listed: Listed[];
 let gpsPoints: Array<{ lat: number; lng: number }>;
 /** Garmin calls made per activity id, so a case can assert what was NOT fetched. */
 let fetched: string[];
+/** Runs once inside the Garmin build loop: a Strava sync writing the same run meanwhile. */
+let duringBuild: (() => void) | null = null;
 
 vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {
     async getActivities() { return listed; }
     async getActivityFull(id: number) {
       fetched.push(`full:${id}`);
+      const during = duringBuild; duringBuild = null; during?.();
       return { summaryDTO: { averageRunCadence: 178, lapCount: 3 }, locationName: 'Tel Aviv' };
     }
     async getActivityTrace(id: number) {
@@ -190,7 +193,7 @@ function fakeSupabase() {
       // `select('garmin_activity_id')` — the athlete's already-stored ids.
       return { data: [], error: null };
     };
-    for (const method of ['select', 'not', 'neq', 'order', 'limit', 'gte', 'lte', 'is', 'in', 'returns']) {
+    for (const method of ['select', 'or', 'not', 'neq', 'order', 'limit', 'gte', 'lte', 'is', 'in', 'returns']) {
       self[method] = () => self;
     }
     self.eq = (col: string, value: string) => {
@@ -218,10 +221,15 @@ const sync = async (body: Record<string, unknown> = { athleteId: 'athlete-1' }) 
   return res.json();
 };
 
+/** The day of the fixture's run: a run older than a day is stored and tells nobody (garminFirstImport.test.ts). */
+const onTheDay = () => { vi.useFakeTimers({ toFake: ['Date'], now: Date.parse('2026-09-08T10:00:00Z') }); };
+afterEach(() => { vi.useRealTimers(); });
+
 beforeEach(() => {
   listed = [listRow(555)];
   gpsPoints = [{ lat: 32.1, lng: 34.8 }, { lat: 32.2, lng: 34.9 }];
   fetched = [];
+  duringBuild = null;
   duplicates = new Map();
   updates = [];
   upserts = [];
@@ -376,6 +384,7 @@ describe('garmin sync — upgrading a Strava row', () => {
 
   it('still inserts and announces a run neither source has', async () => {
     // The dedup split must not have cost the normal path anything.
+    onTheDay();
     const body = await sync();
 
     expect(updates).toEqual([]);
@@ -388,9 +397,32 @@ describe('garmin sync — upgrading a Strava row', () => {
     expect(savedStreams).toHaveLength(1);
   });
 
+  it('leaves out a run Strava stored while this sync was fetching it from Garmin', async () => {
+    // The app's sync button runs both providers at once. The twin check ran before the
+    // Garmin calls; Strava's own snapshot predates this insert, so both copies landed.
+    duringBuild = () => { duplicates.set(555, { id: 'row-strava-late', source: 'strava' }); };
+    const body = await sync();
+
+    expect(upserts).toEqual([]);
+    expect(body.synced).toBe(0);
+    expect(notifyTeammates).not.toHaveBeenCalled();
+    expect(notifyFeedback).not.toHaveBeenCalled();
+  });
+
+  it('keeps the other new runs of the batch when one of them gained a twin', async () => {
+    listed = [listRow(555), listRow(556, { startTimeLocal: '2026-09-09 06:00:00' })];
+    duringBuild = () => { duplicates.set(555, { id: 'row-strava-late', source: 'strava' }); };
+    const body = await sync();
+
+    expect(upserts[0].map((r) => r.garmin_activity_id)).toEqual([556]);
+    expect(body.synced).toBe(1);
+    expect(notifyTeammates).toHaveBeenCalledTimes(1);
+  });
+
   it('asks "how was your workout?" for the run\'s day, in Garmin\'s own time format', async () => {
     // Garmin's list rows carry "2026-09-08 06:00:00" (a space, no T). Splitting on
     // 'T' handed the whole string to the prompt, whose day query then never matched.
+    onTheDay();
     listed = [listRow(555, { startTimeLocal: '2026-09-08 06:00:00' })];
     await sync();
 
@@ -476,18 +508,18 @@ describe('garmin sync — the upgrade cap (UPGRADES_PER_SYNC)', () => {
     );
   });
 
-  it('never caps new runs, and new runs never use up the cap', async () => {
+  // Until 25.12 new runs had no cap: a new connection built up to 100 before it stored one, and was killed first.
+  it('new runs have a cap of their own (newest first), and never use up this one', async () => {
     const fresh = [11, 12, 13, 14, 15, 16, 17];
     stravaBacklog([1, 2, 3, 4, 5, 6, 7]);
     listed.push(...fresh.map(d => run(d)));
     const body = await sync();
 
-    expect(upserts).toHaveLength(1);
-    expect(upserts[0].map(r => r.garmin_activity_id)).toEqual(fresh.map(d => 600 + d));
-    expect(body.synced).toBe(fresh.length);
-    expect(body.results[0]).toMatchObject({ synced: fresh.length, upgradedFromStrava: CAP });
+    expect(upserts.map(rows => rows.map(r => r.garmin_activity_id))).toEqual([17, 16, 15, 14, 13].map(d => [600 + d]));
+    expect(body.synced).toBe(5);
+    expect(body.results[0]).toMatchObject({ synced: 5, remaining: 2, upgradedFromStrava: CAP });
     expect(upgradedIds()).toEqual(rowsFor(7, 6, 5, 4, 3));
-    expect(detailFetches()).toHaveLength(fresh.length + CAP);
+    expect(detailFetches()).toHaveLength(5 + CAP);
   });
 
   it('does not let a skipped twin take a slot', async () => {

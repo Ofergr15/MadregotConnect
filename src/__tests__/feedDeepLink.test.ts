@@ -52,6 +52,8 @@ describe('the senders and the feed page agree on the param names', () => {
   const SENDERS = [
     'lib/feed/notify.ts',
     'app/api/feed/posts/route.ts',
+    'app/api/cron/workout-watch/route.ts',
+    'lib/post-workout.ts',
   ];
 
   it('emits no feed param the resolver cannot read', () => {

@@ -32,10 +32,11 @@ vi.mock('next/navigation', () => ({
   useRouter: () => ({ push: () => {}, replace: () => {} }),
   usePathname: () => '/dashboard',
 }));
+const reads = { again: 0 };
 let apiData: (url: string) => unknown = () => undefined;
 vi.mock('@/lib/api', () => ({
   apiHeaders: async () => ({}),
-  useApi: (url: string | null) => ({ data: url ? apiData(url) : undefined, error: undefined, isLoading: false, mutate: async () => {} }),
+  useApi: (url: string | null) => ({ data: url ? apiData(url) : undefined, error: undefined, isLoading: false, mutate: async () => { reads.again += 1; } }),
 }));
 vi.mock('@/components/academy/AcademyTrendChart', () => ({ AcademyTrendChart: () => null }));
 vi.mock('@/components/academy/BandPaces', () => ({ BandPaces: () => null }));
@@ -47,7 +48,9 @@ vi.mock('@/components/academy/AcademyThreadPanel', () => ({ AcademyThreadPanel: 
 vi.mock('@/components/academy/MyInvitation', () => ({ MyInvitation: none }));
 vi.mock('@/components/academy/MyTestsCard', () => ({ MyTestsCard: none }));
 vi.mock('@/components/GoalRaceBanner', () => ({ PersonalRaceBanner: none }));
-vi.mock('@/components/academy/RaceResultCard', () => ({ RaceResultCard: none }));
+vi.mock('@/components/academy/RaceResultCard', () => ({
+  RaceResultCard: (p: { onRaceChanged?: (changed: boolean) => void }) => <button data-testid="race-changed" onClick={() => p.onRaceChanged?.(true)} />,
+}));
 vi.mock('@/components/academy/QuickQuestionsCard', () => ({ QuickQuestionsCard: none }));
 vi.mock('@/components/academy/completion/TestEntryCard', () => ({ TestEntryCard: none }));
 vi.mock('@/components/academy/WorkoutPlanSheet', () => ({ WorkoutPlanSheet: none }));
@@ -395,11 +398,30 @@ describe('AcademyMyView', () => {
       expect(aria(a), a).not.toBeNull();
     }
   });
+  it('a race result for a goal that changed: reads again, and says so after the card is gone (R126-05)', async () => {
+    await myView('he', home({ raceResult: { name: 'Race A', raceDate: '2026-12-18', distanceKm: null, goalTimeSec: null, run: null } }));
+    const said = (he as unknown as { raceResult: { raceChanged: string } }).raceResult.raceChanged;
+    expect(text()).not.toContain(said);
+    reads.again = 0;
+    apiData = (url) => (url.startsWith('/api/academy/me') ? home() : undefined);
+    await act(async () => { (document.querySelector('[data-testid="race-changed"]') as HTMLElement).click(); });
+    expect(reads.again).toBe(1);
+    expect(document.querySelector('[data-testid="race-changed"]')).toBeNull();
+    expect(text()).toContain(said);
+  });
   it('today says so, with the time when it has one', async () => {
     const n = Math.round((Date.parse(`${israelToday()}T12:00:00Z`) - Date.parse(`${weekStart()}T12:00:00Z`)) / 86_400_000);
     const t = await myView('he', home({ week: { plannedCount: 1, completedCount: 0, workouts: [workout(n, { plannedDurationSec: 2700 })] } }));
     expect(t).toContain('היום');
     expect(t).toContain('8 ק״מ · כ־45 דק׳');
+  });
+  it('a written range: both ends with the percent of the low one; without the new field, as before', async () => {
+    const week = (status: object) => home({ week: { plannedCount: 1, completedCount: 1, workouts: [workout(1, { plannedM: 10_500, plannedMinM: 8000, plannedMaxM: 13_000, actualM: 7000, status })] } });
+    expect(await myView('he', week({ kind: 'partial', pct: 67, rangePct: 88 }))).toContain('7 מתוך 8–13 ק״מ');
+    expect(aria('בוצע 88% מהמרחק')).not.toBeNull();
+    cleanup();
+    expect(await myView('he', week({ kind: 'partial', pct: 67 }))).toContain('7 מתוך 10.5 ק״מ');
+    expect(aria('בוצע 67% מהמרחק')).not.toBeNull();
   });
   it('the conversation reads without a coach', async () => {
     await myView('he', home({ coach: null, unread: 0 }));

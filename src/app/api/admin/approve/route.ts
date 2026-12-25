@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
 import { authError, requireSession } from '@/lib/auth-session';
+import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 import { notifyUserApproved, notifyAdminUserApproved, notifyAcademyApproved } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
@@ -106,6 +107,7 @@ export async function POST(req: NextRequest) {
       approved_at: new Date().toISOString(),
       approved_by: approverEmail || null,
       status: 'active',
+      ...BACK_IN,
     };
 
     // Academy applicants who haven't connected Garmin yet get a fresh onboarding
@@ -117,12 +119,12 @@ export async function POST(req: NextRequest) {
     // Conditional on `approved = false`, so of two approvers tapping at once only
     // the request whose write flips the row goes on to mail and push; the other
     // finds the row already approved and answers like a replay (B30).
-    const { data: flipped, error: updateError } = await supabase
+    const { data: flipped, error: updateError } = await writeDated(updates, (values) => supabase
       .from('athletes')
-      .update(updates)
+      .update(values)
       .eq('id', athleteId)
       .or('approved.is.null,approved.eq.false')
-      .select('id');
+      .select('id'));
 
     if (updateError) throw updateError;
     if (!flipped || flipped.length === 0) {

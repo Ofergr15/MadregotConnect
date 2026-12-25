@@ -68,17 +68,21 @@ export async function searchRuns(supabase: Db, q: string, caller: { athleteId?: 
   const sees = caller.isStaff || caller.isSuperUser;
   const others = sees ? [] : visible.filter((r) => r.athlete_id !== me).map((r) => r.id);
   let paceHidden = new Set<string>();
+  // ROLE-AUDIT S2: a teammate's run marked "רק אני" (feed_items.visibility = 'private', on a live
+  // card) is not found at all. Same read; a failed read masks pace (as before) but drops no run.
+  let privateRuns = new Set<string>();
   if (others.length) {
     try {
-      const { data, error } = await supabase.from('feed_items').select('activity_id, payload').in('activity_id', others);
+      const { data, error } = await supabase.from('feed_items').select('activity_id, payload, visibility, deleted_at').in('activity_id', others);
       if (error) paceHidden = new Set(others);
-      else for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null }>) {
+      else for (const f of (data || []) as Array<{ activity_id: string; payload?: { hiddenFields?: unknown } | null; visibility?: unknown; deleted_at?: unknown }>) {
         if (parseHiddenStats(f.payload?.hiddenFields).has('pace')) paceHidden.add(f.activity_id);
+        if (f.visibility === 'private' && !f.deleted_at) privateRuns.add(f.activity_id);
       }
     } catch { paceHidden = new Set(others); }
   }
   const today = israelToday();
-  const hits: RunHit[] = visible.map((r) => ({
+  const hits: RunHit[] = visible.filter((r) => !privateRuns.has(r.id)).map((r) => ({
     id: r.id, athleteId: r.athlete_id, name: name.get(r.athlete_id) || '',
     title: r.workout_title || r.activity_name || '', date: String(r.start_time).slice(0, 10),
     km: Math.round((r.distance || 0) / 100) / 10, pace: paceHidden.has(r.id) ? null : r.average_pace, mine: r.athlete_id === me,

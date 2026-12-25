@@ -11,6 +11,7 @@
  *    staff member's own window (`quiet_deferred` row in scheduled_notifications).
  *  - HELD_KINDS (SC-2: a member's own plan_ready / training_before), while the club flag
  *    notif_quiet_hold is on — held the same way, to the end of the member's window.
+ *  - MORNING_KINDS (a pack leader's welcome) — held the same way, always.
  * Everything else that falls in the window is still written to the inbox by its sender
  * (persistNotifications runs regardless), so nothing is lost — only the buzz is.
  */
@@ -22,6 +23,8 @@ export interface QuietHours { enabled: boolean; from: string; to: string }
 export const QUIET_DEFAULT: QuietHours = { enabled: true, from: '22:00', to: '07:00' };
 export const BREAKS_THROUGH_KINDS: readonly string[] = ['coach_message'];
 export const DEFERRED_KINDS: readonly string[] = ['pain_report', 'pain_no_checkin'];
+/** Written to the inbox at once, pushed when the receiver's window ends: a pack leader's welcome, sent once and never again. */
+export const MORNING_KINDS: readonly string[] = ['pack_welcome'];
 /** SC-2: held over quiet hours (not dropped) when the caller says the hold is on (flag notif_quiet_hold). */
 export const HELD_KINDS: readonly string[] = ['plan_ready', 'training_before'];
 export const QUIET_HOLD_FEATURE = 'notif_quiet_hold' as const;
@@ -77,7 +80,7 @@ export type QuietDecision = 'send' | 'drop' | 'defer';
 export function quietDecision(kind: string | undefined, q: QuietHours, ms: number, opts?: { hold?: boolean }): QuietDecision {
   if (!inQuietWindow(q, israelMinuteOfDay(ms))) return 'send';
   if (kind && BREAKS_THROUGH_KINDS.includes(kind)) return 'send';
-  if (kind && DEFERRED_KINDS.includes(kind)) return 'defer';
+  if (kind && (DEFERRED_KINDS.includes(kind) || MORNING_KINDS.includes(kind))) return 'defer';
   if (opts?.hold && kind && HELD_KINDS.includes(kind)) return 'defer';
   return 'drop';
 }

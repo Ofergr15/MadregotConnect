@@ -16,6 +16,7 @@ vi.mock('@/lib/week-setup/server', () => ({
   logWeek: async () => {},
 }));
 vi.mock('@/lib/surveys', () => ({
+  SurveyExists: class extends Error {},
   dayBeforePushSoon: async () => null,
   createAndSendSurvey: async (o: { questionHe: string }) => {
     if (o.questionHe === failQuestion) throw new Error('survey insert failed');

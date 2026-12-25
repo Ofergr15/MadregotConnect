@@ -12,7 +12,7 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/auth-session', () => ({
-  requireSession: async () => ({ ok: true, user: { isStaff: true, isSuperUser: false } }),
+  requireSession: async () => ({ ok: true, user: { isStaff: true, isSuperUser: false, role: 'coach' } }),
   authError: () => new Response(null, { status: 401 }),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
@@ -35,13 +35,16 @@ vi.mock('@/lib/watch', async (orig) => ({
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => {
-      const q: any = { select: () => q, in: () => q, eq: async () => ({ data: h.athletes, error: null }) };
+      const q: any = { select: () => q, in: () => q, eq: () => Object.assign(Promise.resolve({ data: h.athletes, error: null }), {
+        maybeSingle: async () => ({ data: null, error: null }), // the plan's row
+      }) };
       return q;
     },
   }),
 }));
 
 import { POST } from '@/app/api/garmin/push-workouts/route';
+import { markPackSend } from '@/lib/garmin/pack-send';
 
 beforeEach(() => {
   h.garmin = []; h.apple = [];
@@ -54,10 +57,10 @@ beforeEach(() => {
 
 describe('coach push by provider', () => {
   it('Garmin and no-watch athletes take the old path; the Apple athlete is queued', async () => {
-    const res = await POST(new Request('http://x', {
+    const res = await POST(markPackSend(new Request('http://x', {
       method: 'POST',
-      body: JSON.stringify({ planId: 'p', weekStartDate: '2026-10-04', workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1', 'apple-1', 'none-1'] }),
-    }) as never);
+      body: JSON.stringify({ weekStartDate: '2026-10-04', workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1', 'apple-1', 'none-1'] }),
+    })) as never);
     const body = await res.json();
     expect(body.results.map((r: any) => r.athleteId)).toEqual(['garmin-1', 'apple-1', 'none-1']);
     expect(h.garmin.map((a: any) => a.athlete.id)).toEqual(['garmin-1', 'none-1']);
@@ -70,10 +73,10 @@ describe('coach push by provider', () => {
 
   it('a quiet send (notifyAthletes: false) tells no athlete', async () => {
     h.garmin.length = 0;
-    await POST(new Request('http://x', {
+    await POST(markPackSend(new Request('http://x', {
       method: 'POST',
-      body: JSON.stringify({ planId: 'p', weekStartDate: '2026-10-04', notifyAthletes: false, workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1'] }),
-    }) as never);
+      body: JSON.stringify({ weekStartDate: '2026-10-04', notifyAthletes: false, workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1'] }),
+    })) as never);
     expect(h.garmin.map((a: any) => a.notify)).toEqual([false]);
   });
 });

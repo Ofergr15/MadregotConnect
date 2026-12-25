@@ -3,13 +3,15 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { APPROVER_EMAILS } from '@/lib/constants';
 import { recipientsForKind } from '@/lib/notifications/routing';
+import { onlyApprovers } from '@/lib/notifications/approvers';
+import { inviteTokenSpent, stampSignedIn } from '@/lib/auth/invite-token';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { groupDisplayName, resolveGroup } from '@/lib/utils';
 import { COACH_ID } from '@/lib/constants';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { assignmentFor, type Assignment } from '@/lib/join/assignment';
-import { firstNames, publicStatusFor, rateLimited, statusSecretMatches } from '@/lib/onboarding/signup-status';
+import { firstNames, publicStatusFor, rateLimited, sessionGrantAllowed, statusSecretMatches } from '@/lib/onboarding/signup-status';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,12 +35,22 @@ export const dynamic = 'force-dynamic';
  * `session` appears ONCE, on the first poll that sees the approval: the member lands
  * signed in without typing their address. status_grant_used_at is claimed atomically
  * before minting, so two polls cannot both get one. After that: sign in by code.
+ * Only for an account the approval created from this request: one that existed before
+ * it, or holds a staff role, never gets it (sessionGrantAllowed).
+ *
+ * The secret proves who SENT the form, not who owns the address on it: anybody can register
+ * another person's. So the grant is also gone once that member has signed in by any door
+ * (inviteTokenSpent), and GRANT_DAYS after the approval. `approved` then comes without a
+ * `session`, and the app opens the code sign-in with the address filled in. What is still open is
+ * the first session itself, until the address is proved: the full fix is a mailed code before it.
  */
 type Db = ReturnType<typeof createServerClient>;
 
 async function approverFirstNames(supabase: Db): Promise<string[]> {
   try {
-    const ids = await recipientsForKind('signup_request', supabase);
+    const routed = await recipientsForKind('signup_request', supabase);
+    // The same people the alert reaches: the applicant is never told to wait for somebody who cannot approve.
+    const ids = routed && await onlyApprovers(supabase, routed);
     if (ids === null) {
       const { data } = await supabase.from('athletes').select('name, email').in('email', APPROVER_EMAILS);
       // The order of the list, not of the table — the first approver named first.
@@ -91,7 +103,7 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const { data: row, error } = await supabase
       .from('signup_requests')
-      .select('id, status, created_at, status_secret_hash, status_grant_used_at, notify_opt_in_at, athlete_id, group_id, approved_by')
+      .select('id, status, created_at, status_secret_hash, status_grant_used_at, notify_opt_in_at, athlete_id, group_id, approved_by, approved_at')
       .eq('id', id)
       .maybeSingle();
     // Pre-189 there is no secret column, so nobody holds a valid secret yet: 404 is true.
@@ -115,7 +127,7 @@ export async function POST(request: Request) {
     if (status === 'approved' && row.athlete_id) {
       const { data: member } = await supabase
         .from('athletes')
-        .select('id, email, name, group_id, status, approved, role, is_academy')
+        .select('id, email, name, group_id, status, approved, role, extra_roles, is_academy, created_at')
         .eq('id', row.athlete_id)
         .maybeSingle();
       if (member && member.approved === true && member.status !== 'removed' && member.status !== 'disconnected') {
@@ -127,7 +139,10 @@ export async function POST(request: Request) {
           const { data: by } = await supabase.from('athletes').select('name').eq('email', row.approved_by).maybeSingle();
           out.approvedBy = firstNames([by?.name])[0] ?? null;
         }
-        if (!row.status_grant_used_at) {
+        // Only the account this approval created gets the one-time session (sessionGrantAllowed).
+        // A member who cannot be checked keeps the grant for the next poll, and gets no session now.
+        if (!row.status_grant_used_at && sessionGrantAllowed(member, row.approved_at as string | null)
+          && !(await inviteTokenSpent(supabase, member.id).catch(() => true))) {
           const { data: claimed } = await supabase
             .from('signup_requests')
             .update({ status_grant_used_at: new Date().toISOString() })
@@ -136,8 +151,10 @@ export async function POST(request: Request) {
             .select('id');
           if (claimed && claimed.length > 0) {
             const minted = await mintMemberSession(supabase, member as never);
-            if (minted.ok) out.session = minted.body;
-            else {
+            if (minted.ok) {
+              await stampSignedIn(supabase, member.id);
+              out.session = minted.body;
+            } else {
               // Give the grant back so the next poll can try again.
               console.error('[signup/status] session mint failed:', minted.error);
               await supabase.from('signup_requests').update({ status_grant_used_at: null }).eq('id', id);

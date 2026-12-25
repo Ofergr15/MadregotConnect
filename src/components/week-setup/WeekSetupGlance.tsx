@@ -6,6 +6,7 @@ import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { israelToday } from '@/lib/utils';
 import { addDays } from '@/lib/week-setup/model';
+import { useOpeningWeek } from './opening';
 import { mineOf, weekOfAction, type LogEntry, type Step } from '@/lib/week-setup/log';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
 import { dm } from './parts';
@@ -19,8 +20,9 @@ import { dm } from './parts';
 export function WeekSetupGlance() {
   const t = useTranslations('weekSetup');
   const lang = useLocale().startsWith('en') ? 'en' : 'he';
-  const week = weekOfAction(israelToday());
-  const { data } = useApi<WeekSnapshot & { me: { admin: boolean }; mine: Step[] }>(`/api/week-setup?week=${week}`);
+  const opening = useOpeningWeek(); // the same week the screen opens on
+  const week = opening ?? weekOfAction(israelToday());
+  const { data } = useApi<WeekSnapshot & { me: { admin: boolean }; mine: Step[] }>(opening ? `/api/week-setup?week=${opening}` : null);
   if (!data) return null;
   const r = data.me.admin ? data.readiness : mineOf(data.readiness, data.mine);
   const ready = !r.next;

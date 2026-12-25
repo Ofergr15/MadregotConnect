@@ -5,12 +5,17 @@ import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { resolveAudience } from '@/lib/push';
 import { legacyPush } from '@/lib/notifications/legacy-transport';
 import { sendNotification } from '@/lib/notifications/send';
+import { isPeopleNotRead } from '@/lib/notifications/people-not-read';
+import { leaveForScanner } from '@/lib/notifications/leave-for-scanner';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { pickBilingual } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
+import { packFeedAudienceOn } from '@/lib/feed/audience';
+import { reachAnswer } from '@/lib/publish/reach';
 import { requireApprover } from '@/lib/auth/require-approver';
-import { isPastSchedule } from '@/lib/notifications/scheduling';
+import { isPastSchedule, runAfterWeek } from '@/lib/notifications/scheduling';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -102,7 +107,9 @@ export async function POST(request: Request) {
       scheduled_at: body.scheduled_at || null,
       recur_interval: body.schedule_type === 'recurring' ? body.recur_interval : null,
       recur_unit: body.schedule_type === 'recurring' ? (body.recur_unit || null) : null,
-      next_run_at: computeNextRun(body),
+      // Send-now: no next_run_at. This request sends it below; a due one would let the
+      // every-minute scanner (cron/notifications) pick the row up mid-send and push it twice.
+      next_run_at: (body.schedule_type || 'now') === 'now' ? null : computeNextRun(body),
       status: 'scheduled',
       created_by: actorEmail,
       // "נשלח בשם" (תחילת שבוע): no actor = the club; `as: 'me'` = the sender, by their own row.
@@ -127,6 +134,11 @@ export async function POST(request: Request) {
     if (error) throw error;
     if (!created) return NextResponse.json({ error: 'Failed to create notification' }, { status: 500 });
 
+    // Who can see the feed post it leaves (now, or when the cron sends it): told when wider than the audience picked.
+    const packOnly = row.audience_type === 'group' && (await packFeedAudienceOn(supabase));
+    // A recurring one leaves no post (lib/feed/announce).
+    const reach = row.schedule_type === 'recurring' ? { visibleTo: 'none' as const } : reachAnswer(row.audience_type, packOnly);
+
     // Send-now: deliver immediately and mark sent, rather than waiting for the
     // scanner cron's next tick.
     if (row.schedule_type === 'now') {
@@ -147,26 +159,68 @@ export async function POST(request: Request) {
       });
       // notif_unified_senders (d0112): the same audience resolve + push through sendNotification. The
       // scheduled_notifications row above stays the broadcast's record (no inbox rows per member, as before).
-      const { sent } = (await unifiedSendersOn())
-        ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
-        : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push);
+      let sent: number;
+      try {
+        ({ sent } = (await unifiedSendersOn())
+          ? await sendNotification('custom', { audience: row.audience_type, id: row.audience_id }, { push })
+          : await legacyPush.localized(await resolveAudience(row.audience_type, row.audience_id), push));
+      } catch (err) {
+        if (!isPeopleNotRead(err)) throw err;
+        // Nobody got it, so it is not "sent": the scanner (cron/notifications) sends it once they can be read.
+        const next_run_at = await leaveForScanner(supabase, created.id);
+        return NextResponse.json({ notification: { ...created, next_run_at }, sent: 0, waiting: true, ...reach });
+      }
       await supabase
         .from('scheduled_notifications')
         .update({ status: 'sent', last_sent_at: new Date().toISOString(), sent_count: sent })
         .eq('id', created.id);
       // Leave the broadcast in the feed too, so it outlives the notification
       // shade — see lib/feed/announce.ts for what it does and does not publish.
-      await publishAnnouncement(supabase, created);
-      return NextResponse.json({ notification: { ...created, status: 'sent', sent_count: sent }, sent });
+      await publishAnnouncement(supabase, { ...created, pack_only: packOnly });
+      return NextResponse.json({ notification: { ...created, status: 'sent', sent_count: sent }, sent, ...reach });
     }
 
-    return NextResponse.json({ notification: created });
+    return NextResponse.json({ notification: created, ...reach });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
 }
 
-// PUT /api/notifications — edit a scheduled notification, or cancel it.
+/**
+ * "Not this week" for a repeating notification: only its next run moves, past the week; the row stays scheduled. The
+ * write matches the run that was read, as the sender's own claim does (api/cron/notifications), so a send going out
+ * right now and this one cannot both win. The answer's `skipped` says it was done: an older server answers 200 to
+ * this body too, without it.
+ */
+async function skipWeek(id: string, week: unknown): Promise<NextResponse> {
+  if (typeof week !== 'string' || !isCalendarDate(week) || new Date(`${week}T12:00:00Z`).getUTCDay() !== 0) {
+    return NextResponse.json({ error: 'skip_week must be the Sunday of a week', code: 'bad-week' }, { status: 400 });
+  }
+  const supabase = createServerClient();
+  const { data: n, error } = await supabase.from('scheduled_notifications')
+    .select('id, kind, status, schedule_type, next_run_at, recur_interval, recur_unit').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!n) return NextResponse.json({ error: 'notification not found', code: 'not_found' }, { status: 404 });
+  if (n.kind !== 'custom' || n.status !== 'scheduled' || n.schedule_type !== 'recurring' || !n.recur_interval || !n.recur_unit || !n.next_run_at) {
+    return NextResponse.json({ error: 'only a repeating notification that is still running can skip a week', code: 'not-repeating' }, { status: 409 });
+  }
+  const after = runAfterWeek(n, week, Date.now());
+  if ('early' in after) {
+    return NextResponse.json({ error: 'the next send is before that week', code: 'earlier-send-waiting' }, { status: 409 });
+  }
+  if (!after.nextRunAt) return NextResponse.json({ skipped: true, next_run_at: n.next_run_at });
+  const { data: won, error: writeError } = await supabase.from('scheduled_notifications')
+    .update({ next_run_at: after.nextRunAt, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'scheduled').eq('next_run_at', n.next_run_at).select('id');
+  if (writeError) throw writeError;
+  if (!won?.length) {
+    return NextResponse.json({ error: 'it was sent or changed just now', code: 'changed-meanwhile' }, { status: 409 });
+  }
+  return NextResponse.json({ skipped: true, next_run_at: after.nextRunAt });
+}
+
+// PUT /api/notifications — edit a scheduled notification, cancel it (a repeating one: the whole series), or, with
+// `skip_week`, skip one week of a repeating one.
 export async function PUT(request: Request) {
   try {
     const { denied } = await requireApprover(request);
@@ -175,6 +229,7 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const { id } = body;
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
+    if ('skip_week' in body) return await skipWeek(id, body.skip_week);
     // Same runaway-recurrence guard as POST — see the comment there.
     const effectiveScheduleType = body.schedule_type ?? body.scheduleType;
     if (
@@ -198,11 +253,12 @@ export async function PUT(request: Request) {
     if ('scheduled_at' in body || 'schedule_type' in body) {
       schedule = { schedule_type: body.schedule_type, scheduled_at: body.scheduled_at };
       if (!('scheduled_at' in body && 'schedule_type' in body)) {
-        const { data: stored } = await supabase
+        const { data: stored, error: storedError } = await supabase
           .from('scheduled_notifications')
           .select('schedule_type, scheduled_at')
           .eq('id', id)
           .maybeSingle();
+        if (storedError) throw storedError;
         if (!stored) return NextResponse.json({ error: 'notification not found', code: 'not_found' }, { status: 404 });
         schedule = {
           schedule_type: 'schedule_type' in body ? body.schedule_type : stored.schedule_type,
@@ -227,22 +283,43 @@ export async function PUT(request: Request) {
       .from('scheduled_notifications')
       .update(update)
       .eq('id', id)
+      .eq('status', 'scheduled')
       .select()
-      .single();
+      .maybeSingle();
     if ((error?.code === '42703' || error?.code === 'PGRST204') && 'image_url' in update) {
       const { image_url, ...updateWithoutImage } = update;
       ({ data, error } = await supabase
         .from('scheduled_notifications')
         .update(updateWithoutImage)
         .eq('id', id)
+        .eq('status', 'scheduled')
         .select()
-        .single());
+        .maybeSingle());
     }
     if (error) throw error;
+    if (!data) return await notWaiting(supabase, id, body);
     return NextResponse.json({ notification: data });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }
+}
+
+/**
+ * No row changed: the message no longer waits. Matching by id alone answered "done" for one that
+ * already went out, and a cancel then took it out of every member's inbox (which lists 'sent' rows).
+ * A recurring one keeps 'scheduled' between its runs, so it stays editable.
+ */
+async function notWaiting(supabase: ReturnType<typeof createServerClient>, id: string, body: { status?: unknown }) {
+  const { data: row, error } = await supabase.from('scheduled_notifications').select().eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!row) return NextResponse.json({ error: 'notification not found', code: 'not_found' }, { status: 404 });
+  const cancelled = row.status === 'cancelled';
+  // The same cancel again, after an answer that got lost: it is what was asked for.
+  if (cancelled && body.status === 'cancelled') return NextResponse.json({ notification: row });
+  return NextResponse.json(
+    { error: cancelled ? 'ההתראה כבר בוטלה, אי אפשר לשנות אותה' : 'ההתראה כבר נשלחה, אי אפשר לשנות או לבטל אותה', code: 'not_waiting' },
+    { status: 409 },
+  );
 }
 
 // DELETE /api/notifications?id=… — remove a notification.

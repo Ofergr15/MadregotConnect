@@ -2,47 +2,42 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
-import { isSuperUser } from '@/lib/constants';
+import { isClubStaff } from '@/lib/academy/staff-scope';
+import { hasRole } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
 import { coachReplyCopy } from '@/lib/notifications/copy';
-import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
+import { notifyCoachOfAnswer } from '@/lib/feedback/answer-notify';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
+import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
+import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 
 export const dynamic = 'force-dynamic';
 
 const MessageBody = z.looseObject({ body: z.string().optional() });
 
-type SupabaseServer = ReturnType<typeof createServerClient>;
-
-/** Resolves whether `email` may act on this feedback thread, and as which
- * side — the owning athlete, or staff (never both, an athlete can't reply to
- * their own feedback as "staff" even if they're also a coach elsewhere in the
- * club). Club coaches and admins see every thread; an academy coach only their
- * own trainees' (requireTraineeAccess — any of a trainee's coaches), and any
- * other thread is 'not_found' so its existence doesn't leak (decision 28.11:
- * feedback carries pain and how the runner felt). */
+/** Resolves whether the session may act on this feedback thread, and as which side —
+ * the owning athlete (first: never "staff" on their own feedback), or staff, by every
+ * role they hold. The staff scope is the feedback list's (staffAthleteScope): club staff
+ * see every thread, an academy manager the academy's, an academy coach their own
+ * trainees' (requireTraineeAccess — any of a trainee's coaches). Any other thread is
+ * 'not_found' to staff so its existence doesn't leak (decision 28.11: feedback carries
+ * pain and how the runner felt). */
 async function resolveSide(
   request: Request,
-  supabase: SupabaseServer,
-  email: string,
+  caller: VerifiedCaller,
   ownerAthleteId: string,
 ): Promise<{ side: 'athlete' | 'coach'; senderAthleteId: string } | 'not_found' | null> {
-  if (!email) return null;
-  if (isSuperUser(email)) {
-    const { data } = await supabase.from('athletes').select('id').eq('email', email).maybeSingle();
-    if (data) return { side: 'coach', senderAthleteId: (data as { id: string }).id };
-  }
-  const { data: caller } = await supabase.from('athletes').select('id, role').eq('email', email).maybeSingle();
-  if (!caller) return null;
-  const row = caller as { id: string; role?: string };
-  if (row.id === ownerAthleteId) return { side: 'athlete', senderAthleteId: row.id };
-  if (['coach', 'admin'].includes(row.role || '')) return { side: 'coach', senderAthleteId: row.id };
-  if (row.role === 'academy_coach') {
-    const { denied } = await requireTraineeAccess(request, ownerAthleteId);
-    return denied ? 'not_found' : { side: 'coach', senderAthleteId: row.id };
-  }
-  return null;
+  const me = caller.athleteId;
+  if (!me) return null;
+  if (me === ownerAthleteId) return { side: 'athlete', senderAthleteId: me };
+  if (!caller.isSuperUser && !caller.isStaff) return null;
+  if (isClubStaff(caller)) return { side: 'coach', senderAthleteId: me };
+  const { denied, pair } = await requireTraineeAccess(request, ownerAthleteId);
+  // requireTraineeAccess lets a manager through for any club member; the list does not.
+  if (denied || (hasRole(caller, 'academy_manager') && !pair?.isAcademy)) return 'not_found';
+  return { side: 'coach', senderAthleteId: me };
 }
 
 // GET /api/workout-feedback/[id]/messages
@@ -58,19 +53,25 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
-    const viewerEmail = caller.email.toLowerCase().trim();
 
     const supabase = createServerClient();
     const { data: fb, error: fbError } = await supabase
       .from('workout_feedback')
-      .select('id, athlete_id')
+      .select('id, athlete_id, pain, created_at')
       .eq('id', id)
       .maybeSingle();
-    if (fbError || !fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (fbError) throw fbError; // not read is not "gone": the app closes a thread that answers 404
+    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
 
-    const side = await resolveSide(request, supabase, viewerEmail, fb.athlete_id);
+    const side = await resolveSide(request, caller, fb.athlete_id);
     if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
     if (!side) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    // A thread on a pain answer is about the pain: only for whoever may see it, as in the list. To
+    // anybody else it is a thread with nothing in it (a refusal on these alone would say "pain"),
+    // and it is not stamped as read: they did not read it.
+    if (side.side === 'coach' && fb.pain === true && !(await painAnswerEyes(supabase, caller, [fb.athlete_id]))(fb.athlete_id, fb.created_at)) {
+      return NextResponse.json({ messages: [], coachReply: null, viewerSide: side.side });
+    }
 
     const { data: rows, error } = await supabase
       .from('workout_feedback_messages')
@@ -102,6 +103,19 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       };
     });
 
+    // The staff tool's one-line answer (POST /api/workout-feedback/reply) lives on the feedback
+    // row, not in the thread. A reader who has only the feedback id (a report about no run) gets
+    // it here, signed. Its own read: a database without migration 036 still answers the thread.
+    const { data: replyRow } = await supabase
+      .from('workout_feedback')
+      .select('coach_reply, coach_reply_at, coach_reply_by')
+      .eq('id', id)
+      .maybeSingle();
+    const reply = replyRow as { coach_reply?: string | null; coach_reply_at?: string | null; coach_reply_by?: string | null } | null;
+    const coachReply = reply?.coach_reply
+      ? { body: reply.coach_reply, createdAt: reply.coach_reply_at ?? null, senderName: await coachReplyName(supabase, reply) }
+      : null;
+
     // Mark this side caught-up. Best-effort — a failed stamp shouldn't hide
     // the thread the viewer just successfully loaded. Never while an admin views
     // the app as this person (lib/auth/view-as.ts): it would mark THEIR thread read.
@@ -110,7 +124,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       await supabase.from('workout_feedback').update({ [col]: new Date().toISOString() }).eq('id', id);
     } catch { /* best-effort */ }
 
-    return NextResponse.json({ messages, viewerSide: side.side });
+    return NextResponse.json({ messages, coachReply, viewerSide: side.side });
   } catch (err) {
     console.error('Failed to fetch feedback thread:', err);
     return NextResponse.json({ error: 'Failed to fetch thread' }, { status: 500 });
@@ -120,8 +134,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 // POST /api/workout-feedback/[id]/messages { body }
 // Either side may post — the owning athlete, or staff (an academy coach only
 // on their own trainee's thread, see resolveSide). Pushes the
-// OTHER side (category 'coach' either direction, matching the existing
-// single-reply push's category so notification prefs already cover it).
+// OTHER side: the runner under 'coach', the coach under 'management'.
 //
 // The sender is the session holder; the `senderEmail` this used to take from
 // the body would have let anyone post as the coach.
@@ -145,10 +158,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       .select('id, athlete_id, garmin_activity_id')
       .eq('id', id)
       .maybeSingle();
-    if (fbError || !fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
+    if (fbError) throw fbError;
+    if (!fb) return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
 
-    const email = caller.email.toLowerCase().trim();
-    const side = await resolveSide(request, supabase, email, fb.athlete_id);
+    const side = await resolveSide(request, caller, fb.athlete_id);
     if (side === 'not_found') return NextResponse.json({ error: 'feedback not found' }, { status: 404 });
     if (!side) return NextResponse.json({ error: 'forbidden' }, { status: 403 });
 
@@ -163,11 +176,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const myCol = side.side === 'athlete' ? 'athlete_last_read_at' : 'coach_last_read_at';
     await supabase.from('workout_feedback').update({ [myCol]: message.created_at }).eq('id', id);
 
-    // Push the OTHER side. Athlete → any staff subscribed near this feedback
-    // isn't tracked per-thread, so (matching the old single-reply flow's own
-    // scope) this only pushes staff→athlete; an athlete's new message just
-    // surfaces next time staff open Workout Feedback, same as a fresh
-    // submission already does.
+    // Push the OTHER side: a coach's message goes to the runner, a runner's answer to the
+    // one coach who wrote in this thread last (lib/feedback/answer-notify.ts says who else,
+    // and when nobody). It never fails the send: the message is already saved.
+    if (side.side === 'athlete') await notifyCoachOfAnswer(supabase, { feedbackId: id, runnerId: fb.athlete_id });
     if (side.side === 'coach') {
       try {
         // notifyAthlete, not a bare push: it also writes the in-app notification row,
@@ -177,7 +189,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
         const senderName = (senderRow as { name?: string } | null)?.name?.trim() || '';
         const senderAvatarUrl = (senderRow as { avatar_url?: string } | null)?.avatar_url?.trim() || '';
         // An academy member lands on their board's day, not the club page (launch N22).
-        const url = await feedbackReplyUrl(supabase, fb.athlete_id, fb.garmin_activity_id);
+        const url = await feedbackReplyUrl(supabase, fb.athlete_id, fb.garmin_activity_id, fb.id);
         await notifyAthlete({
           athleteId: fb.athlete_id,
           kind: 'feedback_reply',

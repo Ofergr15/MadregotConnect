@@ -90,7 +90,8 @@ export async function POST(request: Request) {
     if (!parsed.ok) return NextResponse.json({ error: parsed.error }, { status: 400 });
     const r = parsed.report;
     const supabase = createServerClient();
-    const { data: me } = await supabase.from('athletes').select('is_academy').eq('id', caller.athleteId).maybeSingle<{ is_academy: boolean | null }>();
+    const { data: me, error: readError } = await supabase.from('athletes').select('is_academy').eq('id', caller.athleteId).maybeSingle<{ is_academy: boolean | null }>();
+    if (readError) throw readError;
     if (!me?.is_academy) return NextResponse.json({ error: 'academy trainees only' }, { status: 403 });
     const { error } = await supabase.from('academy_trainee_reports').upsert({
       athlete_id: caller.athleteId, workout_date: r.workoutDate, activity_id: r.activityId, rpe: r.rpe, effort: r.effort,

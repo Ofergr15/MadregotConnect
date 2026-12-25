@@ -40,9 +40,11 @@ function fakeDb(): unknown {
       let op: 'select' | 'insert' | 'other' = 'select';
       const rows = (): Row[] => {
         if (table === 'athletes') return h.athletes;
+        if (table === 'feed_items') return [{ id: 'f1', author_athlete_id: AUTHOR, payload: null, visibility: 'club', deleted_at: null }];
         if (table === 'push_subscriptions') {
           return [AUTHOR, OTHER, COACH, PENDING, APPROVED].map((id) => ({ id: `sub-${id}`, endpoint: `https://push.example/${id}`, p256dh: 'p', auth: 'a', athlete_id: id }));
         }
+        if (table === 'athlete_follows') return [{ follower_id: AUTHOR, followee_id: APPROVED }];
         return [];
       };
       const result = () => ({ data: op === 'select' ? rows().filter((r) => filters.every((f) => f(r))) : null, error: null, count: 0 });
@@ -73,7 +75,8 @@ function fakeDb(): unknown {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb() }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [COACH] }));
 
-const { notifyAthlete, sendPushDetailed, persistNotifications, resetPendingActorMemo } = await import('@/lib/push');
+const { notifyAthlete, notifyTeammatesOfActivity, sendPushDetailed, persistNotifications, resetPendingActorMemo } = await import('@/lib/push');
+const { SUPER_USER_EMAIL } = await import('@/lib/constants');
 const { notifyFeedInteraction, notifyMentions } = await import('@/lib/feed/notify');
 const { notifyStaff } = await import('@/lib/notifications/staff');
 const { sendMilestonePush } = await import('@/lib/race-live/server');
@@ -113,6 +116,40 @@ describe('like / comment / kudos (notifyFeedInteraction → notifyAthlete)', () 
       expect(inboxTo()).toEqual([AUTHOR]);
     });
   }
+});
+
+describe('somebody staff removed notifies nobody', () => {
+  it.each([
+    ['never approved', { approved: false }], ['was approved', { approved: true }], ['was a coach', { approved: true, role: 'coach' }],
+  ])('%s: no push, no inbox row', async (_who, over) => {
+    Object.assign(h.athletes.find((a) => a.id === APPROVED)!, { status: 'removed', ...over });
+    await notifyFeedInteraction({ feedItemId: 'f1', authorAthleteId: AUTHOR, actorAthleteId: APPROVED, actorName: 'A', kind: 'like', itemType: 'activity', commentBody: '' });
+    expect(h.pushedTo).toEqual([]);
+    expect(h.inbox).toEqual([]);
+  });
+
+  const run = { activityId: 'r1', activityKey: 'k1', athleteId: APPROVED, distanceMeters: 5000 } as never;
+  // The follower asked for every teammate's runs, so only the runner decides here.
+  const followerWantsRuns = () => Object.assign(h.athletes.find((a) => a.id === AUTHOR)!, { notification_prefs: { quietHours: { enabled: false }, teammates: true } });
+  it('a run of theirs that arrives late reaches no follower', async () => {
+    followerWantsRuns();
+    Object.assign(h.athletes.find((a) => a.id === APPROVED)!, { status: 'removed' });
+    expect(await notifyTeammatesOfActivity(run)).toBe(0);
+    expect(h.pushedTo).toEqual([]);
+    expect(h.inbox).toEqual([]);
+  });
+  it("a member's run reaches them as before", async () => {
+    followerWantsRuns();
+    await notifyTeammatesOfActivity(run);
+    expect(h.pushedTo).toEqual([AUTHOR]);
+    expect(inboxTo()).toEqual([AUTHOR]);
+  });
+
+  it("the owner's own row is the one exception (lib/auth/closed-row)", async () => {
+    Object.assign(h.athletes.find((a) => a.id === APPROVED)!, { status: 'removed', email: SUPER_USER_EMAIL });
+    await notifyFeedInteraction({ feedItemId: 'f1', authorAthleteId: AUTHOR, actorAthleteId: APPROVED, actorName: 'A', kind: 'like', itemType: 'activity', commentBody: '' });
+    expect(h.pushedTo).toEqual([AUTHOR]);
+  });
 });
 
 describe('mention (notifyMentions → notifyAthlete)', () => {

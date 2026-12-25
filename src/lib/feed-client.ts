@@ -19,6 +19,8 @@ export interface FeedComment {
   createdAt: string;
   author: { athleteId: string; name: string; avatarUrl: string | null };
   canDelete: boolean;
+  /** The author holds a staff role (server: lib/feed/comments.ts). Optional: older saved pages lack it. */
+  isCoach?: boolean;
 }
 
 async function authHeaders(extra: Record<string, string> = {}): Promise<Record<string, string>> {
@@ -184,6 +186,8 @@ export type FeedHiddenField = 'calories' | 'heart_rate' | 'pace' | 'power';
 export interface UpdateFeedItemInput {
   body?: string;
   visibility?: 'club' | 'group' | 'private';
+  /** The member tapped the control; without it the server keeps a private post private. */
+  visibilityChosen?: true;
   media?: FeedMedia[];
   hiddenFields?: FeedHiddenField[];
   tag?: string | null;

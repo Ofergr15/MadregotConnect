@@ -1,6 +1,12 @@
 import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { removeOwnLogins } from '@/lib/admin/logins';
+import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
+import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
+import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -8,8 +14,11 @@ import { authError, requireSession, type SessionUser } from '@/lib/auth-session'
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { athleteWriteError, denyAthleteWrite } from '@/lib/auth/athlete-write-scope';
 import { groupChangeDate } from '@/lib/groups/pending-change';
-import { afterPackMove, notifyPackScheduled } from '@/lib/groups/pack-move';
+import { notifyPackScheduled } from '@/lib/groups/pack-move';
+import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
+import { notifyMembershipChange } from '@/lib/academy/membership-notify';
+import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 
@@ -222,6 +231,13 @@ export async function POST(request: Request) {
       .select(WRITTEN_COLUMNS)
       .single();
 
+    // The address is on a row already. When that person was removed, an invite is not the way back.
+    if (error?.code === '23505') {
+      const { data: taken } = await supabase.from('athletes').select('status').eq('email', email.toLowerCase().trim()).maybeSingle();
+      if ((taken as { status?: string } | null)?.status === REMOVED_STATUS) {
+        return NextResponse.json({ error: REMOVED_USE_RESTORE, code: 'removed_use_restore' }, { status: 409 });
+      }
+    }
     if (error) throw error;
 
     // Generate invite link
@@ -287,13 +303,31 @@ export async function PUT(request: Request) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
       const groupId = body.pendingGroupId || null;
+      // It goes into the filter below as text.
+      if (groupId && !/^[\w-]+$/.test(String(groupId))) return NextResponse.json({ error: 'Unknown pack' }, { status: 400 });
       const from = groupId ? groupChangeDate(israelToday()) : null;
-      const { error } = await supabase
+      // The same move sent again (a retry, a second tap) writes nothing and tells nobody. It is one UPDATE
+      // that matches only while this move is not waiting yet: of two at once, the database lets one match.
+      const write = supabase
         .from('athletes')
         .update({ pending_group_id: groupId, pending_group_from: from })
         .eq('id', id)
         .eq('coach_id', DEMO_COACH_ID);
+      const { data: written, error } = await (groupId
+        ? write.or(`pending_group_id.is.null,pending_group_id.neq.${groupId},pending_group_from.is.null`)
+        : write).select('id');
       if (error) throw error;
+      if (groupId && !written?.length) {
+        const { data: now, error: nowError } = await supabase
+          .from('athletes').select('pending_group_id, pending_group_from').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle();
+        if (nowError) throw nowError;
+        if (!now) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
+        // What waits now, with the day it was first given.
+        return NextResponse.json({
+          pendingGroup: now.pending_group_id && now.pending_group_from ? { groupId: now.pending_group_id, from: now.pending_group_from } : null,
+          alreadyWaiting: true,
+        });
+      }
       // Scheduled by somebody else: the member hears it now, not on Saturday.
       if (groupId && from && auth.user.athleteId !== id) {
         const scheduled = { athleteId: id, groupId, from, byAthleteId: auth.user.athleteId };
@@ -315,54 +349,82 @@ export async function PUT(request: Request) {
       return NextResponse.json({ error }, { status: code });
     }
 
-    const updates: Record<string, unknown> = {};
-    if (groupId !== undefined) {
-      updates.group_id = groupId;
-      // A move made here is final: it cancels a change the member scheduled for
-      // Saturday (#96). Left in place, the tick applied the pending group on top
-      // of the coach's move and quietly undid it.
-      updates.pending_group_id = null;
-      updates.pending_group_from = null;
+    // The other way back into the club: same rule as the restore button (entry-queue/remove).
+    if (status && status !== 'removed') {
+      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email').eq('id', id).maybeSingle();
+      if (rowError) throw rowError;
+      if (row && hasDeletedAddress(row)) return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
     }
-    if (status) updates.status = status;
+
+    // In or out of the academy: who is told, read before the write. The value they already have
+    // tells nobody, so a client that also calls the bulk route sends one message, not two.
+    let academyChange: { name: string; joined: boolean; leavingCoaches: string[] } | null = null;
+    let leaves = false;
+    if (isAcademy !== undefined) {
+      const { data: now, error: nowError } = await supabase
+        .from('athletes').select('name, is_academy, academy_coach_id, approved, status').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle();
+      // Taking them out writes before the row does (below), so it needs to know that they are in this club.
+      if (nowError && !isAcademy) throw nowError;
+      if (nowError) console.warn('academy change not told, the row was not read:', nowError.message);
+      leaves = !isAcademy && !!now;
+      if (now && !!now.is_academy !== !!isAcademy) {
+        // Letting somebody in: an approved club member only, as members/bulk 'add'. They would be told they joined, and could not enter.
+        if (isAcademy && (now.approved === false || ['removed', 'invited', 'disconnected'].includes(status || now.status))) {
+          return NextResponse.json({ error: 'Not an approved club member', code: 'not_club_member' }, { status: 409 });
+        }
+        academyChange = {
+          name: now.name || '',
+          joined: !!isAcademy,
+          leavingCoaches: isAcademy ? [] : await coachIdsOf(supabase, id, now.academy_coach_id ?? null).catch(() => []),
+        };
+      }
+    }
+
+    // A coach who leaves the club leaves their trainees first. Not all of them: nothing is written.
+    if (status === 'removed') {
+      const { data: ours, error: oursError } = await supabase.from('athletes').select('id, name').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle();
+      if (oursError) throw oursError;
+      if (!ours) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
+      const stop = await releaseBeforeLeaving(supabase, { id, name: ours.name ?? null }, auth.user.athleteId);
+      if (stop) return NextResponse.json(stop, { status: 500 });
+    }
+
+    // The pairing first and the flag last, as members/bulk: whatever fails they are still a member here, the answer is a
+    // failure, nobody is told, and the same request again finishes it. One gap: when only the write of the row fails, the
+    // coaches are unlinked already, so the request that finishes it tells the person and not those coaches.
+    if (leaves && await applyAcademyMembership(supabase, id, false, { stopOnFailure: true })) {
+      return NextResponse.json({ error: 'Failed to update athlete', code: 'academy_not_removed' }, { status: 500 });
+    }
+
+    const updates: Record<string, unknown> = {};
+    // The day they left goes with the status: written on the way out, cleared on the way back.
+    if (status) Object.assign(updates, { status }, status === 'removed' ? await leavingDate(supabase, id) : BACK_IN);
     if (isAcademy !== undefined) updates.is_academy = isAcademy;
 
-    // The pack before the move, for its history row (lib/groups/pack-history.ts).
-    let previousGroupId: string | null | undefined;
-    if (groupId !== undefined) {
-      const { data: before } = await supabase.from('athletes').select('group_id').eq('id', id).maybeSingle();
-      previousGroupId = before?.group_id ?? null;
-    }
-
-    const { data: athlete, error } = await supabase
-      .from('athletes')
-      .update(updates)
-      .eq('id', id)
-      .eq('coach_id', DEMO_COACH_ID)
-      .select(WRITTEN_COLUMNS)
-      .maybeSingle();
+    // A new pack brings its history row, the watch check and the member's push with it.
+    const { row: athlete, error } = await writeDated<{ row: Record<string, unknown> | null; error: unknown }>(updates, (values) => groupId !== undefined
+      ? writePackMove(supabase, {
+          athleteId: id, toGroupId: groupId, byAthleteId: auth.user.athleteId, columns: WRITTEN_COLUMNS, alsoWrite: values,
+        })
+      : supabase
+          .from('athletes')
+          .update(values)
+          .eq('id', id)
+          .eq('coach_id', DEMO_COACH_ID)
+          .select(WRITTEN_COLUMNS)
+          .maybeSingle()
+          .then(({ data, error }) => ({ row: data as unknown as Record<string, unknown> | null, error })));
 
     if (error) throw error;
     // No row matched: the id is not an athlete of this club. A refusal, not a crash.
     if (!athlete) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
 
-    // A move lands today: runs before it keep the old pack, the watch is checked,
-    // and a member moved by someone else is told. After the response — none of it
-    // may hold up, or fail, the move itself.
-    if (groupId !== undefined && previousGroupId !== undefined && previousGroupId !== (groupId || null)) {
-      const move = {
-        athleteId: id,
-        fromGroupId: previousGroupId,
-        toGroupId: groupId || null,
-        fromDate: israelToday(),
-        by: auth.user.athleteId === id ? 'self' as const : 'coach' as const,
-        byAthleteId: auth.user.athleteId,
-      };
-      after(() => afterPackMove(supabase, move));
+    // The joined-on stamp (see membership-server.ts).
+    if (isAcademy) await applyAcademyMembership(supabase, id, true);
+    if (academyChange) {
+      const change = { athleteId: id, actorId: auth.user.athleteId, ...academyChange };
+      after(() => notifyMembershipChange(supabase, change));
     }
-
-    // The joined-on stamp, or the end of the 1:1 pair (see membership-server.ts).
-    if (isAcademy !== undefined) await applyAcademyMembership(supabase, id, !!isAcademy);
 
     try {
       await syncClubFollows(supabase, id);
@@ -398,13 +460,15 @@ export async function DELETE(request: Request) {
     // Never allow deleting a protected account (e.g. the club/admin account).
     let { data: target, error: targetError } = await supabase
       .from('athletes')
-      .select('email, approved, onboarding_status')
+      .select('email, approved, onboarding_status, strava_athlete_id, role, extra_roles, is_super_user')
       .eq('id', id)
       .eq('coach_id', DEMO_COACH_ID)
       .maybeSingle();
     if (targetError) {
       // A schema without onboarding_status: the target reads as an ordinary member.
-      ({ data: target } = (await supabase.from('athletes').select('email, approved').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle()) as unknown as { data: typeof target });
+      ({ data: target, error: targetError } = (await supabase.from('athletes').select('email, approved, strava_athlete_id, role, extra_roles, is_super_user').eq('id', id).eq('coach_id', DEMO_COACH_ID).maybeSingle()) as unknown as { data: typeof target; error: typeof targetError });
+      // Not knowing who this is means not knowing their login: stop, rather than delete around it.
+      if (targetError) throw targetError;
     }
 
     // Deleting a person is a club decision, not any staff session's (launch BL9 / N8a).
@@ -417,6 +481,29 @@ export async function DELETE(request: Request) {
         { error: 'This account is protected and cannot be deleted.' },
         { status: 403 }
       );
+    }
+
+    // An admin is deleted only by a super user, and nobody deletes themselves here (POST /api/account/delete).
+    const refusal = deleteTargetRefusal(user, id, target ?? null);
+    if (refusal) return NextResponse.json(refusal, { status: 403 });
+
+    // Would the database refuse? Asked before the login goes, or the member would be left without one.
+    if (target) {
+      const block = await athleteDeleteBlock(supabase, id);
+      if (block.error) throw new Error(`references not read: ${block.error}`);
+      if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
+    }
+
+    if (target) {
+      const stop = await releaseBeforeLeaving(supabase, { id }, user.athleteId);
+      if (stop) return NextResponse.json(stop, { status: 500 });
+    }
+
+    // Their login before anything else (lib/admin/logins says why): it fails → nothing was deleted, try
+    // again. No target (wrong id, another coach's row) → the delete below matches nothing, so no login goes.
+    if (target) {
+      const loginError = await removeOwnLogins(supabase, { id, email: target.email, strava_athlete_id: target.strava_athlete_id });
+      if (loginError) throw new Error(`login not removed: ${loginError}`);
     }
 
     // The funnel card that pointed at this person is archived first (launch N16): deleting
@@ -441,6 +528,7 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ success: true });
   } catch (error) {
     console.error('Failed to delete athlete:', error);
+    if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });
     return NextResponse.json(
       { error: 'Failed to delete athlete' },
       { status: 500 }

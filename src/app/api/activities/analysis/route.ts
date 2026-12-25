@@ -11,26 +11,27 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  *
  * Same visibility as /api/activities/stream: any verified member; the heart-rate pieces only
  * for whoever may see this runner's heart-rate line.
+ * The similar sessions (the runner's comparable workouts) only for the runner and staff (ROLE-AUDIT S1).
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { youthWeatherPointWithheld } from '@/lib/youth/no-weather-point';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { runPrivateFromCaller } from '@/lib/feed/private-run';
 import { readHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-privacy';
-import { COACH_ID } from '@/lib/constants';
-import { paceGroupKeyFor } from '@/lib/plans/pace-group';
+import { packIndexOn } from '@/lib/groups/pack-moves';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
 import { priorRecordFromSnapshot } from '@/lib/prs/prior-record';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import type { ParsedWorkout } from '@/lib/ai/types';
-import { bestEffort, heatCostSec, readWorkout, recoveries, technique, type Seg, type Workout, type WStep } from '@/lib/run-analysis/workout';
+import { bestEffort, heatCostSec, readWorkout, recoveries, technique, withoutVerdict, type Seg, type Workout, type WStep } from '@/lib/run-analysis/workout';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { UUID_RE, activityCacheControl, badActivityId } from '@/lib/activities/activity-id';
@@ -102,16 +103,17 @@ async function handleGET(request: Request) {
     // closes the trace here, as /api/activities/stream already did.
     const selfOrStaff = mayActFor(caller, row.athlete_id);
     const day = String(row.start_time).slice(0, 10);
-    const [pendingHidden, testHidden, hidden, runnerAllows, stream, who, groups, te, sameDayRes] = await Promise.all([
+    const [pendingHidden, testHidden, privateHidden, hidden, runnerAllows, stream, packOf, te, sameDayRes] = await Promise.all([
       row.athlete_id && !seesPending(caller, row.athlete_id) ? isPendingAthlete(supabase, row.athlete_id) : false,
       // A QA test account's runs read as not there to everyone but itself and staff (migration 201).
       // …and a test-account caller sees only its demo group's runs (App Review).
       row.athlete_id ? hiddenFromCaller(supabase, caller, row.athlete_id) : false,
+      // ROLE-AUDIT S2: a run marked "רק אני" — its author and staff only (lib/feed/private-run).
+      runPrivateFromCaller(supabase, caller, row.id, row.athlete_id),
       selfOrStaff ? new Set<MaskedStat>() : readHiddenStats(supabase, row.id),
       selfOrStaff ? null : readHrTracePublic(supabase, row.athlete_id),
       loadActivityStream(supabase, row.id),
-      supabase.from('athletes').select('group_id').eq('id', row.athlete_id).maybeSingle(),
-      supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+      packIndexOn(supabase, row.athlete_id),
       // Migration 160; until it is applied the read fails and the card stays away.
       supabase.from('athlete_activities').select('training_effect').eq('id', row.id).maybeSingle(),
       // The cool-down (or warm-up) saved as a run of its own the same morning.
@@ -119,7 +121,8 @@ async function handleGET(request: Request) {
         .eq('athlete_id', row.athlete_id).neq('id', row.id)
         .gte('start_time', `${day}T00:00:00`).lte('start_time', `${day}T23:59:59`),
     ]);
-    if (pendingHidden || testHidden) {
+    const packIndex = packOf && packOf(day);
+    if (pendingHidden || testHidden || privateHidden) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
     // Only after the visibility checks: it sends the run's start point to a third party,
@@ -130,11 +133,8 @@ async function handleGET(request: Request) {
     const condRead = !noWeatherPoint && row.start_lat && row.start_lng ? weather(row.start_lat, row.start_lng, String(row.start_time)) : Promise.resolve(null);
     const hidePace = hidden.has('pace');
     const hrOk = selfOrStaff || mayViewHrTrace({ isSelfOrStaff: false, runnerAllows: runnerAllows === true, hiddenOnThisRun: hidden.has('heart_rate') });
-    const key = paceGroupKeyFor(((groups.data || []) as Array<{ id: string; pace_profile: { marathonGoal?: number | null } | null }>)
-      .map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null })), (who.data as { group_id?: string | null } | null)?.group_id);
-    const packIndex = { group1: 0, group2: 1, group3: 2 }[key];
     const laps = normalizeStoredLaps(stream?.laps ?? row.laps) as never;
-    const workout = readWorkout(laps, row.executed_workout as { steps?: WStep[] } | null, packIndex);
+    const workout = readWorkout(laps, row.executed_workout as { steps?: WStep[] } | null, packIndex ?? 0);
 
     const series = stream?.series as { t?: number[]; d?: number[]; hr?: number[]; cad?: number[]; v?: number[] } | undefined;
     const tr = series?.t && series?.d && series.t.length === series.d.length ? { t: series.t, d: series.d, hr: hrOk ? series.hr : undefined, cad: series.cad } : null;
@@ -171,7 +171,9 @@ async function handleGET(request: Request) {
     // A workout read without reps (an old run's steps) has no length to compare: it used to
     // throw here and fail the whole analysis with a 500 (10-23).
     const len = workout?.reps[0]?.meters ?? 0;
-    if (workout && len > 0) {
+    // ROLE-AUDIT S1: the runner's past comparable workouts are their own and staff's — a
+    // teammate gets none, so the search is not even run for one.
+    if (selfOrStaff && workout && len > 0) {
       // Two steps: the candidate window first (ids + start times only, newest first — ordered
       // BEFORE the limit, so the cap keeps the most recent runs and not whatever the planner
       // returned first), then laps for those runs only, newest batch first, stopping once the
@@ -186,7 +188,7 @@ async function handleGET(request: Request) {
         const { data: past } = await supabase.from('athlete_activities').select('id, start_time, laps, executed_workout')
           .in('id', ids.slice(i, i + SIMILAR_BATCH));
         for (const a of past || []) {
-          const w = readWorkout(normalizeStoredLaps(a.laps) as never, a.executed_workout as { steps?: WStep[] } | null, packIndex);
+          const w = readWorkout(normalizeStoredLaps(a.laps) as never, a.executed_workout as { steps?: WStep[] } | null, packOf?.(String(a.start_time)) ?? 0);
           const m = w?.reps[0]?.meters;
           if (w && m && Math.abs(m - len) / len <= 0.25) found.push({ id: a.id, date: String(a.start_time).slice(0, 10), title: w.title, avgPace: w.avgPace });
         }
@@ -215,11 +217,15 @@ async function handleGET(request: Request) {
     // stride's hr / maxHr, and avgHr) go too — /details and /stream already null them. Only
     // an explicit hide does this: a runner who merely switched the HR line off (hrOk false,
     // nothing hidden) keeps the lap averages teammates have always seen.
-    const shownWorkout = !workout || hidePace ? null : hidden.has('heart_rate') ? withoutHr(workout) : workout;
+    const noHr = !workout || hidePace ? null : hidden.has('heart_rate') ? withoutHr(workout) : workout;
+    // ROLE-AUDIT S1: a teammate's run carries no verdict against the plan (withoutVerdict).
+    // The runner's pack not read: nobody's does, in the same form, which every client already draws.
+    const noVerdict = !selfOrStaff || packIndex == null;
+    const shownWorkout = noHr && noVerdict ? withoutVerdict(noHr) : noHr;
     return NextResponse.json({
       workout: shownWorkout,
       linked: extra,
-      similar: hidePace ? [] : similar,
+      similar: hidePace || !selfOrStaff ? [] : similar,
       efforts: hidePace ? [] : efforts, prs: hidePace || recordsHidden ? {} : prs,
       ...(recordsHidden && !hidePace ? { prsPaceHidden: true } : {}),
       recovery: tr && workout ? recoveries(tr, workout) : [],
@@ -228,8 +234,9 @@ async function handleGET(request: Request) {
       trainingEffect: teRow,
       hrVisible: hrOk,
       ...(hidePace ? { paceHidden: true } : {}),
-    // Without the trace (it lands minutes after the run) the answer is partial: never kept.
-    }, { headers: { 'Cache-Control': tr ? activityCacheControl(selfOrStaff) : 'no-store' } });
+      ...(shownWorkout && noVerdict ? { verdictHidden: true } : {}),
+    // Without the trace (it lands minutes after the run) or the pack the answer is partial: never kept.
+    }, { headers: { 'Cache-Control': tr && packIndex != null ? activityCacheControl(selfOrStaff) : 'no-store' } });
   } catch (err) {
     console.error('[activities/analysis] failed:', err);
     return NextResponse.json({ error: 'Failed' }, { status: 500 });

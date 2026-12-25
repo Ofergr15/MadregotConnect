@@ -2,6 +2,7 @@
 
 import { useLayoutEffect, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
+import { enterSends } from '@/lib/chat/composer-enter';
 import { chipFades } from '@/lib/academy/chip-row';
 import { MessageCircle, Send, ShieldCheck } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
@@ -101,7 +102,8 @@ export function ThreadTranscript({
    */
   viewerId?: string | null;
   segments?: SegmentVerdict[];
-  onSend?: (text: string) => void | Promise<void>;
+  /** Answers false when it is not known to have been sent: the text goes back to the box. */
+  onSend?: (text: string) => void | Promise<void | boolean>;
   sending?: boolean;
   error?: string | null;
   className?: string;
@@ -161,7 +163,8 @@ export function ThreadTranscript({
     // Cleared optimistically: a composer that holds the text until the server
     // answers reads as a failed send on a slow connection, and the trainee retypes.
     setDraft('');
-    await onSend(text);
+    // Before whatever was typed meanwhile. Sending it again is for the writer to decide.
+    if ((await onSend(text)) === false) setDraft((now) => (now.trim() ? `${text}\n${now}` : text));
   };
 
   return (
@@ -237,7 +240,7 @@ export function ThreadTranscript({
             value={draft}
             onChange={e => setDraft(e.target.value)}
             onKeyDown={e => {
-              if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void send(); }
+              if (enterSends(e)) { e.preventDefault(); void send(); }
             }}
             rows={1}
             placeholder={t('messagePlaceholder')}

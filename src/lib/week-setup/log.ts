@@ -69,6 +69,11 @@ export function weekOfAction(todayIsrael: string): string {
   return addDays(addDays(todayIsrael, 1), -d.getUTCDay());
 }
 
+/** On a Friday, the week that starts on Sunday; any other day null. Only for what a screen opens on: an action stays in weekOfAction's week. */
+export function weekAhead(todayIsrael: string): string | null {
+  return new Date(`${todayIsrael}T12:00:00Z`).getUTCDay() === 5 ? addDays(todayIsrael, 2) : null;
+}
+
 /** The steps a person may do (the owners' split, lib/week-setup/model canEdit). */
 export function stepsOf(may: (section: Section) => boolean): Step[] {
   return STEPS.filter((st) => may(ownerSectionOf(st)));

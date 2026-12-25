@@ -31,14 +31,14 @@ import { withServerTiming } from '@/lib/perf/server-timing';
 import { routeForViewer, seesFullRoute } from '@/lib/privacy/route-trim';
 import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { qualityNames } from '@/lib/activities/quality-name';
-import { COACH_ID } from '@/lib/constants';
 import { repTarget, type RepTarget } from '@/lib/activities/rep-target';
-import { paceGroupKeyFor } from '@/lib/plans/pace-group';
+import { packIndexOn } from '@/lib/groups/pack-moves';
 import { NextResponse } from 'next/server';
-import { internalErrorBody } from '@/lib/api-error';
+import { errorBody, internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { runPrivateFromCaller } from '@/lib/feed/private-run';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { displaySplits } from '@/lib/activities/km-splits';
@@ -52,6 +52,7 @@ import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import type { Lane } from '@/lib/academy/group-lane';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isRunType } from '@/lib/activities/sport';
 export const dynamic = 'force-dynamic';
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -123,18 +124,25 @@ async function handleGET(request: Request) {
     }
 
     const r = row as any;
+    // Run detail is for runs (lib/activities/sport.ts). Strength has its own detail route
+    // (/api/activities/strength); a ride or a swim has none and reads as not there.
+    if (!isRunType(r.activity_type)) {
+      return NextResponse.json(errorBody(404, 'Activity not found'), { status: 404 });
+    }
     // A pending runner's activity reads as not there to the rest of the club (#77).
     // A QA test account's runs read as not there to everyone but itself and staff (migration 201).
     // Both checks are asked at once (they were two round trips in a row); either one hides it.
-    const [pendingHidden, testHidden] = await Promise.all([
+    const [pendingHidden, testHidden, privateHidden] = await Promise.all([
       r.athlete_id && !seesPending(caller, r.athlete_id) ? isPendingAthlete(supabase, r.athlete_id) : false,
       // A test account's runs read as not there to members; a test-account caller sees only its demo group.
       r.athlete_id ? hiddenFromCaller(supabase, caller, r.athlete_id) : false,
+      // ROLE-AUDIT S2: a run marked "רק אני" — its author and staff only (lib/feed/private-run).
+      runPrivateFromCaller(supabase, caller, r.id, r.athlete_id),
     ]);
     if (pendingHidden) {
       return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
-    if (testHidden) {
+    if (testHidden || privateHidden) {
       return NextResponse.json({ error: 'Activity not found', code: 'not_found' }, { status: 404 });
     }
     // The splits the UI draws, on the kilometre grid it labels them with — from
@@ -192,9 +200,9 @@ async function handleGET(request: Request) {
       const stored = (ew as { executed_workout?: ExecutedWorkout | null } | null)?.executed_workout ?? null;
       const workout = stored && Array.isArray(stored.steps) ? stored : null;
       const segments = segmentsFromSteps(normalizeStoredLaps(r.laps), workout);
-      stepBands = segments
-        ? withTargets(segments, workout, (await laneRead) as Lane)
-        : null;
+      // The pack not read costs the targets, not the run: the blocks go out without them.
+      const lane = segments ? await laneRead!.catch(() => null) : null;
+      stepBands = segments && lane ? withTargets(segments, workout, lane as Lane) : segments;
     }
 
     // The summary row, shaped like the list endpoint's rows so the detail UI can
@@ -252,16 +260,12 @@ async function handleGET(request: Request) {
     // The reps' target for this runner's pack, from the workout on their watch.
     let repTargetOut: RepTarget | null = null;
     try {
-      const [{ data: ex }, { data: who }, { data: groups }] = await Promise.all([
+      const [{ data: ex }, packOf] = await Promise.all([
         supabase.from('athlete_activities').select('executed_workout').eq('id', r.id).maybeSingle(),
-        supabase.from('athletes').select('group_id').eq('id', r.athlete_id).maybeSingle(),
-        supabase.from('groups').select('id, pace_profile').eq('coach_id', COACH_ID),
+        packIndexOn(supabase, r.athlete_id),
       ]);
-      const key = paceGroupKeyFor(
-        ((groups || []) as Array<{ id: string; pace_profile: { marathonGoal?: number | null } | null }>).map((g) => ({ id: g.id, marathonGoal: g.pace_profile?.marathonGoal ?? null })),
-        (who as { group_id?: string | null } | null)?.group_id,
-      );
-      repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, { group1: 0, group2: 1, group3: 2 }[key]);
+      // The pack not read: no target, never another pack's.
+      if (packOf) repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, packOf(String(r.start_time)));
     } catch { /* no target: the chart draws without one */ }
 
     // The reps' target is the pace this runner's pack was asked for: with pace hidden it is

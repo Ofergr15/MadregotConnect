@@ -11,7 +11,8 @@ export interface AcademySettings {
   // writes in HR rather than pace (see segments.ts, assessHr).
   tolerances: { distance: number; duration: number; paceSec: number; hrBpm: number };
   // Push pace-zone alerting for academy athletes (the "old model"). When false,
-  // even academy athletes get info-only pace (no beep).
+  // even academy athletes get info-only pace (no beep). Off unless somebody turned it on
+  // (Ofer, 25.12): a setting that is missing or was not read never makes a watch beep.
   paceAlerts: boolean;
   // Weekly report delivery.
   report: { recipients: string[]; day: number }; // day: 0=Sun..6=Sat (default Mon=1)
@@ -30,7 +31,7 @@ export const MAX_COACH_CAPACITY = 50;
 export const DEFAULT_ACADEMY_SETTINGS: AcademySettings = {
   tests: ['2000m'],
   tolerances: { ...DEFAULT_TOLERANCES, hrBpm: DEFAULT_HR_TOLERANCE_BPM },
-  paceAlerts: true,
+  paceAlerts: false,
   report: { recipients: [], day: 1 },
   coachCapacity: DEFAULT_COACH_CAPACITY,
   packCapacity: DEFAULT_PACK_CAPACITY,

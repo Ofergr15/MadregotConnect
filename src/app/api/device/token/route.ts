@@ -1,6 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { hasWatchSchema, watchNotEnabled, WATCH_TABLES } from '@/lib/watch/schema';
-import { rotateRefreshToken, signAccessToken } from '@/lib/watch/device-auth';
+import { canSignAccessTokens, rotateRefreshToken, signAccessToken } from '@/lib/watch/device-auth';
 import { devicePatchFrom } from '@/lib/watch/devices';
 import { json, readJson, str } from '@/lib/watch/http';
 
@@ -24,13 +24,18 @@ export async function POST(request: Request) {
   const presented = str(body?.refreshToken, 200);
   if (!body || !presented) return json({ error: 'refreshToken required' }, 400);
 
-  const rotated = await rotateRefreshToken(supabase, presented);
+  // Before the exchange: a token spent for an answer that cannot be signed would sign the watch out two minutes later.
+  if (!canSignAccessTokens()) return json({ error: 'Device credentials unavailable' }, 500);
+
+  const rotated = await rotateRefreshToken(supabase, presented, Date.now(), async (athleteId) => {
+    const { data, error } = await supabase.from('athletes').select('status').eq('id', athleteId).maybeSingle();
+    if (error) throw error;
+    return (data as { status?: string } | null)?.status === 'active';
+  });
   if (!rotated.ok) {
+    if (rotated.reason === 'inactive') return json({ error: 'Account is not active' }, 403);
     return json({ error: rotated.reason === 'error' ? 'Could not refresh' : `refresh-${rotated.reason}` }, rotated.reason === 'error' ? 500 : 401);
   }
-
-  const { data: athlete } = await supabase.from('athletes').select('status').eq('id', rotated.athleteId).maybeSingle();
-  if ((athlete as { status?: string } | null)?.status !== 'active') return json({ error: 'Account is not active' }, 403);
 
   const access = signAccessToken({ deviceId: rotated.deviceId, athleteId: rotated.athleteId });
   if (!access) return json({ error: 'Device credentials unavailable' }, 500);

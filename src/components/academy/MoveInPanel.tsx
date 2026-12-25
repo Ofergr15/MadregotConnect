@@ -86,7 +86,11 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [done, setDone] = useState<MoveResult[] | null>(null);
-  const [undone, setUndone] = useState(false);
+  // As they were at the move: afterwards `addable` is read again, and whoever moved is no longer in it.
+  const [people, setPeople] = useState<AddableMember[]>([]);
+  const [undoneIds, setUndoneIds] = useState<string[]>([]);
+  /** Out before this press: an undo whose answer was lost, or somebody else took them out. */
+  const [outIds, setOutIds] = useState<string[]>([]);
   // "עוד לא באפליקציה": a pre-approved invitation instead of a move (mockup screens 3–4).
   const [mode, setMode] = useState<'club' | 'invite'>('club');
   const [inv, setInv] = useState({ name: '', email: '', phone: '' });
@@ -109,9 +113,11 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
 
   const run = async () => {
     setBusy(true); setError(null);
+    const chosen = (addable ?? []).filter((a) => picked.has(a.athleteId));
     const r = await moveIn({ action: 'add', existing: true, athleteIds: [...picked], coachIds, bandId, trainingSince: since || undefined, notify: true });
     setBusy(false);
     if (r.error) { setError(errorText(r.error)); return; }
+    setPeople(chosen);
     setDone(r.results);
     await onDone();
   };
@@ -137,36 +143,52 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
 
   const undo = async () => {
     if (!done) return;
-    const ids = done.filter((r) => r.ok && !r.unchanged).map((r) => r.athleteId);
+    const ids = done.filter((r) => r.ok && !r.unchanged && !undoneIds.includes(r.athleteId) && !outIds.includes(r.athleteId)).map((r) => r.athleteId);
     if (!ids.length) return;
-    setBusy(true);
+    setBusy(true); setError(null);
     const r = await moveIn({ action: 'undoMove', athleteIds: ids });
     setBusy(false);
     if (r.error) { setError(errorText(r.error)); return; }
-    setUndone(true);
+    // The server undoes only what it can tell is today's move; whoever it refused is still in.
+    const out = ids.filter((id) => r.results.some((x) => x.athleteId === id && x.ok));
+    const withError = (code: string) => ids.filter((id) => !out.includes(id) && r.results.some((x) => x.athleteId === id && x.error === code));
+    const already = withError('already_out');
+    const partial = withError('undo_partial');
+    const still = ids.filter((id) => !out.includes(id) && !already.includes(id) && !partial.includes(id));
+    setUndoneIds((prev) => [...prev, ...out]);
+    setOutIds((prev) => [...prev, ...already]);
+    const names = (of: string[]) => of.map((id) => people.find((a) => a.athleteId === id)?.name ?? id).join(', ');
+    const said = [
+      still.length ? t('undoRefused', { names: names(still) }) : '',
+      partial.length ? t('undoPartial', { names: names(partial) }) : '',
+    ].filter(Boolean);
+    if (said.length) setError(said.join(' '));
     await onDone();
   };
 
   // ── After the move: what happened to each, and what comes next ──
   if (done) {
-    const moved = done.filter((r) => r.ok && !r.unchanged);
+    const moved = done.filter((r) => r.ok && !r.unchanged && !undoneIds.includes(r.athleteId) && !outIds.includes(r.athleteId));
+    const undone = undoneIds.length + outIds.length > 0 && !moved.length;
     return (
       <div>
         <div className="rounded-card bg-card p-4 text-center">
           <span className="mx-auto grid h-12 w-12 place-items-center rounded-full bg-accent-600/10"><Check className="h-6 w-6 text-accent-600" strokeWidth={3} /></span>
           <p className="mt-2 text-lg font-extrabold text-ink-700">{undone ? t('done_undone') : t('done_moved', { count: moved.length })}</p>
           <p className="mt-0.5 text-xs leading-relaxed text-ink-400">
-            {undone ? t('done_undoneBody') : t('done_body')}
+            {!undone ? t('done_body') : outIds.length ? null : t('done_undoneBody')}
           </p>
         </div>
         <div className="mt-3 overflow-hidden rounded-card bg-card divide-y divide-page">
           {done.map((r) => {
-            const a = (addable ?? []).find((x) => x.athleteId === r.athleteId);
+            const a = people.find((x) => x.athleteId === r.athleteId);
             return (
               <div key={r.athleteId} className="flex min-h-[56px] items-center gap-3 px-4 py-2">
                 <span className="min-w-0 flex-1">
-                  <span className="block truncate text-[15px] font-semibold text-ink-700" dir="auto">{nameOf(r.athleteId) || r.athleteId}</span>
+                  <span className="block truncate text-[15px] font-semibold text-ink-700" dir="auto">{a?.name || r.athleteId}</span>
                   {!r.ok ? <Note tone="warn">{r.error && isErrorCode(r.error) ? t(`err_${r.error}`) : t('err_notMoved')}</Note>
+                    : outIds.includes(r.athleteId) ? <Note tone="mute">{t('note_alreadyOut')}</Note>
+                    : undoneIds.includes(r.athleteId) ? <Note tone="mute">{t('done_undone')}</Note>
                     : r.unchanged ? <Note tone="mute">{t('note_alreadyIn')}</Note>
                       : a && !a.hasWatch ? <Note tone="warn">{t('note_noWatchNoWeek')}</Note>
                         : <Note tone="info">{t('note_next')}</Note>}

@@ -1,9 +1,9 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * T120 — "לא טופל": a trainee's thread where they wrote last and no staff reply came after.
  * Listed for staff (GET /api/academy/threads/unhandled), and after
- * ASK_COACH_LEADER_REMINDER_HOURS the leader of THAT trainee's pack is reminded once per
+ * ASK_COACH_LEADER_REMINDER_HOURS the leader of THAT trainee's pack is reminded in the evening, once per
  * question, without the text. Behind `ask_coach_unhandled` (club scope).
  */
 
@@ -19,24 +19,41 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
   },
 }));
 const manager = vi.fn(() => true);
-vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: () => manager() }));
-vi.mock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async () => ['t-old'] }));
+vi.mock('@/lib/academy/pairing-server', () => ({
+  isAcademyManager: () => manager(),
+  requireAcademyManager: async () => {
+    const c = caller();
+    // Same rule as the real gate: super user, admin or academy_manager (pairing-server.ts isAcademyManager).
+    return c.isSuperUser || ['admin', 'academy_manager'].includes(c.role)
+      ? { denied: null, caller: c }
+      : { denied: new Response(JSON.stringify({ error: 'Academy manager access required' }), { status: 403 }), caller: c };
+  },
+}));
+/** null = the coaches could not be read. */
+let coachesOf: Record<string, string[] | null> = {};
+vi.mock('@/lib/academy/trainee-coaches', () => ({
+  traineeIdsOfCoach: async () => ['t-old'],
+  coachIdsForWrite: async (_db: unknown, id: string) => (id in coachesOf ? coachesOf[id] : []),
+}));
+let managers: string[] = [];
+vi.mock('@/lib/academy/thread-server', () => ({ academyManagerAthleteIds: async () => managers }));
 
 const flagOn = vi.fn(() => true);
 vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => (flagOn() ? [{ feature: 'ask_coach_unhandled', scope_type: 'club', scope_id: '*', enabled: true }] : []),
 }));
 
-const pushes: Array<{ athleteId: string; kind: string; title: string; body: string }> = [];
+const pushes: Array<{ athleteId: string; kind: string; title: string; body: string; url: string }> = [];
 vi.mock('@/lib/push', () => ({
-  notifyAthlete: async (o: { athleteId: string; kind: string; copy: (l: 'he') => { title: string; body: string } }) => {
+  notifyAthlete: async (o: { athleteId: string; kind: string; url: string; copy: (l: 'he') => { title: string; body: string } }) => {
     const c = o.copy('he');
-    pushes.push({ athleteId: o.athleteId, kind: o.kind, title: c.title, body: c.body });
+    pushes.push({ athleteId: o.athleteId, kind: o.kind, title: c.title, body: c.body, url: o.url });
     return { subscriptions: 1, delivered: 1 };
   },
 }));
 
-const NOW = Date.parse('2026-12-12T12:00:00Z');
+// 20:00 in Israel: reminders go out in the evening.
+const NOW = Date.parse('2026-12-12T18:00:00Z');
 const hAgo = (h: number) => new Date(NOW - h * 3_600_000).toISOString();
 const msg = (user: string, at: string, text = 'hi') => ({ user: { id: user }, created_at: at, text });
 
@@ -99,7 +116,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db }));
 const { GET } = await import('@/app/api/academy/threads/unhandled/route');
 const settingsRoute = await import('@/app/api/academy/threads/unhandled/settings/route');
 const { runAskCoachLeaderReminders } = await import('@/lib/academy/ask-coach-unhandled-server');
-const { ASK_COACH_LEADER_REMINDER_HOURS, dueForLeaderReminder, isUnhandled, leaderReminderTag } = await import('@/lib/academy/ask-coach-unhandled');
+const { ASK_COACH_LEADER_REMINDER_HOURS, dueForLeaderReminder, isUnhandled } = await import('@/lib/academy/ask-coach-unhandled');
 const { snapshotFromMessages } = await import('@/lib/academy/thread');
 
 const get = () => GET(new Request('http://x/api/academy/threads/unhandled'));
@@ -163,6 +180,7 @@ describe('runAskCoachLeaderReminders', () => {
     return {
       fired,
       already: async (t: string) => fired.has(t),
+      claimFired: async (t: string) => { fired.add(t); return true; },
       markFired: async (t: string) => { fired.add(t); },
     };
   };
@@ -172,9 +190,10 @@ describe('runAskCoachLeaderReminders', () => {
     expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), l)).toBe(1);
     expect(pushes.map((p) => p.athleteId)).toEqual(['leader-1']);
     expect(pushes[0].kind).toBe('ask_coach_unhandled');
+    expect(pushes[0].url).toBe('/dashboard/teammate/t-old');
     expect(pushes[0].title).toContain('Noa Levi');
     expect(`${pushes[0].title} ${pushes[0].body}`).not.toContain('ברך');
-    expect(l.fired.has(leaderReminderTag({ athleteId: 't-old', askedAt: hAgo(13) }))).toBe(true);
+    expect([...l.fired].some((t) => t.includes('leader-1') && t.includes(hAgo(13)))).toBe(true);
   });
 
   it('once per question: the next tick sends nothing', async () => {
@@ -185,9 +204,150 @@ describe('runAskCoachLeaderReminders', () => {
     expect(pushes).toEqual([]);
   });
 
+  describe('the same evening rule as the coaches', () => {
+    const real = { channels: { ...CHANNELS }, athletes: [...TABLES.athletes] };
+    const asks = (id: string, hoursAgo: number, pack = 'pack-1') => {
+      TABLES.athletes.push({ id, name: `Name ${id}`, is_academy: true, group_id: pack, coach_id: 'club' });
+      CHANNELS[`academy-${id}`] = [msg(id, hAgo(hoursAgo), 'כואבת לי הברך')];
+    };
+    const run = (l: ReturnType<typeof ledger>, hoursLater = 0) => runAskCoachLeaderReminders(db as never, new Date(NOW + hoursLater * 3_600_000), l);
+    beforeEach(() => {
+      coachesOf = {}; managers = [];
+      TABLES.athletes.length = 0;
+      for (const k of Object.keys(CHANNELS)) delete CHANNELS[k];
+    });
+    afterEach(() => { coachesOf = {}; Object.assign(CHANNELS, real.channels); TABLES.athletes.splice(0, Infinity, ...real.athletes); });
+
+    it('ten old questions and one from yesterday: one push, about one', async () => {
+      for (let i = 0; i < 10; i += 1) asks(`old${i}`, 100 + i);
+      asks('gil', 20);
+      expect(await run(ledger())).toBe(1);
+      expect(pushes).toEqual([expect.objectContaining({ athleteId: 'leader-1', url: '/dashboard/teammate/gil', title: expect.stringContaining('Name gil') })]);
+    });
+
+    it('four questions are one push that says how many, without the text; the next one waits for the next evening', async () => {
+      const l = ledger();
+      for (const id of ['a', 'b', 'c', 'd']) asks(id, 20);
+      asks('e', 11);
+      await run(l);
+      expect(pushes).toEqual([expect.objectContaining({ athleteId: 'leader-1', url: '/dashboard', title: expect.stringContaining('4'), body: expect.stringContaining('ועוד 1') })]);
+      expect(`${pushes[0].title} ${pushes[0].body}`).not.toContain('ברך');
+      pushes.length = 0;
+      await run(l, 1.5);
+      expect(pushes).toEqual([]);
+      await run(l, 24);
+      expect(pushes).toEqual([expect.objectContaining({ athleteId: 'leader-1', title: expect.stringContaining('Name e') })]);
+    });
+
+    it('not in the middle of the day', async () => {
+      asks('gil', 20);
+      expect(await run(ledger(), -6)).toBe(0);
+      expect(pushes).toEqual([]);
+    });
+
+    it('a leader who is also a coach: one push about all of them, opening the coach chats', async () => {
+      asks('mine', 20); coachesOf.mine = ['leader-1'];
+      asks('pack', 20);
+      expect(await run(ledger())).toBe(1);
+      expect(pushes).toEqual([expect.objectContaining({ athleteId: 'leader-1', url: '/dashboard/academy?tab=threads', title: expect.stringContaining('2') })]);
+    });
+  });
+
   it('flag off: reads nothing, sends nothing', async () => {
     flagOn.mockReturnValue(false);
     expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(0);
+    expect(pushes).toEqual([]);
+  });
+});
+
+describe("E-02: the trainee's own coaches, once an evening", () => {
+  // 20:00 in Israel. Nobody here is in a pack, so no pack leader hears anything.
+  const EVENING = Date.parse('2026-12-12T18:00:00Z');
+  const at = (h: number) => new Date(EVENING - h * 3_600_000).toISOString();
+  const real = { channels: { ...CHANNELS }, athletes: [...TABLES.athletes] };
+  const fired = new Set<string>();
+  /** The reminder's row, when the database takes it. */
+  let saves: (t: string) => boolean = () => true;
+  const save = (t: string) => { if (!saves(t)) return false; fired.add(t); return true; };
+  const ledger = { already: async (t: string) => fired.has(t), claimFired: async (t: string) => save(t), markFired: async (t: string) => { save(t); } };
+  const run = (hoursLater = 0) => runAskCoachLeaderReminders(db as never, new Date(EVENING + hoursLater * 3_600_000), ledger);
+  const asks = (id: string, hoursAgo: number) => {
+    TABLES.athletes.push({ id, name: `Name ${id}`, is_academy: true, group_id: null, coach_id: 'club' });
+    CHANNELS[`academy-${id}`] = [msg(id, at(hoursAgo), 'כואבת לי הברך')];
+  };
+  beforeEach(() => {
+    coachesOf = {}; managers = []; fired.clear(); saves = () => true;
+    TABLES.athletes.length = 0;
+    for (const k of Object.keys(CHANNELS)) delete CHANNELS[k];
+  });
+  afterEach(() => { Object.assign(CHANNELS, real.channels); TABLES.athletes.splice(0, Infinity, ...real.athletes); });
+
+  it('ten old questions and one from yesterday: one reminder, about one', async () => {
+    for (let i = 0; i < 10; i += 1) { asks(`old${i}`, 100 + i); coachesOf[`old${i}`] = ['dana']; }
+    asks('gil', 20); coachesOf.gil = ['dana'];
+    expect(await run()).toBe(1);
+    expect(pushes).toHaveLength(1);
+    expect(pushes[0]).toMatchObject({ athleteId: 'dana', kind: 'ask_coach_unhandled', url: '/dashboard/academy?tab=threads&thread=gil' });
+    expect(pushes[0].title).toContain('Name gil');
+    expect(`${pushes[0].title} ${pushes[0].body}`).not.toContain('ברך');
+  });
+
+  it('several questions are one push that says how many; one that came later waits for the next evening', async () => {
+    for (const id of ['a', 'b', 'c', 'd']) { asks(id, 20); coachesOf[id] = ['dana']; }
+    asks('e', 11); coachesOf.e = ['dana', 'noa'];
+    await run();
+    expect(pushes.map((p) => [p.athleteId, p.url])).toEqual([['dana', '/dashboard/academy?tab=threads']]);
+    expect(pushes[0].title).toContain('4');
+    expect(pushes[0].body).toContain('ועוד 1');
+    pushes.length = 0;
+    await run(1.5); // the fifth is due now: Noa has had nothing today, Dana has
+    expect(pushes.map((p) => p.athleteId)).toEqual(['noa']);
+    pushes.length = 0;
+    await run(24);
+    expect(pushes.map((p) => [p.athleteId, p.url])).toEqual([['dana', '/dashboard/academy?tab=threads&thread=e']]);
+  });
+
+  it('the reminder could not be saved: no push, on this tick or the next, and it goes out once it can', async () => {
+    asks('gil', 20); coachesOf.gil = ['dana'];
+    TABLES.athletes[0].group_id = 'pack-1'; // a pack leader too
+    saves = () => false;
+    for (let i = 0; i < 3; i += 1) expect(await run(i / 12)).toBe(0);
+    expect(pushes).toEqual([]);
+    saves = () => true;
+    await run(0.5); await run(0.6);
+    expect(pushes.map((p) => p.athleteId).sort()).toEqual(['dana', 'leader-1']);
+  });
+
+  it('one question could not be saved: the push is about the others, and that one comes the next evening', async () => {
+    for (const id of ['a', 'b']) { asks(id, 20); coachesOf[id] = ['dana']; }
+    saves = (t) => !t.includes(':b:');
+    await run();
+    expect(pushes.map((p) => p.title)).toEqual([expect.stringContaining('Name a')]);
+    saves = () => true; pushes.length = 0;
+    await run(24);
+    expect(pushes.map((p) => p.title)).toEqual([expect.stringContaining('Name b')]);
+  });
+
+  it('only in the evening', async () => {
+    asks('gil', 20); coachesOf.gil = ['dana'];
+    expect(await run(-3)).toBe(0);
+    expect(await run(3)).toBe(0);
+    expect(pushes).toEqual([]);
+  });
+
+  it('no coach: the academy managers. Coaches not read: nobody yet, and the next tick asks again', async () => {
+    asks('gil', 20); managers = ['mgr'];
+    coachesOf.gil = null;
+    expect(await run()).toBe(0);
+    coachesOf.gil = [];
+    expect(await run()).toBe(1);
+    expect(pushes.map((p) => p.athleteId)).toEqual(['mgr']);
+  });
+
+  it('flag off: nobody', async () => {
+    flagOn.mockReturnValue(false);
+    asks('gil', 20); coachesOf.gil = ['dana'];
+    expect(await run()).toBe(0);
     expect(pushes).toEqual([]);
   });
 });
@@ -198,7 +358,7 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
   const getS = () => settingsRoute.GET(new Request(URL_));
   const ledger = () => {
     const fired = new Set<string>();
-    return { already: async (t: string) => fired.has(t), markFired: async (t: string) => { fired.add(t); } };
+    return { already: async (t: string) => fired.has(t), claimFired: async (t: string) => { fired.add(t); return true; }, markFired: async (t: string) => { fired.add(t); } };
   };
 
   it('no row → the default 12, marked isDefault', async () => {
@@ -233,6 +393,21 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
     expect(TABLES.app_settings).toEqual([]);
   });
 
+  it('M7: an academy coach / club coach may read the hours but not change them; the manager and admin may', async () => {
+    for (const role of ['academy_coach', 'coach']) {
+      caller.mockReturnValue({ athleteId: 'c-1', isStaff: true, isSuperUser: false, role });
+      expect((await getS()).status).toBe(200);
+      const res = await put({ reminderHours: 5 });
+      expect(res.status).toBe(403);
+      expect(TABLES.app_settings).toEqual([]);
+    }
+    for (const role of ['academy_manager', 'admin']) {
+      caller.mockReturnValue({ athleteId: 'm-1', isStaff: true, isSuperUser: false, role });
+      expect((await put({ reminderHours: 6 })).status).toBe(200);
+    }
+    expect(TABLES.app_settings).toEqual([expect.objectContaining({ value: '6' })]);
+  });
+
   it('404 on both verbs while the flag is off', async () => {
     flagOn.mockReturnValue(false);
     expect((await getS()).status).toBe(404);
@@ -245,9 +420,10 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
     const body = await (await get()).json();
     expect(body.reminderHours).toBe(24);
     expect(body.rows[0]).toMatchObject({ athleteId: 't-old', reminderDue: false });
-    // 1h: both open questions are due; only pack-1's leader exists for them.
+    // 1h: both open questions are due, one push to pack-1's leader about the two.
     TABLES.app_settings = [{ key: 'ask_coach_unhandled_hours', value: '1' }];
-    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(2);
+    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(1);
+    expect(pushes.at(-1)?.title).toContain('2');
   });
 
   it('falls back to 12 on a bad stored value or a failed read', async () => {

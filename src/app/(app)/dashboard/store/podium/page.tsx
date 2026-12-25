@@ -3,10 +3,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft, ChevronRight, ExternalLink, Search, ShoppingBag, Lock, Settings2, Trash2, Users } from 'lucide-react';
-import { useApi, apiHeaders } from '@/lib/api';
+import { useSWRConfig } from 'swr';
+import { useApi, apiHeaders, REQUEST_TIMEOUT_MS } from '@/lib/api';
+import { saveQueue } from '@/lib/podium/save-queue';
 import { textMatches } from '@/lib/search/match';
 import { cn } from '@/lib/utils';
-import { Sheet, SkeletonCard, EmptyState } from '@/components/ui';
+import { Sheet, SkeletonCard, EmptyState, LoadError } from '@/components/ui';
 import {
   AUDIENCE_TAG, GROUPS, listed, englishName, groupOf, hebrewName, itemCount, orderTotal, overBy,
   type Approval, type PodiumProduct, type PodiumRound, type RoundState,
@@ -27,6 +29,10 @@ interface Resp {
   people?: Person[]; groups?: GroupOrder[]; expected?: number | null;
 }
 
+const NOT_SAVED = 'לא נשמר. נסו שוב.';
+const sameCart = (a: Record<string, number>, b: Record<string, number>) => Object.keys(a).length === Object.keys(b).length && Object.keys(a).every((k) => a[k] === b[k]);
+const orderUrl = (forId: string) => `/api/podium${forId ? `?for=${encodeURIComponent(forId)}` : ''}`;
+
 /**
  * הזמנת פודיום — the club's order from Podium (lib/podium/model), for whoever the round is open to. The cart saves itself as you tap;
  * "שליחה" sends it to the club. Above the budget the runner is warned (a toast when the cart crosses
@@ -37,7 +43,8 @@ export default function PodiumOrderPage() {
   // Whose order is on screen: '' mine, an athlete id, or 'g:<orderId>' a group order (ordering for others, 10-29).
   const timeLeft = useTimeLeft();
   const [forId, setForId] = useState('');
-  const { data, mutate, isLoading } = useApi<Resp>(`/api/podium${forId ? `?for=${encodeURIComponent(forId)}` : ''}`);
+  const { data, error, mutate, isLoading } = useApi<Resp>(orderUrl(forId));
+  const { mutate: mutateKey } = useSWRConfig();
   const round = data?.round ?? null;
   const products = useMemo(() => data?.products ?? [], [data]);
   const byId = useMemo(() => new Map(products.map((p) => [p.id, p])), [products]);
@@ -46,24 +53,42 @@ export default function PodiumOrderPage() {
   const [picking, setPicking] = useState(false);
   // Loaded once per order: switching whom you order for loads that cart afresh.
   const loaded = useRef<string | null>(null);
+  /** Per person, a cart not saved yet, or whose save failed: coming back to them opens on it, not on the older one. */
+  const unsaved = useRef(new Map<string, { items: Record<string, number>; failed: boolean }>());
+  /** Per person, the `updatedAt` of the saved order their cart started from (null: there was none). The server refuses a save over a newer one. */
+  const base = useRef(new Map<string, string | null>());
+  /** Per person, carts whose save got no clear answer: one of them may be what is saved now, and that is no change made elsewhere. */
+  const unclear = useRef(new Map<string, Array<Record<string, number>>>());
+  /** Per person, the cart that was here when the saved one turned out to be changed elsewhere. Until they choose one of the two, nothing changes and nothing is saved. */
+  const [replacedBy, setReplacedBy] = useState<Record<string, Record<string, number> | null>>({});
   const [loadedFor, setLoadedFor] = useState<string | null>(null);
   useEffect(() => {
-    if (!data || loaded.current === forId) return;
+    // An answer without the round holds no cart: taken for this person's, the real one would never be loaded.
+    if (!data?.round || loaded.current === forId) return;
     // useApi keeps the last response while the next loads: wait for the one that is this person's.
     const t = data.target;
     const isThis = !forId ? !t || t.kind === 'me' || t.kind === 'none' : forId.startsWith('g:') ? t?.kind === 'group' && `g:${t.id}` === forId : t?.id === forId;
     if (!isThis) return;
     loaded.current = forId;
     setLoadedFor(forId);
-    setItems(data.order?.items ?? {});
+    const kept = unsaved.current.get(forId);
+    if (!kept) base.current.set(forId, data.order?.updatedAt ?? null);
+    // One that failed while another person's cart was on screen was never told of. After the lock it can't be saved: the saved one shows.
+    const failed = !!kept?.failed && data.round.state === 'open';
+    setItems((kept?.failed && !failed ? null : kept?.items) ?? data.order?.items ?? {});
     setMine(data.order ?? null);
-    setView(data.order?.submittedAt && data.round?.state === 'open' ? 'done' : 'shop');
+    setView(failed ? 'cart' : data.order?.submittedAt && data.round?.state === 'open' ? 'done' : 'shop');
+    if (failed) { setSaving('error'); setMsg(NOT_SAVED); }
     if (data.target?.kind === 'none') setPicking(true);
   }, [data, forId]);
   const target = data?.target;
   const others = target && target.kind !== 'me' && target.kind !== 'none';
   const whoName = target?.kind === 'group' ? `👥 ${target.name ?? ''}` : (target?.name ?? '').split(' ')[0];
-  const choose = (id: string) => { if (timer.current) { clearTimeout(timer.current); timer.current = null; void save(items); } setPicking(false); setMsg(null); setSaving('idle'); setForId(id); window.scrollTo({ top: 0 }); };
+  const choose = (id: string) => {
+    if (timer.current) { stopTimer(); void save(items); }
+    if (id !== forId) loaded.current = null; // back before the other cart came: this one is read again
+    setPicking(false); setMsg(null); setSaving('idle'); showing.current = id; setForId(id); window.scrollTo({ top: 0 });
+  };
 
   const [group, setGroup] = useState<string>('all');
   const [q, setQ] = useState('');
@@ -75,7 +100,9 @@ export default function PodiumOrderPage() {
   const [msg, setMsg] = useState<string | null>(null);
 
   // Not while the switched-to cart is still loading: a tap would land on the last person's.
-  const editable = round?.state === 'open' && loadedFor === forId;
+  const ready = round?.state === 'open' && loadedFor === forId;
+  const replaced = ready ? replacedBy[forId] ?? null : null;
+  const editable = ready && !replaced;
   const total = orderTotal(items, byId);
   const count = itemCount(items);
   const budget = data?.budget ?? round?.budget ?? 600;
@@ -83,17 +110,62 @@ export default function PodiumOrderPage() {
   const over = overBy(total, budget);
   const lines = Object.entries(items).filter(([id]) => byId.has(id));
 
-  // The cart saves itself: 700ms after the last tap, the whole cart in one PUT.
+  // The cart saves itself: 700ms after the last tap, the whole cart in one PUT, one PUT after another.
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  /** The cart of a tap that is not on its way yet. */
+  const tapped = useRef<Record<string, number> | null>(null);
+  const stopTimer = useCallback(() => { if (timer.current) clearTimeout(timer.current); timer.current = null; tapped.current = null; }, []);
+  const [inTurn] = useState(saveQueue);
+  /** Whose cart is on screen now: an answer that comes after a switch is not this person's. */
+  const showing = useRef(forId);
   const save = useCallback(async (next: Record<string, number>, submit = false) => {
     setSaving('saving');
-    const res = await fetch('/api/podium', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ items: next, submit, ...(forId ? { for: forId } : {}) }) });
-    const j = await res.json().catch(() => ({}));
-    if (!res.ok) { setSaving('error'); setMsg(j.message ?? (j.error === 'over' ? 'מעל התקציב: צריך לאשר שההפרש עליך' : 'לא נשמר. נסו שוב.')); return false; }
-    setMine(j.order); setSaving('saved'); setMsg(null);
-    void mutate((d) => (d ? { ...d, order: j.order } : d), { revalidate: !!forId });
-    return true;
-  }, [mutate, forId]);
+    unsaved.current.set(forId, { items: next, failed: false });
+    const done = await inTurn(forId, submit, async (newerWaits) => {
+      const here = () => showing.current === forId;
+      if (here()) setSaving('saving');
+      const put = async () => {
+        try {
+          const res = await fetch('/api/podium', {
+            method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ items: next, submit, basedOn: base.current.get(forId) ?? null, ...(forId ? { for: forId } : {}) }),
+            signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS), // one with no answer must not hold up the next
+          });
+          const j = await res.json().catch(() => ({})) as { order?: Mine | null; message?: string; error?: string };
+          return { ok: res.ok, status: res.status, j, changed: res.status === 409 && j.error === 'changed' };
+        } catch { return { ok: false, status: 0, j: {}, changed: false }; /* no answer: not saved, as far as we know */ }
+      };
+      let answer: { ok: boolean; status: number; j: { order?: Mine | null; message?: string; error?: string }; changed: boolean } = await put();
+      // What is saved is this same cart, or our own earlier save whose answer was lost: go on from it.
+      const there = answer.changed ? answer.j.order : null;
+      if (there && [next, ...(unclear.current.get(forId) ?? [])].some((c) => sameCart(c, there.items))) { base.current.set(forId, there.updatedAt); answer = await put(); }
+      const { ok, status, j, changed } = answer;
+      if (ok) { unclear.current.delete(forId); base.current.set(forId, j.order?.updatedAt ?? null); }
+      else if (!status || status >= 500) unclear.current.set(forId, [...(unclear.current.get(forId) ?? []), next]);
+      if (changed && here() && !newerWaits()) {
+        const saved = j.order ?? null;
+        const cart = tapped.current ?? next;
+        setReplacedBy((all) => ({ ...all, [forId]: cart }));
+        setOpen(null); setView('cart'); window.scrollTo({ top: 0 }); // where the note and both choices are seen
+        stopTimer();
+        unsaved.current.delete(forId);
+        base.current.set(forId, saved?.updatedAt ?? null);
+        setItems(saved?.items ?? {}); setMine(saved); setSaving('idle'); setMsg(null);
+        void mutateKey<Resp>(orderUrl(forId), (d) => (d ? { ...d, order: saved } : d), { revalidate: false });
+        return false;
+      }
+      if (!newerWaits()) { if (ok) unsaved.current.delete(forId); else unsaved.current.set(forId, { items: next, failed: true }); }
+      if (!ok) {
+        if (here()) { setSaving('error'); setMsg(j.message ?? (j.error === 'over' ? 'מעל התקציב: צריך לאשר שההפרש עליך' : NOT_SAVED)); }
+        return false;
+      }
+      const order = j.order ?? null;
+      // "Saved" only when nothing newer waits behind it.
+      if (here()) { setMine(order); setSaving(newerWaits() ? 'saving' : 'saved'); setMsg(null); }
+      void mutateKey<Resp>(orderUrl(forId), (d) => (d ? { ...d, order } : d), { revalidate: !!forId });
+      return true;
+    });
+    return done === true;
+  }, [inTurn, mutateKey, forId, stopTimer]);
   const [crossed, setCrossed] = useState<number | null>(null);
   const setQty = (id: string, qn: number) => {
     if (!editable) return;
@@ -103,17 +175,18 @@ export default function PodiumOrderPage() {
     const after = orderTotal(next, byId);
     if (after > budget && total <= budget) { setCrossed(after - budget); setTimeout(() => setCrossed(null), 4500); }
     setItems(next);
-    if (timer.current) clearTimeout(timer.current);
-    timer.current = setTimeout(() => { timer.current = null; void save(next); }, 700);
+    stopTimer();
+    tapped.current = next;
+    timer.current = setTimeout(() => { stopTimer(); void save(next); }, 700);
   };
   useEffect(() => () => { if (timer.current) clearTimeout(timer.current); }, []);
 
   const send = async () => {
-    if (timer.current) clearTimeout(timer.current);
+    stopTimer();
     setSending(true);
     const ok = await save(items, true);
     setSending(false);
-    if (ok) { setView('done'); window.scrollTo({ top: 0 }); }
+    if (ok && showing.current === forId) { setView('done'); window.scrollTo({ top: 0 }); }
   };
 
   const shown = products
@@ -123,6 +196,7 @@ export default function PodiumOrderPage() {
   const groups = GROUPS.filter((g) => products.some((p) => groupOf(p.dept) === g.key));
 
   if (isLoading && !data) return <div className="grid grid-cols-2 gap-3 pt-16">{Array.from({ length: 6 }, (_, i) => <SkeletonCard key={i} className="h-60" />)}</div>;
+  if (error && !data) return <LoadError onRetry={() => { void mutate(); }} />;
   if (!round) {
     return (
       <div className="space-y-4">
@@ -160,6 +234,16 @@ export default function PodiumOrderPage() {
       {target?.kind !== 'none' && status && view !== 'done' && <div className={cn('flex items-center gap-2 rounded-2xl px-3.5 py-2.5 text-13 font-bold', status.tone)}>{status.icon}<span className="flex-1">{status.text}</span></div>}
 
       {target?.kind !== 'none' && (data?.delivered ? <Got d={data.delivered} byId={byId} /> : <Budget total={total} budget={budget} credit={credit} who={others ? whoName : null} />)}
+
+      {replaced && (
+        <div role="status" className="space-y-2 rounded-2xl bg-[#FFF1EA] p-3.5 text-13 text-[#9A3412]">
+          <p><b>ההזמנה השתנתה בינתיים ממקום אחר.</b> מוצגת כאן הגרסה השמורה. השינוי האחרון מכאן לא נשמר.</p>
+          <div className="flex gap-2">
+            <button type="button" onClick={() => { setReplacedBy((all) => ({ ...all, [forId]: null })); setItems(replaced); setView('cart'); void save(replaced); }} className="rounded-xl bg-[#9A3412] px-3.5 py-2 font-extrabold text-white">לשמור את העגלה מכאן</button>
+            <button type="button" onClick={() => setReplacedBy((all) => ({ ...all, [forId]: null }))} className="rounded-xl px-3.5 py-2 font-extrabold">להשאיר את השמורה</button>
+          </div>
+        </div>
+      )}
 
       {target?.kind !== 'none' && round.state !== 'upcoming' && !data?.delivered && view !== 'done' && (
         <div className="flex rounded-2xl bg-[#E3E5EB] p-1">
@@ -199,6 +283,12 @@ export default function PodiumOrderPage() {
             <ShoppingBag className="mx-auto h-10 w-10 text-ink-300" />
             <p className="mt-3 text-base font-extrabold text-ink-900">העגלה ריקה</p>
             <p className="mt-1 text-13 text-ink-500">מוסיפים מוצרים עם ה-+ בכל מוצר</p>
+            {msg && editable && (
+              <div className="mt-3">
+                <p className="text-xs font-bold text-red-600">{msg}</p>
+                <button type="button" disabled={saving === 'saving'} onClick={() => void save(items)} className="mt-2 rounded-2xl px-5 py-2.5 text-sm font-extrabold text-red-600 ring-1 ring-red-600/30 disabled:opacity-50">לשמור שוב</button>
+              </div>
+            )}
             <button type="button" onClick={() => setView('shop')} className="mt-4 rounded-2xl bg-brand-600 px-5 py-3 text-sm font-extrabold text-white">למוצרים</button>
           </div>
         ) : (
@@ -276,10 +366,10 @@ export default function PodiumOrderPage() {
         </div>
       )}
 
-      {count > 0 && !data?.delivered && view === 'shop' && (
+      {(count > 0 || saving === 'error' || replaced) && !data?.delivered && view === 'shop' && (
         <button type="button" onClick={() => { setView('cart'); window.scrollTo({ top: 0 }); }}
           className="fixed inset-x-4 bottom-[calc(env(safe-area-inset-bottom)+84px)] z-30 mx-auto flex max-w-md items-center justify-between rounded-[20px] bg-ink-900 px-4 py-3.5 text-white shadow-[0_14px_30px_-6px_rgb(0_0_0/0.5)]">
-          <span className="text-start"><b className="block text-sm"><bdi>{count}</bdi> פריטים</b><small className="text-2xs opacity-70">{saving === 'saving' ? 'שומר…' : saving === 'error' ? 'לא נשמר' : mine?.submittedAt ? 'נשלח · השינויים נשמרים' : 'טיוטה · נשמר אוטומטית'}</small></span>
+          <span className="text-start"><b className="block text-sm"><bdi>{count}</bdi> פריטים</b><small className="text-2xs opacity-70">{saving === 'saving' ? 'שומר…' : saving === 'error' || replaced ? 'לא נשמר' : mine?.submittedAt ? 'נשלח · השינויים נשמרים' : 'טיוטה · נשמר אוטומטית'}</small></span>
           <span className={cn('rounded-xl px-3.5 py-2 text-sm font-extrabold', over > 0 ? 'bg-[#FF5A1F]' : 'bg-brand-600')}><bdi dir="ltr">{shekelRound(total)}</bdi> · לעגלה ›</span>
         </button>
       )}

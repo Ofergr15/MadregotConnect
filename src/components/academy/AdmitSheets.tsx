@@ -177,6 +177,8 @@ export function InviteSheet({
         setMessage({ ok: true, text: t('inviteSent') });
       }
       onDone();
+    } catch {
+      setMessage({ ok: false, text: t('sendFailed') });
     } finally {
       setBusy(null);
     }
@@ -305,6 +307,8 @@ export function AcceptSheet({
         return;
       }
       setMessage({ ok: true, text: t('acceptedWith', { coach: json.coachName }) });
+    } catch {
+      setMessage({ ok: false, text: t('acceptFailed') });
     } finally {
       setBusy(false);
     }

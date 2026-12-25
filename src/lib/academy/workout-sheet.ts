@@ -41,9 +41,11 @@ export interface WorkoutSheet {
   startClock: string | null;
   locationName: string | null;
   status: RowStatus;
+  /** A past day not run, and nothing is connected: nobody knows, so `status` is "upcoming", not "missed". */
+  noData?: true;
   /** The corner badge: accuracy when done, % of the distance when partly done. */
   badge: { value: number; kind: 'accuracy' | 'plan' } | null;
-  distance: { actualM: number | null; plannedMinM: number; plannedMaxM: number; verdict: AmountVerdict | null };
+  distance: { actualM: number | null; plannedMinM: number; plannedMaxM: number; verdict: AmountVerdict | null; /** The two ends are the coach's own range (lib/plans/plan-range). */ written?: true };
   pace: {
     label: string;
     actual: number | null;
@@ -104,6 +106,8 @@ export function buildWorkoutSheet(input: {
   row: WorkoutAdherenceRow;
   tolerances: AdherenceTolerances;
   today: string;
+  /** Nothing connected (no-data-server.ts): a past day without a run is not known to be missed. */
+  noData?: boolean;
   activity: {
     startClock: string | null;
     locationName: string | null;
@@ -122,7 +126,9 @@ export function buildWorkoutSheet(input: {
     completed: row.completed,
     distanceStatus: row.distance.status,
     distancePct: row.distance.pct,
+    distanceRangePct: row.distance.rangePct,
     score: row.execution?.score ?? null,
+    noData: input.noData,
   });
 
   const badge: WorkoutSheet['badge'] = status.kind === 'done' && status.score != null
@@ -133,8 +139,9 @@ export function buildWorkoutSheet(input: {
     actualM: row.distance.actual,
     plannedMinM: row.distance.plannedMin,
     plannedMaxM: row.distance.plannedMax,
+    ...(row.distance.written ? { written: true as const } : {}),
     verdict: row.completed
-      ? amountVerdict(row.distance.actual, row.distance.plannedMin, row.distance.plannedMax, tolerances.distance)
+      ? amountVerdict(row.distance.actual, row.distance.plannedMin, row.distance.plannedMax, tolerances.distance, !!row.distance.written)
       : null,
   };
 
@@ -166,7 +173,7 @@ export function buildWorkoutSheet(input: {
       plannedSec: row.duration.planned,
       estimated: row.duration.estimated,
       verdict: row.completed
-        ? amountVerdict(row.duration.actual, row.duration.planned, row.duration.planned, tolerances.duration)
+        ? amountVerdict(row.duration.actual, row.duration.planned, (row.duration.written && row.duration.plannedMax) || row.duration.planned, tolerances.duration, !!row.duration.written)
         : null,
     }
     : null;
@@ -228,6 +235,7 @@ export function buildWorkoutSheet(input: {
     startClock: input.activity?.startClock ?? null,
     locationName: input.activity?.locationName ?? null,
     status,
+    ...(input.noData && !row.completed && row.date < input.today ? { noData: true as const } : {}),
     badge,
     distance,
     pace,

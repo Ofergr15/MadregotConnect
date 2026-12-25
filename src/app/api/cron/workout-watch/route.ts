@@ -1,3 +1,4 @@
+import { isRunType } from '@/lib/activities/sport';
 import { monitorCron } from '@/lib/sentry/cron';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -8,7 +9,9 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutDetectedCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday, getPlanWeekStart } from '@/lib/utils';
+import { feedItemOfRun, postWorkoutPromptUrl } from '@/lib/post-workout';
 import { cronPaused } from '@/lib/cron-pause';
+import { cronAuthDenied } from '@/lib/cron/auth';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -20,11 +23,10 @@ export const maxDuration = 60;
 // ledger. Safe to ping every ~5-15 min (idempotent + window-gated).
 //
 // Secured with CRON_SECRET like the other crons.
-const RUN_TYPES = ['running', 'trail_running', 'treadmill_running', 'track_running', 'virtual_run', 'street_running', 'indoor_running'];
 
 // Hebrew label per run sub-type, so the "new workout detected" teaser can name
 // the actual activity instead of a generic "workout". Anything outside this map
-// (shouldn't happen — RUN_TYPES already filters upstream) falls back to 'ריצה'.
+// (shouldn't happen — isRunType already filters upstream) falls back to 'ריצה'.
 // Morning window (Israel): start at 06:30, keep watching until 12:00 so late
 // risers / long runs are still caught. Outside it, do nothing.
 const START_HOUR = 6;
@@ -33,13 +35,8 @@ const END_HOUR = 12;
 
 async function run(request: Request) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const cronSecret = process.env.CRON_SECRET;
-  if (cronSecret) {
-    const auth = request.headers.get('authorization');
-    if (auth !== `Bearer ${cronSecret}`) {
-      return NextResponse.json({ error: 'Unauthorized' }, { status: 401 });
-    }
-  }
+  const denied = cronAuthDenied(request);
+  if (denied) return denied;
 
   const supabase = createServerClient();
   const now = new Date();
@@ -112,12 +109,12 @@ async function run(request: Request) {
   const lowerUTC = new Date(now.getTime() - 18 * 3600_000).toISOString(); // ~today morning back-margin
   const { data: acts } = await supabase
     .from('athlete_activities')
-    .select('garmin_activity_id, athlete_id, activity_type, start_time, activity_name, distance')
+    .select('id, garmin_activity_id, athlete_id, activity_type, start_time, activity_name, distance')
     .gte('start_time', lowerUTC)
     .order('start_time', { ascending: false });
 
-  const todaysRuns = ((acts || []) as Array<{ garmin_activity_id: number; athlete_id: string; activity_type: string | null; start_time: string; activity_name: string | null; distance: number | null }>)
-    .filter(a => (!a.activity_type || RUN_TYPES.includes(a.activity_type)) && (a.start_time || '').split('T')[0] === todayStr);
+  const todaysRuns = ((acts || []) as Array<{ id: string; garmin_activity_id: number; athlete_id: string; activity_type: string | null; start_time: string; activity_name: string | null; distance: number | null }>)
+    .filter(a => isRunType(a.activity_type) && (a.start_time || '').split('T')[0] === todayStr);
 
   // A quality day can land as several separate Garmin activities (warmup,
   // the actual interval/tempo set, cooldown) — teasing every one of them
@@ -149,9 +146,15 @@ async function run(request: Request) {
       // time (start_time stores Garmin's own wall-clock, same read as todayStr
       // above — no timezone math needed).
       const timeStr = (a.start_time || '').split('T')[1]?.slice(0, 5) || '';
+      // The run itself. This push asks nothing, so not the feedback link: apps before 24.12.2026 ignore its `run=`
+      // and open the week, while this one has opened the run in every app since 22.11.2026 (as activity_synced does).
+      // A run that link can't open (out of the feed, no distance, a failed read) keeps the feedback link.
+      const url = (await feedItemOfRun(supabase, a))
+        ? `/feed?activity=${encodeURIComponent(a.id)}`
+        : postWorkoutPromptUrl(a.garmin_activity_id, a.id);
       const push = (locale: NotificationLocale) => ({
         ...workoutDetectedCopy(locale, { activityType: a.activity_type, timeStr }),
-        url: `/dashboard/feedback?activity=${a.garmin_activity_id}`,
+        url,
         tag: `workout-detected-${a.garmin_activity_id}`,
         category: 'workouts' as const,
       });

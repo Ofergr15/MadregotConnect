@@ -3,7 +3,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { FEED_SELECT, projectFeedItem, type FeedItem } from '@/lib/feed/project';
-import { strengthForFeed } from '@/lib/activities/strength-feed';
+import { applyStrength, loadStrength, strengthActivityIds } from '@/lib/activities/strength-feed';
 import { clampFeedLimit, encodeFeedCursor, feedCursorOrFilter, parseFeedCursor } from '@/lib/feed/pagination';
 import { pendingAthleteIds, withoutPendingAuthors } from '@/lib/auth/pending-athletes';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
@@ -13,6 +13,7 @@ import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { parseSquadParam } from '@/lib/feed/squad-filter';
 import { internalErrorBody } from '@/lib/api-error';
 import { oncePerMessage, visibleToViewer } from '@/lib/feed/audience';
+import { withRanTogether } from '@/lib/feed/group-runs';
 
 export const dynamic = 'force-dynamic';
 
@@ -205,17 +206,28 @@ async function handleGET(request: Request) {
       if (page.length > 0 || !hasMore || !end || extraReads >= MAX_EXTRA_FEED_READS) break;
       pageRead = Promise.resolve(pageQuery(pageAuthors, parseFeedCursor(encodeFeedCursor(end))));
     }
+    // Strength cards' reads (the viewer's strength_training flag, then the cards' columns) need
+    // only the page's activity ids, so they start now and run beside loadFeedContext below
+    // instead of after it. Awaited (errors and all) where the cards are applied; the no-op
+    // catch only keeps a rejection from being "unhandled" while loadFeedContext runs.
+    const strengthReads = loadStrength(supabase, strengthActivityIds(page), auth.user.athleteId ?? null);
+    strengthReads.catch(() => {});
 
     // Likes, comment previews and plan verdicts for the whole page — see
     // lib/feed/context.ts, which the single-item route uses too so a card opened
     // from a notification carries the same state as the same card in the feed.
+    // The hidden interactors are this request's own gate (`vis`, same function and viewer as
+    // hiddenInteractorsFor; empty for staff either way): passed in rather than read again.
     const ctx = await loadFeedContext(supabase, page, {
       athleteId: auth.user.athleteId,
       isStaff: auth.user.isStaff,
-    });
+    }, { hidden: auth.user.isStaff ? new Set<string>() : vis.hidden });
 
     // Strength cards (flag strength_training): dropped for a viewer without it, counts only for one with it.
-    const items: FeedItem[] = await strengthForFeed(supabase, page.map((row) => projectFeedItem(row, ctx)), auth.user.athleteId ?? null);
+    const strength = await strengthReads;
+    const shown: FeedItem[] = applyStrength(page.map((row) => projectFeedItem(row, ctx)), strength.viewerHasFlag, strength.setsById, strength.extrasById);
+    // #236: who else ran each run, from this page's own cards only (lib/feed/group-runs.ts).
+    const items = withRanTogether(shown, auth.user.athleteId ?? null);
 
     const last = raw[raw.length - 1] as { occurred_at: string; id: string } | undefined;
     const nextCursor = hasMore && last ? encodeFeedCursor(last) : null;

@@ -10,6 +10,7 @@ type Row = Record<string, unknown>;
 let caller: Record<string, unknown> | null = null;
 let flagOn = true;
 let missing = false;
+let runsDown = false;
 let tables: Record<string, Row[]> = {};
 const upserts: Row[] = [];
 const filtersSeen: Array<[string, string, unknown]> = [];
@@ -26,7 +27,8 @@ function builder(table: string) {
   b.lt = () => b;
   b.upsert = (row: Row) => { if (!err()) upserts.push(row); return Promise.resolve({ error: err() }); };
   b.maybeSingle = () => Promise.resolve(err() ? { data: null, error: err() } : { data: rows()[0] ?? null, error: null });
-  b.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(ok);
+  b.then = (ok: (v: unknown) => unknown) => Promise.resolve(runsDown && table === 'athlete_activities'
+    ? { data: null, error: { code: '57014', message: 'timeout' } } : { data: rows(), error: null }).then(ok);
   return b;
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => builder(t) }) }));
@@ -67,7 +69,7 @@ const week = {
 };
 
 beforeEach(() => {
-  caller = runner; flagOn = true; missing = false; upserts.length = 0; filtersSeen.length = 0;
+  caller = runner; flagOn = true; missing = false; runsDown = false; upserts.length = 0; filtersSeen.length = 0;
   tables = {
     pro_weeks: [{ week_start_date: '2026-12-13', focus: week.focus, strength: week.strength, nutrition: week.nutrition, author_id: 'dan' }],
     athletes: [{ id: 'dan', name: 'דן כהן' }],
@@ -111,6 +113,14 @@ describe('GET /api/pro/week', () => {
   });
   it('400 for a weekStart that is not a Sunday', async () => {
     expect((await (await readRoute()).GET(get('?weekStart=2026-12-15'))).status).toBe(400);
+  });
+  it('500 when the strength runs were not read: never "not done"', async () => {
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    runsDown = true;
+    const res = await (await readRoute()).GET(get());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toMatchObject({ code: 'internal' });
+    quiet.mockRestore();
   });
   it('answers the shape ProWeek.parse reads, with the caller\'s own done', async () => {
     const res = await (await readRoute()).GET(get());

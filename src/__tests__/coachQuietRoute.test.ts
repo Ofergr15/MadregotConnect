@@ -30,12 +30,14 @@ function builder(table: string) {
   b.lte = (c: string, v: string) => { filters.push((r) => col(c)(r) <= v); return b; };
   // PostgREST `or`: comma-separated `col.is.null` / `col.neq.v` / `col.eq.v` terms (all RUNS_ONLY_OR uses).
   b.or = (expr: string) => {
-    const terms = expr.split(',').map((t) => {
+    const terms = expr.split(/,(?![^(]*\))/).map((t) => {
       const [c, op, ...rest] = t.split('.');
       const v = rest.join('.');
       if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
       if (op === 'neq') return (r: Row) => r[c] != null && r[c] !== v;
       if (op === 'eq') return (r: Row) => r[c] === v;
+      if (op === 'in') { const set = v.slice(1, -1).split(','); return (r: Row) => set.includes(r[c] as string); }
+      if (op === 'like') { const re = new RegExp('^' + v.replace(/\*/g, '.*') + '$'); return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string); }
       throw new Error(`fake or: unsupported term ${t}`);
     });
     filters.push((r) => terms.some((f) => f(r)));
@@ -170,6 +172,20 @@ describe('GET /api/coach/quiet', () => {
     const ids = (await (await get('?days=3')).json()).quiet.map((r: { id: string }) => r.id);
     expect(ids).not.toContain('back');
     expect(ids).not.toContain('legacy');
+  });
+
+  it('back from an injury or a break: quiet only days after the return, by the last run\'s own date', async () => {
+    const since = (n: number) => `${ago(n)}T09:00:00Z`;
+    tables.athletes.push(
+      athlete('back-1', 'טל', { availability_since: since(1) }), athlete('back-5', 'יעל', { availability_since: since(5) }),
+      athlete('back-never', 'נגה', { availability_since: since(1) }), athlete('out', 'רון', { availability: 'injured', availability_since: since(20) }),
+    );
+    tables.athlete_activities.push(run('back-1', 30), run('back-5', 30), run('out', 30));
+    const { quiet } = await (await get('?days=3')).json();
+    expect(quiet.map((r: { id: string }) => r.id)).toEqual(['never', 'quiet-40', 'back-5', 'quiet-3']);
+    expect(quiet[2]).toMatchObject({ lastRun: ago(30), daysSince: 30 });
+    // One day of silence is enough for days=1.
+    expect((await (await get('?days=1')).json()).quiet.map((r: { id: string }) => r.id)).toContain('back-1');
   });
 
   it('an empty club still fits the contract', async () => {

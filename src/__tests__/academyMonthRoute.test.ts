@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryDb } from './helpers/memory-db';
 
 /**
  * GET /api/academy/month — the month board (trainee-experience-v2 screen 3). What only the
@@ -16,15 +17,19 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ requireCallerForAthlete: () => call
 vi.mock('@/lib/academy/pairing-server', () => ({
   mayCoach: async (c: { athleteId: string }, id: string) => c.athleteId === id || (c.athleteId === COACH && id === TRAINEE),
 }));
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+let client: unknown = {};
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => client }));
 
-vi.mock('@/lib/academy/book-server', () => ({ loadPlanBasis: async () => null, loadThresholds: async () => ({ [TRAINEE]: 252 }) }));
+let basis: unknown = null;
+vi.mock('@/lib/academy/book-server', () => ({ loadPlanBasis: async () => basis, loadThresholds: async () => ({ [TRAINEE]: 252 }) }));
 
 let race: string | null = null;
 vi.mock('@/lib/academy/load-server', () => ({ loadRaceDate: async () => race }));
 
 // Sessions by date: completed + km, or missed (actual null). Dates after "today" are planned.
 let plan: Record<string, { km: number; ran: number | null }> = {};
+/** Runs no session claimed, by date: km. */
+let extra: Record<string, number> = {};
 const asked: string[] = [];
 vi.mock('@/lib/academy/report', () => ({
   computeAcademyWeekAdherence: async ({ weekStart }: { weekStart: string }) => {
@@ -40,7 +45,7 @@ vi.mock('@/lib/academy/report', () => ({
         distance: { plannedMin: s.km * 1000, plannedMax: s.km * 1000, actual: s.ran != null ? s.ran * 1000 : null },
         duration: { planned: s.km * 330, actual: s.ran != null ? s.ran * 330 : null, estimated: true },
       }));
-    return { weekStart, weekEnd, tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts } }] };
+    return { weekStart, weekEnd, tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts, unmatched: Object.entries(extra).filter(([d]) => d >= weekStart && d <= weekEnd).map(([date, km]) => ({ id: date, date, distance: km * 1000 })) } }] };
   },
 }));
 
@@ -57,7 +62,9 @@ const oct = (d: number) => `2026-10-${String(d).padStart(2, '0')}`;
 beforeEach(() => {
   as(TRAINEE);
   race = null;
+  client = {};
   asked.length = 0;
+  extra = {};
   // The mockup's October: on plan 1,3,4,5,8,10,11 · a bit off 6 (13.4 of 10) and 12 (6.2 of 8) ·
   // missed 2 · today 13 and the rest planned. A September day in the first week is graded too
   // (it is in the week) but is not October's.
@@ -118,11 +125,42 @@ describe('the month', () => {
     expect(colours.filter((c: string | null) => c && c !== 'grey').length).toBe(summary.planned);
   });
 
+  it('packs that are not clear change no colour and no kilometre: those are not paces', async () => {
+    const ask = async () => (await get(`athleteId=${TRAINEE}&month=2026-10`)).json();
+    const before = await ask();
+    basis = { fromClub: true, referenceSec: 252, drawAtSec: 252, scale: 1, packsUnclear: true };
+    try { expect(await ask()).toEqual(before); } finally { basis = null; }
+  });
+
+  it('counts the km of a run no workout claimed, as the week board does, and colours nothing for it', async () => {
+    extra = { [oct(7)]: 9, [oct(2)]: 4, '2026-09-28': 20 };
+    const { days, summary } = await (await get(`athleteId=${TRAINEE}&month=2026-10`)).json();
+    expect(summary).toEqual({ done: 9, planned: 10, km: 140, onPlan: 7, bitOff: 2, farOff: 0, missed: 1 });
+    expect(days[6].color).toBeNull();
+    expect(days[1].color).toBe('red');
+  });
+
   it('🏁 only on the real race day', async () => {
     let { days } = await (await get(`athleteId=${TRAINEE}&month=2026-10`)).json();
     expect(days.some((d: { race: boolean }) => d.race)).toBe(false);
     race = '2026-10-31';
     ({ days } = await (await get(`athleteId=${TRAINEE}&month=2026-10`)).json());
     expect(days.filter((d: { race: boolean }) => d.race).map((d: { date: string }) => d.date)).toEqual(['2026-10-31']);
+  });
+});
+
+describe('nothing connected', () => {
+  const month = async (row: Record<string, unknown>, runs: string[] = []) => {
+    const db = createMemoryDb({ schema: { athletes: ['id', 'academy_joined_on', 'garmin_auth', 'strava_auth'], athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type'] } });
+    db.tables.athletes.push({ id: TRAINEE, academy_joined_on: null, garmin_auth: null, strava_auth: null, ...row });
+    runs.forEach((d, i) => db.tables.athlete_activities.push({ id: `r${i}`, athlete_id: TRAINEE, start_time: `${d}T07:00:00Z`, activity_type: 'running' }));
+    client = db.client;
+    const body = await (await get(`athleteId=${TRAINEE}&month=2026-10`)).json();
+    return [body.days.find((d: { date: string }) => d.date === oct(2)).color, body.summary.missed];
+  };
+  it('the missed day is neutral and not counted; with a run by hand, or a watch, it is graded as before', async () => {
+    expect(await month({})).toEqual(['grey', 0]);
+    expect(await month({}, [oct(1)])).toEqual(['red', 1]);
+    expect(await month({ strava_auth: 'x' })).toEqual(['red', 1]);
   });
 });

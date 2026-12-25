@@ -5,6 +5,7 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { internalErrorBody } from '@/lib/api-error';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -14,9 +15,21 @@ const TOP_N = 3; // athlete self-submissions that would rank in the top-N need a
 async function resolveAthleteId(supabase: any, name: string): Promise<string | null> {
   const trimmed = (name || '').trim();
   if (!trimmed) return null;
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('athletes').select('id, name').eq('coach_id', COACH_ID).ilike('name', trimmed);
+  if (error) throw error;
   return data && data.length ? data[0].id : null;
+}
+
+const sameName = (a: string | null | undefined, b: string | null | undefined) =>
+  (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
+
+interface ExistingResult {
+  athlete_id: string | null;
+  athlete_name: string | null;
+  status: string | null;
+  submitted_by: string | null;
+  submitted_at: string | null;
 }
 
 /**
@@ -52,7 +65,7 @@ export async function GET(request: Request) {
     let scope: Set<string> | null = null;
     if (status !== 'approved') {
       const { caller } = verified;
-      if (caller.isStaff && !caller.isSuperUser) scope = await staffAthleteScope(supabase, caller);
+      if (caller.isStaff && !caller.isSuperUser) scope = await staffAthleteScope(supabase, caller, { orThrow: true });
       if (!caller.isSuperUser && !caller.isStaff) {
         let self = !!caller.athleteId && !!athleteId && athleteId === caller.athleteId;
         if (!self && !athleteId && name && caller.athleteId) {
@@ -72,6 +85,9 @@ export async function GET(request: Request) {
     if (test) q = q.eq('test_name', test);
 
     let { data, error } = await q;
+    // No table yet is an empty board; a board that could not be read is an error, not an empty one.
+    if (isMissingTable(error)) return NextResponse.json({ tests: [], results: [] });
+    if (error && !isMissingColumn(error)) throw error;
     if (error) {
       // Column `status` may not be migrated yet → retry without it (all treated approved).
       const retry = await supabase
@@ -79,7 +95,7 @@ export async function GET(request: Request) {
         .select('id, test_name, athlete_name, athlete_id, time_seconds, notes, recorded_on')
         .eq('coach_id', COACH_ID)
         .order('time_seconds', { ascending: true });
-      if (retry.error) return NextResponse.json({ tests: [], results: [] });
+      if (retry.error) throw retry.error;
       data = (retry.data || []).map((r: any) => ({ ...r, status: 'approved' }));
     }
 
@@ -110,7 +126,7 @@ export async function GET(request: Request) {
     return NextResponse.json({ tests, results });
   } catch (error: any) {
     console.error('Benchmarks GET error:', error);
-    return NextResponse.json({ tests: [], results: [] });
+    return NextResponse.json(internalErrorBody('Failed to load results'), { status: 500 });
   }
 }
 
@@ -120,6 +136,11 @@ export async function GET(request: Request) {
  * - Coach entry (no submittedBy): status 'approved'.
  * - Athlete self-submit (submittedBy set): 'pending' if it would rank in the top-3
  *   of that test, else 'approved'.
+ * - An edit (id) corrects the result and nothing else (R26-03): its runner stays unless the
+ *   name is new or staff send an athleteId, its status stays (approving is PATCH), and so
+ *   does who submitted it, unless the edit hands the result to another runner. Staff edit the
+ *   results they may approve and delete; their own result they correct like every runner does,
+ *   which never changes whose it is or the name on the board.
  */
 export async function POST(request: Request) {
   try {
@@ -137,19 +158,31 @@ export async function POST(request: Request) {
     const test = testName || '2000m';
     const supabase = createServerClient();
 
+    let existing: ExistingResult | null = null;
+    let asRunner = false;   // an edit with a runner's rights: the result stays whose it is
     if (id) {
       // Editing an existing result: only staff, or the athlete/original
       // submitter it already belongs to, may overwrite it.
-      const { data: existing } = await supabase
+      const { data, error } = await supabase
         .from('benchmark_results')
-        .select('athlete_id, submitted_by')
+        .select('athlete_id, athlete_name, status, submitted_by, submitted_at')
         .eq('id', id)
         .eq('coach_id', COACH_ID)
         .maybeSingle();
+      if (error) throw error;
+      existing = data as ExistingResult | null;
       const owner = existing?.submitted_by || existing?.athlete_id || null;
       const ownerOk = !!owner && mayActFor(caller, owner);
       if (!ownerOk && !caller.isSuperUser && !caller.isStaff) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      }
+      if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
+      asRunner = !caller.isSuperUser && !caller.isStaff;
+      if (!asRunner) {
+        // Only a result inside the caller's scope, as approve and delete (launch BL9 / N8d).
+        const refused = await refuseOutOfScope(supabase, caller, String(id));
+        asRunner = !!refused && !!owner && owner === caller.athleteId;
+        if (refused && !asRunner) return refused;
       }
     } else if (submittedBy) {
       // Self-submission: the submitter must be reporting their own result.
@@ -161,7 +194,12 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
 
-    const linkedId = athleteId !== undefined ? athleteId : await resolveAthleteId(supabase, athleteName);
+    // Whose result it is. On an edit only staff may move it to another runner.
+    let linkedId: string | null;
+    if (existing && asRunner) linkedId = existing.athlete_id;
+    else if (athleteId !== undefined) linkedId = athleteId;
+    else if (existing && sameName(existing.athlete_name, athleteName)) linkedId = existing.athlete_id;
+    else linkedId = await resolveAthleteId(supabase, athleteName);
 
     // Decide status.
     let status = 'approved';
@@ -178,24 +216,35 @@ export async function POST(request: Request) {
       status = wouldRankTop ? 'pending' : 'approved';
     }
 
+    let submission = { submitted_by: submittedBy || null, submitted_at: submittedBy ? new Date().toISOString() : null };
+    if (existing) {
+      status = existing.status || 'approved';
+      // The submitter may correct their own result, so it must not follow the row to another runner.
+      // A new name nobody has is another runner too, also when no account was linked before.
+      const handedOver = !asRunner && linkedId !== existing.submitted_by
+        && (linkedId !== existing.athlete_id || !sameName(existing.athlete_name, athleteName));
+      submission = handedOver
+        ? { submitted_by: null, submitted_at: null }
+        : { submitted_by: existing.submitted_by, submitted_at: existing.submitted_at };
+    }
+
     const row: Record<string, any> = {
       coach_id: COACH_ID,
       test_name: test,
-      athlete_name: athleteName.trim(),
+      athlete_name: (asRunner && existing?.athlete_name) || athleteName.trim(),
       time_seconds: timeSeconds,
       notes: notes || null,
       recorded_on: recordedOn || null,
       athlete_id: linkedId,
       status,
-      submitted_by: submittedBy || null,
-      submitted_at: submittedBy ? new Date().toISOString() : null,
+      ...submission,
     };
 
     if (id) {
       const { data, error } = await supabase
         .from('benchmark_results').update(row).eq('id', id).eq('coach_id', COACH_ID).select().single();
       if (error) throw error;
-      return NextResponse.json({ result: data });
+      return NextResponse.json({ result: data, pending: status === 'pending' });
     }
     const { data, error } = await supabase.from('benchmark_results').insert(row).select().single();
     if (error) throw error;
@@ -269,9 +318,10 @@ async function refuseOutOfScope(
   caller: Parameters<typeof staffAthleteScope>[1],
   id: string,
 ): Promise<Response | null> {
-  const scope = await staffAthleteScope(supabase, caller);
+  const scope = await staffAthleteScope(supabase, caller, { orThrow: true });
   if (!scope) return null;
-  const { data } = await supabase.from('benchmark_results').select('athlete_id').eq('id', id).eq('coach_id', COACH_ID).maybeSingle();
+  const { data, error } = await supabase.from('benchmark_results').select('athlete_id').eq('id', id).eq('coach_id', COACH_ID).maybeSingle();
+  if (error) throw error;
   const owner = (data as { athlete_id?: string | null } | null)?.athlete_id ?? null;
   if (owner && scope.has(owner)) return null;
   return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });

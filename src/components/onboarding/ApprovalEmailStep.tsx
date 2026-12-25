@@ -93,6 +93,8 @@ export function ApprovalEmailStep({ name, initialEmail, editing = false, onSaved
         method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ email: clean, groupId: groupId || null }),
       });
       if (res.status === 400) { setState('bad'); return; }
+      // Approved while this screen was open: nothing was saved and nothing is needed, so load the app they are now in.
+      if (res.status === 409) { window.location.reload(); return; }
       if (!res.ok) throw new Error(String(res.status));
       onSaved(clean);
     } catch { setState('error'); }

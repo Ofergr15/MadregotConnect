@@ -8,8 +8,9 @@ import { cn } from '@/lib/utils';
 import { personMatches } from '@/lib/search/match';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { CONTENT_TYPES, TYPE_ORDER, type ContentType } from '@/lib/content/hub';
-import type { GrantableRole, RolePerson } from '@/lib/auth/roles';
+import { rolesChangedTo, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import type { Grants, LogEntry } from '@/lib/access/grants';
+import { SaveFailed } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // הרשאות › אנשים (mockups/access-people.html, Ofer 10-24: "a combination of the
@@ -72,13 +73,26 @@ export function sentence(p: RolePerson, g: G, t: T): string {
 }
 const special = (p: RolePerson, g: G) => isStaff(p, g) || !!p.storyEditor || !!p.coreRunner || !!p.clubManager || !!p.academy || !!(g as Grants)[p.id]?.content || !!(g as Grants)[p.id]?.podium?.forOthers;
 
-// ── the save, for role and switches: the whole state, through the roles route ──
+/** Another admin changed the roles meanwhile: what they are now, so the next choice is made from that. */
+export const rolesChangedText = (now: GrantableRole[], t: T) => t('errRolesChanged', { roles: (now.length ? now.map((r) => t(`role_${r}`)) : [t('role_runner')]).join(', ') });
+
+// ── the save, for role and switches, through the roles route ──
 export type Flags = { roles: GrantableRole[]; academy: boolean; storyEditor: boolean; coreRunner: boolean; clubManager: boolean };
 export const flagsOf = (p: RolePerson): Flags => ({ roles: p.roles, academy: !!p.academy, storyEditor: !!p.storyEditor, coreRunner: !!p.coreRunner, clubManager: !!p.clubManager });
-export async function saveFlags(athleteId: string, f: Flags, t: T): Promise<string | null> {
-  const res = await fetch('/api/admin/roles', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, ...f }) });
+/**
+ * `was`: what the screen showed when the change was chosen. When its roles are not the saved ones any more, nothing is saved.
+ * The switches are sent only where they differ from it, so another admin's change to one of the others stays; the core one
+ * always goes, because saving the roles replaces the old "core" role.
+ */
+export async function saveFlags(athleteId: string, f: Flags, t: T, was: Flags): Promise<string | null> {
+  const moved = Object.fromEntries((['academy', 'storyEditor', 'clubManager'] as const).filter((k) => f[k] !== was[k]).map((k) => [k, f[k]]));
+  const res = await fetch('/api/admin/roles', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, roles: f.roles, seenRoles: was.roles, coreRunner: f.coreRunner, ...moved }) });
   if (res.ok) return null;
-  const out = (await res.json().catch(() => ({}))) as { error?: string };
+  const out = (await res.json().catch(() => ({}))) as { error?: string; notReleased?: string[]; roleRemoved?: boolean };
+  const now = rolesChangedTo(res.status, out);
+  if (now) return rolesChangedText(now, t);
+  if (out.roleRemoved) return t('errRoleRemoved', { names: out.notReleased?.join(', ') || '–' });
+  if (out.notReleased?.length) return t('errNotReleased', { names: out.notReleased.join(', ') });
   return out.error === 'You cannot remove your own admin role.' ? t('errOwnAdmin') : res.status === 403 ? t('errAdminOnly') : t('errRetry');
 }
 
@@ -192,7 +206,7 @@ export function PeopleTab({ people, grants, onOpen, onChanged }: { people: RoleP
           <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-[22px] bg-white px-4 pb-8 pt-3" onClick={(e) => e.stopPropagation()}>
             <p className="mb-2 text-center text-[16px] font-extrabold text-ink-900">{t('addTo', { group: title(adding.key) })}</p>
             <PickPerson people={people.filter((p) => !adding.has(p, grants))} onPick={async (p) => {
-              const err = adding.addGrant ? await adding.addGrant(p, t) : await saveFlags(p.id, adding.add!(flagsOf(p)), t);
+              const err = adding.addGrant ? await adding.addGrant(p, t) : await saveFlags(p.id, adding.add!(flagsOf(p)), t, flagsOf(p));
               setMsg(err ?? t('added', { name: p.name, group: title(adding.key) }));
               setAdding(null);
               onChanged();
@@ -223,9 +237,11 @@ export function PickPerson({ people, onPick }: { people: RolePerson[]; onPick: (
 // ── one person, everything about them ─────────────────────────────────────────
 interface Routed { kind: string; label: string; roles: Record<string, boolean> }
 
-export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy }: {
-  p: RolePerson; grants: G; log: LogEntry[]; onBack: () => void; onChanged: () => void;
+export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy, levelFailed }: {
+  p: RolePerson; grants: G; log: LogEntry[]; onBack: () => void; onChanged: () => void | Promise<void>;
   onSetLevel: (k: ContentType, l: Lvl) => void; busy: boolean;
+  /** The last content level was not saved. */
+  levelFailed?: boolean;
 }) {
   const t = useTranslations('accessPeople');
   const { data: routing } = useApi<{ kinds: Routed[] }>('/api/admin/notifications');
@@ -235,7 +251,8 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
   const sup = isSuper(p, grants);
   const save = async (next: Flags) => {
     setSaving(true); setErr(null);
-    try { const e = await saveFlags(p.id, next, t); setErr(e); onChanged(); } finally { setSaving(false); }
+    // The chips stay off until the roles were read again: a tap before that would be chosen from the old ones.
+    try { const e = await saveFlags(p.id, next, t, f); setErr(e); await onChanged(); } finally { setSaving(false); }
   };
   const roleSet = new Set(p.roles);
   const receives = (routing?.kinds ?? []).filter((k) => sup || [...roleSet].some((r) => k.roles[r]) || (sup && k.roles.admin)).map((k) => k.label);
@@ -320,6 +337,7 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
           );
         })}
       </div>
+      {levelFailed && <SaveFailed text={t('errTryAgain')} className="mt-2 px-1" />}
 
       <Q>{t('qAlerts')}</Q>
       <div className="rounded-[16px] bg-card px-3.5 py-3 text-13 leading-relaxed text-ink-600">

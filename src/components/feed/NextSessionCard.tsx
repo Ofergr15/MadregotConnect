@@ -1,5 +1,6 @@
 'use client';
 
+import { phoneZone } from '@/lib/watch/phone-zone';
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
@@ -7,7 +8,9 @@ import { israelClock, watchDayState, type WatchDay } from '@/lib/watch/day-statu
 import { Check, ChevronDown, ChevronLeft, ChevronRight, Link2, Loader2, Moon, Sun, Watch, RefreshCw } from 'lucide-react';
 import { useFeature } from '@/lib/features/use-feature';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { useApi } from '@/lib/api';
+import { SaveFailed } from '@/components/ui';
 import { addDaysToDateStr, getPlanWeekStart, GROUP_HEX, israelNow, israelToday } from '@/lib/utils';
 import { SessionRsvp } from '@/components/feed/SessionRsvp';
 import { rsvpOpen } from '@/lib/attendance/rsvp-open';
@@ -18,7 +21,7 @@ import {
 } from '@/lib/plans/workout-parsing';
 import { sessionFrame, sessionHeadline, type FrameLabels } from '@/lib/plans/session-summary';
 import { nameQualifier, roundKm, sessionTitleParts } from '@/lib/plans/week-summary';
-import { numberRuns } from '@/lib/day-session/model';
+import { numberRuns, shownStartTime } from '@/lib/day-session/model';
 import type { StepUnits } from '@/lib/plans/step-display';
 import { formatDurationClock } from '@/lib/workout-duration';
 import { isEstimate } from '@/lib/plans/step-estimate';
@@ -132,18 +135,22 @@ export function NextSessionCard() {
   const ta = useTranslations('activities');
   const tp = useTranslations('planner');
   const tw = useTranslations('watchStatus');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
 
   const { data: weekly } = useApi<WeeklyResponse>('/api/dashboard/weekly');
   const { data: watch, mutate: mutateWatch } = useApi<WatchState>('/api/my-watch');
   const sendFromPill = useFeature('personal_race_workout');
-  const [pillPush, setPillPush] = useState<'idle' | 'sending' | 'failed'>('idle');
+  const [pillPush, setPillPush] = useState<'idle' | 'sending' | 'failed' | 'unclear'>('idle');
   const pushFromPill = async () => {
     setPillPush('sending');
     try {
-      const res = await fetch('/api/my-watch', { method: 'POST', headers: await bearerHeaders() });
+      const res = await fetch('/api/my-watch', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ timeZone: phoneZone() }) }).catch(() => null);
+      const answer = (await res?.json().catch(() => null)) as WatchState | null;
+      // Not known if it went out: said under the card's header, and the watch is read again.
+      if (!res || gotNoAnswer(res, answer) || !answer) { setPillPush('unclear'); void mutateWatch(); return; }
       if (!res.ok) throw new Error(String(res.status));
       // Same shape GET answers with, read back after the push: redraw from the delivery table.
-      await mutateWatch(await res.json(), { revalidate: false });
+      await mutateWatch(answer, { revalidate: false });
       setPillPush('idle');
     } catch {
       setPillPush('failed');
@@ -294,11 +301,11 @@ export function NextSessionCard() {
   const teamDay = asksRsvp(s);
   const workoutHour = reminderCfg?.config?.workoutHour;
   // A one-day session carries the hour the coach wrote; a club day, the club's practice hour.
-  const timeText = s.daySession?.startTime
+  const timeText = shownStartTime(s.daySession)
     || (teamDay && !s.daySession && typeof workoutHour === 'number'
       ? `${String(Math.floor(workoutHour)).padStart(2, '0')}:${String(Math.round((workoutHour % 1) * 60)).padStart(2, '0')}` : '');
   // When it starts, as an hour: the one-day session's own time, else the club's.
-  const startHour = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(s.daySession?.startTime || ''); return m ? Number(m[1]) + Number(m[2]) / 60 : workoutHour; })();
+  const startHour = (() => { const m = /^(\d{1,2}):(\d{2})/.exec(shownStartTime(s.daySession) || ''); return m ? Number(m[1]) + Number(m[2]) / 60 : workoutHour; })();
   const rsvpWeekStart = getPlanWeekStart(new Date(`${next.date}T12:00:00`));
   const answered = teamDay && !!lineup?.mine;
   const collapsed = answered && openState !== 'open';
@@ -426,6 +433,7 @@ export function NextSessionCard() {
             </span>
           )}
         </button>
+        {pillPush === 'unclear' && watchState === 'none' && <SaveFailed text={tDoubt('noAnswer')} className="mt-2" />}
         {/* The week's plans, and a one-day session's own nutrition — only what exists. */}
         <div className="mt-2.5 space-y-2 empty:hidden">
           <SessionLinks compact weekStart={weekly!.currentWeekStart} hasClubPlan={weekly!.hasClubPlan ?? weekly!.hasPlan} daySession={s.daySession} />

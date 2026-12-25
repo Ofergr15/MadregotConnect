@@ -3,13 +3,19 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { hasOwnPaces } from '@/lib/academy/own-paces';
+import { leftBehind, oldStaysAnswer } from '@/lib/watch/old-stays';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import { NOTHING_LEFT_TO_SEND } from '@/lib/plans/pack-copies';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
+import { KEPT_BY_RACE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { classifyDeliveryFailure, shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { notifyAthlete } from '@/lib/push';
 import { watchDisconnectedCopy } from '@/lib/notifications/copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { isManualPlan } from '@/lib/plans/scope-server';
 
 export const dynamic = 'force-dynamic';
 // One athlete's week: two serial Garmin calls per workout plus a read-back.
@@ -30,8 +36,8 @@ export const maxDuration = 120;
  *
  * Pace-zone ALERTS: the planner may veto them per push (a trainee whose paces it could not
  * resolve), and that veto is not stored on the plan. So a resend is conservative: alerts
- * only for an academy trainee, with the academy setting on, AND a goal band or a personal
- * offset to price the paces from. Without either, the written paces are somebody else's
+ * only for an academy trainee, with the academy setting on, AND a goal band, a personal
+ * offset or a test to price the paces from (own-paces.ts). Without any, the written paces are somebody else's
  * and an alarm set to them is worse than none — the rule `materialiseWeek` applies.
  */
 export async function POST(request: Request) {
@@ -62,15 +68,15 @@ export async function POST(request: Request) {
     }
 
     // Their own plan for the week, newest first — a rebuilt week inserts a new row.
-    const { data: plan, error: planError } = await supabase
+    // Not a race written for them: that row holds the club's other days, and its own day is kept by the sender.
+    const { data: rows, error: planError } = await supabase
       .from('weekly_plans')
       .select('id, parsed_workouts, created_at')
       .eq('coach_id', COACH_ID)
       .eq('athlete_id', athleteId)
       .eq('week_start_date', weekStart)
-      .order('created_at', { ascending: false })
-      .limit(1)
-      .maybeSingle();
+      .order('created_at', { ascending: false });
+    const plan = rows?.find((r) => !isManualPlan(r));
     if (planError) return NextResponse.json({ error: 'Failed to read the plan' }, { status: 500 });
     const saved = (plan?.parsed_workouts as { workouts?: ParsedWorkout[] } | null)?.workouts;
     if (!plan || !Array.isArray(saved) || saved.length === 0) {
@@ -79,8 +85,8 @@ export async function POST(request: Request) {
     const plannedWorkouts = normalizeWorkoutParts({ workouts: saved }).workouts as ParsedWorkout[];
 
     const { paceAlerts } = await loadAcademySettings();
-    const priced = pair.academyBandId !== null || pair.academyPaceOffsetSec !== null;
-    const paceTarget = !!(athlete as { is_academy?: boolean }).is_academy && paceAlerts && priced;
+    // A test that could not be read fails the send: without the alerts, the ones already on the watch would go.
+    const paceTarget = !!(athlete as { is_academy?: boolean }).is_academy && paceAlerts && await hasOwnPaces(supabase, pair);
 
     const result = await pushWeekToAthlete({
       supabase,
@@ -92,6 +98,11 @@ export async function POST(request: Request) {
       cleanDayOnce: true,
     });
 
+    // Another send for one of these days is still running (lib/watch/send-lock.ts): nothing was written, try again.
+    if (result.busy) return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 409 });
+    // Every day of it has passed or was already run: nothing went, so it is not "sent". No `kept`: it was not a race.
+    if (result.behind) return NextResponse.json({ error: RACE_KEEPS_DAY, message: NOTHING_LEFT_TO_SEND.error }, { status: 409 });
+    if (result.nothingSent) return NextResponse.json({ error: RACE_KEEPS_DAY, kept: KEPT_BY_RACE, message: RACE_KEEPS_DAY_MESSAGE }, { status: 409 });
     if (result.status === 'failed') {
       // The same rule as push-workouts: tell the athlete only when it is theirs to fix,
       // under the same per-week tag, so a coach pressing this four times sends it once.
@@ -114,7 +125,10 @@ export async function POST(request: Request) {
         { status: 502 },
       );
     }
-    return NextResponse.json({ success: true, athleteId, weekStart, workouts: plannedWorkouts.length });
+    return NextResponse.json({
+      success: true, athleteId, weekStart, workouts: result.workoutIds?.length ?? plannedWorkouts.length,
+      ...oldStaysAnswer(leftBehind(result), 'coach'),
+    });
   } catch (error) {
     console.error('Academy dispatch resend error:', error);
     return NextResponse.json({ error: 'Failed to resend' }, { status: 500 });

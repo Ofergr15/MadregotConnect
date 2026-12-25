@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
     const input = { text, imageBase64: image || undefined, imageMediaType: image ? imageMediaType || 'image/png' : undefined };
     const db = createServerClient();
     const { id } = await createParseJob(db, week, input, caller.athleteId);
-    after(() => runParseJob(db, id, input, caller.athleteId));
+    after(() => runParseJob(db, id, input, caller.athleteId, week));
     return NextResponse.json({ jobId: id }, { status: 202 });
   } catch (e) { return fail(e, 'parse job create failed'); }
 }

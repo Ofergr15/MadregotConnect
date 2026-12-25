@@ -228,7 +228,7 @@ describe('a day marked special', () => {
     from: (t: string) => {
       const row = t === 'app_settings' ? { value: JSON.stringify(special) } : { parsed_workouts: { workouts: plan } };
       const q: Record<string, unknown> = {};
-      for (const k of ['select', 'eq', 'order', 'limit']) q[k] = () => q;
+      for (const k of ['select', 'eq', 'is', 'order', 'limit']) q[k] = () => q;
       q.maybeSingle = async () => ({ data: row, error: null });
       return q;
     },

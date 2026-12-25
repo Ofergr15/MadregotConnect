@@ -21,6 +21,11 @@ describe('the urls a sender writes', () => {
   it('a test reminder raises the test card for the trainee, the tests tab for staff', () => {
     expect(academyTestUrl({ recipientIsStaff: false })).toBe('/dashboard/academy?test=mine');
     expect(academyTestUrl({ recipientIsStaff: true })).toBe('/dashboard/academy?tab=tests');
+    // A push about one trainee's test names them by id; the page still opens its tests tab, and a trainee's own link never carries it.
+    const named = academyTestUrl({ recipientIsStaff: true, traineeId: 't-1' });
+    expect(named).toBe('/dashboard/academy?tab=tests&athlete=t-1');
+    expect(readAcademyDeepLink(new URLSearchParams(named.split('?')[1]))).toMatchObject({ tab: 'tests', thread: null, test: false });
+    expect(academyTestUrl({ recipientIsStaff: false, traineeId: 't-1' })).toBe('/dashboard/academy?test=mine');
     expect(REMINDER_URL).toBe('/dashboard/academy?test=mine');
   });
 

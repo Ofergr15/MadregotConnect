@@ -6,9 +6,10 @@
 // caller's athlete row, never from the request.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { extractWorkouts } from '@/lib/academy/report';
+import { packWorkouts } from '@/lib/groups/pack-lane';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { planDayKey } from '@/lib/plans/workout-parsing';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { projectEvents } from '@/lib/events/lifecycle';
 import { planWeekStartOf, resolveGroup } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -38,8 +39,10 @@ export function toEvent(r: EventRow): MyWeekEvent {
   };
 }
 
+/** The caller's pack, null = in none. Throws when it was not read: that is not "no pack". `groupIndex` is for display. */
 export async function callerPack(db: SupabaseClient, athleteId: string): Promise<{ id: string; name: string; groupIndex: number } | null> {
-  const { data } = await db.from('athletes').select('group_id, groups!group_id(id, name)').eq('id', athleteId).maybeSingle();
+  const { data, error } = await db.from('athletes').select('group_id, groups!group_id(id, name)').eq('id', athleteId).maybeSingle();
+  if (error) throw new Error(`pack read failed: ${error.message}`);
   const raw = (data as { groups?: { id: string; name: string } | Array<{ id: string; name: string }> | null } | null)?.groups;
   const g = Array.isArray(raw) ? raw[0] : raw;
   if (!g?.id) return null;
@@ -50,20 +53,23 @@ export async function callerPack(db: SupabaseClient, athleteId: string): Promise
 /**
  * `weekStart`: the plan week to read. The route passes `getDisplayWeekStart(now)` (Q-208/Q-220),
  * so from Saturday 20:00 Israel the card is next week's, together with השבוע and the profile.
+ * The pack's own list (lib/groups/pack-lane.ts): throws PackLaneUnknownError when nobody can say which that is, and
+ * when a read failed. Neither is "no plan".
  */
-export async function packWeek(db: SupabaseClient, today: string, groupIndex: number, weekStart: string = planWeekStartOf(today)): Promise<{ weekStart: string; workouts: ParsedWorkout[] }> {
-  const { data } = await db.from('weekly_plans').select('parsed_workouts, created_at')
+export async function packWeek(db: SupabaseClient, today: string, packId: string, weekStart: string = planWeekStartOf(today)): Promise<{ weekStart: string; workouts: ParsedWorkout[] }> {
+  const { data, error } = await db.from('weekly_plans').select('parsed_workouts, created_at')
     .is('athlete_id', null).eq('week_start_date', weekStart).in('status', [...PLAN_STATUSES])
     .order('created_at', { ascending: false }).limit(1);
+  if (error) throw new Error(`plan read failed: ${error.message}`);
   const plan = data?.[0];
-  return { weekStart, workouts: plan ? extractWorkouts(plan.parsed_workouts, groupIndex >= 1 ? groupIndex : 1) : [] };
+  return { weekStart, workouts: (await packWorkouts(db, plan?.parsed_workouts, packId)) ?? [] };
 }
 
-/** Next `n` events still on from today, as this caller may see them (drafts only for staff). */
-export async function nextEvents(db: SupabaseClient, today: string, isStaff: boolean, n = 2): Promise<MyWeekEvent[]> {
+/** Next `n` events still on from today, as this caller may see them (drafts only for staff). Null = not read, which is not "none". */
+export async function nextEvents(db: SupabaseClient, today: string, isStaff: boolean, n = 2): Promise<MyWeekEvent[] | null> {
   const { data, error } = await db.from('events').select('*')
     .or(`end_date.gte.${today},and(end_date.is.null,date.gte.${today})`)
     .order('date', { ascending: true }).limit(20);
-  if (error) return [];
+  if (error && !isSchemaMissing(error)) return null;
   return projectEvents((data || []) as EventRow[], isStaff, new Date()).slice(0, n).map(toEvent);
 }

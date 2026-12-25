@@ -1,15 +1,20 @@
+import { awayFields } from '@/lib/athletes/away';
+import { injuryStaffOnly } from '@/lib/athletes/away-server';
+import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { joiningApproval } from '@/lib/athletes/joined';
 import { ownGroup } from '@/lib/athletes/own-group';
 import { NextRequest, NextResponse } from 'next/server';
 import { withServerTiming } from '@/lib/perf/server-timing';
 import { readHrTraceSetting, writeHrTracePublic } from '@/lib/athletes/hr-trace-privacy';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { internalErrorBody } from '@/lib/api-error';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
-import { PROVIDER_HEALTH_COLUMNS_101, connectionState } from '@/lib/providers/health';
+import { GARMIN_STOPPED_AFTER_DAYS, PROVIDER_HEALTH_COLUMNS_101, connectionState } from '@/lib/providers/health';
 import { garminReconnect } from '@/lib/garmin/auth-backoff';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { historyImportStatus, readHistoryCursors, type HistoryImportStatus } from '@/lib/garmin/history-schedule';
-import { weekStartDayOf } from '@/lib/utils';
+import { israelToday, weekStartDayOf } from '@/lib/utils';
 import { cleanHiddenList, readDefaultHidden, writeDefaultHidden } from '@/lib/athletes/default-hidden';
 
 /** Columns the select string pulls that the client's inferred row type doesn't carry. */
@@ -25,9 +30,16 @@ interface AthleteMeExtras {
   phone?: string | null;
   discoverable?: boolean | null;
   week_start_day?: unknown;
+  availability?: unknown;
+  availability_set_by?: unknown;
+  availability_since?: string | null;
+  academy_pause_reason?: unknown;
 }
 
 export const dynamic = 'force-dynamic';
+
+/** No such row: `.single()` found none, or the id is not a uuid. Any other error is a read that failed. */
+const NO_ROW = new Set(['PGRST116', '22P02']);
 
 const GENDERS = ['male', 'female'] as const;
 type Gender = (typeof GENDERS)[number];
@@ -42,7 +54,7 @@ type Gender = (typeof GENDERS)[number];
 // question. /dashboard/profile used to get that from GET /api/admin/athlete-source,
 // which returns EVERY athlete's row — a whole-roster download to read four fields
 // about yourself, on a screen an athlete opens constantly.
-const CORE_COLUMNS = 'id, name, email, garmin_auth:has_garmin, strava_auth:has_strava, strava_enabled, data_source, onboarding_status, avatar_url, created_at, birth_date, gender, shoe_size, group_id, groups!group_id(name)';
+const CORE_COLUMNS = 'id, name, email, garmin_auth:has_garmin, strava_auth:has_strava, strava_enabled, data_source, onboarding_status, avatar_url, created_at, approved_at, birth_date, gender, shoe_size, group_id, groups!group_id(name)';
 // The three non-shirt kit sizes (migration 100) ride the SAME degrade path: they
 // are the newest columns here, so until 100 is pasted in they trip the 42703 /
 // PGRST204 retry below and the route serves the pre-100 set instead of 404ing.
@@ -53,14 +65,19 @@ const PRE_119_COLUMNS = `${PRE_101_COLUMNS}, ${PROVIDER_HEALTH_COLUMNS_101}`;
 // first step of the degrade path — see the retry in GET. Same reason as every step
 // below it: migrations are pasted by hand, so the deploy is live before the column
 // exists and one missing column must not blank the whole profile screen.
-const FULL_COLUMNS = `${PRE_119_COLUMNS}, week_start_day`;
+const PRE_AWAY_COLUMNS = `${PRE_119_COLUMNS}, week_start_day`;
+// Who is out, and until when (migrations 186 and 188), with the row: this call is on every screen.
+const FULL_COLUMNS = `${PRE_AWAY_COLUMNS}, availability, availability_set_by, availability_since, academy_pause_reason`;
 
 /**
  * Height and weight (migration 155), read and written on their own so that a database
  * without the columns degrades to "unset" and never touches the rest of the profile.
+ * null = they could not be read. That is not "unset": an app that is told both are empty sends them back empty on its
+ * next save, and they are gone.
  */
-async function readBody(supabase: ReturnType<typeof createServerClient>, id: string): Promise<{ heightCm: number | null; weightKg: number | null }> {
+async function readBody(supabase: ReturnType<typeof createServerClient>, id: string): Promise<{ heightCm: number | null; weightKg: number | null } | null> {
   const { data, error } = await supabase.from('athletes').select('height_cm, weight_kg').eq('id', id).maybeSingle();
+  if (error && error.code !== '42703' && error.code !== 'PGRST204') return null;
   if (error || !data) return { heightCm: null, weightKg: null };
   const row = data as { height_cm?: number | null; weight_kg?: number | string | null };
   return { heightCm: row.height_cm ?? null, weightKg: row.weight_kg == null ? null : Number(row.weight_kg) };
@@ -90,7 +107,7 @@ async function handleGET(req: NextRequest) {
     return NextResponse.json({ error: 'id required' }, { status: 400 });
   }
 
-  const { denied } = await requireCallerForAthlete(req, id);
+  const { denied, caller } = await requireCallerForAthlete(req, id);
   if (denied) return denied;
 
   const supabase = createServerClient();
@@ -117,6 +134,9 @@ async function handleGET(req: NextRequest) {
   // schema-cache check rejecting an unknown column before SQL is generated
   // — observed for real (not just theoretical) on the discoverable rollout.
   if (error?.code === '42703' || error?.code === 'PGRST204') {
+    ({ data, error } = await supabase.from('athletes').select(PRE_AWAY_COLUMNS).eq('id', id).single());
+  }
+  if (error?.code === '42703' || error?.code === 'PGRST204') {
     // Step down one migration at a time — otherwise, in the window before 101 is
     // applied, the profile screen would also stop showing the kit sizes, shirt size
     // and phone it has been showing since 100 and 061.
@@ -132,9 +152,18 @@ async function handleGET(req: NextRequest) {
     }
   }
 
+  // On a 404 the app also throws away its saved copy of the profile; on a 500 it keeps it.
+  if (error && !NO_ROW.has(error.code)) {
+    console.error('GET /api/athletes/me: the profile was not read:', error);
+    return NextResponse.json(internalErrorBody('Failed to load the profile'), { status: 500 });
+  }
   if (error || !data) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
+
+  // Not read: an error, so the apps say "not loaded" and refuse a save, instead of a 200 with both empty.
+  const bodyValues = await bodyRead;
+  if (!bodyValues) return NextResponse.json({ error: 'Height and weight could not be read', code: 'body-unread' }, { status: 503 });
 
   // How far the scheduled backwards walk has got through this athlete's Garmin
   // past — the "we pulled everything" line on the connection card. Read here, on
@@ -165,7 +194,18 @@ async function handleGET(req: NextRequest) {
 
   // Migration 147's switch, read on its own for the same reason as the line above.
   // null until 147 is pasted — Settings hides the row rather than offer a dead switch.
-  const hrTracePublic = await hrTraceRead;
+  // null too when it was not read, and `hrTraceUnread` says so: an app that does not know the flag hides the row.
+  const hrTrace = await hrTraceRead;
+  const approvedAt = joiningApproval(data);
+
+  // Out, or a break ahead: said to the runner themself, and to staff without the kind of break unless they may know it.
+  // Active says nothing. The switch is read only when there is something to say.
+  const row = data as unknown as AthleteMeExtras;
+  const away = row.availability === 'injured' || row.availability === 'paused'
+    ? awayFields(row, israelToday(), {
+      on: (await injuryStaffOnly(supabase, id)) === true,
+      kind: !!(await callerMaySeePain(supabase, caller, id).catch(() => null)),
+    }) : {};
 
   return NextResponse.json({
     athlete: {
@@ -184,7 +224,8 @@ async function handleGET(req: NextRequest) {
         hasAuth: !!data.garmin_auth,
         lastSyncAt: (data as unknown as AthleteMeExtras).garmin_last_sync_at,
         authFailedAt: (data as unknown as AthleteMeExtras).garmin_auth_failed_at,
-      }),
+        // R22 G1: Garmin is stamped by the cron runs or no runs, so 3 days unstamped is a stopped sync.
+      }, Date.now(), GARMIN_STOPPED_AFTER_DAYS),
       garminLastSyncAt: (data as unknown as AthleteMeExtras).garmin_last_sync_at || null,
       // Task 94: what to tell a member whose credential Garmin refuses — reconnect, since when,
       // and when the sync will next try on its own (it backs off, lib/garmin/auth-backoff.ts).
@@ -203,6 +244,9 @@ async function handleGET(req: NextRequest) {
       onboardingStatus: data.onboarding_status,
       avatarUrl: data.avatar_url || null,
       memberSince: data.created_at || null,
+      // Only when it is the approval that let them in (lib/athletes/joined): the app counts training days from it, and
+      // from memberSince when it is not here.
+      ...(approvedAt ? { approvedAt } : {}),
       birthDate: (data as unknown as AthleteMeExtras).birth_date || null,
       gender: (data as unknown as AthleteMeExtras).gender || null,
       shoeSize: (data as unknown as AthleteMeExtras).shoe_size || null,
@@ -214,10 +258,12 @@ async function handleGET(req: NextRequest) {
       // each one deciding what an absent value means.
       weekStartDay: weekStartDayOf((data as unknown as AthleteMeExtras).week_start_day),
       pendingGroup,
-      hrTracePublic,
+      hrTracePublic: hrTrace === 'unread' ? null : hrTrace,
+      ...(hrTrace === 'unread' ? { hrTraceUnread: true as const } : {}),
       // Migration 193; null while unapplied (the Privacy screen then hides the switches).
       defaultHiddenFields: await defaultHiddenRead,
-      ...(await bodyRead),
+      ...bodyValues,
+      ...away,
     },
   });
 }
@@ -316,10 +362,28 @@ export async function PUT(req: NextRequest) {
       if (res === 'error') throw new Error('default_hidden_fields write failed');
       if (res === 'ok') defaultHiddenSaved = list;
     }
+    // Height and weight (155) on their own write: a database without the columns keeps
+    // everything else saved, and the answer says so (bodySaved false).
+    const heightCm = numberIn(body.heightCm, 100, 250, 1);
+    const weightKg = numberIn(body.weightKg, 25, 250, 0.1);
+    const saveBody = async (): Promise<boolean | undefined> => {
+      if (heightCm === undefined && weightKg === undefined) return undefined;
+      const bodyUpdate: Record<string, number | null> = {};
+      if (heightCm !== undefined) bodyUpdate.height_cm = heightCm;
+      if (weightKg !== undefined) bodyUpdate.weight_kg = weightKg;
+      const { error: bodyError } = await supabase.from('athletes').update(bodyUpdate).eq('id', id);
+      if (bodyError && !missingColumn(bodyError)) console.error('height/weight save failed:', bodyError.message);
+      return !bodyError;
+    };
+
     if (Object.keys(updates).length === 0) {
+      // Height or weight alone is a save too.
+      const bodySaved = await saveBody();
       // The iOS contract (athletes.me.put) requires athlete.name on every 200, privacy-only saves included.
       const { data: own } = await supabase.from('athletes').select('name').eq('id', id).maybeSingle();
-      return NextResponse.json({ athlete: { id, name: (own as { name: string | null } | null)?.name ?? null, hrTracePublic: !!hrTracePublic, hrTraceSaved, defaultHiddenFields: defaultHiddenSaved } });
+      return NextResponse.json({ athlete: { id, name: (own as { name: string | null } | null)?.name ?? null,
+        ...(hrTracePublic !== undefined ? { hrTracePublic: !!hrTracePublic, hrTraceSaved } : {}), defaultHiddenFields: defaultHiddenSaved,
+        ...(bodySaved !== undefined ? { ...(await readBody(supabase, id)), bodySaved } : {}) } });
     }
     // PRE_101, not FULL: this handler neither writes nor returns the connection
     // health timestamps, so naming them here would only add a fourth way for a
@@ -355,19 +419,7 @@ export async function PUT(req: NextRequest) {
 
     if (error || !data) throw error || new Error('Update returned no row');
 
-    // Height and weight (155) on their own write: a database without the columns keeps
-    // everything above saved, and the answer says so (bodySaved false).
-    const heightCm = numberIn(body.heightCm, 100, 250, 1);
-    const weightKg = numberIn(body.weightKg, 25, 250, 0.1);
-    let bodySaved: boolean | undefined;
-    if (heightCm !== undefined || weightKg !== undefined) {
-      const bodyUpdate: Record<string, number | null> = {};
-      if (heightCm !== undefined) bodyUpdate.height_cm = heightCm;
-      if (weightKg !== undefined) bodyUpdate.weight_kg = weightKg;
-      const { error: bodyError } = await supabase.from('athletes').update(bodyUpdate).eq('id', id);
-      bodySaved = !bodyError;
-      if (bodyError && !missingColumn(bodyError)) console.error('height/weight save failed:', bodyError.message);
-    }
+    const bodySaved = await saveBody();
 
     return NextResponse.json({
       athlete: {

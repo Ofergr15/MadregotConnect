@@ -8,7 +8,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const P1 = '11111111-1111-4111-8111-111111111111';
 const P2 = '22222222-2222-4222-8222-222222222222';
-type Row = { id: string; name: string; avatar_url: string | null; group_id: string | null; status: string; approved: boolean; is_test_account?: boolean; email?: string; phone?: string };
+type Row = { role?: string; id: string; name: string; avatar_url: string | null; group_id: string | null; status: string; approved: boolean; is_test_account?: boolean; email?: string; phone?: string };
 const ROSTER: Row[] = [
   { id: 'alon', name: 'Alon Lifshitz', avatar_url: 'a.png', group_id: P1, status: 'active', approved: true, email: 'alon@x.com', phone: '050' },
   { id: 'alona', name: 'Alona Cohen', avatar_url: null, group_id: P2, status: 'active', approved: true },
@@ -18,6 +18,9 @@ const ROSTER: Row[] = [
   { id: 'gone', name: 'Alon Removed', avatar_url: null, group_id: P1, status: 'removed', approved: true },
   { id: 'disc', name: 'Alon Disconnected', avatar_url: null, group_id: P1, status: 'disconnected', approved: true },
   { id: 'me', name: 'Ofer Me', avatar_url: null, group_id: P1, status: 'active', approved: true },
+  { id: 'demo', name: 'Alon Demo', avatar_url: null, group_id: P2, status: 'active', approved: true, is_test_account: true },
+  { id: 'coach', name: 'Dana Coach', avatar_url: null, group_id: P1, status: 'active', approved: true, role: 'coach' },
+  { id: 'kid', name: 'Alon Kid', avatar_url: null, group_id: P2, status: 'active', approved: true },
 ];
 const state = vi.hoisted(() => ({
   denied: null as Response | null,
@@ -44,6 +47,8 @@ function from(table: string) {
 }
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from }) }));
+// The U21 youth read: 'kid' is a youth member, hidden from non-staff adults as in the members list.
+vi.mock('@/lib/youth/world', async (o) => ({ ...(await o<object>()), youthAthleteIds: async () => ({ ids: new Set(['kid']), failed: false }) }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: state.denied, caller: state.caller }) }));
 
 const { GET } = await import('@/app/api/members/search/route');
@@ -104,6 +109,26 @@ describe('GET /api/members/search — answers', () => {
   it('a test account still finds itself', async () => {
     state.caller = { ...state.caller, athleteId: 'test' };
     expect(await ids('q=alon')).toContain('test');
+  });
+
+  it('a test-account caller (App Review) finds no real member — only itself', async () => {
+    state.caller = { ...state.caller, athleteId: 'test' };
+    // Fellow test accounts stay hidden too (hiddenTestAccountsFor, unchanged): only itself.
+    expect(await ids('q=alon')).toEqual(['test']);
+    expect(await ids('q=ofer')).toEqual([]);
+    expect(await ids(`q=alon&pack=${P1}`)).toEqual(['test']);
+  });
+
+  it('a youth runner: not found by a non-staff adult, found by staff; finds only themselves and staff', async () => {
+    expect(await ids('q=alon')).toEqual(['alon', 'alona']);
+    state.caller = { athleteId: null, email: 'coach@x.com', isStaff: true, isSuperUser: false };
+    expect((await ids('q=alon')).sort()).toEqual(['alon', 'alona', 'demo', 'kid', 'test']);
+    state.caller = { athleteId: 'test', email: 'coach@x.com', isStaff: true, isSuperUser: false };
+    expect((await ids('q=alon')).sort()).toEqual(['alon', 'alona', 'demo', 'kid', 'test']);
+    state.caller = { athleteId: 'kid', email: 'kid@x.com', isStaff: false, isSuperUser: false };
+    expect(await ids('q=alon')).toEqual(['kid']);
+    expect(await ids('q=dana')).toEqual(['coach']);
+    expect(await ids(`q=alon&pack=${P1}`)).toEqual([]);
   });
 
   it('pack filter keeps only that pack', async () => {

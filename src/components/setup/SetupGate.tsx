@@ -192,7 +192,7 @@ function InstallStep({ onSkip }: { onSkip: () => void }) {
 // Members sign in with Strava, so by now it is connected; the step is Garmin, the one
 // that can push the coach's workouts to the watch. Strava is shown as done (or as a
 // connect row for the few who came in by email code).
-function WatchStep({ strava, onNoWatch, busy }: { strava: boolean; onNoWatch: () => void; busy: boolean }) {
+function WatchStep({ strava, onNoWatch, busy, error }: { strava: boolean; onNoWatch: () => void; busy: boolean; error: string | null }) {
   const router = useRouter();
   const connectGarmin = () => router.push('/dashboard/profile?connectGarmin=1');
   const ts = useTranslations('setupGate');
@@ -200,6 +200,7 @@ function WatchStep({ strava, onNoWatch, busy }: { strava: boolean; onNoWatch: ()
     <Shell step={2} title={ts('watch_title')}
       sub={strava ? ts('watch_subStrava') : ts('watch_sub')}
       foot={<>
+        {error && <p role="alert" className="mb-1 text-center text-[14px] font-bold text-[#AD3838]">{error}</p>}
         <Primary onClick={connectGarmin}>{ts('watch_connectGarmin')}</Primary>
         <Quiet onClick={onNoWatch} disabled={busy}>{ts('watch_noGarmin')}</Quiet>
       </>}>
@@ -496,6 +497,7 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
   const [installLater, setInstallLater] = useState(false);
   const [busy, setBusy] = useState(false);
   const [pushError, setPushError] = useState<string | null>(null);
+  const [watchError, setWatchError] = useState<string | null>(null);
   // Somebody who walked at least one step sees the closing screen once it is all done.
   const [walked, setWalked] = useState(false);
   const [closed, setClosed] = useState(false);
@@ -546,11 +548,14 @@ export function SetupGate({ onActive }: { onActive?: (on: boolean) => void }) {
     }} />;
   }
   if (at === 'watch') {
-    return <WatchStep strava={!!data?.strava} busy={busy} onNoWatch={async () => {
-      setBusy(true);
+    return <WatchStep strava={!!data?.strava} busy={busy} error={watchError} onNoWatch={async () => {
+      setBusy(true); setWatchError(null);
       try {
-        await fetch(KEY, { method: 'PATCH', headers: await apiHeaders(true), body: JSON.stringify({ noWatch: true }) });
+        const res = await fetch(KEY, { method: 'PATCH', headers: await apiHeaders(true), body: JSON.stringify({ noWatch: true }) });
+        if (!res.ok) throw new Error(String(res.status));
         await refresh();
+      } catch {
+        setWatchError(ts('saveFailed')); // this step blocks the app: silence here looked like a dead button
       } finally { setBusy(false); }
     }} />;
   }

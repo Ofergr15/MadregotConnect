@@ -34,7 +34,7 @@
  * pack that strings out still lands on one card as long as each link holds.
  */
 
-import type { FeedItem } from '@/lib/feed/project';
+import type { FeedItem, FeedRanTogether } from '@/lib/feed/project';
 
 /**
  * How far apart two starts may be. Strava reports its own grouping breaking when
@@ -355,4 +355,46 @@ export function groupFeedItems(items: FeedItem[], viewerAthleteId: string | null
     entries.push({ kind: 'item', item: items[i] });
   }
   return entries;
+}
+
+// ─── the server's "ran together" list (#236) ──────────────────────────────────
+
+/**
+ * For each activity item, who else ran it: the authors of the OTHER items `groupFeedItems`
+ * puts on the same card, in the card's order (viewer first, then longest run).
+ *
+ * Built only from `items` — the projected page this viewer is being sent — so it inherits
+ * every gate that page went through (pending, test accounts, U21 youth, blocks, pack
+ * audience, the `noGroupRun` opt-out, a youth run's withheld GPS). An athlete whose card
+ * isn't in `items` cannot appear, and the list carries names and faces only, never a stat.
+ * A group straddling a page boundary lists only this page's members; the client's own
+ * grouping over the accumulated list is unchanged.
+ */
+export function ranTogetherByItem(items: FeedItem[], viewerAthleteId: string | null): Map<string, FeedRanTogether[]> {
+  const out = new Map<string, FeedRanTogether[]>();
+  for (const entry of groupFeedItems(items, viewerAthleteId)) {
+    if (entry.kind !== 'group') continue;
+    const members = entry.group.items;
+    for (const self of members) {
+      const selfAthlete = self.activity?.athleteId ?? self.author.athleteId;
+      const seen = new Set<string>(selfAthlete ? [selfAthlete] : []);
+      const others: FeedRanTogether[] = [];
+      for (const m of members) {
+        const athleteId = m.activity?.athleteId ?? m.author.athleteId;
+        if (m.id === self.id || !athleteId || seen.has(athleteId)) continue;
+        seen.add(athleteId);
+        others.push({ athleteId, name: m.author.name, avatarUrl: m.author.avatarUrl, itemId: m.id });
+      }
+      out.set(self.id, others);
+    }
+  }
+  return out;
+}
+
+/** `items` with `ranTogether` set on every activity item (empty for a solo run). Others untouched. */
+export function withRanTogether(items: FeedItem[], viewerAthleteId: string | null): FeedItem[] {
+  const byItem = ranTogetherByItem(items, viewerAthleteId);
+  return items.map((item) =>
+    item.type === 'activity' && item.activity ? { ...item, ranTogether: byItem.get(item.id) ?? [] } : item,
+  );
 }

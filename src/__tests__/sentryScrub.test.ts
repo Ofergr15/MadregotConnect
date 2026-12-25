@@ -29,16 +29,11 @@ describe('scrubEvent', () => {
     expect(out.request?.cookies).toBeUndefined();
   });
 
-  it('drops the whole body of an auth route', () => {
-    for (const path of ['/api/auth/login', '/api/admin/login', '/api/garmin/authenticate', '/api/garmin/ticket-auth', '/api/athletes/connect', '/api/join/groups', '/api/account/delete']) {
-      const out = scrubEvent(ev({ request: { url: `https://app.test${path}`, data: { note: 'hello' } } }));
+  it('drops the body of every route: a message or a health answer never leaves with an error', () => {
+    for (const path of ['/api/auth/login', '/api/admin/login', '/api/garmin/authenticate', '/api/garmin/ticket-auth', '/api/athletes/connect', '/api/join/groups', '/api/account/delete', '/api/ai-coach/chat', '/api/accounting']) {
+      const out = scrubEvent(ev({ request: { url: `https://app.test${path}`, data: { note: 'hello', nested: { token: 't', ok: 1 } } } }));
       expect(out.request?.data, path).toBeUndefined();
     }
-  });
-
-  it('does not treat lookalike paths as auth routes, but still scrubs their body', () => {
-    const out = scrubEvent(ev({ request: { url: 'https://app.test/api/accounting', data: { note: 'hi', email: 'a@x.org', nested: { token: 't', ok: 1 } } } }));
-    expect(out.request?.data).toEqual({ note: 'hi', email: '[scrubbed]', nested: { token: '[scrubbed]', ok: 1 } });
   });
 
   it('scrubs emails in the url and query string', () => {

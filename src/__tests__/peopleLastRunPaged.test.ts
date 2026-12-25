@@ -12,7 +12,11 @@ const RUNS = [
   { athlete_id: 'quiet', start_time: '2026-09-20T06:00:00+00:00' },
 ];
 
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => null }));
+// The route asks who the caller is (ROLE-AUDIT S10: support detail for admins only); an admin here.
+vi.mock('@/lib/auth/self-or-staff', () => ({
+  requireStaff: async () => null,
+  requireStaffCaller: async () => ({ denied: null, caller: { role: 'admin', isSuperUser: false } }),
+}));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {

@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { audienceGroupOf } from './audience';
+import { recipientsWhoMaySee } from './author-gate';
 import { notifyAthlete } from '@/lib/push';
 import { feedInteractionCopy, kudosCopy, mentionCopy, threadReplyCopy } from '@/lib/notifications/copy';
 import { uniqueMentionedAthleteIds, mentionPreview } from '@/lib/feed/mentions';
@@ -205,7 +206,8 @@ export async function notifyMentions(opts: {
   const { body: preview } = notification;
   // Someone who blocked the actor isn't told the actor tagged them (fails open).
   const blockers = await recipientsWhoBlocked(createServerClient(), actorAthleteId, notification.mentionedIds);
-  const mentionedIds = notification.mentionedIds.filter((id) => !blockers.has(id));
+  // Nor is anyone who may not see the item itself: the tag carries its words and a link to it.
+  const mentionedIds = await recipientsWhoMaySee(createServerClient(), feedItemId, notification.mentionedIds.filter((id) => !blockers.has(id)));
 
   // A coach tagging the runner in a comment on that runner's own run: the mention replaces the comment push
   // (authorAlsoTagged), so for the runner it has to be the coach's comment too. Anyone else tagged: a mention.
@@ -259,7 +261,7 @@ export function threadReplyRecipients(input: {
  * SC-1: a new comment notifies the thread's earlier participants (flag notif_thread_replies, off = nothing here).
  * The same gates as a comment push to the author — a test-account actor reaches nobody; notifyAthlete applies the
  * youth world, pending actors, the `teammates` category switch and quiet hours — plus: someone who blocked the
- * commenter is not told, and on a pack-only post only people who may still see it (the pack, staff) are.
+ * commenter is not told, and only people who may still see the item are (recipientsWhoMaySee; the pack's own check stays).
  * Best-effort; never throws.
  */
 export async function notifyThreadParticipants(opts: {
@@ -300,7 +302,8 @@ export async function notifyThreadParticipants(opts: {
       ids = ids.filter((id) => ok.has(id));
     }
     const blockers = await recipientsWhoBlocked(db, actorAthleteId, ids);
-    ids = ids.filter((id) => !blockers.has(id));
+    // An earlier commenter may no longer be someone who sees this item (or its author) at all.
+    ids = await recipientsWhoMaySee(db, feedItemId, ids.filter((id) => !blockers.has(id)));
     for (let i = 0; i < ids.length; i += 10) {
       await Promise.all(ids.slice(i, i + 10).map((athleteId) => notifyAthlete({
         athleteId,
@@ -321,11 +324,11 @@ export async function notifyThreadParticipants(opts: {
 
 export async function loadFeedItemMeta(
   feedItemId: string,
-): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null } | null> {
+): Promise<{ authorAthleteId: string | null; type: string | null; audienceGroupId?: string | null; visibility?: string | null } | null> {
   const supabase = createServerClient();
   const { data } = await supabase
     .from('feed_items')
-    .select('author_athlete_id, type, payload, deleted_at')
+    .select('author_athlete_id, type, payload, deleted_at, visibility')
     .eq('id', feedItemId)
     .is('deleted_at', null)
     .maybeSingle();
@@ -338,5 +341,7 @@ export async function loadFeedItemMeta(
     type: (data.type as string) ?? null,
     // T121: the pack a pack-only post is for (lib/feed/audience.ts) — the like/comment routes check it.
     audienceGroupId: audienceGroupOf(data.payload),
+    // ROLE-AUDIT S2: a run marked "רק אני" — only its author and staff may like or comment on it.
+    visibility: typeof data.visibility === 'string' ? data.visibility : null,
   };
 }

@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
-import { Card, EmptyState, SkeletonList } from '@/components/ui';
+import { Card, EmptyState, PartialNote, SkeletonList } from '@/components/ui';
 import { buildFunnel, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import {
   agoLabel, israelDay, STAGE_SHORT, joinedInMonth, stageBars,
@@ -69,6 +69,7 @@ export function AcademyOverview({
 }) {
   const t = useTranslations('academy');
   const to = useTranslations('academyOverview');
+  const tFunnel = useTranslations('candidateFunnel');
   const [now] = useState(() => new Date());
   const [chip, setChip] = useState<Chip | null>(null);
   const today = israelDay(now);
@@ -85,7 +86,7 @@ export function AcademyOverview({
   );
 
   // The joining board is the manager's; a coach's home is their own caseload.
-  const { data: funnelRows } = useApi<{ candidates: CandidateRow[]; events: CandidateEvent[] }>(
+  const { data: funnelRows, error: funnelError, mutate: readFunnel } = useApi<{ candidates: CandidateRow[]; events: CandidateEvent[] }>(
     isAcademyScope ? '/api/academy/candidates' : null,
   );
   const board = useMemo(
@@ -95,8 +96,10 @@ export function AcademyOverview({
     [funnelRows, now],
   );
 
-  const joinedThisMonth = joinedInMonth(members, today);
-  const joinedLastMonth = joinedInMonth(members, today, -1);
+  // Every number here counts the trainees; somebody still waiting to be let in is in "needs attention" and in "waiting".
+  const approved = members.filter((m) => m.approved);
+  const joinedThisMonth = joinedInMonth(approved, today);
+  const joinedLastMonth = joinedInMonth(approved, today, -1);
   const coachCount = (data?.coaches ?? []).filter(c => c.coachId && c.trainees > 0).length;
 
   const atRisk = members
@@ -118,23 +121,22 @@ export function AcademyOverview({
   // stage chart, a separate attention list) is in the list's chips, the funnel
   // tab, or the chart. Below the fold only what is the manager's work: what is
   // waiting on them, and the bands' paces.
-  const approved = members.filter((m) => m.approved);
   const recent = approved.filter((m) => !!m.academyJoinedOn && daysBetween(m.academyJoinedOn, today) <= NEW_DAYS);
   const unpaired = approved.filter((m) => memberCoachIds(m).length === 0);
-  const chipCounts = { attention: atRisk.length, unpaired: unpaired.length, recent: recent.length, all: members.length };
+  const chipCounts = { attention: atRisk.length, unpaired: unpaired.length, recent: recent.length, all: approved.length };
   const defaultChip: Chip = atRisk.length ? 'attention' : 'all';
   const shownChip = chip ?? defaultChip;
   const listed = (shownChip === 'attention' ? atRisk
     : shownChip === 'unpaired' ? unpaired
     : shownChip === 'recent' ? [...recent].sort((x, y) => (y.academyJoinedOn || '').localeCompare(x.academyJoinedOn || ''))
-    : [...members].sort((x, y) => x.name.localeCompare(y.name))).slice(0, LIST_PREVIEW);
+    : [...approved].sort((x, y) => x.name.localeCompare(y.name))).slice(0, LIST_PREVIEW);
   const coachRow = (data?.coaches ?? []).filter((c) => c.coachId);
 
   return (
     <div className="space-y-2.5" dir="rtl">
       {isLoading && !data ? (
         <SkeletonList count={5} />
-      ) : !team || team.members === 0 ? (
+      ) : !team || members.length === 0 ? (
         <EmptyState icon={Users} title={t('noAthletesYet')} description={t('noAthletesDesc')} />
       ) : (
         <>
@@ -179,7 +181,7 @@ export function AcademyOverview({
               </button>
             ))}
             <button onClick={() => onGoTab('members')} className="min-h-[34px] shrink-0 px-2 text-xs font-semibold text-brand-600">
-              {to('allN', { n: members.length })}
+              {to('allN', { n: approved.length })}
             </button>
           </div>
           {listed.length === 0 ? (
@@ -216,6 +218,7 @@ export function AcademyOverview({
           )}
 
           {/* Below the fold: the manager's own work. */}
+          {isAcademyScope && !!funnelError && !funnelRows && <PartialNote text={tFunnel('loadError')} onRetry={() => { void readFunnel(); }} />}
           {waitingCount > 0 && (
             <div className="pt-3">
               <SectionHeader title={to('waitingOnYou')} count={waitingCount} />

@@ -2,8 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
+import { recordPackChange } from '@/lib/groups/pack-history';
+import { israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
 
 /**
  * Public sign-up / invite redemption. Deliberately NOT session-gated as a
@@ -11,12 +15,19 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
  * requiring one would make joining the club impossible. Three paths, and only
  * one of them needed narrowing:
  *
- *  - With `inviteToken` — the token IS the credential. Unguessable, scoped to
- *    exactly one row, 404s when it doesn't match. Left open.
+ *  - With `inviteToken` — the token IS the credential, until its member has signed in
+ *    once (lib/auth/invite-token). Unguessable, scoped to exactly one row, 404s when it
+ *    doesn't match. After the first sign-in it writes nothing here, and naming another
+ *    email is refused: the link never expires, so it used to be enough to take over a
+ *    long-time member's account.
  *  - Token-less, no such email — an INSERT of a fresh row (status 'invited',
  *    approved false). Can't touch anyone else. Left open.
  *  - Token-less, email already on file — an UPDATE of that row, which is the
  *    one that needed gating (see `gateEstablishedMember`).
+ *
+ * A row staff REMOVED is refused on every path (403 `account_not_active`), before
+ * anything is written or sent: removal keeps `approved` and the invite token, so
+ * without this a removed member's old link let them straight back in.
  *
  * In all three, approval (/api/admin/approve) and not this route is what admits
  * anyone to the club.
@@ -59,7 +70,7 @@ export async function POST(req: NextRequest) {
     if (inviteToken) {
       const { data: athlete, error: findError } = await supabase
         .from('athletes')
-        .select('id, approved, garmin_auth, status')
+        .select('id, email, approved, garmin_auth, status, group_id')
         .eq('invite_token', inviteToken)
         .single();
 
@@ -69,6 +80,29 @@ export async function POST(req: NextRequest) {
           { status: 404 }
         );
       }
+      if (athlete.status === 'removed') return accountNotActiveResponse();
+
+      const wantedEmail = email ? String(email).toLowerCase().trim() : '';
+      const changesEmail = !!wantedEmail && wantedEmail !== (athlete.email || '').toLowerCase().trim();
+
+      // The member already signed in: this link changes nothing on their row — not the email
+      // (it decides who the account belongs to), and not the name, pack, week or status either.
+      // The app has its own signed-in routes for those. The same email, or none, still
+      // answers success so an old open tab goes on to the code sign-in; no member details
+      // come back with it.
+      if (await inviteTokenSpent(supabase, athlete.id)) {
+        if (changesEmail) {
+          return NextResponse.json(
+            { error: 'email-locked', message: 'אי אפשר להחליף מייל דרך קישור ההצטרפות אחרי שכבר נכנסו לאפליקציה. כתבו לצוות ונסדר.' },
+            { status: 409 },
+          );
+        }
+        return NextResponse.json({ success: true, alreadyJoined: true });
+      }
+      // The owner's and approvers' powers come with the address on the row (lib/auth-session),
+      // and the Strava step of the join opens a session without proving the address. So nobody
+      // may type one of those in.
+      if (changesEmail && isPrivilegedEmail(wantedEmail)) return privilegedEmailResponse();
 
       // Connecting a watch does not grant access — only coach approval flips a
       // user to 'active' (/api/admin/approve). Academy join links are issued
@@ -86,7 +120,7 @@ export async function POST(req: NextRequest) {
       };
       if (athlete.approved !== false) updateData.status = 'active';
       if (name) updateData.name = name;
-      if (email) updateData.email = email.toLowerCase().trim();
+      if (wantedEmail) updateData.email = wantedEmail;
       if (groupId) updateData.group_id = groupId;
       // The member's own week boundary, chosen on the same sign-up screen as the
       // pace group (migration 119). Written here rather than left to a later visit to
@@ -100,12 +134,17 @@ export async function POST(req: NextRequest) {
         .from('athletes')
         .update(updateData)
         .eq('id', athlete.id)
+        .or(NOT_REMOVED)
         .select('id, name, email, group_id')
-        .single();
+        .maybeSingle();
 
+      if (!updateError && !updated) return accountNotActiveResponse(); // removed since the read
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }
+
+      // Best effort inside: a row that was not written never fails the sign-in.
+      if (groupId) await recordPackChange(supabase, { athleteId: athlete.id, fromGroupId: athlete.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'self' });
 
       try {
         await syncClubFollows(supabase, athlete.id);
@@ -161,6 +200,7 @@ export async function POST(req: NextRequest) {
         // the insert check below — same status, same body, nothing written, nothing sent.
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
+      if (existing.status === 'removed') return accountNotActiveResponse();
 
       const updatePayload: Record<string, any> = {
         name,
@@ -178,12 +218,17 @@ export async function POST(req: NextRequest) {
         .from('athletes')
         .update(updatePayload)
         .eq('id', existing.id)
+        .or(NOT_REMOVED)
         .select('id, name, email, group_id')
-        .single();
+        .maybeSingle();
 
+      if (!updateError && !updated) return accountNotActiveResponse();
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }
+
+      // Best effort inside: a row that was not written never fails the sign-in.
+      if (groupId) await recordPackChange(supabase, { athleteId: existing.id, fromGroupId: existing.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'self' });
 
       try {
         await syncClubFollows(supabase, existing.id);

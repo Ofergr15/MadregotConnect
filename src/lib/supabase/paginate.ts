@@ -52,6 +52,8 @@
 interface PageResult<T> {
   data: T[] | null;
   error: unknown;
+  /** Set when the page asked `select(cols, { count: 'exact' })`: the whole result's size. */
+  count?: number | null;
 }
 
 /** Matches PostgREST's `db-max-rows` on this project. A larger value is silently clamped by the server, which would end the walk early. */
@@ -78,8 +80,35 @@ export async function fetchAllRows<T>(
   if (first.error) throw first.error;
   const rows = first.data || [];
   if (rows.length < PAGE_SIZE) return rows;
+  if (typeof first.count === 'number' && first.count <= MAX_ROWS) return fetchCounted(page, rows, first.count);
   const rest = await fetchFrom(page, PAGE_SIZE, 8);
   return rest === null ? rows : rows.concat(rest);
+}
+
+/**
+ * The rest of a walk whose first page carried its total (`{ count: 'exact' }` on page 0):
+ * exactly the pages that exist, all at once. Without the count a full first page sends the
+ * next EIGHT out together, which for a 1,001-row history is seven empty reads (Sentry WEB-6:
+ * a run of identical queries on every busy runner's profile). If the last page still comes
+ * back full, rows arrived after the count — walk on one page at a time, as before.
+ */
+async function fetchCounted<T>(
+  page: (from: number, to: number) => PromiseLike<PageResult<T>>,
+  rows: T[],
+  total: number,
+): Promise<T[]> {
+  const offsets: number[] = [];
+  for (let from = PAGE_SIZE; from < total; from += PAGE_SIZE) offsets.push(from);
+  const pages = await Promise.all(offsets.map((from) => page(from, from + PAGE_SIZE - 1)));
+  let out = rows;
+  let last = rows;
+  for (const { data, error } of pages) {
+    if (error) throw error;
+    last = data || [];
+    out = out.concat(last);
+  }
+  if (last.length < PAGE_SIZE || out.length >= MAX_ROWS) return out;
+  return out.concat(await fetchFrom(page, out.length, 1));
 }
 
 /** Pages from `offset` on, `concurrency` at a time, until one comes back short. */

@@ -4,9 +4,12 @@ import { isProtectedEmail } from '@/lib/constants';
 import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
+import { claimOwnRequests, eraseIdentityCopies, eraseSignInTraces } from '@/lib/account/leftovers';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
-import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { ownLogins } from '@/lib/admin/logins';
+import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
 
 /**
  * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
@@ -14,10 +17,19 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  * `anonymise_athlete()` by hand (review-2026-11-20/APPSTORE-SERVER-PLAN.md §2).
  *
  * What it does, in order — the same building blocks the admin paths already use:
+ *  00. Their own join requests get their athlete_id (lib/account/leftovers), while the address is known.
+ *     Fails → stop, nothing changed, the login still works.
+ *  01. The answers of their characterization call (academy_characterizations: injuries in free text, weekly km,
+ *     best time, race) are deleted. They hang on the academy card, which stays without a name, so nothing
+ *     cascades. The nightly job does not know them and nobody can ask again without a login, so this is
+ *     before the login goes. Fails → stop, the account as it was.
  *  1. Strava is told (`oauth/deauthorize`), best effort, BEFORE the token is erased.
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
  *     coach and club stats under an anonymous name. It also marks a pending request done.
+ *  2a. The copies of their name, email and phone in other tables are blanked (lib/account/leftovers).
+ *     Fails → tried twice, logged, and NOT a failed deletion: the login is gone by now, and the
+ *     nightly job finds the same rows again.
  *  3. `softRemove` (lib/admin/purge-athlete): status 'removed', so every club-facing read
  *     drops them; tokens and push subscriptions again (idempotent).
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
@@ -97,29 +109,53 @@ export interface SelfDeleteResult {
   failed: string[];
 }
 
-/** Buckets that hold a member's own uploads, and how an object is theirs. */
-export const MEMBER_STORAGE: Array<{ bucket: string; layout: 'file' | 'folder' }> = [
-  { bucket: 'avatars', layout: 'file' },      // `${athleteId}.${ext}` (api/athletes/avatar)
-  { bucket: 'feed-media', layout: 'folder' }, // `${athleteId}/${uuid}.${ext}` (api/feed/media)
+/** One `list` call that finds a member's objects: the folder, an optional search, and which names are theirs. */
+interface Listing { prefix: string; search?: string; owns: (name: string) => boolean }
+
+/** Buckets that hold a member's own uploads, and where an object of theirs can be. */
+export const MEMBER_STORAGE: Array<{ bucket: string; listings: (athleteId: string) => Listing[] }> = [
+  {
+    // api/athletes/avatar. Q-190: `${athleteId}/${uuid}.${ext}` + `${athleteId}/sized/…`; uploads
+    // before it were `${athleteId}.${ext}` + `sized/${athleteId}@<size>.webp` at the bucket root.
+    bucket: 'avatars',
+    listings: (id) => [
+      { prefix: '', search: id, owns: (n) => n.startsWith(`${id}.`) },
+      { prefix: 'sized', search: id, owns: (n) => n.startsWith(`${id}@`) },
+      { prefix: id, owns: () => true },
+      { prefix: `${id}/sized`, owns: () => true },
+    ],
+  },
+  {
+    // api/feed/media: `${athleteId}/${uuid}.${ext}` + its variants under `${athleteId}/sized/`.
+    bucket: 'feed-media',
+    listings: (id) => [
+      { prefix: id, owns: () => true },
+      { prefix: `${id}/sized`, owns: () => true },
+    ],
+  },
 ];
 
 /** Delete every object a member uploaded to `bucket`. Returns an error string, or null. */
-async function removeMemberObjects(db: SupabaseClient, athleteId: string, bucket: string, layout: 'file' | 'folder'): Promise<string | null> {
+async function removeMemberObjects(db: SupabaseClient, athleteId: string, bucket: string, listings: Listing[]): Promise<string | null> {
   if (!db.storage) return 'storage client unavailable';
   const store = db.storage.from(bucket);
-  for (let round = 0; round < 50; round++) {
-    const { data, error } = layout === 'folder'
-      ? await store.list(athleteId, { limit: 1000 })
-      : await store.list('', { limit: 1000, search: athleteId });
-    if (error) return error.message;
-    const paths = ((data ?? []) as Array<{ name: string }>)
-      .filter((o) => layout === 'folder' || o.name.startsWith(`${athleteId}.`))
-      .map((o) => (layout === 'folder' ? `${athleteId}/${o.name}` : o.name));
-    if (paths.length === 0) return null;
-    const { error: rmError } = await store.remove(paths);
-    if (rmError) return rmError.message;
+  for (const { prefix, search, owns } of listings) {
+    let done = false;
+    for (let round = 0; round < 50 && !done; round++) {
+      const { data, error } = await store.list(prefix, search ? { limit: 1000, search } : { limit: 1000 });
+      if (error) return error.message;
+      // A sub-folder comes back as an entry with `id: null`: not an object, and removing it
+      // is a no-op that would find it again every round. Its files have their own listing.
+      const paths = ((data ?? []) as Array<{ name: string; id?: string | null }>)
+        .filter((o) => o.id !== null && !o.name.includes('/') && owns(o.name))
+        .map((o) => (prefix ? `${prefix}/${o.name}` : o.name));
+      if (paths.length === 0) { done = true; break; }
+      const { error: rmError } = await store.remove(paths);
+      if (rmError) return rmError.message;
+    }
+    if (!done) return 'too many objects';
   }
-  return 'too many objects';
+  return null;
 }
 
 /**
@@ -145,8 +181,8 @@ export async function eraseMemberContent(db: SupabaseClient, athleteId: string):
   const cErr = c1 ?? c2;
   if (cErr && !missing(cErr)) failed.push(`feed_comments: ${cErr.message}`);
 
-  for (const { bucket, layout } of MEMBER_STORAGE) {
-    const e = await removeMemberObjects(db, athleteId, bucket, layout);
+  for (const { bucket, listings } of MEMBER_STORAGE) {
+    const e = await removeMemberObjects(db, athleteId, bucket, listings(athleteId));
     if (e) failed.push(`storage ${bucket}: ${e}`);
   }
   return failed;
@@ -241,15 +277,41 @@ export async function eraseYouthData(db: SupabaseClient, athleteId: string, emai
   return failed;
 }
 
+/**
+ * What the member told the academy in the characterization call or the four questions. Found by the card, the only key
+ * there is. The row is nothing but the answers (migration 111), so it goes; the card stays, as with the form's answers.
+ */
+export async function eraseCharacterization(db: SupabaseClient, athleteId: string): Promise<string | null> {
+  const { data: cards, error: cardError } = await db.from('academy_candidates').select('id').eq('athlete_id', athleteId);
+  if (cardError) return missing(cardError) ? null : `academy_characterizations: ${cardError.message}`;
+  const ids = ((cards ?? []) as Array<{ id: string }>).map((c) => c.id);
+  if (!ids.length) return null;
+  const { error } = await db.from('academy_characterizations').delete().in('candidate_id', ids);
+  return error && !missing(error) ? `academy_characterizations: ${error.message}` : null;
+}
+
 export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean } = {}): Promise<SelfDeleteResult> {
   const failed: string[] = [];
   const startedAt = new Date().toISOString();
+  // Staff are refused before this, but somebody who used to coach may still have trainees. While nothing has changed, so
+  // they can try again. On a resume the login is gone: `softRemove` below does it, and a failure there is reported.
+  const stop = opts.resume ? null : await releaseBeforeLeaving(db, { id: row.id }, row.id);
+  if (stop) return { ok: false, error: stop.code, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [stop.code] };
   const requestIds = await pendingRequestIds(db, row.id);
+  // Not on a resume: this already succeeded, and a request with the same address may by now be a new one.
+  const claimError = opts.resume ? null : await claimOwnRequests(db, row.id, [sessionEmail, row.email]);
+  if (claimError) return { ok: false, error: claimError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [claimError] };
+  const answersError = await eraseCharacterization(db, row.id) && await eraseCharacterization(db, row.id); // asked again once
+  if (answersError && !opts.resume) return { ok: false, error: answersError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [answersError] };
+  if (answersError) failed.push(answersError); // a resume has more to finish
   const stravaDeauthorized = opts.resume ? null : await deauthorizeStrava(db, row);
 
   // Logins go FIRST, while row.email is still the real address: anonymise rewrites it, and a retry
   // after that could only find the session's address. A failure here stops before anything else changes.
-  const auth = await deleteAuthUsersByEmail(db, [sessionEmail, row.email, stravaLoginEmail(row.strava_athlete_id)]);
+  // Only addresses no OTHER row signs in with (lib/admin/logins). Their own are always theirs alone, so a
+  // member can always delete themselves; staff are refused before this, so a `coaches` row is not a reason.
+  const own = await ownLogins(db, row, { coachRowGoes: true, also: [sessionEmail] });
+  const auth = own.error ? { deleted: 0, error: own.error } : await deleteAuthUsersByEmail(db, own.emails);
   if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, failed: [`auth: ${auth.error}`] };
 
   failed.push(...(await eraseYouthData(db, row.id, [sessionEmail, row.email])));
@@ -259,7 +321,11 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
     if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed };
   }
 
-  const soft = await softRemove(db, row.id);
+  // Right after the anonymise, before anything that asks whether they still have a join request waiting.
+  const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email]))];
+  if (leftovers.length) console.error(`[account/delete] ${row.id}: copies left for the nightly job:`, leftovers.join('; '));
+
+  const soft = await softRemove(db, row.id, row.id);
   if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
 
   failed.push(...(await eraseMemberContent(db, row.id)));

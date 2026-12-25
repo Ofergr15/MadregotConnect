@@ -6,6 +6,7 @@ import {
   claimStravaEvent, cooldownKey, createCooldown, purgeOldStravaEvents, subscriptionMissingInProduction,
   syncCooldownMs, verifyStravaEvent, verifyTokenMatches, type EventStore,
 } from '@/lib/strava/webhook-verify';
+import { applyPrivacyEvent, createAskBudget } from '@/lib/strava/privacy-event';
 
 // Task 95: idempotency keyed by the Strava activity id (lib/strava/webhook-dedupe.ts).
 const seenEvents = createSeenSet();
@@ -18,8 +19,11 @@ const MAX_RERUNS = 3;
 // Round 12 (#338): at most one webhook-triggered sync per owner per STRAVA_WEBHOOK_SYNC_COOLDOWN_SEC
 // (default 60 s) — per instance here, across instances via a claim row in strava_webhook_events.
 const cooldown = createCooldown();
+const askBudget = createAskBudget();
+// And for the whole club: Strava allows about 100 calls per 15 minutes, which the syncs need too.
+const clubAskBudget = createAskBudget(30, 15 * 60_000);
 /** For tests. */
-export function resetWebhookCooldown(): void { cooldown.reset(); }
+export function resetWebhookCooldown(): void { cooldown.reset(); askBudget.reset(); clubAskBudget.reset(); }
 
 export const dynamic = 'force-dynamic';
 // The ack is instant; the after() sync behind it is a whole athlete's Strava sync and
@@ -63,6 +67,8 @@ const ack = () => NextResponse.json({}, { status: 200 });
  * no DB read: a retry is dropped, an `update` during a running sync is dropped (that sync never
  * rewrites a known row from an update), and a `create` during a running sync queues one more
  * pass after it instead of waiting for the next cron (~4 h at night).
+ *
+ * An `update` that changes who sees the run is never dropped by either (lib/strava/privacy-event.ts).
  */
 export async function POST(request: Request) {
   const payload = await request.json().catch(() => null);
@@ -88,6 +94,10 @@ export async function POST(request: Request) {
   const owner = String(event.owner_id);
   const key = eventKey(event);
   const firstTime = key ? seenEvents.firstTime(key) : true;
+  if (firstTime && event.object_type === 'activity' && event.aspect_type === 'update' && event.private !== undefined) {
+    after(() => privacyChanged(event, owner, key));
+    return ack();
+  }
   const decision = webhookDecision(event, { firstTime, alreadyStored: false, inflight: inflightOwners.has(owner) });
   if (decision === 'queue_rerun') rerunOwners.add(owner);
   if (decision !== 'sync') {
@@ -111,11 +121,7 @@ export async function POST(request: Request) {
       if (key && (await claimStravaEvent(store, `event:${key}`)) === 'duplicate') { console.info('strava webhook: skip_retry (claimed)'); return; }
       if (coolMs > 0 && (await claimStravaEvent(store, cooldownKey(owner, coolMs))) === 'duplicate') { console.info('strava webhook: skip_cooldown (claimed)'); return; }
       void purgeOldStravaEvents(store);
-      await processEvent(event);
-      // A create that arrived while that pass ran: one more pass (bounded).
-      for (let pass = 0; pass < MAX_RERUNS && rerunOwners.delete(owner); pass++) {
-        await processEvent({ ...event, aspect_type: 'update' });
-      }
+      await syncOwner(event, owner);
     } catch (err) {
       console.error('Strava webhook sync failed:', err);
     } finally {
@@ -124,6 +130,33 @@ export async function POST(request: Request) {
     }
   });
   return ack();
+}
+
+async function syncOwner(event: StravaEvent, owner: string): Promise<void> {
+  await processEvent(event);
+  // A create that arrived while that pass ran: one more pass (bounded).
+  for (let pass = 0; pass < MAX_RERUNS && rerunOwners.delete(owner); pass++) {
+    await processEvent({ ...event, aspect_type: 'update' });
+  }
+}
+
+/** Hide (or give back) one stored run now. A run we don't have yet is imported with its current mark. */
+async function privacyChanged(event: StravaEvent, owner: string, key: string | null): Promise<void> {
+  try {
+    const db = createServerClient();
+    if (key && (await claimStravaEvent(db as unknown as EventStore, `event:${key}`)) === 'duplicate') return;
+    const result = await applyPrivacyEvent(
+      db, { owner_id: event.owner_id!, object_id: event.object_id!, private: event.private! }, () => askBudget.take(owner) && clubAskBudget.take('club'),
+    );
+    if (result !== 'not_stored') return;
+    // The running sync may have listed the run before the change, and store it open: look again after it.
+    if (inflightOwners.has(owner)) { rerunOwners.add(owner); return; }
+    if (!cooldown.take(owner, syncCooldownMs())) return;
+    inflightOwners.add(owner);
+    try { await syncOwner(event, owner); } finally { rerunOwners.delete(owner); inflightOwners.delete(owner); }
+  } catch (err) {
+    console.error('Strava privacy event failed, the next sync repeats it:', err);
+  }
 }
 
 /** Resolve the owner; skip a create already stored; else run that athlete's sync. */

@@ -1,11 +1,13 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { israelNow, israelToday } from '@/lib/utils';
 import { notifyAthlete } from '@/lib/push';
-import { painFollowupCopy, painNoCheckinCopy } from '@/lib/notifications/copy';
+import { neutralReportCopy, painFollowupCopy, painNoCheckinCopy } from '@/lib/notifications/copy';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { PAIN_AREA_HE, followupDue, pickOneFollowupPerRunner, type PainArea, type Trend } from './pain';
+import { neutralPainWords } from './pain-relations';
 import { painRecipientIds } from './pain-server';
 import { swallowAs } from '@/lib/errors/swallowed';
+import { nameOr } from '@/lib/notifications/catalog';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -25,7 +27,12 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
     .select('id, athlete_id, area, status, created_at, last_followup_on, escalated_at').eq('status', 'open').limit(500);
   if (error || !data?.length) return { asked: 0, escalated: 0 };
   const rows = data as Array<{ id: string; athlete_id: string; area: string; status: 'open'; created_at: string; last_followup_on: string | null; escalated_at: string | null }>;
-  const { data: cks } = await db.from('pain_checkins').select('report_id, trend, created_at').in('report_id', rows.map((r) => r.id)).order('created_at');
+  const { data: cks, error: cksError } = await db.from('pain_checkins').select('report_id, trend, created_at').in('report_id', rows.map((r) => r.id)).order('created_at');
+  // Who already answered is not known: ask nobody and tell no coach. The next pass of the hour tries again.
+  if (cksError) {
+    console.error('[pain follow-ups] check-ins not read, round skipped:', cksError.message);
+    return { asked: 0, escalated: 0 };
+  }
   const lastTrend = new Map<string, Trend>();
   for (const c of (cks || []) as Array<{ report_id: string; trend: Trend }>) lastTrend.set(c.report_id, c.trend);
 
@@ -65,10 +72,11 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
       db.from('athletes').select('name').eq('id', r.athleteId).maybeSingle(),
     ]);
     const area = PAIN_AREA_HE[r.area as PainArea] ?? r.area;
+    const neutral = await neutralPainWords(db, ids, r.athleteId);
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id, kind: 'pain_no_checkin', url: `/coach/pain/${r.id}`, tag: `pain-nocheckin-${r.id}`,
-      category: 'management', actorAthleteId: r.athleteId,
-      copy: (locale) => painNoCheckinCopy(locale, { athleteName: a?.name || 'מישהו מהמועדון', area }),
+      category: 'management', actorAthleteId: r.athleteId, ...(neutral.has(id) ? { hideActor: true } : {}),
+      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painNoCheckinCopy(locale, { athleteName: nameOr(locale, a?.name, 'fallback.clubMember'), area }),
     }).catch(swallowAs('feedback.followups', null))));
     await db.from('pain_reports').update({ escalated_at: now.toISOString() }).eq('id', r.id);
     escalated++;

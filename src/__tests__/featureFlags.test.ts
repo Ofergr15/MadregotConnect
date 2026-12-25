@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { FEATURES, FEATURE_KEYS, allowedScopeTypes, coachesAthlete, isAdminOnlyFeature, isFeatureKey, mayToggle, resolveFeature, visibleToManager, type EnablementRow } from '@/lib/features/flags';
+import { FEATURES, FEATURE_KEYS, allowedScopeTypes, coachesAthlete, isAdminOnlyFeature, isFeatureKey, mayToggle, resolveClubScope, resolveFeature, visibleToManager, type EnablementRow } from '@/lib/features/flags';
 
 const row = (scope_type: EnablementRow['scope_type'], scope_id: string, enabled: boolean): EnablementRow =>
   ({ feature: 'feedback_pain', scope_type, scope_id, enabled, set_by: 'x', set_at: '2026-11-21T10:00:00Z' });
@@ -90,6 +90,30 @@ describe('mayToggle — who may toggle what', () => {
     expect(isAdminOnlyFeature('native_mgmt_users')).toBe(true);
     expect(isAdminOnlyFeature('feedback_pain')).toBe(false);
     expect(isAdminOnlyFeature(undefined)).toBe(false);
+  });
+  it('native_week_sun_sat is admin-only: one runner on another week than the rest would see other km than their coach', () => {
+    const week = (t: ReturnType<typeof ath>) => ({ ...t, feature: 'native_week_sun_sat' });
+    expect(isAdminOnlyFeature('native_week_sun_sat')).toBe(true);
+    expect(mayToggle(clubCoach, week(ath(false, true)))).toBe(false);
+    expect(mayToggle(acCoach, week(ath(true, true)))).toBe(false);
+    expect(mayToggle(manager, week(ath(true, false)))).toBe(false);
+    expect(mayToggle(manager, { scopeType: 'academy', scopeId: 'academy', feature: 'native_week_sun_sat' })).toBe(false);
+    expect(mayToggle(admin, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(false);
+    expect(mayToggle(sup, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(true);
+  });
+  it('inquiries_access is a list of people: only an athlete row counts or can be written, by an admin', () => {
+    const f = 'inquiries_access' as const;
+    const me = { id: 'a1', groupId: 'g1', role: 'admin', extraRoles: ['coach'], isAcademy: true };
+    const row = (scope_type: EnablementRow['scope_type'], scope_id: string): EnablementRow => ({ feature: f, scope_type, scope_id, enabled: true });
+    const wide = [row('squad', 'g1'), row('academy', 'academy'), row('role', 'admin'), row('role', 'coach'), row('club', '*')];
+    expect(resolveFeature(f, wide, me)).toEqual({ enabled: false, source: null });
+    expect(resolveClubScope(f, wide)).toBe(false);
+    expect(resolveFeature(f, [...wide, row('athlete', 'a1')], me).enabled).toBe(true);
+    for (const who of [sup, admin, manager, clubCoach]) for (const r of wide) {
+      expect(mayToggle(who, { scopeType: r.scope_type, scopeId: r.scope_id, feature: f })).toBe(false);
+    }
+    expect(mayToggle(admin, { ...ath(false, false), feature: f })).toBe(true);
+    for (const who of [clubCoach, acCoach, manager]) expect(mayToggle(who, { ...ath(true, true), feature: f })).toBe(false);
   });
   it('native_mgmt_users exists and is off by default (product decision pending)', () => {
     expect(isFeatureKey('native_mgmt_users')).toBe(true);

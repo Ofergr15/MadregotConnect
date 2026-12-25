@@ -51,6 +51,7 @@ export function AcademyTrendChart({ coachScope }: { coachScope: boolean }) {
       return w.joined ? `${trainees} · ${t('joinedCount', { count: w.joined })}` : trainees;
     }
     if (metric === 'km') return `${t('kmCount', { km: w.km })} · ${t('runsCount', { count: w.runs })}`;
+    if (w.completionMissing) return t('notLoaded');
     return w.completionRate === null ? t('notPlanned') : t('ofPlan', { percent: Math.round(w.completionRate * 100) });
   };
   const shown = hover !== null ? weeks[hover] : weeks[n - 1];

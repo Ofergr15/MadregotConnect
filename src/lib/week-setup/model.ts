@@ -83,9 +83,32 @@ export function withOverride(store: OverrideStore, weekStart: string, key: strin
   const cutoff = addDays(today, -21);
   for (const [w, slots] of Object.entries(store || {})) if (w >= cutoff) next[w] = { ...slots };
   const week = { ...(next[weekStart] || {}) };
-  if (value) week[key] = clean(value); else delete week[key];
+  // Nothing left in it (switched off, then on again): no change at all, so it does not read as "changed".
+  const slot = value ? clean(value) : null;
+  if (slot && Object.keys(slot).length) week[key] = slot; else delete week[key];
   if (Object.keys(week).length) next[weekStart] = week; else delete next[weekStart];
   return next;
+}
+
+/** One automatic push as a screen shows it: the texts in force, and the defaults they may differ from. */
+export interface ShownPush {
+  title: string; body: string; defaultTitle?: string; defaultBody?: string;
+  hour: number; defaultHour?: number; audience: string | null | undefined;
+}
+
+/**
+ * Switching a push off or on, as the whole slot. The server replaces a slot with what it is sent
+ * (withOverride), so a bare `{ off: true }` threw away this week's text, hour and pack, and the
+ * switch back on returned the default to the whole club.
+ */
+export function toggled(p: ShownPush, off: boolean): NotifOverride {
+  return {
+    off,
+    title: p.title !== p.defaultTitle ? p.title : undefined,
+    body: p.body !== p.defaultBody ? p.body : undefined,
+    hour: p.hour !== p.defaultHour ? p.hour : undefined,
+    audience: p.audience ?? undefined,
+  };
 }
 
 function clean(o: NotifOverride): NotifOverride {
@@ -119,14 +142,17 @@ export interface TimelineRow {
   /** The default text, to show what an override changed and to go back to. */
   defaultTitle?: string;
   defaultBody?: string;
+  defaultHour?: number;
   audience: string;
   state: SlotState;
   /** This week's change is in place. */
   changed: boolean;
   /** A scheduled one's row id (custom). */
   id?: string;
-  /** This week's one pace group instead of everyone (the override's audience). */
+  /** The one pace group it goes to: this week's change of an automatic one, or a scheduled one's own audience. */
   group?: string | null;
+  /** A scheduled one's (custom) type. 'recurring' = the row is the whole series: cancelling it stops every send. */
+  schedule_type?: string;
 }
 
 export interface TimelineInput {
@@ -141,7 +167,13 @@ export interface TimelineInput {
   approval: (teamDate: string) => 'not_needed' | 'pending' | 'approved' | 'skipped';
   /** The tick's default copy for a stage (Hebrew). */
   copy: (stage: 'dayBefore' | 'eveningBefore', teamDay: number) => { title: string; body: string };
-  custom: Array<{ id: string; title: string; body: string; at: string; audience: string; sent: boolean }>;
+  custom: Array<{ id: string; title: string; body: string; at: string; audience: string; group?: string | null; scheduleType?: string; sent: boolean }>;
+}
+
+/** What saving a scheduled one's text and time sends. No schedule_type: the row may be a repeating one, and the server
+ *  keeps the stored type when it is absent; 'once_at' here ended the series after one send. */
+export function customEdit(id: string, title: string, body: string, at: string): Record<string, string> {
+  return { id, title_he: title.trim(), body_he: body.trim(), scheduled_at: at };
 }
 
 /** The week's notifications in the order they go out. */
@@ -159,7 +191,7 @@ export function weekTimeline(x: TimelineInput): TimelineRow[] {
       const sent = x.fired.has(`${stage}:${x.weekStart}:${teamDay}`);
       rows.push({
         key: slotKey(stage, teamDay), stage, teamDay, date, hour: o?.hour ?? cfg.hour,
-        title: o?.title || def.title, body: o?.body || def.body, defaultTitle: def.title, defaultBody: def.body,
+        title: o?.title || def.title, body: o?.body || def.body, defaultTitle: def.title, defaultBody: def.body, defaultHour: cfg.hour,
         audience: stage === 'dayBefore' ? 'all' : 'noAnswer',
         state: sent ? 'sent' : o?.off ? 'off' : approval === 'pending' ? 'approve' : approval === 'skipped' ? 'skipped' : 'scheduled',
         changed: !!(o && (o.title || o.body || o.hour != null || o.off || o.audience)),
@@ -171,12 +203,13 @@ export function weekTimeline(x: TimelineInput): TimelineRow[] {
   const ws = overrideFor(x.overrides, x.weekStart, 'weekStory');
   rows.push({
     key: 'weekStory', stage: 'weekStory', date: saturday, hour: 12,
-    title: ws?.title || 'השבוע שלך', body: ws?.body || 'הסיכום האישי של השבוע, בסטורי', audience: 'ranThisWeek',
+    title: ws?.title || 'השבוע שלך', body: ws?.body || 'הסיכום האישי של השבוע, בסטורי',
+    defaultTitle: 'השבוע שלך', defaultBody: 'הסיכום האישי של השבוע, בסטורי', defaultHour: 12, audience: 'ranThisWeek',
     state: x.fired.has(`report7:${saturday}`) ? 'sent' : ws?.off ? 'off' : 'scheduled', changed: !!ws?.off,
   });
   for (const c of x.custom) {
     const d = israelParts(c.at);
-    rows.push({ key: `custom:${c.id}`, id: c.id, stage: 'custom', date: d.date, hour: d.hour, title: c.title, body: c.body, audience: c.audience, state: c.sent ? 'sent' : 'scheduled', changed: false });
+    rows.push({ key: `custom:${c.id}`, id: c.id, stage: 'custom', date: d.date, hour: d.hour, title: c.title, body: c.body, audience: c.audience, state: c.sent ? 'sent' : 'scheduled', changed: false, group: c.group ?? null, schedule_type: c.scheduleType });
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.hour - b.hour);
 }

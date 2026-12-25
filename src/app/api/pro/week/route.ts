@@ -50,11 +50,13 @@ export async function GET(request: Request) {
             .eq('athlete_id', caller.athleteId).eq('activity_type', STRENGTH_TYPE)
             // one day past Saturday: a Saturday session done on Sunday still counts
             .gte('start_time', `${weekStart}T00:00:00`).lt('start_time', `${addDaysToDateStr(weekStart, 8)}T00:00:00`)
-          : Promise.resolve({ data: [] }),
+          : Promise.resolve({ data: [], error: null }),
       ]);
+      // Not read is not "not done": the tab would tell a runner who did their strength that they did not.
+      if (acts.error) throw new Error(`strength runs read failed: ${acts.error.message}`);
       // First name only — the tab says "דן", never a full name.
       authorName = ((author.data as { name?: string | null } | null)?.name || '').trim().split(/\s+/)[0] || null;
-      mine = (((acts as { data: unknown }).data || []) as Array<{ id: string; start_time: string; duration: number | null }>)
+      mine = ((acts.data || []) as Array<{ id: string; start_time: string; duration: number | null }>)
         .map((a) => ({ date: activityLocalDateStr(a.start_time), durationSec: a.duration ?? 0, activityId: a.id }));
     }
     return NextResponse.json(buildProWeek(weekStart, row, authorName, mine));

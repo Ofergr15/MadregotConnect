@@ -6,9 +6,13 @@
  * ── Writing ─────────────────────────────────────────────────────────────────────
  * `saveWorkoutsToLibrary` is called after every write of `weekly_plans.parsed_workouts`
  * (POST/PATCH /api/plans, import-program, reimport, the plan builder's group and trainee
- * writes). It is best effort and never throws: the library is a by-product of saving a plan
- * and must never fail the save. Off (flag `workout_library`, club scope, default off), or
- * before migration 406 is applied, it does nothing.
+ * writes), after the one-day session is saved and after a personal race workout. It is best
+ * effort, runs after the reply and never throws: the library is a by-product of saving a plan
+ * and must never fail or slow the save. While `workout_library` is off for the club AND for the
+ * person who is saving, or before migration 406 is applied, it does nothing.
+ *
+ * A workout written for one trainee goes in as its structure only, or not at all
+ * (./library-personal): no person, words, paces, heart rate or plan.
  *
  * One row per distinct workout per pack: the fingerprint is a hash of the pack and the
  * workout's content (name, description, steps), NOT its day or its week, so the same session
@@ -17,18 +21,21 @@
  * out of both the fingerprint and the stored copy.
  *
  * ── Reading ─────────────────────────────────────────────────────────────────────
- * `readWorkoutLibrary` backs GET /api/workouts/library (staff). A missing table answers
- * `{ available: false }`, never the raw PostgREST error.
+ * `readWorkoutLibrary` backs GET /api/workouts/library (staff with the switch on). A missing
+ * table answers `{ available: false }`, never the raw PostgREST error. A trainee's structure is
+ * left out when a club workout with the same structure is in the same answer.
  */
 import { createHash } from 'node:crypto';
+import { after } from 'next/server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { classifyWorkout, type WorkoutType } from '@/lib/plans/session-summary';
 import { workoutDistanceMeters } from '@/lib/workout-distance';
 import { workoutDurationSec } from '@/lib/workout-duration';
-import { readEnablementRows } from '@/lib/features/server';
-import { resolveClubScope } from '@/lib/features/flags';
+import { athleteFacts, readEnablementRows } from '@/lib/features/server';
+import { resolveClubScope, resolveFeature } from '@/lib/features/flags';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { createServerClient } from '@/lib/supabase/server';
+import { personalWorkout, structureFingerprint } from './library-personal';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -43,12 +50,18 @@ export function isLibraryType(v: unknown): v is LibraryType {
   return typeof v === 'string' && (LIBRARY_TYPES as readonly string[]).includes(v);
 }
 
-/** Is the club saving workouts to the library? Club scope; a failed read is OFF. */
-export async function workoutLibraryOn(db?: Db): Promise<boolean> {
+/**
+ * Is the library on for this person: on for the club, or on for them (24.12: the switch is given
+ * to people one by one)? `athleteId` null = only the club's switch counts. A failed read is OFF.
+ * It says nothing about WHO they are: the staff gate stays with the caller.
+ */
+export async function workoutLibraryOn(db: Db, athleteId: string | null): Promise<boolean> {
   try {
     const { rows, failed } = await readEnablementRows([WORKOUT_LIBRARY_FEATURE], db as never);
-    if (failed) return false;
-    return resolveClubScope(WORKOUT_LIBRARY_FEATURE, rows ?? []);
+    if (failed || !rows?.length) return false;
+    if (resolveClubScope(WORKOUT_LIBRARY_FEATURE, rows)) return true;
+    const facts = athleteId ? await athleteFacts(athleteId, db as never) : null;
+    return !!facts && resolveFeature(WORKOUT_LIBRARY_FEATURE, rows, facts).enabled;
   } catch {
     return false;
   }
@@ -106,10 +119,18 @@ export function planWorkouts(parsed: unknown): Array<{ group: number | null; wor
   return [1, 2, 3].flatMap((g) => (workoutsOf(byKey[`group${g}`]) ?? []).map((workout) => ({ group: g, workout })));
 }
 
-/** The library rows a plan contributes. Pure. Days with no steps (rest) are not workouts. */
-export function libraryRowsFromPlan(parsed: unknown, planId: string | null, now = new Date().toISOString()): LibraryRow[] {
+/**
+ * The library rows a plan contributes. Pure. Days with no steps (rest) are not workouts.
+ * `personal` = the plan was written for one trainee: structure only, no pack and no plan id.
+ */
+export function libraryRowsFromPlan(
+  parsed: unknown, planId: string | null, now = new Date().toISOString(), { personal = false }: { personal?: boolean } = {},
+): LibraryRow[] {
   const seen = new Map<string, LibraryRow>();
-  for (const { group, workout } of planWorkouts(parsed)) {
+  for (const { group: pack, workout: written } of planWorkouts(parsed)) {
+    // From here on a trainee's own workout is not in reach, so the estimates cannot come from their paces.
+    const workout = personal ? personalWorkout(written) : written;
+    const group = personal ? null : pack;
     if (!workout || !Array.isArray(workout.steps) || workout.steps.length === 0) continue;
     const name = String(workout.workoutName || workout.name || '').trim().slice(0, 200);
     if (!name) continue;
@@ -123,7 +144,8 @@ export function libraryRowsFromPlan(parsed: unknown, planId: string | null, now 
     } catch {
       // A malformed step leaves the estimates empty; the workout is still worth keeping.
     }
-    const fingerprint = workoutFingerprint(workout, group);
+    const fingerprint = personal ? structureFingerprint(workout.steps) : workoutFingerprint(workout, group);
+    if (!fingerprint) continue;
     seen.set(fingerprint, {
       fingerprint,
       name,
@@ -132,21 +154,40 @@ export function libraryRowsFromPlan(parsed: unknown, planId: string | null, now 
       duration_sec: seconds > 0 ? Math.round(seconds) : null,
       group_number: group,
       workout: libraryWorkout(workout),
-      source_plan_id: planId,
+      source_plan_id: personal ? null : planId,
       last_seen_at: now,
     });
   }
   return [...seen.values()];
 }
 
+export interface LibrarySave {
+  planId: string | null | undefined;
+  parsed: unknown;
+  /** Who is saving: the switch is asked for them. Null = nobody known, only the club's switch counts. */
+  by: string | null;
+  /** Written for one trainee. Required, so no new caller can put a trainee's week in as the club's. */
+  personal: boolean;
+}
+
 /**
- * Save a plan's workouts to the library. Best effort: never throws, never slows a save by
- * more than the flag read when the flag is off.
+ * Save a plan's workouts to the library. Best effort: never throws, and inside a request it runs
+ * after the reply, so the save it follows is neither failed nor slowed by it. Sends nothing.
  */
-export async function saveWorkoutsToLibrary(db: Db, plan: { planId: string | null | undefined; parsed: unknown }): Promise<void> {
+export async function saveWorkoutsToLibrary(db: Db, plan: LibrarySave): Promise<void> {
   try {
-    if (!(await workoutLibraryOn(db))) return;
-    const rows = libraryRowsFromPlan(plan.parsed, plan.planId ? String(plan.planId) : null);
+    after(() => writeWorkouts(db, plan));
+    return;
+  } catch {
+    // Not inside a request (a script, a test): there is no reply to wait for.
+  }
+  await writeWorkouts(db, plan);
+}
+
+async function writeWorkouts(db: Db, plan: LibrarySave): Promise<void> {
+  try {
+    if (!(await workoutLibraryOn(db, plan.by))) return;
+    const rows = libraryRowsFromPlan(plan.parsed, plan.planId ? String(plan.planId) : null, undefined, { personal: plan.personal });
     if (rows.length === 0) return;
     const { error } = await db.from(WORKOUT_LIBRARY_TABLE).upsert(rows, { onConflict: 'fingerprint' });
     if (error && !isMissingTable(error)) console.warn('[workout-library] save failed:', error.message);
@@ -176,9 +217,20 @@ export interface LibraryItem {
   lastSeenAt: string | null;
 }
 
-export type LibraryRead = { available: true; items: LibraryItem[] } | { available: false; items: [] };
+export type LibraryRead = { available: true; items: LibraryItem[]; more: boolean } | { available: false; items: []; more?: undefined };
 
-export const LIBRARY_SELECT = 'id, name, workout_type, distance_km, duration_sec, group_number, workout, source_plan_id, first_seen_at, last_seen_at';
+export const LIBRARY_SELECT = 'id, fingerprint, name, workout_type, distance_km, duration_sec, group_number, workout, source_plan_id, first_seen_at, last_seen_at';
+
+/**
+ * Without the trainees' structures that a club workout in the same list already shows. A trainee's
+ * row is known by its key: it is the key of its own structure, which a club row's never is.
+ */
+export function withoutTwins<R extends Record<string, unknown>>(rows: R[]): R[] {
+  const structure = new Map(rows.map((r) => [r, structureFingerprint((r.workout as { steps?: unknown } | null)?.steps)]));
+  const isPersonal = (r: R) => !!r.fingerprint && r.fingerprint === structure.get(r);
+  const club = new Set(rows.filter((r) => !isPersonal(r)).map((r) => structure.get(r)));
+  return rows.filter((r) => !isPersonal(r) || !club.has(structure.get(r)));
+}
 
 /** The library, filtered, newest-seen first. Missing table → `{ available: false }`; any other error throws. */
 export async function readWorkoutLibrary(db: Db, f: LibraryFilters): Promise<LibraryRead> {
@@ -194,7 +246,8 @@ export async function readWorkoutLibrary(db: Db, f: LibraryFilters): Promise<Lib
     if (isMissingTable(error)) return { available: false, items: [] };
     throw error;
   }
-  const items = ((data || []) as Array<Record<string, unknown>>).map((r) => ({
+  const rows = (data || []) as Array<Record<string, unknown>>;
+  const items = withoutTwins(rows).map((r) => ({
     id: String(r.id),
     name: String(r.name ?? ''),
     type: (isLibraryType(r.workout_type) ? r.workout_type : 'easy') as LibraryType,
@@ -206,5 +259,6 @@ export async function readWorkoutLibrary(db: Db, f: LibraryFilters): Promise<Lib
     firstSeenAt: (r.first_seen_at as string | null) ?? null,
     lastSeenAt: (r.last_seen_at as string | null) ?? null,
   }));
-  return { available: true, items };
+  // Counted before the twins are left out: a short list is not the end of the library.
+  return { available: true, items, more: rows.length >= f.limit };
 }

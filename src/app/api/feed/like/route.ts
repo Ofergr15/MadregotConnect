@@ -13,6 +13,7 @@ import {
 import { hiddenInteractorsFor, withoutHiddenInteractors } from '@/lib/feed/test-account-filter';
 import { visibleInteractionCounts } from '@/lib/feed/interaction-counts';
 import { visibleToViewer } from '@/lib/feed/audience';
+import { itemAuthorHiddenFrom } from '@/lib/feed/author-gate';
 
 export const dynamic = 'force-dynamic';
 
@@ -36,12 +37,17 @@ export async function POST(request: Request) {
 
     const meta = await loadFeedItemMeta(itemId);
     if (!meta) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    const supabase = createServerClient();
+    // Before the audience rule, whose 404 is worded differently: this one has to read as "no such item".
+    if (await itemAuthorHiddenFrom(supabase, auth.user, itemId)) {
+      return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
+    }
     // T121: another pack's post reads as not there — no like/comment on what the feed never showed.
-    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId } }, auth.user)) {
+    // ROLE-AUDIT S2: the same for someone else's run marked "רק אני".
+    if (!visibleToViewer({ payload: { audienceGroupId: meta.audienceGroupId }, author_athlete_id: meta.authorAthleteId, visibility: meta.visibility }, auth.user)) {
       return NextResponse.json(errorBody(404, 'Feed item not found'), { status: 404 });
     }
 
-    const supabase = createServerClient();
     const athleteId = auth.user.athleteId;
 
     const { data: existing } = await supabase

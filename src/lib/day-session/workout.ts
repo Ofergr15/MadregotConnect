@@ -13,7 +13,7 @@
  */
 
 import type { GroupPace, WorkoutStep } from '@/lib/ai/types';
-import { normalizeQuick, parseQuickText, type QuickEffort, type QuickStep } from '@/lib/academy/quick-text';
+import { cleanClocks, normalizeQuick, parseQuickText, type QuickEffort, type QuickStep } from '@/lib/academy/quick-text';
 import type { Length, RestMode } from '@/lib/academy/book-steps';
 import { sessionHeadline } from '@/lib/plans/session-summary';
 import { isRestStep, stepMetric, type StepUnits } from '@/lib/plans/step-display';
@@ -118,7 +118,7 @@ export function renumber(steps: WorkoutStep[]): WorkoutStep[] {
 
 // ── The sentence, in the club's notation ───────────────────────────────────────────────
 
-const PACE = String.raw`\d{1,2}[:.]\d{2}`;
+const PACE = String.raw`\d{1,2}[:.][0-5]\d`;
 const RANGE = String.raw`(${PACE})(?:\s*-\s*(${PACE}))?`;
 const DOUBLE = new RegExp(String.raw`\(\(\s*${RANGE}\s*\)\)`);
 const SINGLE = new RegExp(String.raw`\(\s*${RANGE}\s*\)`);
@@ -143,7 +143,13 @@ export interface ClubParse {
  * (lib/academy/quick-text.ts), read as one sentence so "2 קל" first is still the warm-up.
  */
 export function parseClubText(text: string): ClubParse {
-  const raw = text.split(/\n+/).map((l) => normalizeQuick(l).trim()).filter(Boolean);
+  // "(4:75)" is no pack's pace: it is named with the other words that were not understood.
+  const bad: string[] = [];
+  const raw = text.split(/\n+/).map((l) => {
+    const clean = cleanClocks(normalizeQuick(l));
+    bad.push(...clean.bad);
+    return clean.text.trim();
+  }).filter(Boolean);
   const lines: string[] = [];
   for (const l of raw) {
     const prev = lines[lines.length - 1];
@@ -173,7 +179,7 @@ export function parseClubText(text: string): ClubParse {
   // The whole sentence can read differently from its lines (a rest folded into reps);
   // then the line mapping no longer lines up and the extra packs are left to the editor.
   const map = parse.steps.length === extras.length ? extras : [];
-  return { steps: quickToWorkout(parse.steps, [null, null, null], map), unknown: parse.unknown };
+  return { steps: quickToWorkout(parse.steps, [null, null, null], map), unknown: [...bad, ...parse.unknown] };
 }
 
 // ── What the card and the push say ─────────────────────────────────────────────────────

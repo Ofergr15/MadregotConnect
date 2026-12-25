@@ -12,7 +12,8 @@
 
 import type { AutoFix, GroupPace, WorkoutStep } from '@/lib/ai/types';
 
-export type DraftStep = Omit<WorkoutStep, 'repeatSteps'> & { _id: string; repeatSteps?: DraftStep[] };
+/** `_from`: the id of the step this one is a copy of. */
+export type DraftStep = Omit<WorkoutStep, 'repeatSteps'> & { _id: string; _from?: string; repeatSteps?: DraftStep[] };
 
 /** `top` = a gap in the workout's own list; `in` = a gap inside one repeat block. */
 export type Slot = { kind: 'top'; index: number } | { kind: 'in'; repeatId: string; index: number };
@@ -39,8 +40,8 @@ export function withIds(steps: WorkoutStep[]): DraftStep[] {
  */
 export function stripIds(steps: DraftStep[]): WorkoutStep[] {
   return steps.map((s, i) => {
-    const { _id, repeatSteps, ...rest } = s;
-    void _id;
+    const { _id, _from, repeatSteps, ...rest } = s;
+    void _id; void _from;
     const out: WorkoutStep = { ...rest, order: i + 1 };
     if (repeatSteps) {
       out.repeatSteps = stripIds(repeatSteps);
@@ -55,6 +56,22 @@ export function stripIds(steps: DraftStep[]): WorkoutStep[] {
     }
     return out;
   });
+}
+
+/** Where an edited step was when the editor opened (index path; null = it is new), and the same for its sub-steps. */
+export interface StepOrigin { from: number[] | null; inner?: StepOrigin[] }
+
+export function originsOf(base: DraftStep[], steps: DraftStep[]): StepOrigin[] {
+  const paths = new Map<string, number[]>();
+  const walk = (list: DraftStep[], at: number[]) => list.forEach((s, i) => {
+    paths.set(s._id, [...at, i]);
+    if (s.repeatSteps) walk(s.repeatSteps, [...at, i]);
+  });
+  walk(base, []);
+  const of = (list: DraftStep[]): StepOrigin[] => list.map((s) => ({
+    from: paths.get(s._from ?? s._id) ?? null, ...(s.repeatSteps ? { inner: of(s.repeatSteps) } : {}),
+  }));
+  return of(steps);
 }
 
 export interface Located { list: DraftStep[]; index: number; parent?: DraftStep }
@@ -138,7 +155,7 @@ export function duplicateStep(steps: DraftStep[], id: string): { steps: DraftSte
   const at = locate(next, id);
   if (!at) return null;
   const copy = structuredClone(at.list[at.index]);
-  const reId = (s: DraftStep) => { s._id = newId(); s.repeatSteps?.forEach(reId); };
+  const reId = (s: DraftStep) => { s._from = s._from ?? s._id; s._id = newId(); s.repeatSteps?.forEach(reId); };
   reId(copy);
   at.list.splice(at.index + 1, 0, copy);
   return { steps: next, newId: copy._id };
@@ -200,13 +217,16 @@ export function parseDistance(text: string, unit: DistanceUnit): number | null {
   return Math.round(unit === 'km' ? n * 1000 : n);
 }
 
-/** "1:30" → 90 in any unit; a bare "2.5" in min → 150, "45" in sec → 45. Also "1:05:00". */
+/**
+ * "1:30" → 90 in any unit; a bare "2.5" in min → 150, "45" in sec → 45. Also "1:05:00".
+ * "1:75" is no time (it was read as 2:15); "0:90" is ninety seconds, as coaches write it.
+ */
 export function parseTime(text: string, unit: TimeUnit): number | null {
   const t = text.trim();
   const hms = t.match(/^(\d{1,2}):(\d{1,2}):(\d{2})$/);
-  if (hms) return +hms[1] * 3600 + +hms[2] * 60 + +hms[3];
+  if (hms) return +hms[2] > 59 || +hms[3] > 59 ? null : +hms[1] * 3600 + +hms[2] * 60 + +hms[3];
   const ms = t.match(/^(\d{1,3}):(\d{1,2})$/);
-  if (ms) return +ms[1] * 60 + +ms[2] || null;
+  if (ms) return +ms[1] > 0 && +ms[2] > 59 ? null : +ms[1] * 60 + +ms[2] || null;
   const n = num(t);
   if (!(n > 0) || !Number.isFinite(n)) return null;
   return Math.round(unit === 'min' ? n * 60 : n);
@@ -281,7 +301,9 @@ export type PackPaces = [GroupPace, GroupPace, GroupPace];
 export function packPaces(s: WorkoutStep): PackPaces | null {
   if (!s.targetPaceMinPerKm) return null;
   const g1 = { min: s.targetPaceMinPerKm, max: s.targetPaceMaxPerKm ?? s.targetPaceMinPerKm };
-  return [g1, s.group2Pace ?? g1, s.group3Pace ?? g1];
+  // An empty pack (no numbers in it) opens on ❶'s pace: the editor must never write 0:00 back.
+  const or1 = (p?: GroupPace | null) => (p?.min ? p : g1);
+  return [g1, or1(s.group2Pace), or1(s.group3Pace)];
 }
 
 export const allPacksSame = (p: PackPaces): boolean =>

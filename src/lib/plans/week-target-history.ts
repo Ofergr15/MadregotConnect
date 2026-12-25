@@ -1,3 +1,9 @@
+import type { createServerClient } from '@/lib/supabase/server';
+import { plansForRunner, type RunnerPlanRow } from '@/lib/plans/given-plan';
+import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
+import { planRowsFilter, prefersPlan } from '@/lib/plans/scope';
+import { isManualPlan, ownPlanRowsCount } from '@/lib/plans/scope-server';
+import { planWeekStartOf } from '@/lib/utils';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { weekTargetRange, type WeekTarget } from '@/lib/plans/week-target';
 
@@ -20,24 +26,36 @@ export async function fetchWeekTargets(
   supabase: { from: (t: string) => any },
   coachId: string,
   weekStarts: string[],
+  /** Whose chart it is: the club's weeks and their own, never another trainee's. */
+  athleteId: string,
+  /** The runner's own chart: a plan nobody was given is no target, and one that could not be read leaves its week without one. */
+  opts: { forRunner?: boolean } = {},
 ): Promise<Map<string, WeekTarget>> {
   const out = new Map<string, WeekTarget>();
   if (weekStarts.length === 0) return out;
 
-  const { data } = await supabase
-    .from('weekly_plans')
-    .select('week_start_date, parsed_workouts, status')
-    .eq('coach_id', coachId)
-    .in('week_start_date', weekStarts);
+  const [{ data }, ownCount] = await Promise.all([
+    supabase
+      .from('weekly_plans')
+      .select('id, athlete_id, week_start_date, parsed_workouts, status')
+      .eq('coach_id', coachId)
+      .or(planRowsFilter(athleteId))
+      .in('week_start_date', weekStarts)
+      .order('created_at', { ascending: true }),
+    ownPlanRowsCount(athleteId),
+  ]);
+  const thisWeek = planWeekStartOf();
+  // A trainee who left the academy ran the weeks behind them by their own plan.
+  let rows = ((data || []) as Array<RunnerPlanRow & { week_start_date: string }>)
+    .filter((r) => !r.athlete_id || ownCount || isManualPlan(r) || r.week_start_date < thisWeek);
+  // A club week that was not theirs is no target (S37); whose it was unread, that week has none either.
+  rows = await withoutClubWeeksNotTheirs(supabase as ReturnType<typeof createServerClient>, athleteId, rows)
+    .catch(() => rows.filter((r) => r.athlete_id));
+  if (opts.forRunner) rows = await plansForRunner(supabase as ReturnType<typeof createServerClient>, rows, athleteId, undefined, { unread: 'omit' });
 
-  // A week can hold more than one row (a draft alongside the pushed version).
-  // The pushed one is what the athletes were actually given, so it wins — the
-  // same precedence `/api/plans/week` uses.
+  // Their own week, then the pushed row, as `/api/plans/week` picks.
   const chosen = new Map<string, any>();
-  for (const row of data || []) {
-    const prev = chosen.get(row.week_start_date);
-    if (!prev || (row.status === 'pushed' && prev.status !== 'pushed')) chosen.set(row.week_start_date, row);
-  }
+  for (const row of rows) if (prefersPlan(row, chosen.get(row.week_start_date), athleteId)) chosen.set(row.week_start_date, row);
 
   for (const [weekStart, row] of chosen) {
     const breakdown = buildWeekBreakdown(row.parsed_workouts);

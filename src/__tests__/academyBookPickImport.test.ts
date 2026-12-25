@@ -124,6 +124,17 @@ describe('the senior-group pick', () => {
     expect(pickSeniorDay({ workouts: day }, 1, 2, 203).today?.clubName).toBe('בוקר');
   });
 
+  it('no reference: the same session with no pack pace; a step that names only a zone keeps it', () => {
+    const pick = pickSeniorDay(unified, 2, 2, null);
+    expect(pick.today?.name).toBe('5 × 1 ק״מ');
+    expect(JSON.stringify(pick)).not.toMatch(/targetPace|NaN/);
+    expect(pick.today!.steps.every((s) => !s.intensity && !s.repeatSteps?.some((r) => r.intensity))).toBe(true);
+    const thursday = pickSeniorDay(unified, 2, 4, null).today!;
+    expect(thursday.steps[0]).toMatchObject({ targetType: 'pace', targetZone: 'easy' });
+    expect(thursday.steps[1]).toMatchObject({ targetType: 'no_target', durationValue: 1200 });
+    expect(thursday.steps[1]).not.toHaveProperty('targetZone');
+  });
+
   it('no plan at all', () => {
     expect(pickSeniorDay(null, 1, 2, 203)).toEqual({ lane: 1, today: null, others: [] });
   });
@@ -218,6 +229,17 @@ describe('the import', () => {
     expect(noTest.status).toBe('review');
     expect(noTest.saveable).toBe(false);
     expect(noTest.steps).toBeNull();
+  });
+
+  it('packs that are not clear: the club sessions need review and cannot be saved; a trainee\'s own are converted as before', () => {
+    const list = buildImport({ plans, thresholds: { shahar: 248, noa: null }, clubReferenceSec: null, existing: [] });
+    const club = list.filter(c => c.reasons.includes('packs-unclear'));
+    expect(club.length).toBeGreaterThan(0);
+    for (const c of club) {
+      expect(c).toMatchObject({ status: 'review', saveable: false, steps: null });
+      expect(c.sources.every(s => s.origin === 'club')).toBe(true);
+    }
+    expect(list.find(c => c.name === '5 × 1 ק״מ')).toMatchObject({ uses: 1, status: 'new', saveable: true });
   });
 
   it('marks what is already in the book', () => {

@@ -11,6 +11,7 @@ import { ParsedWorkout } from '@/lib/ai/types';
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
@@ -33,6 +34,8 @@ import { lapsWorthStoring, narrowLaps, normalizeStoredLaps, type StoredLap } fro
 import { narrowExecutedWorkout, type ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { loadNoClubWeek, planRowsOrThrow } from '@/lib/plans/club-week';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { pickPlanned, resolveRanLane, retargetToLane, type RanLane } from '@/lib/plan-execution/ran-lane';
@@ -129,7 +132,11 @@ async function handleGET(request: Request) {
     if (pendingRead && !seesPending(caller, athleteId) && (await Promise.all([pendingRead, isTestAccount(createServerClient(), athleteId)])).some(Boolean)) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
     }
-    const mayReadVerdict = mayActFor(caller, athleteId);
+    // ROLE-AUDIT S3: staff may read a club athlete's verdict, but an academy trainee's verdict and
+    // per-rep readout are their coaches' and the manager's only (lib/academy/pairing-server). Any
+    // other coach is treated like a teammate: bands only, by omission.
+    const mayReadVerdict = mayActFor(caller, athleteId)
+      && (caller.athleteId === athleteId || !(await academyTraineesNotYours(caller, [athleteId])).length);
     // Y6: a U21 youth's plan/run is not there for an adult (and another athlete's not there for a youth).
     if (!mayReadVerdict && (await youthHidesTarget(createServerClient(), caller, athleteId))) {
       return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
@@ -176,7 +183,9 @@ async function handleGET(request: Request) {
     // overlap that one instead of adding to the response time.
     // The pack on THAT day — a member who moved since is graded as they ran (145).
     // Also the pack at the plan week's start: what the watch was pushed for (ran-lane.ts).
+    // Packs that can't be read fail the request below: another pack's bands and verdict are worse than none.
     const lanePromise = loadPackLanes(supabase, [athleteId]);
+    lanePromise.catch(() => {});
     // The run's stored plan match, when the page names the run: which plan slot it was
     // attributed to (a run that did tomorrow's session today is graded against
     // tomorrow's), and the pack the runner said they ran with. Null before 221.
@@ -208,6 +217,9 @@ async function handleGET(request: Request) {
       ? Promise.resolve(supabase.from('athlete_activities').select(`${activityColumnsEarly}, executed_workout`)
         .eq('athlete_id', athleteId).gte('start_time', `${date}T00:00:00Z`).lte('start_time', `${date}T23:59:59Z`))
       : null;
+    // Whether the club's week is this runner's at all (an academy trainee with no pack, a youth: it is not).
+    const noClubRead = loadNoClubWeek(supabase, [athleteId]);
+    noClubRead.catch(() => {});
     sharedRead.catch(() => {});
     actsRead?.catch(() => {});
     const indiv = await supabase
@@ -224,24 +236,31 @@ async function handleGET(request: Request) {
     const laneOn = await lanePromise;
     const assignedLane = laneOn(athleteId, date.slice(0, 10)) as Lane;
     const pushedLane = laneOn(athleteId, weekStart) as Lane;
-    const runMatch = await matchRead.catch(() => null);
+    // Nor is a stored match that could not be read "no match": the run would be graded against another workout.
+    const runMatch = await matchRead;
     // Until the run itself is read, the lane is the runner's say-so, else the lane this
     // run was already graded on (227) — which is what keeps a bands-only chart (a
     // teammate's view) on the same lane as the owner's verdict (Q27-3) — else their pack.
     let lane: Lane = (runMatch?.ranLane as Lane | null) ?? (runMatch?.resolvedLane as Lane | null) ?? assignedLane;
     let planBlob: unknown = null;
-    if (!indiv.error && indiv.data && indiv.data.length) {
-      planBlob = indiv.data[0].parsed_workouts;
+    // ROLE-AUDIT S15: the day's plan came from the athlete's OWN weekly_plans row (a personal or 1:1
+    // trainee plan), not the club week everyone runs.
+    // A failed read is an error, never "no week of their own" graded against the club's.
+    const ownRows = planRowsOrThrow(indiv);
+    const fromOwnPlan = ownRows.length > 0;
+    if (ownRows.length) {
+      planBlob = ownRows[0].parsed_workouts;
       workouts = laneWorkouts(planBlob, lane);
-    } else {
+    } else if (!(await noClubRead)(athleteId, weekStart)) {
       let shared = await sharedRead;
-      if (shared.error) {
+      if (isMissingColumn(shared.error, 'athlete_id')) {
         shared = await supabase
           .from('weekly_plans').select('parsed_workouts, created_at')
           .eq('coach_id', COACH_ID).eq('week_start_date', weekStart)
           .in('status', PLAN_STATUSES)
           .order('created_at', { ascending: false });
       }
+      if (shared.error) throw shared.error;
       planBlob = shared.data?.length ? shared.data[0].parsed_workouts : null;
       workouts = planBlob ? laneWorkouts(planBlob, lane) : [];
     }
@@ -282,6 +301,10 @@ async function handleGET(request: Request) {
       })()
       : {};
     let bandsPayload = bandsFor();
+    // ROLE-AUDIT S15: bands are "club training content" only when they come from the club week. A
+    // personal plan is that person's own, so a teammate (anyone who may not read the verdict) gets
+    // no bands from it: `bands: null` is the no-paced-plan state the chart already draws.
+    if (!mayReadVerdict && fromOwnPlan && wantsBands) bandsPayload = { bands: null };
     // Everything below this line reads the athlete's activity and its laps, which
     // is work only a verdict needs. A bands-only request stops here — and so does a
     // request for a verdict this caller may not read, which is what keeps the

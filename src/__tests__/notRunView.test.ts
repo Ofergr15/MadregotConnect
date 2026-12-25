@@ -15,8 +15,8 @@ describe('not-run view', () => {
     const list = {
       total: { members: 10, notRun: 4 },
       groups: [
-        { groupId: 'g1', name: 'Pack A', notRun: 3 },
-        { groupId: null, name: null, notRun: 1 },
+        { groupId: 'g1', name: 'Pack A', notRun: 3, people: [] },
+        { groupId: null, name: null, notRun: 1, people: [] },
       ],
     } as unknown as NotRunResult;
     expect(filterChips(list)).toEqual([

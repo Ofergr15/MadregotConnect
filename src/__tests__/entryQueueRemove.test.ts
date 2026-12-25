@@ -6,7 +6,7 @@ import { describe, expect, it, vi, beforeEach } from 'vitest';
  *
  * Four rules, and each of them is here because getting it wrong is expensive:
  *
- *  1. **It writes `status` and nothing else.** 25 tables cascade off
+ *  1. **It writes `status` and the day they left, nothing else.** 25 tables cascade off
  *     `athletes(id)`, so a delete would take a member's runs, PRs, badges and
  *     attendance with it, irreversibly. Nothing in this route may delete a row.
  *  2. **Admin only**, unlike every other action on the entry queue. A coach who
@@ -28,6 +28,10 @@ let allow: string[];
 let updates: Array<Record<string, unknown>>;
 let upserts: Array<unknown>;
 let deletes: number;
+/** What each update answers, in order; none left = it works. */
+let updateErrors: Array<{ code: string; message: string }>;
+/** What reading the leaving date answers instead of the row. */
+let dateReadError: { code: string; message: string } | null;
 
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
@@ -36,9 +40,10 @@ vi.mock('@/lib/supabase/server', () => ({
         return { upsert: async (rows: unknown) => { upserts.push(rows); return { error: null }; } };
       }
       return {
-        select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: athlete, error: null }) }) }),
+        select: (cols: string) => ({ eq: () => ({ maybeSingle: async () => (dateReadError && cols.includes('removed_at')
+          ? { data: null, error: dateReadError } : { data: athlete, error: null }) }) }),
         update: (values: Record<string, unknown>) => ({
-          eq: async () => { updates.push(values); return { error: null }; },
+          eq: async () => { updates.push(values); return { error: updateErrors.shift() ?? null }; },
         }),
         delete: () => { deletes += 1; return { eq: async () => ({ error: null }) }; },
       };
@@ -61,6 +66,9 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
       }
     : { denied: new Response('forbidden', { status: 403 }), caller: null }),
 }));
+
+// Whom they coach is released first; coachLeavesClub.test.ts has that on real rows.
+vi.mock('@/lib/academy/release-trainees', () => ({ releaseBeforeLeaving: async () => null }));
 
 vi.mock('@/lib/maintenance', () => ({
   readMaintenance: async () => ({ on: true, allow }),
@@ -85,15 +93,42 @@ beforeEach(() => {
   updates = [];
   upserts = [];
   deletes = 0;
+  updateErrors = [];
+  dateReadError = null;
 });
 
 describe('POST /api/admin/entry-queue/remove', () => {
-  it('writes a status and never deletes anything', async () => {
+  it('writes a status and today as the leaving date, and never deletes anything', async () => {
     const res = await call({ athleteId: 'dana-1' });
     expect(res.status).toBe(200);
     expect(await res.json()).toMatchObject({ ok: true, removed: true });
-    expect(updates).toEqual([{ status: 'removed' }]);
+    expect(updates).toEqual([{ status: 'removed', removed_at: expect.any(String) }]);
+    expect(Math.abs(Date.now() - Date.parse(updates[0].removed_at as string))).toBeLessThan(60_000);
     expect(deletes).toBe(0);
+  });
+
+  it('somebody already out keeps the first date; one who came back gets a new one', async () => {
+    athlete = { ...athlete, status: 'removed', removed_at: '2026-10-01T08:00:00Z' };
+    await call({ athleteId: 'dana-1' });
+    expect(updates).toEqual([{ status: 'removed' }]);
+    // Active with an old date: brought back before the restore cleared it.
+    athlete = { ...athlete, status: 'active' };
+    await call({ athleteId: 'dana-1' });
+    expect(updates[1]).toEqual({ status: 'removed', removed_at: expect.not.stringContaining('2026-10-01') });
+  });
+
+  it('removes before migration 209 too', async () => {
+    dateReadError = { code: '42703', message: 'column athletes.removed_at does not exist' };
+    updateErrors = [{ code: 'PGRST204', message: "Could not find the 'removed_at' column of 'athletes'" }];
+    expect((await call({ athleteId: 'dana-1' })).status).toBe(200);
+    expect(updates).toEqual([{ status: 'removed', removed_at: expect.any(String) }, { status: 'removed' }]);
+  });
+
+  it('the first date could not be read: an error, and nothing is written over it', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    dateReadError = { code: '57014', message: 'timeout' };
+    expect((await call({ athleteId: 'dana-1' })).status).toBe(500);
+    expect(updates).toEqual([]);
   });
 
   it('takes their maintenance exemption off the allowlist with them', async () => {
@@ -108,12 +143,26 @@ describe('POST /api/admin/entry-queue/remove', () => {
     expect(upserts).toEqual([]);
   });
 
-  it('restores by writing active — and leaves the allowlist untouched', async () => {
+  it('restores by writing active and clearing the leaving date — and leaves the allowlist untouched', async () => {
     athlete = { ...athlete, status: 'removed' };
     const res = await call({ athleteId: 'dana-1', action: 'restore' });
     expect(await res.json()).toMatchObject({ ok: true, removed: false });
-    expect(updates).toEqual([{ status: 'active' }]);
+    expect(updates).toEqual([{ status: 'active', removed_at: null }]);
     expect(upserts).toEqual([]);
+  });
+
+  it('restores before migration 209 too, where there is no leaving date', async () => {
+    athlete = { ...athlete, status: 'removed' };
+    updateErrors = [{ code: 'PGRST204', message: "Could not find the 'removed_at' column of 'athletes'" }];
+    expect((await call({ athleteId: 'dana-1', action: 'restore' })).status).toBe(200);
+    expect(updates).toEqual([{ status: 'active', removed_at: null }, { status: 'active' }]);
+  });
+
+  it('a restore that failed for another reason is an error, and is not written a second time', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    updateErrors = [{ code: '57014', message: 'timeout' }];
+    expect((await call({ athleteId: 'dana-1', action: 'restore' })).status).toBe(500);
+    expect(updates).toHaveLength(1);
   });
 
   it('refuses a coach who may approve but is not an admin', async () => {

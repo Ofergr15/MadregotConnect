@@ -76,15 +76,17 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'too-many' }, { status: 429 });
     }
 
-    // `status` is deliberately not filtered. A member who was invited but never
+    // Only 'removed' is filtered: a claim would move this sign-in (and its Strava) onto a row
+    // staff closed, and take it out of the approval queue. Nothing is mailed, same answer.
+    // No other status is. A member who was invited but never
     // finished — `invited`, because the club's mail could not be delivered — is
     // exactly the person most likely to end up here.
     const { data: matches } = await supabase
       .from('athletes')
-      .select('id, name, email')
+      .select('id, name, email, status')
       .eq('email', email)
       .limit(2);
-    const target = (matches || []).find(a => a.id !== shellId && !isSyntheticAuthEmail(a.email));
+    const target = (matches || []).find(a => a.id !== shellId && !isSyntheticAuthEmail(a.email) && a.status !== 'removed');
 
     if (target) {
       const token = randomBytes(32).toString('hex');

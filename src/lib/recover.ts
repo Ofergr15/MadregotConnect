@@ -31,8 +31,45 @@ export function isStaleBundleError(error: unknown): boolean {
     // import of a chunk the cache no longer has.
     /Failed to fetch dynamically imported module/i.test(message) ||
     /error loading dynamically imported module/i.test(message) ||
-    /Importing a module script failed/i.test(message)
+    /Importing a module script failed/i.test(message) ||
+    // Turbopack's runtime (this app builds with it): "Failed to load chunk
+    // /_next/static/chunks/x.js from module 123". Its name is ChunkLoadError too, but
+    // the client-event reporter only keeps the MESSAGE, and a rejection that reaches
+    // window keeps only what the browser hands over (R22 ticket 156).
+    /Failed to load chunk /i.test(message)
   );
+}
+
+/** sessionStorage key: when this tab last reloaded itself for a stale bundle. */
+export const STALE_RELOAD_KEY = 'mc:stale-reload-at';
+/** One automatic reload per tab per minute; a second stale chunk inside it is not cured by reloading. */
+export const STALE_RELOAD_WINDOW_MS = 60_000;
+
+/**
+ * The AUTOMATIC stale-bundle recovery, with a loop guard (R22 ticket 156).
+ *
+ * hardReload() fires on sight of a stale-bundle error (CrashScreen, and window-level
+ * rejections in ClientEventReporter). If the chunk is still missing after the reload,
+ * because the CDN has not caught up or a deploy is half out, the fresh page hits the
+ * same error and reloads again: a tab that never stops reloading, which is worse than
+ * the error screen it was escaping. So the automatic path reloads at most once per
+ * STALE_RELOAD_WINDOW_MS per tab; inside the window it returns false and leaves the
+ * screen (and its manual "reload" button, which is NOT guarded) to the user.
+ *
+ * Storage that throws (Safari private mode, storage off) counts as "no stamp": one
+ * reload is still better than none, and the stamp attempt failing cannot loop because
+ * a page without storage also cannot remember that it already crashed.
+ */
+export async function reloadForStaleBundle(now: number = Date.now()): Promise<boolean> {
+  try {
+    const last = Number(sessionStorage.getItem(STALE_RELOAD_KEY) || 0);
+    if (last && now - last >= 0 && now - last < STALE_RELOAD_WINDOW_MS) return false;
+    sessionStorage.setItem(STALE_RELOAD_KEY, String(now));
+  } catch {
+    // See above: no storage, no guard, one reload.
+  }
+  await hardReload();
+  return true;
 }
 
 /**

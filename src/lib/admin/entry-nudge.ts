@@ -1,5 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, pushReach } from '@/lib/push';
 import { entryGapsCopy, snapshotRowCopy } from '@/lib/notifications/copy';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import { snapshotRows } from '@/lib/onboarding/setup-snapshot';
@@ -7,7 +7,7 @@ import { KIT_SIZE_COLUMNS_100, kitSizeSetupInput } from '@/lib/kit-sizes';
 import { realEmail } from '@/lib/admin/entry-queue';
 import { notifyEntryNudge } from '@/lib/email';
 
-// The entry reminder (push first, email when there is no subscription), moved out of
+// The entry reminder (push first, email when there is no device to push to), moved out of
 // POST /api/admin/entry-queue/nudge so POST /api/admin/joiners/remind sends the very same thing.
 // The why of every branch is in that route's header.
 
@@ -37,14 +37,13 @@ export async function nudgeOne(
   }
   if (!athlete) return { found: false, reachable: false, emailed: false, gaps: [] };
 
-  // Do they have a subscription to push to at all? Without one this is an
+  // Do they have a device to push to at all, a browser or the iPhone app (the same choice a send makes)?
+  // Not read is not "no device": then nothing is sent, or somebody would get a push and a mail. Without one this is an
   // inbox-only row, and saying so is the point — otherwise the admin taps a
   // button, sees a tick and believes somebody's phone lit up.
-  const { count } = await supabase
-    .from('push_subscriptions')
-    .select('id', { count: 'exact', head: true })
-    .eq('athlete_id', athleteId);
-  const reachable = (count ?? 0) > 0;
+  const reach = await pushReach([athleteId]);
+  if (!reach) throw new Error('push devices could not be read');
+  const reachable = reach.has(athleteId);
 
   // Recomputed here rather than taken from the request: the message names things
   // about a member, so what it names has to come from the row, not from whatever
@@ -69,7 +68,7 @@ export async function nudgeOne(
     ? setup.tasks
         .filter((t) => !t.done)
         // 'notifications' is unlistable BY a notification: the only way this send
-        // arrives is a subscription existing, which is the task itself. Naming it
+        // arrives is a device existing, which is the task itself. Naming it
         // would tell somebody to turn on the thing they are currently reading.
         .filter((t) => t.key !== 'notifications')
         .map((t) => t.key as string)
@@ -91,7 +90,7 @@ export async function nudgeOne(
   // The email is a FALLBACK, not a second copy: somebody whose phone lit up does
   // not also need an inbox nudge about it, and two channels for one prod is how a
   // reminder starts reading as spam. So it goes out only when there was no
-  // subscription to push to — which is the whole population this was missing.
+  // device to push to — which is the whole population this was missing.
   //
   // Never throws (lib/email/send.ts rule 2) and the push is already away, so a
   // Resend outage can only make this `false`.
@@ -109,7 +108,7 @@ export async function nudgeOne(
       // computed above anyway. Note this list DOES include 'notifications', which
       // `gaps` deliberately drops: a push cannot ask you to turn on push, but this
       // is the inbox — and the only way this mail is being sent at all is that
-      // there was no subscription, which makes it the truest row in the list.
+      // there was no device, which makes it the truest row in the list.
       setup: {
         doneCount: setup.doneCount,
         total: setup.totalCount,

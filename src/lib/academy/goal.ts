@@ -104,6 +104,27 @@ export function parseGoalBody(body: Record<string, unknown>): { goal: Goal; issu
   return { goal, issues };
 }
 
+const FIELD_KEYS = {
+  goalType: ['goalType', 'goal_type'], targetRace: ['targetRace', 'target_race'], targetRaceDate: ['targetRaceDate', 'target_race_date'],
+  goalTimeSec: ['goalTimeSec', 'goal_time_sec'], eventId: ['eventId', 'event_id'], distanceKm: ['distanceKm', 'distance_km'],
+  location: ['location'], dateIsEstimate: ['dateIsEstimate', 'date_is_estimate'], resultSec: ['resultSec', 'result_sec'],
+} as const satisfies Record<keyof Goal, readonly string[]>;
+export type GoalField = keyof Goal;
+
+/**
+ * The goal fields a posted body does not carry at all. Not every form knows every field (the
+ * coach's has no place and no "only the month is known"), and a field a form never showed is not
+ * one it cleared. An explicit null is: it is in the body.
+ */
+export function unsentGoalFields(body: Record<string, unknown>): GoalField[] {
+  return (Object.keys(FIELD_KEYS) as GoalField[]).filter((f) => FIELD_KEYS[f].every((k) => body[k] === undefined));
+}
+
+/** `sent`, with the unsent fields as they were. */
+export function withUnsent(sent: Goal, before: Goal, unsent: readonly GoalField[]): Goal {
+  return { ...sent, ...Object.fromEntries(unsent.map((f) => [f, before[f]])) };
+}
+
 /** `3:15:00` / `48:30` for a goal time. */
 export function goalTimeText(sec: number): string {
   // Whole seconds first, then split — rounding only the remainder printed 2999.6 s as "49:60".

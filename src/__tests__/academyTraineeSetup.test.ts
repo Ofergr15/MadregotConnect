@@ -36,7 +36,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 
-const { PUT } = await import('@/app/api/academy/trainee-setup/route');
+const { GET, PUT } = await import('@/app/api/academy/trainee-setup/route');
 const put = (b: unknown) => PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify(b) }));
 
 beforeEach(() => { caller.mockReset(); coaches.mockReset(); coaches.mockResolvedValue(true); updates.length = 0; });
@@ -56,6 +56,17 @@ describe('PUT /api/academy/trainee-setup', () => {
     caller.mockResolvedValue({ denied: null, caller: { athleteId: 'coach' } });
     expect((await put({ athleteId: 'yossi', coachingType: COACHING_TYPES[0], bandId: 'b5' })).status).toBe(200);
     expect(updates[0]).toEqual({ academy_intake: { medicalHistory: 'בריא', focus: COACHING_TYPES[0] }, academy_band_id: 'b5' });
+  });
+  it('the pairing could not be read: our own error, and nothing is written', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    caller.mockResolvedValue({ denied: null, caller: { athleteId: 'coach' } });
+    coaches.mockRejectedValue(new Error('pairing not read'));
+    for (const res of [await put({ athleteId: 'yossi', bandId: 'b5' }), await GET(new Request('http://x/?athleteId=yossi'))]) {
+      expect(res.status).toBe(503);
+      expect(await res.json()).toMatchObject({ error: expect.any(String), code: 'unavailable' });
+    }
+    expect(updates).toHaveLength(0);
+    vi.mocked(console.error).mockRestore();
   });
   it('rejects a coaching type the academy does not sell', async () => {
     caller.mockResolvedValue({ denied: null, caller: { athleteId: 'coach' } });

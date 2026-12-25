@@ -22,13 +22,22 @@ vi.mock('@/lib/academy/report', () => ({
   sundayOf: (d: string) => (d >= '2026-10-04' ? '2026-10-04' : '2026-09-27'),
 }));
 
-const tables: Record<string, Record<string, unknown> | null> = {};
+const tables: Record<string, Record<string, unknown> | Array<Record<string, unknown>> | null> = {};
+let reviewDown = false;
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
       const q: any = {
         select: () => q, eq: () => q,
-        maybeSingle: async () => ({ data: tables[table] ?? null, error: null }),
+        // As PostgREST: two rows for "one or none" is an error, not the first of them.
+        maybeSingle: async () => {
+          const t = tables[table] ?? null;
+          if (!Array.isArray(t)) return { data: t, error: null };
+          return t.length > 1 ? { data: null, error: { code: 'PGRST116', message: 'multiple rows' } } : { data: t[0] ?? null, error: null };
+        },
+        then: (ok: any, bad: any) => Promise.resolve(reviewDown && table === 'academy_workout_feedback'
+          ? { data: null, error: { code: '57014', message: 'timeout' } }
+          : { data: [tables[table] ?? []].flat(), error: null }).then(ok, bad),
       };
       return q;
     },
@@ -61,6 +70,7 @@ function weekWith(date: string) {
 }
 
 beforeEach(() => {
+  reviewDown = false;
   resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: { athleteId: 'a1', isStaff: false, isSuperUser: false, role: 'runner' } });
   mayCoach.mockResolvedValue(true);
   computeAcademyWeekAdherence.mockResolvedValue(weekWith('2026-10-05'));
@@ -108,10 +118,36 @@ describe('the answer', () => {
     });
   });
 
+  it('two reviews on one day: the one of the graded run, not "no review"', async () => {
+    const review = (note: string, activity_id: string | null, sent_at: string) => ({ note, rendered: '', author_id: 'coach-1', activity_id, sent_at });
+    const textOf = async (rows: Array<Record<string, unknown>>) => {
+      tables.academy_workout_feedback = rows;
+      return (await (await get('athleteId=a1&date=2026-10-05')).json()).sheet.feedback?.text;
+    };
+    const own = review('של הריצה', 'act-9', '2026-10-05T20:00:00Z'), other = review('של השנייה', 'act-2', '2026-10-05T22:00:00Z');
+    expect(await textOf([other, own])).toBe('של הריצה');
+    expect(await textOf([other, review('של היום', null, '2026-10-05T19:00:00Z')])).toBe('של היום');
+    // Only another run was reviewed: still shown on the day, as one such review always was.
+    expect(await textOf([review('ישן', 'act-3', '2026-10-05T09:00:00Z'), other])).toBe('של השנייה');
+    expect(await textOf([])).toBeUndefined();
+  });
+
   it('never sends the laps or the raw plan', async () => {
     const text = await (await get('athleteId=a1&date=2026-10-05')).text();
     expect(text).not.toContain('"laps"');
     expect(text).not.toContain('"steps":[{"order"');
     expect(text).not.toContain('"detail"');
+  });
+});
+
+describe("R119-11: the coach's review was not read", () => {
+  it('the sheet stands, and says that the review is not known', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const url = 'athleteId=a1&date=2026-10-05';
+    expect(await (await get(url)).json()).not.toHaveProperty('reviewUnread');
+    reviewDown = true;
+    const res = await get(url);
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ reviewUnread: true, sheet: { feedback: null } });
   });
 });

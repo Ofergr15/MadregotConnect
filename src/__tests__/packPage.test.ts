@@ -12,6 +12,7 @@ let flagOn = true;
 let tables: Record<string, Row[]> = {};
 let roster: Row[] = [];
 let snapshot: unknown = null;
+let broken: Record<string, { code?: string; message: string }> = {};
 
 function builder(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
@@ -26,7 +27,7 @@ function builder(table: string) {
   b.order = () => b;
   b.limit = () => b;
   b.maybeSingle = () => Promise.resolve({ data: rows()[0] ?? null, error: null });
-  b.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(ok);
+  b.then = (ok: (v: unknown) => unknown) => Promise.resolve(broken[table] ? { data: null, error: broken[table] } : { data: rows(), error: null }).then(ok);
   return b;
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => builder(t) }) }));
@@ -47,7 +48,7 @@ const G4 = '4a4a4a4a-0000-4000-8000-000000000004';
 const person = (id: string, name: string, extra: Row = {}) => ({ id, name, avatarUrl: null, groupId: G4, groupIndex: null, optOut: false, hidesPace: false, ...extra });
 
 beforeEach(() => {
-  caller = member; flagOn = true;
+  caller = member; flagOn = true; broken = {};
   tables = {
     groups: [{ id: G4, name: 'SUB 3', coach_id: 'c1' }, { id: 'g1', name: 'SUB 2:30', coach_id: 'c1' }],
     coaches: [{ id: 'c1', name: 'דן' }],
@@ -132,6 +133,74 @@ describe('GET /api/pack-page', () => {
     expect(by.m3.pb).toBeNull();
     expect(by.m4.pb).toBeNull();
     for (const m of j.members) expect(Object.keys(m).sort()).toEqual(['athleteId', 'avatarUrl', 'name', 'pb']);
+  });
+  describe('a week with a session per pack', () => {
+    const on = (dayOfWeek: number, name: string) => ({ dayOfWeek, name, steps: [] });
+    const week = async (slug: string) => {
+      const res = await (await route()).GET(req(`?slug=${slug}`));
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    const titles = (j: { week: { days: Array<{ title: string | null }> } }) => j.week.days.map((d) => d.title).slice(0, 4);
+    beforeEach(() => {
+      const g = (id: string, name: string, goal: string) => ({ id, name, coach_id: 'c1', pace_profile: { marathonGoal: goal } });
+      tables.groups = [g('g1', 'SUB 2:30', 'SUB 2:30'), g('g2', 'Group 2', 'SUB 2:35'), g('g3', 'Group 3', 'SUB 2:45'), g(G4, 'SUB 3', 'SUB 3:00')];
+      tables.weekly_plans[0].parsed_workouts = {
+        group1: { workouts: [on(0, 'pack 1 easy'), on(3, 'pack 1 hills')] },
+        group2: { workouts: [on(0, 'pack 2 easy'), on(2, 'pack 2 tempo')] },
+        group3: { workouts: [on(2, 'pack 3 strides')] },
+      };
+    });
+    it("each pack's page shows its own week, rest days too", async () => {
+      expect(titles(await week('sub230'))).toEqual(['pack 1 easy', null, null, 'pack 1 hills']);
+      expect(titles(await week('group2'))).toEqual(['pack 2 easy', null, 'pack 2 tempo', null]);
+      expect(titles(await week('group3'))).toEqual([null, null, 'pack 3 strides', null]);
+    });
+    it("a pack the plan has no week for: no week, never another pack's or seven rest days, and the rest is whole", async () => {
+      const j = await week('sub3');
+      expect(j).toMatchObject({ week: null, weekState: 'unknown' });
+      expect(j).toMatchObject({ pack: { name: 'SUB 3' }, coach: { name: 'דן' } });
+      expect(j.members).toHaveLength(4);
+    });
+    it('three packs named anything: each its own week, by the marathon goal', async () => {
+      tables.groups.pop();
+      for (const [i, name] of ['Fast', 'Middle', 'Steady'].entries()) tables.groups[i].name = name;
+      tables.groups.reverse();
+      expect(titles(await week('fast'))).toEqual(['pack 1 easy', null, null, 'pack 1 hills']);
+      expect(titles(await week('middle'))).toEqual(['pack 2 easy', null, 'pack 2 tempo', null]);
+      expect(await week('steady')).toMatchObject({ weekState: 'known' });
+      expect(titles(await week('steady'))).toEqual([null, null, 'pack 3 strides', null]);
+    });
+    it('the packs not read: an error', async () => {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      broken = { athletes: { message: 'down' } };
+      expect((await (await route()).GET(req('?slug=group2'))).status).toBe(500);
+      quiet.mockRestore();
+    });
+    it('a plan or a one-day session that was not read is an error, never "no week" and never rest days', async () => {
+      const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+      for (const t of ['weekly_plans', 'day_sessions']) {
+        broken = { [t]: { message: 'canceling statement due to statement timeout' } };
+        const res = await (await route()).GET(req('?slug=group2'));
+        expect(res.status, t).toBe(500);
+        expect(await res.json(), t).not.toHaveProperty('week');
+      }
+      broken = { day_sessions: { code: 'PGRST205', message: "Could not find the table 'public.day_sessions' in the schema cache" } };
+      expect(titles(await week('group2'))).toEqual(['pack 2 easy', null, 'pack 2 tempo', null]); // no such table: no one-day sessions
+      quiet.mockRestore();
+    });
+    it('no week published: no week, but a one-day session is still shown to the packs it is for', async () => {
+      tables.weekly_plans = [];
+      expect((await week('group2')).week.days[5]).toEqual({ date: '2026-12-18', title: 'ארוך 30 ק״מ' });
+      tables.day_sessions = [];
+      expect(await week('group2')).toMatchObject({ week: null, weekState: 'none' });
+    });
+    it('an academy trainee with no pack gets the page a pack member gets, and no more', async () => {
+      const seen = await week('group2');
+      caller = { ...member, athleteId: 'trainee-with-no-pack' };
+      expect(await week('group2')).toEqual(seen);
+      expect(seen.week.days.every((d: object) => Object.keys(d).sort().join() === 'date,title')).toBe(true);
+    });
   });
   it('the pack uuid works as a slug', async () => {
     expect((await (await route()).GET(req(`?slug=${G4}`))).status).toBe(200);

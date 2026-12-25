@@ -31,6 +31,8 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 vi.mock('@/lib/auth/require-approver', () => ({ requireApprover: async () => ({ denied: null, email: 'coach@x' }) }));
 vi.mock('@/lib/feed/announce', () => ({ publishAnnouncement: async () => {} }));
 vi.mock('@/lib/feed/notify', () => ({ notifyMentions: async () => {} }));
+// Who may see the post is its own rule (feedNewPostPushGate.test.ts); here everyone may.
+vi.mock('@/lib/feed/author-gate', () => ({ recipientsWhoMaySee: async (_db: unknown, _item: string, ids: string[]) => ids }));
 vi.mock('@/lib/week-setup/server', async (orig) => ({ ...(await orig<object>()), logWeek: async () => {} }));
 vi.mock('@/lib/events/server', async (orig) => ({ ...(await orig<object>()), replaceBlocks: async () => {} }));
 vi.mock('@/lib/events/rsvp-server', () => ({ rebalanceWaitlist: async () => {} }));
@@ -113,9 +115,11 @@ describe('admin/publish/message', () => {
     const { off, on, call } = await run(() => POST(post({ text: 'שלום לכולם', audience: { mode: 'all' }, push: true, imageUrl: 'https://img/x.png' })));
     expect(off[0]).toEqual(['resolveAudience', 'all', null]);
     const he = (off[1] as unknown[])[2];
-    expect(he).toMatchObject({ url: '/feed', tag: 'notif-scheduled_notifications-1', category: 'news', icon: 'https://img/x.png', image: 'https://img/x.png' });
+    expect(he).toMatchObject({ url: '/feed', tag: expect.stringMatching(/^notif-[0-9a-f-]{36}$/), category: 'news', icon: 'https://img/x.png', image: 'https://img/x.png' });
     expect(call?.slice(0, 2)).toEqual(['custom', { audience: 'all', id: null }]);
-    expect(on).toEqual(off);
+    // Each send has a row id of its own (lib/publish/earlier-try), so the tags differ and nothing else does.
+    const noTag = (x: unknown) => JSON.parse(JSON.stringify(x).replace(/notif-[0-9a-f-]{36}/g, 'notif-ID'));
+    expect(noTag(on)).toEqual(noTag(off));
   });
 });
 

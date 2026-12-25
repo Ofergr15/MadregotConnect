@@ -14,14 +14,22 @@
  * GET /api/workout-feedback does that, and a dashboard must not clear a coach's
  * unread state just by being opened.
  */
+import { settled } from '@/lib/athletes/away';
+import { awayById, readAway } from '@/lib/athletes/away-server';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { computeAcademyWeekAdherence } from '@/lib/academy/report';
-import { buildCoachBoard, type FeedbackRow } from '@/lib/academy/coach-today';
+import { buildCoachBoard, type FeedbackRow, type CoachTodayPart } from '@/lib/academy/coach-today';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
+import { backOn } from '@/lib/coach/attention';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { monitoredTrainees } from '@/lib/academy/monitoring-server';
+import type { PainReportRow, TraineeReportRow } from '@/lib/academy/monitoring';
+import { loadNoDataIds } from '@/lib/academy/no-data-server';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -36,50 +44,116 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
     const supabase = createServerClient();
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const ids = visible === null ? await allAcademyTraineeIds(supabase) : [...visible];
     if (!ids.length) return NextResponse.json({ today: israelToday(), trainees: [], events: [] });
 
     const today = israelToday();
+    const noDataP = loadNoDataIds(supabase, ids, today);
     const thisWeek = planWeekStartOf(today);
     const lastWeek = addDaysToDateStr(thisWeek, -7);
     // On the week's last day "tomorrow" is the next plan week.
     const nextWeek = addDaysToDateStr(today, 1) > addDaysToDateStr(thisWeek, 6) ? addDaysToDateStr(thisWeek, 7) : null;
 
-    const [current, previous, upcoming, feedback, people] = await Promise.all([
+    // This week is the board; the two beside it only add to it, so either may be missing and is then named.
+    const missing: CoachTodayPart[] = [];
+    const lost = (part: CoachTodayPart, err: unknown) => { console.error(`coach-today: ${part} not read:`, err); missing.push(part); };
+    const beside = (part: CoachTodayPart, weekStart: string) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids })
+      .catch((err: unknown) => { lost(part, err); return null; });
+    /** A list that only adds to the board: [] when it is not there yet, [] and named when the read failed. */
+    const listOf = <T>(part: CoachTodayPart, res: { data: unknown; error: unknown }): T[] => {
+      if (res.error && !isSchemaMissing(res.error)) lost(part, res.error);
+      return res.error ? [] : ((res.data ?? []) as T[]);
+    };
+
+    const [current, previous, upcoming, feedback, people, monitoring, awayRows] = await Promise.all([
       // Execution only where the board prints a score: this week (today's ring).
       computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true }),
-      computeAcademyWeekAdherence({ weekStart: lastWeek, onlyAthleteIds: ids }),
-      nextWeek ? computeAcademyWeekAdherence({ weekStart: nextWeek, onlyAthleteIds: ids }) : Promise.resolve(null),
+      beside('lastWeek', lastWeek),
+      nextWeek ? beside('nextWeek', nextWeek) : Promise.resolve(null),
       supabase
         .from('workout_feedback')
         .select(FEEDBACK_COLS)
         .in('athlete_id', ids)
         .gte('created_at', `${addDaysToDateStr(today, -7)}T00:00:00Z`)
-        .then(({ data, error }) => (error ? [] : (data as FeedbackRow[]))),
+        .then((res) => listOf<FeedbackRow>('feedback', res)),
       // Photo and phone for the cards (the call / WhatsApp buttons). Staff only, like
       // every contact detail; a pre-061 database without `phone` just loses the buttons.
       supabase
         .from('athletes')
         .select('id, avatar_url, phone')
         .in('id', ids)
-        .then(({ data, error }) => (error ? [] : (data as Array<{ id: string; avatar_url: string | null; phone: string | null }>))),
+        .then((res) => listOf<{ id: string; avatar_url: string | null; phone: string | null }>('contact', res)),
+      loadMonitoring(supabase, caller, ids, today, { listOf, lost }),
+      readAway(supabase, ids),
     ]);
+    const back = new Map((awayRows ?? []).flatMap((a) => {
+      const day = backOn(settled(a, today));
+      return day ? [[a.id, day] as [string, string]] : [];
+    }));
+    // Who is out, or has a break ahead. The caller coaches each of these or runs the academy, so they may know what kind.
+    const away = await awayById(supabase, awayRows ?? [], today, caller.athleteId, () => true);
     const contact = new Map(people.map((p) => [p.id, p]));
 
     const board = buildCoachBoard({
       today,
-      reports: [current.athletes, previous.athletes, ...(upcoming ? [upcoming.athletes] : [])],
+      reports: [current.athletes, ...(previous ? [previous.athletes] : []), ...(upcoming ? [upcoming.athletes] : [])],
       feedback,
+      back,
+      ...(monitoring ? { monitoring } : {}),
+      noData: await noDataP,
     });
     const trainees = board.trainees.map((t) => ({
       ...t,
       avatarUrl: contact.get(t.athleteId)?.avatar_url ?? null,
       phone: contact.get(t.athleteId)?.phone ?? null,
+      ...away.get(t.athleteId),
     }));
-    return NextResponse.json({ today, trainees, events: board.events });
+    return NextResponse.json({ today, trainees, events: board.events, ...(awayRows ? {} : { availabilityUnread: true }), ...(missing.length ? { missing } : {}) });
   } catch (error) {
     console.error('coach-today error:', error);
     return NextResponse.json({ error: 'Failed to load the board' }, { status: 500 });
+  }
+}
+
+/**
+ * Flag academy_monitoring_v1 (on by default, resolved for the caller; off = null, no new reasons): the window's
+ * self-reports and pain reports, for the `rpeHigh` and `newPain` reasons (lib/academy/monitoring.ts).
+ * Only for the trainees inside the caller's pain scope (staffMaySeePain), which for academy
+ * trainees is the same coach / manager line `visibleTraineeIds` already drew. Read-only: no
+ * seen_at / read_at stamps, like the feedback above. A failed read costs the reasons, not the board, and is named ('effort', 'pain').
+ */
+async function loadMonitoring(
+  supabase: ReturnType<typeof createServerClient>,
+  caller: Parameters<typeof monitoredTrainees>[1],
+  ids: string[],
+  today: string,
+  { listOf, lost }: { listOf: <T>(part: CoachTodayPart, res: { data: unknown; error: unknown }) => T[]; lost: (part: CoachTodayPart, err: unknown) => void },
+): Promise<{ reports: Array<TraineeReportRow & { athlete_id: string }>; painReports: Array<PainReportRow & { athlete_id: string }> } | null> {
+  try {
+    if (!(await isFeatureEnabled('academy_monitoring_v1', caller.athleteId))) return null;
+    const scoped = await monitoredTrainees(supabase, caller, ids);
+    if (!scoped.length) return { reports: [], painReports: [] };
+    const since = addDaysToDateStr(today, -7);
+    const [reports, painReports] = await Promise.all([
+      supabase
+        .from('academy_trainee_reports')
+        .select('athlete_id, workout_date, rpe, pain, pain_area, pain_level')
+        .in('athlete_id', scoped)
+        .gte('workout_date', since)
+        .then((res) => listOf<TraineeReportRow & { athlete_id: string }>('effort', res)),
+      supabase
+        .from('pain_reports')
+        .select('id, athlete_id, created_at, area, side, severity, effect, status, seen_at')
+        .in('athlete_id', scoped)
+        .eq('status', 'open')
+        .gte('created_at', `${since}T00:00:00Z`)
+        .then((res) => listOf<PainReportRow & { athlete_id: string }>('pain', res)),
+    ]);
+    return { reports, painReports };
+  } catch (err) {
+    lost('effort', err);
+    lost('pain', err);
+    return null;
   }
 }

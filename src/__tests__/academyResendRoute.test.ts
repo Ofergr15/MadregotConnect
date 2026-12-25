@@ -11,6 +11,7 @@ import { NextResponse } from 'next/server';
 
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = { athletes: [], weekly_plans: [] };
+let testsFail = false;
 
 class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   private filters: Array<(r: Row) => boolean> = [];
@@ -27,6 +28,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     ok?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
     bad?: ((e: unknown) => R2 | PromiseLike<R2>) | null,
   ): PromiseLike<R1 | R2> {
+    if (testsFail && this.table === 'academy_tests') return Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok, bad);
     let rows = (db[this.table] || []).filter(r => this.filters.every(f => f(r)));
     if (this.desc) rows = [...rows].sort((a, b) => String(b[this.desc!]).localeCompare(String(a[this.desc!])));
     return Promise.resolve({ data: this.single ? rows[0] ?? null : rows, error: null }).then(ok, bad);
@@ -65,6 +67,7 @@ beforeEach(() => {
     { id: 'other', coach_id: 'club', athlete_id: 't9', week_start_date: WEEK, created_at: '2026-10-03', parsed_workouts: { workouts: [{ dayOfWeek: 2 }] } },
   ];
   push.mockResolvedValue({ athleteId: 't1', athleteName: 'Tom', status: 'success' });
+  db.academy_tests = []; testsFail = false;
   allow();
 });
 
@@ -101,6 +104,15 @@ describe('what is pushed', () => {
     expect(args.plannedWorkouts.map((w: { name: string }) => w.name)).toEqual(['A', 'B']);
   });
 
+  it('an earlier workout Garmin would not delete: still a success, and the answer says it (S97)', async () => {
+    const plain = await (await post({ athleteId: 't1', weekStart: WEEK })).json();
+    expect(plain).not.toHaveProperty('oldStays');
+    push.mockResolvedValue({ status: 'success', workoutIds: ['x', 'y'], oldStays: ['2026-10-05'] });
+    const res = await post({ athleteId: 't1', weekStart: WEEK });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ...plain, oldStays: true, code: 'old-not-removed', message: expect.stringContaining('אולי עדיין בשעון'), days: ['2026-10-05'] });
+  });
+
   it('409 when Garmin is not linked, or there is no plan', async () => {
     db.athletes[0].garmin_auth = null;
     expect(await (await post({ athleteId: 't1', weekStart: WEEK })).json()).toEqual({ error: 'garmin-not-connected' });
@@ -116,6 +128,20 @@ describe('pace alarms', () => {
   it('on for an academy trainee with a band', async () => {
     await post({ athleteId: 't1', weekStart: WEEK });
     expect(push.mock.calls[0][0].paceTarget).toBe(true);
+  });
+
+  it('on when only a test prices the paces, as on the first send (C-09)', async () => {
+    allow(pair({ academyBandId: null, academyPaceOffsetSec: null }));
+    db.academy_tests = [{ athlete_id: 't1', test_date: '2026-09-16', protocol: '30min', duration_sec: 1800, distance_m: 7143, excluded_reason: null, status: 'approved' }];
+    await post({ athleteId: 't1', weekStart: WEEK });
+    expect(push.mock.calls[0][0].paceTarget).toBe(true);
+  });
+
+  it('the test could not be read: nothing is sent without the alerts', async () => {
+    allow(pair({ academyBandId: null, academyPaceOffsetSec: null }));
+    testsFail = true;
+    expect((await post({ athleteId: 't1', weekStart: WEEK })).status).toBe(500);
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('off when neither a band nor an offset prices the paces', async () => {

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { escapeLike, quoteFilterValue } from '@/lib/db/like';
 import {
   pickAthleteRow,
@@ -82,7 +83,9 @@ export async function POST(request: NextRequest) {
       ? query.or(`email.ilike.${quoteFilterValue(escapeLike(email))},strava_athlete_id.eq.${stravaId}`)
       : query.ilike('email', escapeLike(email)));
     const athlete = pickAthleteRow((rows || []) as unknown as IdentityRow[], stravaId);
-    if (!athlete) {
+    // Removed by staff: same answer as a device that never signed in, and the cookie goes. The
+    // browser falls back to the sign-in screen, which refuses them and says why.
+    if (!athlete || isClosedRow(athlete, email)) {
       const gone = NextResponse.json({ error: 'no_device_token' }, { status: 401 });
       gone.cookies.delete(DEVICE_COOKIE);
       return gone;

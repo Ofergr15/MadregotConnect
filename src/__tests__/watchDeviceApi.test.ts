@@ -175,6 +175,17 @@ describe('token rotation', () => {
     expect((await pending(req('/api/device/pending-workouts', undefined, r.accessToken, 'GET'))).status).toBe(401);
   });
 
+  it('no key to sign with: a 500 before the token is spent, so it works once the key is back', async () => {
+    const r = await registered();
+    const key = process.env.ENCRYPTION_KEY;
+    try {
+      delete process.env.ENCRYPTION_KEY;
+      expect((await token(req('/api/device/token', { refreshToken: r.refreshToken }))).status).toBe(500);
+    } finally { process.env.ENCRYPTION_KEY = key; }
+    expect(h.db.tables.device_tokens[0].used_at ?? null).toBeNull();
+    expect((await token(req('/api/device/token', { refreshToken: r.refreshToken }))).status).toBe(200);
+  });
+
   it('unknown and malformed tokens are 401/400, deactivated athletes 403', async () => {
     expect((await token(req('/api/device/token', { refreshToken: 'wrt1.nope' }))).status).toBe(401);
     expect((await token(req('/api/device/token', {}))).status).toBe(400);

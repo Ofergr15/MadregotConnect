@@ -145,6 +145,7 @@ export default function AcademyTestBoardPreview() {
           board={board}
           invitable={3}
           onInvite={() => setTarget(SHEETS.invite)}
+          onWithdraw={() => {}}
           onOffer={entry => setTarget({
             athleteId: entry.row.invite.athleteId,
             name: entry.row.name,

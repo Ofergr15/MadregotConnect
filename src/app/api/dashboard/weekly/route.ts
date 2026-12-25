@@ -52,12 +52,17 @@ async function handleGET(request: Request) {
     // have awaited it before, so a throw still means 500 for them and nothing for anyone else.
     // The caller's lane rides the same round trip: `weekTarget` is cut to it (Q-208). Settled
     // here; a failed read leaves `weekTarget` null (the client keeps `weekTotalMax`), never a 500.
-    const [{ data: plansDescRaw }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
+    const [{ data: plansDescRaw, error: plansError }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
         .eq('coach_id', COACH_ID)
         .or(planRowsFilter(me))
+        // Never a week after the displayed one (FX-2, 22.12): newest-first with only the LIMIT, 20 future
+        // weeks (a season imported ahead, drafts + pushed copies) filled the page and the displayed week
+        // fell off it, so this route said hasPlan:false while /api/plans/week?weekStart= had the plan.
+        // Nothing below reads a later week: the displayed week, the one before it, and history.
+        .lte('week_start_date', currentWeekStart)
         .order('week_start_date', { ascending: false })
         .limit(20),
       // A trainee who left the academy reads the club's week again (scope-server.ts).
@@ -67,6 +72,8 @@ async function handleGET(request: Request) {
       daySessionWorkouts(currentWeekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
       me ? groupNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
     ]);
+    // Not "no plan yet": a phone would keep that as its saved copy of the week.
+    if (plansError) throw plansError;
     const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser) : plansDescRaw;
     const plans = plansDesc ? [...plansDesc].reverse() : plansDesc;
 

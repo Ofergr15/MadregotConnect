@@ -220,6 +220,31 @@ export function LoadError({
   );
 }
 
+// Part of the screen's data could not be read: the rest is shown, and nothing missing is shown as 0.
+// `text` when the screen can name the part.
+export function PartialNote({ onRetry, text }: { onRetry: () => void; text?: string }) {
+  const t = useTranslations('loadError');
+  return (
+    <div role="status" className="mb-2.5 flex items-center gap-3 rounded-card bg-card px-3.5 py-2">
+      <p className="flex-1 text-[13px] font-semibold text-ink-700">{text ?? t('partial')}</p>
+      <button type="button" onClick={onRetry} className="min-h-[44px] shrink-0 text-[13px] font-bold text-brand-600">{t('retry')}</button>
+    </div>
+  );
+}
+
+/**
+ * A change that was not saved, said beside the control that was pressed. `action` for a delete or a send, where "save" is
+ * the wrong word; `text` when the screen has words of its own. Draw it only after a failure.
+ */
+export function SaveFailed({ action, text, className }: { action?: boolean; text?: string; className?: string }) {
+  const t = useTranslations(action ? 'notificationRouting' : 'manageMembersSheets');
+  return (
+    <span role="alert" dir="auto" className={cn('block text-13 font-bold text-accent-red-ink', className)}>
+      {text || t(action ? 'actionFailed' : 'saveFailed')}
+    </span>
+  );
+}
+
 // ── Skeleton ──────────────────────────────────────────────────────────────────
 // aria-busy: a screen of skeletons is loading, not empty — the blank-screen probe
 // (ClientEventReporter) reads it that way and looks again at 10 s instead of filing it.

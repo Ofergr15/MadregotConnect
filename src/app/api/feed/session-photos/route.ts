@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
+import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { SESSION_PHOTOS_KIND, SESSION_PHOTOS_TOP_HOURS } from '@/lib/quality-session/photos';
 
 export const dynamic = 'force-dynamic';
@@ -14,8 +15,12 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
+  const db = createServerClient();
+  // R22 (narrowing only): the card links the club's session album, so a test-account or U21 youth
+  // caller gets no card, as photos/albums gives them no albums. Fails closed (isTestCaller).
+  if (await isTestCaller(db, auth.user)) return NextResponse.json({ id: null });
   const since = new Date(Date.now() - SESSION_PHOTOS_TOP_HOURS * 3_600_000).toISOString();
-  const { data, error } = await createServerClient()
+  const { data, error } = await db
     .from('feed_items')
     .select('id')
     .eq('type', 'announcement')

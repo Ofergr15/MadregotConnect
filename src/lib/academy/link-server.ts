@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { clubMatchFor, isFormMadeAccount, type LinkableAthlete } from './link';
 
 /**
@@ -21,6 +22,8 @@ export async function readRosterForMatching(supabase: SupabaseClient): Promise<R
       .select('id, name, email, approved, status, onboarding_status, is_academy, created_at')
       .eq('coach_id', COACH_ID));
   }
+  // Nobody found in a list that was not read is not "nobody has an account".
+  if (error && !isSchemaMissing(error)) throw error;
   if (error || !data) return [];
   return data.map((a: any) => ({
     id: String(a.id),

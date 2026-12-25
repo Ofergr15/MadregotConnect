@@ -118,6 +118,33 @@ export interface FeedLiker {
   avatarUrl: string | null;
 }
 
+/**
+ * The kudos row of the social layer (#236): the first few givers' faces and how many gave.
+ * Unlike `likePreview`/`likeCount`, BOTH halves also drop the members this viewer blocked
+ * (migration 203) — the comment thread already hides them, so the kudos row does too. The
+ * count is visible givers only: a blocked or hidden giver changes neither the faces nor the
+ * number. Built in lib/feed/context.ts from the same page-wide likes read as `likePreview`.
+ */
+export interface FeedKudos {
+  /** Newest first, at most KUDOS_GIVER_PREVIEW_COUNT. */
+  givers: FeedLiker[];
+  /** Visible givers only (test, pending, youth-hidden and blocked members not counted). */
+  count: number;
+}
+
+/**
+ * A teammate on the same run (#236), from `groupFeedItems` (lib/feed/group-runs.ts) over the
+ * page the viewer was just sent: every entry is the author of another card in that same
+ * response, so it names nobody the page didn't already show. Identity only — no stats.
+ */
+export interface FeedRanTogether {
+  athleteId: string;
+  name: string;
+  avatarUrl: string | null;
+  /** Their own feed item on this page. */
+  itemId: string;
+}
+
 export interface FeedMedia {
   path: string;
   url: string;
@@ -148,7 +175,16 @@ export interface FeedItem {
    * COMMENT_PREVIEW_COUNT — the full thread comes from /api/feed/comments.
    */
   commentPreview: FeedComment[];
+  /**
+   * The thread's opening comment, only when the thread is longer than the preview
+   * and the preview no longer reaches back to it — so a card can read "first · … ·
+   * latest 2". Absent otherwise. Same visibility rules as the preview (test accounts,
+   * blocked members). Optional: older cached pages and single-item callers omit it.
+   */
+  commentFirst?: FeedComment;
   canDelete: boolean;
+  /** Who sees the post. Only on /api/feed/items/[id], and only for its author. */
+  visibility?: string;
   activity: FeedActivity | null;
   /**
    * The athlete hid pace on this run (payload.hiddenFields has 'pace'). Pace fields
@@ -157,6 +193,23 @@ export interface FeedItem {
    * is undecided (review-2026-11-20/DECISIONS-PENDING.md).
    */
   paceHidden?: boolean;
+  /**
+   * Social layer (#236), additive. Omitted when the context didn't resolve it (a freshly
+   * created post) or when the blocked-givers count could not be read (fails closed: no number
+   * that might count a blocked member).
+   */
+  kudos?: FeedKudos;
+  /**
+   * The newest comment, for the card's one-line preview (#236). Blocked commenters are
+   * dropped, as in the full thread (/api/feed/comments). Null when there is none to show;
+   * omitted when the context didn't resolve it.
+   */
+  latestComment?: FeedComment | null;
+  /**
+   * Who else ran this run (#236), set by GET /api/feed on activity items only, from the page
+   * itself (see FeedRanTogether). Empty for a solo run.
+   */
+  ranTogether?: FeedRanTogether[];
 }
 
 /**
@@ -511,12 +564,27 @@ export interface ProjectContext {
   /** feed_item_id -> likes / live comments by test accounts hidden from this viewer. */
   hiddenLikeCountByItem?: Map<string, number>;
   hiddenCommentCountByItem?: Map<string, number>;
+  /** feed_item_id -> the opening comment, for threads the preview doesn't reach back to. */
+  firstCommentByItem?: Map<string, FeedComment>;
   /** activity_id -> the quality session's name, for the runs that are it. */
   qualityNameByActivity?: Map<string, string>;
+  /**
+   * Social layer (#236). feed_item_id -> the first kudos givers, with test/pending/youth-hidden
+   * AND blocked members dropped. `kudos` ships only when this and `blockedLikeCountByItem` are
+   * both present.
+   */
+  kudosGiversByItem?: Map<string, FeedLiker[]>;
+  /** feed_item_id -> likes by members this viewer blocked (beyond `hiddenLikeCountByItem`). */
+  blockedLikeCountByItem?: Map<string, number>;
+  /** feed_item_id -> the newest visible, unblocked comment. */
+  latestCommentByItem?: Map<string, FeedComment>;
 }
 
 /** How many likers ride along in the feed payload; the rest load on demand. */
 export const LIKE_PREVIEW_COUNT = 3;
+
+/** How many kudos givers' faces ride on `kudos.givers` (#236: "first 3 avatars + count"). */
+export const KUDOS_GIVER_PREVIEW_COUNT = 3;
 
 export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
   const row = value as RawFeedRow;
@@ -550,6 +618,16 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     })()
     : projected;
 
+  const counts = countsFromHidden(row, ctx.hiddenLikeCountByItem, ctx.hiddenCommentCountByItem);
+  const social: Pick<FeedItem, 'kudos' | 'latestComment'> = {};
+  if (ctx.kudosGiversByItem && ctx.blockedLikeCountByItem) {
+    social.kudos = {
+      givers: ctx.kudosGiversByItem.get(row.id) ?? [],
+      count: Math.max(0, counts.likes - (ctx.blockedLikeCountByItem.get(row.id) ?? 0)),
+    };
+  }
+  if (ctx.latestCommentByItem) social.latestComment = ctx.latestCommentByItem.get(row.id) ?? null;
+
   return {
     id: row.id,
     type: toFeedItemType(row.type),
@@ -570,11 +648,13 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     occurredAt: row.occurred_at,
     // Minus a test account's rows this viewer can't see (lib/feed/test-account-filter.ts).
     // One source with the run detail and the like/comment answers (lib/feed/interaction-counts).
-    likeCount: countsFromHidden(row, ctx.hiddenLikeCountByItem, ctx.hiddenCommentCountByItem).likes,
-    commentCount: countsFromHidden(row, ctx.hiddenLikeCountByItem, ctx.hiddenCommentCountByItem).comments,
+    likeCount: counts.likes,
+    commentCount: counts.comments,
     likedByMe: ctx.likedItemIds.has(row.id),
     likePreview: ctx.likersByItem?.get(row.id) ?? [],
     commentPreview: ctx.commentsByItem?.get(row.id) ?? [],
+    // Only on a card that has one, so the common short-thread card is unchanged.
+    ...(ctx.firstCommentByItem?.has(row.id) ? { commentFirst: ctx.firstCommentByItem.get(row.id) } : {}),
     // Announcements have no author, so only staff can take one down; DELETE
     // /api/feed/posts enforces the same pair of rules.
     canDelete:
@@ -582,6 +662,7 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
       (row.type === 'announcement' && ctx.viewerIsStaff),
     activity,
     paceHidden: hiddenFields.has('pace'),
+    ...social,
   };
 }
 
@@ -623,7 +704,7 @@ export function projectLike(value: unknown): { itemId: string; liker: FeedLiker 
  * lapped by something other than the kilometre.
  */
 export const FEED_SELECT = `
-  id, type, author_athlete_id, body, media, payload, occurred_at,
+  id, type, author_athlete_id, body, media, payload, occurred_at, visibility,
   like_count, comment_count,
   athletes ( id, name, avatar_url, role, extra_roles, groups!group_id(name ) ),
   athlete_activities (

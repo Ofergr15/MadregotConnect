@@ -6,6 +6,7 @@ import {
   planPublishedCopy, planReadyCopy, podiumApprovalCopy, podiumDeliveredCopy, podiumLockedCopy, podiumOpenCopy,
   podiumReminderCopy, podiumUpdateCopy, cheerTitle, qualitySessionCopy, watchSyncCopy, weekPlanUploadedCopy, weekSectionsDoneCopy,
   type CatalogKey, type WeekSection,
+  eventTimeLabel, feedbackReason, nameOr, planLockReleaseCopy,
 } from '@/lib/notifications/catalog';
 import { normalizeNotificationLocale } from '@/lib/notifications/locale';
 import { openCopy } from '@/lib/podium/notify';
@@ -277,5 +278,44 @@ describe('top-20 kinds: Hebrew is unchanged, English is picked for an English re
     const name = 'נועה לוי';
     expect(cheerTitle('he', { name })).toBe(`🏅 מגיע ל־${name.split(' ')[0]} ברכה`);
     expect(cheerTitle('en', { name: 'Noa Levi' })).toBe('🏅 Noa deserves a cheer');
+  });
+});
+
+/**
+ * Q-016: the Hebrew pieces a bilingual push still got from its call site (docs/notifications-copy.md
+ * section 2) and plan_lock_release. The Hebrew is the old literal, byte for byte.
+ */
+describe('Q-016 call-site fallbacks and plan_lock_release', () => {
+  it('a missing name: the old Hebrew literal for he, English for en', () => {
+    expect(nameOr('he', null, 'fallback.clubMember')).toBe('מישהו מהמועדון');
+    expect(nameOr('he', '  ', 'fallback.coach')).toBe('המאמן');
+    expect(nameOr('he', undefined, 'fallback.someone')).toBe('מישהו');
+    expect(nameOr('en', null, 'fallback.clubMember')).toBe('Someone from the club');
+    expect(nameOr('en', '', 'fallback.coach')).toBe('Your coach');
+    expect(nameOr('en', null, 'fallback.someone')).toBe('Someone');
+    expect(nameOr('en', ' Dana ', 'fallback.coach')).toBe('Dana');
+    expect(nameOr('fr', null, 'fallback.someone')).toBe('מישהו');   // unknown language → Hebrew
+  });
+
+  it('feedback_alert reasons', () => {
+    const legacy = (painNew: boolean, hardNew: boolean) => (painNew ? 'דיווח על כאב' : hardNew ? 'קושי גבוה מאוד' : 'בקשת משוב');
+    expect(feedbackReason('he', 'pain')).toBe(legacy(true, false));
+    expect(feedbackReason('he', 'hard')).toBe(legacy(false, true));
+    expect(feedbackReason('he', 'ask')).toBe(legacy(false, false));
+    for (const r of ['pain', 'hard', 'ask'] as const) expect(feedbackReason('en', r)).not.toMatch(HEBREW);
+  });
+
+  it('event_tomorrow time label', () => {
+    const legacy = (t: string | null) => (t ? ` בשעה ${String(t).slice(0, 5)}` : '');
+    expect(eventTimeLabel('he', '07:30:00')).toBe(legacy('07:30:00'));
+    expect(eventTimeLabel('he', null)).toBe(legacy(null));
+    expect(eventTimeLabel('en', '07:30:00')).toBe(' at 07:30');
+    expect(eventTimeLabel('en', null)).toBe('');
+  });
+
+  it('plan_lock_release', () => {
+    const myName = 'רינה';
+    expect(planLockReleaseCopy('he', { name: myName })).toEqual({ title: 'בקשה לסיים עריכה', body: `בקשה מ־${myName} לערוך את תוכנית השבוע` });
+    expect(planLockReleaseCopy('en', { name: 'Rina' })).toEqual({ title: 'Request to finish editing', body: 'Rina asks to edit the week plan' });
   });
 });

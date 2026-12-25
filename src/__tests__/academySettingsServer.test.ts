@@ -81,6 +81,16 @@ describe('loadAcademySettings', () => {
     expect(DEFAULT_ACADEMY_SETTINGS.coachCapacity).not.toBe(999);
   });
 
+  it('no pace alerts unless they were turned on: nothing saved, a blob without the field, or a failed read', async () => {
+    expect((await loadAcademySettings()).paceAlerts).toBe(false);
+    state.result = { data: { settings: { coachCapacity: 3 } }, error: null };
+    expect((await loadAcademySettings()).paceAlerts).toBe(false);
+    state.result = new Error('network');
+    expect((await loadAcademySettings()).paceAlerts).toBe(false);
+    state.result = { data: { settings: { paceAlerts: true } }, error: null };
+    expect((await loadAcademySettings()).paceAlerts).toBe(true);
+  });
+
   it('treats a junk stored value as "nothing set"', async () => {
     state.result = { data: { settings: 'not an object' }, error: null };
     expect(await loadAcademySettings()).toEqual(DEFAULT_ACADEMY_SETTINGS);

@@ -431,7 +431,7 @@ export function projectionOf(input: {
   /** The load actually run today (null = not run yet). */
   ranToday: number | null;
   plannedByDate: Record<string, number>;
-  /** readinessGate paused: the sentence holds instead of "יש מקום להוסיף". */
+  /** readinessGate paused, or not all of it was read: the sentence holds instead of "יש מקום להוסיף". */
   held?: boolean;
 }): Projection | null {
   const { pmc, today } = input;
@@ -467,6 +467,8 @@ export interface ReadinessListResponse {
   /** Most tired first (`sortReadiness(…, 'tired')`); the board re-sorts on the phone. */
   rows: ReadinessRow[];
   alert: ReadinessAlert | null;
+  /** Some trainee's nights, new runs or plan were not read: no alert is then not "nobody is tired", nor a ramp word without the easy week "not easy". Absent otherwise. */
+  gateUnread?: true;
 }
 
 export interface ReadinessDetailResponse {
@@ -484,7 +486,9 @@ export interface ReadinessDetailResponse {
     face: number | null;
     effort: number | null;
     n: number;
-    pain: boolean;
+    /** null = the caller may not see this runner's pain (`painHidden`): not the same as "no pain". */
+    pain: boolean | null;
+    painHidden?: true;
     weekDone: number;
     weekPlanned: number;
   };
@@ -506,4 +510,16 @@ export interface ReadinessDetailResponse {
     held: GateReason[] | null;
     gate: { paused: boolean; reasons: GateReason[] };
   };
+  /**
+   * The nights or the new runs were not read (no suggestion is then not "none", and the projection does not say to add),
+   * or the tests, the plan or the packs its paces go by (`projection` is then null: nobody knows what is planned), or
+   * the last weeks or the past decisions a suggestion stands on. Absent otherwise.
+   */
+  gateUnread?: true;
+}
+
+/** The inputs for a reader who may not see this runner's pain: as if it was never read, the gate included. */
+export function inputsWithoutPain(i: ReadinessInputs): ReadinessInputs {
+  const reasons = i.gate.reasons.filter((r) => r !== 'pain');
+  return { ...i, pain7: false, painDaysAgo: null, gate: { paused: reasons.length > 0, reasons } };
 }

@@ -58,6 +58,18 @@ export function lateForClient(s: { date: string; startTime: string | null; late:
   return { ...s.late, date: s.date, originalStartsAt: m ? `${m[1]}:${m[2]}` : null, startsAt };
 }
 
+/**
+ * R22 G7 (feedback 198): the start time a card shows for a merged day session: the late-adjusted
+ * `startsAt` the week answer carries, else (an older answer) the same sum done here, else the
+ * session's own `startTime`. One rule for every card, so none shows 05:00 after a "starts 05:30" push.
+ */
+export function shownStartTime(mark: { date?: string; startTime: string | null; startsAt?: string | null; late?: LateNotice | null } | null | undefined): string | null {
+  if (!mark) return null;
+  if (mark.startsAt) return mark.startsAt;
+  if (mark.late) return lateForClient({ date: mark.date ?? '', startTime: mark.startTime, late: mark.late })?.startsAt ?? mark.startTime;
+  return mark.startTime;
+}
+
 /** POST /api/day-session/late's body → the notice to store, or the 400 message. */
 export function readLateInput(body: unknown): { date: string; minutes: number; note: string | null } | string {
   if (!body || typeof body !== 'object') return 'body required';
@@ -169,6 +181,8 @@ export interface DaySessionInput {
   nutrition: NutritionLine[];
   publish: boolean;
   notify: boolean;
+  /** Which save of the date the form was opened on; null = it had none, left out = not said. */
+  seen?: string | null;
 }
 
 const pace = (v: unknown): number | null => {
@@ -203,6 +217,9 @@ export function readInput(body: unknown): DaySessionInput | string {
     })
     .filter((l): l is NutritionLine => !!l)
     .slice(0, MAX_NUTRITION_LINES);
+  // The `updatedAt` of the session the form was opened on, null when that date had none.
+  const seen = b.updatedAt === undefined ? undefined : b.updatedAt === null ? null : String(b.updatedAt);
+  if (seen && Number.isNaN(Date.parse(seen))) return 'updatedAt must be a time';
   return {
     date,
     startTime: time || null,
@@ -217,6 +234,7 @@ export function readInput(body: unknown): DaySessionInput | string {
     pushBody: typeof b.pushBody === 'string' && b.pushBody.trim() ? b.pushBody.trim().slice(0, MAX_PUSH_BODY) : null,
     publish: b.publish !== false,
     notify: b.notify !== false,
+    ...(seen === undefined ? {} : { seen }),
   };
 }
 

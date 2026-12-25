@@ -71,6 +71,18 @@ export function weekDayRows(pw: PlanWeekStats, plan: WeekPlan | null | undefined
   });
 }
 
+/**
+ * Does a day of the tab ask "coming?": today or tomorrow, with something prescribed. A workout the
+ * plan prescribes asks by the club's team weekdays; without one, the one-day session says so itself
+ * (its quality mark). The same order as the pushes (lib/practice/club-day) and the feed's
+ * next-session card (components/feed/NextSessionCard, lib/feed/top).
+ */
+export function dayAsksRsvp(row: Pick<WeekDayRow, 'd' | 'when' | 'prescribed' | 'sessions'>, teamDays: number[]): boolean {
+  if ((row.when !== 'today' && row.when !== 'tomorrow') || !row.prescribed) return false;
+  if (row.sessions.some((s) => !s.optional && !s.daySession)) return teamDays.includes(row.d);
+  return row.sessions.some((s) => s.daySession?.quality);
+}
+
 /** Types that make a session the week's key one ("האימון המרכזי הבא"). */
 const KEY_TYPES = new Set(['intervals', 'tempo', 'fartlek', 'progressive', 'long_run']);
 

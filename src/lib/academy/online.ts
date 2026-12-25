@@ -15,6 +15,10 @@
  */
 
 export const ACADEMY_ONLINE_FEATURE = 'native_academy_online' as const;
+/** Item 165: the manager chooses a trainee's track (PUT online/track, `academyTrack` on the members list). Its own
+ *  switch, on by default, so the choice can be made while the online home is still closed. The route also opens with
+ *  native_academy_online, whose pane moves a trainee too. */
+export const ACADEMY_TRACK_CHOICE_FEATURE = 'academy_track_choice' as const;
 export const ACADEMY_ONLINE_GOALS_TABLE = 'academy_online_goals';
 export const ACADEMY_ONLINE_SEASON_KEY = 'academy_online_season';
 export const GOAL_TITLE_MAX = 120;
@@ -25,9 +29,24 @@ export const EVENTS_LIMIT = 10;
 
 export type AcademyTrack = 'frontal' | 'online';
 
-/** NULL / anything unknown = frontal: every academy member before 411 is frontal. */
+/** 'frontal' is the academy inside the packs, on the screens "אקדמיה בדבוקות" (owner, 25.12); never the club's own packs.
+ *  NULL / anything unknown = frontal: every academy member before 411 is frontal. */
 export function trackOf(v: unknown): AcademyTrack {
   return v === 'online' ? 'online' : 'frontal';
+}
+
+/** What somebody chose: null = nobody has yet. Where people are listed for choosing, that is not "frontal". */
+export function chosenTrack(v: unknown): AcademyTrack | null {
+  return v === 'online' || v === 'frontal' ? v : null;
+}
+
+/**
+ * Is this an online trainee, whom the question after a run and the staff's summary leave out? Owner, 25.12: item 159
+ * "everyone except online", and item 165 (the field where staff set the track) feeds it. No track set = the academy in the
+ * packs = asked and counted. The one place for the rule: lib/feedback/quality-hour.ts, lib/quality-session/team-summary.ts.
+ */
+export function isOnlineTrainee(a: { is_academy?: boolean | null; academy_track?: string | null } | null | undefined): boolean {
+  return !!a?.is_academy && trackOf(a.academy_track) === 'online';
 }
 
 export interface GoalRow {

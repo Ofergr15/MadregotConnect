@@ -28,6 +28,8 @@ import {
 import { routeFromSummaryPolyline } from '@/lib/strava/polyline';
 import { backfillStravaLaps } from '@/lib/strava/backfill-laps';
 import { backfillStravaRoutes } from '@/lib/strava/backfill-routes';
+import { hideRun, isStravaPrivate, syncStravaPrivacy } from '@/lib/strava/privacy';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { matchAthleteActivities } from '@/lib/plans/match-athlete-activities';
 import { checkAndAwardBadges } from '@/lib/badges/award-engine';
 import { notifyNewRecords } from '@/lib/prs/new-record-alert';
@@ -35,11 +37,14 @@ import { checkAndAwardChallenges } from '@/lib/challenges/engine';
 import { notifyTeammatesOfActivity } from '@/lib/push';
 import { checkShoeAlert } from '@/lib/shoes';
 import { notifyMainWorkoutFeedback } from '@/lib/post-workout';
-import { matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
+import { findCrossSourceDuplicate, matchesStoredActivity, type StoredActivity } from '@/lib/activity-dedup';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { looksLikeAuthFailure, markProviderAuthFailed, markProviderSynced } from '@/lib/providers/health';
 import { fillMissingProfileFields, stravaProfileFields } from '@/lib/providers/profile';
 import { readJsonObject } from '@/lib/api/parse-body';
+
+/** How recent a run must be for the insert to re-check the table for a twin (see the run loop). */
+const LIVE_TWIN_CHECK_MS = 3 * 24 * 60 * 60 * 1000;
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -129,6 +134,8 @@ export async function runStravaSyncRequest(request: Request) {
        * athlete whose runs are genuinely missing, this is where to look.
        */
       skippedDistanceless?: number;
+      /** "Only You" runs left out because they can't be stored as private yet (migration 463). */
+      skippedPrivate?: number;
       planMatches?: number;
       /** Columns the provider profile auto-fill wrote (gender / birth_date). */
       profileFilled?: string[];
@@ -181,19 +188,26 @@ export async function runStravaSyncRequest(request: Request) {
       if (!athlete.strava_auth) continue;
       try {
         const auth = decrypt(athlete.strava_auth as string) as StravaTokens;
-        const token = await getValidStravaToken(supabase, athlete.id, auth);
+        // Unknown reason (no callback fired) keeps the old reading: refused.
+        let refreshRefused = true;
+        const token = await getValidStravaToken(supabase, athlete.id, auth, (f) => { refreshRefused = f.refused; });
         if (!token) {
           // A refresh token Strava won't exchange is dead for good — the athlete
           // deauthorised the app, or revoked it from their Strava settings. This
           // branch has always existed and has always been silent, so the profile
           // screen kept saying "Connected" while nothing could ever sync again.
-          await markProviderAuthFailed(supabase, athlete.id, 'strava');
+          //
+          // R12: only a refusal says that. A 429 / 5xx / timeout on the token call
+          // used to land here too and tell the member to reconnect a working account;
+          // that one is logged and left for the next sync.
+          if (refreshRefused) await markProviderAuthFailed(supabase, athlete.id, 'strava');
+          else console.warn('Strava token refresh failed (temporary), athlete', athlete.id);
           results.push({
             athleteId: athlete.id,
             name: athlete.name,
             synced: 0,
-            authFailed: true,
-            error: 'Token refresh failed',
+            ...(refreshRefused ? { authFailed: true } : {}),
+            error: refreshRefused ? 'Token refresh failed' : 'Token refresh failed (temporary)',
           });
           continue;
         }
@@ -218,7 +232,8 @@ export async function runStravaSyncRequest(request: Request) {
           athlete as { gender?: string | null; birth_date?: string | null },
           () => stravaProfileFields(client),
         );
-        const runActivities = activities.filter(isRun);
+        // A run uploaded twice with one copy hidden: the open copy is stored first, the hidden one is its twin.
+        const runActivities = activities.filter(isRun).sort((a, b) => Number(isStravaPrivate(a)) - Number(isStravaPrivate(b)));
         // Strength (flag strength_training, per athlete): duration + HR only; Garmin's copy wins.
         let strengthInserted = 0;
         try {
@@ -249,6 +264,9 @@ export async function runStravaSyncRequest(request: Request) {
           hasGpxColumn = false;
           existing = await readExisting('id, strava_activity_id, garmin_activity_id, source, start_time, distance, duration, laps');
         }
+
+        // Runs already stored whose privacy changed in Strava since the last sync.
+        await syncStravaPrivacy(supabase, athlete.id, activities.filter((a) => isRun(a) || isStravaStrength(a)), existing);
 
         const existingByStrava = new Map<number, { id: string; needsEnrich: boolean }>();
         for (const e of existing || []) {
@@ -301,6 +319,10 @@ export async function runStravaSyncRequest(request: Request) {
 
         let synced = 0;
         let skippedDistanceless = 0;
+        let skippedPrivate = 0;
+        // A failed write is repeated by the next sync's comparison; the other runs still import.
+        const hideNow = (id: string) => hideRun(supabase, id).catch((e) => console.error('strava privacy: not hidden, next sync repeats it:', id, e));
+        let storedPrivate = 0;
         const insertErrors: string[] = [];
         // Post-workout feedback nudge (same purpose as Garmin sync's) needs
         // the newest genuinely-new activity's details after the loop below.
@@ -390,6 +412,19 @@ export async function runStravaSyncRequest(request: Request) {
           if (matchesStoredActivity(twinPool, a.start_date_local, distanceM, a.elapsed_time)) {
             continue;
           }
+          // The pool was read before this loop, which makes Strava calls for earlier runs,
+          // and a Garmin sync for this athlete can store this same run meanwhile (the app's
+          // sync button runs both at once). For a run from the last few days, the only
+          // ones another sync can be writing right now, look once more in the table itself
+          // before inserting; older runs stay on the in-memory check (WEB-6).
+          const onlyMe = isStravaPrivate(a);
+          if (Date.now() - Date.parse(a.start_date_local) < LIVE_TWIN_CHECK_MS) {
+            const liveTwin = await findCrossSourceDuplicate(supabase, athlete.id, a.start_date_local, distanceM, a.elapsed_time);
+            if (liveTwin) {
+              if (onlyMe && liveTwin.source !== 'strava') await hideNow(liveTwin.id);
+              continue;
+            }
+          }
 
           // The list response carries the entire route as an encoded polyline,
           // and this used to reduce it to `has_polyline: !!…` and drop the
@@ -440,6 +475,9 @@ export async function runStravaSyncRequest(request: Request) {
             gps_points: route,
             has_polyline: !!route,
             shoe_id: athlete.active_shoe_id || null,
+            // "Only You" in Strava: the feed trigger writes the card private in this same insert
+            // (migration 463). Named only on such a run, so before 463 it alone is refused.
+            ...(onlyMe ? { strava_private: true } : {}),
           };
           const row = noYouthGps(athlete.id) ? omitStoredGps(fullRow) : fullRow;
 
@@ -465,21 +503,35 @@ export async function runStravaSyncRequest(request: Request) {
               .select('id')
               .maybeSingle());
           }
+          if (insertError && onlyMe && isMissingColumn(insertError, 'strava_private')) {
+            // Can't be stored as private: not stored at all. The first sync after 463 brings it in.
+            skippedPrivate++;
+            continue;
+          }
           if (insertError) {
             insertErrors.push(`${a.id}: ${insertError.message}`);
             console.error('Strava activity insert failed:', a.id, insertError);
             continue;
           }
           // Another overlapping sync inserted it after our initial lookup.
-          if (!inserted) continue;
+          if (!inserted) {
+            // That sync may have listed it while it was still open in Strava.
+            if (onlyMe) {
+              const { data: theirs } = await supabase.from('athlete_activities').select('id')
+                .eq('athlete_id', athlete.id).eq('strava_activity_id', a.id).limit(1).maybeSingle();
+              if (theirs) await hideNow(theirs.id);
+            }
+            continue;
+          }
           twinPool.push({ start_time: row.start_time, distance: row.distance, duration: row.duration });
 
           // Notify group teammates this athlete just finished a run — only
           // reachable here because `row` is a genuinely NEW insert (every
           // activity already known via `existingByStrava` hit `continue`
           // above, and a same-conflict race just above also `continue`d).
-          // Never let a push failure break the sync itself.
-          try {
+          // Never let a push failure break the sync itself. A private run is nobody's news.
+          if (onlyMe) storedPrivate++;
+          else try {
             await notifyTeammatesOfActivity({
               athleteId: athlete.id,
               activityKey: inserted.id,
@@ -547,7 +599,7 @@ export async function runStravaSyncRequest(request: Request) {
         // let a badge-check failure break the sync itself.
         if (synced > 0) {
           try {
-            await checkAndAwardBadges(athlete.id);
+            await checkAndAwardBadges(athlete.id, { privateCard: storedPrivate > 0 });
           } catch (badgeError) {
             console.warn(`Badge check for ${athlete.id} skipped:`, badgeError);
           }
@@ -558,7 +610,7 @@ export async function runStravaSyncRequest(request: Request) {
             console.warn(`New-record check for ${athlete.id} skipped:`, recordError);
           }
           try {
-            await checkAndAwardChallenges(athlete.id);
+            await checkAndAwardChallenges(athlete.id, { privateCard: storedPrivate > 0 });
           } catch (challengeError) {
             console.warn(`Challenge check for ${athlete.id} skipped:`, challengeError);
           }
@@ -575,6 +627,7 @@ export async function runStravaSyncRequest(request: Request) {
           routesAdded,
           planMatches,
           ...(skippedDistanceless ? { skippedDistanceless } : {}),
+          ...(skippedPrivate ? { skippedPrivate } : {}),
           ...(insertErrors.length
             ? { error: `${insertErrors.length} insert failures: ${insertErrors[0]}` }
             : {}),
@@ -584,8 +637,12 @@ export async function runStravaSyncRequest(request: Request) {
         const message = e instanceof Error ? e.message : String(e);
         // StravaApiError carries `status`, so a 401 on the activity list — an
         // access token revoked between refresh and use — is recognised here too.
-        if (looksLikeAuthFailure(e)) await markProviderAuthFailed(supabase, athlete.id, 'strava');
-        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: message });
+        const authFailed = looksLikeAuthFailure(e);
+        if (authFailed) await markProviderAuthFailed(supabase, athlete.id, 'strava');
+        // R12: this was the only record of the failure, and the webhook and the poll
+        // discard the response body — a 429 or a 5xx here left no trace anywhere.
+        console.error('Strava sync failed for athlete', athlete.id, { status: (e as { status?: unknown } | null)?.status ?? null, authFailed }, message);
+        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: message });
       }
     }
 

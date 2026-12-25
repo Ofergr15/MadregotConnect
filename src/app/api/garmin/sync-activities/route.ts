@@ -1,12 +1,15 @@
 import { omitStoredGps, youthGpsStoreGuard } from '@/lib/youth/no-gps-store';
 import { workoutTitleOf } from '@/lib/run-analysis/workout';
 import { isGarminStrength } from '@/lib/activities/kinds';
+import { isRunType } from '@/lib/activities/sport';
 import { syncGarminStrength } from '@/lib/activities/strength-sync';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens, persistRefreshedGarminTokensForAll } from '@/lib/garmin/persist-tokens';
 import { GarminClient } from '@/lib/garmin/client';
 import { garminBrakeRemaining, reportGarminAuthFailure, errorStatus } from '@/lib/garmin/auth-guard';
+import { heldLast, holdBack, isHeld, readSyncHolds, releaseHold } from '@/lib/garmin/sync-hold';
+import { statusFromError } from '@/lib/outbound/gateway';
 import { COACH_ID } from '@/lib/constants';
 import { activityLocalDateStr } from '@/lib/utils';
 import { notifyAthlete, notifyTeammatesOfActivity } from '@/lib/push';
@@ -77,6 +80,18 @@ export const maxDuration = 300;
  * within a day without any single request going near 300 s.
  */
 const UPGRADES_PER_SYNC = 5;
+
+/**
+ * How many NEW runs one pass stores for one athlete, newest first (25.12). A new connection has up to 100 at once, at
+ * 2-4 serial Garmin calls each: nothing was stored before all of them were built, so the function was killed at 300 s
+ * with nothing kept, on every pass. Each run is stored as soon as it is built, and the next pass goes on.
+ */
+const NEW_RUNS_PER_SYNC = 5;
+
+/** A run older than this tells nobody anything when it arrives (lib/push ANNOUNCE_WINDOW_MS, the same day). */
+const RECENT_MS = 24 * 60 * 60 * 1000;
+/** A new run older than this is not put on today's active shoe. */
+const SHOE_MS = 7 * RECENT_MS;
 
 /**
  * How long the broadcast (all-athletes) pass may spend before it bows out and
@@ -172,7 +187,10 @@ export async function runSyncRequest(request: Request) {
       // api/account/delete) is pulled, credentials or not, on either path.
       const filtered = athleteId
         ? base.eq('id', athleteId).neq('status', 'removed')
-        : base.eq('coach_id', COACH_ID).not('garmin_auth', 'is', null).neq('status', 'removed');
+        // R22 G1: a member whose row has no coach_id (auth/resolve-role writes one only when a
+        // coaches row is found) was never in this pass, so their Garmin synced only when they
+        // opened the app. Same OR as strava/sync-activities' broadcast.
+        : base.or(`coach_id.eq.${COACH_ID},coach_id.is.null`).not('garmin_auth', 'is', null).neq('status', 'removed');
       const ordered =
         !athleteId && stalestFirst
           ? filtered.order('garmin_last_sync_at', { ascending: true, nullsFirst: true })
@@ -200,7 +218,7 @@ export async function runSyncRequest(request: Request) {
     }
 
     let totalSynced = 0;
-    const results: Array<{ athleteId: string; name: string; synced: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; authFailed?: boolean; error?: string }> = [];
+    const results: Array<{ athleteId: string; name: string; synced: number; remaining?: number; notStored?: number; strength?: { inserted: number; upgraded: number; setsFetched: number }; upgradedFromStrava?: number; sameDeviceDupes?: number; profileFilled?: string[]; authFailed?: boolean; error?: string }> = [];
     const skipped: string[] = [];
     const backedOff: string[] = [];
     const rateBraked: string[] = [];
@@ -210,8 +228,15 @@ export async function runSyncRequest(request: Request) {
     const failing = (a: AuthMarks) => isAuthFailing(a.garmin_auth_failed_at, a.garmin_last_sync_at);
     const markFailed = (a: AuthMarks) => (failing(a) ? Promise.resolve() : markProviderAuthFailed(supabase, a.id, 'garmin'));
 
-    for (const athlete of athletes) {
+    // Who failed lately without being refused goes last (lib/garmin/sync-hold). A member's own sync has no line.
+    const holds = athleteId ? {} : await readSyncHolds(supabase, startedAt);
+    const line = heldLast(athletes, holds, startedAt);
+    let ownBrake = false; // this pass met the 429 itself
+    let heldLimited = false; // a held account met it again: the other held ones wait for the next tick
+
+    for (const athlete of line) {
       if (!athlete.garmin_auth) continue;
+      const held = isHeld(holds, athlete.id, startedAt);
 
       // Out of budget: bow out instead of being killed mid-athlete. See
       // BROADCAST_BUDGET_MS — the point is that the caller gets a body saying
@@ -229,10 +254,14 @@ export async function runSyncRequest(request: Request) {
       // Server-wide 429 brake (lib/garmin/auth-guard): Garmin limits this region's IP, and every
       // further call — including the OAuth2 refresh garmin-connect does inside getActivities —
       // extends the block. The broadcast pass holds; a member's own sync still tries.
-      if (!athleteId && garminBrakeRemaining() > 0) {
+      // 25.12: one account's 429 costs the others the brake's minute and not the whole tick: when this pass
+      // met it, whoever has not failed waits it out, as long as the budget allows.
+      const brake = athleteId ? 0 : garminBrakeRemaining();
+      if ((held && heldLimited) || (brake > 0 && (held || !ownBrake || Date.now() - startedAt + brake > budget))) {
         rateBraked.push(athlete.id);
         continue;
       }
+      if (brake > 0) await new Promise((r) => setTimeout(r, brake));
 
       // Q-188 PR 2: whatever this athlete's pass spent, a refreshed token is written back (finally).
       let usedClient: GarminClient | null = null;
@@ -248,9 +277,18 @@ export async function runSyncRequest(request: Request) {
           // `results` and the profile screen went on saying "Connected" either way.
           // `authFailed` is the field a member's own sync reads to say "reconnect" instead
           // of "up to date" — `error` is free text and also carries non-failures.
-          if (errorStatus(fetchErr) === 429) reportGarminAuthFailure('sync_list', 429, 'activitylist');
+          // The library's own error has the status only in its text. An account that is held already, or one
+          // member's own sync, does not trip the brake: neither may hold everybody, new logins included.
+          const status = statusFromError(fetchErr);
+          if (status === 429) {
+            const trips = !athleteId && !held;
+            reportGarminAuthFailure('sync_list', 429, 'activitylist', null, held, trips);
+            if (trips) ownBrake = true;
+            if (held) heldLimited = true;
+          }
           const authFailed = looksLikeAuthFailure(fetchErr);
           if (authFailed) await markFailed(athlete);
+          else if (!athleteId) await holdBack(supabase, holds, athlete.id, status, Date.now());
           results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: `Fetch failed: ${fetchErr.message}` });
           continue;
         }
@@ -261,6 +299,7 @@ export async function runSyncRequest(request: Request) {
         // are successful syncs too, and a member who hasn't run this fortnight must
         // not be told their watch is disconnected.
         await markProviderSynced(supabase, athlete.id, 'garmin');
+        await releaseHold(supabase, holds, athlete.id);
 
         // Gender and date of birth, from the watch account instead of from a form.
         // One extra Garmin request, and only while something is actually missing.
@@ -276,10 +315,9 @@ export async function runSyncRequest(request: Request) {
           continue;
         }
 
-        const runTypes = ['running', 'trail_running', 'treadmill_running', 'track_running', 'street_running', 'indoor_running'];
-        const runActivities = activities.filter(a =>
-          runTypes.includes(a.activityType) || a.activityType.includes('running')
-        );
+        // The rule every reader uses, so what is a run on the boards is stored too (virtual_run, ultra_run, obstacle_run).
+        // The client writes 'unknown' for a missing type, so this never lets an untyped activity in.
+        const runActivities = activities.filter(a => isRunType(a.activityType));
 
         // Strength (flag strength_training, per athlete; default off = no rows). Its own small path —
         // never the run pipeline below, which pushes, matches plans and fetches traces.
@@ -300,11 +338,17 @@ export async function runSyncRequest(request: Request) {
         // Only the ids in this list (≤100). Reading ALL of the athlete's rows hit
         // PostgREST's 1,000-row cap for long-time members: their newest runs fell off
         // the answer, looked new on every sync, and the #136 backfill below never saw them.
-        const { data: existing } = await supabase
+        const { data: existing, error: existingError } = await supabase
           .from('athlete_activities')
           .select('garmin_activity_id')
           .eq('athlete_id', athlete.id)
           .in('garmin_activity_id', runActivities.map(a => a.activityId));
+        // Not read is not "all new": every run would cost its Garmin calls again. The next sync brings what is new.
+        if (existingError) {
+          console.error('Garmin sync: stored runs not read:', existingError.message);
+          results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(strength?.inserted || strength?.upgraded ? { strength } : {}), error: 'Internal error' });
+          continue;
+        }
 
         const existingIds = new Set((existing || []).map(e => e.garmin_activity_id));
         const freshActivities = runActivities.filter(a => !existingIds.has(a.activityId));
@@ -352,15 +396,17 @@ export async function runSyncRequest(request: Request) {
         // Upgraded in place, never delete-and-reinsert: the row id is what the
         // feed item, its kudos and its comments point at, and a fresh insert
         // would also announce the run to the club a second time.
-        const newActivities: typeof candidateActivities = [];
+        const allNew: typeof candidateActivities = [];
         const allUpgrades: Array<{ rowId: string; activity: (typeof candidateActivities)[number] }> = [];
         for (const a of candidateActivities) {
           const twin = await findCrossSourceDuplicate(supabase, athlete.id, a.startTimeLocal, a.distance, a.duration);
           const verdict = twinVerdict(twin);
-          if (verdict === 'insert') newActivities.push(a);
+          if (verdict === 'insert') allNew.push(a);
           else if (verdict === 'upgrade' && twin) allUpgrades.push({ rowId: twin.id, activity: a });
           // 'skip' is left alone — see twinVerdict.
         }
+        const newestFirst = (a: { startTimeLocal: string }, b: { startTimeLocal: string }) => (a.startTimeLocal < b.startTimeLocal ? 1 : -1);
+        const newActivities = allNew.slice().sort(newestFirst).slice(0, NEW_RUNS_PER_SYNC);
         // Capped, because the first sync after this shipped is the expensive one: a
         // dual-connected athlete whose whole history arrived through Strava has every
         // run in this 100-activity list window eligible at once, at 2-4 SERIAL Garmin
@@ -377,26 +423,89 @@ export async function runSyncRequest(request: Request) {
         // this morning.
         const upgrades = allUpgrades
           .slice()
-          .sort((a, b) => (a.activity.startTimeLocal < b.activity.startTimeLocal ? 1 : -1))
+          .sort((a, b) => newestFirst(a.activity, b.activity))
           .slice(0, UPGRADES_PER_SYNC);
 
         // Declared out here so the per-athlete result below can report it.
         let upgradedFromStrava = 0;
+        // Rows this sync actually wrote: a run left out for a twin, or one an overlapping
+        // sync wrote first (the upsert skips it), is not new.
+        let insertedCount = 0;
+        // New runs this pass did not get to: the next one does.
+        let remaining = allNew.length;
+        // New runs the database would not take. The next pass tries them again.
+        let notStored = 0;
 
         if (newActivities.length + upgrades.length > 0) {
           const rows: ActivityInsertRow[] = [];
-          // Traces are collected here and written after the upsert: activity_streams
-          // is keyed by athlete_activities.id, which only exists once the row does.
+          // The upgrades' traces, written once their rows are: a new run's goes in with it.
           const traces: Array<{
             garminActivityId: number;
             stream: Awaited<ReturnType<typeof client.getActivityTrace>>['stream'];
             laps: unknown[] | null;
           }> = [];
+          // upsert + ignoreDuplicates (not a plain insert) — two overlapping
+          // syncs for the same athlete (e.g. two workout-watch cron
+          // invocations, one running long enough to still be in this
+          // per-activity Garmin API loop when the next fires) can both
+          // compute the same "new" activity from their own existingIds
+          // snapshot; a plain insert would throw a unique_violation on the
+          // second one, unlike Strava's per-activity upsert, which already
+          // guards exactly this race.
+          const upsertActivities = (payload: Record<string, unknown>[]) =>
+            supabase
+              .from('athlete_activities')
+              .upsert(payload, { onConflict: 'athlete_id,garmin_activity_id', ignoreDuplicates: true })
+              .select('id, garmin_activity_id');
+          const insertedRows: Array<{ id: string; garmin_activity_id: number }> = [];
+
+          // Columns an unapplied migration can leave missing, newest first. Each
+          // retry drops only the column the error actually NAMES, one at a time:
+          // a database without garmin_workout_id (migration 092) must not also
+          // lose shoe attribution, which is what stripping both at once costs.
+          const optionalColumns = ['elapsed_duration', 'workout_title', 'training_effect', 'executed_workout', 'garmin_workout_id', 'laps', 'shoe_id'];
+          const dropped: string[] = [];
+          let otherFailures = 0;
+          /** Stores one new run as soon as it is built. Its row id, or null when it is not new after all. */
+          const storeNew = async (a: (typeof newActivities)[number], row: ActivityInsertRow): Promise<string | null> => {
+            // Look again for a twin right before writing. The check above ran before the
+            // build loop, which makes several Garmin calls per run, and a Strava sync for
+            // this athlete (the app's sync button runs both at once; so does the webhook
+            // during the cron) can store the same run in that gap. Its snapshot predates
+            // this insert, so both copies landed and nothing ever merged them. A run that
+            // has a twin now is left out; the next sync upgrades that twin as usual.
+            if (await findCrossSourceDuplicate(supabase, athlete.id, a.startTimeLocal, a.distance, a.duration)) return null;
+            let payload: Record<string, unknown>[] = withoutColumns([row], dropped);
+            let { data, error: insertError } = await upsertActivities(payload);
+            while (insertError && dropped.length < optionalColumns.length) {
+              const failure = insertError;
+              // 42703/PGRST204: that column isn't there yet. 23503: active_shoe_id
+              // was read once at the top of this request and the athlete deleted
+              // that shoe mid-sync (this loop makes sequential Garmin detail/GPS
+              // calls per activity, so the window can be seconds long) — the stale
+              // reference fails the FK constraint. Either way, retry without the
+              // column rather than losing the run (badges/streaks/teammate
+              // notify/feedback prompt all depend on the insert succeeding).
+              const drop =
+                optionalColumns.find(c => !dropped.includes(c) && isMissingColumn(failure, c)) ||
+                (failure.code === '23503' && !dropped.includes('shoe_id') ? 'shoe_id' : null);
+              if (!drop) break;
+              dropped.push(drop);
+              payload = withoutColumns(payload, [drop]);
+              ({ data, error: insertError } = await upsertActivities(payload));
+            }
+            if (insertError) throw insertError;
+            insertedRows.push(...(data || []));
+            return data?.[0]?.id ?? null;
+          };
+
           // New runs first, then the ones replacing a Strava row: the two halves
           // of `rows` are sliced apart again below, and the notify loop pairs
           // `rows[i]` with `newActivities[i]`.
           const toBuild = [...newActivities, ...upgrades.map(u => u.activity)];
           for (const a of toBuild) {
+            // One run at least, then no new one once the pass's time is up: what is left waits for the next pass.
+            if (rows.length && Date.now() - startedAt > budget) break;
             // Detail and GPS are fetched INDEPENDENTLY, and the polyline is
             // requested unconditionally. Both matter:
             //  - the old code only fetched GPS when `detail.hasPolyline` was
@@ -428,11 +537,11 @@ export async function runSyncRequest(request: Request) {
             if ((a.lapCount || 0) > 1) {
               lapDTOs = await client.getActivitySplits(a.activityId);
             }
-            traces.push({
+            const trace = {
               garminActivityId: a.activityId,
               stream,
               laps: lapsWorthStoring(lapDTOs) ? lapDTOs : null,
-            });
+            };
             const laps = lapsWorthStoring(lapDTOs) ? narrowLaps(lapDTOs) : [];
 
             // The workout the device ran, but only when a lap says it ran one. Every
@@ -465,7 +574,8 @@ export async function runSyncRequest(request: Request) {
               max_hr: a.maxHR,
               calories: a.calories || null,
               elevation_gain: a.elevationGain,
-              shoe_id: athlete.active_shoe_id || null,
+              // Not on a run of long ago: an old ultra that comes in now was not run in today's shoe.
+              shoe_id: Date.now() - new Date(a.startTimeLocal).getTime() > SHOE_MS ? null : athlete.active_shoe_id || null,
               ...(laps.length ? { laps } : {}),
               ...(executedWorkout ? { executed_workout: executedWorkout } : {}),
               // What the run did, by Garmin's own reading (migration 160): shown on the run page's
@@ -475,57 +585,41 @@ export async function runSyncRequest(request: Request) {
               ...(workoutTitle ? { workout_title: workoutTitle } : {}),
               ...enriched,
             });
+            const at = rows.length - 1;
+            if (noYouthGps(athlete.id)) rows[at] = omitStoredGps(rows[at]);
+            if (at >= newActivities.length) {
+              traces.push(trace);
+              continue;
+            }
+            // One run that will not store must not cost the others theirs: what follows this loop (followers, the
+            // question, plan matching, badges, records) goes by `insertedRows`, where a failed run never is.
+            let activityId: string | null = null;
+            try {
+              activityId = await storeNew(a, rows[at]);
+            } catch (e) {
+              notStored++;
+              const code = String((e as { code?: unknown } | null)?.code ?? '');
+              // The code only: the database's own words can carry the row.
+              console.error('Garmin sync: run not stored', { athleteId: athlete.id, garminActivityId: a.activityId, code: code || null });
+              // 22 / 23 = the database refused this row; the next one may be fine. Anything else twice, with nothing
+              // stored yet, is the database itself: stop spending Garmin calls, the next pass tries again.
+              if (!/^2[23]/.test(code)) otherFailures++;
+              if (otherFailures >= 2 && !insertedRows.length) break;
+              continue;
+            }
+            // Best-effort, like the traces below: a trace that fails to save costs that run its rep verdict only.
+            try {
+              if (activityId) await saveActivityStream(supabase, { activityId, ...trace, source: 'garmin' });
+            } catch (e) {
+              console.warn('Garmin sync: trace not stored', { athleteId: athlete.id, garminActivityId: a.activityId, error: (e as Error)?.name ?? null });
+            }
           }
 
-          // upsert + ignoreDuplicates (not a plain insert) — two overlapping
-          // syncs for the same athlete (e.g. two workout-watch cron
-          // invocations, one running long enough to still be in this
-          // per-activity Garmin API loop when the next fires) can both
-          // compute the same "new" activity from their own existingIds
-          // snapshot; a plain insert would throw a unique_violation on the
-          // second one and fail this whole batch, unlike Strava's per-
-          // activity upsert, which already guards exactly this race.
-          const upsertActivities = (payload: Record<string, unknown>[]) =>
-            supabase
-              .from('athlete_activities')
-              .upsert(payload, { onConflict: 'athlete_id,garmin_activity_id', ignoreDuplicates: true })
-              .select('id, garmin_activity_id');
-
-          if (noYouthGps(athlete.id)) for (let i = 0; i < rows.length; i++) rows[i] = omitStoredGps(rows[i]);
           const upgradeRows = rows.slice(newActivities.length);
-          let payload: Record<string, unknown>[] = rows.slice(0, newActivities.length);
-          // An empty upsert is a wasted round trip at best, so a batch of nothing
-          // but upgrades skips straight past it.
-          let { data: insertedRows, error: insertError } = payload.length
-            ? await upsertActivities(payload)
-            : { data: [] as { id: string; garmin_activity_id: number }[], error: null as null | { code?: string } };
-
-          // Columns an unapplied migration can leave missing, newest first. Each
-          // retry drops only the column the error actually NAMES, one at a time:
-          // a database without garmin_workout_id (migration 092) must not also
-          // lose shoe attribution, which is what stripping both at once costs.
-          const optionalColumns = ['elapsed_duration', 'workout_title', 'training_effect', 'executed_workout', 'garmin_workout_id', 'laps', 'shoe_id'];
-          const dropped: string[] = [];
-          while (insertError && dropped.length < optionalColumns.length) {
-            const failure = insertError;
-            // 42703/PGRST204: that column isn't there yet. 23503: active_shoe_id
-            // was read once at the top of this request and the athlete deleted
-            // that shoe mid-sync (this loop makes sequential Garmin detail/GPS
-            // calls per activity, so the window can be seconds long) — the stale
-            // reference fails the FK constraint. Either way, retry without the
-            // column rather than losing this whole batch's activities
-            // (badges/streaks/teammate notify/feedback prompt all depend on the
-            // insert succeeding).
-            const drop =
-              optionalColumns.find(c => !dropped.includes(c) && isMissingColumn(failure, c)) ||
-              (failure.code === '23503' && !dropped.includes('shoe_id') ? 'shoe_id' : null);
-            if (!drop) break;
-            dropped.push(drop);
-            payload = withoutColumns(payload, [drop]);
-            ({ data: insertedRows, error: insertError } = await upsertActivities(payload));
-          }
-          if (insertError) throw insertError;
-          totalSynced += newActivities.length;
+          remaining = allNew.length - Math.min(rows.length, newActivities.length);
+          insertedCount = insertedRows.length;
+          totalSynced += insertedCount;
+          if (remaining) console.log('[garmin-sync] older runs wait for the next pass', { athleteId: athlete.id, stored: insertedCount, remaining });
 
           // Write the watch's own record of the run onto each Strava twin. Same row,
           // same id, so the feed item and its kudos survive.
@@ -539,7 +633,7 @@ export async function runSyncRequest(request: Request) {
           // missing one of the optional columns must not cost the batch its new
           // runs just because an upgrade couldn't be written.
           const upgradedIds: Array<{ garminActivityId: number; rowId: string }> = [];
-          for (let i = 0; i < upgrades.length; i++) {
+          for (let i = 0; i < upgradeRows.length; i++) {
             const { rowId, activity } = upgrades[i];
             let update: Record<string, unknown> = upgradePatch(upgradeRows[i]);
             const droppedHere: string[] = [];
@@ -561,22 +655,27 @@ export async function runSyncRequest(request: Request) {
             upgradedIds.push({ garminActivityId: activity.activityId, rowId });
           }
 
-          // One check per batch (not per activity) — checkShoeAlert already
-          // sums every activity on the shoe, so re-checking per-row here would
-          // just re-derive the same total repeatedly.
-          if (athlete.active_shoe_id) await checkShoeAlert(athlete.active_shoe_id);
-
           // Map back to the real row id per Garmin activity, so kudos (which
           // targets athlete_activities.id, not the legacy garmin_activity_id)
           // has something real to reference.
           const idByGarminActivityId = new Map<number, string>(
-            (insertedRows || []).map((r: { id: string; garmin_activity_id: number }) => [r.garmin_activity_id, r.id]),
+            insertedRows.map((r) => [r.garmin_activity_id, r.id]),
           );
           // The upgraded rows already had ids; the trace loop below needs them
           // too, since the stream is what makes the laps readable.
           for (const u of upgradedIds) idByGarminActivityId.set(u.garminActivityId, u.rowId);
 
-          // Store the evidence for each run just inserted. Best-effort by design:
+          // The runs of the last day among the stored ones: the only ones anybody is told about.
+          const recentNew = newActivities.filter(
+            a => idByGarminActivityId.has(a.activityId) && Date.now() - new Date(a.startTimeLocal).getTime() < RECENT_MS,
+          );
+
+          // One check per batch (not per activity) — checkShoeAlert already
+          // sums every activity on the shoe, so re-checking per-row here would
+          // just re-derive the same total repeatedly.
+          if (athlete.active_shoe_id && recentNew.length > 0) await checkShoeAlert(athlete.active_shoe_id);
+
+          // Store the evidence for each upgraded run. Best-effort by design:
           // a trace that fails to save costs that run its rep verdict, and nothing
           // else — never the sync, the badges or the teammate pushes below.
           for (const trace of traces) {
@@ -637,8 +736,10 @@ export async function runSyncRequest(request: Request) {
           // `newActivities` can now be empty — a batch of nothing but upgrades of
           // runs the club has already been told about, which is not news and not
           // a reason to ask anyone how their session went.
-          if (!suppressPush && newActivities.length > 0) {
-            const newest = newActivities.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
+          // Only runs this sync stored: one left out for a twin is the other sync's to announce. And only
+          // of the last day: a pass that goes on with an old history would ask about a run of last month.
+          if (!suppressPush && recentNew.length > 0) {
+            const newest = recentNew.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
             // Garmin's startTimeLocal is "2026-07-12 06:01:40" (a space, no T), so
             // split('T') returned the whole string and the prompt's day query never
             // matched: no Garmin member got "how was your workout?".
@@ -653,10 +754,6 @@ export async function runSyncRequest(request: Request) {
           // months of history as "new" here — skip anything older so that
           // backfill doesn't pop the sheet for a run from months ago.
           try {
-            const RECENT_MS = 24 * 60 * 60 * 1000;
-            const recentNew = newActivities.filter(
-              a => Date.now() - new Date(a.startTimeLocal).getTime() < RECENT_MS,
-            );
             if (recentNew.length > 0) {
               const latest = recentNew.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
               const latestRowId = idByGarminActivityId.get(latest.activityId);
@@ -685,26 +782,34 @@ export async function runSyncRequest(request: Request) {
             console.warn(`Plan matching for ${athlete.id} skipped:`, matchError);
           }
 
-          // New activities can move a PR bucket, the cumulative-distance total,
-          // or the run streak — all evaluated in TypeScript (not SQL), so this
-          // is "instant enough" right after sync instead of a DB trigger. Never
-          // let a badge-check failure break the sync itself.
-          try {
-            await checkAndAwardBadges(athlete.id);
-          } catch { /* badge check is best-effort */ }
-          // A record this sync just broke: push + the in-app sheet (lib/prs/new-record-alert.ts).
-          try {
-            await notifyNewRecords(athlete.id);
-          } catch { /* best-effort, like the badges */ }
-          try {
-            await checkAndAwardChallenges(athlete.id);
-          } catch { /* challenge check is best-effort */ }
+          // Not while older runs are still on their way: against half a history an ordinary run is a record.
+          if (!remaining) {
+            // New activities can move a PR bucket, the cumulative-distance total,
+            // or the run streak — all evaluated in TypeScript (not SQL), so this
+            // is "instant enough" right after sync instead of a DB trigger. Never
+            // let a badge-check failure break the sync itself.
+            try {
+              await checkAndAwardBadges(athlete.id);
+            } catch { /* badge check is best-effort */ }
+            // A record this sync just broke: push + the in-app sheet (lib/prs/new-record-alert.ts).
+            try {
+              await notifyNewRecords(athlete.id);
+            } catch { /* best-effort, like the badges */ }
+            try {
+              await checkAndAwardChallenges(athlete.id);
+            } catch { /* challenge check is best-effort */ }
+          }
         }
 
         results.push({
           athleteId: athlete.id,
           name: athlete.name,
-          synced: newActivities.length,
+          synced: insertedCount,
+          // The stamp above says that Garmin answered, not that everything is in: this does.
+          ...(remaining ? { remaining } : {}),
+          ...(notStored ? { notStored } : {}),
+          // Nothing got in: "no new runs" would be wrong, so the member's own sync hears of a failure, as before.
+          ...(notStored && !insertedCount ? { error: 'Internal error' } : {}),
           ...(upgradedFromStrava ? { upgradedFromStrava } : {}),
           ...(strength?.inserted || strength?.upgraded ? { strength } : {}),
           // Reported, not silent: a run dropped here is a row the athlete would
@@ -716,8 +821,13 @@ export async function runSyncRequest(request: Request) {
           ...(filledProfile.length ? { profileFilled: filledProfile } : {}),
         });
       } catch (e: any) {
-        if (looksLikeAuthFailure(e)) await markFailed(athlete);
-        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, error: 'Internal error' });
+        const authFailed = looksLikeAuthFailure(e);
+        if (authFailed) await markFailed(athlete);
+        // R12: the body says only 'Internal error' (no internals to the client), so this line is
+        // the one record of what broke — it used to be none, and the athlete's runs just stopped.
+        // Name + message only: a garmin-connect (axios) error carries the request config, headers and all.
+        console.error('Garmin sync failed for athlete', athlete.id, { status: errorStatus(e) ?? null, authFailed, error: e?.name ?? null }, String(e?.message ?? e).slice(0, 300));
+        results.push({ athleteId: athlete.id, name: athlete.name, synced: 0, ...(authFailed ? { authFailed: true } : {}), error: 'Internal error' });
       } finally {
         if (usedClient) await persistRefreshedGarminTokens(supabase, athlete.id, usedClient);
       }
@@ -892,11 +1002,12 @@ export async function PATCH(request: Request) {
     const nextBefore = (activities[activities.length - 1] as { start_time: string }).start_time;
 
     const athleteIds = [...new Set(activities.map(a => a.athlete_id))];
-    const { data: athletes } = await supabase
+    const { data: athletes, error: athletesError } = await supabase
       .from('athletes')
       .select('id, garmin_auth')
       .in('id', athleteIds)
       .not('garmin_auth', 'is', null);
+    if (athletesError) throw athletesError;
 
     if (!athletes || athletes.length === 0) {
       return NextResponse.json({ error: 'No athletes with Garmin auth' }, { status: 404 });
@@ -1009,12 +1120,13 @@ export async function PUT(request: Request) {
     }
 
     const supabase = createServerClient();
-    const { data: athletes } = await supabase
+    const { data: athletes, error: athletesError } = await supabase
       .from('athletes')
       .select('id, name, garmin_auth')
       .eq('coach_id', COACH_ID)
       .not('garmin_auth', 'is', null)
       .limit(1);
+    if (athletesError) throw athletesError;
 
     if (!athletes || athletes.length === 0) {
       return NextResponse.json({ error: 'No athletes' }, { status: 404 });

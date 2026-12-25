@@ -53,7 +53,7 @@ export async function GET(request: Request) {
       const s = story.stats;
       numbers = { km: s.km, runs: s.runs, streak: s.streak?.days ?? null };
       push = key.feature === 'birthday' ? birthdayYearCopy('he', { name: story.name, km: s.km })
-        : { title: `🏁 ${story.name}, השנה שלך בריצה`, body: `${s.km.toLocaleString('en-US')} ק״מ ב־${key.period.slice(0, 4)}. לחיצה ותראה.` };
+        : { title: `🏁 ${story.name}, השנה שלך בריצה`, body: `${s.km.toLocaleString('en-US')} ק״מ ב־${key.period.slice(0, 4)}. לחיצה לצפייה.` };
     }
   } catch { /* the sheet shows "no numbers yet" */ }
   // The week's numbers exist only on Saturday (the cron builds them); the push's shape is fixed.

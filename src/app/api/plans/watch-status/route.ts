@@ -6,7 +6,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 export const dynamic = 'force-dynamic';
 
 
-// GET ?planId=…&weekStart=YYYY-MM-DD -> { runners, noWatch, planDays }
+// GET ?planId=…&weekStart=YYYY-MM-DD -> { runners, noWatch, notSent, planDays }
 // The planner's tracking of a week's send (lib/plans/watch-status.ts). Staff only, like the send.
 export async function GET(request: Request) {
   const auth = await requireSession(request);

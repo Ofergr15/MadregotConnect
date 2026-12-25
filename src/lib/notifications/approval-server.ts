@@ -1,7 +1,7 @@
 // The DB half of lib/notifications/approval.ts: read and write the approvals
-// row in app_settings, and decide whether a date is a quality day the same way
-// the 07:30 quality push does (lib/quality-session/server.ts), so the two can't
-// disagree about which mornings count.
+// row in app_settings, and decide whether a date is a quality day as the staff's
+// screens do (lib/quality-session/server.ts), a draft week included: they are asked
+// the day before. The 07:30 quality push goes by the published week only.
 
 import type { createServerClient } from '@/lib/supabase/server';
 import { loadQualityWorkout } from '@/lib/quality-session/server';

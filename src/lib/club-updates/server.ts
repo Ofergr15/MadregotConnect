@@ -15,8 +15,10 @@ import { DEFAULT_CONFIG, REACTIONS, plainText, readConfigValue, type ClubUpdates
 type Db = SupabaseClient;
 export const CONFIG_KEY = 'club_updates';
 
+/** The default only when nothing is stored. A failed read throws: "no writers" is what the next save would store. */
 export async function readConfig(db: Db): Promise<ClubUpdatesConfig> {
-  const { data } = await db.from('app_settings').select('value').eq('key', CONFIG_KEY).maybeSingle();
+  const { data, error } = await db.from('app_settings').select('value').eq('key', CONFIG_KEY).maybeSingle();
+  if (error) throw error;
   return data ? readConfigValue((data as { value?: string }).value) : { ...DEFAULT_CONFIG };
 }
 

@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { Loader2 } from 'lucide-react';
 import { Sheet } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
-import { typeClock } from '@/lib/time-entry';
+import { clockParts, typeClock } from '@/lib/time-entry';
 
 /**
  * Manual activity entry — the fallback for athletes with neither Strava nor
@@ -26,6 +26,14 @@ function todayLocalDate(): string {
 function nowLocalTime(): string {
   const d = new Date();
   return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+/** Accepts "mm:ss" or "hh:mm:ss"; "45:75" is refused. */
+export function parseDuration(value: string): number | null {
+  const parts = clockParts(value);
+  if (parts?.length === 2) return parts[0] * 60 + parts[1];
+  if (parts?.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
+  return null;
 }
 
 export function ManualActivitySheet({
@@ -50,15 +58,6 @@ export function ManualActivitySheet({
   const [activityType, setActivityType] = useState<typeof ACTIVITY_TYPES[number]>('running');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Accepts "mm:ss" or "hh:mm:ss".
-  const parseDuration = (value: string): number | null => {
-    const parts = value.trim().split(':').map(p => Number(p));
-    if (parts.some(p => !Number.isFinite(p) || p < 0)) return null;
-    if (parts.length === 2) return parts[0] * 60 + parts[1];
-    if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-    return null;
-  };
 
   const reset = () => {
     setDate(todayLocalDate());

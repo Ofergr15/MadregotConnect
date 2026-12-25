@@ -95,4 +95,24 @@ describe('the email a Strava sign-in leaves', () => {
     expect(inserts[0]).toMatchObject({ athlete_id: 'a1', status: 'pending', source: 'strava-login', notify_email: 'omer.w@gmail.com' });
     expect(announce).toHaveBeenCalledTimes(1);
   });
+
+  it('approved with no open request: says it was not saved, writes and sends nothing, and is not asked for', async () => {
+    athlete.approved = true;
+    request = null;
+    const res = await post({ email: 'omer.w@gmail.com', groupId: 'g3' });
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({ ok: false, saved: false, error: 'already-approved' });
+    expect([updates, inserts]).toEqual([[], []]);
+    expect(received).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+    expect(await (await GET(new Request('http://x'))).json()).toMatchObject({ needed: false });
+  });
+
+  it('approved with a request still open: the address is saved on it, with no mail and no alert', async () => {
+    athlete.approved = true;
+    expect(await (await post({ email: 'omer.w@gmail.com' })).json()).toMatchObject({ ok: true, saved: true });
+    expect(request?.notify_email).toBe('omer.w@gmail.com');
+    expect(received).not.toHaveBeenCalled();
+    expect(announce).not.toHaveBeenCalled();
+  });
 });

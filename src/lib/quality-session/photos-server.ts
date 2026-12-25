@@ -75,7 +75,9 @@ export interface FolderEntry {
 export type FolderLedger = Record<string, FolderEntry>;
 
 export async function readFolderLedger(supabase: Db): Promise<FolderLedger> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', FOLDER_LEDGER_KEY).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', FOLDER_LEDGER_KEY).maybeSingle();
+  // Every change writes the whole ledger back: not read is not empty.
+  if (error) throw error;
   try {
     const v = JSON.parse((data as { value?: string } | null)?.value || '{}');
     return v && typeof v === 'object' && !Array.isArray(v) ? v : {};
@@ -91,8 +93,14 @@ async function writeFolderLedger(supabase: Db, ledger: FolderLedger, now = new D
   await supabase.from('app_settings').upsert({ key: FOLDER_LEDGER_KEY, value: JSON.stringify(kept) }, { onConflict: 'key' });
 }
 
+/** The day's card could not be read. Never "there is none": that made a second card, or put other photos in it. */
+export class SessionCardUnreadError extends Error {
+  constructor(date: string, cause: unknown) { super(`the photo card of ${date} could not be read`, { cause }); this.name = 'SessionCardUnreadError'; }
+}
+
+/** The day's card, null when there is none. Throws SessionCardUnreadError when it could not be read. */
 export async function cardFor(supabase: Db, date: string) {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('feed_items')
     .select('id, payload, media')
     .eq('type', 'announcement')
@@ -101,6 +109,7 @@ export async function cardFor(supabase: Db, date: string) {
     .is('deleted_at', null)
     .limit(1)
     .maybeSingle<{ id: string; payload: Record<string, unknown>; media: PulledMedia[] | null }>();
+  if (error) throw new SessionCardUnreadError(date, error);
   return data;
 }
 
@@ -120,6 +129,16 @@ export async function attendees(supabase: Db, date: string): Promise<string[]> {
   const { data } = await supabase.from('workout_attendance').select('athlete_id')
     .eq('week_start_date', addDaysToDateStr(date, -dow)).eq('day_of_week', dow).eq('attending', true);
   return [...new Set(((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id))];
+}
+
+/** The day's workout as the club may read it: the published week only. Null: it has none; undefined: not read. */
+async function publishedWorkoutName(supabase: Db, date: string): Promise<string | null | undefined> {
+  try {
+    return (await loadQualityWorkout(supabase, date, { published: true }))?.name || null;
+  } catch (err) {
+    noteSwallowed('quality-session.photos.workout', err);
+    return undefined;
+  }
 }
 
 /**
@@ -144,13 +163,16 @@ export async function publishSessionPhotos(
   supabase: Db,
   p: { date: string; link: string; media: PulledMedia[]; byAthleteId: string | null; notify: boolean; name?: string | null },
 ): Promise<{ id: string; updated?: boolean; told: number }> {
-  const workoutName = (await loadQualityWorkout(supabase, p.date).catch(() => null))?.name || null;
+  const read = await publishedWorkoutName(supabase, p.date);
+  const workoutName = read ?? null;
   const payload: SessionPhotosPayload = {
     kind: SESSION_PHOTOS_KIND, date: p.date, workoutName, link: p.link, byAthleteId: p.byAthleteId,
   };
   const wrote = await withCronLock(`session-photos:${p.date}`, 30, async () => {
     const existing = await cardFor(supabase, p.date);
     if (existing) {
+      // The plan could not be read: the card keeps the name it has.
+      if (read === undefined) payload.workoutName = (existing.payload?.workoutName as string | null | undefined) ?? null;
       const { error } = await supabase.from('feed_items')
         .update({ payload, media: p.media.length ? p.media : null }).eq('id', existing.id);
       if (error) throw error;
@@ -179,6 +201,7 @@ export async function publishSessionPhotos(
         await notifyAthlete({
           athleteId,
           kind: 'session_photos',
+          category: 'photos',
           actorAthleteId: p.byAthleteId,
           copy: (locale) => sessionPhotosCopy(locale, { workout: workoutName, event: p.name }),
           url: `/feed?item=${created.id}`,
@@ -289,7 +312,15 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     if (ahead && createTimeOf(date, ahead) > nowLocal) continue;
     // Wanted by hand (a manual folder, a race switched on) or a day on the plan.
     const wanted = !!ahead && (ahead.manual || ahead.skipped === false);
-    const workout = wanted ? null : await loadQualityWorkout(supabase, date);
+    let workout: Awaited<ReturnType<typeof loadQualityWorkout>> = null;
+    try {
+      if (!wanted) workout = await loadQualityWorkout(supabase, date);
+    } catch (err) {
+      // This day waits for the next tick. Thrown on, a folder made for an earlier day just now would
+      // not reach the ledger, and the editors would be told about it again.
+      console.error(`[session-folders] ${date}: plan not read`, err);
+      continue;
+    }
     if (!wanted && !workout) continue;
     // 10-23: the Friday long run's folder opened as "אימון איכות" — the kind only looked at
     // `type === 'long_run'`, which plan workouts don't carry; `long` is what marks them.
@@ -364,9 +395,16 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     const inWindow = date === today ? hour >= WATCH_FROM_HOUR : hour < WATCH_UNTIL_HOUR;
     const every = watchEveryMs(hour * 60 + minute, date === today);
     if (!inWindow || (entry.checkedAt && now.getTime() - Date.parse(entry.checkedAt) < every)) continue;
+    // Not read: nothing is made, replaced or told, and the next tick asks again (`checkedAt` stays as it was).
+    // Not thrown: the ledger, with a folder made above, is still to be written.
+    const checkedBefore = entry.checkedAt;
+    const card = await cardFor(supabase, date).catch((err: unknown) => {
+      console.error(`[session-photos] ${date}: left as it is`, err);
+      return undefined;
+    });
+    if (card === undefined) continue;
     entry.checkedAt = now.toISOString();
     dirty = true;
-    const card = await cardFor(supabase, date);
     const have = card?.media?.length ?? 0;
     // A card published by hand with a different link is someone's choice: leave it.
     const ours = !card || toSessionPhotos(card.payload)?.link === entry.link;
@@ -403,7 +441,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       continue;
     }
     if (list.urls.length <= have) continue;
-    const pulled = await pullDrivePhotos(supabase, ids.slice(have), { prefix: `club/session-photos/${date}`, max: MAX_SESSION_PHOTOS - have });
+    const pulled = await pullDrivePhotos(supabase, ids, { prefix: `club/session-photos/${date}`, max: MAX_SESSION_PHOTOS - have, skip: have });
     if (!pulled.ok) continue;
     let out: Awaited<ReturnType<typeof publishSessionPhotos>>;
     try {
@@ -413,6 +451,12 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     } catch (err) {
       // Staff are publishing this day right now: theirs wins, the next tick tops up.
       if (err instanceof SessionPhotosBusyError) continue;
+      // Read a moment ago, and not now: as above.
+      if (err instanceof SessionCardUnreadError) {
+        console.error(`[session-photos] ${date}: left as it is`, err);
+        entry.checkedAt = checkedBefore;
+        continue;
+      }
       throw err;
     }
     entry.publishedId = out.id;
@@ -502,16 +546,23 @@ export interface FolderProposal {
  */
 export async function socialWeek(supabase: Db, now = new Date()) {
   const today = israelToday(now);
-  const ledger = await readFolderLedger(supabase);
   const last = addDaysToDateStr(today, 8);
-  const { data: races } = await supabase.from('events').select('name, date').eq('kind', 'race').gte('date', today).lte('date', last);
+  const dates = Array.from({ length: 9 }, (_, i) => addDaysToDateStr(today, i));
+  // The ledger, the races and the nine days' workouts are independent reads: one round trip
+  // together. The days used to be read one after another (R22 G2: 11 sequential trips in all
+  // behind the Content and photos screens). A day that already has a folder is read too and
+  // ignored, as before it was skipped.
+  const [ledger, { data: races }, workouts] = await Promise.all([
+    readFolderLedger(supabase),
+    supabase.from('events').select('name, date').eq('kind', 'race').gte('date', today).lte('date', last),
+    Promise.all(dates.map((d) => loadQualityWorkout(supabase, d).catch(() => null))),
+  ]);
   const raceOn = new Map(((races || []) as Array<{ name: string; date: string }>).map((r) => [r.date, r.name]));
   const upcoming: FolderProposal[] = [];
-  for (let i = 0; i <= 8; i++) {
-    const date = addDaysToDateStr(today, i);
+  for (const [i, date] of dates.entries()) {
     const e = ledger[date];
     if (e?.folderId) continue;
-    const w = await loadQualityWorkout(supabase, date).catch(() => null);
+    const w = workouts[i];
     const race = raceOn.get(date);
     const source: FolderProposal['source'] | null = w ? 'plan' : race ? 'race' : e?.manual ? 'manual' : null;
     if (!source) continue;
@@ -588,7 +639,7 @@ export async function approveSessionPhotos(
   } else if (have < MAX_SESSION_PHOTOS) {
     const ids = await sessionPhotoIds(entry);
     const pulled = ids
-      ? await pullDrivePhotos(supabase, ids.slice(have), { prefix: `club/session-photos/${p.date}`, max: MAX_SESSION_PHOTOS - have })
+      ? await pullDrivePhotos(supabase, ids, { prefix: `club/session-photos/${p.date}`, max: MAX_SESSION_PHOTOS - have, skip: have })
       : await pullAlbumPhotos(supabase, entry.link, { prefix: `club/session-photos/${p.date}`, max: MAX_SESSION_PHOTOS - have, skip: have });
     if (pulled.ok) media = [...media, ...pulled.media];
     else if (!have) throw new Error(pulled.error);
@@ -598,13 +649,13 @@ export async function approveSessionPhotos(
   // Told only by the publish that CREATED the card (`!out.updated`), not by the stale read
   // above: of two taps at once, the second finds the first's card and tells nobody.
   if (!out.updated && p.notify !== 'quiet') {
-    const workoutName = (await loadQualityWorkout(supabase, p.date).catch(() => null))?.name || null;
+    const workoutName = (await publishedWorkoutName(supabase, p.date)) ?? null;
     if (p.notify === 'push') {
       const ids = p.audience === 'attendees' ? await attendees(supabase, p.date) : await clubMembers(supabase);
       for (const athleteId of ids.filter((id) => id !== p.byAthleteId)) {
         try {
           await notifyAthlete({
-            athleteId, kind: 'session_photos', actorAthleteId: p.byAthleteId,
+            athleteId, kind: 'session_photos', category: 'photos', actorAthleteId: p.byAthleteId,
             copy: (locale) => sessionPhotosCopy(locale, { workout: workoutName, event: entry.name }),
             url: `/feed?item=${out.id}`, tag: `session-photos-${p.date}`,
           });
@@ -628,7 +679,9 @@ export async function approveSessionPhotos(
   }
   if (p.circle) {
     const { CLUB_STORIES_KEY, PHOTOS_STORY_LABEL, photosFolderHref, pruneClubStories, readClubStories } = await import('@/lib/feed/club-stories');
-    const { data } = await supabase.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle();
+    // The card is up and people may have been told, so only the circle is given up: writing would drop the others in it.
+    const { data, error: unread } = await supabase.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle();
+    if (unread) console.error('[session-photos] not added to the circle: its list could not be read', unread);
     const list = readClubStories((data as { value?: string } | null)?.value);
     const today = israelToday();
     // With the way to them (Ofer, 2026-10-23: "the circle has no link to the photos"): the
@@ -639,7 +692,7 @@ export async function approveSessionPhotos(
       from: today, until: today, createdAt: new Date().toISOString(), createdBy: p.byEmail ?? null,
       href: folderId ? photosFolderHref(folderId) : `/feed?item=${out.id}`, label: PHOTOS_STORY_LABEL,
     });
-    await supabase.from('app_settings').upsert({ key: CLUB_STORIES_KEY, value: JSON.stringify(pruneClubStories(list.filter((s, i) => i === 0 || s.id !== `photos-${p.date}`), today)) }, { onConflict: 'key' });
+    if (!unread) await supabase.from('app_settings').upsert({ key: CLUB_STORIES_KEY, value: JSON.stringify(pruneClubStories(list.filter((s, i) => i === 0 || s.id !== `photos-${p.date}`), today)) }, { onConflict: 'key' });
   }
   entry.publishedId = out.id;
   entry.notifiedCount = Math.max(entry.notifiedCount ?? 0, entry.found ?? 0);

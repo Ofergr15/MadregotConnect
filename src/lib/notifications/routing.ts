@@ -1,3 +1,4 @@
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 
@@ -108,7 +109,7 @@ export const ROUTED_KINDS: RoutedKind[] = [
   {
     kind: 'signup_request',
     label: 'בקשת הרשמה',
-    hint: 'נרשם חדש ממתין לאישור',
+    hint: 'נרשם חדש ממתין לאישור. מגיע רק למי שיכולים לאשר (ואם אין ביניהם כזה, לכולם)',
     source: 'api/public/signup · lib/signup-queue',
   },
   {
@@ -194,7 +195,7 @@ function isRoutableRole(role: string): role is RoutableRole {
  */
 type Db = ReturnType<typeof createServerClient>;
 
-export async function routingMatrix(db?: Db): Promise<RoutingMatrix | null> {
+export async function routingMatrix(db?: Db, onFailedRead?: () => void): Promise<RoutingMatrix | null> {
   try {
     const supabase = db ?? createServerClient();
     const { data, error } = await supabase.from('notification_routing').select('kind, role, enabled');
@@ -208,7 +209,8 @@ export async function routingMatrix(db?: Db): Promise<RoutingMatrix | null> {
       (matrix[row.kind] ||= {})[row.role] = !!row.enabled;
     }
     return matrix;
-  } catch {
+  } catch (err) {
+    if (!isSchemaMissing(err)) onFailedRead?.();
     return null; // unreadable is "unconfigured", never a throw on a send path
   }
 }
@@ -217,8 +219,8 @@ export async function routingMatrix(db?: Db): Promise<RoutingMatrix | null> {
  * The roles configured to receive `kind`, or `null` when the kind has no rows at
  * all. An empty array means "configured to nobody" — see the header.
  */
-export async function rolesForKind(kind: string, db?: Db): Promise<RoutableRole[] | null> {
-  const matrix = await routingMatrix(db);
+export async function rolesForKind(kind: string, db?: Db, onFailedRead?: () => void): Promise<RoutableRole[] | null> {
+  const matrix = await routingMatrix(db, onFailedRead);
   const row = matrix?.[kind];
   if (!row || Object.keys(row).length === 0) return null;
   return ROUTABLE_ROLES.filter((r) => row[r] === true);
@@ -232,25 +234,32 @@ export async function rolesForKind(kind: string, db?: Db): Promise<RoutableRole[
  * situation nobody has, and inventing a rule here would make the routing screen's
  * recipient preview disagree with what actually gets sent — which is the exact
  * class of bug this module exists to end.
+ *
+ * `onFailedRead`: the answer stands on a read that failed, so somebody may be missing from it.
  */
-export async function recipientsForKind(kind: string, db?: Db): Promise<string[] | null> {
+export async function recipientsForKind(kind: string, db?: Db, onFailedRead?: () => void): Promise<string[] | null> {
   try {
-    const roles = await rolesForKind(kind, db);
+    const roles = await rolesForKind(kind, db, onFailedRead);
     if (roles === null) return null;
     if (roles.length === 0) return [];
     const supabase = db ?? createServerClient();
     const { data, error } = await supabase.from('athletes').select('id').in('role', roles);
-    if (error) return null; // couldn't resolve → let the caller's fallback answer
+    if (error) {
+      onFailedRead?.();
+      return null; // couldn't resolve → let the caller's fallback answer
+    }
     const ids = ((data || []) as Array<{ id: string }>).map((r) => r.id);
     // An admin alert reaches the owner's own account too (Ofer chose "both", 2026-10-20):
     // he runs with the club as role 'runner', so `role` alone never finds him. By his
     // address, not is_super_user — the operator account is a super user as well.
     if (roles.includes('admin')) {
-      const { data: owner } = await supabase.from('athletes').select('id').eq('email', SUPER_USER_EMAIL);
+      const { data: owner, error: ownerErr } = await supabase.from('athletes').select('id').eq('email', SUPER_USER_EMAIL);
+      if (ownerErr) onFailedRead?.();
       for (const r of (owner || []) as Array<{ id: string }>) ids.push(r.id);
     }
     return [...new Set(ids)];
   } catch {
+    onFailedRead?.();
     return null;
   }
 }

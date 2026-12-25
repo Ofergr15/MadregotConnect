@@ -46,6 +46,30 @@ export type SendDecision =
   | { id: string; action: 'send'; thresholdSec: number; basis: PaceBasis }
   | { id: string; action: 'skip'; reason: SkipReason };
 
+/**
+ * The candidates of a send, from what was read about them. The send (api/academy/day-plan) and its preview
+ * (lib/coach/send-preview) both build them here. `primaryId`: whose day the coach opened; null = nobody's.
+ */
+export function sendCandidates(input: {
+  ids: string[];
+  primaryId: string | null;
+  trainees: ReadonlyMap<string, { isAcademy: boolean; active: boolean; bandThresholdSec: number | null }>;
+  thresholds: Record<string, { sec: number; source: 'test' | 'coach' } | null>;
+  weeks: Record<string, { workouts: ParsedWorkout[] }>;
+  dayOfWeek: number;
+}): SendCandidate[] {
+  return input.ids.map((id) => ({
+    id,
+    isPrimary: id === input.primaryId,
+    thresholdSec: input.thresholds[id]?.sec ?? null,
+    thresholdSource: input.thresholds[id]?.source ?? null,
+    fallbackThresholdSec: input.trainees.get(id)?.bandThresholdSec ?? null,
+    hasWorkoutThatDay: hasWorkoutOn(input.weeks[id]?.workouts ?? [], input.dayOfWeek),
+    isAcademy: !!input.trainees.get(id)?.isAcademy,
+    active: !!input.trainees.get(id)?.active,
+  }));
+}
+
 /** The threshold to price with, and where it came from; `sec: null` = nothing to price with. */
 export function resolveThreshold(
   testSec: number | null | undefined,

@@ -11,7 +11,7 @@
  * booleans and timestamps. (`/api/garmin/ticket-auth` and `/api/garmin/authenticate`
  * still hand the blob to the PWA — unchanged on purpose, a separate decision.)
  */
-import { connectionState, type ConnectionState } from '@/lib/providers/health';
+import { connectionState, garminSyncStopped, type ConnectionState } from '@/lib/providers/health';
 
 /** The custom URL scheme the iOS app registers (ios/Config/Info.plist). */
 export const NATIVE_SCHEME = 'madregot';
@@ -24,16 +24,16 @@ export const NATIVE_STRAVA_RETURN = `${NATIVE_SCHEME}://data-sources/strava`;
 export const NATIVE_STRAVA_STATE_PREFIX = 'app:';
 
 /**
- * The `service=` URL handed to Garmin's SSO. Garmin's sign-in page accepts any
- * service URL (spike 2026-11-21: it renders the form for madregot.app and for an
- * unrelated host alike) and redirects to it with `?ticket=`. Our callback then
- * bounces to the app's scheme.
+ * The `service=` URL handed to Garmin's SSO, and the `login-url` its ticket is exchanged with.
+ *
+ * It has to be one of Garmin's OWN addresses. Garmin's sign-in page accepts any (that is all the 21.11 spike
+ * saw), but its token service then answers "Service not allowed to validate tickets" for everybody else's
+ * (checked 23.12 with an invented ticket). Until 23.12 this was our callback, so no connect from the app
+ * ever worked. The app now takes the ticket when the page moves to this address (iOS GarminWebSignIn).
  */
-export function garminNativeServiceUrl(appOrigin: string): string {
-  return `${appOrigin.replace(/\/$/, '')}/api/garmin/sso-callback/app`;
-}
+export const GARMIN_RETURN = 'https://sso.garmin.com/sso/embed';
 
-export function garminSsoSignInUrl(service: string): string {
+export function garminSsoSignInUrl(service: string = GARMIN_RETURN): string {
   const p = new URLSearchParams({
     service,
     // `clientId` and `locale` only shape Garmin's page; the ticket does not depend on them.
@@ -115,6 +115,12 @@ export interface ProviderStatus {
   needsReauth: boolean;
   /** When the current refusal streak began (`*_auth_failed_at`); null unless `needsReauth`. */
   reauthSince: string | null;
+  /**
+   * R22 G1 (feedback 197/155): why `needsReauth` is on. 'refused' = the provider refused the
+   * credential; 'stopped' = Garmin only: no refusal, but no good sync for
+   * GARMIN_STOPPED_AFTER_DAYS (then `reauthSince` is the last good sync). Null when not needed.
+   */
+  reauthReason: 'refused' | 'stopped' | null;
 }
 
 export interface HistoryProgress {
@@ -159,6 +165,7 @@ export function buildDataSourcesPayload(
 ): DataSourcesPayload {
   const g = connectionState({ hasAuth: !!row.garmin_auth, lastSyncAt: row.garmin_last_sync_at, authFailedAt: row.garmin_auth_failed_at }, now);
   const s = connectionState({ hasAuth: !!row.strava_auth, lastSyncAt: row.strava_last_sync_at, authFailedAt: row.strava_auth_failed_at }, now);
+  const gStopped = !!row.garmin_auth && g !== 'failed' && garminSyncStopped(row.garmin_last_sync_at, now);
   const via = row.garmin_connected_via;
   const garmin: ProviderStatus = {
     state: nativeState(g),
@@ -166,8 +173,10 @@ export function buildDataSourcesPayload(
     nextSyncAt: row.garmin_auth ? nextGarminSync(row.garmin_last_sync_at ?? null, now) : null,
     connectedAt: row.garmin_auth ? row.garmin_connected_at ?? null : null,
     connectedVia: row.garmin_auth && (via === 'sso' || via === 'password') ? via : null,
-    needsReauth: g === 'failed',
-    reauthSince: g === 'failed' ? row.garmin_auth_failed_at ?? null : null,
+    // R22 G1: a Garmin sync that stopped without a refusal asks for the same reconnect.
+    needsReauth: g === 'failed' || gStopped,
+    reauthSince: g === 'failed' ? row.garmin_auth_failed_at ?? null : gStopped ? row.garmin_last_sync_at ?? null : null,
+    reauthReason: g === 'failed' ? 'refused' : gStopped ? 'stopped' : null,
   };
   const strava: ProviderStatus = {
     state: nativeState(s),
@@ -177,6 +186,7 @@ export function buildDataSourcesPayload(
     connectedVia: row.strava_auth ? 'oauth' : null,
     needsReauth: s === 'failed',
     reauthSince: s === 'failed' ? row.strava_auth_failed_at ?? null : null,
+    reauthReason: s === 'failed' ? 'refused' : null,
   };
   return {
     garmin,

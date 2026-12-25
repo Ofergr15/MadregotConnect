@@ -1,10 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Send, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Sheet, Switch } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { cn } from '@/lib/utils';
 import { addDays, israelHourToIso, israelParts } from '@/lib/week-setup/model';
 import type { PlannedPoll } from '@/lib/week-setup/planned-polls';
@@ -20,11 +21,50 @@ import { Btn, Field, dm, dowOf, hh, inputCls, useDayNames } from './parts';
 
 type T = ReturnType<typeof useTranslations>;
 type Lang = 'he' | 'en';
-type Run = (p: Promise<boolean>) => Promise<boolean>;
+/** Not known whether it went, or it had gone already: `why` is the server's words, null when there was no answer at all. */
+export type Unsure = { why: string | null };
+type Run = (p: Promise<boolean | string | Unsure>) => Promise<boolean>;
 
-async function call(url: string, method: string, body: unknown): Promise<boolean> {
-  const res = await fetch(url, { method, headers: await apiHeaders(true), body: JSON.stringify(body) }).catch(() => null);
-  return !!res?.ok;
+/** false = failed; a string = it went, and this is what the sender must know (who can see the post). */
+export async function call(url: string, method: string, body: unknown): Promise<boolean | string | Unsure> {
+  const headers = await apiHeaders(true).catch(() => null);
+  if (!headers) return false; // nothing was sent
+  const res = await fetch(url, { method, headers, body: JSON.stringify(body) }).catch(() => null);
+  const said = (await res?.json().catch(() => null)) as { notice?: unknown; code?: unknown; error?: unknown; message?: unknown } | null | undefined;
+  if (!res || gotNoAnswer(res, said)) return { why: null };
+  if (said?.code === 'poll_already_sent' && typeof said.message === 'string') return { why: said.message };
+  if (!res.ok) return typeof said?.code === 'string' && said.code.endsWith('_unsure') && typeof said.error === 'string' ? { why: said.error } : false;
+  return typeof said?.notice === 'string' && said.notice ? said.notice : true;
+}
+
+/**
+ * A sheet's send, one at a time: the ref stops a second tap that comes before the button is drawn as off. What went wrong
+ * is said in the sheet, over which the screen's toast cannot be read.
+ */
+export function useSend(open: boolean, run: Run, onClose: () => void) {
+  const t = useTranslations('weekSetup');
+  const tp = useTranslations('publish');
+  const busy = useRef(false);
+  const [sending, setSending] = useState(false);
+  const [wrong, setWrong] = useState<string | null>(null);
+  useEffect(() => { if (open) setWrong(null); }, [open]);
+  /** The same for a send of more than one request. */
+  const act = async (ask: () => Promise<boolean | string | Unsure>) => {
+    if (busy.current) return;
+    busy.current = true; setSending(true); setWrong(null);
+    try {
+      const out = await ask();
+      if (typeof out === 'object') setWrong(out.why ?? tp('noAnswer'));
+      else if (!out) setWrong(t('failed'));
+      if (await run(Promise.resolve(out))) onClose();
+    } finally { busy.current = false; setSending(false); }
+  };
+  const send = (url: string, method: string, body: () => unknown) => act(async () => {
+    const got = await call(url, method, body());
+    // Taking a poll back sends nothing, and it can be asked again.
+    return method === 'DELETE' && typeof got === 'object' ? false : got;
+  });
+  return { sending, send, act, wrong: wrong && <p role="alert" className="mt-3 text-[13px] font-bold text-[#AD3838]">{wrong}</p> };
 }
 
 const HOURS = Array.from({ length: 18 }, (_, i) => i + 5);
@@ -51,6 +91,9 @@ export function PollSheet({ open, poll, d, t, lang, onClose, run }: {
   open: boolean; poll: PlannedPoll | null; d: WeekSnapshot; t: T; lang: Lang; onClose: () => void; run: Run;
 }) {
   const dayNames = useDayNames();
+  const { sending, send, wrong } = useSend(open, run, onClose);
+  // A new poll's id is made here, so asking again after a lost answer is the same poll (api/week-setup/polls). Other words are another poll.
+  const mine = useRef<{ said: string; id: string } | null>(null);
   // "With the day-before notification": that notification's own time this week, half an hour before it.
   const rides = useMemo(() => d.timeline.filter((r) => r.stage === 'dayBefore' && r.state !== 'sent' && r.state !== 'off').map((r) => {
     const at = Date.parse(israelHourToIso(r.date, r.hour)) - MIN30;
@@ -71,6 +114,7 @@ export function PollSheet({ open, poll, d, t, lang, onClose, run }: {
   const [feed, setFeed] = useState(true);
   useEffect(() => {
     if (!open) return;
+    mine.current = null;
     if (poll) {
       setQuestion(poll.question); setOptions(poll.options.length >= 2 ? poll.options : [...poll.options, '', ''].slice(0, 2));
       setWhen(poll.rides ?? 'at');
@@ -96,14 +140,20 @@ export function PollSheet({ open, poll, d, t, lang, onClose, run }: {
   const ok = !!question.trim() && clean.length >= 2 && !pastSend && !badClose;
   // Now: only the closing time has to be ahead of this moment.
   const okNow = !!question.trim() && clean.length >= 2 && !(closesAt && Date.parse(closesAt) <= Date.now() + 5 * 60_000);
+  const idFor = () => {
+    if (poll) return poll.id;
+    const said = JSON.stringify([question.trim(), clean, group]);
+    if (mine.current?.said !== said) mine.current = { said, id: crypto.randomUUID() };
+    return mine.current.id;
+  };
   const body = (now: boolean) => ({
     week: d.weekStart, now,
     poll: {
-      ...(poll ? { id: poll.id } : {}), question, options: clean, closesAt, multi, anonymous: anon, feed,
+      id: idFor(), question, options: clean, closesAt, multi, anonymous: anon, feed,
       audienceType: group ? 'group' : 'all', audienceId: group || null, sendAt, ...(ride ? { rides: ride.key } : {}),
     },
   });
-  const done = (x: boolean) => { if (x) onClose(); };
+  const ask = (method: string, what: () => unknown) => send('/api/week-setup/polls', method, what);
 
   return (
     <Sheet open={open} onOpenChange={(o) => { if (!o) onClose(); }} title={poll ? t('pollEdit') : t('pollNew')}>
@@ -148,15 +198,16 @@ export function PollSheet({ open, poll, d, t, lang, onClose, run }: {
           <div className="mt-3 flex items-center justify-between text-sm font-semibold text-ink-900"><span>{t('pollAnon')}</span><Switch checked={anon} onChange={setAnon} activeColor="bg-[#15803d]" /></div>
           <div className="mt-3 flex items-center justify-between text-sm font-semibold text-ink-900"><span>{t('pollFeed')}</span><Switch checked={feed} onChange={setFeed} activeColor="bg-[#15803d]" /></div>
           {(pastSend || badClose) && <p className="mt-2 text-[12.5px] font-bold text-[#AD3838]">{t('pastTime')}</p>}
+          {wrong}
           <div className="mt-4 flex gap-2">
-            {when !== 'now' && <Btn icon={Check} disabled={!ok} onClick={async () => done(await run(call('/api/week-setup/polls', 'POST', body(false))))}>{t('pollSchedule')}</Btn>}
-            <Btn kind={when === 'now' ? 'pri' : 'sec'} icon={Send} disabled={!okNow}
-              onClick={async () => done(await run(call('/api/week-setup/polls', 'POST', body(true))))}>{t('pollSendNow')}</Btn>
+            {when !== 'now' && <Btn icon={Check} disabled={!ok || sending} onClick={() => ask('POST', () => body(false))}>{t('pollSchedule')}</Btn>}
+            <Btn kind={when === 'now' ? 'pri' : 'sec'} icon={Send} disabled={!okNow || sending}
+              onClick={() => ask('POST', () => body(true))}>{t('pollSendNow')}</Btn>
           </div>
           {poll && (
             <div className="mt-3.5 flex justify-center">
-              <button type="button" className="flex min-h-[40px] items-center gap-1.5 text-[13.5px] font-bold text-[#AD3838]"
-                onClick={async () => done(await run(call('/api/week-setup/polls', 'DELETE', { week: d.weekStart, id: poll.id })))}><Trash2 className="h-4 w-4" />{t('pollDelete')}</button>
+              <button type="button" disabled={sending} className="flex min-h-[40px] items-center gap-1.5 text-[13.5px] font-bold text-[#AD3838] disabled:opacity-50"
+                onClick={() => ask('DELETE', () => ({ week: d.weekStart, id: poll.id }))}><Trash2 className="h-4 w-4" />{t('pollDelete')}</button>
             </div>
           )}
         </div>
@@ -166,6 +217,7 @@ export function PollSheet({ open, poll, d, t, lang, onClose, run }: {
 }
 
 export function MessageSheet({ open, d, t, lang, onClose, run }: { open: boolean; d: WeekSnapshot; t: T; lang: Lang; onClose: () => void; run: Run }) {
+  const { sending, send, wrong } = useSend(open, run, onClose);
   const [text, setText] = useState('');
   const [later, setLater] = useState(false);
   const [date, setDate] = useState(d.weekStart);
@@ -197,14 +249,12 @@ export function MessageSheet({ open, d, t, lang, onClose, run }: { open: boolean
           </Field>
           <div className="mt-3 flex items-center justify-between text-sm font-semibold text-ink-900"><span>{t('msgPush')}</span><Switch checked={push} onChange={setPush} activeColor="bg-[#15803d]" /></div>
           {past && <p className="mt-2 text-[12.5px] font-bold text-[#AD3838]">{t('pastTime')}</p>}
+          {wrong}
           <div className="mt-4 flex gap-2">
-            <Btn icon={later ? Check : Send} disabled={!ok} onClick={async () => {
-              const sent = await run(call('/api/admin/publish/message', 'POST', {
-                text: text.trim(), push, scheduleAt: later ? at : null,
-                audience: group ? { mode: 'groups', groupIds: [group] } : { mode: 'all' },
-              }));
-              if (sent) onClose();
-            }}>{later ? t('msgSchedule') : t('msgPublish')}</Btn>
+            <Btn icon={later ? Check : Send} disabled={!ok || sending} onClick={() => send('/api/admin/publish/message', 'POST', () => ({
+              text: text.trim(), push, scheduleAt: later ? at : null,
+              audience: group ? { mode: 'groups', groupIds: [group] } : { mode: 'all' },
+            }))}>{later ? t('msgSchedule') : t('msgPublish')}</Btn>
           </div>
         </div>
       )}

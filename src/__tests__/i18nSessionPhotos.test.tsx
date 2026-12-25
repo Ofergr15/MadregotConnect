@@ -12,12 +12,12 @@ import en from '../../messages/en.json';
  */
 
 type Card = { id: string; link: string; media: { path: string; url: string; w: number; h: number }[] };
-const api: { data: { card: Card | null; folder?: string | null } } = { data: { card: null } };
+const api: { data?: { card: Card | null; folder?: string | null }; error?: Error } = { data: { card: null } };
 const mutate = vi.fn(async () => undefined);
 
 vi.mock('@/lib/api', () => ({
   apiHeaders: async () => ({}),
-  useApi: () => ({ data: api.data, mutate }),
+  useApi: () => ({ data: api.data, error: api.error, mutate }),
 }));
 vi.mock('@/lib/feed-client', () => ({ uploadMedia: vi.fn() }));
 vi.mock('@/components/SizedImg', () => ({ SizedImg: () => <img alt="" /> }));
@@ -50,7 +50,7 @@ const CARD: Card = {
   media: [{ path: 'p1', url: 'https://example.com/1.jpg', w: 10, h: 10 }],
 };
 
-beforeEach(() => { api.data = { card: null }; });
+beforeEach(() => { api.data = { card: null }; api.error = undefined; });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('SessionPhotos i18n', () => {
@@ -103,6 +103,15 @@ describe('SessionPhotos i18n', () => {
     await mount('he');
     await act(async () => { fireEvent.click(button('להסיר מהפיד')); });
     expect(document.body.textContent).toContain('הכרטיס הוסר מהפיד');
+  });
+
+  it('not loaded: says so and offers to try again, with no empty form to publish over the card', async () => {
+    api.data = undefined; api.error = new Error('500');
+    const body = (await mount('he'))();
+    expect(document.body.querySelector('[role="alert"]')?.textContent).toContain(he.loadError.title);
+    expect(body).not.toContain('לפרסם בפיד');
+    await act(async () => { fireEvent.click(button(he.loadError.retry)); });
+    expect(mutate).toHaveBeenCalled();
   });
 
   it('renders English with no Hebrew', async () => {

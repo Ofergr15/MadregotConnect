@@ -15,6 +15,8 @@ export const ERROR_CODES = {
   bad_request: 400,
   unauthenticated: 401,
   session_invalid: 401,
+  // The session verifies but its account is gone (removed / anonymised / no athletes row): sign out, no refresh.
+  account_inactive: 401,
   forbidden: 403,
   staff_required: 403,
   pending: 403,
@@ -22,6 +24,10 @@ export const ERROR_CODES = {
   view_as_read_only: 403,
   not_found: 404,
   conflict: 409,
+  // A send again of a club week whose newest saved version is a draft (api/garmin/push-workouts): nothing was sent.
+  newer_draft: 409,
+  // A send of a club week nobody was given yet, not by its publishing send (the same route): nothing was sent.
+  draft_not_sent: 409,
   payload_too_large: 413,
   rate_limited: 429,
   internal: 500,

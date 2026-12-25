@@ -13,6 +13,7 @@ import { useEffect, useState } from 'react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn, memberPackName } from '@/lib/utils';
 import { Button, Card, SegmentedControl, Spinner } from '@/components/ui';
+import { toggled } from '@/lib/week-setup/model';
 import type { ApprovalDay, ApprovalMode, ApprovalPush, GateState } from '@/lib/notifications/approval';
 
 interface Data { mode: ApprovalMode; today: string; days: ApprovalDay[]; groups: Array<{ id: string; name: string }> }
@@ -160,7 +161,7 @@ function PushRow({ p, groups, onSaved }: { p: ApprovalPush; groups: Array<{ id: 
       <div className="flex items-center justify-between gap-2 text-2xs font-bold text-ink-400">
         <span>{p.when} · {p.audience}{p.edited && <span className="ms-1 text-amber-700">· שונה</span>}</span>
         <span className="flex items-center gap-3">
-          <button type="button" disabled={busy} onClick={() => put(p.off ? (p.edited ? { off: false, hour: p.hour !== p.defaultHour ? p.hour : undefined, audience: p.audienceId ?? undefined } : null) : { off: true })}
+          <button type="button" disabled={busy} onClick={() => put(toggled({ ...p, audience: p.audienceId }, !p.off))}
             className="min-h-[32px] text-xs font-bold text-ink-500">{p.off ? 'כבוי · להפעיל' : 'לכבות'}</button>
           <button type="button" onClick={() => { setTitle(p.title); setBody(p.body); setHour(p.hour); setAud(p.audienceId); setOpen((o) => !o); }} className="min-h-[32px] text-xs font-bold text-brand-600">{open ? 'סגירה' : '✏️ עריכה'}</button>
         </span>

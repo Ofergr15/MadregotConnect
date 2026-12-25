@@ -6,6 +6,7 @@ import { useTranslations } from 'next-intl';
 import { X } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { addDaysToDateStr, cn, israelToday } from '@/lib/utils';
+import type { MissingReason } from '@/lib/watch/missing';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "השבוע בשעון" AT THE TOP OF THE RUNNER'S FEED (mockup watch-send-next, A5/A6)
@@ -17,7 +18,7 @@ import { addDaysToDateStr, cn, israelToday } from '@/lib/utils';
 // send that all arrived; ✕ hides it until the next send.
 // ═════════════════════════════════════════════════════════════════════════════
 
-interface Missing { expected: string[]; missing: string[]; reason: 'disconnected' | 'failed' | null; fixable: boolean }
+interface Missing { expected: string[]; missing: string[]; reason: MissingReason | null; fixable: boolean }
 interface WatchAnswer {
   garminConnected: boolean;
   weekStartDate: string;
@@ -77,7 +78,7 @@ export function WeekWatchCard() {
           <b className="block text-base text-ink-900">
             {m.missing.length === 1 ? t('missingOne') : t.rich('missingMany', { n: m.missing.length, num: (c) => <bdi dir="ltr">{c}</bdi> })}
           </b>
-          <small className="block text-13 text-ink-500">{names} · {m.reason === 'disconnected' ? t('reasonDisconnected') : t('reasonFailed')}</small>
+          <small className="block text-13 text-ink-500">{names} · {m.reason === 'disconnected' ? t('reasonDisconnected') : m.reason === 'not_sent' ? t('reasonNotSent') : t('reasonFailed')}</small>
         </span>
       </div>
       <Squares week={week} today={today} expected={expected} missing={missing} on={on} />
@@ -87,7 +88,7 @@ export function WeekWatchCard() {
           <p className="mt-1.5 text-center text-xs text-ink-400">{t('afterConnect')}</p>
         </>
       ) : (
-        <p className="mt-2.5 text-center text-13 text-ink-500">{m.fixable ? t('fixable') : t('coachSees')}</p>
+        <p className="mt-2.5 text-center text-13 text-ink-500">{m.fixable ? t('fixable') : m.reason === 'not_sent' ? t('coachSends') : t('coachSees')}</p>
       )}
     </div>
   );

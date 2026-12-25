@@ -94,6 +94,8 @@ const ALLOWLIST: readonly string[] = [
   'api/me/data-sources/garmin/password',
   'api/me/data-sources/garmin/sso',
   'api/me/data-sources/garmin/ticket',
+  // The waiting screen's own address to be told on: asks for a session, open to pending people on purpose (approval-gate.ts)
+  'api/onboarding/notify-email',
 ];
 
 /** Not on the allowlist, and a pending runner still reaches the route today (its handler never asks for a session).
@@ -106,6 +108,7 @@ const OPEN_GAPS: Record<string, string> = {
   'api/features/public': 'GET — signed-out flag read (PUBLIC_FEATURE_KEYS)',
   'api/native/auth/refresh': 'POST — native token refresh (device credentials, not a session)',
   'api/native/storage/program-plans/:param/week-:param.pdf': 'GET — redirect to the public program PDF',
+  'api/ping': 'GET — is the server reachable: an empty 204, no session, nothing read',
   'api/program-weeks': 'GET — program weeks, no session',
   'api/store/products': 'GET — store catalog, no session',
   'api/u21/register': 'POST — U21 sign-up form (signed-out by design?)',
@@ -116,17 +119,29 @@ const BLOCKED_GAPS: Record<string, string> = {};
 
 /** Native paths with no route on main (a 404, so nothing to gate). Kept exact so the fixture stays honest. */
 const UNRESOLVED: readonly string[] = [
-  'api/academy',
+  'api/academy/me/pace-alerts',
   'api/admin/access-groups',
   'api/admin/access-groups/:param',
   'api/admin/access-groups/:param/members',
   'api/admin/access-groups/:param/screens',
+  'api/admin/ai-summaries',
+  'api/admin/ai-summaries/:param',
+  'api/admin/ai-summaries/:param/publish',
+  'api/admin/ai-summaries/generate',
   'api/admin/data-check/reconnect',
+  'api/admin/leavers',
+  'api/admin/member-sources',
+  'api/admin/members/:param/acquisition',
+  'api/admin/members/:param/lifecycle',
   'api/admin/surveys/recurring',
   'api/admin/users/:param/screens',
+  'api/ai-summaries/:param',
+  'api/ai-summaries/latest',
+  'api/athletes/:param/pack-easy-pace',
+  'api/athletes/:param/pack-rank',
   'api/auth/email-link/redeem',
-  'api/chat',
   'api/client-metrics',
+  'api/pro/white-papers',
 ];
 
 // ─── static analysis: route file + does each handler reach requireSession ─────────────────────────────────────
@@ -134,12 +149,12 @@ const UNRESOLVED: readonly string[] = [
 const ROOT = join(__dirname, '..', '..');
 const API = join(ROOT, 'src', 'app', 'api');
 
-/** Next's own matching, enough for this tree (no route groups, no catch-alls): a literal dir wins, else `[x]`. */
+/** Next's own matching, enough for this tree (no route groups; the 404 catch-all is no route): a literal dir wins, else `[x]`. */
 function resolveRoute(path: string): string | null {
   let dir = API;
   for (const seg of path.replace(/^api\//, '').split('/')) {
     const kids = readdirSync(dir).filter((k) => statSync(join(dir, k)).isDirectory());
-    const next = (!seg.includes(':param') && kids.includes(seg) ? seg : null) ?? kids.find((k) => /^\[[^.]/.test(k));
+    const next = (!seg.includes(':param') && kids.includes(seg) ? seg : null) ?? kids.find((k) => /^\[[^.[]/.test(k));
     if (!next) return null;
     dir = join(dir, next);
   }

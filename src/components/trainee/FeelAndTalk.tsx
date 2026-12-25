@@ -12,6 +12,7 @@ import type { ThreadMessage } from '@/components/academy/ThreadTranscript';
 import { FeedbackCard } from '@/components/academy/FeedbackCard';
 import { BarButton, FlowOverlay, FlowScreen, PrimaryButton } from '@/components/academy/book/ui';
 import { CARD, Chevron, RICH, SHADOW, StructureText } from './ui';
+import { PartialNote, SaveFailed } from '@/components/ui';
 
 // ── 6: how it felt, and what the coach says (mockup trainee-experience-v2, phone 6) ─────
 //
@@ -29,7 +30,7 @@ interface ThreadPayload {
   messages: ThreadMessage[];
 }
 
-export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName, coachGender, data, onClose, onSaved }: {
+export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName, coachGender, data, onClose, onSaved, onRetry }: {
   athleteId: string;
   date: string;
   /** "שלישי". */
@@ -40,6 +41,8 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
   data: WorkoutResponse;
   onClose: () => void;
   onSaved?: () => void;
+  /** Reads the answer again, when it or the run could not be read (`data.feedbackUnread`, `data.runUnread`). */
+  onRetry?: () => void;
 }) {
   const t = useTranslations('trainee.feel');
   const own = data.feedback ?? null;
@@ -47,6 +50,19 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
   const [feel, setFeel] = useState<number | null>(own?.feel ?? watch?.feel ?? null);
   const [effort, setEffort] = useState<number | null>(own?.difficulty ?? watch?.effort ?? null);
   const [pain, setPain] = useState<boolean>(own?.pain ?? false);
+  // The answer is stored against the run (workout_feedback is keyed on its activity id;
+  // every source has one — Strava, Apple and manual runs carry a synthetic id). Without a
+  // run there is nothing to answer about, so the form is not offered.
+  const canAnswer = data.activity?.garminId != null;
+  // Opened before the run or its saved answer was read, and now it is: the form starts from it. An untouched "no pain"
+  // would otherwise be saved over it. Once only: a later read never replaces what the runner tapped.
+  const [started, setStarted] = useState(canAnswer);
+  if (!started && canAnswer) {
+    setStarted(true);
+    setFeel(own?.feel ?? watch?.feel ?? null);
+    setEffort(own?.difficulty ?? watch?.effort ?? null);
+    setPain(own?.pain ?? false);
+  }
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
   const fromWatch = !own && !!watch && (feel === watch.feel || effort === watch.effort);
@@ -55,6 +71,7 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
   const { data: thread, mutate } = useApi<ThreadPayload>(threadKey);
   const [draft, setDraft] = useState('');
   const [sending, setSending] = useState(false);
+  const [sendFailed, setSendFailed] = useState(false);
 
   const save = async () => {
     setBusy(true);
@@ -79,6 +96,7 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
     const text = draft.trim();
     if (!text) return;
     setSending(true);
+    setSendFailed(false);
     try {
       const res = await fetch('/api/academy/threads/messages', {
         method: 'POST',
@@ -88,17 +106,15 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
       if (res.ok) {
         setDraft('');
         void mutate();
-      }
+      } else setSendFailed(true);
+    } catch {
+      setSendFailed(true); // the text stays in the box
     } finally {
       setSending(false);
     }
   };
 
   const messages = thread?.messages ?? [];
-  // The answer is stored against the run (workout_feedback is keyed on its activity id;
-  // every source has one — Strava, Apple and manual runs carry a synthetic id). Without a
-  // run there is nothing to answer about, so the form is not offered.
-  const canAnswer = data.activity?.garminId != null;
   const coachFirst = coachName?.split(' ')[0] ?? null;
 
   return (
@@ -115,6 +131,7 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
           </>
         }
       >
+        {(data.feedbackUnread || data.runUnread) && <PartialNote text={t(data.runUnread ? 'runUnread' : 'answerUnread')} onRetry={() => onRetry?.()} />}
         {canAnswer && <section className={cn(CARD, 'px-4 py-3.5')}>
           <div className="flex items-baseline justify-between gap-2">
             <h2 className="text-[15px] font-extrabold text-ink-900">{t('feel')}</h2>
@@ -235,6 +252,7 @@ export function FeelAndTalk({ athleteId, date, dayLabel, workoutName, coachName,
             <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden><path d="M21 4L3 11.5l7 2.5 2.5 7z" fill="#fff" transform="translate(24 0) scale(-1 1)" /></svg>
           </button>
         </form>
+        {sendFailed && <SaveFailed action className="px-1" />}
       </FlowScreen>
     </FlowOverlay>
   );

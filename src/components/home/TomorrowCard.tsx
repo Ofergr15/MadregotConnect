@@ -16,6 +16,7 @@ import { isEstimate } from '@/lib/plans/step-estimate';
 import type { Lineup } from '@/lib/attendance/lineup';
 import { SessionRsvp } from '@/components/feed/SessionRsvp';
 import { FeatureTip } from '@/components/whats-new/FeatureTip';
+import { shownStartTime } from '@/lib/day-session/model';
 
 /**
  * "מגיעים מחר?" on the home — the question WITH the session it is about (mockup
@@ -169,7 +170,7 @@ export function TomorrowSession({ weekStart, day }: { weekStart: string; day: nu
   if (!week || !reminder) return <div className="h-[220px] animate-pulse rounded-[22px] bg-card" />;
   const sessions = (week.sessions ?? []).filter((s) => s.dayOfWeek === day && s.kmMax > 0);
   const hour = reminder.config?.workoutHour;
-  const time = sessions[0]?.daySession?.startTime
+  const time = shownStartTime(sessions[0]?.daySession)
     ?? (typeof hour === 'number' ? `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.round((hour % 1) * 60)).padStart(2, '0')}` : null);
   const lane = week.lane ?? null;
   return (

@@ -106,7 +106,8 @@ describe('approving somebody who signed in with Strava', () => {
   it('lets them in outright instead of leaving them invited', async () => {
     const res = await approve();
     expect(await res.json()).toMatchObject({ ok: true, status: 'approved', activated: true });
-    expect(athleteUpdate()).toMatchObject({ approved: true, status: 'active', group_id: GROUP });
+    // Somebody who was removed and signed up again is back: no leaving date any more.
+    expect(athleteUpdate()).toMatchObject({ approved: true, status: 'active', group_id: GROUP, removed_at: null });
   });
 
   it('adopts the existing row — it must not create a second athlete', async () => {
@@ -156,6 +157,26 @@ describe('approving somebody who filled in the form', () => {
     expect(await res.json()).toMatchObject({ activated: false, emailed: true });
     expect(athleteUpdate()).toMatchObject({ approved: true });
     expect(athleteUpdate()).not.toHaveProperty('status');
+    expect(athleteUpdate()).not.toHaveProperty('removed_at');
     expect(pushes).toEqual([]);
+  });
+});
+
+describe('the one-time session on the status poll', () => {
+  const linkPatch = () =>
+    updates.filter((u) => u.table === 'signup_requests').map((u) => u.patch).find((p) => 'athlete_id' in p);
+
+  it('is left for the applicant when the approval creates their account', async () => {
+    await approve();
+    expect(linkPatch()).toMatchObject({ athlete_id: 'new-athletes' });
+    expect(linkPatch()).not.toHaveProperty('status_grant_used_at');
+  });
+
+  it('is marked used when the approval takes over an account that already existed', async () => {
+    rows.athletes = [{ id: 'athlete-form', email: 'dana@gmail.com', name: null, strava_auth: null }];
+    rows.signup_requests[0].athlete_id = 'athlete-form';
+    await approve();
+    expect(linkPatch()).toMatchObject({ athlete_id: 'athlete-form' });
+    expect(typeof linkPatch()?.status_grant_used_at).toBe('string');
   });
 });

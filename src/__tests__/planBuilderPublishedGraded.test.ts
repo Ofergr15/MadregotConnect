@@ -5,10 +5,10 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 
 /**
- * The plan builder publishes a week as status 'published' (lib/plan-builder/server.ts),
- * while every reader that judges a run read only 'pushed' / 'partial'. So the week
- * showed on the home screen and no run in it was ever matched: no ring on the feed,
- * "no plan" on the run, nothing in adherence. A draft must still be skipped.
+ * A week published from the plan builder must be graded (#790). The builder now writes
+ * 'pushed' (lib/plan-builder/server.ts): 'published' is not a value of the Postgres enum
+ * plan_status, so writing it failed and filtering on it failed the whole query (R16).
+ * A draft must still be skipped.
  */
 const ATHLETE = 'a-1';
 const SCHEMA = {
@@ -35,13 +35,13 @@ function seed(status: string) {
 }
 
 describe('a week published from the plan builder is graded', () => {
-  it('counts as a published plan', () => {
-    expect(PLAN_STATUSES).toContain('published');
+  it('counts as a published plan, with enum values only', () => {
+    expect([...PLAN_STATUSES]).toEqual(['pushed', 'partial']);
     expect(PLAN_STATUSES).not.toContain('draft');
   });
 
   it('matches a run on that week', async () => {
-    const db = seed('published');
+    const db = seed('pushed');
     await matchAthleteActivities(db.client, ATHLETE);
     expect(db.tables.activity_plan_matches.map((r: any) => r.activity_id)).toEqual(['run']);
   });

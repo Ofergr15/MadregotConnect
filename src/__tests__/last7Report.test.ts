@@ -182,7 +182,7 @@ describe('the Saturday noon send (the week story, 2026-10-19)', () => {
 
   it('opens the week story in the feed, in the story\'s words', () => {
     const at = tick.indexOf('`report7:${reportTo}`');
-    const block = tick.slice(at, at + 5000);
+    const block = tick.slice(at, tick.indexOf('\n  }\n', at)); // to the end of this push's own block
     expect(block).toMatch(/url: '\/feed\?weekStory=1'/);
     expect(block).toMatch(/storyPushCopy\(numbers\)/);
   });
@@ -190,9 +190,10 @@ describe('the Saturday noon send (the week story, 2026-10-19)', () => {
   it('still batches the subscription read and sends concurrently', () => {
     // Regression guard on the 60s-timeout fix that this rewrite passed through.
     const at = tick.indexOf('`report7:${reportTo}`');
-    const block = tick.slice(at, at + 5000);
-    expect(block).toMatch(/await subscriptionsForAthletes\(runnerIds\)/);
-    expect(block).toMatch(/await Promise\.all\(/);
+    const block = tick.slice(at, tick.indexOf('\n  }\n', at)); // to the end of this push's own block
+    expect(block).toMatch(/await subscriptionsForAthletes\(runnerIds, \{ orThrow: true \}\)/);
+    // Concurrent, at most NOTIFY_FANOUT_CONCURRENCY (10) in flight: R10 (perfWeeklyReportPool.test.ts).
+    expect(block).toMatch(/await pool\(\s*runnerIds, NOTIFY_FANOUT_CONCURRENCY,/);
   });
 });
 

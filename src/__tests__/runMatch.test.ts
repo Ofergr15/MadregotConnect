@@ -3,6 +3,8 @@ import { readRunMatch, readRunMatches, saveResolvedLane } from '@/lib/plan-execu
 
 const MISSING = (col: string) => ({ code: '42703', message: `column activity_plan_matches.${col} does not exist` });
 
+const NO_TABLE = { code: '42P01', message: 'relation "activity_plan_matches" does not exist' };
+
 /** A tiny chainable stub: every call to from() consumes the next scripted response. */
 function db(responses: Array<{ data?: unknown; error?: unknown }>) {
   const selects: string[] = [];
@@ -44,9 +46,10 @@ describe('readRunMatch', () => {
     expect(m).toEqual({ workoutKey: 'k', groupNumber: null, ranLane: null, resolvedLane: null, laneSource: null });
   });
 
-  it('returns null for no row or a non-drift error', async () => {
+  it('returns null for no row or no table, and throws when the read failed', async () => {
     expect(await readRunMatch(db([{ data: null }]).client, 'a1')).toBeNull();
-    expect(await readRunMatch(db([{ error: { code: '500', message: 'boom' } }]).client, 'a1')).toBeNull();
+    expect(await readRunMatch(db([{ error: NO_TABLE }]).client, 'a1')).toBeNull();
+    await expect(readRunMatch(db([{ error: { code: '57014', message: 'boom' } }]).client, 'a1')).rejects.toMatchObject({ message: 'boom' });
   });
 });
 
@@ -67,9 +70,9 @@ describe('readRunMatches', () => {
     expect(m.get('b')?.workoutKey).toBe('y');
   });
 
-  it('answers an empty map on a real error', async () => {
-    const m = await readRunMatches(db([{ error: { code: '500', message: 'x' } }]).client, ['a']);
-    expect(m.size).toBe(0);
+  it('throws when the read failed; no table is an empty map', async () => {
+    await expect(readRunMatches(db([{ error: { code: '57014', message: 'x' } }]).client, ['a'])).rejects.toMatchObject({ message: 'x' });
+    expect((await readRunMatches(db([{ error: NO_TABLE }]).client, ['a'])).size).toBe(0);
   });
 });
 

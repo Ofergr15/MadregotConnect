@@ -151,6 +151,31 @@ describe('requireSession — duplicate emails must not lock anyone out', () => {
     expect(result.user.membership).toBe('inactive');
   });
 
+  it('a removed runner and a removed coach read nothing, and can still see why and delete their account', async () => {
+    for (const role of ['runner', 'coach']) {
+      athleteRows = [athlete({ id: `gone-${role}`, role, status: 'removed', approved: true })];
+      for (const path of ['/api/feed', '/api/athletes', '/api/admin/users', '/api/strava/sync-activities']) {
+        expect(await requireSession(request(`gone-${role}`, path))).toMatchObject({ ok: false, status: 403, error: 'account-inactive' });
+      }
+      for (const path of ['/api/auth/me', '/api/account/delete', '/api/account/delete-request']) {
+        expect((await requireSession(request(`gone-${role}`, path))).ok).toBe(true);
+      }
+    }
+  });
+
+  it('somebody who waits for approval still syncs their own watch, and does not get the delete', async () => {
+    athleteRows = [athlete({ id: 'waits', status: 'invited', approved: false })];
+    expect((await requireSession(request('waits', '/api/strava/sync-activities'))).ok).toBe(true);
+    expect((await requireSession(request('waits', '/api/account/delete'))).ok).toBe(false);
+  });
+
+  it('a member who is paused, invited and approved, back again, or has no watch still reads', async () => {
+    for (const [i, over] of [{ status: 'paused' }, { status: 'invited' }, { status: 'active' }, { status: 'active', garmin_auth: null, strava_auth: null }].entries()) {
+      athleteRows = [athlete({ id: `in-${i}`, approved: true, ...over })];
+      expect((await requireSession(request(`in-${i}`, '/api/feed'))).ok).toBe(true);
+    }
+  });
+
   it('403s a resolved-but-unapproved session on a gated route, and not on the waiting screen', async () => {
     // The gate the app never had: approval was a client `useEffect` that redirected
     // to /pending-approval and admitted in its own comment that it fails open, so a

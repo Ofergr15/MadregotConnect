@@ -23,6 +23,8 @@ export interface NewApplicant {
   existingMember?: boolean;
   /** Somebody who already trains with us (their card's source is 'existing'): not a new applicant. */
   existingTrainee?: boolean;
+  /** Removed from the club before, and still removed: staff restore them first, then accept. */
+  removedBefore?: boolean;
   /** The roster name of the club member this probably is: a guess by name, for a runner
    *  whose account carries a Strava placeholder address the email could never match. */
   likelyMember?: string | null;
@@ -107,7 +109,9 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
       </tr></table>`
     : '';
 
-  const existing = p.existingTrainee
+  const existing = p.removedBefore
+    ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #8A4B00;">👤 הוסר מהמועדון</div>`
+    : p.existingTrainee
     ? `<div style="margin: 14px 0 0; background: #EEF0FF; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #1A22A8;">🎓 כבר באקדמיה — לא הרשמה חדשה. הפרטים מולאו לקראת המעבר לאפליקציה; המאמן כבר נבחר, ונשאר רק לאשר.</div>`
     : p.existingMember
     ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 600; color: #8A4B00;">👤 המייל הזה כבר שייך לרץ במועדון, והחשבון שלו לא שונה. אפשר לקשר מהכרטיס.</div>`

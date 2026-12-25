@@ -12,7 +12,7 @@ vi.mock('@/lib/ai/parser', () => ({ parseWorkoutPlan: vi.fn(), EmptyParseError: 
 import { runScheduledPlanPublishes } from '@/lib/plan-builder/server';
 
 const body = { weekStartDate: '2026-11-22', workouts: [] } as any;
-const version = { id: 'v1', week_start: '2026-11-22', plan_id: 'p1', version: 2, body, state: 'scheduled', publish_at: '2026-11-21T00:00:00Z', publish_opts: { notify: false, push: true, overwriteWatch: false }, published_at: null };
+const version = { id: 'v1', week_start: '2026-11-22', plan_id: 'p1', version: 2, body, state: 'scheduled', publish_at: '2026-11-22T09:50:00Z', publish_opts: { notify: false, push: true, overwriteWatch: false }, published_at: null };
 const athlete = { id: 'a1', name: 'A', garmin_auth: 'x', is_academy: false, group_id: 'g', groups: { name: 'קבוצה 1' } };
 
 /** Chainable fake Supabase: every builder method returns the builder; awaiting resolves via `answer`. */
@@ -43,7 +43,7 @@ const has = (ops: string[], s: string) => ops.some((o) => o.startsWith(s));
 beforeEach(() => { pushed.length = 0; });
 
 describe('runScheduledPlanPublishes', () => {
-  const published = { ...version, state: 'published' };
+  const published = { ...version, state: 'published', published_at: '2026-11-22T09:50:00Z' };
   /** A tick with zero due publications and one expired backoff row for `v1`; the week's versions are `weekVersions`. */
   const retryTick = (v1: any, weekVersions: any[]) => fakeDb((t, ops) => {
     if (t === 'weekly_plan_versions' && has(ops, 'maybeSingle')) return v1;      // the guard's own read

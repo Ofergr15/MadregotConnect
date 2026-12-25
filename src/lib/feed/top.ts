@@ -2,6 +2,7 @@ import { GOAL_RACE, goalRaceProgress } from '@/lib/goal-race';
 import { pickNextSession, type NextSession } from '@/lib/plans/next-session';
 import { planDayKey, type WeekSession } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr, getPlanWeekStart } from '@/lib/utils';
+import type { MissingReason } from '@/lib/watch/missing';
 import {
   buildLast7Report, withWellness, type Last7Report, type ReportActivity, type WellnessNight,
 } from '@/lib/reports/last-7-days';
@@ -114,7 +115,7 @@ export interface WatchBody {
   onWatch: string[];
   days?: Record<string, { sentAt: string; ran?: boolean }>;
   provider?: string;
-  missing?: { expected: string[]; missing: string[]; reason: 'disconnected' | 'failed' | null; fixable: boolean } | null;
+  missing?: { expected: string[]; missing: string[]; reason: MissingReason | null; fixable: boolean } | null;
 }
 export interface WeekWatchBlock {
   /** 'missing' = the red card; 'allSent' = the small green one after a send that all arrived. */
@@ -123,7 +124,7 @@ export interface WeekWatchBlock {
   expected: string[];
   missing: string[];
   onWatch: string[];
-  reason: 'disconnected' | 'failed' | null;
+  reason: MissingReason | null;
   fixable: boolean;
   /** For 'allSent': the newest send. ✕ hides the card until a newer one (PWA key `week-watch-ok-hidden`). */
   latestSentAt: string | null;

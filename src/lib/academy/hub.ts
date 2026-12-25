@@ -38,9 +38,10 @@ export function availableViews(c: HubCaller): HubView[] {
   return v;
 }
 
-export interface PipelineCounts { registered: number; assignedNoPlan: number; active: number; paused: number }
+/** `registered` is null when the candidates were not read. */
+export interface PipelineCounts { registered: number | null; assignedNoPlan: number; active: number; paused: number }
 
-export function pipeline(rows: Array<{ coachIds: string[]; hasAnyPlan: boolean; paused: boolean }>, registered: number): PipelineCounts {
+export function pipeline(rows: Array<{ coachIds: string[]; hasAnyPlan: boolean; paused: boolean }>, registered: number | null): PipelineCounts {
   const p: PipelineCounts = { registered, assignedNoPlan: 0, active: 0, paused: 0 };
   for (const r of rows) {
     if (r.paused) p.paused++;

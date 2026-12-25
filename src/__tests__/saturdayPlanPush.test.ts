@@ -1,0 +1,403 @@
+// "There is a plan for the week", once per runner and week (item 153, switch saturday_plan_push).
+// The real publish and the real clock over the memory database; only the phone and the watch are fakes.
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryDb } from './helpers/memory-db';
+import { COACH_ID } from '@/lib/constants';
+
+type Note = { athleteId: string; kind: string; category: string; url: string; copy: (l: string) => { title: string; body: string } };
+let db: ReturnType<typeof createMemoryDb>;
+let broken: (q: { table: string; op: string; filters: string[] }) => boolean = () => false;
+const h = vi.hoisted(() => ({ notes: [] as unknown[], watch: [] as Array<{ id: string; notify?: boolean }>, youth: { ids: new Set<string>(), failed: false } }));
+const notes = () => h.notes as Note[];
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; notify?: boolean }) => { h.watch.push({ id: o.athlete.id, notify: o.notify }); return { status: 'success' }; } }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
+vi.mock('@/lib/push', () => ({ notifyAthlete: async (n: unknown) => { h.notes.push(n); return {}; }, notifyAthletes: async (l: unknown[]) => { h.notes.push(...l); return []; } }));
+vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
+vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));
+vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => undefined }));
+vi.mock('@/lib/youth/world', async (real) => ({ ...(await real<object>()), youthAthleteIds: async () => h.youth }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: { athleteId: 'coach', isStaff: true } }) }));
+
+const S = await import('@/lib/plan-builder/server');
+const T = await import('@/lib/plan-builder/week-told');
+const { runPlanTelling } = await import('@/lib/plan-builder/week-told-clock');
+const route = await import('@/app/api/plan-builder/weeks/[week]/publish/route');
+
+const W = '2026-12-27'; // the coming week; its Saturday is 26.12, Israel = UTC+2
+const at = (iso: string) => vi.setSystemTime(new Date(iso));
+const tick = (iso?: string) => { if (iso) at(iso); return runPlanTelling(db.client, new Date()); };
+const plan = (name = 'טמפו', extra: number[] = []) => ({ workouts: [2, ...extra].map((d) => ({ dayOfWeek: d, name, distanceMinKm: 10, distanceMaxKm: 10, steps: [{ order: 1, type: 'active', durationType: 'time', durationValue: 600, targetType: 'no_target' }] })) }) as never;
+const publish = async (o: object = {}, who: string | null = null, body = plan(), week = W) =>
+  S.publishVersion(db.client, await S.saveDraft(db.client, week, body, 'coach', who), S.defaultOpts({ push: false, ...o }), 'coach');
+const told = (kind?: string) => notes().filter((n) => !kind || n.kind === kind).map((n) => n.athleteId).sort();
+const PACKS = ['p1', 'p2', 'p3'];
+const SAT18 = '2026-12-26T16:01:00Z';
+const flag = (on: boolean) => { db.tables.feature_enablements = [{ feature: 'saturday_plan_push', scope_type: 'club', scope_id: '*', enabled: on }]; };
+const runner = (id: string, o: object = {}) => db.tables.athletes.push({ id, name: `name-${id}`, status: 'active', approved: true, role: 'runner', garmin_auth: null, is_academy: false, group_id: null, notification_prefs: {}, availability: 'active', ...o });
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-24T14:20:00Z') });
+  h.notes.length = 0; h.watch.length = 0; h.youth = { ids: new Set(), failed: false }; broken = () => false;
+  db = createMemoryDb({
+    schema: {
+      weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
+      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
+      plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'editor_name', 'heartbeat_at'],
+      plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
+      athletes: ['id', 'name', 'email', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'is_youth', 'academy_track', 'group_id', 'notification_prefs', 'is_test_account', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'removed_at'],
+      groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
+      scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'url', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'created_at'],
+      workout_deliveries: ['id', 'plan_id'], activity_plan_matches: ['weekly_plan_id', 'workout_key'], app_settings: ['key', 'value'],
+    },
+    unique: { scheduled_notifications: [['id']] },
+    fail: (q) => (broken(q) ? { code: '57014', message: 'timeout' } : null),
+  });
+  db.client.rpc = async () => ({ data: true, error: null });
+  db.client.storage = { from: () => ({ list: async () => ({ data: [], error: null }) }) };
+  [[1, 'SUB 2:30'], [2, 'SUB 2:35'], [3, 'SUB 2:45']].forEach(([n, goal]) => db.tables.groups.push({ id: `g${n}`, coach_id: COACH_ID, name: `קבוצה ${n}`, pace_profile: { marathonGoal: goal }, created_at: `2026-01-0${n}` }));
+  PACKS.forEach((id, i) => runner(id, { group_id: `g${i + 1}` }));
+  runner('front', { is_academy: true }); runner('online', { is_academy: true, academy_track: 'online' }); runner('nobody');
+  flag(true);
+  vi.spyOn(console, 'error').mockImplementation(() => {});
+});
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+describe('the round hour', () => {
+  const il = (iso: string) => T.nextRoundHour(new Date(iso)).toISOString();
+  it.each([
+    ['16:20 → 17:00', '2026-12-24T14:20:00Z', '2026-12-24T15:00:00.000Z'],
+    ['17:00 sharp → 18:00', '2026-12-24T15:00:00Z', '2026-12-24T16:00:00.000Z'],
+    ['20:59 → 21:00', '2026-12-24T18:59:00Z', '2026-12-24T19:00:00.000Z'],
+    ['21:10 → 07:00 tomorrow', '2026-12-24T19:10:00Z', '2026-12-25T05:00:00.000Z'],
+    ['00:30 → 07:00', '2026-12-24T22:30:00Z', '2026-12-25T05:00:00.000Z'],
+    ['06:15 → 07:00', '2026-12-25T04:15:00Z', '2026-12-25T05:00:00.000Z'],
+    ['Saturday 17:40 → 18:00', '2026-12-26T15:40:00Z', '2026-12-26T16:00:00.000Z'],
+    ['Friday 23:00 → Saturday 07:00', '2026-12-25T21:00:00Z', '2026-12-26T05:00:00.000Z'],
+    // The clock goes forward on Friday 26.3.2027 at 02:00 and back on Sunday 31.10.2027 at 02:00.
+    ['the night of the spring change', '2027-03-25T20:30:00Z', '2027-03-26T04:00:00.000Z'],
+    ['the night of the autumn change', '2027-10-30T19:30:00Z', '2027-10-31T05:00:00.000Z'],
+  ])('%s', (_n, from, to) => expect(il(from)).toBe(to));
+});
+
+describe('published with no choice', () => {
+  it('waits for the round hour, tells each pack runner once, and two runs do not double', async () => {
+    const r = await publish({ announce: 'hour', push: true });
+    expect(r).toMatchObject({ announceAt: '2026-12-24T15:00:00.000Z', notified: 0 });
+    await tick('2026-12-24T14:55:00Z');
+    expect(told()).toEqual([]);
+    at('2026-12-24T15:00:10Z');
+    await Promise.all([tick(), tick()]);
+    await tick('2026-12-24T15:05:00Z');
+    await tick(SAT18);
+    expect(told()).toEqual(PACKS);
+    expect(notes()[0]).toMatchObject({ kind: 'plan_published', category: 'program', url: '/dashboard/program?week=2026-12-27' });
+    expect(notes()[0].copy('he')).toEqual({ title: 'יש תוכנית חדשה לשבוע', body: 'השבוע שמתחיל ב-27.12' });
+  });
+  it('the watch gets the week at once, without a message of its own', async () => {
+    db.tables.athletes[0].garmin_auth = {};
+    await publish({ announce: 'hour', push: true });
+    expect(h.watch).toContainEqual({ id: 'p1', notify: false });
+  });
+  it('taken back before the hour: nothing goes, then or on Saturday', async () => {
+    await publish({ announce: 'hour' });
+    await S.unpublish(db.client, W);
+    await tick('2026-12-24T15:01:00Z');
+    await tick(SAT18);
+    expect(told()).toEqual([]);
+  });
+  it('replaced before the hour: one message, at the first hour, with the new week’s words', async () => {
+    await publish({ announce: 'hour', message: 'ישן' });
+    at('2026-12-24T14:58:00Z');
+    expect(await publish({ announce: 'hour', message: 'חדש' }, null, plan('חזרות'))).toMatchObject({ announceAt: '2026-12-24T15:00:00.000Z' });
+    await tick('2026-12-24T15:01:00Z');
+    expect(told()).toEqual(PACKS);
+    expect(notes()[0].copy('he').body).toBe('חדש');
+  });
+  it('replaced before the hour with "send now": told now as a new week, and the hour is silent', async () => {
+    await publish({ announce: 'hour' });
+    at('2026-12-24T14:40:00Z');
+    expect(await publish({}, null, plan('חזרות'))).toMatchObject({ announceAt: null, notified: 3 });
+    await tick('2026-12-24T15:01:00Z');
+    expect(told('plan_published')).toEqual(PACKS);
+    expect(notes()).toHaveLength(3);
+  });
+  it('published at night: 07:00, not before', async () => {
+    at('2026-12-24T21:30:00Z');
+    expect(await publish({ announce: 'hour' })).toMatchObject({ announceAt: '2026-12-25T05:00:00.000Z' });
+    for (const t of ['2026-12-24T22:00:00Z', '2026-12-25T04:59:00Z']) await tick(t);
+    expect(told()).toEqual([]);
+    await tick('2026-12-25T05:00:30Z');
+    expect(told()).toEqual(PACKS);
+  });
+  it('a week another door put up (the web planner) waits for its round hour too; one far ahead waits for its Saturday', async () => {
+    const put = async (week: string, id: string) => {
+      db.tables.weekly_plans.push({ id, coach_id: COACH_ID, athlete_id: null, week_start_date: week, parsed_workouts: plan(), status: 'pushed', created_at: '2026-12-24' });
+      await S.recordLegacyPlanWrite(db.client, { weekStart: week, parsed: plan(), status: 'pushed', planId: id, kind: 'pwa' });
+    };
+    await put(W, 'a'); await put('2027-01-10', 'b');
+    await tick('2026-12-24T15:01:00Z');
+    expect(told()).toEqual(PACKS);
+    expect(new Set(notes().map((n) => n.url))).toEqual(new Set(['/dashboard/program?week=2026-12-27']));
+  });
+  it('a watch send with "tell the runners" off says nothing at the hour, also for the week it only confirmed; Saturday does', async () => {
+    db.tables.weekly_plans.push({ id: 'a', coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: plan(), status: 'pushed', created_at: '2026-12-24' });
+    const w = { weekStart: W, parsed: plan(), status: 'pushed', planId: 'a' };
+    await S.recordLegacyPlanWrite(db.client, { ...w, kind: 'pwa' });
+    await S.recordLegacyPlanWrite(db.client, { ...w, kind: 'watch-send', keepSchedule: true, startedAt: '2026-12-24T14:21:00Z', quiet: true });
+    expect(db.tables.weekly_plan_versions).toHaveLength(1);
+    await tick('2026-12-24T15:01:00Z');
+    expect(notes()).toEqual([]);
+    await tick(SAT18);
+    expect(told()).toEqual(PACKS);
+  });
+});
+
+describe('Saturday 18:00', () => {
+  const quietly = (who: string | null = null, o: object = {}) => publish({ notify: false, ...o }, who);
+  it('whoever has a published plan and was not told, with or without a watch, once', async () => {
+    await quietly(); await quietly('front'); await quietly('online');
+    await tick('2026-12-26T15:59:00Z');
+    expect(told()).toEqual([]);
+    await Promise.all([tick(SAT18), tick(SAT18)]);
+    await tick('2026-12-26T17:30:00Z');
+    expect(told()).toEqual(['front', 'online', ...PACKS].sort());
+  });
+  it('no plan, a draft or a week timed for later: nothing', async () => {
+    await S.saveDraft(db.client, W, plan(), 'coach');
+    const d = await S.saveDraft(db.client, W, plan(), 'coach', 'front');
+    Object.assign(db.tables.weekly_plan_versions.find((v) => v.id === d.id)!, { state: 'scheduled', publish_at: '2026-12-26T19:00:00Z', publish_opts: S.defaultOpts() });
+    await tick(SAT18);
+    expect(notes()).toEqual([]);
+  });
+  it('told by "send now", by a timed publish or by the watch: silent', async () => {
+    await publish();
+    await quietly('front');
+    expect(await T.mayTellOf(db.client, W, 'front', 'watch', { today: '2026-12-24', news: false, plan: 'own' })).toBe(true);
+    const d = await S.saveDraft(db.client, W, plan(), 'coach', 'online');
+    Object.assign(db.tables.weekly_plan_versions.find((v) => v.id === d.id)!, { state: 'scheduled', publish_at: '2026-12-25T10:00:00Z', publish_opts: S.defaultOpts({ push: false }) });
+    at('2026-12-25T10:01:00Z');
+    await S.runScheduledPlanPublishes(db.client, new Date());
+    expect(told()).toEqual(['online', ...PACKS].sort());
+    await tick(SAT18);
+    expect(notes()).toHaveLength(4);
+  });
+  it('injured, on a break, not approved, removed, under 21, and in no pack: nothing', async () => {
+    const no = { group_id: 'g1' };
+    runner('hurt', { ...no, availability: 'injured' }); runner('break', { ...no, availability: 'paused' }); runner('new', { ...no, approved: false });
+    runner('gone', { ...no, status: 'removed' }); runner('young', no); h.youth.ids.add('young');
+    await quietly();
+    await tick(SAT18);
+    expect(told()).toEqual(PACKS);
+  });
+  it('on a break with days: nothing while it lasts, and told once it is over', async () => {
+    const off = (until: string) => ({ group_id: 'g1', availability: 'paused', academy_pause_reason: JSON.stringify({ break: 'trip', from: '2026-12-20', until }) });
+    runner('away', off('2026-12-28')); runner('back', off('2026-12-25'));
+    await quietly();
+    await tick(SAT18);
+    expect(told()).toEqual(['back', ...PACKS].sort());
+  });
+  it('a trainee who is in a pack too hears of their own week, not the club’s', async () => {
+    Object.assign(db.tables.athletes.find((a) => a.id === 'p2')!, { is_academy: true });
+    await quietly(); await quietly('p2');
+    await tick(SAT18);
+    expect(told()).toEqual(PACKS);
+    expect(notes().find((n) => n.athleteId === 'p2')!.url).toBe('/dashboard/academy?open=2026-12-29');
+  });
+  it('a trainee who left the academy: nothing for the old week', async () => {
+    await quietly('front');
+    db.tables.athletes.find((a) => a.id === 'front')!.is_academy = false;
+    await tick(SAT18);
+    expect(notes()).toEqual([]);
+  });
+  it('a week that went up before the switch was turned on: silent, its runners were told then', async () => {
+    flag(false);
+    await publish(); await quietly('front');
+    flag(true);
+    db.tables.feature_enablements[0].set_at = '2026-12-25T08:00:00Z';
+    h.notes.length = 0;
+    await tick(SAT18);
+    expect(notes()).toEqual([]);
+  });
+  it('published at 18:20 with no choice: 19:00, not at once; asked to say nothing: silent', async () => {
+    at('2026-12-26T16:20:00Z');
+    await publish({ announce: 'hour' });
+    await quietly('front');
+    await tick('2026-12-26T16:25:00Z');
+    expect(notes()).toEqual([]);
+    await tick('2026-12-26T17:00:20Z');
+    expect(told()).toEqual(PACKS);
+  });
+});
+
+describe('what could not be read or written', () => {
+  it.each([
+    ['the record', (q: { table: string; op: string }) => q.table === 'scheduled_notifications' && q.op === 'upsert'],
+    ['who was told', (q: { table: string; op: string }) => q.table === 'scheduled_notifications' && q.op === 'select'],
+    ['the runners', (q: { table: string; op: string }) => q.table === 'athletes'],
+    ['the versions', (q: { table: string; op: string }) => q.table === 'weekly_plan_versions'],
+    ['the plans', (q: { table: string; op: string }) => q.table === 'weekly_plans'],
+  ])('%s: nobody is told, no name is logged, and the next run does it', async (_n, fails) => {
+    await publish({ notify: false });
+    broken = fails;
+    const failed: string[] = [];
+    at(SAT18);
+    await runPlanTelling(db.client, new Date(), { onFail: (what) => failed.push(what) });
+    expect(notes()).toEqual([]);
+    expect(failed.length).toBeGreaterThan(0);
+    expect(JSON.stringify([failed, vi.mocked(console.error).mock.calls])).not.toMatch(/name-|"p1"/);
+    broken = () => false;
+    await tick('2026-12-26T16:06:00Z');
+    expect(told()).toEqual(PACKS);
+  });
+  it('who is under 21 was not read: nobody', async () => {
+    await publish({ notify: false });
+    h.youth.failed = true;
+    await tick(SAT18);
+    expect(notes()).toEqual([]);
+  });
+  it('"send now" that could not be recorded says so, and Saturday tells them', async () => {
+    broken = (q) => q.table === 'scheduled_notifications';
+    expect(await publish()).toMatchObject({ notified: 0, notTold: true });
+    expect(notes()).toEqual([]);
+    broken = () => false;
+    await tick(SAT18);
+    expect(told()).toEqual(PACKS);
+  });
+});
+
+describe('a person’s "send now"', () => {
+  it('a change of a week they know is an update, and Saturday is silent', async () => {
+    await publish();
+    h.notes.length = 0;
+    await publish({ scope: 'everyone' }, null, plan('חזרות'));
+    expect(told('plan_changed')).toEqual(PACKS);
+    await tick(SAT18);
+    expect(notes()).toHaveLength(3);
+  });
+  it('taken back and published again: those who were told get an update, not "a new plan" twice', async () => {
+    await publish();
+    await S.unpublish(db.client, W);
+    h.notes.length = 0;
+    at('2026-12-24T14:30:00Z');
+    await publish({}, null, plan('חזרות'));
+    expect(told('plan_changed')).toEqual(PACKS);
+    expect(told('plan_published')).toEqual([]);
+  });
+  it('whoever asked for "the plan is up" gets one message, also with the plan messages closed', async () => {
+    db.tables.athletes[0].notification_prefs = { plan_ready: true, program: false };
+    db.tables.athletes[1].notification_prefs = { plan_ready: true };
+    await publish();
+    expect(told()).toEqual(PACKS);
+    expect(told('plan_ready')).toEqual(['p1']);
+  });
+});
+
+describe('a trainee who is in a pack too: the club’s week and their own are two plans', () => {
+  const both = () => { db.tables.athletes.find((a) => a.id === 'p2')!.is_academy = true; };
+  const toP2 = () => notes().filter((n) => n.athleteId === 'p2').map((n) => [n.kind, n.url]);
+  const CLUB = ['plan_published', '/dashboard/program?week=2026-12-27'], OWN = ['plan_published', '/dashboard/academy?open=2026-12-29'];
+  it('the club’s first, then their own at its hour: they hear of both, once', async () => {
+    both(); await publish();
+    const d = await S.saveDraft(db.client, W, plan(), 'coach', 'p2');
+    Object.assign(db.tables.weekly_plan_versions.find((v) => v.id === d.id)!, { state: 'scheduled', publish_at: '2026-12-25T10:00:00Z', publish_opts: S.defaultOpts({ push: false }) });
+    at('2026-12-25T10:01:00Z');
+    await S.runScheduledPlanPublishes(db.client, new Date());
+    await tick(SAT18);
+    expect(toP2()).toEqual([CLUB, OWN]);
+  });
+  it('the same with their own at the round hour, or left for Saturday', async () => {
+    both(); await publish(); await publish({ announce: 'hour' }, 'p2');
+    await tick('2026-12-24T15:01:00Z'); await tick(SAT18);
+    expect(toP2()).toEqual([CLUB, OWN]);
+  });
+  it('their own first, then the club’s "send now": nothing of the club’s', async () => {
+    both(); await publish({}, 'p2'); await publish(); await tick(SAT18);
+    expect(toP2()).toEqual([OWN]);
+    expect(told()).toEqual(PACKS);
+  });
+  it('"updated" is said of the week that is theirs: not of the club’s once they have their own', async () => {
+    both(); await publish(); await publish({}, 'p2');
+    h.notes.length = 0;
+    await publish({ scope: 'everyone' }, null, plan('חזרות'));
+    expect(told('plan_changed')).toEqual(['p1', 'p3']);
+    await publish({}, 'p2', plan('חזרות'));
+    expect(toP2().map(([kind]) => kind)).toEqual(['plan_changed']);
+  });
+  it('neither was told before Saturday 18:00: one message, about their own week', async () => {
+    both(); await publish({ notify: false }); await publish({ notify: false }, 'p2');
+    await tick(SAT18); await tick('2026-12-26T16:06:00Z');
+    expect(toP2()).toEqual([OWN]);
+  });
+  it('whose week is whose was not read at the publish: nobody then, everybody on Saturday', async () => {
+    broken = (q) => q.table === 'weekly_plans' && q.op === 'select' && q.filters.some((f) => f.includes('athlete_id=not.is'));
+    expect(await publish()).toMatchObject({ notified: 0, notTold: true });
+    expect(notes()).toEqual([]);
+    broken = () => false;
+    await tick(SAT18);
+    expect(told()).toEqual(PACKS);
+  });
+});
+
+describe('the watch', () => {
+  const may = (o: { today?: string; news?: boolean } = {}) => T.mayTellOf(db.client, W, 'p1', 'watch', { today: '2026-12-24', news: false, plan: 'club', ...o });
+  it('first to tell = goes; told before = silent; a correction, or in the middle of the week = goes', async () => {
+    expect(await may()).toBe(true);
+    expect(await may()).toBe(false);
+    expect(await may({ news: true })).toBe(true);
+    expect(await may({ today: '2026-12-28' })).toBe(true);
+  });
+});
+
+describe('the texts', () => {
+  const copyOf = (id: string, l = 'he') => notes().find((n) => n.athleteId === id)!.copy(l);
+  it('frontal and online; "week X of the preparation" only as the coach typed it', async () => {
+    await publish({ prepWeek: 7 }, 'front', plan('טמפו', [4]));
+    await publish({}, 'online', plan('טמפו', [4]));
+    expect(copyOf('front')).toEqual({ title: 'התוכנית לשבוע מוכנה', body: 'שבוע 7 של ההכנה · השבוע שמתחיל ב-27.12' });
+    expect(copyOf('online').title).toBe('התוכנית האישית לשבוע מוכנה');
+    expect(copyOf('online').body).toMatch(/^שלישי: טמפו.* · חמישי: טמפו/);
+    expect(copyOf('front', 'en')).toEqual({ title: 'The plan for the week is ready', body: 'Week 7 of the preparation · The week that starts on 27.12' });
+  });
+  it.each([0, 61, 2.5, '7', null])('a typed week that is no week number (%s) is dropped', (prepWeek) => {
+    expect(S.defaultOpts({ prepWeek } as never)).not.toHaveProperty('prepWeek');
+  });
+});
+
+describe('the publish route', () => {
+  const call = async (body: object) => {
+    await S.saveDraft(db.client, W, plan(), 'coach');
+    const r = await route.POST(new Request('http://x/publish', { method: 'POST', body: JSON.stringify(body) }) as never, { params: Promise.resolve({ week: W }) });
+    return r.json();
+  };
+  it('neither "now" nor a time = up now, told at the round hour, and the answer says when', async () => {
+    expect(await call({ push: false })).toMatchObject({ published: true, announceAt: '2026-12-24T15:00:00.000Z' });
+  });
+  it('"now", as today’s screens send it, tells at once', async () => {
+    expect(await call({ mode: 'now', push: false })).toMatchObject({ published: true, announceAt: null, notified: 3 });
+  });
+  it('switch off: the default is a timed publish, as before', async () => {
+    flag(false);
+    expect(await call({ push: false })).toEqual({ scheduled: true, publishAt: '2026-12-25T18:00:00.000Z' });
+  });
+});
+
+describe('the switch is off', () => {
+  it('every message as before, nothing recorded, and the clock does nothing', async () => {
+    flag(false);
+    db.tables.athletes[0].notification_prefs = { plan_ready: true };
+    const r = await publish({ announce: 'hour' });
+    expect(r).not.toHaveProperty('announceAt');
+    expect(told('plan_published')).toEqual(PACKS);
+    expect(told('plan_ready')).toEqual(['p1']);
+    expect(notes()[0]).toMatchObject({ url: '/dashboard' });
+    expect(await T.mayTellOf(db.client, W, 'p1', 'watch', { today: '2026-12-24', news: false, plan: 'club' })).toBe(true);
+    const n = notes().length;
+    expect(await tick('2026-12-24T15:01:00Z')).toEqual([]);
+    expect(await tick(SAT18)).toEqual([]);
+    expect(notes()).toHaveLength(n);
+    expect(db.tables.scheduled_notifications).toEqual([]);
+    expect(db.tables.weekly_plan_versions[0].publish_opts.announce).toBeUndefined();
+  });
+});

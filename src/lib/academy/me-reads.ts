@@ -8,7 +8,7 @@ import { getStreamServerClient } from '@/lib/stream/server';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { readCharacterization, type Characterization } from './characterization';
-import { loadGoal } from './goal-server';
+import { loadGoal, readCharacterizationRows } from './goal-server';
 import type { GoalKind } from './goal';
 import { traineeUnreadCount } from './thread-server';
 import { coachIdsOf } from './trainee-coaches';
@@ -22,14 +22,27 @@ export interface CoachRow {
   avatar_url: string | null;
 }
 
-/** All their coaches (a shared trainee has several), legacy first. */
-export async function loadCoachRows(supabase: Db, athleteId: string, legacyCoachId: string | null): Promise<{ data: CoachRow[]; error: null }> {
-  const ids = await coachIdsOf(supabase, athleteId, legacyCoachId);
-  if (!ids.length) return { data: [], error: null };
+/**
+ * All their coaches (a shared trainee has several), legacy first. `unread`: a read failed, so
+ * `data` is only what is known and may be short or empty; it does not mean "no coach".
+ */
+export async function loadCoachRows(supabase: Db, athleteId: string, legacyCoachId: string | null): Promise<{ data: CoachRow[]; error: null; unread: boolean }> {
+  let unread = false;
+  const ids = await coachIdsOf(supabase, athleteId, legacyCoachId, { orThrow: true }).catch((err: unknown) => {
+    console.error('academy: a trainee\'s coaches not read:', err);
+    unread = true;
+    // The first coach is on the trainee's own row, which was read (never the trainee themselves, as in mergeCoachLinks).
+    return legacyCoachId && legacyCoachId !== athleteId ? [legacyCoachId] : [];
+  });
+  if (!ids.length) return { data: [], error: null, unread };
   const { data, error } = await supabase.from('athletes').select('id, name, avatar_url').in('id', ids);
+  if (error) {
+    console.error('academy: the coaches\' names not read:', error);
+    unread = true;
+  }
   const rows = (error ? [] : (data || [])) as CoachRow[];
   const byId = new Map(rows.map((r) => [r.id, r]));
-  return { data: ids.map((id) => byId.get(id)).filter((r): r is CoachRow => !!r), error: null };
+  return { data: ids.map((id) => byId.get(id)).filter((r): r is CoachRow => !!r), error: null, unread };
 }
 
 /**
@@ -53,10 +66,14 @@ export async function loadGoalCharacterization(supabase: Db, athleteId: string):
   // no candidate row at all, and a goal set since the call is the one they train for now.
   // A missing table (144 not pasted) or any read error falls through to the call's answers.
   // The goal time comes along: screens 2 and 4 save it, and the trainee's own race line shows it.
+  // The call's answers are read once, beside the goal row (R16 launch path): loadGoal's own
+  // fallback and the one below share this read instead of each asking it after the goal.
+  const chars = readCharacterizationRows(supabase, [athleteId]);
+  chars.catch(() => { /* awaited below, unless the goal row answers */ });
   try {
     // Through goal-server, so migration 148's race fields come along (with the 144 fallback),
     // and a goal that is a club race takes the race's current day from the calendar.
-    const read = await loadGoal(supabase, athleteId);
+    const read = await loadGoal(supabase, athleteId, { characterizations: chars });
     if (read.source === 'goals') {
       const g = read.goal;
       return {
@@ -66,19 +83,11 @@ export async function loadGoalCharacterization(supabase: Db, athleteId: string):
       };
     }
   } catch { /* the characterization below */ }
-  const { data: cands, error } = await supabase
-    .from('academy_candidates')
-    .select('id')
-    .eq('athlete_id', athleteId);
-  if (error || !cands?.length) return null;
-  const { data: rows, error: cErr } = await supabase
-    .from('academy_characterizations')
-    .select('candidate_id, goal_type, target_race, target_race_date')
-    .in('candidate_id', cands.map((c: { id: string }) => c.id));
-  if (cErr || !rows?.length) return null;
+  const found = await chars;
+  if (!found || !found.rows.length) return null;
   // More than one candidate row for a person is a re-application; the one with a race
   // named is the one that says what they are training for now.
-  const read = rows.map((r) => readCharacterization(r as Record<string, unknown>));
+  const read = found.rows.map((r) => readCharacterization(r));
   return read.find((c) => c.targetRace) ?? read.find((c) => c.goalType) ?? null;
 }
 

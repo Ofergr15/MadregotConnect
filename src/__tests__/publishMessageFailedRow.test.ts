@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Row = Record<string, unknown> & { id: string };
 const table: Row[] = [];
 const sends: unknown[] = [];
-const h = vi.hoisted(() => ({ throwOn: 0, calls: 0 }));
+const h = vi.hoisted(() => ({ throwOn: 0, unreadOn: 0, insertFailsOn: 0, inserts: 0, calls: 0, duringSend: null as null | (() => Promise<void>) }));
 
 /** A tiny stateful scheduled_notifications: insert/select/update/delete with eq/in/not-in/lte. */
 function memDb() {
@@ -36,12 +36,14 @@ function memDb() {
       in: (k: string, v: unknown[]) => { preds.push((r) => v.includes(r[k])); return b; },
       not: (k: string, _o: string, list: string) => { const xs = list.replace(/[()]/g, '').split(','); preds.push((r) => !xs.includes(String(r[k]))); return b; },
       lte: (k: string, v: string) => { preds.push((r) => String(r[k]) <= v); return b; },
-      single: () => Promise.resolve({ data: run()[0] ?? null, error: null }),
+      single: () => (op === 'insert' && ++h.inserts === h.insertFailsOn) ? Promise.resolve({ data: null, error: { message: 'down' } }) : Promise.resolve({ data: run()[0] ?? null, error: null }),
       then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve({ data: run(), error: null }).then(res, rej),
     };
     return b;
   };
-  return { from: () => chain() };
+  // The record of a send to several (lib/publish/earlier-try) is another table: nothing is kept there here.
+  const settings = { select: () => settings, eq: () => settings, maybeSingle: async () => ({ data: null, error: null }), upsert: async () => ({ error: null }) };
+  return { from: (name: string) => (name === 'app_settings' ? settings : chain()) };
 }
 const db = memDb();
 
@@ -51,7 +53,10 @@ vi.mock('@/lib/notifications/unified-flag', () => ({ unifiedSendersOn: async () 
 vi.mock('@/lib/notifications/send', () => ({
   sendNotification: async (...args: unknown[]) => {
     h.calls++;
+    const during = h.duringSend; h.duringSend = null;
+    if (during) await during();
     if (h.calls === h.throwOn) throw new Error('push down');
+    if (h.calls === h.unreadOn) throw new (await import('@/lib/notifications/people-not-read')).PeopleNotRead('the club');
     sends.push(args);
     return { sent: 1 };
   },
@@ -65,10 +70,11 @@ vi.mock('@/lib/sentry/cron', () => ({ monitorCron: (_n: string, fn: unknown) => 
 const post = (body: unknown) => new Request('http://localhost/api/admin/publish/message', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
 const A1 = '00000000-0000-4000-8000-000000000001';
 const A2 = '00000000-0000-4000-8000-000000000002';
+const A3 = '00000000-0000-4000-8000-000000000003';
 const cron = () => new Request('http://localhost/api/cron/notifications');
 
 beforeEach(() => {
-  table.length = 0; sends.length = 0; h.calls = 0; h.throwOn = 0;
+  table.length = 0; sends.length = 0; h.calls = 0; h.throwOn = 0; h.unreadOn = 0; h.insertFailsOn = 0; h.inserts = 0; h.duringSend = null;
   delete process.env.CRON_SECRET;
   vi.spyOn(console, 'error').mockImplementation(() => {});
 });
@@ -100,10 +106,53 @@ describe('publish › message: a failed send is never picked up by the cron', ()
     expect(sends).toEqual([]);
   });
 
+  it('two people, the second could not be read → no 500 to repeat it on; the cron sends the second one only', async () => {
+    h.unreadOn = 2;
+    const { POST } = await import('@/app/api/admin/publish/message/route');
+    const res = await POST(post({ text: 'שלום', audience: { mode: 'people', athleteIds: [A1, A2] }, push: true }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ sent: 1, waiting: true, scheduled: false });
+    expect(table.map((r) => r.status)).toEqual(['sent', 'scheduled']);
+    sends.length = 0;
+
+    const { GET } = await import('@/app/api/cron/notifications/route');
+    await GET(cron());
+    await GET(cron());
+    expect(sends).toHaveLength(1);
+    expect(sends[0]).toMatchObject([expect.anything(), { id: A2 }, expect.anything()]);
+    expect(table.map((r) => r.status)).toEqual(['sent', 'sent']);
+  });
+
+  it('nobody could be read yet → the answer says scheduled, not "sent to 0", and the cron sends it', async () => {
+    h.unreadOn = 1;
+    const { POST } = await import('@/app/api/admin/publish/message/route');
+    const res = await POST(post({ text: 'שלום', audience: { mode: 'all' }, push: true }));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ sent: 0, waiting: true, scheduled: true });
+    expect(sends).toEqual([]);
+
+    const { GET } = await import('@/app/api/cron/notifications/route');
+    await GET(cron());
+    expect(sends).toHaveLength(1);
+    expect(table.map((r) => r.status)).toEqual(['sent']);
+  });
+
+  it('three people, the second not read and the third fails → 500, and the second is not left for the cron either', async () => {
+    h.unreadOn = 2;
+    h.insertFailsOn = 3;
+    const { POST } = await import('@/app/api/admin/publish/message/route');
+    const res = await POST(post({ text: 'שלום', audience: { mode: 'people', athleteIds: [A1, A2, A3] }, push: true }));
+    expect(res.status).toBe(500);
+    expect(table.map((r) => [r.audience_id, r.status])).toEqual([[A1, 'sent']]);
+  });
+
   it('a successful send now still marks the row sent, and the cron leaves it', async () => {
     const { POST } = await import('@/app/api/admin/publish/message/route');
     const res = await POST(post({ text: 'שלום', audience: { mode: 'all' }, push: true }));
     expect(res.status).toBe(200);
+    const said = await res.json();
+    expect(said).toMatchObject({ sent: 1, scheduled: false });
+    expect(said).not.toHaveProperty('waiting');
     expect(table.map((r) => r.status)).toEqual(['sent']);
     sends.length = 0;
     const { GET } = await import('@/app/api/cron/notifications/route');
@@ -117,5 +166,19 @@ describe('publish › message: a failed send is never picked up by the cron', ()
     const res = await POST(post({ text: 'מחר', audience: { mode: 'all' }, push: true, scheduleAt: at }));
     expect(res.status).toBe(200);
     expect(table.map((r) => r.status)).toEqual(['scheduled']);
+  });
+
+  it('the every-minute cron running while a send-now is going out does not send it again', async () => {
+    let cronProcessed = -1;
+    h.duringSend = async () => {
+      const { GET } = await import('@/app/api/cron/notifications/route');
+      cronProcessed = (await (await GET(cron())).json()).processed;
+    };
+    const { POST } = await import('@/app/api/admin/publish/message/route');
+    const res = await POST(post({ text: 'שלום', audience: { mode: 'all' }, push: true }));
+    expect(res.status).toBe(200);
+    expect(cronProcessed).toBe(0);
+    expect(sends).toHaveLength(1);
+    expect(table.map((r) => r.status)).toEqual(['sent']);
   });
 });

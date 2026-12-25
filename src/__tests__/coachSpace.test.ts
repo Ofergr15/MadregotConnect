@@ -71,6 +71,10 @@ describe('coach space model', () => {
     expect(ran.map((p) => p.id)).toEqual(['1']);
     expect(notYet.map((p) => p.id)).toEqual(['2']);
   });
+  it('nothing connected is neither "ran" nor "not yet"; a run that day still counts', () => {
+    const s = todaySplit([person('1'), person('2', { notConnected: true }), person('3', { notConnected: true, lastRunDay: '2026-10-23' })], '2026-10-23');
+    expect([s.ran, s.notYet, s.notConnected].map((l) => l.map((p) => p.id))).toEqual([['3'], ['1'], ['2']]);
+  });
   it('km by pack this week and the weekly series per pack', () => {
     const rows = [vol('a', 'SUB 2:30', [10, 20]), vol('b', 'SUB 2:30', [5, 15.4]), vol('c', 'SUB 2:45', [8, 0])];
     expect(kmByPack(rows)).toEqual([{ pack: 'A', km: 35, runners: 2 }]);

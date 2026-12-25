@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * GET /api/academy/dispatch now carries `roster` beside the verdicts: per trainee in
@@ -11,14 +11,19 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = { athletes: [], workout_deliveries: [], athlete_activities: [], weekly_plans: [] };
 
+let unread: string | null = null;
+/** Only the read by plan id fails, not the one of the week. */
+let plansByIdFail = false;
+
 class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   private filters: Array<(r: Row) => boolean> = [];
   private desc: string | null = null;
+  private byId = false;
   constructor(private table: string) {}
   select() { return this; }
   or() { return this; }   // runs-only filter (lib/activities/kinds.ts): every fixture row is a run
   eq(c: string, v: unknown) { this.filters.push(r => r[c] === v); return this; }
-  in(c: string, v: unknown[]) { this.filters.push(r => v.includes(r[c])); return this; }
+  in(c: string, v: unknown[]) { if (c === 'id') this.byId = true; this.filters.push(r => v.includes(r[c])); return this; }
   gte(c: string, v: string) { this.filters.push(r => String(r[c]) >= v); return this; }
   lte(c: string, v: string) { this.filters.push(r => String(r[c]) <= v); return this; }
   lt(c: string, v: string) { this.filters.push(r => String(r[c]) < v); return this; }
@@ -30,6 +35,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   ): PromiseLike<R1 | R2> {
     let rows = (db[this.table] || []).filter(r => this.filters.every(f => f(r)));
     if (this.desc) rows = [...rows].sort((a, b) => String(b[this.desc!]).localeCompare(String(a[this.desc!])));
+    if (this.table === unread || (plansByIdFail && this.byId && this.table === 'weekly_plans')) return Promise.resolve({ data: null, error: { message: 'down' } }).then(ok, bad);
     return Promise.resolve({ data: rows, error: null }).then(ok, bad);
   }
 }
@@ -48,6 +54,8 @@ const as = (caller: Row) => resolveVerifiedCaller.mockResolvedValue({
 });
 
 beforeEach(() => {
+  unread = null;
+  plansByIdFail = false;
   db.athletes = [
     { id: 't1', name: 'Tom', coach_id: 'club', is_academy: true, academy_coach_id: 'coach-1', garmin_auth: 'SECRET' },
     { id: 't2', name: 'Lia', coach_id: 'club', is_academy: true, academy_coach_id: 'coach-1', garmin_auth: null },
@@ -76,6 +84,31 @@ describe('dispatch roster', () => {
     expect(t2).toMatchObject({ hasGarmin: false, planWorkouts: 0 });
   });
 
+  it('counts beside them the workouts a send writes: rest rows have no steps', async () => {
+    const run = { dayOfWeek: 1, steps: [{ type: 'run' }] };
+    const rest = { dayOfWeek: 2, steps: [] };
+    db.weekly_plans = [
+      { athlete_id: 't1', week_start_date: WEEK, created_at: '2026-10-02', parsed_workouts: { workouts: [rest, { dayOfWeek: 3 }] } },
+      { athlete_id: 't3', week_start_date: WEEK, created_at: '2026-10-02', parsed_workouts: { workouts: [run, rest, run] } },
+      { athlete_id: 't3', week_start_date: WEEK, created_at: '2026-10-01', parsed_workouts: { workouts: [run] } },
+    ];
+    as({ manager: true });
+    const { roster } = await (await get()).json();
+    expect(roster).toMatchObject([
+      { athleteId: 't1', planWorkouts: 2, sendableWorkouts: 0 },
+      { athleteId: 't2', planWorkouts: 0, sendableWorkouts: 0 },
+      { athleteId: 't3', planWorkouts: 3, sendableWorkouts: 2 },
+    ]);
+  });
+
+  it('both counts are null when the plans were not read', async () => {
+    unread = 'weekly_plans';
+    as({});
+    const res = await get();
+    expect(res.status).toBe(200);
+    for (const r of (await res.json()).roster) expect(r).toMatchObject({ planWorkouts: null, sendableWorkouts: null });
+  });
+
   it('the manager gets every trainee, and never the credential', async () => {
     as({ manager: true });
     const res = await get();
@@ -88,5 +121,62 @@ describe('dispatch roster', () => {
   it('is still staff-only', async () => {
     as({ isStaff: false });
     expect((await get()).status).toBe(403);
+  });
+});
+
+describe('days of the own week that never left', () => {
+  // Monday 2026-10-05 in Israel; the week is Sunday the 4th to Saturday the 10th.
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date('2026-10-05T09:00:00Z'));
+    as({});
+    db.workout_deliveries = [];
+    db.weekly_plans = [plan('own', 't1', '2026-10-02T08:00:00Z', [1, 3, 5]), plan('club', null, '2026-10-01T08:00:00Z', [1, 3])];
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  const steps = [{ type: 'run' }];
+  const plan = (id: string, athlete_id: string | null, created_at: string, days: number[], more: Row = {}): Row => ({
+    id, athlete_id, week_start_date: WEEK, created_at,
+    parsed_workouts: { workouts: [...days.map(dayOfWeek => ({ dayOfWeek, steps })), { dayOfWeek: 6, steps: [] }], ...more },
+  });
+  const sent = (plan_id: string | null, workout_date: string, status = 'success') =>
+    db.workout_deliveries.push({ athlete_id: 't1', plan_id, workout_date, status, created_at: '2026-10-04T08:00:00Z' });
+  const t1 = async () => (await (await get()).json()).roster.find((r: Row) => r.athleteId === 't1');
+
+  it('a send that broke in the middle leaves the days after it', async () => {
+    sent('own', '2026-10-05'); sent('own', '2026-10-07', 'failed');
+    expect(await t1()).toMatchObject({ planWorkouts: 4, sendableWorkouts: 3, unsentDays: ['2026-10-09'], uncheckedDays: [] });
+  });
+
+  it("the club's workout on a day is not the own week's", async () => {
+    sent('club', '2026-10-05'); sent('own', '2026-10-07'); sent('own', '2026-10-09');
+    expect(await t1()).toMatchObject({ unsentDays: ['2026-10-05'] });
+  });
+
+  it('a delivery with no plan, or of a plan that is gone, claims nothing', async () => {
+    sent(null, '2026-10-05'); sent('gone', '2026-10-07'); sent('own', '2026-10-09');
+    expect(await t1()).toMatchObject({ unsentDays: [], uncheckedDays: [] });
+  });
+
+  it('a day written by hand, a race for one, is not asked about', async () => {
+    db.weekly_plans.push(plan('race', 't1', '2026-10-03T08:00:00Z', [5], { manual: true, personalDays: [5] }));
+    sent('own', '2026-10-05'); sent('own', '2026-10-07');
+    expect(await t1()).toMatchObject({ sendableWorkouts: 3, unsentDays: [], uncheckedDays: [] });
+  });
+
+  it('null when the plans of the deliveries were not read, for whom it matters', async () => {
+    plansByIdFail = true;
+    sent('own', '2026-10-05');
+    expect(await t1()).toMatchObject({ unsentDays: ['2026-10-07', '2026-10-09'] });
+    sent('club', '2026-10-07');
+    expect(await t1()).toMatchObject({ sendableWorkouts: 3, unsentDays: null });
+  });
+
+  it('null when the weeks were not read, and empty with no own week', async () => {
+    db.weekly_plans = [];
+    expect(await t1()).toMatchObject({ unsentDays: [], uncheckedDays: [] });
+    unread = 'weekly_plans';
+    expect(await t1()).toMatchObject({ unsentDays: null });
   });
 });

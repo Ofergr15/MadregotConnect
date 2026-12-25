@@ -32,6 +32,6 @@ describe('catch-up awards post nothing (#85)', () => {
   it('challenges check the member, not only badges', () => {
     const src = readFileSync('src/lib/challenges/engine.ts', 'utf8');
     expect(src).toMatch(/isNewMember\(supabase, memberId\)/);
-    expect(src).toMatch(/awardBadge\(supabase, memberId, badge, context, \{ quiet \}\)/);
+    expect(src).toMatch(/awardBadge\(supabase, memberId, badge, context, \{ quiet, /);
   });
 });

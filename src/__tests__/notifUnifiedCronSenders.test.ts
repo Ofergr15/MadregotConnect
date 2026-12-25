@@ -90,13 +90,28 @@ describe('cron/notifications (the scanner)', () => {
 
 describe('cron/workout-watch', () => {
   it("OFF: the runner's devices, workouts category, workout-detected-<id>; ON: equal", async () => {
-    const acts = [{ garmin_activity_id: 77, athlete_id: 'a1', activity_type: 'running', start_time: '2026-12-01T07:10:00', activity_name: null, distance: 8000 }];
+    const acts = [{ id: 'run-77', garmin_activity_id: 77, athlete_id: 'a1', activity_type: 'running', start_time: '2026-12-01T07:10:00', activity_name: null, distance: 8000 }];
     const { GET } = await import('@/app/api/cron/workout-watch/route');
     // Tuesday (a team day) 09:00 Israel.
-    const { off, on, call } = await runAt('2026-12-01T07:00:00Z', 'workout_detected', () => GET(get('/api/cron/workout-watch')), { athlete_activities: acts });
+    const { off, on, call } = await runAt('2026-12-01T07:00:00Z', 'workout_detected', () => GET(get('/api/cron/workout-watch')), { athlete_activities: acts, feed_items: [{ id: 'item-77' }] });
     expect(off[0]).toEqual(['subscriptionsForAthletes', ['a1']]);
-    expect(off[1]).toEqual(['sendPushLocalized', [dev('a1')], expect.objectContaining({ url: '/dashboard/feedback?activity=77', tag: 'workout-detected-77', category: 'workouts' }), expect.any(Object)]);
+    expect(off[1]).toEqual(['sendPushLocalized', [dev('a1')], expect.objectContaining({ url: '/feed?activity=run-77', tag: 'workout-detected-77', category: 'workouts' }), expect.any(Object)]);
     expect(call?.slice(0, 2)).toEqual(['workout_detected', { devices: [dev('a1')] }]);
+    expect(on).toEqual(off);
+  });
+});
+
+describe('cron/workout-watch, a run its link cannot open', () => {
+  const run = { id: 'run-77', garmin_activity_id: 77, athlete_id: 'a1', activity_type: 'running', start_time: '2026-12-01T07:10:00', activity_name: null, distance: 8000 };
+  const item = [{ id: 'item-77' }];
+  it.each<[string, Record<string, unknown>]>([
+    ['out of the feed', { athlete_activities: [run], feed_items: [] }],
+    ['no distance', { athlete_activities: [{ ...run, distance: null }], feed_items: item }],
+    ['a failed read', { athlete_activities: [run], feed_items: () => { throw new Error('down'); } }],
+  ])('is still sent, with the old link: %s', async (_name, fixtures) => {
+    const { GET } = await import('@/app/api/cron/workout-watch/route');
+    const { off, on } = await runAt('2026-12-01T07:00:00Z', 'workout_detected', () => GET(get('/api/cron/workout-watch')), fixtures);
+    expect(off[1]).toEqual(['sendPushLocalized', [dev('a1')], ...['he', 'en'].map(() => expect.objectContaining({ url: '/dashboard/feedback?activity=77&run=run-77' }))]);
     expect(on).toEqual(off);
   });
 });
@@ -104,7 +119,7 @@ describe('cron/workout-watch', () => {
 describe('cron/tick', () => {
   const tick = async () => (await import('@/app/api/cron/tick/route')).GET(get());
 
-  it('Stage 1 (day before, to all) — OFF: RSVP push + an inbox row PER DEVICE with the real counts; ON: equal', async () => {
+  it('Stage 1 (day before, to all) — OFF: RSVP push + an inbox row per person with the real counts; ON: equal', async () => {
     h.audience['all:'] = ['a1', 'b1-en'];
     // Monday 08:00 Israel: the day before Tuesday's team day.
     const { off, on, call } = await runAt('2026-11-30T06:00:00Z', 'training_before', tick);
@@ -120,6 +135,20 @@ describe('cron/tick', () => {
     expect(call).toEqual(['training_before', { devices: [dev('a1'), dev('b1-en')] }, expect.objectContaining({ inbox: { rows: expect.any(Function) } })]);
     expect(pushes(on)).toEqual(pushes(off));
     expect(on).toEqual(off);
+  }, 30_000);
+
+  it('Stage 1, four devices: four pushes, one inbox row', async () => {
+    h.audience['all:'] = ['a1', 'b1-en'];
+    h.deviceCount = { a1: 4 };
+    const { off, on } = await runAt('2026-11-30T06:00:00Z', 'training_before', tick);
+    for (const log of [off, on]) {
+      const push = withTag(log, /^dayBefore:/);
+      expect(push).toHaveLength(1);
+      expect((push[0][1] as Array<{ id: string }>).map((d) => d.id)).toEqual(['sub-a1-1', 'sub-a1-2', 'sub-a1-3', 'sub-a1-4', 'sub-b1-en-1']);
+      const persist = log[log.indexOf(push[0]) + 1];
+      expect((persist[1] as Array<{ athleteId: string }>).map((r) => r.athleteId)).toEqual(['a1', 'b1-en']);
+      expect(persist[2]).toEqual({ a1: 4, 'b1-en': 1 });
+    }
   }, 30_000);
 
   it('Stage 2 (evening before, non-responders) — OFF: inbox rows for every non-responder, devices or not; ON: equal', async () => {
@@ -142,7 +171,7 @@ describe('cron/tick', () => {
     const push = withTag(off, /^rollover:/);
     expect(push).toHaveLength(1);
     expect(push[0][1]).toEqual([dev('c1')]);
-    expect(push[0][2]).toMatchObject({ url: '/dashboard/week?week=2026-12-06', tag: 'rollover:2026-12-06', category: 'program' });
+    expect(push[0][2]).toMatchObject({ url: '/dashboard/week?week=2026-12-06', tag: 'rollover:2026-12-06', category: 'program', kind: 'program_week_missing' });
     expect(call?.slice(0, 2)).toEqual(['program_week_missing', { devices: [dev('c1')] }]);
     expect(on).toEqual(off);
   }, 30_000);
@@ -175,7 +204,7 @@ describe('cron/tick', () => {
     expect(on).toEqual(off);
   }, 30_000);
 
-  it("Saturday's weekly story — OFF: one achievements push per runner who ran; ON: equal", async () => {
+  it("Saturday's weekly story — OFF: one week-summary push per runner who ran; ON: equal", async () => {
     const acts = [
       { id: 'x1', athlete_id: 'a1', activity_type: 'running', start_time: '2026-12-03T06:00:00', distance: 10000, duration: 3000 },
       { id: 'x2', athlete_id: 'a1', activity_type: 'running', start_time: '2026-12-05T06:00:00', distance: 12000, duration: 3700 },
@@ -185,7 +214,8 @@ describe('cron/tick', () => {
     const push = withTag(off, /^report7:/);
     expect(push).toHaveLength(1);
     expect(push[0][1]).toEqual([dev('a1')]);
-    expect(push[0][2]).toMatchObject({ url: '/feed?weekStory=1', tag: 'report7:2026-12-05', category: 'achievements' });
+    expect(push[0][2]).toMatchObject({ url: '/feed?weekStory=1', tag: 'report7:2026-12-05', category: 'week_summary', kind: 'achievements' });
+    // S21: its own switch, and the phone still reads the kind it always got.
     expect(call?.slice(0, 2)).toEqual(['weekly_report', { devices: [dev('a1')] }]);
     expect(on).toEqual(off);
   }, 30_000);

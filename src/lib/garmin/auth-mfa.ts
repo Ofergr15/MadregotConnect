@@ -113,7 +113,11 @@ export function isRateLimited(err: unknown): boolean {
   return (err as { response?: { status?: number } } | null)?.response?.status === 429;
 }
 
-/** One retry after a short pause on a 429 — a burst limit often clears within seconds. */
+/**
+ * One retry after a short pause on a 429 — for the SECOND step (`exchange`) only. By then the ticket is spent, so giving
+ * up costs the member a whole new sign-in, and us more requests than the one repeat. The first step (`preauthorized`)
+ * is never repeated: that is the call Garmin limits (item 99), and a second one 2 s later only extended the block.
+ */
 async function retryOn429<T>(fn: () => Promise<T>, waitMs = RATE_LIMIT_RETRY_MS): Promise<T> {
   try {
     return await fn();
@@ -150,12 +154,12 @@ function ssoClient(step: GarminAuthStep): GarminSsoHttp {
 }
 
 /** Run one OAuth call; report its failure with its step, then rethrow. */
-async function oauthStep<T>(step: GarminAuthStep, url: string, fn: () => Promise<T>): Promise<T> {
+async function oauthStep<T>(step: GarminAuthStep, url: string, quiet: boolean, fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
   } catch (err) {
-    reportGarminAuthFailure(step, errorStatus(err), safePath(url));
-    (err as { garminReported?: boolean }).garminReported = true;
+    reportGarminAuthFailure(step, errorStatus(err), safePath(url), null, quiet);
+    Object.assign(err as object, { garminReported: true, garminStep: step, garminPath: safePath(url) });
     throw err;
   }
 }
@@ -435,9 +439,11 @@ async function exchangeOrResume(
 export async function exchangeTicketForTokens(
   ticket: string,
   loginUrl: string = SSO_EMBED,
+  /** `quiet`: no Sentry here; the thrown error carries `garminStep` / `garminPath` for the caller's own report. */
+  { quiet = false }: { quiet?: boolean } = {},
 ): Promise<{ oauth1: any; oauth2: any }> {
   // Fetch OAuth consumer credentials
-  const consumerRes = await oauthStep('oauth_consumer', OAUTH_CONSUMER_URL, () => garminCall({ op: 'oauth_consumer', endpoint: OAUTH_CONSUMER_URL }, () => axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin })));
+  const consumerRes = await oauthStep('oauth_consumer', OAUTH_CONSUMER_URL, quiet, () => garminCall({ op: 'oauth_consumer', endpoint: OAUTH_CONSUMER_URL }, () => axios.get(OAUTH_CONSUMER_URL, { timeout: OUTBOUND_TIMEOUT_MS.garmin })));
   const consumer = consumerRes.data;
 
   // Get OAuth1 token
@@ -458,10 +464,10 @@ export async function exchangeTicketForTokens(
   const preAuthUrl = `${OAUTH_URL}/preauthorized?${qs.stringify(preAuthParams)}`;
   const requestData = { url: preAuthUrl, method: 'GET' };
 
-  const oauth1Res = await oauthStep('oauth_preauthorized', preAuthUrl, () => retryOn429(() => garminCall({ op: 'oauth_preauthorized', endpoint: preAuthUrl }, () => axios.get(preAuthUrl, {
+  const oauth1Res = await oauthStep('oauth_preauthorized', preAuthUrl, quiet, () => garminCall({ op: 'oauth_preauthorized', endpoint: preAuthUrl }, () => axios.get(preAuthUrl, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     headers: { ...oauth.toHeader(oauth.authorize(requestData)), 'User-Agent': 'com.garmin.android.apps.connectmobile' },
-  }))));
+  })));
   const oauth1 = qs.parse(oauth1Res.data);
 
   // Exchange for OAuth2
@@ -476,7 +482,7 @@ export async function exchangeTicketForTokens(
 
   const exchangeRequestData = { url: exchangeUrl, method: 'POST' };
   const token = { key: oauth1.oauth_token as string, secret: oauth1.oauth_token_secret as string };
-  const oauth2Res = await oauthStep('oauth_exchange', exchangeUrl, () => retryOn429(() => garminCall({ op: 'oauth_exchange', endpoint: exchangeUrl }, () => axios.post(exchangeUrl, null, {
+  const oauth2Res = await oauthStep('oauth_exchange', exchangeUrl, quiet, () => retryOn429(() => garminCall({ op: 'oauth_exchange', endpoint: exchangeUrl }, () => axios.post(exchangeUrl, null, {
     timeout: OUTBOUND_TIMEOUT_MS.garmin,
     // Fresh nonce/timestamp per attempt: a replayed OAuth1 signature is refused.
     headers: {

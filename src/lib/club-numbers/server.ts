@@ -4,9 +4,11 @@ import { israelToday } from '@/lib/utils';
 import { isCoreRunner } from '@/lib/core-runner';
 import { addMonths, computeMonthlySeries, monthsOf, type MAthlete, type NumbersWindow } from './monthly';
 import { computeMonthlyExtra, type XAthlete } from './monthly-extra';
+import { ranTogetherOn } from '@/lib/attendance/real-server';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
+import { daysByMark } from '@/lib/quality-session/marked-days';
 import { weekQuality } from '@/lib/quality-session/plan-days';
-import { addDays, RUN_TYPES, computeClubNumbers, type NAthlete, type NCandidate, type NRun } from './compute';
+import { addDays, RUN_TYPES, computeClubNumbers, launchDateOf, runsFrom, type NAthlete, type NCandidate, type NRun } from './compute';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -14,7 +16,6 @@ const nextMonth = (iso: string) => { const y = Number(iso.slice(0, 4)), m = Numb
 
 /** Every table "מדרגות במספרים" reads, in one round of queries. A table that is not there yet reads as empty. */
 export async function loadClubNumbers(supabase: Db, today = israelToday(), weekStartsOn: 'sunday' | 'monday' = 'sunday') {
-  const from = addDays(`${today.slice(0, 4)}-01-01`, -7);
   const safe = async <T,>(p: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> => { try { const r = await p; return r.error ? [] : (r.data ?? []); } catch { return []; } };
   const [ath, groups, bands, cands, events, tests, chars, plans, settings] = await Promise.all([
     safe(supabase.from('athletes').select('id, name, status, role, is_super_user, is_academy, academy_band_id, academy_joined_on, group_id, created_at, first_seen_at, last_seen_at, approved, garmin_auth:has_garmin, strava_auth:has_strava, birth_date, gender, is_core_runner')),
@@ -32,14 +33,24 @@ export async function loadClubNumbers(supabase: Db, today = israelToday(), weekS
   // One window per month, all at once: eight pages read one after the other took ~8 s, most of
   // a serverless function's budget, before anything was computed.
   type RunRow = { athlete_id: string; start_time: string; distance: number | null; duration: number | null; moving_duration: number | null; activity_type: string };
+  const from = runsFrom(today, launchDateOf((ath as Array<{ name: string | null; role: string | null; created_at: string }>)
+    .map((a) => ({ name: a.name || '—', role: a.role ?? null, createdAt: a.created_at })), today));
   const windows: Array<[string, string]> = [];
   for (let m = from; m <= today; ) {
-    const next = m < `${today.slice(0, 4)}-01-01` ? `${today.slice(0, 4)}-01-01` : `${nextMonth(m)}`;
+    const next = nextMonth(m);
     windows.push([m, next]); m = next;
   }
   const runs = (await Promise.all(windows.map(([a0, b0]) => fetchAllRows<RunRow>((a, b) =>
     supabase.from('athlete_activities').select('id, athlete_id, start_time, distance, duration, moving_duration, activity_type')
       .gte('start_time', `${a0}T00:00:00`).lt('start_time', `${b0}T00:00:00`).order('id').range(a, b))))).flat();
+
+  // "עוד לא התחילו" means no run ever, not "none since `from`": whoever is active and has none in the window is looked up
+  // before it. A failed lookup names nobody: a member must not read as never synced because a query failed.
+  const inWindow = new Set(runs.filter((r) => RUN_TYPES.has(r.activity_type) && (r.distance ?? 0) > 0).map((r) => r.athlete_id));
+  const unseen = (ath as Array<{ id: string; status: string | null }>).filter((a) => a.status === 'active' && !inWindow.has(a.id)).map((a) => a.id);
+  const ranBefore = new Set(!unseen.length ? [] : await fetchAllRows<{ athlete_id: string }>((a, b) => supabase.from('athlete_activities').select('id, athlete_id')
+    .in('athlete_id', unseen).in('activity_type', [...RUN_TYPES]).gt('distance', 0).lt('start_time', `${from}T00:00:00`).order('id').range(a, b))
+    .then((rows) => rows.map((r) => r.athlete_id)).catch(() => unseen));
 
   const G = new Map((groups as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
   const B = new Map((bands as Array<{ id: string; band_number: number }>).map((b) => [b.id, b.band_number]));
@@ -66,6 +77,7 @@ export async function loadClubNumbers(supabase: Db, today = israelToday(), weekS
     tested: new Set((tests as Array<{ athlete_id: string; status: string }>).filter((t) => ['approved', 'ok', 'done', 'analysed', 'analyzed'].includes(t.status)).map((t) => t.athlete_id)),
     formed, planned: new Set((plans as Array<{ athlete_id: string }>).map((p) => p.athlete_id)),
     teamDays,
+    ranBefore,
     weekStartsOn,
   });
 }
@@ -164,6 +176,16 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
   const weekOfPlan = new Map([...latest.values()].map((p) => [p.id, p.week_start_date]));
 
   const inRange = (d: string) => d >= from && d < end;
+  const marks = presence.filter((p) => ids.has(p.athlete_id)).map((p) => ({ athleteId: p.athlete_id, date: dateOf(p.week_start, p.day), present: p.present })).filter((p) => inRange(p.date));
+  // Who else came on the days a coach marked. A day whose runs could not be read is left out: with its marks alone
+  // it could say that almost nobody came.
+  const cameOn = new Map<string, string[] | null>();
+  const markedDays = [...new Set(marks.map((m) => m.date))];
+  for (let i = 0; i < markedDays.length; i += 8) {
+    await Promise.all(markedDays.slice(i, i + 8).map(async (d) => {
+      cameOn.set(d, await ranTogetherOn(supabase, d).then((groups) => groups && groups.flat(), () => null));
+    }));
+  }
   return computeMonthlyExtra({
     months,
     athletes: xa,
@@ -171,14 +193,15 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
     packHistory: hist.map((h) => ({ athleteId: h.athlete_id, groupName: h.group_id ? G.get(h.group_id) ?? null : null, fromDate: h.from_date })),
     u21: u21.map((u) => ({ createdAt: u.created_at })),
     rsvps: rsvps.filter((r) => ids.has(r.athlete_id)).map((r) => ({ athleteId: r.athlete_id, date: dateOf(r.week_start_date, r.day_of_week), attending: r.attending })).filter((r) => inRange(r.date)),
-    presence: presence.filter((p) => ids.has(p.athlete_id)).map((p) => ({ athleteId: p.athlete_id, date: dateOf(p.week_start, p.day), present: p.present })).filter((p) => inRange(p.date)),
+    presence: marks.filter((m) => cameOn.get(m.date)),
+    ranTogether: markedDays.flatMap((date) => (cameOn.get(date) ?? []).filter((id) => ids.has(id)).map((athleteId) => ({ athleteId, date }))),
     races: races.filter((r) => ids.has(r.athlete_id)).map((r) => ({ athleteId: r.athlete_id, distance: r.distance, seconds: r.seconds, date: r.race_date })),
-    plans: [...latest.values()].map((p) => {
+    plans: await Promise.all([...latest.values()].map(async (p) => {
       const lists = planWorkoutLists(p.parsed_workouts);
       const keyDay: Record<string, number> = {};
       for (const w of lists.flat()) if (w.workoutKey && typeof w.dayOfWeek === 'number') keyDay[w.workoutKey] = w.dayOfWeek;
-      return { weekStart: p.week_start_date, qualityDays: weekQuality(lists, planDays[p.week_start_date]).days, keyDay };
-    }),
+      return { weekStart: p.week_start_date, qualityDays: weekQuality(lists, (await daysByMark(supabase, lists).catch(() => undefined)) ?? planDays[p.week_start_date]).days, keyDay };
+    })),
     matches: matches.filter((m) => ids.has(m.athlete_id) && weekOfPlan.has(m.weekly_plan_id)).map((m) => ({ athleteId: m.athlete_id, weekStart: weekOfPlan.get(m.weekly_plan_id)!, workoutKey: m.workout_key })),
   });
 }

@@ -13,8 +13,15 @@ import { loadFeedContext } from '@/lib/feed/context';
 import { sanitizeMediaList, storedMediaEntry } from '@/lib/feed/media';
 import { internalErrorBody } from '@/lib/api-error';
 import { visibleToViewer } from '@/lib/feed/audience';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
+
+/** Who sees this post, told to its author only: the editor must show it and not reset it. */
+const withVisibility = <T extends object>(item: T, row: unknown, viewerId: string | null | undefined) => {
+  const r = row as { author_athlete_id?: string | null; visibility?: string };
+  return viewerId && r.author_athlete_id === viewerId ? { ...item, visibility: r.visibility } : item;
+};
 
 const ItemPatchBody = z.looseObject({ body: z.string().nullish() });
 
@@ -103,7 +110,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       if (shown && shown.length > item.activity.routePreview.length) item.activity.routeFull = shown;
     }
 
-    return NextResponse.json({ item });
+    return NextResponse.json({ item: withVisibility(item, data, auth.user.athleteId) });
   } catch (err: unknown) {
     console.error('Feed item fetch error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });
@@ -112,7 +119,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
 /**
  * PATCH /api/feed/items/[id]
- * Body (all optional): { body?: string, visibility?: 'club'|'group'|'private',
+ * Body (all optional): { body?: string, visibility?: 'club'|'group'|'private', visibilityChosen?: true,
  *                         media?: [{ path, url, w, h }], hiddenFields?: string[],
  *                         tag?: string | null, activityName?: string }
  *
@@ -120,6 +127,9 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
  * athlete sets on their auto-created activity post right after a sync, or an
  * edit to a free-form post's caption/media. Only the item's own author may
  * update it (verified via the caller's JWT — never a client-supplied id).
+ *
+ * `visibilityChosen: true` = the member tapped the control. Without it a private post stays private:
+ * website tabs from before this rule send 'club' on every save (docs/native-contracts/run-post-visibility.md).
  *
  * `hiddenFields`/`tag` merge into `payload` rather than replacing it outright,
  * so other payload keys (badge codes, plan weeks, …) added by other code
@@ -140,7 +150,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     const { data: existing, error: fetchError } = await supabase
       .from('feed_items')
-      .select('id, author_athlete_id, deleted_at, payload, activity_id')
+      .select('id, author_athlete_id, deleted_at, payload, activity_id, visibility')
       .eq('id', id)
       .maybeSingle();
     if (fetchError) throw fetchError;
@@ -152,6 +162,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     }
 
     const update: Record<string, unknown> = {};
+    let unchosenVisibility: string | null = null;
 
     if (typeof payload?.body === 'string') {
       const trimmed = payload.body.trim();
@@ -168,7 +179,12 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (!['club', 'group', 'private'].includes(payload.visibility)) {
         return NextResponse.json({ error: 'Invalid visibility' }, { status: 400 });
       }
-      update.visibility = payload.visibility;
+      const chosen = payload.visibilityChosen === true || payload.visibility === 'private';
+      if (chosen) {
+        // The member chose: a Strava sync never opens this run again (migration 463, lib/strava/privacy.ts).
+        update.visibility = payload.visibility;
+        update.visibility_source = 'member';
+      } else if (payload.visibility !== existing.visibility) unchosenVisibility = payload.visibility;
     }
 
     if (Array.isArray(payload?.media)) {
@@ -219,11 +235,18 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }
     }
 
-    if (Object.keys(update).length === 0 && typeof payload?.activityName !== 'string') {
+    if (unchosenVisibility) {
+      // Not a choice: never opens a private post. The condition is in the write itself, because Strava
+      // can hide the run between the read above and here.
+      const { error: visError } = await supabase.from('feed_items').update({ visibility: unchosenVisibility }).eq('id', id).neq('visibility', 'private');
+      if (visError) throw visError;
+    }
+
+    if (Object.keys(update).length === 0 && typeof payload?.activityName !== 'string' && typeof payload?.visibility !== 'string') {
       return NextResponse.json({ error: 'Nothing to update' }, { status: 400 });
     }
     if (Object.keys(update).length === 0) {
-      // Only activityName changed — nothing on feed_items itself to write,
+      // Only activityName changed (or an unchosen visibility was ignored) — nothing on feed_items itself to write,
       // just re-fetch below so the response reflects the new name.
       const { data: refetched, error: refetchError } = await supabase
         .from('feed_items')
@@ -238,15 +261,15 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
           isStaff: auth.user.isStaff,
         }),
       );
-      return NextResponse.json({ item });
+      return NextResponse.json({ item: withVisibility(item, refetched, auth.user.athleteId) });
     }
 
-    const { data: updated, error } = await supabase
-      .from('feed_items')
-      .update(update)
-      .eq('id', id)
-      .select(FEED_SELECT)
-      .single();
+    const write = () => supabase.from('feed_items').update(update).eq('id', id).select(FEED_SELECT).single();
+    let { data: updated, error } = await write();
+    if (error && isMissingColumn(error, 'visibility_source')) {
+      delete update.visibility_source;
+      ({ data: updated, error } = await write());
+    }
     if (error) throw error;
 
     // Same context as the GET above: the sync editor re-renders the real card from
@@ -259,7 +282,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       }),
     );
 
-    return NextResponse.json({ item });
+    return NextResponse.json({ item: withVisibility(item, updated, auth.user.athleteId) });
   } catch (err: unknown) {
     console.error('Feed item update error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

@@ -8,6 +8,8 @@
 // academy components).
 
 import type { TestState } from './test-state';
+import { isDone, type BoardRow, type PlannedRangeFields, type RowExcuse } from './board';
+import type { Compliance } from './compliance';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { stepMetric, type StepUnits } from '@/lib/plans/step-display';
@@ -25,7 +27,11 @@ export const HE_UNITS: StepUnits = { km: 'ק״מ', m: 'מ׳', sec: 'שנ׳', min
 /** What a row's status mark at the end says. */
 export type RowStatus =
   | { kind: 'done'; score: number | null }
-  | { kind: 'partial'; pct: number }
+  /**
+   * `rangePct`: only on a range the coach wrote, the percent of its low end. Print it beside both ends
+   * (`plannedMinM`–`plannedMaxM`); `pct` belongs beside `plannedM`, the middle, as older apps print it.
+   */
+  | { kind: 'partial'; pct: number; rangePct?: number }
   | { kind: 'missed' }
   | { kind: 'upcoming' };
 
@@ -36,7 +42,8 @@ export interface StepTile {
   pace: number | null;
 }
 
-export interface HomeWorkout {
+/** `plannedMinM`… (PlannedRangeFields): only on a session the coach wrote as a range. */
+export interface HomeWorkout extends PlannedRangeFields {
   date: string;
   name: string;
   status: RowStatus;
@@ -50,8 +57,27 @@ export interface HomeWorkout {
   plannedPace: number | null;
   /** The coach wrote feedback on this day — the 💬 chip. */
   hasFeedback: boolean;
+  /** A past day not run, and nothing is connected (no-data-server.ts): nobody knows, so `status` is "upcoming", not "missed". */
+  noData?: true;
   /** Up to three tiles; only sent for today's row. */
   steps?: StepTile[];
+  /**
+   * FX-1: the planned session's type (session-summary classifyWorkout: easy, tempo, intervals…),
+   * or 'strength' for a strength session (strength-adherence isStrengthSession). Optional: an older
+   * app ignores it.
+   */
+  kind?: string;
+  /**
+   * FX-1: a strength row closed by a logged strength session — that session's activity id and length,
+   * by the planned-day-or-next rule (strength-adherence strengthVerdicts, the week's MyWeek rule).
+   * Absent when not a strength row, not done, or the strength_training feature is off for the caller.
+   */
+  strengthActivityId?: string;
+  strengthDurationSec?: number;
+  /** Why a session not run is not "לא בוצע", as on the week board. `status` still says "missed", for older apps. */
+  excuse?: RowExcuse;
+  /** The week board's colour of this session. Absent: a read it needs failed, so it is not known. */
+  compliance?: Pick<Compliance, 'color' | 'caret'>;
 }
 
 export interface HomePaces {
@@ -82,6 +108,9 @@ export interface HomeKmWeek {
   km: number;
   /** What the plan asked for that week — absent on an older payload. */
   plannedKm?: number;
+  /** Its low and high ends: apart only when a session was written as a range. */
+  plannedKmMin?: number;
+  plannedKmMax?: number;
 }
 
 export interface HomeJourney {
@@ -106,6 +135,9 @@ export interface HomeRaceResult {
 export interface TraineeHome {
   isMember: boolean;
   weekStart: string;
+  /** What could not be read. 'history': `km.weeks`, `journey.planPct` and `journey.streakWeeks` are not known, not zero.
+   *  'coaches': `coach` and `coaches` hold only what is known; empty is not "no coach". */
+  missing?: Array<'history' | 'coaches'>;
   /** What the tests allow (test-state.ts): 7ג's "ממתין לאישור", "צריך טסט של 30 דקות", "טסט ישן". */
   test?: TestState;
   athlete?: {
@@ -126,7 +158,7 @@ export interface TraineeHome {
   /** The race has been run and the home asks "איך היה?" (goal module G5). */
   raceResult?: HomeRaceResult | null;
   paces?: HomePaces | null;
-  km?: { weeks: HomeKmWeek[]; plannedKm: number; avgKm: number | null };
+  km?: { weeks: HomeKmWeek[]; plannedKm: number; plannedKmMin?: number; plannedKmMax?: number; avgKm: number | null };
   week?: { plannedCount: number; completedCount: number; workouts: HomeWorkout[] };
   journey?: HomeJourney;
   /** "<coach> עדכן את הקצבים שלך" — the newest pace update, while fresh (migration 141). */
@@ -151,13 +183,37 @@ export function rowStatus(input: {
   completed: boolean;
   distanceStatus: string;
   distancePct: number | null;
+  /** adherence `distance.rangePct`. */
+  distanceRangePct?: number;
   score: number | null | undefined;
+  /** Nothing connected (no-data-server.ts): a past day without a run is not known to be missed. */
+  noData?: boolean;
 }): RowStatus {
-  if (!input.completed) return input.date < input.today ? { kind: 'missed' } : { kind: 'upcoming' };
+  if (!input.completed) return input.date < input.today && !input.noData ? { kind: 'missed' } : { kind: 'upcoming' };
   if (input.distanceStatus === 'under' && input.distancePct != null) {
-    return { kind: 'partial', pct: Math.max(0, Math.min(99, Math.round(input.distancePct * 100))) };
+    const percent = (share: number) => Math.max(0, Math.min(99, Math.round(share * 100)));
+    return {
+      kind: 'partial', pct: percent(input.distancePct),
+      ...(input.distanceRangePct != null ? { rangePct: percent(input.distanceRangePct) } : {}),
+    };
   }
   return { kind: 'done', score: input.score ?? null };
+}
+
+/**
+ * The week board's grade of a row (board.ts `boardRow`), without what could only be guessed: "not done" when a read
+ * that could excuse it failed (`unread.excuse`), and the colour of a run when its planned size was not read (`unread.size`).
+ */
+export function rowGradeFields(
+  row: Pick<BoardRow, 'excuse' | 'compliance'>,
+  unread: { excuse: boolean; size: boolean },
+): Pick<HomeWorkout, 'excuse' | 'compliance'> {
+  const { color, caret } = row.compliance;
+  const guessed = isDone(color) ? unread.size : color === 'red' && unread.excuse;
+  return {
+    ...(row.excuse ? { excuse: row.excuse } : {}),
+    ...(guessed ? {} : { compliance: { color, caret } }),
+  };
 }
 
 /**

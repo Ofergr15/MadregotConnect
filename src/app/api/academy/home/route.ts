@@ -3,13 +3,14 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { isAcademyManager, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { deriveLeft, type HistoryRow } from '@/lib/academy/manage';
 import { buildFunnel, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import { trendWeeks } from '@/lib/academy/trends';
-import { buildGrowth, monthMoves, todayTests, type AcademyHomeResponse, type ApprovalDetail } from '@/lib/academy/home';
+import { isRosterTrainee } from '@/lib/academy/report';
+import { buildGrowth, monthMoves, todayTests, type AcademyHomeResponse, type ApprovalDetail, type HomePart } from '@/lib/academy/home';
 import { bandCheck, type CheckBand } from '@/lib/academy/completion';
 import { toBand } from '@/lib/academy/bands';
 import { paceLooksImplausible, thresholdPaceSec } from '@/lib/academy/tests';
@@ -47,7 +48,8 @@ interface HomeAthleteRow {
  *
  * Scoped like everything else: the manager gets the academy, a coach their own
  * trainees (and the leavers they coached last). One round of parallel reads;
- * every optional table degrades to empty rather than failing the home.
+ * a table that is not there yet reads as empty, and one that could not be read is
+ * named in `missing`, rather than failing the home.
  */
 export async function GET(request: Request) {
   try {
@@ -55,17 +57,25 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const supabase = createServerClient();
     const today = israelToday();
+    const missing: HomePart[] = [];
+    /** The rows of one part; none, and its name in `missing`, when they could not be read. */
+    const rowsOf = <T>(part: HomePart, res: { data: unknown; error: unknown }): T[] => {
+      if (!res.error) return (res.data || []) as T[];
+      if (!isMissingTable(res.error)) {
+        console.error(`Academy home: ${part} not read:`, res.error);
+        if (!missing.includes(part)) missing.push(part);
+      }
+      return [];
+    };
 
     const readHistory = async (): Promise<HistoryRow[]> => {
-      const { data, error } = await supabase.from('academy_coach_history').select('athlete_id, coach_id, started_on, ended_on');
-      return error ? [] : ((data || []) as HistoryRow[]);
+      return rowsOf('leavers', await supabase.from('academy_coach_history').select('athlete_id, coach_id, started_on, ended_on'));
     };
     const readInvites = async () => {
-      const { data, error } = await supabase
+      return rowsOf<{ athlete_id: string; status: string | null; confirmed_slot: string | null }>('tests', await supabase
         .from('academy_test_invitations')
         .select('athlete_id, status, confirmed_slot')
-        .eq('status', 'confirmed');
-      return error ? [] : ((data || []) as Array<{ athlete_id: string; status: string | null; confirmed_slot: string | null }>);
+        .eq('status', 'confirmed'));
     };
     const readPendingTests = async () => {
       // The whole submission, for the approval card (phone 5 of academy-existing-trainees):
@@ -78,11 +88,11 @@ export async function GET(request: Request) {
       if (res.error && isMissingColumn(res.error)) {
         res = await supabase.from('academy_tests').select('athlete_id, submitted_at').eq('status', 'pending');
       }
-      return res.error ? [] : ((res.data || []) as PendingTestRow[]);
+      return rowsOf<PendingTestRow>('approvals', res);
     };
     const readBands = async (): Promise<CheckBand[]> => {
-      const { data, error } = await supabase.from('academy_bands').select('id, band_number, name, goal, pace_profile');
-      return error ? [] : ((data || []) as Parameters<typeof toBand>[0][]).map((r) => {
+      const read = await supabase.from('academy_bands').select('id, band_number, name, goal, pace_profile');
+      return rowsOf<Parameters<typeof toBand>[0]>('bands', read).map((r) => {
         const b = toBand(r);
         return { id: b.id, bandNumber: b.bandNumber, thresholdPaceSec: b.paceProfile.thresholdPaceSec ?? null };
       });
@@ -95,20 +105,23 @@ export async function GET(request: Request) {
         cRes = await supabase.from('academy_candidates').select('id, name, athlete_id, archived_at, created_at');
       }
       const eRes = await supabase.from('academy_candidate_events').select('candidate_id, stage, occurred_at');
-      if (cRes.error) return null;
+      const cards = rowsOf<CandidateDbRow>('funnel', cRes);
+      const events = rowsOf<{ candidate_id: string; stage: string; occurred_at: string }>('funnel', eRes);
+      // Without the events every card would stand at the first stage.
+      if (cRes.error || missing.includes('funnel')) return null;
       return {
         // An accepted card is a trainee now, not somebody on the way in.
-        candidates: ((cRes.data || []) as CandidateDbRow[]).filter((c) => !c.accepted_at).map((c) => ({
+        candidates: cards.filter((c) => !c.accepted_at).map((c) => ({
           id: c.id, name: c.name, athleteId: c.athlete_id, archivedAt: c.archived_at, createdAt: c.created_at,
         })),
-        events: ((eRes.error ? [] : eRes.data || []) as Array<{ candidate_id: string; stage: string; occurred_at: string }>).map((e) => ({
+        events: events.map((e) => ({
           candidateId: e.candidate_id, stage: e.stage, occurredAt: e.occurred_at,
         })),
       };
     };
 
     const [visible, athRes, history, invites, pendingTests, funnelRows, settings, bands] = await Promise.all([
-      visibleTraineeIds(caller, request),
+      visibleTraineeIds(caller, request, { orThrow: true }),
       Promise.resolve(supabase
         .from('athletes')
         .select('id, name, is_academy, approved, status, academy_joined_on, academy_coach_id, academy_band_id')
@@ -125,7 +138,7 @@ export async function GET(request: Request) {
     const names = new Map<string, string>(rows.map((r) => [r.id, r.name]));
 
     const bandOf = new Map<string, string | null>(rows.map((r) => [r.id, r.academy_band_id ?? null]));
-    const current = rows.filter((a) => a.is_academy && a.approved !== false && a.status !== 'removed' && (!visible || visible.has(a.id)));
+    const current = rows.filter((a) => isRosterTrainee(a) && (!visible || visible.has(a.id)));
     const currentIds = new Set(current.map((a) => a.id as string));
     const left = deriveLeft(rows, history, names, today)
       // A coach sees the leavers they coached last; the manager sees them all.
@@ -171,6 +184,7 @@ export async function GET(request: Request) {
         .sort((a, b) => (a.submittedAt || '').localeCompare(b.submittedAt || '')),
       funnel,
       coachCapacity: settings.coachCapacity,
+      ...(missing.length ? { missing } : {}),
     };
     return NextResponse.json(body);
   } catch (error) {

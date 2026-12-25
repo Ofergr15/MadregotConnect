@@ -21,6 +21,7 @@ Every 4xx/5xx body is
 | `bad_request` | 400 | invalid input | fix the request; show a generic error |
 | `unauthenticated` | 401 | no bearer token | sign in |
 | `session_invalid` | 401 | expired / unknown session | refresh once, then sign in |
+| `account_inactive` | 401 | the session verifies, but its account was removed / anonymised (no athletes row). Sent by `GET /api/auth/me` only to callers that send `X-Session-Gate: 1` (the native app), and only on proof about the session's own athlete row read by id (`X-Session-Athlete`, bound to the token's `user_metadata.athlete_id`); see `src/lib/auth/account-inactive.ts` | sign out, no refresh; neutral "account not active" on sign-in |
 | `forbidden` | 403 | signed in, not allowed | show "not allowed" |
 | `staff_required` | 403 | staff-only route | hide the staff entry point |
 | `pending` | 403 | membership awaiting approval | pending-approval screen |
@@ -28,6 +29,8 @@ Every 4xx/5xx body is
 | `view_as_read_only` | 403 | a write while viewing as someone | disable writes in view-as |
 | `not_found` | 404 | the thing does not exist (or is not yours) | show empty / gone |
 | `conflict` | 409 | state changed under you | reload and retry |
+| `newer_draft` | 409 | a club week is sent again while its newest saved version is a draft; nothing was sent | publish the draft or drop it, then send |
+| `draft_not_sent` | 409 | a club week that no runner was given yet is sent to the watches by anything but the week setup's publishing send; nothing was sent, and the week stays hidden | publish the week, then send |
 | `payload_too_large` | 413 | body or file too big | shrink |
 | `rate_limited` | 429 | too many requests | back off |
 | `internal` | 500 | server error (logged) | retry later |

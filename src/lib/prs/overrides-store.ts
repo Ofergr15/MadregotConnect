@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import type { PrOverride } from './overrides';
 
 /**
@@ -27,6 +28,9 @@ interface OverrideRow {
  * isn't there — the two are the same thing to every caller, which is why this
  * returns a list rather than a "table missing" signal. The WRITE path is where
  * the difference matters, and it checks for itself.
+ *
+ * Throws when the read failed: as "none stated", the time they corrected came back over their own, and a run slower
+ * than it was announced as a new record.
  */
 export async function readPrOverrides(
   supabase: ReturnType<typeof createServerClient>,
@@ -36,6 +40,7 @@ export async function readPrOverrides(
     .from('athlete_pr_overrides')
     .select('bucket_key, seconds, achieved_on, note, hidden')
     .eq('athlete_id', athleteId);
+  if (error && !isMissingTable(error)) throw new Error(`stated records read failed: ${error.message}`);
   if (error || !data) return [];
   return (data as OverrideRow[]).map((row) => ({
     bucketKey: row.bucket_key,

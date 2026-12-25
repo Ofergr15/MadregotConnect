@@ -6,6 +6,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 const PLAN_ID_CHUNK = 150;
 import { requireStaff } from '@/lib/auth/self-or-staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { PAST_DAYS_STAY } from '@/lib/watch/send-words';
 
 export const dynamic = 'force-dynamic';
 
@@ -141,6 +142,7 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({
         plan,
         deliveries: formattedDeliveries,
+        ...PAST_DAYS_STAY,
       });
     }
 
@@ -256,7 +258,7 @@ export async function GET(req: NextRequest) {
       };
     });
 
-    return NextResponse.json({ plans: plansWithStats });
+    return NextResponse.json({ plans: plansWithStats, ...PAST_DAYS_STAY });
   } catch (error: any) {
     console.error('History API error:', error);
     return NextResponse.json(

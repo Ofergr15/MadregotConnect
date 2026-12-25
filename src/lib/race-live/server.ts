@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { youthAthleteIds } from '@/lib/youth/world';
+import { sameWorldRecipients, youthAthleteIds } from '@/lib/youth/world';
 import { createServerClient } from '@/lib/supabase/server';
 import { isMissingTable, isMissingColumn } from '@/lib/supabase/schema-drift';
 
@@ -29,6 +29,7 @@ import {
   predictFinishSec, recipientsFor, shouldPoll, formatClock,
   type Entry, type FeedRunner, type Milestone, type Split,
 } from './core';
+import { isValenciaMarathon } from './official-results';
 import { replayFeedAt, replayRaceSec } from './replay';
 import {
   LIVETRACK_POLL_SEC, LiveTrackError, parseLiveTrackUrl, progressToSplits, readLiveTrack, sessionLooksEnded, trackProgress,
@@ -221,14 +222,31 @@ export async function announceMilestones(db: Db, cfg: RaceConfig, athleteIds: st
   return sent;
 }
 
+/**
+ * The race's name for the pushes and the finisher card: the event's own. Valencia's marathon keeps the two names it always had.
+ * Null = the event was not read, or has no name.
+ */
+async function raceNames(db: Db, eventId: string): Promise<{ he: string; en: string } | null> {
+  const { data, error } = await db.from('events').select('name, location, race_class').eq('id', eventId).maybeSingle();
+  if (error) { console.warn('race-live: event name not read:', error.message); return null; }
+  if (isValenciaMarathon(data)) return { he: 'מרתון ולנסיה', en: 'Valencia Marathon' };
+  const own = String(data?.name ?? '').trim();
+  return own ? { he: own, en: own } : null;
+}
+/** Another race's name is never guessed. */
+const UNNAMED_RACE = { he: 'מרוץ', en: 'Race' };
+
 export async function sendMilestonePush(db: Db, p: { eventId: string; athleteId: string; milestone: Milestone; elapsedSec: number; predictedSec: number | null; to: string[] }): Promise<number> {
-  if (!p.to.length) return 0;
+  // The same recipient rule as every other push about an athlete. It fails closed: not read = nobody.
+  const to = await sameWorldRecipients(db, p.athleteId, p.to);
+  if (!to.length) return 0;
   const { data: a } = await db.from('athletes').select('name').eq('id', p.athleteId).maybeSingle();
   const name = String(a?.name || '');
+  const race = (await raceNames(db, p.eventId)) ?? UNNAMED_RACE;
   const url = `/events/${p.eventId}/live?runner=${p.athleteId}`;
-  const subs = await subscriptionsForAthletes(p.to);
+  const subs = await subscriptionsForAthletes(to);
   const push = (locale: NotificationLocale) => ({
-    ...milestoneCopy(locale === 'en' ? 'en' : 'he', { name, milestone: p.milestone, elapsedSec: p.elapsedSec, predictedSec: p.predictedSec }),
+    ...milestoneCopy(locale === 'en' ? 'en' : 'he', { race: locale === 'en' ? race.en : race.he, name, milestone: p.milestone, elapsedSec: p.elapsedSec, predictedSec: p.predictedSec }),
     kind: 'race_live',
     category: 'events' as const,
     url,
@@ -238,8 +256,8 @@ export async function sendMilestonePush(db: Db, p: { eventId: string; athleteId:
     tag: `race-${p.eventId}-${p.athleteId}-${p.milestone}`,
   });
   const inboxRows = () => {
-    const copy = milestoneCopy('he', { name, milestone: p.milestone, elapsedSec: p.elapsedSec, predictedSec: p.predictedSec });
-    return p.to.map((id) => ({ athleteId: id, kind: 'race_live', actorAthleteId: p.athleteId, title: copy.title, body: copy.body, url }));
+    const copy = milestoneCopy('he', { race: race.he, name, milestone: p.milestone, elapsedSec: p.elapsedSec, predictedSec: p.predictedSec });
+    return to.map((id) => ({ athleteId: id, kind: 'race_live', actorAthleteId: p.athleteId, title: copy.title, body: copy.body, url }));
   };
   // notif_unified_senders (d0112). The rate shape (one claimed race_milestones row per runner+milestone,
   // the poll's budget) is upstream and unchanged; no objectId dedup on top of it.
@@ -257,8 +275,11 @@ export async function sendMilestonePush(db: Db, p: { eventId: string; athleteId:
 export async function postFinisherCard(db: Db, eventId: string, athleteId: string, splits: Split[]): Promise<void> {
   const fin = cleanSplits(splits).find((s) => s.point === 'finish');
   if (!fin) return;
-  const { data: twin } = await db.from('feed_items').select('id').eq('type', 'achievement').eq('author_athlete_id', athleteId).eq('payload->>raceEventId', eventId).limit(1);
-  const body = `מרתון ולנסיה · ${formatClock(fin.elapsedSec)}`;
+  const { data: twin } = await db.from('feed_items').select('id, body').eq('type', 'achievement').eq('author_athlete_id', athleteId).eq('payload->>raceEventId', eventId).limit(1);
+  // Not read now: a card that is up keeps the name it has.
+  const was = String((twin || [])[0]?.body ?? '');
+  const race = (await raceNames(db, eventId))?.he ?? (was.includes(' · ') ? was.slice(0, was.lastIndexOf(' · ')) : UNNAMED_RACE.he);
+  const body = `${race} · ${formatClock(fin.elapsedSec)}`;
   const payload = { kind: 'race_result', raceEventId: eventId, chipSec: fin.elapsedSec, half: cleanSplits(splits).find((s) => s.point === 'half')?.elapsedSec ?? null };
   // Staff's chip time replacing the watch's: the card follows, the push does not repeat.
   if ((twin || []).length) {

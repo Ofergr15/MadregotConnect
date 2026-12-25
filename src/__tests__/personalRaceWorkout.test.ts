@@ -127,6 +127,6 @@ describe('POST /api/staff/personal-workout', () => {
       { order: 1, type: 'active', durationType: 'distance', durationValue: 3000, targetType: 'no_target', notes: '3:55-3:59' },
       { order: 2, type: 'active', durationType: 'open', targetType: 'no_target' },
     ]);
-    expect(push).toHaveBeenCalledWith(ATH, '2026-12-06');
+    expect(push).toHaveBeenCalledWith(ATH, '2026-12-06', { planId: 'p', date: '2026-12-06' });
   });
 });

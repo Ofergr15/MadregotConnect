@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { COACH_ID } from '@/lib/constants';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { israelToday } from '@/lib/utils';
 import { readStorySettings, storyGateMany, type StoryFeature, type StorySettingsRow } from './gate';
 import { assertNotPreview, claimPush, effectiveFor, pushDueAt, readInstances, type CustomText } from './instances';
@@ -28,12 +29,14 @@ export interface RunnerDeps {
   loadAnnual: (db: Db, athleteId: string, year: number, today: string, pool?: YearRowsPool | null) => Promise<BirthdayStory | null>;
   /** Every due story's runs in one read (Sentry WEB-6). Absent or failing: each story reads its own. */
   preload?: (db: Db, athleteIds: string[], from: string, to: string) => Promise<YearRowsPool>;
-  notify: (o: { athleteId: string; kind: string; copy: (l: 'he' | 'en') => { title: string; body: string }; url: string; tag: string }) => Promise<unknown>;
+  notify: (o: { athleteId: string; kind: string; copy: (l: 'he' | 'en') => { title: string; body: string }; url: string; tag: string; locale?: 'he' | 'en' }) => Promise<unknown>;
+  /** Every due person's notification language in one read (Sentry WEB-6). Absent: notify reads each its own. */
+  locales?: (athleteIds: string[]) => Promise<Map<string, 'he' | 'en'>>;
 }
 
 async function defaultDeps(): Promise<RunnerDeps> {
   const { loadStory, loadAnnualStory, preloadYearRows } = await import('@/lib/birthday-year/server');
-  const { notifyAthlete } = await import('@/lib/push');
+  const { notifyAthlete, localesForAthletes } = await import('@/lib/push');
   return {
     readSettings: (f) => readStorySettings(f),
     gateMany: (f, ids) => storyGateMany(f, ids),
@@ -41,6 +44,7 @@ async function defaultDeps(): Promise<RunnerDeps> {
     loadAnnual: loadAnnualStory,
     preload: preloadYearRows,
     notify: (o) => notifyAthlete(o as never),
+    locales: localesForAthletes,
   };
 }
 
@@ -84,6 +88,15 @@ async function runFor(
       });
     }
   }
+  // The languages, on the first push, for everyone due: one read, not one inside each notify.
+  // A person the read did not answer gets Hebrew, as notificationLocaleFor gives them.
+  let locales: Promise<Map<string, 'he' | 'en'> | null> | null = null;
+  const localeOf = async (id: string): Promise<{ locale?: 'he' | 'en' }> => {
+    if (!deps.locales) return {};
+    locales ??= deps.locales(due.map((c) => c.id)).catch(() => null);
+    const map = await locales;
+    return map ? { locale: map.get(id) ?? 'he' } : {};
+  };
   let sent = 0;
   for (const c of due) {
     const inst = map.get(`${c.id}:${c.period}`) ?? null;
@@ -107,6 +120,7 @@ async function runFor(
         copy: (locale) => pushText(copy(story, locale), withRuns.customText, locale),
         url,
         tag,
+        ...(await localeOf(c.id)),
       });
       sent++;
     } catch (err) {
@@ -141,7 +155,11 @@ export async function runBirthdayStoryPushes(db: Db, now: Date, ledger: Ledger, 
     '/feed?birthdayYear=1');
 }
 
-/** Every tick: the annual story, from Dec 31 at its time (18:00) while January lasts. */
+/**
+ * Every tick: the annual story, from Dec 31 at its time (18:00) while January lasts. Never to
+ * youth. When who is youth is not known, this tick sends nothing and claims nothing, so the
+ * next tick inside the push window (3h from the publish time) does the whole round.
+ */
 export async function runAnnualStoryPushes(db: Db, now: Date, ledger: Ledger, deps?: RunnerDeps): Promise<number> {
   const d = deps ?? (await defaultDeps());
   const today = israelToday(now);
@@ -149,13 +167,18 @@ export async function runAnnualStoryPushes(db: Db, now: Date, ledger: Ledger, de
   const period = annualPeriod(today, settings?.annual_date || '12-31');
   if (!period || !settings) return 0;
   const { data } = await db.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
-  const candidates = ((data || []) as { id: string }[]).map((a) => ({ id: a.id, period }));
+  const youth = await youthAthleteIds(db);
+  if (youth.failed) {
+    console.error('story annual push: the youth list could not be read; nothing sent this tick');
+    return 0;
+  }
+  const candidates = ((data || []) as { id: string }[]).filter((a) => !youth.ids.has(a.id)).map((a) => ({ id: a.id, period }));
   const year = Number(period.slice(0, 4));
   return runFor(db, 'annual', now, ledger, { ...d, readSettings: async () => settings }, candidates,
     (c, t, pool) => d.loadAnnual(db, c.id, year, t, pool),
     (c, t) => ({ from: `${year}-01-01`, to: c.period <= t ? c.period : addDaysIso(t, -1) }),
     (s, locale) => (locale === 'he'
-      ? { title: `🏁 ${s.name}, השנה שלך בריצה`, body: `${s.stats.km.toLocaleString('en-US')} ק״מ ב־${year}. לחיצה ותראה.` }
+      ? { title: `🏁 ${s.name}, השנה שלך בריצה`, body: `${s.stats.km.toLocaleString('en-US')} ק״מ ב־${year}. לחיצה לצפייה.` }
       : { title: `🏁 ${s.name}, your year of running`, body: `${s.stats.km.toLocaleString('en-US')} km in ${year}. Tap to see it.` }),
     '/feed?annualStory=1');
 }

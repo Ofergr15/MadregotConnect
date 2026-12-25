@@ -30,7 +30,11 @@ function q(table: string) {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => q(t) }) }));
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: { athleteId: 'staff' } }) }));
 vi.mock('@/lib/academy/pairing-server', () => ({ visibleTraineeIds: async () => null }));
-vi.mock('@/lib/academy/report', () => ({ computeAcademyWeekAdherence: async () => ({ athletes: [] }) }));
+const grade = vi.fn(async (_o: { weekStart: string }) => ({ athletes: [] as unknown[] }));
+vi.mock('@/lib/academy/report', async (orig) => ({
+  ...(await orig<object>()),
+  computeAcademyWeekAdherence: (o: { weekStart: string }) => grade(o),
+}));
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
@@ -46,5 +50,18 @@ describe('GET /api/academy/trends', () => {
       ['2026-11-15', 750],
       ['2026-11-22', 750],
     ]);
+  });
+
+  it('a week that could not be graded is not "nothing planned", and the other weeks stay', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    grade.mockImplementation(async ({ weekStart }) => {
+      if (weekStart === '2026-11-15') throw new Error('timeout');
+      return { athletes: [{ athleteId: 'a1', week: { plannedCount: 4, completedCount: 3 } }] };
+    });
+    const { GET } = await import('@/app/api/academy/trends/route');
+    const { weeks } = await (await GET(new Request('http://x/api/academy/trends?weeks=2'))).json();
+    expect(weeks[0]).toMatchObject({ weekStart: '2026-11-15', completionRate: null, completionMissing: true, runs: 750 });
+    expect(weeks[1].completionRate).toBe(0.75);
+    expect(weeks[1].completionMissing).toBeUndefined();
   });
 });

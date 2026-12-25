@@ -1,12 +1,13 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Plus, X } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { addDaysToDateStr, cn, israelNow, israelToday } from '@/lib/utils';
-import { Switch } from '@/components/ui';
+import { LoadError, Switch } from '@/components/ui';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import {
   BarButton, CARD, FlowOverlay, FlowScreen, PrimaryButton, RICH, SectionLabel, kmText,
@@ -57,6 +58,7 @@ type Mode = 'text' | 'manual';
 
 export default function DaySessionPage() {
   const t = useTranslations('daySession');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const tc = useTranslations('common');
   const router = useRouter();
   const dayNames = tc.raw('dayNames') as string[];
@@ -69,7 +71,7 @@ export default function DaySessionPage() {
   const whenText = (d: string) => (d === today ? t('today') : d === addDaysToDateStr(today, 1) ? t('tomorrow') : dateLabel(d));
 
   const { data: reminderCfg } = useApi<{ config?: { workoutHour?: number } }>('/api/reminder-config');
-  const { data: loaded, error: loadError, mutate } = useApi<{ setup: boolean; session: DaySession | null }>(`/api/day-session?date=${date}`);
+  const { data: loaded, error: loadError, mutate } = useApi<{ setup: boolean; session: DaySession | null }>(`/api/day-session?date=${date}`, { keepPreviousData: false });
   // ⌚ Edited since it went to the watches (mockup watch-update, 1): who holds the previous version.
   const { data: watchChanges, mutate: recheckChanges } = useApi<{ staleAthletes: string[] }>(`/api/watch/changes?date=${date}`);
   const staleOnWatch = watchChanges?.staleAthletes ?? [];
@@ -107,35 +109,52 @@ export default function DaySessionPage() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
+  // What the form held when it was last filled, for which date, and which save of it that was.
+  const fields = { time, place, mode, text, edited, title, titleTouched, description, food, inFeed, notify, quality, pushTitle, pushBody };
+  const autoTime = useRef<string | null>(null);
+  // The club's hour filled in by itself is not something the coach typed.
+  const keyOf = (f: typeof fields) => JSON.stringify({ ...f, time: f.time === autoTime.current ? '' : f.time });
+  const filled = useRef<{ key: string; date: string | null; seen: string | null }>({ key: '', date: null, seen: null });
+  if (!filled.current.key) filled.current.key = keyOf(fields);
+  // Refused: somebody else saved (or deleted) this date's session since the form was filled.
+  const [changedTo, setChangedTo] = useState<{ session: DaySession | null } | null>(null);
+
   // A date with a session already: the form becomes that session.
+  const fill = (s: DaySession | null) => {
+    const next: typeof fields = s ? {
+      ...fields,
+      time: s.startTime || '', place: s.place || '', mode: s.quickText ? 'text' : 'manual', text: s.quickText, edited: s.steps,
+      title: s.title, titleTouched: !!s.title && s.title !== workoutTitle(s.steps), description: s.description || '',
+      food: s.nutrition.length ? s.nutrition : BLANK_FOOD, inFeed: !!s.publishedAt, notify: s.notify, quality: s.quality,
+    } : {
+      ...fields,
+      text: '', place: '', food: BLANK_FOOD, inFeed: true, notify: true, quality: false,
+      mode: 'text', edited: null, title: '', titleTouched: false, description: '',
+    };
+    setTime(next.time); setPlace(next.place); setMode(next.mode); setText(next.text); setEdited(next.edited);
+    setTitle(next.title); setTitleTouched(next.titleTouched); setDescription(next.description); setFood(next.food);
+    setInFeed(next.inFeed); setNotify(next.notify); setQuality(next.quality);
+    setMessage(null);
+    setChangedTo(null);
+    filled.current = { key: keyOf(next), date, seen: s?.updatedAt ?? null };
+  };
+
+  // The date is read again on every return to the screen. What was typed for it stays: only another
+  // date, or a form nobody touched, is filled from the answer.
   useEffect(() => {
     if (!loaded) return;
-    const s = loaded.session;
-    setMessage(null);
-    if (s) {
-      setTime(s.startTime || '');
-      setPlace(s.place || '');
-      setMode(s.quickText ? 'text' : 'manual');
-      setText(s.quickText);
-      setEdited(s.steps);
-      setTitle(s.title);
-      setTitleTouched(!!s.title && s.title !== workoutTitle(s.steps));
-      setDescription(s.description || '');
-      setFood(s.nutrition.length ? s.nutrition : BLANK_FOOD);
-      setInFeed(!!s.publishedAt);
-      setNotify(s.notify);
-      setQuality(s.quality);
-    } else {
-      setText(''); setPlace(''); setFood(BLANK_FOOD); setInFeed(true); setNotify(true); setQuality(false);
-      setMode('text'); setEdited(null); setTitle(''); setTitleTouched(false); setDescription('');
-    }
-  }, [loaded]);
+    const typed = !!editing || keyOf(fields) !== filled.current.key;
+    if (typed && (filled.current.date === date || filled.current.date === null)) { filled.current.date = date; return; }
+    fill(loaded.session);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [loaded, date]);
 
   // The club's practice hour as the default time, until the coach types one.
   useEffect(() => {
     const h = reminderCfg?.config?.workoutHour;
     if (time || existing || typeof h !== 'number') return;
-    setTime(`${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`);
+    autoTime.current = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`;
+    setTime(autoTime.current);
   }, [reminderCfg, existing, time]);
 
   const parse = useMemo(() => parseWorkout(text), [text]);
@@ -171,6 +190,10 @@ export default function DaySessionPage() {
   };
 
   const forbidden = (loadError as { status?: number } | undefined)?.status === 403;
+  // Any other failure for the chosen date (500, network, timeout) is not "no session that
+  // day": opening the empty form would let the coach write over a session we could not read
+  // (ticket 123). Say it failed and offer a retry until the date has really loaded.
+  const loadFailed = !!loadError && !forbidden && loaded === undefined;
   const notSetUp = loaded?.setup === false;
   const alreadySent = !!existing?.notifiedAt;
 
@@ -180,6 +203,7 @@ export default function DaySessionPage() {
     if (!ready || busy) return;
     setBusy(true);
     setMessage(null);
+    setChangedTo(null);
     try {
       const res = await fetch('/api/day-session', {
         method: 'PUT',
@@ -196,12 +220,15 @@ export default function DaySessionPage() {
           pushBody: pushBody?.trim() || null,
           nutrition: food.filter((l) => l.text.trim()),
           publish, notify,
+          updatedAt: filled.current.date === date ? filled.current.seen : null,
         }),
       });
       if (res.status === 503) { setMessage({ tone: 'bad', text: t('notSetUp') }); return; }
       if (res.status === 400) { setMessage({ tone: 'bad', text: t('notUnderstood') }); return; }
+      const body = await res.json().catch(() => null) as { session?: DaySession | null; code?: string } | null;
+      if (body?.code === 'session_changed') { setChangedTo({ session: body.session ?? null }); return; }
       if (!res.ok) { setMessage({ tone: 'bad', text: t('failed') }); return; }
-      const body = await res.json().catch(() => null) as { session?: DaySession } | null;
+      if (body?.session) filled.current = { key: keyOf({ ...fields, inFeed: publish }), date, seen: body.session.updatedAt };
       await mutate();
       void recheckChanges();
       if (description.trim() && !body?.session?.description) {
@@ -239,9 +266,15 @@ export default function DaySessionPage() {
   const sendToWatches = async (ids: string[]) => {
     if (!ids.length || sending) return;
     setSending(true);
+    setMessage(null);
     try {
-      const res = await fetch('/api/day-session/watch', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ date, athleteIds: ids }) });
-      if (!res.ok) { setMessage({ tone: 'bad', text: t('failed') }); return; }
+      const res = await fetch('/api/day-session/watch', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ date, athleteIds: ids }) }).catch(() => null);
+      const why = (await res?.json().catch(() => null)) as { reason?: string; most?: number } | null;
+      if (!res || gotNoAnswer(res, why)) { setMessage({ tone: 'bad', text: tDoubt('noAnswer') }); return; }
+      if (!res.ok) {
+        setMessage({ tone: 'bad', text: why?.reason === 'too-many' ? t('watchTooMany', { most: why.most ?? 300, picked: ids.length }) : t('failed') });
+        return;
+      }
       track.wake();
       await track.mutate();
       setStep('track');
@@ -277,9 +310,10 @@ export default function DaySessionPage() {
   );
   const packPaces = [0, 1, 2].map((i) => { const p = packPace(steps, i); return p ? paceRangeText(p) : null; });
 
-  // "נשלח לשעונים ✓ 10/12 ‹" — or "לשלוח לשעונים ‹" for a published session never sent.
-  const watchRow = existing?.publishedAt ? (
-    <button type="button" onClick={() => setStep(trackCounts?.total ? 'track' : 'watch')} className={cn(CARD, 'flex min-h-[64px] w-full items-center gap-3 px-4 text-start')}>
+  // "נשלח לשעונים ✓ 10/12 ‹" — or "לשלוח לשעונים ‹" for a session never sent. One saved without
+  // publishing has it too: it can go to a watch while nobody sees it in the feed.
+  const watchRow = existing ? (
+    <button type="button" onClick={() => { setMessage(null); setStep(trackCounts?.total ? 'track' : 'watch'); }} className={cn(CARD, 'flex min-h-[64px] w-full items-center gap-3 px-4 text-start')}>
       <span aria-hidden className="text-[22px]">⌚</span>
       <span className="min-w-0 flex-1">
         <b className="block text-[15px] text-ink-900">{trackCounts?.total ? t('watchSentRow') : t('watchSendRow')}</b>
@@ -298,6 +332,7 @@ export default function DaySessionPage() {
     return (
       <FlowOverlay label={t('toWatches')}>
         <FlowScreen title={t('toWatches')} leading={<BarButton onClick={() => setStep(existing ? 2 : 1)}>‹ {t('back')}</BarButton>} trailing={exitButton} className="gap-0 p-0 pt-3">
+          {message?.tone === 'bad' && <p role="alert" className="mx-4 mb-3 rounded-[14px] bg-accent-red/10 px-3 py-2.5 text-sm font-bold text-accent-red">{message.text}</p>}
           {roster ? (
             <WatchChoose roster={roster} paces={packPaces} session={sessionLine} busy={sending} onSend={sendToWatches} />
           ) : <p className="p-6 text-center text-sm text-ink-400">…</p>}
@@ -340,6 +375,16 @@ export default function DaySessionPage() {
     );
   }
 
+  if (loadFailed && (step === 1 || step === 2)) {
+    return (
+      <FlowOverlay label={t('formTitle')}>
+        <FlowScreen title={t('formTitle')} leading={<BarButton onClick={() => setStep('list')}>‹ {t('listBack')}</BarButton>} trailing={exitButton}>
+          <LoadError onRetry={() => { void mutate(); }} />
+        </FlowScreen>
+      </FlowOverlay>
+    );
+  }
+
   const banner = (
     <>
       {existing && staleOnWatch.length > 0 && !sending && (
@@ -356,6 +401,18 @@ export default function DaySessionPage() {
       {existing && <p className="rounded-[14px] bg-brand-600/10 px-3 py-2.5 text-sm font-bold text-brand-600">{t('editing', { date: dateLabel(date) })}</p>}
       {message && (
         <p role="status" className={cn('rounded-[14px] px-3 py-2.5 text-sm font-bold', message.tone === 'ok' ? 'bg-accent-600/10 text-accent-900' : 'bg-accent-red/10 text-accent-red')}>{message.text}</p>
+      )}
+      {changedTo && (
+        <div role="alert" className="rounded-[14px] bg-accent-red/10 px-3 py-2.5 text-sm font-bold text-accent-red">
+          <p>{changedTo.session ? t('changedMeanwhile') : t('deletedMeanwhile')}</p>
+          <button type="button" onClick={() => { fill(changedTo.session); void mutate(); }} className="mt-1 min-h-[44px] text-brand-600">
+            {changedTo.session ? t('loadChanged') : t('loadEmpty')}
+          </button>
+          {/* Told, so it may go over what is there now; one more change since still stops it. */}
+          <button type="button" disabled={!ready || busy} onClick={() => { filled.current = { ...filled.current, date, seen: changedTo.session?.updatedAt ?? null }; void save(inFeed); }} className="block min-h-[44px] text-brand-600">
+            {changedTo.session ? t('saveMineOver') : t('saveMineAgain')}
+          </button>
+        </div>
       )}
     </>
   );

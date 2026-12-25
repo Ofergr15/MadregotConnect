@@ -9,6 +9,8 @@ import { NextResponse } from 'next/server';
 
 type Row = Record<string, unknown>;
 const db: Record<string, Row[]> = { benchmark_results: [], athletes: [] };
+/** What the board's read answers instead of rows. */
+let boardError: { code: string; message: string } | null = null;
 
 class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   private filters: Array<(r: Row) => boolean> = [];
@@ -23,6 +25,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
     ok?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
     bad?: ((e: unknown) => R2 | PromiseLike<R2>) | null,
   ): PromiseLike<R1 | R2> {
+    if (boardError && this.table === 'benchmark_results') return Promise.resolve({ data: null, error: boardError }).then(ok, bad);
     const rows = (db[this.table] || []).filter(r => this.filters.every(f => f(r)));
     return Promise.resolve({ data: this.single ? rows[0] ?? null : rows, error: null }).then(ok, bad);
   }
@@ -53,6 +56,7 @@ const anonymous = () => resolveVerifiedCaller.mockResolvedValue({
 
 beforeEach(() => {
   resolveVerifiedCaller.mockReset();
+  boardError = null;
   db.athletes = [{ id: 'a1', coach_id: 'club', name: 'Dor Levi' }, { id: 'a2', coach_id: 'club', name: 'Noa Gal' }];
   db.benchmark_results = [
     { id: 'r1', coach_id: 'club', test_name: '2000m', athlete_name: 'Dor Levi', athlete_id: 'a1', time_seconds: 400, status: 'pending' },
@@ -71,6 +75,19 @@ describe('the approved board is members-only (2026-12-02)', () => {
     as({ athleteId: 'a1' });
     const body = await (await get('')).json();
     expect(body.results.map((r: Row) => r.id)).toEqual(['r2']);
+  });
+});
+
+describe('a board that could not be read', () => {
+  it('is an error, not an empty board; a table that is not there yet is an empty one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    as({ athleteId: 'a1' });
+    boardError = { code: '57014', message: 'canceling statement due to statement timeout' };
+    const res = await get('');
+    expect(res.status).toBe(500);
+    expect((await res.json()).results).toBeUndefined();
+    boardError = { code: 'PGRST205', message: 'Could not find the table' };
+    expect(await (await get('')).json()).toEqual({ tests: [], results: [] });
   });
 });
 

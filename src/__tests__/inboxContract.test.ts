@@ -100,6 +100,13 @@ describe('GET /api/notifications/inbox', () => {
       unread: 1,
     });
   });
+  it('actorAthleteId rides beside actorName', async () => {
+    caller = { athleteId: ME, isStaff: false, isSuperUser: false };
+    answer = inboxDb([{ ...ROW, id: 'c1', kind: 'comment', url: '/feed?item=f1', audience_type: 'athlete', actor_athlete_id: OTHER }]);
+    const body = await (await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`))).json();
+    expectIosContract('notifications.inbox', body);
+    expect(body.items[0]).toMatchObject({ actorName: 'עופר', actorAthleteId: OTHER });
+  });
   it('row actions ride the contract: kudosGiven, rsvpAttending, answered (native inbox, r16)', async () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     answer = inboxDb([

@@ -16,13 +16,15 @@ import { clockPace, paceRangeText } from '@/lib/plans/session-profile';
 import { formatDurationClock } from '@/lib/workout-duration';
 import { feelPrefillOf } from '@/lib/academy/workout-extras';
 import { fetchFeedItemByActivity } from '@/lib/feed-client';
-import { packPaces, rangeBar, runClock, runVerdict, steadyTarget, type SteadyTarget } from '@/lib/home/today';
+import { packPaces, rangeBar, runClock, runVerdict, steadyTarget, todayRunCards, type SteadyTarget } from '@/lib/home/today';
 import type { PlanWeekStats } from '@/lib/athletes/plan-week';
 import type { ShareSubject } from '@/lib/share/sheet-model';
+import { LoadError, PartialNote } from '@/components/ui';
 import { WatchStatus } from '@/components/WatchStatus';
 import type { WorkoutDetailSession } from '@/components/WorkoutDetailModal';
 import { TomorrowCard } from './TomorrowCard';
 import { OpenPolls } from './OpenPolls';
+import { shownStartTime } from '@/lib/day-session/model';
 
 // Task 231: both open only on a tap (share button, session row), so neither is on the
 // home screen's first download. ShareSheet alone pulled the two share editors, their
@@ -84,15 +86,16 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
   const ta = useTranslations('activities');
   const tp = useTranslations('planner');
   const td = useTranslations('dashboard');
+  const tErr = useTranslations('trainee.week');
   const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
   const dayNames = tc.raw('dayNames') as string[];
 
   const today = israelToday();
-  const { data: stats } = useApi<{ planWeek?: PlanWeekStats }>(`/api/athletes/${athleteId}/stats`);
+  const { data: stats, error: statsError, mutate: mutateStats } = useApi<{ planWeek?: PlanWeekStats }>(`/api/athletes/${athleteId}/stats`);
   const pw = stats?.planWeek;
-  const { data: week } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=mine` : null);
+  const { data: week, error: weekError, mutate: mutateWeek } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=mine` : null);
   const { data: lastWeek } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${addDaysToDateStr(pw.weekStart, -7)}&lane=mine` : null);
-  const { data: acts } = useApi<{ activities?: TodayActivity[] }>(
+  const { data: acts, error: actsError, mutate: mutateActs } = useApi<{ activities?: TodayActivity[] }>(
     `/api/activities?${new URLSearchParams({ athleteId, scope: 'self', since: today })}`,
   );
   const tomorrow = addDaysToDateStr(today, 1);
@@ -124,6 +127,8 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     return (key: string) => (byDate.get(key) || []).filter((s) => s.kmMax > 0);
   })();
 
+  if (!pw && statsError) return <div className={CARD}><LoadError onRetry={() => { void mutateStats(); }} /></div>;
+  if (pw && !week && weekError) return <div className={CARD}><LoadError title={tErr('error')} onRetry={() => { void mutateWeek(); }} /></div>;
   if (!pw || !week) return <div className={cn(CARD, 'h-[260px] animate-pulse')} />;
 
   const next = pickNextSession({
@@ -131,9 +136,10 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     runsKmByDate: { [today]: todayRuns.map((a) => (a.distance ?? 0) / 1000) },
   });
   const todaySessions = sessionsFor(today);
-  const lastRun = todayRuns[todayRuns.length - 1];
-  // The session the latest run was: the n-th run of a double is its n-th session.
-  const ranSession = lastRun ? todaySessions[Math.min(todayRuns.length, todaySessions.length) - 1] ?? null : null;
+  // Ticket 153: every run of the day, each against its own session (it used to be the last run only).
+  const runCards = todayRunCards(todayRuns, todaySessions);
+  const lastRun = runCards[runCards.length - 1]?.run;
+  const ranSession = runCards[runCards.length - 1]?.session ?? null;
   const notes = (next?.session ?? ranSession)?.daySession?.notes?.trim();
 
   const detailFor = (x: WeekSession): WorkoutDetailSession => {
@@ -160,21 +166,23 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     ? tomorrowSessions[0].daySession.quality
     : !!reminder?.config?.teamDays?.includes(tomorrowDow);
   const hour = reminder?.config?.workoutHour;
-  const tomorrowTime = tomorrowSessions[0]?.daySession?.startTime
+  const tomorrowTime = shownStartTime(tomorrowSessions[0]?.daySession)
     ?? (typeof hour === 'number' ? `${String(Math.floor(hour)).padStart(2, '0')}:${String(Math.round((hour % 1) * 60)).padStart(2, '0')}` : null);
 
   return (
     <div className="space-y-3">
       <OpenPolls />
-      {lastRun && (
-        <RunResult run={lastRun} session={ranSession} lane={week.lane ?? null} packIndex={packIndex} onShare={() => openShare(lastRun.id)} />
-      )}
+      {/* Today's runs were not read: said, so a day that was run does not look like one that was not. */}
+      {!acts && actsError && <PartialNote onRetry={() => { void mutateActs(); }} />}
+      {runCards.map(({ run, session }) => (
+        <RunResult key={run.id} run={run} session={session} lane={week.lane ?? null} packIndex={packIndex} onShare={() => openShare(run.id)} />
+      ))}
 
       {next && (!lastRun || next.date !== today || (next.index > 1 && !next.session.optional)) && !(teamTomorrow && next.date === tomorrow) && (
         <SessionCard
           session={next.session}
           when={next.isToday ? td('today') : td('tomorrow')}
-          time={next.session.daySession?.startTime ?? null}
+          time={shownStartTime(next.session.daySession)}
           typeLabel={ta(`runType_${next.session.type}` as 'runType_easy')}
           headline={sessionHeadline(next.session.steps, units) || next.session.name}
           lane={week.lane ?? null}

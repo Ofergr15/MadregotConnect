@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { formatTime } from '@/lib/academy/benchmark';
 import { useApi } from '@/lib/api';
-import { Card, SkeletonCard } from '@/components/ui';
+import { Card, LoadError, SkeletonCard } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { usableAvatarUrl } from '@/lib/avatar-url';
 import { SizedImg } from '@/components/SizedImg';
@@ -36,7 +36,9 @@ function Avatar({ url, name }: { url: string | null; name: string }) {
 
 export function CoachPulse() {
   const t = useTranslations('coachPulse');
-  const { data } = useApi<PulseData>('/api/coach/pulse?days=14');
+  const { data, error, mutate } = useApi<PulseData>('/api/coach/pulse?days=14');
+
+  if (!data && error) return <LoadError className="mb-4" onRetry={() => { void mutate(); }} />;
 
   if (!data) return <SkeletonCard className="mb-4" />; // true first load → shaped skeleton
 

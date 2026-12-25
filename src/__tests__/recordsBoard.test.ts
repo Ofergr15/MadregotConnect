@@ -14,7 +14,7 @@ describe('weeklyBoard', () => {
     const b = weeklyBoard(people, totals, 'a6', 'km');
     expect(b.rows.map((r) => r.rank)).toEqual([1, 2, 3, 4, 5, 7]);
     expect(b.me?.isMe).toBe(true);
-    expect(b.gap).toEqual({ name: 'n-a5', meters: 10000, seconds: 3000 });
+    expect(b.gap).toEqual({ athleteId: 'a5', name: 'n-a5', meters: 10000, seconds: 3000 });
     expect(b.of).toBe(11);
     expect(b.lightWeek).toBe(false);
   });
@@ -225,7 +225,7 @@ describe('club record card', () => {
     const after = [{ key: 'hm', entries: [e('dan', 4995), e('roni', 4960), e('hp', 4900)] }];
     const facts = new Map([['hp', { hidesPace: true }]]);
     const [c] = newClubRecords(before, after, facts);
-    expect(c).toMatchObject({ bucketKey: 'hm', athleteId: 'roni', seconds: 4960, previous: { name: 'n-dan', seconds: 4995 } });
+    expect(c).toMatchObject({ bucketKey: 'hm', athleteId: 'roni', seconds: 4960, previous: { athleteId: 'dan', name: 'n-dan', seconds: 4995 } });
     expect(newClubRecords(null, after, facts)).toEqual([]);
     expect(newClubRecords(after, after, facts)).toEqual([]);
   });

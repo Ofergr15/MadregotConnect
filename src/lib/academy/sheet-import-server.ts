@@ -2,11 +2,12 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { notifyAcademyExistingForm } from '@/lib/email';
-import { holdsAcademyCoachRole } from './coaches';
+import { canTakeTrainees } from './coaches';
 import { readRosterForMatching, clubMembers } from './link-server';
-import { clubMatchFor, normalizeEmail } from './link';
+import { clubMatchFor, isSyntheticEmail, normalizeEmail, normalizePhone, suggestAthleteLinks, type AthleteMatch } from './link';
 import { createMoveInInvite } from './move-in-invite';
 import { parseBulk } from './manage';
 import { runBulk } from './manage-server';
@@ -20,6 +21,12 @@ import {
 
 type Db = ReturnType<typeof createServerClient>;
 
+/** The rows; none while the table is not there. A read that failed is thrown: "nobody" would open a second card, or lose a coach. */
+function rowsOf<T>(res: { data: unknown; error?: unknown }): T[] {
+  if (res.error && !isSchemaMissing(res.error)) throw res.error;
+  return (res.data || []) as T[];
+}
+
 /**
  * The import's server half (lib/academy/sheet-import.ts is the pure half): who the file's
  * rows already are in the app, the cards it opens, the invitations, and where each person is.
@@ -30,15 +37,15 @@ export interface ImportCoach { id: string; name: string }
 export interface ImportBand { id: string; name: string; n: number | null }
 
 export async function loadCoachesAndBands(supabase: Db): Promise<{ coaches: ImportCoach[]; bands: ImportBand[] }> {
-  const [{ data: people }, { data: bandRows }] = await Promise.all([
-    supabase.from('athletes').select('id, name, role, extra_roles').eq('coach_id', COACH_ID),
+  const [peopleRes, bandsRes] = await Promise.all([
+    supabase.from('athletes').select('id, name, role, extra_roles, status, approved').eq('coach_id', COACH_ID),
     supabase.from('academy_bands').select('id, name'),
   ]);
-  const coaches = ((people || []) as Array<{ id: string; name: string; role: string | null; extra_roles: string[] | null }>)
-    .filter((p) => holdsAcademyCoachRole(p as never))
+  const coaches = rowsOf<{ id: string; name: string; role: string | null; extra_roles: string[] | null }>(peopleRes)
+    .filter((p) => canTakeTrainees(p as never))
     .map((p) => ({ id: p.id, name: p.name }))
     .sort((a, b) => a.name.localeCompare(b.name));
-  const bands = ((bandRows || []) as Array<{ id: string; name: string }>).map((b) => {
+  const bands = rowsOf<{ id: string; name: string }>(bandsRes).map((b) => {
     const m = /(\d{1,2})/.exec(b.name);
     return { id: b.id, name: b.name, n: m ? Number(m[1]) : null };
   });
@@ -58,6 +65,9 @@ export interface PreviewNeed {
   why?: string;
 }
 
+/** Email, phone, or the same name in either script. A name that is only close is no match. */
+const isSure = (m: AthleteMatch) => m.reason !== 'name' || m.text === 'אותו שם' || m.text === 'אותו שם, בעברית ובאנגלית';
+
 /**
  * Who each row already is: an account with the same email (in the app), a club member by
  * phone or name in either script (אבי ברק ↔ Avi Barak), a card already on the funnel —
@@ -66,8 +76,8 @@ export interface PreviewNeed {
 export async function previewImport(supabase: Db, rows: ImportRow[]): Promise<{ needs: PreviewNeed[]; ready: string[] }> {
   const roster = await readRosterForMatching(supabase as never);
   const members = clubMembers(roster);
-  const { data: cards } = await supabase.from('academy_candidates').select('id, email, archived_at');
-  const cardEmails = new Set(((cards || []) as Array<{ email: string | null; archived_at: string | null }>)
+  const cards = await supabase.from('academy_candidates').select('id, email, archived_at');
+  const cardEmails = new Set(rowsOf<{ email: string | null; archived_at: string | null }>(cards)
     .filter((c) => !c.archived_at).map((c) => normalizeEmail(c.email)).filter(Boolean) as string[]);
   const byEmail = new Map(roster.map((r) => [normalizeEmail(r.email), r] as const).filter(([e]) => e));
 
@@ -83,7 +93,7 @@ export async function previewImport(supabase: Db, rows: ImportRow[]): Promise<{ 
     // Only a sure match: the phone, or the same name in either script. "שם כמעט זהה" is a hint
     // for a person searching, not a reason to fold one trainee into another's account.
     const found = clubMatchFor({ id: r.key, name: r.name, email: r.email, phone: r.phone }, members);
-    const match = found && (found.reason !== 'name' || found.text === 'אותו שם' || found.text === 'אותו שם, בעברית ובאנגלית') ? found : null;
+    const match = found && isSure(found) ? found : null;
     if (match) {
       needs.push({ key: r.key, kind: 'club_member', athleteId: match.athlete.id, athleteName: match.athlete.name, member: true, why: match.text });
       continue;
@@ -105,41 +115,94 @@ export interface CommitInput {
   skip: string[];
 }
 
-/** Opens one card per row, source 'import', NOT invited. No email, no push, nothing to anyone. */
-export async function commitImport(supabase: Db, caller: VerifiedCaller, input: CommitInput): Promise<{ created: number; linked: number; skipped: number }> {
+type Card = { id: string; name: string | null; email: string | null; phone: string | null; athlete_id: string | null; archived_at: string | null };
+export type UnsureWhy = 'same_name' | 'same_phone' | 'archived';
+
+/**
+ * R24-03: does this row have a card already? By what the preview knows people by: the account, the email, the phone.
+ * Not sure = the same name and nothing else, a phone two addresses share, or an account whose card is in the archive.
+ */
+function cardOf(r: ImportRow, linkTo: string | null, accountId: string | null, cards: readonly Card[]): 'there' | UnsureWhy | null {
+  const open = cards.filter((c) => !c.archived_at);
+  if (open.some((c) => c.athlete_id && (c.athlete_id === linkTo || c.athlete_id === accountId))) return 'there';
+  const email = isSyntheticEmail(r.email) ? null : normalizeEmail(r.email);
+  if (email && open.some((c) => normalizeEmail(c.email) === email)) return 'there';
+  const phone = normalizePhone(r.phone);
+  const samePhone = phone ? open.filter((c) => normalizePhone(c.phone) === phone) : [];
+  if (samePhone.length) return samePhone.some((c) => !email || !normalizeEmail(c.email)) ? 'there' : 'same_phone';
+  if (linkTo && cards.some((c) => c.archived_at && c.athlete_id === linkTo)) return 'archived';
+  const plain = (n: string | null) => (n || '').trim().toLowerCase().replace(/\s+/g, ' ');
+  if (open.some((c) => plain(c.name) === plain(r.name))) return 'same_name';
+  const twoScripts = suggestAthleteLinks({ id: r.key, name: r.name }, open.map((c) => ({ id: c.id, name: c.name || '' })));
+  return twoScripts.some((m) => m.reason === 'name' && isSure(m)) ? 'same_name' : null;
+}
+
+export interface CommitResult {
+  created: number;
+  linked: number;
+  /** Every row that opened no card, whatever the reason. */
+  skipped: number;
+  /** Of those: people who have a card already. */
+  alreadyThere: number;
+  /** Of those: maybe the same person as a card that is there. Nothing was merged; a person decides. */
+  unsure: Array<{ key: string; name: string; why: UnsureWhy }>;
+}
+
+/**
+ * Opens one card per row, source 'import', NOT invited. No email, no push, nothing to anyone. The same file again (or
+ * a save that got no answer, pressed again) opens only the cards that are missing. A failed read of the cards throws
+ * before anything is written.
+ */
+export async function commitImport(supabase: Db, caller: VerifiedCaller, input: CommitInput): Promise<CommitResult> {
   const { coaches, bands } = await loadCoachesAndBands(supabase);
   const coachIdsOk = new Set(coaches.map((c) => c.id));
   const skip = new Set(input.skip);
-  let created = 0, linked = 0, skipped = 0;
+  const [cards, roster] = await Promise.all([
+    fetchAllRows<Card>((from, to) => supabase.from('academy_candidates').select('id, name, email, phone, athlete_id, archived_at').order('id').range(from, to)),
+    readRosterForMatching(supabase as never),
+  ]);
+  // The roster read answers "nobody" when it fails; with cards on accounts, that is not the truth.
+  if (!roster.length && cards.some((c) => c.athlete_id)) throw new Error('academy import: the roster could not be read');
+  const members = clubMembers(roster);
+  const accountOf = (r: ImportRow): string | null => {
+    const email = normalizeEmail(r.email);
+    const inApp = email ? roster.find((a) => normalizeEmail(a.email) === email) : undefined;
+    if (inApp) return inApp.id;
+    const found = clubMatchFor({ id: r.key, name: r.name, email: r.email, phone: r.phone }, members);
+    return found && found.reason !== 'name' ? found.athlete.id : null;
+  };
+  let created = 0, linked = 0, skipped = 0, alreadyThere = 0;
+  const unsure: CommitResult['unsure'] = [];
   for (const r of input.rows) {
     if (skip.has(r.key)) { skipped++; continue; }
+    const linkTo = input.links[r.key] ?? null;
+    const has = cardOf(r, linkTo, accountOf(r), cards);
+    if (has) {
+      skipped++;
+      if (has === 'there') alreadyThere++; else unsure.push({ key: r.key, name: r.name, why: has });
+      continue;
+    }
     const mapped = r.coachNick ? input.coachMap[r.coachNick.trim()] ?? coachForNick(r.coachNick, coaches) : null;
     const coachIds = mapped && coachIdsOk.has(mapped) ? [mapped] : [];
     const bandId = r.requestedBand != null ? bands.find((b) => b.n === r.requestedBand)?.id ?? null : null;
     const intake = importIntake(r, { coachIds, bandId });
     (intake._import as Record<string, unknown>).importedBy = { athleteId: caller.athleteId, email: caller.email };
-    const linkTo = input.links[r.key] ?? null;
     const row: Record<string, unknown> = {
       name: r.name, email: r.email, phone: r.phone, source: 'import', intake,
       ...(linkTo ? { athlete_id: linkTo } : {}),
     };
     const { error } = await supabase.from('academy_candidates').insert(row);
     if (error) {
-      // The athlete already has a card (the partial unique index): import without the link.
-      if (linkTo && String((error as { code?: string }).code) === '23505') {
-        delete row.athlete_id;
-        const again = await supabase.from('academy_candidates').insert(row);
-        if (again.error) { console.error('academy import: card insert failed:', again.error.message); skipped++; continue; }
-        created++;
-        continue;
-      }
-      console.error('academy import: card insert failed:', error.message);
       skipped++;
+      // The account got a card since the read (the partial unique index).
+      if (linkTo && String((error as { code?: string }).code) === '23505') alreadyThere++;
+      else console.error('academy import: card insert failed:', error.message);
       continue;
     }
+    cards.push({ id: `new-${r.key}`, name: r.name, email: r.email, phone: r.phone, athlete_id: linkTo, archived_at: null });
     if (linkTo) linked++; else created++;
   }
-  return { created, linked, skipped };
+  return { created, linked, skipped, alreadyThere, unsure };
 }
 
 export interface BoardRow {
@@ -168,10 +231,9 @@ export async function loadImportBoard(supabase: Db, now = Date.now()): Promise<B
   const sel = await supabase.from('academy_candidates')
     .select('id, name, email, phone, source, athlete_id, invited_at, accepted_at, archived_at, intake')
     .in('source', ['import', 'existing']);
-  if (sel.error) return [];
-  const cards = ((sel.data || []) as Array<Record<string, any>>).filter((c) => !c.archived_at && isImportedIntake(c.intake));
+  const cards = rowsOf<Record<string, any>>(sel).filter((c) => !c.archived_at && isImportedIntake(c.intake));
   const athleteIds = cards.map((c) => c.athlete_id).filter(Boolean) as string[];
-  const [{ data: ath }, { data: events }, { coaches }] = await Promise.all([
+  const [athRes, eventsRes, { coaches }] = await Promise.all([
     athleteIds.length
       ? supabase.from('athletes').select('id, first_seen_at, is_academy').in('id', athleteIds)
       : Promise.resolve({ data: [] as unknown[] }),
@@ -181,8 +243,8 @@ export async function loadImportBoard(supabase: Db, now = Date.now()): Promise<B
     loadCoachesAndBands(supabase),
   ]);
   const mails = await loadMailStates(supabase, cards.map((c) => c.id));
-  const athleteBy = new Map(((ath || []) as Array<{ id: string; first_seen_at: string | null }>).map((a) => [a.id, a]));
-  const formDone = new Set(((events || []) as Array<{ candidate_id: string }>).map((e) => e.candidate_id));
+  const athleteBy = new Map(rowsOf<{ id: string; first_seen_at: string | null }>(athRes).map((a) => [a.id, a]));
+  const formDone = new Set(rowsOf<{ candidate_id: string }>(eventsRes).map((e) => e.candidate_id));
   const coachName = new Map(coaches.map((c) => [c.id, c.name]));
   const rows: BoardRow[] = cards.map((c) => {
     const imp = (c.intake?._import ?? {}) as Record<string, any>;
@@ -221,7 +283,22 @@ export function athleteExtrasFromIntake(intake: Record<string, any>): Record<str
   return out;
 }
 
-export interface InviteOutcome { cardId: string; ok: boolean; error?: string; emailed?: boolean; emailError?: string | null; moved?: boolean }
+export interface InviteOutcome { cardId: string; ok: boolean; error?: string; emailed?: boolean; emailError?: string | null; moved?: boolean; /** Invited, and saving the coaches from the file failed: to be checked. */ coachesNotSet?: boolean }
+
+/**
+ * Takes this caller's "chosen by" off a card whose invitation failed. Only that: the answers are the ones on the card
+ * now, not the ones read before the invitation (the person may have sent the form meanwhile), and a card that somebody
+ * else invited in the meantime keeps its mark.
+ */
+async function unchoose(supabase: Db, cardId: string, by: string | null): Promise<void> {
+  const { data, error: unread } = await supabase.from('academy_candidates').select('intake').eq('id', cardId).is('invited_at', null).maybeSingle();
+  const intake = (data as { intake: { _import?: { invitedBy?: { athleteId?: string | null } } } | null } | null)?.intake;
+  if (!unread && intake?._import?.invitedBy?.athleteId !== by) return;
+  const { invitedBy: _mine, ...imp } = intake?._import ?? {};
+  const { error } = unread ? { error: unread }
+    : await supabase.from('academy_candidates').update({ intake: { ...intake, _import: imp } }).eq('id', cardId).is('invited_at', null);
+  if (error) console.error('academy import: not invited, and the card still says who chose it:', cardId, error.message);
+}
 
 /**
  * The chosen cards, invited. Somebody new gets the move-in invitation (createMoveInInvite) on
@@ -231,8 +308,13 @@ export interface InviteOutcome { cardId: string; ok: boolean; error?: string; em
 export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardIds: string[]): Promise<InviteOutcome[]> {
   const out: InviteOutcome[] = [];
   for (const id of cardIds) {
-    const { data: c } = await supabase.from('academy_candidates')
+    const { data: c, error: unread } = await supabase.from('academy_candidates')
       .select('id, name, email, phone, source, athlete_id, invited_at, intake').eq('id', id).maybeSingle();
+    if (unread) {
+      console.error('academy import: card read failed, not invited:', unread.message);
+      out.push({ cardId: id, ok: false, error: 'read_failed' });
+      continue;
+    }
     const card = c as Record<string, any> | null;
     if (!card || !isImportedIntake(card.intake)) { out.push({ cardId: id, ok: false, error: 'not_found' }); continue; }
     if (card.invited_at) { out.push({ cardId: id, ok: false, error: 'already_invited' }); continue; }
@@ -255,9 +337,11 @@ export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardI
       const now = new Date().toISOString();
       await supabase.from('academy_candidates').update({ source: 'existing', invited_at: now, accepted_at: now, updated_at: now, intake }).eq('id', id);
       if (intake.sheet_results) {
-        const { data: a } = await supabase.from('athletes').select('academy_intake').eq('id', card.athlete_id).maybeSingle();
+        const { data: a, error: readError } = await supabase.from('athletes').select('academy_intake').eq('id', card.athlete_id).maybeSingle();
         const cur = ((a as { academy_intake?: Record<string, unknown> | null } | null)?.academy_intake) ?? {};
-        if (!cur.sheet_results) await supabase.from('athletes').update({ academy_intake: { ...cur, sheet_results: intake.sheet_results } }).eq('id', card.athlete_id);
+        // Unread answers are left alone (the trainee is moved already): the results stay on the card.
+        if (readError) console.error('academy import: answers read failed, sheet results not copied:', readError.message);
+        else if (!cur.sheet_results) await supabase.from('athletes').update({ academy_intake: { ...cur, sheet_results: intake.sheet_results } }).eq('id', card.athlete_id);
       }
       out.push({ cardId: id, ok: true, moved: true });
       continue;
@@ -273,12 +357,12 @@ export async function inviteImported(supabase: Db, caller: VerifiedCaller, cardI
     });
     if (result.status !== 200) {
       // Undo the stamp's "chosen" so the row stays plainly "not invited".
-      await supabase.from('academy_candidates').update({ intake: card.intake }).eq('id', id);
+      await unchoose(supabase, id, caller.athleteId);
       out.push({ cardId: id, ok: false, error: String(result.body.error || 'invite_failed') });
       continue;
     }
     const emailed = result.body.emailed === true;
-    out.push({ cardId: id, ok: true, emailed, ...(emailed ? {} : { emailError: (result.body.emailError as string | null) ?? 'send_failed' }) });
+    out.push({ cardId: id, ok: true, emailed, ...(emailed ? {} : { emailError: (result.body.emailError as string | null) ?? 'send_failed' }), ...(result.body.coachesNotSet === true ? { coachesNotSet: true } : {}) });
   }
   return out;
 }
@@ -301,7 +385,8 @@ export async function remindStuck(supabase: Db): Promise<number> {
 export async function setCardEmail(supabase: Db, cardId: string, raw: string): Promise<Response> {
   const email = normalizeEmail(raw);
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'email' }, { status: 400 });
-  const { data } = await supabase.from('academy_candidates').select('id, intake, invited_at').eq('id', cardId).maybeSingle();
+  const { data, error: unread } = await supabase.from('academy_candidates').select('id, intake, invited_at').eq('id', cardId).maybeSingle();
+  if (unread) throw unread;
   const card = data as { id: string; intake: unknown; invited_at: string | null } | null;
   if (!card || !isImportedIntake(card.intake)) return NextResponse.json({ error: 'not_found' }, { status: 404 });
   if (card.invited_at) return NextResponse.json({ error: 'already_invited' }, { status: 409 });
@@ -329,6 +414,6 @@ export async function acceptImported(supabase: Db, cardId: string): Promise<{ ac
     email: by.email || '', isSuperUser: false, canApprove: false, isStaff: true, athleteId: by.athleteId,
     role: 'academy_manager', roles: ['academy_manager'], isCoreRunner: false,
   };
-  const res = await acceptAction(cardId, caller, {});
+  const res = await acceptAction(cardId, caller, {}, { selfService: true });
   return res.ok ? { accepted: true } : { accepted: false, reason: `accept_${res.status}` };
 }

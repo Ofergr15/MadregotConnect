@@ -18,7 +18,10 @@ import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 type Row = Record<string, unknown> & { id: string };
 function fakeDb(rows: Row[]) {
   let n = 0;
-  const from = () => {
+  // The runner is in the club: a push asks that first (lib/watch/approved.ts).
+  const athletes = { select: () => ({ in: async (_k: string, ids: string[]) => ({ data: ids.map((id) => ({ id, approved: true, status: 'active', role: 'runner' })), error: null }) }) };
+  const from = (table?: string) => {
+    if (table === 'athletes') return athletes;
     const f: Array<(r: Row) => boolean> = [];
     let op: 'select' | 'update' | 'delete' = 'select';
     let patch: Record<string, unknown> = {};
@@ -62,7 +65,7 @@ describe('custom week: a session skipped for one athlete', () => {
       { id: 'r-mon', plan_id: 'p1', athlete_id: 'a1', workout_date: '2026-10-12', workout_key: 'day-1-part-1-single', garmin_workout_id: 'w-mon', status: 'success' },
       { id: 'r-wed', plan_id: 'p1', athlete_id: 'a1', workout_date: '2026-10-14', workout_key: 'day-3-part-1-single', garmin_workout_id: 'w-wed', status: 'success' },
     ];
-    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-1-part-1-single' }], ['day-3-part-1-single']);
+    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-1-part-1-single', steps: [{}] }], ['day-3-part-1-single']);
     expect(garmin.account.has('w-wed')).toBe(false);
     expect(rows.find((r) => r.id === 'r-wed')).toBeUndefined();
   });
@@ -73,7 +76,7 @@ describe('a re-push that fails after removing the old copy', () => {
 
   it("stops the old row from saying 'on the watch'", async () => {
     const rows: Row[] = [{ id: 'r-sun', plan_id: 'p1', athlete_id: 'a1', workout_date: '2026-10-11', workout_key: 'day-0-part-1-single', garmin_workout_id: 'w-sun', status: 'success' }];
-    const res = await send(rows, [{ dayOfWeek: 0, workoutKey: 'day-0-part-1-single' }]);
+    const res = await send(rows, [{ dayOfWeek: 0, workoutKey: 'day-0-part-1-single', steps: [{}] }]);
     expect(res.status).toBe('failed');
     expect(garmin.account.has('w-sun')).toBe(false);
     expect(rows.find((r) => r.id === 'r-sun')?.status).toBe('failed');

@@ -116,6 +116,17 @@ describe('deriveAttention', () => {
     expect(deriveAttention(attn({ hasWatch: false }))).toContain('no_watch');
   });
 
+  it('nothing connected and nothing logged for two weeks: only no_watch is said, not that they do not run', () => {
+    for (const daysSinceActivity of [null, INACTIVE_DAYS, 40]) {
+      expect(deriveAttention(attn({ hasWatch: false, daysSinceActivity, weekRuns: 0, completionRate: 0 }))).toEqual(['no_watch']);
+    }
+    expect(deriveAttention(attn({ hasWatch: false, daysSinceActivity: null, weekRuns: 0, plannedCount: 0, completionRate: null }))).toEqual(['no_watch', 'no_plan']);
+  });
+
+  it('nothing connected but logs by hand: judged as before', () => {
+    expect(deriveAttention(attn({ hasWatch: false, daysSinceActivity: INACTIVE_DAYS - 1, weekRuns: 0, completionRate: 0 }))).toEqual(['no_watch', 'no_runs', 'low_adherence']);
+  });
+
   it('treats never-active as inactive', () => {
     expect(deriveAttention(attn({ daysSinceActivity: null }))).toContain('inactive');
   });
@@ -137,6 +148,12 @@ describe('deriveAttention', () => {
     const reasons = deriveAttention(attn({ daysSinceActivity: 8, weekRuns: 0, completionRate: 1 }));
     expect(reasons).toContain('no_runs');
     expect(reasons).not.toContain('inactive');
+  });
+
+  it("the week's plan could not be read: nobody is said to have no plan or to be behind", () => {
+    const reasons = deriveAttention(attn({ plannedCount: null, completionRate: null }));
+    expect(reasons).not.toContain('no_plan');
+    expect(reasons).not.toContain('low_adherence');
   });
 
   it('does not report low_adherence when there was no plan to adhere to', () => {

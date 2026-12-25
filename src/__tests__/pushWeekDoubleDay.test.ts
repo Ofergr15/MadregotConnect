@@ -25,12 +25,21 @@ vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 
+// A send skips the days that have passed (lib/garmin/push-week.ts): these stand in the week they send.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-09-27T06:00:00Z') });
+
 type Row = Record<string, unknown> & { id: string };
 
 /** Just enough of supabase-js for push-week: select with eq/not/neq filters, insert, update. */
 function fakeDb(rows: Row[]) {
   let n = 0;
-  const from = () => {
+  // The runner is in the club: a push asks that first (lib/watch/approved.ts).
+  const athletes = { select: () => ({ in: async (_k: string, ids: string[]) => ({ data: ids.map((id) => ({ id, approved: true, status: 'active', role: 'runner' })), error: null }) }) };
+  // No week of their own: whose day it is, is read before a send.
+  const noWeeks: Record<string, unknown> = { select: () => noWeeks, eq: () => noWeeks, in: () => noWeeks, then: (ok: (v: unknown) => unknown) => ok({ data: [], error: null }) };
+  const from = (table?: string) => {
+    if (table === 'athletes') return athletes;
+    if (table === 'weekly_plans') return noWeeks;
     const filters: Array<(r: Row) => boolean> = [];
     let pendingUpdate: Record<string, unknown> | null = null;
     const q = {
@@ -56,9 +65,9 @@ function fakeDb(rows: Row[]) {
 }
 
 const week = [
-  { dayOfWeek: 1, workoutKey: 'day-1-part-1-single' },
-  { dayOfWeek: 2, workoutKey: 'day-2-part-1-morning' },
-  { dayOfWeek: 2, workoutKey: 'day-2-part-2-evening' },
+  { dayOfWeek: 1, workoutKey: 'day-1-part-1-single', steps: [{}] },
+  { dayOfWeek: 2, workoutKey: 'day-2-part-1-morning', steps: [{}] },
+  { dayOfWeek: 2, workoutKey: 'day-2-part-2-evening', steps: [{}] },
 ] as never[];
 
 const push = (rows: Row[], cleanDayOnce: boolean) => pushWeekToAthlete({
@@ -100,9 +109,9 @@ describe('a day with two workouts', () => {
   // any other coach's send still lost the morning run of every two-a-day.
   it('is on for every sender, on both ways of sending', async () => {
     const { readFileSync } = await import('fs');
-    // The athlete's own push lives in lib/watch/own-week.ts (my-watch and a reconnect share it).
-    for (const f of ['src/app/api/garmin/push-workouts/route.ts', 'src/lib/watch/own-week.ts']) {
-      expect(readFileSync(f, 'utf8')).toMatch(/cleanDayOnce: true,/);
+    // The athlete's own sends all go through lib/watch/own-send.ts; own-week.ts sends what staff just wrote for one day.
+    for (const f of ['src/app/api/garmin/push-workouts/route.ts', 'src/lib/watch/own-week.ts', 'src/lib/watch/own-send.ts']) {
+      expect(readFileSync(f, 'utf8')).toMatch(/cleanDayOnce: true\b/);
     }
   });
 
@@ -140,10 +149,10 @@ describe('a session moved to another day and sent again', () => {
 
   it('takes the old copy off the watch, and leaves the other days alone', async () => {
     const rows: Row[] = [];
-    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-1-part-1-single' }, { dayOfWeek: 3, workoutKey: 'day-3-part-1-single' }]);
+    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-1-part-1-single', steps: [{}] }, { dayOfWeek: 3, workoutKey: 'day-3-part-1-single', steps: [{}] }]);
     expect([...garmin.account].sort()).toEqual(['1', '2']); // Mon = 1, Wed = 2
     // Only the moved session is re-sent: Wednesday's tempo, now on Monday.
-    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-3-part-1-single' }]);
+    await send(rows, [{ dayOfWeek: 1, workoutKey: 'day-3-part-1-single', steps: [{}] }]);
     expect(garmin.deleted).toContain('2');                  // the Wednesday copy
     expect(garmin.account.has('2')).toBe(false);
     expect(garmin.account.has('3')).toBe(true);             // the new Monday copy

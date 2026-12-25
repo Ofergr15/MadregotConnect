@@ -74,7 +74,14 @@ function fakeDb(initial: string | null, opts: { readError?: boolean; writeError?
             state.writes++;
             if (opts.writeError) return { data: null, error: { code: '42501', message: `denied ${String(patch.garmin_auth)}` } };
             if (opts.swapBeforeWrite) state.garmin_auth = opts.swapBeforeWrite;
-            if ('garmin_auth' in filters && filters.garmin_auth !== state.garmin_auth) return { data: [], error: null };
+            if ('garmin_auth' in filters) {
+              // The column is JSONB: Postgres casts the filter's text to json before it compares.
+              let wanted: unknown;
+              try { wanted = JSON.parse(String(filters.garmin_auth)); } catch {
+                return { data: null, error: { code: '22P02', message: 'invalid input syntax for type json' } };
+              }
+              if (wanted !== state.garmin_auth) return { data: [], error: null };
+            }
             state.garmin_auth = patch.garmin_auth as string;
             return { data: [{ id: filters.id }], error: null };
           };

@@ -76,6 +76,42 @@ export async function queuePendingStravaSignup(input: {
 }
 
 /**
+ * Where a `signup_request` push opens: the entry queue, plus `request=<id>` (the
+ * signup_requests row) when the sender knows it. The iOS app reads `request` to
+ * focus that applicant's row; the PWA page and older apps ignore the extra param.
+ */
+export function entryQueueSignupUrl(requestId?: string | null): string {
+  const base = '/dashboard/entry-queue?at=mine';
+  return requestId ? `${base}&request=${encodeURIComponent(requestId)}` : base;
+}
+
+/**
+ * The athlete's open (pending) signup_requests row id, newest first. Best-effort:
+ * any error or no row is null (the push then goes without `request`), never a throw
+ * and never a log line, because the push it decorates matters more than the id.
+ */
+async function pendingSignupRequestId(
+  supabase: ReturnType<typeof createServerClient>,
+  athleteId: string,
+): Promise<string | null> {
+  try {
+    const { data, error } = await supabase
+      .from('signup_requests')
+      .select('id')
+      .eq('athlete_id', athleteId)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) return null;
+    const id = (data as { id?: unknown } | null)?.id;
+    return typeof id === 'string' && id ? id : null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Tell the approvers somebody is waiting: a push, then the email. Best-effort, never
  * throws. Called once per request — on arrival for a request with a real address,
  * and when the address arrives for a Strava sign-in (see queuePendingStravaSignup).
@@ -132,10 +168,13 @@ export async function announceSignupRequest(input: {
     // coach is already holding.
     await notifyStaff({
       kind: 'signup_request',
+      approversOnly: true,
       // One destination for "somebody is waiting", same as the email and the home
       // alert card: the entry queue, where the approve button and the duplicate
       // warning now both live.
-      url: '/dashboard/entry-queue?at=mine',
+      // `request` = this applicant's signup_requests row, so the iOS app can focus
+      // that row in the queue. Old apps and the PWA ignore it.
+      url: entryQueueSignupUrl(await pendingSignupRequestId(supabase, input.athleteId)),
       // Per-person tag: two people waiting are two facts, one person signing in
       // twice must not stack. The synthetic address is fine HERE — a tag is an
       // identity key the browser collapses on, never a string anybody reads.

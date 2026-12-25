@@ -18,6 +18,10 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
  * form came back from an existing trainee; accepting (one tap — the coaches are preset)
  * sends the install mail. The email is required: it is how they sign in.
  *
+ * `coachesNotSet: true` in the answer: the invitation is there and saving its coaches failed. Usually the trainee has
+ * none then; one may have been saved, so the manager checks on the trainee's page. Sending the invitation again only
+ * says already_in_app.
+ *
  * Somebody already in the app is not invited — the answer names them, and the move-in tab is
  * the way. Manager only.
  */

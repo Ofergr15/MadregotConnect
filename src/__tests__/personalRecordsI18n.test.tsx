@@ -14,8 +14,9 @@ import { PersonalRecords } from '@/components/PersonalRecords';
 
 const PRS = {
   distanceBests: [
-    // Watch said 21.21 km in 1:24:20, scaled to the 21.097 km bucket.
-    { key: 'hm', label: 'חצי מרתון', meters: 21097, seconds: 5033, date: '2026-11-20T07:00:00Z', activityName: 'Tel Aviv', activityId: 'a1', sourceMeters: 21210 },
+    // Watch said 21.21 km in 1:24:20, scaled to the 21.097 km bucket. The label is the
+    // fixed English one the API really sends (PR_BUCKETS).
+    { key: 'hm', label: 'Half Marathon', meters: 21097, seconds: 5033, date: '2026-11-20T07:00:00Z', activityName: 'Tel Aviv', activityId: 'a1', sourceMeters: 21210 },
     { key: '5k', label: '5K', meters: 5000, seconds: 1100, date: '2026-10-01T06:00:00Z', activityName: null, activityId: 'a2', fromSegment: true },
   ],
   longestRun: { meters: 32150, km: 32.15, date: '2026-09-10T05:00:00Z', activityName: 'Long', activityId: 'a3' },
@@ -35,10 +36,13 @@ function show(locale: 'he' | 'en') {
 describe('PersonalRecords copy', () => {
   afterEach(() => cleanup());
 
-  it('reads in Hebrew exactly as before the strings moved', () => {
+  it('reads in Hebrew, distance names and badges included', () => {
     const text = show('he');
+    expect(text).not.toMatch(/Half Marathon|HM|MAX/);
     for (const s of [
       'שיאים אישיים',
+      'חצי מרתון',
+      'מקס׳',
       'הקטע המהיר ביותר בתוך ריצה ארוכה יותר',
       'לפי המדידה בשעון: 21.21 ק״מ ב-1:24:20',
       'הריצה הארוכה ביותר',
@@ -55,11 +59,10 @@ describe('PersonalRecords copy', () => {
 
   it('reads in English with no Hebrew left in the copy', () => {
     const text = show('en');
-    for (const s of ['Personal records', 'Fastest stretch within a longer run', 'As measured by the watch: 21.21 km in 1:24:20', 'Longest run', '32.15 km', 'Biggest month', 'October 2026', '412.5 km']) {
+    for (const s of ['Personal records', 'Half marathon', 'HM', 'MAX','Fastest stretch within a longer run', 'As measured by the watch: 21.21 km in 1:24:20', 'Longest run', '32.15 km', 'Biggest month', 'October 2026', '412.5 km']) {
       expect(text).toContain(s);
     }
-    // Only the API-provided distance label ('חצי מרתון') may still be Hebrew.
-    expect(text.replace('חצי מרתון', '')).not.toMatch(/[֐-׿]/);
+    expect(text).not.toMatch(/[֐-׿]/);
   });
 
   it('renders nothing with no records', () => {

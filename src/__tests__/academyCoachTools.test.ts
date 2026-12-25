@@ -360,6 +360,16 @@ describe('copy', () => {
     expect(Math.abs(mainPaceOf(self.workout)! - 245)).toBeLessThanOrEqual(1);
   });
 
+  it('an optional session stays optional: by its mark, and by words the new name drops', () => {
+    const copy = (w: Partial<ParsedWorkout>, targetThresholdSec: number | null = T, mode: 'same' | 'plus5' = 'same') =>
+      copyWorkout({ workout: { ...sixBy800, ...w }, sourceThresholdSec: T, targetThresholdSec, mode }).workout.optional;
+    expect(copy({ optional: true })).toBe(true);
+    expect(copy({ optional: true }, null)).toBe(true); // no paces for them: the other way out
+    expect(copy({ name: 'אופציה: אינטרוולים' }, T, 'plus5')).toBe(true);
+    expect(copy({ optional: false, name: 'אופציה: אינטרוולים' })).toBe(false);
+    expect(copy({})).toBeUndefined();
+  });
+
   it('a week copy keeps the days and names the club\'s day-named sessions by their shape', () => {
     const out = copyWeek({ workouts: [long16, sixBy800], sourceThresholdSec: T, targetThresholdSec: T, mode: 'plus5' });
     expect(out.map((o) => o.workout.dayOfWeek)).toEqual([0, 6]);

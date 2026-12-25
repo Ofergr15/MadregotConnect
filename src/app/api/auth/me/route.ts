@@ -4,7 +4,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
+import { ownRequestStatus } from '@/lib/onboarding/own-request-status';
+import { NO_MEMBERSHIP_ERROR, accountInactiveResponse, isAccountGone, namedRowState, trustedSessionAthlete, verdictUnavailableResponse, wantsSessionGate } from '@/lib/auth/account-inactive';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -19,12 +22,43 @@ export const revalidate = 0;
 async function handleGET(request: Request) {
   try {
     const auth = await requireSession(request);
+    // The native session gate (X-Session-Gate: 1, lib/auth/account-inactive): a session whose
+    // account is gone answers 401 `account_inactive`, so the app signs out instead of showing a
+    // dead end. Everyone else (the web) gets exactly the answers below, unchanged.
+    const gate = wantsSessionGate(request);
     if (!auth.ok) {
+      // 'No membership found' = the athletes AND coaches reads both succeeded and no row
+      // matches the session's EMAIL (a failed read is a 503 there). That is NOT proof the
+      // account is gone: a living row's email can change. The app's sign-out trusts
+      // account_inactive completely, so the gate's own athlete row is read BY ID first
+      // (lib/auth/account-inactive): gone → 401, alive → today's 200 'none', failed → 503.
+      const noMembership = auth.status === 403 && auth.error === NO_MEMBERSHIP_ERROR;
+      if (gate && noMembership) {
+        const named = trustedSessionAthlete(request);
+        if (named) {
+          const state = await namedRowState(createServerClient(), named);
+          if (state === 'failed') return verdictUnavailableResponse();
+          if (state === 'gone') return accountInactiveResponse();
+          console.warn('[auth] session email no longer matches its athlete row', { athleteId: named });
+        }
+      }
       // A verified account with no membership row is an answer, not a failure —
       // it's the 'viewer' this route already fell through to. Only a missing or
       // invalid token is a real 401.
-      if (auth.status === 403) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
+      if (noMembership) return NextResponse.json({ role: 'viewer', membership: 'none', appleLinked: false });
       return authError(auth);
+    }
+    // Viewing as somebody is the real caller's session: never answered for the viewed row.
+    // The row found by email is removed / anonymised: proof about THAT row. If the gate's own
+    // (token-bound) athlete id names a different row that is alive, the account is not gone.
+    if (gate && !auth.user.viewingAsBy && auth.user.athleteId
+      && isAccountGone({ status: auth.user.athleteStatus, email: auth.user.email, athleteEmail: auth.user.athleteEmail })) {
+      const named = trustedSessionAthlete(request);
+      if (!named || named === auth.user.athleteId.toLowerCase()) return accountInactiveResponse();
+      const state = await namedRowState(createServerClient(), named);
+      if (state === 'failed') return verdictUnavailableResponse();
+      if (state === 'gone') return accountInactiveResponse();
+      // alive: fall through to the normal answer for the row found by email.
     }
 
     // Staff that live only in `coaches` (legacy) have no athletes row to read
@@ -66,6 +100,13 @@ async function handleGET(request: Request) {
     if (!auth.user.athleteId) {
       // No athletes row = nowhere to hold an Apple ID (athletes.apple_sub), so never linked.
       return NextResponse.json({ role: auth.user.role || 'coach', roles, membership: 'active', isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: isSuper, appleLinked: false });
+    }
+
+    // A removed row: "your access is not active", and nothing else. Every other key below is read
+    // from the row or a list (story editor, club manager, content grants) and none survives a
+    // removal. No `approved`: an app that sees `false` there draws "waiting for approval".
+    if (isClosedRow({ status: auth.user.athleteStatus, email: auth.user.athleteEmail }, auth.user.email)) {
+      return NextResponse.json({ role: 'runner', roles: ['runner'], membership: 'inactive', isAcademy: false, academyOnly: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: null, appleLinked: false });
     }
 
     const supabase = createServerClient();
@@ -131,6 +172,19 @@ async function handleGET(request: Request) {
       const sub = (data as { apple_sub?: unknown } | null)?.apple_sub;
       return !error && typeof sub === 'string' && sub.length > 0;
     })().catch(() => false);
+    // `academyTrack` (item 152): the caller's own place in the academy, for the label on their own profile. Asked by the
+    // app only (`?setup=1`). Its own read, in parallel: without migration 411, or when it fails, the field is absent and
+    // nothing else changes. A row nobody marked is "frontal", as migration 411 defines an empty column. Under-21 gets null,
+    // "no label at all". Never while an admin views as somebody, and never anybody else's.
+    const trackRead = !wantsSetup || auth.user.viewingAsBy ? Promise.resolve(undefined) : (async () => {
+      if (roles.includes('u21')) return null;
+      const { data, error } = await supabase.from('athletes').select('academy_track, is_youth').eq('id', athleteId).maybeSingle();
+      const own = data as { academy_track?: unknown; is_youth?: unknown } | null;
+      if (error || !own) return undefined;
+      if (own.is_youth === true) return null;
+      if (own.academy_track === null || own.academy_track === 'frontal') return 'frontal';
+      return own.academy_track === 'online' ? 'online' : undefined;
+    })().catch(() => undefined);
     const full = await fullRead$;
     let row = full.data as Row | null;
     const fullRead = !full.error;
@@ -144,6 +198,11 @@ async function handleGET(request: Request) {
     }
 
     const membership = membershipFor({ status: auth.user.athleteStatus, approved: row?.approved }, auth.user.isStaff || auth.user.isSuperUser);
+    // Only for somebody who waits, and only to themselves: never while an admin views as them.
+    // Not for an academy account: the academy answers those, and an old "no" of the club is not it.
+    const requestStatus = membership === 'pending' && !auth.user.viewingAsBy && row && !row.is_academy
+      ? await ownRequestStatus(supabase, { athleteId, emails: [auth.user.email, auth.user.athleteEmail] })
+      : null;
 
     // The stamps are bookkeeping nobody waits on, so they run after the response
     // is sent (Vercel keeps the function alive for them via waitUntil).
@@ -197,6 +256,7 @@ async function handleGET(request: Request) {
 
     const setupRow = await setupRead;
     const appleLinked = (await appleRead) === true;
+    const academyTrack = row?.is_academy ? await trackRead : undefined;
     const setup = setupRow
       ? deriveSetup({ garminConnected: !!setupRow.garmin_auth, stravaConnected: setupRow.strava_athlete_id != null, avatarUrl: setupRow.avatar_url, progress: setupRow.setup_progress })
       : null;
@@ -204,6 +264,9 @@ async function handleGET(request: Request) {
     return NextResponse.json({ role: auth.user.role || 'runner', roles, membership,
       // The raw flag, for clients that route on it (the native app): false = waiting.
       approved: row?.approved !== false, isAcademy: !!row?.is_academy,
+      ...(academyTrack !== undefined ? { academyTrack } : {}),
+      // 'declined': their request was refused. `membership` stays 'pending', so nothing opens or closes by it.
+      ...(requestStatus ? { requestStatus } : {}),
       // Native onboarding: who to greet, their pack, and where the checklist stands.
       ...(wantsSetup ? { athleteId, firstName: (setupRow?.name || '').trim().split(/\s+/)[0] || null, groupId: row?.group_id ?? null, setup } : {}),
       // In the academy and in no club group: the academy home only, never the club's week.

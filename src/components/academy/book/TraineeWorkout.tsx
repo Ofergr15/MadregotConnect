@@ -121,7 +121,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
           footer={isCoach || !data ? askCoach : <PrimaryButton onClick={() => setFeeling(true)}>{tw('feelButton')}</PrimaryButton>}
         >
           <DoneTabs value={doneTab} activityId={data?.activity?.id ?? workout.activityId} onChange={setDoneTab} returnDate={workout.date} />
-          {isCoach && <TraineeReport athleteId={board.athlete.id} date={workout.date} />}
+          {isCoach && <TraineeReport athleteId={board.athlete.id} date={workout.date} activityId={workout.activityId} />}
           {data ? (doneTab === 'laps' ? <DoneLapsTable data={data} /> : <WorkoutDone data={data} onLoad={() => setLoadOpen(true)} />) : (
             <p className={cn(CARD, 'px-4 py-6 text-center text-sm text-ink-400')}>{t('loading')}</p>
           )}
@@ -139,6 +139,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
             data={data}
             onClose={() => setFeeling(false)}
             onSaved={() => void mutate()}
+            onRetry={() => void mutate()}
           />
         )}
       </FlowOverlay>
@@ -165,7 +166,7 @@ export function TraineeWorkout({ workout, board, onClose, onChange }: {
           </p>
           <h2 className="text-28 font-black leading-tight text-ink-900">{v2 ? <StructureText text={workout.name} /> : <bdi>{workout.name}</bdi>}</h2>
           {v2 && !T && <NeedsTest test={board.test} className="mt-1.5" />}
-          {isCoach && done && <div className="mt-2"><TraineeReport athleteId={board.athlete.id} date={workout.date} /></div>}
+          {isCoach && done && <div className="mt-2"><TraineeReport athleteId={board.athlete.id} date={workout.date} activityId={workout.activityId} /></div>}
           {v2 && board.test?.kind === 'ok' && board.test.old && (
             <p className="mt-1.5 text-[13px] font-bold leading-snug text-[#A8510A]">{tw.rich('oldTest', { ...RICH, months: Math.round(board.test.ageDays / 30) })}</p>
           )}

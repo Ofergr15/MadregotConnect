@@ -40,8 +40,10 @@ describe('the change', () => {
   // A coach's move used to leave the member's pending change in place, and the
   // tick then applied it on top — undoing the coach.
   it("is cancelled when a coach moves the member, so the tick can't undo the move", () => {
-    const route = readFileSync(new URL('../app/api/athletes/route.ts', import.meta.url), 'utf8');
-    expect(route).toMatch(/updates\.group_id = groupId;\s*\/\/[\s\S]{0,300}updates\.pending_group_id = null;\s*updates\.pending_group_from = null;/);
+    // The write moved out of the route when approving a request started to share it.
+    expect(ROUTE).toMatch(/writeDated<[\s\S]{0,120}\(updates, \(values\) => groupId !== undefined\s*\? writePackMove\(/);
+    const move = readFileSync(new URL('../lib/groups/write-pack-move.ts', import.meta.url), 'utf8');
+    expect(move).toMatch(/updates\.group_id = p\.toGroupId;\s*\/\/[\s\S]{0,300}updates\.pending_group_id = null;\s*updates\.pending_group_from = null;/);
   });
 
   it('is applied by the tick once due, and clears itself', () => {

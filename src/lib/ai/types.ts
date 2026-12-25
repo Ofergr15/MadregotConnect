@@ -39,6 +39,8 @@ export interface ParsedWorkout {
    * wherever the day is rendered.
    */
   optional?: boolean;
+  /** The coach's mark, "אימון חשוב": the question after it, and the staff's summary. Only true counts (lib/plans/marked-workout.ts). */
+  important?: boolean;
   /** Matcher hints derived by the parser and normalized server-side. */
   expectedDistanceM?: number;
   expectedDurationSec?: number;
@@ -85,6 +87,12 @@ export interface DaySessionMark {
   notes: string | null;
   /** b23 "coach is late" (migration 213); absent/null = none. */
   late?: { minutes: number; note: string | null; at: string } | null;
+  /**
+   * R22 G7 (feedback 198): the start the club is told, HH:MM: `startTime` plus a "coach is late"
+   * notice's minutes, else `startTime`. The late push says "starts 05:30 instead of 05:00"; the
+   * RSVP cards drew `startTime` and kept saying 05:00. Absent on marks from before this field.
+   */
+  startsAt?: string | null;
 }
 
 /** A repair the import made to a step, and what the step said before it. */

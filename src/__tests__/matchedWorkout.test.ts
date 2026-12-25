@@ -87,23 +87,19 @@ describe('ensureMatchedWorkout', () => {
     expect(await ensureMatchedWorkout(fakeDb({ matches: [] }), 'a1', 'ath1')).toBeNull();
   });
 
-  it('a lookup error falls through to the computed match', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  it('a stored match that was not read is an error, though one can be computed: it may be made by hand', async () => {
     m.findComputedActivityMatch.mockResolvedValue({
       weeklyPlanId: 'p1', workoutKey: 'w-1', groupNumber: 1, matchMethod: 'auto', score: 0.5, workout,
     });
-    const r = await ensureMatchedWorkout(fakeDb({ matches: [], matchError: { code: 'X' } }), 'a1', 'ath1');
-    expect(r?.score).toBe(0.5);
-    expect(warn).toHaveBeenCalled();
-    warn.mockRestore();
+    await expect(ensureMatchedWorkout(fakeDb({ matches: [], matchError: { code: 'X' } }), 'a1', 'ath1')).rejects.toEqual({ code: 'X' });
+    expect(m.matchAthleteActivities).not.toHaveBeenCalled();
   });
 
-  it('a missing matches table is silent, and a failing compute answers null instead of throwing', async () => {
+  it('a missing matches table is silent, and a failing compute throws: not known is not "none"', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     m.findComputedActivityMatch.mockRejectedValue(new Error('boom'));
-    const r = await ensureMatchedWorkout(fakeDb({ matches: [], matchError: { code: '42P01' } }), 'a1', 'ath1');
-    expect(r).toBeNull();
-    expect(warn).toHaveBeenCalledTimes(1); // only the compute failure
+    await expect(ensureMatchedWorkout(fakeDb({ matches: [], matchError: { code: '42P01' } }), 'a1', 'ath1')).rejects.toThrow('boom');
+    expect(warn).not.toHaveBeenCalled(); // the caller gets the failure
     warn.mockRestore();
   });
 });

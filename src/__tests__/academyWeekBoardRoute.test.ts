@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
+import type { WorkoutStep } from '@/lib/ai/types';
+import { oneWorkPace, paceOff } from '@/lib/academy/week-board';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 
 /**
  * GET /api/academy/week-board — the v2 additions (trainee-experience-v2 screen 2): the ⚡
@@ -66,13 +69,15 @@ const ROWS = [
 vi.mock('@/lib/academy/report', () => ({
   computeAcademyWeekAdherence: async () => ({ weekStart: SUN, weekEnd: addDays(SUN, 6), tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts: ROWS } }] }),
 }));
-let basis = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
+let ownWorkouts: Array<{ dayOfWeek: number; name: string; steps: unknown[] }> = [], weekDown = false;
+let thresholdSec: number | null = 252;
+let basis: { fromClub: boolean; referenceSec: number; drawAtSec: number; scale: number; packsUnclear?: true } = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
 vi.mock('@/lib/academy/book-server', () => ({
   loadPlanBasis: async () => basis,
-  loadThresholds: async () => ({ [TRAINEE]: 252 }),
-  loadTraineeWeeks: async () => ({ [TRAINEE]: { planId: 'own' } }),
+  loadThresholds: async () => ({ [TRAINEE]: thresholdSec }),
+  loadTraineeWeeks: async () => { if (weekDown) throw new Error('timeout'); return { [TRAINEE]: { planId: 'own', workouts: ownWorkouts } }; },
   loadClubWeek: async () => null,
-  loadLaneReferences: async () => ({ 1: 252, 2: 260, 3: 270, 4: 280 }),
+  loadShownPacks: async () => ({ refs: { 1: 252, 2: 260, 3: 270 }, versionOf: () => 2 }),
 }));
 
 let thread: () => Promise<unknown[]>;
@@ -84,7 +89,22 @@ vi.mock('@/lib/stream/server', () => ({
 }));
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+let failTable: string | null = null;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(db.client, (t) => t === failTable) }));
+
+// academy_monitoring_v1 (lib/academy/monitoring.ts): off unless a test turns it on; the pain scope
+// (lib/feedback/pain.ts staffMaySeePain) is the trainee and their coach here.
+let monitoringOn = false;
+vi.mock('@/lib/features/server', async (orig) => ({
+  ...(await orig<typeof import('@/lib/features/server')>()),
+  isFeatureEnabled: async (key: string) => key === 'academy_monitoring_v1' && monitoringOn,
+}));
+let painScope = (c: { athleteId: string | null }) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
+vi.mock('@/lib/feedback/pain-server', async (orig) => ({
+  ...(await orig<typeof import('@/lib/feedback/pain-server')>()),
+  runnersCallerSeesAsStaff: async (_db: unknown, c: { athleteId: string | null }, ids: string[]) => new Set(painScope(c) === 'staff' ? ids : []),
+  callerMaySeePain: async (_db: unknown, c: { athleteId: string | null }) => painScope(c),
+}));
 
 const { GET } = await import('@/app/api/academy/week-board/route');
 const get = () => GET(new Request(`http://x/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${SUN}`));
@@ -93,10 +113,13 @@ const SCHEMA: Record<string, string[]> = {
   athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source', 'strava_activity_id'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
-  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender'],
+  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
-  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status'],
-  workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment'],
+  weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
+  weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
+  workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'difficulty', 'pain', 'pain_detail'],
+  academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level'],
+  pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
   academy_workout_feedback: ['athlete_id', 'workout_date'],
   activity_loads: ['activity_id', 'athlete_id', 'activity_date', 'load', 'source', 'threshold_sec', 'basis_test_date', 'formula_version', 'computed_at'],
 };
@@ -111,7 +134,7 @@ function seed() {
   db = createMemoryDb({ schema: SCHEMA });
   // A club member who is also a trainee (as Shahar is): the club week is theirs until
   // the coach writes their own. The academy-only case is its own test below.
-  db.tables.athletes.push({ id: TRAINEE, group_id: 'club-c', name: 'Shahar', academy_coach_id: COACH }, { id: COACH, group_id: null, name: 'Sahar Ben Ami', academy_coach_id: null });
+  db.tables.athletes.push({ id: TRAINEE, group_id: 'club-c', name: 'Shahar', academy_coach_id: COACH, is_academy: true }, { id: COACH, group_id: null, name: 'Sahar Ben Ami', academy_coach_id: null });
   db.tables.academy_tests.push({ id: uid(), athlete_id: TRAINEE, test_date: israelDay(-200), protocol: '30min', duration_sec: 1800, distance_m: 7143, excluded_reason: null, status: 'approved' });
   // 60 days of history (so the load status is ok), every other day, never on the board's days.
   for (let i = 60; i >= 1; i -= 2) {
@@ -132,6 +155,7 @@ const as = (athleteId: string, extra: Record<string, unknown> = {}) =>
   caller.mockResolvedValue({ denied: null, caller: { athleteId, isStaff: athleteId !== TRAINEE, isSuperUser: false, role: 'runner', ...extra } });
 
 beforeEach(() => {
+  monitoringOn = false;
   seed();
   as(TRAINEE);
   thread = async () => [
@@ -143,6 +167,67 @@ beforeEach(() => {
   ];
 });
 
+describe('paceOff', () => {
+  const off = (actualPace: number | null, ends: [number, number] | null = [330, 360]) =>
+    paceOff({ plannedPace: 345, actualPace, ...(ends ? { plannedPaceMin: ends[0], plannedPaceMax: ends[1] } : {}) });
+  it('is 0 inside the planned range, and counts from the end that was missed outside it', () => {
+    expect([330, 335, 345, 360].map(p => off(p))).toEqual([0, 0, 0, 0]);
+    expect(off(326)).toBe(-4);
+    expect(off(364)).toBe(4);
+  });
+  it('without the ends, and with a very narrow range, is 5 seconds around the middle', () => {
+    expect([off(340, null), off(350, null)]).toEqual([0, 0]);
+    expect(off(335, null)).toBeLessThan(0);
+    expect(off(355, null)).toBeGreaterThan(0);
+    expect(off(349, [343, 347])).toBe(0);
+    expect(off(null)).toBe(0);
+  });
+});
+
+describe('oneWorkPace', () => {
+  const s = (type: string, min?: number, max?: number) => ({ order: 1, type, durationType: 'distance', durationValue: 1000, targetType: min ? 'pace' : 'no_target', targetPaceMinPerKm: min, targetPaceMaxPerKm: max }) as WorkoutStep;
+  const set = (...repeatSteps: WorkoutStep[]) => ({ ...s('interval'), repeatCount: 5, repeatSteps }) as WorkoutStep;
+  it('one band over the work, whatever the warm-up and the jog ask for', () => {
+    expect(oneWorkPace([s('warmup', 330, 360), set(s('interval', 240, 250), s('recovery', 360)), s('interval', 240, 250), s('cooldown', 340)])).toBe(true);
+  });
+  it('two work paces, 4:00 and 5:00, are not one', () => {
+    expect(oneWorkPace([set(s('interval', 240)), s('active', 300)])).toBe(false);
+    expect(oneWorkPace([s('active')])).toBe(false);
+  });
+});
+
+describe('a past day without a run (Tuesday), by what is connected', () => {
+  const board = async (over: Record<string, unknown>, runs: 'kept' | 'old') => {
+    Object.assign(db.tables.athletes[0], over);
+    // `old`: nothing stored in the last 14 days. The week's own two runs stay.
+    if (runs === 'old') db.tables.athlete_activities = db.tables.athlete_activities.filter((r) => [RUN_SUN, RUN_MON].includes(r.id as string));
+    if (runs === 'old') for (const r of db.tables.athlete_activities) r.start_time = `${israelDay(-14)}T07:00:00`;
+    const { workouts } = await (await get()).json();
+    return workouts.map((w: { date: string; compliance: { color: string }; excuse?: string }) => [w.date, w.compliance.color, w.excuse ?? null]);
+  };
+  const graded = [[SUN, 'green', null], [MON, 'yellow', null], [TUE, 'red', null], [THU, 'grey', 'optional']];
+  const neutral = [[SUN, 'green', null], [MON, 'yellow', null], [TUE, 'grey', 'noData'], [THU, 'grey', 'optional']];
+
+  it('nothing connected and nothing logged: no data, and the runs that are there are graded', async () => {
+    expect(await board({}, 'old')).toEqual(neutral);
+  });
+  it('nothing connected but logs by hand: graded as before', async () => {
+    expect(await board({}, 'kept')).toEqual(graded);
+  });
+  it('connected and nothing came: graded as before', async () => {
+    expect(await board({ garmin_auth: 'x', garmin_last_sync_at: new Date().toISOString() }, 'old')).toEqual(graded);
+  });
+  it('a watch that stopped is excused from the day it stopped only', async () => {
+    const stopped = (n: number) => ({ garmin_auth: 'x', garmin_last_sync_at: new Date(Date.now() - n * 86_400_000).toISOString() });
+    expect(await board(stopped(4), 'old')).toEqual(graded);
+    expect(await board(stopped(40), 'old')).toEqual(neutral);
+  });
+  it('a failed read of the connection is not "nothing connected": graded as before', async () => {
+    db = { ...db, client: failingReads(db.client, (_t, calls) => calls.some(([m, a]) => m === 'select' && /has_garmin/.test(String(a[0])))) };
+    expect(await board({}, 'old')).toEqual(graded);
+  });
+});
+
 describe('who may read it', () => {
   it('is 403 for a stranger', async () => {
     as(STRANGER);
@@ -152,6 +237,61 @@ describe('who may read it', () => {
     expect((await get()).status).toBe(200);
     as(COACH);
     expect((await get()).status).toBe(200);
+  });
+});
+
+describe('which week of the trainee\'s own this is, for a copy over it', () => {
+  it('the coach gets it, and it changes with the steps; the trainee does not', async () => {
+    const version = async () => (await (await get()).json()).weekVersion;
+    try {
+      expect(await version()).toBeUndefined();
+      as(COACH);
+      expect(await version()).toBe('');
+      ownWorkouts = [{ dayOfWeek: 2, name: 'x', steps: [] }];
+      const one = await version();
+      expect(one).toMatch(/^2:[0-9a-f]{12}$/);
+      ownWorkouts = [{ dayOfWeek: 2, name: 'x', steps: [{ order: 1 }] }];
+      expect(await version()).not.toBe(one);
+      weekDown = true;
+      expect((await get()).status).toBe(500);
+    } finally { ownWorkouts = []; weekDown = false; }
+  });
+});
+
+describe("the club's week when the packs are not clear", () => {
+  it('has its sessions and what was run, and no planned pace, time or ⚡', async () => {
+    const before = await (await get()).json();
+    expect(before.workouts[0].plannedPace).toBe(330);
+    expect(before.workouts[2].plannedLoad).toBeGreaterThan(0);
+    const was = basis;
+    basis = { fromClub: true, referenceSec: 252, drawAtSec: 252, scale: 1, packsUnclear: true };
+    try {
+      const body = await (await get()).json();
+      expect(body.workouts).toHaveLength(before.workouts.length);
+      body.workouts.forEach((w: any, i: number) => {
+        expect(w).toMatchObject({ plannedPace: null, plannedSec: null, plannedLoad: null });
+        expect([w.plannedM, w.actualM, w.actualPace, w.compliance.color]).toEqual([before.workouts[i].plannedM, before.workouts[i].actualM, before.workouts[i].actualPace, before.workouts[i].compliance.color]);
+      });
+      expect(JSON.stringify(body.workouts)).not.toMatch(/targetPaceM|plannedPaceM/);
+      expect(body.thresholdSec).toBe(252);
+    } finally { basis = was; }
+  });
+});
+
+describe('a note that came with a pain', () => {
+  it('is for whoever may see the pain; any other note stays', async () => {
+    const note = async () => (await (await get()).json()).workouts.find((w: { date: string }) => w.date === MON).comment;
+    const fb = db.tables.workout_feedback.find((f) => f.garmin_activity_id === 222)!;
+    fb.pain = true;
+    as(COACH);
+    expect(await note()).toBe('קצר בגלל החום');
+    const before = painScope;
+    painScope = () => null;
+    try {
+      expect(await note()).toBeNull();
+      fb.pain = false;
+      expect(await note()).toBe('קצר בגלל החום');
+    } finally { painScope = before; }
   });
 });
 
@@ -188,6 +328,21 @@ describe('the v2 week', () => {
     expect(body.workouts.map((w: { date: string; onWatch: boolean }) => [w.date, w.onWatch])).toEqual([[SUN, true], [MON, false], [TUE, false], [THU, false]]);
   });
 
+  it("their own week was taken back: the club's workout is the shown one, and its delivery counts", async () => {
+    const [OWN, CLUB] = [uid(), uid()];
+    db.tables.weekly_plans.push(
+      { id: OWN, coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: SUN, status: 'draft' },
+      { id: CLUB, coach_id: COACH_ID, athlete_id: null, week_start_date: SUN, status: 'pushed' },
+    );
+    db.tables.weekly_plan_versions.push({ id: uid(), plan_id: OWN, state: 'unpublished', week_start: SUN, athlete_id: TRAINEE, published_at: `${SUN}T00:00:00Z`, source: null });
+    db.tables.workout_deliveries.push(
+      { athlete_id: TRAINEE, workout_date: SUN, status: 'success', plan_id: OWN, workout_key: null },
+      { athlete_id: TRAINEE, workout_date: MON, status: 'success', plan_id: CLUB, workout_key: null },
+    );
+    const body = await (await get()).json();
+    expect(body.workouts.map((w: { onWatch: boolean }) => w.onWatch)).toEqual([false, true, false, false]);
+  });
+
   it('prices every run and every planned session; the totals are the week\'s', async () => {
     const body = await (await get()).json();
     const [sun, mon, tue, thu] = body.workouts;
@@ -216,6 +371,60 @@ describe('the v2 week', () => {
       expect(club.workouts[0].plannedLoad).toBeLessThan(own.workouts[0].plannedLoad);
     } finally {
       basis = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
+    }
+  });
+
+  it('a pace planned as a range comes with its two ends; one pace, or no test, sends none', async () => {
+    const { pace, detail } = ROWS[0];
+    const before = { ...pace };
+    const stepsBefore = detail.workout.steps;
+    const ends = async () => {
+      const [sun, mon] = (await (await get()).json()).workouts;
+      expect(mon).not.toHaveProperty('plannedPaceMin');
+      expect(mon).not.toHaveProperty('plannedPaceMax');
+      return [sun.plannedPaceMin, sun.plannedPace, sun.plannedPaceMax];
+    };
+    try {
+      Object.assign(pace, { plannedMin: 330, plannedMax: 360, comparedMin: 330, comparedMax: 360 });
+      const step = (min: number, max: number) => ({ ...stepsBefore[0], targetPaceMinPerKm: min, targetPaceMaxPerKm: max });
+      detail.workout.steps = [step(330, 360)];
+      expect(await ends()).toEqual([330, 345, 360]);
+      // Two work paces, 5:30 and 6:00: the band runs from one to the other, and nobody asked for 5:45.
+      detail.workout.steps = [step(330, 330), step(360, 360)];
+      expect(await ends()).toEqual([undefined, 345, undefined]);
+      detail.workout.steps = [step(330, 360)];
+      // A club week: the ends move with the middle to the trainee's own paces.
+      basis = { fromClub: true, referenceSec: 252, drawAtSec: 302, scale: 302 / 252 };
+      expect(await ends()).toEqual([395, 413, 431]);
+      thresholdSec = null;
+      expect(await ends()).toEqual([undefined, null, undefined]);
+    } finally {
+      Object.assign(pace, before);
+      detail.workout.steps = stepsBefore;
+      basis = { fromClub: false, referenceSec: 252, drawAtSec: 252, scale: 1 };
+      thresholdSec = 252;
+    }
+  });
+
+  it('a range the coach wrote comes with its two ends; the ends of the time wait for a test, as the time does', async () => {
+    const { distance, duration } = ROWS[0];
+    const before = [{ ...distance }, { ...duration }];
+    const sunday = async () => (await (await get()).json()).workouts[0];
+    try {
+      Object.assign(distance, { plannedMin: 8000, plannedMax: 13_000, written: true });
+      Object.assign(duration, { planned: 2400, plannedMax: 3600, estimated: false, written: true });
+      expect(await sunday()).toMatchObject({ plannedMinM: 8000, plannedMaxM: 13_000, plannedMinSec: 2400, plannedMaxSec: 3600 });
+      thresholdSec = null;
+      const sun = await sunday();
+      expect(sun).toMatchObject({ plannedMinM: 8000, plannedMaxM: 13_000, plannedSec: null });
+      expect(sun).not.toHaveProperty('plannedMinSec');
+      expect(sun).not.toHaveProperty('plannedMaxSec');
+    } finally {
+      for (const [now, was] of [[distance, before[0]], [duration, before[1]]] as Array<[Record<string, unknown>, object]>) {
+        for (const k of Object.keys(now)) if (!(k in was)) delete now[k];
+        Object.assign(now, was);
+      }
+      thresholdSec = 252;
     }
   });
 
@@ -249,6 +458,7 @@ describe('the v2 week', () => {
 
   it('the days with nothing planned come back as rest rows', async () => {
     const body = await (await get()).json();
+    expect(body.pastDaysStay).toBe(true); // the watch page asks before it sends a week again
     expect(body.restDays).toEqual([addDays(SUN, 3), addDays(SUN, 5), addDays(SUN, 6)].map(date => ({ date, rest: true })));
   });
 
@@ -257,6 +467,17 @@ describe('the v2 week', () => {
     const body = await (await get()).json();
     expect(body.workouts).toEqual([]);
     expect(body.totals).toMatchObject({ plannedCount: 0, plannedKm: 0 });
+  });
+
+  it('a race that staff wrote is not a week their coach planned, and its delivery is not the shown workout\'s', async () => {
+    const RACE = uid();
+    db.tables.weekly_plans.push({ id: RACE, coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: SUN, status: 'draft', parsed_workouts: { manual: true, workouts: [] } });
+    db.tables.workout_deliveries.push({ athlete_id: TRAINEE, workout_date: SUN, status: 'success', plan_id: RACE, workout_key: null });
+    expect((await (await get()).json()).workouts[0].onWatch).toBe(false);
+    db.tables.athletes.find(a => a.id === TRAINEE)!.group_id = null;
+    expect((await (await get()).json()).workouts).toEqual([]);
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: SUN, status: 'partial', parsed_workouts: { workouts: [] } });
+    expect((await (await get()).json()).workouts).toHaveLength(4);
   });
 
   it('under view-as stores nothing', async () => {
@@ -274,5 +495,174 @@ describe('the v2 week', () => {
     const body = await (await get()).json();
     expect(body.workouts[0].load).toBeGreaterThan(0);
     expect(db.log.some(l => l.op !== 'select')).toBe(false);
+  });
+});
+
+describe('monitoring: RPE and pain on the rows (academy_monitoring_v1)', () => {
+  const seedMonitoring = () => {
+    // Sunday: the self-report says 7, the questionnaire 9 — the self-report wins.
+    db.tables.workout_feedback.find(f => f.garmin_activity_id === 111)!.difficulty = 9;
+    // Monday: no self-report; the questionnaire's 6, and its pain.
+    Object.assign(db.tables.workout_feedback.find(f => f.garmin_activity_id === 222)!, { difficulty: 6, pain: true, pain_detail: 'ברך' });
+    db.tables.academy_trainee_reports.push(
+      { athlete_id: TRAINEE, workout_date: SUN, rpe: 7, pain: false, pain_area: null, pain_level: null },
+      // Wednesday is a rest day: a self-report with pain still shows.
+      { athlete_id: TRAINEE, workout_date: addDays(SUN, 3), rpe: 3, pain: true, pain_area: 'shin', pain_level: 4 },
+    );
+    db.tables.pain_reports.push(
+      { id: 'pr-tue', athlete_id: TRAINEE, created_at: `${TUE}T09:00:00Z`, area: 'knee', side: 'left', severity: 6, effect: 'stopped', status: 'open', seen_at: null },
+      { id: 'pr-gone', athlete_id: TRAINEE, created_at: `${TUE}T10:00:00Z`, area: 'hip', side: null, severity: 3, effect: 'none', status: 'withdrawn', seen_at: null },
+    );
+  };
+
+  it('flag off: no rpe or pain key anywhere, and no monitoring read', async () => {
+    seedMonitoring();
+    const body = await (await get()).json();
+    for (const w of body.workouts) {
+      expect(w).not.toHaveProperty('rpe');
+      expect(w).not.toHaveProperty('pain');
+    }
+    for (const d of body.restDays) expect(d).toEqual({ date: d.date, rest: true });
+    expect(db.log.some(l => l.table === 'academy_trainee_reports' || l.table === 'pain_reports')).toBe(false);
+  });
+
+  it('flag on, for the coach: each day its RPE (self-report first) and pain', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    as(COACH);
+    const body = await (await get()).json();
+    const [sun, mon, tue, thu] = body.workouts;
+    expect(sun.rpe).toEqual({ value: 7, source: 'report' });
+    expect(sun.pain).toBeNull();
+    expect(mon.rpe).toEqual({ value: 6, source: 'feedback' });
+    expect(mon.pain).toEqual({ reported: true, level: null, area: 'ברך', reports: [] });
+    expect(tue.rpe).toBeNull();
+    expect(tue.pain).toEqual({ reported: false, level: null, area: null, reports: [{ id: 'pr-tue', area: 'knee', side: 'left', severity: 6, effect: 'stopped', status: 'open' }] });
+    expect(thu.rpe).toBeNull();
+    const wed = body.restDays.find((d: { date: string }) => d.date === addDays(SUN, 3));
+    expect(wed).toEqual({ date: addDays(SUN, 3), rest: true, rpe: { value: 3, source: 'report' }, pain: { reported: true, level: 4, area: 'shin', reports: [] } });
+    // Reading is not seeing: nothing is stamped.
+    expect(db.log.some(l => l.op !== 'select' && (l.table === 'pain_reports' || l.table === 'academy_trainee_reports'))).toBe(false);
+  });
+
+  it('flag on, for the trainee: none of it, their own read is as before (owner 22.12: staff only)', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    const body = await (await get()).json();
+    for (const w of body.workouts) for (const k of ['rpe', 'pain']) expect(w).not.toHaveProperty(k);
+    expect(db.log.some(l => l.table === 'academy_trainee_reports' || l.table === 'pain_reports')).toBe(false);
+  });
+
+  it('flag on, but outside the pain scope (an academy manager on a club runner): no new keys', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    as(COACH);
+    painScope = () => null;
+    try {
+      const body = await (await get()).json();
+      expect(body.workouts[0]).not.toHaveProperty('rpe');
+      expect(body.workouts[0]).not.toHaveProperty('pain');
+    } finally {
+      painScope = (c) => (c.athleteId === TRAINEE ? 'owner' : c.athleteId === COACH ? 'staff' : null);
+    }
+  });
+
+  it('flag on, not an academy trainee (an admin on a club runner): no new keys', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    db.tables.athletes.find(a => a.id === TRAINEE)!.is_academy = false;
+    as(COACH);
+    const body = await (await get()).json();
+    expect(body.workouts[0]).not.toHaveProperty('rpe');
+  });
+
+  it('flag on, a stranger is still 403', async () => {
+    monitoringOn = true;
+    as(STRANGER);
+    expect((await get()).status).toBe(403);
+  });
+
+  it('pain reports not read: the rest stands and the week says so', async () => {
+    monitoringOn = true;
+    seedMonitoring();
+    as(COACH);
+    expect(await (await get()).json()).not.toHaveProperty('monitoringMissing');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failTable = 'pain_reports';
+    try {
+      const body = await (await get()).json();
+      expect(body.monitoringMissing).toBe(true);
+      expect(body.workouts[0].rpe).toEqual({ value: 7, source: 'report' });
+    } finally {
+      failTable = null;
+    }
+  });
+
+  it.each(['workout_deliveries', 'weekly_plans', 'athletes'])('%s not read: an error, not a week that is not on the watch', async (table) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    as(COACH);
+    failTable = table;
+    try {
+      expect((await get()).status).toBe(500);
+    } finally {
+      failTable = null;
+    }
+    expect((await get()).status).toBe(200);
+  });
+
+  it('without migrations 188 / 191 the week answers, with nothing reported', async () => {
+    monitoringOn = true;
+    const { academy_trainee_reports: _a, pain_reports: _p, ...rest } = SCHEMA;
+    const rows = db.tables;
+    db = createMemoryDb({ schema: rest });
+    for (const t of Object.keys(rest)) db.tables[t].push(...rows[t]);
+    as(COACH);
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body).not.toHaveProperty('monitoringMissing');
+    const [sun] = body.workouts;
+    expect(sun.rpe).toBeNull();
+    expect(sun.pain).toBeNull();
+  });
+});
+
+describe('R119-11: marks that were not read', () => {
+  it('all read: no mark of it', async () => {
+    const body = await (await get()).json();
+    expect(body).not.toHaveProperty('marksMissing');
+    expect(body).not.toHaveProperty('otherMarksMissing');
+  });
+
+  // An installed app says `marksMissing` as "some of the week's reports did not load": only what the trainee said may set it.
+  it.each([
+    ['academy_workout_feedback', undefined, true],
+    ['workout_feedback', true, undefined],
+  ])('%s not read: the week stands, and says which marks', async (table, reports, other) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    failTable = table;
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect([body.marksMissing, body.otherMarksMissing]).toEqual([reports, other]);
+    expect(body.otherMarksParts).toEqual(other ? ['reviews'] : undefined);
+    expect(body.workouts).toHaveLength(ROWS.length);
+  });
+});
+
+describe('a break with days, at the top of the board', () => {
+  it('the trainee and their coach get the kind; staff outside the pain scope get the days', async () => {
+    const [from, until] = [israelDay(-1), israelDay(3)];
+    Object.assign(db.tables.athletes[0], { availability: 'paused', academy_pause_reason: JSON.stringify({ break: 'mild_illness', from, until }) });
+    const days = { availability: 'paused', availabilityFrom: from, availabilityUntil: until };
+    expect(await (await get()).json()).toMatchObject({ ...days, breakType: 'mild_illness' });
+    as(COACH);
+    expect(await (await get()).json()).toMatchObject({ ...days, breakType: 'mild_illness' });
+    const was = painScope;
+    painScope = () => null;
+    const board = await (await get()).json();
+    painScope = was;
+    expect(board).toMatchObject(days);
+    expect(board).not.toHaveProperty('breakType');
   });
 });

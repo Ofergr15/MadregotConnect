@@ -1,15 +1,17 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { STAGES, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 import { COACH_ID } from '@/lib/constants';
 import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { canAdmitToAcademy, isAcademyManager } from '@/lib/academy/pairing-server';
 import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
+import { removedAccountRefusal } from '@/lib/academy/removed-account';
 import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server';
-import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
+import { canTakeTrainees } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 export const dynamic = 'force-dynamic';
 
@@ -32,6 +34,10 @@ export const dynamic = 'force-dynamic';
  * to the reader's own today. Computing it server-side would fix it to the server's clock and
  * an Israeli coach opening the board at 00:30 would read yesterday's day count. The module is
  * pure and takes `now` as an argument for exactly this reason.
+ *
+ * `notRead` (only when there is something in it): the parts that could not be read, out of
+ * mails, forms, coachNames, matches, coachLoad. Their fields are empty and mean nothing. The coaches
+ * themselves are not one of them: not read, the whole answer is an error, because accepting replaces the set.
  *
  * The cost is that the client gets every event for every candidate. At academy scale that is
  * a dozen live rows and nine events each; the alternative — an endpoint per card — would be
@@ -78,6 +84,8 @@ interface EmailLogDbRow {
 }
 
 interface StaffDbRow {
+  approved?: boolean | null;
+  status?: string | null;
   id: string;
   name?: string | null;
   role?: string | null;
@@ -136,11 +144,18 @@ function contactOf(row: CandidateDbRow) {
 const INVITE_COLUMNS = ', invited_at, accepted_at';
 
 /**
+ * A part of the board that could not be read. The cards stand without it, and the answer names it (`notRead`), so a
+ * form that was not read does not look like one nobody filled. A table or a column that is not there yet is not one.
+ */
+type Part = 'mails' | 'forms' | 'coachNames' | 'matches' | 'coachLoad';
+type Unread = (part: Part, error: unknown) => void;
+
+/**
  * Every mail about each card, newest first: the ones tagged with the card itself
  * (invite, form received, accepted), plus those to its linked athlete (an approval
- * from the approvals list). Empty, never an error, before 096 or 126.
+ * from the approvals list). Empty, never an error, before 096 or 126. Not read: `unread` is told.
  */
-async function emailsByCandidate(supabase: Db, rows: CandidateDbRow[]) {
+async function emailsByCandidate(supabase: Db, rows: CandidateDbRow[], unread: Unread) {
   const out: Record<string, Array<{ id: string; template: string; status: string; createdAt: string; error: string | null }>> = {};
   const ids = rows.map(r => String(r.id));
   if (!ids.length) return out;
@@ -161,6 +176,7 @@ async function emailsByCandidate(supabase: Db, rows: CandidateDbRow[]) {
     });
   };
   const tagged = await supabase.from('email_log').select(cols).in('candidate_id', ids).order('created_at', { ascending: false }).limit(500);
+  if (tagged.error && !isSchemaMissing(tagged.error)) unread('mails', tagged.error);
   if (!tagged.error) for (const row of (tagged.data || []) as EmailLogDbRow[]) push(row, String(row.candidate_id));
   if (byAthlete.size) {
     const linked = await supabase
@@ -169,6 +185,7 @@ async function emailsByCandidate(supabase: Db, rows: CandidateDbRow[]) {
       .in('athlete_id', [...byAthlete.keys()])
       .order('created_at', { ascending: false })
       .limit(500);
+    if (linked.error && !isSchemaMissing(linked.error)) unread('mails', linked.error);
     if (!linked.error) for (const row of (linked.data || []) as unknown as EmailLogDbRow[]) push(row, byAthlete.get(String(row.athlete_id)));
   }
   for (const list of Object.values(out)) list.sort((a, b) => b.createdAt.localeCompare(a.createdAt));
@@ -180,40 +197,50 @@ async function emailsByCandidate(supabase: Db, rows: CandidateDbRow[]) {
  * the form's answers, and the coach the trainee was given, by name.
  *
  * The answers are the card's own copy (migration 128), else the linked account's — a card
- * opened by hand and linked later carries none of its own. Every read here is best effort:
- * before 128 or 077 the card simply has no answers or no coach, never an error.
+ * opened by hand and linked later carries none of its own. Before 128 or 077 the card simply
+ * has no answers or no coach. What could not be read is told to `unread`. Except the coaches: a read of them
+ * that failed throws.
  */
-async function cardDetails(supabase: Db, rows: CandidateDbRow[]) {
+async function cardDetails(supabase: Db, rows: CandidateDbRow[], unread: Unread) {
   const out: Record<string, { intake: Record<string, unknown> | null; coachName: string | null; coachIds: string[] }> = {};
   const ids = rows.map(r => String(r.id));
   if (!ids.length) return out;
   for (const id of ids) out[id] = { intake: null, coachName: null, coachIds: [] };
   try {
     const { data, error } = await supabase.from('academy_candidates').select('id, intake').in('id', ids);
+    if (error && !isSchemaMissing(error)) unread('forms', error);
     if (!error) for (const r of data || []) if (r.intake && typeof r.intake === 'object') out[String(r.id)].intake = r.intake;
-  } catch { /* before 128 */ }
+  } catch (err) { unread('forms', err); }
   const linked = rows.filter(r => r.athlete_id).map(r => ({ card: String(r.id), athlete: String(r.athlete_id) }));
   if (!linked.length) return out;
+  const athleteIds = linked.map(l => l.athlete);
+  // The one read here that is not a nicety: the accept sheet starts from these coaches and replaces the whole set.
+  const coachSets = await coachIdsByTrainee(supabase, athleteIds, undefined, { orThrow: true });
+  // Picked when the card was opened (an existing trainee): the accept sheet starts there. Outside the reads below, so
+  // that none of them can leave it empty.
+  for (const { card, athlete } of linked) out[card].coachIds = coachSets.get(athlete) ?? [];
   try {
-    const athleteIds = linked.map(l => l.athlete);
-    const { data } = await supabase.from('athletes').select('id, academy_intake').in('id', athleteIds);
+    const { data, error } = await supabase.from('athletes').select('id, academy_intake').in('id', athleteIds);
+    if (error && !isSchemaMissing(error)) unread('forms', error);
     const intakeOf = new Map<string, unknown>(((data || []) as Array<{ id: string; academy_intake?: unknown }>).map(a => [String(a.id), a.academy_intake]));
-    const coachSets = await coachIdsByTrainee(supabase, athleteIds);
-    const coachIds = [...new Set([...coachSets.values()].flat())];
-    const names = new Map<string, string>();
-    if (coachIds.length) {
-      const { data: coachRows } = await supabase.from('athletes').select('id, name').in('id', coachIds);
-      for (const c of coachRows || []) names.set(String(c.id), String(c.name || ''));
-    }
     for (const { card, athlete } of linked) {
       const fromAthlete = intakeOf.get(athlete);
       if (!out[card].intake && fromAthlete && typeof fromAthlete === 'object') out[card].intake = fromAthlete as Record<string, unknown>;
+    }
+  } catch (err) { unread('forms', err); }
+  try {
+    const coachIds = [...new Set([...coachSets.values()].flat())];
+    const names = new Map<string, string>();
+    if (coachIds.length) {
+      const { data: coachRows, error } = await supabase.from('athletes').select('id, name').in('id', coachIds);
+      if (error) unread('coachNames', error);
+      for (const c of coachRows || []) names.set(String(c.id), String(c.name || ''));
+    }
+    for (const { card, athlete } of linked) {
       const coachNames = (coachSets.get(athlete) ?? []).map(id => names.get(id)).filter(Boolean);
       out[card].coachName = coachNames.length ? coachNames.join(', ') : null;
-      // Picked when the card was opened (an existing trainee): the accept sheet starts there.
-      out[card].coachIds = coachSets.get(athlete) ?? [];
     }
-  } catch { /* the details are a nicety; the board stands without them */ }
+  } catch (err) { unread('coachNames', err); }
   return out;
 }
 
@@ -265,13 +292,15 @@ export async function GET(request: Request) {
 
     const caller = gate.caller!;
     const canAdmit = canAdmitToAcademy(caller);
-    const emails = await emailsByCandidate(supabase, rows || []).catch(() => ({}));
-    const details = await cardDetails(supabase, rows || []).catch(() => ({} as Awaited<ReturnType<typeof cardDetails>>));
+    const notRead = new Set<Part>();
+    const unread: Unread = (part, err) => { notRead.add(part); console.error(`candidates: ${part} not read:`, err); };
+    const emails = await emailsByCandidate(supabase, rows || [], unread).catch((err: unknown) => { unread('mails', err); return {}; });
+    const details = await cardDetails(supabase, rows || [], unread);
     // A runner already in the club who came through the form: most often a Strava signup,
     // whose placeholder address the form could never recognise. Only a suggestion.
     const matches = await readRosterForMatching(supabase)
       .then(roster => clubMatchesFor((rows || []) as Array<CandidateDbRow & { name: string }>, roster))
-      .catch(() => ({} as ReturnType<typeof clubMatchesFor>));
+      .catch((err: unknown) => { unread('matches', err); return {} as ReturnType<typeof clubMatchesFor>; });
     // The accept sheet's coach picker ("שיבוץ מאמנים"). Only the manager picks; a
     // coach accepts for themselves, so they get just their own entry. The academy's
     // coaches only — the role, primary or extra (127) — because that is what the
@@ -281,22 +310,26 @@ export async function GET(request: Request) {
     let coaches: Array<{ id: string; name: string; trainees?: number }> = [];
     let multiCoach: boolean | undefined;
     if (canAdmit) {
-      let staffRes: { data: StaffDbRow[] | null; error: { code?: string; message?: string } | null } = await supabase.from('athletes').select('id, name, role, extra_roles, is_academy, academy_coach_id').eq('coach_id', COACH_ID);
+      let staffRes: { data: StaffDbRow[] | null; error: { code?: string; message?: string } | null } = await supabase.from('athletes').select('id, name, role, extra_roles, is_academy, approved, status, academy_coach_id').eq('coach_id', COACH_ID);
       const hasExtra = !(staffRes.error && isMissingColumn(staffRes.error));
       if (!hasExtra) staffRes = await supabase.from('athletes').select('id, name, role').eq('coach_id', COACH_ID);
+      // An empty choice would say that the academy has no coaches, and accepting replaces a trainee's whole set.
+      if (staffRes.error) throw staffRes.error;
       const staff: StaffDbRow[] = staffRes.data || [];
-      const isCoach = (a: StaffDbRow) => (hasExtra ? holdsAcademyCoachRole(a) : isStaffRole(a.role));
+      const isCoach = (a: StaffDbRow) => (hasExtra ? canTakeTrainees(a) : isStaffRole(a.role));
       const load = new Map<string, number>();
       try {
-        const sets = await coachIdsByTrainee(supabase, undefined, staff.filter(a => a.is_academy).map(a => ({ id: a.id, academy_coach_id: a.academy_coach_id ?? null })));
+        const sets = await coachIdsByTrainee(supabase, undefined, staff.filter(isRosterTrainee).map(a => ({ id: a.id, academy_coach_id: a.academy_coach_id ?? null })), { orThrow: true });
         for (const ids of sets.values()) for (const c of ids) load.set(c, (load.get(c) ?? 0) + 1);
-      } catch { /* the load is a hint */ }
+      } catch (err) { unread('coachLoad', err); }
       coaches = staff
         .filter(isCoach)
         .filter(a => isAcademyManager(caller) || a.id === caller.athleteId)
-        .map(a => ({ id: String(a.id), name: String(a.name || ''), trainees: load.get(String(a.id)) ?? 0 }))
+        .map(a => ({ id: String(a.id), name: String(a.name || ''), ...(notRead.has('coachLoad') ? {} : { trainees: load.get(String(a.id)) ?? 0 }) }))
         .sort((a, b) => a.name.localeCompare(b.name));
-      multiCoach = await hasTraineeCoachesTable(supabase);
+      // Not read: left out, which the screens take as "several". "false" would let the manager pick one coach only.
+      multiCoach = await hasTraineeCoachesTable(supabase, { orThrow: true })
+        .catch((err: unknown) => { console.error('candidates: shared coaches table not read:', err); return undefined; });
     }
 
     return NextResponse.json({
@@ -314,8 +347,12 @@ export async function GET(request: Request) {
       me: { canAdmit, isManager: isAcademyManager(caller), athleteId: caller.athleteId ?? null },
       coaches,
       multiCoach,
+      ...(notRead.size ? { notRead: [...notRead] } : {}),
+      // Archiving takes the applicant off the app's two waiting lists too (manage-server archivedApplicants); the app says so.
+      rejectLeavesQueue: true,
     });
-  } catch {
+  } catch (error) {
+    console.error('candidates GET error:', error);
     return NextResponse.json({ error: 'Failed to read the funnel' }, { status: 500 });
   }
 }
@@ -419,9 +456,10 @@ export async function PATCH(request: Request) {
       if (!canAdmitToAcademy(gate.caller!)) {
         return NextResponse.json({ error: 'Only the academy manager or an academy coach can do this' }, { status: 403 });
       }
-      return action === 'invite'
+      // Awaited, so that a read that threw is answered by the catch below.
+      return await (action === 'invite'
         ? inviteAction(id, gate.caller!, body)
-        : acceptAction(id, gate.caller!, body);
+        : acceptAction(id, gate.caller!, body));
     }
 
     if (action === 'step') {
@@ -553,11 +591,13 @@ export async function PATCH(request: Request) {
       // read is needed anyway, for the form's answers below.
       const { data: athlete, error: athleteError } = await supabase
         .from('athletes')
-        .select('id, academy_intake')
+        .select('id, email, status, academy_intake')
         .eq('id', athleteId)
         .maybeSingle();
       if (athleteError) return NextResponse.json({ error: 'Failed to read the athlete' }, { status: 500 });
       if (!athlete) return NextResponse.json({ error: 'No such athlete' }, { status: 404 });
+      const refused = removedAccountRefusal(athlete);
+      if (refused) return refused;
 
       // What the card points at now. A form applicant's card points at the account the form
       // opened; when staff move it to the runner's real account, that one is the duplicate.
@@ -567,16 +607,19 @@ export async function PATCH(request: Request) {
         .eq('id', id)
         .maybeSingle();
       if (cardError && isMissingColumn(cardError)) {
-        ({ data: card } = await supabase.from('academy_candidates').select('id, athlete_id').eq('id', id).maybeSingle());
+        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('id, athlete_id').eq('id', id).maybeSingle());
       }
+      if (cardError) throw cardError;
       const previousId = card?.athlete_id ? String(card.athlete_id) : null;
       let previous: Record<string, unknown> | null = null;
       if (previousId && previousId !== athleteId) {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('athletes')
           .select('id, approved, onboarding_status, academy_intake')
           .eq('id', previousId)
           .maybeSingle();
+        // Asked before the card moves: the account the form opened would stay behind as a second one.
+        if (error) throw error;
         previous = data ?? null;
       }
 

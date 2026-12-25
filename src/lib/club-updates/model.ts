@@ -77,14 +77,3 @@ export function accessFor(cfg: ClubUpdatesConfig, athleteId: string | null, admi
 /** Whether `athleteId` may edit / pin / delete an update by `authorId`. */
 export const mayEdit = (access: Access, athleteId: string | null, authorId: string) =>
   access.admin || (access.canWrite && !!athleteId && athleteId === authorId);
-
-/** "עכשיו" / "לפני 5 דק׳" / "לפני 3 שעות" — the stream's header and the quiet row. */
-export function agoHe(at: string, now: number): string {
-  const min = Math.max(0, Math.round((now - Date.parse(at)) / 60_000));
-  if (min < 1) return 'עכשיו';
-  if (min < 60) return `לפני ${min} דק׳`;
-  const h = Math.round(min / 60);
-  if (h < 24) return h === 1 ? 'לפני שעה' : h === 2 ? 'לפני שעתיים' : `לפני ${h} שעות`;
-  const d = Math.round(h / 24);
-  return d === 1 ? 'אתמול' : `לפני ${d} ימים`;
-}

@@ -5,6 +5,7 @@ import { decrypt } from '@/lib/encryption';
 import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
+import { accountDisconnected } from '@/lib/garmin/account-change';
 import { disconnectPatch, type DisconnectProvider } from '@/lib/data-sources/native';
 import { disconnectCounts, loadDataSourcesStatus, readSourceRow } from '@/lib/data-sources/server';
 
@@ -67,6 +68,7 @@ export async function POST(request: Request) {
   const after = await readSourceRow(db, athleteId);
   const erased = provider === 'garmin' ? !after?.garmin_auth : !after?.strava_auth;
   if (!erased) return NextResponse.json({ error: 'credential still present' }, { status: 500 });
+  if (provider === 'garmin') await accountDisconnected(db, athleteId, row.garmin_auth);
 
   return NextResponse.json({ ok: true, ...counts, stravaDeauthorized, status: await loadDataSourcesStatus(db, athleteId) });
 }

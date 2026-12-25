@@ -5,6 +5,8 @@ import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { announceSignupRequest } from '@/lib/signup-queue';
 import { notifyRegistrationReceived } from '@/lib/email';
+import { recordPackChange } from '@/lib/groups/pack-history';
+import { israelToday } from '@/lib/utils';
 import { COACH_ID } from '@/lib/constants';
 
 export const dynamic = 'force-dynamic';
@@ -21,6 +23,9 @@ export const dynamic = 'force-dynamic';
 // athlete row — a real address there would stop requireSession matching their
 // Strava login (see the synthetic-email note in lib/auth). Read by both approval
 // routes to send the "you're in" mail.
+//
+// An approved member has no open request, so there is nowhere to keep an address and no mail left to send:
+// GET says nothing is needed, POST answers 409 already-approved instead of a "saved" that saved nothing.
 //
 // The first save is also when the approvers hear about them (announceSignupRequest):
 // queuePendingStravaSignup holds the alert back until there is someone to tell.
@@ -42,10 +47,11 @@ export async function GET(request: Request) {
   const athleteId = auth.user.athleteId;
   if (!athleteId) return NextResponse.json({ needed: false, email: null });
   const db = createServerClient();
-  const { data: athlete } = await db.from('athletes').select('email, name').eq('id', athleteId).maybeSingle();
+  const { data: athlete } = await db.from('athletes').select('email, name, approved').eq('id', athleteId).maybeSingle();
   // A real address on the row means the ordinary mails already reach them.
   if (!isSyntheticAuthEmail((athlete as { email?: string | null } | null)?.email)) return NextResponse.json({ needed: false, email: null });
-  const { row } = await pendingRequest(db, athleteId);
+  const { row, error } = await pendingRequest(db, athleteId);
+  if (!row && !error && (athlete as { approved?: boolean | null } | null)?.approved === true) return NextResponse.json({ needed: false, email: null });
   return NextResponse.json({
     needed: true,
     email: row?.notify_email ?? null,
@@ -72,6 +78,8 @@ export async function POST(request: Request) {
   if (readError && (readError.code === '42703' || readError.code === 'PGRST204')) return NextResponse.json({ error: 'not-ready' }, { status: 503 });
   if (readError) return NextResponse.json({ error: 'failed' }, { status: 500 });
 
+  if (!row && a.approved === true) return NextResponse.json({ ok: false, saved: false, error: 'already-approved' }, { status: 409 });
+
   const first = !row?.notify_email;
   const changed = row?.notify_email !== clean;
   let requestEmail = row?.email || (a.email ?? '');
@@ -80,7 +88,7 @@ export async function POST(request: Request) {
       const { error } = await db.from('signup_requests').update({ notify_email: clean }).eq('id', row.id);
       if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
     }
-  } else if (a.approved !== true) {
+  } else {
     // No open request (it failed to insert at sign-in, or predates the queue): open
     // one now, or nobody would ever see them waiting.
     const { error } = await db.from('signup_requests').insert({
@@ -96,7 +104,9 @@ export async function POST(request: Request) {
   if (groupId && !a.group_id && a.approved !== true) {
     const { data: g } = await db.from('groups').select('id, name').eq('id', groupId).eq('coach_id', COACH_ID).maybeSingle();
     if (g) {
-      await db.from('athletes').update({ group_id: (g as { id: string }).id }).eq('id', athleteId);
+      const { error } = await db.from('athletes').update({ group_id: (g as { id: string }).id }).eq('id', athleteId);
+      // Best effort inside, like the write above it.
+      if (!error) await recordPackChange(db, { athleteId, fromGroupId: null, toGroupId: (g as { id: string }).id, fromDate: israelToday(), by: 'self' });
       groupName = (g as { name: string }).name;
     }
   }

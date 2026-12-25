@@ -76,6 +76,8 @@ export interface VerifiedCaller {
    * checks it and skips the write.
    */
   viewingAsBy?: string;
+  /** With `viewingAsBy`: the admin's own athlete id. */
+  viewingAsById?: string | null;
 }
 
 /**
@@ -155,7 +157,7 @@ export async function resolveVerifiedCaller(
       roles: auth.user.roles ?? [auth.user.role],
       isCoreRunner: auth.user.isCoreRunner,
       groupId: auth.user.groupId ?? null,
-      ...(auth.user.viewingAsBy ? { viewingAsBy: auth.user.viewingAsBy } : {}),
+      ...(auth.user.viewingAsBy ? { viewingAsBy: auth.user.viewingAsBy, viewingAsById: auth.user.viewingAsById ?? null } : {}),
     },
   };
 }
