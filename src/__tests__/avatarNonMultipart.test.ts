@@ -11,7 +11,10 @@ import { POST } from '@/app/api/athletes/avatar/route';
 
 const URL_ = 'http://x/api/athletes/avatar';
 const post = (form: FormData) => POST(new Request(URL_, { method: 'POST', body: form }));
-const png = () => new File([new Uint8Array([1, 2, 3])], 'me.png', { type: 'image/png' });
+// A real (tiny) PNG: the route re-encodes every upload, and three made-up bytes are not an image.
+const { default: sharp } = await import('sharp');
+const PNG = await sharp({ create: { width: 4, height: 4, channels: 3, background: '#f80' } }).png().toBuffer();
+const png = () => new File([new Uint8Array(PNG)], 'me.png', { type: 'image/png' });
 
 beforeEach(() => {
   vi.mocked(requireCallerForAthlete).mockReset();
@@ -94,7 +97,8 @@ describe('POST /api/athletes/avatar happy path (unchanged)', () => {
 
     expect(res.status).toBe(200);
     expect(requireCallerForAthlete).toHaveBeenCalledWith(expect.any(Request), 'a1');
-    expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^a1\/[0-9a-f-]{36}\.png$/), expect.any(Buffer), expect.objectContaining({ contentType: 'image/png', upsert: false }));
+    // Stored as the JPEG the server made, whatever was sent.
+    expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^a1\/[0-9a-f-]{36}\.jpg$/), expect.any(Buffer), expect.objectContaining({ contentType: 'image/jpeg', upsert: false }));
     expect(eq).toHaveBeenCalledWith('id', 'a1');
     expect((await res.json()).avatarUrl).toMatch(/^https:\/\/cdn\/avatars\/a1\.png\?v=\d+/);
   });

@@ -20,7 +20,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   requireStaff: async () => null,
 }));
 vi.mock('sharp', () => {
-  const chain = { rotate: () => chain, resize: () => chain, webp: () => chain, toBuffer: async () => Buffer.from([1, 2, 3]) };
+  const chain = { rotate: () => chain, resize: () => chain, webp: () => chain, jpeg: () => chain, toBuffer: async () => Buffer.from([1, 2, 3]) };
   return { default: () => chain };
 });
 
