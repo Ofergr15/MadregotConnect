@@ -32,8 +32,11 @@ function fakeDb(rows: Row[]) {
   let n = 0;
   // The runner is in the club: a push asks that first (lib/watch/approved.ts).
   const athletes = { select: () => ({ in: async (_k: string, ids: string[]) => ({ data: ids.map((id) => ({ id, approved: true, status: 'active', role: 'runner' })), error: null }) }) };
+  // No week of their own: whose day it is, is read before a send.
+  const noWeeks: Record<string, unknown> = { select: () => noWeeks, eq: () => noWeeks, in: () => noWeeks, then: (ok: (v: unknown) => unknown) => ok({ data: [], error: null }) };
   const from = (table?: string) => {
     if (table === 'athletes') return athletes;
+    if (table === 'weekly_plans') return noWeeks;
     const filters: Array<(r: Row) => boolean> = [];
     let pendingUpdate: Record<string, unknown> | null = null;
     const q = {

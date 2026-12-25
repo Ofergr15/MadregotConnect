@@ -11,7 +11,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
 import { Sheet, Switch, SkeletonList, EmptyState } from '@/components/ui';
-import { SECTIONS, addDays, canEdit, israelHourToIso, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
+import { SECTIONS, addDays, canEdit, customEdit, israelHourToIso, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
 import { normalizeWeekData } from '@/lib/week-setup/normalize';
 import { Btn, Chips, Field, OwnerChip, Pill, Trail, WeekCard, dm, dowOf, hh, inputCls, useDayNames, type Tone } from './parts';
@@ -636,15 +636,16 @@ function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
               }}>{t('sendNow')}</Btn>}
             </>}
             {r?.stage === 'custom' && r.state !== 'sent' && (
-              <Btn icon={Check} disabled={past || !title.trim()} onClick={async () => done(await run(send('/api/notifications', 'PUT', {
-                id: r.id, title_he: title.trim(), body_he: body.trim(), schedule_type: 'once_at', scheduled_at: israelHourToIso(date, hour),
-              })))}>{t('save')}</Btn>
+              <Btn icon={Check} disabled={past || !title.trim()} onClick={async () => done(await run(send('/api/notifications', 'PUT', customEdit(r.id!, title, body, israelHourToIso(date, hour)))))}>{t('save')}</Btn>
             )}
           </div>
           {r && r.state !== 'sent' && (
             <div className="mt-3.5 flex justify-center gap-[18px] text-[13.5px] font-bold">
+              {r.stage === 'custom' && r.schedule_type === 'recurring' && (
+                <button type="button" className="min-h-[40px] text-ink-500" onClick={async () => done(await run(send('/api/notifications', 'PUT', { id: r.id, skip_week: week })))}>{t('offThisWeek')}</button>
+              )}
               {r.stage === 'custom'
-                ? <button type="button" className="min-h-[40px] text-[#AD3838]" onClick={async () => done(await run(send('/api/notifications', 'PUT', { id: r.id, status: 'cancelled' })))}>{t('offThisWeek')}</button>
+                ? <button type="button" className="min-h-[40px] text-[#AD3838]" onClick={async () => done(await run(send('/api/notifications', 'PUT', { id: r.id, status: 'cancelled' })))}>{t(r.schedule_type === 'recurring' ? 'stopSeries' : 'offThisWeek')}</button>
                 : r.state === 'off'
                   ? <button type="button" className="min-h-[40px] text-brand-600" onClick={async () => done(await run(slot(value())))}>{t('turnOn')}</button>
                   : <button type="button" className="min-h-[40px] text-ink-500" onClick={async () => done(await run(slot({ ...value(), off: true })))}>{t('offThisWeek')}</button>}

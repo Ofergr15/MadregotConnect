@@ -210,7 +210,7 @@ export default function DashboardPage() {
   // is built from this, and it is the request the athlete home waits on. Firing it
   // and throwing the answer away would put a second server-side week computation on
   // that account's landing page.
-  const { data: weekly, isLoading: weeklyLoading } = useApi<WeeklyData>(
+  const { data: weekly, error: weeklyError, isLoading: weeklyLoading } = useApi<WeeklyData>(
     homeKnown && !controlRoomView ? '/api/dashboard/weekly' : null,
   );
   const { data: reminderConfig } = useApi<{ config?: { teamDays?: number[]; workoutHour?: number } }>('/api/reminder-config');
@@ -790,6 +790,10 @@ export default function DashboardPage() {
       ) : dayState === 'rest' && (athleteId || !isCoach) ? (
         <Card variant="muted">
           <EmptyState icon={Calendar} title={tt('club.rest')} description={tt('club.restSay')} />
+        </Card>
+      ) : !weekly && weeklyError && (athleteId || !isCoach) ? (
+        <Card variant="muted">
+          <EmptyState icon={Calendar} title={tt('week.error')} />
         </Card>
       ) : !isCoach || athleteId ? (
         <Card variant="muted">

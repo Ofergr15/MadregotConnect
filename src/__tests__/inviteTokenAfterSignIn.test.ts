@@ -102,7 +102,7 @@ const SIGNED_IN: Array<[string, () => void]> = [
   ['a real first_seen_at', () => person({ status: 'active', first_seen_at: SEEN })],
   ['a code just verified, the app not open yet', () => { person({ status: 'active' }); db.tables.onboarding_events.push({ id: 'e', step: 'code_verified', athlete_id: ID }); }],
   ['a Strava sign-in just recorded', () => { person({ status: 'active' }); db.tables.onboarding_events.push({ id: 'e', step: 'strava_login', athlete_id: ID }); }],
-  ['removed by staff', () => person({ status: 'removed' })],
+  ['disconnected', () => person({ status: 'disconnected' })],
 ];
 
 describe.each(SIGNED_IN)('already signed in (%s): the link opens nothing', (_n, prepare) => {
@@ -143,6 +143,45 @@ describe.each(SIGNED_IN)('already signed in (%s): the link opens nothing', (_n, 
     const r = await garmin();
     expect(r.status).toBe(409);
     expect(r.json.error).toBe('invite-already-used');
+    expect(exchanged).not.toHaveBeenCalled();
+    untouched();
+  });
+
+  it('onboarding/event: the step is kept without their name on it', async () => {
+    const had = db.tables.onboarding_events.length;
+    expect((await event()).status).toBe(200);
+    expect(db.tables.onboarding_events).toHaveLength(had + 1);
+    expect(db.tables.onboarding_events[had].athlete_id).toBeNull();
+  });
+});
+
+// Closed as well, and the member is told why instead of being sent on to a sign-in that would refuse them.
+describe('removed by staff: the link opens nothing', () => {
+  const REFUSED = { status: 403, json: { error: 'Account is not active', code: 'account_not_active' } };
+  let before = '';
+  beforeEach(() => { person({ status: 'removed' }); before = JSON.stringify(me()); });
+  const untouched = () => expect(JSON.stringify(me())).toBe(before);
+
+  it.each([['another email', { email: EVIL }], ['the same email', { email: ' NOA@example.test ' }], ['no email', {}]])('connect: %s is refused, nothing is written or sent', async (_m, extra) => {
+    const r = await connect({ name: 'Evil', groupId: 'g2', weekStartDay: 1, ...extra });
+    expect(r).toMatchObject(REFUSED);
+    expect(r.text).not.toMatch(/noa|Noa/);
+    expect(mail.admin).not.toHaveBeenCalled();
+    untouched();
+  });
+
+  it('join/groups: a dead link, with nothing about them', async () => {
+    expect((await groups()).json).toEqual({ groups: [] });
+  });
+
+  it('strava callback: no Strava on the row and no session', async () => {
+    expect(await strava()).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(sessions).toEqual([]);
+    untouched();
+  });
+
+  it('garmin: no watch account is written, and Garmin is not called', async () => {
+    expect(await garmin()).toMatchObject(REFUSED);
     expect(exchanged).not.toHaveBeenCalled();
     untouched();
   });

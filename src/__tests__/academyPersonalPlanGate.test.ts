@@ -42,7 +42,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'coach_id', 'name', 'email', 'garmin_auth', 'is_academy', 'status', 'group_id', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec'],
-      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since'],
+      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status'],
       groups: ['id', 'pace_profile', 'coach_id', 'created_at'],
     },

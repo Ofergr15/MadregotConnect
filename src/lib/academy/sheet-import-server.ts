@@ -336,6 +336,6 @@ export async function acceptImported(supabase: Db, cardId: string): Promise<{ ac
     email: by.email || '', isSuperUser: false, canApprove: false, isStaff: true, athleteId: by.athleteId,
     role: 'academy_manager', roles: ['academy_manager'], isCoreRunner: false,
   };
-  const res = await acceptAction(cardId, caller, {});
+  const res = await acceptAction(cardId, caller, {}, { selfService: true });
   return res.ok ? { accepted: true } : { accepted: false, reason: `accept_${res.status}` };
 }

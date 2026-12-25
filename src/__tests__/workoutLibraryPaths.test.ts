@@ -86,7 +86,10 @@ function fresh(withLibrary = true) {
       weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
       athletes: ['id', 'name', 'group_id', 'role', 'extra_roles', 'is_academy', 'garmin_auth', 'coach_id', 'status'],
-      workout_deliveries: ['athlete_id', 'workout_date', 'status'],
+      workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id'],
+      // Read when a draft is saved again: was it ever sent (lib/plans/given-plan)?
+      activity_plan_matches: ['weekly_plan_id', 'workout_key'],
+      app_settings: ['key', 'value', 'updated_at'],
       ...(withLibrary ? { workout_library: LIBRARY } : {}),
     },
     unique: { workout_library: [['fingerprint']] },
@@ -95,6 +98,7 @@ function fresh(withLibrary = true) {
       workout_library: () => ({ id: uid() }),
     },
   });
+  db.client.storage = { from: () => ({ list: async () => ({ data: [], error: null }) }) };
   db.tables.athletes.push(...[STAFF, OTHER, TRAINEE].map((id) => ({ id, name: 'x', group_id: null, role: id === TRAINEE ? 'athlete' : 'admin', extra_roles: [], is_academy: id === TRAINEE })));
   on({ person: STAFF });
 }
@@ -106,7 +110,7 @@ const PATHS: Array<{ path: string; one: boolean; enter: (w: ParsedWorkout) => Pr
   { path: 'POST /api/plans, one trainee', one: true, enter: (w) => plans.POST(send('/api/plans', 'POST', { coach_id: COACH_ID, week_start_date: W, original_input: '', status: 'draft', athlete_id: TRAINEE, parsed_workouts: { workouts: [w] } })) },
   {
     path: 'PUT /api/plans, one trainee', one: true, enter: async (w) => {
-      db.tables.weekly_plans.push({ id: 'p1', coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: W, status: 'draft', parsed_workouts: { workouts: [] } });
+      if (!db.tables.weekly_plans.length) db.tables.weekly_plans.push({ id: 'p1', coach_id: COACH_ID, athlete_id: TRAINEE, week_start_date: W, status: 'draft', parsed_workouts: { workouts: [] } });
       return plans.PUT(send('/api/plans', 'PUT', { plan_id: 'p1', parsed_workouts: { workouts: [w] } }));
     },
   },
@@ -120,13 +124,16 @@ const PATHS: Array<{ path: string; one: boolean; enter: (w: ParsedWorkout) => Pr
   },
 ];
 
+/** A path that answers a request took it: nothing below may pass on a save that was refused. */
+const took = (answer: unknown) => { if (answer instanceof Response) expect([200, 201]).toContain(answer.status); };
+
 describe.each(PATHS)('$path', ({ one, enter }) => {
   it('is saved after the reply, once, whoever is asked for has the switch', async () => {
-    await enter(theirs());
+    took(await enter(theirs()));
     expect(library()).toHaveLength(0); // the reply did not wait for it
     await settle();
     expect(library()).toHaveLength(1);
-    await enter(theirs());
+    took(await enter(theirs()));
     await settle();
     expect(library()).toHaveLength(1);
     expect(library()[0].name).toBeTruthy();
@@ -151,7 +158,9 @@ describe.each(PATHS)('$path', ({ one, enter }) => {
     await enter(theirs());
     await settle();
     const [row] = library();
-    for (const secret of PRIVATE) expect(JSON.stringify(row), secret).not.toContain(secret);
+    // The row's own times are not the trainee's: a save at 05:34:11 holds "4:11", and its milliseconds can be 251.
+    const kept = JSON.stringify(row).replace(/"\d{4}-\d\d-\d\dT[\d:.]+Z"/g, '"time"');
+    for (const secret of PRIVATE) expect(kept, secret).not.toContain(secret);
     expect(row).toMatchObject({ source_plan_id: null, group_number: null });
   });
 });

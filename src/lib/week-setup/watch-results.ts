@@ -24,13 +24,18 @@ export const WATCH_RESULTS_KEY = 'week_watch_results';
 
 export interface PushOutcome { athleteId: string; athleteName?: string; status: 'success' | 'failed' | string; error?: string }
 
-/** The week's record after a send: `partial` = a resend to some runners (theirs updated), else replaced. */
+/**
+ * The week's record after a send: `partial` = a resend to some runners (theirs updated), else replaced.
+ * `stay` = runners with nothing left to send this week: whoever of them has it keeps their line.
+ */
 export function withResults(store: WatchResultsStore | null | undefined, weekStart: string, outcomes: PushOutcome[],
-  opts: { partial: boolean; by: string; now: string; today: string }): WatchResultsStore {
+  opts: { partial: boolean; by: string; now: string; today: string; stay?: string[] }): WatchResultsStore {
   const cutoff = addDays(opts.today, -35);
   const next: WatchResultsStore = {};
   for (const [w, r] of Object.entries(store || {})) if (w >= cutoff) next[w] = r;
-  const runners: Record<string, RunnerResult> = opts.partial ? { ...(next[weekStart]?.runners || {}) } : {};
+  const was = next[weekStart]?.runners || {};
+  const runners: Record<string, RunnerResult> = opts.partial ? { ...was }
+    : Object.fromEntries((opts.stay ?? []).filter((id) => was[id]?.ok).map((id) => [id, was[id]]));
   for (const o of outcomes) {
     runners[o.athleteId] = { name: o.athleteName || runners[o.athleteId]?.name || '', ok: o.status === 'success', ...(o.status === 'success' || !o.error ? {} : { error: String(o.error).slice(0, 140) }), at: opts.now };
   }

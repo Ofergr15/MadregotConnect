@@ -3,7 +3,7 @@ import { callbackQueryShape, loginErrorText } from '@/lib/auth/login-error';
 
 const REASONS = [
   'denied', 'missing_params', 'not_configured', 'no_athlete', 'lookup_failed', 'save_failed',
-  'session_create_failed', 'session_failed', 'session_exception',
+  'session_create_failed', 'session_failed', 'session_exception', 'account_inactive',
 ];
 const FALLBACK = loginErrorText('unknown', null).text;
 

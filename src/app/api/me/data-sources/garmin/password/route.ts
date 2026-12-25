@@ -50,7 +50,9 @@ export async function POST(request: Request) {
       tokens = r.tokens;
     }
     const db = createServerClient();
-    await storeGarminTokens(db, auth.user.athleteId, tokens, email, 'password');
+    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, email, 'password');
+    // Removed while signing in to Garmin: the refusal requireAthlete gives at the start.
+    if (saved === 'removed') return authError({ status: 403, error: 'Account is not active' });
     const { watchResent } = await afterGarminConnect(auth.user.athleteId);
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
   } catch (error: any) {

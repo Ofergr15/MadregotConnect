@@ -209,6 +209,11 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         if (op === 'neq') return (r: Row) => r[c] != null && String(r[c]) !== v;
         if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
         if (op === 'not' && v === 'is.null') return (r: Row) => r[c] != null;
+        if (op === 'ilike') {
+          // lib/db/like: quoteFilterValue(escapeLike(address)) — a literal, compared without case.
+          const literal = v.replace(/^"|"$/g, '').replace(/\\\\/g, '\\').replace(/\\(.)/g, '$1').toLowerCase();
+          return (r: Row) => typeof r[c] === 'string' && (r[c] as string).toLowerCase() === literal;
+        }
         if (op === 'like') { const re = new RegExp('^' + v.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/_/g, '.') + '$'); return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string); }
         if (op === 'in') { const vs = v.replace(/^\(|\)$/g, '').split('|'); return (r: Row) => vs.includes(String(r[c])); }
         throw new Error(`memory-db: or ${p} unsupported`);

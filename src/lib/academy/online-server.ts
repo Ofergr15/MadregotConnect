@@ -51,6 +51,7 @@ export async function mayManageGoals(caller: VerifiedCaller, athleteId: string):
   const lookup = await loadPair(athleteId);
   if (!lookup.ok) return { ok: false, res: lookup.reason === 'not_found' ? err(404, 'not_found', 'No such athlete') : err(503, 'unavailable') };
   const own = !!caller.athleteId && lookup.pair.academyCoachIds.includes(caller.athleteId);
+  if (!isAcademyManager(caller) && !own && lookup.pair.coachesUnread) return { ok: false, res: err(503, 'unavailable') };
   if (!isAcademyManager(caller) && !own) return { ok: false, res: err(403, 'not_your_trainee', 'Not your trainee') };
   if (!lookup.pair.isAcademy) return { ok: false, res: err(400, 'not_academy', 'Not an academy member') };
   return { ok: true };

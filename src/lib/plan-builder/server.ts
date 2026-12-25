@@ -11,20 +11,20 @@ import { PacksDiffer, sameWeek, unifyPacks } from './from-packs';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { isManualPlan } from '@/lib/plans/scope-server';
-import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { planChangedStaffCopy, planLockReleaseCopy, planParsedCopy, planParseFailedCopy, planPublishedCopy, planReadyCopy } from '@/lib/notifications/catalog';
 import { COACH_ID } from '@/lib/constants';
-import { resolveGroup, addDaysToDateStr } from '@/lib/utils';
+import { resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
 import { DraftChanged, bodyRev, draftVersionOf } from './draft-version';
 import { lockView, mayTakeLock, type LockRow } from './lock';
 import { SEND_LOCK_TTL_SEC } from '@/lib/watch/send-lock';
 import { classifyPushError, nextRetryAt } from './push-status';
-import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH } from './constants';
+import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH, PUSH_READ_TRIES } from './constants';
 import { shiftPaces } from './schedule';
 import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
 
@@ -182,6 +182,15 @@ async function assertOneWeek(db: Db, week: string) {
   if (row && SENT_STATUSES.has(row.status) && unifyPacks(row.parsed_workouts) === 'differ') throw new PacksDiffer();
 }
 const live = (vs: VersionRow[]) => vs.find((v) => v.state === 'published') || null;
+/** Is this version still its week's published one? One small read, for an automatic send, right before each runner. Throws when not read. */
+async function isLive(db: Db, v: VersionRow): Promise<boolean> {
+  const who = v.athlete_id ?? null;
+  const rows = await scoped<Array<{ id: string }>>(who, (sc) => {
+    const q = db.from('weekly_plan_versions').select('id').eq('week_start', v.week_start).eq('state', 'published');
+    return (sc ? scopeTo(q as any, who) : q).order('version', { ascending: false });
+  });
+  return rows?.[0]?.id === v.id;
+}
 const draftOf = (vs: VersionRow[]) => vs.find((v) => v.state === 'draft' || v.state === 'scheduled') || null;
 /** The week's draft or scheduled version, for this scope only. */
 export async function draftFor(db: Db, week: string, who: Who = null) { return draftOf(await versionsFor(db, week, who)); }
@@ -501,14 +510,22 @@ async function claimPush(db: Db, versionId: string, athleteId: string, seen?: nu
   return mine ? attempts : null;
 }
 
-/** `seen`: per runner, the attempts a retry's list was built on (0 = no line yet). */
-export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], seen?: Map<string, number>) {
+/**
+ * `seen`: per runner, the attempts a retry's list was built on (0 = no line yet).
+ * `onlyLive`: the tick's own retry. A week published while the list runs stops it for whoever is left: the old week
+ * would land on top of the new one. A send already under way holds the runner's days (lib/watch/send-lock.ts), so the
+ * new week's send is refused meanwhile and tried again after it.
+ */
+export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], seen?: Map<string, number>, opts: { onlyLive?: boolean } = {}) {
   const { paceAlerts } = await loadAcademySettings();
   const workouts = normalizeWorkoutParts(v.body).workouts;
   // The club week: each runner their own pack's paces, all three in the step's text, as every other
   // sender of it (lib/plans/watch-paces). A trainee's week is one person's and goes as written.
   const packs = v.athlete_id ? null : splitIntoGroups({ workouts });
   const weekOf = (a: { pack?: PaceGroupKey | null }) => (packs ? withGroupPaces(packs[a.pack ?? 'group2'].workouts, packs) : workouts);
+  // The club week goes from today on, as in push-workouts: a day that has passed stays on the watch as it is.
+  const today = israelToday();
+  const ahead = (week: typeof workouts) => (v.athlete_id ? week : week.filter((w) => addDaysToDateStr(v.week_start, w.dayOfWeek) >= today));
   const queue = [...athletes];
   const work = async () => {
     for (let a = queue.shift(); a; a = queue.shift()) {
@@ -520,9 +537,17 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
       }
       let state = 'sent', code: string | null = null, error: string | null = null, retry: string | null = null;
       try {
+        const current = opts.onlyLive ? await isLive(db, v).catch(() => null) : true; // null = not read
         // Pace alarms are for a trainee's own week, never the club's (Ofer, 2026-10-11; push-workouts).
-        const r = await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: weekOf(a), weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!v.athlete_id && !!a.is_academy && paceAlerts, cleanDayOnce: true });
-        if (r.nothingSent) (state = 'skipped'), (code = 'nothing_to_send');
+        const week = weekOf(a);
+        const plannedWorkouts = ahead(week);
+        const r: Partial<PushResult> = current === false ? {} : current === null ? { notReadOnly: true, error: 'Not sent: whether this week is still the published one could not be read' }
+          : week.length && !plannedWorkouts.length ? { nothingSent: true }
+          : await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts, weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!v.athlete_id && !!a.is_academy && paceAlerts, cleanDayOnce: true });
+        if (current === false) (state = 'skipped'), (code = 'stale_version');
+        else if (r.nothingSent) (state = 'skipped'), (code = 'nothing_to_send');
+        // Our own read failed and the watch was not touched: tried again by itself, a few times.
+        else if (r.notReadOnly) (state = attempts < PUSH_READ_TRIES ? 'backoff' : 'failed'), (code = 'not_read'), (error = r.error ?? null);
         else if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);
       } catch (e: any) { ({ state, code } = classifyPushError(e?.message)); error = String(e?.message || e); }
       if (state === 'backoff') retry = nextRetryAt(attempts);
@@ -539,7 +564,8 @@ export async function pushSummary(db: Db, versionId: string) {
   return { versionId, sent: count('sent'), failed: count('failed'), reconnect: count('reconnect'), backoff: count('backoff'), pending: count('pending'), athletes };
 }
 
-export async function retryPush(db: Db, versionId: string, athleteIds: string[] | null) {
+/** `onlyLive`: see pushToAthletes. A coach's own "send again" goes without it, as before. */
+export async function retryPush(db: Db, versionId: string, athleteIds: string[] | null, opts: { onlyLive?: boolean } = {}) {
   const v = await everyPack(db, check(await db.from('weekly_plan_versions').select('*').eq('id', versionId).single()) as VersionRow);
   let targets = await athletesForPush(db, null, v.athlete_id ?? null);
   const rows = ((check(await db.from('plan_push_status').select('athlete_id, state, attempts, retry_at').eq('version_id', versionId)) as PushRow[]) || []);
@@ -553,7 +579,7 @@ export async function retryPush(db: Db, versionId: string, athleteIds: string[] 
       .eq('version_id', versionId).in('athlete_id', out).in('state', ['backoff', 'failed', 'reconnect']);
   }
   const attempts = new Map(rows.map((r) => [r.athlete_id, r.attempts]));
-  await pushToAthletes(db, v, targets, attempts);
+  await pushToAthletes(db, v, targets, attempts, opts);
   return pushSummary(db, versionId);
 }
 
@@ -632,7 +658,7 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
         fired.push(`planPushRetrySkippedStale ${ids.length}`);
         continue;
       }
-      await retryPush(db, vid, ids);
+      await retryPush(db, vid, ids, { onlyLive: true });
       fired.push(`planPushRetry ${ids.length}`);
     } catch (err) {
       // One version failing must not stop the others; but say so, in the log and in

@@ -200,7 +200,7 @@ describe('launch path, admin with every flag ON (R16)', () => {
     // pack day and no rings since 12-16 (#790), not a timeout.
     const { packWeek } = await import('@/lib/feed/my-week');
     const { planPublishedAt } = await import('@/lib/packs/server');
-    for (const run of [() => packWeek(fakeDb() as never, '2026-12-21', 1), () => planPublishedAt(fakeDb() as never, '2026-12-21')]) {
+    for (const run of [() => packWeek(fakeDb() as never, '2026-12-21', 'g'), () => planPublishedAt(fakeDb() as never, '2026-12-21')]) {
       const out = await measure(async () => new Response(JSON.stringify(await run())));
       expect(out.errored).toEqual([]);
       expect(out.queries).toBe(1);

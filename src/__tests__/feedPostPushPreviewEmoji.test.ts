@@ -17,6 +17,8 @@ vi.mock('@/lib/supabase/server', () => {
   return { createServerClient: () => db, createServerClientWithAuth: () => db };
 });
 vi.mock('@/lib/feed/notify', () => ({ notifyMentions: vi.fn() }));
+// Who may see the post is its own rule (feedNewPostPushGate.test.ts); here everyone may.
+vi.mock('@/lib/feed/author-gate', () => ({ recipientsWhoMaySee: async (_db: unknown, _item: string, ids: string[]) => ids }));
 vi.mock('@/lib/feed/project', () => ({ FEED_SELECT: '*', projectFeedItem: (r: unknown) => r }));
 vi.mock('@/lib/push', () => ({
   resolveAudience: async () => [{ athlete_id: 'b2', endpoint: 'e' }],

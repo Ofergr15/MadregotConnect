@@ -1,4 +1,5 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { israelToday } from '@/lib/utils';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -60,6 +61,16 @@ export async function readSnapshot(supabase: Db, key = SNAPSHOT_KEY): Promise<{ 
     if (v && typeof v.at === 'number' && v.body) { mem.set(key, v); return v; }
   } catch { /* none yet */ }
   return null;
+}
+/**
+ * A copy made in an earlier Israel month is not today's answer: "year to date" would still be last
+ * year's months on 1.1, and every window would lack the new month. The copy's own last day decides
+ * (`to` of a window, `today` of the rest), else the moment it was kept.
+ */
+export function snapshotIsCurrent(snap: { at: number; body: unknown }, now = new Date()): boolean {
+  const b = snap.body as { to?: unknown; today?: unknown } | null;
+  const day = [b?.to, b?.today].find((d): d is string => typeof d === 'string') ?? israelToday(new Date(snap.at));
+  return day.slice(0, 7) === israelToday(now).slice(0, 7);
 }
 export async function writeSnapshot(supabase: Db, body: unknown, key = SNAPSHOT_KEY): Promise<void> {
   const v = { at: Date.now(), body }; mem.set(key, v);

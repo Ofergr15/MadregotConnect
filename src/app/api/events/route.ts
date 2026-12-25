@@ -179,10 +179,15 @@ export async function POST(request: Request) {
     }
     invalidateShared(SHARED_TAGS.events);
     if (error) throw error;
+    // The event is saved either way. Said only when its blocks are not there, so whoever sent them can send them again.
+    let blocksLost: { blocksSaved?: false } = {};
     if (blocks && blocks.length > 0) {
-      try { await replaceBlocks(supabase, data.id, blocks); } catch (e) { console.error('event blocks insert failed', e); }
+      try { await replaceBlocks(supabase, data.id, blocks); } catch (e) {
+        console.error('event blocks insert failed', e);
+        blocksLost = { blocksSaved: false };
+      }
     }
-    if (status === 'draft') return NextResponse.json({ event: data, notified: false });
+    if (status === 'draft') return NextResponse.json({ event: data, notified: false, ...blocksLost });
 
     // Previously athletes only learned of a new event by opening the
     // calendar themselves — nothing ever surfaced it, unlike a new perk
@@ -210,7 +215,7 @@ export async function POST(request: Request) {
       // best-effort — never let a push failure affect event creation
     }
 
-    return NextResponse.json({ event: data, notified: notify !== false });
+    return NextResponse.json({ event: data, notified: notify !== false, ...blocksLost });
   } catch (error) {
     console.error('Failed to create event:', error);
     return NextResponse.json({ error: 'Failed to create event' }, { status: 500 });

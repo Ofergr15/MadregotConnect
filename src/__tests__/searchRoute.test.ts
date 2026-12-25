@@ -14,18 +14,25 @@ const ROSTER = [
   { id: 'a3', name: 'Tal Levi', avatar_url: null, group_id: 'g1' },
 ];
 const asked: string[] = [];
+// The U21 runners and the photos they are tagged in (photo_tags); `tagsFail` = that read errors.
+let youth: string[] = [];
+let tagged: string[] = [];
+let tagsFail = false;
+let isStaff = false;
 
 function from(table: string) {
   asked.push(table);
   const f: Record<string, unknown> = {};
   const rows = () => {
     if (table === 'athletes') {
+      if (f.is_youth) return youth.map((id) => ({ id, is_youth: true }));
       let r = ROSTER;
       if (f.approved === false) return []; // pendingAthleteIds: nobody here is pending
       if (f.id) r = r.filter((a) => a.id === f.id);
       if (f.group_id) r = r.filter((a) => a.group_id === f.group_id && a.id !== f.neq);
       return r;
     }
+    if (table === 'photo_tags') return tagged.map((photo_id) => ({ photo_id, athlete_id: youth[0] }));
     if (table === 'groups') return [{ name: 'Group B' }];
     if (table === 'events') return [{ id: 'e1', name: 'חצי מרתון עמק החולה', kind: 'race', date: '2099-10-30', location: 'x' }];
     return [];
@@ -35,18 +42,21 @@ function from(table: string) {
   b.eq = (k: string, v: unknown) => { f[k] = v; return b; };
   b.neq = (_k: string, v: unknown) => { f.neq = v; return b; };
   b.maybeSingle = async () => ({ data: rows()[0] ?? null, error: null });
-  b.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows(), error: null }).then(ok);
+  b.then = (ok: (v: unknown) => unknown) => {
+    const error = table === 'photo_tags' && tagsFail ? { code: '57014', message: 'timeout' } : null;
+    return Promise.resolve({ data: error ? null : rows(), error }).then(ok);
+  };
   return b;
 }
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from }) }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: ME, isStaff: false, isSuperUser: false } }) }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: ME, isStaff, isSuperUser: false } }) }));
 vi.mock('@/lib/photos/drive-browse', () => ({
   THUMB: 480,
   signedImageUrl: (id: string) => `/img/${id}`,
   listPhotoFolders: async () => [
     { id: 'p0', name: 'מרוץ הסרגל 2026', title: 'מרוץ הסרגל 2026', date: '2026-10-09', count: 14, covers: ['c0'], pinned: true },
-    { id: 'p1', name: 'יום שישי 16.10', title: 'שישי 16.10', date: '2026-10-16', count: 19, covers: ['c1'], pinned: false },
+    { id: 'p1', name: 'יום שישי 16.10', title: 'שישי 16.10', date: '2026-10-16', count: 19, covers: ['c1', 'c1b'], pinned: false },
     { id: 'p2', name: '13.11', title: '13.11', date: '2026-11-13', count: 0, videos: 3, covers: [], pinned: false },
     { id: 'p3', name: 'ריק 13.11', title: 'ריק 13.11', date: '2026-11-14', count: 0, videos: 0, covers: [], pinned: false },
   ],
@@ -54,9 +64,10 @@ vi.mock('@/lib/photos/drive-browse', () => ({
 vi.mock('@/lib/photos/mirror', () => ({ mirroredUrls: async () => ({ thumb: {}, full: {}, lqip: {} }) }));
 
 const { GET } = await import('@/app/api/search/route');
+const { clearYouthCache } = await import('@/lib/youth/world');
 const get = async (qs: string) => (await GET(new Request(`http://x/api/search?${qs}`))).json();
 
-beforeEach(() => { asked.length = 0; });
+beforeEach(() => { asked.length = 0; youth = []; tagged = []; tagsFail = false; isStaff = false; clearYouthCache(); });
 
 describe('typing', () => {
   it('"alon" finds Alon Lifshitz, and nobody else; "אלון" does not find the Latin name', async () => {
@@ -104,5 +115,32 @@ describe('before typing (?start=1)', () => {
     expect(r.packName).toBe('Group B');
     expect(r.races).toHaveLength(1);
     expect(r.albums.map((a: { id: string }) => a.id)).toEqual(['p1', 'p2']);
+  });
+});
+
+describe('an album cover with a U21 runner tagged in it', () => {
+  type Row = { id: string; cover: string | null };
+  const covers = async () => {
+    const typed = (await get(`q=${encodeURIComponent('שישי')}`)).albums as Row[];
+    const start = (await get('start=1')).albums as Row[];
+    return [typed, start].map((list) => list.find((a) => a.id === 'p1')?.cover);
+  };
+  beforeEach(() => { youth = ['kid']; });
+
+  it('a member gets the next photo of the album, or no cover when none is left', async () => {
+    tagged = ['c1'];
+    expect(await covers()).toEqual(['/img/c1b', '/img/c1b']);
+    tagged = ['c1', 'c1b'];
+    expect(await covers()).toEqual([null, null]);
+  });
+  it('a failed read of the tags sends the album without a cover', async () => {
+    tagsFail = true;
+    expect(await covers()).toEqual([null, null]);
+  });
+  it('staff, and an album with nobody tagged: the first photo, as before', async () => {
+    expect(await covers()).toEqual(['/img/c1', '/img/c1']);
+    isStaff = true;
+    tagged = ['c1'];
+    expect(await covers()).toEqual(['/img/c1', '/img/c1']);
   });
 });

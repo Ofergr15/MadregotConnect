@@ -12,7 +12,8 @@ import { publishAnnouncement } from '@/lib/feed/announce';
 import { packFeedAudienceOn } from '@/lib/feed/audience';
 import { reachAnswer } from '@/lib/publish/reach';
 import { requireApprover } from '@/lib/auth/require-approver';
-import { isPastSchedule } from '@/lib/notifications/scheduling';
+import { isPastSchedule, runAfterWeek } from '@/lib/notifications/scheduling';
+import { isCalendarDate } from '@/lib/calendar-date';
 
 export const dynamic = 'force-dynamic';
 
@@ -175,7 +176,41 @@ export async function POST(request: Request) {
   }
 }
 
-// PUT /api/notifications — edit a scheduled notification, or cancel it.
+/**
+ * "Not this week" for a repeating notification: only its next run moves, past the week; the row stays scheduled. The
+ * write matches the run that was read, as the sender's own claim does (api/cron/notifications), so a send going out
+ * right now and this one cannot both win. The answer's `skipped` says it was done: an older server answers 200 to
+ * this body too, without it.
+ */
+async function skipWeek(id: string, week: unknown): Promise<NextResponse> {
+  if (typeof week !== 'string' || !isCalendarDate(week) || new Date(`${week}T12:00:00Z`).getUTCDay() !== 0) {
+    return NextResponse.json({ error: 'skip_week must be the Sunday of a week', code: 'bad-week' }, { status: 400 });
+  }
+  const supabase = createServerClient();
+  const { data: n, error } = await supabase.from('scheduled_notifications')
+    .select('id, kind, status, schedule_type, next_run_at, recur_interval, recur_unit').eq('id', id).maybeSingle();
+  if (error) throw error;
+  if (!n) return NextResponse.json({ error: 'notification not found', code: 'not_found' }, { status: 404 });
+  if (n.kind !== 'custom' || n.status !== 'scheduled' || n.schedule_type !== 'recurring' || !n.recur_interval || !n.recur_unit || !n.next_run_at) {
+    return NextResponse.json({ error: 'only a repeating notification that is still running can skip a week', code: 'not-repeating' }, { status: 409 });
+  }
+  const after = runAfterWeek(n, week, Date.now());
+  if ('early' in after) {
+    return NextResponse.json({ error: 'the next send is before that week', code: 'earlier-send-waiting' }, { status: 409 });
+  }
+  if (!after.nextRunAt) return NextResponse.json({ skipped: true, next_run_at: n.next_run_at });
+  const { data: won, error: writeError } = await supabase.from('scheduled_notifications')
+    .update({ next_run_at: after.nextRunAt, updated_at: new Date().toISOString() })
+    .eq('id', id).eq('status', 'scheduled').eq('next_run_at', n.next_run_at).select('id');
+  if (writeError) throw writeError;
+  if (!won?.length) {
+    return NextResponse.json({ error: 'it was sent or changed just now', code: 'changed-meanwhile' }, { status: 409 });
+  }
+  return NextResponse.json({ skipped: true, next_run_at: after.nextRunAt });
+}
+
+// PUT /api/notifications — edit a scheduled notification, cancel it (a repeating one: the whole series), or, with
+// `skip_week`, skip one week of a repeating one.
 export async function PUT(request: Request) {
   try {
     const { denied } = await requireApprover(request);
@@ -184,6 +219,7 @@ export async function PUT(request: Request) {
     const body = await request.json();
     const { id } = body;
     if (!id) return NextResponse.json({ error: 'id required' }, { status: 400 });
+    if ('skip_week' in body) return await skipWeek(id, body.skip_week);
     // Same runaway-recurrence guard as POST — see the comment there.
     const effectiveScheduleType = body.schedule_type ?? body.scheduleType;
     if (

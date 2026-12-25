@@ -114,6 +114,10 @@ function toMatchedWorkout(
   };
 }
 
+/**
+ * The planned session a run was matched to. Null only when there is none: a failure throws, or a caller would tell
+ * the runner that nothing was planned. A missing matches table is not a failure (computed in memory).
+ */
 export async function ensureMatchedWorkout(
   supabase: SupabaseServer,
   activityId: string,
@@ -124,23 +128,23 @@ export async function ensureMatchedWorkout(
    */
   opts: { readOnly?: boolean } = {},
 ): Promise<MatchedWorkout | null> {
+  let noTable = false;
   try {
     const existing = await lookup(supabase, activityId);
     if (existing) return existing;
-    if (opts.readOnly) return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
-    await matchAthleteActivities(supabase, athleteId);
-    const persisted = await lookup(supabase, activityId);
-    if (persisted) return persisted;
-    return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
   } catch (error) {
-    if (!isMissingMatchesTable(error)) {
-      console.warn(`Matched workout lookup for ${activityId} skipped:`, error);
-    }
+    // Not read: there may be one made by hand, and it wins over anything computed here.
+    if (!isMissingMatchesTable(error)) throw error;
+    noTable = true;
+  }
+  if (!noTable && !opts.readOnly) {
     try {
-      return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
-    } catch (computeError) {
-      console.warn(`Matched workout compute for ${activityId} skipped:`, computeError);
-      return null;
+      await matchAthleteActivities(supabase, athleteId);
+      const persisted = await lookup(supabase, activityId);
+      if (persisted) return persisted;
+    } catch (error) {
+      if (!isMissingMatchesTable(error)) console.warn(`Matcher for ${activityId} skipped:`, error);
     }
   }
+  return toMatchedWorkout(await findComputedActivityMatch(supabase, activityId, athleteId));
 }

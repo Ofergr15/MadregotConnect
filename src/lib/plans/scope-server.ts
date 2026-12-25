@@ -10,22 +10,18 @@ import { youthAthleteIds } from '@/lib/youth/world';
  * A failed youth read keeps today's behaviour (false): the club week is not youth data, and
  * hiding a real member's plan is the worse failure. Reads the 60 s youth list (lib/youth/world.ts).
  */
-export async function youthPlanReader(athleteId: string | null | undefined): Promise<boolean> {
-  if (!athleteId) return false;
-  try {
-    const youth = await youthAthleteIds(createServerClient());
-    return !youth.failed && youth.ids.has(athleteId);
-  } catch {
-    return false;
-  }
+export async function youthPlanReader(athleteId: string | null | undefined, opts: { orThrow?: boolean } = {}): Promise<boolean> {
+  return !!athleteId && (await youthReaders(opts)).has(athleteId);
 }
 
-/** The same for many runners at once: who of them is a youth. Unreadable = nobody, as above. */
-export async function youthReaders(): Promise<ReadonlySet<string>> {
+/** The same for many runners at once: who of them is a youth. Unreadable = nobody, as above; `orThrow`: an error. */
+export async function youthReaders(opts: { orThrow?: boolean } = {}): Promise<ReadonlySet<string>> {
   try {
     const youth = await youthAthleteIds(createServerClient());
-    return youth.failed ? new Set() : youth.ids;
-  } catch {
+    if (youth.failed) throw new Error('who is a youth could not be read');
+    return youth.ids;
+  } catch (err) {
+    if (opts.orThrow) throw err;
     return new Set();
   }
 }

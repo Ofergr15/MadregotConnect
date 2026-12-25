@@ -211,11 +211,13 @@ function yearStats(supabase: Db, athleteId: string, window: { from: string; to: 
   const stats = (async () => {
     const [rows, excluded] = await Promise.all([
       fromPool(pool, athleteId, window) ?? loadRows(supabase, athleteId, window.from, window.to),
-      pooledExclusions(pool, athleteId) ?? readPrExclusions(supabase as never, athleteId).catch(() => undefined),
+      pooledExclusions(pool, athleteId) ?? readPrExclusions(supabase as never, athleteId).catch(() => null),
     ]);
     const s = computeYearStats(rows, window);
     // A run the athlete took out of their records stays out of the year's bests too.
-    if (excluded) s.bests = s.bests.filter((b) => !isExcluded(excluded, b.activityId, b.key));
+    // Which those are was not read: the story goes out without its bests, not with a run they took out.
+    if (excluded === null) s.bests = [];
+    else if (excluded) s.bests = s.bests.filter((b) => !isExcluded(excluded, b.activityId, b.key));
     await attachMoment(supabase, s, rows);
     return s;
   })();

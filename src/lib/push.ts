@@ -4,6 +4,7 @@ import { logRetry, withRetry } from '@/lib/http/retry';
 import { readCutoff, isMissingColumn } from '@/lib/notifications/seen';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { sameWorldRecipients } from '@/lib/youth/world';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, HELD_KINDS, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
@@ -1036,12 +1037,14 @@ export async function notifyTeammatesOfActivity(activity: {
   const supabase = createServerClient();
   const { data: athlete } = await supabase
     .from('athletes')
-    .select('name, gender, avatar_url, approved')
+    .select('name, gender, avatar_url, approved, status, email')
     .eq('id', activity.athleteId)
     .maybeSingle();
   if (!athlete) return 0;
   // Not approved yet (#77): the club doesn't hear about their runs until they're in.
   if ((athlete as { approved?: boolean | null }).approved === false) return 0;
+  // Nor about a run that still arrives for somebody staff removed.
+  if (isClosedRow(athlete)) return 0;
   // A test account's runs never notify followers (migration 201).
   if (await isTestAccount(supabase, activity.athleteId)) return 0;
 

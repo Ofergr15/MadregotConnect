@@ -36,17 +36,19 @@ export interface TodayParts {
 }
 
 /**
- * The trainee's own row, the first read of `loadTraineeToday` (null when there is none or it
- * failed). Its own export so GET /api/academy/today can ask it alongside the auth gate — the
+ * The trainee's own row, the first read of `loadTraineeToday` (null when there is none;
+ * a failed read throws: "not read" is not "not a member"). Its own export so GET /api/academy/today can ask it alongside the auth gate — the
  * row is only used once the gate passed (`opts.me`), and nothing of it is answered otherwise.
  */
 export async function readTraineeRow(supabase: Db, athleteId: string): Promise<Record<string, unknown> | null> {
   const primary = await supabase.from('athletes').select(ME_COLS).eq('id', athleteId).maybeSingle();
   if (primary.error && isMissingColumn(primary.error)) {
     const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK).eq('id', athleteId).maybeSingle();
-    return fallback.error ? null : (fallback.data as Record<string, unknown> | null);
+    if (fallback.error) throw new Error(`trainee record not read: ${fallback.error.message}`);
+    return fallback.data as Record<string, unknown> | null;
   }
-  return primary.error ? null : (primary.data as Record<string, unknown> | null);
+  if (primary.error) throw new Error(`trainee record not read: ${primary.error.message}`);
+  return primary.data as Record<string, unknown> | null;
 }
 
 /**

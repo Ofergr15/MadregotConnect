@@ -8,7 +8,8 @@
 // academy components).
 
 import type { TestState } from './test-state';
-import type { PlannedRangeFields } from './board';
+import { isDone, type BoardRow, type PlannedRangeFields, type RowExcuse } from './board';
+import type { Compliance } from './compliance';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { stepMetric, type StepUnits } from '@/lib/plans/step-display';
@@ -71,6 +72,10 @@ export interface HomeWorkout extends PlannedRangeFields {
    */
   strengthActivityId?: string;
   strengthDurationSec?: number;
+  /** Why a session not run is not "לא בוצע", as on the week board. `status` still says "missed", for older apps. */
+  excuse?: RowExcuse;
+  /** The week board's colour of this session. Absent: a read it needs failed, so it is not known. */
+  compliance?: Pick<Compliance, 'color' | 'caret'>;
 }
 
 export interface HomePaces {
@@ -188,6 +193,22 @@ export function rowStatus(input: {
     };
   }
   return { kind: 'done', score: input.score ?? null };
+}
+
+/**
+ * The week board's grade of a row (board.ts `boardRow`), without what could only be guessed: "not done" when a read
+ * that could excuse it failed (`unread.excuse`), and the colour of a run when its planned size was not read (`unread.size`).
+ */
+export function rowGradeFields(
+  row: Pick<BoardRow, 'excuse' | 'compliance'>,
+  unread: { excuse: boolean; size: boolean },
+): Pick<HomeWorkout, 'excuse' | 'compliance'> {
+  const { color, caret } = row.compliance;
+  const guessed = isDone(color) ? unread.size : color === 'red' && unread.excuse;
+  return {
+    ...(row.excuse ? { excuse: row.excuse } : {}),
+    ...(guessed ? {} : { compliance: { color, caret } }),
+  };
 }
 
 /**

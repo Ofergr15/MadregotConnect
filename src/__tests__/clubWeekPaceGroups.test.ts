@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
@@ -140,14 +140,17 @@ const user = (athleteId: string, role: string, extra: Record<string, unknown> = 
 let CLUB_PLAN: string;
 let PERSONAL_PLAN: string;
 const WEEK = planWeekStartOf(israelToday());
-const today = israelToday();
+const today = WEEK; // the clock below
 
+// The first day of the week, whichever day this runs: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${WEEK}T10:00:00Z`) }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   h.pushed = []; h.deleted = []; h.goneIds = new Set(); h.after = [];
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'coach_id', 'name', 'email', 'garmin_auth', 'is_academy', 'status', 'group_id', 'academy_coach_id', 'role', 'has_garmin', 'approved', 'extra_roles', 'is_super_user', 'is_test_account'],
-      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since'],
+      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
       groups: ['id', 'coach_id', 'pace_profile', 'created_at'],
       workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'garmin_workout_id', 'status', 'device_confirmed_at'],

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Plan-builder per-athlete (academy trainee) weeks — migration 198, owner decision 2026-11-22.
@@ -94,6 +94,9 @@ const ver = (o: Row) => ({ id: `v-${++seq}`, week_start: W, version: 1, state: '
 const versions = (who: string | null) => tables.weekly_plan_versions.filter((v) => (v.athlete_id ?? null) === who);
 const plans = (who: string | null) => (tables.weekly_plans || []).filter((p) => (p.athlete_id ?? null) === who);
 
+// Before the days of the week: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-22T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   seq = 0; noAthleteCol = false; pushed.length = 0; notified.length = 0;
   tables = {

@@ -27,8 +27,9 @@ const flags: Record<string, boolean> = { native_workout_share: true, notif_worko
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async (key: string) => !!flags[key] }));
 const lane = { current: (_id: string, _date: string) => 2 };
 const laneCalls: string[][] = [];
+const packsDown = { current: false };
 vi.mock('@/lib/groups/pack-history', () => ({
-  loadPackLanes: async (_db: unknown, ids: string[]) => { laneCalls.push(ids); return (id: string, date: string) => lane.current(id, date); },
+  loadPackLanes: async (_db: unknown, ids: string[]) => { laneCalls.push(ids); if (packsDown.current) throw new Error('down'); return (id: string, date: string) => lane.current(id, date); },
 }));
 const swallowed: string[] = [];
 vi.mock('@/lib/errors/swallowed', () => ({ noteSwallowed: (where: string) => { swallowed.push(where); } }));
@@ -67,7 +68,21 @@ beforeEach(() => {
   flags.notif_workout_share = false;
   lane.current = () => 2;
   laneCalls.length = 0;
+  packsDown.current = false;
   swallowed.length = 0;
+});
+
+describe('the packs could not be read', () => {
+  it('a plan day has no summary, never another pack\'s; a shared run keeps its own', async () => {
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-11-29', parsed_workouts: { workouts: [{ dayOfWeek: 1, name: 'Tempo', steps: [step(8000)] }] } });
+    db.tables.athlete_activities.push({ id: ACT, athlete_id: MATE, name: 'Morning run', distance: 10000 });
+    const day = share({ plan_week_start: '2026-11-29', plan_day: 1 }), ran = share({ activity_id: ACT });
+    expect((await loadSummaries(db.client as never, [day, ran])).get(day.id)).not.toBeNull();
+    packsDown.current = true;
+    const out = await loadSummaries(db.client as never, [day, ran]);
+    expect(out.get(day.id)).toBeNull();
+    expect(out.get(ran.id)).not.toBeNull();
+  });
 });
 
 describe('shareError', () => {

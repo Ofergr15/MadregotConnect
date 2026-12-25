@@ -181,7 +181,9 @@ async function handleGET(request: Request) {
     // overlap that one instead of adding to the response time.
     // The pack on THAT day — a member who moved since is graded as they ran (145).
     // Also the pack at the plan week's start: what the watch was pushed for (ran-lane.ts).
+    // Packs that can't be read fail the request below: another pack's bands and verdict are worse than none.
     const lanePromise = loadPackLanes(supabase, [athleteId]);
+    lanePromise.catch(() => {});
     // The run's stored plan match, when the page names the run: which plan slot it was
     // attributed to (a run that did tomorrow's session today is graded against
     // tomorrow's), and the pack the runner said they ran with. Null before 221.
@@ -229,7 +231,8 @@ async function handleGET(request: Request) {
     const laneOn = await lanePromise;
     const assignedLane = laneOn(athleteId, date.slice(0, 10)) as Lane;
     const pushedLane = laneOn(athleteId, weekStart) as Lane;
-    const runMatch = await matchRead.catch(() => null);
+    // Nor is a stored match that could not be read "no match": the run would be graded against another workout.
+    const runMatch = await matchRead;
     // Until the run itself is read, the lane is the runner's say-so, else the lane this
     // run was already graded on (227) — which is what keeps a bands-only chart (a
     // teammate's view) on the same lane as the owner's verdict (Q27-3) — else their pack.

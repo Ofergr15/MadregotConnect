@@ -861,10 +861,9 @@ describe('which lane, which slot, which runs', () => {
     expect(out.get('act')).toMatchObject({ workoutName: 'Thursday', score: 100 });
   });
 
-  it('a failed match read still grades the run on its own day', async () => {
+  it('a failed match read is no score: the run may belong to another day\'s workout', async () => {
     stubWith({ activity_plan_matches: boom });
-    const out = await load([run('act', FAST, 282)]);
-    expect(out.get('act')).toMatchObject({ score: 100, laneSource: 'assigned' });
+    expect((await load([run('act', FAST, 282)])).size).toBe(0);
   });
 
   describe('a cool-down saved as its own run', () => {

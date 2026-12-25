@@ -35,7 +35,9 @@ vi.mock('@/lib/watch', async (orig) => ({
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => {
-      const q: any = { select: () => q, in: () => q, eq: async () => ({ data: h.athletes, error: null }) };
+      const q: any = { select: () => q, in: () => q, eq: () => Object.assign(Promise.resolve({ data: h.athletes, error: null }), {
+        maybeSingle: async () => ({ data: null, error: null }), // the plan's row
+      }) };
       return q;
     },
   }),

@@ -23,6 +23,7 @@ import { workoutSummary } from '@/lib/day-session/workout';
  * try those again, or delete anyway.
  */
 
+/** `watches`: a date with no number could not be read. */
 interface ListAnswer { setup: boolean; sessions: DaySession[]; watches: Record<string, number> }
 interface Holder { athleteId: string; name: string; apple: boolean }
 type RunnerState = 'waiting' | 'working' | 'removed' | 'failed';
@@ -56,7 +57,7 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
       {!data && !error && <div className="flex justify-center py-4"><Spinner size={24} /></div>}
       {data && data.sessions.length === 0 && <p className="px-1 text-sm text-ink-400">{t('listEmpty')}</p>}
       {data?.sessions.map((s) => {
-        const watches = data.watches[s.date] ?? 0;
+        const watches: number | undefined = data.watches[s.date];
         const summary = workoutSummary(s.steps);
         return (
           <div key={s.id} className={cn(CARD, 'overflow-hidden')}>
@@ -76,7 +77,7 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
                 {summary && summary !== s.title && <p className="truncate text-sm text-ink-700">{RICH_RUN(summary)}</p>}
                 <div className="mt-2 flex flex-wrap gap-1.5">
                   <Chip ok={!!s.publishedAt}>{s.publishedAt ? t('chipInFeed') : t('chipHidden')}</Chip>
-                  <Chip ok={watches > 0}>⌚ {watches > 0 ? t('chipWatches', { n: watches }) : t('chipNoWatches')}</Chip>
+                  <Chip ok={!!watches}>⌚ {watches ? t('chipWatches', { n: watches }) : t(watches === undefined ? 'chipWatchesUnread' : 'chipNoWatches')}</Chip>
                   {s.nutrition.length > 0 && <Chip>🍌 {t('nutrition')}</Chip>}
                 </div>
               </div>
@@ -99,7 +100,7 @@ export function SessionList({ today, tomorrow, dateLabel, onEdit, onNew }: {
       {deleting && (
         <DeleteFlow
           session={deleting}
-          watches={data?.watches[deleting.date] ?? 0}
+          watches={data?.watches[deleting.date]}
           label={`${dayNames[new Date(`${deleting.date}T12:00:00`).getDay()]} ${deleting.date.slice(8, 10)}.${deleting.date.slice(5, 7)}`}
           whenText={when(deleting.date)}
           onClose={() => setDeleting(null)}
@@ -124,7 +125,7 @@ function Chip({ ok = false, children }: { ok?: boolean; children: React.ReactNod
 
 function DeleteFlow({ session, watches, label, whenText, onClose, onDeleted }: {
   session: DaySession;
-  watches: number;
+  watches: number | undefined;
   label: string;
   whenText: string;
   onClose: () => void;
@@ -207,7 +208,7 @@ function DeleteFlow({ session, watches, label, whenText, onClose, onDeleted }: {
             <p className="mb-1 text-xs font-bold text-ink-400">{t('whatHappens')}</p>
             <ul className="mb-2 space-y-1">
               <Line ok>{t('happensFeed')}</Line>
-              <Line ok>{watches > 0 ? t('happensWatches', { n: watches }) : t('happensNoWatches')}</Line>
+              <Line ok>{watches ? t('happensWatches', { n: watches }) : t(watches === undefined ? 'happensWatchesUnread' : 'happensNoWatches')}</Line>
               {session.notifiedAt && <Line>{t('happensPushStays')}</Line>}
             </ul>
             {error && <p className="mb-2 text-center text-sm text-accent-red">{error}</p>}

@@ -1221,6 +1221,7 @@ export function CandidateFunnel({
   // first card that asks for it: it is 25 rows of staff-only data and most visits to this board
   // never open the sheet at all, so it does not belong on the board's own load.
   const [linking, setLinking] = useState(false);
+  const [linkProblem, setLinkProblem] = useState<string | null>(null);
   const [roster, setRoster] = useState<LinkableAthlete[] | null>(null);
   const [rosterFailed, setRosterFailed] = useState(false);
   const [inviting, setInviting] = useState(false);
@@ -1355,6 +1356,7 @@ export function CandidateFunnel({
   async function patch(payload: Record<string, unknown>, busyKey: string) {
     if (!openId || busy) return false;
     setBusy(busyKey);
+    setLinkProblem(null);
     try {
       const res = await fetch('/api/academy/candidates', {
         method: 'PATCH',
@@ -1362,6 +1364,8 @@ export function CandidateFunnel({
         body: JSON.stringify({ id: openId, ...payload }),
       });
       if (res.ok) await load();
+      // `message` is written for the screen (an account removed from the club); a bare `error` is not.
+      else setLinkProblem(((await res.json().catch(() => null)) as { message?: string } | null)?.message ?? null);
       return res.ok;
     } finally {
       setBusy(null);
@@ -1435,7 +1439,7 @@ export function CandidateFunnel({
             : characterization === null ? 'empty'
             : 'filled'
         }
-        onLink={() => { void loadRoster(); setLinking(true); }}
+        onLink={() => { void loadRoster(); setLinkProblem(null); setLinking(true); }}
         linkedAthleteName={
           open?.athleteId ? (roster?.find(a => a.id === open.athleteId)?.name ?? null) : null
         }
@@ -1486,6 +1490,7 @@ export function CandidateFunnel({
           })()}
           onUnlink={() => void patch({ action: 'unlink' }, LINK)}
           busy={busy === LINK}
+          problem={linkProblem}
           // The roster read failed, as opposed to the roster being empty: a search box over
           // nothing says "no such athlete" to every query, which is a lie.
           loadFailed={rosterFailed}

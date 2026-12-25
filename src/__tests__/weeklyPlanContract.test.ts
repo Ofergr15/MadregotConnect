@@ -17,6 +17,9 @@ import { expectIosContract } from './helpers/ios-contract';
 
 type Row = Record<string, any>;
 let tables: Record<string, Row[]> = {};
+/** Tables whose reads fail, with the error they answer. */
+let failing: Record<string, { code: string; message: string }> = {};
+const DOWN = { code: '57014', message: 'canceling statement due to statement timeout' };
 
 function match(row: Row, ops: unknown[][]): boolean {
   for (const [m, col, v, w] of ops as [string, string, any, any][]) {
@@ -36,6 +39,7 @@ function match(row: Row, ops: unknown[][]): boolean {
 function builder(table: string) {
   const ops: unknown[][] = [];
   const run = () => {
+    if (failing[table]) return { data: null, error: failing[table] };
     let hit = (tables[table] || []).filter((r) => match(r, ops));
     const order = ops.find(([m]) => m === 'order') as [string, string, { ascending?: boolean }] | undefined;
     if (order) hit = [...hit].sort((a, b) => (a[order[1]] < b[order[1]] ? -1 : 1) * (order[2]?.ascending === false ? -1 : 1));
@@ -49,7 +53,7 @@ function builder(table: string) {
   for (const m of ['select', 'eq', 'in', 'is', 'not', 'or', 'gte', 'lte', 'order', 'limit', 'range']) {
     b[m] = (...args: unknown[]) => { ops.push([m, ...args]); return b; };
   }
-  b.maybeSingle = async () => ({ data: run().data[0] ?? null, error: null });
+  b.maybeSingle = async () => { const r = run(); return { data: r.data?.[0] ?? null, error: r.error }; };
   b.then = (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(run()).then(res, rej);
   return b;
 }
@@ -67,8 +71,10 @@ vi.mock('@/lib/auth-session', async (orig) => ({
   ...(await orig<object>()),
   requireSession: async () => (caller ? { ok: true, user: { ...caller, email: 'x' } } : { ok: false, status: 401, error: 'Authentication required' }),
 }));
-vi.mock('@/lib/academy/pairing-server', () => ({ requireTraineeAccess: async () => ({ denied: new Response('{}', { status: 403 }) }), academyTraineesNotYours: async () => [] }));
-vi.mock('@/lib/plans/match-athlete-activities', () => ({ groupNumberForAthlete: async () => 2 }));
+vi.mock('@/lib/academy/pairing-server', () => ({ requireTraineeAccess: async () => ({ denied: new Response('{}', { status: accessStatus }) }), academyTraineesNotYours: async () => [] }));
+vi.mock('@/lib/plans/match-athlete-activities', () => ({ groupNumberForAthlete: async () => { if (laneDown) throw new Error('packs-not-read'); return 2; } }));
+let laneDown = false;
+let accessStatus = 403;
 
 const week = await import('@/app/api/plans/week/route');
 const weeks = await import('@/app/api/plans/weeks/route');
@@ -96,6 +102,9 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(NOW);
   seq = 0;
+  failing = {};
+  laneDown = false;
+  accessStatus = 403;
   caller = { athleteId: ME, isStaff: false, isSuperUser: false };
   tables = {
     weekly_plans: [],
@@ -121,6 +130,52 @@ describe('GET /api/plans/week?weekStart=YYYY-MM-DD', () => {
     expect(empty).toEqual({
       hasPlan: false, hasClubPlan: false, weekStart: WEEK, dailyDistances: [], sessions: [], typeDistribution: {}, weekTotalMin: 0, weekTotalMax: 0, trainingDays: 0,
     });
+  });
+  it('a failed plan read is an error, never hasPlan:false', async () => {
+    tables.weekly_plans = [plan({})];
+    failing.weekly_plans = DOWN;
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    const res = await getWeek();
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty('hasPlan');
+  });
+  it('the one-day sessions not read: an error, never a rest day; not for a trainee they are not for, nor before the table exists', async () => {
+    tables.weekly_plans = [plan({})];
+    failing.day_sessions = DOWN;
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect((await getWeek()).status).toBe(500);
+    failing.day_sessions = { code: 'PGRST205', message: "Could not find the table 'public.day_sessions'" };
+    expect((await getWeek()).status).toBe(200);
+    failing.day_sessions = DOWN;
+    Object.assign(tables.athletes[0], { is_academy: true, group_id: null });
+    expect((await getWeek(`weekStart=${WEEK}&lane=mine`)).status).toBe(200);
+  });
+  it('my own row was not read: an error, never the club\'s week for a trainee who has none', async () => {
+    Object.assign(tables.athletes[0], { is_academy: true, group_id: null });
+    tables.weekly_plans = [plan({})];
+    expect(await (await getWeek(`weekStart=${WEEK}&lane=mine`)).json()).toMatchObject({ hasPlan: false });
+    failing.athletes = DOWN;
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    const res = await getWeek(`weekStart=${WEEK}&lane=mine`);
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty('hasPlan');
+  });
+  it('a coach\'s read of a trainee: not theirs is the club week, as before; not read is an error', async () => {
+    tables.weekly_plans = [plan({})];
+    const asked = `weekStart=${WEEK}&lane=${OTHER}&academy=1`;
+    expect((await getWeek(asked)).status).toBe(200);
+    accessStatus = 503;
+    expect((await getWeek(asked)).status).toBe(503);
+  });
+  it('my pack was not read: my lane is an error, never the middle pack; what needs no lane still opens', async () => {
+    laneDown = true;
+    tables.weekly_plans = [plan({})];
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect((await getWeek(`weekStart=${WEEK}&lane=mine`)).status).toBe(500);
+    expect((await getWeek()).status).toBe(200);
+    tables.athletes[0].is_academy = true;
+    tables.weekly_plans = [plan({ athlete_id: ME })];
+    expect(await (await getWeek(`weekStart=${WEEK}&lane=mine`)).json()).toMatchObject({ hasPlan: true, ownPlan: true, lane: null });
   });
   it('club plan (athlete_id NULL), pushed → hasPlan, ownPlan:false, publishedAt = created_at, 7 Sunday-first days', async () => {
     const p = plan({ km: 12 });
@@ -188,6 +243,25 @@ describe('GET /api/plans/week?weekStart=YYYY-MM-DD', () => {
 
 describe('GET /api/dashboard/weekly (plan part)', () => {
   const getWeekly = () => weekly.GET(new Request('http://x/api/dashboard/weekly'));
+  it('the one-day sessions not read: an error, never a rest day', async () => {
+    tables.weekly_plans = [plan({})];
+    failing.day_sessions = DOWN;
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    expect((await getWeekly()).status).toBe(500);
+  });
+  it('my pack was not read: the week opens, with no target of my lane', async () => {
+    laneDown = true;
+    tables.weekly_plans = [plan({})];
+    expect(await (await getWeekly()).json()).toMatchObject({ hasPlan: true, weekTarget: null });
+  });
+  it('a failed plan read is an error, never "no plan for this week yet"', async () => {
+    tables.weekly_plans = [plan({})];
+    failing.weekly_plans = DOWN;
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    const res = await getWeekly();
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty('hasPlan');
+  });
   it('no session → 401', async () => {
     caller = null;
     expect((await getWeekly()).status).toBe(401);

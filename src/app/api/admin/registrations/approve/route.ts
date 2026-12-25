@@ -24,6 +24,7 @@ import { approvalCopy } from '@/lib/notifications/copy';
 import { groupDisplayName } from '@/lib/utils';
 import { placeholderNameFromEmail } from '@/lib/signup';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
+import { reopenForInvite } from '@/lib/auth/account-inactive';
 
 export const dynamic = 'force-dynamic';
 
@@ -233,10 +234,10 @@ export async function POST(request: Request) {
       const { data } = await supabase
         .from('athletes')
         // PRESENCE only (has_strava, migration 165): the OAuth credential is never read.
-        .select('id, name, strava_auth:has_strava')
+        .select('id, name, status, strava_auth:has_strava')
         .eq(column, value)
         .maybeSingle();
-      return (data || null) as { id: string; name: string | null; strava_auth: boolean | null } | null;
+      return (data || null) as { id: string; name: string | null; status?: string | null; strava_auth: boolean | null } | null;
     };
 
     let existing: Awaited<ReturnType<typeof readAthlete>> = null;
@@ -280,6 +281,8 @@ export async function POST(request: Request) {
           })
           .eq('id', existing.id);
         if (athleteUpdateError) throw athleteUpdateError;
+        // Removed once, approved again now: the link mailed below must let them in.
+        if (!activated && existing.status === 'removed') await reopenForInvite(supabase, { id: existing.id });
       }
     } catch (athleteWriteError) {
       // The request must stay pending if the athlete write failed, so it can be tried again.

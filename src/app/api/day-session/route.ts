@@ -18,7 +18,8 @@ export const dynamic = 'force-dynamic';
 // GET ?date=YYYY-MM-DD   -> { setup, session }   the form: that date's row, published or not
 // GET                    -> { setup, sessions }  the feed: published, on now (isOnFeed)
 // GET ?list=1            -> { setup, sessions, watches }  the coach's list: today on, published
-//                           or not, and how many runners each one is on the watch of
+//                           or not, and how many runners each one is on the watch of (a date
+//                           with no number: it could not be read)
 // PUT { date, startTime, place, quickText, steps?, title?, description?, nutrition, publish, notify }
 //                        -> { session, notified } save the date's row; publish pushes once
 // DELETE ?date=YYYY-MM-DD -> { deleted }  the date's row (the watches first, via ./remove)
@@ -40,8 +41,8 @@ export async function GET(request: Request) {
     if (params.get('list') === '1') {
       if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
       const { setup, sessions } = await readFromToday();
-      const counts = await Promise.all(sessions.map((s) => watchHolders(s.date).then((h) => h.length).catch(() => 0)));
-      return NextResponse.json({ setup, sessions, watches: Object.fromEntries(sessions.map((s, i) => [s.date, counts[i]])) });
+      const counts = await Promise.all(sessions.map((s) => watchHolders(s.date).then((h) => h.length).catch(() => null)));
+      return NextResponse.json({ setup, sessions, watches: Object.fromEntries(sessions.flatMap((s, i) => (counts[i] === null ? [] : [[s.date, counts[i]]]))) });
     }
     if (date !== null) {
       if (!mayEditDaySession(auth.user)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });

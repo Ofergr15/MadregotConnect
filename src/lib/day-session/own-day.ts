@@ -12,7 +12,8 @@ export type KeptOwn = Array<{ athleteId: string; name: string }>;
  * own (their coach's workout on it, or a rest day of their own week), and push-week leaves such a day on
  * Garmin alone while answering "success". The same function decides both. Apple has no such rule.
  * A forecast: a workout their coach sends between this read and the delivery is not in it.
- * Null: it could not be read. The send goes on as always; only the number is unknown.
+ * Null: it could not be read. The number is unknown, and the send still starts: the delivery reads each runner's
+ * days again, and does not send to one whose days it can't read.
  */
 export async function keptOwnDay(db: Db, garminRunners: Array<{ id: string; name: string | null }>, date: string): Promise<KeptOwn | null> {
   try {

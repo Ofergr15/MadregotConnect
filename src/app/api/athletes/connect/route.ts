@@ -5,6 +5,7 @@ import { COACH_ID } from '@/lib/constants';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
 
 /**
  * Public sign-up / invite redemption. Deliberately NOT session-gated as a
@@ -21,6 +22,10 @@ import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/
  *    approved false). Can't touch anyone else. Left open.
  *  - Token-less, email already on file — an UPDATE of that row, which is the
  *    one that needed gating (see `gateEstablishedMember`).
+ *
+ * A row staff REMOVED is refused on every path (403 `account_not_active`), before
+ * anything is written or sent: removal keeps `approved` and the invite token, so
+ * without this a removed member's old link let them straight back in.
  *
  * In all three, approval (/api/admin/approve) and not this route is what admits
  * anyone to the club.
@@ -73,6 +78,7 @@ export async function POST(req: NextRequest) {
           { status: 404 }
         );
       }
+      if (athlete.status === 'removed') return accountNotActiveResponse();
 
       const wantedEmail = email ? String(email).toLowerCase().trim() : '';
       const changesEmail = !!wantedEmail && wantedEmail !== (athlete.email || '').toLowerCase().trim();
@@ -126,9 +132,11 @@ export async function POST(req: NextRequest) {
         .from('athletes')
         .update(updateData)
         .eq('id', athlete.id)
+        .or(NOT_REMOVED)
         .select('id, name, email, group_id')
-        .single();
+        .maybeSingle();
 
+      if (!updateError && !updated) return accountNotActiveResponse(); // removed since the read
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }
@@ -187,6 +195,7 @@ export async function POST(req: NextRequest) {
         // the insert check below — same status, same body, nothing written, nothing sent.
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
+      if (existing.status === 'removed') return accountNotActiveResponse();
 
       const updatePayload: Record<string, any> = {
         name,
@@ -204,9 +213,11 @@ export async function POST(req: NextRequest) {
         .from('athletes')
         .update(updatePayload)
         .eq('id', existing.id)
+        .or(NOT_REMOVED)
         .select('id, name, email, group_id')
-        .single();
+        .maybeSingle();
 
+      if (!updateError && !updated) return accountNotActiveResponse();
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }

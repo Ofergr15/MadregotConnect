@@ -69,6 +69,12 @@ describe('LinkAthleteSheet copy', () => {
     expect(text()).not.toContain('החשבון החדש שנפתח מהטופס יימחק');
   });
 
+  it('a refused link says why, beside the button that was pressed', async () => {
+    await mount('he', { problem: 'החשבון הזה הוסר מהמועדון.' });
+    await act(async () => { fireEvent.click(button('Noa Levi')); });
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('החשבון הזה הוסר מהמועדון.');
+  });
+
   it('reads the form-made account, the taken row and the busy labels in Hebrew', async () => {
     await mount('he', {
       candidate: { ...candidate, athleteId: 'f1' },

@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * A re-push from the history screen (byAthleteGroup) gives each athlete their OWN
@@ -55,7 +55,9 @@ import { POST } from '@/app/api/garmin/push-workouts/route';
 const call = (body: unknown) => POST(new Request('http://x/api/garmin/push-workouts', { method: 'POST', body: JSON.stringify(body) }) as never);
 
 describe('history re-push', () => {
-  beforeEach(() => { h.delivered = []; });
+  // The day of the workout: a club week is sent from today on.
+  beforeEach(() => { h.delivered = []; vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-11T04:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it("sends each athlete their own pack's copy", async () => {
     await call({ planId: 'p1', weekStartDate: '2026-10-11', workouts: PLAN.group1.workouts, athleteIds: ['fast', 'slow'], byAthleteGroup: true });

@@ -17,6 +17,7 @@ vi.mock('@/lib/academy/settings-server', () => ({
 vi.mock('@/lib/pace-band/server', () => ({ paceBandTolerancesFor: async (_db: unknown, t: unknown) => () => t }));
 
 const { computeAcademyWeekAdherence, computeAthleteWeekHistory } = await import('@/lib/academy/report');
+const { PacksNotRead } = await import('@/lib/plans/pack-key');
 
 const WEEK = '2026-12-13';
 const T = uid();
@@ -30,7 +31,7 @@ beforeEach(() => {
   // One answer holds 1,000 rows, as in production.
   db = createMemoryDb({ maxRows: 1000, schema: {
     athletes: ['id', 'coach_id', 'name', 'is_academy', 'group_id', 'approved', 'status'],
-    groups: ['id', 'name'],
+    groups: ['id', 'name', 'coach_id', 'pace_profile'],
     weekly_plans: PLAN,
     athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'activity_type', 'source', 'laps', 'average_hr'],
     activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
@@ -106,5 +107,43 @@ describe('many weeks of one trainee', () => {
   ])('%s not read: it throws', async (_what, pick) => {
     fails = pick;
     await expect(history()).rejects.toEqual(TIMEOUT);
+  });
+});
+
+describe('a club week with a version for each pack', () => {
+  const groups = (t: string) => t === 'groups';
+  const packHistory = (t: string) => t === 'athlete_pack_history';
+  beforeEach(() => {
+    // The packs are numbered by their goals, not by the order of the rows.
+    db.tables.groups.push(...[['g3', '2:45'], ['g1', '2:30'], ['g2', '2:35']].map(([id, goal]) => ({ id, coach_id: COACH_ID, name: `SUB ${goal}`, pace_profile: { marathonGoal: `SUB ${goal}` } })));
+    db.tables.athletes[0].group_id = 'g3';
+    db.tables.weekly_plans[0].parsed_workouts = { group1: { workouts: [day(1)] }, group2: { workouts: [day(1), day(3)] }, group3: { workouts: [day(1), day(3), day(5)] } };
+    db.tables.weekly_plans.splice(1, 1); // no week of their own
+  });
+
+  it('everything read: the version of their pack', async () => {
+    expect((await week()).athletes[0].week.plannedCount).toBe(3);
+    expect((await history())[0].plannedCount).toBe(3);
+  });
+
+  it.each([['the packs', groups], ['the pack history', packHistory]])('%s not read: it throws, never the middle pack\'s version', async (_what, pick) => {
+    fails = pick;
+    await expect(week()).rejects.toBeInstanceOf(PacksNotRead);
+    await expect(history()).rejects.toBeInstanceOf(PacksNotRead);
+  });
+
+  it('the trainee\'s own row not read: their many weeks throw the same', async () => {
+    fails = (t, c) => t === 'athletes' && filtersBy(c, 'eq', 'id');
+    await expect(history()).rejects.toBeInstanceOf(PacksNotRead);
+  });
+
+  it('a week of their own, or one written for everybody, needs no pack: it is graded', async () => {
+    fails = (t) => groups(t) || packHistory(t);
+    db.tables.weekly_plans[0].parsed_workouts = { workouts: [day(1), day(3)] };
+    expect((await week()).athletes[0].week.plannedCount).toBe(2);
+    db.tables.weekly_plans[0].parsed_workouts = { group1: { workouts: [day(1)] } };
+    db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: T, week_start_date: WEEK, parsed_workouts: { workouts: [day(2)] }, status: 'pushed', created_at: '2026-12-12T10:00:00Z' });
+    expect((await week()).athletes[0].week.plannedCount).toBe(1);
+    expect((await history())[0].plannedCount).toBe(1);
   });
 });

@@ -274,6 +274,14 @@ describe('WatchSend', () => {
     await act(async () => { fireEvent.click(button('Dana Cohen')); });
     expect(text()).toContain('נבחרו:');
   });
+  it('"send again" goes only to whoever failed: not to who has it, and not to who waits for the phone', async () => {
+    const { WatchTrack } = await import('@/components/day-session/WatchSend');
+    const onResend = vi.fn();
+    const more = [['r5', 'waiting'], ['r6', 'failed']].map(([athleteId, state]) => ({ athleteId, name: athleteId, pack: 0 as const, state: state as 'waiting' | 'failed', error: null, at: null, reminder: null }));
+    await mount('en', <WatchTrack data={{ ...TRACK, runners: [...TRACK.runners, ...more] }} busy={false} onResend={onResend} />);
+    await act(async () => { fireEvent.click(button("Resend only to those who didn't get it · 2")); });
+    expect(onResend.mock.calls).toEqual([[['r4', 'r6']]]);
+  });
   it('renders in English with no Hebrew but the Garmin reason', async () => {
     await watch('en');
     for (const s of ['Everyone', 'Pack 1 · 3:15', 'Send to everyone · 1', 'Sent to Garmin for 1 of 2', 'Needs attention', 'Gil Or · Pack 2', 'Resend only to those who didn\'t get it · 1']) expect(text()).toContain(s);

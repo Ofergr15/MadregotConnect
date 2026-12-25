@@ -22,7 +22,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => h.db }));
 vi.mock('@/lib/plans/scope-server', () => ({ youthPlanReader: async () => false, youthReaders: async () => new Set(), isManualPlan: () => false }));
 vi.mock('@/lib/day-session/server', () => ({ readDaySession: async () => ({ session: null }) }));
 
-import { COACH_ID } from '@/lib/constants';
+import { COACH_ID, SUPER_USER_EMAIL } from '@/lib/constants';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { startDaySessionSend } from '@/lib/day-session/watch';
@@ -148,10 +148,29 @@ describe('every sender ends at a door that asks', () => {
     const d = setup({ approved: true, status: 'active' });
     d.tables.workout_deliveries.push({ id: 'old', plan_id: null, athlete_id: 'a1', workout_date: '2026-10-05', workout_key: 'day:2026-10-05', garmin_workout_id: 'gOld', status: 'success', provider: 'garmin' });
     h.db = breakApproval(d.client, 'error');
-    const s = await startDaySessionSend(session, ['a1'], null);
-    await s.work;
-    expect([s.queued, h.created.length, h.deleted.length]).toEqual([0, 0, 0]);
+    // "Skipped" would tell the coach this member has no watch.
+    await expect(startDaySessionSend(session, ['a1'], null)).rejects.toThrow('runners-not-read');
+    expect([h.created.length, h.deleted.length]).toEqual([0, 0]);
     expect(d.tables.workout_deliveries.some((r) => r.id === 'old')).toBe(true);
+  });
+});
+
+describe('removed by staff: nothing goes to their watch', () => {
+  it.each([
+    ['never approved', { approved: false }], ['was approved', { approved: true }],
+    ['was a coach', { approved: true, role: 'coach' }], ['was a super user', { approved: true, is_super_user: true }],
+  ])('%s', async (_who, row) => {
+    const d = setup({ status: 'removed', ...row });
+    expect((await approvedForWatch(d.client as never, ['a1'])).size).toBe(0);
+    expect(await pushWeekToAthlete(push(d))).toMatchObject({ status: 'failed' });
+    expect(await deliverWeek('apple', { ...push(d), athlete: { id: 'a1', name: 'New', garmin_auth: null } })).toMatchObject({ status: 'failed' });
+    expect(h.created).toEqual([]);
+    expect(d.tables.workout_deliveries.filter((r) => r.athlete_id === 'a1')).toEqual([]);
+  });
+
+  it("the owner's own row is the one exception (lib/auth/closed-row)", async () => {
+    const d = setup({ status: 'removed', approved: true, email: SUPER_USER_EMAIL });
+    expect([...await approvedForWatch(d.client as never, ['a1'])]).toEqual(['a1']);
   });
 });
 

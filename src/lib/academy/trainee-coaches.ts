@@ -132,12 +132,14 @@ export function mergeCoachLinks(legacyRows: LegacyCoachRow[], links: LinkRow[] |
  *
  * Pass `legacyRows` when the caller has already read the athletes rows with
  * `academy_coach_id`, to save the round trip; their ids then stand in for
- * `athleteIds`. Every requested trainee gets an entry, `[]` for none.
+ * `athleteIds`. Every requested trainee gets an entry, `[]` for none. `orThrow`: shared coaches that could not be
+ * read throw, instead of leaving only the first coach. No table yet is still none.
  */
 export async function coachIdsByTrainee(
   supabase: Db,
   athleteIds?: string[],
   legacyRows?: LegacyCoachRow[],
+  opts: { orThrow?: boolean } = {},
 ): Promise<Map<string, string[]>> {
   let legacy: LegacyCoachRow[] = legacyRows ?? [];
   const ids = athleteIds ?? (legacyRows ? legacyRows.map((r) => r.id) : undefined);
@@ -146,15 +148,17 @@ export async function coachIdsByTrainee(
       let q = supabase.from('athletes').select('id, academy_coach_id').eq('coach_id', COACH_ID);
       if (ids) q = q.in('id', ids);
       const { data, error } = await q;
+      if (error && opts.orThrow && !isMissingColumn(error)) throw error;
       // Before 077 there is no column: nobody is paired, and that is the answer.
       legacy = error || !Array.isArray(data) ? [] : (data as LegacyCoachRow[]);
-    } catch {
+    } catch (err) {
+      if (opts.orThrow) throw err;
       legacy = [];
     }
   }
   // A whole-roster read pulls the (small) table whole rather than in id chunks.
   const linkIds = athleteIds ?? (legacyRows && legacyRows.length <= CHUNK ? ids : undefined);
-  const links = await readLinks(supabase, { athleteIds: linkIds });
+  const links = await readLinks(supabase, { athleteIds: linkIds }, opts);
   const merged = mergeCoachLinks(legacy, links);
   // Scope the table rows to the trainees asked about (the whole-club read may
   // return links for athletes outside `legacy`, which are still club athletes).
@@ -166,12 +170,13 @@ export async function coachIdsByTrainee(
   return merged;
 }
 
-/** The coaches of one trainee, legacy first. */
-export async function coachIdsOf(supabase: Db, athleteId: string, legacyCoachId?: string | null): Promise<string[]> {
+/** The coaches of one trainee, legacy first. `orThrow` as in `coachIdsByTrainee`. */
+export async function coachIdsOf(supabase: Db, athleteId: string, legacyCoachId?: string | null, opts: { orThrow?: boolean } = {}): Promise<string[]> {
   const map = await coachIdsByTrainee(
     supabase,
     [athleteId],
     legacyCoachId === undefined ? undefined : [{ id: athleteId, academy_coach_id: legacyCoachId }],
+    opts,
   );
   return coachesOf(map, athleteId);
 }

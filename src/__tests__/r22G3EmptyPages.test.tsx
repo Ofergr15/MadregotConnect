@@ -105,4 +105,12 @@ describe('R22 G3: the screens behind the tickets never draw nothing', () => {
     expect(c.textContent).toContain(he.daySession.listEmpty);
     expect(c.textContent).not.toContain(he.loadError.retry);
   });
+
+  it('day-session list: a count that was not read is not "not sent to watches"', () => {
+    const s = (date: string) => ({ id: date, date, title: 'x', steps: [], nutrition: [], publishedAt: null });
+    answers['/api/day-session?list=1'] = { data: { setup: true, sessions: [s('2026-12-21')], watches: {} } };
+    expect(list().textContent).toContain(he.daySession.chipWatchesUnread);
+    answers['/api/day-session?list=1'] = { data: { setup: true, sessions: [s('2026-12-21')], watches: { '2026-12-21': 0 } } };
+    expect(list().textContent).toContain(he.daySession.chipNoWatches);
+  });
 });

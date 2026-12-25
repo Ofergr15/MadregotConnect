@@ -6,6 +6,7 @@ import { daysSinceRun, loadPack, packMembers, packSession, planPublishedAt } fro
 import { forLeader } from '@/lib/packs/leader-safe';
 import { toMoment } from '@/lib/packs/moments';
 import { internalErrorBody } from '@/lib/api-error';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -26,13 +27,15 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const pack = await loadPack(db, id);
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
     const today = israelToday();
-    const [members, session, publishedAt, { data: moments }] = await Promise.all([
+    const [members, session, publishedAt, { data: moments, error: momentsError }] = await Promise.all([
       packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser }),
       packSession(db, today, pack.groupIndex),
       planPublishedAt(db, today),
       db.from('pack_moments').select('id, kind, body, send_at, sent_at, ready_by').eq('pack_id', id)
         .order('send_at', { ascending: true, nullsFirst: false }).limit(50),
     ]);
+    // The apps hide the card of messages to send when the list is empty, so a list that was not read is an error.
+    if (momentsError && !isSchemaMissing(momentsError)) throw momentsError;
     const since = await daysSinceRun(db, members.map((m) => m.athleteId), today);
     const rows = members.map((m) => ({
       athleteId: m.athleteId, name: m.name, avatarUrl: m.avatarUrl,

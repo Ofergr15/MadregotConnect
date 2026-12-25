@@ -3,6 +3,7 @@ import { importProfileColumns } from '@/lib/academy/import-form';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 import { NextResponse } from 'next/server';
 import { hasRole } from '@/lib/auth/roles';
+import { NOT_REMOVED, accountNotActiveResponse, wroteNothing } from '@/lib/auth/account-inactive';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { isStaffRole, type VerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -19,6 +20,7 @@ import { isAcademyManager, setPairCoaches } from './pairing-server';
 import { coachIdsOf, hasTraineeCoachesTable, joinHebrewList } from './trainee-coaches';
 import { academyThreadUrl, academySetupUrl } from './deep-links';
 import { applyAcademyMembership } from './membership-server';
+import { removedAccountRefusal } from './removed-account';
 import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
 
 /**
@@ -138,7 +140,11 @@ export function acceptCoachIds(
   return opts.callerIsCoach && caller.athleteId ? [caller.athleteId] : [];
 }
 
-export async function acceptAction(id: string, caller: VerifiedCaller, body: any): Promise<Response> {
+/**
+ * `selfService`: the trainee's own form is running this accept (acceptImported), not a person on
+ * staff. It lets in whoever staff chose, but never somebody staff removed since.
+ */
+export async function acceptAction(id: string, caller: VerifiedCaller, body: any, opts: { selfService?: boolean } = {}): Promise<Response> {
   const { card } = await readCard(id);
   if (!card) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!card.athlete_id) {
@@ -180,12 +186,16 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
 
   const { data: athlete, error: athleteError } = await supabase
     .from('athletes')
-    .select('id, name, email, approved, is_academy, invite_token, academy_coach_id')
+    .select('id, name, email, status, approved, is_academy, invite_token, academy_coach_id')
     .eq('id', card.athlete_id)
     .eq('coach_id', COACH_ID)
     .maybeSingle();
   if (athleteError || !athlete) return NextResponse.json({ error: 'The linked account was not found' }, { status: 404 });
 
+  if (athlete.status === 'removed' && opts.selfService) return accountNotActiveResponse();
+  // Before the preview too: the sheet says it when it opens, not after the press.
+  const refused = removedAccountRefusal(athlete);
+  if (refused) return refused;
   // Somebody already approved (a club member) has an account to open, not one to set up.
   const needsJoin = !athlete.approved;
   const token = needsJoin ? athlete.invite_token || randomBytes(16).toString('hex') : null;
@@ -258,7 +268,12 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
       invite_token: token,
     });
   }
-  const { error: updateError } = await supabase.from('athletes').update(updates).eq('id', athlete.id);
+  const write = supabase.from('athletes').update(updates).eq('id', athlete.id);
+  const { data: written, error: updateError } = await (opts.selfService ? write.or(NOT_REMOVED).select('id') : write);
+  if (!updateError && opts.selfService && wroteNothing(written)) {
+    await unclaim();
+    return accountNotActiveResponse();
+  }
   if (updateError) {
     console.error('Accept: athlete update failed:', updateError);
     await unclaim();

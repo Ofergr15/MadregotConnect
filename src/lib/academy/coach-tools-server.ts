@@ -17,6 +17,9 @@ import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
+import { convertToGarminWorkout } from '@/lib/garmin/converter';
+import type { StoredPaceProfile } from '@/lib/garmin/types';
+import { bodyRev } from '@/lib/plan-builder/draft-version';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -366,6 +369,38 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
   // Another send of these days is still running: the plan's status is that one's to write.
   if (!push.busy) await setIndividualPlanStatus(supabase, planId, sentPlanStatus({ otherDays: true, delivered: false }));
   return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'push', detail: push.error ?? null };
+}
+
+/**
+ * Whether the trainee's stored week is this very one, sent to them, and every asked day of it is on the watch as it
+ * would be sent now. 'sent' / 'saved' = what a write would answer, with nothing left to do; null = write it (also when
+ * it cannot be read: sending again replaces the day's workout, it does not add one).
+ */
+export async function weekAlreadyThere(supabase: Db, w: { athleteId: string; weekStart: string; workouts: ParsedWorkout[]; pushDays: number[] }): Promise<'sent' | 'saved' | null> {
+  try {
+    const { data: plans, error } = await supabase.from('weekly_plans').select('id, status, parsed_workouts, created_at')
+      .eq('coach_id', COACH_ID).eq('athlete_id', w.athleteId).eq('week_start_date', w.weekStart).order('created_at', { ascending: false });
+    const row = ((plans ?? []) as Array<{ id: string; status: string | null; parsed_workouts: unknown }>).find(r => !isManualPlan(r)); // a race of their own is a row too
+    if (error || !row || !['pushed', 'partial'].includes(String(row.status))) return null;
+    const { workouts } = normalizeParsedWorkouts({ workouts: w.workouts });
+    if (bodyRev(workouts) !== bodyRev((row.parsed_workouts as { workouts?: unknown } | null)?.workouts ?? [])) return null;
+    const toSend = workouts.filter(x => w.pushDays.includes(x.dayOfWeek) && x.steps?.length);
+    if (!toSend.length) return 'saved';
+    const { data: athlete, error: unread } = await supabase.from('athletes').select('garmin_auth, is_academy, groups!group_id(pace_profile)').eq('id', w.athleteId).maybeSingle();
+    const a = athlete as { garmin_auth?: unknown; is_academy?: boolean | null; groups?: { pace_profile?: unknown } | null } | null;
+    if (unread || !a) return null;
+    if (!a.garmin_auth) return 'saved';
+    const { data: sent, error: unsent } = await supabase.from('workout_deliveries').select('workout_date, workout_key, workout_data')
+      .eq('plan_id', row.id).eq('athlete_id', w.athleteId).eq('status', 'success');
+    if (unsent) return null;
+    const paceTarget = !!a.is_academy && (await loadAcademySettings()).paceAlerts;
+    const onWatch = new Set(((sent ?? []) as Array<{ workout_date: string; workout_key: string | null; workout_data: unknown }>)
+      .map(r => `${String(r.workout_date).slice(0, 10)} ${r.workout_key} ${bodyRev(r.workout_data)}`));
+    const all = toSend.every(x => onWatch.has(`${addDaysToDateStr(w.weekStart, x.dayOfWeek)} ${x.workoutKey || null} ${bodyRev(convertToGarminWorkout(x, (a.groups?.pace_profile || {}) as StoredPaceProfile, { paceTarget }))}`));
+    return all ? 'sent' : null;
+  } catch {
+    return null;
+  }
 }
 
 /** Days of a week from `today` on: a session already past is history, not a plan. */

@@ -3,6 +3,8 @@ import { resolveGroup } from '@/lib/utils';
 import type { Lane } from '@/lib/academy/group-lane';
 import { COACH_ID } from '@/lib/constants';
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
+import { PacksNotRead } from '@/lib/plans/pack-key';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { paceGroupMap, type PaceGroupKey } from '@/lib/plans/pace-group';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 
@@ -54,7 +56,8 @@ export function laneOfName(name: string | null | undefined): Lane {
 const isMissingTable = (error: { code?: string; message?: string } | null) =>
   !!error && (error.code === 'PGRST205' || error.code === '42P01' || /athlete_pack_history/i.test(error.message || ''));
 
-export async function readPackHistory(supabase: SupabaseServer, athleteIds: string[]): Promise<PackHistoryRow[]> {
+/** `orThrow`: for a caller that picks paces by it. A failed read throws; a table that is not there yet is still nobody's history. */
+export async function readPackHistory(supabase: SupabaseServer, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<PackHistoryRow[]> {
   if (athleteIds.length === 0) return [];
   const { data, error } = await supabase
     .from('athlete_pack_history')
@@ -62,6 +65,7 @@ export async function readPackHistory(supabase: SupabaseServer, athleteIds: stri
     .in('athlete_id', athleteIds);
   // Before 145 is pasted, and on any read failure, nobody has history: everyone
   // resolves to their current pack, which is what the app did until now.
+  if (error && opts.orThrow && !isMissingTable(error)) throw error;
   if (error) return [];
   return (data || []) as PackHistoryRow[];
 }
@@ -69,6 +73,9 @@ export async function readPackHistory(supabase: SupabaseServer, athleteIds: stri
 /**
  * `(athleteId, date) => lane` for a set of athletes, in reads that go out together
  * (athletes, groups, history, the review group) — the feed calls this on its critical path.
+ *
+ * Throws PacksNotRead when any of them fails: with nothing read everybody came out in the middle pack, and a
+ * runner of another one was shown, graded and stored by its paces. Having no pack is still the middle one.
  */
 export async function loadPackLanes(
   supabase: SupabaseServer,
@@ -79,9 +86,10 @@ export async function loadPackLanes(
   const [athletesRes, groupsRes, history, testOnly] = await Promise.all([
     supabase.from('athletes').select('id, group_id').in('id', ids),
     supabase.from('groups').select('id, name, coach_id, pace_profile'),
-    readPackHistory(supabase, ids),
-    testOnlyGroupIds(supabase),
-  ]);
+    readPackHistory(supabase, ids, { orThrow: true }),
+    testOnlyGroupIds(supabase, { orThrow: true }),
+  ]).catch((e) => { throw new PacksNotRead(e); });
+  for (const { error } of [athletesRes, groupsRes]) if (error && !isSchemaMissing(error)) throw new PacksNotRead(error);
   const current = new Map((athletesRes.data || []).map((a: { id: string; group_id: string | null }) => [a.id, a.group_id]));
   type GroupRow = { id: string; name: string | null; coach_id?: string | null; pace_profile?: { marathonGoal?: string | number | null } | null };
   const groupRows = (groupsRes.data || []) as GroupRow[];
@@ -157,7 +165,8 @@ export async function recordPackChange(
  * attendance evidence a run's graded lane may move on (ran-lane.ts, Q27-2). Only a
  * leader's 'present' mark counts: a 'watch' auto-mark is inferred from the run's start
  * time, which every pack sharing a meeting point would match equally. Two packs on one
- * day is no answer. Empty when the table (216) is missing or unreadable.
+ * day is no answer. Empty when the table (216) is missing or unreadable, or the packs are: no evidence, never
+ * another pack.
  */
 export async function loadAttendedLanes(
   supabase: SupabaseServer,
@@ -173,9 +182,9 @@ export async function loadAttendedLanes(
       supabase.from('pack_attendance').select('athlete_id, session_date, pack_id')
         .in('athlete_id', ids).in('session_date', days).eq('status', 'present').eq('source', 'leader'),
       supabase.from('groups').select('id, name, coach_id, pace_profile'),
-      testOnlyGroupIds(supabase),
+      testOnlyGroupIds(supabase, { orThrow: true }),
     ]);
-    if (marks.error || !marks.data?.length) return none;
+    if (marks.error || groupsRes.error || !marks.data?.length) return none;
     type GroupRow = { id: string; name: string | null; coach_id?: string | null; pace_profile?: { marathonGoal?: string | number | null } | null };
     const groupRows = (groupsRes.data || []) as GroupRow[];
     const keyById = laneKeysLikeTheWatch(groupRows, testOnly);

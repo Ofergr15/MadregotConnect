@@ -36,9 +36,15 @@ export async function packKeyReader(db: ReturnType<typeof createServerClient>): 
 }
 
 /**
- * The same packs for a screen that grades a run: the paces its watch got. When the packs can't be read the
- * screen still opens and grades by the middle one, as before; only a send has to stop for that.
+ * The pack (0-2) whose paces a run is graded by on its own screens: the paces its watch got. With no pack it
+ * is the middle one. Null when the packs or the runner's row (`who`) could not be read: the screen opens, and
+ * nothing on it is graded, because the middle pack's paces may be another pack's.
  */
-export async function packKeyForGrading(db: ReturnType<typeof createServerClient>): Promise<(groupId: string | null | undefined) => PaceGroupKey> {
-  return packKeyReader(db).catch(() => () => 'group2' as const);
+export async function packIndexForGrading(
+  db: ReturnType<typeof createServerClient>,
+  who: PromiseLike<{ data: unknown; error: unknown }>,
+): Promise<0 | 1 | 2 | null> {
+  const [key, runner] = await Promise.all([packKeyReader(db).catch(() => null), who]);
+  if (!key || runner.error) return null;
+  return ({ group1: 0, group2: 1, group3: 2 } as const)[key((runner.data as { group_id?: string | null } | null)?.group_id)];
 }

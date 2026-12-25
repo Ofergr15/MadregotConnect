@@ -38,6 +38,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => chain,
         eq: () => chain,
         in: () => chain,
+        or: () => chain,
         limit: () => chain,
         maybeSingle: () => Promise.resolve({ data: existing, error: null }),
         update: (patch: Record<string, unknown>) => {
@@ -104,7 +105,7 @@ describe('POST /api/academy/register', () => {
 
   it('lets a pending applicant re-submit, keeping their invite token', async () => {
     existing = { id: 'p1', approved: false, invite_token: 'tok-1', onboarding_status: 'academy_pending' };
-    await post({});
+    expect((await post({})).status).toBe(200);
     const update = ops.find(o => o.op === 'update');
     expect(update?.patch).toMatchObject({ invite_token: 'tok-1', onboarding_status: 'academy_pending' });
   });

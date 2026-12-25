@@ -28,16 +28,20 @@ export interface OwnPlan<T> {
 /** The reads of the weeks themselves that failed: the runner's own rows, the club's row. */
 export interface FailedReads { own?: boolean; club?: boolean }
 
-/** Pure. Within a kind the first row wins: pass them newest first. */
-export function chooseOwnPlan<T extends OwnPlanRow>(runner: OwnPlanRunner, youth: boolean, split: { given: T[]; unread: T[] }, failed: FailedReads = {}): OwnPlan<T> {
-  const ownOnly = youth || isAcademyOnly(runner);
-  const ownFirst = !!runner.is_academy || youth;
+/**
+ * Pure. Within a kind the first row wins: pass them newest first. `youth` null = it could not be read: only an academy
+ * week of somebody in the academy is known to be theirs then, and never the club's.
+ */
+export function chooseOwnPlan<T extends OwnPlanRow>(runner: OwnPlanRunner, youth: boolean | null, split: { given: T[]; unread: T[] }, failed: FailedReads = {}): OwnPlan<T> {
+  const ownOnly = youth === true || isAcademyOnly(runner);
+  const ownFirst = !!runner.is_academy || youth === true;
   const mine = split.given.filter((p) => p.athlete_id === runner.id);
   const academy = ownFirst ? mine.find((p) => !isManualPlan(p)) ?? null : null;
   const none = (notRead: boolean): OwnPlan<T> => ({ plan: null, kind: null, ownOnly, notRead });
   // No rows because the read failed is not "no week of their own".
   if (failed.own) return none(true);
   if (academy) return { plan: academy, kind: 'academy', ownOnly, notRead: false };
+  if (youth === null) return none(true);
   if (ownFirst && split.unread.some((p) => p.athlete_id === runner.id)) return none(true);
   const manual = mine.find(isManualPlan);
   if (manual) return { plan: manual, kind: 'manual', ownOnly, notRead: false };

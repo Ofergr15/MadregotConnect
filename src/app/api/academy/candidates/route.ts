@@ -7,6 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { canAdmitToAcademy, isAcademyManager } from '@/lib/academy/pairing-server';
 import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
+import { removedAccountRefusal } from '@/lib/academy/removed-account';
 import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server';
 import { holdsAcademyCoachRole } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
@@ -556,11 +557,13 @@ export async function PATCH(request: Request) {
       // read is needed anyway, for the form's answers below.
       const { data: athlete, error: athleteError } = await supabase
         .from('athletes')
-        .select('id, academy_intake')
+        .select('id, email, status, academy_intake')
         .eq('id', athleteId)
         .maybeSingle();
       if (athleteError) return NextResponse.json({ error: 'Failed to read the athlete' }, { status: 500 });
       if (!athlete) return NextResponse.json({ error: 'No such athlete' }, { status: 404 });
+      const refused = removedAccountRefusal(athlete);
+      if (refused) return refused;
 
       // What the card points at now. A form applicant's card points at the account the form
       // opened; when staff move it to the runner's real account, that one is the duplicate.

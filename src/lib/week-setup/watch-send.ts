@@ -65,7 +65,7 @@ export interface WeekSend {
 
 /** A line for everybody, before the first delivery. null: the record could not be kept. */
 export async function openWeekSend(db: Db, p: {
-  week: string; partial: boolean; by: string; today: string; runners: Array<{ id: string; name: string; content: string }>;
+  week: string; partial: boolean; by: string; today: string; stay?: string[]; runners: Array<{ id: string; name: string; content: string }>;
 }): Promise<WeekSend | null> {
   const run = randomUUID().slice(0, 8);
   const content = new Map(p.runners.map((r) => [r.id, r.content]));
@@ -100,7 +100,7 @@ export async function openWeekSend(db: Db, p: {
       kept = new Set(wasCut ? p.runners.filter((r) => was.runners[r.id]?.ok && was.runners[r.id].of === r.content).map((r) => r.id) : []);
       // Asked to send only to people who have it: that is a wish to send it again.
       if (kept.size === content.size) kept = new Set();
-      const next = withResults(store, p.week, [], { partial: p.partial, by: p.by, now: nowIso(), today: p.today });
+      const next = withResults(store, p.week, [], { partial: p.partial, by: p.by, now: nowIso(), today: p.today, stay: p.stay });
       const { runners } = next[p.week];
       for (const r of p.runners) {
         runners[r.id] = kept.has(r.id) ? was.runners[r.id] : { name: r.name, ok: false, waiting: true, error: NOT_SENT_YET, at: nowIso(), run, of: r.content };

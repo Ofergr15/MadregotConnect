@@ -54,8 +54,9 @@ export async function GET(request: Request) {
     if (!(caller.isSuperUser || caller.isStaff)) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
-    // A coach composes for their own trainees; anyone else's ids are dropped.
-    const visible = await visibleTraineeIds(caller, request);
+    // A coach composes for their own trainees; anyone else's ids are dropped. Trainees that were not read are an error:
+    // an empty answer says that nobody has a limitation.
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
 
     const athleteIds = [...new Set(
       (new URL(request.url).searchParams.get('athleteIds') || '')
@@ -113,7 +114,8 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({ inputs });
-  } catch {
+  } catch (err) {
+    console.error('GET /api/academy/plan-inputs error:', err);
     return NextResponse.json({ error: 'Failed to read the plan inputs' }, { status: 500 });
   }
 }

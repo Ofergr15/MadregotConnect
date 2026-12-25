@@ -36,6 +36,8 @@ export const COPY_LAST_WEEK_PACE_SHIFT_SEC = 0;
 /** Push backoff after Garmin 429, seconds; doubles per attempt up to the cap. */
 export const PUSH_BACKOFF_BASE_SEC = 60;
 export const PUSH_BACKOFF_MAX_SEC = 30 * 60;
+/** Sends of one version to one runner, the first included, while our own reads fail; then it is the coach's to send again. */
+export const PUSH_READ_TRIES = 4;
 
 export function planBuilderConfig() {
   return {

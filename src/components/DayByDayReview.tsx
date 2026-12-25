@@ -7,6 +7,7 @@ import {
 import { useTranslations } from 'next-intl';
 import type { GroupedWeeklyPlans, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { mergeGroupsToUnified, packSession } from '@/lib/ai/splitGroups';
+import type { ClubListState } from '@/lib/plans/club-list';
 import { textDir } from '@/lib/bidi';
 import { cn } from '@/lib/utils';
 import {
@@ -104,6 +105,9 @@ export interface DayByDayReviewProps {
   alsoWatches?: boolean;
   onAlsoWatches?: (on: boolean) => void;
   watchCount?: number;
+  /** The runners and packs a send needs. Publishing waits for 'reading'; 'failed' is said, and publishes to the app only. */
+  runners?: ClubListState;
+  onReadRunners?: () => void;
   onMatches: () => void;
   /**
    * Take back the import's repairs to one session, across all three groups — the
@@ -313,6 +317,14 @@ export function DayByDayReview(props: DayByDayReviewProps) {
                   {t('publishBlocked', { count: pendingDays.length })}
                 </span>
               )}
+              {props.runners === 'reading' && <span role="status" className="text-2xs font-bold text-ink-500">{t('runnersReading')}</span>}
+              {props.runners === 'failed' && (
+                <span role="alert" className="flex flex-wrap items-center gap-x-2 text-2xs font-bold text-accent-red-ink">
+                  {t('runnersNotRead')}
+                  <button type="button" onClick={props.onReadRunners} className="min-h-[44px] underline">{tp('readRunnersAgain')}</button>
+                </span>
+              )}
+              {props.runners === 'read' && !props.watchCount && <span role="status" className="text-2xs font-bold text-ink-500">{t('nobodyHasWatch')}</span>}
               {props.onAlsoWatches && (props.watchCount ?? 0) > 0 && (
                 <label className="flex min-h-[44px] cursor-pointer items-center gap-2 text-sm font-semibold text-ink-700">
                   <input type="checkbox" className="h-5 w-5 accent-brand-600" checked={!!props.alsoWatches}
@@ -322,7 +334,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
               )}
               <Button
                 onClick={props.onPublish}
-                disabled={!canPublish || props.loading || props.publishing}
+                disabled={!canPublish || props.loading || props.publishing || props.runners === 'reading'}
                 title={canPublish ? undefined : t('publishBlocked', { count: pendingDays.length })}
                 className="px-5"
               >

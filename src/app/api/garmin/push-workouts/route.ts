@@ -10,6 +10,7 @@ import { NOT_IN_PACE_GROUP, clubPaceGroupOf, paceGroupKeyFor, type PaceGroupSour
 import { testOnlyGroupIds } from '@/lib/athletes/test-accounts';
 import { cleanClubWeekStrays } from '@/lib/plans/club-week-cleanup';
 import { apiError } from '@/lib/api-error';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { deliveryFailedCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
@@ -96,7 +97,8 @@ export async function POST(req: NextRequest) {
       .in('id', jobs.flatMap((b) => b.athleteIds))
       .eq('status', 'active');
 
-    if (primary.error) {
+    // Only for a column that is not there: after any other error it would drop who is approved and who is a trainee.
+    if (isMissingColumn(primary.error)) {
       const fallback = await supabase
         .from('athletes')
         .select('id, name, email, garmin_auth, group_id, groups!group_id(pace_profile)')
@@ -106,6 +108,7 @@ export async function POST(req: NextRequest) {
       athletesError = fallback.error;
     } else {
       athletes = primary.data;
+      athletesError = primary.error;
     }
 
     if (athletesError || !athletes) {
@@ -128,25 +131,21 @@ export async function POST(req: NextRequest) {
     const found = athletes.filter((a) => !waiting.includes(a));
     // A club week goes to the watch with every pack's pace on each step, not only the
     // runner's own (lib/plans/watch-paces.ts). The packs' copies are the saved plan's.
-    // Best effort: without it the watch shows the runner's own pace, as before —
-    // never a reason for the week not to arrive.
+    // The row also says whose week it is, so a send that can't read it stops: a club week taken for
+    // somebody's own went to people outside the packs, with pace alarms, and in the caller's one copy.
     let storedPlan: unknown = null;
     // A club week (no athlete_id) never carries pace-zone alarms — see deliver().
     let clubWeek = false;
     let personalFor: string | null = null;
-    // Whether the runners could see this week when the send began. Not known is its own answer.
-    let before: 'up' | 'draft' | 'unread' = 'draft';
+    // Whether the runners could see this week when the send began.
+    let before: 'up' | 'draft' = 'draft';
     if (planId) {
-      try {
-        const { data: planRow, error: planError } = await supabase.from('weekly_plans').select('parsed_workouts, athlete_id, status').eq('id', planId).maybeSingle();
-        storedPlan = planRow?.parsed_workouts ?? null;
-        clubWeek = !!planRow && !planRow.athlete_id;
-        before = planError ? 'unread' : planRow?.status === 'pushed' || planRow?.status === 'partial' ? 'up' : 'draft';
-        personalFor = planRow?.athlete_id ? String(planRow.athlete_id) : null;
-      } catch {
-        before = 'unread';
-        storedPlan = null;
-      }
+      const { data: planRow, error: planError } = await supabase.from('weekly_plans').select('parsed_workouts, athlete_id, status').eq('id', planId).maybeSingle();
+      if (planError) return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לקרוא את התוכנית. אפשר לנסות שוב.');
+      storedPlan = planRow?.parsed_workouts ?? null;
+      clubWeek = !!planRow && !planRow.athlete_id;
+      before = planRow?.status === 'pushed' || planRow?.status === 'partial' ? 'up' : 'draft';
+      personalFor = planRow?.athlete_id ? String(planRow.athlete_id) : null;
     }
     // A trainee's PERSONAL plan goes only to that trainee, and only from one of their
     // coaches or the manager (pairing-server.ts academyTraineesNotYours) — the line
@@ -209,11 +208,20 @@ export async function POST(req: NextRequest) {
     const copies = byAthleteGroup === true && clubWeek ? packCopies(storedPlan) : null;
     // The App Review group is not a pack: with a goal on it, it took a lane from the real ones.
     const packSources = copies ? (await loadGroupSources()).filter((g) => !g.testOnly) : [];
+    // A club week is sent from today on: a day that has passed stays on the watch and in the record as it is.
+    // One day alone that the coach chose goes as chosen.
+    const chosenDay = !copies && wholeWeek !== true && new Set(jobs.flatMap((b) => b.workouts.map((w) => w.dayOfWeek))).size === 1;
+    const today = israelToday();
+    const ahead = (w: ParsedWorkout) => !clubWeek || chosenDay || addDaysToDateStr(weekStartDate, w.dayOfWeek) >= today;
+    /** Their days have all passed: nothing to send them, and nothing failed. */
+    const allPassed: string[] = [];
     const planned = jobs.flatMap((b) => {
       const sent = withGroupPaces(normalizeWorkoutParts({ workouts: b.workouts }).workouts, storedPlan);
       return eligible.filter((a) => b.athleteIds.includes(a.id)).map((athlete) => {
-        const plannedWorkouts = copies ? packWeekForWatch(copies, paceGroupKeyFor(packSources, athlete.group_id)) : sent;
+        const week = copies ? packWeekForWatch(copies, paceGroupKeyFor(packSources, athlete.group_id)) : sent;
+        const plannedWorkouts = week.filter(ahead);
         const removedKeys = Array.isArray(b.removedKeys) ? b.removedKeys.filter((k): k is string => typeof k === 'string').slice(0, 20) : [];
+        if (week.length && !plannedWorkouts.length && !removedKeys.length) allPassed.push(athlete.id);
         return { athlete, plannedWorkouts, removedKeys };
       });
     });
@@ -221,8 +229,8 @@ export async function POST(req: NextRequest) {
     // It isn't one: that runner is answered as failed, and a send with nothing in it at all is
     // an error, never a 200 (`skipped` runners have their own answer below).
     const tasks = planned.filter((t) => t.plannedWorkouts.length > 0 || t.removedKeys.length > 0);
-    if (!tasks.length && !skipped.length) return NextResponse.json(NOTHING_TO_SEND, { status: 409 });
-    const empty: PushResult[] = planned.filter((t) => !tasks.includes(t))
+    if (!tasks.length && (allPassed.length || !skipped.length)) return NextResponse.json(NOTHING_TO_SEND, { status: 409 });
+    const empty: PushResult[] = planned.filter((t) => !tasks.includes(t) && !allPassed.includes(t.athlete.id))
       .map((t) => ({ athleteId: t.athlete.id, athleteName: t.athlete.name, status: 'failed', error: NOTHING_TO_SEND.error }));
 
     // Academy pace-zone alerts are on by default but coach-toggleable in settings.
@@ -336,7 +344,7 @@ export async function POST(req: NextRequest) {
         if (planId && tasks.length) {
           const people = [...new Map(tasks.map((t) => [t.athlete.id as string, t.athlete.name as string]))];
           send = await openWeekSend(supabase, {
-            week: weekStartDate, partial: resend === true, by: auth.user.name, today: israelToday(),
+            week: weekStartDate, partial: resend === true, by: auth.user.name, today, stay: allPassed,
             runners: people.map(([id, name]) => ({
               id, name, content: contentOf([planId, tasks.filter((t) => t.athlete.id === id).map((t) => [t.plannedWorkouts, t.removedKeys])]),
             })),
@@ -396,7 +404,7 @@ export async function POST(req: NextRequest) {
         let recordUnread = false;
         const keepAtTheEnd = async () => {
           const store = await readSetting<WatchResultsStore>(supabase, WATCH_RESULTS_KEY, {}).catch(() => undefined);
-          const nextStore = withResults(store ?? {}, weekStartDate, [...results, ...hasIt, ...notSent] as PushOutcome[], { partial: resend === true, by: auth.user.name, now: new Date().toISOString(), today: israelToday() });
+          const nextStore = withResults(store ?? {}, weekStartDate, [...results, ...hasIt, ...notSent] as PushOutcome[], { partial: resend === true, by: auth.user.name, now: new Date().toISOString(), today, stay: allPassed });
           // Not read: nothing is written, or every other week's record would be erased.
           recordUnread = store === undefined;
           if (recordUnread) console.warn('[push-workouts] results not kept: the record could not be read');

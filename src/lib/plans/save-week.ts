@@ -4,6 +4,7 @@ import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { COACH_ID } from '@/lib/constants';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
+import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -19,6 +20,8 @@ export interface SaveWeekInput {
   by: string | null;
   /** recordLegacyPlanWrite's kind ('pwa', 'week_suggestion', …). */
   kind: string;
+  /** The club's week, by a caller that saw none: one that was sent meanwhile is not written over, it comes back as `sent`. */
+  refuseSent?: boolean;
 }
 
 /**
@@ -31,7 +34,7 @@ export interface SaveWeekInput {
  *   5. every workout into the workout library (T122, flag workout_library; best effort).
  * Returns the row and whether it already existed; on a write error nothing after step 2 runs.
  */
-export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promise<{ data: Record<string, unknown> | null; error: unknown; existed: boolean }> {
+export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promise<{ data: Record<string, unknown> | null; error: unknown; existed: boolean; sent?: Record<string, unknown> }> {
   const insertRow: Record<string, unknown> = {
     coach_id: COACH_ID,
     week_start_date: input.weekStart,
@@ -47,16 +50,23 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
 
   const { data: existing, error: existingError } = await (input.athleteId ? academyRow(supabase, input.weekStart, input.athleteId) : supabase
     .from('weekly_plans')
-    .select('id')
+    .select(input.refuseSent ? 'id, coach_id, athlete_id, week_start_date, status, created_at, parsed_workouts' : 'id')
     .eq('coach_id', COACH_ID)
     .eq('week_start_date', input.weekStart)
     .is('athlete_id', null)
     .maybeSingle());
   // Without it there is no saying which row is the trainee's: a second one would hide the first.
-  if (existingError && input.athleteId) return { data: null, error: existingError, existed: false };
+  // Nor whether the club's was sent, for a caller that asked.
+  if (existingError && (input.athleteId || input.refuseSent)) return { data: null, error: existingError, existed: false };
+  if (existing && input.refuseSent) {
+    const week = existing as unknown as { id: string; status: string };
+    const { given, unread } = await splitGivenPlans(supabase, [week]);
+    if (unread.length) return { data: null, error: new Error('whether the week was sent could not be read'), existed: true };
+    if (given.length) return { data: null, error: null, existed: true, sent: week };
+  }
 
   const { data, error } = !existingError && existing
-    ? await supabase.from('weekly_plans').update(insertRow).eq('id', (existing as { id: string }).id).select().single()
+    ? await supabase.from('weekly_plans').update(insertRow).eq('id', (existing as unknown as { id: string }).id).select().single()
     : await supabase.from('weekly_plans').insert(insertRow).select().single();
   if (error) return { data: null, error, existed: !!existing };
 

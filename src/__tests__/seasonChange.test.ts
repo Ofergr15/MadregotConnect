@@ -125,6 +125,9 @@ describe('pure rules', () => {
     expect(pickNext([open])?.id).toBe('o');
     expect(endingWindow(d, [open, d], '2026-12-13')).toEqual({ name: 'עונת 2026', from: '2026-01-05', to: '2026-12-13' });
     expect(endingWindow(d, [d], '2027-02-01')).toEqual({ name: '2026', from: '2026-01-01', to: '2027-01-03' });
+    // The week that holds 1 January starts on 27.12: still the end of 2026, not of 2025.
+    const early = row({ id: 'd', starts_on: '2026-12-27' });
+    expect(endingWindow(early, [early], '2026-12-28')).toEqual({ name: '2026', from: '2026-01-01', to: '2026-12-26' });
   });
   it('stats and the opening rule', () => {
     expect(endingStats([{ start_time: '2026-02-01T07:00:00', distance: 10_049 }, { start_time: '2025-01-01T07:00:00', distance: 5000 }],

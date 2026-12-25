@@ -25,7 +25,7 @@ export async function POST(req: NextRequest) {
     const tokens = await GarminClient.exchangeTicket(ticket);
 
     const saved = await storeGarminAuth(req, supabase, resolved.target, { email: 'sso-login', tokens });
-    if (!saved.ok) return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
+    if (!saved.ok) return saved.denied ?? NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
     return NextResponse.json({ connected: true, watchResent: saved.watchResent });
   } catch (error: any) {
     // Never the error object: it carries the ticket in the request config.

@@ -3,6 +3,7 @@ import { createHash, timingSafeEqual } from 'crypto';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { clearAttempts, isThrottled, recordFailedAttempt } from '@/lib/auth/password-login-throttle';
 
@@ -42,7 +43,7 @@ export async function POST(req: NextRequest) {
     const supabase = createServerClient();
     const { data: athlete } = await supabase
       .from('athletes')
-      .select('id, email, name, role, group_id')
+      .select('id, email, name, role, group_id, status')
       .eq('email', email.toLowerCase())
       .maybeSingle();
 
@@ -50,7 +51,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'User not found' }, { status: 404 });
     }
 
-    if (athlete.role !== 'admin' && athlete.role !== 'coach') {
+    if ((athlete.role !== 'admin' && athlete.role !== 'coach') || isClosedRow(athlete)) {
       return NextResponse.json({ error: 'Not authorized as admin' }, { status: 403 });
     }
 

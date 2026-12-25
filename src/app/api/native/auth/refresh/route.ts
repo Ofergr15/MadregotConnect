@@ -1,6 +1,9 @@
 import { NextResponse } from 'next/server';
 import { supabaseBase } from '@/lib/native/supabase-proxy';
 import { rateLimited } from '@/lib/onboarding/signup-status';
+import { createServerClient } from '@/lib/supabase/server';
+import { isClosedLogin } from '@/lib/auth/closed-row';
+import { withTimeout } from '@/lib/with-timeout';
 
 export const dynamic = 'force-dynamic';
 
@@ -15,13 +18,25 @@ const json = (body: unknown, status: number, extra: Record<string, string> = {})
   return NextResponse.json(body, { status, headers: { ...NO_STORE, ...extra } });
 };
 
+/** By now the old token is spent, and the app gives up at 10 s: a slow answer here would sign it out. */
+const CLOSED_CHECK_MS = 2_000;
+
+/**
+ * Never throws, never longer than CLOSED_CHECK_MS: with no database to ask, the refresh goes through
+ * as it always did, and the next request refuses a removed member anyway (requireSession).
+ */
+async function closed(email: string | undefined): Promise<boolean> {
+  try { return await withTimeout(isClosedLogin(createServerClient(), email), CLOSED_CHECK_MS, 'closed-row check'); } catch { return false; }
+}
+
 /**
  * POST /api/native/auth/refresh {refresh_token}
  *
  * Public by necessity (an expired access token is why the caller is here). It only
  * forwards a refresh token the caller already holds to the CONFIGURED Supabase project's
  * GoTrue refresh grant and relays the answer — it grants nothing the caller could not get
- * from Supabase directly with the public anon key. Never logs the body or the tokens.
+ * from Supabase directly with the public anon key. A removed member gets no new session here: 401,
+ * which the app treats as a spent token (sign in again, where they are told why). Never logs the body or the tokens.
  */
 export async function POST(request: Request) {
   const client = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
@@ -60,5 +75,8 @@ export async function POST(request: Request) {
   if (!data) return json({ error: 'bad-upstream-response' }, 502);
 
   const { access_token, refresh_token, expires_in, expires_at, token_type, user } = data;
+  if (await closed((user as { email?: string } | null | undefined)?.email)) {
+    return json({ error: 'account_inactive', error_description: 'Account is not active' }, 401);
+  }
   return json({ access_token, refresh_token, expires_in, expires_at, token_type, user }, 200);
 }

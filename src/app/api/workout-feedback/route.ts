@@ -14,6 +14,7 @@ import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { requireCallerForAthlete, requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { parseFeedbackInput } from '@/lib/feedback-scales';
+import { UUID_RE } from '@/lib/activities/activity-id';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { feedbackReason, nameOr, type FeedbackAlertReason } from '@/lib/notifications/catalog';
 
@@ -58,6 +59,16 @@ const FeedbackBody = z.looseObject({ athleteId: z.string().optional(), activityI
 const VS_PLAN: unknown[] = ['easier', 'as_planned', 'harder', 'unfinished'];
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
+
+/**
+ * How the caller named the run: the app's run page sends the row's own id, everything else the
+ * number in garmin_activity_id. An answer is always stored under the number, so both names end in
+ * one answer. Every run has one: a Strava run its Strava id below zero, a manual or Apple Health
+ * run a made-up one.
+ */
+const runNamed = (activityId: string | number) => (typeof activityId === 'string' && UUID_RE.test(activityId)
+  ? { column: 'id', value: activityId, number: null }
+  : { column: 'garmin_activity_id', value: Number(activityId), number: Number(activityId) });
 
 interface ThreadMessage {
   id: string;
@@ -223,31 +234,26 @@ export async function GET(request: Request) {
       // reason to wait for the reports. This route ran five round trips strictly
       // in series, and at ~350ms of Supabase latency each that was most of its
       // 1.6s regardless of how little data any one of them returned.
+      // An academy coach reads their own trainees' feedback, not the club's (launch BL9 / N8c). Known first, so
+      // the newest 300 are theirs: cut from the whole club's, the club's could push all of theirs out.
+      const scope = await staffAthleteScope(supabase, caller, { orThrow: true });
+      const newest = (extra: string) => {
+        const q = supabase.from('workout_feedback').select(baseCols(extra)).gte('created_at', since);
+        return (scope ? q.in('athlete_id', [...scope]) : q).order('created_at', { ascending: false }).limit(300);
+      };
       const [feedbackRes, activeRes] = await Promise.all([
-        supabase
-          .from('workout_feedback')
-          .select(baseCols(REPLY_COLS))
-          .gte('created_at', since)
-          .order('created_at', { ascending: false })
-          .limit(300)
-          .then((res) => (res.error
-            && ((res.error as { code?: string }).code === '42703' || /coach_reply/.test(res.error.message || ''))
-            // Fall back if migration 036 isn't applied.
-            ? supabase
-              .from('workout_feedback')
-              .select(baseCols(''))
-              .gte('created_at', since)
-              .order('created_at', { ascending: false })
-              .limit(300)
-            : res)),
+        newest(REPLY_COLS).then((res) => (res.error
+          && ((res.error as { code?: string }).code === '42703' || /coach_reply/.test(res.error.message || ''))
+          // Fall back if migration 036 isn't applied.
+          ? newest('')
+          : res)),
         supabase
           .from('athletes')
           .select('id, name, avatar_url, group_id, groups!group_id(name)')
           .eq('status', 'active'),
       ]);
       if (feedbackRes.error) throw feedbackRes.error;
-      // An academy coach reads their own trainees' feedback, not the club's (launch BL9 / N8c).
-      const scope = await staffAthleteScope(supabase, caller);
+      if (activeRes.error) throw activeRes.error;
       const data = inScope(feedbackRes.data as unknown as FeedbackDbRow[] | null, scope, r => r.athlete_id);
       const activeAthletes = inScope(activeRes.data as unknown as ActiveAthleteDbRow[] | null, scope, a => a.id);
 
@@ -262,7 +268,16 @@ export async function GET(request: Request) {
       // need only wave one, and none needs the others.
       // Pain is narrower than the list: a club coach's list is the whole club, academy trainees
       // included, and their pain is their own coaches' (lib/feedback/pain staffMaySeePain).
-      const [sees, actsRes, threads, recentRes] = await Promise.all([
+      const recentRuns = () => fetchAllRows<FeedbackActivityDbRow>((from, to) => supabase
+        .from('athlete_activities')
+        .select('id, athlete_id, garmin_activity_id, activity_name, activity_type, distance, start_time')
+        .in('athlete_id', (activeAthletes || []).map(a => a.id))
+        .gt('distance', 0)
+        .gte('start_time', since)
+        .order('start_time', { ascending: false })
+        .order('id')
+        .range(from, to) as never);
+      const [sees, actsRes, threads, recentActs] = await Promise.all([
         painEyes(supabase, caller, feedbackRows.map((r) => r.athlete_id)),
         actIds.length > 0
           ? supabase
@@ -275,16 +290,9 @@ export async function GET(request: Request) {
         threadsForFeedback(supabase, feedbackRows.map((r) => r.id), caller.athleteId, new Map(feedbackRows.map((r) => [r.id, r.athlete_id]))),
         // Paged: up to 180 days of the whole club is far past the 1000-row cap, and the
         // newest-first cut dropped the OLDER runs — exactly the ones a "missing feedback"
-        // list is about. Same { data } shape as before; a read error is an empty list.
-        fetchAllRows<FeedbackActivityDbRow>((from, to) => supabase
-          .from('athlete_activities')
-          .select('id, athlete_id, garmin_activity_id, activity_name, activity_type, distance, start_time')
-          .in('athlete_id', (activeAthletes || []).map(a => a.id))
-          .gt('distance', 0)
-          .gte('start_time', since)
-          .order('start_time', { ascending: false })
-          .order('id')
-          .range(from, to) as never).then((data) => ({ data }), () => ({ data: [] as FeedbackActivityDbRow[] })),
+        // list is about. Not read is a failed answer, after one more try: the apps say
+        // "everybody answered" for an empty list, and know a failure only by the status.
+        recentRuns().catch(recentRuns),
       ]);
 
       const actMap = new Map<number, FeedbackActivityDbRow>();
@@ -325,9 +333,8 @@ export async function GET(request: Request) {
       const coveredKeys = new Set(
         (data || []).map(r => feedbackKey(r.athlete_id, r.garmin_activity_id)),
       );
-      const recentActs = recentRes.data;
       const latestByAthlete = new Map<string, FeedbackActivityDbRow>();
-      for (const act of (recentActs || [])) {
+      for (const act of recentActs) {
         if (!latestByAthlete.has(act.athlete_id)) latestByAthlete.set(act.athlete_id, act);
       }
       const missing = (activeAthletes || [])
@@ -385,23 +392,31 @@ export async function GET(request: Request) {
       }
     }
 
-    const { data: activity } = await supabase
+    const named = runNamed(activityId);
+    const { data: run, error: runError } = await supabase
       .from('athlete_activities')
       // `id` (the internal uuid) so the form can ask /api/plan-execution for this
       // run's grade — everything the athlete sees here is keyed by the GARMIN id,
       // which that endpoint doesn't know.
-      .select('id, activity_name, activity_type, distance, start_time, perceived_rpe, perceived_feel')
+      .select('id, garmin_activity_id, activity_name, activity_type, distance, start_time, perceived_rpe, perceived_feel')
       .eq('athlete_id', athleteId)
-      .eq('garmin_activity_id', Number(activityId))
+      .eq(named.column, named.value)
       .maybeSingle();
+    // Named by its row id, the saved answer is found only through this read: an empty form would hide it.
+    if (runError && named.number == null) {
+      console.error('workout-feedback: reading the run failed', runError);
+      return NextResponse.json({ error: 'could not read the run, try again' }, { status: 500 });
+    }
+    const { garmin_activity_id: runNumber = null, ...activity } = run ?? {};
+    const answerKey = named.number ?? runNumber;
 
     let existing: Record<string, unknown> | null = null;
-    {
+    if (answerKey != null) {
       const withReply = await supabase
         .from('workout_feedback')
         .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, coach_reply_by, reply_seen_at')
         .eq('athlete_id', athleteId)
-        .eq('garmin_activity_id', Number(activityId))
+        .eq('garmin_activity_id', answerKey)
         .maybeSingle();
       if (withReply.data) {
         // The coach's name, never the address the row is signed with.
@@ -414,7 +429,7 @@ export async function GET(request: Request) {
           .from('workout_feedback')
           .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment')
           .eq('athlete_id', athleteId)
-          .eq('garmin_activity_id', Number(activityId))
+          .eq('garmin_activity_id', answerKey)
           .maybeSingle();
         existing = (retry.data as Record<string, unknown>) || null;
       }
@@ -429,10 +444,10 @@ export async function GET(request: Request) {
     }
 
     return NextResponse.json({
-      activity: activity || null,
+      activity: run ? activity : null,
       // Watch Self-Evaluation → seed the form; adapt follow-ups off these.
-      watchRpe: activity?.perceived_rpe ?? null,
-      watchFeel: activity?.perceived_feel ?? null,
+      watchRpe: run?.perceived_rpe ?? null,
+      watchFeel: run?.perceived_feel ?? null,
       existing: existing || null,
     });
   } catch (err: unknown) {
@@ -461,22 +476,24 @@ export async function POST(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const garminActivityId = activityId ? Number(activityId) : null;
+    const named = activityId ? runNamed(activityId) : null;
+    let garminActivityId = named?.number ?? null;
     if (garminActivityId != null && !Number.isSafeInteger(garminActivityId)) {
       return NextResponse.json({ error: 'activityId invalid' }, { status: 400 });
     }
 
     // …and the run has to be theirs: otherwise a trainee files a feel (or a pain alert to
     // their own coach) about another trainee's activity, under their own name.
-    if (garminActivityId != null) {
+    if (named) {
       const { data: owned, error: ownErr } = await supabase
         .from('athlete_activities')
-        .select('id')
+        .select('id, garmin_activity_id')
         .eq('athlete_id', athleteId)
-        .eq('garmin_activity_id', garminActivityId)
+        .eq(named.column, named.value)
         .limit(1);
       if (ownErr) throw ownErr;
-      if (!owned?.length) return NextResponse.json({ error: 'activity not found' }, { status: 404 });
+      garminActivityId ??= owned?.[0]?.garmin_activity_id ?? null;
+      if (!owned?.length || garminActivityId == null) return NextResponse.json({ error: 'activity not found' }, { status: 404 });
     }
 
     // What was saved before, so a re-save of the same answer does not alert anyone twice:

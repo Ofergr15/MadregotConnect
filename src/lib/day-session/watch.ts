@@ -8,7 +8,7 @@ import { withGroupPaces } from '@/lib/plans/watch-paces';
 import type { PaceGroupKey } from '@/lib/plans/pace-group';
 import { packKeyReader } from '@/lib/plans/pack-key';
 import { GarminClient } from '@/lib/garmin/client';
-import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
+import { personalDeliveryDays, pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { notifyAthlete } from '@/lib/push';
 import { daySessionWatchCopy, watchSyncCopy } from '@/lib/notifications/catalog';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
@@ -21,6 +21,7 @@ import type { DaySession } from './model';
 import { keptOwnDay, type KeptOwn } from './own-day';
 import { countsOf, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 // "לשלוח לשעונים" for a one-day session (mockup watch-send-v3) — the planner's delivery
 // (lib/garmin/push-week.ts, Apple through lib/watch), so it reaches the watch exactly the way
@@ -51,18 +52,28 @@ interface Row extends DeliveryLike { id: string; workout_key?: string | null }
 
 const ROW_COLS = 'id, athlete_id, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, workout_data, workout_key, created_at';
 
-/** The date's plan-less rows: ours by key, and Apple's (its adapter keys them itself). None when unreadable. */
-async function readRows(db: Db, date: string, athleteIds?: string[]): Promise<Row[]> {
-  return (await tryRows(db, date, athleteIds)) ?? [];
+/** What a screen or a removal says about the watches has to be read: "nobody has it" would delete a session that is on them. */
+async function readRows(db: Db, date: string): Promise<Row[]> {
+  const rows = await tryRows(db, date);
+  if (!rows) throw new Error('the deliveries of the day could not be read');
+  return rows;
 }
 
-/** The same, but null when they could not be read: "no rows" and "could not ask" are not one answer. */
-async function tryRows(db: Db, date: string, athleteIds?: string[]): Promise<Row[] | null> {
+/**
+ * The date's plan-less rows: ours by key, and Apple's (its adapter keys them itself). Null when they could not be read.
+ * `oursDo`: for the send, which uses our own rows only. It also takes those alone when the first read failed for a passing
+ * reason; to anybody else that would be a list without the Apple Watches, and nothing says so.
+ */
+async function tryRows(db: Db, date: string, athleteIds?: string[], opts: { oursDo?: boolean } = {}): Promise<Row[] | null> {
   let q = db.from('workout_deliveries').select(ROW_COLS).is('plan_id', null).eq('workout_date', date)
     .or(`workout_key.eq.${dayKey(date)},provider.eq.apple`);
   if (athleteIds) q = q.in('athlete_id', athleteIds);
   const { data, error } = await q;
   if (!error) return (data || []) as Row[];
+  if (!isMissingColumn(error) && !opts.oursDo) {
+    console.error('[day-session/watch] rows unreadable:', error.message);
+    return null;
+  }
   // Before the Apple columns (migration 138): ours alone, by key.
   let basic = db.from('workout_deliveries').select('id, athlete_id, status, garmin_workout_id, error_message, workout_data, workout_key, created_at')
     .is('plan_id', null).eq('workout_date', date).eq('workout_key', dayKey(date));
@@ -96,7 +107,7 @@ export type LeftOut = 'not_approved' | 'no_watch';
 /**
  * WHO a day-session send reaches, of the people asked for: active, let into the club, with a watch to
  * write to. The send and its preview (lib/coach/send-preview) both ask here, so the number said before
- * is the number sent. `orThrow` is the preview's: it answers "could not check", never a smaller number.
+ * is the number sent. `orThrow`, for both: "could not check", never a smaller number.
  */
 export async function daySessionTargets(db: Db, athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<{
   athletes: Athlete[]; appleIds: Set<string>; left: Array<{ id: string; name: string; reason: LeftOut }>;
@@ -137,13 +148,22 @@ export interface StartedSend {
   work: Promise<void>;
 }
 
+/** Who gets it could not be read. Nothing was queued, deleted or sent. */
+export class RunnersNotRead extends Error {
+  constructor(cause: unknown) {
+    super('runners-not-read', { cause });
+    this.name = 'RunnersNotRead';
+  }
+}
+
 /**
  * Queue the runners and start delivering. `work` is the delivery itself, for the route to keep
  * alive past its answer (`after`). Runners with no watch to write to are skipped, not queued.
+ * Throws RunnersNotRead when that is not known: "skipped" would say they have no watch.
  */
 export async function startDaySessionSend(s: DaySession, athleteIds: string[], senderId: string | null): Promise<StartedSend> {
   const db = createServerClient();
-  const { athletes, appleIds } = await daySessionTargets(db, athleteIds);
+  const { athletes, appleIds } = await daySessionTargets(db, athleteIds, { orThrow: true }).catch((err) => { throw new RunnersNotRead(err); });
   const skipped = athleteIds.length - athletes.length;
   if (!athletes.length) return { queued: 0, skipped, work: Promise.resolve() };
 
@@ -175,7 +195,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       const out = await withSendLock(db, athlete.id, [s.date], async (): Promise<PushResult | null> => {
       // The earlier copy of this session off this watch, and its rows, first. Read now, not when the
       // runners were queued: another send may have finished in between, and its copy is the earlier one.
-      const read = await tryRows(db, s.date, [athlete.id]);
+      const read = await tryRows(db, s.date, [athlete.id], { oursDo: true });
       const rowsNow = (read ?? []).filter((r) => r.workout_key === dayKey(s.date));
       // A long send can get here after a newer, corrected one: that one stands, and nothing is touched.
       if (queueId && read && isSuperseded(rowsNow, queueId)) return null;
@@ -184,6 +204,8 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
       const old = rowsNow.filter((r) => r.id !== queueId
         && !(r.workout_data?.queued === true && r.status === 'pending' && r.created_at > queuedAt));
       if (provider !== 'apple' && athlete.garmin_auth) {
+        // The send below stops when it can't read whose day it is: asked before the earlier copy goes.
+        if (old.length) await personalDeliveryDays(db, athlete.id, weekStartDate, { orThrow: true });
         const garmin = new GarminClient(athlete.garmin_auth as never);
         for (const r of old) {
           if (!r.garmin_workout_id) continue;
@@ -309,13 +331,14 @@ export function mergeHolders(
   return by;
 }
 
-/** Everybody the date's session reached, from both records. */
+/** Everybody the date's session reached, from both records. Throws when either could not be read. */
 export async function watchHolders(date: string): Promise<WatchHolder[]> {
   const db = createServerClient();
   const [rows, legacy] = await Promise.all([
     readRows(db, date),
     db.from('day_sessions').select('watch_deliveries').eq('session_date', date).maybeSingle(),
   ]);
+  if (legacy.error && !isSchemaMissing(legacy.error)) throw legacy.error;
   const by = mergeHolders(date, rows, (legacy.data as { watch_deliveries?: unknown } | null)?.watch_deliveries);
   if (!by.size) return [];
   const { data } = await db.from('athletes').select('id, name').in('id', [...by.keys()]);
@@ -339,7 +362,8 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
   if (!holder) return { athleteId, status: 'removed' };
   const db = createServerClient();
   if (holder.garminIds.length) {
-    const { data } = await db.from('athletes').select('garmin_auth').eq('id', athleteId).maybeSingle();
+    const { data, error } = await db.from('athletes').select('garmin_auth').eq('id', athleteId).maybeSingle();
+    if (error) throw error;
     const auth = (data as { garmin_auth?: unknown } | null)?.garmin_auth;
     if (!auth) return { athleteId, status: 'failed', error: 'השעון כבר לא מחובר — אי אפשר להגיע אליו' };
     const garmin = new GarminClient(auth as never);
@@ -356,9 +380,14 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
   }
   const { error } = await db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId)
     .or(`workout_key.eq.${dayKey(date)},provider.eq.apple`);
-  if (error) {
-    // Before the Apple columns (migration 138): ours alone, by key.
-    await db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId).eq('workout_key', dayKey(date));
+  // Before the Apple columns (migration 138): ours alone, by key. After any other error that would leave Apple's row and look done.
+  const { error: left } = isMissingColumn(error)
+    ? await db.from('workout_deliveries').delete().is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId).eq('workout_key', dayKey(date))
+    : { error };
+  // For an Apple Watch the rows are the workout: still there, it was not removed. A second try finishes it.
+  if (left) {
+    console.error('[day-session/watch] rows not removed:', left.message);
+    return { athleteId, status: 'failed', error: 'לא הצלחנו להסיר את האימון. אפשר לנסות שוב.' };
   }
   return { athleteId, status: 'removed' };
 }
@@ -389,9 +418,10 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
   const db = createServerClient();
   const rows = await readRows(db, date);
   const runners = statusOf(rows);
-  const { data: members } = await db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
+  const { data: members, error: membersError } = await db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active');
+  if (membersError) throw membersError;
   const all = (members || []) as Athlete[];
-  const appleIds = await appleCandidates(db, all as never);
+  const appleIds = await appleCandidates(db, all as never, { orThrow: true });
   const packKey = await packKeyReader(db);
   const byId = new Map(all.map((a) => [a.id, a]));
   // The 20:00 reminder only ever covers tomorrow's session.

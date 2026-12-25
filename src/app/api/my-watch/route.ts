@@ -145,10 +145,11 @@ export async function GET(request: Request) {
     // What was sent to them this week that is not on the watch (lib/watch/missing.ts) —
     // the feed's "השבוע בשעון" card. Apple has its own queue, so only Garmin is judged.
     // Read alongside the provider rather than after it (on every feed open): an Apple
-    // answer just drops it.
+    // answer just drops it. A read that failed is an error here too: the screens say nothing then,
+    // where a guess says "missing" about a rest day or a session that was taken back.
     const [provider, missingAll] = await Promise.all([
       providerFor(supabase, athlete),
-      athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase) : Promise.resolve(null),
+      athlete ? missingForAthletes([athlete], weekStartDate, israelToday(), supabase, { orThrow: true }) : Promise.resolve(null),
     ]);
     const found = athlete && provider !== 'apple' ? missingAll?.get(athlete.id) : undefined;
     // An academy-only trainee (or a youth) has no club week: with no week of their own, nothing is "missing".

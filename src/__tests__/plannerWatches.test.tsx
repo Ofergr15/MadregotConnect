@@ -1,0 +1,379 @@
+// @vitest-environment happy-dom
+// A fresh planner page: the runners and packs are read with the week, so publishing and "update the watches" reach the
+// watches; not read, nothing is sent and it is said. And a file read over a published week keeps it published. Synthetic data only.
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { NextIntlClientProvider } from 'next-intl';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import he from '../../messages/he.json';
+import { splitIntoGroups } from '@/lib/ai/splitGroups';
+import type { ParsedWorkout } from '@/lib/ai/types';
+
+const nav = vi.hoisted(() => ({ push: vi.fn(), replace: vi.fn() }));
+const changes = vi.hoisted(() => ({ now: undefined as undefined | { days: Array<{ key: string; dayOfWeek: number; date: string; stale: string[] }>; staleAthletes: string[] } }));
+vi.mock('@/lib/api', () => ({
+  useApi: (key: string | null) => ({ data: key?.startsWith('/api/watch/changes') ? changes.now : undefined, mutate: async () => {} }), apiHeaders: async () => ({}),
+}));
+vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}) }));
+vi.mock('@/lib/impersonation', async (orig) => ({ ...(await orig<object>()), useIsSuperUser: () => false }));
+vi.mock('next/navigation', () => ({ useRouter: () => nav, useSearchParams: () => new URLSearchParams('') }));
+vi.mock('@/components/WeekView', () => ({
+  WeekView: ({ workouts, onWorkoutChange }: { workouts: ParsedWorkout[]; onWorkoutChange: (i: number, w: ParsedWorkout) => void }) => (
+    <div><output data-testid="week">{workouts.map((w) => w.name).join(', ')}</output>
+      <button type="button" onClick={() => onWorkoutChange(0, { ...workouts[0], name: 'edited' })}>edit</button></div>
+  ),
+}));
+vi.mock('@/app/(app)/dashboard/plan/new/PlanVerifyCard', () => ({ PlanVerifyCard: () => null }));
+vi.mock('@/app/(app)/dashboard/plan/new/PlanNamesCard', () => ({ PlanNamesCard: () => null }));
+vi.setConfig({ testTimeout: 60_000 });
+const { default: Page } = await import('@/app/(app)/dashboard/plan/new/page');
+
+const run = (name: string) => ({ dayOfWeek: 0, name, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 8000, targetType: 'no_target' }] }) as ParsedWorkout;
+const packs = (name: string) => {
+  const week = splitIntoGroups({ workouts: [run(name)] } as never);
+  // Each pack's own week, to see who is sent what.
+  for (const n of [1, 2, 3] as const) week[`group${n}`].workouts[0].name = `${name} ${n}`;
+  return week;
+};
+const RUNNERS = [
+  { id: 'a', name: 'Runner a', status: 'active', hasGarmin: true, group_id: 'g1' },
+  { id: 'b', name: 'Runner b', status: 'active', hasGarmin: true, group_id: 'g2' },
+  { id: 'c', name: 'Runner c', status: 'active', hasGarmin: true, group_id: 'g3' },
+  { id: 'd', name: 'Runner d', status: 'active', hasGarmin: false, group_id: 'g1' },
+];
+const PACKS = [{ id: 'g1', marathonGoal: 'SUB 2:30' }, { id: 'g2', marathonGoal: 'SUB 2:35' }, { id: 'g3', marathonGoal: 'SUB 2:45' }];
+
+type Put = { plan_id?: string; status?: string; onlyWhileDraft?: boolean; parsed_workouts?: ReturnType<typeof packs> };
+type Sent = { wholeWeek: boolean; notifyAthletes: boolean; batches: Array<{ workouts: ParsedWorkout[]; athleteIds: string[] }> };
+let status: string, puts: Put[], sent: Sent[], published: number, first: string | null;
+let packsAnswer: () => Promise<Response> | Response, runnersAnswer: () => Promise<Response> | Response;
+let reading: Promise<void> | null, publishing: Promise<void> | null;
+/** The first week as somebody else published it meanwhile; and a page that was told of no week. */
+let elsewhere: boolean, unknown: boolean, posts: number, postedTo: string[], postAnswer: () => Response;
+const theirs = () => ({ id: 'p', week_start_date: first, status: 'pushed', created_at: '2026-12-01T00:00:00Z', parsed_workouts: packs('theirs') });
+const t = he.planner, r = he.publishReview;
+const answer = (code: number, body: unknown) => new Response(JSON.stringify(body), { status: code });
+
+beforeEach(() => {
+  status = 'draft'; puts = []; sent = []; published = 0; first = null; reading = null; publishing = null; changes.now = undefined;
+  elsewhere = false; unknown = false; posts = 0; postedTo = []; postAnswer = () => answer(409, { code: 'week_sent', plan: theirs() });
+  runnersAnswer = () => answer(200, { athletes: RUNNERS }); packsAnswer = () => answer(200, { groups: PACKS });
+  nav.push.mockClear(); nav.replace.mockClear();
+  vi.stubGlobal('fetch', async (url: string, init?: { method?: string; body?: string }) => {
+    if (url.startsWith('/api/plans?')) { const week = new URLSearchParams(url.split('?')[1]).get('week_start_date')!; first ??= week; return answer(200, { plans: unknown && week === first ? [] : [{ id: week === first ? 'p' : 'q', week_start_date: week, status, created_at: '2026-12-01T00:00:00Z', parsed_workouts: week === first ? packs('old') : splitIntoGroups({ workouts: [run('other 1')] } as never) }] }); }
+    if (url === '/api/program-weeks' && unknown) return answer(200, [{ week_start_date: first, training_pdf_url: 'week.pdf' }]);
+    if (url.startsWith('/api/athletes?')) return runnersAnswer();
+    if (url.startsWith('/api/groups?')) return packsAnswer();
+    if (url === '/api/plans/sync-from-program') { await reading; return answer(200, { workouts: [run('new text')] }); }
+    if (url === '/api/plans' && init?.method === 'PUT') {
+      const put = JSON.parse(init.body!) as Put;
+      if (elsewhere && put.onlyWhileDraft) return answer(409, { code: 'week_sent', plan: theirs() });
+      puts.push(put); return answer(200, { plan: {} });
+    }
+    if (url === '/api/plans' && init?.method === 'POST') { posts += 1; postedTo.push((JSON.parse(init.body!) as { week_start_date: string }).week_start_date); return postAnswer(); }
+    if (url === '/api/parse-workout') { await reading; return answer(200, { workouts: [run('new text')] }); }
+    if (url === '/api/plans/p/clipboards') {
+      if ((JSON.parse(init?.body ?? '{}') as { action?: string }).action !== 'publish') return answer(404, {});
+      await publishing; published += 1; return answer(200, { plan: { parsed_workouts: packs('published') } });
+    }
+    if (url === '/api/garmin/push-workouts') { const b = JSON.parse(init!.body!) as Sent; sent.push(b); return answer(200, { results: b.batches.flatMap((x) => x.athleteIds).map((id) => ({ athleteId: id, athleteName: id, status: 'success' })) }); }
+    return answer(404, {});
+  });
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await new Promise((ok) => setTimeout(ok, 0)); });
+const body = () => document.body.textContent!;
+const buttons = (text: string) => Array.from(document.querySelectorAll('button')).filter((b) => b.textContent?.trim() === text);
+const press = async (text: string) => { const all = buttons(text); expect(all.length, text).toBeGreaterThan(0); fireEvent.click(all.at(-1)!); await settle(); };
+const week = () => document.querySelector('[data-testid="week"]')?.textContent;
+const open = async () => {
+  render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>);
+  await waitFor(() => expect(week()).toBe('old 1'), { timeout: 20_000 });
+  await settle();
+};
+/** To the end of the review, with the seven days approved. */
+const review = async () => {
+  await press(t.reviewAndPublishShort + t.reviewAndPublish);
+  await waitFor(() => expect(body()).toContain(r.railSummary), { timeout: 20_000 });
+  for (let i = 0; i < 7; i += 1) {
+    const next = Array.from(document.querySelectorAll('button')).filter((b) => /^אשר את .* (והמשך|וסיים)$/.test(b.textContent!.trim())).at(-1)!;
+    fireEvent.click(next); await settle();
+  }
+};
+const box = () => document.querySelector<HTMLInputElement>('input[type="checkbox"].accent-brand-600');
+const who = (s: Sent) => s.batches.map((b) => [b.athleteIds, b.workouts.map((w) => w.name)]);
+const names = (p: Put) => p.parsed_workouts?.group1.workouts.map((w) => w.name);
+const updateButton = () => Array.from(document.querySelectorAll('button')).find((b) => b.textContent!.includes('לעדכן בשעונים'))!;
+
+describe('publishing on a fresh page', () => {
+  it('shows "also to the watches" with the number, and sends each pack its own week', async () => {
+    await open(); await review();
+    expect(box()?.checked).toBe(true);
+    expect(body()).toContain(r.alsoWatches.replace('{n}', '3'));
+    await press(r.publishAndWatches);
+    expect(published).toBe(1);
+    expect(sent.map(who)).toEqual([[[['a'], ['published 1']], [['b'], ['published 2']], [['c'], ['published 3']]]]);
+    expect(sent[0].wholeWeek).toBe(true);
+  });
+
+  it('unticked: published, and nothing goes to a watch', async () => {
+    await open(); await review();
+    fireEvent.click(box()!); await settle();
+    await press(t.publishAllClipboards);
+    expect([published, sent.length]).toEqual([1, 0]);
+  });
+
+  it('waits while the runners are being read', async () => {
+    let end: (r: Response) => void = () => {};
+    runnersAnswer = () => new Promise<Response>((ok) => { end = ok; });
+    await open(); await review();
+    expect(body()).toContain(r.runnersReading);
+    expect(buttons(t.publishAllClipboards).at(-1)!.disabled).toBe(true);
+    await act(async () => { end(answer(200, { athletes: RUNNERS })); });
+    await settle();
+    expect(body()).not.toContain(r.runnersReading);
+    expect(buttons(r.publishAndWatches).at(-1)!.disabled).toBe(false);
+  });
+
+  it('waits as well while they are read again, with the list from before', async () => {
+    await open();
+    let end: (r: Response) => void = () => {};
+    runnersAnswer = () => new Promise<Response>((ok) => { end = ok; });
+    await review();
+    expect(body()).toContain(r.runnersReading);
+    expect(buttons(r.publishAndWatches).at(-1)!.disabled).toBe(true);
+    await act(async () => { end(answer(200, { athletes: RUNNERS })); });
+    await settle();
+    expect(buttons(r.publishAndWatches).at(-1)!.disabled).toBe(false);
+  });
+
+  it('a read that never ends stops counting after 20 seconds, and publishing opens', async () => {
+    const real = globalThis.setTimeout;
+    const limits: Array<() => void> = []; // the page's own, not the one of waitFor (`handleTimeout`)
+    vi.stubGlobal('setTimeout', ((f: () => void, ms?: number, ...rest: unknown[]) => (ms === 20_000 && f.name !== 'handleTimeout' ? limits.push(f) : real(f, ms, ...rest))) as never);
+    runnersAnswer = () => new Promise<Response>(() => {});
+    await open(); await review();
+    expect(buttons(t.publishAllClipboards).at(-1)!.disabled).toBe(true);
+    expect(limits).toHaveLength(1);
+    await act(async () => { limits[0](); });
+    await settle();
+    expect(body()).toContain(r.runnersNotRead);
+    await press(t.publishAllClipboards);
+    expect([published, sent.length]).toEqual([1, 0]);
+  });
+
+  it('nobody on the list has a watch: it is said, and publishing goes to the app', async () => {
+    runnersAnswer = () => answer(200, { athletes: RUNNERS.map((x) => ({ ...x, hasGarmin: false })) });
+    await open(); await review();
+    expect(body()).toContain(r.nobodyHasWatch);
+    expect(box()).toBeNull();
+    await press(t.publishAllClipboards);
+    expect([published, sent.length]).toEqual([1, 0]);
+  });
+
+  it('another week is on the screen when it ends: that week is not drawn over, and its edits stay its own', async () => {
+    let end: () => void = () => {};
+    publishing = new Promise((ok) => { end = ok; });
+    await open(); await review();
+    fireEvent.click(box()!); await settle();
+    await press(t.publishAllClipboards);
+    fireEvent.click(document.querySelector(`button[aria-label="${t.nextWeek}"]`)!);
+    await waitFor(() => expect(week()).toBe('other 1'), { timeout: 20_000 });
+    puts = [];
+    await act(async () => { end(); }); await settle();
+    expect(published).toBe(1);
+    expect(week()).toBe('other 1');
+    await press('edit');
+    expect(puts.map((p) => [p.plan_id, names(p)])).toEqual([['q', ['edited']]]);
+  });
+
+  it.each([
+    ['the runners failed', () => { runnersAnswer = () => answer(500, {}); }],
+    ['the packs failed', () => { packsAnswer = () => answer(500, {}); }],
+    ['no packs came', () => { packsAnswer = () => answer(200, { groups: [] }); }],
+    ['no connection', () => { packsAnswer = () => Promise.reject(new TypeError('offline')); }],
+  ])('%s: it is said, publishing goes to the app only, and "try again" brings the choice back', async (_name, breakIt) => {
+    breakIt();
+    await open(); await review();
+    expect(body()).toContain(r.runnersNotRead);
+    expect(box()).toBeNull();
+    await press(t.publishAllClipboards);
+    expect([published, sent.length]).toEqual([1, 0]);
+    runnersAnswer = () => answer(200, { athletes: RUNNERS }); packsAnswer = () => answer(200, { groups: PACKS });
+    await press(t.readRunnersAgain);
+    expect(body()).not.toContain(r.runnersNotRead);
+    expect(box()?.checked).toBe(true);
+    expect(sent).toEqual([]);
+  });
+});
+
+describe('"update the watches" on a fresh page', () => {
+  beforeEach(() => { status = 'pushed'; changes.now = { days: [{ key: 'k', dayOfWeek: 0, date: '2026-12-20', stale: ['a', 'c'] }], staleAthletes: ['a', 'c'] }; });
+
+  it('sends the changed day to whoever holds the previous version, by pack', async () => {
+    await open();
+    fireEvent.click(updateButton()); await settle();
+    expect(sent.map(who)).toEqual([[[['a'], ['old 1']], [['c'], ['old 3']]]]);
+    expect(sent[0].wholeWeek).toBe(false);
+  });
+
+  it('packs not read: nothing is sent, it is said, and works after "try again"', async () => {
+    packsAnswer = () => answer(500, {});
+    await open();
+    expect(body()).toContain(t.errors.runnersNotRead);
+    expect(updateButton().disabled).toBe(true);
+    packsAnswer = () => answer(200, { groups: PACKS });
+    await press(t.readRunnersAgain);
+    expect(body()).not.toContain(t.errors.runnersNotRead);
+    fireEvent.click(updateButton()); await settle();
+    expect(sent).toHaveLength(1);
+  });
+
+  it('nobody of them has a watch any more: it is said', async () => {
+    changes.now!.staleAthletes = ['d'];
+    await open();
+    fireEvent.click(updateButton()); await settle();
+    expect(sent).toEqual([]);
+    expect(body()).toContain(t.errors.nobodyToUpdate);
+  });
+});
+
+it('the send sheet: packs not read, so it says so and has nobody to send to', async () => {
+  packsAnswer = () => answer(500, {});
+  await open();
+  await press(t.pushToAthletesShort + t.pushToAthletes);
+  await waitFor(() => expect(body()).toContain(t.errors.runnersNotRead), { timeout: 20_000 });
+  expect(buttons(t.pushWorkouts).at(-1)!.disabled).toBe(true);
+  expect(body()).not.toContain('Runner a');
+});
+
+it('a later read that fails keeps the list there is', async () => {
+  await open();
+  packsAnswer = () => answer(500, {});
+  await review();
+  await press(r.publishAndWatches);
+  expect(sent.map(who)).toEqual([[[['a'], ['published 1']], [['b'], ['published 2']], [['c'], ['published 3']]]]);
+});
+
+// As in package 24: the new text is on the coach's screen only until it is saved or published by hand.
+describe('the file read again over a week', () => {
+  const askSync = async () => { const before = buttons(t.sync).length; await press(t.sync); await waitFor(() => expect(buttons(t.sync).length).toBeGreaterThan(before), { timeout: 20_000 }); await press(t.sync); };
+  const read = async () => { await open(); await askSync(); await waitFor(() => expect(week()).toBe('new text'), { timeout: 20_000 }); await settle(); };
+  const said = () => body().includes(t.textNotSaved);
+  const text = () => document.querySelector<HTMLTextAreaElement>(`textarea[aria-label="${t.pastePlanLabel}"]`);
+  /** A week with no plan: the text goes into the form, and is sent to be read. */
+  const paste = async () => {
+    await waitFor(() => expect(buttons(t.syncFromProgram).length + buttons(t.parsePlan).length).toBeGreaterThan(0), { timeout: 20_000 });
+    await settle();
+    if (!buttons(t.parsePlan).length) await press(t.createManually); // on a Saturday the form is open already
+    fireEvent.change(text()!, { target: { value: 'my text' } }); await settle();
+    await press(t.parsePlan);
+  };
+
+  it.each(['pushed', 'partial'])('%s: nothing is written, an edit neither, and nothing can go to a watch', async (st) => {
+    status = st; changes.now = { days: [{ key: 'k', dayOfWeek: 0, date: '2026-12-20', stale: ['a'] }], staleAthletes: ['a'] };
+    await read();
+    await press('edit');
+    expect(week()).toBe('edited');
+    expect(said()).toBe(true);
+    fireEvent.click(updateButton()); await settle();
+    expect(puts).toEqual([]);
+    expect(sent).toEqual([]);
+    expect(body()).toContain(t.errors.weekNotSaved);
+  });
+
+  it('saved by hand: goes with no status, and edits are saved at once again', async () => {
+    status = 'pushed';
+    await read(); await press('edit'); await press(t.saveChanges);
+    expect(puts.map((p) => [names(p), p.status])).toEqual([[['edited'], undefined]]);
+    expect(said()).toBe(false);
+    await press('edit');
+    expect(puts).toHaveLength(2);
+  });
+
+  it('published by hand: saved first, and the watches get what was published', async () => {
+    status = 'pushed';
+    await read(); await review(); await press(r.publishAndWatches);
+    expect(puts[0].status).toBeUndefined();
+    expect(names(puts[0])).toEqual(['new text']);
+    expect(said()).toBe(false);
+    expect(who(sent[0])[0]).toEqual([['a'], ['published 1']]);
+  });
+
+  it('a draft week is replaced at once, as before', async () => {
+    await read();
+    expect(puts.map((p) => [names(p), p.status])).toEqual([[['new text'], undefined]]);
+    expect(said()).toBe(false);
+  });
+
+  it('a draft that somebody else published meanwhile: the new text is on this screen only, an edit too', async () => {
+    elsewhere = true;
+    await read();
+    expect(said()).toBe(true);
+    await press('edit');
+    expect(week()).toBe('edited');
+    expect(puts).toEqual([]);
+    await press(t.saveChanges);
+    expect(puts.map((p) => [names(p), p.status])).toEqual([[['edited'], undefined]]);
+  });
+
+  it('a week this page did not know of, published meanwhile: it is shown, and it is said that nothing was saved', async () => {
+    unknown = true;
+    render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>);
+    await waitFor(() => expect(buttons(t.syncFromProgram).length).toBeGreaterThan(0), { timeout: 20_000 });
+    await settle();
+    await press(t.syncFromProgram);
+    await waitFor(() => expect(body()).toContain(t.errors.weekSentMeanwhile), { timeout: 20_000 });
+    expect(week()).toBe('theirs 1');
+    expect([posts, puts.length]).toEqual([1, 0]);
+  });
+
+  it('a pasted text that could not be saved: it is said, and the form stays with the text', async () => {
+    unknown = true; postAnswer = () => answer(500, { error: 'x' });
+    render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>);
+    await paste();
+    await waitFor(() => expect(body()).toContain(t.errors.failedToSaveDraft), { timeout: 20_000 });
+    expect(posts).toBe(1);
+    expect(text()?.value).toBe('my text');
+  });
+
+  it.each([
+    ['saved', () => answer(201, { plan: { id: 'p', week_start_date: first, status: 'draft', created_at: '2026-12-01T00:00:00Z', parsed_workouts: packs('new text') } })],
+    ['not saved', () => answer(500, { error: 'x' })],
+  ])('a pasted text, and another week is on the screen when it was read (%s): that week and its edits stay its own', async (how, saved) => {
+    let end: () => void = () => {};
+    unknown = true; postAnswer = saved; reading = new Promise((ok) => { end = ok; });
+    render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>);
+    await paste();
+    fireEvent.click(document.querySelector(`button[aria-label="${t.nextWeek}"]`)!);
+    await waitFor(() => expect(week()).toBe('other 1'), { timeout: 20_000 });
+    end(); await settle();
+    expect(postedTo).toEqual([first]);
+    expect(week()).toBe('other 1');
+    expect(body().includes(t.errors.weekMoved.split('{week}')[1])).toBe(how === 'not saved');
+    await press('edit');
+    expect(puts.map((p) => [p.plan_id, names(p)])).toEqual([['q', ['edited']]]);
+  });
+
+  it('leaving asks; "stay" stays', async () => {
+    status = 'pushed';
+    await read();
+    fireEvent.click(document.querySelector(`button[aria-label="${t.nextWeek}"]`)!); await settle();
+    await waitFor(() => expect(body()).toContain(t.leaveText), { timeout: 20_000 });
+    await press(t.leaveTextNo);
+    expect(nav.replace).not.toHaveBeenCalled();
+    expect(week()).toBe('new text');
+  });
+
+  it('another week is on the screen when it ends: that week is not touched, and it is said', async () => {
+    let end: () => void = () => {};
+    status = 'pushed'; reading = new Promise((ok) => { end = ok; });
+    await open(); await askSync();
+    fireEvent.click(document.querySelector(`button[aria-label="${t.nextWeek}"]`)!);
+    await waitFor(() => expect(week()).toBe('other 1'), { timeout: 20_000 });
+    end(); await settle();
+    expect(week()).toBe('other 1');
+    expect(body()).toContain(t.errors.weekMoved.split('{week}')[1]);
+    expect(puts).toEqual([]);
+  });
+});

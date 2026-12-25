@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isSuperUser, STAFF_ROLES } from '@/lib/constants';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { membershipFor } from '@/lib/auth/membership';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
@@ -15,7 +16,8 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
  * "Not approved" is `membershipFor(...) === 'pending'`, the reading requireSession uses:
  * an explicit `approved = false`, staff and super users excepted. A declined request
  * leaves the row at `approved = false`, so it is refused here too. An approved row still
- * at `status = 'invited'` is approved, and passes.
+ * at `status = 'invited'` is approved, and passes. A row staff removed (lib/auth/closed-row) is
+ * refused whatever `approved` or its role still says: `membershipFor` calls it 'inactive'.
  *
  * ⚠️ FAILS CLOSED, unlike `isPendingActor` (lib/auth/pending-athletes.ts), which decides
  * about a notification: a read error, or a row that is not there, is "do not send".
@@ -65,6 +67,7 @@ export async function approvedForWatch(db: SupabaseClient, athleteIds: string[],
 function isApproved(row: ApprovalRow): boolean {
   // The column was asked for, so a row without it is a read this cannot trust.
   if (row.approved === undefined) return false;
+  if (isClosedRow(row)) return false;
   const staff = STAFF_ROLES.includes(row.role || 'runner') || holdsStaffRole(heldRoles(row.role, row.extra_roles))
     || row.is_super_user === true || isSuperUser(row.email);
   return membershipFor(row, staff) !== 'pending';

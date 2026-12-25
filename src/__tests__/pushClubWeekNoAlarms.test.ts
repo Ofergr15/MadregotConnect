@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * A club week goes to the watch with the three-pack text and NO pace-zone alarm,
@@ -50,7 +50,9 @@ const send = () => POST(new Request('http://x', { method: 'POST', body: JSON.str
 }) }) as never);
 
 describe('pace-zone alarms', () => {
-  beforeEach(() => { h.paceTargets = []; });
+  // The day of the workout: a club week is sent from today on.
+  beforeEach(() => { h.paceTargets = []; vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-11T04:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it("are off on the club's week, even for an academy athlete", async () => {
     h.planAthlete = null;

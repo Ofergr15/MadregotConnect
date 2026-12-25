@@ -21,7 +21,7 @@ const mem = createMemoryDb({
   schema: {
     athletes: ['id', 'name', 'email', 'extra_roles', 'is_super_user', 'garmin_auth', 'group_id', 'status', 'approved', 'role', 'is_academy', 'coach_id', 'max_hr_bpm'],
     groups: ['id', 'pace_profile', 'coach_id'],
-    weekly_plans: ['id', 'athlete_id', 'week_start_date'],
+    weekly_plans: ['id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
     workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_data', 'garmin_workout_id', 'workout_key', 'status', 'error_message', 'provider', 'device_confirmed_at', 'superseded_at', 'created_at', 'provider_plan_id'],
   },
   defaults: { workout_deliveries: () => ({ id: `d${++rows}`, created_at: new Date(Date.now() + rows).toISOString() }) },

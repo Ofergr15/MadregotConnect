@@ -8,7 +8,7 @@ import { createMemoryDb } from './helpers/memory-db';
 const [DUP, REAL, COACH, OTHER] = ['dup', 'real', 'coach', 'other'];
 const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'is_academy', 'availability', 'academy_pause_reason', 'academy_track', 'academy_band_id', 'academy_joined_on', 'academy_training_since', 'academy_pace_offset_sec', 'academy_coach_id'],
-  academy_trainee_coaches: ['athlete_id', 'coach_id'],
+  academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
   weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'state', 'version'],
   plan_push_status: ['version_id', 'athlete_id', 'state'],
   academy_week_moment_receipts: ['moment_id', 'athlete_id', 'read_at'],

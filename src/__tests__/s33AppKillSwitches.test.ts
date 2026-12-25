@@ -50,6 +50,10 @@ const ADDED_ON = [
   'native_academy_same_day',
   'native_new_day_reread',
   'native_pack_request_waiting',
+  // From app c821f915b, these three and the last two.
+  'native_academy_trainee_week_row',
+  'native_trainee_limitation',
+  'native_who_is_coming_names',
   'native_test_invite_times',
   'native_event_fields',
   'native_watch_earlier_plan',
@@ -58,6 +62,8 @@ const ADDED_ON = [
   'native_plan_academy_levels',
   'native_feed_academy_levels',
   'native_plan_range',
+  'native_send_waiting',
+  'native_back_online_reads',
 ] as const;
 /** Known to the server before S33 and also on by default in the app. */
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];

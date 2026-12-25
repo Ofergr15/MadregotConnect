@@ -21,6 +21,7 @@ export const dynamic = 'force-dynamic';
  * Body: { coach_id, week_start_date, original_input, parsed_workouts, status, athlete_id? }
  * athlete_id (optional) scopes the plan to a single academy athlete; omit for a
  * group-wide plan.
+ * The club's week with status 'draft' (or ifWeekExists: 'refuseSent'): one that was sent already stays, 409 { code: 'week_sent', plan }.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
@@ -31,7 +32,11 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id } = body;
+    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id, ifWeekExists } = body;
+    const refuseSent = ifWeekExists === 'refuseSent';
+    if (refuseSent && athlete_id) {
+      return NextResponse.json({ error: "ifWeekExists: 'refuseSent' is for the club's week", code: 'bad_request' }, { status: 400 });
+    }
 
     if (!coach_id || !week_start_date || !parsed_workouts) {
       return NextResponse.json(
@@ -65,7 +70,7 @@ export async function POST(req: NextRequest) {
 
     // The coach save (normalize → check-then-update/insert → cache → version → workout library)
     // lives in lib/plans/save-week.ts so item 12's coach approve takes the same path.
-    const { data, error, existed } = await saveWeekPlanRow(supabase, {
+    const { data, error, existed, sent } = await saveWeekPlanRow(supabase, {
       weekStart: String(week_start_date),
       parsed: parsed_workouts,
       status: checked.status,
@@ -73,7 +78,10 @@ export async function POST(req: NextRequest) {
       originalInput: original_input || null,
       by: auth.user.athleteId ?? null,
       kind: 'pwa',
+      // Asked for or not: a page opened before the planner learned to ask would take the week off every runner's phone.
+      refuseSent: refuseSent || (!athlete_id && checked.status === 'draft'),
     });
+    if (sent) return NextResponse.json({ error: 'A plan for this week was sent meanwhile', code: 'week_sent', plan: sent }, { status: 409 });
 
     if (error) {
       console.error('Error creating plan:', error);
@@ -266,7 +274,8 @@ export async function DELETE(req: NextRequest) {
 
 /**
  * PUT /api/plans - Update a plan's status and/or workouts
- * Body: { plan_id, status?, parsed_workouts? }
+ * Body: { plan_id, status?, parsed_workouts?, onlyWhileDraft? }
+ * onlyWhileDraft: true, with parsed_workouts alone: a new text for a draft. Published meanwhile: 409 { code: 'week_sent', plan }, nothing written.
  */
 export async function PUT(req: NextRequest) {
   const auth = await requireSession(req);
@@ -277,7 +286,10 @@ export async function PUT(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { plan_id, status, parsed_workouts } = body;
+    const { plan_id, status, parsed_workouts, onlyWhileDraft } = body;
+    if (onlyWhileDraft !== undefined && (onlyWhileDraft !== true || status || !parsed_workouts)) {
+      return NextResponse.json({ error: 'onlyWhileDraft: true goes with parsed_workouts alone', code: 'bad_request' }, { status: 400 });
+    }
 
     if (!plan_id) {
       return NextResponse.json(
@@ -319,12 +331,14 @@ export async function PUT(req: NextRequest) {
     // Same normalization as POST — an edit must not strip the matcher hints.
     if (parsed_workouts) updates.parsed_workouts = normalizeParsedWorkouts(parsed_workouts);
 
-    const { data, error } = await supabase
-      .from('weekly_plans')
-      .update(updates)
-      .eq('id', plan_id)
-      .select()
-      .single();
+    const { data, error } = onlyWhileDraft
+      ? await supabase.from('weekly_plans').update(updates).eq('id', plan_id).eq('status', 'draft').select().maybeSingle()
+      : await supabase
+        .from('weekly_plans')
+        .update(updates)
+        .eq('id', plan_id)
+        .select()
+        .single();
 
     if (error) {
       console.error('Error updating plan:', error);
@@ -332,6 +346,11 @@ export async function PUT(req: NextRequest) {
         { error: 'Failed to update plan' },
         { status: 500 }
       );
+    }
+    if (onlyWhileDraft && !data) {
+      const { data: plan, error: planErr } = await supabase.from('weekly_plans').select().eq('id', plan_id).maybeSingle();
+      if (planErr || !plan) return NextResponse.json({ error: 'Failed to update plan' }, { status: 500 });
+      return NextResponse.json({ error: 'A plan for this week was sent meanwhile', code: 'week_sent', plan }, { status: 409 });
     }
 
     revalidateWeeklyPlans();

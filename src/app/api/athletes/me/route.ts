@@ -4,6 +4,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
 import { readHrTraceSetting, writeHrTracePublic } from '@/lib/athletes/hr-trace-privacy';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { internalErrorBody } from '@/lib/api-error';
 import { KIT_SIZE_FIELDS } from '@/lib/kit-sizes';
 import { GARMIN_STOPPED_AFTER_DAYS, PROVIDER_HEALTH_COLUMNS_101, connectionState } from '@/lib/providers/health';
 import { garminReconnect } from '@/lib/garmin/auth-backoff';
@@ -28,6 +29,9 @@ interface AthleteMeExtras {
 }
 
 export const dynamic = 'force-dynamic';
+
+/** No such row: `.single()` found none, or the id is not a uuid. Any other error is a read that failed. */
+const NO_ROW = new Set(['PGRST116', '22P02']);
 
 const GENDERS = ['male', 'female'] as const;
 type Gender = (typeof GENDERS)[number];
@@ -135,6 +139,11 @@ async function handleGET(req: NextRequest) {
     }
   }
 
+  // On a 404 the app also throws away its saved copy of the profile; on a 500 it keeps it.
+  if (error && !NO_ROW.has(error.code)) {
+    console.error('GET /api/athletes/me: the profile was not read:', error);
+    return NextResponse.json(internalErrorBody('Failed to load the profile'), { status: 500 });
+  }
   if (error || !data) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }

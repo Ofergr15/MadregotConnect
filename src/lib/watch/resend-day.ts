@@ -41,8 +41,8 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
     supabase.from('weekly_plans').select('id, parsed_workouts, status, athlete_id')
       .eq('week_start_date', weekStartDate).eq('athlete_id', athleteId)
       .order('created_at', { ascending: false }),
-    // A youth's day is only from a week written for them (Y2, scope-server.ts).
-    youthPlanReader(athleteId),
+    // A youth's day is only from a week written for them (Y2, scope-server.ts). null = not read.
+    youthPlanReader(athleteId, { orThrow: true }).catch(() => null),
   ]);
   if (athleteError) return { status: 'failed', error: 'plan-not-read' };
   if (!athlete?.garmin_auth) return { status: 'garmin-not-connected' };

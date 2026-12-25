@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
+import { isClosedRow } from '@/lib/auth/closed-row';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
 import { ownRequestStatus } from '@/lib/onboarding/own-request-status';
 import { NO_MEMBERSHIP_ERROR, accountInactiveResponse, isAccountGone, namedRowState, trustedSessionAthlete, verdictUnavailableResponse, wantsSessionGate } from '@/lib/auth/account-inactive';
@@ -99,6 +100,13 @@ async function handleGET(request: Request) {
     if (!auth.user.athleteId) {
       // No athletes row = nowhere to hold an Apple ID (athletes.apple_sub), so never linked.
       return NextResponse.json({ role: auth.user.role || 'coach', roles, membership: 'active', isSuper, canApprove: canApproveHere, isCoreRunner: isCore, qualitySession: isSuper, appleLinked: false });
+    }
+
+    // A removed row: "your access is not active", and nothing else. Every other key below is read
+    // from the row or a list (story editor, club manager, content grants) and none survives a
+    // removal. No `approved`: an app that sees `false` there draws "waiting for approval".
+    if (isClosedRow({ status: auth.user.athleteStatus, email: auth.user.athleteEmail }, auth.user.email)) {
+      return NextResponse.json({ role: 'runner', roles: ['runner'], membership: 'inactive', isAcademy: false, academyOnly: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: null, appleLinked: false });
     }
 
     const supabase = createServerClient();

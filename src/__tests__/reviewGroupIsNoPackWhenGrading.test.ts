@@ -48,12 +48,15 @@ const { loadAttendedLanes, loadPackLanes } = await import('@/lib/groups/pack-his
 // Names the name rule can't read: only the goal can say which pack it is.
 const group = (id: string, goal: string | null) => mem.tables.groups.push({ id, name: `pack ${id}`, coach_id: COACH_ID, pace_profile: goal ? { marathonGoal: goal } : {} });
 const runner = (id: string, groupId: string | null, test = false) => mem.tables.athletes.push({ id, name: id, group_id: groupId, status: 'active', approved: true, is_test_account: test });
-/** The pack (1-3) the screen graded a run of this runner with. */
-async function gradedAs(route: keyof typeof routes, athlete: string): Promise<number> {
+async function openRun(route: keyof typeof routes, athlete: string): Promise<void> {
   mem.tables.athlete_activities.length = 0;
   mem.tables.athlete_activities.push({ id: RUN, athlete_id: athlete, start_time: `${DAY}T06:00:00+00:00`, activity_type: 'running', distance: 5000, duration: 1500, laps: [], source: 'garmin' });
   state.packs = [];
   expect((await routes[route]()).status).toBe(200);
+}
+/** The pack (1-3) the screen graded a run of this runner with. */
+async function gradedAs(route: keyof typeof routes, athlete: string): Promise<number> {
+  await openRun(route, athlete);
   expect(new Set(state.packs).size).toBe(1);
   return state.packs[0] + 1;
 }
@@ -78,9 +81,11 @@ describe.each(Object.keys(routes) as Array<keyof typeof routes>)('%s: the review
     expect([await gradedAs(route, 'real'), await gradedAs(route, 'f')]).toEqual([1, 2]);
   });
 
-  it("the packs can't be read: the screen opens, with the middle one, as before", async () => {
+  // It was graded by the middle pack. runGradePackUnread.test.ts reads the answers themselves.
+  it("the packs can't be read: the screen opens, and the middle pack's paces are not used", async () => {
     state.groupsDown = true;
-    expect(await gradedAs(route, 'f')).toBe(2);
+    await openRun(route, 'f');
+    expect(state.packs).not.toContain(1);
   });
 });
 

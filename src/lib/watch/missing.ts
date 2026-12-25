@@ -134,7 +134,8 @@ export interface MissingForRunner extends MissingOnWatch {
 /**
  * The answer for many runners at once — one read of the week's plans and one of the deliveries.
  * `reconnected`: the watch was just connected, so everything given to the runner is due on it.
- * `orThrow`: a failed read of everybody's weeks or deliveries throws. Without it nothing is called missing.
+ * `orThrow`: a failure in one of these reads throws: the runner's own screen and the 20:00 reminder. Without it (a reconnect)
+ * nothing is missing when the weeks or the deliveries were not read.
  */
 export async function missingForAthletes(
   athletes: Array<{ id: string; garmin_auth?: unknown; is_academy?: boolean | null; group_id?: string | null }>,
@@ -154,7 +155,8 @@ export async function missingForAthletes(
       .in('athlete_id', ids)
       .gte('workout_date', weekStart)
       .lte('workout_date', addDaysToDateStr(weekStart, 6)),
-    youthReaders(),
+    // null = not read: no week is known to be anybody's then (own-plan.ts).
+    youthReaders({ orThrow: true }).catch((err) => { if (opts.orThrow) throw err; return null; }),
     ownRestDays(db, ids, weekStart, { orThrow: opts.orThrow }),
   ]);
   const rows = (data || []) as Row[];
@@ -170,7 +172,7 @@ export async function missingForAthletes(
     const mine = rows.filter((r) => r.athlete_id === a.id);
     const rests = restDays.get(a.id);
     // Not read: nothing is known to be missing, and the club's week does not stand in for it.
-    const { plan, kind, ownOnly } = chooseOwnPlan(a, youth.has(a.id), split, failed);
+    const { plan, kind, ownOnly } = chooseOwnPlan(a, youth && youth.has(a.id), split, failed);
     // A race written for them (lib/plans/personal-week.ts) has its day beside their academy week, and
     // is all of the club-shaped week it is stored in for someone with no club week.
     const byHand = split.given.filter((p) => p.athlete_id === a.id && isManualPlan(p));

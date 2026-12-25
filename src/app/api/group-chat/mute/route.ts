@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { groupChatMembers } from '@/lib/group-chat/server';
-import { mayEnter } from '@/lib/group-chat/logic';
+import { mayEnter, rosterUnsure } from '@/lib/group-chat/logic';
 import {
   muteUntil, parseMuteDuration, setMuted, unmigrated, unmigratedResponse, writeChatSetting,
 } from '@/lib/group-chat/mutes';
@@ -26,6 +26,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   const db = createServerClient();
   const roster = await groupChatMembers(db, groupId);
   if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
+  if (rosterUnsure(roster, caller.athleteId)) throw new Error(`chat roster not read: ${groupId}`); // not known is not a no
   if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
   return { db, athleteId: caller.athleteId };
 }
@@ -94,6 +95,7 @@ export async function PUT(request: Request) {
     const db = createServerClient();
     const roster = await groupChatMembers(db, groupId);
     if (!roster) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
+    if (rosterUnsure(roster, caller.athleteId)) throw new Error(`chat roster not read: ${groupId}`);
     if (!mayEnter(caller, roster.ids)) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
     const r = await setMuted(db, caller.athleteId, groupId, body.muted);
     if (r === 'unavailable') return NextResponse.json({ error: 'mute not available yet', code: 'unavailable' }, { status: 503 });

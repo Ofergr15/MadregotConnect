@@ -54,22 +54,23 @@ export async function loadOwnWeek(athleteId: string, weekStartDate = getDisplayW
     .eq('week_start_date', weekStartDate)
     .eq('athlete_id', athleteId)
     .order('created_at', { ascending: false }),
-  youthPlanReader(athleteId)]);
+  // null = not read (own-plan.ts).
+  youthPlanReader(athleteId, { orThrow: true }).catch(() => null)]);
   // What reaches a runner's own watch was given to them: a draft is "no plan" (lib/plans/given-plan.ts).
   const split = await splitGivenPlans(supabase, [...((ownRows || []) as PlanRow[]), ...(clubRow ? [clubRow as PlanRow] : [])]);
   const runner = { is_academy: null, ...(athlete as { is_academy?: boolean | null; group_id?: string | null } | null), id: athleteId };
   // The runner not read = nothing is known about whose week it is.
-  return { supabase, weekStartDate, athlete, split, ...chooseOwnPlan(runner, youth, split, { own: !!ownError || !!athleteError, club: !!clubError }) };
+  return { supabase, weekStartDate, athlete, split, youth, ...chooseOwnPlan(runner, youth, split, { own: !!ownError || !!athleteError, club: !!clubError }) };
 }
 
-/** Garmin when the row says so — decided without a query. Otherwise the Apple lookup. */
+/** Garmin when the row says so — decided without a query. Otherwise the Apple lookup; one that fails throws, or an iPhone runner reads "Garmin is not connected". */
 export async function providerFor(
   supabase: Db,
   athlete: { id: string; name?: string | null; garmin_auth?: unknown } | null,
 ): Promise<WatchProvider> {
   if (!athlete) return 'garmin';
   const target = { id: athlete.id, name: athlete.name || '', garmin_auth: athlete.garmin_auth };
-  return resolveWatchProvider(target, await appleCandidates(supabase, [target]));
+  return resolveWatchProvider(target, await appleCandidates(supabase, [target], { orThrow: true }));
 }
 
 export type OwnWeekResult =
@@ -112,9 +113,12 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   // A named plan that is not there is never replaced by another one.
   const plan = opts.planId ? named : own.plan;
   if (!athlete && own.notRead) return { status: 'failed', error: 'plan-not-read' };
-  const provider = await providerFor(supabase, athlete);
+  const provider = await providerFor(supabase, athlete).catch(() => null);
+  if (!provider) return { status: 'failed', error: 'plan-not-read' };
   if (!athlete?.garmin_auth && provider !== 'apple') return { status: 'garmin-not-connected' };
   if (!plan && own.notRead) return { status: 'failed', error: 'plan-not-read' };
+  // A named race sits inside the club's week: for a youth that day alone goes, so who is one has to be known.
+  if (named && own.youth === null && !athlete?.is_academy) return { status: 'failed', error: 'plan-not-read' };
   if (!plan?.parsed_workouts) return { status: 'no-plan' };
 
   // Every pack's pace on the watch, not only this runner's, from either stored shape

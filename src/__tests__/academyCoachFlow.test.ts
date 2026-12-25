@@ -71,6 +71,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 
 const bulk = await import('@/app/api/academy/members/bulk/route');
 const { acceptAction, acceptCoachIds } = await import('@/lib/academy/admit-server');
+const { REMOVED_NO_ACADEMY } = await import('@/lib/admin/entry-queue');
 const picker = await import('@/lib/academy/coach-picker');
 const { traineesToAdd, addToCoachBody } = await import('@/lib/academy/coach-board');
 const { parseBulk } = await import('@/lib/academy/manage');
@@ -296,6 +297,34 @@ describe('the funnel accept writes the whole set', () => {
     const res = await acceptAction('card1', manager as never, { coachIds: ['dana'] });
     expect(res.status).toBe(200);
     expect(athlete('tal').academy_coach_id).toBe('dana');
+  });
+});
+
+describe('the linked account was removed from the club', () => {
+  const removed = (over: Row = {}) => Object.assign(athlete('tal'), { status: 'removed', approved: true, ...over });
+  const accept = (over: Row = {}) => acceptAction('card1', manager as never, { coachIds: ['guy'], ...over });
+
+  it.each([['still approved', {}], ['no longer approved', { approved: false }]])('%s: refused with the reason, nothing written, nobody told', async (_n, over) => {
+    removed(over);
+    const before = JSON.stringify(db);
+    for (const body of [{ preview: true }, {}]) {
+      const res = await accept(body);
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({ error: REMOVED_NO_ACADEMY, message: REMOVED_NO_ACADEMY, code: 'removed' });
+    }
+    expect(JSON.stringify(db)).toBe(before);
+    expect([writes, mails, pushes]).toEqual([[], [], []]);
+  });
+
+  it('brought back by staff first: accepted as before', async () => {
+    removed({ status: 'active' });
+    expect((await accept()).status).toBe(200);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('a deleted account answers as before: this is only about people staff can bring back', async () => {
+    removed({ email: 'deleted+tal@invalid' });
+    expect((await accept()).status).toBe(200);
   });
 });
 

@@ -13,6 +13,8 @@ type Row = Record<string, unknown>;
 let runs: Row[] = [];
 let plans: Row[] = [];
 let athlete: Row = {};
+/** The read that fails: the runner's own weeks, the club's, or the runner's row. */
+let down: { what: 'own' | 'club' | 'runner'; code: string } | null = null;
 
 vi.mock('@/lib/auth-session', () => ({
   requireSession: async () => ({ ok: true, user: { athleteId: 'a1' } }),
@@ -26,17 +28,19 @@ vi.mock('@/lib/supabase/server', () => ({
     from(table: string) {
       const tables: Record<string, Row[]> = { athlete_activities: runs, weekly_plans: plans, athletes: [athlete] };
       let rows = tables[table] ?? [];
+      let what = table === 'athletes' ? 'runner' : '';
       const keep = (f: (r: Row) => boolean) => { rows = rows.filter(f); return chain; };
+      const answer = (data: unknown) => (down && what === down.what ? { data: null, error: { code: down.code, message: 'down' } } : { data, error: null });
       const chain = {
         select: () => chain,
         order: () => chain,
-        eq: (k: string, v: unknown) => keep((r) => r[k] === v),
-        is: (k: string, v: unknown) => keep((r) => (r[k] ?? null) === v),
+        eq: (k: string, v: unknown) => { if (table === 'weekly_plans' && k === 'athlete_id') what = 'own'; return keep((r) => r[k] === v); },
+        is: (k: string, v: unknown) => { if (table === 'weekly_plans') what = 'club'; return keep((r) => (r[k] ?? null) === v); },
         gte: (k: string, v: string) => keep((r) => String(r[k]) >= v),
         lte: (k: string, v: string) => keep((r) => String(r[k]) <= v),
         lt: (k: string, v: string) => keep((r) => String(r[k]) < v),
-        maybeSingle: () => Promise.resolve({ data: rows[0] ?? null, error: null }),
-        then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok),
+        maybeSingle: () => Promise.resolve(answer(rows[0] ?? null)),
+        then: (ok: (v: unknown) => unknown) => Promise.resolve(answer(rows)).then(ok),
       };
       return chain;
     },
@@ -62,6 +66,7 @@ const SUN = '2026-09-20T09:00:00Z';
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
   vi.setSystemTime(new Date(WED));
+  down = null;
   athlete = { id: 'a1', is_academy: false, group_id: 'g1' };
   runs = [run('2026-09-19', 5), run('2026-09-20', 10), run('2026-09-21', 8)];
   // 2026-09-14 and 2026-09-21 are Monday keys: no real plan has one, so a target of 98/99
@@ -116,5 +121,42 @@ describe('GET /api/feed/highlight: km and target share the plan week', () => {
   it("no plan for this week: km with no target, never a neighbouring week's", async () => {
     plans = plans.filter((p) => p.week_start_date !== planWeekStartOf(new Date(WED)));
     expect(await week()).toMatchObject({ weekStart: '2026-09-20', km: 18, targetMin: 0, targetMax: 0 });
+  });
+
+  describe('a read that failed', () => {
+    const trainee = () => {
+      athlete = { id: 'a1', is_academy: true, group_id: null };
+      plans.push(plan('2026-09-20', 42, { athlete_id: 'a1' }));
+    };
+    const fail = (what: 'own' | 'club' | 'runner', code = '57014') => { down = { what, code }; };
+    const NO_TARGET = { weekStart: '2026-09-20', km: 18, targetMin: 0, targetMax: 0, dailyKm: [10, 8, 0, 0, 0, 0, 0], daysElapsed: 4 };
+
+    it("their own week: the km with no target, never the club's as theirs", async () => {
+      athlete = { id: 'a1', is_academy: true, group_id: 'g1' };
+      plans.push(plan('2026-09-20', 42, { athlete_id: 'a1' }));
+      expect(await week()).toMatchObject({ targetMin: 42, targetMax: 42 });
+      fail('own');
+      expect(await week()).toEqual(NO_TARGET);
+    });
+
+    it("the runner's row, and no week of their own: whether the club's is theirs is not known", async () => {
+      athlete = { id: 'a1', is_academy: true, group_id: null };
+      expect(await week()).toEqual(NO_TARGET);
+      fail('runner');
+      expect(await week()).toEqual(NO_TARGET);
+    });
+
+    it('a read their own week does not need changes nothing', async () => {
+      trainee();
+      for (const what of ['club', 'runner'] as const) {
+        fail(what);
+        expect(await week()).toMatchObject({ km: 18, targetMin: 42, targetMax: 42 });
+      }
+    });
+
+    it("no athlete_id column yet: nobody has a week of their own, and the club's is the target", async () => {
+      fail('own', '42703');
+      expect(await week()).toMatchObject({ km: 18, targetMin: 50, targetMax: 50 });
+    });
   });
 });

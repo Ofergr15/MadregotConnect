@@ -106,6 +106,9 @@ export async function PUT(request: Request) {
     const coachId = coachIds[0] ?? null;
     const coachName = coachNames[0] ?? null;
 
+    // Only the first coach is known: "unchanged" would be a guess, a shared coach may still be there.
+    if (pair.coachesUnread) return pairLookupError('unread');
+
     if (pair.academyCoachIds.length === coachIds.length
       && coachIds.every((c) => pair.academyCoachIds.includes(c))
       && pair.academyCoachId === coachId) {

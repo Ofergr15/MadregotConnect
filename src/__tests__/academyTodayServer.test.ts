@@ -99,9 +99,9 @@ describe('the member gate', () => {
     expect(payload).toMatchObject({ isMember: true, athlete: { id: TRAINEE, name: 'Shahar', gender: null }, coach: null });
   });
 
-  it('an athlete read that fails outright is "not a member"', async () => {
+  it('an athlete read that fails outright is an error, not "not a member"', async () => {
     seed({ ...SCHEMA, athletes: ['id'] });
-    expect((await read()).payload).toEqual({ isMember: false });
+    await expect(read()).rejects.toThrow('trainee record not read');
   });
 });
 

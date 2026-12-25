@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { requireAthleteOrPending, requireAthleteOrPendingError } from '@/lib/auth/garmin-connect-gate';
 import { exchangeTicketForTokens } from '@/lib/garmin/auth-mfa';
 import {
@@ -62,7 +63,9 @@ export async function POST(request: Request) {
   }
 
   try {
-    await storeGarminTokens(db, auth.user.athleteId, tokens, 'sso-login', 'sso');
+    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, 'sso-login', 'sso');
+    // Removed during the exchange: the refusal the gate above gives.
+    if (saved === 'removed') return accountNotActiveResponse();
     const { watchResent } = await afterGarminConnect(auth.user.athleteId);
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
   } catch (error: any) {

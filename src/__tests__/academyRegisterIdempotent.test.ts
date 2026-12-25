@@ -42,6 +42,7 @@ vi.mock('@/lib/supabase/server', () => ({
         in: () => chain,
         limit: () => chain,
         update: () => chain,
+        or: () => chain,
         insert: () => chain,
         single: () => Promise.resolve({ data: { id: 'new-1' }, error: null }),
         maybeSingle: () => Promise.resolve({ data: table === 'academy_candidates' ? card : athlete, error: null }),

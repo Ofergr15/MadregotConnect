@@ -1,4 +1,5 @@
 import { createServerClient } from '@/lib/supabase/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { COACH_ID } from '@/lib/constants';
 import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
 import type { PaceGroupKey } from '@/lib/plans/pace-group';
@@ -61,21 +62,24 @@ export function runnerWeek(rows: Row[], weekStart: string, planDays: number[]): 
   return { days, state, error: failedNow ? lastFailed!.error_message : null, ok, total: sent.length, at: failedNow ? lastFailed!.created_at : lastWork };
 }
 
+/** Any read that failed throws: a runner whose rows are not here is shown as one who did not get the week, and the coach
+ *  is invited to send to the club again. The rows of a week pass 1,000, where one read is cut. */
 export async function planWatchStatus(planId: string, weekStart: string): Promise<PlanWatchStatus> {
   const db = createServerClient();
-  const [{ data: plan }, { data: rowsData }, { data: members }, packKey] = await Promise.all([
+  const [planRes, rows, membersRes, packKey] = await Promise.all([
     db.from('weekly_plans').select('parsed_workouts').eq('id', planId).maybeSingle(),
-    db.from('workout_deliveries')
+    fetchAllRows<Row>((from, to) => db.from('workout_deliveries')
       .select('athlete_id, workout_date, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, created_at')
-      .eq('plan_id', planId),
+      .eq('plan_id', planId).order('id').range(from, to) as never),
     db.from('athletes').select('id, name, garmin_auth:has_garmin, group_id').eq('coach_id', COACH_ID).eq('status', 'active'),
     packKeyReader(db),
   ]);
-  const planDays = [...new Set(extractWorkouts(plan?.parsed_workouts).filter(hasSteps).map((w) => w.dayOfWeek))];
-  const rows = (rowsData || []) as Row[];
-  const all = (members || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
+  const failed = planRes.error ?? membersRes.error;
+  if (failed) throw failed;
+  const planDays = [...new Set(extractWorkouts(planRes.data?.parsed_workouts).filter(hasSteps).map((w) => w.dayOfWeek))];
+  const all = (membersRes.data || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
   const pack = (gid?: string | null) => PACK[packKey(gid)] ?? 1;
-  const apple = await appleCandidates(db, all.map((a) => ({ id: a.id, name: a.name || '', garmin_auth: a.garmin_auth })) as never);
+  const apple = await appleCandidates(db, all.map((a) => ({ id: a.id, name: a.name || '', garmin_auth: a.garmin_auth })) as never, { orThrow: true });
   const ids = [...new Set(rows.map((r) => r.athlete_id))];
   const byId = new Map(all.map((a) => [a.id, a]));
   return {

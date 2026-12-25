@@ -110,7 +110,7 @@ function makeDb(opts: { migrated?: boolean } = {}) {
   db = createMemoryDb({
     schema: {
       athletes: migrated ? ATHLETE_COLS : ATHLETE_COLS.filter((c) => c !== 'academy_track'),
-      academy_trainee_coaches: ['athlete_id', 'coach_id'],
+      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       app_settings: ['key', 'value'],
       content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'pack_id', 'created_at'],
       ...(migrated ? { academy_online_goals: ['id', 'athlete_id', 'set_by', 'text', 'done', 'done_at', 'created_at'] } : {}),

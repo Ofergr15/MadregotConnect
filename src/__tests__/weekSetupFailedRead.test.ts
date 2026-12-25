@@ -61,7 +61,7 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'created_at', 'parsed_workouts'],
       day_sessions: ['session_date', 'title', 'start_time', 'quality', 'nutrition'],
       program_weeks: ['week_number', 'week_start_date', 'training_pdf_url', 'nutrition_pdf_url'],
-      scheduled_notifications: ['id', 'url', 'status', 'last_sent_at', 'kind', 'title_he', 'body_he', 'scheduled_at', 'next_run_at', 'audience_type'],
+      scheduled_notifications: ['id', 'url', 'status', 'last_sent_at', 'kind', 'title_he', 'body_he', 'scheduled_at', 'next_run_at', 'audience_type', 'audience_id', 'schedule_type'],
       athletes: ['id', 'name', 'role', 'extra_roles', 'is_super_user'],
       groups: ['id', 'name', 'coach_id', 'created_at'],
     },
@@ -148,6 +148,6 @@ describe('the week screen', () => {
   it('everything read, and no plan: "none", as before', async () => {
     const res = await week.GET(req('GET', undefined, `?week=${WEEK}`));
     expect(res.status).toBe(200);
-    expect((await res.json()).plan).toEqual({ status: 'none', createdAt: null });
+    expect((await res.json()).plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none' });
   });
 });

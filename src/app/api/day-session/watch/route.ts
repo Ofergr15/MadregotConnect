@@ -2,7 +2,7 @@ import { NextResponse, after } from 'next/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { mayEditDaySession } from '@/lib/day-session/model';
 import { readDaySession } from '@/lib/day-session/server';
-import { startDaySessionSend, watchStatus } from '@/lib/day-session/watch';
+import { RunnersNotRead, startDaySessionSend, watchStatus } from '@/lib/day-session/watch';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { PacksNotRead } from '@/lib/plans/pack-key';
 import { apiError } from '@/lib/api-error';
@@ -10,6 +10,9 @@ import { apiError } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 // The delivery runs on after the answer: each watch is a few serial Garmin calls, three at a time.
 export const maxDuration = 300;
+
+/** One send queues at most this many runners. */
+const MOST_PER_SEND = 300;
 
 
 // "לשלוח לשעונים" for a one-day session (mockup watch-send-v3, lib/day-session/watch.ts).
@@ -20,7 +23,8 @@ export const maxDuration = 300;
 // `keptOwn`: of the queued, whose day their own coach filled. Their watch keeps it and they get nothing;
 // null = could not be checked, absent = nobody.
 //
-// 503 { error, code: 'unavailable' } from the POST: the packs could not be read and nothing was sent.
+// 400 { reason: 'too-many', most } from the POST: more than 300 runners, and nothing was sent to anybody.
+// 503 { error, code: 'unavailable' } from the POST: the packs or the runners could not be read and nothing was sent.
 // The POST queues every runner it can write to and answers at once; the delivery itself runs
 // in the background and the tracking screen polls GET. Staff send to watches from the planner
 // the same way, so the gate is the form's.
@@ -47,9 +51,13 @@ export async function POST(request: Request) {
   const date = typeof body?.date === 'string' ? body.date : '';
   if (!isCalendarDate(date)) return NextResponse.json({ error: 'date must be YYYY-MM-DD' }, { status: 400 });
   const ids = Array.isArray(body?.athleteIds)
-    ? [...new Set(body.athleteIds.filter((x): x is string => typeof x === 'string' && x.length <= 64))].slice(0, 300)
+    ? [...new Set(body.athleteIds.filter((x): x is string => typeof x === 'string' && x.length <= 64))]
     : [];
   if (!ids.length) return NextResponse.json({ error: 'nobody picked' }, { status: 400 });
+  // Refused whole, not cut: `skipped` is read as "no watch", so the rest would be named with a wrong reason.
+  if (ids.length > MOST_PER_SEND) {
+    return apiError(400, `האימון לא נשלח לאף אחד: אפשר לשלוח לעד ${MOST_PER_SEND} רצים בכל פעם, וסומנו ${ids.length}.`, undefined, { reason: 'too-many', most: MOST_PER_SEND });
+  }
   try {
     const { setup, session } = await readDaySession(date);
     if (!setup) return NextResponse.json({ error: 'not_set_up' }, { status: 503 });
@@ -61,6 +69,7 @@ export async function POST(request: Request) {
     console.error('[day-session/watch] failed:', err);
     // Read before the queue, so nothing went out. 503 is "not now" to the app; a 500 is "nobody knows if it was sent".
     if (err instanceof PacksNotRead) return apiError(503, 'האימון לא נשלח לאף אחד: לא הצלחנו לקרוא את הדבוקות. אפשר לנסות שוב.');
+    if (err instanceof RunnersNotRead) return apiError(503, 'האימון לא נשלח לאף אחד: לא הצלחנו לקרוא את רשימת הרצים. אפשר לנסות שוב.');
     return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
   }
 }

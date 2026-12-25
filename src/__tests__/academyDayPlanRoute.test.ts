@@ -79,6 +79,8 @@ const state = {
   senior: [] as ParsedWorkout[],
   /** The database's answer to the week read, when it is an error: then the real reader runs on it. */
   weekError: null as { code: string } | null,
+  /** The same, for one of GET's other reads. */
+  unread: null as { read: 'trainees' | 'thresholds' | 'club'; code: string } | null,
   /** The club's stored week, and each pack's reference threshold. */
   club: null as unknown,
   refs: { 1: 203, 2: 209, 3: 223 } as Record<number, number>,
@@ -99,13 +101,19 @@ const erring = (error: { code: string }) => {
 const planSaved = vi.fn(async () => {});
 vi.mock('@/lib/academy/loop-notify', () => ({ notifyPlanSaved: (...a: unknown[]) => planSaved(...(a as [])) }));
 vi.mock('@/lib/academy/book-server', async (orig) => ({
-  loadTrainees: async (_s: unknown, ids: string[]) => state.trainees.filter(t => ids.includes(t.id)),
+  loadTrainees: async (_s: unknown, ids: string[], opts?: { orThrow?: boolean }) => state.unread?.read === 'trainees'
+    ? (await orig<typeof import('@/lib/academy/book-server')>()).loadTrainees(erring(state.unread) as never, ids, opts)
+    : state.trainees.filter(t => ids.includes(t.id)),
   loadThresholds: async (_s: unknown, ids: string[]) => Object.fromEntries(ids.map(id => [id, state.thresholds[id] ?? null])),
-  loadThresholdSources: async (_s: unknown, ids: string[]) => Object.fromEntries(ids.map(id => [id, state.thresholds[id] != null ? { sec: state.thresholds[id], source: 'test' } : null])),
+  loadThresholdSources: async (_s: unknown, ids: string[], opts?: { orThrow?: boolean }) => state.unread?.read === 'thresholds'
+    ? (await orig<typeof import('@/lib/academy/book-server')>()).loadThresholdSources(erring(state.unread) as never, ids, opts)
+    : Object.fromEntries(ids.map(id => [id, state.thresholds[id] != null ? { sec: state.thresholds[id], source: 'test' } : null])),
   loadTraineeWeeks: async (_s: unknown, ids: string[], week: string, opts?: { orThrow?: boolean }) => state.weekError
     ? (await orig<typeof import('@/lib/academy/book-server')>()).loadTraineeWeeks(erring(state.weekError) as never, ids, week, opts)
     : Object.fromEntries(ids.map(id => [id, state.weeks[id] ?? { planId: null, workouts: [] }])),
-  loadClubWeek: async () => state.club,
+  loadClubWeek: async (_s: unknown, week: string, opts?: { orThrow?: boolean }) => state.unread?.read === 'club'
+    ? (await orig<typeof import('@/lib/academy/book-server')>()).loadClubWeek(erring(state.unread) as never, week, opts)
+    : state.club,
   loadPackReferences: async () => {
     if (state.refsError) throw { code: '57014' };
     return state.packsUnclear ? null : state.refs;
@@ -203,6 +211,7 @@ describe('POST /api/academy/day-plan', () => {
     tables.tests = [];
     state.senior = [];
     state.weekError = null;
+    state.unread = null;
     state.seniorError = null;
     state.seniorAsked = [];
     state.club = null;
@@ -324,6 +333,16 @@ describe('POST /api/academy/day-plan', () => {
     expect(pushes.map((p) => p.athleteId)).toEqual(['shahar']);
   });
 
+  it('whose trainee somebody is was not read: 503, not "not yours", and nobody is written to', async () => {
+    access.mockImplementation(async (id: string) => (id === 'yoav'
+      ? { denied: new Response('{}', { status: 503 }), caller: { athleteId: 'coach' }, pair: null }
+      : { denied: null, caller: { athleteId: 'coach', isSuperUser: false }, pair: null }));
+    const res = await post({ date: '2026-10-13', recipients: ['shahar', 'yoav'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect(res.status).toBe(503);
+    expect(writes).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+
   it('a trainee the coach does not coach is not written to', async () => {
     access.mockImplementation(async (id: string) => (id === 'yoav'
       ? { denied: new Response('no', { status: 403 }), caller: { athleteId: 'coach' }, pair: null }
@@ -332,6 +351,22 @@ describe('POST /api/academy/day-plan', () => {
     const body = await res.json();
     expect(body.results.find((r: any) => r.athleteId === 'yoav')).toMatchObject({ status: 'skipped', reason: 'not-yours' });
     expect(writes.some(w => w.row?.athlete_id === 'yoav')).toBe(false);
+  });
+
+  it('GET: a day that was not read is an error, never an empty day', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const get = () => GET(new Request('http://x/api/academy/day-plan?athleteId=alon&date=2026-10-13'));
+    expect((await (await get()).json()).existing.map((w: ParsedWorkout) => w.name)).toEqual(['his']);
+    state.weekError = { code: '57014' };
+    expect((await get()).status).toBe(500);
+    state.weekError = null;
+    for (const read of ['trainees', 'thresholds', 'club'] as const) {
+      state.unread = { read, code: '57014' };
+      expect([read, (await get()).status]).toEqual([read, 500]);
+      // Not there yet is still "none".
+      state.unread = { read, code: '42P01' };
+      expect([read, (await get()).status]).toEqual([read, 200]);
+    }
   });
 
   it('the primary trainee replaces their own day', async () => {

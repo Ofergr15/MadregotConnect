@@ -55,7 +55,8 @@ async function computePulse(days: number) {
   const sinceISO = since.toISOString();
   // Active athletes (name/squad).
   // The roster and the recent feedback together (they do not depend on each other).
-  const [{ data: athletes }, fb] = await Promise.all([
+  // Either one missing is an error, not an empty list: "nobody needs you" would hide a pain. An error is not cached.
+  const [{ data: athletes, error: athletesError }, fb] = await Promise.all([
     supabase
       .from('athletes')
       .select('id, name, avatar_url, group_id, groups!group_id(name)')
@@ -69,9 +70,9 @@ async function computePulse(days: number) {
       .gte('created_at', sinceISO)
       .order('created_at', { ascending: false })
       .order('id')
-      .range(from, to))
-      .catch((err: unknown) => { console.error('[coach/pulse] feedback read failed:', err); return []; }),
+      .range(from, to)),
   ]);
+  if (athletesError) throw athletesError;
   const meta = new Map<string, { name: string; avatar: string | null; squad: string | null }>();
   (athletes || []).forEach((a: any) =>
     meta.set(a.id, { name: a.name || '', avatar: a.avatar_url || null, squad: a.groups?.name || null }));

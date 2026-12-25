@@ -61,6 +61,8 @@ const cutAt = async (n: number, go: () => Promise<unknown>) => {
 };
 
 beforeEach(() => {
+  // Before the day of the workout: a club week is sent from today on.
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00Z') });
   h.sent = []; h.fail = []; h.stays = []; h.before = null; h.after = null;
   vi.mocked(notifyStaff).mockClear();
   db = createMemoryDb({ unique: { app_settings: [['key']] }, schema: {
@@ -76,7 +78,7 @@ beforeEach(() => {
   }
   db.tables.weekly_plans.push({ id: 'p', coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, status: 'draft', parsed_workouts: { workouts: [workout] }, created_at: '2026-12-19T00:00:00Z' });
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
 describe('who has the week, while it is being sent', () => {
   it('everybody has a line before the first delivery, and gets their answer when theirs ends', async () => {

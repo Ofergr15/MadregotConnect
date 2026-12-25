@@ -46,6 +46,8 @@ export interface PushResult {
   notRemoved?: string[];
   /** Refused: another send for this runner and one of these days is still running. Nothing was written. */
   busy?: true;
+  /** Failed because a read failed, before anything was written to the account or taken off it: the same send can be tried again. */
+  notReadOnly?: true;
   /** With 'success': nothing was written. Every day of this send is one a race written for the runner keeps. */
   nothingSent?: true;
 }
@@ -132,6 +134,8 @@ async function send({
   const replacedRowIds: string[] = [];
   // Q-188 PR 2: a token refreshed during the push is written back (finally), success or not.
   let usedGarmin: GarminClient | null = null;
+  // Something was written to the account, or taken off it.
+  let touched = false;
   try {
     if (!athlete.garmin_auth) {
       return {
@@ -162,14 +166,16 @@ async function send({
     const cleanedDays = new Set<string>();
 
     if (planId && removedKeys.length > 0) {
-      const { data: gone } = await supabase
+      const { data: gone, error: goneError } = await supabase
         .from('workout_deliveries')
         .select('id, garmin_workout_id')
         .eq('plan_id', planId)
         .eq('athlete_id', athlete.id)
         .in('workout_key', removedKeys)
         .gte('workout_date', israelToday());
+      if (goneError) notRead(goneError);
       for (const old of gone || []) {
+        touched = true;
         try {
           if (old.garmin_workout_id) await garmin.deleteWorkout(old.garmin_workout_id);
           await supabase.from('workout_deliveries').delete().eq('id', old.id);
@@ -186,7 +192,7 @@ async function send({
     // a later club re-send skips that date, because the personal delivery row is the record
     // that the day is the coach's. Which kind this push is comes from the plan row itself.
     const kind = await planKind(supabase, planId, athlete.id);
-    const personalDays = kind === 'personal' ? new Set<string>() : await personalDeliveryDays(supabase, athlete.id, weekStartDate);
+    const personalDays = kind === 'personal' ? new Set<string>() : await personalDeliveryDays(supabase, athlete.id, weekStartDate, { orThrow: true }).catch(notRead);
     // The day of a race staff wrote for them stays the race's when their coach's week is sent again.
     const raceDays = kind === 'personal' ? await deliveredRaceDays(supabase, athlete.id, weekStartDate, planId) : new Set<string>();
     const kept = (w: ParsedWorkout) => { const d = planDayKey(weekStartDate, w.dayOfWeek); return raceDays.has(d) || (kind !== 'personal' && personalDays.has(d)); };
@@ -201,18 +207,8 @@ async function send({
       // A club week or a day session on a date the coach already made personal, and a coach's
       // week on the day of a race written for them: not sent.
       if (kept(workout)) continue;
-      // A personal workout: whatever the club or a day session put on this date goes.
-      if (kind === 'personal' && !supersededDays.has(dateStr)) {
-        supersededDays.add(dateStr);
-        await removeOtherDeliveries(supabase, garmin, athlete.id, dateStr, planId);
-      }
-
-      // If this athlete already has a workout on Garmin for this exact
-      // plan/day (coach edited it after the first push), delete the old
-      // one from their account first — otherwise re-pushing just
-      // duplicates it on the watch instead of replacing it. Best-effort:
-      // a delete failure (already removed, expired auth, etc.) shouldn't
-      // block sending the corrected version.
+      // What this plan put on the watch before, read whole before anything is taken off the day: a read that
+      // fails then leaves the day as it was. Not read is not "nothing there": the new one would go beside the old one.
       //
       // Any row carrying a Garmin id is a candidate, not just the confirmed
       // ones: a 'pending' row means the workout WAS created on the account
@@ -221,56 +217,67 @@ async function send({
       // is for rows written before createWorkout started throwing —
       // `.not(... 'is', null)` doesn't exclude '', and deleting id '' asks
       // Garmin to delete a workout that was never created.
+      const earlier: Array<{ id: string; garmin_workout_id: string; workout_date: string }> = [];
       if (planId && !(cleanDayOnce && cleanedDays.has(dateStr))) {
         cleanedDays.add(dateStr);
-        const { data: prior } = await supabase
+        const { data: prior, error: priorError } = await supabase
           .from('workout_deliveries')
-          .select('id, garmin_workout_id')
+          .select('id, garmin_workout_id, workout_date')
           .eq('plan_id', planId)
           .eq('athlete_id', athlete.id)
           .eq('workout_date', dateStr)
           .not('garmin_workout_id', 'is', null)
           .neq('garmin_workout_id', '');
-        for (const old of prior || []) {
-          try {
-            await garmin.deleteWorkout(old.garmin_workout_id);
-            replacedRowIds.push(old.id);
-          } catch {
-            // best-effort — proceed to push the new one regardless
-          }
-        }
+        if (priorError) notRead(priorError);
+        earlier.push(...(prior || []));
       }
 
       // The same session sent earlier on ANOTHER day — a custom week moved it
-      // (Wed→Mon) after the club week had gone out. The cleanup above only looks at
+      // (Wed→Mon) after the club week had gone out. The read above only looks at
       // the day it is going to now, so the Wednesday copy stayed on the watch beside
       // the new Monday one. Found by its key, which a moved session keeps
       // (originalKey, lib/plans/push-selection.ts); this push's own workouts are
       // never touched.
       if (planId && workout.workoutKey) {
-        const { data: elsewhere } = await supabase
+        const { data: elsewhere, error: elsewhereError } = await supabase
           .from('workout_deliveries')
-          .select('id, garmin_workout_id')
+          .select('id, garmin_workout_id, workout_date')
           .eq('plan_id', planId)
           .eq('athlete_id', athlete.id)
           .eq('workout_key', workout.workoutKey)
           .neq('workout_date', dateStr)
           .not('garmin_workout_id', 'is', null)
           .neq('garmin_workout_id', '');
-        for (const old of elsewhere || []) {
-          if (deliveredWorkoutIds.includes(old.garmin_workout_id)) continue;
-          try {
-            await garmin.deleteWorkout(old.garmin_workout_id);
-            replacedRowIds.push(old.id);
-          } catch {
-            // best-effort, as above
-          }
+        if (elsewhereError) notRead(elsewhereError);
+        earlier.push(...(elsewhere || []).filter((old: { garmin_workout_id: string }) => !deliveredWorkoutIds.includes(old.garmin_workout_id)));
+      }
+
+      // A personal workout: whatever the club or a day session put on this date goes.
+      if (kind === 'personal' && !supersededDays.has(dateStr)) {
+        supersededDays.add(dateStr);
+        await removeOtherDeliveries(supabase, garmin, athlete.id, dateStr, planId, () => { touched = true; });
+      }
+
+      // If this athlete already has a workout on Garmin for this exact
+      // plan/day (coach edited it after the first push), delete the old
+      // one from their account first — otherwise re-pushing just
+      // duplicates it on the watch instead of replacing it. Best-effort:
+      // a delete failure (already removed, expired auth, etc.) shouldn't
+      // block sending the corrected version.
+      for (const old of earlier) {
+        touched = true;
+        try {
+          await garmin.deleteWorkout(old.garmin_workout_id);
+          replacedRowIds.push(old.id);
+        } catch {
+          // best-effort — proceed to push the new one regardless
         }
       }
 
       // A rest row has no steps: the day was cleared above, as always, and nothing takes its place.
       if (!hasSteps(workout)) continue;
       const garminWorkout = convertToGarminWorkout(workout, paceProfile, { paceTarget });
+      touched = true;
       const workoutId = await garmin.createWorkout(garminWorkout);
       // Throws if Garmin says it scheduled a different day than we asked for.
       await garmin.scheduleWorkout(workoutId, dateStr);
@@ -443,6 +450,7 @@ async function send({
       athleteName: athlete.name,
       status: 'failed',
       error: error.message || 'Unknown error',
+      ...(error instanceof DaysNotRead && !touched ? { notReadOnly: true as const } : {}),
     };
   } finally {
     if (usedGarmin) await persistRefreshedGarminTokens(supabase, athlete.id, usedGarmin);
@@ -451,23 +459,29 @@ async function send({
 
 type Supa = ReturnType<typeof createServerClient>;
 
-/** 'personal' = a trainee's own week (athlete_id is this athlete), 'club' = the group plan, null = unknown/none. */
+/**
+ * Whose day it is, or what is on it, could not be read: this runner's send fails, and can be tried again. Going on
+ * put the club's workout beside or over their own, or answered "sent" for a week that was skipped. The text is fixed:
+ * the database's own words can look like a Garmin login that expired (lib/garmin/delivery-failure.ts).
+ */
+export const DAYS_NOT_READ_ERROR = "Not sent: what is already on this runner's days could not be read";
+class DaysNotRead extends Error {}
+const notRead = (cause: unknown): never => { throw new DaysNotRead(DAYS_NOT_READ_ERROR, { cause }); };
+
+/** 'personal' = a trainee's own week (athlete_id is this athlete), 'club' = the group plan, null = none. Throws when not read. */
 async function planKind(supabase: Supa, planId: string | null, athleteId: string): Promise<'personal' | 'club' | null> {
   if (!planId) return null;
-  try {
-    const { data } = await supabase.from('weekly_plans').select('id, athlete_id').eq('id', planId);
-    const row = ((data || []) as Array<{ id?: string; athlete_id?: string | null }>).find((r) => r.id === planId);
-    if (!row) return null;
-    if (!row.athlete_id) return 'club';
-    return row.athlete_id === athleteId ? 'personal' : null;
-  } catch {
-    return null;
-  }
+  const { data, error } = await supabase.from('weekly_plans').select('id, athlete_id').eq('id', planId);
+  if (error) notRead(error);
+  const row = ((data || []) as Array<{ id?: string; athlete_id?: string | null }>).find((r) => r.id === planId);
+  if (!row) return null;
+  if (!row.athlete_id) return 'club';
+  return row.athlete_id === athleteId ? 'personal' : null;
 }
 
 /**
  * Dates this week that belong to the athlete's OWN plan: it was delivered (pending or success), or made a rest day.
- * `orThrow` is for a caller that answers with it before a send (lib/coach/chosen-workout).
+ * `orThrow`: a send, or a caller that answers with it before one (lib/coach/chosen-workout).
  */
 export async function personalDeliveryDays(supabase: Supa, athleteId: string, weekStartDate: string, opts: { orThrow?: boolean } = {}): Promise<Set<string>> {
   // A rest day of their own week is theirs too, though it left no delivery to say so.
@@ -493,28 +507,28 @@ export async function personalDeliveryDays(supabase: Supa, athleteId: string, we
   return out;
 }
 
-/** Dates whose race workout, written by staff for this runner, is on the watch (another plan than the one sent now). */
+/** Dates whose race workout, written by staff for this runner, is on the watch (another plan than the one sent now). Throws when not read. */
 async function deliveredRaceDays(supabase: Supa, athleteId: string, weekStartDate: string, planId: string | null): Promise<Set<string>> {
-  try {
-    const { data: plans } = await supabase.from('weekly_plans').select('id, athlete_id, parsed_workouts').eq('athlete_id', athleteId).eq('week_start_date', weekStartDate);
-    const races = new Map(((plans || []) as Array<{ id: string; parsed_workouts?: unknown }>).filter((p) => p.id !== planId).map((p) => [p.id, personalDates(p, weekStartDate)]));
-    if (![...races.values()].some((d) => d.length)) return new Set();
-    const { data: rows } = await supabase.from('workout_deliveries').select('plan_id, workout_date, status').eq('athlete_id', athleteId)
-      .gte('workout_date', weekStartDate).lte('workout_date', planDayKey(weekStartDate, 6));
-    return new Set(((rows || []) as Array<{ plan_id?: string | null; workout_date: string; status?: string | null }>)
-      .filter((r) => (r.status === 'success' || r.status === 'pending') && r.plan_id && races.get(r.plan_id)?.includes(String(r.workout_date).slice(0, 10)))
-      .map((r) => String(r.workout_date).slice(0, 10)));
-  } catch {
-    return new Set(); // best-effort: the coach's week goes, as before
-  }
+  const { data: plans, error: plansError } = await supabase.from('weekly_plans').select('id, athlete_id, parsed_workouts').eq('athlete_id', athleteId).eq('week_start_date', weekStartDate);
+  if (plansError) notRead(plansError);
+  const races = new Map(((plans || []) as Array<{ id: string; parsed_workouts?: unknown }>).filter((p) => p.id !== planId).map((p) => [p.id, personalDates(p, weekStartDate)]));
+  if (![...races.values()].some((d) => d.length)) return new Set();
+  const { data: rows, error: rowsError } = await supabase.from('workout_deliveries').select('plan_id, workout_date, status').eq('athlete_id', athleteId)
+    .gte('workout_date', weekStartDate).lte('workout_date', planDayKey(weekStartDate, 6));
+  if (rowsError) notRead(rowsError);
+  return new Set(((rows || []) as Array<{ plan_id?: string | null; workout_date: string; status?: string | null }>)
+    .filter((r) => (r.status === 'success' || r.status === 'pending') && r.plan_id && races.get(r.plan_id)?.includes(String(r.workout_date).slice(0, 10)))
+    .map((r) => String(r.workout_date).slice(0, 10)));
 }
 
-/** The club's or a day session's workout on this date, off the watch and out of the table. */
-async function removeOtherDeliveries(supabase: Supa, garmin: GarminClient, athleteId: string, dateStr: string, planId: string | null): Promise<void> {
+/** The club's or a day session's workout on this date, off the watch and out of the table. `before`: called when there is one to take off. */
+async function removeOtherDeliveries(supabase: Supa, garmin: GarminClient, athleteId: string, dateStr: string, planId: string | null, before: () => void): Promise<void> {
+  const { data, error } = await supabase.from('workout_deliveries').select('id, plan_id, garmin_workout_id, workout_date').eq('athlete_id', athleteId).eq('workout_date', dateStr);
+  if (error) notRead(error); // the personal workout would go beside the club's
   try {
-    const { data } = await supabase.from('workout_deliveries').select('id, plan_id, garmin_workout_id, workout_date').eq('athlete_id', athleteId).eq('workout_date', dateStr);
     for (const old of (data || []) as Array<{ id: string; plan_id?: string | null; garmin_workout_id?: string | null; workout_date: string }>) {
       if (old.plan_id === planId || String(old.workout_date).slice(0, 10) !== dateStr) continue;
+      before();
       try {
         if (old.garmin_workout_id) await garmin.deleteWorkout(old.garmin_workout_id);
         await supabase.from('workout_deliveries').delete().eq('id', old.id);

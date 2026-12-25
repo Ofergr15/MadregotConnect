@@ -269,8 +269,12 @@ describe('a test-account caller sees only itself + its demo group', () => {
   it('GET /api/feed/likes and /api/feed/comments on a real member\'s item', async () => {
     const likes = await import('@/app/api/feed/likes/route');
     const comments = await import('@/app/api/feed/comments/route');
-    await scoped(() => likes.GET(req(`/api/feed/likes?itemId=${ITEM_REAL}`)), { buddy: true });
-    await scoped(() => comments.GET(req(`/api/feed/comments?itemId=${ITEM_REAL}`)), { buddy: true });
+    await scoped(() => likes.GET(req(`/api/feed/likes?itemId=${ITEM_REAL}`)));
+    await scoped(() => comments.GET(req(`/api/feed/comments?itemId=${ITEM_REAL}`)));
+    // The item itself is not there for the reviewer (feed/items/[id]), so neither is anything under it.
+    h.user = REV_U;
+    expect(await (await likes.GET(req(`/api/feed/likes?itemId=${ITEM_REAL}`))).json()).toEqual({ likers: [] });
+    expect(await (await comments.GET(req(`/api/feed/comments?itemId=${ITEM_REAL}`))).json()).toEqual({ comments: [] });
   });
 
   it('GET /api/feed/items/[id]: a real member\'s item is not there for the reviewer', async () => {

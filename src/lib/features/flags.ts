@@ -1052,6 +1052,12 @@ export const FEATURES = {
   native_new_day_reread: { label: 'תצוגה: קריאה מחדש כשמתחיל יום חדש והאפליקציה פתוחה (אפליקציה)', defaultEnabled: true },
   /** a request to change pack that nobody answered yet is said after a restart too; off = only until the app closes. */
   native_pack_request_waiting: { label: 'הפרטים שלי: בקשה לעבור דבוקה שעוד מחכה לתשובה (אפליקציה)', defaultEnabled: true },
+  /** the week's plan on the trainee's page in the academy segment, straight to the week page (item 145); off = the page as before. */
+  native_academy_trainee_week_row: { label: 'אקדמיה: התוכנית של השבוע בעמוד המתאמן (אפליקציה)', defaultEnabled: true },
+  /** the limitation from the intake form on the trainee's week page, for whoever may read it already (app v178); off = no line and no read. */
+  native_trainee_limitation: { label: 'אקדמיה: המגבלה מהשאלון בעמוד השבוע של המתאמן (אפליקציה)', defaultEnabled: true },
+  /** "מי מגיע" names everybody who is coming, for a runner too (item 137); off = the sheet as before. */
+  native_who_is_coming_names: { label: 'אימון: השמות של כל מי שמגיע (אפליקציה)', defaultEnabled: true },
   /** a test invitation whose times passed, or a set test whose day ended, says so (app v129); off = as before. */
   native_test_invite_times: { label: 'אקדמיה: הזמנה לטסט שהמועדים שלה עברו אומרת את זה (אפליקציה)', defaultEnabled: true },
   /** the start hour, the last day, the distances and the number of places in the event form (app v137); off = the form and what it sends as before. */
@@ -1080,6 +1086,10 @@ export const FEATURES = {
   native_watch_older_version: { label: 'תכנון: אימון שנשלח בגרסה קודמת, זה נאמר (אפליקציה)', defaultEnabled: false },
   /** one coach added to several trainees at once, for an academy manager; off in the app too. */
   native_academy_coach_bulk: { label: 'אקדמיה: הוספת מאמן לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
+  /** a send the server left for later (`waiting: true`, PR 589) is said as one, so nobody sends it twice (app v180); off = the words as before. */
+  native_send_waiting: { label: 'התראות: שליחה שעוד מחכה, זה נאמר (אפליקציה)', defaultEnabled: true },
+  /** screens that failed to load read again by themselves when the connection is back; off = as before, only when the person asks. */
+  native_back_online_reads: { label: 'קריאה חוזרת כשהחיבור חוזר: מסך שלא נטען נקרא שוב מעצמו (אפליקציה)', defaultEnabled: true },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -1131,6 +1141,9 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_academy_same_day',
   'native_new_day_reread',
   'native_pack_request_waiting',
+  'native_academy_trainee_week_row',
+  'native_trainee_limitation',
+  'native_who_is_coming_names',
   'native_test_invite_times',
   'native_event_fields',
   'native_watch_earlier_plan',
@@ -1139,6 +1152,8 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_plan_academy_levels',
   'native_feed_academy_levels',
   'native_plan_range',
+  'native_send_waiting',
+  'native_back_online_reads',
 ];
 
 /**

@@ -85,13 +85,14 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
   const ta = useTranslations('activities');
   const tp = useTranslations('planner');
   const td = useTranslations('dashboard');
+  const tErr = useTranslations('trainee.week');
   const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
   const dayNames = tc.raw('dayNames') as string[];
 
   const today = israelToday();
   const { data: stats } = useApi<{ planWeek?: PlanWeekStats }>(`/api/athletes/${athleteId}/stats`);
   const pw = stats?.planWeek;
-  const { data: week } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=mine` : null);
+  const { data: week, error: weekError } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=mine` : null);
   const { data: lastWeek } = useApi<LaneWeek>(pw ? `/api/plans/week?weekStart=${addDaysToDateStr(pw.weekStart, -7)}&lane=mine` : null);
   const { data: acts } = useApi<{ activities?: TodayActivity[] }>(
     `/api/activities?${new URLSearchParams({ athleteId, scope: 'self', since: today })}`,
@@ -125,6 +126,7 @@ export function TodayCards({ athleteId, rsvp, rsvpForToday }: {
     return (key: string) => (byDate.get(key) || []).filter((s) => s.kmMax > 0);
   })();
 
+  if (pw && !week && weekError) return <p role="alert" className={cn(CARD, 'py-5 text-center text-[15.5px] text-ink-500')}>{tErr('error')}</p>;
   if (!pw || !week) return <div className={cn(CARD, 'h-[260px] animate-pulse')} />;
 
   const next = pickNextSession({

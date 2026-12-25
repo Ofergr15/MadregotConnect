@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
@@ -41,6 +41,9 @@ const DIFFER = { ...GROUPED, group3: { workouts: GROUPED.group3.workouts.slice(0
 
 const P1 = 'p1', P2 = 'p2-also-trainee', P3 = 'p3', ACAD = 'academy-only', NOGROUP = 'no-group', NOWATCH = 'pack-no-watch';
 
+// Before the days of the week: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   sent.length = 0; told.length = 0;
   db = createMemoryDb({

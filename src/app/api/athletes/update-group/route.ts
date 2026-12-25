@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
 
 /**
  * Sets an athlete's pace group during sign-up. Session-gated since 2026-11-22: its
@@ -75,6 +76,9 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // Removed by staff: only staff bring them back.
+    if (athlete.status === 'removed') return accountNotActiveResponse();
+
     // Onboarding must NOT self-activate. A public sign-up only becomes 'active'
     // once the coach approves them (/api/admin/approve). Setting status='active'
     // here let unapproved sign-ups appear as full members (workout push, roster,
@@ -95,9 +99,11 @@ export async function POST(req: NextRequest) {
       .from('athletes')
       .update(updates)
       .eq('id', athlete.id)
+      .or(NOT_REMOVED)
       .select('id, name, email, group_id')
-      .single();
+      .maybeSingle();
 
+    if (!updateError && !updated) return accountNotActiveResponse(); // removed since the read
     if (updateError) {
       return NextResponse.json({ error: 'Failed to update' }, { status: 500 });
     }

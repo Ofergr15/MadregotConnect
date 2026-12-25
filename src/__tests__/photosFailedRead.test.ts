@@ -9,6 +9,7 @@ import { createMemoryDb } from './helpers/memory-db';
 const TIMEOUT = { code: '57014', message: 'canceling statement due to statement timeout' };
 let db: ReturnType<typeof createMemoryDb>;
 let unread: string | null = null;
+let planUnread = false;
 const h = vi.hoisted(() => ({ made: vi.fn(async (_d: unknown, date: string) => ({ id: `f-${date}`, link: `l-${date}` })), renamed: vi.fn(async () => ({})), told: vi.fn(async () => ({ sent: 1 })) }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<object>()), israelToday: () => '2026-11-24' }));
@@ -19,7 +20,7 @@ vi.mock('@/lib/quality-session/album-fetch', () => ({
   pullDrivePhotos: async (_s: unknown, ids: string[]) => ({ ok: true, found: ids.length, media: ids.map((id) => ({ path: id, url: 'x', w: 1, h: 1 })) }),
   pullAlbumPhotos: async () => ({ ok: false, error: 'no-photos' }), albumPhotoUrls: async () => ({ ok: false, error: 'no-photos' }),
 }));
-vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async () => null }));
+vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async () => { if (planUnread) throw TIMEOUT; return null; } }));
 vi.mock('@/lib/quality-session/access', () => ({ storyEditorIds: async () => [], qualitySessionRecipientIds: async () => [] }));
 vi.mock('@/lib/cron/lock', () => ({ withCronLock: async (_k: string, _s: number, run: () => Promise<unknown>) => ({ ran: true, value: await run() }) }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.told }));
@@ -41,7 +42,7 @@ const req = (method: string, body?: unknown, q = '') => new Request(`http://x/ap
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   vi.useFakeTimers({ now: new Date('2026-11-24T19:00:00Z'), toFake: ['Date'] }); // 21:00 in Israel
-  unread = null; for (const f of Object.values(h)) f.mockClear();
+  unread = null; planUnread = false; for (const f of Object.values(h)) f.mockClear();
   db = createMemoryDb({
     schema: {
       app_settings: ['key', 'value', 'updated_at'],
@@ -70,6 +71,15 @@ describe('the folders could not be read: nothing is written, made or renamed', (
     await expect(act()).rejects.toMatchObject(TIMEOUT);
     expect(JSON.stringify(db.tables)).toBe(before);
     for (const f of Object.values(h)) expect(f).not.toHaveBeenCalled();
+  });
+
+  it('the plan of tomorrow not read: the folder made just now for today is kept', async () => {
+    const row = db.tables.app_settings.find((r) => r.key === P.FOLDER_LEDGER_KEY)!;
+    row.value = JSON.stringify({ '2026-11-24': { folderId: '', link: '', name: 'today', manual: true, notifyEditors: false, createAt: '2026-11-24T20:00' } });
+    planUnread = true;
+    await P.runSessionPhotoFolders(s());
+    expect(value(P.FOLDER_LEDGER_KEY)['2026-11-24'].folderId).toBe('f-2026-11-24');
+    expect(value(P.FOLDER_LEDGER_KEY)['2026-11-25']).toBeUndefined();
   });
 
   it('read: a new day joins the others', async () => {

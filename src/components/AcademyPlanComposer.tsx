@@ -178,9 +178,12 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
    *
    * An athlete missing from this map has no answers on file, which most of the club does not:
    * the form is newer than the roster. `plan-fit.ts` says nothing at all about those people
-   * rather than assuming they train every day.
+   * rather than assuming they train every day. `null` = it was read, and there is nothing on file; no key = it was not
+   * read, which is not "no limitation" (`inputsUnread` below).
    */
-  const [planInputs, setPlanInputs] = useState<Record<string, PlanInputs>>({});
+  const [planInputs, setPlanInputs] = useState<Record<string, PlanInputs | null>>({});
+  const [inputsFailed, setInputsFailed] = useState(false);
+  const [inputsTry, setInputsTry] = useState(0);
   const [sourceDay, setSourceDay] = useState<number | null>(null);
   const [pickerDay, setPickerDay] = useState<number | null>(null);
   const [bookDay, setBookDay] = useState<number | null>(null);
@@ -247,19 +250,24 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   //
   // Keyed on the joined id list rather than on the array, so re-selecting the same people in a
   // different order does not refetch. Optional in the same way the book and the thresholds are:
-  // migration 111 is hand-pasted, most of the roster predates the form, and a failed fetch
-  // leaves the board exactly as it was before this existed.
+  // migration 111 is hand-pasted and most of the roster predates the form. A failed fetch blocks
+  // nothing and keeps what was read before, but it is said: a limitation nobody could read is not "none".
   const selectedKey = selectedIds.join(',');
   useEffect(() => {
-    if (!selectedKey) { setPlanInputs({}); return; }
+    if (!selectedKey) return;
+    const asked = selectedKey.split(',');
     let cancelled = false;
     bearerHeaders(false)
       .then(headers => fetch(`/api/academy/plan-inputs?athleteIds=${encodeURIComponent(selectedKey)}`, { headers }))
-      .then(r => (r.ok ? r.json() : null))
-      .then(d => { if (!cancelled) setPlanInputs(d?.inputs || {}); })
-      .catch(() => {});
+      .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); })
+      .then(d => {
+        if (cancelled) return;
+        setPlanInputs(prev => ({ ...prev, ...Object.fromEntries(asked.map(id => [id, d?.inputs?.[id] ?? null])) }));
+        setInputsFailed(false);
+      })
+      .catch(() => { if (!cancelled) setInputsFailed(true); });
     return () => { cancelled = true; };
-  }, [selectedKey]);
+  }, [selectedKey, inputsTry]);
 
   /** One trainee, with both pace mechanisms resolved — the input `materialiseWeek` takes. */
   const recipientOf = useCallback((a: AcademyAthlete): Recipient => ({
@@ -416,6 +424,9 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
 
   const primaryInputs = primary ? planInputs[primary.id] ?? null : null;
   const countdown = raceCountdown(primaryInputs);
+  /** Selected, and what they said was not read. They are not "without a call" either. */
+  const inputsUnread = inputsFailed ? selected.filter(a => !(a.id in planInputs)).map(a => a.name) : [];
+  const withoutCall = fit.uncharacterised.filter(name => !inputsUnread.includes(name));
   const clashByDay = useMemo(
     () => new Map(fit.clashes.map(c => [c.dayOfWeek, c.names])),
     [fit.clashes],
@@ -705,6 +716,14 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         </div>
       )}
 
+      {inputsUnread.length > 0 && (
+        <div role="status" className="flex items-center gap-2 bg-band-3/10 border border-band-3/30 text-band-3-ink rounded-xl px-4 py-1 text-xs leading-relaxed">
+          <AlertTriangle className="h-4 w-4 shrink-0" />
+          <span className="flex-1 py-2">{t('inputsUnread', { names: inputsUnread.join(', ') })}</span>
+          <button type="button" onClick={() => setInputsTry(n => n + 1)} className="min-h-[44px] shrink-0 font-bold">{t('inputsRetry')}</button>
+        </div>
+      )}
+
       {/* Day slots */}
       <div className="space-y-2">
         {days.short.map((label, day) => {
@@ -845,11 +864,11 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
       {/* Who the three notes above are silent about, and why. Only once there is something to be
           silent beside — a club that was never characterised would otherwise carry this line on
           every week forever. */}
-      {fit.anything && fit.uncharacterised.length > 0 && (
+      {fit.anything && withoutCall.length > 0 && (
         <p className="text-xs text-ink-400 leading-relaxed px-1">
-          {fit.uncharacterised.length === selected.length
+          {withoutCall.length === selected.length
             ? t('noCharacterizationAll')
-            : t('noCharacterizationSome', { names: fit.uncharacterised.join(', ') })}
+            : t('noCharacterizationSome', { names: withoutCall.join(', ') })}
         </p>
       )}
 

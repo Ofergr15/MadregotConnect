@@ -57,6 +57,6 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     }));
   } catch (err: any) {
     console.error('GET /api/packs/[id]/leader-status error:', err);
-    return NextResponse.json({ error: err?.message || 'failed', code: 'internal' }, { status: 500 });
+    return NextResponse.json({ error: 'failed', code: 'internal' }, { status: 500 });
   }
 }

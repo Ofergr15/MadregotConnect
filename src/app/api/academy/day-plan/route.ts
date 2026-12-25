@@ -45,7 +45,7 @@ export const maxDuration = 120;
  *        → the trainee (band, lane, threshold), the senior groups' session that day and
  *          their other sessions that week (both relative, see senior-pick.ts), what the
  *          trainee already has that day, and the coach's other trainees for "send to
- *          others too".
+ *          others too". 500 when one of those was not read: an empty day is a day with nothing on it.
  *
  *   POST /api/academy/day-plan
  *        { date, recipients: [primary, …others], workout: { name, notes, steps }, entryId?, expected? }
@@ -107,10 +107,11 @@ export async function GET(request: Request) {
     const ids = [...new Set([athleteId, ...rosterIds])];
 
     const [trainees, thresholds, weeks, club, refs, adjusts] = await Promise.all([
-      loadTrainees(supabase, ids),
-      loadThresholdSources(supabase, ids),
-      loadTraineeWeeks(supabase, ids, weekStart),
-      loadClubWeek(supabase, weekStart),
+      // A read that failed is an error, never an empty day: the app reads this again before a send, to see what changed.
+      loadTrainees(supabase, ids, { orThrow: true }),
+      loadThresholdSources(supabase, ids, { orThrow: true }),
+      loadTraineeWeeks(supabase, ids, weekStart, { orThrow: true }),
+      loadClubWeek(supabase, weekStart, { orThrow: true }),
       // Null, packs that are not clear or could not be read: the club's session is shown without paces.
       loadPackReferences(supabase).catch((e) => { console.error('day-plan packs:', e); return null; }),
       // The coach's pace update in force that week (coach tools, migration 141): every pace
@@ -241,6 +242,9 @@ export async function POST(request: Request) {
     const access = await Promise.all(recipients.map(id => requireTraineeAccess(request, id)));
     const primaryDenied = access[0]?.denied;
     if (primaryDenied) return primaryDenied;
+    // Whose trainee somebody is was not read: that is not "not yours". Nothing is saved or sent for anybody.
+    const unread = access.find(a => a.denied && a.denied.status >= 500)?.denied;
+    if (unread) return unread;
     const caller = access[0]!.caller;
 
     const supabase = createServerClient();

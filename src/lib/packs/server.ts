@@ -18,8 +18,10 @@ type Db = SupabaseClient;
 export interface PackMember { athleteId: string; name: string; avatarUrl: string | null; lastSeenAt: string | null }
 export interface PackSession { date: string; title: string; place: string | null; time: string | null; startMin: number | null; paceText: string | null }
 
+/** Null = no such pack. A failed read throws. */
 export async function loadPack(db: Db, packId: string): Promise<{ id: string; name: string; groupIndex: number } | null> {
-  const { data } = await db.from('groups').select('id, name').eq('id', packId).maybeSingle();
+  const { data, error } = await db.from('groups').select('id, name').eq('id', packId).maybeSingle();
+  if (error && error.code !== '22P02') throw error; // 22P02: not a uuid, so no such pack
   if (!data) return null;
   const idx = resolveGroup(data.name).index;
   return { id: data.id, name: data.name, groupIndex: idx >= 0 ? idx + 1 : 0 };
@@ -91,11 +93,12 @@ export async function packSession(db: Db, date: string, groupIndex: number, opts
   return { date, title: w.workoutName || w.name || '', place: null, time: null, startMin: null, paceText: null };
 }
 
-/** When the pack's current week plan was published — for "read the plan". */
-export async function planPublishedAt(db: Db, date: string): Promise<string | null> {
-  const { data } = await db.from('weekly_plans').select('created_at')
+/** When the pack's current week plan was published — for "read the plan". Null = none is out. `strict`: a failed read throws. */
+export async function planPublishedAt(db: Db, date: string, opts: { strict?: boolean } = {}): Promise<string | null> {
+  const { data, error } = await db.from('weekly_plans').select('created_at')
     .is('athlete_id', null).eq('week_start_date', planWeekStartOf(date)).in('status', [...PLAN_STATUSES])
     .order('created_at', { ascending: false }).limit(1);
+  if (opts.strict && error) throw error;
   return data?.[0]?.created_at ?? null;
 }
 

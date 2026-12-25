@@ -1,6 +1,7 @@
 import { authError, requireSession, type SessionUser } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { DELETED_EMAIL } from '@/lib/account/self-delete';
+import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
 
 /**
  * Who may connect Garmin from the iPhone: an active athlete, or somebody whose own join
@@ -26,7 +27,7 @@ export type ConnectAuth =
   | { ok: false; status: number; error: string; code?: string };
 
 /** The app switches on this: the account is the problem, not the session. */
-export const ACCOUNT_NOT_ACTIVE = 'account_not_active';
+export { ACCOUNT_NOT_ACTIVE };
 const notActive = { ok: false, status: 403, error: 'Account is not active', code: ACCOUNT_NOT_ACTIVE } as const;
 
 /** Statuses a row can hold while its request waits. Anything else is not somebody new. */

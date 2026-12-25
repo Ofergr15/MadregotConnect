@@ -5,9 +5,9 @@ import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
-import { ensureGroupChannel, groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
+import { ensureGroupChannel, groupChannelId, groupChatMembers, ownGroups } from '@/lib/group-chat/server';
 import {
-  createSyncMemo, mayEnter, sortRows, visibleGroupIds, type ChatRow,
+  createSyncMemo, mayEnter, rosterUnsure, sortRows, visibleGroupIds, type ChatRow,
 } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -26,6 +26,8 @@ export function __resetGroupChatSyncMemo() { recentlySynced.clear(); }
  * message, its time and the caller's own unread count (Stream queried AS the caller, so the count
  * is theirs). Only groups whose roster holds the caller, for every role.
  * A Stream outage still lists the chats (as unused) and says so in `streamError`.
+ * A group whose roster was not read is decided by the caller's own rows, by the same rules (ownGroups): their chat
+ * stays, with `degraded: true` on it and on the answer. Nothing to list and no way to tell: 500, not an empty list.
  */
 export async function GET(request: Request) {
   try {
@@ -43,13 +45,19 @@ export async function GET(request: Request) {
     const all = (groups || []) as Array<{ id: string; name: string | null }>;
     // Owner 15.12: every caller (staff and super users too) lists only the groups whose roster
     // holds them — the same rule as entering (mayEnter).
-    const rosters = new Map<string, string[] | null>(caller.athleteId ? await Promise.all(all.map(async (g) => {
-      try { return [g.id, (await groupChatMembers(db, g.id))?.ids ?? null] as [string, string[] | null]; } catch { return [g.id, null] as [string, string[] | null]; }
+    const me = caller.athleteId;
+    const unsure: string[] = [];
+    const rosters = new Map<string, string[] | null>(me ? await Promise.all(all.map(async (g) => {
+      const roster = await groupChatMembers(db, g.id).catch(() => undefined);
+      if (rosterUnsure(roster, me)) unsure.push(g.id);
+      return [g.id, roster?.ids ?? null] as [string, string[] | null];
     })) : []);
-    const visible = visibleGroupIds(caller, all.map((g) => g.id), rosters)
+    const own = me && unsure.length ? await ownGroups(db, me, unsure) : { ids: [] as string[], complete: true };
+    const visible = [...visibleGroupIds(caller, all.map((g) => g.id), rosters), ...own.ids]
       // App Review (01.12): a test-account caller only ever gets its demo group's chat, even if it
       // were moved into a real group or made a pack leader.
       .filter((id) => !vis.scope || vis.scope.groupIds.has(id));
+    if (!own.complete && !visible.length) return NextResponse.json(internalErrorBody(), { status: 500 });
     // Task 220: chats the caller left are off the list (named in `left`, so a client can offer
     // "rejoin"); muted ones stay, flagged. One read of group_chat_mutes; fails open (nobody muted, nobody left).
     const now = new Date();
@@ -60,7 +68,7 @@ export async function GET(request: Request) {
     const rows = new Map<string, ChatRow>(ids.map((id) => [id, {
       groupId: id, name: name.get(id) || id, channelId: groupChannelId(id),
       lastText: null, lastAuthorId: null, lastAuthorName: null, lastAt: null, unread: 0, lastReadByOthers: null,
-      muted: isMutedAt(settings.get(id), now),
+      muted: isMutedAt(settings.get(id), now), ...(own.ids.includes(id) ? { degraded: true as const } : {}),
     }]));
 
     let streamError: string | null = null;
@@ -105,6 +113,7 @@ export async function GET(request: Request) {
       unreadTotal: list.reduce((s, r) => s + (r.muted ? 0 : r.unread), 0),
       left: leftIds.map((id) => ({ groupId: id, name: name.get(id) || id })),
       streamError,
+      ...(unsure.length ? { degraded: true } : {}),
     });
   } catch (err: unknown) {
     console.error('GET /api/group-chat error:', err);

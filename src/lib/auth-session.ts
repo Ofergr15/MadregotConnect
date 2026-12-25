@@ -7,7 +7,8 @@ import { isCoreRunner } from '@/lib/core-runner';
 import { pickAthleteRow, stravaIdFromAuthEmail } from '@/lib/auth/athlete-identity';
 import { hasRole, heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 import { membershipFor, type Membership } from '@/lib/auth/membership';
-import { blockedFromApp, pathnameOf, requiresApproval } from '@/lib/auth/approval-gate';
+import { blockedFromApp, openToRemoved, pathnameOf, requiresApproval } from '@/lib/auth/approval-gate';
+import { isClosedRow, livingRows } from '@/lib/auth/closed-row';
 import { errorCodeForStatus, type ErrorCode } from '@/lib/api-error';
 import { looksLikeAthleteId, VIEW_AS_HEADER, viewAsApplies } from '@/lib/auth/view-as';
 import {
@@ -260,6 +261,12 @@ export async function requireSession(request: Request): Promise<AuthResult> {
   return timeStep('auth', () => requireSessionUntimed(request));
 }
 
+/**
+ * Sessions of removed members already logged as refused. Keyed by the memoised session object, so
+ * one line per session per cache period (lib/auth/session-cache.ts), and nothing to clean up.
+ */
+const removedLogged = new WeakSet<SessionUser>();
+
 async function requireSessionUntimed(request: Request): Promise<AuthResult> {
   const token = bearerToken(request);
   if (!token) return { ok: false, status: 401, error: 'Missing bearer token' };
@@ -286,7 +293,14 @@ async function requireSessionUntimed(request: Request): Promise<AuthResult> {
   // Two errors, because the waiting screen says different things: 'pending' is "an
   // approval is coming", 'inactive' is "nothing is coming".
   const blocked = blockedFromApp(result.user);
-  if (blocked && requiresApproval(pathnameOf(request))) {
+  const path = pathnameOf(request);
+  const open = result.user.athleteStatus === 'removed' ? openToRemoved(path) : !requiresApproval(path);
+  if (blocked && !open) {
+    if (result.user.athleteStatus === 'removed' && !removedLogged.has(result.user)) {
+      removedLogged.add(result.user);
+      // The id only: enough to find somebody locked out by an old mistake in the data.
+      console.warn('[auth] removed member refused', { athleteId: result.user.athleteId });
+    }
     return { ok: false, status: 403, error: blocked };
   }
   // Also after the cache, for the same reason: it depends on the request's header.
@@ -295,7 +309,13 @@ async function requireSessionUntimed(request: Request): Promise<AuthResult> {
 }
 
 /** The session for one athlete row: what every route reads as "who is asking". */
-function athleteSessionUser(athlete: AthleteRow, email: string, approvalKnown: boolean): SessionUser {
+function athleteSessionUser(row: AthleteRow, email: string, approvalKnown: boolean): SessionUser {
+  // A removed row carries no right of any kind, on the exempt routes too: whatever role or flag it
+  // still holds reads as a plain runner, and no address list is consulted for it.
+  const closed = isClosedRow(row, email);
+  const athlete: AthleteRow = closed
+    ? { ...row, role: 'runner', extra_roles: null, is_super_user: false, is_approver: false, is_core_runner: false }
+    : row;
   const role = athlete.role || 'runner';
   const roles = heldRoles(role, athlete.extra_roles);
   const isStaffHere = STAFF_ROLES.includes(role) || holdsStaffRole(roles);
@@ -325,8 +345,8 @@ function athleteSessionUser(athlete: AthleteRow, email: string, approvalKnown: b
     // The row's own address counts too: a native Strava/Apple sign-in carries a
     // synthetic session email, so the owner lost every management screen in the
     // app (2026-11-24) while the same row worked on the web.
-    isSuperUser: athlete.is_super_user === true || isSuperUser(email) || isSuperUser(athlete.email),
-    canApprove: athlete.is_approver === true || canApprove(email) || canApprove(athlete.email),
+    isSuperUser: isSuperHere,
+    canApprove: !closed && (athlete.is_approver === true || canApprove(email) || canApprove(athlete.email)),
     // Reads the legacy role too, so this is right before 091 is applied.
     isCoreRunner: isCoreRunner(athlete),
   };
@@ -450,10 +470,11 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
   // For a Strava login the ranker decides, because it is the one that knows the
   // Strava id IS the identity — and it is what the OAuth callback itself uses, so
   // the session agrees with the row sign-in handed the client. Everyone else keeps
-  // the previous rule untouched: prefer an active row, then the newest.
+  // the previous rule untouched: prefer an active row, then the newest. A removed row is
+  // last in both: it answers only when it is the only one.
   const athlete = stravaId
     ? pickAthleteRow(rows, stravaId)
-    : rows.find((r) => r.status === 'active') || rows[0];
+    : rows.find((r) => r.status === 'active') || livingRows(rows)[0];
 
   if (athlete) return { ok: true, user: athleteSessionUser(athlete, email, approvalKnown) };
 

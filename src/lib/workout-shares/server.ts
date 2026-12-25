@@ -120,7 +120,10 @@ export async function loadSummaries(db: Db, rows: ShareRow[]): Promise<Map<strin
       actIds.length
         ? db.from('athlete_activities').select('id, athlete_id, name, distance').in('id', actIds)
         : Promise.resolve({ data: [] as unknown[] }),
-      planRows.length ? loadPackLanes(db, planRows.map((r) => r.from_athlete)) : Promise.resolve(() => 2),
+      // The packs not read: no summary of a plan day (never another pack's), and the shared runs keep theirs.
+      planRows.length
+        ? loadPackLanes(db, planRows.map((r) => r.from_athlete)).catch((err) => { noteSwallowed('workout-shares.packs', err); return null; })
+        : Promise.resolve(null),
     ]);
     const plans = new Map<string, unknown>();
     for (const p of (plansRes.data || []) as Array<{ week_start_date: string; parsed_workouts: unknown }>) {
@@ -128,9 +131,10 @@ export async function loadSummaries(db: Db, rows: ShareRow[]): Promise<Map<strin
     }
     const acts = new Map(((actsRes.data || []) as Array<{ id: string; athlete_id: string; name: string | null; distance: number | null }>).map((a) => [a.id, a]));
     for (const r of planRows) {
+      if (!laneOf) { out.set(r.id, null); continue; }
       const week = String(r.plan_week_start).slice(0, 10);
       const day = Number(r.plan_day);
-      const lane = (laneOf as (id: string, date: string) => number)(r.from_athlete, addDays(week, day));
+      const lane = laneOf(r.from_athlete, addDays(week, day));
       const w = workoutPlanForGroup(plans.get(week), lane)?.workouts?.find((x) => Number(x?.dayOfWeek) === day && Array.isArray(x?.steps) && x.steps.length > 0) ?? null;
       let meters: number | null = null;
       if (w) { try { meters = workoutDistanceMeters(w); } catch { meters = null; } }

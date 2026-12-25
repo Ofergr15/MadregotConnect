@@ -107,13 +107,17 @@ async function runsBetween(db: Db, athleteId: string, from: string, to: string):
  * `isStaff` is the READER's flag (Q-220): for anyone else draft rows are dropped before the pick,
  * exactly as /api/dashboard/weekly does (`withoutDraftsFor`), so a week the coach has only saved
  * as a draft is no plan here too — not "מתוך 46 בתוכנית" beside a השבוע that says unpublished.
+ *
+ * Throws when the plan was not read. As "no plan" the week was only its one-day sessions, and a runner who did one
+ * was told the whole plan was done.
  */
 export async function planBreakdownFor(db: Db, athleteId: string, weekStart: string, opts: { isStaff: boolean; ownOnly?: boolean }) {
-  const [{ data: rowsRaw }, own] = await Promise.all([
+  const [{ data: rowsRaw, error }, own] = await Promise.all([
     db.from('weekly_plans').select('parsed_workouts, status, created_at, athlete_id')
       .eq('coach_id', COACH_ID).or(planRowsFilter(athleteId)).eq('week_start_date', weekStart),
     ownPlanRowsCount(athleteId),
   ]);
+  if (error) throw new Error(`plan read failed: ${error.message}`);
   const rows = withoutDraftsFor(withoutOwnRows(rowsRaw, own), opts.isStaff);
   const plan = pickPlan(rows, athleteId);
   if (opts.ownOnly && !plan?.athlete_id) return null;
@@ -317,7 +321,9 @@ export function clubWeek(db: Db, w: StoryWindow): Promise<StoryClub> {
 }
 
 async function readClubWeek(db: Db, w: StoryWindow): Promise<StoryClub> {
-  const { data: members } = await db.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
+  const { data: members, error } = await db.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
+  // Not read is not a club of nobody: that was 0 km for everyone, kept for ten minutes. An error is not kept.
+  if (error) throw new Error(`club members read failed: ${error.message}`);
   const ids = ((members || []) as Array<{ id: string }>).map((m) => m.id);
   const acts = ids.length ? await fetchAllRows<RunActivityRow & { athlete_id: string }>((a, b) => db.from('athlete_activities')
     .select(`athlete_id, ${runCols}`).in('athlete_id', ids)

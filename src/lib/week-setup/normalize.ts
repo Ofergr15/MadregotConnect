@@ -27,7 +27,7 @@ export function normalizeWeekData(raw: unknown, week: string): WeekData {
   return {
     ...d,
     weekStart: typeof d.weekStart === 'string' ? d.weekStart : week,
-    plan: { status: plan.status ?? 'none', createdAt: plan.createdAt ?? null },
+    plan: { status: plan.status ?? 'none', createdAt: plan.createdAt ?? null, newestStatus: plan.newestStatus ?? plan.status ?? 'none' },
     pdf: { training: pdf.training ?? null, nutrition: pdf.nutrition ?? null },
     weekNumber: typeof d.weekNumber === 'number' ? d.weekNumber : 0,
     days: arr<WeekSnapshot['days'][number]>(d.days).map((day) => ({ ...day, sessions: arr(day?.sessions) })),

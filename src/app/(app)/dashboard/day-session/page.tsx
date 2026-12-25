@@ -245,7 +245,11 @@ export default function DaySessionPage() {
     setSending(true);
     try {
       const res = await fetch('/api/day-session/watch', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ date, athleteIds: ids }) });
-      if (!res.ok) { setMessage({ tone: 'bad', text: t('failed') }); return; }
+      if (!res.ok) {
+        const why = (await res.json().catch(() => null)) as { reason?: string; most?: number } | null;
+        setMessage({ tone: 'bad', text: why?.reason === 'too-many' ? t('watchTooMany', { most: why.most ?? 300, picked: ids.length }) : t('failed') });
+        return;
+      }
       track.wake();
       await track.mutate();
       setStep('track');

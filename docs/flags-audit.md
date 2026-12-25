@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**427 enablement keys**: 71 server-gated, 10 read only by web UI, 0 read only on the native branch, **346 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**432 enablement keys**: 71 server-gated, 10 read only by web UI, 0 read only on the native branch, **351 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -503,6 +503,9 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_academy_same_day` | אקדמיה: שני אימונים ביום, ולכל אחד תוצאה משלו (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_new_day_reread` | תצוגה: קריאה מחדש כשמתחיל יום חדש והאפליקציה פתוחה (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_pack_request_waiting` | הפרטים שלי: בקשה לעבור דבוקה שעוד מחכה לתשובה (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_academy_trainee_week_row` | אקדמיה: התוכנית של השבוע בעמוד המתאמן (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_trainee_limitation` | אקדמיה: המגבלה מהשאלון בעמוד השבוע של המתאמן (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_who_is_coming_names` | אימון: השמות של כל מי שמגיע (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_test_invite_times` | אקדמיה: הזמנה לטסט שהמועדים שלה עברו אומרת את זה (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_event_fields` | אירועים: שעה, יום אחרון, מרחקים ומספר מקומות בטופס האירוע (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_watch_earlier_plan` | תכנון: כשבשעונים עדיין הגרסה הקודמת, זה נאמר (אפליקציה) | on |  | — | — | — | — | catalog-only |
@@ -516,6 +519,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_academy_move_staff` | אקדמיה: העברה לאקדמיה והוצאה ממנה לכל הצוות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_watch_older_version` | תכנון: אימון שנשלח בגרסה קודמת, זה נאמר (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_academy_coach_bulk` | אקדמיה: הוספת מאמן לכמה מתאמנים יחד (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_send_waiting` | התראות: שליחה שעוד מחכה, זה נאמר (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_back_online_reads` | קריאה חוזרת כשהחיבור חוזר: מסך שלא נטען נקרא שוב מעצמו (אפליקציה) | on |  | — | — | — | — | catalog-only |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

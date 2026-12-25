@@ -2,7 +2,7 @@
 // weekly_plans.status stays; and a week taken back while the send ran stays taken back.
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
 import { withoutDraftsFor } from '@/lib/plans/scope';
 import { createMemoryDb } from './helpers/memory-db';
@@ -55,7 +55,9 @@ function week(st: string) {
   db.tables.weekly_plan_versions.push({ id: 'v', plan_id: 'p', state: 'published', week_start: WEEK, athlete_id: null, version: 1, body: { workouts: [workout] }, created_at: '2026-12-19T00:00:00Z' });
 }
 
-beforeEach(() => { h.fail = []; h.during = null; });
+// Before the day of the workout: a club week is sent from today on.
+beforeEach(() => { h.fail = []; h.during = null; vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
 
 describe('a send that reached nobody', () => {
   // The plan builder publishes without writing week_watch_results, so the first resend of its week
@@ -124,7 +126,7 @@ describe('a send to a week that is not up', () => {
     expect(status()).toBe('draft');
   });
 
-  it.each([['draft', 'draft'], ['pushed', 'partial']])('the week could not be read: a %s row ends %s', async (st, end) => {
+  it.each(['draft', 'pushed'])('the week could not be read: nothing is sent, and a %s row stays', async (st) => {
     week(st);
     const from = db.client.from.bind(db.client);
     let reads = 0;
@@ -135,10 +137,12 @@ describe('a send to a week that is not up', () => {
       }
       return from(t);
     }) as never;
+    const during = vi.fn(); h.during = during;
     const body = await send(['a']);
-    expect(body.results).toMatchObject([{ status: 'success' }]);
-    expect(status()).toBe(end);
-    expect(body.takenBack).toBe(st === 'draft' ? true : undefined);
+    expect(body).toMatchObject({ code: 'unavailable' });
+    expect(body.results).toBeUndefined();
+    expect(during).not.toHaveBeenCalled();
+    expect(status()).toBe(st);
   });
 });
 

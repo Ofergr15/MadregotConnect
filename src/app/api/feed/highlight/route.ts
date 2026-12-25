@@ -7,6 +7,7 @@ import { requireSession, authError } from '@/lib/auth-session';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { computeChallengeProgress, type ChallengeRow } from '@/lib/challenges/engine';
 import { planWeekTarget } from '@/lib/feed/plan-week-target';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import type { Lane } from '@/lib/academy/group-lane';
 import {
@@ -191,7 +192,8 @@ export async function GET(request: Request) {
  *
  * Returns 0/0 rather than throwing when no plan covers the week — a member's first
  * week, or a week the coach hasn't published yet. The card then shows kilometres
- * with no target, which is honest.
+ * with no target, which is honest. The same when the member's own week, or whether the club's is
+ * theirs at all, could not be read: the club's number may not be their target.
  */
 async function resolveWeekTarget(
   supabase: ReturnType<typeof createServerClient>,
@@ -207,6 +209,8 @@ async function resolveWeekTarget(
       .eq('week_start_date', weekStart);
     query = own ? query.eq('athlete_id', athleteId) : query.eq('coach_id', COACH_ID).is('athlete_id', null);
     const { data, error } = await query;
+    // Their own week not read is not "no week of their own".
+    if (error && own && !isSchemaMissing(error)) throw error;
     if (error || !data?.length) return null;
     // Several drafts can exist for one week; the pushed one is what the athlete's
     // watch actually got, so it's the one to measure against.
@@ -215,8 +219,9 @@ async function resolveWeekTarget(
 
   try {
     // The pace lane is needed whenever there is no own plan (the common case: a club member),
-    // so it goes out with the plan reads instead of after them; used only then. Never rejects.
-    const laneRead = groupNumberForAthlete(supabase, athleteId, weekStart).catch(() => 1);
+    // so it goes out with the plan reads instead of after them; used only then. Never rejects;
+    // null = the pack was not read, and then there is no target: another pack's kilometres are not theirs.
+    const laneRead = groupNumberForAthlete(supabase, athleteId, weekStart).catch(() => null);
     // Both asked at once; the athlete's own week still wins over the club's.
     const [own, club, who, youth] = await Promise.all([
       pick(true), pick(false),
@@ -226,10 +231,12 @@ async function resolveWeekTarget(
     // An academy-only trainee has no club week: their target is their coach's plan or
     // nothing, never the club's (QA 11-18: a new trainee saw "מתוך 113 ק״מ").
     // A youth likewise: their own week or nothing (Y2, lib/plans/scope-server.ts).
+    if (!own && who.error && !isSchemaMissing(who.error)) return none;
     const plan = youth ? own : own ?? (isAcademyOnly(who.data as never) ? null : club);
     if (!plan) return none;
     // The club week is read in the member's own pace lane, like the profile ring.
-    const lane = own ? null : ((await laneRead) as Lane);
+    const lane = own ? null : ((await laneRead) as Lane | null);
+    if (!own && !lane) return none;
     return planWeekTarget(plan.parsed_workouts, lane);
   } catch {
     // A plan that fails to parse must not take the whole card down with it.

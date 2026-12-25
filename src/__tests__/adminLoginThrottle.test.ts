@@ -7,7 +7,7 @@ import { NextRequest } from 'next/server';
  * password path for everybody after MAX_GLOBAL_FAILURES wrong passwords in the window. Synthetic.
  */
 
-const athlete = vi.fn(async () => ({ data: { id: 'a1', email: 'boss@x.test', name: 'Boss', role: 'admin', group_id: null } }));
+const athlete = vi.fn(async (): Promise<{ data: Record<string, unknown> }> => ({ data: { id: 'a1', email: 'boss@x.test', name: 'Boss', role: 'admin', group_id: null } }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ from: () => ({ select: () => ({ eq: () => ({ maybeSingle: athlete }) }) }) }),
 }));
@@ -31,6 +31,13 @@ describe('POST /api/admin/login throttle', () => {
 
   it('a right password still signs in', async () => {
     expect((await login('boss@x.test', 'right-one')).status).toBe(200);
+  });
+
+  it('somebody who was removed gets no session, whatever role is on the row', async () => {
+    athlete.mockResolvedValueOnce({ data: { id: 'a1', email: 'boss@x.test', name: 'Boss', role: 'coach', group_id: null, status: 'removed' } });
+    const res = await login('boss@x.test', 'right-one');
+    expect(res.status).toBe(403);
+    expect(await res.json()).not.toHaveProperty('session');
   });
 
   it('per email: the 6th try for one email is 429', async () => {

@@ -11,6 +11,7 @@ import { byNameRank } from '@/lib/search/rank';
 import { STORE_OPEN } from '@/lib/nav-items';
 import { listPhotoFolders, signedImageUrl, THUMB, type PhotoFolder } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
+import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
 import { israelToday } from '@/lib/utils';
 import { EMPTY_RUNS, searchRuns } from '@/lib/search/runs';
 
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     visRead.catch(() => {});
     // `?start=1`: what the screen shows before anything is typed (mockup search-mockup.html,
     // Ofer 2026-10-19) — the caller's pack, the next races, the newest photo albums.
-    if (searchParams.get('start')) return NextResponse.json(await startOf(supabase, caller.athleteId, (await visRead).hidden, !!(await visRead).scope));
+    if (searchParams.get('start')) return NextResponse.json(await startOf(supabase, caller, (await visRead).hidden, !!(await visRead).scope));
     if (q.length < MIN_QUERY_LENGTH) {
       return NextResponse.json({ members: [], events: [], products: [], perks: [], albums: [], runs: EMPTY_RUNS });
     }
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
 
     // Everything at once: the photo folders (Drive, up to 2.5s cold), the runs and the
     // packs don't wait for the roster, and the roster doesn't wait for them.
-    const albumsP = foldersInTime().then((list) => albumRows(list
+    const albumsP = foldersInTime().then((list) => albumRows(supabase, caller, list
       .filter((f) => hasMedia(f) && textMatches(q, f.title, f.name))
       .slice(0, RESULT_LIMIT)));
     const runsP = searchRuns(supabase, q, caller);
@@ -215,21 +216,31 @@ async function foldersInTime(ms = 2500): Promise<PhotoFolder[]> {
  * A folder with neither is left out.
  */
 const hasMedia = (f: Pick<PhotoFolder, 'count' | 'videos'>) => f.count > 0 || (f.videos ?? 0) > 0;
-async function albumRows(folders: PhotoFolder[]) {
-  const m = await mirroredUrls(folders.map((f) => f.covers[0]).filter(Boolean)).catch(() => null);
-  return folders.map((f) => ({
-    id: f.id,
-    title: f.title || f.name,
-    date: f.date,
-    count: f.count,
-    videos: f.videos ?? 0,
-    cover: f.covers[0] ? m?.thumb[f.covers[0]] ?? signedImageUrl(f.covers[0], THUMB) : null,
-  }));
+type Viewer = { athleteId?: string | null; isStaff?: boolean };
+
+// The cover is the album's first photo without a U21 runner tagged in it, as in photos/browse
+// (lib/photos/youth-guard.ts). A failed check sends the album with no cover, never a minor's photo.
+async function albumRows(supabase: Db, viewer: Viewer, folders: PhotoFolder[]) {
+  const hidden = await youthTaggedPhotoIds(supabase as never, viewer, folders.flatMap((f) => f.covers)).catch(() => 'all' as const);
+  const coverOf = new Map(folders.map((f) => [f.id, withoutYouthTagged(f.covers, (id) => id, hidden)[0]]));
+  const m = await mirroredUrls([...coverOf.values()].filter(Boolean)).catch(() => null);
+  return folders.map((f) => {
+    const cover = coverOf.get(f.id);
+    return {
+      id: f.id,
+      title: f.title || f.name,
+      date: f.date,
+      count: f.count,
+      videos: f.videos ?? 0,
+      cover: cover ? m?.thumb[cover] ?? signedImageUrl(cover, THUMB) : null,
+    };
+  });
 }
 
 /** Before typing: the caller's pack, the next three races, the three newest albums. */
-async function startOf(supabase: Db, athleteId: string | null | undefined, hiddenTest: Set<string> = new Set(), noAlbums = false) {
+async function startOf(supabase: Db, viewer: Viewer, hiddenTest: Set<string> = new Set(), noAlbums = false) {
   const today = israelToday();
+  const athleteId = viewer.athleteId;
   const { data: me } = athleteId
     ? await supabase.from('athletes').select('group_id').eq('id', athleteId).maybeSingle()
     : { data: null };
@@ -248,7 +259,7 @@ async function startOf(supabase: Db, athleteId: string | null | undefined, hidde
     packName: (groupRes.data as { name?: string } | null)?.name ?? null,
     races: ((racesRes.error ? [] : racesRes.data) || []).filter((e: { id: string }) => !hiddenRaces.has(e.id)) as Array<{ id: string; name: string; kind: string; date: string; location: string }>,
     // The pinned folder leads the photos home; here it is the newest that matter.
-    albums: noAlbums ? [] : await albumRows(folders.filter((f) => !f.pinned && hasMedia(f)).slice(0, 3)),
+    albums: noAlbums ? [] : await albumRows(supabase, viewer, folders.filter((f) => !f.pinned && hasMedia(f)).slice(0, 3)),
     today,
   };
 }

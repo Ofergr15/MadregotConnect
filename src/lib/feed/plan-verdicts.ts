@@ -351,7 +351,8 @@ export async function loadFeedPlanVerdicts(
       executedWorkoutsFor(supabase, runs.map(r => r.id)),
       // The plan slot each run was matched to (a session run a day or two early is
       // graded against its own day) and any "I ran with pack N" the runner gave.
-      readRunMatches(supabase, runs.map(r => r.id)).catch(() => new Map()),
+      // Unread, no score at all, as with the packs (the catch below; the feed itself opens).
+      readRunMatches(supabase, runs.map(r => r.id)),
       // Warm-ups and cool-downs saved on their own are part of a session, never a try at it.
       // Depends only on the runs, so it rides in this batch instead of a round trip after it.
       satelliteIds(supabase, runs).catch(() => new Set<string>()),

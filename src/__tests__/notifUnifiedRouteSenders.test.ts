@@ -31,6 +31,8 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 vi.mock('@/lib/auth/require-approver', () => ({ requireApprover: async () => ({ denied: null, email: 'coach@x' }) }));
 vi.mock('@/lib/feed/announce', () => ({ publishAnnouncement: async () => {} }));
 vi.mock('@/lib/feed/notify', () => ({ notifyMentions: async () => {} }));
+// Who may see the post is its own rule (feedNewPostPushGate.test.ts); here everyone may.
+vi.mock('@/lib/feed/author-gate', () => ({ recipientsWhoMaySee: async (_db: unknown, _item: string, ids: string[]) => ids }));
 vi.mock('@/lib/week-setup/server', async (orig) => ({ ...(await orig<object>()), logWeek: async () => {} }));
 vi.mock('@/lib/events/server', async (orig) => ({ ...(await orig<object>()), replaceBlocks: async () => {} }));
 vi.mock('@/lib/events/rsvp-server', () => ({ rebalanceWaitlist: async () => {} }));

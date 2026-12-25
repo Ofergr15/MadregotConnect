@@ -22,7 +22,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
-import { packKeyForGrading } from '@/lib/plans/pack-key';
+import { packIndexForGrading } from '@/lib/plans/pack-key';
 import { readWorkout, type Workout, type WStep } from '@/lib/run-analysis/workout';
 import { matchesScope, paceAtHrOf, type SimilarScope, type SimilarSession } from '@/lib/run-analysis/similar';
 import { internalErrorBody } from '@/lib/api-error';
@@ -40,11 +40,12 @@ interface Row {
 }
 
 
-function shape(row: Row, w: Workout | null, hideHr: boolean): SimilarSession {
+/** `packRead`: false when the runner's pack was not read; the reps are then shown and not graded. */
+function shape(row: Row, w: Workout | null, hideHr: boolean, packRead: boolean): SimilarSession {
   const dist = Number(row.distance) || 0;
   const moving = Number(row.moving_duration ?? row.duration) || 0;
   const quality = !!w && w.reps.length > 0;
-  const graded = quality && w!.reps.some((r) => r.onTarget != null);
+  const graded = packRead && quality && w!.reps.some((r) => r.onTarget != null);
   return {
     id: row.id,
     date: String(row.start_time).slice(0, 10),
@@ -81,13 +82,8 @@ export async function GET(request: Request) {
     if (hidden.has('pace')) return NextResponse.json({ kind: null, scope, sessions: [], masked: true });
     const hideHr = hidden.has('heart_rate');
 
-    const [who, packKey] = await Promise.all([
-      supabase.from('athletes').select('group_id').eq('id', todayRow.athlete_id).maybeSingle(),
-      packKeyForGrading(supabase),
-    ]);
-    const key = packKey((who.data as { group_id?: string | null } | null)?.group_id);
-    const packIndex = ({ group1: 0, group2: 1, group3: 2 } as Record<string, number>)[key] ?? 0;
-    const read = (r: Row) => readWorkout(normalizeStoredLaps(r.laps as never) as never, r.executed_workout as { steps?: WStep[] } | null, packIndex);
+    const packIndex = await packIndexForGrading(supabase, supabase.from('athletes').select('group_id').eq('id', todayRow.athlete_id).maybeSingle());
+    const read = (r: Row) => readWorkout(normalizeStoredLaps(r.laps as never) as never, r.executed_workout as { steps?: WStep[] } | null, packIndex ?? 0);
     const facts = (r: Row, w: Workout | null) => ({
       quality: !!w && w.reps.length > 0,
       repLen: w?.reps[0]?.meters ?? 0,
@@ -113,10 +109,10 @@ export async function GET(request: Request) {
       if (picked.length >= MAX_SESSIONS) break;
       if (!isRunType(r.activity_type)) continue;
       const w = read(r);
-      if (matchesScope(scope, todayFacts, facts(r, w))) picked.push(shape(r, w, hideHr));
+      if (matchesScope(scope, todayFacts, facts(r, w))) picked.push(shape(r, w, hideHr, packIndex != null));
     }
     picked.sort((a, b) => a.date.localeCompare(b.date));
-    const sessions: SimilarSession[] = [...picked, { ...shape(todayRow, todayW, hideHr), today: true }];
+    const sessions: SimilarSession[] = [...picked, { ...shape(todayRow, todayW, hideHr, packIndex != null), today: true }];
 
     // Pace-at-HR only for an easy run, only for the ≤9 rows returned, in one read.
     if (kind === 'easy' && !hideHr) {

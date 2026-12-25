@@ -194,11 +194,13 @@ describe('a coach change that is only half saved', () => {
 });
 
 describe('the shared-coaches table cannot be read for a moment', () => {
-  it.each([[['avi']], [['dana', 'avi']], [[]]])('assigning %j fails and writes nothing, instead of saving half as if the table were missing', async (coachIds) => {
+  // ['dana'] is the first coach alone: it answered "unchanged" while guy still shared the trainee.
+  it.each([[['dana']], [['avi']], [['dana', 'avi']], [[]]])('assigning %j fails and writes nothing, instead of saving half as if the table were missing', async (coachIds) => {
     failOp = 'academy_trainee_coaches.select';
     caller.mockReturnValue(manager);
     const res = await coachRoute.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ athleteId: 'yoav', coachIds }) }));
-    expect(res.status).toBe(500);
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ code: 'unavailable' });
     expect(writes).toEqual([]);
     failOp = null;
     expect((await tc.coachIdsByTrainee(supabase as never)).get('yoav')).toEqual(['dana', 'guy']);
@@ -292,6 +294,45 @@ describe('scope: every coach of a shared trainee is equal', () => {
     expect((await pairing.requireTraineeAccess(new Request('http://x'), 'yoav')).denied).toBeNull();
     caller.mockReturnValue(coachCaller('avi'));
     expect((await pairing.requireTraineeAccess(new Request('http://x'), 'yoav')).denied?.status).toBe(403);
+  });
+});
+
+describe('whose trainee it is could not be read: an error, never access and never "not yours"', () => {
+  const TIMEOUT = { code: '57014', message: 'timed out' };
+  const ask = async (who: object) => {
+    caller.mockReturnValue(who);
+    return (await pairing.requireTraineeAccess(new Request('http://x'), 'yoav')).denied;
+  };
+
+  it('the trainee\'s row: nobody gets in', async () => {
+    failing.athletes = TIMEOUT;
+    for (const who of [coachCaller('dana'), coachCaller('avi'), manager]) {
+      const denied = await ask(who);
+      expect(denied?.status).toBe(503);
+      expect(await denied!.json()).toMatchObject({ code: 'unavailable' });
+    }
+    await expect(pairing.mayCoach(coachCaller('dana'), 'yoav')).rejects.toBeInstanceOf(pairing.PairNotRead);
+    // It answered [] here: any coach could write the week of somebody else's trainee.
+    await expect(pairing.academyTraineesNotYours(coachCaller('avi'), ['yoav'])).rejects.toBeInstanceOf(pairing.PairNotRead);
+  });
+
+  it('only the shared coaches: the first coach and the manager get in, for anybody else it is not known', async () => {
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    failing.academy_trainee_coaches = TIMEOUT;
+    expect(await ask(coachCaller('dana'))).toBeNull();
+    expect(await ask(manager)).toBeNull();
+    expect(await pairing.academyTraineesNotYours(coachCaller('dana'), ['yoav'])).toEqual([]);
+    for (const id of ['guy', 'avi']) {
+      expect((await ask(coachCaller(id)))?.status).toBe(503);
+      await expect(pairing.mayCoach(coachCaller(id), 'yoav')).rejects.toBeInstanceOf(pairing.PairNotRead);
+      await expect(pairing.academyTraineesNotYours(coachCaller(id), ['yoav'])).rejects.toBeInstanceOf(pairing.PairNotRead);
+    }
+  });
+
+  it('before migration 077 the answer is what it was', async () => {
+    failing.athletes = { code: '42703', message: 'column athletes.academy_coach_id does not exist' };
+    expect((await ask(coachCaller('avi')))?.status).toBe(409);
+    expect(await pairing.mayCoach(coachCaller('avi'), 'yoav')).toBe(false);
   });
 });
 

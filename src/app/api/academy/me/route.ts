@@ -8,6 +8,9 @@ import { computeAcademyWeekAdherence, computeAthleteWeekHistory, sundayOf } from
 import { loadPlanBasis } from '@/lib/academy/book-server';
 import { sessionSize } from '@/lib/academy/book-steps';
 import { boardRow, plannedKmEnds, plannedRangeFields } from '@/lib/academy/board';
+import { feedBroken } from '@/lib/academy/data-feed';
+import { readAthleteFeeds } from '@/lib/academy/data-feed-server';
+import { shiftDate } from '@/lib/academy/load';
 import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import { testStateOf, type TestRow } from '@/lib/academy/test-state';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
@@ -25,6 +28,7 @@ import {
   monthsBetween,
   resolveTraineePaces,
   withPaceUpdate,
+  rowGradeFields,
   rowPace,
   rowStatus,
   type HomeWorkout,
@@ -137,7 +141,9 @@ export async function GET(request: Request) {
       if (primary.error) {
         const fallback = await supabase.from('athletes').select(ME_COLS_FALLBACK)
           .eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
-        me = fallback.error ? null : fallback.data;
+        // Not read is not "not a member": that answer hides the academy, and the app keeps it as its saved copy.
+        if (fallback.error) throw fallback.error;
+        me = fallback.data;
       } else {
         me = primary.data;
       }
@@ -159,7 +165,7 @@ export async function GET(request: Request) {
     // Independent reads, side by side — each is small and the cost of this route is
     // the number of round trips it waits for, not the size of any one answer.
     const [
-      settings, adherence, history, journeyActs, watch, coachRes, bandRes, characterization, tests, feedbackRes, unread, paceUpdate,
+      settings, adherence, history, journeyActs, watch, coachRes, bandRes, characterization, tests, feedbackRes, unread, paceUpdate, watchFeed,
     ] = await Promise.all([
       loadAcademySettings(),
       // The same shared implementation the coach's compliance table uses, so the
@@ -216,6 +222,8 @@ export async function GET(request: Request) {
       loadTraineeUnread(athleteId),
       // The coach's pace update (migration 141): the card, and the paces it moved.
       loadPaceUpdateCard(supabase, athleteId, today),
+      // Whether runs still arrive: a day after the watch stopped sending is not "not done", as on the week board.
+      readAthleteFeeds(supabase, athleteId),
     ]);
 
     // The report for one trainee carries THEIR band (pace_band_setting on); the club's otherwise.
@@ -259,8 +267,17 @@ export async function GET(request: Request) {
       strengthVerdictsByDate(supabase, athleteId, weekStart, rows, caller.athleteId),
     ]);
     const referenceSec = basis?.referenceSec ?? sizeT ?? DISPLAY_REFERENCE;
+    const { run: runs } = watchFeed.feeds;
+    // Undefined only when the wide select of `me` failed: then a day without a run may be before they joined.
+    const joinUnread = me.academy_joined_on === undefined;
+    const feedLostOn = !joinUnread && feedBroken(runs) && runs.days != null ? shiftDate(today, -runs.days) : null;
+    // What was not read is not guessed in a row's `excuse` and `compliance` (rowGradeFields).
+    const gradeUnread = {
+      excuse: watchFeed.unread || joinUnread,
+      size: !basis || !!(tests as { error?: unknown }).error,
+    };
     const sized = rows.map(w => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
-      optional: !!w.detail?.workout.optional, joinedOn,
+      optional: !!w.detail?.workout.optional, joinedOn, feedLostOn,
     }));
     const workouts: HomeWorkout[] = rows.map((w, i) => {
       const plannedM = Math.round(sized[i].plannedM ?? (w.distance.plannedMin + w.distance.plannedMax) / 2);
@@ -307,7 +324,7 @@ export async function GET(request: Request) {
         hasFeedback: feedbackDays.has(w.date),
       };
       if (w.date === today && mine.tiles) out.steps = mine.tiles;
-      Object.assign(out, strengthRowFields(w, strengthByDate));
+      Object.assign(out, strengthRowFields(w, strengthByDate), rowGradeFields(sized[i], gradeUnread));
       return out;
     });
     const plannedKm = round1(workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' ? sum : sum + w.plannedM), 0));

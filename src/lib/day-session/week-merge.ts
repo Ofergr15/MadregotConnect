@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { extractWorkouts } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr } from '@/lib/utils';
 import { fromRow, lateForClient } from './model';
@@ -10,13 +11,17 @@ import { fromRow, lateForClient } from './model';
 // card, like always"). Display only: never written to a plan. The plan wins a day it already
 // has a session on.
 
-/** The week's published one-day sessions as planner workouts, oldest first. */
+/**
+ * The week's published one-day sessions as planner workouts, oldest first. Throws when they could not be read: with
+ * none, the day of one looks like a rest day. A table that is not there yet has none.
+ */
 export async function daySessionWorkouts(weekStart: string): Promise<ParsedWorkout[]> {
   const db = createServerClient();
   const { data, error } = await db.from('day_sessions').select('*')
     .gte('session_date', weekStart).lte('session_date', addDaysToDateStr(weekStart, 6))
     .not('published_at', 'is', null)
     .order('session_date', { ascending: true });
+  if (error && !isMissingTable(error)) throw error;
   if (error || !data) return [];
   return (data as Record<string, unknown>[]).map(fromRow).filter((s) => s.steps.length).map((s) => ({
     dayOfWeek: new Date(`${s.date}T12:00:00`).getDay(),

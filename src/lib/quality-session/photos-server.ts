@@ -291,7 +291,15 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     if (ahead && createTimeOf(date, ahead) > nowLocal) continue;
     // Wanted by hand (a manual folder, a race switched on) or a day on the plan.
     const wanted = !!ahead && (ahead.manual || ahead.skipped === false);
-    const workout = wanted ? null : await loadQualityWorkout(supabase, date);
+    let workout: Awaited<ReturnType<typeof loadQualityWorkout>> = null;
+    try {
+      if (!wanted) workout = await loadQualityWorkout(supabase, date);
+    } catch (err) {
+      // This day waits for the next tick. Thrown on, a folder made for an earlier day just now would
+      // not reach the ledger, and the editors would be told about it again.
+      console.error(`[session-folders] ${date}: plan not read`, err);
+      continue;
+    }
     if (!wanted && !workout) continue;
     // 10-23: the Friday long run's folder opened as "אימון איכות" — the kind only looked at
     // `type === 'long_run'`, which plan workouts don't carry; `long` is what marks them.

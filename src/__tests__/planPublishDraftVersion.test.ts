@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
 /**
@@ -50,6 +50,9 @@ function justBefore(match: (payload: Record<string, unknown>) => boolean, act: (
   };
 }
 
+// Before the days of the week: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   pushed.length = 0; told.length = 0;
   db = createMemoryDb({

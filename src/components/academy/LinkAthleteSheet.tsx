@@ -69,6 +69,7 @@ export function LinkAthleteSheet({
   onLink,
   onUnlink,
   busy,
+  problem,
   loadFailed,
 }: {
   open: boolean;
@@ -85,6 +86,8 @@ export function LinkAthleteSheet({
   onLink: (athleteId: string) => void;
   onUnlink?: () => void;
   busy?: boolean;
+  /** Why the server refused the last link, in its own words. */
+  problem?: string | null;
   /** The roster could not be read. A search box over nothing is worse than saying so. */
   loadFailed?: boolean;
 }) {
@@ -306,6 +309,7 @@ export function LinkAthleteSheet({
             {fromForm && <li>{t('effectFormAccountDeleted')}</li>}
             <li>{t('effectAppUnchanged')}</li>
           </ul>
+          {problem && <p role="alert" className="mt-2 text-xs font-bold text-red-700" dir="auto">{problem}</p>}
           <div className="mt-2.5 flex gap-2">
             <button
               type="button"

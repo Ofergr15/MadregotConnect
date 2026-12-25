@@ -58,6 +58,26 @@ export function nextRecurrence(currentIso: string, interval: number, unit: strin
   return new Date(nowMs + stepDays * DAY_MS).toISOString();
 }
 
+/** The Israeli calendar day of a moment, YYYY-MM-DD. */
+const israelDay = (ms: number) => { const [y, m, d] = israelParts(ms); return `${y}-${pad2(m)}-${pad2(d)}`; };
+
+/**
+ * "Not this week" for a repeating notification: its first run after the week that starts on `weekStart` (a Sunday), by
+ * the series' own steps; a daily one passes every day that is left of the week. `nextRunAt` null = it has no run that
+ * week any more (a second tap must not skip another one). `early` = a run before that week is still ahead.
+ */
+export function runAfterWeek(
+  n: { next_run_at: string; recur_interval: number; recur_unit: string }, weekStart: string, nowMs: number,
+): { nextRunAt: string | null } | { early: true } {
+  const [y, m, d] = weekStart.split('-').map(Number);
+  const weekEnd = new Date(Date.UTC(y, m - 1, d + 7));
+  const end = israelWallToUtc(weekEnd.getUTCFullYear(), weekEnd.getUTCMonth() + 1, weekEnd.getUTCDate(), 0, 0);
+  const at = Date.parse(n.next_run_at);
+  if (at >= end) return { nextRunAt: null };
+  if (israelDay(at) < weekStart) return { early: true };
+  return { nextRunAt: nextRecurrence(n.next_run_at, n.recur_interval, n.recur_unit, Math.max(nowMs, end - 1)) };
+}
+
 /** A time that has already gone by (a minute's grace for the time it took to tap "send"). */
 export const isPastSchedule = (iso: string | null | undefined, nowMs: number) =>
   !!iso && Number.isFinite(Date.parse(iso)) && Date.parse(iso) < nowMs - 60_000;

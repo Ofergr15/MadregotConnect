@@ -2,6 +2,8 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
+import { useLeaveWarning } from '@/lib/plans/leave-warning';
+import { useClubList } from '@/lib/plans/club-list';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
 import {
@@ -178,6 +180,16 @@ function ErrorBanner({ message, className }: { message: string; className?: stri
   );
 }
 
+/** The runners and the packs were not read: nothing can go to the watches, and one tap reads them again. */
+function RunnersNotRead({ text, again, onAgain }: { text: string; again: string; onAgain: () => void }) {
+  return (
+    <div role="alert" className="mt-2 rounded-lg border border-accent-red/30 bg-accent-red/10 p-3 text-sm text-accent-red-ink">
+      <p>{text}</p>
+      <button type="button" onClick={onAgain} className="min-h-[44px] font-bold underline">{again}</button>
+    </div>
+  );
+}
+
 export default function WeeklyPlannerPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -257,7 +269,17 @@ export default function WeeklyPlannerPage() {
   // --- Save state ---
   const [saving, setSaving] = useState(false);
   const [lastSavedAt, setLastSavedAt] = useState<Date | null>(null);
+  // A new text read over a week its runners have: on this screen only (this plan's id) until it is saved or published by
+  // hand. Unchecked, it must not reach them, and the week they have must not go. The ref is for what runs before the next draw.
+  const [textOnly, setTextOnly] = useState<string | null>(null);
+  const textOnlyRef = useRef<string | null>(null);
+  /** Changes of that text. One made while the week was being saved is not in what was saved. */
+  const textEdits = useRef(0);
+  const keepTextOnly = (planId: string | null) => { textOnlyRef.current = planId; setTextOnly(planId); };
+  const leaving = useLeaveWarning(!!textOnly, (href) => router.push(href));
   const [savedPlanId, setSavedPlanId] = useState<string | null>(null);
+  // What the page shows NOW, for a file read that took minutes: meanwhile the coach may have moved to another week, or published this one.
+  const onScreen = useRef<{ week: string; plan: SavedPlanSummary | null; sending: boolean }>({ week: weekStartDate, plan: currentPlan, sending: false });
   // The week's quality days (super user): reloaded when the plan is replaced or re-saved.
   const qualityDays = useQualityDays(weekStartDate, superUser && !!currentPlan, `${currentPlan?.id}:${lastSavedAt?.getTime()}`);
 
@@ -287,13 +309,16 @@ export default function WeeklyPlannerPage() {
   const [customAthleteId, setCustomAthleteId] = useState<string | null>(null);
   /** Whether the "pick an athlete" row is showing. */
   const [customOpen, setCustomOpen] = useState(false);
-  const [athletes, setAthletes] = useState<Athlete[]>([]);
-  const [groups, setGroups] = useState<Group[]>([]);
-  const [loadingAthletes, setLoadingAthletes] = useState(false);
+  // Runners and packs, read as soon as there is a week: read only with the send sheet, a publish on a fresh page
+  // skipped the watches without a word.
+  const club = useClubList<Athlete, Group>(HARDCODED_COACH_ID, !!savedPlanId, showPush || showClipboardReview);
+  const athletes = useMemo(() => club.list?.athletes ?? [], [club.list]);
+  const groups = useMemo(() => club.list?.groups ?? [], [club.list]);
   const [selectedGroupIds, setSelectedGroupIds] = useState<string[]>([]);
   const [selectedAthleteIds, setSelectedAthleteIds] = useState<string[]>([]);
   const [athleteSearch, setAthleteSearch] = useState('');
   const [pushing, setPushing] = useState(false);
+  onScreen.current = { week: weekStartDate, plan: currentPlan, sending: pushing || clipboardPublishing };
   // Off = the week goes to the watches without the athletes' "workouts ready" push.
   const [notifyAthletes, setNotifyAthletes] = useState(true);
   // Publish and send to the watches as one act (2026-10-20): on by default.
@@ -418,12 +443,15 @@ export default function WeeklyPlannerPage() {
 
   // --- Load plan into editor when current plan changes ---
   useEffect(() => {
+    // Only the week's status changed: the new text that is not saved stays on the screen.
+    if (currentPlan && textOnlyRef.current === currentPlan.id) return;
     if (currentPlan) {
       const { grouped, one } = openStoredWeek(currentPlan.parsed_workouts as ParsedWeeklyPlan | GroupedWeeklyPlans);
       setGroupedPlans(grouped);
       setParsedPlan(one);
       setSavedPlanId(currentPlan.id);
       setLastSavedAt(new Date(currentPlan.created_at));
+      keepTextOnly(null);
       setShowCreate(false);
       setEditMode(false);
     } else {
@@ -431,39 +459,11 @@ export default function WeeklyPlannerPage() {
       setParsedPlan(null);
       setSavedPlanId(null);
       setLastSavedAt(null);
+      keepTextOnly(null);
       setEditMode(false);
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentPlan]);
-
-  // --- Fetch athletes when push modal opens ---
-  useEffect(() => {
-    if (!showPush) return;
-    const fetchData = async () => {
-      setLoadingAthletes(true);
-      try {
-        // Both routes require a session now, so these two — alone among this
-        // file's ~20 fetches — had to stop being header-less.
-        const headers = await bearerHeaders(false);
-        const [athRes, grpRes] = await Promise.all([
-          fetch(`/api/athletes?coach_id=${HARDCODED_COACH_ID}`, { headers }),
-          fetch(`/api/groups?coach_id=${HARDCODED_COACH_ID}`, { headers }),
-        ]);
-        if (athRes.ok) {
-          const data = await athRes.json();
-          setAthletes(data.athletes || []);
-        }
-        if (grpRes.ok) {
-          const data = await grpRes.json();
-          setGroups(data.groups || []);
-        }
-      } catch {
-        // silent
-      } finally {
-        setLoadingAthletes(false);
-      }
-    };
-    fetchData();
-  }, [showPush]);
 
   // When each date of this plan was last confirmed on Garmin, for the re-send
   // warning (lib/plans/resend-warning). Read each time the sheet opens.
@@ -590,6 +590,16 @@ export default function WeeklyPlannerPage() {
     setError(null);
   }, []);
 
+  /** This page saw no plan, and somebody sent one meanwhile: nothing was saved. Show theirs and say so. */
+  const stopIfSent = async (res: Response) => {
+    if (res.status !== 409) return;
+    const body = await res.json().catch(() => null);
+    if (body?.code !== 'week_sent') return;
+    if (onScreen.current.week !== weekStartDate) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+    setWeekPlans([body.plan]);
+    throw new Error(t('errors.weekSentMeanwhile'));
+  };
+
   const parsePlan = async () => {
     setError(null);
     setParsing(true);
@@ -651,9 +661,10 @@ export default function WeeklyPlannerPage() {
       }
 
       const data: ParsedWeeklyPlan = parsedBody;
-      setParsedPlan(data);
       const grouped = splitIntoGroups(data);
-      setGroupedPlans(grouped);
+      // Another week is on the screen by now: this one is saved, and not drawn there.
+      const here = () => onScreen.current.week === weekStartDate;
+      if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
 
       // Save immediately
       setSavingAfterParse(true);
@@ -666,26 +677,27 @@ export default function WeeklyPlannerPage() {
           original_input: inputText || (imageFile ? `[Image: ${imageFile.name}]` : ''),
           parsed_workouts: grouped,
           status: 'draft',
+          ifWeekExists: 'refuseSent',
         }),
         signal: controller.signal,
       });
+      await stopIfSent(saveRes);
 
       if (saveRes.ok) {
         const saveData = await saveRes.json();
-        setSavedPlanId(saveData.plan.id);
-        setLastSavedAt(new Date());
+        if (here()) { setSavedPlanId(saveData.plan.id); setLastSavedAt(new Date()); }
         // Filter by id first, same as the import path below. POST /api/plans is
         // check-then-update, so re-saving a week returns the id already in `prev`
         // — and now that this list holds only the displayed week, a duplicate row
         // is one `currentPlan` could pick either way.
-        setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
+        if (here()) setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
         // The uploaded PDF becomes the week's training PDF, so members can open it too
         // — unless the week already has one (lib/plans/week-pdf.ts).
         if (isPdf(imageFile) && !programPdfUrl) {
           const url = await storeWeekTrainingPdf(imageFile, weekStartDate);
-          if (url) setProgramPdfUrl(url);
+          if (url && here()) setProgramPdfUrl(url);
         }
-      }
+      } else throw new Error(here() ? t('errors.failedToSaveDraft') : t('errors.weekMoved', { week: weekLabel })); // the form stays open, with the text and the file
 
       setShowCreate(false);
       setInputText('');
@@ -759,22 +771,38 @@ export default function WeeklyPlannerPage() {
 
       const data: ParsedWeeklyPlan = parsedBody;
       const grouped = splitIntoGroups(data);
-      setParsedPlan(data);
-      setGroupedPlans(grouped);
+      // Asked again after each wait: the read takes minutes, and the page works meanwhile.
+      const here = () => onScreen.current.week === weekStartDate;
+      if (currentPlan && !here()) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+      if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
+      const plan = here() ? onScreen.current.plan : null;
+      // Its runners have this week, or are getting it now: nothing is written until the coach saves or publishes.
+      const sent = !!plan && (plan.status !== 'draft' || onScreen.current.sending);
 
       // If a plan already exists, replace it in place; otherwise create a new one.
-      if (currentPlan && savedPlanId) {
+      const onlyHere = (id: string) => { textEdits.current += 1; keepTextOnly(id); };
+      if (plan && sent) onlyHere(plan.id);
+      else if (plan) {
+        const planId = plan.id;
         const putRes = await fetch('/api/plans', {
           method: 'PUT',
           headers: await bearerHeaders(),
-          body: JSON.stringify({ plan_id: savedPlanId, parsed_workouts: grouped, status: 'draft' }),
+          // Published meanwhile is refused: its runners would get a text nobody has checked.
+          body: JSON.stringify({ plan_id: planId, parsed_workouts: grouped, onlyWhileDraft: true }),
           signal: controller.signal,
         });
         if (putRes.ok) {
-          setLastSavedAt(new Date());
+          if (textOnlyRef.current === planId) keepTextOnly(null);
+          if (here()) setLastSavedAt(new Date());
           setWeekPlans((prev) =>
-            prev.map((p) => (p.id === savedPlanId ? { ...p, parsed_workouts: grouped, status: 'draft' } : p))
+            prev.map((p) => (p.id === planId ? { ...p, parsed_workouts: grouped } : p))
           );
+        } else {
+          const said = await putRes.json().catch(() => null);
+          if (said?.code !== 'week_sent') setError(t('errors.failedToSaveDraft'));
+          // Published from somewhere else: the new text stays here only, over the week as it is now.
+          else if (here()) { onlyHere(planId); setWeekPlans([said.plan]); }
+          else throw new Error(t('errors.weekMoved', { week: weekLabel }));
         }
       } else {
         const saveRes = await fetch('/api/plans', {
@@ -786,15 +814,16 @@ export default function WeeklyPlannerPage() {
             original_input: `Synced from program (${parsedBody.dateRange || weekLabel})`,
             parsed_workouts: grouped,
             status: 'draft',
+            ifWeekExists: 'refuseSent',
           }),
           signal: controller.signal,
         });
+        await stopIfSent(saveRes);
         if (saveRes.ok) {
           const saveData = await saveRes.json();
-          setSavedPlanId(saveData.plan.id);
-          setLastSavedAt(new Date());
-          setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
-        }
+          if (here()) { setSavedPlanId(saveData.plan.id); setLastSavedAt(new Date()); }
+          if (here()) setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
+        } else setError(t('errors.failedToSaveDraft'));
       }
 
       setShowCreate(false);
@@ -834,6 +863,7 @@ export default function WeeklyPlannerPage() {
   const persistPlan = (next: GroupedWeeklyPlans) => {
     if (!savedPlanId) return;
     const planId = savedPlanId;
+    if (textOnlyRef.current === planId) { textEdits.current += 1; return; }
     persistQueue.current = persistQueue.current.then(async () => {
       try {
         const res = await fetch('/api/plans', {
@@ -1010,6 +1040,7 @@ export default function WeeklyPlannerPage() {
     setClipboardLoading(true);
     setClipboardPublishing(true);
     setError(null);
+    const edits = textEdits.current;
     try {
       const saveRes = await fetch('/api/plans', {
         method: 'PUT',
@@ -1021,6 +1052,7 @@ export default function WeeklyPlannerPage() {
         }),
       });
       if (!saveRes.ok) throw new Error(t('errors.couldNotSaveReviewed'));
+      if (textOnlyRef.current === savedPlanId && textEdits.current === edits) keepTextOnly(null);
 
       const res = await fetch(`/api/plans/${savedPlanId}/clipboards`, {
         method: 'POST',
@@ -1030,8 +1062,11 @@ export default function WeeklyPlannerPage() {
       const body = await res.json();
       if (!res.ok) throw new Error(body.error || t('errors.clipboardPublishingFailed'));
       const published = body.plan.parsed_workouts as GroupedWeeklyPlans;
-      setGroupedPlans(published);
-      setParsedPlan(mergeGroupsToUnified(published));
+      // Not over a newer text on the screen, nor over another week.
+      if (textOnlyRef.current !== savedPlanId && onScreen.current.week === weekStartDate) {
+        setGroupedPlans(published);
+        setParsedPlan(mergeGroupsToUnified(published));
+      }
       setWeekPlans((prev) =>
         prev.map((plan) =>
           plan.id === savedPlanId
@@ -1115,6 +1150,7 @@ export default function WeeklyPlannerPage() {
     if (!groupedPlans || !savedPlanId) return;
     setSaving(true);
     setError(null);
+    const edits = textEdits.current;
     try {
       const res = await fetch('/api/plans', {
         method: 'PUT',
@@ -1129,6 +1165,7 @@ export default function WeeklyPlannerPage() {
         const err = await res.json();
         throw new Error(err.error || t('errors.failedToSaveDraft'));
       }
+      if (textOnlyRef.current === savedPlanId && textEdits.current === edits) keepTextOnly(null);
       setLastSavedAt(new Date());
       setWeekPlans((prev) =>
         prev.map((p) => (p.id === savedPlanId ? { ...p, parsed_workouts: groupedPlans } : p))
@@ -1179,6 +1216,10 @@ export default function WeeklyPlannerPage() {
     // not yet in this closure, and the watches must get what was published.
     const plans = plansOverride ?? groupedPlans;
     if (!plans || !savedPlanId) return [];
+    // The text on the screen is not the week its runners have, and it is not saved.
+    if (textOnlyRef.current === savedPlanId) throw new Error(t('errors.weekNotSaved'));
+    // Without the packs everybody would get pack 2's workouts and paces.
+    if (club.state !== 'read') throw new Error(t('errors.runnersNotRead'));
     // "לעדכן בשעונים" sends only the changed days; every other send, the picker's.
     const days = daysOverride !== undefined ? daysOverride : pushDays;
     // ONLY pace groups 1–3 receive the club week (Ofer, 2026-12-01). No `group2` default
@@ -1311,9 +1352,10 @@ export default function WeeklyPlannerPage() {
 
   const updateWatches = async () => {
     if (!watchChanges?.days.length || !groupedPlans || !savedPlanId) return;
+    if (club.state !== 'read') { setError(t('errors.runnersNotRead')); return; }
     const stale = new Set(watchChanges.staleAthletes);
     const people = activeAthletes.filter((a) => stale.has(a.id) && a.hasGarmin);
-    if (!people.length) return;
+    if (!people.length) { setError(t('errors.nobodyToUpdate')); return; }
     setPushing(true); setError(null); setPushResults(null); setTrackOpen(true); setShowPush(true);
     try {
       setPushResults(await pushToAthletes(people, [...new Set(watchChanges.days.map((d) => d.dayOfWeek))]));
@@ -1465,7 +1507,7 @@ export default function WeeklyPlannerPage() {
 
           <div className="flex items-center gap-2 sm:gap-3">
             <button
-              onClick={() => setWeekOffset((o) => o - 1)}
+              onClick={() => leaving.guard(() => setWeekOffset((o) => o - 1))}
               // Icon-only, so without this the control is an unnamed button to a
               // screen reader. AcademyCompliance's identical navigator labels
               // both of its arrows; these two were missed.
@@ -1489,7 +1531,7 @@ export default function WeeklyPlannerPage() {
             </div>
 
             <button
-              onClick={() => setWeekOffset((o) => o + 1)}
+              onClick={() => leaving.guard(() => setWeekOffset((o) => o + 1))}
               aria-label={t('nextWeek')}
               className="min-h-[44px] min-w-[44px] flex items-center justify-center rounded-lg text-ink-400 hover:text-ink-900 hover:bg-page transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent"
             >
@@ -1498,7 +1540,7 @@ export default function WeeklyPlannerPage() {
 
             {weekOffset !== getDefaultOffset() && (
               <button
-                onClick={() => setWeekOffset(getDefaultOffset())}
+                onClick={() => leaving.guard(() => setWeekOffset(getDefaultOffset()))}
                 className="min-h-[44px] text-xs text-brand-600 hover:text-brand-700 ms-2"
               >
                 {t('current')}
@@ -1910,8 +1952,10 @@ export default function WeeklyPlannerPage() {
               <p className="mt-1 text-13 leading-snug text-[#6B5A2E]">
                 {[...new Set(watchChanges!.days.map((d) => d.dayOfWeek))].map((d) => `${['א', 'ב', 'ג', 'ד', 'ה', 'ו', 'ש'][d]}׳`).join(', ')} שונו. רק הם יישלחו שוב, ורק ל־<bdi dir="ltr">{watchChanges!.staleAthletes.length}</bdi> מי שקיבלו את הגרסה הקודמת. השאר נשאר בשעון כמו שהוא.
               </p>
-              <button type="button" onClick={() => { void updateWatches(); }}
-                className="mt-2.5 flex min-h-[44px] w-full items-center justify-center rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white">
+              {club.state === 'failed' && <RunnersNotRead text={t('errors.runnersNotRead')} again={t('readRunnersAgain')} onAgain={club.read} />}
+              <button type="button" onClick={() => { void updateWatches(); }} disabled={club.loading || club.state !== 'read'}
+                className="mt-2.5 flex min-h-[44px] w-full items-center justify-center gap-2 rounded-[14px] bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-50">
+                {(club.loading || club.state === 'reading') && <Loader2 className="h-4 w-4 animate-spin" />}
                 ⌚ לעדכן בשעונים · <bdi dir="ltr">{watchChanges!.staleAthletes.length}</bdi>
               </button>
             </div>
@@ -1945,13 +1989,14 @@ export default function WeeklyPlannerPage() {
                 and "שלח לשעוני Garmin" to two. */}
             <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
               <div className="flex items-center gap-3">
-                {editMode && (
+                {(editMode || textOnly || saving) && (
                   <Button variant="secondary" size="sm" onClick={saveDraft} disabled={saving}>
                     {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                     {t('saveChanges')}
                   </Button>
                 )}
-                {lastSavedAt && (
+                {textOnly && <p role="status" className="text-sm font-bold text-band-3-ink">{t('textNotSaved')}</p>}
+                {lastSavedAt && !textOnly && (
                   <span className="text-xs text-ink-400 flex items-center gap-1">
                     <CheckCircle2 className="h-3 w-3 text-accent-600" />
                     {t('savedAt', { time: lastSavedAt.toLocaleTimeString(locale === 'he' ? 'he-IL' : 'en-US', { hour: '2-digit', minute: '2-digit' }) })}
@@ -2027,6 +2072,8 @@ export default function WeeklyPlannerPage() {
             alsoWatches={alsoWatches}
             onAlsoWatches={setAlsoWatches}
             watchCount={activeAthletes.filter((a) => a.hasGarmin).length}
+            runners={club.loading ? 'reading' : club.state}
+            onReadRunners={club.read}
             onMatches={() => {
               setShowClipboardReview(false);
               setShowMatchReview(true);
@@ -2223,12 +2270,23 @@ export default function WeeklyPlannerPage() {
         onConfirm={deletePlan}
       />
 
+      {/* A new text that is on this screen only, and the coach is on the way out. */}
+      <ConfirmSheet
+        open={!!leaving.asking}
+        onOpenChange={(open) => { if (!open) leaving.stay(); }}
+        title={t('leaveTextTitle')}
+        description={t('leaveText')}
+        confirmLabel={t('leaveTextYes')}
+        cancelLabel={t('leaveTextNo')}
+        onConfirm={() => { const go = leaving.asking?.leave; leaving.stay(); keepTextOnly(null); go?.(); }}
+      />
+
       {/* Sync-from-program overwrite confirmation */}
       <ConfirmSheet
         open={confirmSyncFromProgram}
         onOpenChange={setConfirmSyncFromProgram}
         title={t('syncFromProgram')}
-        description={t('errors.confirmReplacePlan', { group: weekLabel })}
+        description={t(currentPlan && currentPlan.status !== 'draft' ? 'replaceSentPlan' : 'errors.confirmReplacePlan', { group: weekLabel })}
         confirmLabel={t('sync')}
         cancelLabel={t('cancel')}
         danger={false}
@@ -2515,7 +2573,9 @@ export default function WeeklyPlannerPage() {
 
                 {/* Who: everyone / packs / people — the one-day send's picker. */}
                 <div className="mt-4 pb-2">
-                  {loadingAthletes ? (
+                  {club.state === 'failed' ? (
+                    <RunnersNotRead text={t('errors.runnersNotRead')} again={t('readRunnersAgain')} onAgain={club.read} />
+                  ) : club.loading || club.state === 'reading' ? (
                     <div className="flex items-center justify-center py-12">
                       <Loader2 className="h-6 w-6 animate-spin text-ink-400" />
                     </div>

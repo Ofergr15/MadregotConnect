@@ -393,6 +393,33 @@ describe('becoming a trainee', () => {
     expect(res.status).toBe(409);
   });
 
+  it('refuses an account staff removed, in words the phone shows, and changes nothing', async () => {
+    const id = (await (await post({ name: 'נועה' })).json()).candidate.id;
+    db.athletes.push({ id: 'form1', approved: false, onboarding_status: 'academy_pending' });
+    await patch({ id, action: 'link', athleteId: 'form1' });
+    db.athletes[0].status = 'removed';
+    const before = JSON.stringify(db);
+    const res = await patch({ id, action: 'link', athleteId: 'a1' });
+    // Not 409 or 404: today's phones have fixed words of their own for those two.
+    expect(res.status).toBe(422);
+    const said = await res.json();
+    expect(said).toMatchObject({ code: 'removed', message: said.error });
+    expect(said.message).toMatch(/הוסר מהמועדון.*להחזיר/);
+    // The phone's own filter (ServerWords.said): Hebrew, at most 200 characters, nothing technical.
+    expect(said.message.length).toBeLessThanOrEqual(200);
+    expect(said.message).not.toMatch(/[{}_]|https?:|[A-Za-z]|מיגרצי|במסד/);
+    expect(JSON.stringify(db)).toBe(before);
+
+    db.athletes[0].status = 'active';
+    expect((await patch({ id, action: 'link', athleteId: 'a1' })).status).toBe(200);
+  });
+
+  it('a deleted account links as before', async () => {
+    const id = (await (await post({ name: 'נועה' })).json()).candidate.id;
+    Object.assign(db.athletes[0], { status: 'removed', email: 'deleted+a1@invalid' });
+    expect((await patch({ id, action: 'link', athleteId: 'a1' })).status).toBe(200);
+  });
+
   it('needs an athleteId to link', async () => {
     const body = await (await post({ name: 'ג' })).json();
     expect((await patch({ id: body.candidate.id, action: 'link' })).status).toBe(400);

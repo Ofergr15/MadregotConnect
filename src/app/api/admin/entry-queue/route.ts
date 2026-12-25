@@ -3,6 +3,7 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { intakeLines } from '@/lib/join/intake';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { readMaintenance } from '@/lib/maintenance';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
@@ -75,15 +76,23 @@ async function readOrphanRequests(
   athleteEmailsP: Promise<Set<string>>,
 ): Promise<PendingSignupRequest[]> {
   const WITH_SOURCE = 'id, email, source, created_at, group_id, athlete_id';
-  const first = await supabase.from('signup_requests').select(WITH_SOURCE).eq('status', 'pending');
+  const read = async () => {
+    const first = await supabase.from('signup_requests').select(WITH_SOURCE).eq('status', 'pending');
+    return isMissingColumn(first.error?.code)
+      ? supabase
+          .from('signup_requests')
+          .select('id, email, created_at, group_id, athlete_id')
+          .eq('status', 'pending')
+      : first;
+  };
+  // Asked once more when it failed, then an error: the screen shows an empty list as "nobody is
+  // waiting", and an applicant with no account is seen nowhere else.
+  let res = await read();
+  if (res.error && !isSchemaMissing(res.error)) res = await read();
   const athleteEmails = await athleteEmailsP;
-  const { data, error } = isMissingColumn(first.error?.code)
-    ? await supabase
-        .from('signup_requests')
-        .select('id, email, created_at, group_id, athlete_id')
-        .eq('status', 'pending')
-    : first;
-  if (error || !data) return [];
+  if (res.error && !isSchemaMissing(res.error)) throw res.error;
+  const { data } = res;
+  if (!data) return [];
 
   const orphans = (data as unknown as Array<Record<string, unknown>>)
     .filter((r) => !r.athlete_id && !athleteEmails.has(String(r.email || '').toLowerCase().trim()));

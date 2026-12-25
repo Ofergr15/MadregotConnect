@@ -59,6 +59,19 @@ const ownWeek = (who: string, steps: unknown[]) => mem.tables.weekly_plans.push(
   parsed_workouts: { workouts: [{ dayOfWeek: 3, name: 'שלו', steps }] },
 });
 
+describe('more runners than one send takes', () => {
+  it('nobody is sent to, and the answer says so; 300 go through', async () => {
+    const many = (n: number) => ['plain', ...Array.from({ length: n - 1 }, (_, i) => `x${i}`)];
+    const res = await POST(new Request('https://x.test/api/day-session/watch', { method: 'POST', body: JSON.stringify({ date: DATE, athleteIds: many(301) }) }));
+    expect(res.status).toBe(400);
+    expect(await res.json()).toMatchObject({ reason: 'too-many', most: 300, code: 'bad_request', error: expect.stringContaining('301') });
+    expect(h.after).toHaveLength(0);
+    expect(reached()).toEqual([]);
+    expect(await send(many(300))).toMatchObject({ queued: 1, skipped: 299 });
+    expect(reached()).toEqual(['plain']);
+  });
+});
+
 beforeEach(() => {
   for (const t of Object.keys(mem.tables)) mem.tables[t] = [];
   Object.assign(h, { created: 0, after: [], plansDown: false, pushes: [] });
@@ -84,11 +97,14 @@ describe('who keeps a day of their own', () => {
     expect(await send(['plain', 'elsewhere'])).toEqual({ queued: 2, skipped: 0 });
   });
 
-  it('unreadable: said as null, and the send goes on', async () => {
+  it('unreadable: said as null, and it is not sent: the day may be their own', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     h.plansDown = true;
     expect(await send(['plain'])).toEqual({ queued: 1, skipped: 0, keptOwn: null });
-    expect(reached()).toEqual(['plain']);
+    expect(reached()).toEqual([]);
+    expect(h.created).toBe(0);
+    // A failure the coach sees and can send again.
+    expect(mem.tables.workout_deliveries.filter((r) => r.athlete_id === 'plain')).toMatchObject([{ status: 'failed' }]);
   });
 
   it('nobody gets a message they did not get before', async () => {

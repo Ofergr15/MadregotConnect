@@ -64,9 +64,13 @@ export interface WeekDay {
   folderName: string;
 }
 
+type PlanStatus = 'none' | 'draft' | 'partial' | 'pushed';
+
 export interface WeekSnapshot {
   weekStart: string;
-  plan: { status: 'none' | 'draft' | 'partial' | 'pushed'; createdAt: string | null };
+  /** `newestStatus`: the newest row's, the one a send to the watches takes (watch-batches). It differs from `status` when
+   *  a newer draft stands beside a week that was sent: the send would publish that draft. */
+  plan: { status: PlanStatus; createdAt: string | null; newestStatus: PlanStatus };
   pdf: { training: string | null; nutrition: string | null };
   /** program_weeks.week_number for this week (or the next after the last one), for the PDF upload. */
   weekNumber: number;
@@ -116,7 +120,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
     loadOverrides(supabase),
     loadOwners(supabase),
     pollsOfWeek(supabase, weekStart, weekEnd).catch(() => [] as WeekPoll[]),
-    supabase.from('scheduled_notifications').select('id, title_he, body_he, scheduled_at, next_run_at, last_sent_at, status, audience_type')
+    supabase.from('scheduled_notifications').select('id, title_he, body_he, scheduled_at, next_run_at, last_sent_at, status, audience_type, audience_id, schedule_type')
       .eq('kind', 'custom').in('status', ['scheduled', 'sent'])
       .gte('next_run_at', `${addDays(weekStart, -1)}T21:00:00Z`).lte('next_run_at', `${weekEnd}T21:00:00Z`).limit(50),
     supabase.from('athletes').select('id, name, role, extra_roles, is_super_user').or('role.in.(admin,coach),is_super_user.eq.true'),
@@ -179,19 +183,24 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
     copy: (stage, teamDay) => (stage === 'dayBefore'
       ? trainingDayBeforeCopy('he', { day: teamDay, askPack: false })
       : trainingEveningBeforeCopy('he', { day: teamDay, goingCount: 0, askPack: false })),
-    custom: (custom.data ?? []).map((c: { id: string; title_he: string; body_he: string; next_run_at: string | null; scheduled_at: string | null; last_sent_at: string | null; status: string; audience_type: string }) => ({
-      id: c.id, title: c.title_he, body: c.body_he, at: c.last_sent_at || c.next_run_at || c.scheduled_at || `${weekStart}T09:00:00Z`, audience: c.audience_type, sent: c.status === 'sent',
+    custom: (custom.data ?? []).map((c: { id: string; title_he: string; body_he: string; next_run_at: string | null; scheduled_at: string | null; last_sent_at: string | null; status: string; audience_type: string; audience_id: string | null; schedule_type: string }) => ({
+      id: c.id, title: c.title_he, body: c.body_he,
+      // A repeating one that is still running stands at its next send, not at its last one.
+      at: (c.schedule_type === 'recurring' && c.status === 'scheduled' ? c.next_run_at : null) || c.last_sent_at || c.next_run_at || c.scheduled_at || `${weekStart}T09:00:00Z`,
+      audience: c.audience_type, group: c.audience_type === 'group' ? c.audience_id : null, scheduleType: c.schedule_type, sent: c.status === 'sent',
     })),
   });
 
   const staffRows = (staff.data ?? []) as Array<{ id: string; name: string; role: string; extra_roles: string[] | null; is_super_user: boolean | null }>;
-  const status = (plan?.status ?? 'none') as WeekSnapshot['plan']['status'];
+  const planStatus = (s: string | undefined): PlanStatus => (s === 'draft' || s === 'partial' || s === 'pushed' ? s : 'none');
+  const status = (plan?.status ?? 'none') as PlanStatus;
+  const newest = [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
   const folderMap: Record<string, FolderEntry> = {};
   for (const d of days) if (folders[d.date]) folderMap[d.date] = folders[d.date];
 
   return {
     weekStart,
-    plan: { status: ['draft', 'partial', 'pushed'].includes(status) ? status : 'none', createdAt: plan?.created_at ?? null },
+    plan: { status: planStatus(plan?.status), createdAt: plan?.created_at ?? null, newestStatus: planStatus(newest?.status) },
     pdf: { training: program.data?.training_pdf_url ?? null, nutrition: program.data?.nutrition_pdf_url ?? null },
     weekNumber: program.data?.week_number
       ?? (lastProgram.data ? lastProgram.data.week_number + Math.round((Date.parse(weekStart) - Date.parse(lastProgram.data.week_start_date)) / (7 * 86_400_000)) : 1),

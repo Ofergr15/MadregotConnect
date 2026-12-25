@@ -47,7 +47,7 @@ export async function sendEveningWatchReminders(
   if (error) throw new Error('the runners could not be read');
   const athletes = (data || []) as Array<{ id: string; name: string; garmin_auth?: unknown; is_academy?: boolean | null; group_id?: string | null }>;
   // Apple has its own queue on the phone; only Garmin runners are judged here.
-  const apple = await appleCandidates(supabase, athletes as never);
+  const apple = await appleCandidates(supabase, athletes as never, { orThrow: true });
   const garminSide = athletes.filter((a) => !apple.has(a.id));
   // "Tomorrow" is judged as of tomorrow: a session already run today is not missing.
   const missing = await missingForAthletes(garminSide, weekStart, tomorrow, supabase, { orThrow: true });

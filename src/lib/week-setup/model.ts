@@ -125,8 +125,10 @@ export interface TimelineRow {
   changed: boolean;
   /** A scheduled one's row id (custom). */
   id?: string;
-  /** This week's one pace group instead of everyone (the override's audience). */
+  /** The one pace group it goes to: this week's change of an automatic one, or a scheduled one's own audience. */
   group?: string | null;
+  /** A scheduled one's (custom) type. 'recurring' = the row is the whole series: cancelling it stops every send. */
+  schedule_type?: string;
 }
 
 export interface TimelineInput {
@@ -141,7 +143,13 @@ export interface TimelineInput {
   approval: (teamDate: string) => 'not_needed' | 'pending' | 'approved' | 'skipped';
   /** The tick's default copy for a stage (Hebrew). */
   copy: (stage: 'dayBefore' | 'eveningBefore', teamDay: number) => { title: string; body: string };
-  custom: Array<{ id: string; title: string; body: string; at: string; audience: string; sent: boolean }>;
+  custom: Array<{ id: string; title: string; body: string; at: string; audience: string; group?: string | null; scheduleType?: string; sent: boolean }>;
+}
+
+/** What saving a scheduled one's text and time sends. No schedule_type: the row may be a repeating one, and the server
+ *  keeps the stored type when it is absent; 'once_at' here ended the series after one send. */
+export function customEdit(id: string, title: string, body: string, at: string): Record<string, string> {
+  return { id, title_he: title.trim(), body_he: body.trim(), scheduled_at: at };
 }
 
 /** The week's notifications in the order they go out. */
@@ -176,7 +184,7 @@ export function weekTimeline(x: TimelineInput): TimelineRow[] {
   });
   for (const c of x.custom) {
     const d = israelParts(c.at);
-    rows.push({ key: `custom:${c.id}`, id: c.id, stage: 'custom', date: d.date, hour: d.hour, title: c.title, body: c.body, audience: c.audience, state: c.sent ? 'sent' : 'scheduled', changed: false });
+    rows.push({ key: `custom:${c.id}`, id: c.id, stage: 'custom', date: d.date, hour: d.hour, title: c.title, body: c.body, audience: c.audience, state: c.sent ? 'sent' : 'scheduled', changed: false, group: c.group ?? null, schedule_type: c.scheduleType });
   }
   return rows.sort((a, b) => a.date.localeCompare(b.date) || a.hour - b.hour);
 }
