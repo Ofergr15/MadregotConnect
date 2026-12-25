@@ -23,7 +23,7 @@ import { youthAthleteIds } from '@/lib/youth/world';
 import { resolveGroup, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { annotatePlan, stripAnnotations } from './provenance';
 import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
-import { DraftChanged, bodyRev, draftVersionOf } from './draft-version';
+import { DraftChanged, DraftIsOut, bodyRev, draftVersionOf } from './draft-version';
 import { lockView, mayTakeLock, type LockRow } from './lock';
 import { SEND_LOCK_TTL_SEC } from '@/lib/watch/send-lock';
 import { WeekBusy, WeekChanged, holdWeeks, inWeekTurn, storedWeekVersion, workoutsOf } from '@/lib/plans/week-guard';
@@ -583,6 +583,43 @@ export async function claimDraft(db: Db, draft: VersionRow, draftVersion: string
 }
 
 /**
+ * Is this draft what the trainee sees now, with no published version that says so? A publish that wrote the plan and
+ * failed on its last write leaves it like that. A draft nobody changed anything in is not one.
+ */
+async function isOutAlready(db: Db, draft: VersionRow, who: string): Promise<boolean> {
+  const row = await traineeRowOf(db, draft.week_start, who);
+  if (!row || !(PLAN_STATUSES as readonly string[]).includes(row.status ?? '')) return false;
+  const now = asWritten(row), mine = workoutsOf(normalizeParsedWorkouts(draft.body)), seen = draft.source?.seen;
+  if (seen !== undefined && weekVersionOf(mine) === seen) return false;
+  // As the publish wrote it: with the days the draft did not touch as they were in the plan.
+  const { kept, changed } = seen === undefined ? { kept: [], changed: [] } : joinDraft(seen, now, mine);
+  if (changed.length || daysApart(withDays(mine, now, kept), now).length) return false;
+  const out = await publishedFor(db, draft.week_start, who);
+  return !out || daysApart(workoutsOf(normalizeParsedWorkouts(out.body)), now).length > 0;
+}
+
+/**
+ * Throws away a trainee's draft, in one DELETE that matches only while the row is still a draft (not scheduled) holding
+ * the save the coach was looking at. Only that row: the published week, the plan row and the watch lines are not touched.
+ * Null = there was none. Under the week's lease, so no save of the trainee's row comes between the look at it and the delete.
+ */
+export async function deleteDraft(db: Db, week: string, who: string, draftVersion: string): Promise<VersionRow | null> {
+  const held = await holdWeeks(db, [who], week, async () => {
+    const draft = await draftFor(db, week, who);
+    if (!draft) return null;
+    if (draft.state !== 'draft' || draftVersionOf(draft) !== draftVersion) throw new DraftChanged();
+    if (await isOutAlready(db, draft, who)) throw new DraftIsOut();
+    const q = db.from('weekly_plan_versions').delete().eq('id', draft.id).eq('state', 'draft').eq('athlete_id', who);
+    const rev = draft.source?.rev;
+    const gone = check(await (rev ? q.eq('source->>rev', rev) : q.is('source->>rev', null)).select('id')) as Array<{ id: string }> | null;
+    if (!gone?.length) throw new DraftChanged();
+    return draft;
+  });
+  if (held.busy) throw new WeekBusy();
+  return held.value;
+}
+
+/**
  * A timed week is taken before anything of it is written, only while it still waits for its hour as it was read.
  * Otherwise a person published, cancelled or saved it: it is theirs, and nothing of it is touched. From here on a save
  * is the week's next version, as after any publish. Answers when it was taken: this run's mark on it.
@@ -684,7 +721,10 @@ const withDays = (mine: ParsedWorkout[], now: ParsedWorkout[], days: number[]): 
   [...mine.filter((w) => !days.includes(w.dayOfWeek)), ...now.filter((w) => days.includes(w.dayOfWeek))].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 
 /** `draftVersion` (optional): publish only that save of the draft, else DraftChanged and nothing goes out. `until`: see pushToAthletes. */
-export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpts, by: string | null, draftVersion?: string | null, until?: number) {
+export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpts, by: string | null, asked?: string | null, until?: number) {
+  // A trainee's draft can be deleted (deleteDraft). A publish that names no version takes the one it read, as if it was
+  // named: otherwise the row could go between the write of the plan and the mark, and the week was out with no version.
+  const draftVersion = asked ?? (draft.athlete_id && draft.state === 'draft' ? draftVersionOf(draft) : null);
   let v = draftVersion == null ? draft : await claimDraft(db, draft, draftVersion, { state: 'published' });
   const who: Who = v.athlete_id ?? null;
   const drafted = v.body;

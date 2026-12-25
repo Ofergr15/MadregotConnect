@@ -13,13 +13,14 @@ const state = {
     { id: 'f2', athleteId: 'p3', name: 'Noa', createdAt: '2026-12-15T08:00:00Z', wantsFeedback: true },
   ],
   going: 4,
+  bare: undefined as unknown[] | undefined,
 };
 
 vi.mock('@/lib/api', () => ({ useApi: () => ({ data: { goingCount: state.going, total: 5, roster: [] } }) }));
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}) }));
 vi.mock('@/lib/coach-space/model', async (orig) => ({
   ...(await orig<typeof import('@/lib/coach-space/model')>()),
-  todaySplit: () => ({ ran: [{ id: 'p1', name: 'Ran One' }], notYet: [{ id: 'p2', name: 'Dana Levi' }] }),
+  todaySplit: () => ({ ran: [{ id: 'p1', name: 'Ran One' }], notYet: [{ id: 'p2', name: 'Dana Levi' }], notConnected: state.bare }),
   waitingFeedback: (items: unknown[]) => items,
   askCount: () => 3,
 }));
@@ -56,7 +57,7 @@ async function show(locale: 'he' | 'en') {
 }
 
 describe('coach space Today copy', () => {
-  afterEach(() => { cleanup(); state.going = 4; state.people = { today: '2026-12-15', people: [] }; });
+  afterEach(() => { cleanup(); state.going = 4; state.bare = undefined; state.people = { today: '2026-12-15', people: [] }; });
 
   it('renders the same Hebrew as before the strings moved', async () => {
     const body = await show('he');
@@ -82,6 +83,14 @@ describe('coach space Today copy', () => {
     }
     // Only the quick-reply chips (QUICK_REPLIES in lib/coach-space/model) stay Hebrew.
     expect(text).not.toMatch(/רצו|מחר ·|פורסם|רביעי/);
+  });
+
+  it('nothing connected: a card of their own, and the total is still everybody', async () => {
+    expect((await show('he')).textContent).not.toContain('בלי שעון מחובר');
+    cleanup();
+    state.bare = [{ id: 'p9', name: 'Bare One' }];
+    const text = (await show('he')).textContent!;
+    for (const s of ['1/3', 'עוד לא רצו · 1', 'בלי שעון מחובר · 1', 'לא ידוע אם רצו', 'Bare One']) expect(text).toContain(s);
   });
 
   it('nobody confirmed', async () => {

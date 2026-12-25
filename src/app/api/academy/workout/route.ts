@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { formatActivityTime, israelToday } from '@/lib/utils';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { callerMaySeePainAnswer } from '@/lib/feedback/pain-answer-readers';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence, sundayOf } from '@/lib/academy/report';
 import { buildWorkoutSheet } from '@/lib/academy/workout-sheet';
@@ -294,8 +294,8 @@ export async function GET(request: Request) {
     });
     if (sheet.status.kind === 'missed' && other && (notJudged || other.planned.optional)) sheet.status = { kind: 'upcoming' };
     const extras = tests && await loadExtras(supabase, { athleteId, date, row, sheet, write: !caller.viewingAsBy, tests, testsUnread, basis });
-    // An academy manager may open a club runner here (mayCoach) but not their pain.
-    if (extras?.feedback && !(await callerMaySeePain(supabase, caller, athleteId))) {
+    // An academy manager may open a club runner here (mayCoach) but not their pain. The answer is about a run of this week, so it is not older.
+    if (extras?.feedback && !(await callerMaySeePainAnswer(supabase, caller, athleteId, `${sundayOf(date)}T00:00:00+03:00`))) {
       extras.feedback = { ...extras.feedback, pain: null, painHidden: true };
     }
     return NextResponse.json({ sheet, ...(reviewUnread ? { reviewUnread: true } : {}), ...(extras ?? {}), ...strength, ...(notJudged ? { notJudged: true } : {}) });

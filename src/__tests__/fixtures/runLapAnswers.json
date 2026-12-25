@@ -1,0 +1,3947 @@
+{
+ "mixed": {
+  "stream": {
+   "kmSplits": [
+    {
+     "km": 1,
+     "distance": 1000,
+     "duration": 350,
+     "pace": 350,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 2,
+     "distance": 1000,
+     "duration": 350,
+     "pace": 350,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 3,
+     "distance": 1000,
+     "duration": 230,
+     "pace": 230,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 4,
+     "distance": 1000,
+     "duration": 345,
+     "pace": 345,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 5,
+     "distance": 1000,
+     "duration": 359,
+     "pace": 359,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 6,
+     "distance": 1000,
+     "duration": 260,
+     "pace": 260,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 7,
+     "distance": 1000,
+     "duration": 284,
+     "pace": 284,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 8,
+     "distance": 1000,
+     "duration": 400,
+     "pace": 400,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 9,
+     "distance": 900,
+     "duration": 360,
+     "pace": 400,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    }
+   ],
+   "laps": [
+    {
+     "distance": 2000,
+     "duration": 700,
+     "pace": 350,
+     "hr": null,
+     "intensity": "WARMUP",
+     "wktStepIndex": 0
+    },
+    {
+     "distance": 1000,
+     "duration": 230,
+     "pace": 230,
+     "hr": null,
+     "intensity": "INTERVAL",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 0,
+     "duration": 90,
+     "pace": null,
+     "hr": null,
+     "intensity": "REST",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "INTERVAL",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 0,
+     "duration": 90,
+     "pace": null,
+     "hr": null,
+     "intensity": "REST",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 600,
+     "duration": 138,
+     "pace": 230,
+     "hr": null,
+     "intensity": "INTERVAL",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 200,
+     "duration": 80,
+     "pace": 400,
+     "hr": null,
+     "intensity": "REST",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 4
+    },
+    {
+     "distance": 1000,
+     "duration": 280,
+     "pace": 280,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 4
+    },
+    {
+     "distance": 100,
+     "duration": 20,
+     "pace": 200,
+     "hr": null,
+     "intensity": "INTERVAL",
+     "wktStepIndex": 5
+    },
+    {
+     "distance": 1500,
+     "duration": 600,
+     "pace": 400,
+     "hr": null,
+     "intensity": "COOLDOWN",
+     "wktStepIndex": 6
+    },
+    {
+     "distance": 500,
+     "duration": 200,
+     "pace": 400,
+     "hr": null,
+     "intensity": null
+    }
+   ],
+   "zones": null,
+   "maxHr": 190,
+   "hrVisible": true
+  },
+  "segments": {
+   "bands": [
+    {
+     "startM": 0,
+     "endM": 2000,
+     "min": 330,
+     "max": 340
+    },
+    {
+     "startM": 2000,
+     "endM": 3000,
+     "min": 225,
+     "max": 235
+    },
+    {
+     "startM": 3000,
+     "endM": 4000,
+     "min": 225,
+     "max": 235
+    },
+    {
+     "startM": 4000,
+     "endM": 5000,
+     "min": 225,
+     "max": 235
+    },
+    {
+     "startM": 5000,
+     "endM": 7000,
+     "min": 250,
+     "max": 260
+    }
+   ],
+   "continuous": false,
+   "workoutName": "חזרות וקצב",
+   "verdict": {
+    "activityId": "aaaaaaaa-0000-4000-8000-0000000000c5",
+    "athleteId": "aaaaaaaa-0000-4000-8000-000000000001",
+    "toleranceSec": 10,
+    "matchedLane": 1,
+    "laneSource": "assigned",
+    "status": "graded",
+    "score": 72,
+    "direction": "too_slow",
+    "paceDeviationSec": 3,
+    "workoutName": "חזרות וקצב",
+    "paceBandMin": 225,
+    "paceBandMax": 260,
+    "paceScope": null,
+    "wholeRunPace": null,
+    "metrics": [
+     {
+      "key": "distance",
+      "status": "on_target",
+      "actual": 8900,
+      "plannedMin": 9000,
+      "plannedMax": 9000,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null
+     },
+     {
+      "key": "duration",
+      "status": "unknown",
+      "actual": 2938,
+      "plannedMin": 2773,
+      "plannedMax": 2773,
+      "closeness": null,
+      "deviation": null,
+      "reason": "estimated_plan",
+      "planned": {
+       "min": 2025,
+       "max": 2340
+      }
+     },
+     {
+      "key": "pace",
+      "status": "unknown",
+      "actual": 330,
+      "plannedMin": 225,
+      "plannedMax": 260,
+      "closeness": null,
+      "deviation": null,
+      "reason": "structured_session"
+     }
+    ],
+    "reps": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 1,
+      "label": "Interval 1km",
+      "type": "interval",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 2,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 3,
+      "label": "Interval 1km",
+      "type": "interval",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 4,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 5,
+      "label": "Interval 1km",
+      "type": "interval",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 6,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 7,
+      "label": "Run 2km",
+      "type": "active",
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 8,
+      "label": "Interval 100m",
+      "type": "interval",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 9,
+      "label": "Cooldown 10min",
+      "type": "cooldown",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     }
+    ],
+    "repsAligned": false,
+    "repsReason": "lap count (11) does not match planned steps (10)",
+    "repCounts": {
+     "onTarget": 0,
+     "faster": 0,
+     "slower": 0,
+     "unknown": 5
+    },
+    "effortCounts": {
+     "needed": 5,
+     "attempted": 4,
+     "found": 3
+    },
+    "basis": "efforts_and_metrics",
+    "parts": [
+     {
+      "key": "reps",
+      "weight": 0.7,
+      "score": 60
+     },
+     {
+      "key": "distance",
+      "weight": 0.30000000000000004,
+      "score": 100
+     }
+    ]
+   },
+   "blocks": {
+    "blocks": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "window": {
+       "startM": 0,
+       "endM": 2000,
+       "pace": 350,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 350,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 7,
+      "label": "Run 2km",
+      "type": "active",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "window": {
+       "startM": 2000.0000000000148,
+       "endM": 4000.0000000000146,
+       "pace": 287,
+       "miss": 17,
+       "spread": 65
+      },
+      "actualPace": 287,
+      "status": "slower",
+      "truncated": false
+     }
+    ],
+    "gradedCount": 2,
+    "onTargetCount": 1,
+    "resolutionM": 2.8571428571428896,
+    "source": "stream"
+   },
+   "efforts": {
+    "verdict": "partial",
+    "requirements": [
+     {
+      "label": "Warmup 2km",
+      "stepType": "warmup",
+      "distanceM": 2000,
+      "matchBy": "distance",
+      "paceMin": 330,
+      "paceMax": 340,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       350
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Interval 1km",
+      "stepType": "interval",
+      "distanceM": 1000,
+      "matchBy": "distance",
+      "paceMin": 225,
+      "paceMax": 235,
+      "needed": 3,
+      "attempted": 2,
+      "found": 1,
+      "paces": [
+       230,
+       255
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Run 2km",
+      "stepType": "active",
+      "distanceM": 2000,
+      "matchBy": "distance",
+      "paceMin": 250,
+      "paceMax": 260,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       268
+      ],
+      "verifiable": true
+     }
+    ],
+    "neededTotal": 5,
+    "attemptedTotal": 4,
+    "foundTotal": 3,
+    "lapCount": 11,
+    "medianLapM": 1000,
+    "repeatPlan": true
+   },
+   "watchSteps": {
+    "workoutName": "אימון",
+    "steps": [
+     {
+      "index": 0,
+      "type": "warmup",
+      "label": "Warmup 2km",
+      "graded": true,
+      "notes": "5:30-5:40",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "plannedDistanceM": 2000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 2000,
+      "actualDurationSec": 700,
+      "actualPace": 350,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 2000,
+        "durationSec": 700,
+        "pace": 350,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "type": "interval",
+      "label": "Interval 1km",
+      "graded": true,
+      "notes": "3:45-3:55",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "plannedDistanceM": 3000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 3,
+      "ranRepeats": 3,
+      "actualDistanceM": 2600,
+      "actualDurationSec": 623,
+      "actualPace": 240,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 2,
+      "truncated": true,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 1000,
+        "durationSec": 230,
+        "pace": 230,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       },
+       {
+        "laps": 1,
+        "distanceM": 1000,
+        "durationSec": 255,
+        "pace": 255,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "slower"
+       },
+       {
+        "laps": 1,
+        "distanceM": 600,
+        "durationSec": 138,
+        "pace": 230,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 2,
+      "type": "rest",
+      "label": "Rest",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": null,
+      "plannedDurationSec": null,
+      "plannedRepeats": 3,
+      "ranRepeats": 3,
+      "actualDistanceM": 200,
+      "actualDurationSec": 260,
+      "actualPace": 1300,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 0,
+        "durationSec": 90,
+        "pace": null,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       },
+       {
+        "laps": 1,
+        "distanceM": 0,
+        "durationSec": 90,
+        "pace": null,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       },
+       {
+        "laps": 1,
+        "distanceM": 200,
+        "durationSec": 80,
+        "pace": 400,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     },
+     {
+      "index": 4,
+      "type": "active",
+      "label": "Run 2km",
+      "graded": true,
+      "notes": "4:10-4:20",
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "plannedDistanceM": 2000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 2000,
+      "actualDurationSec": 535,
+      "actualPace": 268,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 2,
+        "distanceM": 2000,
+        "durationSec": 535,
+        "pace": 268,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 5,
+      "type": "interval",
+      "label": "Interval 100m",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": 100,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 100,
+      "actualDurationSec": 20,
+      "actualPace": 200,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 100,
+        "durationSec": 20,
+        "pace": 200,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     },
+     {
+      "index": 6,
+      "type": "cooldown",
+      "label": "Cooldown 10min",
+      "graded": false,
+      "notes": "65-75% דופק",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": null,
+      "plannedDurationSec": 600,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 1500,
+      "actualDurationSec": 600,
+      "actualPace": 400,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 1500,
+        "durationSec": 600,
+        "pace": 400,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     }
+    ],
+    "gradedCount": 3,
+    "onTargetCount": 3,
+    "repeatsPlanned": 3,
+    "repeatsRun": 3,
+    "repeatsWithTarget": 3,
+    "repeatsOnTarget": 2,
+    "unstampedLaps": 1,
+    "complete": true
+   },
+   "tolerances": {
+    "distance": 0.15,
+    "duration": 0.15,
+    "paceSec": 10,
+    "hrBpm": 5
+   }
+  }
+ },
+ "stuckRest": {
+  "stream": {
+   "kmSplits": [
+    {
+     "km": 1,
+     "distance": 1000,
+     "duration": 320,
+     "pace": 320,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 2,
+     "distance": 1000,
+     "duration": 318,
+     "pace": 318,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 3,
+     "distance": 1004,
+     "duration": 338,
+     "pace": 337,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 4,
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 5,
+     "distance": 1000,
+     "duration": 247,
+     "pace": 247,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 6,
+     "distance": 1000,
+     "duration": 246,
+     "pace": 246,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 7,
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 8,
+     "distance": 1000,
+     "duration": 249,
+     "pace": 249,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 9,
+     "distance": 996,
+     "duration": 237,
+     "pace": 238,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 10,
+     "distance": 1000,
+     "duration": 237,
+     "pace": 237,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 11,
+     "distance": 1000,
+     "duration": 239,
+     "pace": 239,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 12,
+     "distance": 1000,
+     "duration": 228,
+     "pace": 228,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 13,
+     "distance": 1000,
+     "duration": 227,
+     "pace": 227,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 14,
+     "distance": 1023,
+     "duration": 236,
+     "pace": 231,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    }
+   ],
+   "laps": [
+    {
+     "distance": 1000,
+     "duration": 320,
+     "pace": 320,
+     "hr": null,
+     "intensity": "WARMUP",
+     "wktStepIndex": 0
+    },
+    {
+     "distance": 1000,
+     "duration": 318,
+     "pace": 318,
+     "hr": null,
+     "intensity": "WARMUP",
+     "wktStepIndex": 0
+    },
+    {
+     "distance": 1000,
+     "duration": 337,
+     "pace": 337,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 247,
+     "pace": 247,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 246,
+     "pace": 246,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 249,
+     "pace": 249,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 238,
+     "pace": 238,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 237,
+     "pace": 237,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 239,
+     "pace": 239,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 228,
+     "pace": 228,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 227,
+     "pace": 227,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 229,
+     "pace": 229,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 10,
+     "duration": 3,
+     "pace": 300,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 4,
+     "duration": 1,
+     "pace": 300,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 3
+    },
+    {
+     "distance": 9,
+     "duration": 3,
+     "pace": 300,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 4
+    }
+   ],
+   "zones": null,
+   "maxHr": 190,
+   "hrVisible": true
+  },
+  "segments": {
+   "bands": [
+    {
+     "startM": 0,
+     "endM": 2000,
+     "min": 300,
+     "max": 330
+    },
+    {
+     "startM": 2000,
+     "endM": 8000,
+     "min": 245,
+     "max": 250
+    },
+    {
+     "startM": 8000,
+     "endM": 11000,
+     "min": 235,
+     "max": 240
+    },
+    {
+     "startM": 11000,
+     "endM": 14000,
+     "min": 225,
+     "max": 230
+    }
+   ],
+   "continuous": false,
+   "workoutName": "6 + 3 + 3",
+   "verdict": {
+    "activityId": "aaaaaaaa-0000-4000-8000-0000000000c5",
+    "athleteId": "aaaaaaaa-0000-4000-8000-000000000001",
+    "toleranceSec": 10,
+    "matchedLane": 1,
+    "laneSource": "assigned",
+    "status": "graded",
+    "score": 100,
+    "direction": "on_target",
+    "paceDeviationSec": 0,
+    "workoutName": "6 + 3 + 3",
+    "paceBandMin": 225,
+    "paceBandMax": 250,
+    "paceScope": null,
+    "wholeRunPace": null,
+    "metrics": [
+     {
+      "key": "distance",
+      "status": "on_target",
+      "actual": 14023,
+      "plannedMin": 14000,
+      "plannedMax": 14000,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null
+     },
+     {
+      "key": "duration",
+      "status": "unknown",
+      "actual": 3618,
+      "plannedMin": 3601,
+      "plannedMax": 3601,
+      "closeness": null,
+      "deviation": null,
+      "reason": "estimated_plan",
+      "planned": {
+       "min": 3150,
+       "max": 3500
+      }
+     },
+     {
+      "key": "pace",
+      "status": "unknown",
+      "actual": 258,
+      "plannedMin": 225,
+      "plannedMax": 250,
+      "closeness": null,
+      "deviation": null,
+      "reason": "structured_session"
+     }
+    ],
+    "reps": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedPaceMin": 300,
+      "plannedPaceMax": 330,
+      "actualPace": 319,
+      "actualDistanceM": 2000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     },
+     {
+      "index": 1,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": 337,
+      "actualDistanceM": 1000,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 2,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedPaceMin": 245,
+      "plannedPaceMax": 250,
+      "actualPace": 248,
+      "actualDistanceM": 5000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     },
+     {
+      "index": 3,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedPaceMin": 235,
+      "plannedPaceMax": 240,
+      "actualPace": 238,
+      "actualDistanceM": 3000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     },
+     {
+      "index": 4,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 230,
+      "actualPace": 228,
+      "actualDistanceM": 3000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     }
+    ],
+    "repsAligned": true,
+    "repsReason": null,
+    "repCounts": {
+     "onTarget": 4,
+     "faster": 0,
+     "slower": 0,
+     "unknown": 0
+    },
+    "effortCounts": null,
+    "basis": "reps_and_metrics",
+    "parts": [
+     {
+      "key": "reps",
+      "weight": 0.7,
+      "score": 100
+     },
+     {
+      "key": "distance",
+      "weight": 0.30000000000000004,
+      "score": 100
+     }
+    ]
+   },
+   "blocks": {
+    "blocks": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 300,
+      "plannedPaceMax": 330,
+      "window": {
+       "startM": 0,
+       "endM": 2000,
+       "pace": 319,
+       "miss": 0,
+       "spread": 2
+      },
+      "actualPace": 319,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 2,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedLengthM": 6000,
+      "plannedPaceMin": 245,
+      "plannedPaceMax": 250,
+      "window": {
+       "startM": 2002.967359050472,
+       "endM": 8002.967359050472,
+       "pace": 262,
+       "miss": 2,
+       "spread": 29
+      },
+      "actualPace": 262,
+      "status": "slower",
+      "truncated": false
+     },
+     {
+      "index": 3,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedLengthM": 3000,
+      "plannedPaceMin": 235,
+      "plannedPaceMax": 240,
+      "window": {
+       "startM": 8004.201680672248,
+       "endM": 11004.201680672248,
+       "pace": 238,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 238,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 4,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedLengthM": 3000,
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 230,
+      "window": {
+       "startM": 11004.385964912495,
+       "endM": 14004.385964912495,
+       "pace": 228,
+       "miss": 0,
+       "spread": 1
+      },
+      "actualPace": 228,
+      "status": "on_target",
+      "truncated": false
+     }
+    ],
+    "gradedCount": 4,
+    "onTargetCount": 3,
+    "resolutionM": 4.0485829959516195,
+    "source": "stream"
+   },
+   "efforts": {
+    "verdict": "confirmed",
+    "requirements": [
+     {
+      "label": "Warmup 2km",
+      "stepType": "warmup",
+      "distanceM": 2000,
+      "matchBy": "distance",
+      "paceMin": 300,
+      "paceMax": 330,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       319
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Run 6km",
+      "stepType": "active",
+      "distanceM": 6000,
+      "matchBy": "distance",
+      "paceMin": 245,
+      "paceMax": 250,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       248
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Run 3km",
+      "stepType": "active",
+      "distanceM": 3000,
+      "matchBy": "distance",
+      "paceMin": 235,
+      "paceMax": 240,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       238
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Run 3km",
+      "stepType": "active",
+      "distanceM": 3000,
+      "matchBy": "distance",
+      "paceMin": 225,
+      "paceMax": 230,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       228
+      ],
+      "verifiable": true
+     }
+    ],
+    "neededTotal": 4,
+    "attemptedTotal": 4,
+    "foundTotal": 4,
+    "lapCount": 5,
+    "medianLapM": 3000,
+    "repeatPlan": false
+   },
+   "watchSteps": {
+    "workoutName": "אימון",
+    "steps": [
+     {
+      "index": 0,
+      "type": "warmup",
+      "label": "Warmup 2km",
+      "graded": true,
+      "notes": "5:00-5:30",
+      "plannedPaceMin": 300,
+      "plannedPaceMax": 330,
+      "plannedDistanceM": 2000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 2000,
+      "actualDurationSec": 638,
+      "actualPace": 319,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 2,
+        "distanceM": 2000,
+        "durationSec": 638,
+        "pace": 319,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "type": "recovery",
+      "label": "Recovery",
+      "graded": false,
+      "notes": "הליכה",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": null,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 12000,
+      "actualDurationSec": 2973,
+      "actualPace": 248,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 12,
+        "distanceM": 12000,
+        "durationSec": 2973,
+        "pace": 248,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     },
+     {
+      "index": 2,
+      "type": "active",
+      "label": "Run 6km",
+      "graded": true,
+      "notes": "4:05-4:10",
+      "plannedPaceMin": 245,
+      "plannedPaceMax": 250,
+      "plannedDistanceM": 6000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 10,
+      "actualDurationSec": 3,
+      "actualPace": 300,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "slower",
+      "onTargetRepeats": 0,
+      "truncated": true,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 10,
+        "durationSec": 3,
+        "pace": 300,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "slower"
+       }
+      ]
+     },
+     {
+      "index": 3,
+      "type": "active",
+      "label": "Run 3km",
+      "graded": true,
+      "notes": "3:55-4:00",
+      "plannedPaceMin": 235,
+      "plannedPaceMax": 240,
+      "plannedDistanceM": 3000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 4,
+      "actualDurationSec": 1,
+      "actualPace": 250,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": true,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 4,
+        "durationSec": 1,
+        "pace": 250,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 4,
+      "type": "active",
+      "label": "Run 3km",
+      "graded": true,
+      "notes": "3:45-3:50",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 230,
+      "plannedDistanceM": 3000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 9,
+      "actualDurationSec": 3,
+      "actualPace": 333,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "slower",
+      "onTargetRepeats": 0,
+      "truncated": true,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 9,
+        "durationSec": 3,
+        "pace": 333,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "slower"
+       }
+      ]
+     }
+    ],
+    "gradedCount": 4,
+    "onTargetCount": 2,
+    "repeatsPlanned": 0,
+    "repeatsRun": 0,
+    "repeatsWithTarget": 0,
+    "repeatsOnTarget": 0,
+    "unstampedLaps": 0,
+    "complete": true
+   },
+   "tolerances": {
+    "distance": 0.15,
+    "duration": 0.15,
+    "paceSec": 10,
+    "hrBpm": 5
+   }
+  }
+ },
+ "noPacesOnWatch": {
+  "stream": {
+   "kmSplits": [
+    {
+     "km": 1,
+     "distance": 1000,
+     "duration": 320,
+     "pace": 320,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 2,
+     "distance": 1000,
+     "duration": 320,
+     "pace": 320,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 3,
+     "distance": 1002,
+     "duration": 339,
+     "pace": 338,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 4,
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 5,
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 6,
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 7,
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 8,
+     "distance": 1000,
+     "duration": 248,
+     "pace": 248,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 9,
+     "distance": 1000,
+     "duration": 240,
+     "pace": 240,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 10,
+     "distance": 1000,
+     "duration": 238,
+     "pace": 238,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 11,
+     "distance": 1000,
+     "duration": 238,
+     "pace": 238,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 12,
+     "distance": 1000,
+     "duration": 230,
+     "pace": 230,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 13,
+     "distance": 1000,
+     "duration": 228,
+     "pace": 228,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 14,
+     "distance": 1000,
+     "duration": 228,
+     "pace": 228,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 15,
+     "distance": 197,
+     "duration": 45,
+     "pace": 228,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    }
+   ],
+   "laps": [
+    {
+     "distance": 2000,
+     "duration": 640,
+     "pace": 320,
+     "hr": null,
+     "intensity": "WARMUP",
+     "wktStepIndex": 0
+    },
+    {
+     "distance": 200,
+     "duration": 140,
+     "pace": 700,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 6000,
+     "duration": 1488,
+     "pace": 248,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 3000,
+     "duration": 714,
+     "pace": 238,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 3
+    },
+    {
+     "distance": 3000,
+     "duration": 684,
+     "pace": 228,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 4
+    }
+   ],
+   "zones": null,
+   "maxHr": 190,
+   "hrVisible": true
+  },
+  "segments": {
+   "bands": [
+    {
+     "startM": 0,
+     "endM": 2000,
+     "min": 300,
+     "max": 330
+    },
+    {
+     "startM": 2000,
+     "endM": 8000,
+     "min": 245,
+     "max": 250
+    },
+    {
+     "startM": 8000,
+     "endM": 11000,
+     "min": 235,
+     "max": 240
+    },
+    {
+     "startM": 11000,
+     "endM": 14000,
+     "min": 225,
+     "max": 230
+    }
+   ],
+   "continuous": false,
+   "workoutName": "6 + 3 + 3",
+   "verdict": {
+    "activityId": "aaaaaaaa-0000-4000-8000-0000000000c5",
+    "athleteId": "aaaaaaaa-0000-4000-8000-000000000001",
+    "toleranceSec": 10,
+    "matchedLane": 1,
+    "laneSource": "assigned",
+    "status": "graded",
+    "score": 100,
+    "direction": "on_target",
+    "paceDeviationSec": 0,
+    "workoutName": "6 + 3 + 3",
+    "paceBandMin": 225,
+    "paceBandMax": 250,
+    "paceScope": null,
+    "wholeRunPace": null,
+    "metrics": [
+     {
+      "key": "distance",
+      "status": "on_target",
+      "actual": 14200,
+      "plannedMin": 14000,
+      "plannedMax": 14000,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null
+     },
+     {
+      "key": "duration",
+      "status": "unknown",
+      "actual": 3666,
+      "plannedMin": 3601,
+      "plannedMax": 3601,
+      "closeness": null,
+      "deviation": null,
+      "reason": "estimated_plan",
+      "planned": {
+       "min": 3150,
+       "max": 3500
+      }
+     },
+     {
+      "key": "pace",
+      "status": "unknown",
+      "actual": 258,
+      "plannedMin": 225,
+      "plannedMax": 250,
+      "closeness": null,
+      "deviation": null,
+      "reason": "structured_session"
+     }
+    ],
+    "reps": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedPaceMin": 300,
+      "plannedPaceMax": 330,
+      "actualPace": 320,
+      "actualDistanceM": 2000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     },
+     {
+      "index": 1,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": 700,
+      "actualDistanceM": 200,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 2,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedPaceMin": 245,
+      "plannedPaceMax": 250,
+      "actualPace": 248,
+      "actualDistanceM": 6000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     },
+     {
+      "index": 3,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedPaceMin": 235,
+      "plannedPaceMax": 240,
+      "actualPace": 238,
+      "actualDistanceM": 3000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     },
+     {
+      "index": 4,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 230,
+      "actualPace": 228,
+      "actualDistanceM": 3000,
+      "status": "on_target",
+      "graded": true,
+      "deviation": 0
+     }
+    ],
+    "repsAligned": true,
+    "repsReason": null,
+    "repCounts": {
+     "onTarget": 4,
+     "faster": 0,
+     "slower": 0,
+     "unknown": 0
+    },
+    "effortCounts": null,
+    "basis": "reps_and_metrics",
+    "parts": [
+     {
+      "key": "reps",
+      "weight": 0.7,
+      "score": 100
+     },
+     {
+      "key": "distance",
+      "weight": 0.30000000000000004,
+      "score": 100
+     }
+    ]
+   },
+   "blocks": {
+    "blocks": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 300,
+      "plannedPaceMax": 330,
+      "window": {
+       "startM": 0,
+       "endM": 2000,
+       "pace": 320,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 320,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 2,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedLengthM": 6000,
+      "plannedPaceMin": 245,
+      "plannedPaceMax": 250,
+      "window": {
+       "startM": 2197.1428571428673,
+       "endM": 8197.142857142868,
+       "pace": 248,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 248,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 3,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedLengthM": 3000,
+      "plannedPaceMin": 235,
+      "plannedPaceMax": 240,
+      "window": {
+       "startM": 8199.999999999969,
+       "endM": 11199.999999999969,
+       "pace": 238,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 238,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 4,
+      "label": "Run 3km",
+      "type": "active",
+      "plannedLengthM": 3000,
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 230,
+      "window": {
+       "startM": 11199.999999999969,
+       "endM": 14200.000000000286,
+       "pace": 228,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 228,
+      "status": "on_target",
+      "truncated": true
+     }
+    ],
+    "gradedCount": 4,
+    "onTargetCount": 4,
+    "resolutionM": 4.0322580645161,
+    "source": "stream"
+   },
+   "efforts": {
+    "verdict": "confirmed",
+    "requirements": [
+     {
+      "label": "Warmup 2km",
+      "stepType": "warmup",
+      "distanceM": 2000,
+      "matchBy": "distance",
+      "paceMin": 300,
+      "paceMax": 330,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       320
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Run 6km",
+      "stepType": "active",
+      "distanceM": 6000,
+      "matchBy": "distance",
+      "paceMin": 245,
+      "paceMax": 250,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       248
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Run 3km",
+      "stepType": "active",
+      "distanceM": 3000,
+      "matchBy": "distance",
+      "paceMin": 235,
+      "paceMax": 240,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       238
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Run 3km",
+      "stepType": "active",
+      "distanceM": 3000,
+      "matchBy": "distance",
+      "paceMin": 225,
+      "paceMax": 230,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       228
+      ],
+      "verifiable": true
+     }
+    ],
+    "neededTotal": 4,
+    "attemptedTotal": 4,
+    "foundTotal": 4,
+    "lapCount": 5,
+    "medianLapM": 3000,
+    "repeatPlan": false
+   },
+   "watchSteps": {
+    "workoutName": "אימון",
+    "steps": [
+     {
+      "index": 0,
+      "type": "warmup",
+      "label": "Warmup 2km",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": 2000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 2000,
+      "actualDurationSec": 640,
+      "actualPace": 320,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 2000,
+        "durationSec": 640,
+        "pace": 320,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "type": "recovery",
+      "label": "Recovery",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": null,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 200,
+      "actualDurationSec": 140,
+      "actualPace": 700,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 200,
+        "durationSec": 140,
+        "pace": 700,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     },
+     {
+      "index": 2,
+      "type": "active",
+      "label": "Run 6km",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": 6000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 6000,
+      "actualDurationSec": 1488,
+      "actualPace": 248,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 6000,
+        "durationSec": 1488,
+        "pace": 248,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     },
+     {
+      "index": 3,
+      "type": "active",
+      "label": "Run 3km",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": 3000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 3000,
+      "actualDurationSec": 714,
+      "actualPace": 238,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 3000,
+        "durationSec": 714,
+        "pace": 238,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     },
+     {
+      "index": 4,
+      "type": "active",
+      "label": "Run 3km",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": 3000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 3000,
+      "actualDurationSec": 684,
+      "actualPace": 228,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 3000,
+        "durationSec": 684,
+        "pace": 228,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     }
+    ],
+    "gradedCount": 0,
+    "onTargetCount": 0,
+    "repeatsPlanned": 0,
+    "repeatsRun": 0,
+    "repeatsWithTarget": 0,
+    "repeatsOnTarget": 0,
+    "unstampedLaps": 0,
+    "complete": true
+   },
+   "tolerances": {
+    "distance": 0.15,
+    "duration": 0.15,
+    "paceSec": 10,
+    "hrBpm": 5
+   }
+  }
+ },
+ "noSteps": {
+  "stream": {
+   "kmSplits": [
+    {
+     "km": 1,
+     "distance": 1003,
+     "duration": 336,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 2,
+     "distance": 997,
+     "duration": 334,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 3,
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 4,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 5,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 6,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 7,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 8,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 9,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 10,
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 11,
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 12,
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    }
+   ],
+   "laps": [
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "INTERVAL"
+    }
+   ],
+   "zones": null,
+   "maxHr": 190,
+   "hrVisible": true
+  },
+  "segments": {
+   "bands": [
+    {
+     "startM": 0,
+     "endM": 2000,
+     "min": 330,
+     "max": 340
+    },
+    {
+     "startM": 2000,
+     "endM": 8000,
+     "min": 250,
+     "max": 260
+    },
+    {
+     "startM": 8000,
+     "endM": 10000,
+     "min": 330,
+     "max": 340
+    }
+   ],
+   "continuous": true,
+   "workoutName": "טמפו",
+   "verdict": {
+    "activityId": "aaaaaaaa-0000-4000-8000-0000000000c5",
+    "athleteId": "aaaaaaaa-0000-4000-8000-000000000001",
+    "toleranceSec": 10,
+    "matchedLane": 1,
+    "laneSource": "assigned",
+    "status": "graded",
+    "score": 90,
+    "direction": "too_long",
+    "paceDeviationSec": 0,
+    "workoutName": "טמפו",
+    "paceBandMin": 250,
+    "paceBandMax": 260,
+    "paceScope": {
+     "label": "Run 6km",
+     "fromM": 2982.0895522388555,
+     "toM": 8982.089552238856,
+     "plannedLengthM": 6000,
+     "ranLengthM": 6000,
+     "truncated": false,
+     "resolutionM": 2.985074626865753,
+     "source": "stream"
+    },
+    "wholeRunPace": 295,
+    "metrics": [
+     {
+      "key": "distance",
+      "status": "over",
+      "actual": 12000,
+      "plannedMin": 10000,
+      "plannedMax": 10000,
+      "closeness": 0.8888888888888888,
+      "deviation": 500,
+      "reason": null
+     },
+     {
+      "key": "duration",
+      "status": "over",
+      "actual": 3540,
+      "plannedMin": 2870,
+      "plannedMax": 2870,
+      "closeness": 0.8145567169957411,
+      "deviation": 240,
+      "reason": null,
+      "planned": {
+       "min": 2500,
+       "max": 2600
+      }
+     },
+     {
+      "key": "pace",
+      "status": "on_target",
+      "actual": 255,
+      "plannedMin": 250,
+      "plannedMax": 260,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null
+     }
+    ],
+    "reps": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 1,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 2,
+      "label": "Cooldown 2km",
+      "type": "cooldown",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     }
+    ],
+    "repsAligned": false,
+    "repsReason": "lap count (12) does not match planned steps (3)",
+    "repCounts": {
+     "onTarget": 0,
+     "faster": 0,
+     "slower": 0,
+     "unknown": 3
+    },
+    "effortCounts": null,
+    "basis": "metrics",
+    "parts": [
+     {
+      "key": "distance",
+      "weight": 0.3333333333333333,
+      "score": 89
+     },
+     {
+      "key": "duration",
+      "weight": 0.3333333333333333,
+      "score": 81
+     },
+     {
+      "key": "pace",
+      "weight": 0.3333333333333333,
+      "score": 100
+     }
+    ]
+   },
+   "blocks": {
+    "blocks": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "window": {
+       "startM": 0,
+       "endM": 2000,
+       "pace": 335,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 335,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 1,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedLengthM": 6000,
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "window": {
+       "startM": 2982.0895522388555,
+       "endM": 8982.089552238856,
+       "pace": 255,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 255,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 2,
+      "label": "Cooldown 2km",
+      "type": "cooldown",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "window": {
+       "startM": 8996.078431372707,
+       "endM": 10996.078431372707,
+       "pace": 335,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 335,
+      "status": "on_target",
+      "truncated": false
+     }
+    ],
+    "gradedCount": 3,
+    "onTargetCount": 3,
+    "resolutionM": 2.985074626865753,
+    "source": "stream"
+   },
+   "efforts": {
+    "verdict": "unverifiable",
+    "requirements": [
+     {
+      "label": "Warmup 2km",
+      "stepType": "warmup",
+      "distanceM": 2000,
+      "matchBy": "distance",
+      "paceMin": 330,
+      "paceMax": 340,
+      "needed": 2,
+      "attempted": 0,
+      "found": 0,
+      "paces": [],
+      "verifiable": false
+     },
+     {
+      "label": "Run 6km",
+      "stepType": "active",
+      "distanceM": 6000,
+      "matchBy": "distance",
+      "paceMin": 250,
+      "paceMax": 260,
+      "needed": 1,
+      "attempted": 0,
+      "found": 0,
+      "paces": [],
+      "verifiable": false
+     }
+    ],
+    "neededTotal": 0,
+    "attemptedTotal": 0,
+    "foundTotal": 0,
+    "lapCount": 12,
+    "medianLapM": 1000,
+    "repeatPlan": false,
+    "reason": "laps_too_coarse"
+   },
+   "watchSteps": null,
+   "tolerances": {
+    "distance": 0.15,
+    "duration": 0.15,
+    "paceSec": 10,
+    "hrBpm": 5
+   }
+  }
+ },
+ "tempo": {
+  "stream": {
+   "kmSplits": [
+    {
+     "km": 1,
+     "distance": 1003,
+     "duration": 336,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 2,
+     "distance": 997,
+     "duration": 334,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 3,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 4,
+     "distance": 1000,
+     "duration": 254,
+     "pace": 254,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 5,
+     "distance": 1000,
+     "duration": 256,
+     "pace": 256,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 6,
+     "distance": 1000,
+     "duration": 280,
+     "pace": 280,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 7,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 8,
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 9,
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 10,
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    }
+   ],
+   "laps": [
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "WARMUP",
+     "wktStepIndex": 0
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "WARMUP",
+     "wktStepIndex": 0
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 254,
+     "pace": 254,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 256,
+     "pace": 256,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 280,
+     "pace": 280,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 255,
+     "pace": 255,
+     "hr": null,
+     "intensity": "ACTIVE",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "COOLDOWN",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 1000,
+     "duration": 335,
+     "pace": 335,
+     "hr": null,
+     "intensity": "COOLDOWN",
+     "wktStepIndex": 2
+    }
+   ],
+   "zones": null,
+   "maxHr": 190,
+   "hrVisible": true
+  },
+  "segments": {
+   "bands": [
+    {
+     "startM": 0,
+     "endM": 2000,
+     "min": 330,
+     "max": 340
+    },
+    {
+     "startM": 2000,
+     "endM": 8000,
+     "min": 250,
+     "max": 260
+    },
+    {
+     "startM": 8000,
+     "endM": 10000,
+     "min": 330,
+     "max": 340
+    }
+   ],
+   "continuous": true,
+   "workoutName": "טמפו",
+   "verdict": {
+    "activityId": "aaaaaaaa-0000-4000-8000-0000000000c5",
+    "athleteId": "aaaaaaaa-0000-4000-8000-000000000001",
+    "toleranceSec": 10,
+    "matchedLane": 1,
+    "laneSource": "assigned",
+    "status": "graded",
+    "score": 100,
+    "direction": "on_target",
+    "paceDeviationSec": 0,
+    "workoutName": "טמפו",
+    "paceBandMin": 250,
+    "paceBandMax": 260,
+    "paceScope": {
+     "label": "Run 6km",
+     "fromM": null,
+     "toM": null,
+     "plannedLengthM": 6000,
+     "ranLengthM": 6000,
+     "truncated": false,
+     "resolutionM": null,
+     "source": "watch"
+    },
+    "wholeRunPace": 290,
+    "metrics": [
+     {
+      "key": "distance",
+      "status": "on_target",
+      "actual": 10000,
+      "plannedMin": 10000,
+      "plannedMax": 10000,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null
+     },
+     {
+      "key": "duration",
+      "status": "on_target",
+      "actual": 2895,
+      "plannedMin": 2870,
+      "plannedMax": 2870,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null,
+      "planned": {
+       "min": 2500,
+       "max": 2600
+      }
+     },
+     {
+      "key": "pace",
+      "status": "on_target",
+      "actual": 259,
+      "plannedMin": 250,
+      "plannedMax": 260,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null
+     }
+    ],
+    "reps": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 1,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 2,
+      "label": "Cooldown 2km",
+      "type": "cooldown",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     }
+    ],
+    "repsAligned": false,
+    "repsReason": "lap count (10) does not match planned steps (3)",
+    "repCounts": {
+     "onTarget": 0,
+     "faster": 0,
+     "slower": 0,
+     "unknown": 3
+    },
+    "effortCounts": null,
+    "basis": "metrics",
+    "parts": [
+     {
+      "key": "distance",
+      "weight": 0.3333333333333333,
+      "score": 100
+     },
+     {
+      "key": "duration",
+      "weight": 0.3333333333333333,
+      "score": 100
+     },
+     {
+      "key": "pace",
+      "weight": 0.3333333333333333,
+      "score": 100
+     }
+    ]
+   },
+   "blocks": {
+    "blocks": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "window": {
+       "startM": 0,
+       "endM": 2000,
+       "pace": 335,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 335,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 1,
+      "label": "Run 6km",
+      "type": "active",
+      "plannedLengthM": 6000,
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "window": {
+       "startM": 2000.000000000023,
+       "endM": 8000.000000000023,
+       "pace": 259,
+       "miss": 0,
+       "spread": 8
+      },
+      "actualPace": 259,
+      "status": "on_target",
+      "truncated": false
+     },
+     {
+      "index": 2,
+      "label": "Cooldown 2km",
+      "type": "cooldown",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "window": {
+       "startM": 8000.000000000045,
+       "endM": 10000.000000000044,
+       "pace": 335,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 335,
+      "status": "on_target",
+      "truncated": false
+     }
+    ],
+    "gradedCount": 3,
+    "onTargetCount": 3,
+    "resolutionM": 3.5714285714284415,
+    "source": "stream"
+   },
+   "efforts": {
+    "verdict": "unverifiable",
+    "requirements": [
+     {
+      "label": "Warmup 2km",
+      "stepType": "warmup",
+      "distanceM": 2000,
+      "matchBy": "distance",
+      "paceMin": 330,
+      "paceMax": 340,
+      "needed": 2,
+      "attempted": 0,
+      "found": 0,
+      "paces": [],
+      "verifiable": false
+     },
+     {
+      "label": "Run 6km",
+      "stepType": "active",
+      "distanceM": 6000,
+      "matchBy": "distance",
+      "paceMin": 250,
+      "paceMax": 260,
+      "needed": 1,
+      "attempted": 0,
+      "found": 0,
+      "paces": [],
+      "verifiable": false
+     }
+    ],
+    "neededTotal": 0,
+    "attemptedTotal": 0,
+    "foundTotal": 0,
+    "lapCount": 10,
+    "medianLapM": 1000,
+    "repeatPlan": false,
+    "reason": "laps_too_coarse"
+   },
+   "watchSteps": {
+    "workoutName": "אימון",
+    "steps": [
+     {
+      "index": 0,
+      "type": "warmup",
+      "label": "Warmup 2km",
+      "graded": true,
+      "notes": "5:30-5:40",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "plannedDistanceM": 2000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 2000,
+      "actualDurationSec": 670,
+      "actualPace": 335,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 2,
+        "distanceM": 2000,
+        "durationSec": 670,
+        "pace": 335,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "type": "active",
+      "label": "Run 6km",
+      "graded": true,
+      "notes": "4:10-4:20",
+      "plannedPaceMin": 250,
+      "plannedPaceMax": 260,
+      "plannedDistanceM": 6000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 6000,
+      "actualDurationSec": 1555,
+      "actualPace": 259,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 6,
+        "distanceM": 6000,
+        "durationSec": 1555,
+        "pace": 259,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 2,
+      "type": "cooldown",
+      "label": "Cooldown 2km",
+      "graded": true,
+      "notes": "5:30-5:40",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "plannedDistanceM": 2000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 2000,
+      "actualDurationSec": 670,
+      "actualPace": 335,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 2,
+        "distanceM": 2000,
+        "durationSec": 670,
+        "pace": 335,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     }
+    ],
+    "gradedCount": 3,
+    "onTargetCount": 3,
+    "repeatsPlanned": 0,
+    "repeatsRun": 0,
+    "repeatsWithTarget": 0,
+    "repeatsOnTarget": 0,
+    "unstampedLaps": 0,
+    "complete": true
+   },
+   "tolerances": {
+    "distance": 0.15,
+    "duration": 0.15,
+    "paceSec": 10,
+    "hrBpm": 5
+   }
+  }
+ },
+ "repInRest": {
+  "stream": {
+   "kmSplits": [
+    {
+     "km": 1,
+     "distance": 1003,
+     "duration": 336,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 2,
+     "distance": 997,
+     "duration": 334,
+     "pace": 335,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 3,
+     "distance": 1000,
+     "duration": 230,
+     "pace": 230,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 4,
+     "distance": 1002,
+     "duration": 299,
+     "pace": 298,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 5,
+     "distance": 1001,
+     "duration": 299,
+     "pace": 299,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 6,
+     "distance": 1000,
+     "duration": 268,
+     "pace": 268,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 7,
+     "distance": 1000,
+     "duration": 268,
+     "pace": 268,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 8,
+     "distance": 197,
+     "duration": 46,
+     "pace": 234,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    }
+   ],
+   "laps": [
+    {
+     "distance": 2000,
+     "duration": 670,
+     "pace": 335,
+     "hr": null,
+     "intensity": "WARMUP",
+     "wktStepIndex": 0
+    },
+    {
+     "distance": 1000,
+     "duration": 230,
+     "pace": 230,
+     "hr": null,
+     "intensity": "INTERVAL",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 400,
+     "duration": 160,
+     "pace": 400,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 1000,
+     "duration": 231,
+     "pace": 231,
+     "hr": null,
+     "intensity": "INTERVAL",
+     "wktStepIndex": 1
+    },
+    {
+     "distance": 400,
+     "duration": 160,
+     "pace": 400,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 1000,
+     "duration": 232,
+     "pace": 232,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 400,
+     "duration": 164,
+     "pace": 410,
+     "hr": null,
+     "intensity": "RECOVERY",
+     "wktStepIndex": 2
+    },
+    {
+     "distance": 1000,
+     "duration": 233,
+     "pace": 233,
+     "hr": null,
+     "intensity": "INTERVAL",
+     "wktStepIndex": 1
+    }
+   ],
+   "zones": null,
+   "maxHr": 190,
+   "hrVisible": true
+  },
+  "segments": {
+   "bands": [
+    {
+     "startM": 0,
+     "endM": 2000,
+     "min": 330,
+     "max": 340
+    },
+    {
+     "startM": 2000,
+     "endM": 3000,
+     "min": 225,
+     "max": 235
+    },
+    {
+     "startM": 3000,
+     "endM": 4000,
+     "min": 225,
+     "max": 235
+    },
+    {
+     "startM": 4000,
+     "endM": 5000,
+     "min": 225,
+     "max": 235
+    },
+    {
+     "startM": 5000,
+     "endM": 6000,
+     "min": 225,
+     "max": 235
+    }
+   ],
+   "continuous": false,
+   "workoutName": "4 × 1000",
+   "verdict": {
+    "activityId": "aaaaaaaa-0000-4000-8000-0000000000c5",
+    "athleteId": "aaaaaaaa-0000-4000-8000-000000000001",
+    "toleranceSec": 10,
+    "matchedLane": 1,
+    "laneSource": "assigned",
+    "status": "graded",
+    "score": 86,
+    "direction": "incomplete",
+    "paceDeviationSec": 0,
+    "workoutName": "4 × 1000",
+    "paceBandMin": 225,
+    "paceBandMax": 235,
+    "paceScope": null,
+    "wholeRunPace": null,
+    "metrics": [
+     {
+      "key": "distance",
+      "status": "on_target",
+      "actual": 7200,
+      "plannedMin": 7000,
+      "plannedMax": 7000,
+      "closeness": 1,
+      "deviation": 0,
+      "reason": null
+     },
+     {
+      "key": "duration",
+      "status": "unknown",
+      "actual": 2080,
+      "plannedMin": 1950,
+      "plannedMax": 1950,
+      "closeness": null,
+      "deviation": null,
+      "reason": "estimated_plan",
+      "planned": {
+       "min": 1575,
+       "max": 1645
+      }
+     },
+     {
+      "key": "pace",
+      "status": "unknown",
+      "actual": 289,
+      "plannedMin": 225,
+      "plannedMax": 235,
+      "closeness": null,
+      "deviation": null,
+      "reason": "structured_session"
+     }
+    ],
+    "reps": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 1,
+      "label": "Interval 1km",
+      "type": "interval",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 2,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 3,
+      "label": "Interval 1km",
+      "type": "interval",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 4,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 5,
+      "label": "Interval 1km",
+      "type": "interval",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 6,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     },
+     {
+      "index": 7,
+      "label": "Interval 1km",
+      "type": "interval",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": true,
+      "deviation": null
+     },
+     {
+      "index": 8,
+      "label": "Recovery",
+      "type": "recovery",
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "actualPace": null,
+      "actualDistanceM": null,
+      "status": "unknown",
+      "graded": false,
+      "deviation": null
+     }
+    ],
+    "repsAligned": false,
+    "repsReason": "lap count (6) does not match planned steps (9)",
+    "repCounts": {
+     "onTarget": 0,
+     "faster": 0,
+     "slower": 0,
+     "unknown": 5
+    },
+    "effortCounts": {
+     "needed": 5,
+     "attempted": 4,
+     "found": 4
+    },
+    "basis": "efforts_and_metrics",
+    "parts": [
+     {
+      "key": "reps",
+      "weight": 0.7,
+      "score": 80
+     },
+     {
+      "key": "distance",
+      "weight": 0.30000000000000004,
+      "score": 100
+     }
+    ]
+   },
+   "blocks": {
+    "blocks": [
+     {
+      "index": 0,
+      "label": "Warmup 2km",
+      "type": "warmup",
+      "plannedLengthM": 2000,
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "window": {
+       "startM": 0,
+       "endM": 2000,
+       "pace": 335,
+       "miss": 0,
+       "spread": 0
+      },
+      "actualPace": 335,
+      "status": "on_target",
+      "truncated": false
+     }
+    ],
+    "gradedCount": 1,
+    "onTargetCount": 1,
+    "resolutionM": 2.985074626865753,
+    "source": "stream"
+   },
+   "efforts": {
+    "verdict": "partial",
+    "requirements": [
+     {
+      "label": "Warmup 2km",
+      "stepType": "warmup",
+      "distanceM": 2000,
+      "matchBy": "distance",
+      "paceMin": 330,
+      "paceMax": 340,
+      "needed": 1,
+      "attempted": 1,
+      "found": 1,
+      "paces": [
+       335
+      ],
+      "verifiable": true
+     },
+     {
+      "label": "Interval 1km",
+      "stepType": "interval",
+      "distanceM": 1000,
+      "matchBy": "distance",
+      "paceMin": 225,
+      "paceMax": 235,
+      "needed": 4,
+      "attempted": 3,
+      "found": 3,
+      "paces": [
+       230,
+       231,
+       233
+      ],
+      "verifiable": true
+     }
+    ],
+    "neededTotal": 5,
+    "attemptedTotal": 4,
+    "foundTotal": 4,
+    "lapCount": 6,
+    "medianLapM": 1000,
+    "repeatPlan": true
+   },
+   "watchSteps": {
+    "workoutName": "אימון",
+    "steps": [
+     {
+      "index": 0,
+      "type": "warmup",
+      "label": "Warmup 2km",
+      "graded": true,
+      "notes": "5:30-5:40",
+      "plannedPaceMin": 330,
+      "plannedPaceMax": 340,
+      "plannedDistanceM": 2000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 1,
+      "ranRepeats": 1,
+      "actualDistanceM": 2000,
+      "actualDurationSec": 670,
+      "actualPace": 335,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 1,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 2000,
+        "durationSec": 670,
+        "pace": 335,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 1,
+      "type": "interval",
+      "label": "Interval 1km",
+      "graded": true,
+      "notes": "3:45-3:55",
+      "plannedPaceMin": 225,
+      "plannedPaceMax": 235,
+      "plannedDistanceM": 4000,
+      "plannedDurationSec": null,
+      "plannedRepeats": 4,
+      "ranRepeats": 3,
+      "actualDistanceM": 3000,
+      "actualDurationSec": 694,
+      "actualPace": 231,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "on_target",
+      "onTargetRepeats": 3,
+      "truncated": true,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 1000,
+        "durationSec": 230,
+        "pace": 230,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       },
+       {
+        "laps": 1,
+        "distanceM": 1000,
+        "durationSec": 231,
+        "pace": 231,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       },
+       {
+        "laps": 1,
+        "distanceM": 1000,
+        "durationSec": 233,
+        "pace": 233,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "on_target"
+       }
+      ]
+     },
+     {
+      "index": 2,
+      "type": "recovery",
+      "label": "Recovery",
+      "graded": false,
+      "notes": null,
+      "plannedPaceMin": null,
+      "plannedPaceMax": null,
+      "plannedDistanceM": null,
+      "plannedDurationSec": null,
+      "plannedRepeats": 4,
+      "ranRepeats": 2,
+      "actualDistanceM": 2200,
+      "actualDurationSec": 716,
+      "actualPace": 325,
+      "gradeAdjustedPace": null,
+      "averageHR": null,
+      "status": "unknown",
+      "onTargetRepeats": 0,
+      "truncated": false,
+      "occurrences": [
+       {
+        "laps": 1,
+        "distanceM": 400,
+        "durationSec": 160,
+        "pace": 400,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       },
+       {
+        "laps": 3,
+        "distanceM": 1800,
+        "durationSec": 556,
+        "pace": 309,
+        "gradeAdjustedPace": null,
+        "averageHR": null,
+        "status": "unknown"
+       }
+      ]
+     }
+    ],
+    "gradedCount": 2,
+    "onTargetCount": 2,
+    "repeatsPlanned": 4,
+    "repeatsRun": 3,
+    "repeatsWithTarget": 3,
+    "repeatsOnTarget": 3,
+    "unstampedLaps": 0,
+    "complete": true
+   },
+   "tolerances": {
+    "distance": 0.15,
+    "duration": 0.15,
+    "paceSec": 10,
+    "hrBpm": 5
+   }
+  }
+ },
+ "noPlan": {
+  "stream": {
+   "kmSplits": [
+    {
+     "km": 1,
+     "distance": 1000,
+     "duration": 320,
+     "pace": 320,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 2,
+     "distance": 1003,
+     "duration": 322,
+     "pace": 321,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    },
+    {
+     "km": 3,
+     "distance": 997,
+     "duration": 321,
+     "pace": 322,
+     "hr": null,
+     "elevationGain": 0,
+     "elevationLoss": 0,
+     "cadence": null
+    }
+   ],
+   "laps": [
+    {
+     "distance": 1000,
+     "duration": 320,
+     "pace": 320,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 321,
+     "pace": 321,
+     "hr": null,
+     "intensity": "INTERVAL"
+    },
+    {
+     "distance": 1000,
+     "duration": 322,
+     "pace": 322,
+     "hr": null,
+     "intensity": "INTERVAL"
+    }
+   ],
+   "zones": null,
+   "maxHr": 190,
+   "hrVisible": true
+  },
+  "segments": {
+   "bands": null,
+   "verdict": null,
+   "reason": "no planned workout for this day"
+  }
+ }
+}

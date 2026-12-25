@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { failingReads, filtersBy, type ReadCall } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
+import { clearYouthCache } from '@/lib/youth/world';
 import { rowLine } from '@/lib/academy/manage';
 import type { AcademyMembersResponse } from '@/lib/academy/members';
 
@@ -18,9 +19,10 @@ vi.mock('@/lib/auth/self-or-staff', async (o) => ({
   resolveVerifiedCaller: async () => ({ denied: null, caller }),
 }));
 let online: string[] = [];
+let choice: string[] = [];
 vi.mock('@/lib/features/server', async (o) => ({
   ...(await o<typeof import('@/lib/features/server')>()),
-  isFeatureEnabled: async (f: string, id: string) => f === 'native_academy_online' && online.includes(id),
+  isFeatureEnabled: async (f: string, id: string) => (f === 'native_academy_online' && online.includes(id)) || (f === 'academy_track_choice' && choice.includes(id)),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ packCapacity: 20 }) }));
 vi.mock('@/lib/academy/report', async (o) => ({
@@ -39,10 +41,12 @@ beforeEach(() => {
   fails = () => false;
   caller = BOSS;
   online = [];
+  choice = [];
+  clearYouthCache();
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'name', 'email', 'avatar_url', 'status', 'role', 'approved', 'group_id', 'garmin_auth', 'has_garmin', 'strava_auth', 'has_strava',
-        'is_academy', 'created_at', 'academy_coach_id', 'academy_joined_on', 'academy_band_id', 'academy_pace_offset_sec', 'last_seen_at', 'extra_roles', 'coach_id', 'groups', 'academy_track',
+        'is_academy', 'created_at', 'academy_coach_id', 'academy_joined_on', 'academy_band_id', 'academy_pace_offset_sec', 'last_seen_at', 'extra_roles', 'coach_id', 'groups', 'academy_track', 'is_youth',
         'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
       academy_bands: ['id', 'band_number', 'name', 'goal', 'pace_profile', 'active'],
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
@@ -129,16 +133,41 @@ describe('GET /api/academy/members: the online track', () => {
   const tracks = async () => Object.fromEntries((await body()).members.map((m) => [m.athleteId, m.academyTrack]));
   beforeEach(() => { db.tables.athletes.find((a) => a.id === 'old')!.academy_track = 'online'; });
 
-  it('is not sent, nor read, while the online academy is off for the caller', async () => {
+  it('is not sent, nor read, while both switches are off for the caller', async () => {
     const asked: string[] = [];
     fails = (t, c) => { if (trackRead(t, c)) asked.push(t); return false; };
     for (const m of (await body()).members) expect(m).not.toHaveProperty('academyTrack');
     expect(asked).toEqual([]);
   });
 
-  it('is sent where it is on; nothing set is the frontal track', async () => {
+  it('is sent where it is on; nobody chose is null, not frontal', async () => {
     online = ['boss'];
+    expect(await tracks()).toEqual({ runs: null, old: 'online' });
+    db.tables.athletes.find((a) => a.id === 'runs')!.academy_track = 'frontal';
     expect(await tracks()).toEqual({ runs: 'frontal', old: 'online' });
+  });
+
+  it('a manager who may choose gets it while the online academy is closed; a coach does not', async () => {
+    choice = ['boss', 'coach'];
+    expect(await tracks()).toEqual({ runs: null, old: 'online' });
+    caller = { athleteId: 'coach', role: 'academy_coach', roles: ['academy_coach'], isStaff: true, isSuperUser: false };
+    db.tables.athletes.find((a) => a.id === 'old')!.academy_coach_id = 'coach';
+    db.tables.academy_trainee_coaches.push({ athlete_id: 'old', coach_id: 'coach', since: '2026-01-01', created_at: '2026-01-01' });
+    const b = await body();
+    expect(b.members.map((m) => m.athleteId)).toEqual(['old']);
+    expect(b.members[0]).not.toHaveProperty('academyTrack');
+  });
+
+  it('an under-21 member is not among those to choose for', async () => {
+    choice = ['boss'];
+    for (const held of [{ is_youth: true }, { is_youth: false, role: 'u21' }, { role: 'runner', extra_roles: ['u21'] }]) {
+      Object.assign(db.tables.athletes.find((a) => a.id === 'runs')!, held);
+      const b = await body();
+      expect(one(b, 'runs')).not.toHaveProperty('academyTrack');
+      expect(one(b, 'runs').academyTrackOff).toBe('u21');
+      expect(one(b, 'old').academyTrack).toBe('online');
+      expect(one(b, 'old')).not.toHaveProperty('academyTrackOff');
+    }
   });
 
   it('a coach gets it for their own trainees only', async () => {

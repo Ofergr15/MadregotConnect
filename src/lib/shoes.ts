@@ -2,9 +2,18 @@ import { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete } from '@/lib/push';
 import { shoeLimitCopy } from '@/lib/notifications/copy';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { isFeatureEnabled } from '@/lib/features/server';
+import { featureResolution, isFeatureEnabled } from '@/lib/features/server';
 import { dueShoeAlert, effectiveLimitKm, kmByShoe, type ShoeActivity } from '@/lib/shoes/mileage';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+
+/**
+ * Item 157: the app hides the shoes for now (`native_shoes_hidden`, on by default), so nobody is told to replace a pair
+ * they cannot see. Only a real row that turns it off brings the alert back; a switch that could not be read is quiet.
+ */
+async function shoesHidden(athleteId: string): Promise<boolean> {
+  const r = await featureResolution('native_shoes_hidden', athleteId).catch(() => null);
+  return !r || r.enabled || !r.source;
+}
 
 /**
  * Checks one shoe's accumulated mileage against its limit/alert-before
@@ -40,6 +49,7 @@ export async function checkShoeAlert(shoeId: string): Promise<void> {
       totalKm, limitKm: limit, alertBeforeKm: shoe.alert_before_km,
       alertedNear: !!shoe.alerted_near_at, alertedOver: !!shoe.alerted_over_at, retired: !!shoe.retired,
     });
+    if (!due || await shoesHidden(shoe.athlete_id)) return; // nothing is stamped: still due when the shoes are back
     const kmRounded = Math.round(totalKm);
     const limitRounded = Math.round(limit);
 

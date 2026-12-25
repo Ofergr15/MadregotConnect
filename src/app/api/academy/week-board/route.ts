@@ -3,7 +3,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { callerMaySeePainAnswer } from '@/lib/feedback/pain-answer-readers';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { loadClubWeek, loadPlanBasis, loadShownPacks, loadThresholds, loadTraineeWeeks } from '@/lib/academy/book-server';
 import { weekVersionOf } from '@/lib/plan-builder/week-version';
@@ -187,7 +187,8 @@ export async function GET(request: Request) {
       return null;
     });
     // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
-    const seesPainP = callerMaySeePain(supabase, caller, athleteId).then(Boolean, () => false);
+    // From the start of the week: nothing said about its runs is older than that.
+    const seesPainP = callerMaySeePainAnswer(supabase, caller, athleteId, `${weekStart}T00:00:00+03:00`).then(Boolean, () => false);
     const unmatchedRuns = report.athletes[0]?.week.unmatched ?? [];
     const monitoringP = monitoringOnP.then(on => (on
       ? loadWeekMonitoring(supabase, {

@@ -227,10 +227,10 @@ describe('the one reminder', () => {
     expect(sentTo()).toEqual(['n']);
   });
 
-  it('the text names no provider, in either language, and opens the connections screen', async () => {
+  it('the text names no provider and no screen, in either language, and opens the connections', async () => {
     for (const key of ['connectSource.title', 'connectSource.body'] as const) {
       const { he, en } = PUSH_CATALOG[key];
-      expect(`${he} ${en}`).not.toMatch(/סטרבה|גרמין|strava|garmin/i);
+      expect(`${he} ${en}`).not.toMatch(/סטרבה|גרמין|strava|garmin|מסך|screen/i);
     }
     on();
     db.tables.athletes = [member('a')];

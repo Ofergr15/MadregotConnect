@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
 import { coachReplyName } from '@/lib/feedback/coach-reply-name';
-import { painEyes } from '@/lib/feedback/pain-server';
+import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import {
   claimPainAlert, dropPainAlert, feedbackAlertId, owePainAlert, painAlertId, waitForPainAlert, type PainAlertClaim, type PainTo,
 } from '@/lib/feedback/pain-alert-ledger';
@@ -263,7 +263,7 @@ export async function GET(request: Request) {
         .order('id')
         .range(from, to) as never);
       const [sees, actsRes, threads, recentActs] = await Promise.all([
-        painEyes(supabase, caller, feedbackRows.map((r) => r.athlete_id)),
+        painAnswerEyes(supabase, caller, feedbackRows.map((r) => r.athlete_id)),
         actIds.length > 0
           ? supabase
             .from('athlete_activities')
@@ -307,7 +307,7 @@ export async function GET(request: Request) {
           coachReplyAt: r.coach_reply_at ?? null,
           createdAt: r.created_at,
         };
-        return sees(r.athlete_id) ? item : feedbackWithoutPain(item);
+        return sees(r.athlete_id, r.created_at) ? item : feedbackWithoutPain(item);
       });
 
       // Missing: for each active athlete, is their MOST RECENT workout in this
@@ -396,16 +396,18 @@ export async function GET(request: Request) {
     const answerKey = named.number ?? runNumber;
 
     let existing: Record<string, unknown> | null = null;
+    let givenAt: string | null = null; // not read (the older select below): only the staff rule says yes
     if (answerKey != null) {
       const withReply = await supabase
         .from('workout_feedback')
-        .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, coach_reply_by, reply_seen_at')
+        .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, coach_reply_by, reply_seen_at, created_at')
         .eq('athlete_id', athleteId)
         .eq('garmin_activity_id', answerKey)
         .maybeSingle();
       if (withReply.data) {
         // The coach's name, never the address the row is signed with.
-        const { coach_reply_by, ...row } = withReply.data as Record<string, unknown>;
+        const { coach_reply_by, created_at, ...row } = withReply.data as Record<string, unknown>;
+        givenAt = (created_at as string | null) ?? null;
         existing = { ...row, coach_reply_name: await coachReplyName(supabase, { coach_reply: row.coach_reply, coach_reply_by }) };
       } else if (withReply.error) {
         // Not read is not "nothing saved": the form would open empty, and saving it would replace the answer.
@@ -422,7 +424,7 @@ export async function GET(request: Request) {
       }
     }
     // The same pain scope as the list, for staff reading one answer.
-    if (existing && !(await painEyes(supabase, readCaller, [athleteId]))(athleteId)) {
+    if (existing && !(await painAnswerEyes(supabase, readCaller, [athleteId]))(athleteId, givenAt)) {
       const hadPain = existing.pain === true;
       existing = {
         ...existing, pain: null, pain_detail: null, painHidden: true,

@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import {
-  ACADEMY_SCOPE_ID, CLUB_SCOPE_ID, allowedScopeTypes, isAdminCaller, isFeatureKey, isScopeType, mayToggle, type ScopeType,
+  ACADEMY_SCOPE_ID, CLUB_SCOPE_ID, allowedScopeTypes, isAdminCaller, isFeatureKey, isPersonalFeature, isScopeType, mayToggle, type ScopeType,
 } from '@/lib/features/flags';
 import { ENABLEMENTS_TABLE, ENABLEMENT_AUDIT_TABLE } from '@/lib/features/server';
 import { athleteToggleFacts, managedAthletes, toggleCaller } from '@/lib/features/manage-server';
@@ -27,7 +27,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ feat
   try {
     const db = createServerClient();
     const m = await managedAthletes(db, caller, feature);
-    const allowedScopes = allowedScopeTypes(toggleCaller(caller));
+    const allowedScopes = allowedScopeTypes(toggleCaller(caller)).filter((t) => t === 'athlete' || !isPersonalFeature(feature));
     // Admins see every row; since 12.12 they may no longer WRITE the club row (owner only).
     const fullView = isAdminCaller(toggleCaller(caller));
     const visible = new Set(m.athletes.map((a) => a.id));
@@ -65,6 +65,9 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
     const enabled: boolean | null = body?.enabled === true ? true : body?.enabled === false ? false : body?.enabled === null ? null : (undefined as never);
     if (!isScopeType(scopeType)) return NextResponse.json({ error: 'invalid scopeType' }, { status: 400 });
     if (enabled === undefined) return NextResponse.json({ error: 'enabled must be true, false or null' }, { status: 400 });
+    if (scopeType !== 'athlete' && isPersonalFeature(feature)) {
+      return NextResponse.json({ error: 'this key takes a personal row only', code: 'personal_only' }, { status: 400 });
+    }
     if (scopeType === 'club') scopeId = CLUB_SCOPE_ID;
     if (scopeType === 'academy') scopeId = ACADEMY_SCOPE_ID;
     if (!scopeId) return NextResponse.json({ error: 'scopeId required' }, { status: 400 });
@@ -76,8 +79,12 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
-    const { data: prev } = await db.from(ENABLEMENTS_TABLE).select('enabled')
+    const { data: prev, error: prevError } = await db.from(ENABLEMENTS_TABLE).select('enabled, set_by, set_at')
       .eq('feature', feature).eq('scope_type', scopeType).eq('scope_id', scopeId).maybeSingle();
+    // What was there is what gets put back below: unread, the list is not touched.
+    if (prevError && isPersonalFeature(feature) && !isMissingTable(prevError)) {
+      return NextResponse.json({ error: 'Failed to save' }, { status: 503 });
+    }
     const setBy = caller.athleteId ?? caller.email;
     const now = new Date().toISOString();
     const write = enabled === null
@@ -91,10 +98,18 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
       return NextResponse.json({ error: 'Failed to save', details: write.error.message }, { status: 500 });
     }
     const { data: me } = caller.athleteId ? await db.from('athletes').select('name').eq('id', caller.athleteId).maybeSingle() : { data: null };
-    await db.from(ENABLEMENT_AUDIT_TABLE).insert({
+    const logged = await db.from(ENABLEMENT_AUDIT_TABLE).insert({
       feature, scope_type: scopeType, scope_id: scopeId, enabled, previous: prev?.enabled ?? null,
       set_by: setBy, set_by_name: me?.name ?? null, set_at: now,
     });
+    // A list of people does not change with no line about who changed it: the row goes back to what it was.
+    if (logged.error && isPersonalFeature(feature)) {
+      const back = prev
+        ? await db.from(ENABLEMENTS_TABLE).upsert({ feature, scope_type: scopeType, scope_id: scopeId, ...prev }, { onConflict: 'feature,scope_type,scope_id' })
+        : await db.from(ENABLEMENTS_TABLE).delete().eq('feature', feature).eq('scope_type', scopeType).eq('scope_id', scopeId);
+      console.error('[features] list change not logged', logged.error.message, back.error ? 'and NOT put back' : 'put back');
+      return NextResponse.json({ error: 'Failed to save', code: 'not_logged' }, { status: 500 });
+    }
     return NextResponse.json({ ok: true, scopeType, scopeId, enabled, setBy, setAt: now });
   } catch (error: any) {
     console.error('[features] PUT failed', error);

@@ -135,6 +135,7 @@ An empty pack answers `{ "results": [], "pushed": 0, "packId": …, "date": … 
 | status | `code` | when |
 |---|---|---|
 | 401 / 403 | — | no session / not staff |
+| 403 | `club_plan_role` | academy-only staff, and the pack holds a trainee of another coach (or somebody under 21, unless they are the youth coach). Nobody got it; `refused` says how many, never who |
 | 404 | `not_found` | flag off; library item or pack not found (`error` says which) |
 | 400 | `bad_request` | missing `libraryItemId` / `packId`; `date` not `YYYY-MM-DD` or in the past (Israel date) |
 | 503 | `unavailable` | migration 406 (workout library) not applied yet |

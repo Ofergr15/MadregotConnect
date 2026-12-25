@@ -6,7 +6,7 @@ import { createMemoryDb } from './helpers/memory-db';
 const db = createMemoryDb({
   schema: {
     athletes: ['id', 'email', 'role', 'name', 'avatar_url'],
-    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain', 'athlete_last_read_at', 'coach_last_read_at'],
+    workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'pain', 'athlete_last_read_at', 'coach_last_read_at', 'created_at'],
     workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
     academy_workout_feedback: ['id', 'athlete_id', 'workout_date', 'activity_id', 'author_id', 'execution', 'effort', 'action', 'lap_comments', 'note', 'rendered', 'metric', 'sent_at', 'updated_at'],
   },

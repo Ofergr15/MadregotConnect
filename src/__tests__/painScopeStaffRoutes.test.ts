@@ -126,7 +126,8 @@ describe.each(WHO)('%s', (_n, who, sees) => {
         // Old app builds say "no pain" over an answer with no pain and no text: there is always a text.
         expect(json.staff.feedback).toMatchObject({ pain: false, detail: PAIN_HIDDEN_NOTICE, where: null, repeat: false, painHidden: true });
         expect(json.runner).toMatchObject({ pain: null, painHidden: true });
-        expect(json.staff.painReports).toEqual([]);
+        expect(json.staff).not.toHaveProperty('painReports'); // an empty list reads as "no reports"
+        expect(json.staff).toMatchObject({ painReportsHidden: true });
         expect(text).not.toMatch(/כאב של|סוד|ברך/);
       }
     }

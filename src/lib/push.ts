@@ -1295,6 +1295,8 @@ interface NotifyAthleteBase {
   kind: string;
   /** Who did this to the recipient — null for system-generated (e.g. a badge award). */
   actorAthleteId?: string | null;
+  /** Do not write the actor on the inbox row, which would show their name and picture. Everything else that asks who it was still does. */
+  hideActor?: boolean;
   url: string;
   tag?: string;
   category?: NotificationCategory;
@@ -1403,7 +1405,7 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
   const stored = await persistNotifications([{
     athleteId: opts.athleteId,
     kind: opts.kind,
-    actorAthleteId: opts.actorAthleteId,
+    actorAthleteId: opts.hideActor ? null : opts.actorAthleteId,
     title,
     body,
     url: opts.url,

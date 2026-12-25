@@ -1,10 +1,11 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
+import { neutralPainWords } from '@/lib/feedback/pain-relations';
 import { staffWhoMaySeePain } from '@/lib/feedback/pain-server';
 import { painAlertTold, releasePainAlert, restObjectId, settlePainAlert, type PainAlertClaim, type PainTo } from '@/lib/feedback/pain-alert-ledger';
 import { feedbackReason, nameOr, type FeedbackAlertReason } from '@/lib/notifications/catalog';
-import { feedbackAlertCopy } from '@/lib/notifications/copy';
+import { feedbackAlertCopy, neutralReportCopy } from '@/lib/notifications/copy';
 import { dedupKey } from '@/lib/notifications/dedup';
 import { feedbackRecipients } from '@/lib/notifications/feedback-recipients';
 import { notifyStaff } from '@/lib/notifications/staff';
@@ -79,7 +80,7 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
     const saidBefore = (id: string) => !painNew && heard(restKey, id);
     const heard = (object: string | null, id: string) => told.has(dedupKey('feedback_alert', object, id) ?? '');
     const listUrl = await feedbackListUrl(supabase, athleteId, garminActivityId);
-    const tellStaff = (why: FeedbackAlertReason, narrow?: (ids: string[]) => Promise<string[]>, objectId?: string | null) => notifyStaff({
+    const tellStaff = (why: FeedbackAlertReason, narrow?: (ids: string[]) => Promise<string[]>, objectId?: string | null, neutral = false) => notifyStaff({
       kind: 'feedback_alert',
       // The workout-feedback triage list, not /dashboard/review (the bug-report form) —
       // launch N22. It names the feedback by its id only; the text says nothing more.
@@ -87,8 +88,10 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
       tag: `feedback-alert-${athleteId}`,
       category: 'management',
       actorAthleteId: athleteId,
-      icon: athlete?.avatar_url?.trim() || undefined,
-      copy: (locale) => feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, why) }),
+      ...(neutral ? { hideActor: true } : {}),
+      icon: neutral ? undefined : athlete?.avatar_url?.trim() || undefined,
+      copy: (locale) => neutral ? neutralReportCopy(locale)
+        : feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, why) }),
       // The club's head coach is a `runner` by role, so the role routing never reached
       // him: all 16 alerts of 09-07..10-19 went to the club account alone (Ofer, 10-19).
       extraRecipientIds: heads,
@@ -99,8 +102,18 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
     // others still hear the rest of the same save: a very hard run, or a request for an answer.
     if (painNew) {
       const mayHear = (ids: string[]) => staffWhoMaySeePain(supabase, ids, athleteId, () => { missed = true; });
-      const staff = await tellStaff('pain', async (ids) => (await mayHear(ids)).filter((id) => !heard(staffKey, id)), staffKey);
+      // Who reads this pain by relation only hears that there is a report: no name and no "pain" on a lock screen (pain-relations.ts).
+      let neutral = new Set<string>();
+      const staff = await tellStaff('pain', async (ids) => {
+        const hearing = (await mayHear(ids)).filter((id) => !heard(staffKey, id));
+        neutral = await neutralPainWords(supabase, hearing, athleteId);
+        return hearing.filter((id) => !neutral.has(id));
+      }, staffKey);
       if (staff?.failed) missed = true;
+      if (neutral.size) {
+        const quiet = await tellStaff('pain', async (ids) => ids.filter((id) => neutral.has(id)), staffKey, true);
+        if (quiet?.failed) missed = true;
+      }
       if (hardNew || askNew) {
         const others = await tellStaff(hardNew ? 'hard' : 'ask', async (ids) => {
           const hearing = new Set(await mayHear(ids));
@@ -121,16 +134,20 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
       const to = await feedbackRecipients(supabase, athleteId);
       if (painNew) painTo = to.to;
       if (to.incomplete) missed = true;
-      const results = await Promise.all(to.ids.filter((id) => !heard(coachKey, id) && !saidBefore(id)).map(coachId => notifyAthlete({
+      const telling = to.ids.filter((id) => !heard(coachKey, id) && !saidBefore(id));
+      const neutral = painNew ? await neutralPainWords(supabase, telling, athleteId) : new Set<string>();
+      const results = await Promise.all(telling.map(coachId => notifyAthlete({
         athleteId: coachId,
         kind: 'feedback_alert',
         url: to.academy ? academyThreadUrl({ recipientIsStaff: true, traineeId: athleteId }) : listUrl,
         tag: `feedback-alert-${athleteId}`,
         category: 'coach',
         actorAthleteId: athleteId,
-        icon: athlete?.avatar_url?.trim() || undefined,
+        ...(neutral.has(coachId) ? { hideActor: true } : {}),
+        icon: neutral.has(coachId) ? undefined : athlete?.avatar_url?.trim() || undefined,
         ...(coachKey ? { objectId: coachKey, dedupKey: dedupKey('feedback_alert', coachKey, coachId) } : {}),
-        copy: (locale) => feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, reason) }),
+        copy: (locale) => neutral.has(coachId) ? neutralReportCopy(locale)
+          : feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, reason) }),
       }).catch(() => ({ lost: true }))));
       if (results.some((r) => r?.lost)) missed = true;
     } catch { missed = true; /* best-effort */ }

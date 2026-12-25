@@ -57,6 +57,7 @@ export const DEV_API_ALLOWLIST: ReadonlyArray<readonly [string, string]> = [
   ['DELETE', '/api/feed/comments'],
   ['DELETE', '/api/feed/posts'],
   ['DELETE', '/api/plan-builder/parse-jobs/*'],
+  ['DELETE', '/api/plan-builder/weeks/*/draft'],
   ['DELETE', '/api/plan-builder/weeks/*/lock'],
   ['DELETE', '/api/runs/meetups'],
   ['DELETE', '/api/runs/meetups/requests'],

@@ -33,8 +33,8 @@ export const PUSH_CATALOG = {
   // Names no provider: Garmin refuses new connections from us, and whether to steer members to Strava is the owner's call.
   'connectSource.title': { he: 'הריצות שלך עוד לא מגיעות לאפליקציה', en: "Your runs aren't reaching the app yet" },
   'connectSource.body': {
-    he: 'אפשר לפתוח את מסך החיבורים באפליקציה ולראות מה המצב.',
-    en: 'Open the connections screen in the app to see where things stand.',
+    he: 'אפשר להיכנס לאפליקציה ולראות מה המצב.',
+    en: 'Open the app to see where things stand.',
   },
   // ── The pack leader's welcome, and "somebody joined" to the leader (lib/packs/welcome-server.ts) ──
   'packWelcome.title': { he: 'ברוכים הבאים לדבוקה {pack}', en: 'Welcome to pack {pack}' },

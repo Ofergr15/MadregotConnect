@@ -12,6 +12,7 @@ import { optionalSetupLeft, type Person } from '@/lib/admin/people';
 import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pushReach } from '@/lib/push';
+import { loadNoDataIds } from '@/lib/academy/no-data-server';
 import { PUSH_DEAD_DAYS, pushLooksDead, type DeviceReceipt } from '@/lib/push-health';
 
 export const dynamic = 'force-dynamic';
@@ -181,6 +182,9 @@ export async function GET(request: Request) {
     const reach = await pushReach(((athletes.data || []) as AthleteRow[]).map((a) => a.id));
     if (!reach) throw new Error('push devices could not be read');
 
+    // Never throws: when it was not read nobody is marked.
+    const bare = await loadNoDataIds(supabase, ((athletes.data || []) as AthleteRow[]).filter(a => !a.garmin_auth && !a.strava_auth).map(a => a.id), israelToday());
+
     const groupName = new Map(((groups.data || []) as { id: string; name: string }[]).map(g => [g.id, g.name]));
 
     const lastRun = new Map<string, string>();
@@ -232,6 +236,7 @@ export async function GET(request: Request) {
       approved: a.approved ?? true,
       // Which credential is present. Both at once shows as Garmin.
       source: a.garmin_auth ? 'garmin' : a.strava_auth ? 'strava' : null,
+      ...(bare.has(a.id) ? { notConnected: true as const } : {}),
       lastRunDay: lastRun.get(a.id) ?? null,
       lastSeenAt: a.last_seen_at,
       joinedAt: a.created_at,

@@ -49,9 +49,11 @@ const ADDED_ON = [
   'native_review_newer',
   'native_academy_same_day',
   'native_new_day_reread',
+  'native_tabs_remembered',
   'native_pack_request_waiting',
   // From app c821f915b, these three and the last two.
   'native_academy_trainee_week_row',
+  'native_coach_draft_delete',
   'native_trainee_limitation',
   'native_who_is_coming_names',
   'native_test_invite_times',
@@ -64,6 +66,11 @@ const ADDED_ON = [
   'native_plan_range',
   'native_send_waiting',
   'native_back_online_reads',
+  // From app v249 and v252.
+  'native_academy_connect_card',
+  'native_help_no_strava_line',
+  'native_shoes_hidden',
+  'native_own_track',
 ] as const;
 /** Known to the server before S33 and also on by default in the app. */
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];
@@ -144,6 +151,9 @@ describe('S33: the catalog says what the app says', () => {
     for (const k of ADDED_ON) expect(FEATURES[k].defaultEnabled, k).toBe(true);
     for (const k of ADDED_OFF) expect(FEATURES[k].defaultEnabled, k).toBe(false);
     expect(FEATURES.native_garmin_accepts_new.defaultEnabled).toBe(false);
+    // Turned round and public: `true` HIDES the grey U21 option before sign-up, so off is the app's own default.
+    expect(FEATURES.native_u21_soon_hidden.defaultEnabled).toBe(false);
+    expect(PUBLIC_FEATURE_KEYS).toContain('native_u21_soon_hidden');
   });
   it('APP_DEFAULT_ON is exactly the added default-on rows, with no audience (the app has none)', () => {
     expect([...APP_DEFAULT_ON].sort()).toEqual([...ADDED_ON].sort());

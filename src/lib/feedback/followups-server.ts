@@ -1,9 +1,10 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { israelNow, israelToday } from '@/lib/utils';
 import { notifyAthlete } from '@/lib/push';
-import { painFollowupCopy, painNoCheckinCopy } from '@/lib/notifications/copy';
+import { neutralReportCopy, painFollowupCopy, painNoCheckinCopy } from '@/lib/notifications/copy';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { PAIN_AREA_HE, followupDue, pickOneFollowupPerRunner, type PainArea, type Trend } from './pain';
+import { neutralPainWords } from './pain-relations';
 import { painRecipientIds } from './pain-server';
 import { swallowAs } from '@/lib/errors/swallowed';
 import { nameOr } from '@/lib/notifications/catalog';
@@ -71,10 +72,11 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
       db.from('athletes').select('name').eq('id', r.athleteId).maybeSingle(),
     ]);
     const area = PAIN_AREA_HE[r.area as PainArea] ?? r.area;
+    const neutral = await neutralPainWords(db, ids, r.athleteId);
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id, kind: 'pain_no_checkin', url: `/coach/pain/${r.id}`, tag: `pain-nocheckin-${r.id}`,
-      category: 'management', actorAthleteId: r.athleteId,
-      copy: (locale) => painNoCheckinCopy(locale, { athleteName: nameOr(locale, a?.name, 'fallback.clubMember'), area }),
+      category: 'management', actorAthleteId: r.athleteId, ...(neutral.has(id) ? { hideActor: true } : {}),
+      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painNoCheckinCopy(locale, { athleteName: nameOr(locale, a?.name, 'fallback.clubMember'), area }),
     }).catch(swallowAs('feedback.followups', null))));
     await db.from('pain_reports').update({ escalated_at: now.toISOString() }).eq('id', r.id);
     escalated++;

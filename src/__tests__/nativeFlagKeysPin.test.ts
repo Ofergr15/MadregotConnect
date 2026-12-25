@@ -328,8 +328,10 @@ const NATIVE_KEYS = [
   'native_review_newer',
   'native_academy_same_day',
   'native_new_day_reread',
+  'native_tabs_remembered',
   'native_pack_request_waiting',
   'native_academy_trainee_week_row',
+  'native_coach_draft_delete',
   'native_trainee_limitation',
   'native_who_is_coming_names',
   'native_test_invite_times',
@@ -348,6 +350,11 @@ const NATIVE_KEYS = [
   'native_send_waiting',
   'native_notif_skip_week',
   'native_back_online_reads',
+  'native_academy_connect_card',
+  'native_help_no_strava_line',
+  'native_shoes_hidden',
+  'native_own_track',
+  'native_u21_soon_hidden',
 ] as const;
 
 /** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off.
@@ -395,8 +402,10 @@ const DEFAULT_ON: readonly string[] = [
   'native_review_newer',
   'native_academy_same_day',
   'native_new_day_reread',
+  'native_tabs_remembered',
   'native_pack_request_waiting',
   'native_academy_trainee_week_row',
+  'native_coach_draft_delete',
   'native_trainee_limitation',
   'native_who_is_coming_names',
   'native_test_invite_times',
@@ -409,6 +418,10 @@ const DEFAULT_ON: readonly string[] = [
   'native_plan_range',
   'native_send_waiting',
   'native_back_online_reads',
+  'native_academy_connect_card',
+  'native_help_no_strava_line',
+  'native_shoes_hidden',
+  'native_own_track',
 ];
 
 describe('native_* feature keys', () => {

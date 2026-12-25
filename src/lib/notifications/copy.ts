@@ -1772,12 +1772,15 @@ export function academyQuestionsAnsweredCopy(
     : { title: `📝 ${name} answered the questions`, body: parts.filter(Boolean).join(' · ') };
 }
 
-/** The move-in board's reminder to a trainee (the test has its own request copy). */
+/**
+ * The move-in board's reminder to a trainee (the test has its own request copy). The watch step promises neither how
+ * long it takes nor that Garmin lets them in: Garmin may refuse a new connection for days.
+ */
 export function academyMoveInNudgeCopy(locale: NotificationLocale, p: { step: 'watch' | 'questions' }): PushCopy {
   if (p.step === 'watch') {
     return locale === 'he'
-      ? { title: '⌚ נשאר לחבר את השעון', body: 'בלי שעון אין לאן לשלוח לך שבוע אישי. לחיצה, וזה לוקח דקה.' }
-      : { title: '⌚ One step left: your watch', body: 'Without a watch there is nowhere to send your personal week. It takes a minute.' };
+      ? { title: '⌚ עוד אין שעון מחובר', body: 'בלי חיבור הריצות לא מגיעות לאפליקציה לבד. במסך החיבורים רואים מה אפשר לחבר עכשיו.' }
+      : { title: '⌚ No watch connected yet', body: "Without a connection your runs don't reach the app by themselves. The connections screen shows what can be connected right now." };
   }
   return locale === 'he'
     ? { title: '📝 4 שאלות קצרות מחכות לך', body: 'ימים, ק״מ, מטרה ומגבלות — כדי שהמאמן יבנה שבוע שמתאים לך.' }
@@ -1887,6 +1890,16 @@ export function painReportCopy(
   return locale === 'he'
     ? { title: p.severe ? '🩹 דיווח כאב — חמור' : '🩹 דיווח כאב', body: `${p.athleteName}: ${p.area}, ${p.severity}/10` }
     : { title: p.severe ? '🩹 Pain report — severe' : '🩹 Pain report', body: `${p.athleteName}: ${p.area}, ${p.severity}/10` };
+}
+
+/**
+ * A pain alert to somebody who reads the pain because of what they are to the runner (lib/feedback/pain-relations.ts):
+ * nobody's name and not what it is about, on the lock screen and in the inbox. The same words for all three pain pushes.
+ */
+export function neutralReportCopy(locale: NotificationLocale): PushCopy {
+  return locale === 'he'
+    ? { title: 'Madregot', body: 'יש דיווח חדש, לפתיחה באפליקציה' }
+    : { title: 'Madregot', body: 'There is a new report. Open the app to read it.' };
 }
 
 export function painFollowupCopy(locale: NotificationLocale, p: { area: string }): PushCopy {

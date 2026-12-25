@@ -7,9 +7,10 @@ import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
+import { u21Among } from '@/lib/academy/u21';
 import {
-  ACADEMY_ONLINE_FEATURE, ACADEMY_ONLINE_GOALS_TABLE, ACADEMY_ONLINE_SEASON_KEY,
-  goalOut, parseSeason, splitContent, trackOf,
+  ACADEMY_ONLINE_FEATURE, ACADEMY_ONLINE_GOALS_TABLE, ACADEMY_ONLINE_SEASON_KEY, ACADEMY_TRACK_CHOICE_FEATURE,
+  chosenTrack, goalOut, parseSeason, splitContent, trackOf,
   type AcademyTrack, type ContentRow, type GoalRow, type OnlineGoal,
 } from './online';
 
@@ -22,7 +23,7 @@ import {
  *  - PATCH goals/:id — the member ticks THEIR OWN goal; anyone else's id is the same 404 as a missing one.
  *  - GET goals?athleteId= / POST / DELETE — the trainee's coaches (any of them) or the academy manager,
  *    the line `requireTraineeAccess` draws. Another coach's trainee is 403.
- * Flag `native_academy_online` for the caller, else 404 on every route. Writes are refused while viewing-as.
+ * Flag `native_academy_online` for the caller, else 404 on every route; PUT track also opens with `academy_track_choice`. Writes are refused while viewing-as.
  */
 
 type Db = ReturnType<typeof createServerClient>;
@@ -34,15 +35,17 @@ export const err = (status: number, code: string, error?: string) =>
 
 export type OnlineGate = { denied: Response } | { denied: null; caller: VerifiedCaller; db: Db };
 
-/** Verified session + flag. Every online route calls this first. */
-export async function onlineGate(request: Request): Promise<OnlineGate> {
+type OnlineFeature = typeof ACADEMY_ONLINE_FEATURE | typeof ACADEMY_TRACK_CHOICE_FEATURE;
+
+/** Verified session + flag (any one of them). Every online route calls this first. */
+export async function onlineGate(request: Request, features: OnlineFeature[] = [ACADEMY_ONLINE_FEATURE]): Promise<OnlineGate> {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return { denied };
   const db = createServerClient();
-  if (!caller.athleteId || !(await isFeatureEnabled(ACADEMY_ONLINE_FEATURE, caller.athleteId, db))) {
-    return { denied: err(404, 'not_found', 'Not found') };
+  if (caller.athleteId) {
+    for (const f of features) if (await isFeatureEnabled(f, caller.athleteId, db)) return { denied: null, caller, db };
   }
-  return { denied: null, caller, db };
+  return { denied: err(404, 'not_found', 'Not found') };
 }
 
 /** May this caller set goals for `athleteId`: the manager, or one of that trainee's coaches. */
@@ -58,19 +61,28 @@ export async function mayManageGoals(caller: VerifiedCaller, athleteId: string):
 }
 
 /**
- * Who of `athleteIds` is on which track, for a caller the online academy is on for. Null = say nothing about
- * tracks: the switch is off for them, migration 411 is not in, or the read failed (never "frontal" by guess).
- * The caller must already be allowed to see these athletes.
+ * What was chosen for each of `athleteIds` (null = nobody chose yet), for a caller the online academy is on for, or
+ * an academy manager who may choose (`academy_track_choice`). The whole answer null = say nothing about tracks: the
+ * switches are off for them, migration 411 is not in, or the read failed (never "frontal" by guess). 'u21' = an
+ * under-21 member (lib/academy/u21), who has no track to choose. The caller must already be allowed to see these athletes.
  */
-export async function tracksFor(db: Db, callerId: string | null | undefined, athleteIds: string[]): Promise<Map<string, AcademyTrack> | null> {
+export async function tracksFor(
+  db: Db, caller: { athleteId: string | null; manager: boolean }, athleteIds: string[],
+): Promise<Map<string, AcademyTrack | 'u21' | null> | null> {
   try {
-    if (!callerId || !athleteIds.length || !(await isFeatureEnabled(ACADEMY_ONLINE_FEATURE, callerId, db))) return null;
+    const me = caller.athleteId;
+    if (!me || !athleteIds.length) return null;
+    const on = (caller.manager && (await isFeatureEnabled(ACADEMY_TRACK_CHOICE_FEATURE, me, db)))
+      || (await isFeatureEnabled(ACADEMY_ONLINE_FEATURE, me, db));
+    if (!on) return null;
     const { data, error } = await db.from('athletes').select('id, academy_track').in('id', athleteIds);
     if (error) {
       if (!isMissingColumn(error)) console.error('academy tracks not read:', error);
       return null;
     }
-    return new Map(((data || []) as Array<{ id: string; academy_track?: string | null }>).map((r) => [r.id, trackOf(r.academy_track)]));
+    const u21 = await u21Among(db, athleteIds);
+    return new Map(((data || []) as Array<{ id: string; academy_track?: string | null }>)
+      .map((r) => [r.id, u21.has(r.id) ? 'u21' as const : chosenTrack(r.academy_track)]));
   } catch (e) {
     console.error('academy tracks not read:', e);
     return null;
@@ -147,8 +159,8 @@ export async function onlineHome(db: Db, athleteId: string): Promise<Response> {
  * academy manager only (the track is the manager's decision, migration 411); otherwise any staff member
  * (the season row is "edited by staff only"). Everyone else is 403 `staff_required` / `manager_required`.
  */
-export async function onlineStaffGate(request: Request, need: 'staff' | 'manager'): Promise<OnlineGate> {
-  const g = await onlineGate(request);
+export async function onlineStaffGate(request: Request, need: 'staff' | 'manager', features?: OnlineFeature[]): Promise<OnlineGate> {
+  const g = await onlineGate(request, features);
   if (g.denied) return g;
   if (g.caller.viewingAsBy) return { denied: err(403, 'view_as', 'Read-only while viewing as someone else') };
   const c = g.caller;

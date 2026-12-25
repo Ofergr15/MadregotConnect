@@ -79,6 +79,8 @@ export interface SessionUser {
    * and skip the write.
    */
   viewingAsBy?: string;
+  /** With `viewingAsBy`: the admin's own athlete id (null = an account with no athlete row). For a list of people. */
+  viewingAsById?: string | null;
 }
 
 export type AuthResult =
@@ -374,7 +376,7 @@ async function viewAsSession(request: Request, real: SessionUser): Promise<AuthR
   // Their own address, so nothing keyed on the email (the super-user list, the
   // approver list) carries the real user's privileges into the view.
   const user = athleteSessionUser(athlete, athlete.email || '', approvalKnown);
-  return { ok: true, user: { ...user, isSuperUser: false, canApprove: false, viewingAsBy: real.email } };
+  return { ok: true, user: { ...user, isSuperUser: false, canApprove: false, viewingAsBy: real.email, viewingAsById: real.athleteId } };
 }
 
 /**

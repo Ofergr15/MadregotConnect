@@ -36,3 +36,21 @@ export const DRAFT_CHANGED = {
   error: 'התוכנית השתנתה מאז שנפתחה, ולכן היא לא פורסמה. כדאי לפתוח אותה מחדש, לבדוק ולפרסם שוב.',
   code: 'draft_changed',
 } as const;
+
+/** The same, for a draft that was to be deleted. */
+export const DRAFT_NOT_DELETED = {
+  error: 'הטיוטה השתנתה מאז שנפתחה, ולכן היא לא נמחקה. כדאי לפתוח את השבוע מחדש ולבדוק.',
+  code: 'draft_changed',
+} as const;
+
+/** The draft was not deleted: a publish of it stopped half way, and the trainee has this week in front of them already. */
+export class DraftIsOut extends Error { code = 'draft_is_out' as const; }
+
+export const DRAFT_IS_OUT = {
+  error: 'המתאמן כבר רואה את השבוע הזה, כי פרסום קודם שלו נעצר באמצע. הטיוטה לא נמחקה. כדאי לפרסם אותה שוב, ואם צריך אפשר אחר כך לבטל את הפרסום.',
+  code: 'draft_is_out',
+} as const;
+
+/** `mayDeleteDraft: true` beside a trainee's stored draft that waits for no hour (DELETE weeks/:week/draft). Otherwise absent. */
+export const mayDeleteDraft = (who: string | null, draft: { id: string | null; state?: string } | null | undefined) =>
+  (who && draft?.id && draft.state === 'draft' ? { mayDeleteDraft: true as const } : {});

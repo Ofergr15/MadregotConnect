@@ -10,7 +10,7 @@ import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-s
 import { feedbackReplyUrl } from '@/lib/academy/member-links';
 import { notifyCoachOfAnswer } from '@/lib/feedback/answer-notify';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
-import { painEyes } from '@/lib/feedback/pain-server';
+import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 
 export const dynamic = 'force-dynamic';
@@ -57,7 +57,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const supabase = createServerClient();
     const { data: fb, error: fbError } = await supabase
       .from('workout_feedback')
-      .select('id, athlete_id, pain')
+      .select('id, athlete_id, pain, created_at')
       .eq('id', id)
       .maybeSingle();
     if (fbError) throw fbError; // not read is not "gone": the app closes a thread that answers 404
@@ -69,7 +69,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // A thread on a pain answer is about the pain: only for whoever may see it, as in the list. To
     // anybody else it is a thread with nothing in it (a refusal on these alone would say "pain"),
     // and it is not stamped as read: they did not read it.
-    if (side.side === 'coach' && fb.pain === true && !(await painEyes(supabase, caller, [fb.athlete_id]))(fb.athlete_id)) {
+    if (side.side === 'coach' && fb.pain === true && !(await painAnswerEyes(supabase, caller, [fb.athlete_id]))(fb.athlete_id, fb.created_at)) {
       return NextResponse.json({ messages: [], coachReply: null, viewerSide: side.side });
     }
 

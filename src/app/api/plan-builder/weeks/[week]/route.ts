@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { saveDraft, weekState, readLock } from '@/lib/plan-builder/server';
-import { withDraftVersion } from '@/lib/plan-builder/draft-version';
+import { mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { isWeekVersion } from '@/lib/plan-builder/week-version';
 import { lockView } from '@/lib/plan-builder/lock';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
@@ -23,22 +23,26 @@ type P = { params: Promise<{ week: string }> };
  * otherwise than `published.body` (workouts [] = nothing there now), and with no draft `weekVersionNow`: a page that opens on
  * `published.body` with those days in it sends it back as `weekVersion`; `toldDays` [dayOfWeek], the days a 422
  * `week_changed` already named for this draft, where the draft still has its own: a publish replaces them.
+ * `mayDeleteDraft: true` while the trainee has a stored draft that DELETE ./draft would take; PUT and copy-last say it too.
  */
 export async function GET(req: NextRequest, { params }: P) {
-  const { denied, me, who } = await gate(req);
+  const { denied, me, caller, who } = await gate(req);
   if (denied) return denied;
   const { week } = await params;
   const bad = badWeek(week);
   if (bad) return bad;
   try {
     const state = await weekState(createServerClient(), week, me, who);
-    return NextResponse.json({ ...state, ...PAST_DAYS_STAY, draft: state.draft && withDraftVersion(state.draft) });
+    return NextResponse.json({
+      ...state, ...PAST_DAYS_STAY, draft: state.draft && withDraftVersion(state.draft),
+      ...(caller.viewingAsBy ? {} : mayDeleteDraft(who, state.draft)),
+    });
   }
   catch (e) { return fail(e, 'week read failed'); }
 }
 
 /**
- * PUT { body: { workouts }, weekVersion? } → { draft, weekVersion? }: saves the draft (new version after a publish).
+ * PUT { body: { workouts }, weekVersion? } → { draft, weekVersion?, mayDeleteDraft? }: saves the draft (new version after a publish).
  * 409 if locked by someone else. `weekVersion` (a trainee's week): the one the screen was given; the first save of a
  * draft is begun on that week, and a later save does not move it. Sent and older than the week the draft was begun on, a
  * save that would put its day over a newer one → 422 { error, code: 'week_changed', days, weekVersion }, nothing saved;
@@ -58,7 +62,7 @@ export async function PUT(req: NextRequest, { params }: P) {
     if (lock.state === 'other') return NextResponse.json({ error: 'locked', lock }, { status: 409 });
     const draft = await saveDraft(db, week, body, me, who, isWeekVersion(weekVersion) ? weekVersion : undefined);
     const seen = who ? draft.source?.seen : undefined;
-    return NextResponse.json({ draft: withDraftVersion(draft), ...(seen !== undefined ? { weekVersion: seen } : {}) });
+    return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(seen !== undefined ? { weekVersion: seen } : {}) });
   } catch (e) {
     if (e instanceof WeekChanged) return NextResponse.json(await weekChangedBody(createServerClient(), [e.week]), { status: 422 });
     return fail(e, 'draft save failed');

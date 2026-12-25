@@ -6,6 +6,7 @@
 // The leader routes are built without those fields; `forLeader` is the belt to that braces:
 // every leader response goes through it, so a field added to a shared loader later cannot
 // ride out to a leader by accident. Pinned by src/__tests__/packLeaderGate.test.ts.
+// One exception, by the owner (25.12, `pain_answers_to_leaders`, off): GET /api/packs/[id]/pain-answers, built field by field.
 
 /** True for a key that carries a verdict, heart rate or pain, in any casing. */
 export function isLeaderForbiddenKey(key: string): boolean {

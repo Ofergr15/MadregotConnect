@@ -26,6 +26,7 @@ import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch'
 import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
+import { isPackSend, packSendRefused } from '@/lib/garmin/pack-send';
 import { membershipFor } from '@/lib/auth/membership';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 
@@ -77,7 +78,7 @@ export async function POST(req: NextRequest) {
     // below. The academy planner sends false for a trainee whose paces it could
     // not resolve, so an unresolved pace stays information instead of becoming a
     // pace-zone alarm on their watch.
-    const { planId, workouts, athleteIds, weekStartDate, paceAlerts: paceAlertsAllowed, batches, wholeWeek, notifyAthletes, notifyLines, byAthleteGroup, resend, packWorkout } = await req.json();
+    const { planId, workouts, athleteIds, weekStartDate, paceAlerts: paceAlertsAllowed, batches, wholeWeek, notifyAthletes, notifyLines, byAthleteGroup, resend } = await req.json();
 
     // THE WHOLE WEEK IN ONE REQUEST, for every staff sender (feedback
     // bb7fdd49). The planner sent one request per pace group from the phone, one
@@ -171,8 +172,17 @@ export async function POST(req: NextRequest) {
       personalFor = planRow?.athlete_id ? String(planRow.athlete_id) : null;
     }
     // A week goes to a watch only after it was saved (S74). A screen from before that rule sends one with no plan.
-    // `packWorkout`: one library workout for a pack on a date, which is no week's plan (coach/packs/overview).
-    if (!planStored && packWorkout !== true) return NextResponse.json(PLAN_NOT_SAVED, { status: 424 });
+    // One library workout for a pack on a date is no week's plan: known by the server's own mark, never by the body.
+    if (!planStored) {
+      if (!isPackSend(req)) return NextResponse.json(PLAN_NOT_SAVED, { status: 424 });
+      // One person this caller may not send to = nobody gets it. How many, never who.
+      let refused: number;
+      try { refused = await packSendRefused(supabase, auth.user, athletes); } catch (e) {
+        console.error('[push-workouts] pack send: whose trainees was not read', e);
+        return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לבדוק למי מותר לשלוח. אפשר לנסות שוב.');
+      }
+      if (refused) return NextResponse.json({ error: 'לא נשלח לאף אחד: יש בדבוקה מי שרק המאמנים שלהם יכולים לשלוח אליהם.', code: 'club_plan_role', refused }, { status: 403 });
+    }
     // A send again never publishes a draft: a week saved after the published one is prepared for this send too
     // (lib/week-setup/watch-batches takes the newest row), and so is one that was taken back or saved again. What was a
     // draft all along can't be told from those here, and need not be: a send without `resend` goes on with one that was

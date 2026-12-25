@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * The screen is staff-wide, but every action on it needs approver rights (and removing, admin).
  * A coach or academy staff member who is neither still reads the flow — stages, setup, who is
  * waiting — without anybody's address: no member email, no notify address, and an applicant with
- * no athlete row shows a name and a date, not their email or intake answers. An approver, the
+ * no athlete row shows a date only: the name too is for whoever decides or is on the 'פניות' list. An approver, the
  * primary admin and the super user get everything as before. The real handler runs against a
  * fake Supabase client; synthetic data only.
  */
@@ -22,9 +22,12 @@ const ATHLETES = [
   { id: NAMELESS, name: null, email: 'nameless@example.com', status: 'active', role: 'runner', approved: true },
 ];
 
+let onList = false;
+let listError: unknown = null;
 function from(table: string) {
   const sel: { cols: string } = { cols: '' };
   const b: Record<string, unknown> = {};
+  b.maybeSingle = async () => ({ data: onList ? { enabled: true } : null, error: listError });
   for (const m of ['eq', 'not', 'in', 'order', 'range', 'is']) b[m] = () => b;
   b.select = (cols: string) => { sel.cols = cols; return b; };
   const rows = (): unknown[] => {
@@ -73,7 +76,7 @@ const read = async () => {
 };
 const ADDRESSES = ['member@example.com', 'nameless@example.com', 'shell-notify@example.com', 'stranger@example.com'];
 
-beforeEach(() => as({ role: 'coach' }));
+beforeEach(() => { onList = false; listError = null; as({ role: 'coach' }); });
 
 describe('S7: a staff member who may not approve reads the queue without contacts', () => {
   for (const role of ['coach', 'academy_coach']) {
@@ -88,9 +91,28 @@ describe('S7: a staff member who may not approve reads the queue without contact
       // The flow itself is still there: who is waiting, by name and date.
       expect(body.members.map((m) => m.id).sort()).toEqual([MEMBER, SHELL, NAMELESS].sort());
       expect(body.members.find((m) => m.id === NAMELESS)?.name).toBe('—');
-      expect(body.orphanRequests).toEqual([expect.objectContaining({ id: ORPHAN, email: '', intake: [], fullName: 'מצטרפת חדשה', createdAt: '2026-12-20T08:00:00Z' })]);
+      expect(body.orphanRequests).toEqual([expect.objectContaining({ id: ORPHAN, email: '', intake: [], fullName: null, createdAt: '2026-12-20T08:00:00Z' })]);
+      expect(text).not.toContain('מצטרפת חדשה');
+      // On the 'פניות' list: the name, and still no address or answers.
+      onList = true;
+      const listed = await read();
+      expect(listed.body.orphanRequests).toEqual([expect.objectContaining({ id: ORPHAN, email: '', intake: [], fullName: 'מצטרפת חדשה' })]);
+      for (const a of ADDRESSES) expect(listed.text).not.toContain(a);
+      // The list not read is not on the list, and the queue still answers.
+      listError = { code: '57014', message: 'timeout' };
+      const unread = await read();
+      expect([unread.status, unread.body.orphanRequests[0].fullName]).toEqual([200, null]);
     });
   }
+  it('the academy manager keeps the members\' contacts; an applicant with no athlete row is a date until on the list', async () => {
+    as({ role: 'coach', roles: ['coach', 'academy_manager'] });
+    const { text, body } = await read();
+    expect(body.members.find((m) => m.id === MEMBER)?.email).toBe('member@example.com');
+    expect(body.orphanRequests).toEqual([expect.objectContaining({ id: ORPHAN, email: '', intake: [], fullName: null })]);
+    expect(text).not.toMatch(/מצטרפת חדשה|stranger@/);
+    onList = true;
+    expect((await read()).body.orphanRequests[0]).toMatchObject({ fullName: 'מצטרפת חדשה', email: 'stranger@example.com' });
+  });
   it('a runner is still refused outright', async () => {
     as({ role: 'runner', isStaff: false });
     expect((await read()).status).toBe(403);
@@ -102,7 +124,6 @@ describe('S7: whoever may act keeps every contact', () => {
     ['an approving coach', { role: 'coach', canApprove: true }],
     ['the primary admin', { role: 'admin' }],
     ['an extra-role admin', { role: 'coach', roles: ['coach', 'admin'] }],
-    ['the academy manager (owner 21.12)', { role: 'coach', roles: ['coach', 'academy_manager'] }],
     ['the super user', { role: 'runner', isStaff: false, isSuperUser: true }],
   ] as const) {
     it(`${who}`, async () => {

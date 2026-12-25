@@ -172,6 +172,19 @@ async function handleGET(request: Request) {
       const sub = (data as { apple_sub?: unknown } | null)?.apple_sub;
       return !error && typeof sub === 'string' && sub.length > 0;
     })().catch(() => false);
+    // `academyTrack` (item 152): the caller's own place in the academy, for the label on their own profile. Asked by the
+    // app only (`?setup=1`). Its own read, in parallel: without migration 411, or when it fails, the field is absent and
+    // nothing else changes. A row nobody marked is "frontal", as migration 411 defines an empty column. Under-21 gets null,
+    // "no label at all". Never while an admin views as somebody, and never anybody else's.
+    const trackRead = !wantsSetup || auth.user.viewingAsBy ? Promise.resolve(undefined) : (async () => {
+      if (roles.includes('u21')) return null;
+      const { data, error } = await supabase.from('athletes').select('academy_track, is_youth').eq('id', athleteId).maybeSingle();
+      const own = data as { academy_track?: unknown; is_youth?: unknown } | null;
+      if (error || !own) return undefined;
+      if (own.is_youth === true) return null;
+      if (own.academy_track === null || own.academy_track === 'frontal') return 'frontal';
+      return own.academy_track === 'online' ? 'online' : undefined;
+    })().catch(() => undefined);
     const full = await fullRead$;
     let row = full.data as Row | null;
     const fullRead = !full.error;
@@ -243,6 +256,7 @@ async function handleGET(request: Request) {
 
     const setupRow = await setupRead;
     const appleLinked = (await appleRead) === true;
+    const academyTrack = row?.is_academy ? await trackRead : undefined;
     const setup = setupRow
       ? deriveSetup({ garminConnected: !!setupRow.garmin_auth, stravaConnected: setupRow.strava_athlete_id != null, avatarUrl: setupRow.avatar_url, progress: setupRow.setup_progress })
       : null;
@@ -250,6 +264,7 @@ async function handleGET(request: Request) {
     return NextResponse.json({ role: auth.user.role || 'runner', roles, membership,
       // The raw flag, for clients that route on it (the native app): false = waiting.
       approved: row?.approved !== false, isAcademy: !!row?.is_academy,
+      ...(academyTrack !== undefined ? { academyTrack } : {}),
       // 'declined': their request was refused. `membership` stays 'pending', so nothing opens or closes by it.
       ...(requestStatus ? { requestStatus } : {}),
       // Native onboarding: who to greet, their pack, and where the checklist stands.

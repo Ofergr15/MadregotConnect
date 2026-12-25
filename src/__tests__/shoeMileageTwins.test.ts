@@ -52,7 +52,10 @@ describe('checkShoeAlert', () => {
     vi.resetModules();
     notify.mockClear();
     vi.doMock('@/lib/push', () => ({ notifyAthlete: notify }));
-    vi.doMock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flag }));
+    vi.doMock('@/lib/features/server', () => ({
+      isFeatureEnabled: async () => flag,
+      featureResolution: async () => ({ enabled: false, source: { scopeType: 'club', scopeId: '*', setBy: null, setAt: null } }), // the shoes are shown
+    }));
     vi.doMock('@/lib/supabase/server', () => ({
       createServerClient: () => ({
         from: (t: string) => {

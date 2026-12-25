@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-24 (641 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-25 (643 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -238,8 +238,8 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/join-requests` | GET | requireSession | verified |
 | `/api/admin/joiners/in-progress` | GET | joinersGate, requireStaffCaller | verified |
 | `/api/admin/joiners/remind` | POST | joinersGate, requireStaffCaller | verified |
-| `/api/admin/leads/touch` | POST | requireStaffCaller | verified |
-| `/api/admin/leads` | GET | requireStaffCaller | verified |
+| `/api/admin/leads/touch` | POST | resolveVerifiedCaller | verified |
+| `/api/admin/leads` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/login` | POST | - | allowlisted |
 | `/api/admin/manager-home` | GET | resolveVerifiedCaller | verified |
 | `/api/admin/mobile-tab-permissions` | GET,PUT | requireSession, requireStaff | verified |
@@ -547,6 +547,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/packs/[id]/newcomers` | GET,PATCH,POST | resolveVerifiedCaller + the current leader of this pack | verified |
 | `/api/packs/[id]/leaders` | GET,POST | requireStaffCaller | verified |
 | `/api/packs/[id]/moments/[mid]/send` | POST | requirePackLeader | verified |
+| `/api/packs/[id]/pain-answers` | GET | resolveVerifiedCaller | verified |
 | `/api/packs/[id]/week-aggregate` | GET | resolveVerifiedCaller | verified |
 | `/api/packs/[id]/week-summary` | GET | requireStaffCaller | verified |
 | `/api/packs/mine` | GET | resolveVerifiedCaller | verified |
@@ -600,6 +601,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
 | `/api/plan-builder/parse-jobs` | POST | runParseJob, staff | verified |
 | `/api/plan-builder/weeks/[week]/copy-last` | POST | gate | verified |
+| `/api/plan-builder/weeks/[week]/draft` | DELETE | gate | verified |
 | `/api/plan-builder/weeks/[week]/lock` | DELETE,POST | gate | verified |
 | `/api/plan-builder/weeks/[week]/publish` | POST | gate, publishVersion | verified |
 | `/api/plan-builder/weeks/[week]/push` | GET,POST | gate, retryPush | verified |

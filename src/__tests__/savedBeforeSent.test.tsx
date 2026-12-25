@@ -56,12 +56,12 @@ describe('a send that belongs to no stored plan', () => {
     expect(sends).toEqual([]);
   });
 
-  it('a stored plan, and the one workout a coach sends a pack, go as before', async () => {
+  it('a stored plan goes as before; a body that calls itself a pack\'s workout does not (watchDoor.test.ts)', async () => {
     const planId = uid();
     db.tables.weekly_plans.push({ id: planId, coach_id: COACH_ID, athlete_id: A, week_start_date: WEEK, parsed_workouts: { workouts: [workout] }, status: 'draft' });
     expect((await push({ planId })).status).toBe(200);
-    expect((await push({ packWorkout: true })).status).toBe(200);
-    expect(sends).toEqual([A, A]);
+    expect((await push({ packWorkout: true })).status).toBe(424);
+    expect(sends).toEqual([A]);
   });
 });
 

@@ -42,7 +42,7 @@ const base = { email: 'x@example.test', athleteEmail: null, name: 'X', groupId: 
 const as = (over: Record<string, unknown>) => { h.auth = { ok: true, user: { ...base, ...over } }; };
 
 const NONE = { viewingAs: false, events: { manage: false }, messages: 'none',
-  clubUpdates: { read: false, write: false, admin: false }, people: { read: false, admin: false }, approve: false, viewAs: false, storyEditor: false, superUser: false, packs: { move: 'none' } };
+  clubUpdates: { read: false, write: false, admin: false }, people: { read: false, admin: false }, approve: false, viewAs: false, storyEditor: false, superUser: false, packs: { move: 'none' }, inquiries: 'none' };
 
 beforeEach(async () => {
   h.auth = null; h.settings = {}; h.writes = 0; h.failRead = false; h.outbound.mockClear();
@@ -109,7 +109,7 @@ describe('GET /api/me/capabilities', () => {
   it('an admin: everything', async () => {
     as({ athleteId: 'ad', role: 'admin', isStaff: true, canApprove: true });
     expect(await (await get()).json()).toEqual({ viewingAs: false, events: { manage: true }, messages: 'publish',
-      clubUpdates: { read: true, write: true, admin: true }, people: { read: true, admin: true }, approve: true, viewAs: true, storyEditor: true, superUser: false, packs: { move: 'all' } });
+      clubUpdates: { read: true, write: true, admin: true }, people: { read: true, admin: true }, approve: true, viewAs: true, storyEditor: true, superUser: false, packs: { move: 'all' }, inquiries: 'none' }); // not even an admin, without a personal row
   });
   it('packs.move: an academy manager moves academy people only, an academy coach nobody, nobody while viewing as', async () => {
     const move = async (over: Record<string, unknown>) => { as(over); return (await (await get()).json()).packs.move; };

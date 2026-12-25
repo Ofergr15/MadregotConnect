@@ -4,6 +4,7 @@ import { intakeLines } from '@/lib/join/intake';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { mayReadInquiries } from '@/lib/admin/inquiries-access';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { readMaintenance } from '@/lib/maintenance';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
@@ -237,7 +238,12 @@ export async function GET(request: Request) {
     // screen needs approver rights (and removing, admin), so a coach or academy staff member who
     // is neither reads the flow without anybody's address: no member email, no notify address,
     // and an applicant who has no athlete row yet shows a name and a date — not their email or
-    // the answers they gave the club. Same rule as redactLead on /api/admin/leads.
+    // the answers they gave the club.
+    //
+    // The applicant's NAME is guarded like 'פניות' (25.12): whoever decides (approver, admin, super user), or is on that
+    // list. Everybody else keeps the row, so "nobody is waiting" is never what they read, with no name, mail or answers.
+    const decides = caller.canApprove || caller.isSuperUser || hasRole(caller, 'admin');
+    const seesNames = decides || (await mayReadInquiries(supabase, caller)).level !== 'none';
     const seesContacts = caller.canApprove || caller.isSuperUser || hasRole(caller, 'admin') || hasRole(caller, 'academy_manager');
 
     const members: EntryQueueMember[] = athletes.map((a) => {
@@ -329,7 +335,9 @@ export async function GET(request: Request) {
       // For the group picker on an orphan's card: approving one writes a דבוקה, and
       // the names have to come from somewhere the browser is allowed to read.
       groups: (groups || []).map((g: { id: string; name: string }) => ({ id: g.id, name: g.name })),
-      orphanRequests: seesContacts ? orphanRequests : orphanRequests.map((r) => ({ ...r, email: '', intake: [] })),
+      orphanRequests: decides ? orphanRequests : orphanRequests.map((r) => ({
+        ...r, ...(seesNames && seesContacts ? {} : { email: '', intake: [] }), fullName: seesNames ? r.fullName : null,
+      })),
       // The panel's actions all need approver rights. `canApprove` off the verified
       // session, never an email literal — login is Strava-only, so a check against
       // APPROVER_EMAILS can never match anybody.

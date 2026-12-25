@@ -2,7 +2,8 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
+import { loadNoDataIds } from '@/lib/academy/no-data-server';
+import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
 import { LAST_RUN_LOOKBACK_DAYS, lastRunDays, notRunThisWeek, type GroupFilter, type NotRunResult } from './not-run';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -27,7 +28,7 @@ export async function loadNotRun(db: Db, filter: GroupFilter, now: Date = new Da
   if (members.error) throw members.error;
   if (groups.error) throw groups.error;
   const ranThisWeek = runs.filter((r) => String(r.start_time).slice(0, 10) >= weekStart).map((r) => r.athlete_id);
-  return notRunThisWeek(
+  const out = notRunThisWeek(
     weekStart,
     ((members.data ?? []) as Array<{ id: string; name: string | null; group_id: string | null }>).map((m) => ({ id: m.id, name: m.name, groupId: m.group_id })),
     (groups.data ?? []) as Array<{ id: string; name: string | null }>,
@@ -35,4 +36,9 @@ export async function loadNotRun(db: Db, filter: GroupFilter, now: Date = new Da
     lastRunDays(runs),
     filter,
   );
+  const people = out.groups.flatMap((g) => g.people);
+  // Never throws: when it was not read nobody is marked, and the list is as before.
+  const bare = await loadNoDataIds(db, people.map((p) => p.id), israelToday(now));
+  for (const p of people) if (bare.has(p.id)) p.notConnected = true;
+  return out;
 }

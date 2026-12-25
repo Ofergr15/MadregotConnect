@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**445 enablement keys**: 84 server-gated, 10 read only by web UI, 0 read only on the native branch, **351 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**455 enablement keys**: 89 server-gated, 10 read only by web UI, 0 read only on the native branch, **356 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -404,11 +404,13 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `ask_coach_unhandled` | שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה | off |  | `lib/academy/ask-coach-unhandled-server.ts` | — | `app/api/academy/threads/unhandled/route.ts`, `app/api/academy/threads/unhandled/settings/route.ts` +2 | — | server-gated |
 | `survey_by_pack` | סקרים: תוצאות לפי דבוקה (צוות) | off |  | `app/api/surveys/[id]/by-pack/route.ts`, `lib/survey-by-pack.ts` | — | — | — | server-gated |
 | `pack_leader_status` | מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה | off |  | `app/api/packs/[id]/leader-status/route.ts`, `app/api/packs/[id]/leaders/route.ts`, `lib/packs/leader-status.ts` | — | `lib/packs/leader-assign.ts` | — | server-gated |
+| `pain_answers_to_leaders` | תשובת הכאב אחרי ריצה: למוביל הדבוקה ולמאמן של המתאמן | off |  admin-only | `lib/feedback/pain-relations.ts` | — | `app/api/packs/[id]/pain-answers/route.ts`, `lib/feedback/pain-answer-readers.ts` +1 | — | server-gated |
 | `native_pack_page` | עמוד דבוקה (Sub 3): שם, מאמן, השבוע וחברים עם שיא | off |  | `app/api/pack-page/route.ts`, `lib/packs/pack-page.ts` | — | — | — | server-gated |
 | `native_pro_tab` | טאב מקצועי: דגשים, כוח ותזונה לשבוע | off |  | `app/api/admin/pro/week/route.ts`, `app/api/pro/week/route.ts`, `lib/pro/week.ts` | — | — | — | server-gated |
 | `native_sponsors` | חסויות: כרטיס נותני חסות בבית המועדון ובעמוד אירוע | off |  | `app/api/sponsors/route.ts`, `lib/sponsors/manage-server.ts`, `lib/sponsors/sponsors.ts` | — | — | — | server-gated |
 | `native_season_change` | מעבר עונה: אישור דבוקה ופתיחת עונה | off |  | `app/api/admin/season/next/route.ts`, `app/api/season/next/route.ts`, `lib/season/change.ts` | — | `app/api/admin/season/next/open/route.ts` | — | server-gated |
-| `native_academy_online` | האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה) | off |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | — | — | server-gated |
+| `native_academy_online` | האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה) | off |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | `app/api/academy/online/track/route.ts` | — | server-gated |
+| `academy_track_choice` | אקדמיה: בחירת מסלול לכל מתאמן, אקדמיה בדבוקות או אונליין (מנהל האקדמיה) | on |  | `lib/academy/online-server.ts`, `lib/academy/online.ts` | — | `app/api/academy/online/track/route.ts` | — | server-gated |
 | `native_academy_hub` | מרכז האקדמיה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `ai_week_suggest` | הצעה לשבוע הבא לדבוקה (מאמן) | off |  | `lib/coach/week-suggestion-server.ts`, `lib/coach/week-suggestion.ts` | — | — | — | server-gated |
 | `native_club_records_partial` | שיאים: מציג חלק בזמן טעינה | off |  | — | — | — | — | catalog-only |
@@ -514,8 +516,10 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_review_newer` | אקדמיה: שאלה לפני שמשוב מחליף משוב של מאמן אחר (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_academy_same_day` | אקדמיה: שני אימונים ביום, ולכל אחד תוצאה משלו (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_new_day_reread` | תצוגה: קריאה מחדש כשמתחיל יום חדש והאפליקציה פתוחה (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_tabs_remembered` | תצוגה: סרגל הלשוניות נפתח כמו בפעם הקודמת (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_pack_request_waiting` | הפרטים שלי: בקשה לעבור דבוקה שעוד מחכה לתשובה (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_academy_trainee_week_row` | אקדמיה: התוכנית של השבוע בעמוד המתאמן (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_coach_draft_delete` | אקדמיה: מחיקת טיוטה של שבוע מתאמן (אפליקציה) | on |  | `app/api/plan-builder/weeks/[week]/draft/route.ts` | — | — | — | server-gated |
 | `native_trainee_limitation` | אקדמיה: המגבלה מהשאלון בעמוד השבוע של המתאמן (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_who_is_coming_names` | אימון: השמות של כל מי שמגיע (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_test_invite_times` | אקדמיה: הזמנה לטסט שהמועדים שלה עברו אומרת את זה (אפליקציה) | on |  | — | — | — | — | catalog-only |
@@ -534,6 +538,12 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_send_waiting` | התראות: שליחה שעוד מחכה, זה נאמר (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_notif_skip_week` | התראות: דילוג על שבוע אחד בהתראה חוזרת (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_back_online_reads` | קריאה חוזרת כשהחיבור חוזר: מסך שלא נטען נקרא שוב מעצמו (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_academy_connect_card` | אקדמיה: כרטיס חיבור שעון בבית האקדמיה (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_help_no_strava_line` | עזרה ואודות: בלי שורת Strava בתחתית (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_shoes_hidden` | נעליים: מוסתרות באפליקציה, בלי התראת החלפה (אפליקציה) | on |  | `lib/shoes.ts` | — | — | — | server-gated |
+| `native_own_track` | פרופיל: המסלול שלי מתחת לשם (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_u21_soon_hidden` | לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה) | off | yes | — | — | — | — | catalog-only |
+| `inquiries_access` | פניות: מי רואה את הרשימה (לפי אדם בלבד) | off |  admin-only | `lib/admin/inquiries-access.ts` | — | `app/api/admin/leads/route.ts`, `app/api/admin/leads/touch/route.ts` +1 | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

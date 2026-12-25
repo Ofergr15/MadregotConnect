@@ -1,5 +1,6 @@
 // R41-02: "remind everybody" said "5 reminders sent" also for whoever has no phone registered for notifications.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { academyMoveInNudgeCopy } from '@/lib/notifications/copy';
 import { remindMissed } from '@/lib/academy/migration';
 
 const h = vi.hoisted(() => ({ rows: [] as unknown[], notify: vi.fn() }));
@@ -39,6 +40,13 @@ describe('POST /api/academy/migration/remind', () => {
     expect(await post()).toEqual({ reminded: 0, athleteIds: [] });
     expect(h.notify).not.toHaveBeenCalled();
   });
+});
+
+it('the watch reminder promises neither how long it takes nor that Garmin lets them in', () => {
+  const [he, en] = (['he', 'en'] as const).map((l) => Object.values(academyMoveInNudgeCopy(l, { step: 'watch' })).join(' '));
+  expect(he).toContain('במסך החיבורים');
+  expect(he).not.toMatch(/דקה|לחיצה/);
+  expect(en).not.toMatch(/minute|One step left/i);
 });
 
 it('the page names whoever was not reached; an answer without the list names nobody', () => {

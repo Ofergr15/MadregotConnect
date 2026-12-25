@@ -766,6 +766,10 @@ export const FEATURES = {
   survey_by_pack: { label: 'סקרים: תוצאות לפי דבוקה (צוות)', defaultEnabled: false },
   /** T123 (Roi 12.12 #8): GET /api/packs/:id/leader-status — the pack's week, who did each day, who waits for the coach. Leader of that pack + staff. */
   pack_leader_status: { label: 'מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה', defaultEnabled: false },
+  /** 159 (owner, 25.12): the pain answer of a run is read by the leader of the runner's own pack (packs 1-3, GET /api/packs/:id/pain-answers)
+   *  and by the coach paired with an academy or U21 trainee (lib/feedback/pain-answer-readers.ts). Resolved for the READER; only an admin
+   *  opens it. Health data: off until Patrick says. Off = nobody new, and the pushes as before. */
+  pain_answers_to_leaders: { label: 'תשובת הכאב אחרי ריצה: למוביל הדבוקה ולמאמן של המתאמן', defaultEnabled: false },
   /** Roi 12.12 item 17 (native r-sub3-page): GET /api/pack-page?slug= — one pack's page (name, coach, this plan week,
    *  members + best time from the club records). Any member; resolved per caller. Off = 404 feature_off. */
   native_pack_page: { label: 'עמוד דבוקה (Sub 3): שם, מאמן, השבוע וחברים עם שיא', defaultEnabled: false },
@@ -782,6 +786,11 @@ export const FEATURES = {
    *  track, coach, season Zoom, academy content/events, goals) and /api/academy/online/goals (coaches set, the
    *  member ticks). Per caller; off = 404 on every online route. Migration 411. lib/academy/online.ts. */
   native_academy_online: { label: 'האקדמיה אונליין: תוכן, זום ויעדים אישיים (אפליקציה)', defaultEnabled: false },
+  /** Item 165: the academy manager chooses each trainee's track (PUT /api/academy/online/track), and the members list says
+   *  who has none yet. The online home stays behind native_academy_online; the trainee can read their own track under their
+   *  name (auth/me `academyTrack`, app switch native_own_track). Off = the choice is hidden; with native_academy_online on, its
+   *  pane still reads and moves. */
+  academy_track_choice: { label: 'אקדמיה: בחירת מסלול לכל מתאמן, אקדמיה בדבוקות או אונליין (מנהל האקדמיה)', defaultEnabled: true },
   /** Native academy hub screen. */
   native_academy_hub: { label: 'מרכז האקדמיה (אפליקציה)', defaultEnabled: false },
   /** Roi 12.12 item 12 (option a, native r-ai-suggest): "הצעה לשבוע הבא" — GET/PUT /api/coach/week-suggestion and
@@ -1097,10 +1106,16 @@ export const FEATURES = {
   native_academy_same_day: { label: 'אקדמיה: שני אימונים ביום, ולכל אחד תוצאה משלו (אפליקציה)', defaultEnabled: true },
   /** an app left open overnight reads the week, the top of the feed and the trainee's home again (app v118); off = as before. */
   native_new_day_reread: { label: 'תצוגה: קריאה מחדש כשמתחיל יום חדש והאפליקציה פתוחה (אפליקציה)', defaultEnabled: true },
+  /** the tab bar opens on the account's last known tabs and changes only at a quiet moment (item 171 A); off = every tab
+   *  follows its own answer the moment it lands, as before. */
+  native_tabs_remembered: { label: 'תצוגה: סרגל הלשוניות נפתח כמו בפעם הקודמת (אפליקציה)', defaultEnabled: true },
   /** a request to change pack that nobody answered yet is said after a restart too; off = only until the app closes. */
   native_pack_request_waiting: { label: 'הפרטים שלי: בקשה לעבור דבוקה שעוד מחכה לתשובה (אפליקציה)', defaultEnabled: true },
   /** the week's plan on the trainee's page in the academy segment, straight to the week page (item 145); off = the page as before. */
   native_academy_trainee_week_row: { label: 'אקדמיה: התוכנית של השבוע בעמוד המתאמן (אפליקציה)', defaultEnabled: true },
+  /** "מחיקת הטיוטה" for a trainee's draft that was saved and not sent (item 168), only where the server says `mayDeleteDraft`.
+   *  Off = no button, and the route (DELETE plan-builder/weeks/:week/draft) refuses too, also when this is not read. */
+  native_coach_draft_delete: { label: 'אקדמיה: מחיקת טיוטה של שבוע מתאמן (אפליקציה)', defaultEnabled: true },
   /** the limitation from the intake form on the trainee's week page, for whoever may read it already (app v178); off = no line and no read. */
   native_trainee_limitation: { label: 'אקדמיה: המגבלה מהשאלון בעמוד השבוע של המתאמן (אפליקציה)', defaultEnabled: true },
   /** "מי מגיע" names everybody who is coming, for a runner too (item 137); off = the sheet as before. */
@@ -1140,6 +1155,20 @@ export const FEATURES = {
   native_notif_skip_week: { label: 'התראות: דילוג על שבוע אחד בהתראה חוזרת (אפליקציה)', defaultEnabled: false },
   /** screens that failed to load read again by themselves when the connection is back; off = as before, only when the person asks. */
   native_back_online_reads: { label: 'קריאה חוזרת כשהחיבור חוזר: מסך שלא נטען נקרא שוב מעצמו (אפליקציה)', defaultEnabled: true },
+  /** the card that connects a watch on the academy home, for somebody with no data source (item 151, app v249); off = no card. */
+  native_academy_connect_card: { label: 'אקדמיה: כרטיס חיבור שעון בבית האקדמיה (אפליקציה)', defaultEnabled: true },
+  /** עזרה ואודות without the "Powered by Strava" line at its end (item 157, app v250); off = the line is back. */
+  native_help_no_strava_line: { label: 'עזרה ואודות: בלי שורת Strava בתחתית (אפליקציה)', defaultEnabled: true },
+  /** no shoes anywhere in the app (item 157, owner 25.12), and no "replace your shoes" push while it is on (lib/shoes). The
+   * pairs, their km and the shoe on each run stay as they are. Off (a row) = the shoes and their alert are back. */
+  native_shoes_hidden: { label: 'נעליים: מוסתרות באפליקציה, בלי התראת החלפה (אפליקציה)', defaultEnabled: true },
+  /** the own track (pack, academy online or in the packs) under the name on the own profile (item 152, app v250); off = the pack alone. */
+  native_own_track: { label: 'פרופיל: המסלול שלי מתחת לשם (אפליקציה)', defaultEnabled: true },
+  /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
+  native_u21_soon_hidden: { label: 'לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה)', defaultEnabled: false },
+  /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.
+   *  What a person on it sees still follows their role (lib/admin/inquiries-access.ts). No rows = closed for everyone. */
+  inquiries_access: { label: 'פניות: מי רואה את הרשימה (לפי אדם בלבד)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -1190,8 +1219,10 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_review_newer',
   'native_academy_same_day',
   'native_new_day_reread',
+  'native_tabs_remembered',
   'native_pack_request_waiting',
   'native_academy_trainee_week_row',
+  'native_coach_draft_delete',
   'native_trainee_limitation',
   'native_who_is_coming_names',
   'native_test_invite_times',
@@ -1204,6 +1235,10 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_plan_range',
   'native_send_waiting',
   'native_back_online_reads',
+  'native_academy_connect_card',
+  'native_help_no_strava_line',
+  'native_shoes_hidden',
+  'native_own_track',
 ];
 
 /**
@@ -1255,10 +1290,11 @@ export function isFeatureKey(v: unknown): v is FeatureKey {
  * on the signed-out gateway, where there is no caller to resolve. Only a club-wide switch is ever
  * disclosed — never a per-athlete/squad/role row.
  */
-export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate', 'native_pending_email_step', 'signin_magic', 'native_strava_signin', 'native_keyboard_forms', 'open_in_app_link', 'native_garmin_accepts_new'];
+export const PUBLIC_FEATURE_KEYS: readonly FeatureKey[] = ['academy_register', 'u21_entry', 'native_onboarding_setup', 'gateway_v4', 'apple_signin', 'native_apple_signin', 'native_update_gate', 'native_pending_email_step', 'signin_magic', 'native_strava_signin', 'native_keyboard_forms', 'open_in_app_link', 'native_garmin_accepts_new', 'native_u21_soon_hidden'];
 
 /** The club-wide answer alone: only a `club` row counts; no row = the default (off). */
 export function resolveClubScope(feature: FeatureKey, rows: EnablementRow[]): boolean {
+  if (isPersonalFeature(feature)) return false;
   const club = rows.find((r) => r.feature === feature && r.scope_type === 'club' && r.scope_id === CLUB_SCOPE_ID);
   return club ? !!club.enabled : FEATURES[feature].defaultEnabled;
 }
@@ -1284,6 +1320,15 @@ export interface EnablementRow {
   enabled: boolean;
   set_by?: string | null;
   set_at?: string | null;
+}
+
+/**
+ * Keys that are a list of PEOPLE: only an `athlete` row counts. A squad, academy, role or club row is ignored on read
+ * (resolveFeature, resolveClubScope) and refused on write (mayToggle), so nobody is let in by belonging to something.
+ */
+export const PERSONAL_FEATURES: readonly FeatureKey[] = ['inquiries_access'];
+export function isPersonalFeature(feature: string | undefined): boolean {
+  return typeof feature === 'string' && (PERSONAL_FEATURES as readonly string[]).includes(feature);
 }
 
 /** What the resolver needs to know about the athlete. */
@@ -1322,6 +1367,7 @@ export function resolveFeature(feature: FeatureKey, rows: EnablementRow[], a: At
   let best: EnablementRow | null = null;
   for (const r of rows) {
     if (r.feature !== feature || !isScopeType(r.scope_type) || !rowApplies(r, a)) continue;
+    if (r.scope_type !== 'athlete' && isPersonalFeature(feature)) continue;
     if (!best) { best = r; continue; }
     const d = SCOPE_RANK[r.scope_type] - SCOPE_RANK[best.scope_type];
     if (d < 0 || (d === 0 && best.enabled && !r.enabled)) best = r;
@@ -1358,8 +1404,10 @@ export interface ToggleTarget {
  *
  * And ADMIN_ONLY_FEATURES by name: `native_week_sun_sat` moves which day a week of km begins on, so one runner switched
  * by their coach would read other numbers than everybody else.
+ * `pain_answers_to_leaders` opens health data to its reader: no coach may open it for themselves.
+ * `inquiries_access` opens strangers' names.
  */
-export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['native_week_sun_sat'];
+export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access'];
 export function isAdminOnlyFeature(feature: string | undefined): boolean {
   return typeof feature === 'string' && (feature.startsWith('native_mgmt_') || (ADMIN_ONLY_FEATURES as readonly string[]).includes(feature));
 }
@@ -1389,6 +1437,7 @@ export function allowedScopeTypes(c: ToggleCaller): ScopeType[] {
  * route derives `coachedByCaller` and `isAcademy` from the DB, not the request.
  */
 export function mayToggle(c: ToggleCaller, t: ToggleTarget): boolean {
+  if (t.scopeType !== 'athlete' && isPersonalFeature(t.feature)) return false; // nobody, the owner included
   // Owner 12.12: the whole club, and the owner's own row, are his alone — not every admin's.
   if (t.scopeType === 'club') return c.isSuperUser;
   if (t.scopeType === 'athlete' && c.athleteId && t.scopeId === c.athleteId) return c.isSuperUser;

@@ -1,6 +1,6 @@
 import { createClient } from '@supabase/supabase-js';
 import { describe, expect, it } from 'vitest';
-import { APP_DEFAULT_ON, CLUB_SCOPE_ID, FEATURE_KEYS, FEATURES, type FeatureKey } from '@/lib/features/flags';
+import { APP_DEFAULT_ON, CLUB_SCOPE_ID, FEATURE_KEYS, FEATURES, isPersonalFeature, type FeatureKey } from '@/lib/features/flags';
 import { featureResolutions, readEnablementRows } from '@/lib/features/server';
 
 /**
@@ -35,7 +35,9 @@ function world(rows: Row[], spoil: Record<number, Answer | 'throw'> = {}) {
 const club = (feature: string, enabled: boolean): Row => ({ feature, scope_type: 'club', scope_id: CLUB_SCOPE_ID, enabled });
 const TIMEOUT: Answer = { status: 500, body: { code: '57014', message: 'canceling statement due to statement timeout' } };
 const NO_TABLE: Answer = { status: 404, body: { code: 'PGRST205', message: "Could not find the table 'public.feature_enablements' in the schema cache" } };
-const everyRowFlipped = FEATURE_KEYS.map((k) => club(k, !FEATURES[k].defaultEnabled));
+const everyRowFlipped = FEATURE_KEYS.map((k) => isPersonalFeature(k)
+  ? { ...club(k, !FEATURES[k].defaultEnabled), scope_type: 'athlete', scope_id: ME.id } // a list of people: a club row does not count
+  : club(k, !FEATURES[k].defaultEnabled));
 
 describe('the switches are read in addresses that fit', () => {
   it('no address passes the limit, and every name is asked once', async () => {

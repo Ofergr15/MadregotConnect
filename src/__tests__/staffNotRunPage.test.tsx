@@ -11,7 +11,7 @@ import { NextIntlClientProvider } from 'next-intl';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
-import { dryRunBody, dryRunErrorKey, filterChips, shortDay, type DryRunResult } from '@/lib/admin/not-run-view';
+import { dryRunBody, dryRunErrorKey, filterChips, shortDay, splitNotRun, type DryRunResult } from '@/lib/admin/not-run-view';
 import type { NotRunResult } from '@/lib/admin/not-run';
 import { isStaffOnlyPath, mayOpenStaffPage } from '@/lib/auth/staff-pages';
 import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
@@ -39,6 +39,11 @@ const list: NotRunResult = {
     { groupId: null, name: null, lane: null, members: 2, notRun: 1, people: [{ id: 'c', name: 'Chen Test', groupId: null, lastRunDate: '2026-11-02' }] },
   ],
 };
+/** The same list with `ids` marked as having nothing connected. */
+const marked = (...ids: string[]): NotRunResult => ({
+  ...list, groups: list.groups.map((g) => ({ ...g, people: g.people.map((p) => (ids.includes(p.id) ? { ...p, notConnected: true as const } : p)) })),
+});
+const withBare = marked('b');
 const dry: DryRunResult = {
   dryRun: true, sent: 0, recipients: 3,
   preview: { he: { title: 'הודעה מהמאמן', body: 'ריצה מחר' }, en: { title: 'Message from the coach', body: 'run tomorrow' } },
@@ -53,6 +58,12 @@ describe('not-run-view', () => {
   });
   it('chips: everyone first, then packs as listed, no pack as "none"', () => {
     expect(filterChips(list).map((c) => [c.value, c.count])).toEqual([['all', 3], [G1, 2], ['none', 1]]);
+  });
+  it('nothing connected: apart from who has not run, and out of the counts', () => {
+    const s = splitNotRun(withBare);
+    expect(s.groups.map((g) => [g.notRun, g.people.map((p) => p.id)])).toEqual([[1, ['a']], [1, ['c']]]);
+    expect([s.notRun, s.members, s.notConnected.map((p) => [p.id, p.pack])]).toEqual([2, 5, [['b', 'SUB 2:30']]]);
+    expect(filterChips(withBare).map((c) => c.count)).toEqual([2, 1, 1]);
   });
   it('the body is always a dry run; "all" sends no group', () => {
     expect(dryRunBody('x', 'all')).toEqual({ text: 'x', dryRun: true });
@@ -70,6 +81,28 @@ describe('the page', () => {
     expect(container.textContent).toContain('לצוות המועדון בלבד');
     expect(container.textContent).not.toContain('Avi Test');
     expect(container.querySelector('textarea')).toBeNull();
+  });
+
+  it('nothing connected: a group of their own, and "everyone has run" is not said over it', () => {
+    h.byKey['*'] = { data: withBare };
+    const first = render(<NotRunPage />).container;
+    expect(first.textContent).toContain('2 מתוך 5 עוד לא רצו השבוע');
+    const own = first.querySelector('[data-testid="not-connected"]')!;
+    expect(own.textContent).toContain('בלי שעון מחובר · 1');
+    expect(own.textContent).toContain('לא ידוע אם רצו');
+    expect([...own.querySelectorAll('li')].map((li) => li.getAttribute('data-person'))).toEqual(['b']);
+    expect(first.querySelectorAll('li[data-person="b"]')).toHaveLength(1);
+    cleanup();
+
+    h.byKey['*'] = { data: marked('a', 'b', 'c') };
+    const none = render(<NotRunPage />).container;
+    expect(none.textContent).toContain('כל מי שיש להם שעון מחובר כבר רצו השבוע');
+    expect(none.textContent).not.toContain('כולם כבר רצו השבוע');
+    expect(none.querySelector('textarea')).toBeNull();
+    cleanup();
+
+    h.byKey['*'] = { data: { ...marked('a', 'b', 'c'), total: { members: 3, notRun: 3 } } };
+    expect(render(<NotRunPage />).container.textContent).not.toContain('כבר רצו השבוע');
   });
 
   it('lists who has not run per pack with the last run day', () => {
