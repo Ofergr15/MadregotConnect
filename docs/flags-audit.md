@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**456 enablement keys**: 91 server-gated, 10 read only by web UI, 0 read only on the native branch, **355 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**457 enablement keys**: 92 server-gated, 10 read only by web UI, 0 read only on the native branch, **355 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -401,6 +401,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_flag_catalog` | ניהול: קטלוג הדגלים להפעלה מדורגת (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `workout_library` | ספריית אימונים | off |  | `lib/workouts/library.ts` | — | `app/api/workouts/library/route.ts`, `lib/workouts/library-backfill.ts` | — | server-gated |
 | `coach_packs_overview` | ממשק מאמן: דבוקות ודחיפה מהספרייה | off |  | `app/api/coach/packs/overview/route.ts`, `lib/coach/packs-overview.ts` | — | — | — | server-gated |
+| `pack_send_record` | אימון מהספרייה לדבוקה: שליחה חוזרת מחליפה את הקודמת בגרמין | off |  | `lib/garmin/pack-send.ts` | — | `app/api/garmin/push-workouts/route.ts` | — | server-gated |
 | `ask_coach_unhandled` | שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה | off |  | `lib/academy/ask-coach-unhandled-server.ts` | — | `app/api/academy/threads/unhandled/route.ts`, `app/api/academy/threads/unhandled/settings/route.ts` +2 | — | server-gated |
 | `survey_by_pack` | סקרים: תוצאות לפי דבוקה (צוות) | off |  | `app/api/surveys/[id]/by-pack/route.ts`, `lib/survey-by-pack.ts` | — | — | — | server-gated |
 | `pack_leader_status` | מוביל דבוקה: מי עשה את האימון ומי מחכה לתשובה | off |  | `app/api/packs/[id]/leader-status/route.ts`, `app/api/packs/[id]/leaders/route.ts`, `lib/packs/leader-status.ts` | — | `lib/packs/leader-assign.ts` | — | server-gated |

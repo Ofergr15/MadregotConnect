@@ -31,7 +31,7 @@ const { POST } = await import('@/app/api/plan-builder/parse-jobs/route');
 
 const b64 = (s: string) => Buffer.from(s + '\0'.repeat(32), 'latin1').toString('base64');
 const PNG = b64('\x89PNG\r\n\x1a\n'), JPEG = b64('\xff\xd8\xff\xe0'), PDF = b64('%PDF-1.7\n'), HEIC = b64('\0\0\0\x18ftypheic');
-const schema = { plan_parse_jobs: ['id', 'week_start', 'input_kind', 'created_by', 'status', 'stage', 'started_at', 'finished_at', 'error', 'error_code', 'result'] };
+const schema = { plan_parse_jobs: ['id', 'week_start', 'input_kind', 'created_by', 'status', 'stage', 'started_at', 'finished_at', 'error', 'error_code', 'result', 'created_at'] };
 let db = createMemoryDb({ schema });
 const jobs = () => db.tables.plan_parse_jobs;
 const post = (body: object) => POST(new Request('http://x/api/plan-builder/parse-jobs', { method: 'POST', body: JSON.stringify({ week: '2026-12-27', ...body }) }) as never);

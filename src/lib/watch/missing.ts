@@ -13,6 +13,7 @@ import { isManualPlan, YouthNotRead, youthReaders } from '@/lib/plans/scope-serv
 import { personalDates } from '@/lib/plans/personal-week';
 import { chooseOwnPlan } from './own-plan';
 import { ownRestDays } from './own-rest-days';
+import { notPackSend } from './pack-row';
 import { movedFrom, onEarlierOnly } from './session-day';
 
 // "What should be on this runner's watch this week and is not" (mockup watch-send-next, A1–A6)
@@ -170,7 +171,8 @@ export async function missingForAthletes(
     youthReaders(),
     ownRestDays(db, ids, weekStart, { orThrow: opts.orThrow }),
   ]);
-  const rows = (data || []) as Row[];
+  // A library workout sent to the pack is beside the day's own: neither delivered nor failed for it.
+  const rows = ((data || []) as Row[]).filter(notPackSend);
   // Without the list a youth would be reminded of the club's workout.
   if (!youth && opts.orThrow) throw new YouthNotRead();
   // What was delivered is not known, so nothing is known to be missing.

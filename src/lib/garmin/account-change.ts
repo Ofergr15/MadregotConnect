@@ -172,6 +172,8 @@ export function withoutAccountMark(data: unknown): unknown {
   const rest = { ...(data as Record<string, unknown>) };
   delete rest[REF];
   delete rest[LEFT];
+  // Written by a later version, met after a rollback (lib/watch/changes VOLATILE).
+  delete rest.watchText;
   return rest;
 }
 

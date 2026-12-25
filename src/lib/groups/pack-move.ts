@@ -13,6 +13,7 @@ import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch'
 import { notifyAthlete } from '@/lib/push';
 import { packMovedCopy } from '@/lib/notifications/copy';
 import { laneOfName, recordPackChange } from './pack-history';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -101,7 +102,7 @@ async function loadWatchEffect(
       .in('status', [...PLAN_STATUSES]).order('status', { ascending: false }).limit(1).maybeSingle(),
     packKeyReader(supabase),
     supabase.from('athletes').select('id, name, email, garmin_auth').eq('id', p.athleteId).maybeSingle(),
-    supabase.from('workout_deliveries').select('workout_date')
+    supabase.from('workout_deliveries').select('workout_date, workout_key')
       .eq('athlete_id', p.athleteId).eq('status', 'success')
       .gte('workout_date', p.fromDate).lte('workout_date', addDaysToDateStr(weekStart, 6)),
   ]);
@@ -111,7 +112,7 @@ async function loadWatchEffect(
   const stored = plan?.parsed_workouts as Record<PaceGroupKey, { workouts?: ParsedWorkout[] }> | null;
   if (!plan) return { effect: base };
   if (!stored || !('group1' in stored)) return { effect: { ...base, reason: 'flat_plan' } };
-  const onWatchDays = [...new Set((delivered || []).map((d: { workout_date: string }) => dowOf(weekStart, d.workout_date)))].sort((a, b) => a - b);
+  const onWatchDays = [...new Set((delivered || []).filter(notPackSend).map((d: { workout_date: string }) => dowOf(weekStart, d.workout_date)))].sort((a, b) => a - b);
   const fromKey = packKey(p.fromGroupId);
   const toKey = packKey(p.toGroupId);
   const effect: WatchEffect = { ...base, fromKey, toKey, onWatchDays, reason: 'nothing_on_watch' };

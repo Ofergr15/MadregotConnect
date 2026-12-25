@@ -31,6 +31,7 @@ import { computeQuiet } from './quiet';
 import { loadGradedWeeks } from './graded-weeks-server';
 import type { Availability } from './attention';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -143,9 +144,9 @@ export async function computeCoachAlerts(
   const noDataP = loadNoDataIds(db, active.filter((id) => quietIds.has(id)), today);
   const [garmin, deliveries, nights] = await Promise.all([
     garminConnected(db, active),
-    active.length ? fetchAllRows<{ id: string; athlete_id: string; workout_date: string; status: string }>((a, b) => db
+    active.length ? fetchAllRows<{ id: string; athlete_id: string; workout_date: string; status: string; workout_key: string | null }>((a, b) => db
       .from('workout_deliveries')
-      .select('id, athlete_id, workout_date, status')
+      .select('id, athlete_id, workout_date, status, workout_key')
       .in('athlete_id', active)
       .in('workout_date', [today, tomorrow])
       .eq('status', 'success')
@@ -164,7 +165,7 @@ export async function computeCoachAlerts(
 
   const quietById = new Map(quiet.quiet.map((q) => [q.id, q]));
   const onWatchBy = new Map<string, Set<string>>();
-  for (const d of deliveries || []) {
+  for (const d of (deliveries || []).filter(notPackSend)) {
     const set = onWatchBy.get(d.athlete_id) || new Set<string>();
     set.add(String(d.workout_date).slice(0, 10));
     onWatchBy.set(d.athlete_id, set);

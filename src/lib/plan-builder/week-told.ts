@@ -154,7 +154,7 @@ export function standing<V extends ToldVersion>(versions: V[]): { live: V; since
 }
 
 /** Nothing a runner sees is different: only the coach's marks (`important`), which the week's version ends with. */
-const onlyMarks = (a: ToldVersion, b: ToldVersion) => {
+export const onlyMarks = (a: ToldVersion, b: ToldVersion) => {
   const [x, y] = [a, b].map((v) => v.body && withoutMarks(storedWeekVersion(normalizeParsedWorkouts(v.body as never))));
   return !!x && x === y;
 };

@@ -1,3 +1,4 @@
+import { createHash } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { parseWorkoutPlan, EmptyParseError, ParseTimeoutError } from '@/lib/ai/parser';
@@ -34,7 +35,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { CHANGE_NOTICE_SCOPE, LATE_PUBLISH_HOURS, COPY_LAST_WEEK_PACE_SHIFT_SEC, DEFAULT_OVERWRITE_WATCH, NOW_SEND_BUDGET_SEC, PUBLISH_DEFERRED_WARN_MIN, PUSH_DOWN_MAX_ATTEMPTS, PUSH_READ_TRIES, TIMED_TAKE_SEC } from './constants';
 import { shiftPaces } from './schedule';
 import { carryMark, lacksMark } from '@/lib/plans/carry-mark';
-import { claimTold, firstTelling, nextRoundHour, ownWeeks, planTellSince, standing, tellAt, tellWeek } from './week-told';
+import { claimTold, firstTelling, nextRoundHour, onlyMarks, ownWeeks, planTellSince, standing, tellAt, tellWeek } from './week-told';
 import { hourPeople } from './week-told-clock';
 import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
 
@@ -71,7 +72,8 @@ export interface VersionRow {
     /** The last save that was stopped for another version than the draft's (olderPageDays): the same page's next save goes, as the answer says. */ stopped?: { saw: string; by: string; days: number[] }; /** When the coach took the week back. */ takenBackAt?: string;
     /** A trainee's: the week that was taken back, as its row holds it (storedWeekVersion). Another one there is a coach's new work. */ takenBackWeek?: string;
     /** The withdrawn week a write put away for its own days, and when: its days were not taken out by somebody. */ cleared?: { week: string; at: string };
-    /** When a timed publish took this version (takeTimed). Without `published_at` it did not finish. */ clockAt?: string } | null;
+    /** When a timed publish took this version (takeTimed). Without `published_at` it did not finish. */ clockAt?: string;
+    /** The same for a week a person published (claimDraft). */ takenAt?: string } | null;
   /** Who wrote the draft: the person behind a scheduled publish, which nobody is signed in for. */
   created_by?: string | null;
 }
@@ -83,11 +85,56 @@ export interface PublishOpts { notify: boolean; push: boolean; overwriteWatch: b
 
 export interface ParseInput { text?: string; imageBase64?: string; imageMediaType?: string }
 
-export async function createParseJob(db: Db, weekStart: string, input: ParseInput, by: string | null) {
-  const kind = input.imageBase64 ? (input.imageMediaType === 'application/pdf' ? 'pdf' : 'image') : 'text';
-  return check(await db.from('plan_parse_jobs')
-    .insert({ week_start: weekStart, input_kind: kind, created_by: by, status: 'queued', stage: 'upload' })
-    .select('id').single()) as { id: string };
+const kindOf = (input: ParseInput) => (input.imageBase64 ? (input.imageMediaType === 'application/pdf' ? 'pdf' : 'image') : 'text');
+
+/** A reading runs inside its request (300 s, parse-jobs/route.ts). One that is open for longer was cut and will not end. */
+const READING_ENDS_MS = 6 * 60_000;
+const OPEN = ['queued', 'running'];
+/**
+ * For how long the same file is given the reading that has it. Shorter than READING_ENDS_MS: the app stops waiting after 5
+ * minutes, and its "try again" must not meet a dead one. A reading starts right after the reply, so one that is still
+ * `queued` later than this did not start.
+ */
+const SAME_READING_MS: Record<string, number> = { queued: 30_000, running: 5 * 60_000 };
+/** How far back a coach still finds a reading that ended. Nothing records that it was collected. */
+const READINGS_KEPT_MS = 24 * 3600_000;
+const since = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+/**
+ * A reading of this file for this week, or the one this coach already has running (`started` false: it is not run again).
+ * What was sent is known by its hash, kept in `result` until the reading's own result takes its place.
+ */
+export async function startParseJob(db: Db, weekStart: string, input: ParseInput, by: string): Promise<{ id: string; started: boolean }> {
+  const file = createHash('sha256').update(JSON.stringify([input.text ?? '', input.imageBase64 ?? ''])).digest('hex');
+  const mine = () => db.from('plan_parse_jobs').select('id, status, created_at, result').eq('created_by', by).eq('week_start', weekStart);
+  let id: string | undefined;
+  try {
+    // The last one is read first: two requests at the same moment then make the same id, and only one of them gets it.
+    const last = check(await mine().order('created_at', { ascending: false }).limit(1)) as Array<{ id: string }>;
+    const open = check(await mine().in('status', OPEN).gte('created_at', since(SAME_READING_MS.running))) as Array<{ id: string; status: string; created_at: string; result: { file?: string } | null }>;
+    const same = open.find((j) => j.result?.file === file && Date.parse(j.created_at) > Date.now() - SAME_READING_MS[j.status]);
+    if (same) return { id: same.id, started: false };
+    const h = createHash('sha256').update([by, weekStart, file, last[0]?.id ?? ''].join('|')).digest('hex');
+    id = `${h.slice(0, 8)}-${h.slice(8, 12)}-8${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+  } catch (e) {
+    noteSwallowed('plan-builder.sameReading', e); // not known: a second reading is better than none. With no table the insert says so
+  }
+  const { data, error } = await db.from('plan_parse_jobs')
+    .insert({ ...(id ? { id } : {}), week_start: weekStart, input_kind: kindOf(input), created_by: by, status: 'queued', stage: 'upload', result: { file } })
+    .select('id').single();
+  if (id && error?.code === '23505') return { id, started: false };
+  return { id: (check({ data, error }) as { id: string }).id, started: true };
+}
+
+/** This coach's own readings of a week: the running ones and those that ended in the last day, newest first. Nothing of what is in them. */
+export async function listParseJobs(db: Db, weekStart: string, by: string) {
+  const rows = check(await db.from('plan_parse_jobs').select('id, status, stage, input_kind, started_at, finished_at, created_at')
+    .eq('created_by', by).eq('week_start', weekStart).neq('status', 'cancelled').gte('created_at', since(READINGS_KEPT_MS))
+    .order('created_at', { ascending: false }).limit(20)) as any[];
+  return rows.filter((r) => !OPEN.includes(r.status) || Date.parse(r.created_at) > Date.now() - READING_ENDS_MS).map((r) => {
+    const { id, status, stage, inputKind, elapsedSec } = jobView(r);
+    return { id, status, stage, inputKind, elapsedSec, createdAt: new Date(r.created_at).toISOString() };
+  });
 }
 
 /** Runs after the reply (next/server `after`). The coach's phone only polls. `week` = whose builder the push opens. */
@@ -729,7 +776,7 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   // A trainee's draft can be deleted (deleteDraft). A publish that names no version takes the one it read, as if it was
   // named: otherwise the row could go between the write of the plan and the mark, and the week was out with no version.
   const draftVersion = asked ?? (draft.athlete_id && draft.state === 'draft' ? draftVersionOf(draft) : null);
-  let v = draftVersion == null ? draft : await claimDraft(db, draft, draftVersion, { state: 'published' });
+  let v = draftVersion == null ? draft : await claimDraft(db, draft, draftVersion, { state: 'published', source: { ...draft.source, takenAt: new Date().toISOString() } });
   const who: Who = v.athlete_id ?? null;
   const drafted = v.body;
   const read = async () => {
@@ -829,14 +876,24 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   // Whoever was still waiting for the week this one replaces has nothing of it to overwrite: they get this one,
   // also without `overwriteWatch`.
   const waited: string[] = [];
-  for (const x of [...(prev ? [prev] : []), ...taken]) waited.push(...await closeWaiting(db, x.id));
+  for (const x of taken) waited.push(...await closeWaiting(db, x.id));
+  const ofPrev = prev ? await closeWaiting(db, prev.id) : [];
+  waited.push(...ofPrev);
+  // Only marks: it is still the week they are waiting for, so nobody loses their turn, also with nothing sent to watches.
+  const marks = !!prev && sameWorkouts(prev, v);
+  const carried = marks ? await carryRetries(db, prev.id, v.id) : [];
   const missed = everyone.filter((a) => waited.includes(a.id));
-  const sendTo = push ? [...targets, ...missed.filter((a) => !targets.includes(a))] : opts.push ? missed : [];
+  const sendTo = (push ? [...targets, ...missed.filter((a) => !targets.includes(a))] : opts.push ? missed : []).filter((a) => !carried.includes(a.id));
   // Before the messages and the first send: if this run is cut, the tick finds who is left.
   const listed = await writeLines(db, v.id, sendTo, waitingLine());
-  await dropOtherWaiting(db, v.id, sendTo);
+  await dropOtherWaiting(db, v.id, [...sendTo, ...carried.map((id) => ({ id }))], publishedAt);
   // Published without the watch: nobody will send it to them by itself, so the coach sees them as not sent.
-  if (!opts.push) await writeLines(db, v.id, missed, { state: 'failed', error_code: 'newer_version' });
+  if (!opts.push) {
+    const still = marks ? missed.filter((a) => ofPrev.includes(a.id)) : [];
+    await writeLines(db, v.id, still, { state: 'pending', retry_at: new Date().toISOString() });
+    await writeLines(db, v.id, missed.filter((a) => !still.includes(a)), { state: 'failed', error_code: 'newer_version' });
+  }
+  const stillWaiting = marks ? await waitingBeside(db, v.id, sendTo) : 0;
   // "There is a plan for the week", once per runner (./week-told). Also for a change of a week that waits for its hour:
   // nobody heard of it yet, so this is no update to them.
   let announceAt: string | null = null, toldNow = 0, notTold = false;
@@ -908,6 +965,8 @@ export async function publishVersion(db: Db, draft: VersionRow, opts: PublishOpt
   // `garmin`: of the people it is for, how many have a Garmin linked. Beside `pushed: 0` it says what was not sent to a watch.
   return {
     planId, scope, notified: first ? toldNow : opts.notify ? targets.filter((a) => theirs(a.id)).length : 0, pushed: sendTo.length, garmin: targets.filter((a) => !!a.garmin_auth).length,
+    // Beside `pushed`: who gets this week by itself, when their turn to be tried again comes. Absent = nobody, or not read.
+    ...(stillWaiting ? { stillWaiting } : {}),
     ...(who ? { weekVersion: versionOut(v.body) } : {}),
     // `announceAt`: they are told by themselves at that time. `notTold`: some could not be told now; Saturday 18:00 tries again.
     ...(tells ? { announceAt, ...(notTold ? { notTold } : {}) } : {}),
@@ -937,13 +996,23 @@ async function writeLines(db: Db, versionId: string, athletes: Array<{ id: strin
   return false;
 }
 
-/** Lines left by an earlier try at publishing this version that stopped, for people it does not go to now. */
-async function dropOtherWaiting(db: Db, versionId: string, sendTo: Array<{ id: string }>) {
+/**
+ * Lines left by an earlier try at publishing this version that stopped, for people it does not go to now. Only those from
+ * before it was published (`before`): the clock may carry a waiting runner to it from then on (carryRetries), and they stay.
+ */
+async function dropOtherWaiting(db: Db, versionId: string, sendTo: Array<{ id: string }>, before: string) {
   const table = () => db.from('plan_push_status');
   const { data, error } = await table().select('athlete_id').eq('version_id', versionId).eq('state', WAITING.state).eq('attempts', WAITING.attempts);
   const ids = ((data as Array<{ athlete_id: string }> | null) ?? []).map((r) => r.athlete_id).filter((id) => !sendTo.some((a) => a.id === id));
-  const gone = ids.length ? await table().delete().eq('version_id', versionId).in('athlete_id', ids).eq('state', WAITING.state).eq('attempts', WAITING.attempts) : null;
+  const gone = ids.length ? await table().delete().eq('version_id', versionId).in('athlete_id', ids).eq('state', WAITING.state).eq('attempts', WAITING.attempts).lt('updated_at', before) : null;
   if (error || gone?.error) console.error('[plan-builder] old waiting lines not dropped', versionId, (error ?? gone?.error)?.code ?? '');
+}
+
+/** How many wait for their turn on this version, beside those it goes to now. */
+async function waitingBeside(db: Db, versionId: string, sendTo: Array<{ id: string }>): Promise<number> {
+  const { data, error } = await db.from('plan_push_status').select('athlete_id').eq('version_id', versionId).in('state', ['backoff', 'pending']);
+  if (error) console.error('[plan-builder] waiting lines not counted', versionId, error.code ?? '');
+  return ((data as Array<{ athlete_id: string }> | null) ?? []).filter((r) => !sendTo.some((a) => a.id === r.athlete_id)).length;
 }
 
 /**
@@ -956,6 +1025,58 @@ async function closeWaiting(db: Db, versionId: string): Promise<string[]> {
   if (error) console.error('[plan-builder] waiting lines not closed', versionId, error.code ?? '');
   const closed = await db.from('plan_push_status').select('athlete_id').eq('version_id', versionId).eq('state', 'skipped').eq('error_code', 'stale_version').eq('attempts', WAITING.attempts);
   return [...new Set([data, closed.data].flatMap((d) => (d as Array<{ athlete_id: string }> | null) ?? []).map((r) => r.athlete_id))];
+}
+
+/** The same workouts, whatever the coach marked. An empty week is the same as none. */
+const sameWorkouts = (a: VersionRow, b: VersionRow) => onlyMarks(a, b) && !diffPlans(a.body, b.body).length;
+
+/**
+ * The week that stands now, when every publish since version `id` only marked workouts; else null. It may still be on its
+ * way (no `published_at`). A version another door recorded (no `publish_opts`) does its own sending, so nothing is carried to it.
+ */
+function markedSince(vs: VersionRow[], id: string): VersionRow | null {
+  const since = standing(vs)?.since ?? [], now = live(vs), i = since.findIndex((x) => x.id === id);
+  if (i < 0 || !now || now.id === id) return null;
+  const after = [...since.slice(i + 1), ...(now.published_at ? [] : [now])];
+  const same = after.at(-1)?.id === now.id && after.every((x) => (x.publish_opts || !x.published_at) && sameWorkouts(since[i], x));
+  return same ? now : null;
+}
+
+/**
+ * Whoever waits to be tried again for `from` waits for `to` instead, with the same turn, tries and reason (GARMIN_DOWN:
+ * no second copy beside the first). Each line is closed only as it was read, and before the new one is written: a send
+ * that has it right now keeps it, and what comes of it is the clock's to carry. Returns whom it closed.
+ */
+async function carryRetries(db: Db, from: string, to: string): Promise<string[]> {
+  const table = () => db.from('plan_push_status');
+  const { data, error } = await table().select('athlete_id, state, attempts, retry_at, error_code, error').eq('version_id', from).in('state', ['backoff', 'pending']);
+  if (error) console.error('[plan-builder] retries not read', from, error.code ?? '');
+  const now = Date.now();
+  const lines = ((data as Array<PushRow & { error: string | null }> | null) ?? [])
+    .filter((l) => l.state === 'backoff' || isWaiting(l) || (l.retry_at && Date.parse(l.retry_at) <= now));
+  const moved: string[] = [];
+  const carry = async ({ athlete_id, ...line }: (typeof lines)[number]) => {
+    const at = () => ({ updated_at: new Date().toISOString() });
+    const mine = table().update({ state: 'skipped', error_code: 'stale_version', error: null, retry_at: null, ...at() })
+      .eq('version_id', from).eq('athlete_id', athlete_id).eq('state', line.state).eq('attempts', line.attempts);
+    const closed = await (line.retry_at ? mine.eq('retry_at', line.retry_at) : mine.is('retry_at', null)).select('athlete_id');
+    // An error can also be only the answer lost, with the line closed: it is put back below too.
+    let bad: { code?: string } | null = closed.error;
+    if (!bad && !closed.data?.length) return;
+    if (!bad) try {
+      const put = await table().upsert({ athlete_id, version_id: to, ...line, ...at() }, { onConflict: 'athlete_id,version_id', ignoreDuplicates: true }).select('athlete_id');
+      bad = put.error;
+      // Already on the new list with its turn not come: it waits as it did. A line somebody took is left alone.
+      if (!bad && !put.data?.length) bad = (await table().update({ ...line, ...at() }).eq('version_id', to).eq('athlete_id', athlete_id).eq('state', WAITING.state).eq('attempts', WAITING.attempts)).error;
+    } catch (e) { bad = { code: (e as Error)?.name }; }
+    if (!bad) { moved.push(athlete_id); return; }
+    console.error('[plan-builder] a retry was not carried', to, bad.code ?? '');
+    // Back as it was: the clock finds it there and carries it.
+    const back = await table().update({ ...line, ...at() }).eq('version_id', from).eq('athlete_id', athlete_id).eq('state', 'skipped').eq('error_code', 'stale_version').eq('attempts', line.attempts);
+    if (back.error) console.error('[plan-builder] a retry was lost', from, back.error.code ?? '');
+  };
+  for (let i = 0; i < lines.length; i += 10) await Promise.all(lines.slice(i, i + 10).map(carry));
+  return moved;
 }
 
 /**
@@ -1043,6 +1164,13 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
           // Nothing was sent: the new week finds them by it (closeWaiting). Not when it looked while this line was
           // taken, a few milliseconds: then a change without "overwrite" doesn't reach this runner.
           if (waiting) attempts = 0;
+          // Only marked meanwhile: the line goes back as it was, and the next run carries it to the new version.
+          const was = seen?.get(a.id) as PushRow | undefined;
+          if (was && await versionsFor(db, v.week_start, v.athlete_id ?? null).then((vs) => !!markedSince(vs, v.id), () => false)) {
+            await db.from('plan_push_status').update({ state: was.state, attempts: was.attempts, error_code: was.error_code ?? null, error: null, retry_at: was.retry_at ?? new Date().toISOString(), updated_at: new Date().toISOString() })
+              .eq('athlete_id', a.id).eq('version_id', v.id).eq('state', 'pending').eq('attempts', (was.attempts ?? 0) + 1);
+            continue;
+          }
         }
         else if (r.nothingSent) (state = 'skipped'), (code = 'nothing_to_send');
         // Our own read failed and the watch was not touched: tried again by itself, a few times.
@@ -1182,7 +1310,7 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
   // And who is still waiting for their first send: the run that published ended before their turn.
   // And claims whose time ended with no answer: the server that took them stopped half way (claimPush).
   // In that order: a few retries don't stand behind a long list, and a send that cuts every run doesn't hold it up.
-  const due = await Promise.all(['backoff', 'pending'].map((state) => db.from('plan_push_status').select('version_id, athlete_id, state, attempts').eq('state', state).lte('retry_at', now.toISOString())));
+  const due = await Promise.all(['backoff', 'pending'].map((state) => db.from('plan_push_status').select('version_id, athlete_id, state, attempts, retry_at').eq('state', state).lte('retry_at', now.toISOString())));
   type DueLine = PushRow & { version_id: string };
   const lines = new Map(due.flatMap((d) => (d.data as DueLine[] | null) ?? []).map((r) => [`${r.version_id} ${r.athlete_id}`, r]));
   const turnOf = (r: DueLine) => (r.state === 'backoff' ? 0 : r.attempts === 0 ? 1 : 2);
@@ -1207,7 +1335,19 @@ export async function runScheduledPlanPublishes(db: Db, now = new Date(), onLate
       // Not published yet, or taken and not finished (no `published_at`): a try at it stopped after the lines were written.
       // They wait for the publish.
       if (row && (row.state === 'scheduled' || row.state === 'draft' || (row.state === 'published' && !row.published_at))) continue;
-      const current = row ? live(await versionsFor(db, row.week_start, row.athlete_id ?? null)) : null;
+      const vs = row ? await versionsFor(db, row.week_start, row.athlete_id ?? null) : [];
+      const current = live(vs);
+      // Replaced by the same workouts with other marks: they wait for that one. Still on its way = the next run, for an
+      // hour from when it was taken: a publish that was cut for good does not keep them due for ever.
+      const marked = markedSince(vs, vid);
+      const taken = Math.max(...[marked?.source?.clockAt, marked?.source?.takenAt].map((t) => Date.parse(t ?? '') || 0))
+        // Taken before this was kept: by when they were due.
+        || Math.max(...ids.map((id) => Date.parse(lines.get(`${vid} ${id}`)?.retry_at ?? '') || 0));
+      const fresh = taken > now.getTime() - 3_600_000;
+      if (marked && (marked.published_at || fresh)) {
+        fired.push(marked.published_at ? `planPushRetryCarried ${(await carryRetries(db, vid, marked.id)).length}` : `planPushRetryDeferred ${ids.length}`);
+        continue;
+      }
       if (!current || current.id !== vid) {
         await db.from('plan_push_status').update({ state: 'skipped', error_code: 'stale_version', retry_at: null, updated_at: new Date().toISOString() })
           .eq('version_id', vid).in('athlete_id', ids).in('state', ['backoff', 'pending']);

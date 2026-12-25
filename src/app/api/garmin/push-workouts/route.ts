@@ -26,7 +26,7 @@ import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch'
 import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
-import { isPackSend, packSendRefused } from '@/lib/garmin/pack-send';
+import { isPackSend, packSendKeyOf, packSendRecordOn, packSendRefused } from '@/lib/garmin/pack-send';
 import { membershipFor } from '@/lib/auth/membership';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 
@@ -303,6 +303,10 @@ export async function POST(req: NextRequest) {
     // athletes WITHOUT one are looked up for an Apple device — an empty set before
     // migration 138, so until then every athlete is routed as before.
     const appleIds = await appleCandidates(supabase, found);
+    // A pack's library workout is known by its own key. On an Apple Watch always, for there the rows are the workouts;
+    // on Garmin only with `pack_send_record`, for with it a second send takes the first copy off the watch.
+    const packKey = planStored ? undefined : packSendKeyOf(req);
+    const garminPackKey = packKey && (await packSendRecordOn(supabase)) ? packKey : undefined;
 
     // The coach can send a week quietly: the workouts still go to the watch, only
     // the athlete's "your workouts are ready" push is skipped. `!== false` so every
@@ -362,6 +366,7 @@ export async function POST(req: NextRequest) {
           paceTarget,
           notify,
           pushCopy,
+          deliveryKey: packKey,
         })
         : await pushWeekToAthlete({
           supabase,
@@ -374,6 +379,8 @@ export async function POST(req: NextRequest) {
           pushCopy,
           cleanDayOnce: true,
           removedKeys,
+          // The first copy goes only once the new one is there.
+          ...(garminPackKey ? { deliveryKey: garminPackKey, keepUntilSent: true } : {}),
         });
       // A race keeps every day of it, or every day is behind: not a delivery to count, and not a failure to tell the staff about either.
       if (delivered.nothingSent) {

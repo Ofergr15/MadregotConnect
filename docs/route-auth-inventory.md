@@ -600,7 +600,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/ping` | GET | - | allowlisted |
 | `/api/plan-builder/config` | GET | staff | verified |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
-| `/api/plan-builder/parse-jobs` | POST | runParseJob, staff | verified |
+| `/api/plan-builder/parse-jobs` | GET,POST | runParseJob, staff | verified |
 | `/api/plan-builder/weeks/[week]/copy-last` | POST | gate | verified |
 | `/api/plan-builder/weeks/[week]/draft` | DELETE | gate | verified |
 | `/api/plan-builder/weeks/[week]/lock` | DELETE,POST | gate | verified |

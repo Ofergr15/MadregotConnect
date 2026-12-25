@@ -36,7 +36,9 @@ type Db = ReturnType<typeof createServerClient>;
 type StoredPaceProfile = Parameters<typeof convertToGarminWorkout>[1];
 
 /** Fields Garmin or the sender fill in that say nothing about the workout itself. */
-const VOLATILE = new Set(['workoutId', 'ownerId', 'createdDate', 'updatedDate', 'author', 'uploadTimestamp', 'shared', 'consumer', 'atpPlanId', 'workoutProvider', 'workoutSourceId', 'garminAccountRef', 'garminAccountLeft']);
+const VOLATILE = new Set(['workoutId', 'ownerId', 'createdDate', 'updatedDate', 'author', 'uploadTimestamp', 'shared', 'consumer', 'atpPlanId', 'workoutProvider', 'workoutSourceId', 'garminAccountRef', 'garminAccountLeft',
+  // Which words a later version sent the workout in. This one does not write it, and may meet it after a rollback.
+  'watchText']);
 
 export function stable(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stable);

@@ -15,6 +15,7 @@ import { buildPacksNumbers } from '@/lib/coach/packs-numbers';
 import { loadPackWeekAggregate } from '@/lib/club/pack-week';
 import { POST as pushWorkouts } from '@/app/api/garmin/push-workouts/route';
 import { markPackSend } from '@/lib/garmin/pack-send';
+import { packSendKey } from '@/lib/watch/pack-row';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 300;
@@ -107,7 +108,7 @@ export async function POST(request: NextRequest) {
       method: 'POST',
       headers,
       body: JSON.stringify({ workouts: [workout], athleteIds, weekStartDate: planWeekStartOf(date) }),
-    }));
+    }), packSendKey(libraryItemId, date));
     const res = await pushWorkouts(forwarded);
     const answer = await res.json().catch(() => ({}));
     return NextResponse.json({ ...answer, packId, date, libraryItemId }, { status: res.status });

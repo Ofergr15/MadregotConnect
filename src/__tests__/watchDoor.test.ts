@@ -12,7 +12,8 @@ import { clearYouthCache } from '@/lib/youth/world';
  */
 
 const sent = vi.hoisted(() => [] as string[]);
-vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string } }) => { sent.push(o.athlete.id); return { athleteId: o.athlete.id, athleteName: '', status: 'success' }; } }));
+const keys = vi.hoisted(() => [] as unknown[]);
+vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; deliveryKey?: string; keepUntilSent?: boolean }) => { sent.push(o.athlete.id); keys.push([o.deliveryKey, o.keepUntilSent]); return { athleteId: o.athlete.id, athleteName: '', status: 'success' }; } }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async () => {}), notifyAthletes: vi.fn(async () => []) }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: vi.fn(async () => {}) }));
@@ -104,6 +105,27 @@ describe('everything sent today still goes, academy trainees in a pack included'
     }
     as(ME, 'coach');
     expect(await library(YG)).toMatchObject({ status: 200, sent: [YOUTH] });
+  });
+});
+
+describe('pack_send_record: what the pack library\'s send is known by', () => {
+  const on = (enabled: boolean) => { db.tables.feature_enablements.push({ feature: 'pack_send_record', scope_type: 'club', scope_id: '*', enabled }); };
+  it('on: the library workout and the date, and the first copy goes only after the new one is there', async () => {
+    as(ME, 'coach'); on(true); keys.length = 0;
+    expect((await library()).status).toBe(200);
+    expect(keys).toEqual([[`pack:${LIB}:2099-01-06`, true], [`pack:${LIB}:2099-01-06`, true]]);
+  });
+  it('off, or the switch not read: as before', async () => {
+    as(ME, 'coach'); keys.length = 0;
+    await library(); on(false); await library();
+    expect(keys).toEqual(Array(4).fill([undefined, undefined]));
+  });
+  it('on: a send of a stored plan has no such key', async () => {
+    as(ME, 'coach'); on(true); keys.length = 0;
+    const planId = plan(null);
+    db.tables.weekly_plans[0].status = 'pushed'; // a draft is not sent to some of the club (draftIsNotSent)
+    expect(await send({ planId, workouts: [workout], athleteIds: both })).toMatchObject({ status: 200, sent: both });
+    expect(keys).toEqual(Array(2).fill([undefined, undefined]));
   });
 });
 

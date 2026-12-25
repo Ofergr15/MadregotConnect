@@ -10,6 +10,7 @@ import { PersonalWeekUnclear, savePersonalWorkout } from '@/lib/plans/personal-w
 import { pushOwnWeek } from '@/lib/watch/own-week';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 // Staff write one runner's race workout and it goes straight to that runner's Garmin.
 // The screen at /dashboard/personal-workout; the logic in lib/plans/personal-week.ts.
@@ -82,13 +83,13 @@ export async function POST(request: Request) {
 
     const { data: delivered } = await db
       .from('workout_deliveries')
-      .select('workout_date')
+      .select('workout_date, workout_key')
       .eq('athlete_id', athleteId)
       .eq('workout_date', date)
       .eq('status', 'success')
-      .limit(1);
+      .limit(50);
     // Of THIS send: the day may hold the record of an earlier version, which is what is on the watch when a correction did not go.
-    const onGarmin = push.status === 'ok' && (delivered || []).length > 0;
+    const onGarmin = push.status === 'ok' && (delivered || []).some(notPackSend);
 
     return NextResponse.json({ planId, weekStartDate, push: push.status, error: 'error' in push ? push.error : undefined, onGarmin });
   } catch (e) {

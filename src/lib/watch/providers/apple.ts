@@ -16,6 +16,7 @@ import { SEND_RUNNING_ERROR, withSendLock } from '../send-lock';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '../approved';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { clearedBy, overAtHome } from '../session-day';
+import { isPackKey, isPartOf, notPackSend, packPartKey } from '../pack-row';
 
 /**
  * Apple Watch delivery: write the week for the athlete's iPhone to collect.
@@ -72,6 +73,7 @@ export async function enqueueAppleWeek(
   now = new Date(),
 ): Promise<{ inserted: number; kept: number; superseded: number; stayed?: Set<ParsedWorkout> }> {
   const { supabase, athlete, weekStartDate, planId, paceTarget } = input;
+  const packKey = !planId && isPackKey(input.deliveryKey) ? input.deliveryKey : null;
   // A session that was moved to a later day is not pulled back to its own one when that is over (as in lib/garmin/push-week.ts).
   const over = overAtHome(input.plannedWorkouts, (d) => workoutDate(weekStartDate, d), israelToday(now));
   let stays = over.stays([]);
@@ -89,7 +91,7 @@ export async function enqueueAppleWeek(
 
   // A rest row (no steps) queues nothing; its day is still cleared of what was queued before.
   const planned = plannedWorkouts.map((w, i) => ({ w, i })).filter(({ w }) => hasSteps(w)).map(({ w, i }) => ({
-    key: keyOf(w, i),
+    key: packKey ? packPartKey(packKey, keyOf(w, i)) : keyOf(w, i),
     date: workoutDate(weekStartDate, w.dayOfWeek),
     workout: serializeWatchWorkout(w, { paceProfile, maxHrBpm, alerts: paceTarget }),
   }));
@@ -107,7 +109,8 @@ export async function enqueueAppleWeek(
   query = planId ? query.eq('plan_id', planId) : query.is('plan_id', null);
   const { data: liveData, error: liveError } = await query;
   if (liveError) throw new Error(`Could not read Apple deliveries: ${liveError.message}`);
-  const live = (liveData || []) as LiveRow[];
+  // A pack's library workout and a one-day session both have no plan, and stay beside each other: a send replaces only its own.
+  const live = ((liveData || []) as LiveRow[]).filter((r) => (packKey ? isPartOf(packKey, r) : notPackSend(r)));
 
   const stamp = now.toISOString();
   const supersede: string[] = [];

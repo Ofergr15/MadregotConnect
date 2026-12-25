@@ -13,9 +13,10 @@ export const dynamic = 'force-dynamic';
 
 /**
  * POST { mode?: 'now'|'scheduled', publishAt?: ISO, notify?, push?, overwriteWatch?, message?, draftVersion? }
- * → { scheduled: true, publishAt } | { published: true, planId, scope, notified, pushed, garmin, weekVersion? }
+ * → { scheduled: true, publishAt } | { published: true, planId, scope, notified, pushed, garmin, stillWaiting?, weekVersion? }
  * `weekVersion` (a trainee's week): the week as it went out, which may hold days the draft did not.
  * `garmin`: how many of the people it is for have a Garmin linked. `pushed: 0` beside it = published, and sent to no watch.
+ * `stillWaiting` (only when there are any): how many were waiting for another try to their watch and get this week by itself. Not in `pushed`.
  * `draftVersion`: the `draft.draftVersion` the coach was looking at (GET / PUT weeks/:week, copy-last).
  * Sent and no longer the draft → 409 { error, code: 'draft_changed' }, nothing published or scheduled.
  * Absent → whatever draft stands is published, as before. A new hour for a week published meanwhile: the same 409.

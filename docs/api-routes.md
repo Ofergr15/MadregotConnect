@@ -791,7 +791,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 |---|---|---|---|---|
 | `/api/plan-builder/config` | GET |  |  |  |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET |  | dyn | GET → { id, status, stage, elapsedSec, result, error } |
-| `/api/plan-builder/parse-jobs` | POST |  | dyn 300s | POST { week, text?, image?(base64) } → 202 { jobId }. |
+| `/api/plan-builder/parse-jobs` | GET,POST |  | dyn 300s | GET ?week=YYYY-MM-DD → { jobs: [{ id, status, stage, inputKind, elapsedSec, createdAt }] }, newest first. |
 | `/api/plan-builder/weeks/[week]/copy-last` | POST |  | dyn | POST → { draft } copied from last week's published plan (paces per COPY_LAST_WEEK_PACE_SHIFT_SEC). |
 | `/api/plan-builder/weeks/[week]/draft` | DELETE |  | dyn | The switch native_coach_draft_delete, for the coach who asks. |
 | `/api/plan-builder/weeks/[week]/lock` | DELETE,POST |  | dyn | POST → take or heartbeat (every ~30 s). |
