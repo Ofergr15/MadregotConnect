@@ -1,15 +1,25 @@
 name: CI
 
-# Typecheck + tests + lint + build on every push and PR. These are the same checks
-# `npm run check` runs locally, so a green local run means a green CI run.
+# Typecheck + tests + lint + build. These are the same checks `npm run check` runs locally, so a
+# green local run means a green CI run.
 #
-# Task 228: the four checks run as PARALLEL jobs (tests split in two shards) instead of one
-# job in sequence, and node_modules / the tsc, eslint and Next caches are restored from the
-# Actions cache. One sequential job took ~10 min (npm ci 1:08, typecheck 1:42, tests 2:24,
-# lint 1:46, build 2:54); now the wall time is the slowest job, the build. docs/ci.md.
-#
-# The `check` job at the end keeps the old single status name: it passes only when every
-# job above it passed, so a branch rule that requires "check" keeps working unchanged.
+# R17 (design/rel-45.4/ACTIONS-COST.md, docs/ci.md): CI ran ~220 times a day (every PR push and
+# every merge to main), ~10 billed minutes each, because each of six jobs is billed rounded up to
+# the minute. Now:
+#   - `verify` is ONE job: typecheck + lint, then the build and the tests the change needs
+#     (scripts/ci-plan.mjs). One node_modules restore instead of four.
+#   - On a PR the build runs only when the PR touches what `next build` sees and tsc does not
+#     (routes, config, dependencies, messages, public). Vercel still builds every PR.
+#   - On a PR the tests are the ones the change can reach (imports) plus every test that reads the
+#     repo itself; a change to the test toolchain gets the full suite. Repo variable
+#     CI_PR_TESTS=full turns the selection off.
+#   - Every merge to main: typecheck + lint + build (`verify`). The full suite on main runs once
+#     an hour (`schedule`), only if main moved since the last full run (`gate`), in two shards.
+#     Repo variable CI_MAIN=push puts the full suite back on every merge instead.
+#   - Manual runs (workflow_dispatch): everything.
+#   - A newer push to a PR cancels its older run; on main a burst of merges collapses into one
+#     pending run (the newest covers every merge before it). Docs-only changes do not start CI.
+#   - `check` runs (and fails) only when something above failed; skipped = green.
 #
 # Node 22 is required, not a preference: the vitest 4 toolchain pulls a native
 # rolldown binding whose engines field is "^20.19.0 || >=22.12.0". On an older
@@ -19,12 +29,26 @@ name: CI
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - 'design/**'
+      - 'ops/**'
+      - '**/*.md'
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - 'design/**'
+      - 'ops/**'
+      - '**/*.md'
+  schedule:
+    - cron: '7 * * * *'   # hourly full suite on main (skips itself when main has not moved)
   workflow_dispatch: {}
 
-# A newer push to the same PR cancels the run it replaces.
+# A newer push to the same PR cancels the run it replaces. On main the running run finishes and
+# only the newest waiting one is kept (GitHub drops older pending runs in a group). The hourly
+# run has its own group, so a merge never cancels it.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.ref }}
+  group: ci-${{ github.event_name == 'schedule' && 'hourly' || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 # The native server code roughly doubled the app: typecheck and `next build` both OOM on
@@ -33,10 +57,14 @@ env:
   NODE_OPTIONS: --max-old-space-size=6144
 
 jobs:
-  typecheck:
+  verify:
+    if: github.event_name != 'schedule'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          # A PR checks out its merge commit: HEAD^1 is the base it is diffed against.
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version-file: .nvmrc
@@ -48,15 +76,82 @@ jobs:
           key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
       - if: steps.nm.outputs.cache-hit != 'true'
         run: npm ci
+      - id: plan
+        name: Plan (what this change needs)
+        run: node scripts/ci-plan.mjs --event '${{ github.event_name }}' --base '${{ github.event_name == 'pull_request' && 'HEAD^1' || '' }}' --tests '${{ vars.CI_PR_TESTS || 'related' }}'
       # tsconfig has `incremental: true`; the buildinfo from the last run makes tsc skip unchanged files.
       - uses: actions/cache@v4
         with:
           path: tsconfig.tsbuildinfo
           key: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      # The route types (.next/types/validator.ts etc.) that `next build` would check. The CI
+      # build skips its own TypeScript pass (NEXT_BUILD_SKIP_TYPECHECK), so they are checked here.
+      - run: npx next typegen
       - run: npm run typecheck
+      # eslint's own cache: only files whose content changed are linted again.
+      - uses: actions/cache@v4
+        with:
+          path: .eslintcache
+          key: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-${{ github.sha }}
+          restore-keys: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-
+      - run: npx eslint . --cache --cache-location .eslintcache --cache-strategy content
+      # PR only: the tests this change can affect (.ci-tests.txt from the plan step).
+      - name: Tests (related to this PR)
+        if: github.event_name == 'pull_request' && steps.plan.outputs.tests == 'related'
+        run: npx vitest run $(cat .ci-tests.txt)
+      # PR only: the full suite, when the PR touches the test toolchain or CI_PR_TESTS=full.
+      - name: Tests (full suite)
+        if: github.event_name == 'pull_request' && steps.plan.outputs.tests == 'full'
+        run: npx vitest run
+      # Catches build-time breakage (bad imports, server/client boundary violations) that tsc
+      # alone doesn't. Env vars are placeholders — the build must not need real credentials.
+      # Next's own build cache (the documented CI setup).
+      - if: steps.plan.outputs.build == 'true'
+        uses: actions/cache@v4
+        with:
+          path: .next/cache
+          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
+          restore-keys: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      - name: Build
+        if: steps.plan.outputs.build == 'true'
+        run: npm run build
+        env:
+          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
+          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
+          SUPABASE_SERVICE_ROLE_KEY: placeholder
+          ANTHROPIC_API_KEY: placeholder
+          # Types are checked above; skipping Next's repeat of it saves ~2.5 min.
+          NEXT_BUILD_SKIP_TYPECHECK: '1'
 
+  # Hourly: run the full suite only when main's head has no finished full run yet.
+  gate:
+    if: github.event_name == 'schedule' && vars.CI_MAIN != 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.seen.outputs.run }}
+    steps:
+      - id: seen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Finished (green or red) scheduled/manual CI runs on this exact commit: already tested.
+          N=$(gh api "repos/${{ github.repository }}/actions/workflows/ci.yml/runs?head_sha=${{ github.sha }}&status=completed&per_page=100" \
+            --jq '[.workflow_runs[] | select((.event == "schedule" or .event == "workflow_dispatch") and (.conclusion == "success" or .conclusion == "failure"))] | length')
+          echo "finished full runs on ${{ github.sha }}: $N"
+          if [ "$N" = "0" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; fi
+
+  # The full suite, split by file across two runners: hourly on main (when `gate` says so), on
+  # every merge when CI_MAIN=push, and on manual runs.
   test:
+    needs: gate
+    if: >-
+      !cancelled() && (
+        github.event_name == 'workflow_dispatch' ||
+        (github.event_name == 'push' && vars.CI_MAIN == 'push') ||
+        (github.event_name == 'schedule' && needs.gate.outputs.run == 'true'))
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -74,70 +169,17 @@ jobs:
           key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
       - if: steps.nm.outputs.cache-hit != 'true'
         run: npm ci
-      # Same suite as `npm test`, split by file across two runners.
       - run: npx vitest run --shard=${{ matrix.shard }}/2
 
-  lint:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - id: nm
-        uses: actions/cache@v4
-        with:
-          path: node_modules
-          key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
-      - if: steps.nm.outputs.cache-hit != 'true'
-        run: npm ci
-      # eslint's own cache: only files whose content changed are linted again.
-      - uses: actions/cache@v4
-        with:
-          path: .eslintcache
-          key: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-${{ github.sha }}
-          restore-keys: eslint-${{ runner.os }}-${{ hashFiles('package-lock.json', 'eslint.config.*') }}-
-      - run: npx eslint . --cache --cache-location .eslintcache --cache-strategy content
-
-  # Catches build-time breakage (bad imports, server/client boundary
-  # violations) that tsc alone doesn't. Env vars are placeholders — the
-  # build must not need real credentials.
-  build:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version-file: .nvmrc
-      - id: nm
-        uses: actions/cache@v4
-        with:
-          path: node_modules
-          key: nm-${{ runner.os }}-${{ hashFiles('.nvmrc') }}-${{ hashFiles('package-lock.json') }}
-      - if: steps.nm.outputs.cache-hit != 'true'
-        run: npm ci
-      # Next's own build cache (the documented CI setup).
-      - uses: actions/cache@v4
-        with:
-          path: .next/cache
-          key: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
-          restore-keys: next-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
-      - run: npm run build
-        env:
-          NEXT_PUBLIC_SUPABASE_URL: https://placeholder.supabase.co
-          NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
-          SUPABASE_SERVICE_ROLE_KEY: placeholder
-          ANTHROPIC_API_KEY: placeholder
-
-  # The single status the branch rules know. Green only if every job above is green.
+  # The single status the branch rules can require. It runs only when a job above failed or was
+  # cancelled, and then fails; when everything is green it is skipped, which GitHub counts as
+  # passed for a required check. (A green-path run of this job was a billed minute for 3 seconds.)
   check:
-    if: always()
-    needs: [typecheck, test, lint, build]
+    if: failure() || cancelled()
+    needs: [verify, gate, test]
     runs-on: ubuntu-latest
     steps:
-      - name: All checks passed
+      - name: A check failed
         run: |
-          test '${{ needs.typecheck.result }}' = success
-          test '${{ needs.test.result }}' = success
-          test '${{ needs.lint.result }}' = success
-          test '${{ needs.build.result }}' = success
+          echo "verify: ${{ needs.verify.result }}, gate: ${{ needs.gate.result }}, test: ${{ needs.test.result }}"
+          exit 1

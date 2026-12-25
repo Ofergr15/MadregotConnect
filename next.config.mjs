@@ -15,6 +15,10 @@ const nextConfig = {
   // network), and skip the reload that would only repeat the open. Empty locally,
   // where both sides fall back to APP_VERSION.
   env: { NEXT_PUBLIC_BUILD_ID: (process.env.VERCEL_GIT_COMMIT_SHA || '').slice(0, 8) },
+  // CI only: the `typecheck` job already runs tsc over the same files plus the route types
+  // (`next typegen` + `npm run typecheck`), so the CI build skips Next's second, slower
+  // TypeScript pass (~2.5 min). Unset everywhere else: Vercel and local builds still type-check.
+  typescript: { ignoreBuildErrors: process.env.NEXT_BUILD_SKIP_TYPECHECK === '1' },
   // resvg loads a platform-specific native binding at runtime.
   serverExternalPackages: ['@resvg/resvg-js', 'pdfjs-dist'],
   // Next 16 blocks cross-origin dev chunks by default. Allow the stable ngrok
