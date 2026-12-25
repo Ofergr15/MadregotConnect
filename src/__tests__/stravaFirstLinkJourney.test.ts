@@ -19,7 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
 const COLS = ['id', 'name', 'email', 'role', 'status', 'approved', 'created_at', 'strava_athlete_id', 'strava_auth',
-  'garmin_auth', 'strava_enabled', 'data_source', 'avatar_url', 'coach_id'];
+  'garmin_auth', 'strava_enabled', 'data_source', 'avatar_url', 'coach_id', 'is_super_user', 'is_approver'];
 const db = createMemoryDb({
   schema: {
     athletes: COLS,

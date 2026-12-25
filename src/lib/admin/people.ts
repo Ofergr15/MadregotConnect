@@ -31,6 +31,8 @@ export interface Person {
   status: string;
   approved: boolean;
   source: 'garmin' | 'strava' | null;
+  /** Nothing connected and no run stored lately (lib/academy/no-data-server.ts): whether they ran is not known. */
+  notConnected?: true;
   /** Latest run's Israel calendar date, null when none in the read window. */
   lastRunDay: string | null;
   lastSeenAt: string | null;
@@ -51,6 +53,8 @@ export interface Person {
   isCore?: boolean;
   avatarUrl?: string | null;
   extraRoles?: string[];
+  /** A test account (athletes.is_test_account). Only in an admin's answer; absent = not known. */
+  isTestAccount?: boolean;
 }
 
 function daysBetween(from: string, to: string): number {

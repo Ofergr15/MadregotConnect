@@ -72,8 +72,10 @@ export async function sendingOn(supabase: Db): Promise<boolean> {
   return (data as { value?: string } | null)?.value === 'on';
 }
 
+/** What was prepared; {} only when nothing is stored. A failed read throws: an empty form is what the next save would store. */
 export async function readConfig(supabase: Db, athleteId: string, birthday: string): Promise<BirthdayConfig> {
-  const { data } = await supabase.from('app_settings').select('value').eq('key', key(athleteId, birthday)).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', key(athleteId, birthday)).maybeSingle();
+  if (error) throw error;
   try {
     return JSON.parse((data as { value?: string } | null)?.value || '{}') as BirthdayConfig;
   } catch {
@@ -211,11 +213,13 @@ function yearStats(supabase: Db, athleteId: string, window: { from: string; to: 
   const stats = (async () => {
     const [rows, excluded] = await Promise.all([
       fromPool(pool, athleteId, window) ?? loadRows(supabase, athleteId, window.from, window.to),
-      pooledExclusions(pool, athleteId) ?? readPrExclusions(supabase as never, athleteId).catch(() => undefined),
+      pooledExclusions(pool, athleteId) ?? readPrExclusions(supabase as never, athleteId).catch(() => null),
     ]);
     const s = computeYearStats(rows, window);
     // A run the athlete took out of their records stays out of the year's bests too.
-    if (excluded) s.bests = s.bests.filter((b) => !isExcluded(excluded, b.activityId, b.key));
+    // Which those are was not read: the story goes out without its bests, not with a run they took out.
+    if (excluded === null) s.bests = [];
+    else if (excluded) s.bests = s.bests.filter((b) => !isExcluded(excluded, b.activityId, b.key));
     await attachMoment(supabase, s, rows);
     return s;
   })();

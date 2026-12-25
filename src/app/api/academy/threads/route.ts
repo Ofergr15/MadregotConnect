@@ -52,7 +52,7 @@ export async function POST(request: Request) {
     const isManager = isAcademyManager(caller);
     const isSelf = caller.athleteId === trainee.id;
     // Any of the trainee's coaches — one shared thread for all of them.
-    const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null);
+    const coachIds = await coachIdsOf(supabase, trainee.id, trainee.academy_coach_id ?? null, { orThrow: !isManager && !isSelf, unless: caller.athleteId });
     const isMentor = !!caller.athleteId && coachIds.includes(caller.athleteId);
     if (!isManager && !isSelf && !isMentor) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });

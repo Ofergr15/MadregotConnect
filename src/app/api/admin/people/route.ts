@@ -4,12 +4,16 @@ import { kitSizeSetupInput } from '@/lib/kit-sizes';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isAdminCaller } from '@/lib/auth/require-admin';
+import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
 import { optionalSetupLeft, type Person } from '@/lib/admin/people';
+import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { pushReach } from '@/lib/push';
+import { loadNotConnectedIds } from '@/lib/academy/no-data-server';
 import { PUSH_DEAD_DAYS, pushLooksDead, type DeviceReceipt } from '@/lib/push-health';
 
 export const dynamic = 'force-dynamic';
@@ -37,7 +41,7 @@ export const revalidate = 0;
  * last reached them (`lastPushAt`), and which admin grants they hold (an `admin` entry in
  * `extraRoles`). Kept for everyone, because a screen draws them and the native decoder needs
  * them: `role` (the wall's staff area), `setupDone`/`setupLeft`, `pushDevices`/`pushDead` (the
- * face's push signal).
+ * face's push signal). `isTestAccount` (A50) is for admins too: it is not even read for anybody else.
  */
 const ADMIN_ONLY_EXTRA_ROLES = new Set(['admin']);
 function forStaff(p: Person): Person {
@@ -112,7 +116,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const since = new Date(Date.now() - RUN_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
-    const [athletes, groups, runs, pushes, recentSends, boots] = await Promise.all([
+    const [athletes, groups, runs, pushes, recentSends, boots, testIds] = await Promise.all([
       // garmin_auth/strava_auth for PRESENCE only, exactly as /api/admin/users
       // reads them: the credentials never leave this function.
       supabase
@@ -164,8 +168,25 @@ export async function GET(request: Request) {
         .order('id', { ascending: true })
         .range(from, to))
         .then((data) => ({ data, error: null }), (error) => ({ data: null, error })),
+      // Which rows are test accounts (athletes.is_test_account), for admins alone. A read that fails is not
+      // "nobody is": the field is left out, and the app shows the list as it did before.
+      isAdmin
+        ? testAccountIds(supabase, { orThrow: true }).catch((e) => { console.error('people: test accounts not read', e); return null; })
+        : null,
     ]);
     if (athletes.error) throw athletes.error;
+    // Who was never let in: by the caller (behind a switch); asked only when somebody was not.
+    const view = ((athletes.data || []) as AthleteRow[]).some((a) => a.approved === false) ? await waitingView(supabase, caller) : OPEN;
+
+    // Whether a push reaches each member, by the same choice a send makes: browsers and the
+    // iPhone app (MG-01). `pushDevices` is a plain number to the phones, with no way to say
+    // "not known", and 0 says "off" about everybody. So an unread answer fails the request:
+    // the app then keeps its last list and says it did not update.
+    const reach = await pushReach(((athletes.data || []) as AthleteRow[]).map((a) => a.id));
+    if (!reach) throw new Error('push devices could not be read');
+
+    // Never throws: when it was not read nobody is marked.
+    const bare = await loadNotConnectedIds(supabase, ((athletes.data || []) as AthleteRow[]).filter(a => !a.garmin_auth && !a.strava_auth).map(a => a.id), israelToday());
 
     const groupName = new Map(((groups.data || []) as { id: string; name: string }[]).map(g => [g.id, g.name]));
 
@@ -191,13 +212,11 @@ export async function GET(request: Request) {
       if (b.message === 'app' || b.message === 'browser') opened.set(b.athlete_id, { as: b.message, at: b.created_at });
     }
 
-    const push = new Map<string, { n: number; last: string | null }>();
+    const lastPush = new Map<string, string>();
     for (const s of (pushes.data || []) as { athlete_id: string | null; last_success_at: string | null }[]) {
       if (!s.athlete_id) continue;
-      const cur = push.get(s.athlete_id) || { n: 0, last: null };
-      cur.n++;
-      if (s.last_success_at && (!cur.last || s.last_success_at > cur.last)) cur.last = s.last_success_at;
-      push.set(s.athlete_id, cur);
+      const last = lastPush.get(s.athlete_id);
+      if (s.last_success_at && (!last || s.last_success_at > last)) lastPush.set(s.athlete_id, s.last_success_at);
     }
 
     // Removed members are dropped HERE, not in the query. Prod's athlete_status
@@ -205,11 +224,11 @@ export async function GET(request: Request) {
     // made Postgres reject the whole read (22P02), so the screen was a 500 for
     // everybody. A string compare can't fail that way, and still does the right
     // thing once the enum gains the value.
-    const people: Person[] = ((athletes.data || []) as AthleteRow[])
-      .filter(a => a.status !== REMOVED_STATUS)
+    const people: Person[] = dashLast(view, ((athletes.data || []) as AthleteRow[])
+      .filter(a => a.status !== REMOVED_STATUS && view(a.id) !== 'gone')
       .map(a => ({
       id: a.id,
-      name: a.name || '',
+      name: view(a.id) === 'dash' ? HIDDEN_NAME : a.name || '',
       role: a.role || 'runner',
       groupId: a.group_id ?? null,
       // A move waiting for Saturday — the pack sheet shows it and can take it back.
@@ -220,6 +239,7 @@ export async function GET(request: Request) {
       approved: a.approved ?? true,
       // Which credential is present. Both at once shows as Garmin.
       source: a.garmin_auth ? 'garmin' : a.strava_auth ? 'strava' : null,
+      ...(bare.has(a.id) ? { notConnected: true as const } : {}),
       lastRunDay: lastRun.get(a.id) ?? null,
       lastSeenAt: a.last_seen_at,
       joinedAt: a.created_at,
@@ -227,19 +247,21 @@ export async function GET(request: Request) {
       // card does. "Done" is the stamp OR nothing left: the stamp is only written
       // when the member taps the celebration card, so somebody who did every task
       // and never tapped it read "not finished" forever.
-      ...setupSummary(a, push.get(a.id)?.n ?? 0),
-      pushDevices: push.get(a.id)?.n ?? 0,
-      lastPushAt: push.get(a.id)?.last ?? null,
-      pushDead: pushLooksDead(devicesOf.get(a.id) || [], sentTo.get(a.id) || 0),
+      ...setupSummary(a, reach.get(a.id)?.devices ?? 0),
+      pushDevices: reach.get(a.id)?.devices ?? 0,
+      lastPushAt: lastPush.get(a.id) ?? null,
+      // Only a browser reports what it showed. With the iPhone app too, silence there proves nothing.
+      pushDead: !reach.get(a.id)?.iphone && pushLooksDead(devicesOf.get(a.id) || [], sentTo.get(a.id) || 0),
       openedAs: opened.get(a.id)?.as ?? null,
       openedAt: opened.get(a.id)?.at ?? null,
       // The areas the People wall filters by, and the face it draws (2026-10-20).
       isAcademy: !!a.is_academy,
       isCore: !!a.is_core_runner,
       // A Strava placeholder ("avatar/athlete/large.png") is no photo.
-      avatarUrl: a.avatar_url && /^https?:\/\//.test(a.avatar_url) ? a.avatar_url : null,
+      avatarUrl: view(a.id) === 'open' && a.avatar_url && /^https?:\/\//.test(a.avatar_url) ? a.avatar_url : null,
       extraRoles: a.extra_roles ?? [],
-    }));
+      ...(testIds ? { isTestAccount: testIds.has(a.id) } : {}),
+    })), (p) => p.id);
 
     return NextResponse.json({ today: israelToday(), people: isAdmin ? people : people.map(forStaff) });
   } catch (error) {

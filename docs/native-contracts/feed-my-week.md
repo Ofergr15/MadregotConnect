@@ -50,6 +50,7 @@ club events.
   ascending, published only (drafts only for staff). `startTime` `HH:MM` or `null` = all day.
   `kind` ∈ race, camp, lecture, social, photo_shoot, sponsor, workout. Open details with
   `GET /api/events/{id}`.
+- `eventsNotRead: true` (only then present): the events were not read, so the empty list is not "no events".
 
 ## Errors
 
@@ -57,7 +58,8 @@ club events.
 |---|---|---|
 | 401 | `{ error }` | no / bad session |
 | 404 | `{ error: "not found", code: "feature_off" }` | flag off, or no athlete row |
-| 500 | `{ error, code: "internal" }` | server failure |
+| 404 | `{ error: "not found", code: "pack_unclear" }` | which of the week's lists is this pack's is not known (`lib/groups/pack-lane.ts`). Hide the card |
+| 500 | `{ error, code: "internal" }` | server failure, also when the pack or the plan was not read |
 
 ## Native neighbour
 

@@ -13,11 +13,14 @@ import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { isPendingAthlete } from '@/lib/auth/pending-athletes';
 import { youthHidesTarget } from '@/lib/youth/world';
 
-export async function testAccountIds(db: SupabaseClient): Promise<Set<string>> {
+export async function testAccountIds(db: SupabaseClient, opts: { orThrow?: boolean } = {}): Promise<Set<string>> {
   try {
     const { data, error } = await db.from('athletes').select('id, is_test_account').eq('is_test_account', true);
     if (error) {
-      if (!isMissingColumn(error, 'is_test_account')) console.error('testAccountIds:', error.message);
+      if (!isMissingColumn(error, 'is_test_account')) {
+        if (opts.orThrow) throw error;
+        console.error('testAccountIds:', error.message);
+      }
       return new Set();
     }
     // Re-checked per row: only an explicit `true` hides anyone.
@@ -26,7 +29,8 @@ export async function testAccountIds(db: SupabaseClient): Promise<Set<string>> {
         .filter((r) => r.is_test_account === true)
         .map((r) => r.id),
     );
-  } catch {
+  } catch (e) {
+    if (opts.orThrow) throw e;
     return new Set();
   }
 }
@@ -79,13 +83,18 @@ export async function hiddenFromCaller(
  * Every group list — the /register picker, the join form, a member's group switch — leaves these
  * out, so a real member never sees or picks a group that exists only for a test account.
  * Removed members don't count either way. Fails open: no column, no ids → nothing hidden.
+ * `orThrow`, for a caller that numbers the packs to write paces: a failed read throws (no column
+ * yet is still nobody), or the demo group would be counted as a pack.
  */
-export async function testOnlyGroupIds(db: SupabaseClient): Promise<Set<string>> {
-  const testIds = await testAccountIds(db);
+export async function testOnlyGroupIds(db: SupabaseClient, opts: { orThrow?: boolean } = {}): Promise<Set<string>> {
+  const testIds = await testAccountIds(db, opts);
   if (testIds.size === 0) return new Set();
   try {
     const { data, error } = await db.from('athletes').select('id, group_id, status').not('group_id', 'is', null);
-    if (error) return new Set();
+    if (error) {
+      if (opts.orThrow) throw error;
+      return new Set();
+    }
     const real = new Set<string>();
     const test = new Set<string>();
     for (const r of (data || []) as { id: string; group_id: string | null; status?: string | null }[]) {
@@ -94,7 +103,8 @@ export async function testOnlyGroupIds(db: SupabaseClient): Promise<Set<string>>
     }
     for (const g of real) test.delete(g);
     return test;
-  } catch {
+  } catch (e) {
+    if (opts.orThrow) throw e;
     return new Set();
   }
 }

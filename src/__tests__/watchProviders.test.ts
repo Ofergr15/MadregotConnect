@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { serializeWatchWorkout } from '@/lib/watch/serialize';
 import { createMemoryDb } from './helpers/memory-db';
 import { doubleDayParts, intervals, nestedRepeat } from './fixtures/watch-workouts';
 
@@ -9,6 +10,9 @@ import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch'
 import { enqueueAppleWeek, workoutDate } from '@/lib/watch/providers/apple';
 import { resetWatchSchemaCache } from '@/lib/watch/schema';
 import { garminProvider } from '@/lib/watch/providers/garmin';
+
+// A send skips the days that have passed (lib/garmin/push-week.ts): these stand in the week they send.
+vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T06:00:00Z') });
 
 const DELIVERY_COLS = ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'workout_key', 'device_confirmed_at'];
 const SCHEMA = {
@@ -113,6 +117,26 @@ describe('Apple delivery queues rows for the phone', () => {
     const again = await enqueueAppleWeek(input(d, [intervals, nestedRepeat]));
     expect(again).toEqual({ inserted: 0, kept: 2, superseded: 0 });
     expect(d.tables.workout_deliveries.map((r: any) => r.provider_plan_id)).toEqual(before);
+  });
+
+  it('a week that was queued in the words of before stays: only our words changed', async () => {
+    const d = db();
+    const w = { ...intervals, steps: [{ order: 1, type: 'active' as const, durationType: 'distance' as const, durationValue: 1000, targetType: 'pace' as const, targetPaceMinPerKm: 245, targetPaceMaxPerKm: 245, notes: 'מנוחה 1:30' }] };
+    await enqueueAppleWeek(input(d, [w]));
+    d.tables.workout_deliveries[0].workout_data = serializeWatchWorkout(w, { paceProfile: {}, text: 'before' });
+    expect(await enqueueAppleWeek(input(d, [w]))).toEqual({ inserted: 0, kept: 1, superseded: 0 });
+    const edited = { ...w, steps: [{ ...w.steps[0], durationValue: 800 }] };
+    expect(await enqueueAppleWeek(input(d, [edited]))).toEqual({ inserted: 1, kept: 0, superseded: 1 });
+  });
+
+  it('and so does one queued in the words of the version after that', async () => {
+    const d = db();
+    const w = { ...intervals, steps: [{ order: 1, type: 'active' as const, durationType: 'time' as const, durationValue: 1200, targetType: 'no_target' as const, targetZone: 'threshold', notes: 'ג׳ל אחרי 10:00' }] };
+    await enqueueAppleWeek(input(d, [w]));
+    const now = d.tables.workout_deliveries[0].workout_data.hash;
+    d.tables.workout_deliveries[0].workout_data = serializeWatchWorkout(w, { paceProfile: {}, text: 'second' });
+    expect(d.tables.workout_deliveries[0].workout_data.hash).not.toBe(now);
+    expect(await enqueueAppleWeek(input(d, [w]))).toEqual({ inserted: 0, kept: 1, superseded: 0 });
   });
 
   it('an edited workout supersedes its row and gets a new plan id; a removed part is superseded too', async () => {

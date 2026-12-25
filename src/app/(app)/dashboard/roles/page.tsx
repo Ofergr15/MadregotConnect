@@ -2,12 +2,14 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { AlertTriangle, Bell, Lock, MoreHorizontal, Pencil, Plus, Search, ShieldAlert } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
 import { BackNav, Card, EmptyState, Sheet, SkeletonList, Switch } from '@/components/ui';
 import { ViewChipFace } from '@/components/RoleSwitcher';
-import { rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
+import { rolesChangedTo, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
+import { rolesChangedText } from '@/components/access/PeopleTab';
 import { defaultViewFor, newlyGranted, rolePreview } from '@/lib/role-views';
 import { personMatches } from '@/lib/search/match';
 import { usableAvatarUrl } from '@/lib/avatar-url';
@@ -283,6 +285,7 @@ export default function RolesPage() {
         canGrantAdmin={!!data?.canGrantAdmin}
         storyMigrated={!!data?.storyMigrated}
         onClose={() => setEditing(null)}
+        onStale={() => { void mutate(); }}
         onSaved={async (notified, released) => {
           const who = editing?.name || editing?.email || '';
           setEditing(null);
@@ -328,6 +331,7 @@ function EditRolesSheet({
   canGrantAdmin,
   storyMigrated,
   onClose,
+  onStale,
   onSaved,
   onResent,
 }: {
@@ -336,12 +340,16 @@ function EditRolesSheet({
   /** Migration 129 is in: the "אינסטגרם" switch can be saved, so it is shown. */
   storyMigrated: boolean;
   onClose: () => void;
+  /** Another admin changed this person's roles meanwhile: the list is read again. */
+  onStale: () => void;
   /** `notified` — the save switched a role (or the academy) on and its push went out. */
   onSaved: (notified: boolean, released?: { count: number; orphaned: number }) => void | Promise<void>;
   onResent: (failed: string | null) => void | Promise<void>;
 }) {
   const [resending, setResending] = useState(false);
   const [draft, setDraft] = useState<GrantableRole[]>([]);
+  /** The saved roles the draft was chosen from. */
+  const [seen, setSeen] = useState<GrantableRole[]>([]);
   const [academy, setAcademy] = useState(false);
   const [storyEditor, setStoryEditor] = useState(false);
   const [coreRunner, setCoreRunner] = useState(false);
@@ -351,22 +359,34 @@ function EditRolesSheet({
   const [confirmAdmin, setConfirmAdmin] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
+  const t = useTranslations('accessPeople');
 
   // Re-seed the switches whenever a different person is opened.
   if (person && person.id !== forId) {
     setForId(person.id);
     setDraft(person.roles);
+    setSeen(person.roles);
     setAcademy(!!person.academy);
     setStoryEditor(!!person.storyEditor);
     setCoreRunner(!!person.coreRunner);
     setClubManager(!!person.clubManager);
     setFailed(null);
   }
+  // Closed: the same person opened again starts from what is saved now, not from the last visit.
+  if (!person && forId) setForId(null);
 
   const toggle = (role: GrantableRole, on: boolean) => {
     // Admin is the one role that asks first — it opens everything.
     if (role === 'admin' && on) { setConfirmAdmin(true); return; }
     setDraft(d => (on ? [...d, role] : d.filter(r => r !== role)));
+  };
+
+  // The switches beside the roles: sent only when this admin moved them, so a save (also a second one, after somebody else's
+  // change) leaves the others as they are. The core switch always goes: saving the roles replaces the old "core" role.
+  const moved = !person ? {} : {
+    ...(academy !== !!person.academy ? { academy } : {}),
+    ...(clubManager !== !!person.clubManager ? { clubManager } : {}),
+    ...(storyMigrated && storyEditor !== !!person.storyEditor ? { storyEditor } : {}),
   };
 
   const save = async () => {
@@ -377,15 +397,27 @@ function EditRolesSheet({
       const res = await fetch('/api/admin/roles', {
         method: 'PUT',
         headers: await apiHeaders(true),
-        body: JSON.stringify({ athleteId: person.id, roles: draft, academy, coreRunner, clubManager, ...(storyMigrated ? { storyEditor } : {}) }),
+        body: JSON.stringify({ athleteId: person.id, roles: draft, seenRoles: seen, coreRunner, ...moved }),
       });
       if (!res.ok) {
         const body = await res.json().catch(() => ({}));
+        const now = rolesChangedTo(res.status, body);
+        if (now) {
+          // Nothing was saved. The switches show the roles as they are now, and the next save is chosen from them.
+          setSeen(now); setDraft(now);
+          setFailed(rolesChangedText(now, t));
+          onStale();
+          return;
+        }
         setFailed(
           body.error === 'migration_127_required'
             ? 'כמה תפקידים לאותו אדם יעבדו אחרי מיגרציה 127.'
             : body.error === 'migration_129_required'
               ? 'המתג "אינסטגרם" יעבוד אחרי מיגרציה 129.'
+            : body.roleRemoved
+              ? t('errRoleRemoved', { names: body.notReleased?.join(', ') || '–' })
+            : body.notReleased?.length
+              ? t('errNotReleased', { names: body.notReleased.join(', ') })
             : res.status === 403
               ? 'רק חשבון המועדון יכול לתת או להסיר אדמין.'
               : 'השמירה נכשלה. נסו שוב.',
@@ -407,14 +439,14 @@ function EditRolesSheet({
   const preview = rolePreview(draft, chipView);
   const joining = !!person && academy && !person.academy;
   const changed = !!person && (
-    academy !== !!person.academy || storyEditor !== !!person.storyEditor || coreRunner !== !!person.coreRunner || clubManager !== !!person.clubManager || draft.length !== person.roles.length || draft.some(r => !person.roles.includes(r))
+    academy !== !!person.academy || storyEditor !== !!person.storyEditor || coreRunner !== !!person.coreRunner || clubManager !== !!person.clubManager || draft.length !== seen.length || draft.some(r => !seen.includes(r))
   );
   const first = person?.name?.split(' ')[0] || 'חשבון';
   const grantNote = person
     ? [
         joining ? 'על הכניסה לאקדמיה' : null,
         storyEditor && !person.storyEditor ? 'על שיתוף אימוני הקבוצה' : null,
-        newlyGranted(person.roles, draft).length > 0 ? 'על התפקיד החדש' : null,
+        newlyGranted(seen, draft).length > 0 ? 'על התפקיד החדש' : null,
       ].filter(Boolean)
     : [];
 
@@ -495,7 +527,7 @@ function EditRolesSheet({
               </div>
             )}
 
-            {person.roles.length > 0 && (
+            {seen.length > 0 && (
               <button
                 type="button"
                 disabled={resending}
@@ -517,7 +549,7 @@ function EditRolesSheet({
               </button>
             )}
 
-            {person && COACHING.some(r => person.roles.includes(r)) && !COACHING.some(r => draft.includes(r)) && (
+            {person && COACHING.some(r => seen.includes(r)) && !COACHING.some(r => draft.includes(r)) && (
               <p className="rounded-xl bg-band-3/10 px-3 py-2 text-center text-[13px] font-semibold text-band-3-ink">
                 בלי תפקיד מאמן, המתאמנים המשובצים כאן באקדמיה ישוחררו. מי שאין לו מאמן נוסף יחכה לשיבוץ.
               </p>

@@ -2,7 +2,8 @@
  * The staff alerts column (TP-VS-MADREGOT §2 rank 6): the roster as a to-do list.
  *
  *  - `noRun`       no run in N+ days, or never — `computeQuiet`, the one source the
- *                  management screens already share (injured / paused runners are never quiet);
+ *                  management screens already share (injured / paused runners are never quiet).
+ *                  Not for whoever has nothing connected and logs nothing: they are in `notConnected`;
  *  - `notOnWatch`  the next session (today's while not yet run, else tomorrow's) has no
  *                  confirmed delivery to a connected Garmin (`workout_deliveries` status
  *                  'success', the read-back push-week.ts writes); runners with no Garmin are
@@ -19,15 +20,18 @@
  * their own trainees, and nobody else. A club coach gets the run and watch alerts only.
  */
 
+import { breakDays } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { buildBodyPayload } from '@/lib/academy/body';
 import { RANGE_DAYS, isLearning, type WellnessNight } from '@/lib/academy/normal-range';
+import { loadNoDataIds } from '@/lib/academy/no-data-server';
 import { computeQuiet } from './quiet';
 import { loadGradedWeeks } from './graded-weeks-server';
 import type { Availability } from './attention';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -57,6 +61,8 @@ export interface AlertRunner {
   pack: string | null;
   groupId: string | null;
   availability: Availability;
+  availabilityFrom?: string;
+  availabilityUntil?: string | null;
   alerts: CoachAlert[];
 }
 
@@ -69,6 +75,8 @@ export interface AlertsPayload {
   counts: Partial<Record<AlertKind, number>>;
   /** Only runners with at least one alert: most alerts first, then by name. */
   runners: AlertRunner[];
+  /** Neither Garmin nor Strava, and no run logged lately: whether they ran is not known. Absent when there is nobody. */
+  notConnected?: Array<{ id: string; name: string }>;
 }
 
 /** Sleep / RHR alerts off one runner's nights (pure). */
@@ -132,11 +140,13 @@ export async function computeCoachAlerts(
   const active = runners.filter((r) => r.availability === 'active').map((r) => r.id);
   const healthIds = opts.health === 'none' ? [] : ids.filter((id) => !opts.healthIds || opts.healthIds.has(id));
 
+  const quietIds = new Set(quiet.quiet.map((q) => q.id));
+  const noDataP = loadNoDataIds(db, active.filter((id) => quietIds.has(id)), today);
   const [garmin, deliveries, nights] = await Promise.all([
     garminConnected(db, active),
-    active.length ? fetchAllRows<{ id: string; athlete_id: string; workout_date: string; status: string }>((a, b) => db
+    active.length ? fetchAllRows<{ id: string; athlete_id: string; workout_date: string; status: string; workout_key: string | null }>((a, b) => db
       .from('workout_deliveries')
-      .select('id, athlete_id, workout_date, status')
+      .select('id, athlete_id, workout_date, status, workout_key')
       .in('athlete_id', active)
       .in('workout_date', [today, tomorrow])
       .eq('status', 'success')
@@ -155,7 +165,7 @@ export async function computeCoachAlerts(
 
   const quietById = new Map(quiet.quiet.map((q) => [q.id, q]));
   const onWatchBy = new Map<string, Set<string>>();
-  for (const d of deliveries || []) {
+  for (const d of (deliveries || []).filter(notPackSend)) {
     const set = onWatchBy.get(d.athlete_id) || new Set<string>();
     set.add(String(d.workout_date).slice(0, 10));
     onWatchBy.set(d.athlete_id, set);
@@ -167,24 +177,26 @@ export async function computeCoachAlerts(
     }]);
   }
 
+  const noData = await noDataP;
   const out: AlertRunner[] = [];
   for (const r of runners) {
     const alerts: CoachAlert[] = [];
     const q = quietById.get(r.id);
-    if (q && r.availability === 'active') alerts.push({ kind: 'noRun', lastRun: q.lastRun, daysSince: q.daysSince });
+    if (q && r.availability === 'active' && !noData.has(r.id)) alerts.push({ kind: 'noRun', lastRun: q.lastRun, daysSince: q.daysSince });
     // A failed delivery read judges nobody: "not on the watch" must be a fact, not a read error.
     if (deliveries && r.availability === 'active' && garmin.has(r.id)) {
-      const sessions = r.weeks.flatMap((g) => g.adh.workouts.map((w) => ({ date: w.date, name: w.name, completed: w.completed, optional: w.planned.optional })));
+      const sessions = r.weeks.flatMap((g) => g.adh.workouts.filter((w) => !w.planned.restRow).map((w) => ({ date: w.date, name: w.name, completed: w.completed, optional: w.planned.optional })));
       const w = watchAlert(sessions, onWatchBy.get(r.id) || new Set(), today);
       if (w) alerts.push(w);
     }
     if (healthIds.includes(r.id)) alerts.push(...healthAlerts(nightsBy.get(r.id) || [], today));
     if (!alerts.length) continue;
     for (const a of alerts) counts[a.kind] = (counts[a.kind] ?? 0) + 1;
-    out.push({ id: r.id, name: r.name, squad: r.squad, pack: r.pack, groupId: r.groupId, availability: r.availability, alerts });
+    out.push({ id: r.id, name: r.name, squad: r.squad, pack: r.pack, groupId: r.groupId, availability: r.availability, ...breakDays(r.break), alerts });
   }
   out.sort((a, b) => b.alerts.length - a.alerts.length || a.name.localeCompare(b.name, 'he'));
-  return { ...empty, counts, runners: out };
+  const notConnected = runners.filter((r) => noData.has(r.id)).map((r) => ({ id: r.id, name: r.name }));
+  return { ...empty, counts, runners: out, ...(notConnected.length ? { notConnected } : {}) };
 }
 
 /**

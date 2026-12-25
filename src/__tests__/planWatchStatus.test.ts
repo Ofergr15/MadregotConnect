@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
+import { EARLIER_ACCOUNT } from '@/lib/garmin/earlier-account';
 import { runnerWeek } from '@/lib/plans/watch-status';
 
 // The planner's tracking of a week's send, one runner's week (lib/plans/watch-status.ts).
@@ -32,5 +33,17 @@ describe('a runner\'s week on the watch', () => {
   it('Apple waits for the phone; superseded rows do not count', () => {
     expect(runnerWeek([row('2026-10-18', 'pending', '2026-10-18T08:00:00Z', { provider: 'apple' })], W, DAYS).state).toBe('waiting');
     expect(runnerWeek([row('2026-10-18', 'success', '2026-10-18T08:00:00Z', { superseded_at: '2026-10-18T09:00:00Z' })], W, DAYS).total).toBe(0);
+  });
+
+  it('a session only on an earlier Garmin account: its day and the week failed, until it is on this one', () => {
+    const KEYS = new Set([0, 1, 2, 4, 5].map((d) => `day-${d}-part-1-single`));
+    const on = (d: number, status: string, key = d, at = '2026-10-18T08:00:00Z') => row(`2026-10-${18 + d}`, status, at, { plan_id: 'p', workout_key: `day-${key}-part-1-single`, error_message: status === 'failed' ? EARLIER_ACCOUNT : null });
+    const week = [on(0, 'success'), on(1, 'failed'), on(5, 'failed', 2)];
+    expect(runnerWeek(week, W, DAYS, KEYS)).toMatchObject({ days: ['ok', 'failed', 'none', 'none', 'none', 'failed', 'none'], state: 'failed', error: EARLIER_ACCOUNT, ok: 1, total: 3 });
+    const later = '2026-10-18T09:00:00Z';
+    expect(runnerWeek([...week, on(1, 'success', 1, later), on(5, 'pending', 2, later)], W, DAYS, KEYS)).toMatchObject({ state: 'sending', error: null });
+    expect(runnerWeek([...week, on(1, 'success', 1, later), on(5, 'success', 2, later)], W, DAYS, KEYS)).toMatchObject({ state: 'ok', ok: 3, total: 3 });
+    // A session that is not in the plan any more is nothing to send again.
+    expect(runnerWeek([on(0, 'success'), on(1, 'failed')], W, DAYS, new Set(['day-0-part-1-single'])).state).toBe('ok');
   });
 });

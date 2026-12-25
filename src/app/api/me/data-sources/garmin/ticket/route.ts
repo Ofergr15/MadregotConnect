@@ -1,11 +1,18 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { accountNotActiveResponse } from '@/lib/auth/account-inactive';
 import { requireAthleteOrPending, requireAthleteOrPendingError } from '@/lib/auth/garmin-connect-gate';
 import { exchangeTicketForTokens } from '@/lib/garmin/auth-mfa';
-import { BRAKE_MS, errorStatus, reportGarminAuthFailure } from '@/lib/garmin/auth-guard';
+import {
+  BRAKE_MS, errorStatus, garminBrakeRemaining, garminRetryAfterSec, reportGarminAuthFailure, type GarminAuthStep,
+} from '@/lib/garmin/auth-guard';
+import { connectFailureCode, recordConnectFailure, type ConnectFailureCode } from '@/lib/data-sources/connect-failure';
 import { GARMIN_RETURN, isPlausibleGarminTicket } from '@/lib/data-sources/native';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
+
+// The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
+export const maxDuration = 300;
 
 export const dynamic = 'force-dynamic';
 
@@ -22,7 +29,11 @@ export const dynamic = 'force-dynamic';
  *
  * A failure says which one it was, so the app can: 401 `garmin_rejected` (Garmin refused the
  * ticket), 429 `garmin_busy` (Garmin limits us, wait), 502 `garmin_unreachable` (no answer),
- * 500 `save_failed` (ours). Each is in Sentry too (lib/garmin/auth-guard).
+ * 500 `save_failed` (ours). Each leaves a trace, a time and a code (lib/data-sources/connect-failure), and at most
+ * one Sentry event per member per hour, by athlete id.
+ *
+ * On a 429: `retryAfter` is what the app counts down, as before, and `garminRetryAfterSec` is Garmin's own figure when it
+ * gave one (apps that don't know it ignore it). While our brake holds, Garmin is not asked at all.
  */
 export async function POST(request: Request) {
   const auth = await requireAthleteOrPending(request);
@@ -33,41 +44,78 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: 'invalid ticket' }, { status: 400 });
   }
 
+  const athleteId = auth.user.athleteId;
+  const db = createServerClient();
+  const braked = garminBrakeRemaining();
+  if (braked > 0) {
+    await noteFailure(db, athleteId, 'rate_limited', { step: 'connect_refused', status: 429, path: 'brake' });
+    return busy(Math.ceil(braked / 1000), null);
+  }
+
   let tokens: unknown;
   try {
     tokens = await exchangeOnceMore(ticket);
   } catch (error) {
-    return exchangeFailed(errorStatus(error));
+    const status = errorStatus(error);
+    const at = error as { garminStep?: GarminAuthStep; garminPath?: string } | null;
+    // The consumer key is not on Garmin's host: without it Garmin was never asked.
+    const asked = at?.garminStep !== 'oauth_consumer';
+    await noteFailure(db, athleteId, asked ? connectFailureCode(status, saysTicketSpent(error)) : 'no_answer',
+      { step: at?.garminStep ?? 'oauth_preauthorized', status, path: at?.garminPath ?? '' });
+    return exchangeFailed(status, garminRetryAfterSec(error));
   }
 
-  const db = createServerClient();
   try {
-    await storeGarminTokens(db, auth.user.athleteId, tokens, 'sso-login', 'sso');
-    const { watchResent } = await afterGarminConnect(auth.user.athleteId);
+    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, 'sso-login', 'sso', body?.timeZone);
+    // Removed during the exchange: the refusal the gate above gives.
+    if (saved === 'removed') return accountNotActiveResponse();
+    const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
   } catch (error: any) {
     console.error('garmin native sso: store failed', error?.code);
-    reportGarminAuthFailure('connect_save', 500, String(error?.code ?? error?.name ?? 'unknown'), auth.user.athleteId);
+    await noteFailure(db, athleteId, 'save_failed', { step: 'connect_save', status: 500, path: String(error?.code ?? error?.name ?? 'unknown') });
     return NextResponse.json({ error: 'save_failed', code: 'save_failed' }, { status: 500 });
   }
 }
 
 async function exchangeOnceMore(ticket: string): Promise<unknown> {
   try {
-    return await exchangeTicketForTokens(ticket, GARMIN_RETURN);
+    return await exchangeTicketForTokens(ticket, GARMIN_RETURN, { quiet: true });
   } catch (error) {
     const status = errorStatus(error);
     if (status != null && status < 500) throw error;
-    return exchangeTicketForTokens(ticket, GARMIN_RETURN);
+    return exchangeTicketForTokens(ticket, GARMIN_RETURN, { quiet: true });
   }
 }
 
-/** Garmin's refusal, as the app can show it. The exchange itself already reported the step and status. */
-function exchangeFailed(status: number | undefined): Response {
+type Db = ReturnType<typeof createServerClient>;
+
+async function noteFailure(
+  db: Db, athleteId: string, code: ConnectFailureCode, at: { step: GarminAuthStep; status: number | undefined; path: string },
+): Promise<void> {
+  const { alert } = await recordConnectFailure(db, 'garmin', athleteId, code);
+  // Never trips the brake: Garmin's own 429 tripped it inside the exchange, and our refusal must not extend it.
+  if (alert) reportGarminAuthFailure(at.step, at.status, at.path, athleteId, false, false);
+}
+
+/** Garmin's words for a ticket it already took or that ran out. Read here, never kept. A guess: anything else is a refusal. */
+function saysTicketSpent(error: unknown): boolean {
+  const data = (error as { response?: { data?: unknown } } | null)?.response?.data;
+  const text = typeof data === 'string' ? data : data ? JSON.stringify(data) : '';
+  return /ticket/i.test(text) && /expired|not recogni[sz]ed|invalid[_ ]?ticket|already (been )?used/i.test(text);
+}
+
+function busy(retryAfter: number, garminSays: number | null): Response {
+  return NextResponse.json(
+    { error: 'garmin_busy', code: 'garmin_busy', retryAfter, ...(garminSays == null ? {} : { garminRetryAfterSec: garminSays }) },
+    { status: 429 },
+  );
+}
+
+/** Garmin's refusal, as the app can show it. */
+function exchangeFailed(status: number | undefined, garminSays: number | null): Response {
   console.error('garmin native sso: exchange failed', status);
-  if (status === 429) {
-    return NextResponse.json({ error: 'garmin_busy', code: 'garmin_busy', retryAfter: BRAKE_MS / 1000 }, { status: 429 });
-  }
+  if (status === 429) return busy(BRAKE_MS / 1000, garminSays);
   // A 4xx is Garmin's answer about this ticket. None, or a 5xx: Garmin did not really answer.
   if (status != null && status >= 400 && status < 500) {
     return NextResponse.json({ error: 'garmin_rejected', code: 'garmin_rejected' }, { status: 401 });

@@ -183,6 +183,8 @@ export interface FeedItem {
    */
   commentFirst?: FeedComment;
   canDelete: boolean;
+  /** Who sees the post. Only on /api/feed/items/[id], and only for its author. */
+  visibility?: string;
   activity: FeedActivity | null;
   /**
    * The athlete hid pace on this run (payload.hiddenFields has 'pace'). Pace fields

@@ -6,6 +6,7 @@ import { MapPin, RefreshCw, Sparkles } from 'lucide-react';
 import { PlannedKmPoint } from '@/lib/academy/segments';
 import { displaySplits } from '@/lib/activities/km-splits';
 import type { ExecutionVerdict } from '@/lib/plan-execution/verdict';
+import { useShoesShown } from '@/lib/features/use-shoes-shown';
 import { cn } from '@/lib/utils';
 import { RunFeedback } from '@/components/academy/RunFeedback';
 import { ExecutionQuality } from './ExecutionQuality';
@@ -69,6 +70,7 @@ export function ActivityDetailBody({
   const t = useTranslations('activities');
   const tr = useTranslations('runPage');
   const hero = !!renderMap;
+  const shoesShown = useShoesShown();
 
   // The row the fetch returned is the same row, only wider (perceived effort,
   // shoe, cadence) — let it fill in whatever the caller's copy lacks.
@@ -175,7 +177,7 @@ export function ActivityDetailBody({
         ? `${details.summary.trainingEffect.toFixed(1)}${details.summary.anaerobicTrainingEffect ? ` / ${details.summary.anaerobicTrainingEffect.toFixed(1)}` : ''}`
         : null,
     },
-    { label: t('shoe'), value: act.shoe_name || null },
+    { label: t('shoe'), value: (shoesShown && act.shoe_name) || null },
     {
       label: t('selfEval'),
       value: rpe != null || feel != null
@@ -246,7 +248,7 @@ export function ActivityDetailBody({
       )}
 
       {/* What a person said about it, directly under the machine's reading. */}
-      {!mapOnly && <RunFeedback athleteId={act.athlete_id} startTime={act.start_time} />}
+      {!mapOnly && <RunFeedback athleteId={act.athlete_id} activityId={act.id} startTime={act.start_time} />}
 
       {loading && !details && (
         <div className="flex items-center justify-center py-8">
@@ -269,7 +271,7 @@ export function ActivityDetailBody({
             phases={phases}
             bands={repBands}
           />
-          {trace && !trace.hrVisible && <p className="mt-2 text-2xs text-ink-400">{tr('hrHidden')}</p>}
+          {trace && !trace.hrVisible && !trace.hrTraceUnread && <p className="mt-2 text-2xs text-ink-400">{tr('hrHidden')}</p>}
         </Section>
       )}
 

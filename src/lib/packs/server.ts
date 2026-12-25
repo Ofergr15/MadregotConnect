@@ -6,7 +6,7 @@
 
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
-import { extractWorkouts } from '@/lib/plans/workout-parsing';
+import { loadPackLane, packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -18,10 +18,12 @@ type Db = SupabaseClient;
 export interface PackMember { athleteId: string; name: string; avatarUrl: string | null; lastSeenAt: string | null }
 export interface PackSession { date: string; title: string; place: string | null; time: string | null; startMin: number | null; paceText: string | null }
 
+/** Null = no such pack. A failed read throws. */
 export async function loadPack(db: Db, packId: string): Promise<{ id: string; name: string; groupIndex: number } | null> {
-  const { data } = await db.from('groups').select('id, name').eq('id', packId).maybeSingle();
+  const { data, error } = await db.from('groups').select('id, name').eq('id', packId).maybeSingle();
+  if (error && error.code !== '22P02') throw error; // 22P02: not a uuid, so no such pack
   if (!data) return null;
-  const idx = resolveGroup(data.name).index;
+  const idx = resolveGroup(data.name).index; // for display; which week is the pack's: lib/groups/pack-lane.ts
   return { id: data.id, name: data.name, groupIndex: idx >= 0 ? idx + 1 : 0 };
 }
 
@@ -61,45 +63,71 @@ const fmtPace = (sec: unknown) =>
 /**
  * The pack's session on a date: the coach's one-day session (day_sessions, migration 150) when
  * published, else that day of the club's group plan (weekly_plans, athlete_id IS NULL, plan
- * week = Sunday). Null = no session that day.
+ * week = Sunday), read from the pack's own list (lib/groups/pack-lane.ts; throws PackLaneUnknownError when
+ * nobody can say which list that is). Null = no session that day. `strict`: a failed read throws, so null is only ever "none".
  */
-export async function packSession(db: Db, date: string, groupIndex: number): Promise<PackSession | null> {
-  const { data: day } = await db.from('day_sessions')
+export async function packSession(db: Db, date: string, packId: string, opts: { strict?: boolean } = {}): Promise<PackSession | null> {
+  const { data: day, error: dayError } = await db.from('day_sessions')
     .select('session_date, start_time, place, title, pack_paces, published_at')
     .eq('session_date', date).maybeSingle();
+  if (opts.strict && dayError && !isSchemaMissing(dayError)) throw dayError;
   if (day?.published_at) {
     const startMin = parseTimeOfDay(day.start_time);
     const paces = Array.isArray(day.pack_paces) ? day.pack_paces : [];
+    // The pace is an extra line: without being sure whose it is, the practice stands without it.
+    const found = paces.length ? await loadPackLane(db, packId).catch(() => null) : null;
     return {
       date, title: day.title || '', place: day.place ?? null,
       time: startMin == null ? null : String(day.start_time).slice(0, 5), startMin,
-      paceText: groupIndex >= 1 ? fmtPace(paces[groupIndex - 1]) : null,
+      paceText: found?.byGoal ? fmtPace(paces[found.lane - 1]) : null,
     };
   }
   const weekStart = planWeekStartOf(date);
-  const { data: plans } = await db.from('weekly_plans')
+  const { data: plans, error: plansError } = await db.from('weekly_plans')
     .select('parsed_workouts, created_at')
     .is('athlete_id', null).eq('week_start_date', weekStart).in('status', [...PLAN_STATUSES])   // a draft is not the plan
     .order('created_at', { ascending: false }).limit(1);
+  if (opts.strict && plansError) throw plansError;
   const plan = plans?.[0];
   if (!plan) return null;
   const dow = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / 86_400_000);
-  const w = extractWorkouts(plan.parsed_workouts).find((x) => x.dayOfWeek === dow);
+  const w = (await packWorkouts(db, plan.parsed_workouts, packId))?.find((x) => x.dayOfWeek === dow);
   if (!w) return null;
   return { date, title: w.workoutName || w.name || '', place: null, time: null, startMin: null, paceText: null };
 }
 
-/** When the pack's current week plan was published — for "read the plan". */
-export async function planPublishedAt(db: Db, date: string): Promise<string | null> {
-  const { data } = await db.from('weekly_plans').select('created_at')
+/**
+ * The session of a practice whose register the leader saves or saved: that there was one is known even when nobody can
+ * say which week is the pack's, so the watch still counts. A failed read throws.
+ */
+export async function savedPractice(db: Db, date: string, packId: string): Promise<PackSession | null> {
+  try {
+    return await packSession(db, date, packId, { strict: true });
+  } catch (err) {
+    if (!(err instanceof PackLaneUnknownError)) throw err;
+    return { date, title: '', place: null, time: null, startMin: null, paceText: null };
+  }
+}
+
+/** When the pack's current week plan was published — for "read the plan". Null = none is out. `strict`: a failed read throws. */
+export async function planPublishedAt(db: Db, date: string, opts: { strict?: boolean } = {}): Promise<string | null> {
+  const { data, error } = await db.from('weekly_plans').select('created_at')
     .is('athlete_id', null).eq('week_start_date', planWeekStartOf(date)).in('status', [...PLAN_STATUSES])
     .order('created_at', { ascending: false }).limit(1);
+  if (opts.strict && error) throw error;
   return data?.[0]?.created_at ?? null;
 }
 
-/** Days since each member's last run (null = none on record), from athlete_activities. */
-export async function daysSinceRun(db: Db, ids: string[], today: string): Promise<Map<string, number | null>> {
-  const out = new Map<string, number | null>(ids.map((id) => [id, null]));
+/** A number of days, 'none' = read, and there is no run on record, null = not known because a read failed. */
+export type DaysSinceRun = number | 'none' | null;
+
+/**
+ * Days since each member's last run, from athlete_activities, however long ago it was: the leader's list shows a number
+ * only, so null for "not in the last 60 days" hid the very people it is for. Never a made-up number: no run on record
+ * may be a watch that is not connected.
+ */
+export async function daysSinceRun(db: Db, ids: string[], today: string): Promise<Map<string, DaysSinceRun>> {
+  const out = new Map<string, DaysSinceRun>(ids.map((id) => [id, null]));
   if (!ids.length) return out;
   const since = addDaysToDateStr(today, -60);
   // Every row of the 60 days, not the newest 1000: the whole pack's runs (twins from two
@@ -114,27 +142,40 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
       .range(from, to));
   } catch (err) {
     console.error('[packs] daysSinceRun read failed:', err);
+    return out;
   }
+  const daysAgo = (day: string) => Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000));
   for (const r of rows) {
     if (out.get(r.athlete_id) != null) continue;
-    const day = r.start_time.slice(0, 10); // UTC-shaped local: the date part IS the athlete's day
-    out.set(r.athlete_id, Math.max(0, Math.round((Date.parse(today) - Date.parse(day)) / 86_400_000)));
+    out.set(r.athlete_id, daysAgo(r.start_time.slice(0, 10))); // UTC-shaped local: the date part IS the athlete's day
   }
+  const none = ids.filter((id) => out.get(id) == null);
+  if (!none.length) return out;
+  // The few with no run in the window: the newest one before it, one short read each.
+  const older = await Promise.all(none.map((id) => db.from('athlete_activities').select('start_time')
+    .eq('athlete_id', id).lt('start_time', `${since}T00:00:00`)
+    .order('start_time', { ascending: false }).limit(1).maybeSingle()));
+  older.forEach(({ data, error }, i) => {
+    if (error) console.error('[packs] daysSinceRun older run not read:', none[i], error);
+    else out.set(none[i], data?.start_time ? daysAgo(String(data.start_time).slice(0, 10)) : 'none');
+  });
   return out;
 }
 
-/** The attendance rows for one pack session, auto-marked from the watch. */
+/** The attendance rows for one pack session, auto-marked from the watch. `strict`: a failed read throws, for a caller that keeps the count. */
 export async function attendanceRows(
   db: Db, packId: string, date: string, members: PackMember[], session: PackSession | null,
+  opts: { strict?: boolean } = {},
 ): Promise<AttendanceRow[]> {
   const ids = members.map((m) => m.athleteId);
-  const [{ data: stored }, { data: acts }] = await Promise.all([
+  const [{ data: stored, error: storedError }, { data: acts, error: actsError }] = await Promise.all([
     db.from('pack_attendance').select('athlete_id, status, source, watch_note').eq('pack_id', packId).eq('session_date', date),
     ids.length && session
       ? db.from('athlete_activities').select('athlete_id, start_time, distance')
         .in('athlete_id', ids).gte('start_time', `${date}T00:00:00`).lt('start_time', `${addDaysToDateStr(date, 1)}T00:00:00`)
-      : Promise.resolve({ data: [] as unknown[] }),
+      : Promise.resolve({ data: [] as unknown[], error: null }),
   ]);
+  if (opts.strict && (storedError || actsError)) throw storedError ?? actsError;
   const marks: StoredMark[] = ((stored || []) as Array<{ athlete_id: string; status: 'present' | 'absent'; source: 'watch' | 'leader'; watch_note: string | null }>)
     .map((s) => ({ athleteId: s.athlete_id, status: s.status, source: s.source, watchNote: s.watch_note }));
   const auto = session
@@ -142,6 +183,27 @@ export async function attendanceRows(
       .map((a) => ({ athleteId: a.athlete_id, startTime: a.start_time, distanceM: a.distance })))
     : new Map<string, string>();
   return buildRows(members.map(({ athleteId, name, avatarUrl }) => ({ athleteId, name, avatarUrl })), marks, auto);
+}
+
+/**
+ * The register as its page shows it. The stored marks must be read, or it throws. The watch may be missing: then the
+ * marks stand alone and `watchMissing` says so, because "not marked" would read as "did not come".
+ * `planRead: false`: the practice itself was not read (or nobody can say which week is the pack's), so `session: null` is not "no practice".
+ */
+export async function packRegister(
+  db: Db, packId: string, date: string, members: PackMember[],
+): Promise<{ session: PackSession | null; rows: AttendanceRow[]; watchMissing?: true; planRead?: false }> {
+  let session: PackSession | null = null;
+  let planRead = false;
+  try {
+    session = await packSession(db, date, packId, { strict: true });
+    planRead = true;
+    return { session, rows: await attendanceRows(db, packId, date, members, session, { strict: true }) };
+  } catch (err) {
+    const rows = await attendanceRows(db, packId, date, members, null, { strict: true });
+    console.error('[packs] register without the watch:', packId, date, err);
+    return { session, rows, watchMissing: true, ...(planRead ? {} : { planRead: false }) };
+  }
 }
 
 /** Last `n` sessions' counts, newest first, from stored rows. */

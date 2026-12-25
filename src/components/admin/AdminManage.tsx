@@ -8,7 +8,8 @@ import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { InsetRow, InsetSection } from '@/components/ui';
 import { StoreRow } from '@/components/podium/StoreAdminSection';
-import { MANAGE_GROUPS } from '@/lib/admin/manage-groups';
+import { MANAGE_GROUPS, shownItems } from '@/lib/admin/manage-groups';
+import { useFeatures } from '@/lib/features/use-feature';
 import { findPlaces } from '@/lib/search/places';
 import { WeekSetupGlance } from '@/components/week-setup/WeekSetupGlance';
 
@@ -53,6 +54,7 @@ export function AdminManage() {
   const { data: needs } = useApi<NeedsYou>('/api/admin/needs-you');
   const { data: coachSpace } = useApi<{ on: boolean }>('/api/coach-space/switch');
   const [q, setQ] = useState('');
+  const features = useFeatures();
   const hits = useMemo(() => {
     const s = q.trim();
     if (!s) return [];
@@ -63,13 +65,13 @@ export function AdminManage() {
     const place = (p: (typeof PLACES)[number]) => ({ label: t(`place_${p.key}`), href: p.href, also: 'also' in p ? t(`place_${p.key}_also`) : undefined });
     const index: Array<{ label: string; href: string; also?: string }> = [
       ...PLACES.slice(0, 9).map(place),
-      ...MANAGE_GROUPS.flatMap((g) => g.items.map((i) => ({ label: i.label, href: i.href, also: `${g.title} ${i.also ?? ''}` }))),
+      ...MANAGE_GROUPS.flatMap((g) => shownItems(g, features).map((i) => ({ label: i.label, href: i.href, also: `${g.title} ${i.also ?? ''}` }))),
       ...PLACES.slice(9).map(place),
     ];
     const own = index.filter((x) => `${x.label} ${x.also ?? ''}`.includes(s));
     const seen = new Set(own.map((x) => x.href));
-    return [...own, ...findPlaces({ isSuper: true }, s, 12).filter((p) => !seen.has(p.href))].slice(0, 10);
-  }, [q, t]);
+    return [...own, ...findPlaces({ isSuper: true, features }, s, 12).filter((p) => !seen.has(p.href))].slice(0, 10);
+  }, [q, t, features]);
 
   return (
     <div className="pb-8" dir="rtl">
@@ -107,7 +109,7 @@ export function AdminManage() {
             {MANAGE_GROUPS.map((g) => (
               <InsetRow key={g.key} icon={g.key === 'staff' ? Users : g.key === 'club' ? Trophy : g.key === 'notify' ? Bell : ShieldCheck}
                 iconBg={g.key === 'staff' ? 'bg-brand-600' : g.key === 'club' ? 'bg-[#ff9500]' : g.key === 'notify' ? 'bg-accent-red' : 'bg-ink-400'}
-                label={g.title} sublabel={g.items.map((i) => i.label).join(', ')} href={`/dashboard/manage/${g.key}`} />
+                label={g.title} sublabel={shownItems(g, features).map((i) => i.label).join(', ')} href={`/dashboard/manage/${g.key}`} />
             ))}
             <InsetRow icon={Gauge} iconBg="bg-ink-400" label={t('place_controlRoom')} sublabel={t('controlRoom_sub')} href="/dashboard/control-room" />
             <InsetRow icon={ShieldCheck} iconBg="bg-[#16A34A]" label={t('place_signupTests')} sublabel={t('signupTests_sub')} href="/dashboard/tests" />

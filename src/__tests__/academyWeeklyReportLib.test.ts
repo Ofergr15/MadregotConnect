@@ -15,6 +15,7 @@ interface RunQuery { table: string; ids?: string[]; gte?: [string, string]; lt?:
 let runs: Run[] = [];
 let readResult: ((from: number) => { data: Run[] | null; error: unknown }) | null = null;
 const queries: RunQuery[] = [];
+const orders: string[] = [];
 const createServerClient = vi.fn(() => ({
   from: (table: string) => {
     const q: RunQuery = { table };
@@ -23,6 +24,7 @@ const createServerClient = vi.fn(() => ({
       in: (_c: string, v: string[]) => { q.ids = v; return chain; },
       gte: (c: string, v: string) => { q.gte = [c, v]; return chain; },
       lt: (c: string, v: string) => { q.lt = [c, v]; return chain; },
+      order: (c: string) => { orders.push(c); return chain; },
       range: async (from: number, to: number) => {
         q.range = [from, to];
         queries.push(q);
@@ -63,6 +65,7 @@ beforeEach(() => {
   compute.mockReset();
   createServerClient.mockClear();
   queries.length = 0;
+  orders.length = 0;
   runs = [];
   readResult = null;
 });
@@ -220,6 +223,8 @@ describe('buildWeeklyReport', () => {
     runs = Array.from({ length: 1001 }, () => run('a', 100, '2026-11-17T06:00:00+00:00'));
     expect((await buildWeeklyReport(PLAN_WEEK)).rows[0].kmWeek).toBe(100.1);
     expect(queries.map((q) => q.range)).toEqual([[0, 999], [1000, 1999]]);
+    // Each page in the same order, by something no two runs share.
+    expect(orders).toEqual(['id', 'id']);
   });
 
   it('a failed read on any page throws instead of reporting a short week', async () => {

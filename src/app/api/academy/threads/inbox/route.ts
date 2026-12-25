@@ -11,6 +11,7 @@ import {
 } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
+import { isRosterTrainee } from '@/lib/academy/report';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -60,7 +61,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const { data: rows, error } = await supabase
       .from('athletes')
-      .select('id, name, is_academy, academy_coach_id, avatar_url, gender')
+      .select('id, name, is_academy, approved, status, academy_coach_id, avatar_url, gender')
       .eq('coach_id', COACH_ID);
     if (error) {
       // The pairing column arrives with migration 077. Without it there is no
@@ -73,8 +74,8 @@ export async function GET(request: Request) {
     }
 
     // Every coach of a shared trainee has the thread in their inbox.
-    const academyRows = (rows || []).filter(a => a.is_academy);
-    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows);
+    const academyRows = (rows || []).filter(isRosterTrainee);
+    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows, { orThrow: true });
     const roster = academyRows.filter(a => !coachMap || coachesTrainee(coachMap, a.id, caller.athleteId));
     // The coach pairs for the rows are read now, alongside the chat service, not after it.
     const pairsRead = coachMap ? Promise.resolve(coachMap) : coachIdsByTrainee(supabase, undefined, academyRows);

@@ -70,14 +70,15 @@ export async function POST(request: Request) {
 
     // Scope on the ATHLETE the analysis belongs to, read here rather than trusted from the body:
     // a summary is the most personal thing on this screen, and the test id came from the client.
-    const { data: athlete } = await supabase
+    const { data: athlete, error: athleteError } = await supabase
       .from('athletes')
       .select('id, is_academy, academy_coach_id')
       .eq('id', String(analysis.athlete_id))
       .eq('coach_id', COACH_ID)
       .maybeSingle();
+    if (athleteError) throw athleteError;
     if (!athlete?.is_academy) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    if (!isManager && !(await coachIdsOf(supabase, athlete.id, athlete.academy_coach_id ?? null)).includes(caller.athleteId ?? '')) {
+    if (!isManager && !(await coachIdsOf(supabase, athlete.id, athlete.academy_coach_id ?? null, { orThrow: true, unless: caller.athleteId })).includes(caller.athleteId ?? '')) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 

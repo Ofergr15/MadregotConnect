@@ -83,8 +83,8 @@ describe('the rule', () => {
       const p = join(d, f);
       return statSync(p).isDirectory() ? walk(p) : /\.tsx?$/.test(f) ? [p] : [];
     });
-    // The two syncs (and the history backfill that mirrors one) filter on the way in, and stay as they are.
-    const allowed = /sync-activities|history-backfill|lib\/activities\/sport\.ts$/;
+    // The Strava sync filters by Strava's own type names on the way in; both Garmin paths use isRunType (25.12).
+    const allowed = /strava\/sync-activities|lib\/activities\/sport\.ts$/;
     const offenders = walk('src/app/api').concat(walk('src/lib'))
       .filter((p) => !allowed.test(p))
       .filter((p) => /const RUN_TYPES\s*=\s*\[|\/run\/i\.test\(/.test(readFileSync(p, 'utf8')));

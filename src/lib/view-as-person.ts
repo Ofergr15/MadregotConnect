@@ -20,7 +20,7 @@
 // a sync on open, analytics, a push subscription) is dropped silently.
 
 import { useState } from 'react';
-import { VIEW_AS_HEADER, type ViewAsTag } from '@/lib/auth/view-as';
+import { VIEW_AS_HEADER, viewAsHeaders, type ViewAsTag } from '@/lib/auth/view-as';
 
 const KEY = 'mc_view_as_person';
 /** The last few people viewed, newest first — the chooser's "אחרונים". */
@@ -38,6 +38,8 @@ export interface ViewedPerson {
   email?: string | null;
   groupId?: string | null;
   avatarUrl?: string | null;
+  /** This view's own id, made when it starts (VIEW_AS_ID_HEADER). */
+  viewId?: string;
 }
 
 export interface RecentPerson extends ViewedPerson {
@@ -92,6 +94,11 @@ function here(): string {
   return `${window.location.pathname}${window.location.search}`;
 }
 
+/** Absent where the browser can't make one: the server then records the view by the hour. */
+function newViewId(): string | undefined {
+  try { return crypto.randomUUID(); } catch { return undefined; }
+}
+
 /**
  * Start viewing as `person` and reload, so every read is theirs. `to` defaults
  * to the feed: the screen the admin is on is often one the person cannot open.
@@ -99,7 +106,7 @@ function here(): string {
 export function startViewingAs(person: ViewedPerson, to = '/feed'): void {
   if (!nativeSet || !nativeRemove) return;
   try {
-    nativeSet.call(window.sessionStorage, KEY, JSON.stringify(person));
+    nativeSet.call(window.sessionStorage, KEY, JSON.stringify({ ...person, viewId: newViewId() }));
     // A role preview underneath would draw somebody else's nav over their data.
     nativeRemove.call(window.localStorage, 'view_as_role');
   } catch { return; }
@@ -255,7 +262,7 @@ export function installViewAsOverlay(): void {
     // A hand-written fetch that built its own headers (a raw Bearer, the Stream
     // token route) would otherwise be answered as the admin.
     const headers = new Headers(init?.headers ?? (input instanceof Request ? input.headers : undefined));
-    if (!headers.has(VIEW_AS_HEADER)) headers.set(VIEW_AS_HEADER, person.id);
+    if (!headers.has(VIEW_AS_HEADER)) for (const [k, v] of Object.entries(viewAsHeaders(person))) headers.set(k, v);
     return nativeFetch(input, { ...init, headers });
   };
 

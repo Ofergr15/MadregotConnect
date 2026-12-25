@@ -3,7 +3,7 @@
  * dry run POST /api/admin/not-run/message (#254). The page renders what these return;
  * the words are in messages/*.json (staffNotRun).
  */
-import type { NotRunResult } from '@/lib/admin/not-run';
+import type { NotRunPerson, NotRunResult } from '@/lib/admin/not-run';
 
 export interface DryRunPerson { id: string; name: string }
 export interface DryRunResult {
@@ -24,11 +24,26 @@ export function shortDay(day: string | null): string | null {
   return `${Number(d)}.${Number(m)}`;
 }
 
+/**
+ * The list as the page draws it: who has not run, per pack, and apart from them whoever has nothing connected
+ * (nobody knows whether they ran). `notRun` counts only the first.
+ */
+export function splitNotRun(list: NotRunResult) {
+  const groups = list.groups.map((g) => {
+    const people = g.people.filter((p) => !p.notConnected);
+    return { ...g, people, notRun: g.notRun - (g.people.length - people.length) };
+  });
+  const notConnected: Array<NotRunPerson & { pack: string | null }> = list.groups
+    .flatMap((g) => g.people.filter((p) => p.notConnected).map((p) => ({ ...p, pack: g.name })));
+  return { groups, notConnected, members: list.total.members, notRun: list.total.notRun - notConnected.length };
+}
+
 /** The filter chips: everyone, then each pack the list knows (lane order), no pack (null name) last. */
 export function filterChips(list: NotRunResult | undefined): Array<{ value: string; name: string | null; all: boolean; count: number }> {
-  const groups = list?.groups ?? [];
+  const split = list && splitNotRun(list);
+  const groups = split?.groups ?? [];
   return [
-    { value: 'all', name: null, all: true, count: list?.total.notRun ?? 0 },
+    { value: 'all', name: null, all: true, count: split?.notRun ?? 0 },
     ...groups.map((g) => ({ value: g.groupId ?? 'none', name: g.name, all: false, count: g.notRun })),
   ];
 }

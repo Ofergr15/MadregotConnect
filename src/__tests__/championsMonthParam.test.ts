@@ -20,10 +20,12 @@ function chain() {
   return c;
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: () => chain() }) }));
-vi.mock('@/lib/records/gate', () => ({ recordsGate: async () => ({ out: null, caller: { athleteId: 'a1' } }) }));
+let caller: { athleteId: string; viewingAsBy?: string } = { athleteId: 'a1' };
+const asked: unknown[] = [];
+vi.mock('@/lib/records/gate', () => ({ recordsGate: async () => ({ out: null, caller }) }));
 vi.mock('@/lib/records/server', () => ({ readRoster: async () => [{ id: 'a1', name: 'A' }] }));
 vi.mock('@/lib/athletes/weekly-volume', () => ({ fetchWeeklyVolume: async () => ({ byAthlete: new Map() }) }));
-vi.mock('@/lib/prs/club-records-store', () => ({ getClubRecords: async () => ({ snapshot: { breaks: {} } }) }));
+vi.mock('@/lib/prs/club-records-store', () => ({ getClubRecords: async (_db: unknown, opts?: unknown) => { asked.push(opts); return { snapshot: { breaks: {} } }; } }));
 
 const get = async (month: string) => {
   const { GET } = await import('@/app/api/records/champions/route');
@@ -43,6 +45,14 @@ describe('champions ?month=', () => {
     expect(bounds.at(-1)).toEqual(['2026-11-01', '2027-01-01']);
     expect((await get('2026-01')).status).toBe(200);
     expect(bounds.at(-1)).toEqual(['2025-12-01', '2026-02-01']);
+  });
+  it('an admin viewing as the runner reads the stored records: nothing recomputed, no feed card', async () => {
+    caller = { athleteId: 'a1', viewingAsBy: 'admin@x.test' };
+    await get('2026-10');
+    expect(asked.at(-1)).toEqual({ readOnly: true });
+    caller = { athleteId: 'a1' };
+    await get('2026-10');
+    expect(asked.at(-1)).toEqual({ readOnly: false });
   });
   it('a real month is answered for that month', async () => {
     const r = await get('2026-10');

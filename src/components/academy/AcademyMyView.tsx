@@ -10,7 +10,7 @@ import { ChevronLeft, ChevronRight, GraduationCap } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { useApi } from '@/lib/api';
-import { EmptyState, LoadError, Sheet, SkeletonList } from '@/components/ui';
+import { EmptyState, LoadError, PartialNote, Sheet, SkeletonList } from '@/components/ui';
 import { fmtKm, fmtPace } from '@/lib/academy/pace-verdict';
 import { weekDates, type HomeWorkout, type TraineeHome } from '@/lib/academy/trainee-home';
 import type { TestInvitation } from '@/lib/academy/testInvite';
@@ -109,6 +109,9 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
    * knows that saving a result changes what the invitation should say.
    */
   const [resultJustSent, setResultJustSent] = useState(false);
+  /** The result was for a race that is no longer the goal: said here, as the card it was typed in may be gone. */
+  const [raceChanged, setRaceChanged] = useState(false);
+  const tRace = useTranslations('raceResult');
   const [sheetDate, setSheetDate] = useState<string | null>(null);
   const [threadOpen, setThreadOpen] = useState(false);
   /** The dot clears as soon as the conversation has been opened once. */
@@ -174,6 +177,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
   const multi = coachList.length > 1;
   const unread = !threadSeen && (data?.unread ?? 0) > 0;
   const week = data?.week;
+  const historyMissing = !!data?.missing?.includes('history');
   const byDate = new Map((week?.workouts ?? []).map((w) => [w.date, w]));
   const doneKm = (week?.workouts ?? []).reduce((sum, w) => sum + (w.actualM ?? 0), 0);
 
@@ -259,8 +263,10 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
       {/* ── What I'm training for ──
           A race with a day: the same week-squares line as the feed, but THEIR race, target and
           block (goal module, migration 148). A goal with no race keeps the plain card. */}
+      {raceChanged && <p role="status" className="rounded-xl bg-[#FDF0E2] px-3 py-2.5 text-[13px] font-bold text-[#8A4308]">{tRace('raceChanged')}</p>}
       {data?.raceResult && data.athlete?.athleteId ? (
-        <RaceResultCard athleteId={data.athlete.athleteId} race={data.raceResult} onDone={() => void mutate()} />
+        <RaceResultCard key={data.raceResult.raceDate} athleteId={data.athlete.athleteId} race={data.raceResult} onDone={() => void mutate()}
+          onRaceChanged={(changed) => { setRaceChanged(changed); if (changed) void mutate(); }} />
       ) : data?.goal?.raceDate && data.goal.daysLeft == null ? null : data?.goal?.raceDate && data.goal.daysLeft != null && data.goal.totalWeeks ? (
         <PersonalRaceBanner
           name={data.goal.title}
@@ -302,7 +308,8 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
       )}
 
       {/* ── Twelve weeks of kilometres ── */}
-      {data?.km && week && (
+      {historyMissing && <PartialNote onRetry={() => { void mutate(); }} />}
+      {data?.km && week && !historyMissing && (
         <KmCard
           weeks={data.km.weeks}
           plannedKm={data.km.plannedKm}
@@ -354,6 +361,7 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
       {data?.journey && (
         <MyJourney
           journey={data.journey}
+          historyMissing={historyMissing}
           athlete={data.athlete ?? null}
           invitation={invitation}
           testsRef={testsRef}
@@ -401,8 +409,9 @@ export function AcademyMyView({ athleteId, openThread = false, raiseTest = false
  * "המסע שלי": the long-run numbers (trainee/JourneyTiles.tsx, shared with 7ג of the trainee
  * experience v2) and the tests card.
  */
-export function MyJourney({ journey, athlete, invitation, testsRef, onRecorded }: {
+export function MyJourney({ journey, historyMissing = false, athlete, invitation, testsRef, onRecorded }: {
   journey: NonNullable<TraineeHome['journey']>;
+  historyMissing?: boolean;
   athlete: TraineeHome['athlete'] | null;
   invitation: TestInvitation | null;
   testsRef: React.Ref<HTMLDivElement>;
@@ -410,7 +419,7 @@ export function MyJourney({ journey, athlete, invitation, testsRef, onRecorded }
 }) {
   return (
     <section className="mt-5 flex flex-col gap-[7px]">
-      <JourneyTiles journey={journey} />
+      <JourneyTiles journey={journey} historyMissing={historyMissing} />
       {athlete?.athleteId && (
         <MyTestsCard
           ref={testsRef}
@@ -444,20 +453,27 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
   onOpen: () => void;
 }) {
   const tm = useTranslations('academyMyView');
+  const tw = useTranslations('trainee.week');
   const s = w.status;
   const km = (m: number | null) => fmtKm(m);
+  // Beside the percent of a written range stand its two ends, not the middle (RowStatus.rangePct).
+  const plannedOf = s.kind === 'partial' && s.rangePct != null && w.plannedMinM != null && w.plannedMaxM != null
+    ? `${km(w.plannedMinM)}–${km(w.plannedMaxM)}`
+    : km(w.plannedM);
   let sub: React.ReactNode;
   if (s.kind === 'done' || s.kind === 'partial') {
     sub = (
       <>
         {s.kind === 'partial'
-          ? <span>{tm.rich('kmOf', { done: km(w.actualM), planned: km(w.plannedM), bdi })}</span>
+          ? <span>{tm.rich('kmOf', { done: km(w.actualM), planned: plannedOf, bdi })}</span>
           : <span>{tm.rich('km', { km: km(w.actualM), bdi })}</span>}
         {w.pace && <> · <PaceText pace={w.pace.actual} verdict={w.pace.verdict} /></>}
       </>
     );
   } else if (s.kind === 'missed') {
     sub = <span>{tm.rich('kmMissed', { km: km(w.plannedM), bdi })}</span>;
+  } else if (w.noData) {
+    sub = <span>{tm.rich('km', { km: km(w.plannedM), bdi })} · {tw('excuse.noData')}</span>;
   } else if (isToday && w.plannedDurationSec) {
     sub = <span>{tm.rich('kmAbout', { km: km(w.plannedM), min: Math.round(w.plannedDurationSec / 60), bdi })}</span>;
   } else {
@@ -493,7 +509,7 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
           {w.hasFeedback && <span className="shrink-0 rounded-md bg-brand-600/10 px-1 text-2xs font-extrabold text-brand-600" aria-label={tm('hasFeedback')}>💬</span>}
         </span>
       </span>
-      <span className="w-[42px] shrink-0 text-center"><RowMark status={s} /></span>
+      <span className="w-[42px] shrink-0 text-center"><RowMark status={s} noData={w.noData} /></span>
       {isToday && w.steps && w.steps.length > 0 && (
         <span
           className="mt-1.5 grid basis-full gap-1 ps-[42px]"
@@ -518,21 +534,23 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
 }
 
 /** The mark at the end of a row — a ring for what was run, ✕ for what was missed, an empty circle for what is to come. */
-function RowMark({ status }: { status: HomeWorkout['status'] }) {
+function RowMark({ status, noData }: { status: HomeWorkout['status']; noData?: true }) {
   const tm = useTranslations('academyMyView');
+  const tw = useTranslations('trainee.week');
   if (status.kind === 'missed') {
     return (
       <span className="mx-auto grid h-7 w-7 place-items-center rounded-full bg-accent-red/10 text-13 font-black text-accent-red" aria-label={tm('missed')}>✕</span>
     );
   }
   if (status.kind === 'upcoming') {
-    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label={tm('upcoming')} />;
+    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label={noData ? tw('excuse.noData') : tm('upcoming')} />;
   }
   const partial = status.kind === 'partial';
-  const pct = partial ? status.pct : status.score ?? 100;
-  const label = partial ? `${status.pct}%` : status.score != null ? String(status.score) : '✓';
+  const donePct = partial ? status.rangePct ?? status.pct : null;
+  const pct = donePct ?? (status.kind === 'done' ? status.score : null) ?? 100;
+  const label = partial ? `${donePct}%` : status.score != null ? String(status.score) : '✓';
   return (
-    <span className="relative mx-auto block h-[38px] w-[38px]" aria-label={partial ? tm('donePct', { pct: status.pct }) : status.score != null ? tm('accuracy', { score: status.score }) : tm('done')}>
+    <span className="relative mx-auto block h-[38px] w-[38px]" aria-label={partial ? tm('donePct', { pct: donePct ?? 0 }) : status.score != null ? tm('accuracy', { score: status.score }) : tm('done')}>
       <svg viewBox="0 0 36 36" className="h-[38px] w-[38px] -rotate-90">
         <circle cx={18} cy={18} r={15} fill="none" stroke={partial ? '#FDEBDD' : '#E3F5EA'} strokeWidth={4} />
         <circle

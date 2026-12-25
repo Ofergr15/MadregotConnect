@@ -186,6 +186,8 @@ export type FeedHiddenField = 'calories' | 'heart_rate' | 'pace' | 'power';
 export interface UpdateFeedItemInput {
   body?: string;
   visibility?: 'club' | 'group' | 'private';
+  /** The member tapped the control; without it the server keeps a private post private. */
+  visibilityChosen?: true;
   media?: FeedMedia[];
   hiddenFields?: FeedHiddenField[];
   tag?: string | null;

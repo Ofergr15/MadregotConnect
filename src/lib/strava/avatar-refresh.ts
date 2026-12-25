@@ -4,9 +4,11 @@ import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from './enrich';
 import type { StravaTokens } from './client';
 import { stravaApiFetch } from '@/lib/outbound/strava-gateway';
+import { usableAvatarUrl } from '@/lib/avatar-url';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 
 // A member's Strava photo, kept current. The avatar URL is written only when someone
-// signs in with Strava (api/strava/callback), and Strava's CDN serves a photo's URL
+// connects or signs in with Strava (api/strava/callback, keepOrTakeStravaPhoto), and Strava's CDN serves a photo's URL
 // only until it is replaced: change the photo on Strava and the stored URL answers
 // 403 forever — the app showed initials instead (Shalev, 10-20). Once a day the stored
 // Strava photos are probed, and a dead one is re-read from the athlete's own profile.
@@ -27,6 +29,27 @@ export function pickStravaPhoto(profile: { profile?: string | null; profile_medi
   const url = profile?.profile || profile?.profile_medium || null;
   if (!url || !/^https:\/\//.test(url) || /avatar\/athlete\//.test(url)) return null;
   return url;
+}
+
+/**
+ * After a Strava connect or sign-in: Strava's photo, only for a member who has none or whose stored one came from
+ * Strava. An uploaded or a Google photo stays. Written only over the value that was read, so a photo uploaded in
+ * between stays too. Best effort: a photo never fails a connect.
+ */
+export async function keepOrTakeStravaPhoto(supabase: SupabaseClient, athleteId: string, profile: Parameters<typeof pickStravaPhoto>[0]): Promise<void> {
+  const photo = pickStravaPhoto(profile);
+  if (!photo) return;
+  try {
+    const { data, error } = await supabase.from('athletes').select('avatar_url').eq('id', athleteId).maybeSingle();
+    if (error || !data) return;   // not known what is there: left alone
+    const stored = (data as { avatar_url: string | null }).avatar_url ?? null;
+    if (stored === photo || (usableAvatarUrl(stored) && !isStravaPhoto(stored))) return;
+    const write = supabase.from('athletes').update({ avatar_url: photo }).eq('id', athleteId).or(NOT_REMOVED);
+    const { error: failed } = await (stored === null ? write.is('avatar_url', null) : write.eq('avatar_url', stored));
+    if (failed) console.error('[strava/avatar] photo not saved:', failed.code ?? '');
+  } catch {
+    console.error('[strava/avatar] photo not saved');
+  }
 }
 
 async function alive(url: string): Promise<boolean> {
@@ -59,7 +82,8 @@ export async function refreshStaleStravaAvatars(supabase: SupabaseClient, now = 
       const res = await stravaApiFetch('athlete_avatar', '/athlete', { headers: { Authorization: `Bearer ${token}` }, signal: AbortSignal.timeout(8000) }, r.id);
       const photo = res.ok ? pickStravaPhoto(await res.json()) : null;
       // No photo any more: drop the dead URL, so the initials are the answer rather than a 403.
-      await supabase.from('athletes').update({ avatar_url: photo }).eq('id', r.id);
+      // Only over the dead URL: a photo uploaded since the list was read stays.
+      await supabase.from('athletes').update({ avatar_url: photo }).eq('id', r.id).eq('avatar_url', r.avatar_url);
       updated += 1;
     } catch {
       failed += 1;

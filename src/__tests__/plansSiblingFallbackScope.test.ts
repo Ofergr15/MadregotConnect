@@ -32,7 +32,7 @@ function answer(c: Call): { data: unknown; error: DbError | null } {
     if (touchesAthleteId(c)) return many([]); // a trainee's own plans: none here
     return many([PERSONAL, GROUP]); // the UNSCOPED list: newest first, a personal week on top
   }
-  if (c.table === 'athletes') return many([{ id: TRAINEE, name: 'T', is_academy: true, group_id: null, approved: true, status: 'active' }]);
+  if (c.table === 'athletes') return many([{ id: TRAINEE, name: 'T', is_academy: true, group_id: 'g1', approved: true, status: 'active' }]);
   return many([]);
 }
 

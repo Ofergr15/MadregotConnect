@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { Calendar, CheckCircle2, XCircle, Clock, AlertCircle, ChevronDown, ChevronUp, RefreshCw, Watch } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { apiHeaders } from '@/lib/api';
+import { EARLIER_ACCOUNT } from '@/lib/garmin/earlier-account';
 import { useLocale, useTranslations } from 'next-intl';
 
 interface DeliveryDetail {
@@ -302,7 +303,7 @@ export function PlanDetail({ planId, weekStartDate, onRepush }: PlanDetailProps)
                               {delivery.garmin_workout_id || '-'}
                             </td>
                             <td className="px-4 py-3 text-sm text-accent-red">
-                              {delivery.error_message || '-'}
+                              {delivery.error_message === EARLIER_ACCOUNT ? t('earlierAccount') : delivery.error_message || '-'}
                             </td>
                           </tr>
                         );

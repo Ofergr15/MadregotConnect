@@ -81,6 +81,8 @@ export function requiresApproval(pathname: string): boolean {
  *   'pending'  — `approved === false`. The hole this gate exists for: a stranger's
  *                Strava sign-in mints a real session and an unapproved row.
  *   'inactive' AND `status === 'inactive'` — access was deliberately revoked.
+ *   `status === 'removed'` — the same, by the value the live database has. Not the owner's own
+ *                row (lib/auth/closed-row): `isSuperUser` is true on a removed row only for him.
  *
  * What that deliberately leaves alone is a row that is neither approved-false nor
  * revoked — an 'invited' row mid-onboarding, or any status this app has not seen.
@@ -92,10 +94,26 @@ export function requiresApproval(pathname: string): boolean {
 export function blockedFromApp(user: {
   membership: string;
   athleteStatus: string | null;
+  isSuperUser?: boolean;
 }): 'pending_approval' | 'account-inactive' | null {
+  if (user.athleteStatus === 'removed' && !user.isSuperUser) return 'account-inactive';
   if (user.membership === 'pending') return 'pending_approval';
   if (user.athleteStatus === 'inactive') return 'account-inactive';
   return null;
+}
+
+/** Pulling runs is for members and for whoever waits to be one. Disconnecting the watch stays open. */
+const CLOSED_TO_REMOVED = ['/api/strava/sync-activities', '/api/garmin/sync-activities'];
+
+/**
+ * What a removed person may still call: what somebody who waits may, without the syncs above, and
+ * the delete of their own account (App Store 5.1.1(v)). That one is an exact path, the route itself
+ * is self-only, and it is not for somebody who waits (they ask, /api/account/delete-request).
+ */
+export function openToRemoved(pathname: string): boolean {
+  const path = (pathname || '').toLowerCase();
+  if (path === '/api/account/delete') return true;
+  return !requiresApproval(path) && !CLOSED_TO_REMOVED.includes(path);
 }
 
 /** The pathname of a Request, or '' if it is not a URL this can read. */

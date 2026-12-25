@@ -56,6 +56,30 @@ describe('attendance', () => {
     expect(nov(out).attendance).toEqual({ days: 1, rsvp: 2, came: 1, present: 2 });
     expect(out.series[1].attendance).toBeNull();
   });
+
+  it('one correction on a day known from GPS: everybody the coach did not mark stays as the day view shows them', () => {
+    const day = '2026-11-10';
+    const ids = ['a', 'b', 'c', 'd', 'e'];
+    const out = computeMonthlyExtra(input({
+      athletes: ids.map((id) => ath(id)),
+      rsvps: ids.map((athleteId) => ({ athleteId, date: day, attending: athleteId !== 'e' })),
+      presence: [{ athleteId: 'a', date: day, present: false }],
+      ranTogether: ids.filter((id) => id !== 'd').map((athleteId) => ({ athleteId, date: day })),
+    }));
+    // a: the coach said no, over the watch. b, c: by the watch. d: said yes, no sign. e: came without saying.
+    expect(nov(out).attendance).toEqual({ days: 1, rsvp: 4, came: 2, present: 3 });
+  });
+
+  it('a day marked in full is only what the coach marked, and GPS alone does not make a day', () => {
+    const base = {
+      athletes: [ath('a'), ath('b')],
+      rsvps: [{ athleteId: 'a', date: '2026-11-10', attending: true }, { athleteId: 'b', date: '2026-11-10', attending: true }],
+      ranTogether: [{ athleteId: 'a', date: '2026-11-10' }, { athleteId: 'b', date: '2026-11-10' }, { athleteId: 'a', date: '2026-10-13' }],
+    };
+    const full = computeMonthlyExtra(input({ ...base, presence: [{ athleteId: 'a', date: '2026-11-10', present: true }, { athleteId: 'b', date: '2026-11-10', present: false }] }));
+    expect(nov(full).attendance).toEqual({ days: 1, rsvp: 2, came: 1, present: 1 });
+    expect(full.series[1].attendance).toBeNull();
+  });
 });
 
 describe('races and PRs', () => {

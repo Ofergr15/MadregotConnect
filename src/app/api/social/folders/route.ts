@@ -28,8 +28,10 @@ async function gate(request: Request, min: 1 | 3 = 3) {
     const grant = auth.user.athleteId ? (await readGrants(createServerClient()))[auth.user.athleteId] : undefined;
     // …or the coach the admin gave the week's quality days and folders (lib/week-setup owners):
     // the Saturday screen offers them the folder, and it failed (10-24).
-    const ownsQuality = min === 3 && auth.user.isStaff && canEdit('quality', await loadOwners(createServerClient()), { admin: false, coach: true });
-    if (levelsFor({ role: 'runner' }, grant).photos < min && !ownsQuality) return { denied: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const;
+    const granted = levelsFor({ role: 'runner' }, grant).photos >= min;
+    const owners = !granted && min === 3 && auth.user.isStaff ? await loadOwners(createServerClient()).catch(() => null) : undefined;
+    if (owners === null) return { denied: NextResponse.json({ error: 'Failed to load' }, { status: 500 }) } as const;
+    if (!granted && !(owners && canEdit('quality', owners, { admin: false, coach: true }))) return { denied: NextResponse.json({ error: 'Forbidden' }, { status: 403 }) } as const;
   }
   return { auth } as const;
 }

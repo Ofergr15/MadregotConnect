@@ -2,6 +2,7 @@ import { after } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
+import { NOT_REMOVED } from '@/lib/auth/account-inactive';
 import { afterPackMove } from './pack-move';
 
 /**
@@ -27,8 +28,10 @@ export async function writePackMove(
     alsoWrite?: Record<string, unknown>;
     /** Move only while the member is still in this pack: of two at once, one matches. */
     onlyFrom?: string | null;
-    /** Leave the watch alone (a member the club has not approved). */
+    /** Leave the watch alone (a member the club has not approved; a member changing their own pack, update-group). */
     skipWatch?: boolean;
+    /** A member's own move: never on a row staff removed meanwhile. */
+    notRemoved?: boolean;
   },
 ): Promise<{ row: Record<string, unknown> | null; error: unknown; moved: boolean }> {
   const updates: Record<string, unknown> = { ...p.alsoWrite };
@@ -49,6 +52,7 @@ export async function writePackMove(
   let write = supabase.from('athletes').update(updates).eq('id', p.athleteId).eq('coach_id', COACH_ID);
   if (p.onlyFrom === null) write = write.is('group_id', null);
   else if (p.onlyFrom !== undefined) write = write.eq('group_id', p.onlyFrom);
+  if (p.notRemoved) write = write.or(NOT_REMOVED);
   const { data, error } = await write.select(p.columns).maybeSingle();
   const row = data as unknown as Record<string, unknown> | null;
   if (error || !row) return { row: null, error, moved: false };

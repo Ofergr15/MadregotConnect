@@ -8,6 +8,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { easyPaceBand, type Range } from '@/lib/plans/step-estimate';
 import { isOptionalWorkout } from '@/lib/plans/normalize-plan';
+import { isMarkedWorkout, markChosen } from '@/lib/plans/marked-workout';
 import { QUALITY_TYPES } from './model';
 
 export const PLAN_DAYS_KEY = 'quality_plan_days';
@@ -28,6 +29,16 @@ export function parsePlanDays(raw: string | null | undefined): PlanDays {
   } catch {
     return {};
   }
+}
+
+/**
+ * The days whose morning has a workout the coach marked ("אימון חשוב"), or undefined for a week nobody marked anything in,
+ * on or off: such a week is decided as it always was. Callers ask ./marked-days.ts, which knows the switch.
+ */
+export function markedDaysOf(lists: ParsedWorkout[][]): number[] | undefined {
+  const all = lists.flat();
+  if (!all.some(markChosen)) return undefined;
+  return [...new Set(all.filter((w) => isMarkedWorkout(w) && morning(w)).map((w) => w.dayOfWeek))].sort();
 }
 
 export interface WeekQuality {

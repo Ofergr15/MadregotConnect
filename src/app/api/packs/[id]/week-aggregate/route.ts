@@ -45,7 +45,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       return NextResponse.json({ error: 'forbidden', code: 'not_member' }, { status: 403 });
     }
 
-    const aggregate = await loadPackWeekAggregate(db, id, { week: raw, members });
+    const aggregate = await loadPackWeekAggregate(db, id, { week: raw, members, drafts: isStaff });
     if (!aggregate) return NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 });
     return NextResponse.json(aggregate);
   } catch (err: unknown) {

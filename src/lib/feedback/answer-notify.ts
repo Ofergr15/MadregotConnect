@@ -32,7 +32,9 @@ async function mayHear(db: Db, coach: StaffRow, runnerId: string): Promise<boole
   const roles = heldRoles(coach.role, coach.extra_roles);
   const superUser = coach.is_super_user === true || isSuperUser(coach.email);
   if (!superUser && !holdsStaffRole(roles)) return false;
-  const scope = await staffAthleteScope(db, { isSuperUser: superUser, athleteId: coach.id, role: coach.role, roles });
+  // Not known whether they may: the runner's own coaches hear it instead, and the answer is not lost.
+  const scope = await staffAthleteScope(db, { isSuperUser: superUser, athleteId: coach.id, role: coach.role, roles })
+    .catch((err: unknown) => { noteSwallowed('answer-notify: scope', err); return new Set<string>(); });
   return !scope || scope.has(runnerId);
 }
 

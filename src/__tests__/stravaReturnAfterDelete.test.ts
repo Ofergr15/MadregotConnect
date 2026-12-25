@@ -11,7 +11,7 @@ const NEW = '22222222-2222-4222-8222-222222222222';
 const THIRD = '33333333-3333-4333-8333-333333333333';
 const S = 777;
 const TOKEN = 'ab12cd34'.repeat(4);
-const COLUMNS = ['id', 'name', 'email', 'role', 'status', 'approved', 'created_at', 'strava_athlete_id', 'strava_auth', 'garmin_auth',
+const COLUMNS = ['id', 'name', 'email', 'role', 'status', 'approved', 'created_at', 'first_seen_at', 'last_seen_at', 'strava_athlete_id', 'strava_auth', 'garmin_auth',
   'strava_enabled', 'data_source', 'avatar_url', 'coach_id', 'invite_token', 'onboarding_status', 'strava_connected_at'];
 let db = createMemoryDb({ schema: {} });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -111,6 +111,24 @@ it('came back by email under the same name, then taps Strava: asked to prove the
   expect(await connect()).toContain('strava=connected');
 });
 
+describe('staff removed somebody, and they sign in with Strava', () => {
+  beforeEach(() => { db.tables.athletes.length = 0; joinNew({ status: 'removed', strava_athlete_id: S, last_seen_at: '2026-06-01T00:00:00Z', invite_token: TOKEN }); });
+
+  it('no session, nothing written, no new row, and words of its own', async () => {
+    const before = JSON.stringify(db.tables.athletes);
+    expect(await callback('login')).toBe('/?strava=error&reason=account_inactive');
+    expect(await callback(`join:${TOKEN}`)).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(JSON.stringify(db.tables.athletes)).toBe(before);
+    expect(sessions).toEqual([]);
+  });
+
+  it('brought back by staff, they sign in as before', async () => {
+    row(NEW).status = 'active';
+    expect(await callback('login')).toMatch(/^\/auth\/resolve/);
+    expect(sessions).toMatchObject([{ athlete_id: NEW }]);
+  });
+});
+
 describe('two people, one Strava account', () => {
   it('the living holder keeps it: connect and join by another account are refused as before', async () => {
     row().strava_athlete_id = null;
@@ -137,10 +155,13 @@ describe('two people, one Strava account', () => {
 describe('who is never matched', () => {
   const staffRemoved = { email: 'dana@example.test', name: 'Dana Back', strava_auth: 'enc' };
 
-  it.each([['with their token', staffRemoved], ['soft-removed, token gone', { ...staffRemoved, strava_auth: null }]])('removed by staff, not deleted (%s): exactly as today, in every flow', async (_n, over) => {
+  it.each([['with their token', staffRemoved], ['soft-removed, token gone', { ...staffRemoved, strava_auth: null }]])('removed by staff, not deleted (%s): no session, nothing written, in every flow', async (_n, over) => {
     Object.assign(row(), over);
-    expect(await callback('login')).toMatch(/^\/auth\/resolve/);
-    expect(sessions).toEqual([{ email: `strava_${S}@strava.madregot.local`, athlete_id: DEAD }]); // their own row, still removed
+    // Until 12-23 this minted a session on the removed row; now nobody removed gets one (removedSession.test.ts).
+    const before = JSON.stringify(row());
+    expect(await callback('login')).toBe('/?strava=error&reason=account_inactive');
+    expect(sessions).toEqual([]);
+    expect(JSON.stringify(row())).toBe(before);
     expect(row()).toMatchObject({ status: 'removed', strava_athlete_id: S, email: 'dana@example.test' });
     expect(db.tables.athletes).toHaveLength(1);
     expect(queued).toEqual([]);

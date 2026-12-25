@@ -14,10 +14,17 @@
  * judged on distance, one written in minutes on time. Judging a 40-minute easy run on
  * distance would grade the athlete against this app's guess of their pace.
  *
+ * A range the coach wrote ("8–13 km", "40–60 min") is judged on its two ends: inside is
+ * green, and outside it the END THAT WAS MISSED is what it is compared with — orange under
+ * half of the low end or over 150% of the top, else yellow. A range gets the few percent a
+ * GPS is off by (lib/plans/plan-range) and not the ±20%.
+ *
  * Today is grey until it is run: a session at 18:00 is not missed at 09:00.
  *
  * Pure, clock passed in.
  */
+
+import { againstRange, shareOfRange } from '@/lib/plans/plan-range';
 
 export type ComplianceColor = 'green' | 'yellow' | 'orange' | 'red' | 'grey';
 
@@ -27,7 +34,16 @@ export interface Compliance {
   caret: 'up' | 'down' | null;
   /** actual ÷ planned on the measure used, or null when there is nothing to divide. */
   ratio: number | null;
+  /** Only on a range the coach wrote: the share of the range (plan-range `shareOfRange`). `ratio` stays against its middle, which older apps print. */
+  rangeRatio?: number;
   measure: 'distance' | 'time' | null;
+}
+
+/** Both ends of a range the coach wrote, in metres or seconds. */
+export interface WrittenRange {
+  measure: 'distance' | 'time';
+  min: number;
+  max: number;
 }
 
 export interface ComplianceInput {
@@ -40,6 +56,17 @@ export interface ComplianceInput {
   actualSec: number | null;
   /** The plan stated a time, rather than this app estimating one. */
   plannedInTime?: boolean;
+  /** The range the coach wrote (board.ts `writtenRange`); it decides the measure and the colour. */
+  range?: WrittenRange | null;
+}
+
+function rangeCompliance(range: WrittenRange, actual: number): Compliance {
+  const ratio = actual / ((range.min + range.max) / 2);
+  const rangeRatio = shareOfRange(actual, range.min, range.max);
+  const side = againstRange(actual, range.min, range.max);
+  if (side === 'on_target') return { color: 'green', caret: null, ratio, rangeRatio, measure: range.measure };
+  const far = side === 'under' ? actual < range.min * 0.5 : actual > range.max * 1.5;
+  return { color: far ? 'orange' : 'yellow', caret: side === 'under' ? 'down' : 'up', ratio, rangeRatio, measure: range.measure };
 }
 
 export function complianceOf(input: ComplianceInput): Compliance {
@@ -49,6 +76,9 @@ export function complianceOf(input: ComplianceInput): Compliance {
       ? { color: 'red', caret: null, ratio: null, measure: null }
       : { color: 'grey', caret: null, ratio: null, measure: null };
   }
+
+  const ran = input.range?.measure === 'time' ? input.actualSec : input.actualM;
+  if (input.range && ran != null) return rangeCompliance(input.range, ran);
 
   const useTime = input.plannedInTime || !(input.plannedM && input.plannedM > 0);
   const planned = useTime ? input.plannedSec : input.plannedM;

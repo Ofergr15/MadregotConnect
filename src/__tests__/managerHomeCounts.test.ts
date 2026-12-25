@@ -2,6 +2,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { waitingCounts, weekByGroup } from '@/lib/admin/manager-week';
 import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
+import { clearYouthCache } from '@/lib/youth/world';
 
 const NOW = '2026-11-28T10:00:00.000Z';
 const hoursAgo = (h: number) => new Date(Date.parse(NOW) - h * 3_600_000).toISOString();
@@ -68,6 +69,8 @@ class Q implements PromiseLike<R> {
   select() { return this; } eq(c: string, v: unknown) { return this.f(`eq ${c} ${v}`); } in() { return this; }
   gte(c: string, v: unknown) { return this.f(`gte ${c} ${v}`); } lt(c: string, v: unknown) { return this.f(`lt ${c} ${v}`); }
   neq() { return this; } or(s: string) { return this.f(`or ${s}`); } range() { return this; } order() { return this; }
+  not() { return this; } is() { return this; }
+  maybeSingle() { return Promise.resolve(tables[this.t] ?? { data: null, error: null }); }
   then<A = R, B = never>(ok?: ((v: R) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
     return Promise.resolve(tables[this.t] ?? { data: [], error: null }).then(ok, bad);
   }
@@ -134,5 +137,52 @@ describe('GET /api/admin/manager-home — waiting + week', () => {
     resolveVerifiedCaller.mockResolvedValue(admin);
     tables[t] = { data: null, error: { code: '57014', message: 'timeout' } };
     expect((await call()).status).toBe(500);
+  });
+});
+
+describe('GET /api/admin/manager-home — who asks to join, by name', () => {
+  const asks = async (caller: Record<string, unknown>) => {
+    clearYouthCache();
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller });
+    const res = await call();
+    const body = await res.json();
+    return { status: res.status, names: body.urgent.filter((u: { kind: string }) => u.kind === 'request').map((u: { name: string }) => u.name), join: body.waiting.join, text: JSON.stringify(body) };
+  };
+  const manager = academyManager.caller;
+  const listed = { data: { enabled: true }, error: null };
+  beforeEach(() => {
+    const old = new Date(Date.now() - 10 * 24 * 3_600_000).toISOString();
+    tables.signup_requests = { data: [
+      { id: 'r1', created_at: old, athlete_id: null, full_name: 'New Person', email: 'new@example.com' },
+      { id: 'r2', created_at: old, athlete_id: 'w', full_name: null, email: 'w@example.com' },
+    ], error: null };
+    tables.athletes = { data: [{ id: 'w', group_id: null, name: 'Waiting One', approved: false }], error: null };
+    tables.workout_feedback = { data: [], error: null };
+  });
+
+  it('an academy manager off the list, or whose list was not read: a dash, and the counts stay', async () => {
+    expect(await asks(manager)).toMatchObject({ status: 200, names: ['—', '—'], join: 2 });
+    tables.feature_enablements = { data: null, error: { code: '57014', message: 'timeout' } };
+    const got = await asks(manager);
+    expect(got).toMatchObject({ status: 200, names: ['—', '—'], join: 2 });
+    expect(got.text).not.toMatch(/New Person|Waiting One|@example/);
+  });
+
+  it('whoever decides reads every name', async () => {
+    for (const c of [admin.caller, { ...manager, canApprove: true }, { ...manager, isSuperUser: true }]) {
+      expect((await asks(c)).names.sort()).toEqual(['New Person', 'Waiting One']);
+    }
+  });
+
+  it('on the list: the names, never of somebody under 21, and none when that was not read', async () => {
+    tables.feature_enablements = listed;
+    tables.u21_registrations = { data: [], error: null };
+    expect((await asks(manager)).names.sort()).toEqual(['New Person', 'Waiting One']);
+    tables.athletes = { data: [{ id: 'w', group_id: null, name: 'Waiting One', approved: false, is_youth: true }], error: null };
+    expect((await asks(manager)).names.sort()).toEqual(['New Person', '—']);
+    tables.u21_registrations = { data: [{ email: 'NEW@example.com' }], error: null };
+    expect(await asks(manager)).toMatchObject({ names: ['—', '—'], join: 2 });
+    tables.u21_registrations = { data: null, error: { code: '57014', message: 'timeout' } };
+    expect(await asks(manager)).toMatchObject({ status: 200, names: ['—', '—'], join: 2 });
   });
 });

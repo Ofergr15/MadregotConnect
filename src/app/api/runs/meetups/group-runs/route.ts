@@ -36,14 +36,20 @@ export async function GET(request: Request) {
     const meetupIds = [...new Set(rows.map((r) => r.meetup_id))];
     if (!meetupIds.length) return NextResponse.json({ groupRuns: [] });
     const actIds = rows.map((r) => r.activity_id);
-    const [{ data: meetups }, { data: reqs }, inv, { data: acts }, { data: items }, ros] = await Promise.all([
+    const [{ data: meetups }, { data: reqs }, inv, { data: acts }, { data: items, error: itemsError }, ros] = await Promise.all([
       db.from('run_meetups').select('*').in('id', meetupIds).gte('date', addDaysIso(today, -days)),
       db.from('run_meetup_requests').select('meetup_id, athlete_id, status').in('meetup_id', meetupIds),
       db.from('run_meetup_invites').select('meetup_id, athlete_id').in('meetup_id', meetupIds),
       db.from('athlete_activities').select('id, athlete_id, distance, duration').in('id', actIds),
-      db.from('feed_items').select('activity_id, payload').in('activity_id', actIds),
+      db.from('feed_items').select('activity_id, payload, visibility').in('activity_id', actIds),
       rosterFull(db),
     ]);
+    // A run marked "רק אני" is on this card for its runner and staff only. Can't tell = no cards.
+    if (itemsError) return NextResponse.json({ groupRuns: [] });
+    const staff = auth.ok && (auth.user.isStaff || auth.user.isSuperUser);
+    const onlyMe = new Set(((items || []) as Array<{ activity_id: string; visibility?: string | null }>)
+      .filter((i) => i.visibility === 'private').map((i) => i.activity_id));
+    const shown = rows.filter((r) => staff || r.athlete_id === viewerId || !onlyMe.has(r.activity_id));
     const viewer = viewerId ? { id: viewerId, groupId: ros.groupOf.get(viewerId) ?? null } : null;
     const hidePace = new Set(((items || []) as Array<{ activity_id: string; payload: Record<string, unknown> | null }>)
       .filter((i) => readHiddenFields(i.payload).has('pace')).map((i) => i.activity_id));
@@ -54,7 +60,7 @@ export async function GET(request: Request) {
       if (!visibleTo(m, f, viewer, ros.groupOf.get(m.host_athlete_id))) return [];
       const card = groupRunCard({
         meetup: { id: m.id, date: m.date, startTime: m.start_time, areaLabel: areaOf(m).label, planLinked: m.plan_id != null },
-        runs: rows.filter((r) => r.meetup_id === m.id).flatMap((r) => {
+        runs: shown.filter((r) => r.meetup_id === m.id).flatMap((r) => {
           const a = actById.get(r.activity_id);
           return a ? [{ activityId: a.id, athleteId: a.athlete_id, distanceM: a.distance, durationS: a.duration, paceHidden: hidePace.has(a.id) }] : [];
         }),

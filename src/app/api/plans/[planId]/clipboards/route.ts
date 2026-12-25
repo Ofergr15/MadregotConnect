@@ -5,6 +5,9 @@ import Anthropic from '@anthropic-ai/sdk';
 import { requireSession, authError } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
+import { recordLegacyPlanWrite, stableJson } from '@/lib/plan-builder/server';
+import { PLAN_STATUSES } from '@/lib/plans/plan-status';
+import { CLUB, WEEK_BUSY, holdWeeks } from '@/lib/plans/week-guard';
 import { extractJson, normalizeWorkoutParts } from '@/lib/ai/parser';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import type { GroupedWeeklyPlans, ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
@@ -20,6 +23,9 @@ export const maxDuration = 300;
 
 const BUCKET = 'run-chat';
 const ARTIFACT_VERSION = 'v1';
+/** Pictures uploaded side by side: the week is held meanwhile. */
+const UPLOADS_AT_ONCE = 6;
+const WEEK_COLUMNS = 'id, parsed_workouts, status, athlete_id, week_start_date';
 
 function isGrouped(value: unknown): value is GroupedWeeklyPlans {
   const object = value as Partial<GroupedWeeklyPlans> | null;
@@ -101,11 +107,36 @@ Apply only the requested change; preserve all other fields and Hebrew wording.`,
   };
 }
 
+/** The week changed, or was taken back, while its boards were drawn (minutes): nothing was written. */
+const CHANGED_MEANWHILE = {
+  error: 'השבוע השתנה בזמן הכנת הלוחות, ולכן הלוחות לא פורסמו. צריך לטעון את השבוע מחדש ולהכין את הלוחות שוב.',
+  code: 'week_changed',
+} as const;
+
+interface WeekRow { id: string; parsed_workouts: GroupedWeeklyPlans | ParsedWeeklyPlan; status: string | null; athlete_id: string | null; week_start_date: string }
+const isUp = (row: Pick<WeekRow, 'status'>) => (PLAN_STATUSES as readonly string[]).includes(row.status ?? '');
+
+/** The week without what the boards put in it: another press of the same button is no change of the week. */
+const withoutBoards = (week: GroupedWeeklyPlans) => stableJson({
+  ...week,
+  ...Object.fromEntries((['group1', 'group2', 'group3'] as const).map((g) => [g, {
+    ...week[g], workouts: week[g].workouts.map((w) => ({ ...w, clipboardImageUrl: undefined, clipboardText: undefined })),
+  }])),
+});
+
+/** Is the stored row still the week the boards were drawn from? One that was up and is not any more was taken back. */
+const isSameWeek = (now: WeekRow, read: WeekRow, drawn: GroupedWeeklyPlans) => (isUp(now) || !isUp(read))
+  && (stableJson(now.parsed_workouts) === stableJson(read.parsed_workouts)
+    || (isGrouped(now.parsed_workouts) && withoutBoards(now.parsed_workouts) === withoutBoards(drawn)));
+
+/** Draws the boards and puts them on the week, only while it is still the week that was read. Anything else = why it was not written. */
 async function publish(
   supabase: ReturnType<typeof createServerClient>,
-  planId: string,
-  stored: GroupedWeeklyPlans | ParsedWeeklyPlan,
+  row: WeekRow,
+  by: string | null,
+  startedAt: string,
 ) {
+  const { id: planId, parsed_workouts: stored } = row;
   const grouped = isGrouped(stored) ? structuredClone(stored) : splitIntoGroups(stored);
 
   // Plans saved before per-part normalization existed (workoutKey/partIndex/
@@ -123,6 +154,7 @@ async function publish(
     throw new Error('Every workout part must have a stable workoutKey before publishing');
   }
 
+  const pictures: Array<{ path: string; png: Buffer }> = [];
   for (const group of [1, 2, 3] as const) {
     const plan = grouped[`group${group}`];
     if (plan.workouts.length !== baseKeys.length) {
@@ -141,10 +173,7 @@ async function publish(
         parsedWorkoutToClipboard({ ...workout, clipboardText }, opts),
       );
       const path = `weekly-plans/${planId}/${workout.workoutKey}/group-${group}-${ARTIFACT_VERSION}.png`;
-      const { error: uploadError } = await supabase.storage
-        .from(BUCKET)
-        .upload(path, png, { contentType: 'image/png', upsert: true });
-      if (uploadError) throw uploadError;
+      pictures.push({ path, png });
       const { data: publicUrl } = supabase.storage.from(BUCKET).getPublicUrl(path);
       plan.workouts[index] = {
         ...workout,
@@ -154,16 +183,47 @@ async function publish(
     }
   }
 
-  const { data: updated, error } = await supabase
-    .from('weekly_plans')
-    .update({ parsed_workouts: grouped, status: 'pushed' })
-    .eq('id', planId)
-    .select('id, week_start_date, status, created_at, parsed_workouts')
-    .single();
-  if (error) throw error;
-  return updated;
+  // A picture in the week's folder says the week was sent (lib/plans/given-plan.ts), and its path is the one the boards
+  // already out have: none is uploaded before the week is known to be the same.
+  const upload = async () => {
+    for (let i = 0; i < pictures.length; i += UPLOADS_AT_ONCE) {
+      await Promise.all(pictures.slice(i, i + UPLOADS_AT_ONCE).map(async ({ path, png }) => {
+        const { error } = await supabase.storage.from(BUCKET).upload(path, png, { contentType: 'image/png', upsert: true });
+        if (error) throw error;
+      }));
+    }
+  };
+  const readNow = async () => {
+    const { data, error } = await supabase.from('weekly_plans').select(WEEK_COLUMNS).eq('id', planId).maybeSingle();
+    if (error) throw error;
+    const now = data as WeekRow | null;
+    return now && isSameWeek(now, row, grouped) ? now : null;
+  };
+  // The check and the write are one step for every save that takes the week's turn (lib/plans/week-guard.ts). A take-back
+  // takes none, so it is part of the write itself.
+  const held = await holdWeeks(supabase, [row.athlete_id ?? CLUB], String(row.week_start_date).slice(0, 10), async () => {
+    if (!await readNow()) return null;
+    await upload();
+    // Again: a door that takes no turn may have written while they were uploaded.
+    const now = await readNow();
+    if (!now) return null;
+    const write = supabase.from('weekly_plans').update({ parsed_workouts: grouped, status: 'pushed' }).eq('id', planId);
+    const { data, error } = await (isUp(now) ? write.in('status', [...PLAN_STATUSES]) : write.eq('status', 'draft'))
+      .select('id, athlete_id, week_start_date, status, created_at, parsed_workouts')
+      .maybeSingle();
+    if (error) throw error;
+    return data;
+  });
+  if (held.busy) return { stopped: WEEK_BUSY };
+  const updated = held.value;
+  if (!updated) return { stopped: CHANGED_MEANWHILE };
+  const { athlete_id: athleteId, ...plan } = updated;
+  // A later edit takes the row back to 'draft'; the version is what still says it was sent (lib/plans/given-plan.ts).
+  await recordLegacyPlanWrite(supabase, { weekStart: String(plan.week_start_date), athleteId, parsed: grouped, status: plan.status, planId, by, kind: 'boards', keepSchedule: true, startedAt });
+  return { plan };
 }
 
+/** The boards of a week: `preview` one session, `refine` it by a coach's words, or `publish` the whole week with them. Staff only. */
 export async function POST(
   request: Request,
   { params }: { params: Promise<{ planId: string }> },
@@ -196,22 +256,25 @@ export async function POST(
       return NextResponse.json(await preview(workout, await groupWorkouts(planId, group)));
     }
 
+    const startedAt = new Date().toISOString();
     const supabase = createServerClient();
     const { data: plan, error } = await supabase
       .from('weekly_plans')
-      .select('id, parsed_workouts')
+      .select(WEEK_COLUMNS)
       .eq('id', planId)
       .maybeSingle();
     if (error) throw error;
     if (!plan) return NextResponse.json({ error: 'Plan not found' }, { status: 404 });
     await ensureBucket(supabase);
-    const updated = await publish(
+    const done = await publish(
       supabase,
-      planId,
-      plan.parsed_workouts as GroupedWeeklyPlans | ParsedWeeklyPlan,
+      plan as WeekRow,
+      auth.user.athleteId ?? null,
+      startedAt,
     );
+    if (done.stopped) return NextResponse.json(done.stopped, { status: 409 });
     revalidateWeeklyPlans();
-    return NextResponse.json({ plan: updated });
+    return NextResponse.json({ plan: done.plan });
   } catch (error: unknown) {
     console.error('POST plan clipboards error:', error);
     return NextResponse.json(

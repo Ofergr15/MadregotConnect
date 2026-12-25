@@ -13,8 +13,8 @@ export const dynamic = 'force-dynamic';
  * MANAGER ONLY, exactly like /api/academy/payments (what a trainee pays is not a colleague's to
  * see), so a coach — staff for the store and the podium — still gets 403 here.
  *
- * Read-only. Every source degrades on its own: a missing table (academy 115, podium 172) drops that
- * stream to zero with a flag instead of failing the screen.
+ * Read-only. A missing table (academy 115, podium 172) drops that stream to zero with a flag. A read
+ * that failed is an error: every stream is part of the one sum (lib/finance/load).
  */
 export async function GET(request: Request) {
   try {

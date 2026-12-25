@@ -22,7 +22,8 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   const { id } = await params;
   const b = await request.json().catch(() => ({})) as { items?: unknown; approval?: string; submit?: boolean; allocation?: Record<string, unknown> | null; delivered?: boolean };
   const db = createServerClient();
-  const order = await loadOrderById(db, id);
+  const order = await loadOrderById(db, id).catch((err: unknown) => { console.error('[admin/podium] order not read', err); return undefined; });
+  if (order === undefined) return NextResponse.json({ error: 'not read', message: 'ההזמנה לא נטענה. נסו שוב.' }, { status: 503 });
   if (!order) return NextResponse.json({ error: 'no order' }, { status: 404 });
   const [round, products] = await Promise.all([loadRound(db, order.roundId), loadProducts(db)]);
   if (!round) return NextResponse.json({ error: 'no round' }, { status: 404 });

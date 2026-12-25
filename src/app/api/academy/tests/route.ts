@@ -18,7 +18,8 @@ import {
 } from '@/lib/academy/tests';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachIdsOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
-import { notifyTestApproved, notifyTestSubmitted } from '@/lib/academy/loop-notify';
+import { isRosterTrainee } from '@/lib/academy/report';
+import { notifyTestApproved, notifyTestSubmitted, testPrices } from '@/lib/academy/loop-notify';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -87,6 +88,8 @@ interface RosterDbRow {
   id: string;
   name: string | null;
   is_academy: boolean | null;
+  approved: boolean | null;
+  status: string | null;
   academy_coach_id: string | null;
   academy_band_id: string | null;
   academy_bands: { band_number: number | null } | null;
@@ -124,16 +127,19 @@ function toTestRow(row: TestDbRow): TestRow {
  * `academy_bands` is joined rather than counted here because the per-band rollup is the
  * manager's actual question — "does the method work, and does it work the same at every
  * level" — and a rollup keyed on a UUID answers nobody.
+ *
+ * `everyone` keeps people who were removed or are not approved yet: for opening one person's
+ * tests and for deciding on a result already sent. The list is the trainees of now.
  */
-async function roster(supabase: ReturnType<typeof createServerClient>, callerAthleteId: string | null, isManager: boolean) {
+async function roster(supabase: ReturnType<typeof createServerClient>, callerAthleteId: string | null, isManager: boolean, everyone: boolean) {
   const { data, error } = await supabase
     .from('athletes')
-    .select('id, name, is_academy, academy_coach_id, academy_band_id, academy_bands(band_number)')
+    .select('id, name, is_academy, approved, status, academy_coach_id, academy_band_id, academy_bands(band_number)')
     .eq('coach_id', COACH_ID);
   if (error) return { error };
   // The embedded band is many-to-one, so one object at runtime (the inferred type says array).
-  const academyRows = ((data || []) as unknown as RosterDbRow[]).filter((a) => a.is_academy);
-  const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows);
+  const academyRows = ((data || []) as unknown as RosterDbRow[]).filter((a) => (everyone ? a.is_academy : isRosterTrainee(a)));
+  const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRows, { orThrow: true });
   const athletes: RegistryAthlete[] = academyRows
     .filter((a) => !coachMap || coachesTrainee(coachMap, a.id, callerAthleteId))
     .map((a) => ({
@@ -170,7 +176,7 @@ export async function GET(request: Request) {
     if (ownGraph) {
       ids = [athleteId!];
     } else {
-      const result = await roster(supabase, caller.athleteId, isManager);
+      const result = await roster(supabase, caller.athleteId, isManager, !!athleteId);
       if (result.error) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
       athletes = result.athletes!;
       if (athleteId) {
@@ -348,18 +354,19 @@ export async function POST(request: Request) {
     // number prices their own plan, so it waits for another coach like anybody's. Only the
     // manager's own entry is final.
     const approves = isStaff && (athleteId !== caller.athleteId || isManager);
-    const { data: target } = await supabase
+    const { data: target, error: targetError } = await supabase
       .from('athletes')
       .select('id, is_academy, academy_coach_id')
       .eq('id', athleteId)
       .eq('coach_id', COACH_ID)
       .maybeSingle();
+    if (targetError) throw targetError;
     if (!target?.is_academy) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     // A coach is confined to their own trainees. A trainee submitting for themselves is
     // neither — their `academy_coach_id` points at their coach, not at them, so the coach
     // check would reject the one person who is unambiguously entitled to this row.
     if (approves && !isManager
-      && !(await coachIdsOf(supabase, target.id, target.academy_coach_id ?? null)).includes(caller.athleteId ?? '')) {
+      && !(await coachIdsOf(supabase, target.id, target.academy_coach_id ?? null, { orThrow: true, unless: caller.athleteId })).includes(caller.athleteId ?? '')) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
     }
 
@@ -393,12 +400,14 @@ export async function POST(request: Request) {
     // pointer at somebody else's activity would be a claim about a run they never ran.
     let activityId: string | null = typeof body.activityId === 'string' && body.activityId ? body.activityId : null;
     if (activityId) {
-      const { data: run } = await supabase
+      const { data: run, error: runError } = await supabase
         .from('athlete_activities')
         .select('id')
         .eq('id', activityId)
         .eq('athlete_id', athleteId)
         .maybeSingle();
+      // Not read is not "somebody else's run": the test would be saved without the run it came from.
+      if (runError) throw runError;
       if (!run) activityId = null;
     }
 
@@ -511,9 +520,9 @@ export async function POST(request: Request) {
 
     // Who hears about it (launch BL8): a trainee's submission reaches their coaches (it waits
     // for their approval); a coach's entry for the trainee is an approved test, and the
-    // trainee is told their paces follow it now. Best-effort.
+    // trainee is told what it changes (E-04). Best-effort.
     if (data && !approves) await notifyTestSubmitted(supabase, { athleteId });
-    else if (data && athleteId !== caller.athleteId) await notifyTestApproved({ athleteId, actorId: caller.athleteId || null });
+    else if (data && athleteId !== caller.athleteId) await notifyTestApproved({ athleteId, actorId: caller.athleteId || null, prices: testPrices(protocol, row.excluded_reason) });
 
     return NextResponse.json({
       test: data ? toTestRow(data) : null,
@@ -562,7 +571,8 @@ async function savePast(
     seen.add(key);
     let activityId = typeof p.activityId === 'string' && p.activityId ? p.activityId : null;
     if (activityId) {
-      const { data: run } = await supabase.from('athlete_activities').select('id').eq('id', activityId).eq('athlete_id', athleteId).maybeSingle();
+      const { data: run, error: runError } = await supabase.from('athlete_activities').select('id').eq('id', activityId).eq('athlete_id', athleteId).maybeSingle();
+      if (runError) throw runError;
       if (!run) activityId = null;
     }
     rows.push({
@@ -603,6 +613,24 @@ async function savePast(
   return counts.reduce((a, b) => a + b, 0);
 }
 
+/** What somebody else decided: an approved test is still there, a rejected one was deleted. */
+async function decisionOnRecord(supabase: ReturnType<typeof createServerClient>, testId: string): Promise<'approved' | 'rejected'> {
+  const { data } = await supabase.from('academy_tests').select('id').eq('id', testId).maybeSingle();
+  return data ? 'approved' : 'rejected';
+}
+
+/**
+ * The answer to whoever decided second. The same decision is a success. The opposite one is 404:
+ * the app reads only the HTTP status, and for 404 it says "not found, maybe it was already
+ * handled" and loads the list again, while any 200 reads as "your decision was saved".
+ */
+function alreadyDecided(testId: string, asked: string, stands: 'approved' | 'rejected') {
+  if ((asked === 'approve') === (stands === 'approved')) {
+    return NextResponse.json({ testId, status: stands, alreadyDecided: true });
+  }
+  return NextResponse.json({ error: 'Somebody already decided on this test', code: 'already_decided', testId, status: stands }, { status: 404 });
+}
+
 /**
  * Approve or reject a trainee's submission.
  *
@@ -637,7 +665,7 @@ export async function PATCH(request: Request) {
     const supabase = createServerClient();
     const isManager = isAcademyManager(caller);
 
-    const result = await roster(supabase, caller.athleteId, isManager);
+    const result = await roster(supabase, caller.athleteId, isManager, true);
     if (result.error) return NextResponse.json({ error: 'Failed to read the roster' }, { status: 500 });
     const allowed = new Set((result.athletes || []).map(a => a.id));
 
@@ -659,17 +687,20 @@ export async function PATCH(request: Request) {
     }
     // Approving an approved row is not an error worth failing a screen over, but it must
     // not re-stamp who approved it: the first decision is the one that happened.
-    if (target.status !== 'pending') {
-      return NextResponse.json({ testId, status: 'approved', alreadyDecided: true });
-    }
+    if (target.status !== 'pending') return alreadyDecided(testId, action, 'approved');
+
+    // Two staff may be here at once (R3-05): each decision is one write on the row that is still
+    // waiting, and what follows it — the message, the paces, the invitation — only when it hit.
 
     if (action === 'reject') {
-      const { error } = await supabase.from('academy_tests').delete().eq('id', testId);
+      const { data: gone, error } = await supabase
+        .from('academy_tests').delete().eq('id', testId).eq('status', 'pending').select('id');
       if (error) return NextResponse.json({ error: 'Failed to reject the test' }, { status: 500 });
+      if (!gone?.length) return alreadyDecided(testId, action, await decisionOnRecord(supabase, testId));
       return NextResponse.json({ testId, status: 'rejected' });
     }
 
-    const { error } = await supabase
+    const { data: approved, error } = await supabase
       .from('academy_tests')
       .update({
         status: 'approved',
@@ -677,8 +708,11 @@ export async function PATCH(request: Request) {
         approved_at: new Date().toISOString(),
         updated_at: new Date().toISOString(),
       })
-      .eq('id', testId);
+      .eq('id', testId)
+      .eq('status', 'pending')
+      .select('id');
     if (error) return NextResponse.json({ error: 'Failed to approve the test' }, { status: 500 });
+    if (!approved?.length) return alreadyDecided(testId, action, await decisionOnRecord(supabase, testId));
 
     // The number prices their plan from now: reprice the loads it makes stale, after the response.
     scheduleReprice(String(target.athlete_id));
@@ -693,7 +727,11 @@ export async function PATCH(request: Request) {
       approved: true,
     });
 
-    await notifyTestApproved({ athleteId: String(target.athlete_id), actorId: caller.athleteId || null });
+    await notifyTestApproved({
+      athleteId: String(target.athlete_id),
+      actorId: caller.athleteId || null,
+      prices: testPrices(String(target.protocol || DEFAULT_PROTOCOL)),
+    });
 
     return NextResponse.json({
       testId,

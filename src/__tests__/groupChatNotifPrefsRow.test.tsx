@@ -75,6 +75,6 @@ describe('NotificationPrefs — the group chat row', () => {
     expect(url).toBe('/api/athletes/notification-prefs');
     expect(init?.method).toBe('PUT');
     expect(JSON.parse(String(init?.body))).toEqual({ athleteId: 'me', category: 'group_chat', enabled: false });
-    expect(mutate).toHaveBeenCalledWith({ prefs: { ...BASE, group_chat: false } }, false);
+    expect(mutate).toHaveBeenCalledWith({ prefs: { ...BASE, group_chat: false }, isStaff: false }, false);
   });
 });

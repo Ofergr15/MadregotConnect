@@ -151,6 +151,15 @@ describe('GET /api/academy/segments?verdict=1', () => {
     expect(body.efforts).toMatchObject({ verdict: 'confirmed', neededTotal: 6, foundTotal: 6 });
   });
 
+  it('the run\'s stored match not read: an error, never a grade against another workout', async () => {
+    const base = respond;
+    respond = (op) => (op.table === 'activity_plan_matches' ? { data: null, error: { code: '57014', message: 'timeout' } } : base(op));
+    vi.spyOn(console, 'error').mockImplementationOnce(() => {});
+    const res = await call(`athleteId=${ATHLETE}&date=${DATE}&bands=1&verdict=1&activityId=act-session`);
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty('verdict');
+  });
+
   it('gives the athlete their own rep paces', async () => {
     const body = await (await call(`athleteId=${ATHLETE}&date=${DATE}&verdict=1&activityId=act-session`)).json();
     expect(body.efforts.requirements[0].paces).toEqual([202, 202, 202, 202, 202, 202]);

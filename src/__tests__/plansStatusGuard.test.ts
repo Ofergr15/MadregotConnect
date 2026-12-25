@@ -28,7 +28,7 @@ const wk = { workouts: [{ dayOfWeek: 1, name: 'easy', steps: [] }] };
 beforeEach(() => {
   recorded.length = 0;
   db = createMemoryDb({
-    schema: { weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status'] },
+    schema: { weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'] },
     defaults: { weekly_plans: () => ({ id: uid(), athlete_id: null }) },
   });
 });

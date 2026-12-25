@@ -5,6 +5,8 @@ import { groupDisplayName } from '@/lib/utils';
 import { paceLevelFromOffset } from '@/lib/groups/pace-level';
 import { authError, requireSession } from '@/lib/auth-session';
 import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { applyView, neverLetIn, OPEN, waitingGuarded, waitingView, type WaitingView } from '@/lib/admin/not-let-in';
+import type { SessionUser } from '@/lib/auth-session';
 import { forYouthWorld, youthAthleteIds } from '@/lib/youth/world';
 
 const DEMO_COACH_ID = COACH_ID;
@@ -27,8 +29,8 @@ export const dynamic = 'force-dynamic';
 // The writers in THIS file do clear it, since those are the edits somebody is
 // watching the result of.
 const MEMO_TTL_MS = 10_000;
-type GroupsBody = { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }>; academyCount: number | null };
-const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; expires: number }>();
+type GroupsBody = { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }>; academyCount: number | null; garminUnread?: true };
+const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; waiting: Set<string>; expires: number }>();
 
 /** Called by this file's own POST/PUT/DELETE. */
 function clearGroupsMemo(): void {
@@ -99,6 +101,31 @@ function forCaller<B extends { groups: Array<{ athletes: Array<{ id?: string; em
   return { ...body, groups };
 }
 
+/**
+ * Whoever was never let in, for THIS caller (lib/admin/not-let-in.ts; behind `waiting_names_guarded`, off = as it was).
+ * Staff: that rule. A member, who does not see them on any other list: they are not there. Always on the copy that goes
+ * out, last: the memo holds the full body, so one caller's answer is never another's. Nobody waits = nothing is read.
+ */
+async function forWaiting<B extends { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }> }>(
+  db: ReturnType<typeof createServerClient>,
+  body: B,
+  caller: SessionUser,
+  waiting: Set<string>,
+): Promise<B> {
+  if (![...waiting].some((id) => id !== caller.athleteId)) return body;
+  let view: (id: string) => WaitingView = OPEN;
+  if (caller.isStaff || caller.isSuperUser) view = await waitingView(db, caller);
+  else if (await waitingGuarded(db)) view = (id) => (waiting.has(id) && id !== caller.athleteId ? 'gone' : 'open');
+  if (view === OPEN) return body;
+  return {
+    ...body,
+    groups: body.groups.map((g) => {
+      const athletes = applyView(view, g.athletes, (a) => a.id ?? null);
+      return athletes.length === g.athletes.length ? { ...g, athletes } : { ...g, athletes, athleteCount: athletes.length, athlete_count: athletes.length };
+    }),
+  };
+}
+
 // GET - List all groups for the coach with athlete details
 export async function GET(request: Request) {
   try {
@@ -117,7 +144,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     if (hit && hit.expires > Date.now()) {
       const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-      return NextResponse.json(forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth));
+      return NextResponse.json(await forWaiting(supabase, forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth), auth.user, hit.waiting));
     }
 
     // `garmin_auth` / `strava_auth` are deliberately NOT selected here even
@@ -155,7 +182,7 @@ export async function GET(request: Request) {
           name,
           pace_profile,
           created_at,
-          athletes:athletes!group_id(id, name, email, status, data_source, avatar_url)
+          athletes:athletes!group_id(id, name, email, status, approved, role, extra_roles, is_super_user, data_source, avatar_url)
         `)
         .eq('coach_id', coachId)
         .order('created_at', { ascending: true }),
@@ -178,8 +205,9 @@ export async function GET(request: Request) {
     const { data: groups, error } = groupsRes;
     if (error) throw error;
 
-    // A failure on either connection lookup degrades to "not connected" rather
-    // than failing the whole group list — the badges it drives are advisory.
+    // A failure on either connection lookup does not fail the whole group list —
+    // the badges it drives are advisory. `garminUnread` says that `hasGarmin: false`
+    // is then "not known", not "not connected"; readers that don't know it are as before.
     const garminIds = new Set((garminRes.data || []).map((a: { id: string }) => a.id));
     const stravaIds = new Set((stravaRes.data || []).map((a: { id: string }) => a.id));
 
@@ -234,14 +262,18 @@ export async function GET(request: Request) {
     // should do that.
     const academyCount = academyRes.error ? null : (academyRes.data || []).length;
 
-    const body = { groups: transformedGroups || [], academyCount };
+    const body: GroupsBody = { groups: transformedGroups || [], academyCount, ...(garminRes.error ? { garminUnread: true as const } : {}) };
     // Only a read that answered — the catch below is a 500, so there is no
     // empty-club response to memoise.
     const testIds = await testRead;
-    memo.set(coachId, { body, testIds, expires: Date.now() + MEMO_TTL_MS });
+    // Who was never let in (never somebody on the staff): asked about per caller, never part of the kept body.
+    const waiting = new Set((groups ?? []).flatMap((g) => (Array.isArray(g.athletes) ? g.athletes : []) as Array<{ id: string } & Parameters<typeof neverLetIn>[0]>)
+      .filter(neverLetIn).map((a) => a.id));
+    // Nor one with a connection lookup that failed: the next reader asks again.
+    if (!garminRes.error && !stravaRes.error) memo.set(coachId, { body, testIds, waiting, expires: Date.now() + MEMO_TTL_MS });
 
     const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-    return NextResponse.json(forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth));
+    return NextResponse.json(await forWaiting(supabase, forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth), auth.user, waiting));
   } catch (error) {
     console.error('Failed to fetch groups:', error);
     return NextResponse.json(
@@ -322,12 +354,13 @@ export async function PUT(request: Request) {
 
     // Update pace_profile if offset, level, or marathonGoal is provided
     if (paceOffsetSeconds !== undefined || level !== undefined || marathonGoal !== undefined) {
-      // Get existing pace_profile to merge
-      const { data: existing } = await supabase
+      // The stored pace_profile, to keep what was not sent. Not read = not saved: the rest would become an empty goal and pace 0.
+      const { data: existing, error: notRead } = await supabase
         .from('groups')
         .select('pace_profile')
         .eq('id', id)
         .single();
+      if (notRead) throw notRead;
 
       const existingProfile = (existing?.pace_profile as any) || {};
       const nextOffsetSeconds = paceOffsetSeconds ?? existingProfile.offsetSeconds ?? 0;

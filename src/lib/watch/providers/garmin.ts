@@ -22,9 +22,13 @@ export const garminProvider: WatchProviderAdapter = {
       weekStartDate: input.weekStartDate,
       planId: input.planId,
       paceTarget: input.paceTarget,
+      today: input.today,
       notify: input.notify,
       cleanDayOnce: input.cleanDayOnce,
       pushCopy: input.pushCopy,
+      leave: input.leave,
+      lockHeld: input.lockHeld,
+      keepUntilSent: input.keepUntilSent,
     });
     return { ...result, provider: 'garmin' };
   },

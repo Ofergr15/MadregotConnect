@@ -20,7 +20,7 @@ const { workoutToClipboardText } = await import('@/lib/plans/clipboard');
 
 const SCHEMA = {
   activity_plan_matches: ['activity_id', 'weekly_plan_id', 'workout_key', 'group_number', 'match_method', 'score'],
-  weekly_plans: ['id', 'parsed_workouts'],
+  weekly_plans: ['id', 'parsed_workouts', 'athlete_id', 'week_start_date'],
 };
 const ACTIVITY = 'act-1';
 const ATHLETE = 'ath-1';
@@ -194,14 +194,12 @@ describe('ensureMatchedWorkout: errors', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('another lookup error: warns, then computes', async () => {
+  it('a stored match whose plan was not read: throws, though one can be computed, and the matcher does not run', async () => {
     db = createMemoryDb({ schema: { ...SCHEMA, weekly_plans: ['id'] } }); // parsed_workouts missing → 42703
     storeMatch();
     findComputedActivityMatch.mockResolvedValue({ weeklyPlanId: 'p', workoutKey: 'k', groupNumber: 1, score: 1, matchMethod: 'auto', workout: workout('k') });
-    const got = await ensureMatchedWorkout(db.client, ACTIVITY, ATHLETE);
-    expect(got?.workoutKey).toBe('k');
-    expect(warn).toHaveBeenCalledTimes(1);
-    expect(String(warn.mock.calls[0][0])).toContain(`Matched workout lookup for ${ACTIVITY} skipped`);
+    await expect(ensureMatchedWorkout(db.client, ACTIVITY, ATHLETE)).rejects.toMatchObject({ code: '42703' });
+    expect(matchAthleteActivities).not.toHaveBeenCalled();
   });
 
   it('a matcher failure: warns, then computes', async () => {
@@ -217,19 +215,23 @@ describe('ensureMatchedWorkout: errors', () => {
     expect(warn).not.toHaveBeenCalled();
   });
 
-  it('lookup and computation both fail: warns twice and answers null, never throws', async () => {
+  it('matcher and computation both fail: warns of the matcher, throws the computation', async () => {
     matchAthleteActivities.mockRejectedValue(new Error('matcher down'));
     findComputedActivityMatch.mockRejectedValue(new Error('compute down'));
-    await expect(ensureMatchedWorkout(db.client, ACTIVITY, ATHLETE)).resolves.toBeNull();
-    expect(warn).toHaveBeenCalledTimes(2);
-    expect(String(warn.mock.calls[1][0])).toContain(`Matched workout compute for ${ACTIVITY} skipped`);
+    await expect(ensureMatchedWorkout(db.client, ACTIVITY, ATHLETE)).rejects.toThrow('compute down');
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0][0])).toContain(`Matcher for ${ACTIVITY} skipped`);
   });
 
-  it('readOnly computation failure: warns and answers null', async () => {
+  it('no stored match, and only the matcher failed: null', async () => {
+    matchAthleteActivities.mockRejectedValue(new Error('matcher down'));
+    await expect(ensureMatchedWorkout(db.client, ACTIVITY, ATHLETE)).resolves.toBeNull();
+  });
+
+  it('readOnly computation failure: throws', async () => {
     findComputedActivityMatch.mockRejectedValue(new Error('compute down'));
-    await expect(ensureMatchedWorkout(db.client, ACTIVITY, ATHLETE, { readOnly: true })).resolves.toBeNull();
+    await expect(ensureMatchedWorkout(db.client, ACTIVITY, ATHLETE, { readOnly: true })).rejects.toThrow('compute down');
     expect(matchAthleteActivities).not.toHaveBeenCalled();
-    // first try (readOnly compute) throws → caught → second compute also throws
-    expect(findComputedActivityMatch).toHaveBeenCalledTimes(2);
+    expect(findComputedActivityMatch).toHaveBeenCalledTimes(1);
   });
 });

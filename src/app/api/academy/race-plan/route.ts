@@ -4,6 +4,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { resolveRaceSeat } from '@/lib/packs/race-access-server';
 import { mayWriteRacePlan, parseRacePlan } from '@/lib/packs/races';
 import { internalErrorBody } from '@/lib/api-error';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,16 +20,23 @@ async function load(request: Request) {
   const raceId = new URL(request.url).searchParams.get('race');
   if (!raceId) return { denied: NextResponse.json({ error: 'race required' }, { status: 400 }) } as const;
   const db = createServerClient();
-  const { data: race } = await db.from('athlete_races').select('id, athlete_id').eq('id', raceId).maybeSingle();
+  const { data: race, error } = await db.from('athlete_races').select('id, athlete_id').eq('id', raceId).maybeSingle();
+  if (error && !isMissingTable(error)) throw error;
   if (!race) return { denied: NextResponse.json({ error: 'not found' }, { status: 404 }) } as const;
   const seat = await resolveRaceSeat(db, caller, race.athlete_id);
   if (!seat) return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }) } as const;
   return { denied: null, db, caller, seat, raceId } as const;
 }
 
+/**
+ * The saved plan, null when there is none (or no table yet). A failed read throws: the coach's
+ * editor opens on this answer and saves the whole plan, so "none" for a plan that is there but
+ * could not be read ended with an empty one written over it.
+ */
 async function readPlan(db: ReturnType<typeof createServerClient>, raceId: string) {
-  const { data } = await db.from('race_plans')
+  const { data, error } = await db.from('race_plans')
     .select('race_id, goal_sec, segments, fuel, note, author_id, sent_at').eq('race_id', raceId).maybeSingle();
+  if (error && !isMissingTable(error)) throw error;
   if (!data) return null;
   let authorName: string | null = null;
   if (data.author_id) {
@@ -65,7 +74,9 @@ export async function PUT(request: Request) {
       author_id: g.caller.athleteId, sent_at: now, updated_at: now,
     }, { onConflict: 'race_id' });
     if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-    return NextResponse.json({ plan: await readPlan(g.db, g.raceId) });
+    // It is saved: a read that fails now is not a failed save, so the answer is what was written.
+    const saved = await readPlan(g.db, g.raceId).catch((err) => { noteSwallowed('academy.race-plan.reread', err); return null; });
+    return NextResponse.json({ plan: saved ?? { raceId: g.raceId, ...plan, authorName: null, sentAt: now } });
   } catch (err: any) {
     console.error('PUT /api/academy/race-plan error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });

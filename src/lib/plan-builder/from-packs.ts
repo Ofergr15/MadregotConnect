@@ -45,6 +45,14 @@ const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typ
 const content = (ws: ParsedWorkout[]) => canonical(ws.map((w) => [w.dayOfWeek, w.name, w.description || null, w.steps ?? []]));
 export const sameWeek = (a: ParsedWorkout[], b: ParsedWorkout[]) => content(a) === content(b);
 
+/**
+ * A step some packs run at a pace (or heart rate) and others without: the web planner's list can say
+ * so, but the builder and the app read a missing value as "the same as pack 1", so it never goes there.
+ */
+const uneven = (steps: WorkoutStep[]): boolean => steps.some((s) => [
+  [s.targetPaceMinPerKm, s.group2Pace, s.group3Pace] as const, [s.targetHrMinPct, s.group2HeartRate, s.group3HeartRate] as const,
+].some(([first, ...others]) => others.some((o) => !!o && (first == null || o.min == null))) || uneven(s.repeatSteps ?? []));
+
 /** The one list for a stored club week. Null = no week here. A week already stored as one list is returned as it is. */
 export function unifyPacks(stored: unknown): ParsedWeeklyPlan | 'differ' | null {
   if (!stored || typeof stored !== 'object') return null;
@@ -62,6 +70,7 @@ export function unifyPacks(stored: unknown): ParsedWeeklyPlan | 'differ' | null 
       ...w, steps: w.steps.map((s, j) => withNotes(s, g1[i].steps[j], g2[i].steps[j] ?? s, g3[i].steps[j] ?? s)),
     })),
   };
+  if (one.workouts.some((w) => uneven(w.steps))) return 'differ';
   const back = splitIntoGroups(one);
   return sameWeek(back.group1.workouts, g1) && sameWeek(back.group2.workouts, g2) && sameWeek(back.group3.workouts, g3) ? one : 'differ';
 }

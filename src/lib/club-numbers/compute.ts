@@ -287,3 +287,10 @@ export function computeClubNumbers(x: NInput) {
 }
 
 export type ClubNumbers = ReturnType<typeof computeClubNumbers>;
+
+/** How much busier the team days are than the other days, in percent. Null while the other days have no runs (the first days of January). */
+export function teamDaysBusier(dow: number[], teamDays: number[]): number | null {
+  const team = teamDays.reduce((a, k) => a + dow[k], 0) / teamDays.length;
+  const other = dow.filter((_, i) => !teamDays.includes(i)); const otherAvg = other.reduce((a, b) => a + b, 0) / (other.length || 1);
+  return teamDays.length && otherAvg > 0 ? Math.round((team / otherAvg - 1) * 100) : null;
+}

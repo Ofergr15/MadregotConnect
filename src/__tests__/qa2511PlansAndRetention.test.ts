@@ -22,7 +22,7 @@ describe('pack route reads only published plans', () => {
   };
 
   it('packSession ignores a newer draft', async () => {
-    const s = await packSession(seed().client, '2026-11-24', 1);
+    const s = await packSession(seed().client, '2026-11-24', 'p');
     expect(s?.title).toBe('published');
   });
 

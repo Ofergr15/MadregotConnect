@@ -11,7 +11,8 @@ import { CONTENT_TYPES, TYPE_ORDER, type ContentType } from '@/lib/content/hub';
 import type { RolePerson } from '@/lib/auth/roles';
 import type { Grants, LogEntry } from '@/lib/access/grants';
 import { AlertsTab, PagesTab } from '@/components/access/RoleTabs';
-import { DRAFTABLE, PeopleTab, PersonPage, PickPerson, dm, isStaff, levelOf, levelText, logText, type G, type Lvl } from '@/components/access/PeopleTab';
+import { asksToCheck, CheckNote, DRAFTABLE, PeopleTab, PersonPage, PickPerson, dm, isStaff, levelOf, levelText, logText, type G, type Lvl } from '@/components/access/PeopleTab';
+import { SaveFailed } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← הרשאות — one place for who sees and publishes what (mockups/access-hub.html,
@@ -31,22 +32,29 @@ export default function AccessPage() {
   const [openId, setOpenId] = useState<string | null>(null);
   const [adding, setAdding] = useState<{ kind: ContentType; level: Lvl } | null>(null);
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
+  // The last content level was saved, and the account has a Strava to check.
+  const [toCheck, setToCheck] = useState(false);
   const grants: G = useMemo(() => ({ ...(acc?.grants ?? {}), __supers: acc?.supers ?? [] }) as G, [acc]);
   const people = roles?.people ?? [];
-  const setOpen = (p: RolePerson | null) => { setOpenId(p?.id ?? null); if (p) window.scrollTo({ top: 0 }); };
+  const setOpen = (p: RolePerson | null) => { setFailed(false); setToCheck(false); setOpenId(p?.id ?? null); if (p) window.scrollTo({ top: 0 }); };
 
   const set = async (athleteId: string, kind: ContentType, level: Lvl) => {
     setBusy(true);
+    setFailed(false);
+    setToCheck(false);
     try {
       const res = await fetch('/api/admin/access', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, kind, level }) });
-      if (res.ok) await mutate();
-    } finally { setBusy(false); }
+      if (res.ok) { setToCheck(await asksToCheck(res)); await mutate(); }
+      else setFailed(true);
+      return res.ok;
+    } catch { setFailed(true); return false; } finally { setBusy(false); }
   };
-  const reload = () => { void reloadRoles(); void mutate(); };
+  const reload = async () => { await Promise.all([reloadRoles(), mutate()]); };
 
   const open = openId ? people.find((p) => p.id === openId) : null;
   if (open) {
-    return <PersonPage p={open} grants={grants} log={acc?.log ?? []} busy={busy} onBack={() => setOpen(null)} onChanged={reload} onSetLevel={(k, l) => void set(open.id, k, l)} />;
+    return <PersonPage p={open} grants={grants} log={acc?.log ?? []} busy={busy} levelFailed={failed} levelNote={toCheck} onBack={() => setOpen(null)} onChanged={reload} onSetLevel={(k, l) => void set(open.id, k, l)} />;
   }
 
   return (
@@ -68,6 +76,7 @@ export default function AccessPage() {
       {tab === 'content' && (
         <>
           <p className="mb-2.5 px-1 text-[12.5px] text-ink-500">כל חלק בתוכן — מי מפרסם, ומי רק רואה. מי שלא כתוב כאן לא רואה אותו בכלל.</p>
+          {toCheck && <div className="mb-2.5"><CheckNote>{tp('stravaToCheck')}</CheckNote></div>}
           {TYPE_ORDER.map((k) => {
             const m = CONTENT_TYPES[k];
             const pub = people.filter((p) => !isStaff(p, grants) && levelOf(p, grants, k).level === 3);
@@ -117,10 +126,11 @@ export default function AccessPage() {
       )}
 
       {adding && (
-        <div className="fixed inset-0 z-[320] flex items-end bg-black/40" onClick={() => setAdding(null)} dir="rtl">
+        <div className="fixed inset-0 z-[320] flex items-end bg-black/40" onClick={() => { setAdding(null); setFailed(false); }} dir="rtl">
           <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-[22px] bg-white px-4 pb-8 pt-3" onClick={(ev) => ev.stopPropagation()}>
             <p className="mb-2 text-center text-[16px] font-extrabold text-ink-900">{CONTENT_TYPES[adding.kind].label} · {levelText(tp, adding.level)}</p>
-            <PickPerson people={people.filter((p) => !isStaff(p, grants) && levelOf(p, grants, adding.kind).level !== adding.level)} onPick={async (p) => { await set(p.id, adding.kind, adding.level); setAdding(null); }} />
+            {failed && <SaveFailed className="mb-2 text-center" />}
+            <PickPerson people={people.filter((p) => !isStaff(p, grants) && levelOf(p, grants, adding.kind).level !== adding.level)} onPick={async (p) => { if (await set(p.id, adding.kind, adding.level)) setAdding(null); }} />
           </div>
         </div>
       )}

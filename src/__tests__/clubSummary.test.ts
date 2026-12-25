@@ -24,7 +24,7 @@ const ATHLETES = [
   { id: 'a3', name: 'שירה', avatar_url: null, group_id: P2, created_at: '2025-01-01T00:00:00Z', approved: true },
 ];
 const PLAN = {
-  id: 'plan', week_start_date: '2026-12-13',
+  id: 'plan', status: 'pushed', week_start_date: '2026-12-13',
   parsed_workouts: { workouts: [{ dayOfWeek: 1, name: 'Easy', steps: [{ type: 'run', durationType: 'distance', durationValue: 10000 }] }] },
 };
 
@@ -81,7 +81,7 @@ describe('club summary', () => {
   beforeEach(() => { ops = []; });
 
   it('gives staff the pain reporters, newest first', async () => {
-    const s = await loadClubSummary(supabase, { isStaff: true }, NOW);
+    const s = await loadClubSummary(supabase, { isStaff: true, painEyes: async () => () => true }, NOW);
     expect(s.painReports.reporters?.map((r) => r.name)).toEqual(['נועה', 'שירה']);
     expect(s.attendance.sessions[0].byPack.find((p) => p.packId === P1)?.missed).toEqual([{ athleteId: 'a2', name: 'רון' }]);
   });
@@ -99,7 +99,7 @@ describe('club summary', () => {
       expect(json).not.toContain(`"${a.id}"`);
     }
     // The counts the runner does see are the same ones staff see.
-    const staff = await loadClubSummary(supabase, { isStaff: true }, NOW);
+    const staff = await loadClubSummary(supabase, { isStaff: true, painEyes: async () => () => true }, NOW);
     expect({ ...s.painReports, reporters: null }).toEqual({ ...staff.painReports, reporters: null });
   });
 

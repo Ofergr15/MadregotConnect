@@ -56,7 +56,7 @@ const log: Array<{ t: string; op: string; arg?: unknown }> = [];
 class Q implements PromiseLike<R> {
   private op = 'select';
   constructor(private t: string) {}
-  select() { return this; } eq() { return this; } in() { return this; } gte(c: string, v: unknown) { log.push({ t: this.t, op: 'gte', arg: `${c} ${v}` }); return this; }
+  select() { return this; } order() { return this; } eq() { return this; } in() { return this; } is() { return this; } gte(c: string, v: unknown) { log.push({ t: this.t, op: 'gte', arg: `${c} ${v}` }); return this; }
   lt() { return this; } or() { return this; } range() { return this; } maybeSingle() { return this; }
   insert(row: unknown) { this.op = 'insert'; log.push({ t: this.t, op: 'insert', arg: row }); return this; }
   then<A = R, B = never>(ok?: ((v: R) => A | PromiseLike<A>) | null, bad?: ((e: unknown) => B | PromiseLike<B>) | null): PromiseLike<A | B> {
@@ -99,6 +99,12 @@ describe('GET /api/admin/not-run', () => {
     ]);
     expect(log).toContainEqual({ t: 'athlete_activities', op: 'gte', arg: `start_time ${addDaysToDateStr(monday, -60)}T00:00:00Z` });
   });
+  it('nothing connected and nothing logged is marked, and stays in the list and the counts the apps read', async () => {
+    (tables.athletes.data as Array<Record<string, unknown>>).forEach((a) => Object.assign(a, { has_garmin: a.id !== 'b', has_strava: false }));
+    const body = await (await get()).json();
+    expect(body.groups[0].people.map((p: { id: string; notConnected?: true }) => [p.id, p.notConnected])).toEqual([['a', undefined], ['b', true]]);
+    expect(body.total).toEqual({ members: 3, notRun: 2 });
+  });
   it('400 on a bad group, staff gate passes through', async () => {
     expect((await get('?group=x')).status).toBe(400);
     requireStaffCaller.mockResolvedValue({ denied: new Response('no', { status: 403 }), caller: {} });
@@ -111,6 +117,10 @@ describe('GET /api/admin/not-run', () => {
 });
 
 describe('POST /api/admin/not-run/message (dry run)', () => {
+  it('leaves out who has nothing connected', async () => {
+    (tables.athletes.data as Array<Record<string, unknown>>).forEach((a) => Object.assign(a, { has_garmin: a.id !== 'b', has_strava: false }));
+    expect(await (await post({ text: 'x', group: G1 })).json()).toMatchObject({ recipients: 1, push: [{ id: 'a' }], muted: [] });
+  });
   it('names who would get a push and who muted it, sends nothing, writes one audit row', async () => {
     const res = await post({ text: 'יאללה לרוץ', group: G1 });
     expect(res.status).toBe(200);

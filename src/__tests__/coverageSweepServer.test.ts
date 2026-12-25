@@ -24,10 +24,12 @@ const op = (c: Call, name: string) => c.ops.filter(([k]) => k === name).map(([, 
 
 describe('shoes checkShoeAlert', () => {
   const notifyAthlete = vi.fn(async (_x: unknown) => undefined);
-  let shoe: any; let acts: any[]; let fake: ReturnType<typeof fakeDb>;
+  let shoe: any; let acts: any[]; let hiddenRow: any[]; let fake: ReturnType<typeof fakeDb>;
   beforeEach(() => {
     vi.resetModules(); notifyAthlete.mockClear();
-    fake = fakeDb((c) => c.table === 'shoes' && op(c, 'maybeSingle').length ? { data: shoe } : c.table === 'athlete_activities' ? { data: acts } : { data: null, error: null });
+    // item 157: the app hides the shoes by default; this row shows them, and their alert with them.
+    hiddenRow = [{ feature: 'native_shoes_hidden', scope_type: 'club', scope_id: '*', enabled: false }];
+    fake = fakeDb((c) => c.table === 'feature_enablements' ? { data: hiddenRow, error: null } : c.table === 'athletes' ? { data: { id: 'a1', role: 'runner' } } : c.table === 'shoes' && op(c, 'maybeSingle').length ? { data: shoe } : c.table === 'athlete_activities' ? { data: acts } : { data: null, error: null });
     vi.doMock('@/lib/supabase/server', () => ({ createServerClient: () => fake.db }));
     vi.doMock('@/lib/push', () => ({ notifyAthlete: (x: unknown) => notifyAthlete(x) }));
   });
@@ -41,6 +43,13 @@ describe('shoes checkShoeAlert', () => {
     expect(updates()).toEqual(['alerted_over_at']);
     expect(notifyAthlete).toHaveBeenCalledTimes(1);
     expect((notifyAthlete.mock.calls[0][0] as any).kind).toBe('shoe_limit');
+  });
+  it('nothing is sent or stamped while the shoes are hidden, which needs no row', async () => {
+    shoe = { id: 's1', athlete_id: 'a1', name: 'Pegasus', distance_limit_km: 600, alert_before_km: 50 };
+    acts = [{ distance: 610_000 }]; hiddenRow = [];
+    await run();
+    expect(updates()).toEqual([]);
+    expect(notifyAthlete).not.toHaveBeenCalled();
   });
   it('warns when within alert_before_km (default 50)', async () => {
     shoe = { id: 's1', athlete_id: 'a1', name: 'X', distance_limit_km: 600, alert_before_km: null };

@@ -9,17 +9,51 @@
  */
 
 import { addDaysToDateStr } from '@/lib/utils';
-import { complianceOf, type Compliance, type ComplianceColor } from './compliance';
+import { complianceOf, type Compliance, type ComplianceColor, type WrittenRange } from './compliance';
 
 /** What `boardRow` needs of an adherence row (lib/academy/report.ts WorkoutAdherenceRow). */
 export interface BoardRowInput {
   date: string;
   completed: boolean;
-  distance: { plannedMin: number; plannedMax: number; actual: number | null };
-  duration: { planned: number; actual: number | null; estimated: boolean };
+  /** `written`: the coach wrote it as a range (adherence.ts). */
+  distance: { plannedMin: number; plannedMax: number; actual: number | null; written?: true };
+  duration: { planned: number; plannedMax?: number; actual: number | null; estimated: boolean; written?: true };
+  /** `distanceFromCoach`: the coach wrote these km, one number or a range. */
+  planned?: { distanceFromCoach?: true };
 }
 
-export interface BoardRow {
+/** Both ends of what the coach wrote as a range. Absent: a single number, or only this app's estimate. */
+export interface PlannedRangeFields {
+  plannedMinM?: number;
+  plannedMaxM?: number;
+  plannedMinSec?: number;
+  plannedMaxSec?: number;
+}
+
+/** The answers' range fields of a row, beside `plannedM` / `plannedSec` (which keep their meaning). */
+export function plannedRangeFields(row: Pick<BoardRowInput, 'distance' | 'duration'>, opts: { withTime?: boolean } = {}): PlannedRangeFields {
+  const { distance: d, duration: t } = row;
+  return {
+    ...(d.written ? { plannedMinM: d.plannedMin, plannedMaxM: d.plannedMax } : {}),
+    ...(opts.withTime !== false && t.written && t.plannedMax ? { plannedMinSec: t.planned, plannedMaxSec: t.plannedMax } : {}),
+  };
+}
+
+/** The low and high ends of a week's planned km, over its counted rows: one number adds itself to both. */
+export function plannedKmEnds(rows: Array<PlannedRangeFields & { plannedM: number | null }>): { plannedKmMin: number; plannedKmMax: number } {
+  const km = (end: 'plannedMinM' | 'plannedMaxM') => Math.round(rows.reduce((t, r) => t + (r[end] ?? r.plannedM ?? 0), 0) / 100) / 10;
+  return { plannedKmMin: km('plannedMinM'), plannedKmMax: km('plannedMaxM') };
+}
+
+/** The range the session is judged on: the km when the coach wrote km, else the time. Null: judged on one number. */
+export function writtenRange(row: Pick<BoardRowInput, 'distance' | 'duration' | 'planned'>): WrittenRange | null {
+  const f = plannedRangeFields(row);
+  if (f.plannedMinM != null && f.plannedMaxM != null) return { measure: 'distance', min: f.plannedMinM, max: f.plannedMaxM };
+  if (row.planned?.distanceFromCoach || f.plannedMinSec == null || f.plannedMaxSec == null) return null;
+  return { measure: 'time', min: f.plannedMinSec, max: f.plannedMaxSec };
+}
+
+export interface BoardRow extends PlannedRangeFields {
   plannedM: number | null;
   actualM: number | null;
   plannedSec: number | null;
@@ -28,7 +62,7 @@ export interface BoardRow {
   /**
    * Why a session not run is not "לא בוצע": `optional` (an "ערב - אופציה" — said even when
    * it was run), `beforeJoin` (the day is before the trainee joined the academy), `noData`
-   * (the watch stopped sending, so a run may well have happened). Never red, never in
+   * (the watch stopped sending, or none was ever connected, so a run may well have happened). Never red, never in
    * the planned totals.
    */
   excuse?: RowExcuse;
@@ -41,7 +75,7 @@ export interface BoardRowContext {
   optional?: boolean;
   /** athletes.academy_joined_on: days before it are not graded. */
   joinedOn?: string | null;
-  /** The first day the watch stopped sending (data-feed.ts): days from it are not "not done". */
+  /** The first day the watch stopped sending (data-feed.ts; `NEVER_CAME` when nothing is connected): days from it are not "not done". */
   feedLostOn?: string | null;
 }
 
@@ -72,10 +106,11 @@ export function boardRow(
 ): BoardRow {
   const plannedM = (size?.distanceM || (row.distance.plannedMin + row.distance.plannedMax) / 2) || null;
   const plannedSec = (size?.durationSec || row.duration.planned) || null;
+  const range = plannedRangeFields(row);
   const excuse = rowExcuse(row.date, today, row.completed, ctx);
   if (excuse && !row.completed) {
     return {
-      plannedM, actualM: null, plannedSec, actualSec: null, excuse,
+      plannedM, actualM: null, plannedSec, actualSec: null, ...range, excuse,
       compliance: { color: 'grey', caret: null, ratio: null, measure: null },
     };
   }
@@ -84,6 +119,7 @@ export function boardRow(
     actualM: row.distance.actual,
     plannedSec,
     actualSec: row.duration.actual,
+    ...range,
     ...(excuse ? { excuse } : {}),
     compliance: complianceOf({
       date: row.date,
@@ -94,6 +130,7 @@ export function boardRow(
       plannedSec,
       actualSec: row.duration.actual,
       plannedInTime: !row.duration.estimated && !(plannedM && plannedM > 0),
+      range: writtenRange(row),
     }),
   };
 }
@@ -107,7 +144,8 @@ export function isDone(color: ComplianceColor): boolean {
  * The "▼ 6.2 ק״מ במקום 8" of a session run a bit or far off the plan, in the units the
  * plan was written in (kilometres, or minutes for a session planned in time). The numbers
  * travel as text, rounded the way the row prints them; the words are the screen's.
- * Null on green, red and grey.
+ * Null on green, red and grey. A session written as a range names the end that was missed
+ * ("▼ 7 ק״מ במקום 8" of 8–13): one number, which every version of the screen prints right.
  */
 export interface OffLine {
   caret: 'up' | 'down';
@@ -125,12 +163,15 @@ export function kmLabel(metres: number): string {
 export function offLineOf(r: BoardRow): OffLine | null {
   const c = r.compliance;
   if (!c.caret || (c.color !== 'yellow' && c.color !== 'orange')) return null;
+  const missed = (min?: number, max?: number) => (c.caret === 'down' ? min : max);
   if (c.measure === 'time') {
-    if (r.actualSec == null || !r.plannedSec) return null;
-    return { caret: c.caret, unit: 'min', actual: String(Math.round(r.actualSec / 60)), planned: String(Math.round(r.plannedSec / 60)) };
+    const plannedSec = missed(r.plannedMinSec, r.plannedMaxSec) ?? r.plannedSec;
+    if (r.actualSec == null || !plannedSec) return null;
+    return { caret: c.caret, unit: 'min', actual: String(Math.round(r.actualSec / 60)), planned: String(Math.round(plannedSec / 60)) };
   }
-  if (r.actualM == null || !r.plannedM) return null;
-  return { caret: c.caret, unit: 'km', actual: kmLabel(r.actualM), planned: kmLabel(r.plannedM) };
+  const plannedM = missed(r.plannedMinM, r.plannedMaxM) ?? r.plannedM;
+  if (r.actualM == null || !plannedM) return null;
+  return { caret: c.caret, unit: 'km', actual: kmLabel(r.actualM), planned: kmLabel(plannedM) };
 }
 
 /** The days of the Sunday week starting `weekStart` with no planned session: the thin "מנוחה" rows. */
@@ -153,7 +194,7 @@ export interface MonthDay {
   /** The characterization's target race is on this day. */
   race: boolean;
   today: boolean;
-  /** Kilometres run on the day's done sessions, for the summary. */
+  /** Kilometres run that day, planned or not, for the summary. */
   km: number;
 }
 
@@ -204,8 +245,12 @@ export function monthDays(input: {
   month: string;
   today: string;
   sessions: Array<{ date: string; color: ComplianceColor; actualM: number | null; excuse?: RowExcuse }>;
+  /** Runs no session claimed: their km count, the day's colour does not change. */
+  unplanned?: Array<{ date: string; distanceM: number }>;
   raceDate?: string | null;
 }): MonthDay[] {
+  const extraM = new Map<string, number>();
+  for (const r of input.unplanned ?? []) extraM.set(r.date, (extraM.get(r.date) ?? 0) + r.distanceM);
   const byDate = new Map<string, Array<{ color: ComplianceColor; actualM: number | null }>>();
   for (const s of input.sessions) {
     // A day before the trainee joined is not a day of their plan: left uncoloured.
@@ -217,24 +262,24 @@ export function monthDays(input: {
   return monthDates(input.month).map((date) => {
     const list = byDate.get(date) ?? [];
     const color = dayColor(list.map(s => s.color));
-    const km = list.filter(s => isDone(s.color)).reduce((sum, s) => sum + (s.actualM ?? 0), 0) / 1000;
+    const km = list.filter(s => isDone(s.color)).reduce((sum, s) => sum + (s.actualM ?? 0), extraM.get(date) ?? 0) / 1000;
     return { date, color, race: !!input.raceDate && input.raceDate === date, today: date === input.today, km };
   });
 }
 
 /**
  * The line under the grid, counted from the grid itself, so it can only say what the
- * grid shows: "9 מתוך 10 אימונים · 127 ק״מ · 7 לפי התוכנית, 2 קצת שונה, 1 לא בוצע".
+ * grid shows (the km are the month's, with the runs that were not planned): "9 מתוך 10 אימונים · 127 ק״מ · 7 לפי התוכנית, 2 קצת שונה, 1 לא בוצע".
  */
 export function monthSummary(days: MonthDay[]): MonthSummary {
   const out: MonthSummary = { done: 0, planned: 0, km: 0, onPlan: 0, bitOff: 0, farOff: 0, missed: 0 };
   let km = 0;
   for (const d of days) {
+    km += d.km;
     if (!d.color || d.color === 'grey') continue;
     out.planned += 1;
     if (d.color === 'red') { out.missed += 1; continue; }
     out.done += 1;
-    km += d.km;
     if (d.color === 'green') out.onPlan += 1;
     else if (d.color === 'yellow') out.bitOff += 1;
     else out.farOff += 1;

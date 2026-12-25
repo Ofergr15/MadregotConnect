@@ -1,4 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { carryAcademy, readAcademyOf } from '@/lib/auth/merge-academy';
 
 /**
  * Fold a duplicate athlete row into the real one, at runtime.
@@ -42,6 +43,9 @@ export async function mergeAthleteRows(
     return { merged: false, error: 'two different athlete ids are required' };
   }
   try {
+    // Read first: the row that holds it is gone after the merge.
+    const academy = await readAcademyOf(admin, input.duplicateId, input.realId);
+    if (academy.error) return { merged: false, error: academy.error };
     const { data, error } = await admin.rpc('merge_athlete_rows', {
       p_dup: input.duplicateId,
       p_real: input.realId,
@@ -63,7 +67,10 @@ export async function mergeAthleteRows(
     // jsonb: {merged:true, moved, discarded, …} or {skipped:'no_duplicate'} when
     // another request got there first.
     const merged = !!(data as { merged?: boolean } | null)?.merged;
-    if (merged) console.info('merge_athlete_rows:', data);
+    if (merged) {
+      console.info('merge_athlete_rows:', data);
+      await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
+    }
     return { merged };
   } catch (err: any) {
     console.error('merge_athlete_rows threw:', err);

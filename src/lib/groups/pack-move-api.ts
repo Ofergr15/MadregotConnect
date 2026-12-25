@@ -54,6 +54,10 @@ export interface MoveSummary {
     onWatchDays: number[];
     /** Of those, the ones that are re-sent because the new pack's workout is a different workout. */
     resendDays: number[];
+    /** On the watch from the old pack, with nothing to take their place: they stay. */
+    leftDays: number[];
+    /** Workouts only the new pack has. They are not sent. */
+    missingDays: number[];
     reason: WatchEffect['reason'] | 'unknown';
     /** One line for the screen, Hebrew. */
     summaryHe: string;
@@ -66,7 +70,18 @@ export interface MoveSummary {
 
 const DAY_HE = ['ראשון', 'שני', 'שלישי', 'רביעי', 'חמישי', 'שישי', 'שבת'];
 
-function watchLine(w: WatchEffect | null): string {
+const dayNames = (days: number[]) => days.map((d) => `יום ${DAY_HE[d]}`).join(', ');
+
+/** `hadPack`: with no pack before the move there is no "previous pack" to name. */
+function watchLine(w: WatchEffect | null, hadPack: boolean): string {
+  const lacking = [
+    w?.leftDays?.length ? `נשארים בשעון ${hadPack ? 'אימונים של הדבוקה הקודמת' : 'אימונים שכבר נשלחו'}: ${dayNames(w.leftDays)}.` : '',
+    w?.missingDays?.length ? `לא נשלחים לשעון אימונים של הדבוקה החדשה: ${dayNames(w.missingDays)}.` : '',
+  ];
+  return [reasonLine(w), ...lacking].filter(Boolean).join(' ');
+}
+
+function reasonLine(w: WatchEffect | null): string {
   if (!w) return 'לא הצלחנו לבדוק את השעון — המעבר עצמו לא מושפע.';
   switch (w.reason) {
     case 'no_plan': return 'אין תוכנית שבועית שנשלחה לשעון השבוע — אין מה לעדכן.';
@@ -74,7 +89,9 @@ function watchLine(w: WatchEffect | null): string {
     case 'nothing_on_watch': return 'לא נשלחו אימונים לשעון לימים שנשארו השבוע — אין מה לעדכן.';
     case 'same_variant': return 'הקצבים בשעון מגיעים מאותה דבוקה — השעון לא משתנה.';
     case 'same_workouts': return 'אותם אימונים, רק קצבים אחרים — והשעון כבר מציג את הקצבים של כל הדבוקות. לא נשלח מחדש.';
-    case 'resend': return `יישלחו מחדש לשעון: ${w.resendDays.map((d) => `יום ${DAY_HE[d]}`).join(', ')} (אימון שונה בדבוקה החדשה).`;
+    case 'personal_week': return 'האימונים האישיים שבשעון נשארים כמו שהם. לא נשלח מחדש.';
+    case 'resend': return `יישלחו מחדש לשעון: ${dayNames(w.resendDays)} (אימון שונה בדבוקה החדשה).`;
+    case 'not_updated': return 'לא נשלח מחדש.';
   }
 }
 
@@ -99,8 +116,10 @@ export function summariseMove(p: {
       paceVariantChanges: !!w && !!w.fromKey && !!w.toKey && PACE_KEY_LANE[w.fromKey] !== PACE_KEY_LANE[w.toKey],
       onWatchDays: w?.onWatchDays ?? [],
       resendDays: w?.resendDays ?? [],
+      leftDays: w?.leftDays ?? [],
+      missingDays: w?.missingDays ?? [],
       reason: w?.reason ?? 'unknown',
-      summaryHe: watchLine(w),
+      summaryHe: watchLine(w, p.fromGroupId !== null),
     },
     cancelsPending: p.pending ? { groupId: p.pending.groupId, name: ref(p.pending.groupId).name, from: p.pending.from } : null,
     notifiesRunner: p.toGroupId !== null,

@@ -4,6 +4,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import type {
   KindEvidence, MissedOption, NoteReason, PaceAdjust, PaceKind, WeekSession,
 } from './coach-tools';
+import type { ZoneOverrides } from './pace-kinds';
 import type { FormBandKey } from './form-bands';
 import type { GateReason } from './readiness';
 
@@ -40,6 +41,10 @@ export interface PaceSuggestionPayload {
   current: Partial<Record<PaceKind, number>>;
   /** Optional: absent from payloads older than the readiness gate. */
   readiness?: PaceReadiness;
+  /** Approved already, and some written weeks did not get it: the same `action` again finishes it. */
+  unfinished?: { action: 'apply' | 'half'; fromWeek: string };
+  /** The paces the coach set by hand, sec/km per zone: approving changes none of them. Absent when there are none. */
+  zones?: ZoneOverrides;
 }
 
 export interface MissedPayload {
@@ -61,6 +66,8 @@ export interface MissedPayload {
   lightKm: number | null;
   /** Km of the missed week (what "repeat" would plan). */
   missedKm: number | null;
+  /** The plan of one of the two weeks was not read: a km that is null here is then not "an empty week". Said in `missing` too ('weeks'). Absent otherwise. */
+  kmUnread?: true;
 }
 
 export interface EmptyNextPayload {
@@ -91,6 +98,10 @@ export interface CoachToolsResponse {
   missed: MissedPayload[];
   emptyNext: EmptyNextPayload | null;
   strips: TraineeStrip[];
+  /** Not read: 'notes' = `missed[].note` is not known; 'nextWeek' = `emptyNext` is not known;
+   *  'weeks' = the last weeks, or one of them, or the tests, the past decisions or the readiness a suggestion stands on, so a trainee absent from `pace` and `missed` is not "nothing to do", and `strips` may be empty; or the plan behind a missed week's km (`missed[].kmUnread`).
+   *  Absent when all was read. */
+  missing?: Array<'notes' | 'nextWeek' | 'weeks'>;
 }
 
 export interface PaceUpdateResponse {
@@ -101,7 +112,11 @@ export interface PaceUpdateResponse {
   fromWeek?: string;
   weeks?: string[];
   sent?: number;
+  /** Weeks that did not get the update, or whose watch did not. Only with `error: 'unfinished'`. */
+  failed?: number;
   error?: string;
+  /** The error in words, for the coach. */
+  message?: string;
 }
 
 export interface CopyWeekCandidate {
@@ -112,6 +127,8 @@ export interface CopyWeekCandidate {
   paceBasis?: 'test' | 'band' | 'coach' | null;
   adjust: PaceAdjust;
   existing: Record<string, number>;
+  /** Which week each of those is now, to send back with the copy (lib/plan-builder/week-version.ts). '' = none. */
+  weekVersions?: Record<string, string>;
   hasGarmin: boolean;
 }
 
@@ -127,6 +144,8 @@ export interface CopyWeekResponse {
   /** The next four plan weeks after the source week. */
   weeks: string[];
   today: string;
+  /** A copy into the week that is running leaves its passed days as they were. Said only by a server that does it. */
+  keepsPassedDays: true;
 }
 
 /** The trainee card: "<coach> עדכן את הקצבים שלך". */

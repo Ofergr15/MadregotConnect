@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
-import { SkeletonList, Switch } from '@/components/ui';
+import { SkeletonList, Switch, SaveFailed } from '@/components/ui';
 import { Group } from '@/components/content/hub-ui';
 import { putStories, type StoriesHome } from '@/components/stories/StoryAdmin';
 import { FEATURE_META, FEATURE_ORDER, STATE_TAG } from '@/lib/stories/area';
@@ -19,9 +19,10 @@ const TONE = { off: 'bg-page text-ink-400', test: 'bg-[#FEF3C7] text-[#B45309]',
 export default function StoriesAdminPage() {
   const { data, error, mutate } = useApi<StoriesHome>('/api/admin/stories');
   const [busy, setBusy] = useState(false);
+  const [failed, setFailed] = useState(false);
   const pause = async (on: boolean) => {
-    setBusy(true);
-    try { await putStories({ paused: on }); await mutate(); } finally { setBusy(false); }
+    setBusy(true); setFailed(false);
+    try { await putStories({ paused: on }); await mutate(); } catch { setFailed(true); } finally { setBusy(false); }
   };
   return (
     <div className="pb-8" dir="rtl">
@@ -52,6 +53,7 @@ export default function StoriesAdminPage() {
             <span className="min-w-0 flex-1">
               <b className="block text-[16px] text-ink-900">⏸ השהה הכל</b>
               <small className="block text-13 text-ink-400">עוצר מיד כל התראה וכל סיפור</small>
+              {failed && <SaveFailed />}
             </span>
             <Switch checked={data.paused} onChange={(v) => void pause(v)} loading={busy} activeColor="bg-accent-red" ariaLabel="השהה הכל" />
           </div>

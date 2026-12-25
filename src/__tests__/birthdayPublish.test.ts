@@ -236,15 +236,34 @@ describe('publishBirthdayPosts — the post', () => {
     expect((s.inserts[0].payload as { until: string }).until).toBe('2026-12-22');
   });
 
-  // BUG (noted in the PR, not fixed here): with a per-person display_days override, `until` is
-  // israelDateOf(effectiveFor().until), and that instant is EXCLUSIVE (publishAt + N days). The
-  // payload's `until` is the INCLUSIVE last day (celebration-days.ts), so the override shows the
-  // circle one day longer than the same number in the club setting: N=1 gives tomorrow, not today.
-  it.fails('a display_days override of 1 ends today, like the club setting of 1', async () => {
-    instances.mockResolvedValue({ map: new Map([[`a1:${TODAY}`, inst('a1', { display_days: 1 })]]), ready: true });
+  // `until` is the inclusive last day (celebration-days.ts); effectiveFor().until is the first moment it is over.
+  it.each([[1, TODAY], [2, '2026-12-19'], [3, '2026-12-20'], [14, '2026-12-31']])(
+    'a display_days override of %i ends on %s, as the same number in the club setting would', async (display_days, last) => {
+      instances.mockResolvedValue({ map: new Map([[`a1:${TODAY}`, inst('a1', { display_days })]]), ready: true });
+      const s = db({ athletes: [dana], days: '7' });
+      await publishBirthdayPosts(s.client, TODAY, NOW);
+      expect((s.inserts[0].payload as { until: string }).until).toBe(last);
+    });
+
+  it('a display_days override with a later hour the same day still counts that day', async () => {
+    instances.mockResolvedValue({ map: new Map([[`a1:${TODAY}`, inst('a1', { display_days: 1, publish_at: '2026-12-18T07:30:00Z' })]]), ready: true });
     const s = db({ athletes: [dana] });
     await publishBirthdayPosts(s.client, TODAY, NOW);
     expect((s.inserts[0].payload as { until: string }).until).toBe(TODAY);
+  });
+
+  it('a publish time set to the day before still counts from the birthday, when the post goes up', async () => {
+    instances.mockResolvedValue({ map: new Map([[`a1:${TODAY}`, inst('a1', { display_days: 1, publish_at: '2026-12-17T07:30:00Z' })]]), ready: true });
+    const s = db({ athletes: [dana] });
+    await publishBirthdayPosts(s.client, TODAY, NOW);
+    expect((s.inserts[0].payload as { until: string }).until).toBe(TODAY);
+  });
+
+  it('a hand-set end wins over a hand-set number of days', async () => {
+    instances.mockResolvedValue({ map: new Map([[`a1:${TODAY}`, inst('a1', { display_days: 1, until_at: '2026-12-22T10:00:00Z' })]]), ready: true });
+    const s = db({ athletes: [dana] });
+    await publishBirthdayPosts(s.client, TODAY, NOW);
+    expect((s.inserts[0].payload as { until: string }).until).toBe('2026-12-22');
   });
 
   it.each([

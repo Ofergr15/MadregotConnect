@@ -4,10 +4,12 @@ import { useEffect, useRef, useState } from 'react';
 import { ClipboardList } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
+import { isNoAnswer } from '@/lib/no-answer';
 import { cn, israelToday } from '@/lib/utils';
-import { Sheet } from '@/components/ui';
+import { PartialNote, Sheet } from '@/components/ui';
 import type { Characterization } from '@/lib/academy/characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
+import { loadCharacterization, saveCharacterization } from '@/lib/academy/load-characterization';
 import { COACHING_TYPES, type SetupMissing } from '@/lib/academy/trainee-setup';
 import { CharacterizationForm } from './CharacterizationForm';
 import { ZoneRows } from './ZoneRows';
@@ -16,7 +18,7 @@ import {
   BASELINE_DISTANCES, thresholdFromRace, validResult,
   type BaselineDistance, type BaselineSource, type SheetResults,
 } from '@/lib/academy/coach-baseline';
-import { typeClock } from '@/lib/time-entry';
+import { clockParts, typeClock } from '@/lib/time-entry';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "טופס התאמה" — the coach's half of a trainee's details (academy-onboarding/
@@ -54,7 +56,7 @@ export function openTraineeSetup(athleteId: string) {
 
 export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
   const t = useTranslations('traineeSetup');
-  const { data, mutate } = useApi<Setup>(`/api/academy/trainee-setup?athleteId=${encodeURIComponent(athleteId)}`, { shouldRetryOnError: false });
+  const { data, error, mutate } = useApi<Setup>(`/api/academy/trainee-setup?athleteId=${encodeURIComponent(athleteId)}`, { shouldRetryOnError: false });
   const [open, setOpen] = useState(false);
   // Opened from the coach's push ("אפשר כבר להשלים את טופס ההתאמה"): straight in.
   useEffect(() => {
@@ -65,6 +67,8 @@ export function TraineeSetupBanner({ athleteId }: { athleteId: string }) {
     window.addEventListener(OPEN_TRAINEE_SETUP_EVENT, on);
     return () => window.removeEventListener(OPEN_TRAINEE_SETUP_EVENT, on);
   }, [athleteId]);
+  // The server could not read it: said, with a retry. A refusal (not their coach) still shows nothing.
+  if (!data && ((error as { status?: number } | undefined)?.status ?? 0) >= 500) return <PartialNote onRetry={() => { void mutate(); }} />;
   if (!data || !Array.isArray(data.missing)) return null;
   const left = data.missing.length;
   return (
@@ -95,24 +99,46 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
   const [coachingType, setCoachingType] = useState<string | null>(setup.coachingType);
   const [bandId, setBandId] = useState<string | null>(setup.bandId);
   const [err, setErr] = useState<string | null>(null);
-  const [characterization, setCharacterization] = useState<Characterization | null | undefined>(undefined);
+  // The answers with whose they are. Until they were read there is no form: it saves itself, whole, so an empty one over
+  // answers that did not load erased them. undefined = being read.
+  const [answers, setAnswers] = useState<{ of: string; value: Characterization | null } | 'failed' | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  // Another person, or opened again: what was here before is not shown while the new read runs, not even for one draw.
+  const reading = open ? setup.candidateId : null;
+  const [readFor, setReadFor] = useState(reading);
+  if (readFor !== reading) {
+    setReadFor(reading);
+    if (reading) setAnswers(undefined);
+  }
   const echoes = useRef(latestEcho());
   useEffect(() => { if (open) { setCoachingType(setup.coachingType); setBandId(setup.bandId); setErr(null); } }, [open, setup.coachingType, setup.bandId]);
   useEffect(() => {
-    if (!open || !setup.candidateId) return;
+    if (!reading) return;
     let live = true;
-    void (async () => {
-      const res = await fetch(`/api/academy/characterization?candidateId=${encodeURIComponent(setup.candidateId!)}`, { headers: await apiHeaders() });
-      const body = await res.json().catch(() => null);
-      if (live) setCharacterization(res.ok ? (body?.characterization ?? null) : null);
-    })();
+    void loadCharacterization(reading).then(
+      (value) => { if (live) setAnswers({ of: reading, value }); },
+      () => { if (live) setAnswers('failed'); },
+    );
     return () => { live = false; };
-  }, [open, setup.candidateId]);
+  }, [reading, attempt]);
 
+  /** Stored since the setup was last read. */
+  const kept = useRef<{ coachingType?: string | null; bandId?: string | null }>({});
+  useEffect(() => { kept.current = {}; }, [setup]);
   const save = async (patch: { coachingType?: string | null; bandId?: string | null }) => {
     setErr(null);
-    const res = await fetch('/api/academy/trainee-setup', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, ...patch }) });
-    if (!res.ok) { setErr(t('saveFailed')); return; }
+    const res = await fetch('/api/academy/trainee-setup', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, ...patch }) }).catch(() => null);
+    if (!res?.ok) {
+      setErr(t('saveFailed'));
+      // The mark goes back to what is stored, unless another one was chosen meanwhile.
+      const stored = { ...setup, ...kept.current };
+      if (patch.coachingType !== undefined) setCoachingType((now) => (now === patch.coachingType ? stored.coachingType : now));
+      if (patch.bandId !== undefined) setBandId((now) => (now === patch.bandId ? stored.bandId : now));
+      // No answer: it may be stored after all, so what is stored is read.
+      if (!res || isNoAnswer(res.status)) onSaved();
+      return;
+    }
+    kept.current = { ...kept.current, ...patch };
     onSaved();
   };
 
@@ -168,24 +194,30 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
           <p className="mb-2 px-1 text-[12px] text-ink-400">{t('characterizationHint')}</p>
           {!setup.candidateId ? (
             <p className="px-1 text-[13px] text-ink-400">{t('noCandidate')}</p>
-          ) : characterization === undefined ? (
+          ) : answers === 'failed' ? (
+            <div role="alert" className="flex items-center justify-between gap-3 px-1">
+              <p className="text-[13px] font-bold text-accent-red-ink">{t('answersNotLoaded')}</p>
+              <button type="button" onClick={() => { setAnswers(undefined); setAttempt((n) => n + 1); }}
+                className="min-h-[44px] shrink-0 px-2 text-[14px] font-extrabold text-brand-600">{t('retry')}</button>
+            </div>
+          ) : answers?.of !== setup.candidateId ? (
             <p className="px-1 text-[13px] text-ink-400">{t('loading')}</p>
           ) : (
             <CharacterizationForm
               candidateId={setup.candidateId}
-              value={characterization}
+              value={answers.value}
               today={israelToday()}
               onSave={async (next) => {
                 const ticket = echoes.current.begin();
-                const res = await fetch('/api/academy/characterization', {
-                  method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ ...next, candidateId: setup.candidateId }),
-                });
-                if (!res.ok) return false;
-                const body = await res.json().catch(() => null);
-                // Only the newest save's echo may replace the answers (lib/academy/latest-echo).
-                if (body?.characterization && echoes.current.isLatest(ticket)) setCharacterization(body.characterization);
+                const of = setup.candidateId!;
+                const { ok, echo, answer } = await saveCharacterization(of, next);
+                if (!ok) return false;
+                // Only the newest save's echo may replace the answers (lib/academy/latest-echo), and only this person's own.
+                if (echo && echoes.current.isLatest(ticket)) {
+                  setAnswers((now) => (typeof now === 'object' && now.of === of ? { of, value: echo } : now));
+                }
                 onSaved();
-                return true;
+                return answer;
               }}
             />
           )}
@@ -199,14 +231,13 @@ const clockOf = (sec: number) => {
   const h = Math.floor(sec / 3600), m = Math.floor((sec % 3600) / 60), x = Math.round(sec % 60);
   return h ? `${h}:${String(m).padStart(2, '0')}:${String(x).padStart(2, '0')}` : `${m}:${String(x).padStart(2, '0')}`;
 };
-/** "42:00", "1:32:00", "20" (minutes) → seconds; NaN when it is not a time. */
-function parseClock(text: string): number {
-  const parts = text.trim().split(':').map((p) => Number(p));
-  if (!parts.length || parts.some((n) => !Number.isFinite(n) || n < 0)) return NaN;
+/** "42:00", "1:32:00", "20" (minutes) → seconds; NaN when it is not a time ("4:75" is not). */
+export function parseClock(text: string): number {
+  const parts = clockParts(text);
+  if (!parts) return NaN;
   if (parts.length === 1) return parts[0] * 60;
   if (parts.length === 2) return parts[0] * 60 + parts[1];
-  if (parts.length === 3) return parts[0] * 3600 + parts[1] * 60 + parts[2];
-  return NaN;
+  return parts[0] * 3600 + parts[1] * 60 + parts[2];
 }
 
 /**

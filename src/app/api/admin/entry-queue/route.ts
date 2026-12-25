@@ -3,6 +3,9 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { intakeLines } from '@/lib/join/intake';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { decidesOnPeople, waitingNames } from '@/lib/admin/inquiries-access';
+import { OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { readMaintenance } from '@/lib/maintenance';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
@@ -75,15 +78,23 @@ async function readOrphanRequests(
   athleteEmailsP: Promise<Set<string>>,
 ): Promise<PendingSignupRequest[]> {
   const WITH_SOURCE = 'id, email, source, created_at, group_id, athlete_id';
-  const first = await supabase.from('signup_requests').select(WITH_SOURCE).eq('status', 'pending');
+  const read = async () => {
+    const first = await supabase.from('signup_requests').select(WITH_SOURCE).eq('status', 'pending');
+    return isMissingColumn(first.error?.code)
+      ? supabase
+          .from('signup_requests')
+          .select('id, email, created_at, group_id, athlete_id')
+          .eq('status', 'pending')
+      : first;
+  };
+  // Asked once more when it failed, then an error: the screen shows an empty list as "nobody is
+  // waiting", and an applicant with no account is seen nowhere else.
+  let res = await read();
+  if (res.error && !isSchemaMissing(res.error)) res = await read();
   const athleteEmails = await athleteEmailsP;
-  const { data, error } = isMissingColumn(first.error?.code)
-    ? await supabase
-        .from('signup_requests')
-        .select('id, email, created_at, group_id, athlete_id')
-        .eq('status', 'pending')
-    : first;
-  if (error || !data) return [];
+  if (res.error && !isSchemaMissing(res.error)) throw res.error;
+  const { data } = res;
+  if (!data) return [];
 
   const orphans = (data as unknown as Array<Record<string, unknown>>)
     .filter((r) => !r.athlete_id && !athleteEmails.has(String(r.email || '').toLowerCase().trim()));
@@ -194,7 +205,7 @@ export async function GET(request: Request) {
       return (rows || []) as Array<Record<string, unknown>>;
     })();
     const emailsP = athletesP.then((list) => new Set(list.map((a) => String(a.email || '').toLowerCase().trim()).filter(Boolean)), () => new Set<string>());
-    const [state, athletes, { data: groups }, subs, { data: left }, authFacts, orphanRequests] = await Promise.all([
+    const [state, everybody, { data: groups }, subs, { data: left }, authFacts, orphanRequests] = await Promise.all([
       readMaintenance(),
       athletesP,
       // Group names and push counts in one round trip each, not one per member.
@@ -212,6 +223,11 @@ export async function GET(request: Request) {
       // The applicants who have no athlete row yet — see the note at the response.
       readOrphanRequests(supabase, emailsP),
     ]);
+    // Removed before they were ever let in: only for whoever can put them back (behind a switch). Not known = not shown.
+    const early = (a: Record<string, unknown>) => a.approved === false && isRemoved(a as { status?: string | null });
+    const view = !everybody.some(early) ? OPEN : await waitingView(supabase, caller)
+      .catch((err: unknown) => { console.error('[admin/entry-queue] who waits was not read:', err); return () => 'gone' as const; });
+    const athletes = everybody.filter((a) => !early(a) || view(a.id as string) !== 'gone');
     const groupName = new Map((groups || []).map((g: { id: string; name: string }) => [g.id, g.name]));
     const pushed = new Set(subs.map((s) => s.athlete_id));
     const notifyEmails = new Map<string, string>();
@@ -228,8 +244,19 @@ export async function GET(request: Request) {
     // screen needs approver rights (and removing, admin), so a coach or academy staff member who
     // is neither reads the flow without anybody's address: no member email, no notify address,
     // and an applicant who has no athlete row yet shows a name and a date — not their email or
-    // the answers they gave the club. Same rule as redactLead on /api/admin/leads.
+    // the answers they gave the club.
+    //
+    // Who somebody WAITING is, with an athlete row or without, is guarded like 'פניות' (25.12, lib/admin/inquiries-access.ts):
+    // whoever decides, or is on that list, and under 21 only whoever decides. Everybody else keeps the row, so "nobody is
+    // waiting" is never what they read, with no name, mail, answers or look-alikes.
+    const decides = decidesOnPeople(caller);
+    const seesWaiting = await waitingNames(supabase, caller);
     const seesContacts = caller.canApprove || caller.isSuperUser || hasRole(caller, 'admin') || hasRole(caller, 'academy_manager');
+
+    // The address a Strava sign-in left counts as theirs: its own is synthetic.
+    const waitsUnseen = (a: Record<string, unknown>) => a.approved === false && !isRemoved(a as { status?: string | null })
+      && !seesWaiting({ athleteId: a.id as string, email: realEmail(a.email as string | null) ?? notifyEmails.get(a.id as string) ?? null });
+    const seenRoster = decides ? roster : roster.filter((_, i) => !waitsUnseen(athletes[i]));
 
     const members: EntryQueueMember[] = athletes.map((a) => {
       const id = a.id as string;
@@ -265,13 +292,15 @@ export async function GET(request: Request) {
       // Only for somebody still waiting on a decision: once they are approved the
       // duplicate either happened or didn't, and a permanent warning on a member who
       // has been in the club for a month is noise that trains you to ignore it.
-      const unplaced = !approved && isSyntheticAuthEmail(email);
+      const hidden = waitsUnseen(a);
+      // Hidden = not "unplaced" either: the card would say that nobody resembles them.
+      const unplaced = !approved && !hidden && isSyntheticAuthEmail(email);
       return {
         id,
-        name: (a.name as string) || (seesContacts ? realEmail(email) : null) || '—',
+        name: (!hidden && ((a.name as string) || (seesContacts ? realEmail(email) : null))) || '—',
         // Stripped, not shown: the synthetic address is not one anybody can be
         // reached at, and printing it invites an admin to type it somewhere.
-        email: seesContacts ? realEmail(email) : null,
+        email: seesContacts && !hidden ? realEmail(email) : null,
         groupName: group,
         approved,
         approvedAt: (a.approved_at as string) || null,
@@ -296,10 +325,10 @@ export async function GET(request: Request) {
         // soft. A removal nobody can find again is a delete with extra steps.
         removed: isRemoved(a as { status?: string | null }),
         unplaced,
-        ...(!approved && isSyntheticAuthEmail(email) ? { notifyEmail: seesContacts ? notifyEmails.get(id) ?? null : null } : {}),
+        ...(!approved && isSyntheticAuthEmail(email) ? { notifyEmail: seesContacts && !hidden ? notifyEmails.get(id) ?? null : null } : {}),
         // Excludes the shell itself, or it suggests the person to themselves.
         matchCandidates: unplaced
-          ? rankAthleteCandidates(roster.filter((r) => r.id !== id), (a.name as string) || null).map((c) => ({
+          ? rankAthleteCandidates(seenRoster.filter((r) => r.id !== id), (a.name as string) || null).map((c) => ({
               id: c.row.id,
               name: c.row.name ?? null,
               confidence: c.confidence,
@@ -320,7 +349,10 @@ export async function GET(request: Request) {
       // For the group picker on an orphan's card: approving one writes a דבוקה, and
       // the names have to come from somewhere the browser is allowed to read.
       groups: (groups || []).map((g: { id: string; name: string }) => ({ id: g.id, name: g.name })),
-      orphanRequests: seesContacts ? orphanRequests : orphanRequests.map((r) => ({ ...r, email: '', intake: [] })),
+      orphanRequests: decides ? orphanRequests : orphanRequests.map((r) => {
+        const seen = seesWaiting({ email: r.email });
+        return { ...r, ...(seen && seesContacts ? {} : { email: '', intake: [] }), fullName: seen ? r.fullName : null };
+      }),
       // The panel's actions all need approver rights. `canApprove` off the verified
       // session, never an email literal — login is Strava-only, so a check against
       // APPROVER_EMAILS can never match anybody.

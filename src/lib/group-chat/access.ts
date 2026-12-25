@@ -2,7 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { groupChatMembers } from '@/lib/group-chat/server';
-import { mayEnter } from '@/lib/group-chat/logic';
+import { mayEnter, rosterUnsure } from '@/lib/group-chat/logic';
 import { chatExclusions } from '@/lib/group-chat/mutes';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 
@@ -45,6 +45,8 @@ export async function chatAccess(db: SupabaseClient, caller: VerifiedCaller, gro
   const visP = callerVisibility(db, caller);
   visP.catch(() => {}); // a denial below never awaits it; keep an early rejection from going unhandled
   const roster = await groupChatMembers(db, groupId);
+  // The app words a 403 as "only for the pack's members": never for a member whose roster was not read.
+  if (caller.athleteId && rosterUnsure(roster, caller.athleteId)) throw new Error(`chat roster not read: ${groupId}`);
   if (!roster || !mayEnter(caller, roster.ids)) {
     return { denied: decideChatAccess({ groupId, callerId: caller.athleteId ?? null, roster: roster?.ids ?? null, scopeGroupIds: null, left: new Set() })!, roster: null, left: new Set() };
   }

@@ -16,6 +16,8 @@ export interface CoachPerson {
   status: string;
   approved: boolean;
   source: 'garmin' | 'strava' | null;
+  /** Nothing connected and no run stored lately: whether they ran is not known. */
+  notConnected?: boolean;
   lastRunDay: string | null;
   lastSeenAt: string | null;
   avatarUrl?: string | null;
@@ -60,10 +62,11 @@ export function ranOn(p: CoachPerson, day: string): boolean {
   return p.lastRunDay === day;
 }
 
-/** היום: who ran today and who has not yet, roster order kept. */
-export function todaySplit(people: CoachPerson[], today: string): { ran: CoachPerson[]; notYet: CoachPerson[] } {
+/** היום: who ran today, who has not yet, and who has nothing connected (nobody knows), roster order kept. */
+export function todaySplit(people: CoachPerson[], today: string): { ran: CoachPerson[]; notYet: CoachPerson[]; notConnected: CoachPerson[] } {
   const r = roster(people);
-  return { ran: r.filter((p) => ranOn(p, today)), notYet: r.filter((p) => !ranOn(p, today)) };
+  const rest = r.filter((p) => !ranOn(p, today));
+  return { ran: r.filter((p) => ranOn(p, today)), notYet: rest.filter((p) => !p.notConnected), notConnected: rest.filter((p) => p.notConnected) };
 }
 
 /** km this week by pack, from the volume rows. Packs with nobody are left out. */

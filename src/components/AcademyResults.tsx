@@ -6,7 +6,7 @@ import { Plus, Trophy, Pencil, Trash2, X, Medal, Check, Clock } from 'lucide-rea
 import { cn } from '@/lib/utils';
 import { parseTime, formatTime } from '@/lib/academy/benchmark';
 import { apiHeaders } from '@/lib/api';
-import { Spinner, SkeletonList, EmptyState, Sheet, Button, ConfirmSheet } from '@/components/ui';
+import { Spinner, SkeletonList, EmptyState, PartialNote, Sheet, Button, ConfirmSheet, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 
 interface Result {
@@ -35,6 +35,8 @@ export function AcademyResults() {
   const [timeText, setTimeText] = useState('');
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unread, setUnread] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
 
   const fetchResults = useCallback(async () => {
@@ -45,6 +47,8 @@ export function AcademyResults() {
         apiHeaders().then(headers => fetch('/api/academy/benchmarks', { headers })),
         apiHeaders().then(headers => fetch('/api/academy/benchmarks?status=pending', { headers })),
       ]);
+      // An error's body has no results in it, and would read as an empty board.
+      if (!approvedRes.ok || !pendingRes.ok) throw new Error(`benchmarks ${approvedRes.status} ${pendingRes.status}`);
       const data = await approvedRes.json();
       const pend = await pendingRes.json();
       setResults(data.results || []);
@@ -52,7 +56,9 @@ export function AcademyResults() {
       const t: string[] = data.tests && data.tests.length ? data.tests : ['2000m'];
       setTests(t);
       setTest(prev => (t.includes(prev) ? prev : t[0]));
+      setUnread(false);
     } catch (err) {
+      setUnread(true);
       console.error('Failed to fetch results:', err);
     } finally {
       setLoading(false);
@@ -63,13 +69,15 @@ export function AcademyResults() {
 
   const moderate = async (id: string, action: 'approve' | 'reject') => {
     setPending(prev => prev.filter(p => p.id !== id));
+    setFailed(false);
     try {
-      await fetch('/api/academy/benchmarks', {
+      const res = await fetch('/api/academy/benchmarks', {
         method: 'PATCH', headers: await apiHeaders(true),
         body: JSON.stringify({ id, action }),
       });
-      fetchResults();
-    } catch { fetchResults(); }
+      if (!res.ok) setFailed(true);
+    } catch { setFailed(true); }
+    fetchResults();
   };
 
   const openNew = () => { setEditing({ test_name: test }); setTimeText(''); setError(null); };
@@ -106,8 +114,14 @@ export function AcademyResults() {
 
   const remove = async (id: string) => {
     setResults(prev => prev.filter(r => r.id !== id));
-    try { await fetch(`/api/academy/benchmarks?id=${id}`, { method: 'DELETE', headers: await apiHeaders() }); }
-    catch { fetchResults(); }
+    setFailed(false);
+    try {
+      const res = await fetch(`/api/academy/benchmarks?id=${id}`, { method: 'DELETE', headers: await apiHeaders() });
+      if (res.ok) return;
+    } catch { /* said below, like a refusal */ }
+    // It is still there: say so and bring the row back.
+    setFailed(true);
+    fetchResults();
   };
 
   const shown = results.filter(r => r.test_name === test);
@@ -116,6 +130,8 @@ export function AcademyResults() {
 
   return (
     <div className="space-y-4" dir="rtl">
+      {unread && <PartialNote onRetry={() => { void fetchResults(); }} />}
+      {failed && <SaveFailed action className="px-1" />}
       {/* Pending approval queue — athlete submissions that would rank top-3 */}
       {pending.length > 0 && (
         <div className="bg-band-3/10 border border-band-3/30 rounded-2xl p-4">
@@ -166,13 +182,13 @@ export function AcademyResults() {
         </Button>
       </div>
 
-      {shown.length === 0 ? (
+      {shown.length === 0 ? (!unread && (
         <EmptyState
           icon={Trophy}
           title={t('emptyTitle')}
           description={t('emptyDescription')}
         />
-      ) : (
+      )) : (
         <div className="space-y-1.5">
           {shown.map(r => (
             <div key={r.id} className="flex items-center gap-3 bg-card/50 border border-page/50 rounded-xl p-3">

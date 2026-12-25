@@ -119,6 +119,8 @@ export interface Characterization {
   prTimeSec: number | null;
   fit: Fit | null;
   recordedBy: string | null;
+  /** Which save of the answers these are; the form sends it back so it cannot replace a newer one. */
+  updatedAt?: string | null;
 }
 
 /** An empty form for a candidate nobody has characterised yet. */

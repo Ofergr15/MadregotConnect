@@ -1,11 +1,19 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import { COACH_ID } from '@/lib/constants';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { israelWallToUtc } from '@/lib/notifications/scheduling';
 
 export const dynamic = 'force-dynamic';
+
+/** A count that was not read is null, never 0. The app leaves its line out for a number that is not there. */
+function readCount(res: { count: number | null; error: unknown }): number | null {
+  if (!res.error) return res.count ?? 0;
+  console.error('Dashboard stats: a count was not read', res.error);
+  return null;
+}
 
 // GET /api/dashboard/stats — the coach hero strip's numbers. Staff-only, not
 // merely member-gated: the response isn't the counts the name suggests. It also
@@ -15,7 +23,7 @@ export const dynamic = 'force-dynamic';
 // dashboard and nowhere else, so no athlete screen loses anything.
 export async function GET(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
@@ -32,11 +40,11 @@ export async function GET(request: Request) {
     // of awaiting each in turn. Only the delivery success rate below genuinely
     // depends on a prior result (athleteIds), so it stays sequential.
     const [
-      { count: athleteCount },
-      { count: totalAthletes },
-      { count: groupCount },
-      { count: planCount },
-      { data: athleteIds },
+      activeRes,
+      totalRes,
+      groupRes,
+      planRes,
+      { data: athleteIds, error: athleteIdsError },
       { data: recentPlans },
       { data: recentAthletes },
     ] = await Promise.all([
@@ -83,7 +91,7 @@ export async function GET(request: Request) {
       // Get recent athletes joined
       supabase
         .from('athletes')
-        .select('name, created_at, status')
+        .select('id, name, created_at, status, approved')
         .eq('coach_id', DEMO_COACH_ID)
         .order('created_at', { ascending: false })
         .limit(2),
@@ -97,22 +105,26 @@ export async function GET(request: Request) {
     // is null and `deliveryCount` is 0. A 0 here read on the coach's home as "every workout
     // failed to reach the watch" (14.12 report). docs/native-contracts/dashboard-stats.md.
     let deliverySuccessRate: number | null = null;
-    let deliveryCount = 0;
+    // Not read is neither: both are null.
+    let deliveryCount: number | null = athleteIdsError ? null : 0;
     if (athleteIds && athleteIds.length > 0) {
       const athleteIdList = athleteIds.map(a => a.id);
-      const [{ count: total }, { count: ok }] = await Promise.all([
+      const [totalSent, okSent] = await Promise.all([
         supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).in('athlete_id', athleteIdList),
         supabase.from('workout_deliveries').select('id', { count: 'exact', head: true }).in('athlete_id', athleteIdList).eq('status', 'success'),
       ]);
-      deliveryCount = total ?? 0;
-      if (deliveryCount > 0) deliverySuccessRate = Math.round(((ok ?? 0) / deliveryCount) * 100);
+      const total = readCount(totalSent);
+      const ok = readCount(okSent);
+      deliveryCount = ok == null ? null : total;
+      if (total != null && total > 0 && ok != null) deliverySuccessRate = Math.round((ok / total) * 100);
     }
 
     // Get recent activity (last 5 events)
     const recentActivity: Array<{ type: string; description: string; timestamp: string }> = [];
 
     if (recentAthletes) {
-      recentAthletes.forEach(athlete => {
+      const shown = recentAthletes.some((a) => a.approved === false) ? await hideWaiting(supabase, caller, recentAthletes, (a) => a.id) : recentAthletes;
+      shown.forEach(athlete => {
         recentActivity.push({
           type: athlete.status === 'invited' ? 'athlete_invited' : 'athlete_joined',
           description: athlete.status === 'invited'
@@ -143,10 +155,10 @@ export async function GET(request: Request) {
     const topActivity = recentActivity.slice(0, 5);
 
     return NextResponse.json({
-      athleteCount: athleteCount || 0,
-      totalAthletes: totalAthletes || 0,
-      groupCount: groupCount || 0,
-      planCount: planCount || 0,
+      athleteCount: readCount(activeRes),
+      totalAthletes: readCount(totalRes),
+      groupCount: readCount(groupRes),
+      planCount: readCount(planRes),
       deliverySuccessRate,
       deliveryCount,
       recentPlans: recentPlans || [],

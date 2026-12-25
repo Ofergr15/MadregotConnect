@@ -4,8 +4,10 @@ import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { resolveGroup } from '@/lib/utils';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { fetchAllRows, fetchAllRowsParallel } from '@/lib/supabase/paginate';
+import { daysAgo, painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
+import { pulseFor, pulsePriority } from '@/lib/feedback/pain-view';
 import { internalErrorBody } from '@/lib/api-error';
 
 /** The columns the PR + standout-week comparison needs. */
@@ -43,7 +45,7 @@ const BUCKETS = [
 ];
 
 /**
- * The pulse itself — the whole club, the same for every staff member — so once per two
+ * The pulse itself — the whole club, before each caller's pain scope (GET) — so once per two
  * minutes per window, not per open (2026-10-20: the run history alone was 43 pages, 29 s
  * one by one, 6 s eight at a time; the coach's home asks on every open).
  */
@@ -53,7 +55,8 @@ async function computePulse(days: number) {
   const sinceISO = since.toISOString();
   // Active athletes (name/squad).
   // The roster and the recent feedback together (they do not depend on each other).
-  const [{ data: athletes }, fb] = await Promise.all([
+  // Either one missing is an error, not an empty list: "nobody needs you" would hide a pain. An error is not cached.
+  const [{ data: athletes, error: athletesError }, fb] = await Promise.all([
     supabase
       .from('athletes')
       .select('id, name, avatar_url, group_id, groups!group_id(name)')
@@ -67,9 +70,9 @@ async function computePulse(days: number) {
       .gte('created_at', sinceISO)
       .order('created_at', { ascending: false })
       .order('id')
-      .range(from, to))
-      .catch((err: unknown) => { console.error('[coach/pulse] feedback read failed:', err); return []; }),
+      .range(from, to)),
   ]);
+  if (athletesError) throw athletesError;
   const meta = new Map<string, { name: string; avatar: string | null; squad: string | null }>();
   (athletes || []).forEach((a: any) =>
     meta.set(a.id, { name: a.name || '', avatar: a.avatar_url || null, squad: a.groups?.name || null }));
@@ -92,7 +95,7 @@ async function computePulse(days: number) {
       const m = meta.get(id)!;
       const rg = m.squad ? resolveGroup(m.squad) : null;
       // Priority: repeat pain > pain > wants-feedback > very hard.
-      const priority = v.painTimes >= 2 ? 4 : v.reasons.has('pain') ? 3 : v.reasons.has('wants') ? 2 : 1;
+      const priority = pulsePriority([...v.reasons], v.painTimes);
       return {
         athleteId: id, name: m.name, avatarUrl: m.avatar, squad: m.squad, squadColor: rg?.hex || null,
         reasons: [...v.reasons], painTimes: v.painTimes, painDetail: v.detail, when: v.when, priority,
@@ -178,10 +181,14 @@ export async function GET(request: Request) {
     // Staff auth, from the verified session. Resolving staff from `x-user-email`
     // meant one forged header returned the whole club's pain flags, difficulty
     // scores and PRs — verified against production.
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
-    return NextResponse.json(await cachedPulse(days));
+    // Pain by the caller's scope (staffMaySeePain), after the shared cache.
+    const pulse = await cachedPulse(days);
+    const sees = await painAnswerEyes(createServerClient(), caller, pulse.attention.map((a) => a.athleteId));
+    // A day more than the window: the cached answer is a little older.
+    return NextResponse.json(pulseFor(pulse, (id) => sees(id, daysAgo(days + 1))));
   } catch (err: any) {
     console.error('pulse error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

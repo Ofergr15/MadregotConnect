@@ -76,13 +76,14 @@ const NextWorkoutCard = dynamic(() => import('@/components/NextWorkoutCard').the
 const NewsHome = dynamic(() => import('@/components/home/NewsHome').then(m => m.NewsHome), { ssr: false });
 
 interface DashboardStats {
-  athleteCount: number;
-  totalAthletes: number;
-  groupCount: number;
-  planCount: number;
-  /** null = nothing delivered yet (deliveryCount 0), not 0%. */
+  /** null = that count was not read. */
+  athleteCount: number | null;
+  totalAthletes: number | null;
+  groupCount: number | null;
+  planCount: number | null;
+  /** null = nothing delivered yet (deliveryCount 0), not 0%; or not read (deliveryCount null). */
   deliverySuccessRate: number | null;
-  deliveryCount?: number;
+  deliveryCount?: number | null;
   recentActivity: Array<{ type: string; description: string; timestamp: string }>;
 }
 
@@ -210,7 +211,7 @@ export default function DashboardPage() {
   // is built from this, and it is the request the athlete home waits on. Firing it
   // and throwing the answer away would put a second server-side week computation on
   // that account's landing page.
-  const { data: weekly, isLoading: weeklyLoading } = useApi<WeeklyData>(
+  const { data: weekly, error: weeklyError, isLoading: weeklyLoading, mutate: mutateWeekly } = useApi<WeeklyData>(
     homeKnown && !controlRoomView ? '/api/dashboard/weekly' : null,
   );
   const { data: reminderConfig } = useApi<{ config?: { teamDays?: number[]; workoutHour?: number } }>('/api/reminder-config');
@@ -240,7 +241,7 @@ export default function DashboardPage() {
   // …and not for an admin either: the control room carries its own counts from
   // /api/admin/overview, which computes the delivery rate with two COUNTs
   // instead of pulling every delivery row down to filter it in the browser.
-  const { data: stats } = useApi<DashboardStats>(isCoach && !controlRoomView ? '/api/dashboard/stats' : null);
+  const { data: stats, error: statsError, mutate: mutateStats } = useApi<DashboardStats>(isCoach && !controlRoomView ? '/api/dashboard/stats' : null);
   const [athleteId, setAthleteId] = useState<string | null>(null);
   // A push notification's ?rsvp=weekStart:day deep-link (see cron/tick's
   // training_before pushes) — previously ignored entirely, so tapping the
@@ -515,7 +516,7 @@ export default function DashboardPage() {
   // `weekly` alone, not stats too: the stats key only becomes non-null once
   // isCoach resolves, so gating the spinner on its loading state would put the
   // spinner BACK on screen a moment after a coach's page had already rendered.
-  // Nothing is lost — the coach strip reads `stats?.x || 0`, so it just fills in.
+  // Nothing is lost — the coach strip says "—" until they are here, so it just fills in.
   //
   // `!homeKnown` joins it because the whole page shape depends on which home this
   // is: rendering the athlete hero for a beat and then swapping in the control room
@@ -741,7 +742,9 @@ export default function DashboardPage() {
           A coach shouldn't be locked out of RSVPing for themselves just
           because they're staff. Pure athlete: today's/tomorrow's workout +
           embedded RSVP only. ═══ */}
-      {isCoach && <CoachStatStrip weekly={weekly} stats={stats} />}
+      {isCoach && <CoachStatStrip weekly={weekly} stats={stats}
+        failed={(!stats && !!statsError) || (!weekly && !!weeklyError)}
+        onRetry={() => { void mutateStats(); if (!weekly) void mutateWeekly(); }} />}
 
       {/* The coach's pinned word and last night's sleep lead the briefing when there are any. */}
       {athleteId && !showTraineeHome && <CoachPinned />}
@@ -790,6 +793,10 @@ export default function DashboardPage() {
       ) : dayState === 'rest' && (athleteId || !isCoach) ? (
         <Card variant="muted">
           <EmptyState icon={Calendar} title={tt('club.rest')} description={tt('club.restSay')} />
+        </Card>
+      ) : !weekly && weeklyError && (athleteId || !isCoach) ? (
+        <Card variant="muted">
+          <EmptyState icon={Calendar} title={tt('week.error')} />
         </Card>
       ) : !isCoach || athleteId ? (
         <Card variant="muted">

@@ -15,6 +15,7 @@ import { usePreviewOnboardingV2 } from '@/lib/install/v2';
 import { isStandalone } from '@/lib/pwa';
 import { trackOnb } from '@/lib/onboarding/track';
 import { JOIN_TOKEN_KEY } from '@/lib/auth/sessionless';
+import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
 import {
   JOURNEY, JourneyCard, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker, NextCard, PrimaryButton, SecondaryButton,
@@ -75,6 +76,10 @@ export default function JoinPage() {
   const t = useTranslations('join');
   const to = useTranslations('onboarding');
   const tc = useTranslations('common');
+  const tBlocked = useTranslations('blocked');
+  // An account staff closed says so in the member's words; every other failure keeps the server's text.
+  const failText = (body: { code?: string; message?: string; error?: string } | null, fallback: string) =>
+    (body?.code === ACCOUNT_NOT_ACTIVE ? tBlocked('revokedBody') : body?.message || body?.error || fallback);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
@@ -106,7 +111,8 @@ export default function JoinPage() {
   const [garminForm, setGarminForm] = useState(false);
   const [stravaLoading, setStravaLoading] = useState(false);
   // What the Strava callback said when it bounced us back — 'invalid' (the
-  // invite token no longer resolves) or 'error' (the link itself failed).
+  // invite token no longer resolves), 'error' (the link itself failed) or 'code'
+  // (this link opens with an email code, not by Strava).
   const [stravaReturn, setStravaReturn] = useState<string | null>(null);
   const [step, setStep] = useState<'auth' | 'info' | 'garmin' | 'mfa' | 'connecting' | 'done'>('auth');
   const computer = useIsComputer();
@@ -154,7 +160,7 @@ export default function JoinPage() {
     // connection to retry. Read off the URL rather than useSearchParams so the
     // page keeps rendering without a Suspense boundary.
     const returned = new URLSearchParams(window.location.search).get('strava');
-    if (returned === 'invalid' || returned === 'error' || returned === 'duplicate') {
+    if (returned === 'invalid' || returned === 'error' || returned === 'duplicate' || returned === 'code') {
       setStravaReturn(returned);
       setStep('garmin');
       window.history.replaceState({}, '', window.location.pathname);
@@ -169,6 +175,12 @@ export default function JoinPage() {
         // is genuinely missing. `name` comes back empty when it is still the
         // placeholder derived from their address (see /api/join/groups).
         const me = data.athlete;
+        // They have signed in before, so the link only says where to send a code: straight
+        // there. Nothing on this form could be saved (lib/auth/invite-token).
+        if (me?.alreadyJoined) {
+          window.location.replace(`/welcome?t=${encodeURIComponent(token)}`);
+          return;
+        }
         if (me) {
           if (me.name) setName(me.name);
           if (me.email) setEmail(me.email);
@@ -206,7 +218,7 @@ export default function JoinPage() {
 
     if (!saveRes.ok) {
       const err = await saveRes.json();
-      throw new Error(err.message || err.error || to('failedToSaveConnection'));
+      throw new Error(failText(err, to('failedToSaveConnection')));
     }
 
     const data = await saveRes.json();
@@ -240,7 +252,7 @@ export default function JoinPage() {
     });
     if (!saveRes.ok) {
       const err = await saveRes.json().catch(() => ({}));
-      throw new Error(err.message || err.error || to('failedToSave'));
+      throw new Error(failText(err, to('failedToSave')));
     }
     const data = await saveRes.json();
     if (data.athlete) {
@@ -311,7 +323,7 @@ export default function JoinPage() {
       const res = await fetch(`/api/strava?inviteToken=${token}`);
       const data = await res.json().catch(() => ({}));
       if (!res.ok || !data.authUrl) {
-        throw new Error(data.message || data.error || t('stravaConnectFailed'));
+        throw new Error(failText(data, t('stravaConnectFailed')));
       }
       // assign, not replace: bailing out of Strava's authorize page should bring
       // them back here rather than off the end of their history.
@@ -370,7 +382,7 @@ export default function JoinPage() {
       }
 
       if (!authRes.ok) {
-        throw new Error(authData.message || authData.error || to('failedToConnectGarmin'));
+        throw new Error(failText(authData, to('failedToConnectGarmin')));
       }
 
       await saveConnection();
@@ -398,13 +410,13 @@ export default function JoinPage() {
       if (resumeNeedsRestart(!!mfaResumeId, authRes.ok, authData)) {
         setMfaRequired(false);
         setMfaCode('');
-        setError(authData.message || authData.error || to('verificationFailed'));
+        setError(failText(authData, to('verificationFailed')));
         setStep('garmin');
         return;
       }
 
       if (!authRes.ok) {
-        throw new Error(authData.message || authData.error || to('verificationFailed'));
+        throw new Error(failText(authData, to('verificationFailed')));
       }
 
       await saveConnection();
@@ -433,7 +445,7 @@ export default function JoinPage() {
       ? t('stravaInviteInvalid')
       : stravaReturn === 'duplicate'
         ? t('stravaAlreadyLinked')
-        : stravaReturn
+        : stravaReturn && stravaReturn !== 'code'
           ? t('stravaConnectFailed')
           : null);
 
@@ -739,6 +751,12 @@ export default function JoinPage() {
             <p className="text-13 text-ink-400 leading-relaxed text-center">
               {t('stravaUseExistingAccount')}
             </p>
+
+            {stravaReturn === 'code' && !error && (
+              <p role="status" data-testid="join-use-code" className="text-sm font-semibold text-ink-700 text-center">
+                {t('stravaUseCode')}
+              </p>
+            )}
 
             <button
               type="button"

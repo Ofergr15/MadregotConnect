@@ -3,6 +3,8 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { pickAthleteRow, stravaIdFromAuthEmail } from '@/lib/auth/athlete-identity';
 import { isRemoved } from '@/lib/admin/entry-queue';
+import { livingRows } from '@/lib/auth/closed-row';
+import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 
 // Every athlete field any branch below needs, so the table is read once.
 const ATHLETE_COLUMNS =
@@ -83,6 +85,7 @@ export async function POST(req: NextRequest) {
           .update({ avatar_url: avatarUrl })
           .eq('email', lowerEmail)
           .is('avatar_url', null)
+          .or(NOT_REMOVED)
       : null;
 
     // A Strava login arrives as strava_<id>@strava.madregot.local — an address the
@@ -130,7 +133,7 @@ export async function POST(req: NextRequest) {
     // A coach is staff only if they also hold a coach/admin athletes row —
     // run-chat / Stream identify staff by athletes.id.
     if (coach) {
-      const coachAthlete = rows.find(r => r.role === 'coach' || r.role === 'admin');
+      const coachAthlete = rows.find(r => !isRemoved(r) && (r.role === 'coach' || r.role === 'admin'));
       if (coachAthlete) {
         return NextResponse.json({
           role: coachAthlete.role || 'coach',
@@ -207,7 +210,8 @@ export async function POST(req: NextRequest) {
     }
 
     // An athlete row with some other status (could be missing garmin/group).
-    const anyAthlete = rows[0];
+    // A removed duplicate never answers for a row that is still here.
+    const anyAthlete = livingRows(rows)[0];
 
     if (anyAthlete) {
       const hasGarmin = !!anyAthlete.garmin_auth;
@@ -215,7 +219,8 @@ export async function POST(req: NextRequest) {
       // both optional/deferrable now, so we don't force a returning user back
       // through onboarding just because one is missing. Onboarding is only for
       // brand-new users (handled below). Approval still gates entry.
-      if (anyAthlete.approved === false) {
+      // (Not for a removed row: nothing is coming for it, see below.)
+      if (anyAthlete.approved === false && !isRemoved(anyAthlete)) {
         return NextResponse.json({
           pendingApproval: true,
           athlete: {
@@ -231,14 +236,16 @@ export async function POST(req: NextRequest) {
       // status, so removing somebody would have quietly undone itself the next time
       // they opened the app. Their membership stays 'inactive', which is what the
       // shell already renders AccessBlocked for.
-      if (isRemoved(anyAthlete)) {
+      let removed = isRemoved(anyAthlete);
+      if (!removed && anyAthlete.status !== 'active') {
+        const { data: flipped } = await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id).or(NOT_REMOVED).select('id');
+        removed = wroteNothing(flipped); // removed since the read
+      }
+      if (removed) {
         return NextResponse.json({
           removed: true,
           athlete: { id: anyAthlete.id, name: anyAthlete.name, email: anyAthlete.email, group_id: anyAthlete.group_id },
         });
-      }
-      if (anyAthlete.status !== 'active') {
-        await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id);
       }
       return NextResponse.json({
         role: anyAthlete.role || 'runner',

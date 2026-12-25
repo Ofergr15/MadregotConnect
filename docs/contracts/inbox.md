@@ -7,6 +7,9 @@ Tests: `inboxContract.test.ts`. All three routes need `Authorization: Bearer <su
 - `Item` = `{ id, kind, title, body, url, sentAt, unread, actorName, actorAvatarUrl, toAll }`
   plus, only when prefetched, `kudosGiven?: boolean` and `rsvpAttending?: boolean | null`
   (absent = not looked up; treat as unknown, not false).
+  Since 2026-12-24 also `actorAthleteId?: string`: whose name `actorName` is, for the block list. Absent when
+  there is no name; on a folded row, the person the title names. A `content_report` has none of the three:
+  who reported is not told (`actorName` and `actorAvatarUrl` are null).
   `url` is an app path (never a `#…` sentinel; falls back to `/dashboard`). `title`/`body` are the
   Hebrew copy (`title_he`/`body_he`); there is no English variant on this route.
 - Window: the newest **150** sent rows for my audience (all / my group / academy / me), ledger rows

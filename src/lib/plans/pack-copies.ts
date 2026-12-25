@@ -3,7 +3,7 @@ import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import type { PaceGroupKey } from '@/lib/plans/pace-group';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
-import { extractWorkouts } from '@/lib/plans/workout-parsing';
+import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
 
 /**
  * EACH PACK'S COPY OF A CLUB WEEK, whichever way the week is stored, for the senders.
@@ -39,8 +39,38 @@ export function packWeekForWatch(copies: GroupedWeeklyPlans, key: PaceGroupKey):
   return withGroupPaces(copies[key].workouts, copies);
 }
 
+/**
+ * The days of week (0 = Sunday) on which each pack has a workout, from the copy its watch gets. A week written for
+ * one runner as one list is the same for every key, and so is a blob that is not a club week.
+ * `same`: the three packs train on the same days, so whose pack it is does not matter.
+ */
+export function packDays(plan: { parsed_workouts: unknown; athlete_id?: string | null } | null | undefined): { of: (key: PaceGroupKey) => number[]; same: boolean } {
+  const stored = plan?.parsed_workouts;
+  const days = (list: ParsedWorkout[]) => [...new Set(list.filter(hasSteps).map((w) => w.dayOfWeek))].sort((a, b) => a - b);
+  const oneList = !!plan?.athlete_id && Array.isArray((stored as { workouts?: unknown } | null)?.workouts);
+  const copies = oneList ? null : packCopies(stored);
+  if (!copies) { const all = days(extractWorkouts(stored as Parameters<typeof extractWorkouts>[0])); return { of: () => all, same: true }; }
+  const by = { group1: days(copies.group1.workouts), group2: days(copies.group2.workouts), group3: days(copies.group3.workouts) };
+  return { of: (key) => by[key], same: String(by.group1) === String(by.group2) && String(by.group2) === String(by.group3) };
+}
+
+/** The keys of every session of a stored plan, of all its packs. A session keeps its key when it is moved for one runner. */
+export function planKeys(plan: { parsed_workouts: unknown; athlete_id?: string | null } | null | undefined): Set<string> {
+  const stored = plan?.parsed_workouts;
+  const oneList = !!plan?.athlete_id && Array.isArray((stored as { workouts?: unknown } | null)?.workouts);
+  const copies = oneList ? null : packCopies(stored);
+  const lists = copies ? Object.values(copies).map((c) => c.workouts) : [normalizeWorkoutParts({ workouts: extractWorkouts(stored as Parameters<typeof extractWorkouts>[0]) }).workouts];
+  return new Set(lists.flat().filter(hasSteps).flatMap((w) => w.workoutKey ?? []));
+}
+
 /** The 409 body of a club send that would reach nobody (GET week-setup/watches, POST garmin/push-workouts). */
 export const NOTHING_TO_SEND = {
   error: 'אין מה לשלוח: אין בתוכנית אימונים לרצים האלה',
+  code: 'nothing_to_send',
+} as const;
+
+/** The same answer when there are workouts, and every one of them is behind (lib/garmin/push-week `behind`). */
+export const NOTHING_LEFT_TO_SEND = {
+  error: 'אין מה לשלוח: הימים האלה כבר עברו, או שהאימון כבר בוצע',
   code: 'nothing_to_send',
 } as const;

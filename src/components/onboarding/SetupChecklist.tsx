@@ -6,6 +6,7 @@ import { Check, Download } from 'lucide-react';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { BackNav, Spinner } from '@/components/ui';
 import { useOnboarding } from '@/lib/onboarding/use-onboarding';
+import { useShoesShown } from '@/lib/features/use-shoes-shown';
 import { useIsComputer } from '@/lib/install/use-computer';
 import { useInstallStep } from './InstallStepProvider';
 import type { SetupTask, SetupInfoItem } from '@/lib/onboarding/setup-tasks';
@@ -59,6 +60,7 @@ export function SetupChecklist({
   // Called up here, before the loading returns below: a hook after an early return is a
   // different hook count on the render the data arrives, and React throws on it.
   const computer = useIsComputer();
+  const shoesShown = useShoesShown();
 
   // `focus`: the first field the task is still missing — the screen opens on that field's editor.
   const handler = (dest: SetupDestination, focus?: string): (() => void) | undefined => {
@@ -89,6 +91,7 @@ export function SetupChecklist({
 
   const open = data.tasks.filter((task) => !task.done);
   const done = data.tasks.filter((task) => task.done);
+  const info = data.info.filter((item) => shoesShown || item.key !== 'activeShoe');
 
   const taskRow = (task: SetupTask) => {
     const Icon = TASK_ICON[task.key];
@@ -155,7 +158,7 @@ export function SetupChecklist({
       <div className="[&>div]:mb-0 space-y-5">
         {open.length > 0 && <InsetSection header={t('sectionRemaining')}>{open.map(taskRow)}</InsetSection>}
         {done.length > 0 && <InsetSection header={t('sectionFinished')}>{done.map(taskRow)}</InsetSection>}
-        <InsetSection header={t('sectionNotCounted')}>
+        {(canOffer || info.length > 0) && <InsetSection header={t('sectionNotCounted')}>
           {canOffer && (
             <InsetRow
               icon={Download}
@@ -166,8 +169,8 @@ export function SetupChecklist({
               onClick={reopen}
             />
           )}
-          {data.info.map(infoRow)}
-        </InsetSection>
+          {info.map(infoRow)}
+        </InsetSection>}
       </div>
 
       {!data.migrated && (

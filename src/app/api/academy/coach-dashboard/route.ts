@@ -34,7 +34,7 @@ export async function GET(request: Request) {
     }
     const today = israelToday();
     const thisWeek = planWeekStartOf(today);
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const ids = visible === null ? await allAcademyTraineeIds(createServerClient()) : [...visible];
     if (!ids.length) {
       return NextResponse.json({ today, weekStart: thisWeek, trainees: [] }, { headers: { 'Cache-Control': 'private, no-store' } });

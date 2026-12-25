@@ -38,7 +38,7 @@ export interface TransportResult {
 
 export interface EmailTransport {
   name: 'resend' | 'dev-log';
-  send(m: { from: string; to: string[]; subject: string; html: string; replyTo?: string | null }): Promise<TransportResult>;
+  send(m: { from: string; to: string[]; subject: string; html: string; replyTo?: string | null; idempotencyKey?: string }): Promise<TransportResult>;
 }
 
 /** dev-log is only ever honoured on the dev project, and never on a production deployment. */
@@ -59,7 +59,8 @@ const resend: EmailTransport = {
     try {
       // One idempotency key per message, reused by every retry: Resend sends it once
       // however many times the request arrives, so even a timeout is safe to repeat.
-      const idempotencyKey = crypto.randomUUID();
+      // A caller that sends the same message again later gives its own key, for the same reason.
+      const idempotencyKey = m.idempotencyKey ?? crypto.randomUUID();
       const client = new Resend(process.env.RESEND_API_KEY!);
       sent = await withRetry('resend', () => withTimeout('resend', client.emails.send({
         from: m.from,

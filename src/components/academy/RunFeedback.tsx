@@ -27,10 +27,13 @@ import { FeedbackCard, type TraineeFeedback } from './FeedbackCard';
  */
 export function RunFeedback({
   athleteId,
+  activityId,
   startTime,
   className,
 }: {
   athleteId: string | null | undefined;
+  /** The run itself: the day can hold another one, with its own review. */
+  activityId: string | null | undefined;
   /** The run's start — the athlete-local DAY of it is the key the mentor wrote against. */
   startTime: string | null | undefined;
   className?: string;
@@ -44,7 +47,7 @@ export function RunFeedback({
       try {
         const date = activityLocalDateStr(startTime);
         const res = await fetch(
-          `/api/academy/feedback?athleteId=${encodeURIComponent(athleteId)}&date=${date}`,
+          `/api/academy/feedback?athleteId=${encodeURIComponent(athleteId)}&date=${date}${activityId ? `&activityId=${encodeURIComponent(activityId)}` : ''}`,
           { headers: await apiHeaders() },
         );
         // A 403 is the expected answer for someone reading another member's run, and
@@ -58,7 +61,7 @@ export function RunFeedback({
       }
     })();
     return () => { cancelled = true; };
-  }, [athleteId, startTime]);
+  }, [athleteId, activityId, startTime]);
 
   if (!fb) return null;
   // No `segments` passed: a lap comment is then titled "חזרה 4" from the planned

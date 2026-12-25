@@ -1,4 +1,5 @@
 import * as Sentry from '@sentry/nextjs';
+import { parseRetryAfter } from '@/lib/http/retry';
 
 /**
  * Garmin auth: failure reporting + a server-wide 429 brake (P0 17.12, PR #933).
@@ -49,6 +50,14 @@ export function errorStatus(err: unknown): number | undefined {
   return e?.response?.status ?? e?.status ?? e?.statusCode;
 }
 
+/** Seconds Garmin asked us to wait (`Retry-After`), or null when it did not say. */
+export function garminRetryAfterSec(err: unknown, now = Date.now()): number | null {
+  const headers = (err as { response?: { headers?: Record<string, unknown> } } | null)?.response?.headers;
+  const v = headers?.['retry-after'];
+  const ms = parseRetryAfter(typeof v === 'number' ? String(v) : typeof v === 'string' ? v : null, now);
+  return ms == null ? null : Math.ceil(ms / 1000);
+}
+
 /** Pathname of a URL, never its query (the ticket rides there). */
 export function safePath(url: unknown): string {
   if (typeof url !== 'string' || !url) return '';
@@ -59,11 +68,18 @@ export function safePath(url: unknown): string {
   }
 }
 
-/** A Garmin auth step failed: Sentry message + console line, and a 429 trips the brake. */
-export function reportGarminAuthFailure(step: GarminAuthStep, status: number | undefined, path: string, athleteId?: string | null): void {
-  if (status === 429) tripGarminBrake();
+/**
+ * A Garmin auth step failed: Sentry message + console line, and a 429 trips the brake.
+ * `quiet` = everything but Sentry: the caller knows the member, and reports once an hour at most
+ * (lib/data-sources/connect-failure).
+ * `trip` = false: report only. For a 429 that is our own refusal while the brake holds, or that already tripped it when Garmin
+ * answered: tripping again would let people who keep tapping hold everybody, the club-wide sync included, for good.
+ */
+export function reportGarminAuthFailure(step: GarminAuthStep, status: number | undefined, path: string, athleteId?: string | null, quiet = false, trip = true): void {
+  if (trip && status === 429) tripGarminBrake();
   const statusTag = status == null ? 'network' : String(status);
   console.error('Garmin auth failure:', step, statusTag, path, ...(athleteId ? [`athlete=${athleteId}`] : []));
+  if (quiet) return;
   try {
     Sentry.captureMessage(`Garmin auth ${step} ${statusTag}`, {
       level: status === 429 || (status != null && status >= 500) ? 'error' : 'warning',

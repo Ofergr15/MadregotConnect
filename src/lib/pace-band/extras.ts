@@ -142,7 +142,7 @@ export async function traineeLastRuns(db: Db, caller: VerifiedCaller, athleteId:
   if (!athlete) return bandErr(404, 'not_found');
   // ROLE-AUDIT S4: the graded runs are the trainee's coaching record — the same line as writing
   // their band (resolve.ts mayWriteTraineeBand). A club coach or another trainee's coach → 403.
-  const coachIds = isTraineeBandManager(caller) ? [] : await coachIdsOf(db, athleteId).catch(() => [] as string[]);
+  const coachIds = isTraineeBandManager(caller) ? [] : await coachIdsOf(db, athleteId, undefined, { orThrow: true, unless: caller.athleteId });
   if (!mayWriteTraineeBand(caller, coachIds, athleteId)) return bandErr(403, 'not_your_trainee', 'Not your trainee');
   const a = athlete as AthleteRow;
   const packId = a.group_id ? String(a.group_id) : null;

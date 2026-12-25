@@ -4,6 +4,10 @@
  */
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
+import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
+import { clearConnectFailure } from './connect-failure';
+import { accountConnected, connectedAccountRef } from '@/lib/garmin/account-change';
+import { runnerDay } from '@/lib/watch/local-day';
 import { PROVIDER_HEALTH_COLUMNS_101 } from '@/lib/providers/health';
 import { historyImportStatus, readHistoryCursors } from '@/lib/garmin/history-schedule';
 import {
@@ -70,7 +74,11 @@ export async function loadDataSourcesStatus(db: Db, athleteId: string): Promise<
 
 /**
  * Encrypt and write the Garmin credential. The blob is built and stored here and
- * nowhere else — the caller gets `true`, never the ciphertext.
+ * nowhere else — the caller gets one word, never the ciphertext.
+ *
+ * 'removed' = staff removed the person while they were signing in to Garmin: nothing was
+ * written. The filter is in the UPDATE itself, an earlier read cannot see that. A write that
+ * fails still throws.
  */
 export async function storeGarminTokens(
   db: Db,
@@ -78,7 +86,9 @@ export async function storeGarminTokens(
   tokens: unknown,
   email: string,
   via: 'sso' | 'password',
-): Promise<void> {
+  /** The phone's own, when it sent one (lib/watch/local-day). */
+  timeZone?: unknown,
+): Promise<'saved' | 'removed'> {
   const garmin_auth = encrypt({ email, tokens: tokens as Record<string, unknown>, lastAuth: new Date().toISOString() });
   const base = {
     garmin_auth,
@@ -86,11 +96,17 @@ export async function storeGarminTokens(
     garmin_auth_failed_at: null,
   };
   const now = new Date().toISOString();
-  const first = await db.from('athletes').update({ ...base, garmin_connected_at: now, garmin_connected_via: via }).eq('id', athleteId);
-  if (!first.error) return;
-  if (!isMissingColumn(first.error)) throw first.error;
-  const second = await db.from('athletes').update(base).eq('id', athleteId);
-  if (second.error) throw second.error;
+  const before = await connectedAccountRef(db, athleteId);
+  let written = await db.from('athletes').update({ ...base, garmin_connected_at: now, garmin_connected_via: via }).eq('id', athleteId).or(NOT_REMOVED).select('id');
+  if (written.error) {
+    if (!isMissingColumn(written.error)) throw written.error;
+    written = await db.from('athletes').update(base).eq('id', athleteId).or(NOT_REMOVED).select('id');
+    if (written.error) throw written.error;
+  }
+  if (wroteNothing(written.data)) return 'removed';
+  await clearConnectFailure(db, 'garmin', athleteId);
+  await accountConnected(db, athleteId, before, tokens, runnerDay(timeZone));
+  return 'saved';
 }
 
 /** Runs kept + workouts still on the watch — the numbers the disconnect sheet shows. */

@@ -143,6 +143,14 @@ describe('reading the answers', () => {
     expect(body.characterization).toBeNull();
   });
 
+  it('a read that failed is an error, never "no answers": null opens an empty form that saves over them', async () => {
+    const failed = vi.spyOn(Query.prototype, 'maybeSingle').mockResolvedValue({ data: null, error: { code: '57014', message: 'timeout' } } as never);
+    const res = await get('c1');
+    failed.mockRestore();
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty('characterization');
+  });
+
   it('hands back what was saved, in the shape the form uses', async () => {
     await put({
       candidateId: 'c1',

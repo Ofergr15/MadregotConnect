@@ -41,9 +41,18 @@ export async function feedbackReplyUrl(
   }
 }
 
-/** The board on the first day a watch push carried, for an academy member (plan_pushed). */
+/**
+ * The Program page on the week a watch push is about (plan_pushed), so next week's plan sent early does not open this
+ * week. `week` = that plan week's Sunday, YYYY-MM-DD. The web page has always read it; apps that don't read it match on
+ * the path only and open the program as before.
+ */
+export function programWeekUrl(weekStartDate: string): string {
+  return `/dashboard/program?week=${encodeURIComponent(weekStartDate)}`;
+}
+
+/** A member: the Program page on that week. An academy member: the board on the first day the push carried (plan_pushed). */
 export function planPushedUrl(isAcademy: boolean | null | undefined, weekStartDate: string, days: number[]): string {
-  if (!isAcademy) return '/dashboard/program';
+  if (!isAcademy) return programWeekUrl(weekStartDate);
   const first = days.filter((d) => Number.isInteger(d) && d >= 0 && d <= 6).sort((a, b) => a - b)[0];
   if (first == null) return academyBoardUrl();
   const d = new Date(`${weekStartDate}T12:00:00Z`);

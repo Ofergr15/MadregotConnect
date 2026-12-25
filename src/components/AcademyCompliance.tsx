@@ -69,6 +69,8 @@ interface AthleteAdherence {
   athleteId: string;
   name: string;
   week: WeekAdherence;
+  /** No week written for them, and the club's is not theirs (lib/academy/report.ts). */
+  noPlan?: true;
 }
 
 type ExecutionTranslator = ReturnType<typeof useTranslations<'execution'>>;
@@ -290,7 +292,7 @@ export function AcademyCompliance() {
                   <div className="flex-1 min-w-0">
                     <div className="font-semibold text-ink-700 truncate" dir="auto">{a.name}</div>
                     <div className="text-xs text-ink-400">
-                      {tc('workoutsDone', { done: String(w.completedCount), planned: String(w.plannedCount) })}
+                      {a.noPlan ? tc('noWorkouts') : tc('workoutsDone', { done: String(w.completedCount), planned: String(w.plannedCount) })}
                     </div>
                   </div>
                   {/* One dot per planned workout — the week at a glance, and shown

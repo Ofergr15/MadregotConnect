@@ -13,12 +13,18 @@ import {
   type DispatchAthlete,
 } from '@/lib/academy/dispatch';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
-import { countPlanWorkouts, type DispatchRosterEntry } from '@/lib/academy/week-status';
+import { countPlanWorkouts } from '@/lib/academy/week-status';
+import { unsentDays, type RosterWithUnsent } from '@/lib/academy/unsent-days';
 import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches';
+import { isRosterTrainee } from '@/lib/academy/report';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { isManualPlan } from '@/lib/plans/scope-server';
+import { personalDates } from '@/lib/plans/personal-week';
+import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
+import { notPackSend } from '@/lib/watch/pack-row';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -63,13 +69,15 @@ export async function GET(request: Request) {
     // "we can see everyone", which is what this app claimed before 101 existed
     // rather than a fresh deploy accusing the academy of broken watches. Reported
     // as `healthUnknown` so the UI can say which of the two it is showing.
-    const ROSTER = 'id, name, is_academy, academy_coach_id, garmin_auth:has_garmin';
+    const ROSTER = 'id, name, is_academy, approved, status, academy_coach_id, garmin_auth:has_garmin';
     let healthUnknown = false;
     // The fallback select is a narrower shape: the health stamps are simply absent.
     type RosterRow = {
       id: string;
       name?: string | null;
       is_academy?: boolean | null;
+      approved?: boolean | null;
+      status?: string | null;
       academy_coach_id?: string | null;
       garmin_auth?: boolean | null;
       garmin_last_sync_at?: string | null;
@@ -92,8 +100,8 @@ export async function GET(request: Request) {
     }
 
     // Any coach of a shared trainee sees them (lib/academy/trainee-coaches.ts).
-    const academyRoster = (rosterRows || []).filter(a => a.is_academy);
-    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRoster);
+    const academyRoster = (rosterRows || []).filter(isRosterTrainee);
+    const coachMap = isManager ? null : await coachIdsByTrainee(supabase, undefined, academyRoster, { orThrow: true });
     const athletes: DispatchAthlete[] = academyRoster
       .filter(a => !coachMap || coachesTrainee(coachMap, a.id, caller.athleteId))
       .map(a => ({
@@ -137,7 +145,7 @@ export async function GET(request: Request) {
     // `device_confirmed_at` arrives with migration 092 (applied), but the same
     // graceful-degradation rule as everywhere else: without it nothing can be
     // `ran_from_it`, which is a weaker screen and not a broken one.
-    const DELIVERY = 'athlete_id, workout_date, status, error_message, garmin_workout_id, created_at';
+    const DELIVERY = 'athlete_id, plan_id, workout_date, status, error_message, garmin_workout_id, created_at';
     // Paged: every re-send is another row, and a delivery past the cap reads as "never sent".
     const week = (columns: string) => fetchAllRows<unknown>((from, to) => supabase
       .from('workout_deliveries')
@@ -150,7 +158,7 @@ export async function GET(request: Request) {
       .then((data) => ({ data, error: null as unknown }), (error: unknown) => ({ data: null, error }));
 
     let deliveryRows: unknown[] | null = null;
-    const confirmed = await week(`${DELIVERY}, device_confirmed_at`);
+    const confirmed = await week(`${DELIVERY}, workout_key, device_confirmed_at`);
     if (isMissingColumn(confirmed.error, 'device_confirmed_at')) {
       const withoutConfirmation = await week(DELIVERY);
       if (withoutConfirmation.error) {
@@ -160,7 +168,7 @@ export async function GET(request: Request) {
     } else if (confirmed.error) {
       return NextResponse.json({ error: 'Failed to read the deliveries' }, { status: 500 });
     } else {
-      deliveryRows = confirmed.data as unknown[];
+      deliveryRows = ((confirmed.data ?? []) as Array<{ workout_key?: string | null }>).filter(notPackSend);
     }
 
     // Which days a run was recorded at all — the ONLY thing separating "ran it
@@ -188,29 +196,76 @@ export async function GET(request: Request) {
     // `planWorkouts` null — unknown, which the screen must not print as "no plan".
     const plansRes = await supabase
       .from('weekly_plans')
-      .select('athlete_id, parsed_workouts, created_at')
+      .select('id, athlete_id, parsed_workouts, created_at')
       .eq('week_start_date', weekStart)
       .in('athlete_id', ids)
       .order('created_at', { ascending: false });
     const planWorkouts = new Map<string, number>();
+    // The sender's own rule (lib/garmin/push-week.ts): a row with no steps is a rest day, and nothing is written for it.
+    const ownWeeks = new Map<string, { sendable: ReturnType<typeof extractWorkouts>; savedOn: string | null }>();
+    const ownPlanIds = new Set<string>();
+    const held = new Map<string, Set<string>>();
+    const addDay = (to: Map<string, Set<string>>, athleteId: string, day: string) =>
+      to.set(athleteId, (to.get(athleteId) ?? new Set<string>()).add(day));
     if (!plansRes.error) {
-      for (const p of (plansRes.data || []) as Array<{ athlete_id: string; parsed_workouts: unknown }>) {
-        if (!planWorkouts.has(p.athlete_id)) planWorkouts.set(p.athlete_id, countPlanWorkouts(p.parsed_workouts));
+      for (const p of (plansRes.data || []) as Array<{ id: string; athlete_id: string; parsed_workouts: unknown; created_at: string | null }>) {
+        ownPlanIds.add(p.id);
+        if (isManualPlan(p)) {
+          for (const day of personalDates(p, weekStart)) addDay(held, p.athlete_id, day);
+          continue;
+        }
+        if (planWorkouts.has(p.athlete_id)) continue;
+        planWorkouts.set(p.athlete_id, countPlanWorkouts(p.parsed_workouts));
+        const saved = new Date(p.created_at ?? '');
+        ownWeeks.set(p.athlete_id, {
+          sendable: extractWorkouts(p.parsed_workouts as never).filter(hasSteps),
+          savedOn: Number.isNaN(saved.getTime()) ? null : israelToday(saved),
+        });
       }
     }
-    const roster: DispatchRosterEntry[] = athletes.map(a => ({
+
+    // Which days of the own week have a delivery. The club's workout on a day is not the own week's, so a
+    // delivery of a plan that is nobody's (athlete_id null) does not count. Any other delivery does.
+    const today = israelToday();
+    const deliveries = (deliveryRows || []) as Array<DeliveryRow & { plan_id?: string | null }>;
+    const otherPlanIds = [...new Set(deliveries.flatMap(d => (d.plan_id && ownWeeks.has(d.athlete_id) && !ownPlanIds.has(d.plan_id) ? [d.plan_id] : [])))];
+    const otherPlans = otherPlanIds.length
+      ? await supabase.from('weekly_plans').select('id, athlete_id').in('id', otherPlanIds)
+      : { data: [], error: null };
+    const clubPlanIds = new Set(
+      ((otherPlans.data || []) as Array<{ id: string; athlete_id: string | null }>).filter(p => !p.athlete_id).map(p => p.id),
+    );
+    const recorded = new Map<string, Set<string>>();
+    /** Has a delivery whose plan was not read: nothing is said of this trainee's days. */
+    const undecided = new Set<string>();
+    for (const d of deliveries) {
+      if (otherPlans.error && d.plan_id && !ownPlanIds.has(d.plan_id)) undecided.add(d.athlete_id);
+      if (!d.plan_id || !clubPlanIds.has(d.plan_id)) addDay(recorded, d.athlete_id, String(d.workout_date).slice(0, 10));
+    }
+    const daysOf = (athleteId: string) => {
+      const own = ownWeeks.get(athleteId);
+      if (plansRes.error || (own && undecided.has(athleteId))) return { unsentDays: null, uncheckedDays: [] };
+      const none = new Set<string>();
+      return unsentDays({
+        weekStart, today, sendable: own?.sendable ?? [], savedOn: own?.savedOn ?? null,
+        recorded: recorded.get(athleteId) ?? none, held: held.get(athleteId) ?? none,
+      });
+    };
+    const roster: RosterWithUnsent[] = athletes.map(a => ({
       athleteId: a.id,
       name: a.name,
       hasGarmin: hasGarminById.get(a.id) ?? false,
       connection: a.connection,
       planWorkouts: plansRes.error ? null : (planWorkouts.get(a.id) ?? 0),
+      sendableWorkouts: plansRes.error ? null : (ownWeeks.get(a.id)?.sendable.length ?? 0),
+      ...daysOf(a.id),
     }));
 
     const report = buildDispatchReport({
       athletes,
-      deliveries: (deliveryRows || []) as DeliveryRow[],
+      deliveries,
       activityDays,
-      today: israelToday(),
+      today,
     });
 
     return NextResponse.json({

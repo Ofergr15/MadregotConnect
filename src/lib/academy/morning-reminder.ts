@@ -182,7 +182,8 @@ export function reminderLines(input: {
  * sent, not ledgered, not counted as sent (the server's skip, not `decideMorningReminder`'s).
  * `notDelivered`: every device refused it.
  */
-export type SkipReason = 'disabled' | 'notDue' | 'muted' | 'noPlan' | 'noWorkout' | 'sent' | 'alreadyRan' | 'noSubscription' | 'notDelivered';
+/** 'unread': something the reminder depends on could not be read; the next tick of the window tries again. */
+export type SkipReason = 'disabled' | 'notDue' | 'muted' | 'noPlan' | 'noWorkout' | 'sent' | 'alreadyRan' | 'noSubscription' | 'notDelivered' | 'unread';
 
 export type ReminderDecision =
   | { send: true; workoutDate: string; lines: ReminderLines }

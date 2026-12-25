@@ -36,8 +36,11 @@ const keys = [...catalogBody.matchAll(/^\s+([a-z][a-z0-9_]*): \{ label: '([^']*)
 const publicKeys = new Set(
   [...(/PUBLIC_FEATURE_KEYS[^=]*=\s*\[([^\]]*)\]/.exec(flagsSrc)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]),
 );
-/** isAdminOnlyFeature in flags.ts: the management-screen keys. */
-const adminOnly = { has: (k) => k.startsWith('native_mgmt_') };
+/** isAdminOnlyFeature in flags.ts: the management-screen keys, and the ones it names. */
+const adminOnlyNames = new Set(
+  [...(/ADMIN_ONLY_FEATURES[^=]*=\s*\[([^\]]*)\]/.exec(flagsSrc)?.[1] ?? '').matchAll(/'([a-z0-9_]+)'/g)].map((m) => m[1]),
+);
+const adminOnly = { has: (k) => k.startsWith('native_mgmt_') || adminOnlyNames.has(k) };
 
 const files = walk(SRC).filter((p) => p !== FLAGS);
 const texts = new Map(files.map((p) => [p, readFileSync(p, 'utf8')]));

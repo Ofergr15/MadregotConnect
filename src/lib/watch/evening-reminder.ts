@@ -13,7 +13,8 @@ import { missingForAthletes, type MissingReason } from './missing';
 // expired), gets one push. One per runner per night, however many sessions are missing.
 // It replaces the immediate "your watch is disconnected" push the planner and the one-day
 // send used to fire on every failed delivery. The tick (api/cron/tick) owns the once-a-night
-// ledger; this only decides who and sends.
+// ledger; this only decides who and sends. A read that failed throws before the first push, so the
+// tick logs it and tries again in five minutes, and nobody is told twice.
 
 export const EVENING_KIND = 'watch_evening';
 
@@ -40,15 +41,16 @@ export async function sendEveningWatchReminders(
 ): Promise<number> {
   const tomorrow = addDaysToDateStr(israelToday(now), 1);
   const weekStart = getPlanWeekStart(new Date(`${tomorrow}T12:00:00`));
-  const { data } = await supabase.from('athletes').select('id, name, garmin_auth:has_garmin')
+  const { data, error } = await supabase.from('athletes').select('id, name, garmin_auth:has_garmin, is_academy, group_id')
     .eq('coach_id', COACH_ID).eq('status', 'active')
     .or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
-  const athletes = (data || []) as Array<{ id: string; name: string; garmin_auth?: unknown }>;
+  if (error) throw new Error('the runners could not be read');
+  const athletes = (data || []) as Array<{ id: string; name: string; garmin_auth?: unknown; is_academy?: boolean | null; group_id?: string | null }>;
   // Apple has its own queue on the phone; only Garmin runners are judged here.
-  const apple = await appleCandidates(supabase, athletes as never);
+  const apple = await appleCandidates(supabase, athletes as never, { orThrow: true });
   const garminSide = athletes.filter((a) => !apple.has(a.id));
   // "Tomorrow" is judged as of tomorrow: a session already run today is not missing.
-  const missing = await missingForAthletes(garminSide, weekStart, tomorrow, supabase);
+  const missing = await missingForAthletes(garminSide, weekStart, tomorrow, supabase, { orThrow: true });
   let sent = 0;
   for (const a of garminSide) {
     const m = missing.get(a.id);

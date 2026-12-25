@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * A club week goes to the watch with the three-pack text and NO pace-zone alarm,
@@ -14,6 +14,8 @@ vi.mock('@/lib/auth-session', () => ({
   authError: () => new Response(null, { status: 401 }),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: vi.fn() }));
 vi.mock('@/lib/watch', () => ({ appleCandidates: async () => new Set(), deliverWeek: vi.fn(), resolveWatchProvider: () => 'garmin' }));
@@ -35,7 +37,7 @@ vi.mock('@/lib/supabase/server', () => ({
         : table === 'groups'
           ? Promise.resolve({ data: [{ id: 'g1', pace_profile: { marathonGoal: 'SUB 2:30' } }, { id: 'g2', pace_profile: { marathonGoal: 'SUB 2:35' } }, { id: 'g3', pace_profile: { marathonGoal: 'SUB 2:45' } }], error: null })
           : q);
-      q.maybeSingle = async () => ({ data: table === 'weekly_plans' ? { parsed_workouts: { workouts: [] }, athlete_id: h.planAthlete } : null, error: null });
+      q.maybeSingle = async () => ({ data: table === 'weekly_plans' ? { parsed_workouts: { workouts: [] }, athlete_id: h.planAthlete, status: 'pushed' } : null, error: null });
       q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(res);
       return q;
     },
@@ -50,7 +52,9 @@ const send = () => POST(new Request('http://x', { method: 'POST', body: JSON.str
 }) }) as never);
 
 describe('pace-zone alarms', () => {
-  beforeEach(() => { h.paceTargets = []; });
+  // The day of the workout: a club week is sent from today on.
+  beforeEach(() => { h.paceTargets = []; vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-11T04:00:00Z') }); });
+  afterEach(() => { vi.useRealTimers(); });
 
   it("are off on the club's week, even for an academy athlete", async () => {
     h.planAthlete = null;

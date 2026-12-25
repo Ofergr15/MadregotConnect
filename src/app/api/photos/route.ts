@@ -12,6 +12,8 @@ import { NextRequest, NextResponse } from 'next/server';
 import { verifyRequest, isStaff } from '@/lib/auth/verify';
 import { createServerClient } from '@/lib/supabase/server';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
+import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -58,7 +60,7 @@ export async function GET(req: NextRequest) {
       const { data, error } = await supabase
         .from('run_photos')
         .select(`
-          id, drive_url, thumbnail_url, filename, run_date, taken_at,
+          id, drive_file_id, drive_url, thumbnail_url, filename, run_date, taken_at,
           faces_detected, processed_at,
           detected_faces (
             id, bounding_box, crop_url, athlete_id, confidence, source,
@@ -75,8 +77,18 @@ export async function GET(req: NextRequest) {
       // App Review (01.12): club photos are real members' faces — none for a test-account caller.
       if (vis.scope) return NextResponse.json({ photos: [] });
       const hidden = vis.hidden;
-      if (hidden.size === 0) return NextResponse.json({ photos: data });
-      const photos = ((data || []) as Array<{ detected_faces?: Array<{ athlete_id: string | null; athletes?: unknown }> | null }>).map((p) => ({
+      // A photo of a youth runner is not shown to a non-staff adult at all, as in the folders and
+      // albums (lib/photos/youth-guard): by who is tagged in the Drive file, and here also by the
+      // face matched to them. A failed read answers no photos.
+      const rows = (data || []) as unknown as Array<{ drive_file_id: string; detected_faces?: Array<{ athlete_id: string | null; athletes?: unknown }> | null }>;
+      let shown = rows;
+      if (!isStaff(user.role)) {
+        const youth = await youthAthleteIds(supabase);
+        const tagged = await youthTaggedPhotoIds(supabase, { athleteId: user.athleteId }, rows.map((p) => p.drive_file_id), youth);
+        shown = withoutYouthTagged(rows, (p) => p.drive_file_id, tagged)
+          .filter((p) => !(p.detected_faces || []).some((f) => f.athlete_id && youth.ids.has(f.athlete_id)));
+      }
+      const photos = shown.map(({ drive_file_id: _file, ...p }) => ({
         ...p,
         detected_faces: (p.detected_faces || []).map((f) => (f.athlete_id && hidden.has(f.athlete_id) ? { ...f, athlete_id: null, athletes: null } : f)),
       }));

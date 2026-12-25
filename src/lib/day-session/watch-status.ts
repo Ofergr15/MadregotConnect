@@ -10,6 +10,10 @@
  * died with it: the runner reads as failed, so a send can never hang on "בתור" forever.
  */
 
+import { EARLIER_ACCOUNT } from '@/lib/garmin/earlier-account';
+import { NO_TOKEN_ERROR, shouldTellAthlete } from '@/lib/garmin/delivery-failure';
+import { NOT_APPROVED_ERROR, NOT_APPROVED_MESSAGE, SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-words';
+
 export type WatchState = 'ok' | 'waiting' | 'sending' | 'queued' | 'failed';
 
 export interface DeliveryLike {
@@ -82,13 +86,29 @@ export function countsOf(list: Pick<RunnerStatus, 'state'>[]): WatchCounts {
   return c;
 }
 
-/** Garmin's errors in words a coach can act on. */
+/** The reason that says nothing more: every text not known here. */
+export const GENERAL_REASON = 'גרמין לא קיבל את האימון';
+
+/** Garmin's errors in words a coach can act on. A sentence of ours is already that. */
 export function reasonText(error: string | null): string {
   if (!error) return 'לא הגיע';
-  if (error === INTERRUPTED) return error;
+  if (/[א-ת]/.test(error)) return error;
+  if (error === EARLIER_ACCOUNT) return 'נשלח לחשבון גרמין קודם';
+  if (error.startsWith(SEND_RUNNING)) return SEND_RUNNING_MESSAGE;
+  if (error === NOT_APPROVED_ERROR) return NOT_APPROVED_MESSAGE;
   if (/auth|token|401|403|unauthori/i.test(error)) return 'החיבור לגרמין פג. צריך להתחבר מחדש';
   if (/429|rate|too many/i.test(error)) return 'גרמין עמוס. לנסות שוב עוד כמה דקות';
   if (/5\d\d|timeout|ETIMEDOUT|ECONN|network/i.test(error)) return 'גרמין לא ענה. לנסות שוב';
   if (/No Garmin auth/i.test(error)) return 'אין שעון מחובר';
-  return 'גרמין לא קיבל את האימון';
+  return GENERAL_REASON;
+}
+
+/**
+ * The reason as an answer carries it. The website runs `reasonText` on it, and the app shows a Hebrew sentence as it is.
+ * Two reasons stay the fixed English the installed apps look for (their ServerWords.delivery): "connect Garmin again"
+ * and "not approved". As Hebrew, an app in English has no words for them and says "it can be sent again".
+ */
+export function answerReason(error: string | null): string {
+  if (shouldTellAthlete(error)) return NO_TOKEN_ERROR;
+  return error === NOT_APPROVED_ERROR ? error : reasonText(error);
 }

@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadPack, packMembers } from '@/lib/packs/server';
 import { internalErrorBody } from '@/lib/api-error';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -16,10 +17,13 @@ export async function GET(request: Request) {
     if (denied) return denied;
     if (!caller.athleteId) return NextResponse.json({ packs: [] });
     const db = createServerClient();
-    const [{ data: me }, { data: led }] = await Promise.all([
+    const [{ data: me, error: meError }, { data: led, error: ledError }] = await Promise.all([
       db.from('athletes').select('group_id').eq('id', caller.athleteId).maybeSingle(),
       db.from('pack_leaders').select('pack_id').eq('athlete_id', caller.athleteId),
     ]);
+    // Not read is not "leads no pack": a leader would become a member. Before migration 215 nobody leads.
+    if (meError) throw meError;
+    if (ledError && !isSchemaMissing(ledError)) throw ledError;
     const roles = new Map<string, 'leader' | 'member'>();
     if (me?.group_id) roles.set(me.group_id, 'member');
     for (const r of (led || []) as Array<{ pack_id: string }>) roles.set(r.pack_id, 'leader');

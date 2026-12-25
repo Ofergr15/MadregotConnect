@@ -4,7 +4,7 @@ import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 
 // The name a QUALITY session's run goes under (Ofer, 2026-10-18: "like Strava — only the
 // quality sessions by the coach's name"). On a day the club has a quality session — the
-// plan's quality workout (lib/quality-session/server.ts), or a one-day session the coach
+// PUBLISHED plan's quality workout (lib/quality-session/server.ts; a draft names nothing), or a one-day session the coach
 // marked "אימון איכות" — each runner's longest run that day is called what the coach
 // called the workout. Every other run keeps the Strava-style time-of-day name
 // (lib/activities/run-name.ts), and a name the runner typed always wins there.
@@ -49,13 +49,16 @@ async function namesOfDays(db: Db, days: string[]): Promise<Map<string, string |
       if (r.session_date && !byDay.has(r.session_date)) byDay.set(r.session_date, r);
     }
   } catch { /* no day session table: the plan answers */ }
+  const weeks = new Map<string, Promise<unknown>>();
   return new Map(await Promise.all(days.map(async (d) => {
     const fromSession = daySessionName(byDay.get(d));
     if (fromSession) return [d, fromSession] as const;
     try {
-      const q = await loadQualityWorkout(db, d);
+      const q = await loadQualityWorkout(db, d, { published: true, weeks });
       return [d, q?.name?.trim() || null] as const;
-    } catch {
+    } catch (err) {
+      // Not "no quality session": the run goes by its time of day until the plan can be read again.
+      console.error('[quality-name] the plan could not be read:', d, err instanceof Error ? err.message : err);
       return [d, null] as const;
     }
   })));

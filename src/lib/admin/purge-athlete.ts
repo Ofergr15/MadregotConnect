@@ -1,5 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
+import { eraseStoredIds } from '@/lib/account/stored-ids';
+import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -49,11 +52,16 @@ const missing = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e
 
 export interface PurgeReport { removed: Record<string, number>; failed: string[]; authUsers: number }
 
-/** Soft: out of the club and no more data pulled. Returns what it changed. */
-export async function softRemove(db: SupabaseClient, athleteId: string): Promise<{ ok: boolean; error?: string }> {
+/** Soft: out of the club and no more data pulled. Whoever they coach is released first, or nothing changes. */
+export async function softRemove(db: SupabaseClient, athleteId: string, actorId: string | null = null): Promise<{ ok: boolean; error?: string; code?: 'trainees_not_released' }> {
+  const stop = await releaseBeforeLeaving(db, { id: athleteId }, actorId);
+  if (stop) return { ok: false, ...stop };
   const patch = { status: 'removed', garmin_auth: null, strava_auth: null };
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
-  let { error } = await db.from('athletes').update({ ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
+  // Somebody already out keeps the first date: a second removal does not move the month they left.
+  const { data: was } = await db.from('athletes').select('status, removed_at').eq('id', athleteId).maybeSingle();
+  const dated = was?.status === 'removed' && !!was.removed_at;
+  let { error } = await db.from('athletes').update(dated ? patch : { ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));
   if (error) return { ok: false, error: error.message };
   await db.from('push_subscriptions').delete().eq('athlete_id', athleteId);
@@ -61,9 +69,20 @@ export async function softRemove(db: SupabaseClient, athleteId: string): Promise
 }
 
 /** Full: every row about them, the athlete row, and their login(s). */
-export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }): Promise<PurgeReport & { ok: boolean; error?: string }> {
+export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }, actorId: string | null = null): Promise<PurgeReport & { ok: boolean; error?: string; code?: 'trainees_not_released' | 'blocked' }> {
   const removed: Record<string, number> = {};
   const failed: string[] = [];
+  // Forms on their address that may be somebody else's: nothing is deleted.
+  const own21 = await youthFormsToErase(db, a.id, [a.email]);
+  if (own21.error) return { ok: false, error: own21.error, removed, failed: [own21.error], authUsers: 0 };
+  if (own21.unsure) return { ok: false, error: SHARED_ADDRESS, code: 'blocked', removed, failed, authUsers: 0 };
+  const stop = await releaseBeforeLeaving(db, { id: a.id }, actorId);
+  if (stop) return { ok: false, ...stop, removed, failed, authUsers: 0 };
+  // The under-21 form (health answers, a parent's details) has no athlete_id: only the address on their row finds it, and
+  // that row is about to go. So it is first, and if it fails the rest stays and the admin can press again.
+  const youth = await eraseYouthData(db, a.id, own21.forms);
+  if (youth.erased) removed.u21_registrations = youth.erased;
+  if (youth.failed.length) return { ok: false, error: youth.failed.join('; '), removed, failed: youth.failed, authUsers: 0 };
   for (const key of ABOUT_THEM_PAYLOAD_KEYS) {
     const { data, error } = await db.from('feed_items').delete().eq(`payload->>${key}`, a.id).select('id');
     if (error && !missing(error)) failed.push(`feed_items.payload.${key}`);
@@ -76,6 +95,10 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   }
   const { error } = await db.from('athletes').delete().eq('id', a.id);
   if (error) return { ok: false, error: error.message, removed, failed, authUsers: 0 };
+  // Kept under their id with no column for it. After their row: while the person is still there, so are their switches.
+  const stored = await eraseStoredIds(db, a.id);
+  Object.assign(removed, stored.removed);
+  failed.push(...stored.failed);
   // Their login: the real address, and the synthetic one a Strava sign-in made.
   // Never one another row still signs in with (lib/admin/logins).
   // A legacy `coaches` row does not keep it, as before: that is the same person.

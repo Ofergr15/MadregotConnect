@@ -85,7 +85,7 @@ for (const leg of legs) {
       const body = await res.json();
       expect(body).toMatchObject({ ok: true, watchResent: 3 });
       expect(JSON.stringify(body)).not.toMatch(/oauth1/);
-      expect(h.send).toHaveBeenCalledWith('ath-jwt');
+      expect(h.send).toHaveBeenCalledWith('ath-jwt', undefined);
       expect(h.sync).toHaveBeenCalledTimes(1);
       const syncReq = h.sync.mock.calls[0][0] as Request;
       expect(await syncReq.json()).toEqual({ athleteId: 'ath-jwt' });
@@ -125,3 +125,10 @@ for (const leg of legs) {
     });
   });
 }
+
+it.each([['America/New_York', '2026-12-23'], ['Asia/Tokyo', '2026-12-24'], [undefined, undefined]])("the phone's own zone (%s) says what the runner's day is", async (timeZone, day) => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T23:30:00Z') }); // 01:30 in Israel, 18:30 in New York
+  await ticketPOST(req({ ticket: 'ST-123', timeZone }));
+  await passwordPOST(req({ email: 'a@b.c', password: 'pw', timeZone }));
+  expect(h.send.mock.calls).toEqual([['ath-jwt', day], ['ath-jwt', day]]);
+});

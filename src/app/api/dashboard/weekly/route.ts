@@ -7,9 +7,11 @@ import { WEEKLY_PLANS_TAG } from '@/lib/plans/cache';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { planRowsFilter, prefersPlan, rowsForReader } from '@/lib/plans/scope';
+import { pickedByHand } from '@/lib/plans/by-hand';
+import { PlanNotRead } from '@/lib/plans/given-plan';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { getDisplayWeekStart, extractWorkouts, getWorkoutKm, buildWeekBreakdown, dedupeWorkoutsByDay } from '@/lib/plans/workout-parsing';
-import { academyOnlyReader, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
+import { academyOnlyReader, isManualPlan, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
 import { daySessionWorkouts, mergeDaySessions } from '@/lib/day-session/week-merge';
 import { planCoachFor } from '@/lib/plans/plan-coach';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
@@ -52,7 +54,8 @@ async function handleGET(request: Request) {
     // have awaited it before, so a throw still means 500 for them and nothing for anyone else.
     // The caller's lane rides the same round trip: `weekTarget` is cut to it (Q-208). Settled
     // here; a failed read leaves `weekTarget` null (the client keeps `weekTotalMax`), never a 500.
-    const [{ data: plansDescRaw }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
+    let ownUnread = false;
+    const [{ data: plansDescRaw, error: plansError }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
       supabase
         .from('weekly_plans')
         .select('id, week_start_date, parsed_workouts, status, created_at, athlete_id')
@@ -66,12 +69,14 @@ async function handleGET(request: Request) {
         .order('week_start_date', { ascending: false })
         .limit(20),
       // A trainee who left the academy reads the club's week again (scope-server.ts).
-      ownPlanRowsCount(me),
+      ownPlanRowsCount(me, () => { ownUnread = true; }),
       // An academy-only trainee (no club group) gets no club rows: their week is their own or none.
       academyOnlyReader(me),
       daySessionWorkouts(currentWeekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
       me ? groupNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
     ]);
+    // Not "no plan yet": a phone would keep that as its saved copy of the week.
+    if (plansError) throw plansError;
     const plansDesc = plansDescRaw ? withoutDraftsFor(rowsForReader(withoutOwnRows(plansDescRaw, ownCounts), me, academyOnly), !!caller.isStaff || !!caller.isSuperUser) : plansDescRaw;
     const plans = plansDesc ? [...plansDesc].reverse() : plansDesc;
 
@@ -85,7 +90,10 @@ async function handleGET(request: Request) {
         }
       }
     }
-    const uniquePlans = Array.from(plansByWeek.values());
+    // Staff see drafts, and a week written by hand is one: its club days are the published ones (lib/plans/by-hand.ts).
+    // The displayed week not known is an error, as a failed read; an older one only leaves the charts.
+    const { plans: uniquePlans, notRead } = await pickedByHand(supabase, Array.from(plansByWeek.values()));
+    if (notRead.some((p) => p.week_start_date === currentWeekStart)) throw new PlanNotRead();
 
     // ONLY the displayed week's plan. There used to be a fallback here to
     // "whatever the newest plan is" when the displayed week had none — while
@@ -100,6 +108,11 @@ async function handleGET(request: Request) {
     // `/api/plans/week` has always answered `hasPlan: false` for a week with no
     // plan; this route now agrees with it instead of inventing data.
     const currentPlan = uniquePlans.find(p => p.week_start_date === currentWeekStart);
+    // Is this week the reader's own (written for them), not the club's? Said to the signed-in person about
+    // themself only: never while an admin views somebody. Left out when it is not known whether their
+    // own rows still count.
+    const ownRow = !!me && currentPlan?.athlete_id === me;
+    const ownPlan = !me || caller.viewingAsBy || (ownRow && ownUnread && !isManualPlan(currentPlan)) ? undefined : ownRow;
     // A one-day session the coach typed for a date this week, on a day the plan leaves empty,
     // is a session of the week like any other (lib/day-session/week-merge.ts).
     // The club's one-day sessions are not an academy-only trainee's either.
@@ -203,6 +216,8 @@ async function handleGET(request: Request) {
       // The coach who wrote this week's plan, `{ id, name }` — null when there is no plan, no
       // recorded author, or the author is not staff (lib/plans/plan-coach.ts). Additive.
       planCoach: await planCoachRead,
+      // Additive: true / false, or left out when not known (see `ownPlan` above).
+      ...(ownPlan === undefined ? {} : { ownPlan }),
     });
   } catch (error) {
     rethrowIfDynamicBailout(error);

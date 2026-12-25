@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
@@ -16,6 +16,8 @@ let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; paceTarget: boolean; plannedWorkouts: Array<{ steps: Sent['steps'] }> }) => { sent.push({ who: o.athlete.id, paceTarget: o.paceTarget, steps: o.plannedWorkouts.flatMap((w) => w.steps) }); return { status: 'success' }; } }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({}), notifyAthletes: async (l: Array<{ athleteId: string }>) => { told.push(...l.map((x) => x.athleteId)); } }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));
@@ -25,6 +27,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ 
 
 const S = await import('@/lib/plan-builder/server');
 const { foldNotes, unifyPacks } = await import('@/lib/plan-builder/from-packs');
+const { draftVersionOf } = await import('@/lib/plan-builder/draft-version');
 const weekRoute = await import('@/app/api/plan-builder/weeks/[week]/route');
 
 const W = '2026-12-27', NEXT = '2027-01-03';
@@ -40,6 +43,9 @@ const DIFFER = { ...GROUPED, group3: { workouts: GROUPED.group3.workouts.slice(0
 
 const P1 = 'p1', P2 = 'p2-also-trainee', P3 = 'p3', ACAD = 'academy-only', NOGROUP = 'no-group', NOWATCH = 'pack-no-watch';
 
+// Before the days of the week: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   sent.length = 0; told.length = 0;
   db = createMemoryDb({
@@ -119,6 +125,38 @@ describe('who the club week reaches', () => {
     expect(db.tables.weekly_plan_versions[0].state).toBe('draft');
   });
 
+  it('not known which group is the review group: nothing is published or sent', async () => {
+    const d = await S.saveDraft(db.client, W, FLAT, 'coach');
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      return t !== 'athletes' ? q : new Proxy(q, { get: (o, k) => k === 'select' ? (c: string) => (c === 'id, is_test_account' ? from('not_readable') : o).select(c) : Reflect.get(o, k) });
+    }) as never);
+    await expect(S.publishVersion(db.client, d, S.defaultOpts({ overwriteWatch: true }), 'coach')).rejects.toBeTruthy();
+    expect(sent).toEqual([]);
+    expect(told).toEqual([]);
+    expect(db.tables.weekly_plans).toEqual([]);
+    expect(db.tables.weekly_plan_versions[0].state).toBe('draft');
+  });
+
+  it.each(['groups', 'athletes'])('%s can be read before the week is written and not after: it still reaches everyone', async (table) => {
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => from(t === table && db.tables.weekly_plans.length ? 'not_readable' : t)) as never);
+    // The opt-in "the plan is ready" message reads its own list of members, and is not what this is about.
+    expect(await publish()).toMatchObject({ notified: 4, pushed: 4 });
+    expect(sent.map((x) => x.who).sort()).toEqual([P1, P2, P3].sort());
+    expect([...new Set(told)].sort()).toEqual([P1, P2, P3, NOWATCH].sort());
+  });
+
+  it("the members can't be read: not published, and the draft that was taken is a draft again", async () => {
+    const d = await S.saveDraft(db.client, W, FLAT, 'coach');
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => from(t === 'athletes' ? 'not_readable' : t)) as never);
+    await expect(S.publishVersion(db.client, d, S.defaultOpts(), 'coach', draftVersionOf(d))).rejects.toThrow();
+    expect([sent, told, db.tables.weekly_plans]).toEqual([[], [], []]);
+    expect(db.tables.weekly_plan_versions[0].state).toBe('draft');
+  });
+
   it('a retry by hand or on the tick does not reach them either, and stops being due', async () => {
     await publish();
     const v = db.tables.weekly_plan_versions[0].id;
@@ -160,11 +198,13 @@ describe('a web-planner week in the builder', () => {
     expect(club()).toMatchObject({ status: 'draft', parsed_workouts: GROUPED });
   });
 
-  it('copied to next week with every pack; as a trainee\'s seed, pack 1\'s as before', async () => {
+  it('copied to next week with every pack; as a trainee\'s seed, their own pack\'s', async () => {
     await webPlanner(GROUPED);
     expect(paces((await S.copyLastWeek(db.client, NEXT, 'coach'))!.body)).toEqual([255, 265, 275]);
-    const seed = (await S.weekState(db.client, W, 'coach', ACAD)).draft!;
-    expect(seed.body.workouts[0].steps[0]).toMatchObject({ targetPaceMinPerKm: 255, notes: '4:15 ג׳ל' });
+    // In the academy and in a pack. In the academy alone: the club's week is no start (R89-01).
+    expect((await S.weekState(db.client, W, 'coach', ACAD)).draft).toBeNull();
+    const seed = (await S.weekState(db.client, W, 'coach', P2)).draft!;
+    expect(seed.body.workouts[0].steps[0]).toMatchObject({ targetPaceMinPerKm: 265, notes: '4:25 ג׳ל' });
     expect(seed.body.workouts[0].steps[0].group2Pace).toBeUndefined();
   });
 
@@ -184,6 +224,25 @@ describe('a web-planner week in the builder', () => {
   it('a week not sent yet can still be replaced from the builder', async () => {
     db.tables.weekly_plans.push({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: DIFFER, status: 'draft', created_at: 'x' });
     await expect(publish()).resolves.toMatchObject({ pushed: 4 });
+  });
+});
+
+describe('last week, copied', () => {
+  it('two sent rows of one week: the newest', async () => {
+    const row = (created_at: string, parsed_workouts: unknown) => ({ id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts, status: 'pushed', created_at });
+    db.tables.weekly_plans.push(row('2026-12-20', { workouts: [] }), row('2026-12-21', FLAT));
+    const draft = await S.copyLastWeek(db.client, NEXT, 'coach');
+    expect(draft!.body.workouts).toHaveLength(3);
+  });
+
+  it("a trainee's week, not read: an error, never \"there is no week to copy\"", async () => {
+    const from = db.client.from;
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      if (t !== 'weekly_plans') return from(t);
+      const q: unknown = new Proxy({}, { get: (_o, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } }).then(ok) : () => q) });
+      return q;
+    }) as never);
+    await expect(S.copyLastWeek(db.client, NEXT, 'coach', P2)).rejects.toThrow('statement timeout');
   });
 });
 

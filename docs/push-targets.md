@@ -19,18 +19,25 @@ native app's router (PushTap / NativeTarget), which must handle every row. The
 | `/dashboard/teammate/:id/records/:bucket` | `recordHistory` | A runner's record history for one distance |  |
 | `/dashboard/run-together/:id` | `meetup` | One shared run (meetup) |  |
 | `/dashboard/run-chat/:id` | `runChat` | Run chat thread |  |
+| `/dashboard/shares` | `workoutShares` | Workouts sent to me (optionally ?share=) | yes |
 | `/dashboard/calendar/:id` | `event` | Club calendar event |  |
 | `/dashboard/surveys/:id` | `survey` | Survey |  |
 | `/dashboard/academy` | `academy` | Academy home |  |
+| `/dashboard/academy/week` | `academyTrainee` | Staff: one trainee's page (?athleteId=, optionally &setup=1) |  |
 | `/dashboard/program` | `program` | Season program |  |
 | `/dashboard/notifications` | `inbox` | Notification inbox |  |
 | `/dashboard/notifications/approve` | `pushApprovals` | Staff: push approvals |  |
 | `/dashboard/store` | `store` | Store |  |
+| `/dashboard/store/podium` | `podium` | Podium order round |  |
+| `/dashboard/store/podium/admin` | `podiumAdmin` | Staff: podium orders (optionally ?order=) |  |
 | `/dashboard/records` | `records` | Records tab |  |
+| `/dashboard/my-week` | `weekSummaryEditor` | The runner's own week summary (?summary=edit) |  |
 | `/dashboard/entry-queue` | `entryQueue` | Staff: entry queue (optionally ?athlete= on a group_change_request: who asked) |  |
+| `/dashboard/onboarding-funnel` | `onboardingFunnel` | Staff: joining funnel (?stage=) |  |
 | `/dashboard/feedback` | `runnerFeedback` | Staff: runner feedback |  |
 | `/dashboard/workout-feedback` | `workoutFeedback` | Post-workout feedback (optionally ?feedback=<id>) |  |
 | `/dashboard/quality-session` | `qualitySession` | Quality session |  |
+| `/dashboard/staff/daily-summary` | `dailySummary` | Staff: numbers of a day with a marked workout (?date=) |  |
 | `/dashboard/push-health` | `pushHealth` | Staff: push health |  |
 | `/dashboard/photos` | `photos` | Photos gallery |  |
 | `/dashboard/week` | `weekSetup` | Staff: week setup |  |

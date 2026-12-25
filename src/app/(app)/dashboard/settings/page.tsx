@@ -438,6 +438,7 @@ const settingsTabs: SettingsTab[] = [
 export default function SettingsPage() {
   const t = useTranslations('settings');
   const tNav = useTranslations('nav');
+  const tFailed = useTranslations('manageMembersSheets');
   const tc = useTranslations('common');
 
   // null = the Settings landing (iOS-style list); a value = a detail screen
@@ -784,7 +785,7 @@ export default function SettingsPage() {
       });
       // One token read for the whole batch, not one per changed row.
       const headers = await bearerHeaders();
-      await Promise.all(
+      const answers = await Promise.all(
         changed.map(p =>
           fetch('/api/admin/mobile-tab-permissions', {
             method: 'PUT',
@@ -793,6 +794,8 @@ export default function SettingsPage() {
           })
         )
       );
+      // A refusal is not saved: the changes stay marked, and another save sends them again.
+      if (answers.some(r => !r.ok)) throw new Error(tFailed('saveFailed'));
       setSavedMobilePermissions([...mobilePermissions]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save mobile permissions');
@@ -829,7 +832,7 @@ export default function SettingsPage() {
         return saved?.enabled !== p.enabled;
       });
       const headers = await bearerHeaders();
-      await Promise.all(
+      const answers = await Promise.all(
         changed.map(p =>
           fetch('/api/admin/tab-permissions', {
             method: 'PUT',
@@ -838,6 +841,7 @@ export default function SettingsPage() {
           })
         )
       );
+      if (answers.some(r => !r.ok)) throw new Error(tFailed('saveFailed'));
       setSavedPermissions([...permissions]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Failed to save permissions');
@@ -1632,6 +1636,7 @@ export default function SettingsPage() {
                     </button>
                     <button
                       onClick={async () => {
+                        setError(null); // once for both tables: the second must not clear the first one's refusal
                         if (hasPermissionChanges) await savePermissions();
                         if (hasMobilePermissionChanges) await saveMobilePermissions();
                       }}

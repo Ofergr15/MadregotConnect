@@ -99,7 +99,14 @@ export interface AcademyHomeResponse {
     stuck: Array<{ id: string; name: string; since: string; waiting: string; days: number }>;
   } | null;
   coachCapacity: number;
+  /**
+   * What could not be read, never told as "none": `leavers` (who left: `weeks`, `month.left`), `tests`
+   * (`today`), `approvals`, `funnel` (null), `bands` (an approval's check against its band).
+   */
+  missing?: HomePart[];
 }
+
+export type HomePart = 'leavers' | 'tests' | 'approvals' | 'funnel' | 'bands';
 
 /**
  * What the coach's approval card (mockup academy-existing-trainees, phone 5) shows of one

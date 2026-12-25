@@ -34,7 +34,13 @@ export async function publishGate(request: Request, kind: ContentKind, path: Dra
   if (refused) return { denied: refused };
   const { data: me } = user.athleteId ? await db.from('athletes').select('name').eq('id', user.athleteId).maybeSingle() : { data: null };
   const byName = (me as { name?: string } | null)?.name ?? user.email ?? null;
-  const draft = await addDraft(db, { kind, path, body, byId: user.athleteId ?? null, byName });
+  let draft: Awaited<ReturnType<typeof addDraft>>;
+  try {
+    draft = await addDraft(db, { kind, path, body, byId: user.athleteId ?? null, byName });
+  } catch (err) {
+    console.error('[publish-gate] draft not kept:', err);
+    return { denied: NextResponse.json({ error: 'Save failed' }, { status: 500 }) };
+  }
   try {
     const { data: owner } = await db.from('athletes').select('id').eq('email', SUPER_USER_EMAIL).maybeSingle();
     const ownerId = (owner as { id?: string } | null)?.id;

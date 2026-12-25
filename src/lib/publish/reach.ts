@@ -18,6 +18,26 @@ export const PEOPLE_NEED_PUSH = {
 
 export const CLUB_WIDE_NOTICE = 'הפוסט בפיד גלוי לכל המועדון, לא רק לקהל שנבחר.';
 
+/**
+ * A pin was asked for and the post is not pinned: a pin is put on a post, so a message that is still waiting to be sent has
+ * nothing to pin. `waits`: no post is up yet; `some`: a part of the packs' posts is not. Sent, and not in the feed (writing a
+ * post never fails the send, lib/feed/announce): `lost` for a part of the packs, `missing` for the one post.
+ * `failed`: the post is up and the pin was refused; the message is out, so it must not be sent again for it.
+ */
+export const NOT_PINNED = {
+  waits: 'הפוסט יעלה כשההודעה תישלח, ולכן הוא עוד לא נעוץ. אחרי שיעלה אפשר לנעוץ אותו מהאפליקציה.',
+  some: 'חלק מהפוסטים עוד לא עלו, ולכן הם לא נעוצים. אחרי שיעלו אפשר לנעוץ אותם מהאפליקציה.',
+  failed: 'הנעיצה לא נשמרה. ההודעה כבר פורסמה, ולא צריך לשלוח אותה שוב. אפשר לנעוץ את הפוסט מהאפליקציה.',
+  lost: 'לא לכל הדבוקות נמצא פוסט בפיד, ולכן לא הכול נעוץ. אפשר לבדוק באפליקציה לאיזו דבוקה חסר פוסט.',
+  missing: 'הפוסט לא נמצא בפיד, ולכן הוא לא נעוץ. אפשר לבדוק באפליקציה אם הוא עלה.',
+} as const;
+
+/** A survey went out and its card on the feed did not end up as asked: the survey is not sent again for it, or people get it twice. */
+export const SURVEY_OUT = {
+  notPinned: 'הנעיצה לא נשמרה. הסקר כבר פורסם, ולא צריך לשלוח אותו שוב. אפשר לנעוץ את הפוסט מהאפליקציה.',
+  noCard: 'הסקר פורסם, אבל הוא לא עלה לפיד. לא צריך לשלוח אותו שוב, אחרת יהיו שני סקרים זהים.',
+} as const;
+
 /** A message to named people with the push off: refused, whoever sends it and however it arrives. */
 export function peopleNeedPush(body: unknown): boolean {
   const b = (body && typeof body === 'object' ? body : {}) as Record<string, unknown>;

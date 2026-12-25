@@ -25,7 +25,7 @@ const SCHEMA = {
   athlete_activities: ['id', 'athlete_id', 'distance_km', 'created_at'],
   activity_streams: ['activity_id', 'series', 'created_at'],
   feed_comments: ['id', 'athlete_id', 'feed_item_id', 'body', 'deleted_at', 'created_at'],
-  u21_registrations: ['id', 'email', 'guardian_name', 'guardian_phone', 'guardian_consent', 'created_at'],
+  u21_registrations: ['id', 'email', 'first_name', 'last_name', 'birth_date', 'guardian_name', 'guardian_phone', 'guardian_consent', 'created_at'],
   youth_health: ['athlete_id', 'answers', 'created_at'],
   youth_guardian_consent: ['id', 'athlete_id', 'guardian_email', 'consented_at'],
   youth_messages: ['id', 'athlete_id', 'sender_id', 'body', 'created_at'],
@@ -107,7 +107,7 @@ vi.mock('@/lib/auth-session', () => ({ invalidateToken: (t: string) => { invalid
 let flagOn = true;
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn }));
 const notified: unknown[] = [];
-vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: async (x: unknown) => { notified.push(x); return { recipients: 1, sent: 1 }; } }));
+vi.mock('@/lib/notifications/staff', () => ({ academyManagerIds: async () => [], notifyStaff: async (x: unknown) => { notified.push(x); return { recipients: 1, sent: 1 }; } }));
 vi.mock('@/lib/encryption', () => ({ decrypt: () => ({ access_token: 'strava-at', expires_at: 9e9 }) }));
 vi.mock('@/lib/strava/enrich', () => ({ getValidStravaToken: async () => 'strava-at' }));
 // The Garmin history walk itself (garminHistoryBackfill.test.ts) — here only who it is asked to walk.
@@ -424,6 +424,78 @@ describe('POST /api/account/delete — youth data', () => {
     expect(db.tables.youth_messages.map((r) => r.id)).toEqual(['m2']);
   });
 
+  it('a form on an address like "*" is nobody else\'s: only the exact address counts', async () => {
+    seedYouth();
+    me().email = '*@example.test'; caller!.email = '*';
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(db.tables.u21_registrations.map((r) => r.id)).toEqual(['u1', 'u2']);
+  });
+
+  it('a sister\'s form on the same address stays, and staff are told without a name', async () => {
+    seedYouth();
+    Object.assign(me(), { name: 'Dana', birth_date: '2008-03-01' });
+    Object.assign(db.tables.u21_registrations[0], { first_name: 'Dana', birth_date: '2008-03-01' });
+    db.tables.u21_registrations.push({ id: 'u3', email: 'dana@example.test', first_name: 'Noa', birth_date: '2010-07-09' });
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(db.tables.u21_registrations.map((r) => r.id)).toEqual(['u2', 'u3']);
+    const { copy } = notified.at(-1) as { copy: (l: string) => { body: string } };
+    expect(copy('he').body).toMatch(/נשאר/);
+    expect(copy('en').body).toMatch(/kept/);
+    expect(copy('he').body + copy('en').body).not.toMatch(/Dana|Noa|@/);
+  });
+
+  it('a form that is not surely theirs stays too; with nothing left, staff get the usual line', async () => {
+    seedYouth();
+    Object.assign(me(), { birth_date: '1975-01-01' });
+    db.tables.u21_registrations[0].birth_date = '2008-03-01';
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(db.tables.u21_registrations.map((r) => r.id)).toEqual(['u1', 'u2']);
+    expect((notified.at(-1) as { copy: (l: string) => { body: string } }).copy('he').body).toMatch(/נשאר/);
+  });
+
+  it('a kept form is told also when a later step fails: the retry could not find it', async () => {
+    const plainFrom = db.client.from;
+    seedYouth(); softRemoveFails = true; wire();
+    Object.assign(me(), { birth_date: '1975-01-01' });
+    db.tables.u21_registrations[0].birth_date = '2008-03-01';
+    const before = notified.length;
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(500);
+    softRemoveFails = false; (db.client as any).from = plainFrom;
+    expect(notified).toHaveLength(before + 1);
+    expect((notified.at(-1) as { copy: (l: string) => { body: string } }).copy('he').body).toMatch(/נשאר/);
+  });
+
+  it.each([['the login could not be removed', () => { authDeleteFails = true; }], ['the row could not be anonymised', () => { rpcMissing = true; }]])('a kept form is told also when %s, and not as a finished deletion', async (_why, fail) => {
+    seedYouth(); fail();
+    Object.assign(me(), { birth_date: '1975-01-01' });
+    db.tables.u21_registrations[0].birth_date = '2008-03-01';
+    if (!authUsers.length) authUsers = [{ id: 'login', email: 'dana@example.test' }];
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(500);
+    expect(notified).toHaveLength(1);
+    const { copy } = notified[0] as { copy: (l: string) => { title: string; body: string } };
+    expect(copy('he').body).toMatch(/לא הסתיימה.*נשאר/);
+    expect(copy('en').body).toMatch(/did not finish.*kept/);
+    expect(copy('he').title).not.toMatch(/נמחק/);
+  });
+
+  it('when the form could not be erased the account stays as it was, so a retry still finds the address', async () => {
+    seedYouth();
+    const from = db.client.from.bind(db.client);
+    const before = { ...me() }; const logins = authUsers.length;
+    (db.client as any).from = (t: string) => {
+      const q = from(t);
+      if (t === 'u21_registrations') q.delete = () => ({ in: () => ({ select: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) }) as never;
+      return q;
+    };
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(500);
+    expect(me()).toEqual(before);
+    expect(authUsers).toHaveLength(logins);
+    expect(rpcCalls).toEqual([]);
+    (db.client as any).from = from;
+    expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+    expect(db.tables.u21_registrations.map((r) => r.id)).toEqual(['u2']);
+  });
+
   it('an adult with no youth rows is still deleted', async () => {
     const r = await post({ confirm: CONFIRM_WORD });
     expect(r).toMatchObject({ status: 200, body: { deleted: true } });
@@ -435,7 +507,7 @@ describe('POST /api/account/delete — youth data', () => {
     (db.client as any).from = (t: string) => {
       if (['u21_registrations', 'youth_health', 'youth_guardian_consent', 'youth_messages'].includes(t)) {
         const err = { error: { code: 'PGRST205', message: `Could not find the table 'public.${t}'` } };
-        return { delete: () => ({ eq: async () => err, ilike: async () => err }) } as never;
+        return { select: () => ({ ilike: async () => err }), delete: () => ({ eq: async () => err }) } as never;
       }
       return from(t);
     };

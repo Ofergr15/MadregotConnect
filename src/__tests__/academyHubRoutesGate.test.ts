@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Academy home routes: hub narrows (never 403s a member of the academy for asking wider),
- * self-report is self only, assign is manager only, benchmark-zones is self/coach/manager.
+ * self-report is self only, benchmark-zones is self/coach/manager.
  * Real gates run; only the session and DB are faked.
  */
 let user: any;
@@ -13,8 +13,9 @@ vi.mock('@/lib/auth-session', () => ({
 vi.mock('@/lib/maintenance', () => ({ readMaintenance: async () => null, maintenanceBlocks: () => false }));
 const readHub = vi.fn(async (o: any) => ({ view: o.view, views: o.views }));
 vi.mock('@/lib/academy/hub-server', () => ({ readHub: (o: any) => readHub(o) }));
-const setPair = vi.fn(async () => ({ ok: true, added: [], removed: [] }));
 let isAcademy = true;
+/** Only an approved, active trainee takes a coach's seat (isRosterTrainee). */
+const seated = { is_academy: true, approved: true, status: 'active' };
 const upserts: any[] = [];
 vi.mock('@/lib/academy/trainee-coaches', () => ({
   coachIdsByTrainee: async () => new Map([['t1', ['c1']], ['t2', ['c1']]]),
@@ -27,16 +28,16 @@ vi.mock('@/lib/supabase/server', () => ({
         select: () => q, eq: () => q, in: () => q,
         upsert: async (r: any) => { upserts.push(r); return { error: null }; },
         maybeSingle: async () => ({ data: { is_academy: isAcademy }, error: null }),
-        then: (ok: any) => Promise.resolve({ data: [{ id: 't1' }, { id: 't2' }], error: null }).then(ok),
+        then: (ok: any) => Promise.resolve({ data: [{ id: 't1', ...seated }, { id: 't2', ...seated }, { id: 'c1', role: 'academy_coach' }], error: null }).then(ok),
       };
       return q;
     },
   }),
 }));
+vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ coachCapacity: 8 }), readAcademySettings: async () => ({ coachCapacity: 8 }) }));
 vi.mock('@/lib/academy/thread-server', () => ({ syncAcademyThreadCoaches: async () => {} }));
 
 const pairing = await import('@/lib/academy/pairing-server');
-vi.spyOn(pairing, 'setPairCoaches').mockImplementation(setPair as any);
 vi.spyOn(pairing, 'mayCoach').mockImplementation(async (c: any, id: string) => c.athleteId === id || c.role === 'admin');
 
 const trainee = { email: 't@x', isSuperUser: false, canApprove: false, isStaff: false, athleteId: 't1', role: 'runner', isCoreRunner: false };
@@ -48,10 +49,9 @@ const req = (url: string, body?: unknown) =>
 
 const hub = await import('@/app/api/academy/hub/route');
 const selfReport = await import('@/app/api/academy/self-report/route');
-const assign = await import('@/app/api/academy/assign/route');
 const zones = await import('@/app/api/academy/benchmark-zones/route');
 
-beforeEach(() => { readHub.mockClear(); setPair.mockClear(); upserts.length = 0; isAcademy = true; });
+beforeEach(() => { readHub.mockClear(); upserts.length = 0; isAcademy = true; });
 
 describe('GET /api/academy/hub', () => {
   it('a trainee asking for manager gets trainee', async () => {
@@ -92,24 +92,18 @@ describe('POST /api/academy/self-report', () => {
   });
 });
 
-describe('POST /api/academy/assign', () => {
-  it('a coach can never assign', async () => {
-    user = coach;
-    expect((await assign.POST(req('/api/academy/assign', { athleteId: 't1', coachIds: ['c1'] }))).status).toBe(403);
-    expect(setPair).not.toHaveBeenCalled();
-  });
-  it('the manager can', async () => {
-    user = manager;
-    const r = await assign.POST(req('/api/academy/assign', { athleteId: 't2', coachIds: ['c1'] }));
-    expect(r.status).toBe(200);
-    expect(setPair).toHaveBeenCalledWith('t2', ['c1'], null);
-  });
-});
-
 describe('GET /api/academy/benchmark-zones', () => {
   it('self yes, another trainee no', async () => {
     user = trainee;
     expect((await zones.GET(req('/api/academy/benchmark-zones?athleteId=t1&time=7:41'))).status).toBe(200);
     expect((await zones.GET(req('/api/academy/benchmark-zones?athleteId=t2&time=7:41'))).status).toBe(403);
+  });
+  it('the pairing could not be read: our own error', async () => {
+    user = coach;
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(pairing.mayCoach).mockRejectedValueOnce(new Error('pairing not read'));
+    const res = await zones.GET(req('/api/academy/benchmark-zones?athleteId=t2&time=7:41'));
+    expect([res.status, (await res.json()).code]).toEqual([503, 'unavailable']);
+    log.mockRestore();
   });
 });

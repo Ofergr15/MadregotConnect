@@ -22,6 +22,8 @@ export interface MemoryDbOptions {
   defaults?: Record<string, () => Row>;
   /** PostgREST's `db-max-rows`: no select returns more, whatever it asked for, and nothing says so. Off by default. */
   maxRows?: number;
+  /** A query that fails: return its error (nothing is read or written), or null to let it run. */
+  fail?: (q: QueryLog & { payload: Row | Row[] | null }) => { code?: string; message: string } | null | undefined;
 }
 
 export interface QueryLog {
@@ -33,6 +35,9 @@ export interface QueryLog {
 
 /** A column, or one text key of a jsonb column (`source->>rev`). */
 const cell = (r: Row, c: string) => { const [col, key] = c.split('->>'); return key ? r[col]?.[key] ?? null : r[c]; };
+
+/** A text[] column is compared as PostgREST does it, with the literal `{a,b}`. */
+const same = (x: unknown, v: unknown) => x === v || (Array.isArray(x) && v === `{${x.join(',')}}`);
 
 let seq = 0;
 export const uid = () => {
@@ -86,6 +91,9 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         out[alias] = Array.isArray(row[col]) ? row[col][Number(n)] ?? null : null;
         continue;
       }
+      // `alias:col->key`: one key of a JSON object column.
+      const keyed = /^(\w+):(\w+)->([a-zA-Z_]\w*)$/.exec(raw);
+      if (keyed) { out[keyed[1]] = row[keyed[2]]?.[keyed[3]] ?? null; continue; }
       // `alias:col`: a renamed column. has_garmin / has_strava (migration 165) are the
       // generated "is the credential set" columns, derived here from the credential.
       const alias = /^(\w+):(\w+)$/.exec(raw);
@@ -112,7 +120,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
   function parseColumns(table: string, columns: string): string[] {
     return splitTop(columns)
       .map((c) => c.trim())
-      .map((c) => c.replace(/^\w+:(\w+)->\d+$/, '$1'))
+      .map((c) => c.replace(/^\w+:(\w+)->\w+$/, '$1'))
       .map((c) => c.replace(/^\w+:(\w+)$/, '$1'))
       .map((c) => GENERATED_FROM[c] ?? c)
       .filter((c) => c && c !== '*' && !/\(/.test(c));
@@ -125,6 +133,10 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     }
     return false;
   }
+
+  /** As PostgREST: every `*` becomes `%`, an escaped one too (`\*` = a literal percent). Then Postgres reads the escapes. */
+  const ilikeRe = (pattern: string) => new RegExp('^' + pattern.replace(/\*/g, '%').replace(/\\(.)|[\s\S]/g, (m, escaped?: string) =>
+    escaped === undefined && m === '%' ? '[\\s\\S]*' : escaped === undefined && m === '_' ? '[\\s\\S]' : (escaped ?? m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + '$', 'i');
 
   class Builder implements PromiseLike<any> {
     private filters: Filter[] = [];
@@ -159,7 +171,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       return this;
     }
     private add(desc: string, f: Filter) { this.filters.push(f); this.filterLog.push(desc); return this; }
-    eq(c: string, v: unknown) { return this.add(`${c}=eq.${v}`, (r) => cell(r, c) === v); }
+    eq(c: string, v: unknown) { return this.add(`${c}=eq.${v}`, (r) => same(cell(r, c), v)); }
     neq(c: string, v: unknown) { return this.add(`${c}=neq.${v}`, (r) => r[c] !== v); }
     is(c: string, v: unknown) { return this.add(`${c}=is.${v}`, (r) => (v === null ? cell(r, c) == null : cell(r, c) === v)); }
     like(c: string, pattern: string) {
@@ -167,7 +179,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       return this.add(`${c}=like.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     ilike(c: string, pattern: string) {
-      const re = new RegExp('^' + pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');
+      const re = ilikeRe(pattern);
       return this.add(`${c}=ilike.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     in(c: string, vs: unknown[]) { return this.add(`${c}=in.(${vs.join(',')})`, (r) => vs.includes(r[c])); }
@@ -177,6 +189,15 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     gt(c: string, v: any) { return this.add(`${c}=gt.${v}`, (r) => r[c] != null && r[c] > v); }
     lt(c: string, v: any) { return this.add(`${c}=lt.${v}`, (r) => r[c] != null && r[c] < v); }
     not(c: string, op: string, v: unknown) {
+      if (op === 'like') {
+        const re = new RegExp('^' + String(v).replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$');
+        // As SQL: NOT (NULL LIKE 'x') is NULL, so such a row is left out.
+        return this.add(`${c}=not.like.${v}`, (r) => typeof r[c] === 'string' && !re.test(r[c]));
+      }
+      if (op === 'in') {
+        const vs = String(v).replace(/^\(|\)$/g, '').split(',').map((x) => x.replace(/^"|"$/g, ''));
+        return this.add(`${c}=not.in.${v}`, (r) => r[c] != null && !vs.includes(String(r[c])));
+      }
       if (op !== 'is') throw new Error(`memory-db: not.${op} unsupported`);
       return this.add(`${c}=not.is.${v}`, (r) => (v === null ? r[c] != null : r[c] !== v));
     }
@@ -194,6 +215,12 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         // SQL semantics: NULL <> 'x' is NULL (excluded) — callers pair it with `is.null` (lib/activities/kinds.ts RUNS_ONLY_OR).
         if (op === 'neq') return (r: Row) => r[c] != null && String(r[c]) !== v;
         if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
+        if (op === 'not' && v === 'is.null') return (r: Row) => r[c] != null;
+        if (op === 'ilike') {
+          // lib/db/like: quoteFilterValue(escapeLike(address)): unquoted first, then the pattern.
+          const re = ilikeRe(v.replace(/^"|"$/g, '').replace(/\\(.)/g, '$1'));
+          return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string);
+        }
         if (op === 'like') { const re = new RegExp('^' + v.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/_/g, '.') + '$'); return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string); }
         if (op === 'in') { const vs = v.replace(/^\(|\)$/g, '').split('|'); return (r: Row) => vs.includes(String(r[c])); }
         throw new Error(`memory-db: or ${p} unsupported`);
@@ -213,6 +240,8 @@ export function createMemoryDb(opts: MemoryDbOptions) {
 
     private run(): { data: any; error: any; count?: number } {
       log.push({ table: this.table, op: this.op, columns: this.columns, filters: this.filterLog });
+      const failed = opts.fail?.({ table: this.table, op: this.op, columns: this.columns, filters: this.filterLog, payload: this.payload });
+      if (failed) return { data: null, error: failed };
       if (!(this.table in tables)) return { data: null, error: missingTable(this.table) };
       const rows = tables[this.table];
       const match = (r: Row) => this.filters.every((f) => f(r));

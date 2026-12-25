@@ -16,6 +16,7 @@ class Query {
     if (this.pending) { updates.push({ table: this.table, row: this.pending, id: v }); return Promise.resolve({ error: null }); }
     this.rows = this.rows.filter((r) => col === 'coach_id' || r[col] === v); return this;
   }
+  in(col: string, vs: unknown[]) { this.rows = this.rows.filter((r) => vs.includes(r[col])); return this; }
   maybeSingle() { return Promise.resolve({ data: this.rows[0] ?? null, error: null }); }
   then(res: (v: unknown) => unknown) { return Promise.resolve({ data: this.rows, error: null }).then(res); }
 }

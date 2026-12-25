@@ -6,10 +6,12 @@ import { ChevronLeft, ChevronRight, MessageCircle } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { waShareUrl } from '@/lib/academy/manage';
-import { MIGRATION_STEPS, type MigrationStep } from '@/lib/academy/migration';
+import { MIGRATION_STEPS, remindMissed, type MigrationStep } from '@/lib/academy/migration';
 import type { MigrationBoardRow } from '@/lib/academy/migration-server';
 import { BarButton, CARD, FlowOverlay, FlowScreen, initials } from './book/ui';
 import { Avatar, sendJson } from './completion/shared';
+import { SaveFailed } from '@/components/ui';
+import { useConfirm } from '@/components/ui/ConfirmStrip';
 
 // "מעבר האקדמיה" (migration plan, screen A): everybody moving in from the academy that existed
 // before the app, and how far each has got — moved · signed in · watch · test · 4 questions ·
@@ -46,18 +48,27 @@ function Track({ at }: { at: number }) {
 
 export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onSelect: (athleteId: string) => void }) {
   const t = useTranslations('academyMigrationBoard');
+  const ti = useTranslations('academyImportFlow');
   const { data, error, mutate } = useApi<Board>('/api/academy/migration');
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState<number | null>(null);
+  const [missed, setMissed] = useState<string[]>([]);
+  const [failed, setFailed] = useState(false);
+  const { ask, confirmUi } = useConfirm();
   const s = data?.summary;
   const stuckInApp = (data?.rows ?? []).filter((r) => r.stuck && ['watch', 'test', 'questions'].includes(r.step));
 
+  /** To exactly the people this screen counted, so the number that was agreed to is the number that goes out. */
   const remind = async () => {
     setBusy(true);
+    setFailed(false);
     try {
-      const r = await sendJson<{ reminded: number }>('POST', '/api/academy/migration/remind', {});
+      const r = await sendJson<{ reminded: number; athleteIds?: string[] }>('POST', '/api/academy/migration/remind', { athleteIds: stuckInApp.map((r) => r.athleteId) });
       setSent(r.reminded);
+      setMissed(remindMissed(stuckInApp, r.athleteIds).map((x) => x.name));
       await mutate();
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -124,14 +135,17 @@ export function MigrationBoard({ onClose, onSelect }: { onClose: () => void; onS
                 );
               })}
             </div>
-            <button type="button" onClick={() => void remind()} disabled={busy || stuckInApp.length === 0}
+            <button type="button" onClick={() => (stuckInApp.length > 1 ? ask(t('remindConfirm', { n: stuckInApp.length }), () => void remind(), t('remindSend')) : void remind())} disabled={busy || stuckInApp.length === 0}
               className="flex w-full min-h-[50px] items-center justify-center rounded-2xl bg-brand-600 text-[15px] font-extrabold text-white disabled:opacity-50">
               {sent != null ? t('reminded', { n: sent }) : stuckInApp.length === 1 ? t('remindOne', { name: (stuckInApp[0].name || '').trim().split(/\s+/)[0] }) : stuckInApp.length ? t('remindMany', { n: stuckInApp.length }) : t('noStuck')}
             </button>
+            {failed && <SaveFailed text={ti('remindFailed')} className="px-1" />}
+            {missed.length > 0 && <p className="px-1 text-[13px] font-bold leading-relaxed text-band-3-ink" role="status">{t('remindMissed', { names: missed.join(', ') })}</p>}
             <p className="px-1 text-[12px] leading-relaxed text-ink-400">{t('remindHint')}</p>
           </>
         )}
       </FlowScreen>
+      {confirmUi}
     </FlowOverlay>
   );
 }

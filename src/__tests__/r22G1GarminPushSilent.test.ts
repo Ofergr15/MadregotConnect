@@ -26,7 +26,7 @@ vi.mock('@/lib/garmin/client', () => ({
 }));
 
 const ATHLETE_COLS = ['id', 'name', 'email', 'garmin_auth', 'strava_auth', 'strava_enabled', 'data_source', 'onboarding_status',
-  'avatar_url', 'created_at', 'birth_date', 'gender', 'shoe_size', 'group_id', 'coach_id', 'status', 'active_shoe_id',
+  'avatar_url', 'created_at', 'approved_at', 'birth_date', 'gender', 'shoe_size', 'group_id', 'coach_id', 'status', 'active_shoe_id',
   'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at',
   'shirt_size', 'phone', 'discoverable', 'pants_size', 'tights_size', 'socks_size', 'week_start_day'];
 

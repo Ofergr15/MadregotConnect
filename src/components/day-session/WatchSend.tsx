@@ -5,9 +5,10 @@ import { Check, Search, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { COACH_ID } from '@/lib/constants';
-import { cn, GROUP_HEX } from '@/lib/utils';
-import { sortByPaceGroup } from '@/lib/plans/pace-group';
+import { cn, GROUP_HEX, GROUP_NEUTRAL_HEX } from '@/lib/utils';
+import { packIndexOf } from '@/lib/plans/pace-group';
 import { CARD } from '@/components/academy/book/ui';
+import { ConfirmStrip } from '@/components/ui/ConfirmStrip';
 import { countsOf, reasonText, type WatchState } from '@/lib/day-session/watch-status';
 import { personMatches } from '@/lib/search/match';
 
@@ -21,7 +22,7 @@ type T = ReturnType<typeof useTranslations<'watchSend'>>;
 const bdi = (chunks: ReactNode) => <bdi dir="ltr">{chunks}</bdi>;
 
 interface Athlete { id: string; name: string; group_id?: string; status: string; hasGarmin?: boolean }
-interface Group { id: string; name: string; marathonGoal?: string }
+interface Group { id: string; name: string; marathonGoal?: string; testOnly?: boolean }
 
 export interface RosterPerson {
   id: string; name: string; pack: 0 | 1 | 2; hasWatch: boolean;
@@ -31,7 +32,14 @@ export interface RosterPerson {
    * nowhere, and `recipientIds` never returns them. `pack` is only the avatar's colour then.
    */
   outOfPack?: boolean;
+  /**
+   * In the App Review group (`testOnly` in /api/groups), and its name. It is no pack, so choosing a pack never
+   * takes them; staff can still pick them by name. `pack` is only the avatar's colour then.
+   */
+  reviewGroup?: string;
 }
+
+const inPack = (p: RosterPerson, k: number) => p.pack === k && !p.outOfPack && !p.reviewGroup;
 
 /** The club as the send screen draws it: active members, each in pack 1..3 (fastest first). */
 export function useRoster() {
@@ -39,13 +47,13 @@ export function useRoster() {
   const { data: g } = useApi<{ groups: Group[] }>(`/api/groups?coach_id=${COACH_ID}`);
   return useMemo(() => {
     if (!a || !g) return null;
-    const order = sortByPaceGroup(g.groups || []).map((x) => x.id);
-    const packOf = (gid?: string) => {
-      const i = gid ? order.indexOf(gid) : -1;
-      return (i < 0 ? 1 : Math.min(i, 2)) as 0 | 1 | 2;
-    };
+    const groups = g.groups || [];
+    const review = new Map(groups.filter((x) => x.testOnly).map((x) => [x.id, x.name]));
     return (a.athletes || []).filter((x) => x.status === 'active')
-      .map((x) => ({ id: x.id, name: x.name, pack: packOf(x.group_id), hasWatch: !!x.hasGarmin }))
+      .map((x): RosterPerson => {
+        const reviewGroup = x.group_id ? review.get(x.group_id) : undefined;
+        return { id: x.id, name: x.name, pack: packIndexOf(groups, x.group_id), hasWatch: !!x.hasGarmin, ...(reviewGroup ? { reviewGroup } : {}) };
+      })
       .sort((x, y) => x.pack - y.pack || x.name.localeCompare(y.name));
   }, [a, g]);
 }
@@ -86,12 +94,14 @@ export type Mode = 'all' | 'pack' | 'one';
 /** Who a send goes to: everyone, some packs, or people by name. */
 export interface Recipients { mode: Mode; packs: number[]; picked: string[] }
 export const EVERYONE: Recipients = { mode: 'all', packs: [], picked: [] };
+/** By name, and nobody picked yet. */
+export const NOBODY: Recipients = { mode: 'one', packs: [], picked: [] };
 
 /** The ids a choice comes to — only people with a watch. */
 export function recipientIds(roster: RosterPerson[], v: Recipients): string[] {
   const withWatch = roster.filter((p) => p.hasWatch && !p.outOfPack);
   return v.mode === 'all' ? withWatch.map((p) => p.id)
-    : v.mode === 'pack' ? withWatch.filter((p) => v.packs.includes(p.pack)).map((p) => p.id)
+    : v.mode === 'pack' ? withWatch.filter((p) => v.packs.some((k) => inPack(p, k))).map((p) => p.id)
       : v.picked.filter((id) => withWatch.some((p) => p.id === id));
 }
 
@@ -142,7 +152,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
               <div className="mt-4 flex border-t border-[#E5E5EB] pt-3.5">
                 {[0, 1, 2].map((k) => (
                   <div key={k} className="flex-1">
-                    <p className="text-[22px] font-extrabold" style={{ color: GROUP_HEX[k] }}><bdi dir="ltr">{withWatch.filter((p) => p.pack === k).length}</bdi></p>
+                    <p className="text-[22px] font-extrabold" style={{ color: GROUP_HEX[k] }}><bdi dir="ltr">{withWatch.filter((p) => inPack(p, k)).length}</bdi></p>
                     <p className="text-xs font-bold text-ink-500">{t('pack', { n: k + 1 })}{paces[k] && <> · <bdi dir="ltr">{paces[k]}</bdi></>}</p>
                   </div>
                 ))}
@@ -176,7 +186,7 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
             <p className="px-1.5 text-13 font-bold text-ink-400">{t('pack_pick')}</p>
             <div className={cn(CARD, 'overflow-hidden')}>
               {[0, 1, 2].map((k) => {
-                const members = roster.filter((p) => p.pack === k && !p.outOfPack);
+                const members = roster.filter((p) => inPack(p, k));
                 const ready = members.filter((p) => p.hasWatch);
                 const on = v.packs.includes(k);
                 return (
@@ -219,12 +229,13 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
                 })}
               </div>
             )}
-            {[0, 1, 2].map((k) => {
-              const list = shown.filter((p) => p.pack === k && !p.outOfPack);
+            {[...[0, 1, 2].map((k) => ({ title: t('pack', { n: k + 1 }), color: GROUP_HEX[k] as string, list: shown.filter((p) => inPack(p, k)) })),
+              ...[...new Set(shown.filter((p) => !p.outOfPack).flatMap((p) => p.reviewGroup ?? []))].map((name) => ({ title: name, color: GROUP_NEUTRAL_HEX, list: shown.filter((p) => p.reviewGroup === name && !p.outOfPack) })),
+            ].map(({ title, color, list }) => {
               if (!list.length) return null;
               return (
-                <div key={k} className="space-y-1.5">
-                  <p className="px-1.5 text-13 font-extrabold" style={{ color: GROUP_HEX[k] }}>● {t('pack', { n: k + 1 })}</p>
+                <div key={title} className="space-y-1.5">
+                  <p className="px-1.5 text-13 font-extrabold" style={{ color }}>● {title}</p>
                   <div className={cn(CARD, 'overflow-hidden')}>
                     {list.map((p) => {
                       const on = v.picked.includes(p.id);
@@ -268,7 +279,18 @@ export function RecipientPicker({ roster, paces, value: v, onChange }: {
   );
 }
 
-/** Who it goes to, with the session above and the send button below (the one-day send). */
+/** What is asked before a send to everyone or to whole packs; null for people picked by name, who were each tapped. `week`: the workouts chosen in the planner, not one. */
+export function sendQuestion(v: Recipients, n: number, t: T, what: 'workout' | 'week' = 'workout'): string | null {
+  const week = what === 'week';
+  return v.mode === 'all' ? t(week ? 'ask_all_week' : 'ask_all', { count: n })
+    : v.mode === 'pack' ? t(week ? 'ask_pack_week' : 'ask_pack', { packs: [...v.packs].sort().map((k) => k + 1).join(', '), packCount: v.packs.length, count: n })
+      : null;
+}
+
+/**
+ * Who it goes to, with the session above and the send button below (the one-day send). Opens with nobody picked, so
+ * one tap sends to nobody; everyone or a whole pack is asked about first, with how many people get it.
+ */
 export function WatchChoose({ roster, paces, session, busy, onSend }: {
   roster: RosterPerson[];
   paces: Array<string | null>;
@@ -277,20 +299,26 @@ export function WatchChoose({ roster, paces, session, busy, onSend }: {
   onSend: (ids: string[]) => void;
 }) {
   const t = useTranslations('watchSend');
-  const [value, setValue] = useState<Recipients>(EVERYONE);
+  const [value, setValue] = useState<Recipients>(NOBODY);
+  const [asking, setAsking] = useState(false);
   const ids = recipientIds(roster, value);
+  const question = sendQuestion(value, ids.length, t);
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div className="min-h-0 flex-1 space-y-3 overflow-y-auto px-4 pb-4">
         {session}
-        <RecipientPicker roster={roster} paces={paces} value={value} onChange={setValue} />
+        <RecipientPicker roster={roster} paces={paces} value={value} onChange={(next) => { setAsking(false); setValue(next); }} />
       </div>
       <div className="shrink-0 border-t border-[#E6E6EC] bg-page/95 px-4 pb-7 pt-3">
-        <button type="button" disabled={!ids.length || busy} onClick={() => onSend(ids)}
+        <button type="button" disabled={!ids.length || busy} onClick={() => (question ? setAsking(true) : onSend(ids))}
           className="flex h-14 w-full items-center justify-center gap-2 rounded-[17px] bg-brand-600 text-[17px] font-extrabold text-white shadow-[0_10px_24px_-10px_rgba(21,37,255,0.6)] disabled:opacity-40">
           <span aria-hidden>⌚</span>{busy ? t('sending') : recipientsLabel(value, ids.length, t)}
         </button>
       </div>
+      {asking && question && !busy && ids.length > 0 && (
+        <ConfirmStrip message={question} confirmLabel={recipientsLabel(value, ids.length, t)}
+          onConfirm={() => { setAsking(false); onSend(ids); }} onCancel={() => setAsking(false)} />
+      )}
     </div>
   );
 }

@@ -19,6 +19,7 @@
 // Pure: the route does the reads (src/__tests__/adminLeads.test.ts).
 // ═════════════════════════════════════════════════════════════════════════════
 
+import { PHONE_LINK_ASKED } from '@/lib/onboarding/phone-link-step';
 import { entryStage, realEmail } from '@/lib/admin/entry-queue';
 import { placeCandidate, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 
@@ -82,7 +83,7 @@ export interface Lead {
   channel: string | null;
   stage: string;
   name: string;
-  /** Stripped by the route unless the caller may approve. */
+  /** An approver's alone: lib/admin/inquiries-access.ts builds what anybody else gets. */
   email: string | null;
   phone: string | null;
   athleteId: string | null;
@@ -92,6 +93,9 @@ export interface Lead {
   lastEmail: string | null;
   decisionNote: string | null;
   redFlag: boolean;
+  /** Every address and athlete row of every door this person used: who is under 21 is asked of all of them. Never answered. */
+  emails: string[];
+  athleteIds: string[];
   /** Ids per source, for the timeline match. */
   signupIds: string[];
   candidateIds: string[];
@@ -118,7 +122,7 @@ export function academyStage(c: CandidateRow, events: CandidateEvent[], nowISO: 
   return { stage: placed.waitingFor ?? 'joined', since: placed.waitingSince };
 }
 
-const norm = (e: string | null | undefined) => realEmail(e)?.toLowerCase().trim() || null;
+export const norm = (e: string | null | undefined) => realEmail(e)?.toLowerCase().trim() || null;
 
 interface Part {
   source: LeadSource;
@@ -142,6 +146,8 @@ export function buildLeads(input: {
   candidateEvents: CandidateEvent[];
   u21: U21LeadInput[];
   now: string;
+  /** false: somebody with no name anywhere is "—", not the first half of their mail address (for who may not see mail). */
+  nameFromMail?: boolean;
 }): Lead[] {
   const athById = new Map(input.athletes.map((a) => [a.id, a]));
   const athByEmail = new Map<string, AthleteFacts>();
@@ -152,7 +158,7 @@ export function buildLeads(input: {
     const ath = (r.athleteId && athById.get(r.athleteId)) || (norm(r.email) && athByEmail.get(norm(r.email)!)) || null;
     parts.push({
       source: 'signup', id: r.id, track: 'club', stage: clubStage(r, ath), channel: r.channel ?? r.source ?? null,
-      name: r.fullName?.trim() || ath?.name || realEmail(r.email)?.split('@')[0] || '—',
+      name: r.fullName?.trim() || ath?.name || (input.nameFromMail !== false && realEmail(r.email)?.split('@')[0]) || '—',
       email: norm(r.email) ?? norm(ath?.email), phone: r.phone || ath?.phone || null,
       athleteId: ath?.id ?? r.athleteId ?? null, since: r.createdAt, decisionNote: r.decisionNote, redFlag: false,
     });
@@ -214,6 +220,8 @@ export function buildLeads(input: {
       lastEmail: null,
       decisionNote: pick('decisionNote') as string | null,
       redFlag: sorted.some((p) => p.redFlag),
+      emails: sorted.flatMap((p) => p.email ?? []),
+      athleteIds: sorted.flatMap((p) => p.athleteId ?? []),
       signupIds: sorted.filter((p) => p.source === 'signup').map((p) => p.id),
       candidateIds: sorted.filter((p) => p.source === 'academy').map((p) => p.id),
     });
@@ -263,6 +271,7 @@ export function leadTimeline(lead: Lead, rows: { emails: EmailLogRow[]; events: 
   const out: TimelineItem[] = [];
   for (const r of rows.emails) if (emailBelongs(lead, r)) out.push({ kind: 'email', at: r.created_at, key: r.template, subject: r.subject, status: r.status });
   for (const e of rows.events) {
+    if (e.step === PHONE_LINK_ASKED) continue;
     if ((lead.athleteId && e.athlete_id === lead.athleteId) || (e.signup_request_id && lead.signupIds.includes(e.signup_request_id))) {
       out.push({ kind: 'event', at: e.created_at, key: e.step });
     }
@@ -277,9 +286,4 @@ export function filterLeads(leads: Lead[], q: { stage?: string | null; track?: s
     && (!q.track || l.tracks.includes(q.track as LeadTrack))
     && (!q.from || l.since >= q.from)
     && (!q.to || l.since <= (q.to.length === 10 ? `${q.to}T23:59:59.999Z` : q.to)));
-}
-
-/** Contact details off, for a staff member who may not approve. */
-export function redactLead<T extends Pick<Lead, 'email' | 'phone'>>(lead: T, canApprove: boolean): T {
-  return canApprove ? lead : { ...lead, email: null, phone: null };
 }

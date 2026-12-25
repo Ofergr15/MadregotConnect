@@ -75,6 +75,7 @@ export async function getValidStravaToken(
   const next: StravaTokens = {
     ...refreshed,
     athlete_id: auth.athlete_id || refreshed.athlete_id,
+    ...(auth.own_link_of ? { own_link_of: auth.own_link_of } : {}),
   };
   const written = await supabase.from('athletes').update({ strava_auth: encrypt(next) }).eq('id', athleteId);
   const writeError = (written as { error?: { code?: string } | null } | null | undefined)?.error;

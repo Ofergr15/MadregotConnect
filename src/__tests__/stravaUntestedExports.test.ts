@@ -92,6 +92,14 @@ describe('refreshStaleStravaAvatars', () => {
     expect(db.tables.athletes.find((r) => r.id === 'a1')?.avatar_url).toBeNull();
   });
 
+  it('a photo the member uploads while the refresh is asking Strava stays', async () => {
+    const db = seed();
+    stubFetch();
+    tokenFor.fn.mockImplementationOnce(async () => { db.tables.athletes.find((r) => r.id === 'a1')!.avatar_url = UPLOADED; return 'tok'; });
+    await refreshStaleStravaAvatars(db.client, NOW);
+    expect(db.tables.athletes.find((r) => r.id === 'a1')?.avatar_url).toBe(UPLOADED);
+  });
+
   it('counts a member with no usable token as failed and leaves the row alone', async () => {
     const db = seed();
     stubFetch();

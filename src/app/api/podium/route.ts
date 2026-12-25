@@ -7,6 +7,7 @@ import { audienceOf, currentRound, listRounds, loadOrder, loadOrderById, loadOrd
 import { canOrderForOthers, readGrants } from '@/lib/access/grants';
 import { tellRunner } from '@/lib/podium/notify';
 import { receiveView } from '@/lib/podium/receive-server';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -109,20 +110,45 @@ export async function GET(request: Request) {
     });
   } catch (err) {
     console.error('[podium] read failed', err);
-    return NextResponse.json({ round: null, staff: g.staff, error: 'not set up' });
+    if (isSchemaMissing(err)) return NextResponse.json({ round: null, staff: g.staff, error: 'not set up' });
+    // Not "there is no order": a cart opened empty on that is saved over the real one.
+    return NextResponse.json({ error: 'not read', staff: g.staff, message: 'ההזמנה לא נטענה. נסו שוב.' }, { status: 503 });
   }
 }
+
+/** One moment, however it is written (`Z` or `+00:00`). */
+const at = (t: string | null | undefined) => (t ? Date.parse(t) : null);
 
 export async function PUT(request: Request) {
   const g = await gate(request);
   if (g.denied) return g.denied;
-  const body = await request.json().catch(() => ({})) as { items?: unknown; submit?: boolean; acceptOverage?: boolean; for?: string };
+  const body = await request.json().catch(() => ({})) as { items?: unknown; submit?: boolean; acceptOverage?: boolean; for?: string; basedOn?: string | null };
   const db = createServerClient();
-  const round = await roundFor(db, g as { forOthers: boolean; viewer?: Parameters<typeof currentRound>[1] });
-  if (!round || roundState(round) !== 'open') return NextResponse.json({ error: 'closed', message: 'ההזמנה סגורה לשינויים' }, { status: 409 });
-  const target = await targetOf(db, round, typeof body.for === 'string' ? body.for : null, g as { forOthers: boolean; athleteId?: string });
-  if ('error' in target) return target.error;
-  const products = await loadProducts(db);
+  const reads = async () => {
+    const round = await roundFor(db, g as { forOthers: boolean; viewer?: Parameters<typeof currentRound>[1] });
+    if (!round || roundState(round) !== 'open') return NextResponse.json({ error: 'closed', message: 'ההזמנה סגורה לשינויים' }, { status: 409 });
+    const target = await targetOf(db, round, typeof body.for === 'string' ? body.for : null, g as { forOthers: boolean; athleteId?: string });
+    if ('error' in target) return target.error;
+    return { round, target, products: await loadProducts(db) };
+  };
+  // Whose order it is and what is in it, before anything is written: not read = not saved.
+  const read = await reads().catch((err: unknown) => {
+    console.error('[podium] read before a save failed', err);
+    return NextResponse.json({ error: 'not read', message: 'לא נשמר. נסו שוב.' }, { status: 503 });
+  });
+  if (read instanceof Response) return read;
+  const { round, target, products } = read;
+  // `basedOn`: the `updatedAt` of the order this cart started from, null when there was none. Changed since = not written
+  // over: the page gets the saved one. A page that does not send it saves as before.
+  // Known limit: this check and the write below are two steps, so of two saves in the same instant both can pass, and the
+  // later one stays.
+  if (body.basedOn !== undefined && at(body.basedOn) !== at(target.order?.updatedAt)) {
+    const o = target.order;
+    return NextResponse.json({
+      error: 'changed', message: 'ההזמנה השתנתה בינתיים ממקום אחר. השינוי האחרון לא נשמר.',
+      order: o && { id: o.id, items: o.items, submittedAt: o.submittedAt, approval: o.approval, updatedAt: o.updatedAt, editedByClub: !!o.updatedBy && o.updatedBy !== (target.athleteId ?? g.athleteId) },
+    }, { status: 409 });
+  }
   const total = orderTotal(cleanItems(body.items, products), products);
   // Over the budget is the runner's to know, not the club's to approve (Ofer 10-28): no block, no
   // "approve?" push — the cart warns them, and the admin's summary shows who's over and by how much.

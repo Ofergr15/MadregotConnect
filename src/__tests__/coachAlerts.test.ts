@@ -12,15 +12,16 @@ import { addDaysToDateStr } from '@/lib/utils';
  */
 
 const SCHEMA = {
-  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by', 'garmin_auth'],
+  athletes: ['id', 'coach_id', 'name', 'avatar_url', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'availability', 'availability_set_by', 'availability_since', 'approved_at', 'garmin_auth'],
   groups: ['id', 'name'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'activity_type', 'source'],
   activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
-  workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status'],
+  workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status', 'workout_key'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr'],
 };
 
+SCHEMA.athletes.push('strava_auth');
 let mem = createMemoryDb({ schema: SCHEMA });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
 let quiet: Array<{ id: string; name: string; squad: number | null; lastRun: string | null; daysSince: number | null }> = [];
@@ -79,6 +80,19 @@ describe('computeCoachAlerts', () => {
     expect(JSON.stringify(mem.log).includes(B)).toBe(false);
   });
 
+  it('nothing connected and nothing logged: named as not connected, never as "did not run"', async () => {
+    const none = { garmin_auth: null, strava_auth: null };
+    const D = 'aaaaaaaa-0000-4000-8000-000000000004';
+    // A: nothing at all. B: logs by hand, last on 12-10. C: Strava. D: nothing, injured.
+    mem.tables.athletes.push(athlete(A, none), athlete(B, none), athlete(C, { ...none, strava_auth: 'enc:s' }), athlete(D, { ...none, availability: 'injured' }));
+    mem.tables.athlete_activities.push({ id: 'm1', athlete_id: B, start_time: '2026-12-10T06:00:00Z', distance: 5000, duration: 1800, moving_duration: null, average_pace: null, average_hr: null, activity_type: 'running', source: 'manual' });
+    quiet = [A, B, C].map((id) => ({ id, name: `Runner ${id.slice(-1)}`, squad: 1, lastRun: id === B ? '2026-12-10' : null, daysSince: id === B ? 6 : null }));
+    const out = await computeCoachAlerts(mem.client, { ...all, health: 'none', healthIds: new Set() });
+    expect(out.runners.map((r) => [r.id, r.alerts.map((a) => a.kind)])).toEqual([[B, ['noRun']], [C, ['noRun']]]);
+    expect(out.counts.noRun).toBe(2);
+    expect(out.notConnected).toEqual([{ id: A, name: 'Runner 1' }]);
+  });
+
   it('not on the watch: today\'s session while not run, else tomorrow\'s; no Garmin, no judgement', async () => {
     mem.tables.athletes.push(athlete(A), athlete(B, { garmin_auth: null }), athlete(C));
     // A: nothing delivered → today's "Wed easy". C ran today, tomorrow is not delivered → "Thu tempo".
@@ -90,6 +104,13 @@ describe('computeCoachAlerts', () => {
     expect(by.has(B)).toBe(false);
     // The credential is filtered on, never selected.
     expect(mem.log.filter((l) => l.table === 'athletes').every((l) => !String(l.columns).includes('garmin_auth'))).toBe(true);
+  });
+
+  it('a rest row is never on a watch, so it is not missing from one', async () => {
+    mem.tables.athletes.push(athlete(A));
+    const week = mem.tables.weekly_plans[0].parsed_workouts as { workouts: Array<{ dayOfWeek: number }> };
+    week.workouts = [{ dayOfWeek: 3, name: 'מנוחה', steps: [] }, easy(4, 'Thu tempo')] as never;
+    expect((await computeCoachAlerts(mem.client, all)).runners[0].alerts).toEqual([{ kind: 'notOnWatch', date: '2026-12-17', workout: 'Thu tempo' }]);
   });
 
   it('a draft week is not missing from the watch', async () => {
@@ -104,6 +125,12 @@ describe('computeCoachAlerts', () => {
     mem.tables.workout_deliveries.push({ id: 'd1', athlete_id: A, workout_date: TODAY, status: 'success' });
     const out = await computeCoachAlerts(mem.client, all);
     expect(out.runners).toEqual([]);
+  });
+
+  it('a library workout sent to the pack does not clear it: the day\'s own is still missing', async () => {
+    mem.tables.athletes.push(athlete(A));
+    mem.tables.workout_deliveries.push({ id: 'd1', athlete_id: A, workout_date: TODAY, status: 'success', workout_key: `pack:lib:${TODAY}` });
+    expect((await computeCoachAlerts(mem.client, all)).runners.map((r) => r.alerts)).toEqual([[{ kind: 'notOnWatch', date: TODAY, workout: 'Wed easy' }]]);
   });
 
   it('sleep and resting HR: only for the runners the caller may read health data of', async () => {

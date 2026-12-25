@@ -92,6 +92,8 @@ function fakeDb(cards: Row[]) {
     const settle = () => {
       if (inserting) return { data: [inserting], error: null };
       if (patch) {
+        const taken = patch.athlete_id && cards.some(c => c.athlete_id === patch!.athlete_id && !rows().includes(c));
+        if (taken) return { data: null, error: { code: '23505', message: 'duplicate key' } };
         for (const r of rows()) { Object.assign(r, patch); updates.push({ id: r.id, patch }); }
         return { data: null, error: null };
       }
@@ -104,6 +106,7 @@ function fakeDb(cards: Row[]) {
       limit: () => q,
       insert: (row: Row) => { inserting = { id: `new-${++seq}`, archived_at: null, ...row }; cards.push(inserting); return q; },
       update: (p: Row) => { patch = p; return q; },
+      not: (c: string, _op: string, v: unknown) => { filters.push(r => (r[c] ?? null) !== v); return q; },
       upsert: (row: Row) => {
         if (!events.some(e => e.candidate_id === row.candidate_id && e.stage === row.stage)) events.push(row);
         return Promise.resolve({ data: null, error: null });
@@ -146,6 +149,19 @@ describe('recordFormCandidate', () => {
     expect(await recordFormCandidate(db.client, base)).toBe('c3');
     expect(db.cards).toHaveLength(1);
     expect(db.cards[0]).toMatchObject({ archived_at: null, archived_reason: null });
+  });
+
+  it('a new form on a live card takes the account off an archived one, and leaves another live card alone', async () => {
+    const held = (archived_at: string | null) => fakeDb([
+      { id: 'old', email: 'old@x.com', phone: null, athlete_id: 'ath-1', archived_at },
+      { id: 'live', email: 'dana@gmail.com', phone: null, athlete_id: null, archived_at: null },
+    ]);
+    const back = held('2026-09-01');
+    expect(await recordFormCandidate(back.client, base)).toBe('live');
+    expect(back.cards).toMatchObject([{ id: 'old', athlete_id: null, archived_at: '2026-09-01' }, { id: 'live', athlete_id: 'ath-1' }]);
+    const two = held(null);
+    await recordFormCandidate(two.client, base);
+    expect(two.cards).toMatchObject([{ id: 'old', athlete_id: 'ath-1' }, { id: 'live', athlete_id: null }]);
   });
 
   it('makes a new Instagram card for a stranger, with form already stamped', async () => {

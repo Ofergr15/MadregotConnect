@@ -241,6 +241,7 @@ then use target/group2/group3 pace or heart-rate fields on each step.
    - Use targetPaceMinPerKm/targetPaceMaxPerKm for specific paces
    - For ranges like "4:45-5:15", min=285 max=315
    - Use targetZone for generic references: "easy", "threshold", "interval", "tempo", "sprint", "marathon_pace"
+   - Half marathon pace ("קצב חצי מרתון", "HMP") is NOT marathon_pace: leave targetZone out and keep the coach's words in notes
    - ⚠️ CRITICAL — targetPace* MUST EXACTLY MATCH the pace you write in notes.
      The number and the text are the SAME pace in two forms. Never let them drift.
      - notes "4:40 – 5:30" → targetPaceMinPerKm 280, targetPaceMaxPerKm 330 (NOT 270!)

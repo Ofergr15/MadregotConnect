@@ -51,7 +51,7 @@ describe('GET /api/features/me catalog', () => {
       const def = FEATURES[e.key as keyof typeof FEATURES];
       expect(e.label).toBe(def.label);
       expect(e.defaultEnabled).toBe(def.defaultEnabled);
-      expect(e.adminOnly).toBe(e.key.startsWith('native_mgmt_'));
+      expect(e.adminOnly, e.key).toBe(e.key.startsWith('native_mgmt_') || ['native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded'].includes(e.key));
     }
   });
 

@@ -6,32 +6,41 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { requireTraineeAccess, visibleTraineeIds } from '@/lib/academy/pairing-server';
-import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { paceAlertsFor } from '@/lib/academy/pace-alerts';
+import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import { laneForBand, lanesDiffer, type Lane } from '@/lib/academy/group-lane';
-import { pickSeniorDay, seniorFromWorkout } from '@/lib/academy/senior-pick';
+import { fromClubPaces, pickSeniorDay, seniorFromWorkout } from '@/lib/academy/senior-pick';
 import {
-  allAcademyTraineeIds, loadClubWeek, loadLaneReferences, loadThresholdSources, loadTrainees, loadTraineeWeeks,
+  allAcademyTraineeIds, loadClubWeek, loadPackReferences, loadThresholdSources, loadTrainees, loadTraineeWeeks,
   loadSeniorSeed,
 } from '@/lib/academy/book-server';
 import {
-  decideRecipients, hasWorkoutOn, mergeDay, resolveThreshold, withBandNote, withoutBandNote, type PaceBasis, type SkipReason,
+  decideRecipients, hasWorkoutOn, mergeDay, resolveThreshold, sendCandidates, withBandNote, withoutBandNote, type PaceBasis, type SkipReason,
 } from '@/lib/academy/day-send';
 import {
   hasAbsolutePaces, resolveLibraryWorkout, type LibraryStep,
 } from '@/lib/academy/library';
+import { noClubWeekIds } from '@/lib/plans/scope-server';
+import { sameVersions, versionsOf, withoutMarks } from '@/lib/plan-builder/week-version';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { applyPaceAdjust } from '@/lib/academy/coach-tools';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
 import { revalidateWeeklyPlans } from '@/lib/plans/cache';
+import { SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
+import { NOTHING_LEFT_TO_SEND } from '@/lib/plans/pack-copies';
+import { KEPT_BY_RACE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
 import { sentPlanStatus } from '@/lib/plans/plan-status';
 import { notifyPlanSaved } from '@/lib/academy/loop-notify';
-import type { ParsedWorkout } from '@/lib/ai/types';
+import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { validateWorkoutSteps } from '@/lib/day-session/workout';
 
 export const dynamic = 'force-dynamic';
 // A handful of trainees, one workout each: two Garmin calls and a read-back per trainee.
 export const maxDuration = 120;
+/** After this nobody new is started: the one being sent can still finish, and the answer goes out before the limit above. */
+const STOP_AFTER_MS = 80_000;
 
 /**
  * One trainee's day — the workout book v3's "לבחור → להתאים → לשלוח".
@@ -40,14 +49,22 @@ export const maxDuration = 120;
  *        → the trainee (band, lane, threshold), the senior groups' session that day and
  *          their other sessions that week (both relative, see senior-pick.ts), what the
  *          trainee already has that day, and the coach's other trainees for "send to
- *          others too".
+ *          others too". 500 when one of those was not read: an empty day is a day with nothing on it.
  *
  *   POST /api/academy/day-plan
- *        { date, recipients: [primary, …others], workout: { name, notes, steps }, entryId? }
+ *        { date, recipients: [primary, …others], workout: { name, notes, steps }, entryId?, expected?, expectedVersions? }
  *        → each recipient's own copy, resolved from THEIR threshold, saved into their week
  *          and pushed to their watch through `pushWeekToAthlete` — the same delivery the
  *          planner and "לשלוח שוב" use. ("לשמור בספר" is the book's own POST, which already
  *          guards what an entry may hold.)
+ *          `expected` = the names of what the app believes is on the PRIMARY's day, as GET's
+ *          `existing` gave them ([] = free, '' = a workout with no name). The primary's day is
+ *          the only one a send replaces: if it holds something else, 409 { code: 'day-changed',
+ *          athleteId, existing: names } and nothing is written or sent. Without it: no check.
+ *          GET says `checksExpected: true` where this check exists.
+ *          `expectedVersions` = the same day as GET's `existingVersions` gave it (one string for each workout of
+ *          `existing`): a workout with the same name and other steps, note or km is something else too. Same 409,
+ *          which then has `existingVersions` as they are now. Without it: names only, as before.
  *
  * Gated per trainee by `requireTraineeAccess` (the manager, or that trainee's own coach),
  * which is narrower than push-workouts' any-staff: this route takes steps in the body, and
@@ -56,6 +73,25 @@ export const maxDuration = 120;
  * The steps arrive RELATIVE (`hasAbsolutePaces` refuses anything else) and are resolved
  * here, per recipient. A pace computed on the phone for the first trainee is never what a
  * second trainee receives — the defect plan-slot.ts exists to prevent.
+ *
+ * `workout.paceLane` (1-3): the steps are in that pack's paces (a library or a club workout). They are made
+ * relative here, as the GET does with the club's week, and then go on like all the others. The GET says
+ * `takesClubPaces` so the app knows to send them.
+ *
+ * One send plans at most 30 people. Whoever is past that is in `results` as failed, reason `too-many`: nothing was
+ * saved or sent for them, and the same request with them alone sends it. Whoever there was no time left for is there
+ * too, as failed, reason `no-time-left`, with the same meaning.
+ *
+ * `notifyAthletes: false` (the week's send has the same field) is a quiet send: saved and on the watch as always, but the
+ * trainee gets no notice of it and no new line in the thread; a line this day already has is brought up to date.
+ * True, or no field: they are told, as before. GET says `takesQuiet: true` where this is read.
+ *
+ * `workout.important` (true/false): the coach's mark, whoever ran it is asked how it was (lib/plans/marked-workout.ts). Without it
+ * the same workout keeps the mark it has. GET says `takesImportant: true` where this is read.
+ *
+ * `dryRun: true` stops before the first write: `{ dryRun, workout: { name, notes, steps, review } }`, the workout as
+ * it would go. Packs that are not clear, or a week that can't be read, refuse it as they refuse the send. `expected`
+ * is the send's own check. `tooMany: [{ athleteId, name }]` is there when the send would leave people out. The send's own answer repeats the name and the note in `workout`.
  */
 
 
@@ -63,7 +99,19 @@ function dayOfWeekOf(date: string): number {
   return new Date(`${date}T12:00:00Z`).getUTCDay();
 }
 
+const namesOf = (list: Array<string | null | undefined>) => list.map(n => (n ?? '').trim());
+const onDay = (workouts: ParsedWorkout[] | undefined, dayOfWeek: number) => (workouts ?? []).filter(w => w.dayOfWeek === dayOfWeek);
+const isTexts = (v: unknown): v is string[] => Array.isArray(v) && v.every(x => typeof x === 'string');
+const sameNames = (a: string[], b: string[]) => JSON.stringify([...a].sort()) === JSON.stringify([...b].sort());
+
 const DAY_WORD = ['א׳', 'ב׳', 'ג׳', 'ד׳', 'ה׳', 'ו׳', 'ש׳'];
+
+/** One send plans at most this many people; the rest are named in the answer as not sent to. */
+const MOST_PER_SEND = 30;
+/** More than this is no list of trainees: refused before anybody is looked up. */
+const MOST_ASKED = 300;
+
+const packsUnclear = () => NextResponse.json(PACE_GROUPS_UNCLEAR_ANSWER, { status: 400 });
 
 export async function GET(request: Request) {
   try {
@@ -80,26 +128,29 @@ export async function GET(request: Request) {
     const weekStart = planWeekStartOf(date);
     const dayOfWeek = dayOfWeekOf(date);
 
-    const visible = await visibleTraineeIds(caller, request);
+    const visible = await visibleTraineeIds(caller, request, { orThrow: true });
     const rosterIds = visible === null ? await allAcademyTraineeIds(supabase) : [...visible];
     const ids = [...new Set([athleteId, ...rosterIds])];
 
     const [trainees, thresholds, weeks, club, refs, adjusts] = await Promise.all([
-      loadTrainees(supabase, ids),
-      loadThresholdSources(supabase, ids),
-      loadTraineeWeeks(supabase, ids, weekStart),
-      loadClubWeek(supabase, weekStart),
-      loadLaneReferences(supabase),
+      // A read that failed is an error, never an empty day: the app reads this again before a send, to see what changed.
+      loadTrainees(supabase, ids, { orThrow: true }),
+      loadThresholdSources(supabase, ids, { orThrow: true }),
+      // A week the coach took back is no plan: its stored workouts neither fill a day nor come back with one (B-04).
+      loadTraineeWeeks(supabase, ids, weekStart, { orThrow: true, skipTakenBack: true }),
+      loadClubWeek(supabase, weekStart, { orThrow: true }),
+      // Null, packs that are not clear or could not be read: the club's session is shown without paces.
+      loadPackReferences(supabase).catch((e) => { console.error('day-plan packs:', e); return null; }),
       // The coach's pace update in force that week (coach tools, migration 141): every pace
       // the screens draw and every pace sent goes through it. `{}` = none = as before.
-      loadPaceAdjusts(supabase, ids, weekStart),
+      loadPaceAdjusts(supabase, ids, weekStart, { orThrow: true }).catch((e) => { console.error('day-plan pace adjusts:', e); return null; }),
     ]);
 
     const me = trainees.find(t => t.id === athleteId);
     const bandLane = laneForBand(me?.bandNumber);
     const asked = Number(url.searchParams.get('lane'));
     const lane: Lane = asked === 1 || asked === 2 || asked === 3 ? asked : bandLane ?? 2;
-    const senior = pickSeniorDay(club, lane, dayOfWeek, refs[lane]);
+    const senior = pickSeniorDay(club, lane, dayOfWeek, refs?.[lane] ?? null);
     const myWeek = weeks[athleteId] ?? { planId: null, workouts: [] };
     const mine = resolveThreshold(thresholds[athleteId]?.sec, me?.bandThresholdSec, thresholds[athleteId]?.source);
 
@@ -113,7 +164,7 @@ export async function GET(request: Request) {
           const r = resolveThreshold(thresholds[t.id]?.sec, t.bandThresholdSec, thresholds[t.id]?.source);
           return { thresholdSec: r.sec, paceBasis: r.basis };
         })(),
-        paceAdjust: adjusts[t.id] ?? {},
+        paceAdjust: adjusts?.[t.id] ?? {},
         hasGarmin: t.hasGarmin,
         lane: laneForBand(t.bandNumber),
         busy: hasWorkoutOn(weeks[t.id]?.workouts ?? [], dayOfWeek),
@@ -133,13 +184,24 @@ export async function GET(request: Request) {
         thresholdSec: mine.sec,
         // 'band' = no test yet, priced from the band; 'coach' = the coach's baseline. The screens say so.
         paceBasis: mine.basis,
-        paceAdjust: adjusts[athleteId] ?? {},
+        paceAdjust: adjusts?.[athleteId] ?? {},
         hasGarmin: !!me?.hasGarmin,
       },
       lanesDiffer: club ? lanesDiffer(club) : false,
       hasClubWeek: !!club,
+      takesClubPaces: true,
+      takesQuiet: true,
+      takesImportant: true,
+      // The packs' goals don't say who is pack 1, 2 or 3 (or were not read): `senior` has no paces, and a paceLane is refused.
+      ...(refs ? {} : { packsUnclear: true }),
+      // Every `paceAdjust` here is {} because it was not read, not because there is none. A send reads it again, or stops.
+      ...(adjusts ? {} : { paceAdjustUnread: true }),
       senior,
-      existing: myWeek.workouts.filter(w => w.dayOfWeek === dayOfWeek),
+      existing: onDay(myWeek.workouts, dayOfWeek),
+      // Which workouts these are, to send back as `expectedVersions`. A server without this field checks names only.
+      existingVersions: versionsOf(onDay(myWeek.workouts, dayOfWeek)),
+      // POST's `expected` is checked here. A server that doesn't say so ignores the field and sends.
+      checksExpected: true,
       // The day already in their plan, as an editable draft (Ofer, 2026-10-19: "editing too,
       // not only auto-detection"): the coach re-opens a SENT day, fixes it and sends again —
       // the send replaces it on the watch (push-week replaces by plan and date) and edits the
@@ -163,30 +225,69 @@ interface SendResult {
   athleteId: string;
   name: string;
   status: 'sent' | 'saved' | 'skipped' | 'failed';
-  reason?: SkipReason | 'push-failed' | 'save-failed' | 'not-yours';
+  /** RACE_KEEPS_DAY, on a saved day: the watch was left alone, for a race (`kept`), or because the day has passed or was run. `detail` says why. */
+  reason?: SkipReason | typeof RACE_KEEPS_DAY | 'push-failed' | 'save-failed' | 'not-yours' | 'too-many' | 'no-time-left';
   detail?: string | null;
+  /** With RACE_KEEPS_DAY: what keeps the day. */
+  kept?: typeof KEPT_BY_RACE;
   /** 'band' when this trainee has no test yet and was priced from their band. */
   paceBasis?: PaceBasis;
 }
 
 export async function POST(request: Request) {
+  const startedAt = Date.now();
+  /** The first save began: from there on nobody can promise that nothing was saved or sent. */
+  let writing = false;
   try {
     const body = await request.json().catch(() => ({}));
     const date = typeof body?.date === 'string' ? body.date : '';
-    const recipients: string[] = Array.isArray(body?.recipients)
-      ? [...new Set((body.recipients as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()))].slice(0, 30)
+    const asked: string[] = Array.isArray(body?.recipients)
+      ? [...new Set((body.recipients as unknown[]).filter((x): x is string => typeof x === 'string' && !!x.trim()))]
       : [];
-    const name = String(body?.workout?.name || '').trim();
-    const notes = String(body?.workout?.notes || '').trim() || null;
-    const steps = body?.workout?.steps as LibraryStep[] | undefined;
+    const recipients = asked.slice(0, MOST_PER_SEND);
+    const over = asked.slice(MOST_PER_SEND);
+    let name = String(body?.workout?.name || '').trim();
+    let notes = String(body?.workout?.notes || '').trim() || null;
+    let steps = body?.workout?.steps as LibraryStep[] | undefined;
+    const paceLane: unknown = body?.workout?.paceLane ?? null;
     if (!isCalendarDate(date) || !recipients.length || !name) {
       return NextResponse.json({ error: 'date, recipients and workout.name are required' }, { status: 400 });
+    }
+    if (asked.length > MOST_ASKED) {
+      return NextResponse.json({ error: `At most ${MOST_PER_SEND} trainees in one send`, reason: 'too-many' }, { status: 400 });
+    }
+    // Anything but a boolean is refused: a "true" that is only text would really send.
+    if (body?.dryRun != null && typeof body.dryRun !== 'boolean') {
+      return NextResponse.json({ error: 'dryRun must be true or false', reason: 'bad-dry-run' }, { status: 400 });
+    }
+    // The same: a "false" that is only text would really tell them.
+    if (body?.notifyAthletes != null && typeof body.notifyAthletes !== 'boolean') {
+      return NextResponse.json({ error: 'notifyAthletes must be true or false', reason: 'bad-notify' }, { status: 400 });
+    }
+    const important: unknown = body?.workout?.important ?? undefined;
+    if (important !== undefined && typeof important !== 'boolean') {
+      return NextResponse.json({ error: 'workout.important must be true or false', reason: 'bad-important' }, { status: 400 });
     }
     if (!Array.isArray(steps) || steps.length === 0) {
       return NextResponse.json({ error: 'A workout needs at least one step' }, { status: 400 });
     }
-    if (hasAbsolutePaces(steps)) {
+    if (paceLane !== null) {
+      if (paceLane !== 1 && paceLane !== 2 && paceLane !== 3) {
+        return NextResponse.json({ error: 'workout.paceLane must be 1, 2 or 3', reason: 'bad-pace-lane' }, { status: 400 });
+      }
+      const wrong = validateWorkoutSteps(steps);
+      if (typeof wrong === 'string') return NextResponse.json({ error: wrong, reason: 'bad-steps' }, { status: 400 });
+    } else if (hasAbsolutePaces(steps)) {
       return NextResponse.json({ error: 'Steps must be relative to threshold, not absolute paces' }, { status: 400 });
+    }
+    // Refused rather than ignored: a send that asked for the check never goes out without it.
+    const expected: unknown = body?.expected;
+    if (expected !== undefined && !(Array.isArray(expected) && expected.every((x): x is string => typeof x === 'string'))) {
+      return NextResponse.json({ error: 'expected must be a list of workout names' }, { status: 400 });
+    }
+    const expectedVersions: unknown = body?.expectedVersions;
+    if (expectedVersions !== undefined && !isTexts(expectedVersions)) {
+      return NextResponse.json({ error: 'expectedVersions must be a list of versions', code: 'bad_request' }, { status: 400 });
     }
 
     // Every recipient, checked before anything is written — a send that pushes to the
@@ -194,43 +295,93 @@ export async function POST(request: Request) {
     const access = await Promise.all(recipients.map(id => requireTraineeAccess(request, id)));
     const primaryDenied = access[0]?.denied;
     if (primaryDenied) return primaryDenied;
+    // Whose trainee somebody is was not read: that is not "not yours". Nothing is saved or sent for anybody.
+    const unread = access.find(a => a.denied && a.denied.status >= 500)?.denied;
+    if (unread) return unread;
     const caller = access[0]!.caller;
 
     const supabase = createServerClient();
+    let review: string[] = [];
+    if (paceLane !== null) {
+      const lane = paceLane as Lane;
+      // The packs by marathon goal, as the club week numbers them. Not clear = refused, never a guess; a failed read throws.
+      const referenceSec = (await loadPackReferences(supabase))?.[lane];
+      if (!referenceSec) return packsUnclear();
+      ({ name, notes, steps, review } = fromClubPaces({ name, notes, steps: steps as WorkoutStep[] }, lane, referenceSec));
+      if (hasAbsolutePaces(steps)) {
+        return NextResponse.json({ error: 'Steps must be relative to threshold, not absolute paces' }, { status: 400 });
+      }
+    }
+    const dryRun = body?.dryRun === true;
     const weekStart = planWeekStartOf(date);
     const dayOfWeek = dayOfWeekOf(date);
     const allowed = recipients.filter((_, i) => !access[i]!.denied);
+    // Past the limit: nothing is written for them, and the answer says so by name. A name goes only to a caller who
+    // may see that trainee, as for everybody else in the list.
+    const overAccess = await Promise.all(over.map(id => requireTraineeAccess(request, id)));
+    const overAllowed = over.filter((_, i) => !overAccess[i]!.denied);
 
-    const [trainees, thresholds, weeks, settings, adjusts] = await Promise.all([
-      loadTrainees(supabase, allowed),
-      loadThresholdSources(supabase, allowed),
-      loadTraineeWeeks(supabase, allowed, weekStart),
-      loadAcademySettings(),
-      loadPaceAdjusts(supabase, allowed, weekStart),
+    const [trainees, thresholds, weeks, adjusts] = await Promise.all([
+      // Not read is not "no test" (the band's pace would go to the watch), nor "no paces set by hand": it stops here too.
+      loadTrainees(supabase, [...allowed, ...overAllowed], { orThrow: true }),
+      loadThresholdSources(supabase, allowed, { orThrow: true }),
+      // Written back below with this day in it, so a failed read stops here: nothing saved, nothing sent.
+      loadTraineeWeeks(supabase, allowed, weekStart, { orThrow: true, skipTakenBack: true }),
+      loadPaceAdjusts(supabase, allowed, weekStart, { orThrow: true }),
     ]);
+    if ((expected !== undefined || expectedVersions !== undefined) && !dryRun) {
+      const primary = recipients[0]!;
+      const now = onDay(weeks[primary]?.workouts, dayOfWeek);
+      const existing = namesOf(now.map(w => w.name));
+      const existingVersions = versionsOf(now);
+      // Without `workout.important` the mark there is kept, so a mark that came since is nothing this write replaces.
+      const compared = (list: string[]) => (typeof important === 'boolean' ? list : list.map(withoutMarks));
+      if ((expected !== undefined && !sameNames(existing, namesOf(expected as string[])))
+        || (expectedVersions !== undefined && !sameVersions(compared(existingVersions), compared(expectedVersions as string[])))) {
+        return NextResponse.json({
+          error: 'The day holds something else', code: 'day-changed', athleteId: primary, existing,
+          ...(expectedVersions !== undefined ? { existingVersions } : {}),
+        }, { status: 409 });
+      }
+    }
     const byId = new Map(trainees.map(t => [t.id, t]));
 
-    const decisions = decideRecipients(allowed.map(id => ({
-      id,
-      isPrimary: id === recipients[0],
-      thresholdSec: thresholds[id]?.sec ?? null,
-      thresholdSource: thresholds[id]?.source ?? null,
-      fallbackThresholdSec: byId.get(id)?.bandThresholdSec ?? null,
-      hasWorkoutThatDay: hasWorkoutOn(weeks[id]?.workouts ?? [], dayOfWeek),
-      isAcademy: !!byId.get(id)?.isAcademy,
-      active: !!byId.get(id)?.active,
-    })));
+    const decisions = decideRecipients(sendCandidates({
+      ids: allowed, primaryId: recipients[0] ?? null, trainees: byId, thresholds, weeks, dayOfWeek,
+    }));
 
-    const results: SendResult[] = recipients
-      .filter((_, i) => access[i]!.denied)
-      .map(id => ({ athleteId: id, name: '', status: 'skipped', reason: 'not-yours' }));
+    const results: SendResult[] = [...access, ...overAccess].flatMap((a, i): SendResult[] => (
+      a.denied ? [{ athleteId: asked[i]!, name: '', status: 'skipped', reason: 'not-yours' }] : []));
+    // 'failed', not 'skipped': the apps on phones read an unknown skip as "not active in the academy", and an unknown
+    // failure as "not saved and not sent", which is what happened.
+    const tooMany = overAllowed.map((id): SendResult => ({ athleteId: id, name: byId.get(id)?.name ?? '', status: 'failed', reason: 'too-many' }));
+    results.push(...tooMany);
+
+    // No row of their own yet: they were following the senior week, so their new row starts as
+    // that week at their pace, and this day is merged into it (BL7). Read for everybody before
+    // the first write: one that fails stops the send with nothing saved and nothing sent.
+    // An academy-only trainee and a youth followed no club week (R2-06): theirs starts empty. The whole club
+    // week is the coach's own choice (copy-week), never a side effect of one workout.
+    const seeds = new Map<string, ParsedWorkout[]>();
+    const unwritten = decisions.flatMap(d => (d.action === 'send' && !weeks[d.id]?.planId ? [d] : []));
+    const noClub = await noClubWeekIds(supabase, unwritten.map(d => d.id));
+    await Promise.all(unwritten.map(async (d) => {
+      seeds.set(d.id, noClub.has(d.id) ? [] : await loadSeniorSeed(supabase, d.id, weekStart, d.thresholdSec, { orThrow: true, clearPacks: true }));
+    }));
+    // Here and not earlier: packs that are not clear refuse the trial as they refuse the send.
+    if (dryRun) return NextResponse.json({ dryRun: true, workout: { name, notes, steps, review }, ...(tooMany.length ? { tooMany: tooMany.map(({ athleteId, name: who }) => ({ athleteId, name: who })) } : {}) });
 
     // Garmin needs the token, which the roster read deliberately does not carry around.
     const sendIds = decisions.filter(d => d.action === 'send').map(d => d.id);
-    const { data: tokens } = sendIds.length
+    const { data: tokens, error: tokensError } = sendIds.length
       ? await supabase.from('athletes').select('id, name, garmin_auth, is_academy, group_id, groups!group_id(pace_profile)').in('id', sendIds)
-      : { data: [] as any[] };
+      : { data: [] as any[], error: null };
+    // Not read is not "no watch": nothing is saved and nothing is sent.
+    if (tokensError) throw tokensError;
     const athleteRow = new Map(((tokens || []) as any[]).map(a => [String(a.id), a]));
+
+    const quiet = body?.notifyAthletes === false;
+    const tellSaved = async (saved: Parameters<typeof notifyPlanSaved>[0]) => { if (!quiet) await notifyPlanSaved(saved); };
 
     let assigned = 0;
     const told: Array<{ athleteId: string; onWatch: boolean }> = [];
@@ -239,6 +390,10 @@ export async function POST(request: Request) {
       const label = who?.name ?? '';
       if (decision.action === 'skip') {
         results.push({ athleteId: decision.id, name: label, status: 'skipped', reason: decision.reason });
+        continue;
+      }
+      if (Date.now() - startedAt >= STOP_AFTER_MS) {
+        results.push({ athleteId: decision.id, name: label, status: 'failed', reason: 'no-time-left' });
         continue;
       }
 
@@ -255,25 +410,26 @@ export async function POST(request: Request) {
       }
 
       const week = weeks[decision.id] ?? { planId: null, workouts: [] };
-      // No row of their own yet: they were following the senior week, so their new row
-      // starts as that week at their pace, and this day is merged into it (BL7).
-      const base = week.planId
-        ? week.workouts
-        : await loadSeniorSeed(supabase, decision.id, weekStart, decision.thresholdSec).catch(() => [] as ParsedWorkout[]);
-      const parsed = normalizeParsedWorkouts({ workouts: mergeDay(base, resolved) });
-      const others = parsed.workouts.filter(w => w.dayOfWeek !== dayOfWeek).length;
+      const base = week.planId ? week.workouts : seeds.get(decision.id) ?? [];
+      const parsed = normalizeParsedWorkouts({ workouts: mergeDay(base, typeof important === 'boolean' ? { ...resolved, important } : resolved) });
       let planId = week.planId;
       // Published by the send itself, watch or not (plan-status.ts sentPlanStatus): a
       // draft is invisible to run detail, the feed badge and the matcher.
-      const status = sentPlanStatus({ otherDays: others > 0 });
+      const status = sentPlanStatus({ otherDays: parsed.workouts.some(w => w.dayOfWeek !== dayOfWeek) });
       // Through the plan builder, the only plan writer (owner decision 2026-11-22): the
       // trainee's newest row, recorded as their published version of the week.
-      const write = await writeIndividualWeek(supabase, { athleteId: decision.id, weekStart, parsed, status, by: caller.athleteId ?? null, planId });
+      // `from`: this day is what is written, always; the others as they are by then, not as they were read above.
+      writing = true;
+      const write = await writeIndividualWeek(supabase, {
+        athleteId: decision.id, weekStart, parsed, status, by: caller.athleteId ?? null, planId, from: base.filter(w => w.dayOfWeek !== dayOfWeek),
+        takenBackIsEmpty: { hadWeek: !!week.planId },
+      });
       if (write.error || !write.planId) {
         results.push({ athleteId: decision.id, name: label, status: 'failed', reason: 'save-failed', detail: write.error ?? null });
         continue;
       }
       planId = write.planId;
+      const others = write.stored.workouts.filter(w => w.dayOfWeek !== dayOfWeek).length;
       assigned += 1;
 
       const athlete = athleteRow.get(decision.id);
@@ -283,13 +439,13 @@ export async function POST(request: Request) {
         results.push({ athleteId: decision.id, name: label, status: 'saved', ...(decision.basis === 'band' || decision.basis === 'coach' ? { paceBasis: decision.basis } : {}) });
         told.push({ athleteId: decision.id, onWatch: false });
         // No watch told them, so the app does (launch BL8).
-        await notifyPlanSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: false });
+        await tellSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: false });
         continue;
       }
 
       // Only this day's part(s) go to Garmin. `pushWeekToAthlete` replaces whatever this
       // plan put on that DATE before, so the rest of the week on the watch is untouched.
-      const today = parsed.workouts.filter(w => w.dayOfWeek === dayOfWeek) as ParsedWorkout[];
+      const today = write.stored.workouts.filter(w => w.dayOfWeek === dayOfWeek) as ParsedWorkout[];
       const push = await pushWeekToAthlete({
         supabase,
         athlete,
@@ -298,23 +454,35 @@ export async function POST(request: Request) {
         planId,
         // Priced from the trainee's own test, so a pace alert is set to a number that is
         // theirs — the one case the planner's veto exists for does not arise here.
-        paceTarget: !!athlete.is_academy && settings.paceAlerts,
+        paceTarget: await paceAlertsFor(athlete, supabase),
         cleanDayOnce: true,
+        notify: !quiet,
       });
-      if (push.status === 'success') {
+      if (push.nothingSent) {
+        results.push({ athleteId: decision.id, name: label, status: 'saved', reason: RACE_KEEPS_DAY, ...(push.behind ? { detail: NOTHING_LEFT_TO_SEND.error } : { kept: KEPT_BY_RACE, detail: RACE_KEEPS_DAY_MESSAGE }), ...(decision.basis === 'band' || decision.basis === 'coach' ? { paceBasis: decision.basis } : {}) });
+        told.push({ athleteId: decision.id, onWatch: false });
+        await tellSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: false });
+      } else if (push.status === 'success') {
         await setIndividualPlanStatus(supabase, planId, others ? 'partial' : 'pushed');
         results.push({ athleteId: decision.id, name: label, status: 'sent', ...(decision.basis === 'band' || decision.basis === 'coach' ? { paceBasis: decision.basis } : {}) });
         told.push({ athleteId: decision.id, onWatch: true });
+      } else if (push.busy) {
+        // The day is saved; another send of it is still running, so this one wrote nothing to the
+        // watch. The plan's status is that send's to write. The coach sends again. 'push-failed' is the
+        // only reason the app reads as "saved, not on the watch"; any other says nothing was saved.
+        results.push({ athleteId: decision.id, name: label, status: 'failed', reason: 'push-failed', detail: SEND_RUNNING_MESSAGE });
+        await tellSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: false });
       } else {
         await setIndividualPlanStatus(supabase, planId, sentPlanStatus({ otherDays: others > 0, delivered: false }));
         results.push({ athleteId: decision.id, name: label, status: 'failed', reason: 'push-failed', detail: push.error ?? null });
-        await notifyPlanSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: true });
+        await tellSaved({ athleteId: decision.id, actorId: caller.athleteId, date, days: 1, failedWatch: true });
       }
     }
     if (assigned) revalidateWeeklyPlans();
 
     // The day in each trainee's thread — one line per day, edited in place on a resend
     // (academyDayWorkoutMessageId). Best-effort: no Stream, no line; the day is still sent.
+    // A quiet send adds no line: it only corrects the one the day already has.
     if (told.length) {
       let stream: ReturnType<typeof getStreamServerClient> | null = null;
       try { stream = getStreamServerClient(); } catch { stream = null; }
@@ -325,6 +493,7 @@ export async function POST(request: Request) {
           authorStreamId: caller.athleteId!,
           date,
           text: `📅 ${DAY_WORD[dayOfWeek]} ${Number(dd)}.${Number(mm)} · ${name}${onWatch ? ' — נשלח לשעון' : ' — בתוכנית שלך'}`,
+          onlyUpdate: quiet,
         })));
       }
     }
@@ -340,9 +509,12 @@ export async function POST(request: Request) {
       }
     }
 
-    return NextResponse.json({ date, weekStart, weekEnd: addDaysToDateStr(weekStart, 6), assigned, results });
+    return NextResponse.json({ date, weekStart, weekEnd: addDaysToDateStr(weekStart, 6), assigned, results, workout: { name, notes } });
   } catch (error) {
+    // Thrown while the other days of a new week were read, before the first write.
+    if (error instanceof PaceGroupsUnclearError) return packsUnclear();
     console.error('day-plan POST error:', error);
-    return NextResponse.json({ error: 'Failed to send' }, { status: 500 });
+    // As in missed-week: the code is a promise that nothing was saved and nothing was sent, for anybody.
+    return NextResponse.json({ error: 'Failed to send', ...(writing ? {} : { code: 'save-failed' }) }, { status: 500 });
   }
 }

@@ -9,7 +9,7 @@ import { academyWeeklyReportEmail } from '@/lib/email';
 
 const h = vi.hoisted(() => ({
   denied: null as Response | null,
-  athletes: [] as Array<{ athleteId: string; name: string; week: Record<string, number> }>,
+  athletes: [] as Array<{ athleteId: string; name: string; week: Record<string, number>; noPlan?: true }>,
   settings: { report: { recipients: [] as string[], day: 1 } },
   computed: [] as string[],
   send: vi.fn(),
@@ -57,6 +57,15 @@ describe('GET /api/academy/report-preview', () => {
     expect(body.html).toBe(academyWeeklyReportEmail({ weekStart: '2026-11-15', weekEnd: '2026-11-21', rows: reportRows({ athletes: h.athletes as never }) })!.html);
     expect(body.html).toContain('דנה &lt;b&gt;'); // names are escaped
     expect(h.send).not.toHaveBeenCalled();
+  });
+  it('a trainee with no plan reads as in the mail: in words, last, never 0/0 and 0%', async () => {
+    h.athletes = [{ athleteId: '3', name: 'Noplan', week: week(0, 0), noPlan: true }, ...h.athletes];
+    const { html } = await (await get('?weekStart=2026-11-15')).json() as { html: string };
+    const row = html.slice(html.indexOf('>Noplan</td>')).split('</tr>')[0];
+    expect(row).toContain('אין תוכנית לשבוע הזה');
+    expect(row).not.toMatch(/0\/0|0%/);
+    expect(html.indexOf('>Noplan</td>')).toBeGreaterThan(html.indexOf('>יואב</td>'));
+    expect(html).toContain('3/4');
   });
   it('says why a week would be skipped, with no mail', async () => {
     h.athletes = [{ athleteId: '1', name: 'א', week: week(0, 0) }];

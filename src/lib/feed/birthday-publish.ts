@@ -6,11 +6,19 @@ import { nextBirthday } from '@/lib/events/upcoming';
 import { BIRTHDAY_DAYS_KEY, readBirthdayDays, untilAfter } from '@/lib/feed/celebration-days';
 import { birthdayBody, birthdayPostAllowed } from '@/lib/feed/birthday';
 import { readStorySettings, storyGateMany } from '@/lib/stories/gate';
-import { effectiveFor, readInstances, type StoryInstance } from '@/lib/stories/instances';
+import { effectiveFor, readInstances, type Effective, type StoryInstance } from '@/lib/stories/instances';
 import { israelDateOf } from '@/lib/reports/last-7-days';
 
 // Server-only half of lib/feed/birthday.ts (that one is bundled for the client too):
 // the 06:00 public birthday post, behind THE STORIES GATE (birthdayPostAllowed).
+
+/** The post's `until`: the last Israel day it shows, inclusive. A hand-set end keeps its own day. A hand-set number of days
+ *  counts from the birthday, the day it is posted, that day included, as the club setting does (`e.until` is the first moment it is over). */
+function lastCircleDay(e: Effective, inst: StoryInstance | null, today: string, clubDays: number): string {
+  if (inst?.until_at && new Date(inst.until_at) > e.publishAt) return israelDateOf(e.until.toISOString());
+  if (inst?.until_at || inst?.display_days) return untilAfter(today, e.displayDays);
+  return untilAfter(today, clubDays);
+}
 
 /** Today's posts, once each. Never throws — a missed card must not fail the tick. Returns how many were posted. */
 export async function publishBirthdayPosts(supabase: SupabaseClient, today: string, now: Date = new Date(), opts: { athleteId?: string } = {}): Promise<number> {
@@ -51,7 +59,7 @@ export async function publishBirthdayPosts(supabase: SupabaseClient, today: stri
         body: birthdayBody(a.name!, a.id),
         payload: {
           birthdayOf: a.id, honoreeId: a.id, date: today,
-          until: inst?.until_at || inst?.display_days ? israelDateOf(e.until.toISOString()) : untilAfter(today, birthdayDays),
+          until: lastCircleDay(e, inst, today, birthdayDays),
           // Where it shows (162): only the circle keeps it out of the feed list; only the post keeps it off the circles.
           ...(e.placement === 'circle' ? { circleOnly: true } : e.placement === 'feed' ? { noCircle: true } : {}),
         },

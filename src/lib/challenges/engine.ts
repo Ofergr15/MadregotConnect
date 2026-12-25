@@ -167,7 +167,7 @@ export async function computeChallengeProgress(
  * sync triggered this check) — `awardBadge`'s unique_violation handling
  * makes re-awarding an already-completed member a safe no-op.
  */
-export async function checkAndAwardChallenges(athleteId: string): Promise<{ awarded: string[] }> {
+export async function checkAndAwardChallenges(athleteId: string, opts: { privateCard?: boolean } = {}): Promise<{ awarded: string[] }> {
   const supabase = createServerClient();
   // Israel's calendar day: the UTC date is still yesterday until 02:00/03:00 Israel, so a
   // challenge ending yesterday kept awarding and one starting today was skipped (same bug
@@ -220,7 +220,7 @@ export async function checkAndAwardChallenges(athleteId: string): Promise<{ awar
         // A member who just joined finished it with runs from before they were
         // here: recorded, not posted (#85, see isCatchUp).
         const quiet = await isNewMember(supabase, memberId);
-        const grantedAward = await awardBadge(supabase, memberId, badge, context, { quiet });
+        const grantedAward = await awardBadge(supabase, memberId, badge, context, { quiet, privateCard: opts.privateCard && memberId === athleteId });
         if (grantedAward && memberId === athleteId) awarded.push(badge.code);
       }
     } catch {

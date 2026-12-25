@@ -86,7 +86,8 @@ export function pickNext(rows: SeasonRow[]): SeasonRow | null {
 
 /**
  * The season that ends when `next` opens: the open one (while `next` is a draft), else the latest
- * archived one before it. With none on record, the calendar year before the one `next` starts in ("2026").
+ * archived one before it. With none on record, the calendar year `next` closes: the one before its start,
+ * or its own when it starts in November or December.
  * The window never reaches past today.
  */
 export function endingWindow(next: SeasonRow, rows: SeasonRow[], today: string): { name: string; from: string; to: string } {
@@ -99,8 +100,8 @@ export function endingWindow(next: SeasonRow, rows: SeasonRow[], today: string):
     const end = prev.ends_on && prev.ends_on < dayBefore ? prev.ends_on : dayBefore;
     return { name: prev.name, from: prev.starts_on, to: cap(end) };
   }
-  // No season on record: the calendar year before the one the new season starts in (a 4.1 start → "2026").
-  const year = String(Number(next.starts_on.slice(0, 4)) - 1);
+  // No season on record: a 4.1.2027 start closes 2026, and so does a 27.12.2026 one.
+  const year = String(Number(next.starts_on.slice(0, 4)) - (next.starts_on.slice(5, 7) >= '11' ? 0 : 1));
   return { name: year, from: `${year}-01-01`, to: cap(dayBefore) };
 }
 

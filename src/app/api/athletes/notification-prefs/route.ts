@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
-import { categoriesFor, defaultsFor, GROUP_CHAT_CATEGORY, readTeammateRuns, readTeammateRunsPatch, groupChatEnabled, isMigrationMissing, mergeWithDefaults, type SavedPrefs } from '@/lib/notifications/prefs';
+import { categoriesFor, defaultsFor, GROUP_CHAT_CATEGORY, readTeammateRuns, readTeammateRunsPatch, groupChatEnabled, isMigrationMissing, isSplitCategory, mergeWithDefaults, splitChoices, type SavedPrefs } from '@/lib/notifications/prefs';
 import { groupChatKindOn } from '@/lib/group-chat/notif-kind';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { isStaffRole } from '@/lib/constants';
@@ -65,6 +65,15 @@ async function pickedRunnerCards(supabase: ReturnType<typeof createServerClient>
 }
 
 /**
+ * What the screen shows: the saved map over the defaults, with the S21 switches (`photos`, `week_summary`) as they really
+ * act — the member's own choice, else the category each came out of. An older server has no such keys: no key = no row.
+ */
+function shownPrefs(saved: unknown, isStaff: boolean, role: string | null | undefined) {
+  const map = saved as SavedPrefs | null | undefined;
+  return { ...mergeWithDefaults(map, isStaff), ...splitChoices(map as Record<string, unknown> | null | undefined, isStaff, role) };
+}
+
+/**
  * S2: while group_chat_notif_kind is on, the prefs carry the effective `group_chat` switch too —
  * the saved one, else the member's `teammates` (prefs.ts isPushCategoryMuted). Off = untouched.
  */
@@ -101,7 +110,7 @@ export async function GET(request: Request) {
     }
     const isStaff = isStaffRole(data?.role);
     const prefs = withGroupChat(
-      mergeWithDefaults(data?.notification_prefs as SavedPrefs | undefined, isStaff),
+      shownPrefs(data?.notification_prefs, isStaff, data?.role),
       data?.notification_prefs, isStaff, data?.role, await groupChatKindOn(supabase),
     );
     const teammateRuns = readTeammateRuns(data?.notification_prefs, isStaff, data?.role);
@@ -140,9 +149,11 @@ export async function PUT(request: Request) {
     const isGroupChange = !isLanguageChange && group !== undefined;
     // S2: `group_chat` is a valid category only while group_chat_notif_kind is on (off = 400, as before).
     const groupChatOn = !isLanguageChange && !isGroupChange && category === GROUP_CHAT_CATEGORY ? await groupChatKindOn() : false;
+    // S21: `photos` and `week_summary` are always valid; what is saved is the member's own choice.
+    const isSplit = isSplitCategory(category);
     if (!athleteId || (isGroupChange ? !isPrefGroup(group) : isLanguageChange
       ? !isSupportedNotificationLocale(language)
-      : !(categoriesFor({ groupChatKind: groupChatOn }) as readonly string[]).includes(category ?? ''))) {
+      : !isSplit && !(categoriesFor({ groupChatKind: groupChatOn }) as readonly string[]).includes(category ?? ''))) {
       return NextResponse.json(
         { error: 'athleteId and either a valid category or a supported language required' },
         { status: 400 },
@@ -177,7 +188,7 @@ export async function PUT(request: Request) {
     const isStaff = isStaffRole(cur.data?.role);
     const showGroupChat = groupChatOn || (await groupChatKindOn(supabase));
     return NextResponse.json({
-      prefs: withGroupChat(mergeWithDefaults(next as SavedPrefs, isStaff), next, isStaff, cur.data?.role, showGroupChat),
+      prefs: withGroupChat(shownPrefs(next, isStaff, cur.data?.role), next, isStaff, cur.data?.role, showGroupChat),
       isStaff,
       groups: groupStates(next as SavedPrefs, isStaff),
     });
@@ -214,7 +225,7 @@ export async function PATCH(request: Request) {
       const next = { ...((cur.data?.notification_prefs || {}) as SavedPrefs), teammateRuns: { scope: runs.scope, picked: known.map((r) => r.id) } };
       const { error } = await supabase.from('athletes').update({ notification_prefs: next }).eq('id', athleteId);
       if (error) throw error;
-      return NextResponse.json({ prefs: mergeWithDefaults(next, isStaffRole(cur.data?.role)), teammateRuns: next.teammateRuns, pickedRunners: known });
+      return NextResponse.json({ prefs: shownPrefs(next, isStaffRole(cur.data?.role), cur.data?.role), teammateRuns: next.teammateRuns, pickedRunners: known });
     }
     const patch = quiet === undefined ? readReminderPatch(body) : null;
     if (athleteId && quiet) {
@@ -227,7 +238,7 @@ export async function PATCH(request: Request) {
       const next = { ...((cur.data?.notification_prefs || {}) as SavedPrefs), quietHours: quiet };
       const { error } = await supabase.from('athletes').update({ notification_prefs: next }).eq('id', athleteId);
       if (error) throw error;
-      return NextResponse.json({ prefs: mergeWithDefaults(next, isStaffRole(cur.data?.role)), quietHours: quiet });
+      return NextResponse.json({ prefs: shownPrefs(next, isStaffRole(cur.data?.role), cur.data?.role), quietHours: quiet });
     }
     if (quiet === null) return NextResponse.json({ error: 'quietHours { enabled: boolean, from: "HH:MM", to: "HH:MM" } required' }, { status: 400 });
     if (!athleteId || !patch) {
@@ -253,7 +264,7 @@ export async function PATCH(request: Request) {
       throw error;
     }
     const isStaff = isStaffRole(cur.data?.role);
-    return NextResponse.json({ prefs: mergeWithDefaults(next, isStaff), isStaff, morningReminder });
+    return NextResponse.json({ prefs: shownPrefs(next, isStaff, cur.data?.role), isStaff, morningReminder });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
   }

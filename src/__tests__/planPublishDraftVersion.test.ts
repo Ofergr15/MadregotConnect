@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
 /**
@@ -50,6 +50,9 @@ function justBefore(match: (payload: Record<string, unknown>) => boolean, act: (
   };
 }
 
+// Before the days of the week: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   pushed.length = 0; told.length = 0;
   db = createMemoryDb({
@@ -111,6 +114,14 @@ describe('publish with draftVersion', () => {
     const next = await save('dana', 'B');
     expect(rows().map((r) => [r.version, r.state, r.body.workouts[0].name])).toEqual([[1, 'published', 'A'], [2, 'draft', 'B']]);
     expect(next.draftVersion).not.toBe(draftVersion);
+  });
+
+  it('a new hour without draftVersion, while the clock publishes the week: refused, and it stays published', async () => {
+    await save('avi', 'one');
+    justBefore((p) => p.state === 'scheduled', () => { rows()[0].state = 'published'; });
+    const r = await tap('avi', { mode: 'scheduled', publishAt: new Date(Date.now() + 3_600_000).toISOString() });
+    expect(r).toMatchObject({ status: 409, body: { code: 'draft_changed' } });
+    expect(rows()[0]).toMatchObject({ state: 'published' });
   });
 
   it('scheduling checks it too, and leaves nothing scheduled', async () => {

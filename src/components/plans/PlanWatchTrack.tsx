@@ -4,6 +4,7 @@ import { useEffect, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { cn, GROUP_HEX } from '@/lib/utils';
+import { EARLIER_ACCOUNT } from '@/lib/garmin/earlier-account';
 import { reasonText } from '@/lib/day-session/watch-status';
 import { Avatar } from '@/components/day-session/WatchSend';
 import type { DayCell, PlanWatchStatus, RunnerWeekState } from '@/lib/plans/watch-status';
@@ -29,10 +30,23 @@ type Filter = 'all' | 'ok' | 'failed' | 'way';
 
 export function usePlanWatch(planId: string | null, weekStart: string, pushing: boolean) {
   const [live, setLive] = useState(true);
-  const res = useApi<PlanWatchStatus>(planId ? `/api/plans/watch-status?planId=${planId}&weekStart=${weekStart}` : null, { refreshInterval: live || pushing ? 2000 : 0 });
+  const res = useApi<PlanWatchStatus>(planId ? `/api/plans/watch-status?planId=${planId}&weekStart=${weekStart}` : null, { refreshInterval: live || pushing ? 2000 : 0, keepPreviousData: false });
   const way = (res.data?.runners || []).some((r) => r.state === 'sending');
   useEffect(() => { if (res.data) setLive(way); }, [res.data, way]);
   return { ...res, onTheWay: way || pushing };
+}
+
+/** The first read failed: said, with a retry, in the place of a spinner that never ends. */
+export function PlanWatchNotRead({ onRetry }: { onRetry: () => unknown }) {
+  const t = useTranslations('planWatch');
+  const [busy, setBusy] = useState(false);
+  const again = async () => { setBusy(true); try { await onRetry(); } catch { /* still not read: the line stays */ } finally { setBusy(false); } };
+  return (
+    <div className="flex flex-col items-center gap-1 py-8 text-center" role="alert">
+      <p className="text-sm text-ink-500">{t('notRead')}</p>
+      <button type="button" disabled={busy} onClick={() => void again()} className="min-h-[44px] px-3 text-sm font-bold text-brand-600 disabled:opacity-50">{t('readAgain')}</button>
+    </div>
+  );
 }
 
 export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWatchStatus; pushing: boolean; busy: boolean; onRetry: (ids: string[]) => void }) {
@@ -42,17 +56,21 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
   const r = data.runners;
   const full = r.filter((x) => x.state === 'ok' && x.total > 0 && x.ok === x.total).length;
   const failed = r.filter((x) => x.state === 'failed');
+  // Nothing was sent to them yet (they joined after the send). Part of the club, so part of the total.
+  const notSent = data.notSent ?? [];
+  const total = r.length + notSent.length;
+  const again = [...failed, ...notSent].map((x) => x.athleteId);
   const way = r.filter((x) => x.state === 'sending' || x.state === 'waiting').length;
   const sessionsOk = r.reduce((a, x) => a + x.ok, 0);
   const sessionsAll = r.reduce((a, x) => a + x.total, 0);
-  const pct = (n: number) => `${r.length ? (n / r.length) * 100 : 0}%`;
+  const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
   const rows = r.filter((x) => filter === 'all' || (filter === 'ok' ? x.state === 'ok' : filter === 'failed' ? x.state === 'failed' : x.state === 'sending' || x.state === 'waiting'));
 
   return (
     <div className="space-y-3" dir="rtl">
       <div className="rounded-2xl bg-page px-4 py-3.5">
         <div className="flex items-baseline justify-between gap-2">
-          <b className="text-[18px] text-ink-900">{t.rich('fullWeek', { full, total: r.length, n })}</b>
+          <b className="text-[18px] text-ink-900">{t.rich('fullWeek', { full, total, n })}</b>
           {(pushing || way > 0) && <span className="text-13 text-ink-400">{t('sending')}</span>}
         </div>
         <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-[#E7E7EE]" aria-hidden>
@@ -83,7 +101,7 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
                   <i key={d} className={cn('grid h-5 w-5 place-items-center rounded-md text-2xs font-extrabold not-italic text-white', CELL[c])}>{c === 'none' ? '' : DAY[d]}</i>
                 ))}
               </span>
-              {x.state === 'failed' && <small className="mt-1 block text-xs text-[#E5383B]">{reasonText(x.error)}</small>}
+              {x.state === 'failed' && <small className="mt-1 block text-xs text-[#E5383B]">{x.error === EARLIER_ACCOUNT ? t('earlierAccount') : reasonText(x.error)}</small>}
             </span>
             {x.state === 'ok' && x.total > 0
               ? <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', TAG.ok.cls)}>✓ <bdi dir="ltr">{x.ok}/{x.total}</bdi></span>
@@ -95,13 +113,16 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
         ))}
       </div>
 
+      {notSent.length > 0 && !pushing && (
+        <p className="px-1 text-13 leading-normal text-ink-500">{t('notSent', { names: notSent.map((p) => p.name).join(', ') })}</p>
+      )}
       {data.noWatch.length > 0 && (
         <p className="px-1 text-13 leading-normal text-ink-400">{t('noWatch', { names: data.noWatch.map((p) => p.name).join(', ') })}</p>
       )}
-      {failed.length > 0 && !pushing && (
-        <button type="button" disabled={busy} onClick={() => onRetry(failed.map((x) => x.athleteId))}
+      {again.length > 0 && !pushing && (
+        <button type="button" disabled={busy} onClick={() => onRetry(again)}
           className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-page text-base font-extrabold text-ink-900">
-          {t.rich('retryFailed', { count: failed.length, n })}
+          {t.rich(notSent.length ? 'sendRest' : 'retryFailed', { count: again.length, n })}
         </button>
       )}
     </div>

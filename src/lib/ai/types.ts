@@ -1,5 +1,7 @@
 export interface ParsedWeeklyPlan {
   workouts: ParsedWorkout[];
+  /** Days (0–6) the coach wrote only "מנוחה" for: read, with nothing to run. Said by the typed plan's reader alone. */
+  restDays?: number[];
 }
 
 export interface ParsedWorkout {
@@ -39,6 +41,8 @@ export interface ParsedWorkout {
    * wherever the day is rendered.
    */
   optional?: boolean;
+  /** The coach's mark, "אימון חשוב": the question after it, and the staff's summary. Only true counts (lib/plans/marked-workout.ts). */
+  important?: boolean;
   /** Matcher hints derived by the parser and normalized server-side. */
   expectedDistanceM?: number;
   expectedDurationSec?: number;

@@ -379,6 +379,27 @@ gains anything, but it is the first read of athlete PII on that endpoint: keep i
 token-scoped, and `garminConnected` stays a boolean (the credential is encrypted at
 rest and must never be serialised).
 
+Recorded exposure change, **2026-12-23** — a narrowing: `athletes.invite_token` is a credential only
+**until its member has signed in once** (`inviteTokenSpent`, `src/lib/auth/invite-token.ts`; the marks and
+why `status = 'active'` is not one are written there). The link never expires, and with it alone, no
+session and no code, anybody could change a long-time member's email or take a session through the
+Strava step of the join. After the first sign-in: `connect` writes nothing (another email → 409
+`email-locked`), `join/groups` answers an empty athlete with `alreadyJoined: true`, the Strava callback's
+`join:` branch and the Garmin exchange refuse, `onboarding/event` drops the name, and only "send a code to
+the address already on the row" stays open (`auth/email-code`, `join/phone-link`). A new route that accepts
+the token must call `inviteTokenSpent`. The approval grant (`POST /api/public/signup/status`) follows the
+same rule and ends 3 days after the approval (`GRANT_DAYS`); Apple and the grant stamp `last_seen_at` as they
+hand out a session. Pinned by `src/__tests__/joinLinkFollowUp.test.ts` and `src/__tests__/inviteTokenAfterSignIn.test.ts`.
+
+Recorded exposure change, **2026-12-23** — a narrowing: `staffMaySeePain` (`lib/feedback/pain.ts`) now also
+decides the pain in `coach/roster`, `coach/athlete/[id]` (the post-run feedback), `coach/pulse`,
+`club/summary` (reporter names), `packs/[id]/week-summary` and `workout-feedback` (list, one answer, thread);
+they asked `requireStaff` alone. A list route uses `painEyes` (`lib/feedback/pain-server.ts`), never a read per
+runner, and applies it after any shared cache. A runner out of reach is marked `painHidden: true` whether
+they reported or not, and a reader must not draw that as "no pain". Not knowing whether a runner is an
+academy trainee (a failed read, no such row) is a **no** for everybody but admins, for reading and for alerts.
+The academy routes a manager may open for a club runner (`mayCoach`) leave the pain out the same way. Pinned by `src/__tests__/painScopeStaffRoutes.test.ts`.
+
 **That related gap is now closed (2026-09-05):** `feed_items.payload.hiddenFields` (set
 in the share sheet) is enforced in `maskHiddenStats` inside `src/lib/feed/project.ts` —
 `calories` / `heart_rate` (both avg and max) / `pace` are blanked before the item leaves
@@ -726,6 +747,12 @@ dry-runs the cleanup for the athletes that send left out (`cleanup.wouldClean` i
 `source: 'push'` with `dryRun: false` throws. Strays = strictly future (Israel date), never-run
 deliveries; with unclear groups the cleanup answers `status: 'not-applied'`.
 
+**One send at a time per runner and day** (`lib/watch/send-lock.ts`, 2026-12-23): `pushWeekToAthlete`, the Apple provider
+and the day session hold the days they write; a second send gets `busy: true` / 409 `send-running` with nothing written.
+A new door to a watch goes through one of them, never straight to `GarminClient`. Work of your own around a send (a
+clean-up first) goes inside `withSendLock`, with `lockHeld: true` on the send. It uses migration 355's lease and works
+without it, guarded only inside one process then. Pinned by `src/__tests__/watchSendLock.test.ts`.
+
 Recorded exposure changes, **2026-12-03** (owner approved both):
 - **Narrowing** (#484): `GET /api/academy/benchmarks` and `/api/plans/{training,nutrition}`
   now need a member session, `GET /api/academy/workouts` needs staff, and
@@ -806,6 +833,13 @@ token-like keys, auth headers, cookies and client IP headers; auth route bodies
 (`/api/auth`, admin login, Garmin auth, connect, join, account) are never sent. Only the
 user id may travel. If you add a route that takes a password, token or other secret in
 its body, add it to `AUTH_PATH` there.
+
+Recorded exposure change, **2026-12-23**: `POST /api/public/signup` with `request: { id, secret }` corrects that
+one waiting request (name, email, phone, pack, answers) in place, with no second row, mail or push. The secret is
+the one `signup/status` already takes. Decided → 409 `already-decided`; an address with its own waiting request →
+409 `email-in-queue`; a member's → `state: 'member'`; a key that does not fit → 404, and never a new request.
+Without `request` the route is as before. Contract `docs/native-contracts/signup-correction.md`, pinned by
+`src/__tests__/publicSignupCorrection.test.ts`.
 
 Recorded exposure change, **2026-12-12** (Roi item 13, flag `signup_assignment`, default off):
 `POST /api/public/signup/status` — public, keyed by the applicant's own secret — now also answers

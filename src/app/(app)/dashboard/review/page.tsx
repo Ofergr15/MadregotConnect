@@ -10,7 +10,7 @@ import {
 } from 'lucide-react';
 import { cn, memberPackName } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
-import { Button, Spinner, Sheet, InsetSection, InsetRow } from '@/components/ui';
+import { Button, Spinner, Sheet, InsetSection, InsetRow, SaveFailed } from '@/components/ui';
 import { useNavItems } from '@/lib/nav-items';
 import { noteBackNavigation } from '@/lib/app-scroll';
 import {
@@ -165,6 +165,7 @@ export default function ReviewPage() {
   const myReports = mineData?.feedback || [];
   /** Which report we are mid-confirm on, so the row can't be double-tapped. */
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [confirmFailed, setConfirmFailed] = useState<string | null>(null);
 
   /**
    * "Yes, this is actually fixed."
@@ -177,15 +178,17 @@ export default function ReviewPage() {
    */
   const confirmFixed = useCallback(async (id: string) => {
     setConfirming(id);
+    setConfirmFailed(null);
     try {
-      await fetch('/api/feedback', {
+      const res = await fetch('/api/feedback', {
         method: 'PUT',
         headers: await apiHeaders(true),
         body: JSON.stringify({ id, verified: true }),
       });
+      if (!res.ok) throw new Error(String(res.status));
       await refreshMine();
     } catch {
-      /* the button comes back; nothing was said on their behalf */
+      setConfirmFailed(id); // the button comes back; nothing was said on their behalf
     } finally {
       setConfirming(null);
     }
@@ -680,6 +683,7 @@ export default function ReviewPage() {
                           >
                             {confirming === r.id ? t('verifyingNow') : t('verifyItWorks')}
                           </button>
+                          {confirmFailed === r.id && <SaveFailed className="mt-1" />}
                         </div>
                       )
                     )}

@@ -32,14 +32,31 @@ export async function enablementRowsFor(features: readonly FeatureKey[], db: Db 
 }
 
 /**
+ * The names travel in the request ADDRESS, and all of them together no longer fit safely: over 8,000 characters, where the
+ * client starts to warn and a proxy's usual line buffer (8,192) ends. A list longer than this is asked in two halves, side
+ * by side. Pinned with the real client in featuresReadAddress.test.ts.
+ */
+const ONE_READ_MAX = 200;
+
+/**
  * Same read, but says whether it FAILED (any error other than "table missing", or a throw).
  * The rows are the same fail-closed answer; `failed` lets a cached caller refuse to let a
  * CDN keep that fallback (features/public, QA 24.11 Q24-5).
+ * In two halves it is still one answer: either half failed = all of it failed, and no row of the other half is used.
  */
 export async function readEnablementRows(
   features: readonly FeatureKey[],
   db: Db = createServerClient(),
 ): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {
+  if (features.length <= ONE_READ_MAX) return readRowsOnce(features, db);
+  const mid = Math.ceil(features.length / 2);
+  const [a, b] = await Promise.all([readRowsOnce(features.slice(0, mid), db), readRowsOnce(features.slice(mid), db)]);
+  if (a.failed || b.failed) return { rows: [], failed: true };
+  if (!a.rows || !b.rows) return { rows: null, failed: false };
+  return { rows: [...a.rows, ...b.rows], failed: false };
+}
+
+async function readRowsOnce(features: readonly FeatureKey[], db: Db): Promise<{ rows: EnablementRow[] | null; failed: boolean }> {
   try {
     const { data, error } = await db
       .from(ENABLEMENTS_TABLE)
@@ -106,7 +123,7 @@ export async function featureResolution(feature: FeatureKey, athleteId: string, 
 }
 
 /**
- * Many features for one athlete in TWO round trips (all enablement rows + the athlete), run together.
+ * Many features for one athlete in one parallel batch (all enablement rows, in two reads when the list is long, + the athlete).
  * Same answers as calling featureResolution per key — resolveFeature only reads its own feature's rows.
  */
 export async function featureResolutions(
@@ -116,6 +133,22 @@ export async function featureResolutions(
   const out: Record<string, Resolution> = {};
   for (const f of features) out[f] = rows && facts ? resolveFeature(f, rows, facts) : { enabled: false, source: null };
   return out;
+}
+
+/** isFeatureEnabled for a caller that must not take a failed read for "off": null = not known. With no row on for anybody, one read. */
+export async function featureKnown(feature: FeatureKey, athleteId: string, db: Db = createServerClient()): Promise<boolean | null> {
+  const { rows, failed } = await readEnablementRows([feature], db);
+  if (failed) return null;
+  if (!rows?.some((r) => r.enabled)) return false;
+  // By these rows: read again, a failure would look like "no rows".
+  const facts = await athleteFacts(athleteId, db).catch(() => null);
+  return facts ? resolveFeature(feature, rows, facts).enabled : null;
+}
+
+/** Is there a row that turns it on for anybody (for one that is off by default)? null = not known. For a job, before it reads anything else. */
+export async function featureOnForAnyone(feature: FeatureKey, db: Db = createServerClient()): Promise<boolean | null> {
+  const { rows, failed } = await readEnablementRows([feature], db);
+  return failed ? null : !!rows?.some((r) => r.enabled);
 }
 
 export async function isFeatureEnabled(feature: FeatureKey, athleteId: string | null | undefined, db?: Db): Promise<boolean> {

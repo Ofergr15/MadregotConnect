@@ -9,6 +9,7 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { workoutDetectedCopy } from '@/lib/notifications/copy';
 import { israelNow, israelToday, getPlanWeekStart } from '@/lib/utils';
+import { feedItemOfRun, postWorkoutPromptUrl } from '@/lib/post-workout';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
 
@@ -108,11 +109,11 @@ async function run(request: Request) {
   const lowerUTC = new Date(now.getTime() - 18 * 3600_000).toISOString(); // ~today morning back-margin
   const { data: acts } = await supabase
     .from('athlete_activities')
-    .select('garmin_activity_id, athlete_id, activity_type, start_time, activity_name, distance')
+    .select('id, garmin_activity_id, athlete_id, activity_type, start_time, activity_name, distance')
     .gte('start_time', lowerUTC)
     .order('start_time', { ascending: false });
 
-  const todaysRuns = ((acts || []) as Array<{ garmin_activity_id: number; athlete_id: string; activity_type: string | null; start_time: string; activity_name: string | null; distance: number | null }>)
+  const todaysRuns = ((acts || []) as Array<{ id: string; garmin_activity_id: number; athlete_id: string; activity_type: string | null; start_time: string; activity_name: string | null; distance: number | null }>)
     .filter(a => isRunType(a.activity_type) && (a.start_time || '').split('T')[0] === todayStr);
 
   // A quality day can land as several separate Garmin activities (warmup,
@@ -145,9 +146,15 @@ async function run(request: Request) {
       // time (start_time stores Garmin's own wall-clock, same read as todayStr
       // above — no timezone math needed).
       const timeStr = (a.start_time || '').split('T')[1]?.slice(0, 5) || '';
+      // The run itself. This push asks nothing, so not the feedback link: apps before 24.12.2026 ignore its `run=`
+      // and open the week, while this one has opened the run in every app since 22.11.2026 (as activity_synced does).
+      // A run that link can't open (out of the feed, no distance, a failed read) keeps the feedback link.
+      const url = (await feedItemOfRun(supabase, a))
+        ? `/feed?activity=${encodeURIComponent(a.id)}`
+        : postWorkoutPromptUrl(a.garmin_activity_id, a.id);
       const push = (locale: NotificationLocale) => ({
         ...workoutDetectedCopy(locale, { activityType: a.activity_type, timeStr }),
-        url: `/dashboard/feedback?activity=${a.garmin_activity_id}`,
+        url,
         tag: `workout-detected-${a.garmin_activity_id}`,
         category: 'workouts' as const,
       });

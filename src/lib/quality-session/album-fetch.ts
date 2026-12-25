@@ -2,8 +2,9 @@ import { createHash } from 'crypto';
 import sharp from 'sharp';
 import type { createServerClient } from '@/lib/supabase/server';
 import { IMMUTABLE_CACHE_SECONDS } from '@/lib/images/variants';
+import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
 import {
-  ALBUM_HOSTS, IMAGE_HOSTS, driveFolderGridUrl, driveFolderImages, googlePhotosImages,
+  ALBUM_HOSTS, IMAGE_HOSTS, driveFolderGridUrl, driveIdOfImage, driveFolderImages, googlePhotosImages,
   isAllowedHost, parseAlbumLink,
 } from './album-import';
 
@@ -19,7 +20,7 @@ const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 export interface PulledMedia { path: string; url: string; w: number | null; h: number | null }
 export type AlbumResult =
   | { ok: true; media: PulledMedia[]; found: number }
-  | { ok: false; error: 'unsupported' | 'not-shared' | 'no-photos' };
+  | { ok: false; error: 'unsupported' | 'not-shared' | 'no-photos' | 'tags-unread' };
 
 /** A GET that only ever talks to the allowed Google hosts, redirects included. */
 async function googleGet(url: string, hosts: string[], ms = 12_000): Promise<Response | null> {
@@ -70,6 +71,16 @@ export function isAlreadyThere(error: { message?: string; statusCode?: string | 
   return String(error.statusCode ?? '') === '409' || /already exists|duplicate/i.test(error.message || '');
 }
 
+/**
+ * What may be copied to feed-media, a public bucket with permanent links: not a photo a youth runner is tagged in, by
+ * the albums' own guard, for its strictest viewer (the card is for everybody). Null = the tags were not read, so
+ * nothing is copied. A Google Photos album can't be tagged in the app, so it has no ids to ask about.
+ */
+async function copyable<T>(supabase: Db, items: T[], driveId: (t: T) => string | null): Promise<T[] | null> {
+  const hidden = await youthTaggedPhotoIds(supabase, {}, items.map(driveId).filter((id): id is string => !!id));
+  return hidden === 'all' ? null : withoutYouthTagged(items, (t) => driveId(t) ?? '', hidden);
+}
+
 export async function pullAlbumPhotos(
   supabase: Db,
   link: string,
@@ -77,9 +88,11 @@ export async function pullAlbumPhotos(
 ): Promise<AlbumResult> {
   const list = await albumPhotoUrls(link);
   if (!list.ok) return list;
+  const urls = await copyable(supabase, list.urls, driveIdOfImage);
+  if (!urls) return { ok: false, error: 'tags-unread' };
   const media: PulledMedia[] = [];
   const seen = new Set<string>();
-  for (const src of list.urls.slice(opts.skip ?? 0)) {
+  for (const src of urls.slice(opts.skip ?? 0)) {
     if (media.length >= opts.max) break;
     if (opts.stableKeys) { if (seen.has(src)) continue; seen.add(src); }
     try {
@@ -106,16 +119,20 @@ export async function pullAlbumPhotos(
  * Drive photos by id into feed-media, the way pullAlbumPhotos files an album's: 1600 px
  * JPEG, upright. For the session folder, whose photos (subfolders included) are listed
  * through the Drive API (lib/photos/drive-browse folderPhotosNow), not scraped.
+ * `ids` is the whole list and `skip` how many of it the card already has: skipping before the tagged ones are
+ * out would count one of them as copied, and copy its neighbour twice.
  */
 export async function pullDrivePhotos(
   supabase: Db,
   ids: string[],
-  opts: { prefix: string; max: number; stableKeys?: boolean },
+  opts: { prefix: string; max: number; skip?: number; stableKeys?: boolean },
 ): Promise<AlbumResult> {
+  const allowed = await copyable(supabase, ids, (id) => id);
+  if (!allowed) return { ok: false, error: 'tags-unread' };
   const { fetchPhotoImage, FULL } = await import('@/lib/photos/drive-browse');
   const media: PulledMedia[] = [];
   const seen = new Set<string>();
-  for (const id of ids) {
+  for (const id of allowed.slice(opts.skip ?? 0)) {
     if (media.length >= opts.max) break;
     if (opts.stableKeys) { if (seen.has(id)) continue; seen.add(id); }
     try {

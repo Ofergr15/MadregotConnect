@@ -8,6 +8,7 @@ import { optedOut, parseStoryPrefs } from '@/lib/stories/prefs';
 import { readInstances } from '@/lib/stories/instances';
 import { bucketOf, nextAnnualPeriod, upcomingBirthday } from '@/lib/stories/schedule';
 import { nextSaturday, rowStatus } from '@/lib/stories/admin';
+import { youthAthleteIds } from '@/lib/youth/world';
 
 export const dynamic = 'force-dynamic';
 
@@ -48,7 +49,9 @@ export async function GET(request: Request) {
     const period = feature === 'annual' ? nextAnnualPeriod(today, settings.annual_date || '12-31') : nextSaturday(today);
     nextAt = period;
     if (bucketOf(period, today) !== 'later') {
-      for (const a of people) if (feature !== 'weekly' || settings.state !== 'testers' || testers.has(a.id)) wanted.push({ a, period });
+      // Youth get no annual story (runAnnualStoryPushes), so they are not listed as waiting for one.
+      const youth = feature === 'annual' ? (await youthAthleteIds(db)).ids : null;
+      for (const a of people) if (!youth?.has(a.id) && (feature !== 'weekly' || settings.state !== 'testers' || testers.has(a.id))) wanted.push({ a, period });
     }
   }
   const { map, ready } = await readInstances(db, feature, wanted.map((w) => w.period)).catch(() => ({ map: new Map(), ready: false }));

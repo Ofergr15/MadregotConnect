@@ -80,6 +80,12 @@ export function planDayKey(weekStart: string, dayOfWeek: number): string {
   return d.toISOString().split('T')[0];
 }
 
+/** The first day a send of these workouts is for that is still ahead, else its first day. No session at all: the week's start. */
+export function firstDayToSend(planned: ParsedWorkout[], weekStart: string, today: string): string {
+  const days = planned.filter(hasSteps).map((w) => planDayKey(weekStart, w.dayOfWeek)).sort();
+  return days.find((d) => d >= today) ?? days[0] ?? weekStart;
+}
+
 /**
  * A plan week rendered as its "DD.MM – DD.MM" Sunday→Saturday date range.
  *
@@ -108,6 +114,9 @@ const workoutsOf = (v: unknown): ParsedWorkout[] | null => {
   const w = v && typeof v === 'object' ? (v as { workouts?: unknown }).workouts : undefined;
   return Array.isArray(w) ? (w as ParsedWorkout[]) : null;
 };
+
+/** A rest row ("מנוחה") is kept in the week with no steps: nothing to run, so nothing for a watch. */
+export const hasSteps = (w: { steps?: unknown } | null | undefined): boolean => Array.isArray(w?.steps) && w.steps.length > 0;
 
 export function extractWorkouts(parsedWorkouts: StoredPlanShape): ParsedWorkout[] {
   if (!parsedWorkouts || typeof parsedWorkouts !== 'object') return [];
@@ -341,6 +350,8 @@ export interface DailyDistance {
   requiredMax: number;
   type: string;
   sessions: Array<{ min: number; max: number; type: string; name: string; optional: boolean }>;
+  /** The day is one session whose range the coach wrote (lib/plans/plan-range). Absent otherwise. */
+  written?: true;
 }
 
 /**
@@ -527,6 +538,7 @@ export function buildWeekBreakdown(parsedWorkouts: StoredPlanShape): WeekBreakdo
       sessions: daySessions.map(s => ({
         min: s.kmMin, max: s.kmMax, type: s.type, name: s.name, optional: s.optional,
       })),
+      ...(daySessions.length === 1 && daySessions[0].kmFrom === 'coach' && daySessions[0].kmMin < daySessions[0].kmMax ? { written: true as const } : {}),
     });
   }
 

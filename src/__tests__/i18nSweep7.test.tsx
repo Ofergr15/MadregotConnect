@@ -172,6 +172,12 @@ async function memberSheet(locale: 'he' | 'en') {
 }
 
 describe('MemberSheet', () => {
+  it('says under its row that the removal was not saved', async () => {
+    const noop = () => {};
+    const { MemberSheet } = await import('@/components/academy/MemberSheet');
+    await act(async () => { render(wrap('en', <MemberSheet member={MEMBER} weekStart="2026-12-13" onOpenChange={noop} onRemove={noop} removeFailed="Not saved" />)); });
+    expect(document.querySelector('[role="alert"]')?.textContent).toBe('Not saved');
+  });
   beforeAll(async () => { await import('@/components/academy/MemberSheet'); }, 120_000);
   it('renders the Hebrew copy as before', async () => {
     const t = await memberSheet('he');

@@ -17,6 +17,7 @@ import {
   defaultDistanceUnit, defaultTimeUnit, chartSeconds, chartIntensity, mmss, newId,
   packPaces, allPacksSame, setPackPaces, clearPace, type PackPaces,
   type DraftStep, type Slot, type DistanceUnit, type TimeUnit,
+  originsOf, type StepOrigin,
 } from '@/lib/plans/step-tree';
 
 const durationTypes = ['distance', 'time', 'open'] as const;
@@ -659,7 +660,8 @@ function StepPanel({ step, insideRepeat, onPatch, onDuplicate, onDelete, onUnwra
 interface WorkoutEditorPanelProps {
   workout: ParsedWorkout;
   dayName: string;
-  onChange: (workout: ParsedWorkout) => void;
+  /** May return why the edit was refused: the editor then stays open, with what was typed, and shows it. */
+  onChange: (workout: ParsedWorkout, origins: StepOrigin[]) => string | void;
   onClose: () => void;
 }
 
@@ -675,9 +677,10 @@ export function WorkoutEditorPanel({ workout, dayName, onChange, onClose }: Work
   const [selected, setSelected] = useState<string | null>(null);
   const [confirmingSave, setConfirmingSave] = useState(false);
   const [confirmingDiscard, setConfirmingDiscard] = useState(false);
+  const [refused, setRefused] = useState<string | null>(null);
   useEffect(() => {
     const b = withIds(workout.steps || []);
-    setBase(b); setSteps(b); setName(workout.name); setHistory([]); setSelected(null);
+    setBase(b); setSteps(b); setName(workout.name); setHistory([]); setSelected(null); setRefused(null);
   }, [workout]);
 
   const draft: ParsedWorkout = useMemo(() => ({ ...workout, name, steps: stripIds(steps) }), [workout, name, steps]);
@@ -853,8 +856,9 @@ export function WorkoutEditorPanel({ workout, dayName, onChange, onClose }: Work
   };
 
   const confirmSave = () => {
-    onChange({ ...draft, autoFixes: remapAutoFixes(workout.autoFixes, base, steps) });
+    const why = onChange({ ...draft, autoFixes: remapAutoFixes(workout.autoFixes, base, steps) }, originsOf(base, steps));
     setConfirmingSave(false);
+    if (typeof why === 'string') { setRefused(why); setSelected(null); return; }
     onClose();
   };
 
@@ -916,6 +920,9 @@ export function WorkoutEditorPanel({ workout, dayName, onChange, onClose }: Work
               <Undo2 className="h-4 w-4" />
             </button>
           </div>
+          {refused && (
+            <p role="alert" className="mx-4 mb-2 rounded-xl border border-accent-red/30 bg-accent-red/10 px-3 py-2.5 text-sm text-accent-red-ink">{refused}</p>
+          )}
           <StructureChart steps={steps} selected={selected} onPick={pick} dropActive={overChart} chartRef={chartRef} />
           <div className="text-[11px] font-semibold text-ink-400 px-4 pt-2 pb-1">{t('dragBlock')}</div>
           {/* Ticket 184: a sideways-scrolling row at a readable size; tiles never clip their label. */}

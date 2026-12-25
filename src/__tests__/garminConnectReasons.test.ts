@@ -16,6 +16,7 @@ const { POST } = await import('@/app/api/me/data-sources/garmin/ticket/route');
 const { GET: sso } = await import('@/app/api/me/data-sources/garmin/sso/route');
 const { GET: callback } = await import('@/app/api/garmin/sso-callback/app/route');
 const { NextRequest } = await import('next/server');
+const { resetGarminBrake } = await import('@/lib/garmin/auth-guard');
 
 const TICKET = 'ST-12345678-secretticket';
 const connect = async () => {
@@ -26,7 +27,7 @@ const http = (status?: number) => Object.assign(new Error('x'), status ? { respo
 const logs: string[] = [];
 
 beforeEach(() => {
-  h.exchange.mockReset(); h.store.mockReset(); h.sent.length = 0; logs.length = 0;
+  resetGarminBrake(); h.exchange.mockReset(); h.store.mockReset(); h.sent.length = 0; logs.length = 0;
   h.gate = { ok: true, user: { athleteId: 'ath-1' } };
   for (const m of ['error', 'info', 'warn'] as const) vi.spyOn(console, m).mockImplementation((...a) => { logs.push(a.map(String).join(' ')); });
 });
@@ -35,7 +36,7 @@ describe('the ticket exchange', () => {
   it("asks with Garmin's own address, the one the ticket was issued for", async () => {
     h.exchange.mockResolvedValueOnce({ t: 1 });
     expect((await connect()).status).toBe(200);
-    expect(h.exchange.mock.calls).toEqual([[TICKET, 'https://sso.garmin.com/sso/embed']]);
+    expect(h.exchange.mock.calls).toEqual([[TICKET, 'https://sso.garmin.com/sso/embed', { quiet: true }]]);
   });
   it('no answer is tried once more', async () => {
     h.exchange.mockRejectedValueOnce(http()).mockResolvedValueOnce({ t: 1 });

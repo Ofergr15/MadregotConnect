@@ -46,6 +46,13 @@ describe('PlansWeekStatus copy', () => {
     expect(container.querySelector('bdi')?.getAttribute('dir')).toBe('ltr');
   });
 
+  // A week of rest days only never reaches a watch, and a plan that was not read is in no tile.
+  it.each([['he', he], ['en', en]] as const)('nothing to fix is not called "reached the watch" (%s)', (locale, words) => {
+    const { container } = show(locale, [{ ...entry('a1', 'Dana Levi', 7), sendableWorkouts: 0 }, entry('a2', 'Avi Cohen', null)]);
+    expect(container.textContent).toContain(words.plansWeekStatus.allDelivered);
+    expect(words.plansWeekStatus.allDelivered).not.toMatch(/watch|everyone|שעון|לכולם/i);
+  });
+
   it('says one trainee in words', () => {
     const { container } = show('he', [entry('a1', 'Dana Levi', 0)]);
     expect(container.textContent).toContain('מתאמן אחד');

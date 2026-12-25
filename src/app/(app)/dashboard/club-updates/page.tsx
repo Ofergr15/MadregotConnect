@@ -6,7 +6,7 @@ import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { Search } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
-import { BackNav, InsetSection, Skeleton, Switch } from '@/components/ui';
+import { BackNav, InsetSection, LoadError, Skeleton, Switch } from '@/components/ui';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { roleKey } from '@/components/club-updates/format';
 import type { ClubUpdatesConfig } from '@/lib/club-updates/model';
@@ -32,7 +32,7 @@ export default function ClubUpdatesAdminPage() {
   const t = useTranslations('clubUpdatesAdmin');
   const tPost = useTranslations('clubUpdatePost');
   const router = useRouter();
-  const { data, mutate } = useApi<AdminResponse>('/api/admin/club-updates');
+  const { data, error, mutate } = useApi<AdminResponse>('/api/admin/club-updates');
   const [q, setQ] = useState('');
   const [saving, setSaving] = useState<string | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -54,7 +54,8 @@ export default function ClubUpdatesAdminPage() {
       await mutate();
     } catch {
       setErr(t('saveFailed'));
-      await mutate();
+      // Back to what is stored, also when the read after it fails too.
+      await mutate(data);
     } finally { setSaving(null); }
   };
 
@@ -73,6 +74,8 @@ export default function ClubUpdatesAdminPage() {
     const next = on ? [...writers, id] : [...writers].filter((x) => x !== id);
     void save({ writerIds: next }, id);
   };
+
+  if (error && !data) return <LoadError onRetry={() => { void mutate(); }} />;
 
   return (
     <div className="space-y-5 pb-16">

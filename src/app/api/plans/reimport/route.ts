@@ -8,6 +8,7 @@ import { COACH_ID } from '@/lib/constants';
 import * as fs from 'fs';
 import * as path from 'path';
 import { authError, requireSession } from '@/lib/auth-session';
+import { carryMark } from '@/lib/plans/carry-mark';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 
 const PROGRAM_WEEKS = [
@@ -58,7 +59,7 @@ export async function POST(request: Request) {
       // plan at all. Academy trainees' own rows (athlete_id set) are not this program's.
       const { data: existing, error: readErr } = await supabase
         .from('weekly_plans')
-        .select('id')
+        .select('id, parsed_workouts')
         .eq('coach_id', COACH_ID)
         .eq('week_start_date', week.weekStart)
         .is('athlete_id', null)
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
         coach_id: COACH_ID,
         week_start_date: week.weekStart,
         original_input: `Re-imported from: ${week.file}`,
-        parsed_workouts: normalizeParsedWorkouts(parsed) as any,
+        parsed_workouts: carryMark((existing as { parsed_workouts?: unknown } | null)?.parsed_workouts, normalizeParsedWorkouts(parsed)) as any,
         status: 'pushed',
       };
       const { data: inserted, error } = existing
@@ -82,7 +83,10 @@ export async function POST(request: Request) {
       // Option C (2026-11-22): recorded as the group week's plan-builder version too.
       await recordLegacyPlanWrite(supabase, { weekStart: week.weekStart, athleteId: null, parsed: (inserted as any)?.parsed_workouts, status: 'pushed', planId: String((inserted as any)?.id), kind: 'reimport' });
       // T122 (flag workout_library): the week's workouts into the library. Best effort.
-      await saveWorkoutsToLibrary(supabase, { planId: (inserted as { id?: string } | null)?.id, parsed: (inserted as { parsed_workouts?: unknown } | null)?.parsed_workouts });
+      await saveWorkoutsToLibrary(supabase, {
+        planId: (inserted as { id?: string } | null)?.id, parsed: (inserted as { parsed_workouts?: unknown } | null)?.parsed_workouts,
+        by: auth.user.athleteId ?? null, personal: false,
+      });
       results.push({ week: week.weekStart, status: 'reimported' });
     } catch (e: any) {
       results.push({ week: week.weekStart, status: 'error', error: 'Internal error' });

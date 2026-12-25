@@ -1,13 +1,18 @@
 import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isCoreRunner } from '@/lib/core-runner';
 import { readMaintenance } from '@/lib/maintenance';
+import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
+import { stravaToCheck } from '@/lib/strava/whose';
+import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
+import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -113,10 +118,13 @@ export async function GET(request: Request) {
     // One read for the whole roster (15 s cached, fails open), not one per row.
     const maintenance = await readMaintenance();
 
-    const users: User[] = ((athletes || []) as any[]).map((a: any) => ({
+    // Who was never let in: by the caller (behind a switch); asked only when somebody was not.
+    const rows = (athletes || []) as any[];
+    const view = rows.some((a) => a.approved === false) ? await waitingView(supabase, caller) : OPEN;
+    const users: User[] = rows.filter((a) => view(a.id) !== 'gone').map((a: any) => ({
       id: a.id,
       email: seesEmail ? a.email : null,
-      name: a.name,
+      name: view(a.id) === 'dash' ? HIDDEN_NAME : a.name,
       role: (a.role || 'runner') as UserRole,
       groupId: a.group_id,
       onboardingStatus: a.onboarding_status || 'active',
@@ -130,7 +138,7 @@ export async function GET(request: Request) {
       hasWatch: !!(a.garmin_auth || a.strava_auth),
     }));
 
-    return NextResponse.json({ users, maintenance: maintenance.on });
+    return NextResponse.json({ users: dashLast(view, users, (u) => u.id), maintenance: maintenance.on });
   } catch (error) {
     console.error('Failed to fetch users:', error);
     return NextResponse.json(
@@ -188,6 +196,11 @@ export async function PUT(request: Request) {
       );
     }
 
+    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles. The last admin stays one.
+    if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
+      return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+    }
+
     const { error: updateError } = await supabase
       .from('athletes')
       .update({ role })
@@ -195,7 +208,10 @@ export async function PUT(request: Request) {
 
     if (updateError) throw updateError;
 
-    return NextResponse.json({ success: true, user: { email, role } });
+    // As in /api/admin/roles: a Strava nobody can vouch for is said, never blocked.
+    const gained = ['admin', 'coach'].includes(role) && athlete.role !== role;
+    const check = gained && await stravaToCheck(supabase, athlete.id) ? { stravaToCheck: true } : {};
+    return NextResponse.json({ ...check, success: true, user: { email, role } });
   } catch (error) {
     console.error('Failed to update user role:', error);
     return NextResponse.json(
@@ -253,7 +269,21 @@ export async function DELETE(request: Request) {
     // packs and academy rows are ON DELETE CASCADE too, so it is never deleted from this screen.
     if (coachRecord) return NextResponse.json({ error: COACH_RECORD, code: 'blocked' }, { status: 409 });
 
-    // Their login first (lib/admin/logins says why): it fails → nothing was deleted, try again.
+    // The under-21 form is found by the address only. It may be somebody else's: nothing is deleted.
+    const own21 = await youthFormsToErase(supabase, id, [athlete.email]);
+    if (own21.error) throw new Error(`under-21 forms not read: ${own21.error}`);
+    if (own21.unsure) return NextResponse.json({ error: SHARED_ADDRESS, code: 'blocked' }, { status: 409 });
+
+    // Whoever they coach goes before anything of theirs does; not everybody → nothing is deleted.
+    const stop = await releaseBeforeLeaving(supabase, { id }, caller.athleteId);
+    if (stop) return NextResponse.json(stop, { status: 500 });
+
+    // The form (health answers, a parent's details), while the address is known: it fails → the person and the login stay.
+    const youth = await eraseYouthData(supabase, id, own21.forms);
+    if (youth.failed.length) throw new Error(`youth data not erased: ${youth.failed.join('; ')}`);
+
+    // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms and
+    // health answers are already gone), try again.
     const loginError = await removeOwnLogins(supabase, { id, email: athlete.email, strava_athlete_id: athlete.strava_athlete_id });
     if (loginError) throw new Error(`login not removed: ${loginError}`);
 
@@ -264,8 +294,10 @@ export async function DELETE(request: Request) {
     // Delete the athlete record
     const { error } = await supabase.from('athletes').delete().eq('id', id);
     if (error) throw error;
+    await eraseStoredIdsAfterDelete(supabase, id);
+    if (youth.erased) console.log(`[admin/users] deleted ${id}: under-21 forms erased: ${youth.erased}`);
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, ...(youth.erased ? { youthForms: youth.erased } : {}) });
   } catch (error) {
     console.error('Failed to delete user:', error);
     if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });

@@ -1,9 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Check, ChevronRight } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { cn } from '@/lib/utils';
 import {
   PROGRESSIONS, copyDefaults, copyWeek, isLongRun, mainPaceOf, squareLabel, targetWeeks, type CopiedWorkout, type Progression,
@@ -44,7 +45,7 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
 }) {
   const t = useTranslations('academyTools');
   const tb = useTranslations('workoutBook');
-  const { data, error } = useApi<CopyWeekResponse>(`/api/academy/copy-week?athleteId=${encodeURIComponent(athleteId)}&weekStart=${weekStart}`);
+  const { data, error, mutate } = useApi<CopyWeekResponse>(`/api/academy/copy-week?athleteId=${encodeURIComponent(athleteId)}&weekStart=${weekStart}`);
   const [step, setStep] = useState<Step>('where');
   const [many, setMany] = useState<'next' | 'more'>('next');
   const [n, setN] = useState(2);
@@ -52,7 +53,10 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
   const [picked, setPicked] = useState<Set<string> | null>(null);
   const [send, setSend] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [done, setDone] = useState<{ ok: number; failed: number; sent: boolean } | null>(null);
+  /** `changed`: nothing was copied over a week that somebody else changed since it was read here. `unclear`: no answer came. */
+  const [done, setDone] = useState<{ ok: number; failed: number; sent: boolean; changed?: string[]; again?: string[]; unclear?: true } | null>(null);
+  /** The weeks as they were on the first step, which says what is replaced. A later read behind the review is not what was seen. */
+  const seen = useRef<Record<string, Record<string, string>>>({});
 
   const weeks = useMemo(() => (data ? targetWeeks(data.source.weekStart, many === 'next' ? 1 : n) : []), [data, many, n]);
   const defaults = useMemo(() => (data ? copyDefaults(data.candidates, weeks) : []), [data, weeks]);
@@ -106,28 +110,46 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
     return next;
   });
 
+  const review = () => {
+    seen.current = Object.fromEntries(chosen.flatMap(c => (c.weekVersions ? [[c.id, c.weekVersions]] : [])));
+    setStep('review');
+  };
+
   const submit = async () => {
     setBusy(true);
     try {
+      const headers = await apiHeaders(true);
       const res = await fetch('/api/academy/copy-week', {
         method: 'POST',
-        headers: await apiHeaders(true),
+        headers,
         body: JSON.stringify({
           sourceAthleteId: src.id, sourceWeek: src.weekStart, weeks: weeks.length,
-          recipients: chosen.map(c => c.id), mode, send,
+          recipients: chosen.map(c => c.id), mode, send, weekVersions: seen.current,
         }),
-      });
-      const body = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(body?.error || String(res.status));
-      const results = (body.results ?? []) as Array<{ athleteId: string; status: string }>;
-      const failed = results.filter(r => r.status === 'failed').length;
-      setDone({ ok: new Set(results.filter(r => r.status !== 'failed').map(r => r.athleteId)).size, failed, sent: results.some(r => r.status === 'sent') });
+      }).catch(() => null);
+      const body = await res?.json().catch(() => null);
+      // The weeks may be written and on the watches: the board is read again, and nothing is called failed.
+      if (!res || gotNoAnswer(res, body)) { setDone({ ok: 0, failed: 0, sent: false, unclear: true }); onDone(); return; }
+      const stopped = res.status === 409 && body?.code === 'week_changed';
+      if (!res.ok && !stopped) throw new Error(body?.error || String(res.status));
+      const results = (body.results ?? []) as Array<{ athleteId: string; status: string; code?: string }>;
+      const changed = [...new Set(results.filter(r => r.code === 'week_changed').map(r => r.athleteId))];
+      const failed = results.filter(r => r.status === 'failed' && r.code !== 'week_changed').length;
+      setDone({ ok: new Set(results.filter(r => r.status !== 'failed').map(r => r.athleteId)).size, failed, sent: results.some(r => r.status === 'sent'), changed, again: [...new Set(results.filter(r => r.status === 'failed').map(r => r.athleteId))] });
       onDone();
     } catch {
       setDone({ ok: 0, failed: chosen.length * weeks.length, sent: false });
     } finally {
       setBusy(false);
     }
+  };
+
+  /** Theirs is read, and the first step says again what would be replaced, for whoever was not copied. */
+  const readAgain = (ids: string[]) => {
+    setPicked(new Set(ids));
+    setDone(null);
+    setStep('where');
+    void mutate();
   };
 
   // ── Step 1: where, who, how ──
@@ -139,7 +161,7 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
           title={t('copy.title')}
           leading={<BarButton onClick={onClose}>{t('cancel')}</BarButton>}
           footer={(
-            <PrimaryButton onClick={() => setStep('review')} disabled={!chosen.length || !src.workouts.length}>
+            <PrimaryButton onClick={review} disabled={!chosen.length || !src.workouts.length}>
               <span>{chosen.length ? t.rich('copy.continue', { ...RICH, count: chosen.length }) : t('copy.pickSomeone')}</span>
             </PrimaryButton>
           )}
@@ -293,9 +315,16 @@ export function CopyWeekFlow({ athleteId, weekStart, preselect, only, initialMod
         </div>
 
         {done && (
-          <p className={cn(CARD, 'px-4 py-3 text-[16px] font-extrabold', done.failed ? 'text-[#8A4308]' : 'text-[#0E7A3C]')} role="status">
+          <p className={cn(CARD, 'px-4 py-3 text-[16px] font-extrabold', done.failed || done.unclear || done.changed?.length ? 'text-[#8A4308]' : 'text-[#0E7A3C]')} role="status">
             {done.ok > 0 && <>✓ {t.rich('copy.done', { ...RICH, count: done.ok })}{done.sent && t('copy.doneSent')}</>}
             {done.failed > 0 && <> {t.rich('copy.doneFailed', { ...RICH, count: done.failed })}</>}
+            {done.unclear && tb('error.noAnswer')}
+            {!!done.changed?.length && (
+              <span className="block">
+                {t('copy.doneChanged', { names: done.changed.map(id => data.candidates.find(c => c.id === id)?.name ?? '').filter(Boolean).join(', ') })}
+                <button type="button" onClick={() => readAgain(done.again ?? done.changed!)} className="block min-h-[44px] text-brand-600">{t('copy.readAgain')}</button>
+              </span>
+            )}
           </p>
         )}
       </FlowScreen>

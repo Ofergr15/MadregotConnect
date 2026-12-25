@@ -5,7 +5,7 @@ import { Bell, Loader2, Check, ChevronDown, CheckCircle2, MapPin } from 'lucide-
 import { useTranslations } from 'next-intl';
 import { cn } from '@/lib/utils';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
-import { Sheet, Switch } from '@/components/ui';
+import { Sheet, Switch, SaveFailed } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 
 interface Cfg {
@@ -32,6 +32,7 @@ export function ReminderConfig() {
   const [cfg, setCfg] = useState<Cfg | null>(null);
   const [saving, setSaving] = useState(false);
   const [flash, setFlash] = useState(false);
+  const [failed, setFailed] = useState(false);
   const [pickerFor, setPickerFor] = useState<PickerTarget>(null);
   // Held as a draft rather than saved per keystroke — a PUT per character would
   // be 20 writes to app_settings for one place name.
@@ -43,15 +44,20 @@ export function ReminderConfig() {
   }, []);
 
   const save = async (next: Cfg) => {
+    // Every save carries the whole config, so one at a time: a late failure must not put back what a newer save changed.
+    if (saving) return;
+    const before = cfg;
     setCfg(next);
     setSaving(true);
+    setFailed(false);
     try {
       const res = await fetch('/api/reminder-config', {
         method: 'PUT', headers: await apiHeaders(true),
         body: JSON.stringify({ config: next }),
       });
       if (res.ok) { setFlash(true); setTimeout(() => setFlash(false), 1500); }
-    } catch { /* ignore */ }
+      else throw new Error(String(res.status));
+    } catch { setFailed(true); setCfg(before); }
     finally { setSaving(false); }
   };
 
@@ -104,7 +110,7 @@ export function ReminderConfig() {
   };
 
   return (
-    <div dir="rtl" className="mb-6">
+    <div dir="rtl" aria-busy={saving} className={cn('mb-6', saving && 'pointer-events-none opacity-60')}>
       {(saving || flash) && (
         <div className="flex items-center justify-end gap-1.5 px-1 mb-1.5">
           {saving && <Loader2 className="w-3.5 h-3.5 text-ink-400 animate-spin" />}
@@ -112,6 +118,7 @@ export function ReminderConfig() {
         </div>
       )}
 
+      {failed && <SaveFailed className="mb-1.5 px-1" />}
       <InsetSection header={t('workoutReminders')}>
         <InsetRow
           icon={Bell}

@@ -673,7 +673,10 @@ describe('buildVerdict — the run that stopped mid-session', () => {
   it('reports the gap to the plan, not to the edge of the tolerance', () => {
     const distance = sundayVerdict(true).metrics.find((m) => m.key === 'distance') as ExecutionMetric;
     expect(planGap(distance)).toBe(-11000);
-    expect(distance.deviation).toBe(-7550);
+    // The coach wrote a range, 23 to 24 km, so the run is held to the range's own low end less
+    // 3% for the GPS (item 134, plan-range.ts), not to the 15% around a single number:
+    // 12,000 - 23,000 * 0.97.
+    expect(distance.deviation).toBe(-10310);
   });
 
   // The before picture, and the reason the watch path is worth its query: with no step

@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     const now = new Date();
     const asked = url.searchParams.get('month');
     const month = asked && /^\d{4}-(0[1-9]|1[0-2])$/.test(asked) ? asked : monthKey(now);
-    const input = await loadFinanceInput(createServerClient(), month, now);
+    const input = await loadFinanceInput(createServerClient(), month, now, { podium: false });
     const rows = unpaidRows(input);
     if (url.searchParams.get('format') === 'csv') {
       return new NextResponse(unpaidCsv(rows), {

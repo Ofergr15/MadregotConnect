@@ -147,6 +147,13 @@ export interface EntryQueueMember {
 
 /** Restore refused: the row belongs to a deleted account (POST entry-queue/remove, PUT /api/athletes). */
 export const DELETED_NO_RESTORE = 'החשבון הזה נמחק, ואי אפשר להחזיר אותו. כדי לחזור למועדון צריך הרשמה חדשה.';
+/** `active` was asked for somebody who was never let in: approving them is what does that. */
+export const APPROVE_FIRST = 'עוד לא אישרו אותם למועדון, ולכן אי אפשר להפעיל את החשבון. קודם צריך לאשר אותם, והאישור כבר מפעיל אותו.';
+
+/** A staff invite to somebody who was removed (POST /api/athletes). The words of messages entryQueue.removeDone. */
+export const REMOVED_USE_RESTORE = 'הוסר מהמועדון · אפשר להחזיר מהלשונית “הוסרו”';
+/** Linking or accepting refused: staff removed this person, and the academy does not bring them back by itself. */
+export const REMOVED_NO_ACADEMY = 'החשבון הזה הוסר מהמועדון. קודם צריך להחזיר אותו למועדון במסך החברים, ורק אז אפשר לצרף לאקדמיה.';
 
 export const REMOVED_STATUS = 'removed';
 

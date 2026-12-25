@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { callerMaySeePainAnswer, daysAgo } from '@/lib/feedback/pain-answer-readers';
 import { mayCoach, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { buildCoachTools } from '@/lib/academy/coach-tools-build';
@@ -10,7 +11,7 @@ import { loadTestsFor, plannedLoads } from '@/lib/academy/load-server';
 import { sortReadiness } from '@/lib/academy/readiness';
 import { loadReadinessInputs, loadWeekCounts } from '@/lib/academy/readiness-server';
 import {
-  projectionOf, readinessAlert, readinessRows, weeklySeries,
+  inputsWithoutPain, projectionOf, readinessAlert, readinessRows, weeklySeries,
   type ReadinessDetailResponse, type ReadinessInputs, type ReadinessListResponse,
 } from '@/lib/academy/readiness-board';
 
@@ -55,7 +56,7 @@ async function list(request: Request) {
     return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
   }
   const supabase = createServerClient();
-  const visible = await visibleTraineeIds(caller, request);
+  const visible = await visibleTraineeIds(caller, request, { orThrow: true });
   const ids = visible === null ? await allAcademyTraineeIds(supabase) : [...visible];
   const today = israelToday();
   const [reads, weeks] = await Promise.all([
@@ -68,7 +69,8 @@ async function list(request: Request) {
   const inputsBy: Record<string, ReadinessInputs> = Object.fromEntries(trainees.map(t => [t.athleteId, reads[t.athleteId].inputs]));
   const alert = readinessAlert(trainees, inputsBy);
   const rows = sortReadiness(readinessRows(trainees, inputsBy, weeks, alert?.athleteId ?? null), 'tired');
-  return NextResponse.json({ today, rows, alert } satisfies ReadinessListResponse);
+  const gateUnread = trainees.some(t => reads[t.athleteId].gateUnread || reads[t.athleteId].planUnread);
+  return NextResponse.json({ today, rows, alert, ...(gateUnread ? { gateUnread: true as const } : {}) } satisfies ReadinessListResponse);
 }
 
 async function detail(request: Request, athleteId: string) {
@@ -86,19 +88,30 @@ async function detail(request: Request, athleteId: string) {
   const write = !caller.viewingAsBy;
   const thisWeek = planWeekStartOf(today);
   const nextWeek = addDaysToDateStr(thisWeek, 7);
+  // No test and no plan each mean "nothing planned"; a failed read of one does not.
+  let planUnread = false;
+  const onUnread = () => { planUnread = true; };
   const [reads, weeks, tests] = await Promise.all([
     loadReadinessInputs(supabase, [athleteId], today, { write }),
     loadWeekCounts([athleteId], today),
-    loadTestsFor(supabase, [athleteId]),
+    loadTestsFor(supabase, [athleteId], onUnread),
   ]);
-  const read = reads[athleteId];
-  if (!read) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  if (!reads[athleteId]) return NextResponse.json({ error: 'not found' }, { status: 404 });
+  // An academy manager may open a club runner here (mayCoach) but not their pain. It also gates the
+  // pace-up and the projection, so it goes from the inputs, before anything is built from them.
+  const painHidden = !(await callerMaySeePainAnswer(supabase, caller, athleteId, daysAgo(7)));
+  const read = painHidden ? { ...reads[athleteId], inputs: inputsWithoutPain(reads[athleteId].inputs) } : reads[athleteId];
   const T = thresholdOn(today, tests[athleteId] || [])?.thresholdSec ?? null;
   const [planned, tools] = await Promise.all([
-    plannedLoads(supabase, athleteId, [thisWeek, nextWeek], T),
+    plannedLoads(supabase, athleteId, [thisWeek, nextWeek], T, onUnread),
     // The same suggestion the home lists, gated with the readiness just read.
-    buildCoachTools(supabase, [athleteId], { withMissedKm: false, write, readiness: reads }),
+    buildCoachTools(supabase, [athleteId], { withMissedKm: false, write, readiness: { [athleteId]: read } }),
   ]);
+
+  const suggestion = painHidden ? null : tools.pace.find(p => p.athleteId === athleteId) ?? null;
+  const held = tools.paused?.find(p => p.athleteId === athleteId)?.reasons ?? null;
+  // What a suggestion stands on was not read: having none is then not "nothing to change".
+  const suggestionUnread = !painHidden && !suggestion && !held && !!tools.missing?.includes('weeks');
 
   const i = read.inputs;
   const ranRows = read.rows.filter(r => r.date === today && r.load != null);
@@ -114,12 +127,13 @@ async function detail(request: Request, athleteId: string) {
       ? { ...i.pmcToday, bandKey: i.bandKey, rampWordKey: i.rampWordKey, heavyLastWeek: i.heavyLastWeek }
       : null,
     series: weeklySeries(read.series, today),
-    projection: projectionOf({ pmc: { status: i.status, series: read.series }, today, ranToday, plannedByDate: planned.byDate, held: i.gate.paused }),
+    projection: planUnread ? null : projectionOf({ pmc: { status: i.status, series: read.series }, today, ranToday, plannedByDate: planned.byDate, held: i.gate.paused || !!read.gateUnread }),
     feel: {
       face: i.feelFace,
       effort: i.effortAvg4,
       n: i.feelN,
-      pain: i.pain7,
+      pain: painHidden ? null : i.pain7,
+      ...(painHidden ? { painHidden: true as const } : {}),
       weekDone: week?.done ?? 0,
       weekPlanned: week?.planned ?? 0,
     },
@@ -131,10 +145,12 @@ async function detail(request: Request, athleteId: string) {
       sleep: i.sleep,
     },
     pace: {
-      suggestion: tools.pace.find(p => p.athleteId === athleteId) ?? null,
-      held: tools.paused?.find(p => p.athleteId === athleteId)?.reasons ?? null,
+      // Never offered without the whole gate behind it: "no pain" is one of the reasons it gives.
+      suggestion,
+      held,
       gate: i.gate,
     },
+    ...(read.gateUnread || read.planUnread || planUnread || suggestionUnread ? { gateUnread: true as const } : {}),
   };
   return NextResponse.json(body);
 }

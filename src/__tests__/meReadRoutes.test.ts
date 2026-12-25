@@ -124,9 +124,9 @@ describe('GET /api/me/plan-scores', () => {
       if (op.table === 'feed_items') return { data: null, error: { message: 'boom' } };
       return { data: [], error: null };
     };
-    cannedVerdicts = new Map([['r1', { activityId: 'r1', status: 'graded', score: 91, direction: 'on_target', workoutName: 'x' }]]);
+    cannedVerdicts = new Map([['r1', { activityId: 'r1', status: 'graded', score: 91, direction: 'on_target', workoutName: 'x', plannedType: 'tempo', plannedKm: 10, mainBlock: { plannedKm: 8, ranKm: 8 } }]]);
     const body = await (await planScores(req())).json();
-    expect(body.scores[0]).toMatchObject({ score: null, paceHidden: true });
+    expect(body.scores[0]).toEqual({ activityId: 'r1', score: null, paceStatus: null, paceHidden: true });
   });
 
   it('a week with no plan returns the runs with no score (real loader)', async () => {
@@ -135,6 +135,54 @@ describe('GET /api/me/plan-scores', () => {
     expect(res.status).toBe(200);
     expect((await res.json()).scores).toEqual([{ activityId: 'r1', score: null, paceStatus: null }]);
     expect(ops.some(o => o.table === 'weekly_plans')).toBe(true);
+  });
+
+  describe('what the app\'s score rule reads, beside the raw score', () => {
+    // Tuesday 8 September: a long run the coach wrote as 8–13 km; Wednesday: an easy 10 km.
+    const step = (km: number) => ({ order: 1, type: 'active', durationType: 'distance', durationValue: km * 1000, targetType: 'no_target' });
+    const workouts = [
+      { dayOfWeek: 2, name: 'ריצה ארוכה', distanceMinKm: 8, distanceMaxKm: 13, steps: [step(13)] },
+      { dayOfWeek: 3, name: 'ריצה קלה', distanceMinKm: 10, distanceMaxKm: 10, steps: [step(10)] },
+    ];
+    const runs = [
+      { ...run('long', '2026-09-08T06:00:00'), distance: 7500, duration: 2475, moving_duration: 2475, average_pace: 330 },
+      { ...run('easy', '2026-09-09T06:00:00'), average_pace: 330 },
+    ];
+    const db = (hidden: string[]) => (op: Op) => {
+      if (op.table === 'athlete_activities') return { data: runs, error: null };
+      if (op.table === 'feed_items') return { data: hidden.map(id => ({ activity_id: id, payload: { hiddenFields: ['pace'] } })), error: null };
+      if (op.table === 'athletes') return { data: [{ id: ATHLETE, group_id: null }], error: null };
+      if (op.table === 'weekly_plans' && !op.calls.some(([m, a]) => m === 'in' && a[0] === 'athlete_id')) {
+        return { data: [{ week_start_date: '2026-09-06', parsed_workouts: { workouts }, created_at: '2026-09-05T00:00:00Z' }], error: null };
+      }
+      return { data: [], error: null };
+    };
+
+    it('the feed\'s own fields: 7.5 km of "8–13" with its two ends, the easy run with its type (real loader)', async () => {
+      respond = db([]);
+      const { scores } = await (await planScores(req())).json();
+      const real = await vi.importActual<typeof import('@/lib/feed/plan-verdicts')>('@/lib/feed/plan-verdicts');
+      const { createServerClient } = await import('@/lib/supabase/server');
+      const feed = await real.loadFeedPlanVerdicts(createServerClient(), runs as never, { athleteId: ATHLETE, isStaff: false });
+      expect(scores[0]).toMatchObject({ activityId: 'long', plannedType: 'long_run', plannedKm: 10.5, plannedKmMin: 8, plannedKmMax: 13 });
+      expect(scores[1]).toMatchObject({ activityId: 'easy', plannedType: 'easy', plannedKm: 10 });
+      expect(scores[1]).not.toHaveProperty('plannedKmMin');
+      for (const row of scores) {
+        const v = JSON.parse(JSON.stringify(feed.get(row.activityId)));
+        const { activityId, paceStatus, ...rest } = row;
+        expect(paceStatus).toBe(v.direction);
+        expect(v, activityId).toMatchObject(rest);   // the score and every fact, as the feed card has them
+        // `mainBlock` is there also as null: that is how the app tells this server from an older one.
+        expect(Object.keys(rest).filter(k => !/Min$|Max$/.test(k)).sort()).toEqual(['mainBlock', 'plannedKm', 'plannedType', 'score']);
+      }
+    });
+
+    it('a hidden pace hides them with the score', async () => {
+      respond = db(['long']);
+      const { scores } = await (await planScores(req())).json();
+      expect(scores[0]).toEqual({ activityId: 'long', score: null, paceStatus: null, paceHidden: true });
+      expect(scores[1]).toHaveProperty('plannedType', 'easy');
+    });
   });
 
   it('400s a malformed weekStart', async () => {

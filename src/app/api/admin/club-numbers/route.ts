@@ -4,14 +4,14 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadClubMonthly, loadClubNumbers } from '@/lib/club-numbers/server';
 import { parseWindow } from '@/lib/club-numbers/monthly';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { FRESH_MS, clubManagers, isClubAdmin, mayViewNumbers, mayViewPartnerOrders, readSnapshot, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
+import { FRESH_MS, clubManagers, isClubAdmin, mayViewNumbers, mayViewPartnerOrders, readSnapshot, snapshotIsCurrent, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 // GET /api/admin/club-numbers — "מדרגות במספרים" (lib/club-numbers), for the admin and the
 // "מנהלי מדרגות". Answers from the kept snapshot at once; a stale one is refreshed after the
-// reply (lib/club-numbers/access). `?fresh=1` recomputes before answering.
+// reply (lib/club-numbers/access). One kept in an earlier month, and `?fresh=1`, recompute before answering.
 // `?window=3m|12m|ytd|all` answers the monthly series instead (lib/club-numbers/monthly), same
 // gate, its own snapshot per window.
 export async function GET(request: Request) {
@@ -35,7 +35,7 @@ export async function GET(request: Request) {
   const access = { admin, partners: admin && mayViewPartnerOrders(caller), managers: admin ? await clubManagers(supabase) : [] };
   const fresh = params.get('fresh') === '1';
   try {
-    if (snap && !fresh) {
+    if (snap && !fresh && snapshotIsCurrent(snap)) {
       if (Date.now() - snap.at > FRESH_MS) after(async () => { try { await writeSnapshot(supabase, await load(supabase), key); } catch (e) { console.error('[club-numbers] refresh failed:', e); } });
       return NextResponse.json({ ...(snap.body as object), access, asOf: new Date(snap.at).toISOString() });
     }

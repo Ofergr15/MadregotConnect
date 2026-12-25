@@ -38,7 +38,7 @@ const roster = [
 const groups = { groups: [{ id: G2, name: 'SUB 2:35' }, { id: G1, name: 'SUB 2:30' }] };
 const summary = (over: Partial<MoveSummary['watch']> = {}, rest: Partial<MoveSummary> = {}): MoveSummary => ({
   from: { id: G1, name: 'SUB 2:30', lane: 1 }, to: { id: G2, name: 'SUB 2:35', lane: 2 }, fromDate: '2026-11-28',
-  watch: { paceVariantChanges: true, onWatchDays: [0, 2], resendDays: [2], reason: 'resend', summaryHe: '', ...over },
+  watch: { paceVariantChanges: true, onWatchDays: [0, 2], resendDays: [2], leftDays: [], missingDays: [], reason: 'resend', summaryHe: '', ...over },
   cancelsPending: null, notifiesRunner: true, ...rest,
 });
 const seed = () => { h.byKey['/api/athletes'] = { data: roster }; h.byKey['/api/groups'] = { data: groups }; };
@@ -53,7 +53,7 @@ describe('pack-move-view', () => {
     expect(watchLine(summary({ reason: 'same_variant', resendDays: [] }))).toEqual({ key: 'watch_same_variant', days: [] });
   });
   it('every watch reason has words in both locales', () => {
-    for (const r of ['no_plan', 'flat_plan', 'nothing_on_watch', 'same_variant', 'same_workouts', 'resend', 'unknown']) {
+    for (const r of ['no_plan', 'flat_plan', 'nothing_on_watch', 'same_variant', 'same_workouts', 'personal_week', 'resend', 'not_updated', 'left', 'missing', 'unknown']) {
       expect((he as unknown as Record<string, Record<string, string>>).staffPackMove[`watch_${r}`]).toBeTruthy();
       expect((en as unknown as Record<string, Record<string, string>>).staffPackMove[`watch_${r}`]).toBeTruthy();
     }

@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { groupChannelId, groupChatMembers } from '@/lib/group-chat/server';
-import { mayEnter } from '@/lib/group-chat/logic';
+import { mayEnter, rosterUnsure } from '@/lib/group-chat/logic';
 import { unmigrated, unmigratedResponse, writeChatSetting } from '@/lib/group-chat/mutes';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -22,6 +22,7 @@ async function gate(caller: VerifiedCaller, groupId: string) {
   const db = createServerClient();
   const roster = await groupChatMembers(db, groupId);
   if (!roster) return { error: NextResponse.json({ error: 'not found', code: 'not_found' }, { status: 404 }) };
+  if (rosterUnsure(roster, caller.athleteId)) throw new Error(`chat roster not read: ${groupId}`); // not known is not a no
   if (!mayEnter(caller, roster.ids)) return { error: NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 }) };
   return { db, athleteId: caller.athleteId };
 }

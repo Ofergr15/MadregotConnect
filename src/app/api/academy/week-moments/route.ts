@@ -15,6 +15,7 @@ export const dynamic = 'force-dynamic';
  *   GET ?weekStart=YYYY-MM-DD   → { weekStart, recipients, moments[4] } — the caller's OWN moments, with a
  *                                 server-written draft where nothing is written yet (a draft never sends).
  *   PUT { weekStart, kind, body, goals?, notes? } → save the caller's moment (a draft until sent).
+ *                                 A send time that was set stays: `scheduledAt` in the answer.
  *
  * WHO: staff with an athlete row. The author is ALWAYS the JWT caller; the audience is that caller's own
  * trainees (traineeIdsOfCoach). No body field names an author, a coach or a recipient list.
@@ -48,18 +49,22 @@ export async function PUT(request: Request) {
     if (typeof input === 'string') return NextResponse.json({ error: input }, { status: 400 });
     const weekStart = planWeekStartOf(typeof b.weekStart === 'string' ? b.weekStart : null);
     const db = createServerClient();
-    // A personal note may only name one of the caller's own trainees.
-    const mine = new Set(await traineeIdsOfCoach(db, caller.athleteId));
+    // A personal note may only name one of the caller's own trainees. Not read = not saved: every note would be dropped.
+    const mine = new Set(await traineeIdsOfCoach(db, caller.athleteId, { orThrow: true }));
     for (const id of Object.keys(input.notes)) if (!mine.has(id)) delete input.notes[id];
     const { data: existing, error: readErr } = await db.from('academy_week_moments')
       .select('id, sent_at').eq('week_start', weekStart).eq('kind', b.kind).eq('author_id', caller.athleteId).maybeSingle();
     if (readErr && /does not exist|schema cache/i.test(readErr.message || '')) return NextResponse.json({ error: 'migration 212 not applied', code: 'migration_pending' }, { status: 503 });
+    // Not read = not known whether it was sent: saving would write over a message the trainees already have.
+    if (readErr) throw readErr;
     if ((existing as { sent_at?: string | null } | null)?.sent_at) return NextResponse.json({ error: 'already sent', code: 'sent' }, { status: 409 });
     const now = new Date().toISOString();
     const row = { week_start: weekStart, kind: b.kind, author_id: caller.athleteId, body: input.body, goals: input.goals, notes: input.notes, updated_at: now };
-    const { data, error } = await db.from('academy_week_moments').upsert(row, { onConflict: 'week_start,kind,author_id' }).select('id').single();
+    const { data, error } = await db.from('academy_week_moments').upsert(row, { onConflict: 'week_start,kind,author_id' }).select('id, scheduled_at').single();
     if (error) return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
-    return NextResponse.json({ id: (data as { id: string }).id, saved: true });
+    // A message set for later keeps its time: only the words changed, and nothing is sent by this.
+    const saved = data as { id: string; scheduled_at: string | null };
+    return NextResponse.json({ id: saved.id, saved: true, scheduledAt: saved.scheduled_at });
   } catch (e) {
     console.error('PUT /api/academy/week-moments', e);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });

@@ -6,13 +6,16 @@ import { isCoreRunner } from '@/lib/core-runner';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { containsPattern, quoteFilterValue } from '@/lib/db/like';
-import { nameMatches, textMatches } from '@/lib/search/match';
+import { textMatches } from '@/lib/search/match';
+import { byNameRank } from '@/lib/search/rank';
 import { STORE_OPEN } from '@/lib/nav-items';
 import { listPhotoFolders, signedImageUrl, THUMB, type PhotoFolder } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
+import { withoutYouthTagged, youthTaggedPhotoIds } from '@/lib/photos/youth-guard';
 import { israelToday } from '@/lib/utils';
 import { EMPTY_RUNS, searchRuns } from '@/lib/search/runs';
 
+import { runsToLeaveOut } from '@/lib/feed/private-run';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 export const dynamic = 'force-dynamic';
 
@@ -44,10 +47,16 @@ export async function GET(request: Request) {
     visRead.catch(() => {});
     // `?start=1`: what the screen shows before anything is typed (mockup search-mockup.html,
     // Ofer 2026-10-19) — the caller's pack, the next races, the newest photo albums.
-    if (searchParams.get('start')) return NextResponse.json(await startOf(supabase, caller.athleteId, (await visRead).hidden, !!(await visRead).scope));
+    if (searchParams.get('start')) return NextResponse.json(await startOf(supabase, caller, (await visRead).hidden, !!(await visRead).scope));
     if (q.length < MIN_QUERY_LENGTH) {
       return NextResponse.json({ members: [], events: [], products: [], perks: [], albums: [], runs: EMPTY_RUNS });
     }
+
+    // `?part=people`: the names alone, so they don't wait for the photo albums (Drive, up to 2.5s)
+    // and the runs. `part` in the answer tells the app that this is not the whole search.
+    const membersP = findMembers(supabase, q, caller, visRead);
+    if (searchParams.get('part') === 'people') return NextResponse.json({ part: 'people', members: await membersP });
+    membersP.catch(() => {});
 
     // `pattern` for the single-column helpers, `filterPattern` for the `.or()`
     // strings — see src/lib/db/like.ts for why they differ. Typing a comma used
@@ -75,27 +84,14 @@ export async function GET(request: Request) {
 
     // Everything at once: the photo folders (Drive, up to 2.5s cold), the runs and the
     // packs don't wait for the roster, and the roster doesn't wait for them.
-    const albumsP = foldersInTime().then((list) => albumRows(list
+    const albumsP = foldersInTime().then((list) => albumRows(supabase, caller, list
       .filter((f) => hasMedia(f) && textMatches(q, f.title, f.name))
       .slice(0, RESULT_LIMIT)));
     const runsP = searchRuns(supabase, q, caller);
-    // The pack names, the pending roster and the hidden events depend on nothing either: they go
-    // out with the batch below instead of one after another behind it (R22 G2: 4 sequential trips
-    // → 2). Promise.resolve starts the lazy query builder now; a bare builder only runs when awaited.
-    const groupsP = Promise.resolve(supabase.from('groups').select('id, name'));
-    groupsP.catch(() => {});
-    const pendingP = pendingAthleteIds(supabase as never).catch(() => new Set<string>());
+    // The hidden events depend on nothing either: they go out with the batch below (R22 G2).
     const hiddenEventsP = hiddenEventIds(supabase);
     hiddenEventsP.catch(() => {});
-    const [membersRes, eventsRes, productsRes, perksRes] = await Promise.all([
-      // The whole active roster (a few dozen rows), matched here: names are stored in
-      // Latin letters, and a name typed in Hebrew has to meet them (lib/search/match.ts).
-      supabase
-        .from('athletes')
-        .select('id, name, avatar_url, group_id')
-        .eq('status', 'active')
-        .order('name')
-        .limit(1000),
+    const [eventsRes, productsRes, perksRes] = await Promise.all([
       supabase
         .from('events')
         .select('id, name, kind, date, location')
@@ -111,31 +107,6 @@ export async function GET(request: Request) {
         .limit(RESULT_LIMIT),
       perksQuery,
     ]);
-
-    // Not the ones waiting to be let in (approved = false), the same reading as runs.ts and
-    // the feed: a pending applicant is not a club member a teammate can find yet.
-    const pending = await pendingP;
-    const hiddenTest = (await visRead).hidden;
-    const matched = (membersRes.error ? [] : membersRes.data || [])
-      .filter((a: { id: string; name: string | null }) => !pending.has(a.id) && !hiddenTest.has(a.id) && nameMatches(a.name, q))
-      .slice(0, RESULT_LIMIT) as Array<{ id: string; name: string; avatar_url: string | null; group_id?: string | null }>;
-    // What you can do with the person (mockup search-proposal, "אלון"): their pack and their
-    // last run, for the top match's quick links.
-    const [lastRuns, groupNames] = await Promise.all([
-      matched.length ? supabase.from('athlete_activities').select('id, athlete_id, start_time').or(RUNS_ONLY_OR).in('athlete_id', matched.slice(0, 3).map((m) => m.id))
-        .order('start_time', { ascending: false }).limit(30) : Promise.resolve({ data: [] }),
-      groupsP,
-    ]);
-    const lastRunOf = new Map<string, string>();
-    for (const r of (lastRuns.data || []) as Array<{ id: string; athlete_id: string }>) if (!lastRunOf.has(r.athlete_id)) lastRunOf.set(r.athlete_id, r.id);
-    const groupName = new Map(((groupNames.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
-    const members = matched.map((a) => ({
-      id: a.id,
-      name: a.name,
-      avatarUrl: a.avatar_url || null,
-      pack: a.group_id ? groupName.get(a.group_id) ?? null : null,
-      lastRunId: lastRunOf.get(a.id) ?? null,
-    }));
 
     // events (migration 055) may not be applied in every environment —
     // degrade to no event results rather than failing the whole search.
@@ -172,7 +143,7 @@ export async function GET(request: Request) {
       }),
     );
 
-    const [albums, runs] = await Promise.all([albumsP, runsP]);
+    const [members, albums, runs] = await Promise.all([membersP, albumsP, runsP]);
     return NextResponse.json({ members, events, products, perks, albums: (await visRead).scope ? [] : albums, runs });
   } catch (error) {
     console.error('Search failed:', error);
@@ -181,6 +152,52 @@ export async function GET(request: Request) {
 }
 
 type Db = ReturnType<typeof createServerClient>;
+
+// The members whose name answers, as far as this caller may see them.
+async function findMembers(supabase: Db, q: string, caller: Parameters<typeof runsToLeaveOut>[1], visRead: ReturnType<typeof callerVisibility>) {
+  // The pack names and the pending roster go out with the roster, not one after another behind it
+  // (R22 G2). Promise.resolve starts the lazy query builder now; a bare builder only runs when awaited.
+  const groupsP = Promise.resolve(supabase.from('groups').select('id, name'));
+  groupsP.catch(() => {});
+  const pendingP = pendingAthleteIds(supabase as never).catch(() => new Set<string>());
+  // The whole active roster (a few dozen rows), matched below: accents and the order need it here.
+  const membersRes = await supabase
+    .from('athletes')
+    .select('id, name, avatar_url, group_id')
+    .eq('status', 'active')
+    .order('name')
+    .limit(1000);
+
+  // Not the ones waiting to be let in (approved = false), the same reading as runs.ts and
+  // the feed: a pending applicant is not a club member a teammate can find yet.
+  const pending = await pendingP;
+  const hiddenTest = (await visRead).hidden;
+  // The typed text only: names that start with it, then names that contain it, and only then the
+  // cut to 8 (lib/search/rank.ts). Hebrew no longer finds a name stored in Latin letters.
+  const found = ((membersRes.error ? [] : membersRes.data || []) as Array<{ id: string; name: string; avatar_url: string | null; group_id?: string | null }>)
+    .filter((a) => !pending.has(a.id) && !hiddenTest.has(a.id));
+  const matched = byNameRank(found, q).slice(0, RESULT_LIMIT);
+  // What you can do with the person (mockup search-proposal, "אלון"): their pack and their
+  // last run, for the top match's quick links.
+  const [lastRuns, groupNames] = await Promise.all([
+    matched.length ? supabase.from('athlete_activities').select('id, athlete_id, start_time').or(RUNS_ONLY_OR).in('athlete_id', matched.slice(0, 3).map((m) => m.id))
+      .order('start_time', { ascending: false }).limit(30) : Promise.resolve({ data: [] }),
+    groupsP,
+  ]);
+  const lastRunOf = new Map<string, string>();
+  const recent = (lastRuns.data || []) as Array<{ id: string; athlete_id: string }>;
+  // A teammate's run marked "רק אני" is not their "last run" here.
+  const leftOut = await runsToLeaveOut(supabase, caller, recent);
+  for (const r of recent) if (!leftOut.has(r.id) && !lastRunOf.has(r.athlete_id)) lastRunOf.set(r.athlete_id, r.id);
+  const groupName = new Map(((groupNames.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
+  return matched.map((a) => ({
+    id: a.id,
+    name: a.name,
+    avatarUrl: a.avatar_url || null,
+    pack: a.group_id ? groupName.get(a.group_id) ?? null : null,
+    lastRunId: lastRunOf.get(a.id) ?? null,
+  }));
+}
 
 /**
  * The photo folders, or none if Drive is slow: the listing is cached for ten minutes
@@ -199,21 +216,31 @@ async function foldersInTime(ms = 2500): Promise<PhotoFolder[]> {
  * A folder with neither is left out.
  */
 const hasMedia = (f: Pick<PhotoFolder, 'count' | 'videos'>) => f.count > 0 || (f.videos ?? 0) > 0;
-async function albumRows(folders: PhotoFolder[]) {
-  const m = await mirroredUrls(folders.map((f) => f.covers[0]).filter(Boolean)).catch(() => null);
-  return folders.map((f) => ({
-    id: f.id,
-    title: f.title || f.name,
-    date: f.date,
-    count: f.count,
-    videos: f.videos ?? 0,
-    cover: f.covers[0] ? m?.thumb[f.covers[0]] ?? signedImageUrl(f.covers[0], THUMB) : null,
-  }));
+type Viewer = { athleteId?: string | null; isStaff?: boolean };
+
+// The cover is the album's first photo without a U21 runner tagged in it, as in photos/browse
+// (lib/photos/youth-guard.ts). A failed check sends the album with no cover, never a minor's photo.
+async function albumRows(supabase: Db, viewer: Viewer, folders: PhotoFolder[]) {
+  const hidden = await youthTaggedPhotoIds(supabase as never, viewer, folders.flatMap((f) => f.covers)).catch(() => 'all' as const);
+  const coverOf = new Map(folders.map((f) => [f.id, withoutYouthTagged(f.covers, (id) => id, hidden)[0]]));
+  const m = await mirroredUrls([...coverOf.values()].filter(Boolean)).catch(() => null);
+  return folders.map((f) => {
+    const cover = coverOf.get(f.id);
+    return {
+      id: f.id,
+      title: f.title || f.name,
+      date: f.date,
+      count: f.count,
+      videos: f.videos ?? 0,
+      cover: cover ? m?.thumb[cover] ?? signedImageUrl(cover, THUMB) : null,
+    };
+  });
 }
 
 /** Before typing: the caller's pack, the next three races, the three newest albums. */
-async function startOf(supabase: Db, athleteId: string | null | undefined, hiddenTest: Set<string> = new Set(), noAlbums = false) {
+async function startOf(supabase: Db, viewer: Viewer, hiddenTest: Set<string> = new Set(), noAlbums = false) {
   const today = israelToday();
+  const athleteId = viewer.athleteId;
   const { data: me } = athleteId
     ? await supabase.from('athletes').select('group_id').eq('id', athleteId).maybeSingle()
     : { data: null };
@@ -232,7 +259,7 @@ async function startOf(supabase: Db, athleteId: string | null | undefined, hidde
     packName: (groupRes.data as { name?: string } | null)?.name ?? null,
     races: ((racesRes.error ? [] : racesRes.data) || []).filter((e: { id: string }) => !hiddenRaces.has(e.id)) as Array<{ id: string; name: string; kind: string; date: string; location: string }>,
     // The pinned folder leads the photos home; here it is the newest that matter.
-    albums: noAlbums ? [] : await albumRows(folders.filter((f) => !f.pinned && hasMedia(f)).slice(0, 3)),
+    albums: noAlbums ? [] : await albumRows(supabase, viewer, folders.filter((f) => !f.pinned && hasMedia(f)).slice(0, 3)),
     today,
   };
 }

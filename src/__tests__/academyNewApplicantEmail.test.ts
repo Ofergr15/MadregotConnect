@@ -46,8 +46,8 @@ describe('renderAcademyNewApplicant', () => {
   });
 
   it('flags an existing member only when there is one', () => {
-    expect(html).not.toContain('כבר שייך לרץ במועדון');
-    expect(renderAcademyNewApplicant({ ...applicant, existingMember: true })).toContain('כבר שייך לרץ במועדון');
+    expect(html).not.toContain('כבר שייך לחשבון במועדון');
+    expect(renderAcademyNewApplicant({ ...applicant, existingMember: true })).toContain('כבר שייך לחשבון במועדון');
   });
 
   it('names the club member the applicant probably is, for a Strava signup', () => {
@@ -65,7 +65,7 @@ describe('renderAcademyNewApplicant', () => {
   it('still renders with no intake at all', () => {
     const h = renderAcademyNewApplicant({ name: 'דנה', email: 'd@x.co', href: 'https://x' });
     expect(h).toContain('דנה');
-    expect(h).not.toContain('מה מעניין אותו');
+    expect(h).not.toContain('מה מעניין');
   });
 });
 
@@ -79,7 +79,7 @@ describe('helpers', () => {
   it('focusShort and the subject', () => {
     expect(focusShort('רק תכנית אימון און ליין ומעקב')).toBe('רק און ליין');
     expect(focusShort(intake.focus)).toBe('און ליין + מפגשים');
-    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('🎓 מועמד חדש: עופר גרוספלד · און ליין + מפגשים');
+    expect(newApplicantSubject({ name: 'עופר גרוספלד', intake: { ...intake, birthDate: '' } })).toBe('🎓 מועמדות חדשה: עופר גרוספלד · און ליין + מפגשים');
   });
   it('whatsappNumber', () => {
     expect(whatsappNumber('050-000-0000')).toBe('972500000000');

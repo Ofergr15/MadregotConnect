@@ -166,6 +166,19 @@ describe('loadMigrationBoard', () => {
     expect(await loadMigrationBoard(db.client, TODAY)).toEqual([]);
   });
 
+  // A timeout is not "nobody is moving in", nor "no test yet": the page then says it could not load, and nobody is reminded.
+  it.each(['academy_candidates', 'athletes', 'academy_tests', 'academy_characterizations', 'weekly_plans'])('%s could not be read: thrown, not shown as empty', async (table) => {
+    const db = makeDb();
+    trainee(db);
+    const from = db.client.from;
+    db.client.from = (t: string) => {
+      const q = from(t);
+      if (t === table) q.then = (ok: (x: unknown) => unknown, bad?: (e: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok, bad);
+      return q;
+    };
+    await expect(loadMigrationBoard(db.client, TODAY)).rejects.toMatchObject({ code: '57014' });
+  });
+
   it('only athletes of this club are read', async () => {
     const db = makeDb();
     const { id } = trainee(db);
@@ -180,12 +193,10 @@ describe('loadMigrationBoard', () => {
     expect(r).toMatchObject({ step: 'watch', daysSinceMove: null, stuck: false });
   });
 
-  // BUG (pinned): the plans read is `.in(athlete_id, ids).limit(1000)` over raw weekly_plans rows, one per
-  // athlete per week. Once the moved-in trainees hold more than 1000 weeks between them, whoever's rows fall
-  // past the cap reads as "no personal week yet" and lands back on the coach's queue. A per-athlete
-  // existence check (or distinct athlete_id) would not be capped. Flip to `it` once fixed.
-  it.fails('a trainee whose plans fall past the 1000-row cap still has a first week', async () => {
-    const db = makeDb();
+  // One weekly_plans row per athlete per week: past 1,000 rows, whoever was cut off read as "no personal week yet"
+  // and landed back on the coach's queue.
+  it('a trainee whose plans fall past the 1000-row cap still has a first week', async () => {
+    const db = createMemoryDb({ schema: SCHEMA, maxRows: 1000 });
     const a = trainee(db, { name: 'Many weeks' });
     for (let i = 1; i < 1000; i++) db.tables.weekly_plans.push({ athlete_id: a.id });
     trainee(db, { name: 'One week' });

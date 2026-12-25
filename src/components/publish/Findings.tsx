@@ -24,7 +24,8 @@ export function Findings({
   findings, onFix, onUndoAutoFix, title,
 }: {
   findings: AuditFinding[];
-  onFix: () => void;
+  /** Absent where there are no steps to open. */
+  onFix?: () => void;
   /** Absent where the screen has no way to write the session back. */
   onUndoAutoFix?: () => void;
   /** Overridden by the day flow, which says which DAY was checked. */
@@ -78,7 +79,7 @@ export function Findings({
                   {t('undoAutoFix')}
                 </button>
               )
-            ) : finding.level === 'warn' && (
+            ) : finding.level === 'warn' && onFix && (
               <button
                 type="button"
                 onClick={onFix}

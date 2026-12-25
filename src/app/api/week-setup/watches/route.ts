@@ -6,6 +6,8 @@ import { loadOwners } from '@/lib/week-setup/server';
 import { watchBatches } from '@/lib/week-setup/watch-batches';
 import { NOTHING_TO_SEND } from '@/lib/plans/pack-copies';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { addDaysToDateStr } from '@/lib/utils';
+import { firstOpenDay } from '@/lib/watch/local-day';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,11 +27,15 @@ export async function GET(request: Request) {
   const only = (url.searchParams.get('only') || '').split(',').filter((x) => UUID.test(x));
   const supabase = createServerClient();
   const roles = caller.roles ?? [caller.role];
-  if (!canEdit('workouts', await loadOwners(supabase), { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
+  const owners = await loadOwners(supabase).catch(() => null);
+  if (!owners) return NextResponse.json({ error: 'Failed to load' }, { status: 500 });
+  if (!canEdit('workouts', owners, { admin: caller.isSuperUser || roles.includes('admin'), coach: caller.isStaff })) {
     return NextResponse.json({ error: 'Not yours to send' }, { status: 403 });
   }
   const prepared = await watchBatches(supabase, week, only.length ? only : null);
   if (!prepared) return NextResponse.json({ error: 'no plan for the week' }, { status: 404 });
+  // A week that is over: nobody to send it to. Not a 409, which the app reads as "already sent, it can't be changed".
+  if (addDaysToDateStr(week, 6) < firstOpenDay()) return NextResponse.json({ ...prepared, batches: [] });
   if (!prepared.batches.length) return NextResponse.json(NOTHING_TO_SEND, { status: 409 });
   return NextResponse.json(prepared);
 }

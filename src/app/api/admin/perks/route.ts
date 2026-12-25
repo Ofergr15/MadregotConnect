@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireSession, authError } from '@/lib/auth-session';
-import { sendNotification } from '@/lib/notifications/send';
+import { broadcastInboxOn, sendNotification } from '@/lib/notifications/send';
 import { newPerkCopy } from '@/lib/notifications/copy';
+import { corePerkAudience } from '@/lib/perks/core-audience';
 
 export const dynamic = 'force-dynamic';
 
@@ -103,10 +104,13 @@ export async function POST(request: Request) {
       // Through the one sender (lib/notifications/send.ts): club broadcast, push-only, category from the kind.
       // Only the header follows the reader's language — the sponsor and the
       // perk title are whatever the admin typed, in whatever language.
-      await sendNotification('perk_new', { audience: 'all' }, {
+      // S66 (B13): a perk for core runners only to those who may see it. Its rows follow the club broadcasts' switch.
+      const core = (data as { tier?: string | null }).tier === 'core_runner';
+      await sendNotification('perk_new', core ? await corePerkAudience(supabase) : { audience: 'all' }, {
         copy: (locale) => newPerkCopy(locale, { sponsor: sponsorName.trim(), title: titleHe.trim() }),
         url: `/dashboard/benefits?perk=${data.id}`, // the page opens that perk's sheet
         tag: `perk-${data.id}`,
+        ...(core ? { pushOnly: !(await broadcastInboxOn()) } : {}),
       });
     } catch {
       // best-effort — never let a push failure affect perk creation

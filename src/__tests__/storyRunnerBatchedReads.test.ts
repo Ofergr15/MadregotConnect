@@ -11,6 +11,7 @@ vi.mock('@/lib/notifications/copy', () => ({ birthdayYearCopy: (l: string, p: { 
 const { runAnnualStoryPushes } = await import('@/lib/stories/runners');
 const server = await import('@/lib/birthday-year/server');
 const { COACH_ID } = await import('@/lib/constants');
+const { clearYouthCache } = await import('@/lib/youth/world');
 type Settings = import('@/lib/stories/gate').StorySettingsRow;
 type Pool = import('@/lib/birthday-year/server').YearRowsPool;
 type Row = Record<string, unknown>;
@@ -70,6 +71,7 @@ function club(tag: string, n: number) {
 }
 
 async function run(tables: Record<string, Row[]>, opts: { pooled: boolean }) {
+  clearYouthCache();
   const db = fakeDb(tables);
   const sent: Array<{ athleteId: string; locale?: string; he: unknown; en: unknown }> = [];
   const stories: unknown[] = [];
@@ -93,12 +95,12 @@ async function run(tables: Record<string, Row[]>, opts: { pooled: boolean }) {
 }
 
 describe('story runners: athletes, PR exclusions and languages read once for every due story (WEB-6)', () => {
-  it('4 or 16 due members: the same number of reads (the roster, one athletes, one exclusions, one language)', async () => {
+  it('4 or 16 due members: the same number of reads (the roster, who is youth, one athletes, one exclusions, one language)', async () => {
     const small = await run(club('s', 4).tables, { pooled: true });
     const big = await run(club('b', 16).tables, { pooled: true });
-    // The roster read (runAnnualStoryPushes) + the pooled one.
-    expect(small.athletesReads).toBe(2);
-    expect(big.athletesReads).toBe(2);
+    // The roster read and who is youth (runAnnualStoryPushes) + the pooled one.
+    expect(small.athletesReads).toBe(3);
+    expect(big.athletesReads).toBe(3);
     expect(small.exclusionReads).toBe(1);
     expect(big.exclusionReads).toBe(1);
     expect(small.localeReads).toHaveLength(1);
@@ -109,7 +111,7 @@ describe('story runners: athletes, PR exclusions and languages read once for eve
 
   it('before (each story alone) it was one athletes and one exclusions read per due story', async () => {
     const alone = await run(club('a', 6).tables, { pooled: false });
-    expect(alone.athletesReads).toBe(1 + 6);
+    expect(alone.athletesReads).toBe(2 + 6);
     expect(alone.exclusionReads).toBe(6);
   });
 

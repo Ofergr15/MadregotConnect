@@ -1,6 +1,6 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   isOnFeed, mayEditDaySession, maySeeDaySession, notifyOnce,
   parsePaceText, parseWorkout, planCoversDay, planLinks, readInput, resolveWorkout, shouldNotify, totalsOf,
@@ -61,9 +61,10 @@ describe('the club\'s notation: a pace per pack and a range (his message, 2026-1
     expect(g.group2Pace).toEqual({ min: 225, max: 230 });
     expect(g.group3Pace).toEqual({ min: 225, max: 230 });
   });
-  it('a rep time is not taken for a pace', () => {
-    const w = parseClubText('8x400 1:20').steps[0];
-    expect(w.targetType).not.toBe('pace');
+  it('a rep time is not taken for a pace per km: 400 in 1:20 is 3:20', () => {
+    const { steps: [w], looks } = parseClubText('8x400 1:20');
+    expect(w.targetPaceMinPerKm).toBe(200);
+    expect(looks).toEqual(['1:20']);
   });
 });
 
@@ -339,7 +340,7 @@ describe('the planner editor\'s steps, validated', () => {
 
 describe('edited steps are stored, not re-parsed', () => {
   it('explicit steps win over the sentence; the title is the coach\'s or the session\'s', () => {
-    expect(resolveWorkout({ quickText: '2 קל, 5x1000, 2 קל', steps: EDITED, title: null })).toEqual({ steps: EDITED, title: '7 × 1 ק״מ' });
+    expect(resolveWorkout({ quickText: '2 קל, 5x1000, 2 קל', steps: EDITED, title: null })).toMatchObject({ steps: EDITED, title: '7 × 1 ק״מ' });
     expect(resolveWorkout({ quickText: '', steps: EDITED, title: 'ערב קילומטרים' }).title).toBe('ערב קילומטרים');
   });
 
@@ -399,7 +400,12 @@ describe('a row saved before the planner shape', () => {
   });
 });
 
+// A date that has passed is not sent (api/day-session/watch): these stand on the day before.
+const dayBefore = () => vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-17T10:00:00Z') });
+
 describe('/api/day-session/watch', () => {
+  beforeEach(dayBefore);
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
     requireSession.mockReset();
     Object.values(server).forEach((f) => f.mockReset());
@@ -418,11 +424,15 @@ describe('/api/day-session/watch', () => {
     server.readDaySession.mockResolvedValue({ setup: true, session: null });
     expect((await POST(post({ date: '2026-10-18' }))).status).toBe(400);
     expect((await POST(post({ date: '2026-10-18', athleteIds: ['a'] }))).status).toBe(404);
+    const past = await POST(post({ date: '2026-10-15', athleteIds: ['a'] }));
+    expect([past.status, (await past.json()).code]).toEqual([409, 'nothing_to_send']);
     expect(server.daySessionRecipients).not.toHaveBeenCalled();
   });
 });
 
 describe('quality session (RSVP) and the watch pick', () => {
+  beforeEach(dayBefore);
+  afterEach(() => { vi.useRealTimers(); });
   beforeEach(() => {
     requireSession.mockReset();
     Object.values(server).forEach((f) => f.mockReset());

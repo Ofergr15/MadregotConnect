@@ -168,6 +168,7 @@ export async function announceSignupRequest(input: {
     // coach is already holding.
     await notifyStaff({
       kind: 'signup_request',
+      approversOnly: true,
       // One destination for "somebody is waiting", same as the email and the home
       // alert card: the entry queue, where the approve button and the duplicate
       // warning now both live.

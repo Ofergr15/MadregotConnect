@@ -1,3 +1,4 @@
+import type { AwayFields } from '@/lib/athletes/away';
 import { DEFAULT_PACK_CAPACITY } from './settings';
 // The academy centre's shared vocabulary and derivation rules.
 //
@@ -8,6 +9,7 @@ import { DEFAULT_PACK_CAPACITY } from './settings';
 // into judgements lives here.
 
 import { canResolvePaces, sortBands, type AcademyBand } from './bands';
+import type { AcademyTrack } from './online';
 
 /**
  * "Dana", "Dana ו־Guy", "Dana, Guy ו־Avi" — names joined the Hebrew way, with the
@@ -94,7 +96,7 @@ export const INACTIVE_DAYS = 14;
 /** Below this share of planned workouts completed, a member is flagged. */
 export const LOW_ADHERENCE = 0.5;
 
-export interface AcademyMember {
+export interface AcademyMember extends AwayFields {
   athleteId: string;
   name: string;
   email: string;
@@ -146,6 +148,8 @@ export interface AcademyMember {
   weekDurationMin: number;
   totalKm: number;
   totalRuns: number;
+  /** Only the last weeks' runs were read: `totalKm` and `totalRuns` are not known, nor a last run from before them. */
+  totalsUnknown?: boolean;
   lastActivityAt: string | null;
   daysSinceActivity: number | null;
   plannedCount: number;
@@ -153,6 +157,10 @@ export interface AcademyMember {
   hasPersonalPlan?: boolean;
   /** An approved academy test exists. Undefined = could not read. */
   hasTest?: boolean;
+  /** Their track; null = nobody chose one yet. Absent = not said: not for this caller, or it could not be read. */
+  academyTrack?: AcademyTrack | null;
+  /** Why there is no track to choose: under 21, a membership of its own. Comes without `academyTrack`. */
+  academyTrackOff?: 'u21';
   /** Last time the app was open (athletes.last_seen_at). */
   lastSeenAt?: string | null;
   completedCount: number;
@@ -218,6 +226,8 @@ export interface AcademyTeamTotals {
   completionRate: number | null;
 }
 
+export type MembersPart = 'week' | 'totals' | 'bands' | 'results';
+
 export interface AcademyMembersResponse {
   weekStart: string;
   members: AcademyMember[];
@@ -239,6 +249,11 @@ export interface AcademyMembersResponse {
    * "assign a coach" action over a list you can't see all of is a trap.
    */
   scope: 'academy' | 'coach';
+  /**
+   * What could not be read. 'week': every plannedCount, completedCount and completionRate is not known, not zero.
+   * 'totals': the runs of all time (each member is `totalsUnknown`). 'bands': the bands. 'results': `pending.results`.
+   */
+  missing?: MembersPart[];
   /**
    * The manager's read only: whether migration 135 is in, so a trainee can have
    * several coaches. `false` = one coach per trainee until the database update;
@@ -278,7 +293,8 @@ export interface AttentionInput {
   /** null means no activity has ever been recorded. */
   daysSinceActivity: number | null;
   weekRuns: number;
-  plannedCount: number;
+  /** null = the week's plan could not be read. */
+  plannedCount: number | null;
   completionRate: number | null;
   /** Whether a dedicated 1:1 coach has been assigned. */
   hasCoach?: boolean;
@@ -315,11 +331,14 @@ export function deriveAttention(m: AttentionInput): AttentionReason[] {
   if (!m.hasWatch) attention.push('no_watch');
   // Inactive subsumes "no runs this week" — reporting both would list the same
   // person twice under two headings for one underlying fact.
-  if (m.daysSinceActivity === null || m.daysSinceActivity >= INACTIVE_DAYS) attention.push('inactive');
-  else if (m.weekRuns === 0) attention.push('no_runs');
+  // And with nothing connected, and no run logged by hand lately, nobody knows whether they ran: `no_watch` says it all.
+  const quiet = m.daysSinceActivity === null || m.daysSinceActivity >= INACTIVE_DAYS;
+  const noData = !m.hasWatch && quiet;
+  if (quiet && !noData) attention.push('inactive');
+  else if (!quiet && m.weekRuns === 0) attention.push('no_runs');
   // Likewise: with no plan there is no adherence to be low.
   if (m.plannedCount === 0) attention.push('no_plan');
-  else if (m.completionRate !== null && m.completionRate < LOW_ADHERENCE) attention.push('low_adherence');
+  else if (!noData && m.completionRate !== null && m.completionRate < LOW_ADHERENCE) attention.push('low_adherence');
   return attention;
 }
 

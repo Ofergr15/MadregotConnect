@@ -3,8 +3,9 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { mayCoach } from '@/lib/academy/pairing-server';
-import { blockLine, distanceLabel, goalProgress, goalTimeText, parseGoalBody, type Goal } from '@/lib/academy/goal';
+import { blockLine, distanceLabel, goalProgress, goalTimeText, parseGoalBody, unsentGoalFields, type Goal } from '@/lib/academy/goal';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { academyTraineeUrl } from '@/lib/academy/deep-links';
 import { notifyAthlete } from '@/lib/push';
 import { academyGoalSetCopy } from '@/lib/notifications/copy';
 import { loadClubRaces, loadGoal, loadThresholdPace, saveGoal } from '@/lib/academy/goal-server';
@@ -41,8 +42,8 @@ export async function GET(request: Request) {
 
 /**
  * PUT /api/academy/goal — a trainee's goal: `{ athleteId, goalType?, targetRace?,
- * targetRaceDate?, goalTimeSec? }`. Every field is written as sent (null clears it), because
- * the form always sends the whole goal.
+ * targetRaceDate?, goalTimeSec?, … }`. A field that is sent is written (null clears it); one that
+ * is not in the body stays as it is stored. The answer is the goal as it is now.
  *
  * The trainee themselves (their own goal, on the home card), the manager, or one of their
  * coaches (`mayCoach`). Not approval-gated: a goal prices nothing — it is the race line on their
@@ -59,19 +60,21 @@ export async function PUT(request: Request) {
     if (!athleteId) return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
     if (!(await mayCoach(caller, athleteId))) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const { goal, issues } = parseGoalBody(body);
+    const { goal: sent, issues } = parseGoalBody(body);
     if (issues.length) return NextResponse.json({ error: 'Invalid goal', fields: issues }, { status: 400 });
 
     const supabase = createServerClient();
-    const { data: target } = await supabase.from('athletes').select('id, name, is_academy, academy_coach_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+    const { data: target, error: readError } = await supabase.from('athletes').select('id, name, is_academy, academy_coach_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
+    if (readError) throw readError;
     if (!target?.is_academy) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
-    const saved = await saveGoal(supabase, athleteId, goal, caller.athleteId);
+    const saved = await saveGoal(supabase, athleteId, sent, caller.athleteId, unsentGoalFields(body));
     if (!saved.ok) {
       return saved.tableMissing
         ? NextResponse.json({ error: 'Goals are not set up yet (migration 144)', tableMissing: true }, { status: 503 })
         : NextResponse.json({ error: 'Failed to save the goal' }, { status: 500 });
     }
+    const goal = saved.goal;
     // A goal the trainee set THEMSELVES reaches their coaches (mockup G4): the race, the
     // target, and where it lands in a block — what the coach needs to decide how to plan. A
     // goal the coach set needs no message to that coach. Best-effort, never the save's failure.
@@ -89,7 +92,7 @@ export async function PUT(request: Request) {
             detail: goalDetail(goal, locale === 'he' ? 'he' : 'en'),
             block: goal.targetRaceDate ? blockLine(goalProgress(goal.targetRaceDate, israelToday(), goal.distanceKm), locale === 'he' ? 'he' : 'en') : '',
           }),
-          url: '/dashboard/academy?tab=members',
+          url: academyTraineeUrl(athleteId),
           // Per trainee: changing the goal twice replaces the first message.
           tag: `academy-goal-${athleteId}`,
         })));

@@ -8,6 +8,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { notifyAthlete } from '@/lib/push';
 import { meetupMessageCopy, meetupTimeChangedCopy } from '@/lib/notifications/copy';
 import { rosterFull, toMeetup, factsFor, visibleTo, planBlockFor, type MeetupRow, type RequestRow } from '@/lib/runs/meetups-server';
+import { TIME_PASSED, hourPassed } from '@/lib/runs/meetups';
 import { canSeeExact, changeFanout, distanceM, jitterArea } from '@/lib/runs/together';
 import { clubSpots, cancelRun } from '@/lib/runs/together-server';
 
@@ -134,6 +135,8 @@ export async function PATCH(request: Request, { params }: Params) {
       if (!TIME_RE.test(body.startTime.trim())) return NextResponse.json({ error: 'invalid', field: 'startTime' }, { status: 400 });
       const t = body.startTime.trim().padStart(5, '0');
       if (t !== m.start_time) {
+        // Everybody who joined was told about an hour nobody can come to.
+        if (hourPassed(m.date, t, new Date())) return NextResponse.json(TIME_PASSED, { status: 400 });
         timeChange = { from: m.start_time, to: t };
         Object.assign(patch, { start_time: t, previous_start_time: m.start_time, updated_time_at: new Date().toISOString(), soon_notified_at: null });
       }

@@ -1,7 +1,11 @@
+import { isDeepStrictEqual } from 'node:util';
 import { COACH_ID } from '@/lib/constants';
+import { clubRowsOf } from '@/lib/plans/by-hand';
+import { publishedOf } from '@/lib/plans/published-week';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { createServerClient } from '@/lib/supabase/server';
+import { planDayKey } from '@/lib/plans/workout-parsing';
 
 // A race (or any one-off) workout written for ONE runner: the TypeScript twin of the SQL
 // function add_personal_workout (migration 176), so staff can do from a screen what was
@@ -9,8 +13,16 @@ import type { createServerClient } from '@/lib/supabase/server';
 //
 // The rule is the SQL's, unchanged: take the club's week for that Sunday, swap the given
 // days into `workouts` and every pace group, flag the blob `manual: true` (which makes
-// /api/my-watch send it instead of the club week — lib/watch/own-week.ts), replace the
-// runner's previous manual row for that week. Nobody else's rows are read for writing.
+// /api/my-watch send it instead of the club week — lib/watch/own-week.ts). Nobody else's
+// rows are read for writing.
+//
+// The club's week is only ever its PUBLISHED one: over a draft the row holds the runner's own days alone, and the club's
+// join them for the readers once it is published (lib/plans/by-hand.ts). The SQL still takes a draft as it is.
+//
+// Another thing is not the SQL's: a second workout in the same week. The SQL takes all of the runner's days in one call and
+// replaces the row; the screen sends one day at a time, so replacing the row deleted the day written before, and the
+// record of what was sent to the watch with it. Here the days already written stay (another workout for the SAME day
+// replaces it), and the row is updated in place.
 
 const GROUP_KEYS = ['group1', 'group2', 'group3'] as const;
 
@@ -37,7 +49,72 @@ export function mergePersonalDays(club: unknown, workouts: ParsedWorkout[]): Blo
   return { ...base, manual: true };
 }
 
+/**
+ * The dates written for this runner in a week made by hand; the other days are the club's. A week
+ * written before 2026-12-24, or by the SQL function, does not say which: none.
+ */
+export function personalDates(plan: { parsed_workouts?: unknown }, weekStart: string): string[] {
+  const days = isManualPlan(plan) ? (plan.parsed_workouts as { personalDays?: unknown }).personalDays : null;
+  return Array.isArray(days) ? days.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6).map((d) => planDayKey(weekStart, d)) : [];
+}
+
 type Db = ReturnType<typeof createServerClient>;
+
+/** The week holds something written by hand and does not say which day: adding to it could delete that. Nothing was written. */
+export class PersonalWeekUnclear extends Error {
+  constructor() { super('This runner already has a week written by hand, and it does not say which of its days are theirs. Nothing was changed.'); this.name = 'PersonalWeekUnclear'; }
+}
+
+/** Written on this screen: its key says so. */
+const hasOwnKey = (w: ParsedWorkout) => !!w.workoutKey?.startsWith('personal-');
+
+/** One day of a stored week, from whichever variant it carries. */
+function dayOf(blob: unknown, day: number): ParsedWorkout[] {
+  const b = (blob ?? {}) as Record<string, unknown>;
+  for (const list of [b.workouts, ...GROUP_KEYS.map((k) => (b[k] as { workouts?: unknown } | undefined)?.workouts)]) {
+    const found = (Array.isArray(list) ? (list as ParsedWorkout[]) : []).filter((w) => w.dayOfWeek === day);
+    if (found.length) return found;
+  }
+  return [];
+}
+
+const validDays = (named: unknown): number[] => (Array.isArray(named) ? named.filter((d): d is number => Number.isInteger(d) && d >= 0 && d <= 6) : []);
+
+/**
+ * A week made by hand, as its runner may have it: their own days and the club's PUBLISHED ones. `club` null = not read:
+ * their own days alone. A week that does not name its days: over a published week, and with no club week at all, it
+ * stays as it is stored; otherwise a day is theirs when it has this screen's own key, or differs from that day in every
+ * stored club row (the SQL gives no key). A day of a draft that was changed since looks like that too, and stays.
+ * Null = no day in it is surely theirs: not known, which is not an empty week.
+ */
+export function weekByHand(stored: unknown, club: { rows: unknown[]; published: unknown } | null): Blob | null {
+  const blob = (stored ?? {}) as Blob;
+  const named = validDays(blob.personalDays);
+  if (!named.length && club && (club.published || !club.rows.length)) return blob;
+  const theirs = (d: number) => {
+    const there = dayOf(blob, d);
+    return there.some(hasOwnKey) || (!!club && !!there.length && !club.rows.some((row) => isDeepStrictEqual(there, dayOf(row, d))));
+  };
+  const own = (named.length ? named : [0, 1, 2, 3, 4, 5, 6].filter(theirs)).flatMap((d) => dayOf(blob, d));
+  if (!own.length && !club?.published) return null;
+  // Days that were only worked out are not named: a race of its own on the watch is only a day that was.
+  return { ...mergePersonalDays(club?.published, own), ...(named.length ? { personalDays: named } : {}) };
+}
+
+/**
+ * The runner's own days in a week made by hand, but for `except`. A week that does not name them (written before
+ * 2026-12-24, or by the SQL): a day that is the club's as it is now (`clubs`: published or a draft) is not theirs, one with this screen's own key is;
+ * any other day could be either, so it throws.
+ */
+function ownDays(stored: Blob, clubs: unknown[], except: number): number[] {
+  if (Array.isArray(stored.personalDays)) return validDays(stored.personalDays).filter((d) => d !== except);
+  return [0, 1, 2, 3, 4, 5, 6].filter((d) => {
+    const there = dayOf(stored, d);
+    if (d === except || !there.length || clubs.some((club) => isDeepStrictEqual(there, dayOf(club, d)))) return false;
+    if (there.some(hasOwnKey)) return true;
+    throw new PersonalWeekUnclear();
+  });
+}
 
 /** Writes the runner's manual week. Returns the new plan id and the week it belongs to. */
 export async function savePersonalWorkout(db: Db, athleteId: string, date: string, workout: ParsedWorkout) {
@@ -45,31 +122,32 @@ export async function savePersonalWorkout(db: Db, athleteId: string, date: strin
   const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
   const one: ParsedWorkout = { ...workout, dayOfWeek };
 
-  const { data: club, error: clubErr } = await db
-    .from('weekly_plans')
-    .select('parsed_workouts')
-    .eq('coach_id', COACH_ID)
-    .eq('week_start_date', weekStartDate)
-    .is('athlete_id', null)
-    .order('status', { ascending: false })
-    .order('created_at', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  if (clubErr) throw new Error(`club week: ${clubErr.message}`);
-
-  const blob = mergePersonalDays((club as { parsed_workouts?: unknown } | null)?.parsed_workouts, [one]);
+  // Not read = nothing is written: a draft must not be taken for the club's week, nor the week for "no club week".
+  const notRead = (e: unknown): never => { throw new Error(`club week: ${(e as { message?: string } | null)?.message}`); };
+  const clubRows = await clubRowsOf(db, [weekStartDate]).catch(notRead);
+  const clubWeek = (await publishedOf(db, weekStartDate, clubRows).catch(notRead))?.parsed;
 
   // Only this runner's MANUAL rows for this week: an academy week of theirs is left alone.
   const { data: mine, error: mineErr } = await db
     .from('weekly_plans')
     .select('id, parsed_workouts')
     .eq('athlete_id', athleteId)
-    .eq('week_start_date', weekStartDate);
+    .eq('week_start_date', weekStartDate)
+    .order('created_at', { ascending: false });
   if (mineErr) throw new Error(`own rows: ${mineErr.message}`);
-  const stale = ((mine || []) as { id: string; parsed_workouts: unknown }[]).filter(isManualPlan).map((r) => r.id);
-  if (stale.length) {
-    const { error } = await db.from('weekly_plans').delete().in('id', stale).eq('athlete_id', athleteId);
-    if (error) throw new Error(`replace: ${error.message}`);
+  const byHand = ((mine || []) as { id: string; parsed_workouts: Blob }[]).filter(isManualPlan);
+  // One row a week. Were there two, the one that holds this day, else the newest; the other is not touched.
+  const stored = byHand.find((r) => personalDates(r, weekStartDate).includes(date)) ?? byHand[0];
+
+  const kept = stored ? ownDays(stored.parsed_workouts, [clubWeek, ...clubRows.map((r) => r.parsed_workouts)], dayOfWeek) : [];
+  const blob = mergePersonalDays(clubWeek, [...kept.flatMap((d) => dayOf(stored!.parsed_workouts, d)), one]);
+  blob.personalDays = [...kept, dayOfWeek].sort((a, b) => a - b);
+
+  if (stored) {
+    const { data: hit, error } = await db.from('weekly_plans').update({ parsed_workouts: blob }).eq('id', stored.id).eq('athlete_id', athleteId).select('id');
+    if (error) throw new Error(`update: ${error.message}`);
+    if (!hit?.length) throw new Error('update: the week is not there any more');
+    return { planId: stored.id, weekStartDate };
   }
 
   const { data: row, error } = await db

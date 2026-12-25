@@ -10,6 +10,8 @@ import { internalErrorBody } from '@/lib/api-error';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
 import { teammateHref } from '@/lib/athletes/profile-link';
+import { INJURY_WORDS } from '@/lib/athletes/away';
+import { injuryStaffOnly } from '@/lib/athletes/away-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -116,9 +118,16 @@ export async function POST(request: Request) {
     const recipients = await sendPainAlert(db, row);
 
     let availability: string | null = null;
+    // Only staff mark an injury (`injury_staff_only`). The report is saved and staff are told of it as always, whatever
+    // an older app ticked; the answer says that the mark was left out. Not known whether the switch is on: the same.
+    const staff = caller.isStaff || caller.isSuperUser;
+    const staffOnly = v.markInjured ? await injuryStaffOnly(db, caller.athleteId) : false;
+    if (v.markInjured && staffOnly !== false && !staff) {
+      return NextResponse.json({ report: shapePain(row), recipients, availability, markInjuredIgnored: true, message: INJURY_WORDS.notMarked });
+    }
     if (v.markInjured) {
       const { data: a, error: aErr } = await db.from('athletes')
-        .update({ availability: 'injured', availability_set_by: 'self', availability_since: new Date().toISOString() })
+        .update({ availability: 'injured', availability_set_by: staffOnly && staff ? 'coach' : 'self', availability_since: new Date().toISOString() })
         .eq('id', caller.athleteId).select('name, avatar_url, availability').maybeSingle();
       if (!aErr && a) {
         availability = a.availability;

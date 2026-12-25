@@ -9,6 +9,7 @@ import { useTranslations } from 'next-intl';
 import { Watch, Smartphone, Footprints, MessageSquare, UserRound } from 'lucide-react';
 import { cn, israelToday } from '@/lib/utils';
 import { teammateHref } from '@/lib/athletes/profile-link';
+import { PartialNote } from '@/components/ui';
 import { Columns } from '@/components/club-numbers/charts';
 import { packLabel, shortDay, waitingFeedback } from '@/lib/coach-space/model';
 import { Avatar, B, useFeedback, usePeople, useVolume } from './shared';
@@ -82,6 +83,8 @@ export function RunnerCard({ athleteId }: { athleteId: string }) {
         </p>
       </div>
 
+      {/* Not read is not "no feedback": a missing block here would hide a pain report. */}
+      {!feedback.data && feedback.error && <div className="mt-3"><PartialNote onRetry={() => { void feedback.mutate(); }} /></div>}
       {mine.length > 0 && (
         <div className="mt-3 rounded-2xl bg-card p-3.5">
           <b className="text-[14px] font-extrabold text-ink-900">{t('recentFeedback')}</b>

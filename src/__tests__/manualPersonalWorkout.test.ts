@@ -5,6 +5,7 @@ import { join } from 'path';
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({}) }));
 import { isManualPlan, withoutOwnRows } from '@/lib/plans/scope-server';
+import { chooseOwnPlan } from '@/lib/watch/own-plan';
 
 const ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -32,8 +33,8 @@ describe('manual personal week', () => {
   it('is what "send to watch" sends, read only for the caller', () => {
     const src = read('src/lib/watch/own-week.ts');
     expect(src).toMatch(/\.eq\('athlete_id', athleteId\)/);
-    expect(src).toMatch(/find\(isManualPlan\)/);
-    expect(src).toMatch(/plan: manual \|\| plan/);
+    expect(src).toMatch(/chooseOwnPlan\(/);
+    expect(chooseOwnPlan({ id: 'a1', group_id: 'g' }, false, { given: [{ ...club, id: 'c' }, { ...manual, id: 'm', athlete_id: 'a1' }], unread: [] }).plan?.id).toBe('m');
   });
 
   it('migration: one athlete by email, raises on a miss, not callable over REST', () => {

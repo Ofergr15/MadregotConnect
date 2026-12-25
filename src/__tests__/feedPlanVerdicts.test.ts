@@ -14,6 +14,8 @@ import { DEFAULT_ACADEMY_SETTINGS } from '@/lib/academy/settings';
  * feed nothing at all.
  */
 
+// Every week here follows the no-club-week rule (lib/plans/club-week-from.ts).
+vi.mock('@/lib/plans/club-week-from', () => ({ CLUB_WEEK_RULE_FROM: '2000-01-02' }));
 // loadAcademySettings builds its own client from env; the tolerances are the only
 // thing this module wants from it.
 vi.mock('@/lib/academy/settings-server', () => ({
@@ -185,9 +187,10 @@ describe('loadFeedPlanVerdicts', () => {
     // athletes + groups + pack history + individual plans + shared plans + the
     // executed workouts + the plan matches (slot and ran-with pack) + the leaders'
     // attendance marks and their packs (Q27-2) + the `pace_band_setting` flag row (off here, so no
-    // band read follows). Not 12 of anything.
+    // band read follows) + whose week the club's is not (runners, pack history, youth list)
+    // + the review group's test accounts, once for the packs and once for the marks. Not 12 of anything.
     expect(ops.map(o => o.table).sort()).toEqual(
-      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athletes', 'feature_enablements', 'groups', 'groups', 'pack_attendance', 'weekly_plans', 'weekly_plans'],
+      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athlete_pack_history', 'athletes', 'athletes', 'athletes', 'athletes', 'athletes', 'feature_enablements', 'groups', 'groups', 'pack_attendance', 'weekly_plans', 'weekly_plans'],
     );
     // And that fifth one asks for the whole page at once, not a row at a time.
     const executed = ops.find(o => o.table === 'athlete_activities')!;
@@ -860,10 +863,9 @@ describe('which lane, which slot, which runs', () => {
     expect(out.get('act')).toMatchObject({ workoutName: 'Thursday', score: 100 });
   });
 
-  it('a failed match read still grades the run on its own day', async () => {
+  it('a failed match read is no score: the run may belong to another day\'s workout', async () => {
     stubWith({ activity_plan_matches: boom });
-    const out = await load([run('act', FAST, 282)]);
-    expect(out.get('act')).toMatchObject({ score: 100, laneSource: 'assigned' });
+    expect((await load([run('act', FAST, 282)])).size).toBe(0);
   });
 
   describe('a cool-down saved as its own run', () => {
@@ -964,5 +966,54 @@ describe('which lane, which slot, which runs', () => {
     } finally {
       log.mockRestore();
     }
+  });
+});
+
+/** Asked for one run's own page (plan-execution/run-page-score): the page's stream, and the runs it leaves unscored. */
+describe('asRunPage', () => {
+  const plan = (...workouts: unknown[]) => stubClub({ shared: [{
+    week_start_date: '2026-09-06', parsed_workouts: { workouts }, created_at: '2026-09-05T00:00:00Z',
+  }] });
+  const blockRun = (over: Record<string, unknown> = {}) => run('act-page', FAST, 293, {
+    distance: 12000, duration: 3510, moving_duration: 3510, laps: warmupThenBlockLaps, ...over,
+  });
+  /** 2 km at 5:45, then 10 km at `pace`, a sample every 10 m. */
+  const streamAt = (pace: number) => {
+    const d = Array.from({ length: 1201 }, (_, i) => i * 10);
+    return { d, t: d.map((m) => (m <= 2000 ? m * 0.345 : 690 + (m - 2000) * (pace / 1000))) };
+  };
+  const page = (rows: Parameters<typeof loadFeedPlanVerdicts>[1], stream: { t: number[]; d: number[] } | null = null) =>
+    loadFeedPlanVerdicts(supabase, rows, { athleteId: FAST, isStaff: false }, { stream });
+
+  it('grades the block over the stream, as the page does, and over the laps without one', async () => {
+    plan(warmupThenBlock(3));
+    expect((await page([blockRun()])).get('act-page')).toMatchObject({ score: 100, direction: 'on_target' });
+    const byStream = (await page([blockRun()], streamAt(320))).get('act-page');
+    expect(byStream?.direction).toBe('too_slow');
+    expect(byStream!.score!).toBeLessThan(100);
+  });
+
+  it('says nothing on a day with two required workouts; an optional one beside it changes nothing', async () => {
+    plan(warmupThenBlock(3), { ...steadyRun(3), optional: false });
+    expect((await page([blockRun()])).size).toBe(0);
+    expect((await load([blockRun()])).size).toBe(1); // the card's answer is as it was
+    plan({ ...warmupThenBlock(3), optional: false }, { ...steadyRun(3), optional: true });
+    expect((await page([blockRun()])).size).toBe(1);
+  });
+
+  it("says nothing about a run matched to another day's workout", async () => {
+    plan(warmupThenBlock(4));
+    const club = respond;
+    respond = (op) => (op.table === 'activity_plan_matches'
+      ? { data: [{ activity_id: 'act-page', workout_key: 'day-4-part-1' }], error: null } : club(op));
+    expect((await load([blockRun()])).size).toBe(1);
+    expect((await page([blockRun()])).size).toBe(0);
+  });
+
+  it('says nothing about a session with a heart-rate step: the page grades that on heart rate', async () => {
+    const w = warmupThenBlock(3);
+    plan({ ...w, steps: [{ ...w.steps[0], targetType: 'heart_rate', targetHrMinPct: 130, targetHrMaxPct: 140 }, w.steps[1]] });
+    expect((await load([blockRun()])).size).toBe(1);
+    expect((await page([blockRun()])).size).toBe(0);
   });
 });

@@ -1,14 +1,16 @@
 'use client';
 
+import { phoneZone } from '@/lib/watch/phone-zone';
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { Watch, Check, Upload, Loader2, RefreshCw } from 'lucide-react';
-import { Sheet } from '@/components/ui';
+import { SaveFailed, Sheet } from '@/components/ui';
 import { israelClock, watchDayState, type WatchDay } from '@/lib/watch/day-status';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { gotNoAnswer } from '@/lib/no-answer';
 
 interface WatchState {
   garminConnected: boolean;
@@ -44,25 +46,29 @@ const GARMIN_CALENDAR = 'https://connect.garmin.com/modern/calendar';
  */
 export function WatchStatus({ date }: { date: string }) {
   const t = useTranslations('watchStatus');
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const { data, mutate } = useApi<WatchState>('/api/my-watch');
   const [pushing, setPushing] = useState(false);
   // Greyed while an admin views the app as this runner (lib/view-as-person.ts).
   const readOnly = useViewAsReadOnly();
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | 'no' | 'unclear'>(false);
   const [howOpen, setHowOpen] = useState(false);
 
   const push = async () => {
     setPushing(true);
     setFailed(false);
     try {
-      const res = await fetch('/api/my-watch', { method: 'POST', headers: await bearerHeaders() });
+      const res = await fetch('/api/my-watch', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ timeZone: phoneZone() }) }).catch(() => null);
+      const answer = (await res?.json().catch(() => null)) as WatchState | null;
+      // Not known if it went out: said, and the row is read again.
+      if (!res || gotNoAnswer(res, answer) || !answer) { setFailed('unclear'); void mutate(); return; }
       if (!res.ok) throw new Error(String(res.status));
       // The route answers with the same shape GET does, read back after the push
       // — so the row redraws from what the delivery table says, not from the
       // assumption that a 200 means it landed.
-      await mutate(await res.json(), { revalidate: false });
+      await mutate(answer, { revalidate: false });
     } catch {
-      setFailed(true);
+      setFailed('no');
     } finally {
       setPushing(false);
     }
@@ -119,7 +125,7 @@ export function WatchStatus({ date }: { date: string }) {
     );
   }
 
-  return (
+  const button = (
     <button
       onClick={readOnly ? announceReadOnly : push}
       disabled={pushing}
@@ -131,12 +137,14 @@ export function WatchStatus({ date }: { date: string }) {
     >
       {pushing ? (
         <Loader2 className="h-3.5 w-3.5 animate-spin" />
-      ) : failed ? (
+      ) : failed === 'no' ? (
         <Watch className="h-3.5 w-3.5" />
       ) : (
         <Upload className="h-3.5 w-3.5" />
       )}
-      {pushing ? t('sending') : failed ? t('failed') : t('sendToWatch')}
+      {pushing ? t('sending') : failed === 'no' ? t('failed') : t('sendToWatch')}
     </button>
   );
+  if (failed !== 'unclear') return button;
+  return <span className="inline-flex flex-col items-start gap-1">{button}<SaveFailed text={tDoubt('noAnswer')} /></span>;
 }

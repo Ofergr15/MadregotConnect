@@ -32,6 +32,7 @@ import type {
 } from '@/lib/academy/adherence';
 import { DEFAULT_TOLERANCES } from '@/lib/academy/adherence';
 import type { EffortReport, SegmentReport } from '@/lib/academy/segments';
+import { RANGE_SLACK } from '@/lib/plans/plan-range';
 
 /**
  * Which way the run missed — the headline.
@@ -97,6 +98,11 @@ export interface ExecutionMetric {
    * Absent when the plan stated no time and none can be derived.
    */
   planned?: { min: number; max: number };
+  /**
+   * Distance and duration, additive (item 134): plannedMin/plannedMax are the range the coach wrote
+   * ("8–13 ק״מ", "40–60 דק׳"), so `status` is by its two ends. Absent for one number or our own estimate.
+   */
+  written?: true;
 }
 
 /** One ingredient of the score, with the weight it carried (weights sum to 1). */
@@ -279,16 +285,21 @@ export function paceDeviation(
 /**
  * The same, for a ±fraction band (distance, duration). Returns the tolerance in
  * absolute units too, because `closeness` needs it and it depends on the band.
+ *
+ * `written`: the coach's own range, measured from its ends (lib/plans/plan-range); the
+ * tolerance then only says how fast the score falls outside it.
  */
 export function rangeDeviation(
   actual: number | null,
   min: number,
   max: number,
   toleranceFraction: number,
+  written = false,
 ): { deviation: number; tolerance: number } | null {
   if (actual == null || !(max > 0)) return null;
-  const lower = min * (1 - toleranceFraction);
-  const upper = max * (1 + toleranceFraction);
+  const slack = written ? RANGE_SLACK : toleranceFraction;
+  const lower = min * (1 - slack);
+  const upper = max * (1 + slack);
   if (actual < lower) return { deviation: actual - lower, tolerance: Math.max(min * toleranceFraction, 1) };
   if (actual > upper) return { deviation: actual - upper, tolerance: Math.max(max * toleranceFraction, 1) };
   return { deviation: 0, tolerance: Math.max(min * toleranceFraction, 1) };
@@ -352,15 +363,17 @@ function buildMetrics(
       adherence.distance.plannedMin,
       adherence.distance.plannedMax,
       tolerances.distance,
+      !!adherence.distance.written,
     );
 
   const durationRange = adherence.duration.status === 'unknown'
     ? null
     : rangeDeviation(
       adherence.duration.actual,
-      adherence.duration.planned,
-      adherence.duration.plannedMax ?? adherence.duration.planned,
+      adherence.duration.graded?.min ?? adherence.duration.planned,
+      adherence.duration.graded?.max ?? adherence.duration.plannedMax ?? adherence.duration.planned,
       tolerances.duration,
+      !!adherence.duration.written,
     );
 
   const paceDev = adherence.pace.status === 'unknown'
@@ -384,6 +397,7 @@ function buildMetrics(
       reason: adherence.distance.status !== 'unknown'
         ? null
         : adherence.distance.plannedMin > 0 ? 'no_data' : 'no_plan_value',
+      ...(adherence.distance.written ? { written: true as const } : {}),
     },
     {
       key: 'duration',
@@ -396,6 +410,7 @@ function buildMetrics(
       reason: adherence.duration.status !== 'unknown'
         ? null
         : adherence.duration.estimated ? 'estimated_plan' : 'no_data',
+      ...(adherence.duration.written ? { written: true as const } : {}),
       ...plannedDurationRange(adherence),
     },
     {

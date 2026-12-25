@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
+import { hasStar, STAR_HE } from '@/lib/signup';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { notifyAdminNewAcademyRegistration, notifyAcademyFormReceived } from '@/lib/email';
@@ -12,7 +13,10 @@ import { academyManagerIds, notifyStaff } from '@/lib/notifications/staff';
 import { academyApplicantCopy } from '@/lib/notifications/copy';
 import { likelyClubMember } from '@/lib/academy/link-server';
 import { mayRegister } from '@/lib/academy/registration';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { rowGivesMore } from '@/lib/auth/row-powers';
+import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
@@ -144,35 +148,53 @@ export async function POST(request: Request) {
     // The row this form is FOR: a personal link's card names it (2026-10-19 — a trainee who
     // corrected the pre-filled email used to get a second pending account), else the row with
     // this email (re-registration), else none and one is inserted.
-    const ATHLETE_COLS = 'id, approved, invite_token, onboarding_status, academy_intake';
-    type Existing = { id: string; approved?: boolean | null; invite_token?: string | null; onboarding_status?: string | null; academy_intake?: unknown };
+    const ATHLETE_COLS = 'id, email, status, approved, invite_token, onboarding_status, academy_intake';
+    type Existing = { id: string; email?: string | null; status?: string | null; approved?: boolean | null; invite_token?: string | null; onboarding_status?: string | null; academy_intake?: unknown };
     let existing: Existing | null = null;
     // A card the academy's file opened (sheet-import): its form writes the profile columns too,
     // and its confirmation is the approval (acceptImported below).
     let imported = false;
+    // Their row was named by the card's own link, not by the address typed here.
+    let byCard = false;
     if (looksLikeToken(inviteToken)) {
       let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
       // Before migration 128 (no intake column): the card still names the row.
       if (cardError && isMissingColumn(cardError)) {
-        ({ data: card } = await supabase.from('academy_candidates').select('athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
+        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
       }
+      // Not read is not "no such card", nor "nobody yet" below: the form would open a second account.
+      if (cardError && !isMissingTable(cardError)) throw cardError;
       const c = card as { athlete_id?: string | null; source?: string | null; intake?: unknown } | null;
       imported = c?.source === 'existing' && isImportedIntake(c?.intake);
       const cardAthlete = c?.athlete_id;
       if (cardAthlete) {
-        const { data } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', cardAthlete).maybeSingle();
-        if (data) existing = data as Existing;
+        const { data, error } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', cardAthlete).maybeSingle();
+        if (error && !isMissingColumn(error)) throw error;
+        if (data) { existing = data as Existing; byCard = true; }
       }
     }
     if (!existing) {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('athletes')
         .select(ATHLETE_COLS)
         .eq('coach_id', COACH_ID)
         .eq('email', normEmail)
         .maybeSingle();
+      if (error && !isMissingColumn(error)) throw error;
       existing = (data as Existing | null) ?? null;
     }
+    // Same block as the join link's (api/athletes/connect): an address that carries staff powers is
+    // never put on a row, or on a new one, from a public form. Its own holder's row is unaffected.
+    if (isPrivilegedEmail(normEmail) && normEmail !== (existing?.email || '').toLowerCase().trim()) return privilegedEmailResponse();
+    if (hasStar(normEmail) && normEmail !== (existing?.email || '').toLowerCase().trim()) {
+      return NextResponse.json({ error: 'invalid-email', code: 'invalid-email', message: STAR_HE }, { status: 400 });
+    }
+
+    // Somebody staff removed applies again: the form reaches staff like any new application, and
+    // nothing here lets them in — not the import's auto-accept, not an accept from before. Their
+    // row is not written at all: a row put back to 'invited' would read as an ordinary applicant on
+    // the next submit, and the auto-accept would then let them in. Staff restore them, then accept from the card.
+    let returning = existing?.status === 'removed';
 
     // Only a row that is ITSELF a pending academy application may be rewritten from here.
     // This endpoint is public and unauthenticated, and the row below sets approved:false,
@@ -202,15 +224,15 @@ export async function POST(request: Request) {
       if (candidateId) {
         const { data: card } = await supabase.from('academy_candidates').select('source, accepted_at').eq('id', candidateId).maybeSingle();
         const c = card as { source?: string | null; accepted_at?: string | null } | null;
-        existingTrainee = c?.source === 'existing';
+        existingTrainee = c?.source === 'existing' && !returning;
         // Accepted already (by staff, or by this form's own earlier confirmation): save only.
         // A form opened without its ?i= (from the move-in mail, say) is not `imported` here,
         // so this is checked for every card — that is the path the 11-18 duplicates took.
-        if (c?.accepted_at) { alreadyIn = true; if (imported) letIn = true; return; }
+        if (c?.accepted_at && !returning) { alreadyIn = true; if (imported) letIn = true; return; }
       }
       // Chosen by staff from the academy's file: confirming the details lets them in — the
       // install mail and the coach's heads-up go from the accept; no "waiting for approval".
-      if (imported && candidateId) {
+      if (imported && candidateId && !returning) {
         const r = await acceptImported(supabase, candidateId).catch((err: unknown) => {
           console.error('Academy register: import accept failed:', err);
           return { accepted: false };
@@ -221,7 +243,7 @@ export async function POST(request: Request) {
       // A QA test account (migration 201) gets its own receipt below but emails no admin.
       if (!(await isTestAccount(supabase, athleteId))) await notifyAdminNewAcademyRegistration({
         name: fullName, email: normEmail, phone, existingMember, candidateId,
-        intake: intakeObj, likelyMember, existingTrainee,
+        intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning,
       });
       await notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee });
       // The push is the way into the app: on an iPhone the email's button can only
@@ -233,13 +255,25 @@ export async function POST(request: Request) {
         category: 'management',
         actorAthleteId: athleteId,
         extraRecipientIds: await academyManagerIds(),
-        copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee }),
+        copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning }),
       });
     };
 
-    if (existing && existing.onboarding_status !== 'academy_pending') {
-      await afterSave(null, true);
-      return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(alreadyIn ? { alreadyIn } : {}) });
+    // The row stays as it is; the coach hears about the form. An academy applicant's own row is
+    // still linked to the card, so one that staff removed can be accepted from it once restored.
+    const leaveRowAlone = async (row: Existing, sayAlreadyInTo: boolean) => {
+      await afterSave(returning && row.onboarding_status === 'academy_pending' ? row.id : null, true);
+      // `alreadyIn` for a signed-in trainee only to the holder of their card's link: to a typed
+      // address alone it would say "a trainee, accepted and inside", which this answer never did.
+      const sayAlreadyIn = alreadyIn && sayAlreadyInTo;
+      return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(sayAlreadyIn ? { alreadyIn } : {}) });
+    };
+    // The same for an academy member who has already signed in (lib/auth/invite-token), whose row
+    // keeps 'academy_pending': neither the card's link nor their typed address may rewrite the
+    // email, name or phone of a live account. What they sent is kept on the card.
+    const notPending = !!existing && existing.onboarding_status !== 'academy_pending';
+    if (existing && (notPending || returning || await inviteTokenSpent(supabase as unknown as SupabaseClient, existing.id))) {
+      return leaveRowAlone(existing, notPending || byCard);
     }
 
     // Accepted already (approved), not yet signed in: the form is sent again — from the
@@ -249,10 +283,13 @@ export async function POST(request: Request) {
       const details: Record<string, unknown> = { name: fullName, phone: phoneValue };
       if (intakeObj) details.academy_intake = mergeIntake(existing.academy_intake, intakeObj);
       if (imported) Object.assign(details, importProfileColumns(intakeObj));
-      const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id);
+      const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id).or(NOT_REMOVED);
       if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
       return NextResponse.json({ success: true, ...(imported ? { letIn } : {}) });
     }
+
+    // A waiting row that gives staff rights keeps its address: a code to another one would open it.
+    if (existing && normEmail !== (existing.email || '').toLowerCase().trim() && await rowGivesMore(supabase as unknown as SupabaseClient, existing.id, null)) return privilegedEmailResponse();
 
     const token = existing?.invite_token || randomBytes(16).toString('hex');
 
@@ -275,7 +312,12 @@ export async function POST(request: Request) {
     let error;
     let athleteId: string | null = existing?.id ?? null;
     if (existing) {
-      ({ error } = await supabase.from('athletes').update(row).eq('id', existing.id));
+      let written: unknown;
+      ({ data: written, error } = await supabase.from('athletes').update(row).eq('id', existing.id).or(NOT_REMOVED).select('id'));
+      if (!error && wroteNothing(written)) {
+        returning = true; // removed since the read
+        return leaveRowAlone(existing, false);
+      }
     } else {
       let inserted;
       ({ data: inserted, error } = await supabase.from('athletes').insert(row).select('id').single());
@@ -284,7 +326,7 @@ export async function POST(request: Request) {
     // If some columns don't exist yet (unmigrated), retry with the minimal set.
     if (error) {
       const minimal = { coach_id: COACH_ID, name: fullName, email: normEmail, status: 'invited', invite_token: token };
-      if (existing) ({ error } = await supabase.from('athletes').update(minimal).eq('id', existing.id));
+      if (existing) ({ error } = await supabase.from('athletes').update(minimal).eq('id', existing.id).or(NOT_REMOVED));
       else {
         let inserted;
         ({ data: inserted, error } = await supabase.from('athletes').insert(minimal).select('id').single());

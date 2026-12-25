@@ -10,8 +10,9 @@ export async function resolveRaceSeat(db: SupabaseClient, caller: VerifiedCaller
   if (caller.athleteId === athleteId) return 'self';
   const manager = isAcademyManager(caller);
   if (manager) return 'manager';
-  const { data } = await db.from('athletes').select('academy_coach_id').eq('id', athleteId).maybeSingle();
+  const { data, error } = await db.from('athletes').select('academy_coach_id').eq('id', athleteId).maybeSingle();
+  if (error) throw error;
   if (!data) return null;
-  const coachIds = await coachIdsOf(db, athleteId, data.academy_coach_id ?? null);
+  const coachIds = await coachIdsOf(db, athleteId, data.academy_coach_id ?? null, { orThrow: true, unless: caller.athleteId });
   return raceSeat(caller, manager, athleteId, coachIds);
 }

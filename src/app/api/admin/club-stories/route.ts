@@ -17,7 +17,8 @@ export const dynamic = 'force-dynamic';
 //   `people_no_circle` and nothing is published.
 // DELETE ?id= -> { ok }  Off the row now.
 async function load(db: ReturnType<typeof createServerClient>) {
-  const { data } = await db.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle();
+  const { data, error } = await db.from('app_settings').select('value').eq('key', CLUB_STORIES_KEY).maybeSingle();
+  if (error) throw error; // the save writes the whole list back
   return readClubStories((data as { value?: string } | null)?.value);
 }
 async function save(db: ReturnType<typeof createServerClient>, list: ClubStory[]) {

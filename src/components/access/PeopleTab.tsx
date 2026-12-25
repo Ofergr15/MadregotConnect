@@ -8,8 +8,9 @@ import { cn } from '@/lib/utils';
 import { personMatches } from '@/lib/search/match';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { CONTENT_TYPES, TYPE_ORDER, type ContentType } from '@/lib/content/hub';
-import type { GrantableRole, RolePerson } from '@/lib/auth/roles';
+import { rolesChangedTo, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import type { Grants, LogEntry } from '@/lib/access/grants';
+import { SaveFailed } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // הרשאות › אנשים (mockups/access-people.html, Ofer 10-24: "a combination of the
@@ -72,31 +73,52 @@ export function sentence(p: RolePerson, g: G, t: T): string {
 }
 const special = (p: RolePerson, g: G) => isStaff(p, g) || !!p.storyEditor || !!p.coreRunner || !!p.clubManager || !!p.academy || !!(g as Grants)[p.id]?.content || !!(g as Grants)[p.id]?.podium?.forOthers;
 
-// ── the save, for role and switches: the whole state, through the roles route ──
+/** Another admin changed the roles meanwhile: what they are now, so the next choice is made from that. */
+export const rolesChangedText = (now: GrantableRole[], t: T) => t('errRolesChanged', { roles: (now.length ? now.map((r) => t(`role_${r}`)) : [t('role_runner')]).join(', ') });
+
+// ── the save, for role and switches, through the roles route ──
 export type Flags = { roles: GrantableRole[]; academy: boolean; storyEditor: boolean; coreRunner: boolean; clubManager: boolean };
 export const flagsOf = (p: RolePerson): Flags => ({ roles: p.roles, academy: !!p.academy, storyEditor: !!p.storyEditor, coreRunner: !!p.coreRunner, clubManager: !!p.clubManager });
-export async function saveFlags(athleteId: string, f: Flags, t: T): Promise<string | null> {
-  const res = await fetch('/api/admin/roles', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, ...f }) });
-  if (res.ok) return null;
-  const out = (await res.json().catch(() => ({}))) as { error?: string };
+/** Does this answer to a save ask to check the Strava that is on the account (lib/strava/whose)? */
+export const asksToCheck = async (res: Response) => ((await res.json().catch(() => ({}))) as { stravaToCheck?: boolean }).stravaToCheck === true;
+
+/**
+ * `was`: what the screen showed when the change was chosen. When its roles are not the saved ones any more, nothing is saved.
+ * The switches are sent only where they differ from it, so another admin's change to one of the others stays; the core one
+ * always goes, because saving the roles replaces the old "core" role. `say`: something to tell the admin about a save that worked.
+ */
+export async function saveFlags(athleteId: string, f: Flags, t: T, was: Flags, say?: (line: string) => void): Promise<string | null> {
+  const moved = Object.fromEntries((['academy', 'storyEditor', 'clubManager'] as const).filter((k) => f[k] !== was[k]).map((k) => [k, f[k]]));
+  const res = await fetch('/api/admin/roles', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, roles: f.roles, seenRoles: was.roles, coreRunner: f.coreRunner, ...moved }) });
+  if (res.ok) {
+    if (say && await asksToCheck(res)) say(t('stravaToCheck'));
+    return null;
+  }
+  const out = (await res.json().catch(() => ({}))) as { error?: string; notReleased?: string[]; roleRemoved?: boolean };
+  const now = rolesChangedTo(res.status, out);
+  if (now) return rolesChangedText(now, t);
+  if (out.roleRemoved) return t('errRoleRemoved', { names: out.notReleased?.join(', ') || '–' });
+  if (out.notReleased?.length) return t('errNotReleased', { names: out.notReleased.join(', ') });
   return out.error === 'You cannot remove your own admin role.' ? t('errOwnAdmin') : res.status === 403 ? t('errAdminOnly') : t('errRetry');
 }
 
 /** "Order Podium for others" (10-29) is a grant, not a role flag: its own call. */
-export async function savePodiumForOthers(athleteId: string, on: boolean, t: T): Promise<string | null> {
+export async function savePodiumForOthers(athleteId: string, on: boolean, t: T, say?: (line: string) => void): Promise<string | null> {
   const res = await fetch('/api/admin/access', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, podiumForOthers: on }) });
-  return res.ok ? null : t('errTryAgain');
+  if (!res.ok) return t('errTryAgain');
+  if (say && await asksToCheck(res)) say(t('stravaToCheck'));
+  return null;
 }
 
 /** A group's title and line are `group_<key>_title` / `group_<key>_sub` in `accessPeople`. */
 type GroupKey = 'admin' | 'coach' | 'academy_manager' | 'academy_coach' | 'share' | 'podium' | 'content' | 'numbers' | 'core' | 'trainee';
-const GROUPS: Array<{ key: GroupKey; color: string; has: (p: RolePerson, g: G) => boolean; add?: (f: Flags) => Flags; addGrant?: (p: RolePerson, t: T) => Promise<string | null> }> = [
+const GROUPS: Array<{ key: GroupKey; color: string; has: (p: RolePerson, g: G) => boolean; add?: (f: Flags) => Flags; addGrant?: (p: RolePerson, t: T, say: (line: string) => void) => Promise<string | null> }> = [
   { key: 'admin', color: '#5B2DB8', has: (p, g) => p.roles.includes('admin') || isSuper(p, g), add: (f) => ({ ...f, roles: [...f.roles, 'admin'] }) },
   { key: 'coach', color: '#174EA6', has: (p) => p.roles.includes('coach'), add: (f) => ({ ...f, roles: [...f.roles, 'coach'] }) },
   { key: 'academy_manager', color: '#0B6B35', has: (p) => p.roles.includes('academy_manager'), add: (f) => ({ ...f, roles: [...f.roles, 'academy_manager'] }) },
   { key: 'academy_coach', color: '#34a853', has: (p) => p.roles.includes('academy_coach'), add: (f) => ({ ...f, roles: [...f.roles, 'academy_coach'] }) },
   { key: 'share', color: '#B0186F', has: (p) => !!p.storyEditor, add: (f) => ({ ...f, storyEditor: true }) },
-  { key: 'podium', color: '#FF5A1F', has: (p, g) => !!(g as Grants)[p.id]?.podium?.forOthers, addGrant: (p, t) => savePodiumForOthers(p.id, true, t) },
+  { key: 'podium', color: '#FF5A1F', has: (p, g) => !!(g as Grants)[p.id]?.podium?.forOthers, addGrant: (p, t, say) => savePodiumForOthers(p.id, true, t, say) },
   { key: 'content', color: '#6d3fd6', has: (p, g) => !isStaff(p, g) && !!(g as Grants)[p.id]?.content },
   { key: 'numbers', color: '#ff9500', has: (p) => !!p.clubManager, add: (f) => ({ ...f, clubManager: true }) },
   { key: 'core', color: '#8A4A0B', has: (p) => !!p.coreRunner, add: (f) => ({ ...f, coreRunner: true }) },
@@ -192,8 +214,10 @@ export function PeopleTab({ people, grants, onOpen, onChanged }: { people: RoleP
           <div className="max-h-[75vh] w-full overflow-y-auto rounded-t-[22px] bg-white px-4 pb-8 pt-3" onClick={(e) => e.stopPropagation()}>
             <p className="mb-2 text-center text-[16px] font-extrabold text-ink-900">{t('addTo', { group: title(adding.key) })}</p>
             <PickPerson people={people.filter((p) => !adding.has(p, grants))} onPick={async (p) => {
-              const err = adding.addGrant ? await adding.addGrant(p, t) : await saveFlags(p.id, adding.add!(flagsOf(p)), t);
-              setMsg(err ?? t('added', { name: p.name, group: title(adding.key) }));
+              let more = '';
+              const say = (line: string) => { more = ` ${line}`; };
+              const err = adding.addGrant ? await adding.addGrant(p, t, say) : await saveFlags(p.id, adding.add!(flagsOf(p)), t, flagsOf(p), say);
+              setMsg(err ?? t('added', { name: p.name, group: title(adding.key) }) + more);
               setAdding(null);
               onChanged();
             }} />
@@ -223,19 +247,25 @@ export function PickPerson({ people, onPick }: { people: RolePerson[]; onPick: (
 // ── one person, everything about them ─────────────────────────────────────────
 interface Routed { kind: string; label: string; roles: Record<string, boolean> }
 
-export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy }: {
-  p: RolePerson; grants: G; log: LogEntry[]; onBack: () => void; onChanged: () => void;
+export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy, levelFailed, levelNote }: {
+  p: RolePerson; grants: G; log: LogEntry[]; onBack: () => void; onChanged: () => void | Promise<void>;
   onSetLevel: (k: ContentType, l: Lvl) => void; busy: boolean;
+  /** The last content level was not saved. */
+  levelFailed?: boolean;
+  /** It was saved, and there is a Strava to check. */
+  levelNote?: boolean;
 }) {
   const t = useTranslations('accessPeople');
   const { data: routing } = useApi<{ kinds: Routed[] }>('/api/admin/notifications');
   const [saving, setSaving] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [note, setNote] = useState<string | null>(null);
   const f = flagsOf(p);
   const sup = isSuper(p, grants);
   const save = async (next: Flags) => {
-    setSaving(true); setErr(null);
-    try { const e = await saveFlags(p.id, next, t); setErr(e); onChanged(); } finally { setSaving(false); }
+    setSaving(true); setErr(null); setNote(null);
+    // The chips stay off until the roles were read again: a tap before that would be chosen from the old ones.
+    try { const e = await saveFlags(p.id, next, t, f, setNote); setErr(e); await onChanged(); } finally { setSaving(false); }
   };
   const roleSet = new Set(p.roles);
   const receives = (routing?.kinds ?? []).filter((k) => sup || [...roleSet].some((r) => k.roles[r]) || (sup && k.roles.admin)).map((k) => k.label);
@@ -251,6 +281,7 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
       </div>
       <p className="rounded-[16px] bg-card px-3.5 py-3 text-[14px] leading-relaxed text-ink-700"><b className="text-ink-900">{first}</b> — {sentence(p, grants, t)}.</p>
       {err && <p role="alert" className="mt-2 rounded-[12px] bg-[#FEE2E2] px-3 py-2 text-13 font-bold text-[#b91c1c]">{err}</p>}
+      {note && <CheckNote>{note}</CheckNote>}
 
       <Q>{t('qRole')}</Q>
       <div className="rounded-[16px] bg-card px-3 py-2.5">
@@ -276,8 +307,8 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
         {!(sup || p.roles.includes('admin')) && (
           <SwitchRow label={t('sw_podium_label')} sub={t('sw_podium_sub')} on={!!(grants as Grants)[p.id]?.podium?.forOthers} disabled={saving}
             onToggle={() => void (async () => {
-              setSaving(true); setErr(null);
-              try { setErr(await savePodiumForOthers(p.id, !(grants as Grants)[p.id]?.podium?.forOthers, t)); onChanged(); } finally { setSaving(false); }
+              setSaving(true); setErr(null); setNote(null);
+              try { setErr(await savePodiumForOthers(p.id, !(grants as Grants)[p.id]?.podium?.forOthers, t, setNote)); onChanged(); } finally { setSaving(false); }
             })()} />
         )}
       </div>
@@ -320,6 +351,8 @@ export function PersonPage({ p, grants, log, onBack, onChanged, onSetLevel, busy
           );
         })}
       </div>
+      {levelNote && <CheckNote>{t('stravaToCheck')}</CheckNote>}
+      {levelFailed && <SaveFailed text={t('errTryAgain')} className="mt-2 px-1" />}
 
       <Q>{t('qAlerts')}</Q>
       <div className="rounded-[16px] bg-card px-3.5 py-3 text-13 leading-relaxed text-ink-600">
@@ -348,6 +381,9 @@ export function logText(e: LogEntry, t: T): string {
 }
 export const dm = (iso: string) => { const d = new Date(iso); return `${d.getDate()}.${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`; };
 
+export function CheckNote({ children }: { children: React.ReactNode }) {
+  return <p role="status" className="mt-2 rounded-[12px] bg-[#FEF3C7] px-3 py-2 text-13 font-bold text-[#b45309]">{children}</p>;
+}
 function Q({ children }: { children: React.ReactNode }) {
   return <p className="px-1 pb-1.5 pt-4 text-[13px] font-extrabold text-ink-900">{children}</p>;
 }

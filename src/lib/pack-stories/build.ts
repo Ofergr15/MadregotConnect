@@ -54,6 +54,21 @@ export function normaliseRoute(points: Array<{ lat: number; lng: number }> | nul
   return out.length >= 2 ? out : null;
 }
 
+/** Which pack somebody is in that day: the one they said they come with, else their own. */
+export function packPlacer(
+  attendance: AttendanceRow[], athletes: Array<Pick<AthleteRow, 'id' | 'group_id'>>, groups: GroupRow[],
+): (athleteId: string) => { pack: 0 | Pack; src: PackRun['src'] } {
+  const home = new Map(athletes.map(a => [a.id, a.group_id]));
+  const grp = new Map(groups.map(g => [g.id, g.name]));
+  const rsvp = new Map(attendance.map(r => [r.athlete_id, r.group_label]));
+  return (aid) => {
+    const said = rsvpPack(rsvp.get(aid));
+    if (said) return { pack: said, src: 'rsvp' };
+    const i = resolveGroup(grp.get(home.get(aid) || '') || '').index;
+    return i >= 0 ? { pack: (i + 1) as Pack, src: 'home' } : { pack: 0, src: 'none' };
+  };
+}
+
 export function buildSession(
   date: string,
   activities: ActivityRow[],
@@ -62,19 +77,12 @@ export function buildSession(
   groups: GroupRow[],
 ): PackSession {
   const ath = new Map(athletes.map(a => [a.id, a]));
-  const grp = new Map(groups.map(g => [g.id, g.name]));
-  const rsvp = new Map(attendance.map(r => [r.athlete_id, r.group_label]));
-  const homePack = (aid: string): 0 | Pack => {
-    const i = resolveGroup(grp.get(ath.get(aid)?.group_id || '') || '').index;
-    return i >= 0 ? ((i + 1) as Pack) : 0;
-  };
+  const packOf = packPlacer(attendance, athletes, groups);
 
   const runs: PackRun[] = [];
   for (const r of activities) {
     if (!r.distance || r.distance < MIN_RUN_METERS) continue;
-    let pack = rsvpPack(rsvp.get(r.athlete_id));
-    let src: PackRun['src'] = 'rsvp';
-    if (!pack) { pack = homePack(r.athlete_id); src = pack ? 'home' : 'none'; }
+    const { pack, src } = packOf(r.athlete_id);
     runs.push({
       id: r.id,
       name: ath.get(r.athlete_id)?.name || '?',

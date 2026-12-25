@@ -1,4 +1,5 @@
 import { createHash } from 'crypto';
+import { canonical } from './workout-content';
 
 /**
  * WHICH SAVE OF THE DRAFT A COACH IS LOOKING AT.
@@ -13,10 +14,6 @@ import { createHash } from 'crypto';
  */
 
 interface DraftRow { id: string | null; body: unknown; source?: { rev?: string } | null }
-
-/** JSON with keys sorted at every level: jsonb does not keep their order. */
-const canonical = (v: unknown): string => JSON.stringify(v, (_k, x) => (x && typeof x === 'object' && !Array.isArray(x)
-  ? Object.fromEntries(Object.entries(x as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))) : x)) ?? 'null';
 
 export const bodyRev = (body: unknown): string => createHash('sha256').update(canonical(body)).digest('hex').slice(0, 24);
 
@@ -36,3 +33,21 @@ export const DRAFT_CHANGED = {
   error: 'התוכנית השתנתה מאז שנפתחה, ולכן היא לא פורסמה. כדאי לפתוח אותה מחדש, לבדוק ולפרסם שוב.',
   code: 'draft_changed',
 } as const;
+
+/** The same, for a draft that was to be deleted. */
+export const DRAFT_NOT_DELETED = {
+  error: 'הטיוטה השתנתה מאז שנפתחה, ולכן היא לא נמחקה. כדאי לפתוח את השבוע מחדש ולבדוק.',
+  code: 'draft_changed',
+} as const;
+
+/** The draft was not deleted: a publish of it stopped half way, and the trainee has this week in front of them already. */
+export class DraftIsOut extends Error { code = 'draft_is_out' as const; }
+
+export const DRAFT_IS_OUT = {
+  error: 'המתאמן כבר רואה את השבוע הזה, כי פרסום קודם שלו נעצר באמצע. הטיוטה לא נמחקה. כדאי לפרסם אותה שוב, ואם צריך אפשר אחר כך לבטל את הפרסום.',
+  code: 'draft_is_out',
+} as const;
+
+/** `mayDeleteDraft: true` beside a trainee's stored draft that waits for no hour (DELETE weeks/:week/draft). Otherwise absent. */
+export const mayDeleteDraft = (who: string | null, draft: { id: string | null; state?: string } | null | undefined) =>
+  (who && draft?.id && draft.state === 'draft' ? { mayDeleteDraft: true as const } : {});

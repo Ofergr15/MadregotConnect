@@ -8,17 +8,21 @@ import {
   Apple, BarChart3, Bell, Check, ChevronLeft, ClipboardList, ExternalLink, Folder, History, Lock, MessageCircle, Pencil, Plus, Send, Star, Upload, Users, Watch,
 } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
+import { skipNotificationWeek } from '@/lib/week-setup/skip-notification';
+import { gotNoAnswer } from '@/lib/no-answer';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
 import { Sheet, Switch, SkeletonList, EmptyState } from '@/components/ui';
-import { SECTIONS, addDays, canEdit, israelHourToIso, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
+import { SECTIONS, addDays, canEdit, customEdit, israelHourToIso, missLabel, toggled, watchesLabel, watchesUnknown, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
+import { resendTo } from '@/lib/week-setup/watch-results';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
 import { normalizeWeekData } from '@/lib/week-setup/normalize';
+import { useOpeningWeek } from './opening';
 import { Btn, Chips, Field, OwnerChip, Pill, Trail, WeekCard, dm, dowOf, hh, inputCls, useDayNames, type Tone } from './parts';
 import { STEPS, lastByStep, mineOf, weekOfAction, type LogEntry, type Step } from '@/lib/week-setup/log';
-import { pendingOf, type PlannedPoll } from '@/lib/week-setup/planned-polls';
+import { POLL_MAY_BE_OUT, pendingOf, type PlannedPoll } from '@/lib/week-setup/planned-polls';
 import { FOLDER_KINDS, KIND_LABEL, type FolderKind } from '@/lib/photos/folder-kind';
-import { MessageSheet, PollSheet } from './editors';
+import { MessageSheet, PollSheet, call, useSend, type Unsure } from './editors';
 
 /**
  * "תחילת שבוע" — the club's week set up in one screen (mockup ~/.cache/madregot/week-setup.html,
@@ -43,40 +47,51 @@ const COLORS: Record<Step, string> = {
 /** A step's place, its last line and whether it is next — what every card is given. */
 type Meta = { step: number; trail: React.ReactNode; next: boolean };
 
+/** "27–2.1": the week that starts on `ws`. */
+const range = (ws: string) => `${Number(ws.slice(8, 10))}–${dm(addDays(ws, 6))}`;
 const firstName = (n: string) => n.trim().split(/\s+/)[0] || n;
 const initials = (n: string) => n.trim().split(/\s+/).slice(0, 2).map((w) => w[0]?.toUpperCase() ?? '').join('');
 
 async function send(url: string, method: string, body: unknown): Promise<boolean> {
-  const res = await fetch(url, { method, headers: await apiHeaders(true), body: JSON.stringify(body) }).catch(() => null);
+  const headers = await apiHeaders(true).catch(() => null);
+  if (!headers) return false; // nothing was sent
+  const res = await fetch(url, { method, headers, body: JSON.stringify(body) }).catch(() => null);
   return !!res?.ok;
 }
 
 export function WeekSetup() {
   const t = useTranslations('weekSetup');
+  const tp = useTranslations('publish');
   const lang = useLocale().startsWith('en') ? 'en' : 'he';
   const thisWeek = getPlanWeekStart(new Date());
-  // On a Saturday the screen is about the week that starts tomorrow (lib/week-setup/log weekOfAction).
-  const [week, setWeek] = useState(() => weekOfAction(israelToday()));
+  // On a Saturday the screen is about the week that starts tomorrow (lib/week-setup/log weekOfAction), and on a
+  // Friday too once that week has a plan (./opening). Decided once: after it only the coach changes the week.
+  const [picked, setWeek] = useState<string | null>(null);
+  const opening = useOpeningWeek(picked === null);
+  if (picked === null && opening) setWeek(opening);
+  const week = picked ?? weekOfAction(israelToday());
   useEffect(() => {
     const w = new URLSearchParams(window.location.search).get('week');
     if (w && /^\d{4}-\d{2}-\d{2}$/.test(w)) setWeek(getPlanWeekStart(new Date(`${w}T12:00:00`)));
   }, []);
-  const { data: raw, error, isLoading, mutate } = useApi<unknown>(`/api/week-setup?week=${week}`);
+  const { data: raw, error, isLoading, mutate } = useApi<unknown>(picked ? `/api/week-setup?week=${picked}` : null);
   // A partial/empty body ({}) renders an empty week, not the crash screen (lib/week-setup/normalize).
-  const data = useMemo(() => (raw ? normalizeWeekData(raw, week) : null), [raw, week]);
-  const [toast, setToast] = useState<{ ok: boolean; text: string } | null>(null);
+  const data = useMemo(() => (raw && picked ? normalizeWeekData(raw, picked) : null), [raw, picked]);
+  const [toast, setToast] = useState<{ ok: boolean; text: string; long?: boolean } | null>(null);
   const [ownersOpen, setOwnersOpen] = useState(false);
   const [notif, setNotif] = useState<TimelineRow | 'new' | null>(null);
   const [folderDate, setFolderDate] = useState<string | null>(null);
   // Stage 3: the poll (new, or one still waiting) and the message, edited in place.
   const [pollOpen, setPollOpen] = useState<PlannedPoll | 'new' | null>(null);
   const [msgOpen, setMsgOpen] = useState(false);
-  useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), 2600); return () => clearTimeout(id); }, [toast]);
+  useEffect(() => { if (!toast) return; const id = setTimeout(() => setToast(null), toast.long ? 8000 : 2600); return () => clearTimeout(id); }, [toast]);
 
-  const run = async (p: Promise<boolean | string>) => {
+  const run = async (p: Promise<boolean | string | Unsure>) => {
     const out = await p;
+    // No answer is not "failed": it may have gone out, and "failed" had the coach send it again.
+    if (typeof out === 'object') { setToast({ ok: false, text: out.why ?? tp('noAnswer'), long: true }); await mutate(); return false; }
     const ok = !!out;
-    setToast({ ok, text: typeof out === 'string' ? `${t('saved')} · ${out}` : ok ? t('saved') : t('failed') });
+    setToast({ ok, long: typeof out === 'string', text: typeof out === 'string' ? `${t('saved')} · ${out}` : ok ? t('saved') : t('failed') });
     await mutate();
     return ok;
   };
@@ -104,7 +119,6 @@ export function WeekSetup() {
   const others = SECTIONS.filter((s) => !may(s));
   const list = (ss: Section[]) => ss.map((s) => t(`sec_${s}`)).join(' · ');
   const nextWeek = addDays(thisWeek, 7);
-  const range = (ws: string) => `${Number(ws.slice(8, 10))}–${dm(addDays(ws, 6))}`;
   // Who did what (lib/week-setup/log): the last line of each step, and the step that is next.
   const last = lastByStep(data.log);
   const when = (iso: string) => new Date(iso).toLocaleString(lang === 'he' ? 'he-IL' : 'en-GB', { timeZone: 'Asia/Jerusalem', weekday: 'short', hour: '2-digit', minute: '2-digit' });
@@ -142,12 +156,12 @@ export function WeekSetup() {
           <b className="block text-[15px] text-[#0B3C61]">{t('coachHello', { name: coachName, what: list(mine) })}</b>
           {(() => { const m = mineOf(data.readiness, data.mine); return (
             <span className="mt-0.5 block text-13 font-bold text-[#0B5285]">
-              {m.next ? <>{t('mineProgress', { done: m.done, total: m.total })} · {t('next', { what: t(`miss_${m.next}`) })}</> : t('mineDone')}
+              {m.next ? <>{t('mineProgress', { done: m.done, total: m.total })} · {t('next', { what: t(missLabel(m.next, data.plan)) })}</> : t('mineDone')}
             </span>
           ); })()}
         </div>
       ) : (
-        <Progress r={data.readiness} t={t} />
+        <Progress r={data.readiness} plan={data.plan} t={t} />
       )}
 
       <WeekLog entries={data.log} t={t} when={when} label={actLabel} />
@@ -157,11 +171,11 @@ export function WeekSetup() {
         onDone={coachOnly ? () => run(send('/api/week-setup/done', 'POST', { week, sections: mine })) : undefined} />}
       {may('nutrition') && <NutritionCard d={data} m={meta('nutrition')} t={t} lang={lang} owner={ownerChip('nutrition')} onUpload={(f) => run(uploadNutrition(data, f))}
         skip={!data.pdf.nutrition ? skipBtn('nutrition') : undefined} />}
-      {may('quality') && <QualityCard d={data} m={meta('quality')} t={t} lang={lang} owner={ownerChip('quality')} onOpenFolder={setFolderDate}
+      {may('quality') && <QualityCard d={data} m={meta('quality')} t={t} lang={lang} owner={ownerChip('quality')} onOpenFolder={setFolderDate} planner={data.qualityByMarks ? planner : undefined}
         onSave={(days) => run(send('/api/quality-session/plan-days', 'PUT', { week, days }))}
         onCreate={(date, name) => run(send('/api/social/folders', 'POST', { date, name }))} />}
       {may('notifications') && <NotificationsCard d={data} m={meta('notifications')} t={t} lang={lang} owner={ownerChip('notifications')} onOpen={setNotif}
-        onToggle={(r, on) => run(send('/api/week-setup/override', 'PUT', { week, key: r.key, value: on ? null : { ...overrideOf(r), off: true } }))}
+        onToggle={(r, on) => run(send('/api/week-setup/override', 'PUT', { week, key: r.key, value: toggled({ ...r, audience: r.group }, !on) }))}
         onApproveAll={me.approver ? () => run(approveAll(data.timeline)) : undefined} />}
       {may('polls') && <PollsCard d={data} m={meta('polls')} t={t} lang={lang} owner={ownerChip('polls')} onOpen={setPollOpen}
         skip={!data.polls.length && !pendingOf(data.plannedPolls).length ? skipBtn('polls') : undefined} />}
@@ -187,7 +201,7 @@ export function WeekSetup() {
               <div key={st} className="flex items-center gap-2 border-b border-[#F3F4F6] py-2 text-[13px] last:border-0">
                 <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-black', ok ? 'bg-[#15803d] text-white' : 'bg-[#EEEFF2] text-ink-400')}>{ok ? '✓' : STEPS.indexOf(st) + 1}</span>
                 <b className="flex-1 font-bold text-ink-900">{t(`sec_${st}`)}</b>
-                <span className="truncate text-[12px] text-ink-400">{e ? `${firstName(e.name)} · ${when(e.at)}` : adminName} · {ok ? t('othersDone') : t('othersOpen')}</span>
+                <span className="truncate text-[12px] text-ink-400">{e ? `${firstName(e.name)} · ${when(e.at)}` : adminName} · {ok ? t('othersDone') : st === 'watches' && watchesUnknown(data.plan) ? t('plan_unknown') : t('othersOpen')}</span>
               </div>
             );
           })}
@@ -213,7 +227,7 @@ export function WeekSetup() {
       <MessageSheet open={msgOpen} d={data} t={t} lang={lang} onClose={() => setMsgOpen(false)} run={run} />
 
       {toast && (
-        <div role="status" className={cn('fixed inset-x-0 bottom-[96px] z-50 mx-auto w-fit rounded-full px-4 py-2 text-sm font-bold text-white shadow-lg', toast.ok ? 'bg-ink-900' : 'bg-[#AD3838]')}>
+        <div role="status" className={cn('fixed inset-x-0 bottom-[96px] z-50 mx-auto w-fit px-4 py-2 text-sm font-bold text-white shadow-lg', toast.long ? 'max-w-[calc(100vw-32px)] rounded-2xl' : 'rounded-full', toast.ok ? 'bg-ink-900' : 'bg-[#AD3838]')}>
           {toast.text}
         </div>
       )}
@@ -229,15 +243,6 @@ function ownersLine(o: Owners, coach: string, admin: string, t: T) {
   const c = by('coach'); const b = by('both');
   return [c.length ? `${coach} — ${c.join(', ')}` : null, b.length ? `${t('own_both')} — ${b.join(', ')}` : null, `${admin} — ${by('admin').join(', ') || '—'}`]
     .filter(Boolean).join(' · ');
-}
-
-function overrideOf(r: TimelineRow) {
-  return {
-    title: r.title !== r.defaultTitle ? r.title : undefined,
-    body: r.body !== r.defaultBody ? r.body : undefined,
-    // Kept: turning it off and back on used to drop an hour change made to it (10-24).
-    hour: r.changed ? r.hour : undefined,
-  };
 }
 
 async function approveAll(rows: TimelineRow[]): Promise<boolean> {
@@ -257,7 +262,7 @@ async function uploadNutrition(d: WeekSnapshot, file: File): Promise<boolean> {
 
 // ── progress ────────────────────────────────────────────────────────────────────────
 
-function Progress({ r, t }: { r: WeekSnapshot['readiness']; t: T }) {
+function Progress({ r, plan, t }: { r: WeekSnapshot['readiness']; plan: WeekSnapshot['plan']; t: T }) {
   const C = 2 * Math.PI * 26;
   const ready = r.missing.length === 0;
   return (
@@ -272,8 +277,8 @@ function Progress({ r, t }: { r: WeekSnapshot['readiness']; t: T }) {
       </div>
       <div className="min-w-0">
         <b className="block text-base font-extrabold text-ink-900">{ready ? t('ready') : t('notReady')}</b>
-        {!ready && r.next && <span className="block text-13 font-bold leading-snug text-brand-600">{t('next', { what: t(`miss_${r.next}`) })}</span>}
-        {!ready && <span className="text-13 leading-snug text-ink-400">{t('missing', { list: r.missing.map((s) => t(`miss_${s}`)).join(' · ') })}</span>}
+        {!ready && r.next && <span className="block text-13 font-bold leading-snug text-brand-600">{t('next', { what: t(missLabel(r.next, plan)) })}</span>}
+        {!ready && <span className="text-13 leading-snug text-ink-400">{t('missing', { list: r.missing.map((s) => t(missLabel(s, plan))).join(' · ') })}</span>}
       </div>
     </div>
   );
@@ -373,9 +378,11 @@ function NutritionCard({ d, m, t, lang, owner, onUpload, skip }: { d: WeekSnapsh
 
 // ── quality days and folders ────────────────────────────────────────────────────────
 
-function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
+function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate, planner }: {
   d: WeekSnapshot; m: Meta; t: T; lang: Lang; owner: React.ReactNode;
   onSave: (days: number[]) => Promise<boolean>; onOpenFolder: (date: string) => void; onCreate: (date: string, name: string) => Promise<boolean>;
+  /** Set while the days follow the plan's "אימון חשוב" marks: they are changed there, not here. */
+  planner?: string;
 }) {
   const dayNames = useDayNames();
   const [days, setDays] = useState<number[]>(d.qualityDays);
@@ -386,11 +393,11 @@ function QualityCard({ d, m, t, lang, owner, onSave, onOpenFolder, onCreate }: {
     : <Pill tone={d.qualityDays.length ? 'warn' : 'todo'}>{d.qualityDays.length ? t('qualityGuessed') : t('qualityNone')}</Pill>;
   return (
     <WeekCard icon={Star} color={COLORS.quality} title={t('sec_quality')} owner={owner} status={status} {...m}
-      actions={dirty ? <Btn icon={Check} onClick={() => onSave(days)}>{t('saveQuality')}</Btn> : undefined}>
-      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{t('qualityLead')}</p>
+      actions={planner ? <Btn kind="sec" href={planner}>{t('openPlanner')}</Btn> : dirty ? <Btn icon={Check} onClick={() => onSave(days)}>{t('saveQuality')}</Btn> : undefined}>
+      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{t('qualityLead')}{planner && <> {t('qualityByMarks')}</>}</p>
       <div className="mt-2.5 flex flex-wrap gap-1.5">
         {d.days.map((day) => (
-          <button key={day.date} type="button" onClick={() => toggle(day.dayOfWeek)} aria-pressed={days.includes(day.dayOfWeek)}
+          <button key={day.date} type="button" disabled={!!planner} onClick={() => toggle(day.dayOfWeek)} aria-pressed={days.includes(day.dayOfWeek)}
             className={cn('min-h-[36px] rounded-xl px-2.5 text-[13px] font-bold',
               days.includes(day.dayOfWeek) ? 'bg-[#FCE9F2] text-[#C2185B] shadow-[inset_0_0_0_1.5px_#C2185B55]' : 'bg-[#F2F3F6] text-ink-500')}>
             {dayNames.short[day.dayOfWeek]} · <bdi dir="ltr">{dm(day.date)}</bdi>
@@ -538,8 +545,8 @@ function NotificationsCard({ d, m, t, lang, owner, onOpen, onToggle, onApproveAl
 
 const audKey = (a: string) => (a === 'all' || a === 'noAnswer' || a === 'ranThisWeek' ? a : a === 'group' ? 'group' : 'all');
 
-function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
-  row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean | string>) => Promise<boolean>;
+export function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
+  row: TimelineRow | 'new' | null; d: WeekSnapshot; t: T; lang: Lang; week: string; approver: boolean; onClose: () => void; run: (p: Promise<boolean | string | Unsure>) => Promise<boolean>;
 }) {
   const dayNames = useDayNames();
   const isNew = row === 'new';
@@ -556,19 +563,21 @@ function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
     setAs('club');
   }, [row]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = !!row;
+  const { sending, act, wrong } = useSend(open, run, onClose);
   const story = r?.stage === 'weekStory';
   const auto = !!r && r.stage !== 'custom';
   const past = Date.parse(israelHourToIso(date, hour)) <= Date.now();
-  const done = (ok: boolean) => { if (ok) onClose(); };
   const slot = (value: unknown) => send('/api/week-setup/override', 'PUT', { week, key: r!.key, value });
   const value = () => ({
     title: r && title.trim() !== r.defaultTitle ? title : undefined,
     body: r && body.trim() !== r.defaultBody ? body : undefined,
     hour: r && (hour !== r.hour || r.changed) ? hour : undefined,
     // One pace group this week instead of everyone (the tick sends to the override's audience).
-    audience: r?.stage === 'dayBefore' && group ? group : undefined,
+    // The evening one has no picker here: a pack chosen on the approval screen stays.
+    audience: (r?.stage === 'dayBefore' ? group : r?.group) || undefined,
   });
-  const sendNow = () => send('/api/notifications', 'POST', {
+  // Everybody gets it, so a lost answer is not "failed".
+  const sendNow = () => call('/api/notifications', 'POST', {
     title_he: title.trim(), body_he: body.trim(), schedule_type: 'now', audience_type: 'all', url: '/dashboard', ...(as === 'me' ? { as: 'me' } : {}),
   });
 
@@ -616,40 +625,43 @@ function NotifSheet({ row, d, t, lang, week, approver, onClose, run }: {
           ) : r && <Field label={t('fAudience')}><div className={inputCls}>{t(`aud_${audKey(r.audience)}`)}</div></Field>}
           {past && (isNew || r?.stage === 'custom') && <p className="mt-2 text-[12.5px] font-bold text-[#AD3838]">{t('pastTime')}</p>}
 
+          {wrong}
           <div className="mt-4 flex gap-2">
             {isNew && <>
-              <Btn icon={Check} disabled={!title.trim() || !body.trim() || past} onClick={async () => done(await run(send('/api/notifications', 'POST', {
+              <Btn icon={Check} disabled={sending || !title.trim() || !body.trim() || past} onClick={() => act(() => call('/api/notifications', 'POST', {
                 title_he: title.trim(), body_he: body.trim(), schedule_type: 'once_at', scheduled_at: israelHourToIso(date, hour), audience_type: 'all', url: '/dashboard', ...(as === 'me' ? { as: 'me' } : {}),
-              })))}>{t('schedule')}</Btn>
-              <Btn kind="sec" icon={Send} disabled={!title.trim() || !body.trim()} onClick={async () => done(await run(sendNow()))}>{t('sendNow')}</Btn>
+              }))}>{t('schedule')}</Btn>
+              <Btn kind="sec" icon={Send} disabled={sending || !title.trim() || !body.trim()} onClick={() => act(sendNow)}>{t('sendNow')}</Btn>
             </>}
             {auto && !story && r.state !== 'sent' && <>
-              <Btn icon={Check} onClick={async () => {
+              <Btn icon={Check} disabled={sending} onClick={() => act(async () => {
                 const ok = await slot({ ...value(), off: r.state === 'off' ? true : undefined });
                 const approved = r.state === 'approve' && approver ? await send('/api/notifications/approvals', 'POST', { date: addDays(r.date, 1), action: 'approve' }) : true;
-                done(await run(Promise.resolve(ok && approved)));
-              }}>{r.state === 'approve' && approver ? t('approveSave') : t('save')}</Btn>
-              {r.stage === 'dayBefore' && <Btn kind="sec" icon={Send} disabled={!title.trim() || !body.trim()} onClick={async () => {
+                return ok && approved;
+              })}>{r.state === 'approve' && approver ? t('approveSave') : t('save')}</Btn>
+              {r.stage === 'dayBefore' && <Btn kind="sec" icon={Send} disabled={sending || !title.trim() || !body.trim()} onClick={() => act(async () => {
                 // Sent now in its place, so the automatic one stays quiet this week.
-                const ok = await sendNow();
-                done(await run(Promise.resolve(ok && await slot({ ...value(), off: true }))));
-              }}>{t('sendNow')}</Btn>}
+                const out = await sendNow();
+                if (!out || typeof out === 'object') return out;
+                return (await slot({ ...value(), off: true })) ? out : { why: t('sentAutoStays') };
+              })}>{t('sendNow')}</Btn>}
             </>}
             {r?.stage === 'custom' && r.state !== 'sent' && (
-              <Btn icon={Check} disabled={past || !title.trim()} onClick={async () => done(await run(send('/api/notifications', 'PUT', {
-                id: r.id, title_he: title.trim(), body_he: body.trim(), schedule_type: 'once_at', scheduled_at: israelHourToIso(date, hour),
-              })))}>{t('save')}</Btn>
+              <Btn icon={Check} disabled={sending || past || !title.trim()} onClick={() => act(() => send('/api/notifications', 'PUT', customEdit(r.id!, title, body, israelHourToIso(date, hour))))}>{t('save')}</Btn>
             )}
           </div>
           {r && r.state !== 'sent' && (
             <div className="mt-3.5 flex justify-center gap-[18px] text-[13.5px] font-bold">
+              {r.stage === 'custom' && r.schedule_type === 'recurring' && (
+                <button type="button" disabled={sending} className="min-h-[40px] text-ink-500" onClick={() => act(() => skipNotificationWeek(r.id, week))}>{t('offThisWeek')}</button>
+              )}
               {r.stage === 'custom'
-                ? <button type="button" className="min-h-[40px] text-[#AD3838]" onClick={async () => done(await run(send('/api/notifications', 'PUT', { id: r.id, status: 'cancelled' })))}>{t('offThisWeek')}</button>
+                ? <button type="button" disabled={sending} className="min-h-[40px] text-[#AD3838]" onClick={() => act(() => send('/api/notifications', 'PUT', { id: r.id, status: 'cancelled' }))}>{t(r.schedule_type === 'recurring' ? 'stopSeries' : 'offThisWeek')}</button>
                 : r.state === 'off'
-                  ? <button type="button" className="min-h-[40px] text-brand-600" onClick={async () => done(await run(slot(value())))}>{t('turnOn')}</button>
-                  : <button type="button" className="min-h-[40px] text-ink-500" onClick={async () => done(await run(slot({ ...value(), off: true })))}>{t('offThisWeek')}</button>}
+                  ? <button type="button" disabled={sending} className="min-h-[40px] text-brand-600" onClick={() => act(() => slot(value()))}>{t('turnOn')}</button>
+                  : <button type="button" disabled={sending} className="min-h-[40px] text-ink-500" onClick={() => act(() => slot({ ...value(), off: true }))}>{t('offThisWeek')}</button>}
               {r.changed && r.stage !== 'custom' && (
-                <button type="button" className="min-h-[40px] text-ink-500" onClick={async () => done(await run(slot(null)))}>{t('resetDefault')}</button>
+                <button type="button" disabled={sending} className="min-h-[40px] text-ink-500" onClick={() => act(() => slot(null))}>{t('resetDefault')}</button>
               )}
             </div>
           )}
@@ -683,7 +695,7 @@ function PollsCard({ d, m, t, lang, owner, skip, onOpen }: { d: WeekSnapshot; m:
               <span className="flex min-w-0 flex-1 flex-col">
                 <b dir="auto" className="truncate text-[13.5px] font-bold text-ink-900">{p.question || t('sec_polls')}</b>
                 <span className={cn('truncate text-[11.5px]', p.error ? 'font-bold text-[#AD3838]' : 'text-ink-400')}>
-                  {p.error ? t('pollFailed', { error: p.error }) : t('pollScheduled', { when: `${dayNames.long[at.dow]} ${at.time}${p.rides ? ` · ${t('pollRides')}` : ''}` })}
+                  {p.error === POLL_MAY_BE_OUT ? p.error : p.error ? t('pollFailed', { error: p.error }) : t('pollScheduled', { when: `${dayNames.long[at.dow]} ${at.time}${p.rides ? ` · ${t('pollRides')}` : ''}` })}
                 </span>
               </span>
               {!p.publishedAt && <Pencil className="h-4 w-4 shrink-0 text-ink-400" />}
@@ -715,11 +727,21 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
   const before = d.readiness.missing.filter((s) => s !== 'watches');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const w = d.watches;
+  // Published to the app alone also says 'pushed': only a delivery makes it sent, and one that was not read is neither.
+  const { delivered } = d.plan;
+  const unknown = watchesUnknown(d.plan);
+  const wasSent = d.plan.newestStatus === 'pushed' && delivered === true;
+  // A record of people who have it, with no delivery of the published plan, is not this plan's. A sent week edited since is
+  // a draft again, and its record stands: whether that one was delivered is not asked.
+  const mineRecord = !((d.plan.status === 'pushed' || d.plan.status === 'partial') && delivered === false && !!w?.ok);
+  const again = mineRecord ? resendTo(d.plan.newestStatus, w?.failed) : null;
+  const dates = `\u2066${range(d.weekStart)}\u2069`; // which week goes out: on the button and in the question
   // The planner's own send, prepared on the server (lib/week-setup/watch-batches) and posted to
   // the same route; `only` + resend: just the runners who didn't get it, their rows updated.
   const sendWeek = async (only?: string[]) => {
-    if (!only && before.length && !window.confirm(t('watchesSendAnyway', { list: before.map((s) => t(`miss_${s}`)).join(' · ') }))) return;
+    if (!only && before.length && !window.confirm(t('watchesSendAnyway', { dates, list: before.map((s) => t(`miss_${s}`)).join(' · ') }))) return;
     setBusy(true); setErr(null);
     try {
       const prep = await fetch(`/api/week-setup/watches?week=${d.weekStart}${only ? `&only=${only.join(',')}` : ''}`, { headers: await apiHeaders() });
@@ -729,8 +751,11 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
         method: 'POST', headers: await apiHeaders(true),
         body: JSON.stringify({ planId, weekStartDate: d.weekStart, batches, wholeWeek: true, notifyAthletes: true, ...(only ? { resend: true } : {}) }),
       }).catch(() => null);
-      // A dropped connection is not a failure: the server finishes the send without us.
-      if (res && !res.ok) throw new Error(t(res.status === 409 ? 'watchesNothing' : 'failed'));
+      // A dropped connection is not a failure: the server may finish the send without us. Not known is said, and the week is read again below.
+      // The body can be read only once: for "no answer" and for the server's own code.
+      const body = res ? await res.json().catch(() => null) : null;
+      if (!res || gotNoAnswer(res, body)) throw new Error(tDoubt('noAnswer'));
+      if (!res.ok) throw new Error(t(body?.code === 'newer_draft' ? 'watchesNewerDraft' : res.status === 409 ? 'watchesNothing' : 'failed'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('failed'));
     } finally {
@@ -740,20 +765,28 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
   };
   return (
     <WeekCard icon={Watch} color={COLORS.watches} title={t('sec_watches')} owner={owner} {...m}
-      status={<Pill tone={PLAN_TONE[d.plan.status]}>{w ? t('watchesHave', { ok: w.ok, total: w.total }) : t(`plan_${d.plan.status}`)}</Pill>}
+      status={<Pill tone={d.plan.status === 'pushed' && !delivered ? 'warn' : PLAN_TONE[d.plan.status]}>{w && mineRecord && !unknown ? t('watchesHave', { ok: w.ok, total: w.total }) : t(watchesLabel(d.plan))}</Pill>}
       actions={d.plan.status === 'none' ? undefined : busy ? <Btn icon={Send} disabled>{t('watchesSending')}</Btn>
-        : w?.failed.length ? <Btn icon={Send} onClick={() => sendWeek(w.failed.map((f) => f.id))}>{t('watchesResend', { n: w.failed.length })}</Btn>
-          : <Btn kind={d.plan.status === 'pushed' ? 'sec' : 'pri'} icon={Send} onClick={() => sendWeek()}>{d.plan.status === 'pushed' ? t('watchesAgain') : t('watchesSend')}</Btn>}>
-      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{d.plan.status === 'none' ? t('watchesNoPlan') : t('watchesLead')}</p>
-      {before.length > 0 && d.plan.status !== 'pushed' && (
+        // Not known whether it was sent: read again, and nothing here sends it a second time.
+        : unknown ? <Btn kind="sec" onClick={onSent}>{t('watchesReadAgain')}</Btn>
+        : again ? (
+          // The full send stays: a change to the week has to reach also those who already have it.
+          <div className="flex flex-1 flex-col gap-2">
+            <Btn className="flex-none" icon={Send} onClick={() => sendWeek(again)}>{t('watchesResend', { n: again.length, dates })}</Btn>
+            <Btn className="flex-none" kind="sec" onClick={() => sendWeek()}>{t('watchesAgain', { dates })}</Btn>
+          </div>
+        )
+          : <Btn kind={wasSent ? 'sec' : 'pri'} icon={Send} onClick={() => sendWeek()}>{wasSent ? t('watchesAgain', { dates }) : t('watchesSend', { dates })}</Btn>}>
+      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{d.plan.status === 'none' ? t('watchesNoPlan') : unknown ? t('watchesNotRead') : t('watchesLead')}</p>
+      {before.length > 0 && !unknown && !(d.plan.status === 'pushed' && delivered) && (
         <p className="mt-1.5 text-[12.5px] font-bold text-[#B45309]">{t('watchesWaiting', { list: before.map((s) => t(`miss_${s}`)).join(' · ') })}</p>
       )}
-      {w && w.failed.length > 0 && (
+      {w && mineRecord && !unknown && w.failed.length > 0 && (
         // Who doesn't have it, and why — kept, so tomorrow still shows who is missing (lib/week-setup/watch-results).
         <div className="mt-2.5 rounded-[14px] bg-[#FFF3E0] px-3 py-2.5 text-[12.5px] text-[#8A4A00]">
           <b className="block font-extrabold">{t('watchesMissingTitle', { n: w.failed.length })}</b>
           {w.failed.map((f) => (
-            <span key={f.id} className="block truncate"><bdi>{firstName(f.name)}</bdi>{f.error ? <> — <bdi>{f.error}</bdi></> : null}</span>
+            <span key={f.id} className="block truncate"><bdi>{firstName(f.name)}</bdi>{f.waiting ? <> — {t('watchesNotSentYet')}</> : f.error ? <> — <bdi>{f.error}</bdi></> : null}</span>
           ))}
         </div>
       )}

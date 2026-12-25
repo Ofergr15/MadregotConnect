@@ -6,9 +6,11 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { hasRole } from '@/lib/auth/roles';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { savePersonalWorkout } from '@/lib/plans/personal-week';
+import { PersonalWeekUnclear, savePersonalWorkout } from '@/lib/plans/personal-week';
 import { pushOwnWeek } from '@/lib/watch/own-week';
+import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 // Staff write one runner's race workout and it goes straight to that runner's Garmin.
 // The screen at /dashboard/personal-workout; the logic in lib/plans/personal-week.ts.
@@ -16,7 +18,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 // Gate, in order: a signed-in session → a club coach / admin / super user (an academy
 // coach is not enough: this writes a plan row and a Garmin push for any member) → the
 // `personal_race_workout` flag, resolved for the CALLER. Off → 404, as if it didn't exist.
-// The answer is only as strong as Garmin's read-back: `onGarmin` is true only when a
+// The answer is only as strong as Garmin's read-back: `onGarmin` is true only when this send went through and a
 // workout_deliveries row for that date says 'success' (the same rule /api/my-watch uses).
 
 export const dynamic = 'force-dynamic';
@@ -74,19 +76,24 @@ export async function POST(request: Request) {
     };
 
     const { planId, weekStartDate } = await savePersonalWorkout(db, athleteId, date, full);
-    const push = await pushOwnWeek(athleteId, weekStartDate);
+    // Only the workout written here, not the club's week it was put into.
+    await saveWorkoutsToLibrary(db, { planId, parsed: { workouts: [full] }, by: u.athleteId, personal: true });
+    // This very workout, also for a trainee whose academy week would otherwise come first.
+    const push = await pushOwnWeek(athleteId, weekStartDate, { planId, date });
 
     const { data: delivered } = await db
       .from('workout_deliveries')
-      .select('workout_date')
+      .select('workout_date, workout_key')
       .eq('athlete_id', athleteId)
       .eq('workout_date', date)
       .eq('status', 'success')
-      .limit(1);
-    const onGarmin = (delivered || []).length > 0;
+      .limit(50);
+    // Of THIS send: the day may hold the record of an earlier version, which is what is on the watch when a correction did not go.
+    const onGarmin = push.status === 'ok' && (delivered || []).some(notPackSend);
 
     return NextResponse.json({ planId, weekStartDate, push: push.status, error: 'error' in push ? push.error : undefined, onGarmin });
   } catch (e) {
+    if (e instanceof PersonalWeekUnclear) return apiError(409, e.message);
     console.error('[staff/personal-workout]', e);
     return NextResponse.json(internalErrorBody(), { status: 500 });
   }

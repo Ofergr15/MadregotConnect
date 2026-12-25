@@ -1,12 +1,17 @@
 import { isRunRow } from '@/lib/activities/sport';
 import { withoutTwins } from './twins';
+import { plannedEndsMetres } from './planned-ends';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { activityLocalDateStr, addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
-import { packOn, readPackHistory } from '@/lib/groups/pack-history';
+import { activityLocalDateStr, addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
+import { packOn, readPackHistory, type PackHistoryRow } from '@/lib/groups/pack-history';
+import { packKeyReader, PacksNotRead } from '@/lib/plans/pack-key';
+import { noClubWeekFor, type NoClubWeek } from '@/lib/plans/club-week';
+import { youthAthleteIds, type YouthRead } from '@/lib/youth/world';
 import { ParsedWorkout } from '@/lib/ai/types';
 import {
   assessWeek,
+  assessWorkout,
   buildPlannedWorkout,
   plannedMidpointMetres,
   ActualActivity,
@@ -18,13 +23,18 @@ import {
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from './settings-server';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
-import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isManualPlan } from '@/lib/plans/scope-server';
+import { givenPlans } from '@/lib/plans/given-plan';
+import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { effortReportFor, segmentReportFor } from '@/lib/plan-execution/resolve';
 import { buildVerdict, toExecutionSummary, type ExecutionSummary, type ExecutionVerdict } from '@/lib/plan-execution/verdict';
 import type { EffortReport, Lap } from './segments';
 import { workPaceOf } from './work-pace';
+import { laneWorkouts, lanesDiffer, type Lane } from './group-lane';
+import { loadThresholdSources } from './book-server';
 import { isQualityWorkout } from '@/lib/plans/session-summary';
 
 /** One planned workout, plus its accuracy verdict when the caller asked for one. */
@@ -85,6 +95,13 @@ export interface AthleteAdherence {
   athleteId: string;
   name: string;
   week: AcademyWeek;
+  /**
+   * Set only for a trainee whose week is the one their coach writes (no club group, or a youth)
+   * when none is written: 0 planned is "no plan", not a week of rest and not 0% of one.
+   */
+  noPlan?: true;
+  /** The workout `opts.other` named: beside the week, never one of its rows and in none of its counts. */
+  other?: WorkoutAdherenceRow;
 }
 
 export interface AcademyWeekReport {
@@ -172,6 +189,11 @@ export async function computeAcademyWeekAdherence(opts: {
   keepDetail?: boolean;
   /** Also mark each row `quality` (no extra read: the raw plan is already loaded). */
   withQuality?: boolean;
+  /**
+   * A workout of a day that has more than one, by its key: the week keeps the first of each date, and this one is
+   * answered beside it (`AthleteAdherence.other`). Absent when the day has no such workout, or when it is the day's row.
+   */
+  other?: { date: string; workoutKey: string };
 }): Promise<AcademyWeekReport> {
   if (opts.keepDetail) opts = { ...opts, withExecution: true };
   const weekStart = sundayOf(opts.weekStart);
@@ -184,22 +206,25 @@ export async function computeAcademyWeekAdherence(opts: {
   // waves now — everything that needs nothing first, then everything that needs
   // only the roster, then the one thing that needs the plans. Same queries, same
   // results, three waits instead of seven.
-  const [{ tolerances }, athRes, groupsRes, sharedRes] = await Promise.all([
+  const [{ tolerances }, athRes, packs, sharedRes] = await Promise.all([
     loadAcademySettings(),
     // 1) Academy athletes (or a single requested one).
     supabase
       .from('athletes')
-      .select('id, name, is_academy, group_id, approved, status')
+      .select('id, name, is_academy, group_id, approved, status, academy_joined_on')
       .eq('coach_id', COACH_ID)
+      .then((res) => (isMissingColumn(res.error, 'academy_joined_on')
+        ? supabase.from('athletes').select('id, name, is_academy, group_id, approved, status').eq('coach_id', COACH_ID)
+        : res))
       // `approved`/`status` are old columns, but a schema without them must not empty the
       // academy: the retry reads the roster as before.
       .then((res) => (res.error
         ? supabase.from('athletes').select('id, name, is_academy, group_id').eq('coach_id', COACH_ID)
         : res)),
     // Which of the plan's three group variants each athlete is actually graded
-    // against. One query for the whole table rather than per athlete — see
-    // extractWorkouts for why using the wrong group misgrades pace.
-    supabase.from('groups').select('id, name'),
+    // against: by the packs' goals, as the watch gets it. Read once rather than per athlete —
+    // see extractWorkouts for why using the wrong group misgrades pace.
+    packsRead(supabase),
     // The shared/group plan is the coach-wide one (athlete_id IS NULL) — must NOT
     // pick up another athlete's individual plan for the same week. Fall back to the
     // unscoped query ONLY if the athlete_id column isn't migrated (no personal rows
@@ -207,7 +232,7 @@ export async function computeAcademyWeekAdherence(opts: {
     // the newest of them would grade the whole academy.
     supabase
       .from('weekly_plans')
-      .select('id, week_start_date, parsed_workouts, created_at')
+      .select('id, week_start_date, parsed_workouts, created_at, status')
       .eq('coach_id', COACH_ID)
       .eq('week_start_date', weekStart)
       .is('athlete_id', null)
@@ -215,14 +240,16 @@ export async function computeAcademyWeekAdherence(opts: {
       .then((res) => (isMissingColumn(res.error, 'athlete_id')
         ? supabase
           .from('weekly_plans')
-          .select('id, week_start_date, parsed_workouts, created_at')
+          .select('id, week_start_date, parsed_workouts, created_at, status')
           .eq('coach_id', COACH_ID)
           .eq('week_start_date', weekStart)
           .order('created_at', { ascending: false })
         : res)),
   ]);
 
-  let athletes: any[] = athRes.error ? [] : (athRes.data || []).filter((a: any) => a.is_academy);
+  // A failed roster is not an empty academy.
+  if (athRes.error) throw athRes.error;
+  let athletes: any[] = (athRes.data || []).filter((a: any) => a.is_academy);
   // The academy's roster is its TRAINEES (launch N12): an applicant still waiting
   // (approved=false) or a row that left the club is not one, and counted them in the
   // weekly report, adherence, the queue, plans ("לבנות"), readiness and copy-week.
@@ -242,29 +269,27 @@ export async function computeAcademyWeekAdherence(opts: {
   const tolerancesForRead = paceBandTolerancesFor(supabase, tolerances, athleteIds);
   tolerancesForRead.catch(() => {});
 
-  const groupNames = new Map<string, string>(
-    (groupsRes.data || []).map((g: any) => [g.id, g.name]),
-  );
-
   // 2) Planned workouts per athlete — individual plan wins, else shared group plan.
   // Ordered newest-first so `.find()` below picks the most recent plan per
   // athlete — weekly_plans has no uniqueness constraint on (athlete_id,
   // week_start_date), and a coach re-pushing a revised plan for the same
   // athlete/week always INSERTs a new row rather than updating the old one,
-  // so more than one can exist for the same key.
+  // so more than one can exist for the same key. A race that staff wrote (a manual week) is a row of its own too, with
+  // the club's days in it: nobody is graded by it.
   // Wave two: the individual plans and the week's activities. Both need only the
   // roster, so neither has any reason to wait for the other. (`acts` is read
   // further down, where the actuals are folded in.)
-  const [indiv, acts, packHistory] = await Promise.all([
+  const [indiv, acts, packHistory, youth] = await Promise.all([
     supabase
       .from('weekly_plans')
-      .select('id, athlete_id, week_start_date, parsed_workouts, created_at')
+      .select('id, athlete_id, week_start_date, parsed_workouts, created_at, status')
       .eq('week_start_date', weekStart)
       .in('athlete_id', athleteIds)
       .order('created_at', { ascending: false }),
     // 3) Actual activities for the week. `laps` only when accuracy was asked for —
-    // it is by far the widest column here and nothing else needs it.
-    supabase
+    // it is by far the widest column here and nothing else needs it. Paged: one answer
+    // stops at 1,000 rows without a word, and whoever fell off reads as "did not run".
+    fetchAllRows<any>((from, to) => supabase
       .from('athlete_activities')
       .select(
         'id, athlete_id, start_time, distance, duration, moving_duration, average_pace, activity_type, source'
@@ -272,18 +297,28 @@ export async function computeAcademyWeekAdherence(opts: {
       )
       .in('athlete_id', athleteIds)
       .gte('start_time', `${weekStart}T00:00:00Z`)
-      .lte('start_time', `${weekEnd}T23:59:59Z`),
+      .lte('start_time', `${weekEnd}T23:59:59Z`)
+      .order('id')
+      .range(from, to)),
     // The pack each trainee was in when this week started, not today's (migration 145).
-    readPackHistory(supabase, athleteIds),
+    historyRead(supabase, athleteIds),
+    youthAthleteIds(supabase),
   ]);
-  const groupNumberOf = (athlete: any): number => groupNumberFor(
-    packOn(packHistory.filter((r) => r.athlete_id === athlete.id), athlete.group_id ?? null, weekStart),
-    groupNames,
-  );
-  const individualPlans: any[] = indiv.error ? [] : indiv.data || [];
+  // Whose week the club's is not: an academy trainee with no group that week, a youth.
+  const noClub = noClubByHistory(athletes, packHistory, youth);
+  const groupNumberOf = (athlete: any): number =>
+    packNumberOn(packs, { ...packHistory, rows: packHistory.rows.filter((r) => r.athlete_id === athlete.id) }, athlete.group_id, weekStart);
+  // Unread personal weeks would grade everyone against the club's week, and unread runs would say
+  // that nobody ran: both throw (the runs in fetchAllRows). Only a database without `athlete_id` really has no personal weeks.
+  if (indiv.error && !isMissingTable(indiv.error) && !isMissingColumn(indiv.error, 'athlete_id')) throw indiv.error;
+  // Only what the trainee was given (given-plan.ts): nobody missed a workout of a week that was taken back or never sent.
+  // Whether it was, not read: an error, neither "missed" nor "no plan". A race beside such a week is no answer for it.
+  const individualPlans: any[] = await givenPlans(supabase, (indiv.error ? [] : (indiv.data || []) as any[]).filter(p => !isManualPlan(p)));
   // Any other failure of the shared-plan read is the week's answer unknown, not "no plan".
   if (sharedRes.error && !isMissingTable(sharedRes.error)) throw sharedRes.error;
-  const sharedPlan = (sharedRes.data || [])[0];
+  // The club's week by the same rule, asked only when somebody here is graded by it.
+  const byClub = athletes.some(a => !individualPlans.some(p => p.athlete_id === a.id) && !noClub(a.id, weekStart));
+  const sharedPlan = byClub ? (await givenPlans(supabase, ((sharedRes.data || []) as any[]).map(p => ({ ...p, athlete_id: null }))))[0] : undefined;
 
   // The raw ParsedWorkout goes back alongside the PlannedWorkout it becomes.
   // `buildPlannedWorkout` reduces a session to its totals, which is all adherence
@@ -292,16 +327,34 @@ export async function computeAcademyWeekAdherence(opts: {
   // score impossible anywhere but the athlete's own run page.
   const toPlanned = (workouts: ParsedWorkout[]) => plannedForWeek(workouts, weekStart);
 
+  // A list of trainees counts nobody's days before they joined the academy. One trainee's own board shows
+  // those days and excuses them (week-board), so a read of one keeps them.
+  const sinceJoining = (a: { academy_joined_on?: string | null }, workouts: ParsedWorkout[]) => {
+    const joined = opts.onlyAthleteId ? '' : String(a.academy_joined_on ?? '').slice(0, 10);
+    return joined > weekStart ? workouts.filter((w) => addDaysStr(weekStart, w.dayOfWeek) >= joined) : workouts;
+  };
+
   const plannedByAthlete = new Map<string, PlannedWorkout[]>();
   const rawByAthlete = new Map<string, Map<string, ParsedWorkout>>();
+  const noPlan = new Set<string>();
+  const otherByAthlete = new Map<string, ParsedWorkout>();
   const planIdByAthlete = new Map<string, string>();
+  const ownPlanOf = (a: any) => individualPlans.find(p => p.athlete_id === a.id && !isManualPlan(p));
+  const packPaces = await noTestIn(supabase, [sharedPlan?.parsed_workouts], athletes.filter((a) => !ownPlanOf(a) && !noClub(a.id, weekStart)).map((a) => a.id));
   for (const a of athletes) {
-    const own = individualPlans.find(p => p.athlete_id === a.id);
-    const plan = own || sharedPlan;
+    const own = ownPlanOf(a);
+    // With no club week of theirs, no own week is no plan.
+    const plan = own || (noClub(a.id, weekStart) ? undefined : sharedPlan);
+    if (!plan && noClub(a.id, weekStart)) noPlan.add(a.id);
     if (plan?.id) planIdByAthlete.set(a.id, plan.id);
-    const { planned, rawByDate } = toPlanned(extractWorkouts(plan?.parsed_workouts, groupNumberOf(a)));
+    const stored = sinceJoining(a, extractWorkouts(plan?.parsed_workouts, hasPackVersions(plan?.parsed_workouts) ? groupNumberOf(a) : undefined));
+    const theirs = plan && !own && packPaces.has(a.id) ? laneWorkouts({ workouts: stored }, groupNumberOf(a) as Lane) : stored;
+    const { planned, rawByDate } = toPlanned(theirs);
     plannedByAthlete.set(a.id, planned);
     rawByAthlete.set(a.id, rawByDate);
+    const { other } = opts;
+    const named = other && theirs.find((w) => w.workoutKey === other.workoutKey && addDaysStr(weekStart, w.dayOfWeek) === other.date);
+    if (named && rawByDate.get(other.date) !== named) otherByAthlete.set(a.id, named);
   }
 
   // Which activity was attributed to which workout — the SAME attribution the
@@ -311,13 +364,18 @@ export async function computeAcademyWeekAdherence(opts: {
   const attributionByAthlete = new Map<string, Map<string, string[]>>();
   const planIds = Array.from(new Set(planIdByAthlete.values()));
   if (planIds.length) {
-    const matchRes = await supabase
+    type MatchRow = { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string };
+    const matches = await fetchAllRows<MatchRow>((from, to) => supabase
       .from('activity_plan_matches')
       .select('athlete_id, weekly_plan_id, workout_key, activity_id')
       .in('athlete_id', athleteIds)
-      .in('weekly_plan_id', planIds);
-    if (matchRes.error && !isMissingMatchesTable(matchRes.error)) throw matchRes.error;
-    for (const row of (matchRes.data || []) as any[]) {
+      .in('weekly_plan_id', planIds)
+      .order('id')
+      .range(from, to)).catch((err): MatchRow[] => {
+      if (isMissingMatchesTable(err)) return [];
+      throw err;
+    });
+    for (const row of matches) {
       // Ignore a match against a plan this athlete isn't actually graded on.
       if (planIdByAthlete.get(row.athlete_id) !== row.weekly_plan_id) continue;
       const forAthlete = attributionByAthlete.get(row.athlete_id) || new Map<string, string[]>();
@@ -331,7 +389,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const actualByAthlete = new Map<string, ActualActivity[]>();
   const lapsByActivity = new Map<string, Lap[]>();
   // A run recorded twice (Garmin + its Strava copy) is one run (twins.ts).
-  for (const r of withoutTwins(((acts.data || []) as any[]).filter(isRunRow))) {
+  for (const r of withoutTwins(acts.filter(isRunRow))) {
     if (opts.withExecution) lapsByActivity.set(r.id, normalizeStoredLaps(r.laps));
     const arr = actualByAthlete.get(r.athlete_id) || [];
     arr.push({
@@ -357,11 +415,13 @@ export async function computeAcademyWeekAdherence(opts: {
       attributionByAthlete.get(a.id),
     );
     const graded: AcademyWeek = opts.withExecution ? withAccuracy(week, a.id) : week;
-    if (!opts.withQuality) return { athleteId: a.id, name: a.name, week: graded };
+    const none = { ...(noPlan.has(a.id) ? { noPlan: true as const } : {}), ...otherOf(a.id, week) };
+    if (!opts.withQuality) return { athleteId: a.id, name: a.name, week: graded, ...none };
     const rawByDate = rawByAthlete.get(a.id);
     return {
       athleteId: a.id,
       name: a.name,
+      ...none,
       week: {
         ...graded,
         workouts: graded.workouts.map((w) => {
@@ -372,6 +432,16 @@ export async function computeAcademyWeekAdherence(opts: {
     };
   });
 
+  /** The named workout, graded by the run that was matched to it and by no other: the day's other run is not its run. */
+  function otherOf(athleteId: string, week: WeekAdherence): { other?: WorkoutAdherenceRow } {
+    const raw = otherByAthlete.get(athleteId);
+    if (!raw || !opts.other) return {};
+    const id = raw.workoutKey ? attributionByAthlete.get(athleteId)?.get(raw.workoutKey)?.[0] : undefined;
+    const run = (id && actualByAthlete.get(athleteId)?.find((r) => r.id === id)) || null;
+    const row = assessWorkout(buildPlannedWorkout(raw, opts.other.date), run, tolerancesFor(athleteId));
+    return { other: opts.withExecution ? withAccuracy({ ...week, workouts: [row] }, athleteId, raw).workouts[0] : row };
+  }
+
   /**
    * Fold the accuracy verdict into a week that has already been assessed.
    *
@@ -381,11 +451,11 @@ export async function computeAcademyWeekAdherence(opts: {
    * decided a session was run FOR, which its own attribution (or same-day
    * fallback) settled and a second pass could settle differently.
    */
-  function withAccuracy(week: WeekAdherence, athleteId: string): AcademyWeek {
+  function withAccuracy(week: WeekAdherence, athleteId: string, only?: ParsedWorkout): AcademyWeek {
     const tolerances = tolerancesFor(athleteId);
     const rawByDate = rawByAthlete.get(athleteId);
     const workouts: WorkoutAdherenceRow[] = week.workouts.map((w) => {
-      const raw = rawByDate?.get(w.date);
+      const raw = only ?? rawByDate?.get(w.date);
       if (!w.completed || !w.actual || !raw) {
         // A session not run yet still has its steps, and the trainee's home draws
         // today's from them — so under `keepDetail` the plan travels even without a run.
@@ -437,11 +507,50 @@ export async function computeAcademyWeekAdherence(opts: {
   return { weekStart, weekEnd, athletes: result, tolerances: opts.onlyAthleteId ? tolerancesFor(opts.onlyAthleteId) : tolerances };
 }
 
-/** Which of the plan's three group variants an athlete is graded against. See extractWorkouts. */
-export function groupNumberFor(groupId: string | null | undefined, groupNames: Map<string, string>): number {
-  if (!groupId) return 2; // ungrouped athletes sit with the middle group
-  const index = resolveGroup(groupNames.get(groupId)).index;
-  return index >= 0 ? index + 1 : 2;
+/** Is this week written in a version for each pack? One written once for everybody, and a trainee's own, need no pack. */
+const hasPackVersions = (parsed: unknown) => !!parsed && !Array.isArray((parsed as { workouts?: unknown }).workouts);
+
+type Db = ReturnType<typeof createServerClient>;
+
+/**
+ * Who of these is shown and graded by their pack's own paces in a club week kept as one list: whoever has no test, as
+ * plan-basis.ts `forNoTest` reads it and as the watch has it. With a test the list's paces (pack 1's) are restated to
+ * it. Asked only where such a week is somebody's; the tests not read, it throws: pack 1's paces may be another pack's.
+ */
+async function noTestIn(supabase: Db, clubWeeks: unknown[], ids: string[]): Promise<ReadonlySet<string>> {
+  if (!ids.length || !clubWeeks.some((club) => !hasPackVersions(club) && lanesDiffer(club))) return new Set();
+  const tests = await loadThresholdSources(supabase, ids, { orThrow: true });
+  return new Set(ids.filter((id) => !tests[id]));
+}
+type PacksRead = { key: Awaited<ReturnType<typeof packKeyReader>> | null; error: unknown };
+type HistoryRead = { rows: PackHistoryRow[]; error: unknown };
+/** The packs and the history, or why they were not read: it matters only to a week with a version for each pack, and to whose the club's week is. */
+const packsRead = (supabase: Db): Promise<PacksRead> =>
+  packKeyReader(supabase).then((key) => ({ key, error: null }), (error: unknown) => ({ key: null, error }));
+const historyRead = (supabase: Db, ids: string[]): Promise<HistoryRead> =>
+  readPackHistory(supabase, ids, { orThrow: true }).then((rows) => ({ rows, error: null }), (error: unknown) => ({ rows: [], error }));
+function historyOrThrow(history: HistoryRead): PackHistoryRow[] {
+  if (history.error && !isSchemaMissing(history.error)) throw new PacksNotRead(history.error);
+  return history.rows;
+}
+/** `noClubWeekFor`, asked only where a trainee has no week of their own: unread, neither the club's week nor "no plan" is an answer. */
+function noClubByHistory(athletes: Array<{ id: string; is_academy?: boolean | null; group_id?: string | null }>, history: HistoryRead, youth: YouthRead): NoClubWeek {
+  const answer = noClubWeekFor(athletes, history.rows, youth);
+  const academy = new Set(athletes.filter((a) => a.is_academy).map((a) => a.id));
+  return (athleteId, weekStart) => {
+    if (academy.has(athleteId)) historyOrThrow(history);
+    return answer(athleteId, weekStart);
+  };
+}
+
+/**
+ * Which of the plan's three versions a trainee is graded by, 1-3: by the packs' goals, as the watch gets it.
+ * Not read, it throws: grading by the middle one would be by another pack's paces.
+ */
+function packNumberOn(packs: PacksRead, history: HistoryRead, groupId: string | null | undefined, weekStart: string): number {
+  if (!packs.key) throw new PacksNotRead(packs.error);
+  historyOrThrow(history);
+  return Number(packs.key(packOn(history.rows, groupId ?? null, weekStart)).slice(-1));
 }
 
 /**
@@ -479,6 +588,9 @@ export interface AthleteWeekHistory {
   completedCount: number;
   /** Mid-point of the planned distance range over the week's workouts, metres. */
   plannedM: number;
+  /** Its low and high ends (planned-ends.ts), metres. */
+  plannedMinM?: number;
+  plannedMaxM?: number;
   /** Every activity in the plan week (Sun–Sat), metres. */
   ranM: number;
 }
@@ -510,14 +622,15 @@ export async function computeAthleteWeekHistory(opts: {
   const lastDay = addDaysStr(toWeek, 6);
 
   const supabase = createServerClient();
-  const [{ tolerances }, athRes, groupsRes, packHistory, sharedRes, indivRes, actsRes] = await Promise.all([
+  const [{ tolerances }, athRes, packs, packHistory, youth, sharedRes, indivRes, actsRes] = await Promise.all([
     loadAcademySettings(),
-    supabase.from('athletes').select('id, group_id').eq('id', opts.athleteId).maybeSingle(),
-    supabase.from('groups').select('id, name'),
-    readPackHistory(supabase, [opts.athleteId]),
+    supabase.from('athletes').select('id, is_academy, group_id').eq('id', opts.athleteId).maybeSingle(),
+    packsRead(supabase),
+    historyRead(supabase, [opts.athleteId]),
+    youthAthleteIds(supabase),
     supabase
       .from('weekly_plans')
-      .select('id, week_start_date, parsed_workouts, created_at')
+      .select('id, week_start_date, parsed_workouts, created_at, status')
       .eq('coach_id', COACH_ID)
       .is('athlete_id', null)
       .gte('week_start_date', fromWeek)
@@ -525,7 +638,7 @@ export async function computeAthleteWeekHistory(opts: {
       .order('created_at', { ascending: false }),
     supabase
       .from('weekly_plans')
-      .select('id, week_start_date, parsed_workouts, created_at')
+      .select('id, week_start_date, parsed_workouts, created_at, status')
       .eq('athlete_id', opts.athleteId)
       .gte('week_start_date', fromWeek)
       .lte('week_start_date', toWeek)
@@ -538,22 +651,34 @@ export async function computeAthleteWeekHistory(opts: {
       .lte('start_time', `${lastDay}T23:59:59Z`),
   ]);
 
-  const groupNames = new Map<string, string>((groupsRes.data || []).map((g: any) => [g.id, g.name]));
   // Each week graded against the pack at its start (migration 145).
-  const groupNumberOn = (weekStart: string) =>
-    groupNumberFor(packOn(packHistory, (athRes.data as any)?.group_id ?? null, weekStart), groupNames);
+  const groupNumberOn = (weekStart: string) => {
+    if (athRes.error && !isSchemaMissing(athRes.error)) throw new PacksNotRead(athRes.error);
+    return packNumberOn(packs, packHistory, (athRes.data as any)?.group_id, weekStart);
+  };
+
+  // As the single-week report: an unread plan or run is not "no plan" and not "did not run".
+  for (const { error } of [sharedRes, indivRes]) if (error && !isMissingTable(error) && !isMissingColumn(error, 'athlete_id')) throw error;
+  if (actsRes.error) throw actsRes.error;
+  // Whose week the club's is needs the athlete.
+  if (athRes.error && !isMissingColumn(athRes.error)) throw new PacksNotRead(athRes.error);
+  const who = athRes.data as { id: string; is_academy?: boolean | null; group_id?: string | null } | null;
+  const noClub = noClubByHistory(who ? [who] : [], packHistory, youth);
 
   // Newest-first per week, individual over shared — the same precedence as the
   // single-week report (a re-pushed plan INSERTs a new row).
   const planOf = new Map<string, any>();
-  for (const p of (sharedRes.error ? [] : sharedRes.data || []) as any[]) {
-    if (!planOf.has(p.week_start_date)) planOf.set(p.week_start_date, p);
-  }
+  // A race beside a week is no answer for it, as in the single-week report.
+  const mine = ((indivRes.error ? [] : indivRes.data || []) as any[]).filter(p => !isManualPlan(p)).map(p => ({ ...p, athlete_id: opts.athleteId }));
   const ownWeeks = new Set<string>();
-  for (const p of (indivRes.error ? [] : indivRes.data || []) as any[]) {
-    if (ownWeeks.has(p.week_start_date)) continue;
-    ownWeeks.add(p.week_start_date);
+  for (const p of await givenPlans(supabase, mine)) {
+    if (planOf.has(p.week_start_date)) continue;
     planOf.set(p.week_start_date, p);
+    ownWeeks.add(p.week_start_date);
+  }
+  const clubs = ((sharedRes.error ? [] : sharedRes.data || []) as any[]).filter(p => !planOf.has(p.week_start_date) && !noClub(opts.athleteId, String(p.week_start_date).slice(0, 10))).map(p => ({ ...p, athlete_id: null }));
+  for (const p of await givenPlans(supabase, clubs)) {
+    if (!planOf.has(p.week_start_date)) planOf.set(p.week_start_date, p);
   }
 
   const attribution = new Map<string, Map<string, string[]>>();
@@ -575,7 +700,7 @@ export async function computeAthleteWeekHistory(opts: {
   }
 
   const actsByWeek = new Map<string, ActualActivity[]>();
-  for (const r of withoutTwins(((actsRes.error ? [] : actsRes.data || []) as any[]).filter(isRunRow))) {
+  for (const r of withoutTwins(((actsRes.data || []) as any[]).filter(isRunRow))) {
     if (!r.start_time) continue;
     const date = activityLocalDateStr(r.start_time);
     const week = sundayOf(date);
@@ -592,16 +717,25 @@ export async function computeAthleteWeekHistory(opts: {
     actsByWeek.set(week, arr);
   }
 
+  // The club's weeks that are theirs, read as the single-week report reads them.
+  const clubWeeks = weeks.filter((w) => planOf.has(w) && !ownWeeks.has(w));
+  const packPaces = (await noTestIn(supabase, clubWeeks.map((w) => planOf.get(w).parsed_workouts), [opts.athleteId])).has(opts.athleteId);
+
   return weeks.map((weekStart) => {
     const plan = planOf.get(weekStart);
-    const { planned } = plannedForWeek(extractWorkouts(plan?.parsed_workouts, groupNumberOn(weekStart)), weekStart);
+    const stored = extractWorkouts(plan?.parsed_workouts, hasPackVersions(plan?.parsed_workouts) ? groupNumberOn(weekStart) : undefined);
+    const own = ownWeeks.has(weekStart);
+    const { planned } = plannedForWeek(packPaces && !own && !hasPackVersions(plan?.parsed_workouts) && lanesDiffer({ workouts: stored }) ? laneWorkouts({ workouts: stored }, groupNumberOn(weekStart) as Lane) : stored, weekStart);
     const acts = actsByWeek.get(weekStart) || [];
+    const ends = plannedEndsMetres(planned);
     const week = assessWeek(planned, acts, tolerances, plan?.id ? attribution.get(plan.id) : undefined);
     return {
       weekStart,
       plannedCount: week.plannedCount,
       completedCount: week.completedCount,
       plannedM: plannedMidpointMetres(planned),
+      plannedMinM: ends.min,
+      plannedMaxM: ends.max,
       ranM: Math.round(acts.reduce((sum, a) => sum + a.distance, 0)),
     };
   });

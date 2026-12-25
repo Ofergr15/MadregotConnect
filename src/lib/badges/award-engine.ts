@@ -27,6 +27,7 @@ import { PR_BUCKETS, PR_RUN_TYPES, filterQualifyingRuns, computeDistanceBests, t
 import { attachLapsForPrs } from '@/lib/prs/attach-laps';
 import { readPrExclusions, type PrExclusions } from '@/lib/prs/exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { noPracticeDates } from '@/lib/practice/club-day';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 // Keep in sync with the CHECK constraint in 059_badges.sql. Only the types
@@ -198,7 +199,27 @@ async function evalRaceCount(
 // For the most recently COMPLETED calendar month: every team-practice day
 // must have an `attending: true` RSVP AND a matching same-day activity (the
 // same "confirmed" read-time signal added to GET /api/attendance's
-// roster=full branch). Requires at least one team day in the month.
+// roster=full branch). Requires at least one team day in the month. A team
+// day on which the club did not practise (lib/practice/club-day) is left out;
+// when that cannot be read, every team day counts, and tomorrow's sweep asks again.
+
+/**
+ * The month's days without practice: the club's, so one read serves the whole sweep and not one
+ * per athlete (a read holds the month's plans). Kept ten minutes; a failed read is not kept.
+ */
+const NO_PRACTICE_TTL_MS = 10 * 60_000;
+let monthOff: { key: string; at: number; dates: Promise<Set<string> | null> } | null = null;
+/** Tests only. */
+export function clearNoPracticeCache(): void { monthOff = null; }
+async function monthNoPractice(supabase: SupabaseServer, dates: string[]): Promise<Set<string>> {
+  const key = dates.join();
+  if (monthOff?.key !== key || Date.now() - monthOff.at >= NO_PRACTICE_TTL_MS) monthOff = { key, at: Date.now(), dates: noPracticeDates(supabase, dates) };
+  const mine = monthOff;
+  const off = await mine.dates;
+  if (!off && monthOff === mine) monthOff = null;
+  return off ?? new Set();
+}
+
 async function evalAttendancePerfectMonth(
   supabase: SupabaseServer,
   athleteId: string,
@@ -258,13 +279,17 @@ async function evalAttendancePerfectMonth(
   );
   const activityDates = new Set((acts || []).map((a: { start_time: string }) => activityLocalDateStr(a.start_time)));
 
-  const allConfirmed = keys.every((k) => {
-    const attending = rsvpMap.get(`${k.weekStart}|${k.dayOfWeek}`);
-    return attending === true && activityDates.has(k.dateStr);
-  });
-  if (!allConfirmed) return { awarded: false, context: {} };
+  const confirmed = (k: (typeof keys)[number]) =>
+    rsvpMap.get(`${k.weekStart}|${k.dayOfWeek}`) === true && activityDates.has(k.dateStr);
+  let held = keys;
+  // Somebody with no practice at all has no perfect month whatever was cancelled: nothing to read for them.
+  if (!keys.every(confirmed) && keys.some(confirmed)) {
+    const off = await monthNoPractice(supabase, teamDayDates);
+    held = keys.filter((k) => !off.has(k.dateStr));
+  }
+  if (held.length === 0 || !held.every(confirmed)) return { awarded: false, context: {} };
 
-  return { awarded: true, context: { month: monthKey, teamDaysConfirmed: teamDayDates.length } };
+  return { awarded: true, context: { month: monthKey, teamDaysConfirmed: held.length } };
 }
 
 /**
@@ -279,7 +304,8 @@ async function evalAttendancePerfectMonth(
  */
 export async function checkAndAwardBadges(
   athleteId: string,
-  opts: { ruleTypes?: BadgeRuleType[] } = {},
+  /** privateCard: a run marked "Only You" is behind this check, so the card is the runner's alone. */
+  opts: { ruleTypes?: BadgeRuleType[]; privateCard?: boolean } = {},
 ): Promise<{ awarded: AwardedBadgeSummary[] }> {
   const supabase = createServerClient();
 
@@ -437,7 +463,7 @@ export async function checkAndAwardBadges(
   // a history catch-up however each one looks on its own (#85).
   const quiet = isCatchUp(earned.length, await isNewMember(supabase, athleteId));
   for (const { badge, context } of earned) {
-    const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet });
+    const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet, privateCard: opts.privateCard });
     if (grantedAward) awarded.push({ code: badge.code, nameEn: badge.name_en });
   }
 
@@ -496,7 +522,7 @@ export async function awardBadge(
   athleteId: string,
   badge: BadgeRow,
   context: Record<string, unknown>,
-  opts: { quiet?: boolean } = {},
+  opts: { quiet?: boolean; privateCard?: boolean } = {},
 ): Promise<boolean> {
   const { error: insertError } = await supabase.from('athlete_badges').insert({
     athlete_id: athleteId,
@@ -518,6 +544,7 @@ export async function awardBadge(
       type: 'achievement',
       author_athlete_id: athleteId,
       occurred_at: new Date().toISOString(),
+      ...(opts.privateCard ? { visibility: 'private' } : {}),
       payload: {
         badgeCode: badge.code,
         badgeIcon: badge.icon_url || badge.icon,

@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   lane: (async () => 2) as () => Promise<number>,
 }));
 let plans: Row[] = [];
+let runs: Row[] = [];
 
 vi.mock('@/lib/auth-session', () => ({
   requireSession: async () => ({ ok: true, user: { athleteId: 'a1' } }),
@@ -23,7 +24,7 @@ vi.mock('@/lib/plans/match-athlete-activities', () => ({
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from(table: string) {
-      const tables: Record<string, Row[]> = { weekly_plans: plans, athletes: [{ id: 'a1', is_academy: false, group_id: 'g1' }] };
+      const tables: Record<string, Row[]> = { weekly_plans: plans, athlete_activities: runs, athletes: [{ id: 'a1', is_academy: false, group_id: 'g1' }] };
       let rows = tables[table] ?? [];
       const keep = (f: (r: Row) => boolean) => { rows = rows.filter(f); return chain; };
       const chain = {
@@ -61,6 +62,7 @@ beforeEach(() => {
   h.log = [];
   h.lane = async () => 2;
   plans = [club];
+  runs = [];
 });
 afterEach(() => vi.useRealTimers());
 
@@ -72,10 +74,12 @@ describe('highlight week target: the lane read goes out with the plan reads', ()
     expect(planWeekTarget(parsed, 2)).not.toEqual(planWeekTarget(parsed, 1));
   });
 
-  it('a failed lane read is lane 1, as before', async () => {
+  it('a failed lane read is no target, never another pack\'s (it was lane 1\'s)', async () => {
+    // With a run the card is there whatever the target is.
+    runs = [{ athlete_id: 'a1', activity_type: 'running', start_time: '2026-09-22T06:00:00Z', distance: 8000, duration: 2700 }];
+    expect(await week()).toMatchObject({ km: 8, ...planWeekTarget(parsed, 2) });
     h.lane = async () => { throw new Error('down'); };
-    const w = await week();
-    expect({ targetMin: w.targetMin, targetMax: w.targetMax }).toEqual(planWeekTarget(parsed, 1));
+    expect(await week()).toMatchObject({ km: 8, targetMin: 0, targetMax: 0 });
   });
 
   it('an own plan wins and is read whole: the lane answer is not used', async () => {

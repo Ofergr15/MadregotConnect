@@ -1,9 +1,15 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasStar, STAR_HE } from '@/lib/signup';
 import { createServerClient } from '@/lib/supabase/server';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
+import { recordPackChange } from '@/lib/groups/pack-history';
+import { israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { rowGivesMore } from '@/lib/auth/row-powers';
+import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
 
 /**
  * Public sign-up / invite redemption. Deliberately NOT session-gated as a
@@ -11,12 +17,19 @@ import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
  * requiring one would make joining the club impossible. Three paths, and only
  * one of them needed narrowing:
  *
- *  - With `inviteToken` — the token IS the credential. Unguessable, scoped to
- *    exactly one row, 404s when it doesn't match. Left open.
+ *  - With `inviteToken` — the token IS the credential, until its member has signed in
+ *    once (lib/auth/invite-token). Unguessable, scoped to exactly one row, 404s when it
+ *    doesn't match. After the first sign-in it writes nothing here, and naming another
+ *    email is refused: the link never expires, so it used to be enough to take over a
+ *    long-time member's account.
  *  - Token-less, no such email — an INSERT of a fresh row (status 'invited',
  *    approved false). Can't touch anyone else. Left open.
  *  - Token-less, email already on file — an UPDATE of that row, which is the
  *    one that needed gating (see `gateEstablishedMember`).
+ *
+ * A row staff REMOVED is refused on every path (403 `account_not_active`), before
+ * anything is written or sent: removal keeps `approved` and the invite token, so
+ * without this a removed member's old link let them straight back in.
  *
  * In all three, approval (/api/admin/approve) and not this route is what admits
  * anyone to the club.
@@ -46,6 +59,12 @@ async function gateEstablishedMember(req: Request, athleteId: string): Promise<R
   return null;
 }
 
+/** Also for a row with staff rights nobody has entered yet: the way out is the same, write to the staff. */
+const emailLockedResponse = () => NextResponse.json(
+  { error: 'email-locked', message: 'אי אפשר להחליף מייל דרך קישור ההצטרפות. כתבו לצוות ונסדר.' },
+  { status: 409 },
+);
+
 export async function POST(req: NextRequest) {
   try {
     // No `garminAuth` any more (2026-11-21): the Garmin credential is written by
@@ -59,7 +78,7 @@ export async function POST(req: NextRequest) {
     if (inviteToken) {
       const { data: athlete, error: findError } = await supabase
         .from('athletes')
-        .select('id, approved, garmin_auth, status')
+        .select('id, email, approved, garmin_auth, status, group_id')
         .eq('invite_token', inviteToken)
         .single();
 
@@ -69,6 +88,29 @@ export async function POST(req: NextRequest) {
           { status: 404 }
         );
       }
+      if (athlete.status === 'removed') return accountNotActiveResponse();
+
+      const wantedEmail = email ? String(email).toLowerCase().trim() : '';
+      const changesEmail = !!wantedEmail && wantedEmail !== (athlete.email || '').toLowerCase().trim();
+
+      // The member already signed in: this link changes nothing on their row — not the email
+      // (it decides who the account belongs to), and not the name, pack, week or status either.
+      // The app has its own signed-in routes for those. The same email, or none, still
+      // answers success so an old open tab goes on to the code sign-in; no member details
+      // come back with it.
+      if (await inviteTokenSpent(supabase, athlete.id)) {
+        if (changesEmail) {
+          return emailLockedResponse();
+        }
+        return NextResponse.json({ success: true, alreadyJoined: true });
+      }
+      // The owner's and approvers' powers come with the address on the row (lib/auth-session),
+      // and the Strava step of the join opens a session without proving the address. So nobody
+      // may type one of those in.
+      if (changesEmail && isPrivilegedEmail(wantedEmail)) return privilegedEmailResponse();
+      if (changesEmail && hasStar(wantedEmail)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email', message: STAR_HE }, { status: 400 });
+      // Nor move a row that gives staff rights to another address: a code to that address would open it.
+      if (changesEmail && await rowGivesMore(supabase, athlete.id, null)) return emailLockedResponse();
 
       // Connecting a watch does not grant access — only coach approval flips a
       // user to 'active' (/api/admin/approve). Academy join links are issued
@@ -86,7 +128,7 @@ export async function POST(req: NextRequest) {
       };
       if (athlete.approved !== false) updateData.status = 'active';
       if (name) updateData.name = name;
-      if (email) updateData.email = email.toLowerCase().trim();
+      if (wantedEmail) updateData.email = wantedEmail;
       if (groupId) updateData.group_id = groupId;
       // The member's own week boundary, chosen on the same sign-up screen as the
       // pace group (migration 119). Written here rather than left to a later visit to
@@ -100,20 +142,26 @@ export async function POST(req: NextRequest) {
         .from('athletes')
         .update(updateData)
         .eq('id', athlete.id)
+        .or(NOT_REMOVED)
         .select('id, name, email, group_id')
-        .single();
+        .maybeSingle();
 
+      if (!updateError && !updated) return accountNotActiveResponse(); // removed since the read
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }
+
+      // Best effort inside: a row that was not written never fails the sign-in.
+      if (groupId) await recordPackChange(supabase, { athleteId: athlete.id, fromGroupId: athlete.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'self' });
 
       try {
         await syncClubFollows(supabase, athlete.id);
       } catch { /* best-effort — never break the connect flow itself */ }
 
       // "New user" means new: a member who is already in walking the join screen again (a
-      // second invite link, a re-connect) is not news to the admin inbox.
-      if (athlete.status !== 'active') {
+      // second invite link, a re-connect) is not news to the admin inbox. Nor is an approved one
+      // on the way in: the mail says "waiting for approval", and nobody has to approve them.
+      if (athlete.status !== 'active' && athlete.approved === false) {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');
           if (!(await isTestAccount(supabase, athlete.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updateData.onboarding_status, hasGarmin: !!athlete.garmin_auth });
@@ -161,6 +209,7 @@ export async function POST(req: NextRequest) {
         // the insert check below — same status, same body, nothing written, nothing sent.
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
+      if (existing.status === 'removed') return accountNotActiveResponse();
 
       const updatePayload: Record<string, any> = {
         name,
@@ -178,19 +227,24 @@ export async function POST(req: NextRequest) {
         .from('athletes')
         .update(updatePayload)
         .eq('id', existing.id)
+        .or(NOT_REMOVED)
         .select('id, name, email, group_id')
-        .single();
+        .maybeSingle();
 
+      if (!updateError && !updated) return accountNotActiveResponse();
       if (updateError) {
         return NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
       }
+
+      // Best effort inside: a row that was not written never fails the sign-in.
+      if (groupId) await recordPackChange(supabase, { athleteId: existing.id, fromGroupId: existing.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'self' });
 
       try {
         await syncClubFollows(supabase, existing.id);
       } catch { /* best-effort — never break the connect flow itself */ }
 
       // Same as the invite branch: an active member signing in again is not a new user.
-      if (existing.status !== 'active') {
+      if (existing.status !== 'active' && existing.approved === false) {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');
           if (!(await isTestAccount(supabase, existing.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updatePayload.onboarding_status, hasGarmin: !!existing.garmin_auth });

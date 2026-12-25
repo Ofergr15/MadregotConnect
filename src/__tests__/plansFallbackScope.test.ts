@@ -52,7 +52,7 @@ describe('GET /api/plans unscoped fallback', () => {
     scopedResult = { data: null, error: { code: '42703', message: 'column weekly_plans.athlete_id does not exist' } };
     const res = await get();
     expect(res.status).toBe(200);
-    expect((await res.json()).plans).toEqual(UNSCOPED);
+    expect((await res.json()).plans).toEqual(UNSCOPED.map((p) => ({ ...p, weekVersion: '//' })));
     expect(queries.map((q) => q.scoped)).toEqual([true, false]);
     expect(queries[1].filters).toEqual({ coach_id: COACH_ID, week_start_date: WEEK });
   });

@@ -3,6 +3,9 @@ import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { APPROVER_EMAILS } from '@/lib/constants';
 import { recipientsForKind } from '@/lib/notifications/routing';
+import { onlyApprovers } from '@/lib/notifications/approvers';
+import { inviteTokenSpent, stampSignedIn } from '@/lib/auth/invite-token';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { mintMemberSession } from '@/lib/auth/member-session';
 import { groupDisplayName, resolveGroup } from '@/lib/utils';
 import { COACH_ID } from '@/lib/constants';
@@ -34,13 +37,22 @@ export const dynamic = 'force-dynamic';
  * signed in without typing their address. status_grant_used_at is claimed atomically
  * before minting, so two polls cannot both get one. After that: sign in by code.
  * Only for an account the approval created from this request: one that existed before
- * it, or holds a staff role, never gets it (sessionGrantAllowed).
+ * it, or holds a staff role, never gets it (sessionGrantAllowed), nor does one whose row or address
+ * carries any other staff right (rowGivesMore).
+ *
+ * The secret proves who SENT the form, not who owns the address on it: anybody can register
+ * another person's. So the grant is also gone once that member has signed in by any door
+ * (inviteTokenSpent), and GRANT_DAYS after the approval. `approved` then comes without a
+ * `session`, and the app opens the code sign-in with the address filled in. What is still open is
+ * the first session itself, until the address is proved: the full fix is a mailed code before it.
  */
 type Db = ReturnType<typeof createServerClient>;
 
 async function approverFirstNames(supabase: Db): Promise<string[]> {
   try {
-    const ids = await recipientsForKind('signup_request', supabase);
+    const routed = await recipientsForKind('signup_request', supabase);
+    // The same people the alert reaches: the applicant is never told to wait for somebody who cannot approve.
+    const ids = routed && await onlyApprovers(supabase, routed);
     if (ids === null) {
       const { data } = await supabase.from('athletes').select('name, email').in('email', APPROVER_EMAILS);
       // The order of the list, not of the table — the first approver named first.
@@ -77,6 +89,26 @@ async function assignmentOf(supabase: Db, id: string): Promise<Assignment | null
     return null;
   }
 }
+
+/** Did the row get a staff right or another address since it was read? Throws when that cannot be read. A row that is gone counts. */
+async function changedSince(supabase: Db, member: { id: string; email: string | null }): Promise<boolean> {
+  const [more, { data, error }] = await Promise.all([
+    rowGivesMore(supabase, member.id, null),
+    supabase.from('athletes').select('email').eq('id', member.id).maybeSingle(),
+  ]);
+  if (error) throw error;
+  return more || !data || data.email !== member.email;
+}
+
+/** Reported by kind and code. The text itself is left out: a parser quotes the stored value, a database error can quote a row. */
+function rightsNotRead(err: unknown, athleteId: string): null {
+  const { name, code } = (err ?? {}) as { name?: unknown; code?: unknown };
+  const what = [name, code].filter((v): v is string => typeof v === 'string' && /^\w{1,40}$/.test(v)).join(' ') || 'unknown';
+  console.error('[signup/status] rights not read:', what, { athleteId });
+  reportRouteError('public/signup/status', new Error(`rights not read: ${what}`), { athleteId }, 503);
+  return null;
+}
+const askAgain = () => NextResponse.json({ error: 'failed', code: 'unavailable' }, { status: 503 });
 
 const notFound = () => NextResponse.json({ error: 'not-found' }, { status: 404 });
 
@@ -130,7 +162,17 @@ export async function POST(request: Request) {
           out.approvedBy = firstNames([by?.name])[0] ?? null;
         }
         // Only the account this approval created gets the one-time session (sessionGrantAllowed).
-        if (!row.status_grant_used_at && sessionGrantAllowed(member, row.approved_at as string | null)) {
+        // A member who cannot be checked keeps the grant for the next poll, and gets no session now.
+        const granted = !row.status_grant_used_at && sessionGrantAllowed(member, row.approved_at as string | null);
+        // Nor for a row or an address that carries staff rights (the old coaches table, a mark on the row): the form
+        // proved no address. They get `approved` alone, and the app opens the code sign-in, as for a used grant.
+        // Not readable: a 503, not `approved`. The app takes `approved` as final and drops its key, so the grant
+        // would be lost; after a 503 it asks again on its next poll. Nothing was used up.
+        const more = granted ? await rowGivesMore(supabase, member.id, null).catch((err: unknown) => rightsNotRead(err, member.id)) : false;
+        if (more === null) return askAgain();
+        if (more) console.warn('[signup/status] no session: the row or its address carries staff rights', { athleteId: member.id });
+        if (granted && !more
+          && !(await inviteTokenSpent(supabase, member.id).catch(() => true))) {
           const { data: claimed } = await supabase
             .from('signup_requests')
             .update({ status_grant_used_at: new Date().toISOString() })
@@ -138,9 +180,21 @@ export async function POST(request: Request) {
             .is('status_grant_used_at', null)
             .select('id');
           if (claimed && claimed.length > 0) {
-            const minted = await mintMemberSession(supabase, member as never);
-            if (minted.ok) out.session = minted.body;
-            else {
+            // Asked again now that the grant is ours: staff may have given a right, or the address may have changed.
+            const changed = await changedSince(supabase, member).catch((err: unknown) => rightsNotRead(err, member.id));
+            if (changed === null) {
+              // As above, and the claim is given back: nothing was handed out.
+              await supabase.from('signup_requests').update({ status_grant_used_at: null }).eq('id', id);
+              return askAgain();
+            }
+            const minted = changed ? null : await mintMemberSession(supabase, member as never);
+            if (!minted) {
+              // The grant stays used: `approved` alone sends them to the code sign-in, and no later poll may open this.
+              console.warn('[signup/status] no session: the row changed after the claim', { athleteId: member.id });
+            } else if (minted.ok) {
+              await stampSignedIn(supabase, member.id);
+              out.session = minted.body;
+            } else {
               // Give the grant back so the next poll can try again.
               console.error('[signup/status] session mint failed:', minted.error);
               await supabase.from('signup_requests').update({ status_grant_used_at: null }).eq('id', id);

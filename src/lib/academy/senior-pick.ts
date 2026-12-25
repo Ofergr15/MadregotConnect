@@ -22,9 +22,11 @@
  * week to week would give the same session different paces each time it came round.
  */
 
-import type { ParsedWorkout } from '@/lib/ai/types';
+import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { ZONE_INTENSITY } from './library';
 import { laneWorkouts, type Lane } from './group-lane';
+import { withoutPackPace } from './pack-pace';
+import { holdsTime, pacesOf, withoutPaces } from './pace-text';
 import { absoluteToLibrary, bookTotals, centrePct, fromLibrarySteps, structureName, toneOf, type BookStep } from './book-steps';
 
 /** From here an easy run is the long run, and is listed. */
@@ -85,9 +87,14 @@ export interface SeniorWorkout {
   review: string[];
 }
 
-/** A club workout → a book-shaped one, relative to `referenceSec`. */
-export function seniorFromWorkout(workout: ParsedWorkout, referenceSec: number): SeniorWorkout {
-  const { steps, review } = absoluteToLibrary(workout.steps ?? [], referenceSec);
+/**
+ * A club workout → a book-shaped one, relative to `referenceSec`. Null = nobody knows what its paces were
+ * written for: the same workout with no paces, never a guess.
+ */
+export function seniorFromWorkout(workout: ParsedWorkout, referenceSec: number | null): SeniorWorkout {
+  const { steps, review } = referenceSec === null
+    ? absoluteToLibrary((workout.steps ?? []).map(withoutPackPace), 0)
+    : absoluteToLibrary(workout.steps ?? [], referenceSec);
   const model = fromLibrarySteps(steps);
   const description = workout.description?.replace(/\d{1,2}:\d{2}/g, '').trim() || null;
   return {
@@ -99,6 +106,23 @@ export function seniorFromWorkout(workout: ParsedWorkout, referenceSec: number):
     notes: description,
     review,
   };
+}
+
+/**
+ * A workout in one pack's paces, as a coach sends it (from the library, or the club's), stated relative to that
+ * pack's reference: what the club's own week becomes above, by the same steps. The note loses the pack's paces and
+ * keeps every other time (pace-text.ts); a name that holds a pace is replaced by the structure.
+ */
+export function fromClubPaces(
+  workout: { name: string; notes: string | null; steps: WorkoutStep[] }, lane: Lane, referenceSec: number,
+): { name: string; notes: string | null; steps: LibraryStep[]; review: string[] } {
+  const [mine] = laneWorkouts({ workouts: [{ dayOfWeek: 0, name: workout.name, description: workout.notes ?? undefined, steps: workout.steps }] }, lane);
+  const senior = seniorFromWorkout(mine!, referenceSec);
+  const own = pacesOf(workout.steps);
+  const bare = withoutPaces(workout.name, own);
+  const name = bare === workout.name ? bare : (senior.model ? senior.name : bare) || 'אימון';
+  const notes = withoutPaces(workout.notes ?? '', own) || null;
+  return { name, notes, steps: senior.steps, review: [...senior.review, ...(holdsTime(notes) || holdsTime(name) ? ['time-in-note'] : [])] };
 }
 
 /** True when a session is just easy running — not worth a row of its own in "the week". */
@@ -126,7 +150,7 @@ export interface SeniorPick {
  * of `others` — the list exists to offer the week's other real sessions, and four rows of
  * `8 ק״מ קל` would push them off the screen.
  */
-export function pickSeniorDay(parsed: unknown, lane: Lane, dayOfWeek: number, referenceSec: number): SeniorPick {
+export function pickSeniorDay(parsed: unknown, lane: Lane, dayOfWeek: number, referenceSec: number | null): SeniorPick {
   const workouts = laneWorkouts(parsed, lane).filter(w => Array.isArray(w?.steps) && w.steps.length > 0);
   const byDay = new Map<number, ParsedWorkout[]>();
   for (const w of workouts) {

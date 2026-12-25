@@ -29,7 +29,7 @@ vi.mock('@/lib/supabase/server', () => ({
     }),
   }),
 }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireMember: async () => null }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: async () => ({ denied: null, caller: { canApprove: false } }) }));
 vi.mock('@/lib/auth/require-approver', () => ({ requireApprover: async () => ({ denied: null }) }));
 
 const URL_ = 'https://madregot.app/api/reminder-config';

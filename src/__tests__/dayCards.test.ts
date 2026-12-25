@@ -41,8 +41,7 @@ const input = (planRows: DayCardsInput['planRows'], over: Partial<DayCardsInput>
   athleteId: ME,
   groupId: null,
   planRows,
-  groupNames: new Map(),
-  laneRefs: LANES,
+  packs: { refs: LANES, versionOf: () => 2 },
   tests: TEST,
   onWatch: new Set([TUE]),
   doneOn: () => false,
@@ -77,6 +76,23 @@ describe('dayCards', () => {
     expect(card.paceSec).toBe(252);
     const asIfOwn = dayCards(input([{ ...club, athlete_id: ME, parsed_workouts: { workouts: [reps(2, 252)] } }])).cards[TUE];
     expect(Math.abs((card.expectedLoad ?? 0) - (asIfOwn.expectedLoad ?? 0))).toBeLessThanOrEqual(1);
+  });
+
+  it('packs by goal: the version of the trainee\'s pack, restated from its own reference', () => {
+    const club = { week_start_date: WEEK, athlete_id: null, parsed_workouts: { group1: { workouts: [reps(2, 230)] }, group2: { workouts: [reps(2, 250)] }, group3: { workouts: [reps(2, 270)] } }, created_at: '2026-10-09' };
+    const packs = { refs: { 1: 230, 2: 250, 3: 270 }, versionOf: (g: string | null | undefined) => (g === 'slow' ? 3 as const : 2 as const) };
+    expect(dayCards(input([club], { packs, groupId: 'slow' })).cards[TUE].paceSec).toBe(252);
+  });
+
+  it('packs that are not clear: the club session is there without a pace, minutes or ⚡; an own week is not touched', () => {
+    const packs = { refs: null, versionOf: () => 2 as const };
+    const club = { week_start_date: WEEK, athlete_id: null, parsed_workouts: { workouts: [reps(2, 230, { description: 'ב-3:50, לא יותר' })] }, created_at: '2026-10-09' };
+    const card = dayCards(input([club], { packs })).cards[TUE];
+    expect(card).toMatchObject({ title: '5 × 1 ק״מ', paceSec: null, durationSec: null, expectedLoad: null, paceBasis: 'none' });
+    expect(card.distanceM).toBeGreaterThan(9000);
+    expect(card.note).not.toContain('3:50');
+    const own = { ...club, athlete_id: ME, parsed_workouts: { workouts: [reps(2, 245)] } };
+    expect(dayCards(input([own], { packs })).cards[TUE]).toEqual(dayCards(input([own])).cards[TUE]);
   });
 
   it('an optional session is never the day\'s card', () => {
@@ -121,7 +137,7 @@ describe('the home card and the week board size one session alike (W1/W2)', () =
       const plan = { week_start_date: WEEK, athlete_id: owner, parsed_workouts: { workouts: [reps(2, repSec)] }, created_at: '2026-10-10' };
       const card = dayCards(input([plan])).cards[TUE];
       // The week-board route's basis for the same week (loadPlanBasis → planPaceBasis).
-      const basis = planPaceBasis({ planAthleteId: owner, parsedWorkouts: plan.parsed_workouts, groupName: null, laneRefs: LANES, thresholdSec: 252 });
+      const basis = planPaceBasis({ planAthleteId: owner, parsedWorkouts: plan.parsed_workouts, laneRefs: LANES, thresholdSec: 252 });
       const size = sessionSize(reps(2, repSec).steps, basis.referenceSec, basis.drawAtSec);
       // The adherence engine's own estimate counts five jogs.
       const row = {

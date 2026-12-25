@@ -7,7 +7,7 @@ import { AlertCircle, Star, UserCheck, UserPlus } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { StaffAthletePanel } from '@/components/staff/StaffAthletePanel';
 import { useAthleteId } from '@/lib/use-athlete-id';
-import { Button, EmptyState, LoadingBlock, Skeleton, BackNav } from '@/components/ui';
+import { Button, EmptyState, LoadingBlock, Skeleton, BackNav, SaveFailed } from '@/components/ui';
 import { cn, profilePackChip } from '@/lib/utils';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import CoreRunnerBadge from '@/components/CoreRunnerBadge';
@@ -91,10 +91,12 @@ export default function TeammateProfilePage() {
   );
   const isFavorite = !!favorites?.athleteIds?.includes(id);
   const [favoritePending, setFavoritePending] = useState(false);
+  const [failed, setFailed] = useState(false);
 
   async function handleFavoriteToggle() {
     if (!id || !favorites || favoritePending) return;
     setFavoritePending(true);
+    setFailed(false);
     const next = !isFavorite;
     try {
       const res = await fetch(
@@ -116,9 +118,9 @@ export default function TeammateProfilePage() {
           },
           { revalidate: false },
         );
-      }
+      } else setFailed(true);
     } catch {
-      /* network error — nothing was changed locally, so nothing to roll back */
+      setFailed(true); // nothing was changed locally, so nothing to roll back
     } finally {
       setFavoritePending(false);
     }
@@ -133,6 +135,7 @@ export default function TeammateProfilePage() {
   async function handleFollowToggle() {
     if (!viewerId || !id || !connections || followPending) return;
     setFollowPending(true);
+    setFailed(false);
     try {
       const res = await fetch('/api/athletes/follow', {
         method: connections.isFollowing ? 'DELETE' : 'POST',
@@ -158,10 +161,9 @@ export default function TeammateProfilePage() {
               : prev,
           { revalidate: false },
         );
-      }
+      } else setFailed(true);
     } catch {
-      // Network error — nothing was optimistically changed yet, so there's
-      // nothing to roll back; the button simply stays in its prior state.
+      setFailed(true); // the button stays in its prior state
     } finally {
       setFollowPending(false);
     }
@@ -273,6 +275,7 @@ export default function TeammateProfilePage() {
                 </button>
               </div>
             )}
+            {failed && <SaveFailed action className="mt-1.5 text-center" />}
               </div>
             ) : undefined
           }

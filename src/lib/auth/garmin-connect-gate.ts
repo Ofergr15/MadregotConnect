@@ -1,6 +1,7 @@
 import { authError, requireSession, type SessionUser } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { DELETED_EMAIL } from '@/lib/account/self-delete';
+import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
 
 /**
  * Who may connect Garmin from the iPhone: an active athlete, or somebody whose own join
@@ -26,7 +27,7 @@ export type ConnectAuth =
   | { ok: false; status: number; error: string; code?: string };
 
 /** The app switches on this: the account is the problem, not the session. */
-export const ACCOUNT_NOT_ACTIVE = 'account_not_active';
+export { ACCOUNT_NOT_ACTIVE };
 const notActive = { ok: false, status: 403, error: 'Account is not active', code: ACCOUNT_NOT_ACTIVE } as const;
 
 /** Statuses a row can hold while its request waits. Anything else is not somebody new. */
@@ -56,7 +57,8 @@ export function requireAthleteOrPendingError(result: { status: number; error: st
 }
 
 /**
- * Has any request of this person been turned down? A request carries the athlete id when a
+ * Is the last word on this person's requests a "no"? Somebody declined once may ask again, and
+ * the newer request that waits is then what counts. A request carries the athlete id when a
  * sign-in made it, and only the address when the public form did, so both are asked.
  * Null when it cannot be read, which the caller refuses.
  */
@@ -64,16 +66,26 @@ async function wasDeclined(athleteId: string, emails: Array<string | null>): Pro
   try {
     const db = createServerClient();
     const addresses = [...new Set(emails.filter((e): e is string => !!e).map((e) => e.toLowerCase()))];
-    const declined = () => db.from('signup_requests').select('id').in('status', ['rejected', 'declined']);
-    const [byId, byEmail] = await Promise.all([
-      declined().eq('athlete_id', athleteId).limit(1),
-      declined().in('email', addresses).limit(1),
+    const requests = () => db.from('signup_requests').select('created_at');
+    const declined = () => requests().in('status', ['rejected', 'declined']);
+    const waiting = () => requests().eq('status', 'pending');
+    const newest = { ascending: false };
+    const reads = await Promise.all([
+      declined().eq('athlete_id', athleteId).order('created_at', newest).limit(1),
+      declined().in('email', addresses).order('created_at', newest).limit(1),
+      waiting().eq('athlete_id', athleteId).order('created_at', newest).limit(1),
+      waiting().in('email', addresses).order('created_at', newest).limit(1),
     ]);
-    if (byId.error || byEmail.error) {
-      console.error('garmin connect: join request unreadable', (byId.error || byEmail.error)?.code);
+    const error = reads.find((r) => r.error)?.error;
+    if (error) {
+      console.error('garmin connect: join request unreadable', error.code);
       return null;
     }
-    return !!byId.data?.length || !!byEmail.data?.length;
+    const [noById, noByEmail, openById, openByEmail] = reads.map((r) => (r.data ?? []) as Array<{ created_at: string }>);
+    const nos = [...noById, ...noByEmail].map((r) => Date.parse(r.created_at));
+    if (!nos.length) return false;
+    const open = [...openById, ...openByEmail].map((r) => Date.parse(r.created_at));
+    return !open.some((at) => nos.every((no) => at > no));
   } catch (err) {
     console.error('garmin connect: join request unreadable', (err as Error)?.name);
     return null;

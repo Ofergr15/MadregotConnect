@@ -20,6 +20,11 @@ import { assertGate, routeModule, type GateRow } from './helpers/roleGateMatrix'
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
 vi.mock('@/lib/auth-session', async (orig) => (await import('./helpers/roleGateMatrix')).authSessionMock(orig as () => Promise<Record<string, unknown>>));
 vi.mock('@/lib/supabase/server', async () => (await import('./helpers/roleGateMatrix')).supabaseMock);
+// The private notes follow the pain scope, which refuses a coach a runner it cannot place: the empty
+// database's runner is a club runner here.
+vi.mock('@/lib/notifications/feedback-recipients', async (orig) => ({
+  ...(await orig<typeof import('@/lib/notifications/feedback-recipients')>()), academyMembership: async () => false,
+}));
 // after() needs a request scope; run its callback on the next tick instead.
 vi.mock('next/server', async (orig) => ({
   ...(await orig<typeof import('next/server')>()),
@@ -128,7 +133,7 @@ const ROWS: GateRow[] = [
   ['GET', 'packs/[id]/home', 'staff', 404],
   ['GET', 'packs/[id]/leader-status', 'staff', 404],
   ['GET', 'packs/[id]/leaders', 'staff', 404],
-  ['POST', 'packs/[id]/leaders', 'staff', 404],
+  ['POST', 'packs/[id]/leaders', 'admin', 404],
   ['POST', 'packs/[id]/moments/[mid]/send', 'staff', 404],
   ['GET', 'packs/[id]/week-summary', 'staff', 200],
   ['GET', 'pain-reports/followups', 'staff', 200],
@@ -142,12 +147,14 @@ const ROWS: GateRow[] = [
   ['PATCH', 'photos/uploads', 'staff', 400],
   ['DELETE', 'photos/uploads', 'staff', 400],
   ['GET', 'plan-builder/config', 'staff', 200],
+  ['GET', 'plan-builder/parse-jobs', 'staff', 400],
   ['POST', 'plan-builder/parse-jobs', 'staff', 400],
   ['GET', 'plan-builder/parse-jobs/[id]', 'staff', 404],
   ['DELETE', 'plan-builder/parse-jobs/[id]', 'staff', 200],
   ['GET', 'plan-builder/weeks/[week]', 'staff', 400],
   ['PUT', 'plan-builder/weeks/[week]', 'staff', 400],
   ['POST', 'plan-builder/weeks/[week]/copy-last', 'staff', 400],
+  ['DELETE', 'plan-builder/weeks/[week]/draft', 'staff', 400],
   ['POST', 'plan-builder/weeks/[week]/lock', 'staff', 400],
   ['DELETE', 'plan-builder/weeks/[week]/lock', 'staff', 200],
   ['POST', 'plan-builder/weeks/[week]/publish', 'staff', 400],
@@ -174,7 +181,7 @@ const ROWS: GateRow[] = [
   ['DELETE', 'plans/training', 'staff', 400],
   ['GET', 'plans/verify', 'staff', 400],
   ['GET', 'plans/watch-status', 'staff', 400],
-  ['PUT', 'practice-videos', 'approver', 200],
+  ['PUT', 'practice-videos', 'approver', 400], // no list sent: past the gate, nothing saved
   ['POST', 'program-weeks', 'staff', 400, { form: { week_number: '1' } }],
   ['GET', 'quality-session', 'super', 400],
   ['POST', 'quality-session', 'super', 400],

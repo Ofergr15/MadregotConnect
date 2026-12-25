@@ -43,7 +43,7 @@ const has = (ops: string[], s: string) => ops.some((o) => o.startsWith(s));
 beforeEach(() => { pushed.length = 0; });
 
 describe('runScheduledPlanPublishes', () => {
-  const published = { ...version, state: 'published' };
+  const published = { ...version, state: 'published', published_at: '2026-11-22T09:50:00Z' };
   /** A tick with zero due publications and one expired backoff row for `v1`; the week's versions are `weekVersions`. */
   const retryTick = (v1: any, weekVersions: any[]) => fakeDb((t, ops) => {
     if (t === 'weekly_plan_versions' && has(ops, 'maybeSingle')) return v1;      // the guard's own read

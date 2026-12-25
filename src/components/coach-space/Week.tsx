@@ -43,7 +43,7 @@ export function CoachWeek() {
           <p className="text-[14.5px] font-extrabold text-[#7A3E06]">
             {t.rich('banner', { range: `${shortDay(weekStart)}–${shortDay(end)}`, status: planStatus === 'none' ? t('noPlan') : t('draft'), b })}
           </p>
-          <Link href="/dashboard/week" className="mt-3 flex min-h-[44px] items-center justify-center rounded-[14px] bg-brand-600 text-[14.5px] font-bold text-white">{t('publish')}</Link>
+          <Link href={`/dashboard/week?week=${weekStart}`} className="mt-3 flex min-h-[44px] items-center justify-center rounded-[14px] bg-brand-600 text-[14.5px] font-bold text-white">{t('publish')}</Link>
         </Card>
       )}
 
@@ -64,7 +64,7 @@ export function CoachWeek() {
                 </span>
                 {state === 'published'
                   ? <Check className="h-5 w-5 text-[#15803d]" aria-label={t('published')} />
-                  : state === 'draft' ? <Link href="/dashboard/week" aria-label={t('publish')} className="grid h-11 w-11 place-items-center rounded-full text-brand-600"><Plus className="h-5 w-5" /></Link> : null}
+                  : state === 'draft' ? <Link href={`/dashboard/week?week=${weekStart}`} aria-label={t('publish')} className="grid h-11 w-11 place-items-center rounded-full text-brand-600"><Plus className="h-5 w-5" /></Link> : null}
               </li>
             );
           })}

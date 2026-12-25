@@ -5,6 +5,9 @@ import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERRO
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
 
+// The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
+export const maxDuration = 300;
+
 export const dynamic = 'force-dynamic';
 
 /**
@@ -50,8 +53,10 @@ export async function POST(request: Request) {
       tokens = r.tokens;
     }
     const db = createServerClient();
-    await storeGarminTokens(db, auth.user.athleteId, tokens, email, 'password');
-    const { watchResent } = await afterGarminConnect(auth.user.athleteId);
+    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, email, 'password', body?.timeZone);
+    // Removed while signing in to Garmin: the refusal requireAthlete gives at the start.
+    if (saved === 'removed') return authError({ status: 403, error: 'Account is not active' });
+    const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
   } catch (error: any) {
     // Status code only: axios errors carry the request config, which holds the body.

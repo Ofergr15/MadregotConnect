@@ -1,6 +1,6 @@
 // Task 95: Strava webhook processing is idempotent, keyed by the Strava activity id.
 import { describe, expect, it, vi, beforeEach } from 'vitest';
-import { createSeenSet, eventKey, webhookDecision } from '@/lib/strava/webhook-dedupe';
+import { changesDigest, createSeenSet, eventKey, webhookDecision } from '@/lib/strava/webhook-dedupe';
 
 const h = vi.hoisted(() => ({ kept: [] as Array<() => Promise<unknown>>, synced: 0, stored: new Set<number>() }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: (fn: () => Promise<unknown>) => { h.kept.push(fn); } }));
@@ -28,6 +28,15 @@ describe('pure', () => {
   it('event key = activity id + aspect + event time', () => {
     expect(eventKey({ object_id: 9, aspect_type: 'create', event_time: 100 })).toBe('9:create:100');
     expect(eventKey({})).toBeNull();
+  });
+  it('event key also holds what changed: a retry matches in any key order, another change or a delete does not', () => {
+    const key = (updates: unknown, aspect_type = 'update') => eventKey({ object_id: 9, aspect_type, event_time: 100, changes: changesDigest(updates) });
+    expect(key({ private: 'true', title: 'a' })).toBe(key({ title: 'a', private: 'true' }));
+    expect(new Set([key({ title: 'a' }), key({ title: 'b' }), key({ private: 'true' }), key({ private: 'false' }), key({ title: 'a', private: 'true' }), key({}), key({}, 'delete')]).size).toBe(7);
+    expect(key({})).toBe('9:update:100');
+    expect(key(null)).toBe('9:update:100');
+    // Fixed length, and never the title itself.
+    expect(key({ title: 'ריצה '.repeat(5000) })).toMatch(/^9:update:100:[0-9a-f]{32}$/);
   });
   it('seen set: repeat inside the TTL is not first; after it, it is', () => {
     const s = createSeenSet(1000);

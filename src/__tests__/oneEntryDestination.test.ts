@@ -68,8 +68,8 @@ describe('one destination for "who is waiting to get in"', () => {
     // now happens on the entry queue, so the warning had to come along — and the
     // EMPTY case has to be stated, which is the case that produced the last one.
     const route = read('app/api/admin/entry-queue/route.ts');
-    expect(route).toMatch(/const unplaced = !approved && isSyntheticAuthEmail\(email\)/);
-    expect(route).toMatch(/rankAthleteCandidates\(roster\.filter\(\(r\) => r\.id !== id\)/);
+    expect(route).toMatch(/const unplaced = !approved && !hidden && isSyntheticAuthEmail\(email\)/);
+    expect(route).toMatch(/rankAthleteCandidates\(seenRoster\.filter\(\(r\) => r\.id !== id\)/);
     const queue = read('app/(app)/dashboard/entry-queue/page.tsx');
     expect(queue).toMatch(/\{m\.unplaced && \(/);
     expect(queue).toMatch(/t\('dupNone'\)/);

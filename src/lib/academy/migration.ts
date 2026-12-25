@@ -58,3 +58,8 @@ export function migrationSummary(rows: MigrationRow[]): { done: number; onTheWay
     onTheWay: rows.filter((r) => r.step !== 'done' && !r.stuck).length,
   };
 }
+
+/** Whom a reminder did not reach: asked for, and not in the answer's `athleteIds` (an answer without the list says nothing). */
+export function remindMissed<R extends { athleteId: string }>(asked: R[], athleteIds: string[] | undefined): R[] {
+  return athleteIds ? asked.filter((r) => !athleteIds.includes(r.athleteId)) : [];
+}

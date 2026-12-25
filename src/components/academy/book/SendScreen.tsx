@@ -14,6 +14,8 @@ import { BarButton, CARD, FlowScreen, PrimaryButton, RICH, SectionLabel, clockTe
 import { draftSteps, mainPace } from './DayPlanner';
 import type { DayPlanData, Draft, SendResult } from './types';
 import { useTourPractice } from '@/lib/tour/store';
+import { sendToFreeDays, type PostAnswer } from '@/lib/academy/day-expected';
+import { isNoAnswer } from '@/lib/no-answer';
 
 // ── לשלוח (mockup phone 3) ───────────────────────────────────────────────────────────────
 //
@@ -56,6 +58,8 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
   const [saveKind, setSaveKind] = useState<KindChoice>(null);
   const [busy, setBusy] = useState(false);
   const [results, setResults] = useState<Record<string, SendResult>>({});
+  // One reason for all of them, so it is said once above the list and not on every row.
+  const [packsUnclear, setPacksUnclear] = useState(false);
   const [saveState, setSaveState] = useState<'idle' | 'saved' | 'taken' | 'failed'>('idle');
   const [finished, setFinished] = useState(false);
 
@@ -72,29 +76,37 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
     try {
       const ids = [...picked];
       if (ids.length) {
-        const res = await fetch('/api/academy/day-plan', {
-          method: 'POST',
-          headers: await apiHeaders(true),
-          body: JSON.stringify({
-            date: data.date,
-            recipients: ids,
-            workout: { name: draft.name, notes: draft.notes, steps: draftSteps(draft) },
-            entryId: draft.entryId,
-          }),
-        });
-        const body = await res.json().catch(() => ({}));
+        // No answer at all: the rows say it is not known, and the save to the book below still runs.
+        const post = async (to: string[], expected: string[]): Promise<PostAnswer> => {
+          const res = await fetch('/api/academy/day-plan', {
+            method: 'POST',
+            headers: await apiHeaders(true),
+            body: JSON.stringify({
+              date: data.date,
+              recipients: to,
+              workout: { name: draft.name, notes: draft.notes, steps: draftSteps(draft) },
+              entryId: draft.entryId,
+              ...(data.checksExpected ? { expected } : {}),
+            }),
+          }).catch(() => null);
+          if (!res) return { ok: false, status: 0, body: {} };
+          return { ok: res.ok, status: res.status, body: await res.json().catch(() => ({})) };
+        };
+        const { answer, sentTo, changed } = await sendToFreeDays(ids, post);
         const next: Record<string, SendResult> = {};
-        for (const r of (body?.results ?? []) as SendResult[]) next[r.athleteId] = r;
-        if (!res.ok) for (const id of ids) next[id] = { athleteId: id, name: '', status: 'failed' };
+        for (const r of ((answer?.body as { results?: SendResult[] } | null)?.results ?? [])) next[r.athleteId] = r;
+        if (answer && !answer.ok) for (const id of sentTo) next[id] = { athleteId: id, name: '', status: 'failed', ...(isNoAnswer(answer.status) ? { reason: 'no-answer' } : {}) };
+        for (const id of changed) next[id] = { athleteId: id, name: '', status: 'skipped', reason: 'day-changed' };
         setResults(next);
+        setPacksUnclear(!!answer && !answer.ok && (answer.body as { code?: string } | null)?.code === 'pace-groups-unclear');
       }
       if (save && saveState !== 'saved' && kindChosen(saveKind)) {
         const res = await fetch('/api/academy/library', {
           method: 'POST',
           headers: await apiHeaders(true),
           body: JSON.stringify({ name: saveName, kind: saveKind, scope: 'mine', notes: draft.notes, steps: draftSteps(draft) }),
-        });
-        setSaveState(res.ok ? 'saved' : res.status === 409 ? 'taken' : 'failed');
+        }).catch(() => null);
+        setSaveState(res?.ok ? 'saved' : res?.status === 409 ? 'taken' : 'failed');
       }
       setFinished(true);
     } finally {
@@ -106,7 +118,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
   const primaryLine = primary.status === 'sent'
     ? (pace ? t.rich(isReps ? 'onWatchOfReps' : 'onWatchOfRun', { ...RICH, name: first, pace: clockText(pace.sec) }) : t('onWatchOf', { name: first }))
     : primary.status === 'saved'
-      ? t('savedNoWatch', { name: first })
+      ? primary.detail || t('savedNoWatch', { name: first })
       : t('savedPushFailed', { name: first });
 
   return (
@@ -141,6 +153,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
       {data.others.length > 0 && (
         <>
           <SectionLabel>{t('sendOthersTitle')}</SectionLabel>
+          {packsUnclear && <p className="px-1 text-[14px] font-bold text-accent-red-ink" role="alert">{t('othersPacksUnclear')}</p>}
           <div className={cn(CARD, 'max-h-[300px] overflow-y-auto')}>
             {/* Who can be sent it first, then who already has a session, then who needs a test. */}
             {[...data.others].sort((a, b) => rank(a) - rank(b)).map(o => {
@@ -243,6 +256,7 @@ function ResultLine({ result }: { result: SendResult }) {
   const band = result.paceBasis === 'band' ? <> · {t('result.bandPace')}</> : result.paceBasis === 'coach' ? <> · {t('result.coachPace')}</> : null;
   if (result.status === 'sent') return <span className="font-bold text-[#0E7A3C]">✓ {t('result.sent')}{band}</span>;
   if (result.status === 'saved') return <span className="font-bold text-ink-500">{t('result.saved')}{band}</span>;
-  if (result.status === 'skipped') return <span>{t(`result.skip.${result.reason === 'has-workout' || result.reason === 'no-test' ? result.reason : 'other'}`)}</span>;
+  if (result.status === 'skipped') return <span>{t(`result.skip.${result.reason === 'has-workout' || result.reason === 'no-test' || result.reason === 'day-changed' ? result.reason : 'other'}`)}</span>;
+  if (result.reason === 'no-answer') return <span className="font-bold text-[#8A4308]">{t('error.noAnswer')}</span>;
   return <span className="font-bold text-accent-red-ink">{t('result.failed')}</span>;
 }

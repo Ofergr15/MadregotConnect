@@ -19,7 +19,11 @@ import { notifyAthlete } from '@/lib/push';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import type { PushCopy } from '@/lib/notifications/copy';
 import { academyBoardUrl, academyTestUrl, academyThreadUrl, academySetupUrl } from './deep-links';
+import { PRICING_PROTOCOLS } from './coach-baseline';
 import { swallow } from '@/lib/errors/swallowed';
+import { mayTellOf } from '@/lib/plan-builder/week-told';
+import { createServerClient } from '@/lib/supabase/server';
+import { israelToday, planWeekStartOf } from '@/lib/utils';
 
 type Db = { from: (table: string) => any };
 
@@ -75,10 +79,26 @@ export function testSubmittedCopy(locale: NotificationLocale, p: { trainee?: str
     : { title: `🎯 ${who} sent a test result`, body: 'Waiting for your approval. Tap to open the tests.' };
 }
 
-export function testApprovedCopy(locale: NotificationLocale): PushCopy {
-  return locale === 'he'
-    ? { title: '🎯 הטסט שלך אושר', body: 'הקצבים שלך מעודכנים לפיו. לחיצה פותחת את הטסטים.' }
-    : { title: '🎯 Your test was approved', body: 'Your paces now follow it. Tap to open your tests.' };
+/** Does this test price workouts? The same rule the loads are priced by: 30 minutes or the coach's baseline. */
+export function testPrices(protocol: string | null | undefined, excludedReason?: string | null): boolean {
+  return (PRICING_PROTOCOLS as readonly string[]).includes(protocol || '') && !excludedReason;
+}
+
+/**
+ * E-04: "your paces now follow it" went out for every test. A 2000 m test changes no pace, a
+ * 30-minute one only those of workouts written from now on, and paces the coach set by hand win.
+ */
+export function testApprovedCopy(locale: NotificationLocale, p: { prices: boolean }): PushCopy {
+  if (locale === 'he') {
+    return {
+      title: '🎯 הטסט שלך אושר',
+      body: `${p.prices ? 'הקצבים באימונים חדשים ייקבעו לפיו, אלא אם המאמן קבע אחרים.' : 'התוצאה נשמרה, והקצבים שלך לא משתנים בעקבותיה.'} לחיצה פותחת את הטסטים.`,
+    };
+  }
+  return {
+    title: '🎯 Your test was approved',
+    body: `${p.prices ? 'New workouts take their paces from it, unless your coach set others.' : 'The result is saved, and your paces do not change because of it.'} Tap to open your tests.`,
+  };
 }
 
 export function testAnalysisCopy(locale: NotificationLocale, p: { coach?: string | null }): PushCopy {
@@ -179,7 +199,11 @@ export function notifyTraineeJoined(supabase: Db, athleteId: string): Promise<vo
     // Only an explicit null is "no band": a read that did not return the column says nothing.
     const noBand = row.academy_band_id === null;
     const { coachIdsOf } = await import('./trainee-coaches');
-    const coaches = [...new Set((await coachIdsOf(supabase as never, athleteId).catch(() => [] as string[])).filter((id) => id !== athleteId))];
+    // Not read is not "no coach": the managers then hear that the trainee joined, not that somebody has to be assigned.
+    let unread = false;
+    const known = await coachIdsOf(supabase as never, athleteId, undefined, { orThrow: true })
+      .catch(() => { unread = true; return coachIdsOf(supabase as never, athleteId).catch(() => [] as string[]); });
+    const coaches = [...new Set(known.filter((id) => id !== athleteId))];
     const card = academyThreadUrl({ recipientIsStaff: true, traineeId: athleteId });
 
     if (coaches.length) {
@@ -194,7 +218,7 @@ export function notifyTraineeJoined(supabase: Db, athleteId: string): Promise<vo
 
     const { academyManagerIds, notifyStaff } = await import('@/lib/notifications/staff');
     const managers = (await academyManagerIds()).filter((id) => id !== athleteId);
-    if (noBand) {
+    if (noBand && !unread) {
       await notifyStaff({
         kind: LOOP_KINDS.bandMissingNoCoach, url: '/dashboard/academy?tab=coaches',
         tag: bandMissingTag(athleteId), category: 'management', actorAthleteId: athleteId,
@@ -224,11 +248,11 @@ export function notifyTestInvited(supabase: Db, p: { athleteId: string; actorId:
   })(), 'test invite');
 }
 
-export function notifyTestApproved(p: { athleteId: string; actorId: string | null }): Promise<void> {
+export function notifyTestApproved(p: { athleteId: string; actorId: string | null; prices: boolean }): Promise<void> {
   return quiet(notifyAthlete({
     athleteId: p.athleteId, kind: LOOP_KINDS.testApproved, actorAthleteId: p.actorId,
     url: academyTestUrl({ recipientIsStaff: false }), tag: `academy-test-${p.athleteId}`, category: 'coach',
-    copy: (l) => testApprovedCopy(l),
+    copy: (l) => testApprovedCopy(l, { prices: p.prices }),
   }), 'test approved');
 }
 
@@ -256,12 +280,17 @@ export function notifyBandSet(p: { athleteId: string; actorId: string | null; ba
  * push that failed (a successful one sends `plan_pushed` from push-week). `date` = the
  * first day sent, which the board opens on.
  */
-export function notifyPlanSaved(p: { athleteId: string; actorId: string | null; date: string | null; days: number; failedWatch: boolean }): Promise<void> {
-  return quiet(notifyAthlete({
-    athleteId: p.athleteId, kind: LOOP_KINDS.planSaved, actorAthleteId: p.actorId,
-    url: academyBoardUrl({ open: p.date }), tag: `academy-plan-${p.athleteId}`, category: 'program',
-    copy: (l) => planSavedCopy(l, { days: Math.max(1, p.days), failedWatch: p.failedWatch }),
-  }), 'plan saved');
+export function notifyPlanSaved(p: { athleteId: string; actorId: string | null; date: string | null; days: number; failedWatch: boolean;
+  /** The plan weeks saved, for a save that names no day. */ weeks?: string[] }): Promise<void> {
+  return quiet((async () => {
+    const weeks = p.weeks ?? (p.date ? [planWeekStartOf(p.date)] : []);
+    const may = await Promise.all(weeks.map((w) => mayTellOf(createServerClient(), w, p.athleteId, 'day-plan', { today: israelToday(), news: p.failedWatch, plan: 'own' })));
+    if (!may.length || may.some(Boolean)) await notifyAthlete({
+      athleteId: p.athleteId, kind: LOOP_KINDS.planSaved, actorAthleteId: p.actorId,
+      url: academyBoardUrl({ open: p.date }), tag: `academy-plan-${p.athleteId}`, category: 'program',
+      copy: (l) => planSavedCopy(l, { days: Math.max(1, p.days), failedWatch: p.failedWatch }),
+    });
+  })(), 'plan saved');
 }
 
 export function notifyPaceUpdate(p: { athleteId: string; actorId: string | null; faster: boolean | null }): Promise<void> {
@@ -295,7 +324,7 @@ export function notifyTestConfirmed(supabase: Db, p: { athleteId: string; slot?:
     const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
     await Promise.all(to.map((id) => notifyAthlete({
       athleteId: id, kind: LOOP_KINDS.testConfirmed, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
       copy: (l) => testConfirmedCopy(l, { trainee, slot: p.slot ?? null }),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test confirmed');
@@ -307,7 +336,7 @@ export function notifyTestOtherTime(supabase: Db, p: { athleteId: string; note?:
     const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
     await Promise.all(to.map((id) => notifyAthlete({
       athleteId: id, kind: LOOP_KINDS.testOtherTime, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
       copy: (l) => testOtherTimeCopy(l, { trainee, note: p.note ?? null }),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test other time');
@@ -318,7 +347,7 @@ export function notifyTestSubmitted(supabase: Db, p: { athleteId: string }): Pro
     const [to, trainee] = await Promise.all([coachesOrManagers(supabase, p.athleteId), nameOf(supabase, p.athleteId)]);
     await Promise.all(to.map((id) => notifyAthlete({
       athleteId: id, kind: LOOP_KINDS.testSubmitted, actorAthleteId: p.athleteId,
-      url: academyTestUrl({ recipientIsStaff: true }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+      url: academyTestUrl({ recipientIsStaff: true, traineeId: p.athleteId }), tag: `academy-test-${p.athleteId}`, category: 'coach',
       copy: (l) => testSubmittedCopy(l, { trainee }),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test submitted');

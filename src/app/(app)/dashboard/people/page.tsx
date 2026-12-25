@@ -69,7 +69,7 @@ function PeopleWall() {
   const params = useSearchParams();
   const [query, setQuery] = useState(() => params.get('q') ?? '');
   const [inviting, setInviting] = useState(() => params.get('invite') === '1');
-  const { data: needs } = useApi<{ join: number; joinOldestDays: number }>('/api/admin/needs-you');
+  const { data: needs } = useApi<{ join: number; joinOldestDays: number; joinUnknown?: boolean }>('/api/admin/needs-you');
   const [openId, setOpenId] = useState<string | null>(null);
 
   const today = data?.today ?? '';
@@ -107,7 +107,7 @@ function PeopleWall() {
         <Link href="/dashboard/onboarding-funnel?stage=approved" className="flex min-h-[54px] items-center gap-3 px-3.5 active:bg-page/60">
           <span className="grid h-[30px] w-[30px] place-items-center rounded-lg bg-[#5856d6] text-white"><Route className="h-4 w-4" /></span>
           <span className="min-w-0 flex-1"><span className="block text-[15.5px] font-medium text-ink-700">{t('rowApprove')}</span>
-            <span className="block text-[12.5px] text-ink-400">{needs?.join ? t('rowApproveSub', { n: needs.join, d: needs.joinOldestDays }) : t('rowApproveNone')}</span></span>
+            <span className="block text-[12.5px] text-ink-400">{needs?.joinUnknown ? t('rowApproveUnknown') : needs?.join ? t('rowApproveSub', { n: needs.join, d: needs.joinOldestDays }) : t('rowApproveNone')}</span></span>
           {!!needs?.join && <span className="rounded-full bg-accent-red px-2 text-[13px] font-bold leading-[20px] text-white tabular-nums">{needs.join}</span>}
           <ChevronLeft className="h-4 w-4 text-ink-300" />
         </Link>
@@ -252,6 +252,10 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
   const ts = useTranslations('setup');
   const setup = setupLine(p);
   const [sent, setSent] = useState<'idle' | 'busy' | 'ok' | 'fail'>('idle');
+  // Brought back only to wait for an approval: said here, because the account section leaves the card with the new list.
+  // Until that list is in it is the row they were brought back from, and once they are approved it is no longer so.
+  const tq = useTranslations('entryQueue');
+  const [backFrom, setBackFrom] = useState<Person | null>(null);
   const ago = (n: number | null) => (n === null ? '—' : n <= 0 ? t('today') : n === 1 ? t('yesterday') : t('daysAgo', { n }));
   const roleName = p.role === 'coach' ? t('role_coach') : p.role === 'academy_coach' ? t('role_academy_coach') : p.role === 'admin' ? t('role_admin') : null;
   const tags = [packLabel, p.isAcademy ? t('area_academy') : null, p.isCore ? t('area_core') : null, isStaffPerson(p) ? (roleName ?? t('area_staff')) : null, waiting ? t('area_waiting') : null].filter(Boolean).join(' · ');
@@ -323,7 +327,10 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
       {sent === 'fail' && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{t('actFailed')}</p>}
 
       {/* Managing the account — what the old roster (ספורטאים) held (2026-10-20). */}
-      {!waiting && <AccountSection person={p} onDone={onDone} />}
+      {backFrom && (backFrom === p || !p.approved) && (
+        <p role="status" dir="auto" className="mt-3 text-center text-[13px] font-semibold text-ink-700">{tq('restoreWaiting', { name: p.name })}</p>
+      )}
+      {!waiting && <AccountSection person={p} onDone={onDone} onWaits={() => setBackFrom(p)} />}
     </div>
   );
 }
@@ -334,7 +341,7 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
  * removal (/api/admin/entry-queue/remove) — reversible — never the roster's hard
  * delete. Each destructive step asks once more.
  */
-function AccountSection({ person: p, onDone }: { person: Person; onDone: () => void }) {
+function AccountSection({ person: p, onDone, onWaits }: { person: Person; onDone: () => void; onWaits: () => void }) {
   const t = useTranslations('people');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'pause' | 'remove' | null>(null);
@@ -345,10 +352,15 @@ function AccountSection({ person: p, onDone }: { person: Person; onDone: () => v
     setBusy(key); setRefused(null);
     try {
       const res = await fetch(url, { method, headers: await bearerHeaders(), body: JSON.stringify(body) });
-      if (res.ok) { setDone(key); onDone(); return; }
+      if (res.ok) {
+        const { waiting } = (await res.json().catch(() => ({}))) as { waiting?: boolean };
+        if (waiting) onWaits(); else setDone(key);
+        onDone();
+        return;
+      }
       const answer = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
-      if (answer.code && answer.error) setRefused(answer.error);
-    } finally { setBusy(null); setConfirm(null); }
+      setRefused(answer.code && answer.error ? answer.error : t('actFailed'));
+    } catch { setRefused(t('actFailed')); } finally { setBusy(null); setConfirm(null); }
   };
   const paused = p.status === 'paused';
   const other = p.source === 'garmin' ? 'strava' : 'garmin';
@@ -419,7 +431,7 @@ function DeleteUserSheet({ person: p, open, onOpenChange, onDone }: { person: Pe
     try {
       const res = await fetch('/api/admin/people/delete', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ athleteId: p.id, mode, confirmName: typed }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setErr(body.code === 'blocked' && body.error ? body.error : body.error === 'protected' ? 'אי אפשר למחוק אדמין או חשבון מוגן' : body.error === 'yourself' ? 'אי אפשר למחוק את עצמך' : body.error === 'confirm name' ? 'השם לא תואם' : 'המחיקה נכשלה'); return; }
+      if (!res.ok) { setErr((body.code === 'blocked' || body.code === 'trainees_not_released') && body.error ? body.error : body.error === 'protected' ? 'אי אפשר למחוק אדמין או חשבון מוגן' : body.error === 'yourself' ? 'אי אפשר למחוק את עצמך' : body.error === 'confirm name' ? 'השם לא תואם' : 'המחיקה נכשלה'); return; }
       onDone(mode);
     } catch { setErr('המחיקה נכשלה'); } finally { setBusy(false); }
   };
@@ -467,7 +479,8 @@ function InviteForm({ groups, onDone }: { groups: PackGroup[]; onDone: () => voi
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [groupId, setGroupId] = useState<string | null>(null);
-  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'linkOnly' | 'fail'>('idle');
+  const tq = useTranslations('entryQueue');
+  const [state, setState] = useState<'idle' | 'busy' | 'sent' | 'linkOnly' | 'fail' | 'removed'>('idle');
   const [link, setLink] = useState<string | null>(null);
   const ok = name.trim().length > 1 && /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email.trim()) && !!groupId;
   const send = async () => {
@@ -475,7 +488,7 @@ function InviteForm({ groups, onDone }: { groups: PackGroup[]; onDone: () => voi
     try {
       const res = await fetch('/api/athletes', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ name: name.trim(), email: email.trim(), groupId, sendEmail: true }) });
       const body = await res.json().catch(() => ({}));
-      if (!res.ok) { setState('fail'); return; }
+      if (!res.ok) { setState(body.code === 'removed_use_restore' ? 'removed' : 'fail'); return; }
       setLink(body.inviteLink ?? null);
       setState(body.emailed ? 'sent' : 'linkOnly');
       onDone();
@@ -509,7 +522,7 @@ function InviteForm({ groups, onDone }: { groups: PackGroup[]; onDone: () => voi
       <button type="button" disabled={!ok || state === 'busy'} onClick={send} className="mt-4 min-h-[50px] w-full rounded-2xl bg-brand-600 text-[16px] font-semibold text-white disabled:opacity-50">
         {state === 'busy' ? '…' : t('inviteSend')}
       </button>
-      {state === 'fail' && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{t('actFailed')}</p>}
+      {(state === 'fail' || state === 'removed') && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{state === 'removed' ? tq('removeDone') : t('actFailed')}</p>}
     </div>
   );
 }

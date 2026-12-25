@@ -1,6 +1,7 @@
 import { ParsedWorkout, WorkoutStep } from '../ai/types';
 import { ASSUMED_PACE, stepDistanceRange } from '../plans/step-estimate';
 import { isRunType } from './load';
+import { againstRange, shareOfRange, writtenKmRange } from '../plans/plan-range';
 
 // ── Adherence engine ────────────────────────────────────────────────────────
 // Pure functions that compare a coach's PLANNED workouts to what an academy
@@ -65,8 +66,20 @@ export interface PlannedWorkout {
    * and never "not done" — the screens, the counts and the reminder agree on that.
    */
   optional?: boolean;
+  /** A rest row (no steps): never put on a watch, so never missing from one. */
+  restRow?: true;
   distanceMin: number; // meters
   distanceMax: number; // meters
+  /** The coach wrote the distance as a range: graded by its two ends (lib/plans/plan-range). */
+  distanceWritten?: true;
+  /** The coach wrote kilometres, one number or a range: such a day is judged on distance, whatever its steps say in time. */
+  distanceFromCoach?: true;
+  /**
+   * The time to grade against when the kilometres are a written range and the time is only those
+   * kilometres at their pace: the same range in time. Without it the shorter end of "8–13" is
+   * "too little time" of a session nobody gave a time.
+   */
+  gradedDuration?: { min: number; max: number };
   durationSec: number; // estimated planned moving time
   /**
    * The top of a stated time range ("40-50 דק׳" → durationSec 2400, durationMaxSec 3000).
@@ -122,10 +135,10 @@ export interface WorkoutAdherence {
   completed: boolean;
   planned: PlannedWorkout;
   actual: ActualActivity | null;
-  distance: { status: MetricStatus; plannedMin: number; plannedMax: number; actual: number | null; pct: number | null };
+  distance: { status: MetricStatus; plannedMin: number; plannedMax: number; actual: number | null; pct: number | null; /** See PlannedWorkout.distanceWritten. */ written?: true; /** With `written`: the share of the range (plan-range `shareOfRange`); `pct` is against its middle. */ rangePct?: number };
   // `estimated` = the plan never stated a time, so `planned` is this engine's own
   // guess and `status` is forced to 'unknown' rather than graded.
-  duration: { status: MetricStatus; planned: number; plannedMax?: number; actual: number | null; pct: number | null; estimated: boolean };
+  duration: { status: MetricStatus; planned: number; plannedMax?: number; actual: number | null; pct: number | null; estimated: boolean; /** The coach wrote the time as a range. */ written?: true; /** See PlannedWorkout.gradedDuration. */ graded?: { min: number; max: number } };
   // `plannedMin`/`plannedMax` are the WORK band — what to show the athlete.
   // `comparedMin`/`comparedMax` are the band `status` was actually judged against
   // (the whole-session band when the session has non-work steps).
@@ -339,11 +352,24 @@ function stepDurationMaxSec(step: WorkoutStep, sec: number): number {
   return sec;
 }
 
+/** See PlannedWorkout.gradedDuration. Null when any of it was prescribed in time, which stands as written. */
+function writtenRangeInTime(steps: WorkoutStep[], sec: number, minM: number, maxM: number): { min: number; max: number } | null {
+  const flat = flattenSteps(steps);
+  if (flat.some((s) => s.durationType !== 'distance')) return null;
+  const metres = flat.reduce((sum, s) => sum + (s.durationValue || 0), 0);
+  if (metres <= 0) return null;
+  return { min: Math.round(sec * Math.min(1, minM / metres)), max: Math.round(sec * Math.max(1, maxM / metres)) };
+}
+
 export function buildPlannedWorkout(workout: ParsedWorkout, date: string): PlannedWorkout {
   // Prefer coach-provided explicit distances (km) when present.
   let distanceMin = 0;
   let distanceMax = 0;
-  if (workout.distanceMinKm) {
+  const written = writtenKmRange(workout);
+  if (written) {
+    distanceMin = written.min * 1000;
+    distanceMax = written.max * 1000;
+  } else if (workout.distanceMinKm) {
     distanceMin = workout.distanceMinKm * 1000;
     distanceMax = (workout.distanceMaxKm || workout.distanceMinKm) * 1000;
   } else {
@@ -363,6 +389,7 @@ export function buildPlannedWorkout(workout: ParsedWorkout, date: string): Plann
     durationMaxSec += stepDurationMaxSec(step, d.sec);
     durationEstimated = durationEstimated || d.estimated;
   }
+  const gradedDuration = written && !durationEstimated && durationSec > 0 ? writtenRangeInTime(workout.steps, durationSec, distanceMin, distanceMax) : null;
   const band = computePaceBand(workout.steps);
   const gradedBand = computeGradedPaceBand(workout.steps);
 
@@ -371,8 +398,12 @@ export function buildPlannedWorkout(workout: ParsedWorkout, date: string): Plann
     name: workout.name,
     workoutKey: workout.workoutKey,
     ...(workout.optional ? { optional: true } : {}),
+    ...(workout.steps.length ? {} : { restRow: true as const }),
     distanceMin: Math.round(distanceMin),
     distanceMax: Math.round(distanceMax),
+    ...(written ? { distanceWritten: true as const } : {}),
+    ...(workout.distanceMinKm ? { distanceFromCoach: true as const } : {}),
+    ...(gradedDuration ? { gradedDuration } : {}),
     durationSec,
     ...(durationMaxSec > durationSec ? { durationMaxSec } : {}),
     // A workout with no timed step at all has nothing to grade either.
@@ -413,12 +444,17 @@ export function assessWorkout(
 ): WorkoutAdherence {
   const completed = actual != null;
 
-  const distStatus = assessRange(actual?.distance ?? null, planned.distanceMin, planned.distanceMax, tol.distance);
+  const distStatus = planned.distanceWritten && actual?.distance != null
+    ? againstRange(actual.distance, planned.distanceMin, planned.distanceMax)
+    : assessRange(actual?.distance ?? null, planned.distanceMin, planned.distanceMax, tol.distance);
   const actualDuration = actual ? (actual.movingDuration ?? actual.duration) : null;
+  const timeWritten = !planned.durationEstimated && !!planned.durationMaxSec;
   // Only grade time the coach actually prescribed — see PlannedWorkout.durationEstimated.
   const durStatus: MetricStatus = planned.durationEstimated
     ? 'unknown'
-    : assessRange(actualDuration, planned.durationSec, planned.durationMaxSec ?? planned.durationSec, tol.duration);
+    : timeWritten && actualDuration != null
+      ? againstRange(actualDuration, planned.durationSec, planned.durationMaxSec!)
+      : assessRange(actualDuration, planned.gradedDuration?.min ?? planned.durationSec, planned.gradedDuration?.max ?? planned.durationMaxSec ?? planned.durationSec, tol.duration);
 
   // `actual.averagePace` is the average over the WHOLE run. No fallback to the
   // work band: that comparison is the bug computeGradedPaceBand exists to fix, so
@@ -450,8 +486,8 @@ export function assessWorkout(
     completed,
     planned,
     actual,
-    distance: { status: distStatus, plannedMin: planned.distanceMin, plannedMax: planned.distanceMax, actual: actual?.distance ?? null, pct: distPct },
-    duration: { status: durStatus, planned: planned.durationSec, ...(planned.durationMaxSec ? { plannedMax: planned.durationMaxSec } : {}), actual: actualDuration, pct: durPct, estimated: planned.durationEstimated },
+    distance: { status: distStatus, plannedMin: planned.distanceMin, plannedMax: planned.distanceMax, actual: actual?.distance ?? null, pct: distPct, ...(planned.distanceWritten ? { written: true as const, ...(actual?.distance != null ? { rangePct: shareOfRange(actual.distance, planned.distanceMin, planned.distanceMax) } : {}) } : {}) },
+    duration: { status: durStatus, planned: planned.durationSec, ...(planned.durationMaxSec ? { plannedMax: planned.durationMaxSec } : {}), actual: actualDuration, pct: durPct, estimated: planned.durationEstimated, ...(timeWritten ? { written: true as const } : {}), ...(planned.gradedDuration ? { graded: planned.gradedDuration } : {}) },
     pace: {
       status: paceStatus,
       plannedMin: planned.paceMin ?? null,

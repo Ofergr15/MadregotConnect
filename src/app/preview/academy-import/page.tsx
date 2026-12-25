@@ -48,7 +48,13 @@ if (typeof window !== 'undefined' && !(window as { __impStub?: boolean }).__impS
         return json({ needs, ready: rows.filter((r, i) => r.email && i !== 1).map((r) => r.key), coaches: COACHES, bands: BANDS });
       }
       if (body.action === 'invite') return json({ results: (body.cardIds || []).map((id: string) => ({ cardId: id, ok: true, emailed: true })) });
-      return json({ ok: true, created: 0, reminded: 1 });
+      if (body.action === 'commit') {
+        const rows = (body.rows || []) as Array<{ key: string; name: string }>;
+        const skip = (body.skip || []) as string[];
+        const unsure = rows.filter((r) => !skip.includes(r.key)).slice(0, 2).map((r, i) => ({ key: r.key, name: r.name, why: i ? 'same_phone' : 'same_name' }));
+        return json({ created: rows.length - skip.length - unsure.length, linked: 0, skipped: skip.length + unsure.length, alreadyThere: 0, unsure });
+      }
+      return json({ ok: true, reminded: 1 });
     }
     if (url.startsWith('/api/')) return json({});
     return original(input as RequestInfo, init);

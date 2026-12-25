@@ -4,7 +4,7 @@
 
 Native: `r-academy-online` (`Features/Academy/Online/AcademyOnlineModel.swift`, `AOParse`, `HTTPAcademyOnlineClient`).
 
-- **Flag:** `native_academy_online` (default off), resolved for the caller's athlete row. Off → `404 { code: "not_found" }` on every route (the app shows "עוד לא זמין").
+- **Flag:** `native_academy_online` (default off), resolved for the caller's athlete row. Off → `404 { code: "not_found" }` on every route (the app shows "עוד לא זמין"). `PUT …/track` opens with `academy_track_choice` (default on) as well as with this one.
 - **Auth:** `Authorization: Bearer <supabase jwt>`. Identity from the JWT only. Writes refused while viewing-as (`403 view_as`).
 - **Migration 411** (`academy_online_goals`, `athletes.academy_track`) — run after merge. Before it: `/me` answers `track: "frontal"`, `goals: []`; goal routes `503 { code: "unavailable" }`.
 - **Defaults:** the online track has the **same coaches** as the academy (`academy_trainee_coaches`); **one Zoom link per season** (app_settings key `academy_online_season`, below).
@@ -51,10 +51,15 @@ The trainee's coaches (any of them) or the academy manager. Another coach → `4
 
 ## PUT /api/academy/online/track (academy manager)
 
-`{ athleteId, track: "online" | "frontal" }` → `200 { athleteId, track }`. Moves a trainee between the frontal and the online academy (`athletes.academy_track`); the coaches stay the same.
+`{ athleteId, track: "online" | "frontal" | null }` → `200 { athleteId, track }`. Says which academy a trainee is in (`athletes.academy_track`): `frontal` = the academy inside the packs ("אקדמיה בדבוקות"), never the club's own packs; empty reads as `frontal` everywhere; `null` = back to "not chosen yet" and has to be sent. The coaches stay the same. `academy_track_source` becomes `staff` (`null` with a `null` track); before migration 420 the track is saved without it.
+
+- **Flag `academy_track_choice`** (default on), not `native_academy_online`: the choice can be made while the online home is closed. The route is open with either switch, so turning the choice off leaves the online pane's move button working. The trainee's academy home does not change until `native_academy_online` is on for them; their own profile can name the track at once (`auth/me?setup=1` `academyTrack`, app switch `native_own_track`).
+- `GET /api/academy/members` says `academyTrack` per member: `"frontal"`, `"online"`, or `null` = nobody chose yet. Absent = not said (not for this caller, or not read). An under-21 member comes with `academyTrackOff: "u21"` and no `academyTrack`: there is nothing to choose. To the academy manager with `academy_track_choice`, and to other staff only with `native_academy_online`.
 
 - **The academy manager only** (admin / `academy_manager` / super user; the track is the manager's decision, migration 411). No session → `401`; a runner or trainee → `403 staff_required`; a coach who isn't the manager → `403 manager_required`; viewing-as → `403 view_as`.
-- `athleteId` not a uuid, or `track` anything else → `400 bad_request`. Unknown athlete → `404 not_found`; not in the academy → `400 not_academy`.
+- **What `null` means, by route.** `members`: nobody chose yet. `PUT …/track`: back to that. `auth/me`: under 21, so no label at all; a member nobody marked is `"frontal"` there.
+- **Under 21** is one rule for the route and the list (`lib/academy/u21`): `is_youth`, or the `u21` role (`role` or `extra_roles`).
+- `athleteId` not a uuid, or `track` anything else → `400 bad_request`. Unknown athlete → `404 not_found`; not in the academy → `400 not_academy`; an under-21 member → `400 u21_member`.
 - Before migration 411 → `503 unavailable`. Flag off → `404 not_found`.
 
 ## GET / PUT /api/academy/online/season (staff)

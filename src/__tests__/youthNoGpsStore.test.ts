@@ -68,7 +68,8 @@ describe('every activity writer asks the guard (source pins)', () => {
   });
   it('Garmin sync: new rows + upgrades, and the detail backfill', () => {
     const s = src('src/app/api/garmin/sync-activities/route.ts');
-    expect(s).toMatch(/if \(noYouthGps\(athlete\.id\)\) for \(let i = 0; i < rows\.length; i\+\+\) rows\[i\] = omitStoredGps\(rows\[i\]\);/);
+    // Every built row, new or upgrade, right after it is built and before anything is written.
+    expect(s).toMatch(/if \(noYouthGps\(athlete\.id\)\) rows\[at\] = omitStoredGps\(rows\[at\]\);\s+if \(at >= newActivities\.length\)/);
     expect(s).toMatch(/const noGpsHere = noYouthGps\(act\.athlete_id\);/);
     expect(s).toMatch(/if \(!noGpsHere && has_polyline\)/);
   });

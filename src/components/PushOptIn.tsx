@@ -7,6 +7,7 @@ import { isStandalone, isIosDevice, subscribeToPush, ensurePushSubscription } fr
 import { PUSH_HEAL_DAY_KEY } from '@/lib/push-storage';
 import { useInstallStep } from '@/components/onboarding/InstallStepProvider';
 import { logClient } from '@/lib/client-log';
+import { SaveFailed } from '@/components/ui';
 
 const DISMISS_KEY = 'push_optin_dismissed';
 // Shared with recover.ts, which clears it on a hard reload so the next load
@@ -106,14 +107,18 @@ export function PushOptIn({ title, description, inline = false }: { title?: stri
     setShow(false);
   };
 
+  const [failed, setFailed] = useState(false);
   const enable = async () => {
     setBusy(true);
+    setFailed(false);
     try {
       const athleteId = localStorage.getItem('athlete_id') || '';
       const result = await subscribeToPush(athleteId);
       if (result.ok) setShow(false);
       else if (result.error === 'permission_denied') dismiss();
-      // any other error: leave the banner so the user can retry
+      else setFailed(true); // the banner stays, so it can be tried again
+    } catch {
+      setFailed(true);
     } finally {
       setBusy(false);
     }
@@ -134,6 +139,7 @@ export function PushOptIn({ title, description, inline = false }: { title?: stri
         <span className="min-w-0 flex-1">
           <span className="block text-[15px] font-bold text-ink-900">{title || t('title')}</span>
           <span className="block text-[13.5px] leading-snug text-ink-400">{description || t('description')}</span>
+          {failed && <SaveFailed action />}
         </span>
         <button
           onClick={enable}
@@ -158,6 +164,7 @@ export function PushOptIn({ title, description, inline = false }: { title?: stri
         <div className="flex-1 min-w-0">
           <h2 className="text-sm font-bold text-ink-700">{title || t('title')}</h2>
           <p className="text-xs text-ink-400 mt-0.5">{description || t('description')}</p>
+          {failed && <SaveFailed action className="mt-1" />}
           <button
             onClick={enable}
             disabled={busy}

@@ -38,7 +38,8 @@ tables `seasons` + `season_answers` (migration **413**, run after merge).
 - `ending` = the caller's own numbers in the season that ends: the open season (or the latest archived one), from its start to
   the day before the new one, never past today. With no season on record: the calendar year before the one the new season
   starts in (`name` "2026"). `km` = runs only (strength excluded), one decimal; `runs` = run count; `prs` = the caller's
-  record breaks in that window (the club records snapshot). `null` for a staff caller with no athlete row.
+  record breaks in that window (the club records snapshot). When the snapshot was not read, `prs` is `null` and the answer also
+  has `"missing": ["records"]` (absent when all was read): show no number, never 0. `ending` is `null` for a staff caller with no athlete row.
 - No season: `{ "season": null, "me": { "pack": …, "answer": null }, "ending": null }`, which is also the answer before migration 413.
 
 ## POST `/api/season/next/answer` (member)

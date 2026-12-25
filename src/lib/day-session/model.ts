@@ -10,7 +10,7 @@ import { hasRole } from '@/lib/auth/roles';
 import type { WorkoutStep } from '@/lib/ai/types';
 import { DAY_SESSION_FOR_ALL } from './flag';
 import {
-  isQuickShape, parseClubText, quickToWorkout, validateWorkoutSteps, workoutSummary, workoutTitle, workoutTotals, type PackPaces,
+  isQuickShape, parseClubText, quickToWorkout, validateWorkoutSteps, type ToAsk, workoutSummary, workoutTitle, workoutTotals, type PackPaces,
 } from './workout';
 import type { QuickStep } from '@/lib/academy/quick-text';
 
@@ -181,6 +181,8 @@ export interface DaySessionInput {
   nutrition: NutritionLine[];
   publish: boolean;
   notify: boolean;
+  /** Which save of the date the form was opened on; null = it had none, left out = not said. */
+  seen?: string | null;
 }
 
 const pace = (v: unknown): number | null => {
@@ -215,6 +217,9 @@ export function readInput(body: unknown): DaySessionInput | string {
     })
     .filter((l): l is NutritionLine => !!l)
     .slice(0, MAX_NUTRITION_LINES);
+  // The `updatedAt` of the session the form was opened on, null when that date had none.
+  const seen = b.updatedAt === undefined ? undefined : b.updatedAt === null ? null : String(b.updatedAt);
+  if (seen && Number.isNaN(Date.parse(seen))) return 'updatedAt must be a time';
   return {
     date,
     startTime: time || null,
@@ -229,15 +234,16 @@ export function readInput(body: unknown): DaySessionInput | string {
     pushBody: typeof b.pushBody === 'string' && b.pushBody.trim() ? b.pushBody.trim().slice(0, MAX_PUSH_BODY) : null,
     publish: b.publish !== false,
     notify: b.notify !== false,
+    ...(seen === undefined ? {} : { seen }),
   };
 }
 
 // ── The workout ────────────────────────────────────────────────────────────────────────
 
 /** The text → what is stored: the parse in the planner's shape, and the title the card shows big. */
-export function parseWorkout(quickText: string): { steps: WorkoutStep[]; title: string; unknown: string[] } {
+export function parseWorkout(quickText: string): { steps: WorkoutStep[]; title: string } & ToAsk {
   const parse = parseClubText(quickText);
-  return { steps: parse.steps, title: parse.steps.length ? workoutTitle(parse.steps) : '', unknown: parse.unknown };
+  return { ...parse, title: parse.steps.length ? workoutTitle(parse.steps) : '' };
 }
 
 /**
@@ -245,10 +251,10 @@ export function parseWorkout(quickText: string): { steps: WorkoutStep[]; title: 
  * edit is the workout), else the parse of the sentence. The title is the coach's when he
  * wrote one, else the session's headline.
  */
-export function resolveWorkout(input: Pick<DaySessionInput, 'quickText' | 'steps' | 'title'>): { steps: WorkoutStep[]; title: string } {
-  if (input.steps) return { steps: input.steps, title: input.title || workoutTitle(input.steps) };
+export function resolveWorkout(input: Pick<DaySessionInput, 'quickText' | 'steps' | 'title'>): { steps: WorkoutStep[]; title: string } & ToAsk {
+  if (input.steps) return { steps: input.steps, title: input.title || workoutTitle(input.steps), unknown: [], noLength: [], looks: [], ask: false };
   const parsed = parseWorkout(input.quickText);
-  return { steps: parsed.steps, title: parsed.steps.length ? input.title || parsed.title : '' };
+  return { ...parsed, title: parsed.steps.length ? input.title || parsed.title : '' };
 }
 
 export function totalsOf(steps: WorkoutStep[]): { distanceM: number; durationSec: number } {

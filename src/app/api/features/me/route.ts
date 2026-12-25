@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature } from '@/lib/features/flags';
+import { APP_DEFAULT_ON, defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature } from '@/lib/features/flags';
 import { featureResolutions } from '@/lib/features/server';
 import { allowedScopeTypes } from '@/lib/features/flags';
 
@@ -29,13 +29,15 @@ export async function GET(request: Request) {
   if (denied) { denied.headers.set('Cache-Control', 'private, no-store'); return denied; }
   const db = createServerClient();
   const t0 = performance.now();
-  // One read of the enablement table and one of the athlete — was two per key, in series.
+  // The enablement rows (two halves) and the athlete, side by side — was two reads per key, in series.
   const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db) : null;
   const dbMs = performance.now() - t0;
   const features: Record<string, boolean> = {};
   // A staff switch that is on by DEFAULT is on only for the people its screen is for (DEFAULT_AUDIENCE); a row decides as is.
   for (const f of FEATURE_KEYS) {
     const r = resolved?.[f];
+    // The app's own kill switches (S33): off only when a row says so, never because a read failed.
+    if (!r?.source && APP_DEFAULT_ON.includes(f)) { features[f] = true; continue; }
     features[f] = !!r?.enabled && (!!r.source || defaultReaches(f, caller));
   }
   const manage = caller.isStaff || caller.isSuperUser

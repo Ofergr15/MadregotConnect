@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { archivedApplicants } from '@/lib/academy/manage-server';
 import { requireAcademyManager } from '@/lib/academy/pairing-server';
 
 export const dynamic = 'force-dynamic';
 
 /**
  * GET /api/academy/registrations — academy applicants and their full intake.
- * Defaults to those awaiting approval; ?all=1 returns every academy registrant.
+ * Defaults to those awaiting approval (not the archived ones); ?all=1 returns every academy registrant.
  */
 export async function GET(request: Request) {
   try {
@@ -20,7 +21,6 @@ export async function GET(request: Request) {
     const all = searchParams.get('all') === '1';
 
     const supabase = createServerClient();
-    // Guarded select — phone/academy_intake/is_academy may be unmigrated.
     let rows: any[] = [];
     const primary = await supabase
       .from('athletes')
@@ -28,11 +28,13 @@ export async function GET(request: Request) {
       .eq('coach_id', COACH_ID)
       .order('created_at', { ascending: false });
 
-    if (primary.error) {
-      return NextResponse.json({ registrations: [] });
-    }
+    // A failed read is an error, never an empty list: "nobody is waiting" hid applicants.
+    if (primary.error) throw primary.error;
     rows = (primary.data || []).filter((a: any) => a.is_academy);
-    if (!all) rows = rows.filter((a: any) => a.approved === false);
+    if (!all) {
+      const archived = await archivedApplicants(supabase);
+      rows = rows.filter((a: any) => a.approved === false && !archived.has(a.id));
+    }
 
     const registrations = rows.map((a: any) => ({
       id: a.id,
@@ -49,6 +51,6 @@ export async function GET(request: Request) {
     return NextResponse.json({ registrations });
   } catch (error: any) {
     console.error('Academy registrations error:', error);
-    return NextResponse.json({ registrations: [] });
+    return NextResponse.json({ error: 'Failed to load registrations' }, { status: 500 });
   }
 }

@@ -22,7 +22,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { isProductionDeployment } from '@/lib/outbound-policy';
-import type { StravaEvent } from '@/lib/strava/webhook-dedupe';
+import { changesDigest, type StravaEvent } from '@/lib/strava/webhook-dedupe';
 
 /** Strava retries a missed ack for ~a day at most; anything older is a replay. */
 export const MAX_EVENT_AGE_S = 24 * 3600;
@@ -59,6 +59,11 @@ export function verifyStravaEvent(payload: unknown, opts: { nowS?: number } = {}
   if (p.event_time < now - MAX_EVENT_AGE_S) return { ok: false, reason: 'stale' };
   if (p.event_time > now + MAX_EVENT_SKEW_S) return { ok: false, reason: 'future' };
 
+  // Strava sends the changed fields as strings ("true"); anything else is not a privacy change.
+  const changed = (p.updates as { private?: unknown } | null | undefined)?.private;
+  const isPrivate = changed === true || changed === 'true' ? true : changed === false || changed === 'false' ? false : undefined;
+  const changes = changesDigest(p.updates);
+
   return {
     ok: true,
     event: {
@@ -68,6 +73,8 @@ export function verifyStravaEvent(payload: unknown, opts: { nowS?: number } = {}
       owner_id: p.owner_id,
       event_time: p.event_time,
       ...(p.subscription_id !== undefined ? { subscription_id: p.subscription_id as number } : {}),
+      ...(isPrivate !== undefined ? { private: isPrivate } : {}),
+      ...(changes ? { changes } : {}),
     },
   };
 }

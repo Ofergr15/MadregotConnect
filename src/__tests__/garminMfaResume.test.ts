@@ -56,9 +56,9 @@ async function settle<T>(p: Promise<T>) {
   return p;
 }
 
-/** First tap: Garmin accepts the code, the exchange is 429 twice (retryOn429 included). */
+/** First tap: Garmin accepts the code, the exchange is 429. */
 async function firstTapRateLimited() {
-  preauthStatuses = [429, 429];
+  preauthStatuses = [429];
   const r = await settle(garminVerifyMfa(session(), '123456'));
   expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR });
   const resume = (r as { resumeSessionId?: string }).resumeSessionId;
@@ -94,14 +94,14 @@ describe('garminResumeMfa (Q-191)', () => {
     expect(preauthStatuses.length).toBe(before);
   });
 
-  it('resume rate-limited again: a fresh resume id comes back (retryOn429 unchanged)', async () => {
+  it('resume rate-limited again: a fresh resume id comes back (asked once)', async () => {
     const resume = await firstTapRateLimited();
     resetGarminBrake();
-    preauthStatuses = [429, 429];
+    preauthStatuses = [429];
     const r = await settle(garminResumeMfa(resume));
     expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR });
     expect((r as { resumeSessionId?: string }).resumeSessionId).toBeTruthy();
-    expect(preauthStatuses).toHaveLength(0); // both attempts of the one retry were used
+    expect(preauthStatuses).toHaveLength(0);
     expect(ssoPosts).toBe(1);
   });
 

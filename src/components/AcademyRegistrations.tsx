@@ -5,7 +5,7 @@ import { useTranslations } from 'next-intl';
 import { ChevronDown, ChevronUp, Check, Trash2, Mail, Phone, ExternalLink, Copy, CheckCircle2, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { canApprove } from '@/lib/constants';
-import { Spinner, SkeletonList, EmptyState, ConfirmSheet } from '@/components/ui';
+import { Spinner, SkeletonList, EmptyState, ConfirmSheet, LoadError, SaveFailed } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { focusShort, groupTag, HEALTHY_ANSWER, OTHER_ANSWER } from '@/lib/academy/intake-display';
 import { NumberRuns } from '@/components/trainee/ui';
@@ -245,6 +245,9 @@ export function AcademyRegistrations() {
   const [busy, setBusy] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  /** The list was not read: said, never shown as "nobody is waiting" (F-12). */
+  const [unread, setUnread] = useState(false);
   // Only allowlisted accounts may approve; server re-checks in /api/admin/approve.
   const [canApproveHere, setCanApproveHere] = useState(false);
 
@@ -260,9 +263,12 @@ export function AcademyRegistrations() {
         headers: await bearerHeaders(false),
       });
       const data = await res.json();
-      setRegs(data.registrations || []);
+      if (!res.ok || !Array.isArray(data.registrations)) throw new Error(`registrations ${res.status}`);
+      setRegs(data.registrations);
+      setUnread(false);
     } catch (err) {
       console.error('Failed to fetch registrations:', err);
+      setUnread(true);
     } finally {
       setLoading(false);
     }
@@ -272,25 +278,28 @@ export function AcademyRegistrations() {
 
   const approve = async (id: string) => {
     setBusy(id);
+    setFailed(false);
     try {
       // The approver identity comes from the verified session, server-side.
-      await fetch('/api/admin/approve', {
+      const res = await fetch('/api/admin/approve', {
         method: 'POST', headers: await bearerHeaders(),
         body: JSON.stringify({ athleteId: id }),
       });
+      if (!res.ok) setFailed(true);
       fetchRegs(showAll);
-    } catch { /* ignore */ } finally { setBusy(null); }
+    } catch { setFailed(true); } finally { setBusy(null); }
   };
 
   const reject = async (id: string) => {
     setBusy(id);
+    setFailed(false);
     setRegs(prev => prev.filter(r => r.id !== id));
     // A refused or failed delete (403 / 500) is not a removal: bring the row back
     // rather than let the optimistic hide pretend it went (launch N16).
     try {
       const res = await fetch(`/api/athletes?id=${id}`, { method: 'DELETE', headers: await bearerHeaders(false) });
-      if (!res.ok) fetchRegs(showAll);
-    } catch { fetchRegs(showAll); } finally { setBusy(null); }
+      if (!res.ok) { setFailed(true); fetchRegs(showAll); }
+    } catch { setFailed(true); fetchRegs(showAll); } finally { setBusy(null); }
   };
 
   const formUrl = typeof window !== 'undefined' ? `${window.location.origin}${FORM_PATH}` : FORM_PATH;
@@ -332,7 +341,9 @@ export function AcademyRegistrations() {
         ))}
       </div>
 
-      {regs.length === 0 ? (
+      {failed && <SaveFailed action className="px-1" />}
+
+      {unread ? <LoadError onRetry={() => { void fetchRegs(showAll); }} /> : regs.length === 0 ? (
         <EmptyState
           title={showAll ? t('emptyAll') : t('emptyPending')}
           description={t('emptyBody')}

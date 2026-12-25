@@ -8,6 +8,7 @@ import { israelToday } from '@/lib/utils';
 import { packMembers, planPublishedAt } from '@/lib/packs/server';
 import { eligibleFromPack, eligibleFromReceipts, nudgeCopy, parseNudgeBody } from '@/lib/academy/read-nudge';
 import { internalErrorBody } from '@/lib/api-error';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
 
@@ -19,6 +20,7 @@ export const dynamic = 'force-dynamic';
  * - momentId: the moment's author, or the academy manager — the same two who may read its receipts.
  * - packId:   that pack's leader, or staff (`requirePackLeader`).
  * TO WHOM: only people that screen lists as unread (lib/academy/read-nudge.ts); anyone else → `skipped`.
+ * A list that was not read is an error: `skipped` would say that everybody has read it.
  * HOW OFTEN: once per person per Israel day, across every screen and sender — the read_nudges PRIMARY KEY is the
  * limit, claimed before the push, so a double press or two senders cannot push twice (`already`).
  * Flag `academy_read_nudge` (default off) for the caller → 404, so the route doesn't exist until enabled.
@@ -49,19 +51,21 @@ export async function POST(request: Request) {
     const db = createServerClient();
     let eligible: string[];
     if (context.type === 'moment') {
-      const { data: m } = await db.from('academy_week_moments').select('author_id, sent_at').eq('id', context.momentId).maybeSingle();
+      const { data: m, error: momentError } = await db.from('academy_week_moments').select('author_id, sent_at').eq('id', context.momentId).maybeSingle();
+      if (momentError && !isSchemaMissing(momentError)) throw momentError;
       const row = m as { author_id?: string; sent_at?: string | null } | null;
       // Same answer as receipts for a moment you may not see: 404, not 403.
       if (!row?.author_id || (row.author_id !== caller.athleteId && !isAcademyManager(caller))) {
         return NextResponse.json({ error: 'Not found' }, { status: 404 });
       }
       if (!row.sent_at) return NextResponse.json({ error: 'not sent yet', code: 'not_sent' }, { status: 409 });
-      const { data: rec } = await db.from('academy_week_moment_receipts').select('athlete_id, read_at')
+      const { data: rec, error: receiptsError } = await db.from('academy_week_moment_receipts').select('athlete_id, read_at')
         .eq('moment_id', context.momentId).in('athlete_id', athleteIds);
+      if (receiptsError && !isSchemaMissing(receiptsError)) throw receiptsError;
       eligible = eligibleFromReceipts(athleteIds, (rec || []) as Array<{ athlete_id: string; read_at: string | null }>);
     } else {
       const today = israelToday();
-      const [members, publishedAt] = await Promise.all([packMembers(db, context.packId), planPublishedAt(db, today)]);
+      const [members, publishedAt] = await Promise.all([packMembers(db, context.packId), planPublishedAt(db, today, { strict: true })]);
       eligible = eligibleFromPack(athleteIds, members, publishedAt);
     }
     const skipped = athleteIds.filter((id) => !eligible.includes(id));

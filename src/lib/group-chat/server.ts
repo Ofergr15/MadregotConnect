@@ -3,7 +3,8 @@ import type { StreamChat } from 'stream-chat';
 import { packThreadMembers, type Roster } from '@/lib/packs/thread-server';
 import { packChannelId } from '@/lib/packs/server';
 import { CHANNEL_TYPE, getStreamServerClient, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
-import { visibleGroupIds } from './logic';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { rosterUnsure, visibleGroupIds } from './logic';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 
 /**
@@ -89,26 +90,53 @@ export async function syncGroupChats(db: SupabaseClient, groupIds: Array<string 
   }
 }
 
-/** Every group's roster (same read mayEnter uses), keyed by group id. A failed read is null = not listed. */
-export async function groupRosters(db: SupabaseClient, groupIds: readonly string[]): Promise<Map<string, string[] | null>> {
-  const rows = await Promise.all(groupIds.map(async (id) => {
-    try { return [id, (await groupChatMembers(db, id))?.ids ?? null] as const; } catch { return [id, null] as const; }
-  }));
-  return new Map(rows);
+/**
+ * Every group's roster (same read mayEnter uses), keyed by group id, and the groups whose roster can't say whether
+ * this caller is in it (`unsure`): ask `ownGroups` about those. "Not read" is not "not a member".
+ */
+export async function groupRosters(db: SupabaseClient, groupIds: readonly string[], athleteId: string): Promise<{ rosters: Map<string, string[] | null>; unsure: string[] }> {
+  const read = await Promise.all(groupIds.map(async (id) => ({ id, roster: await groupChatMembers(db, id).catch(() => undefined) })));
+  return {
+    rosters: new Map(read.map(({ id, roster }) => [id, roster?.ids ?? null])),
+    unsure: read.filter(({ roster }) => rosterUnsure(roster, athleteId)).map(({ id }) => id),
+  };
+}
+
+/**
+ * Of these groups, the ones this member is in by their own rows: the rules of `packThreadMembers`, asked about one
+ * person. So it never adds a chat that a full roster would not have. `complete`: every one of the reads succeeded, so
+ * the rest are a real no.
+ */
+export async function ownGroups(db: SupabaseClient, athleteId: string, groupIds: readonly string[]): Promise<{ ids: string[]; complete: boolean }> {
+  const [row, seat, led] = await Promise.all([
+    db.from('athletes').select('group_id, status, role').eq('id', athleteId).maybeSingle(),
+    db.from('athletes').select('extra_roles, is_super_user').eq('id', athleteId).maybeSingle(),
+    db.from('pack_leaders').select('pack_id').eq('athlete_id', athleteId),
+  ]);
+  const me = row.data as { group_id?: string | null; status?: string | null; role?: string | null } | null;
+  const extra = seat.data as { extra_roles?: string[] | null; is_super_user?: boolean | null } | null;
+  const packs = new Set(((led.data || []) as Array<{ pack_id: string }>).map((r) => r.pack_id));
+  const active = !!me && (me.status ?? 'active') === 'active';
+  const everywhere = (active && ['coach', 'academy_coach'].includes(me?.role ?? ''))
+    || me?.role === 'admin' || extra?.is_super_user === true || !!extra?.extra_roles?.includes('academy_manager');
+  return {
+    ids: groupIds.filter((id) => everywhere || packs.has(id) || (active && me?.group_id === id)),
+    complete: [row, seat, led].every((r) => !r.error || isSchemaMissing(r.error)),
+  };
 }
 
 /**
  * The group chats this caller sits in, with names: only groups whose roster holds them, for every
- * role. One place for the list GET /api/group-chat and GET …/unread both answer.
+ * role. One place for the list GET /api/group-chat and GET …/unread both answer. `unsure`: see groupRosters.
  */
 export async function visibleChatGroups(
   db: SupabaseClient, caller: Pick<VerifiedCaller, 'athleteId' | 'isStaff' | 'isSuperUser'>,
-): Promise<{ error: { message: string } | null; groups: Array<{ id: string; name: string }> }> {
+): Promise<{ error: { message: string } | null; groups: Array<{ id: string; name: string }>; unsure?: string[] }> {
   const { data: groups, error } = await db.from('groups').select('id, name');
   if (error) return { error, groups: [] };
   const all = (groups || []) as Array<{ id: string; name: string | null }>;
-  const rosters = caller.athleteId ? await groupRosters(db, all.map((g) => g.id)) : new Map();
+  const { rosters, unsure } = caller.athleteId ? await groupRosters(db, all.map((g) => g.id), caller.athleteId) : { rosters: new Map(), unsure: [] };
   const ids = visibleGroupIds(caller, all.map((g) => g.id), rosters);
   const name = new Map(all.map((g) => [g.id, g.name || g.id]));
-  return { error: null, groups: ids.map((id) => ({ id, name: name.get(id) || id })) };
+  return { error: null, groups: ids.map((id) => ({ id, name: name.get(id) || id })), unsure };
 }

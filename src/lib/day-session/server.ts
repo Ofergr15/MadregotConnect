@@ -88,20 +88,29 @@ export async function readFromToday(now: Date = new Date()): Promise<{ setup: bo
   return { setup: true, sessions: await withNames(db, (data || []) as unknown as Record<string, unknown>[]) };
 }
 
-/** Insert or update the date's row. `null` = the table is not there yet. */
-export async function saveDaySession(row: Record<string, unknown>): Promise<DaySession | null> {
+/**
+ * Insert or update the date's row. `null` = the table is not there yet.
+ *
+ * `was` = the row's `updatedAt` as read a moment ago, null for no row: written only while that is
+ * still what stands, 'changed' otherwise. Without it the date's row is replaced whatever it holds.
+ */
+export async function saveDaySession(row: Record<string, unknown>): Promise<DaySession | null>;
+export async function saveDaySession(row: Record<string, unknown>, was: string | null | undefined): Promise<DaySession | null | 'changed'>;
+export async function saveDaySession(row: Record<string, unknown>, was?: string | null): Promise<DaySession | null | 'changed'> {
   const db = createServerClient();
   const { data, error } = await withOptional((cols, skip) => {
     const r = Object.fromEntries(Object.entries(row).filter(([k]) => !skip.has(k)));
-    return db.from('day_sessions')
-      .upsert({ ...r, updated_at: new Date().toISOString() }, { onConflict: 'session_date' })
-      .select(cols)
-      .single();
+    const write = { ...r, updated_at: new Date().toISOString() };
+    if (was === undefined) return db.from('day_sessions').upsert(write, { onConflict: 'session_date' }).select(cols).single();
+    if (was === null) return db.from('day_sessions').insert(write).select(cols).single();
+    return db.from('day_sessions').update(write).eq('session_date', row.session_date).eq('updated_at', was).select(cols).maybeSingle();
   });
   if (error) {
     if (isMissingTable(error)) return null;
+    if (was === null && (error as { code?: string }).code === '23505') return 'changed';
     throw error;
   }
+  if (!data) return 'changed';
   return fromRow(data as unknown as Record<string, unknown>);
 }
 
@@ -141,10 +150,12 @@ export async function claimNotify(id: string): Promise<boolean> {
 export async function daySessionRecipients(callerAthleteId: string | null, forAll = DAY_SESSION_FOR_ALL): Promise<string[]> {
   if (!forAll) return callerAthleteId ? [callerAthleteId] : [];
   const db = createServerClient();
-  const { data } = await db.from('athletes').select('id')
+  const { data, error } = await db.from('athletes').select('id')
     .eq('coach_id', COACH_ID)
     .eq('status', 'active')
     .or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
+  // Not read is not "nobody in the club".
+  if (error) throw error;
   return ((data || []) as Array<{ id: string }>).map((a) => a.id);
 }
 

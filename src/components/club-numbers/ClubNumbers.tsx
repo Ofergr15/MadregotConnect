@@ -10,7 +10,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { cn } from '@/lib/utils';
 import { EmptyState, SkeletonList } from '@/components/ui';
-import { ACADEMY_PACK, CLUB_PACKS, ENTRY_STEPS, type ClubNumbers } from '@/lib/club-numbers/compute';
+import { ACADEMY_PACK, CLUB_PACKS, ENTRY_STEPS, teamDaysBusier, type ClubNumbers } from '@/lib/club-numbers/compute';
 
 type Data = ClubNumbers & { access: { admin: boolean; partners?: boolean; managers: string[] } };
 import { Columns, CountColumns, Legend, Spark, WeekColumns, WeekLines, dm } from './charts';
@@ -611,8 +611,7 @@ function Insights({ d }: { d: Data }) {
   const s = d.insights;
   const hv = s.hours.slice(3, 22); const peakH = s.hours.indexOf(Math.max(...s.hours));
   const morning = s.runs ? Math.round((s.hours.slice(4, 8).reduce((a, b) => a + b, 0) / s.runs) * 100) : 0;
-  const team = s.teamDays.reduce((a, k) => a + s.dow[k], 0) / s.teamDays.length;
-  const other = s.dow.filter((_, i) => !s.teamDays.includes(i)); const otherAvg = other.reduce((a, b) => a + b, 0) / (other.length || 1);
+  const busier = teamDaysBusier(s.dow, s.teamDays);
   const bucket = s.dist.indexOf(Math.max(...s.dist)); const dl = ['0–5', '5–10', '10–15', '15–20', '20–25', '25–30', '30–35', '35+'];
   const longTotal = s.longRuns.reduce((a, b) => a + b, 0); const longPeak = s.longRuns.indexOf(Math.max(...s.longRuns));
   const tPeak = Math.max(...s.treadmill);
@@ -628,7 +627,7 @@ function Insights({ d }: { d: Data }) {
       </Card>
       <Card>
         <Columns values={s.dow} labels={SUN_ORDER.map((i) => tn(`day_${i}`))} hi={s.teamDays} showValues={s.teamDays} height={96} />
-        <Insight>{tn.rich('teamDaysBusier', { pct: pct(Math.round((team / otherAvg - 1) * 100)), num })}</Insight>
+        {busier != null && <Insight>{tn.rich('teamDaysBusier', { pct: pct(busier), num })}</Insight>}
       </Card>
       <Sub>{tn('howRun')}</Sub>
       <Card>
@@ -666,8 +665,11 @@ function Stability({ d }: { d: Data }) {
     <>
       <div className="px-[18px] pt-3"><h2 className="text-[22px] font-black">{tn('tab_stability')}</h2></div>
       <Card className="mt-3">
-        <span className="text-[12.5px] font-extrabold text-ink-400">{tn('everyWeekSinceJan')}</span>
-        <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{s.everyWeekSinceJan}</B></b><span className="font-bold text-ink-500">{tn.rich('outOfOnly', { total: s.members, num })}</span><em className="w-full text-[12.5px] not-italic text-ink-400">{tn.rich('weeksStraight', { n: s.weeksSinceJan, num })}</em></div>
+        {/* No whole week of the year is over in its first days: nobody "ran every week" yet, and 0 of everybody would read as a fall. */}
+        {s.weeksSinceJan > 0 && <>
+          <span className="text-[12.5px] font-extrabold text-ink-400">{tn('everyWeekSinceJan')}</span>
+          <div className="flex flex-wrap items-baseline gap-1.5"><b className="text-[44px] font-black leading-tight"><B>{s.everyWeekSinceJan}</B></b><span className="font-bold text-ink-500">{tn.rich('outOfOnly', { total: s.members, num })}</span><em className="w-full text-[12.5px] not-italic text-ink-400">{tn.rich('weeksStraight', { n: s.weeksSinceJan, num })}</em></div>
+        </>}
         <Tri items={[[<B key="a">{s.threePlusAll8}</B>, tn('threePlus8')], [<B key="b">{s.runsPerWeek}</B>, tn('runsPerRunner')], [<B key="c">{s.ran7of8}</B>, tn('ran7of8')]]} />
       </Card>
       <Sub>{tn('consistentSub')}</Sub>

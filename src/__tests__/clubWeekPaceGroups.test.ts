@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday, addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
@@ -25,6 +25,8 @@ vi.mock('@/lib/maintenance', () => ({ readMaintenance: async () => null, mainten
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: vi.fn() }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/watch', () => ({ appleCandidates: async () => new Set(), deliverWeek: vi.fn(), resolveWatchProvider: () => 'garmin' }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: (p: Promise<unknown>) => { h.after.push(p); } }));
 
@@ -140,17 +142,20 @@ const user = (athleteId: string, role: string, extra: Record<string, unknown> = 
 let CLUB_PLAN: string;
 let PERSONAL_PLAN: string;
 const WEEK = planWeekStartOf(israelToday());
-const today = israelToday();
+const today = WEEK; // the clock below
 
+// The first day of the week, whichever day this runs: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date(`${WEEK}T10:00:00Z`) }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
   h.pushed = []; h.deleted = []; h.goneIds = new Set(); h.after = [];
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'coach_id', 'name', 'email', 'garmin_auth', 'is_academy', 'status', 'group_id', 'academy_coach_id', 'role', 'has_garmin', 'approved', 'extra_roles', 'is_super_user', 'is_test_account'],
-      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since'],
+      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
       groups: ['id', 'coach_id', 'pace_profile', 'created_at'],
-      workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'garmin_workout_id', 'status', 'device_confirmed_at'],
+      workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'garmin_workout_id', 'status', 'device_confirmed_at', 'error_message'],
       activity_plan_matches: ['id', 'activity_id', 'athlete_id', 'weekly_plan_id', 'workout_key'],
       athlete_activities: ['id', 'athlete_id', 'garmin_workout_id'],
       app_settings: ['key', 'value', 'updated_at'],
@@ -286,9 +291,37 @@ describe('with the App Review demo group in the club', () => {
     await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
     expect(Object.fromEntries(h.pushed.map((x) => [x.id, x.pace]))).toEqual({ [P1]: 255, [P2]: 265, [P3]: 275 });
   });
+  // With a goal the demo group took a lane, and every slower pack got the paces of the pack above it.
+  it.each([['faster than all', 'SUB 2:00'], ['between two packs', 'SUB 2:32']])('with a goal on it (%s) every pack still gets its own paces', async (_n, goal) => {
+    db.tables.groups.find((x) => x.id === 'g-demo')!.pace_profile = { marathonGoal: goal };
+    await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
+    expect(Object.fromEntries(h.pushed.map((x) => [x.id, x.pace]))).toEqual({ [P1]: 255, [P2]: 265, [P3]: 275 });
+  });
+  it('not known which group it is: nothing is sent, batched or judged, instead of counting it as a pack', async () => {
+    db.tables.groups.find((x) => x.id === 'g-demo')!.pace_profile = { marathonGoal: 'SUB 2:00' };
+    seedWatches();
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      return t !== 'athletes' ? q : new Proxy(q, { get: (o, k) => k === 'select' ? (c: string) => (c === 'id, is_test_account' ? from('not_readable') : o).select(c) : Reflect.get(o, k) });
+    }) as never);
+    const res = await push({ planId: CLUB_PLAN, workouts: PLAN.group1.workouts, athleteIds: everyone, byAthleteGroup: true });
+    expect(res.status).toBe(500);
+    expect(h.pushed).toEqual([]);
+    await expect(watchBatches(db.client as never, WEEK)).rejects.toBeTruthy();
+    await expect(cleanClubWeekStrays(db.client as never, { dryRun: false, gapMs: 0, source: 'admin' })).rejects.toBeTruthy();
+    expect(h.deleted).toEqual([]);
+  });
   it('the Saturday batches leave them out', async () => {
     const out = await watchBatches(db.client as never, WEEK);
     expect(out?.batches.flatMap((b) => b.athleteIds).sort()).toEqual([P1, P2, P3, RUNNER].sort());
+  });
+  it('two packs and the demo group with a goal: unclear, and the Saturday batches still give each pack its own paces', async () => {
+    makeUnclear['2 groups']();
+    db.tables.groups.find((x) => x.id === 'g-demo')!.pace_profile = { marathonGoal: 'SUB 2:32' };
+    const out = await watchBatches(db.client as never, WEEK);
+    const pace = (id: string) => out?.batches.find((b) => b.athleteIds.includes(id))?.workouts[0].steps?.[0].targetPaceMinPerKm;
+    expect([pace(P1), pace(P2)]).toEqual([255, 265]);
   });
   it('the send only lists what a cleanup would take off, and deletes nothing', async () => {
     deliver(NOGROUP, CLUB_PLAN, addDaysToDateStr(today, 1), 'w-demo-nogroup');

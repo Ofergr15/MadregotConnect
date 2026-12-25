@@ -9,6 +9,8 @@ import { ALL_FIXTURES } from './fixtures/watch-workouts';
  * The golden file was written from the converter BEFORE anything in
  * src/lib/watch existed, so a diff here means the refactor changed what lands
  * on a Garmin watch. Three profiles × two alert modes × every fixture.
+ *
+ * In the words of before (lib/garmin/watch-text): a workout sent with them is compared with exactly these.
  */
 const PROFILES = {
   live: { marathonGoal: 'SUB 2:30', offsetSeconds: 0 },
@@ -22,7 +24,7 @@ describe('Garmin output is byte-identical to the pre-refactor golden file', () =
     for (const [name, workout] of Object.entries(ALL_FIXTURES)) {
       for (const [profileName, profile] of Object.entries(PROFILES)) {
         for (const paceTarget of [false, true]) {
-          out[`${name}|${profileName}|${paceTarget ? 'alerts' : 'info'}`] = convertToGarminWorkout(workout, profile, { paceTarget });
+          out[`${name}|${profileName}|${paceTarget ? 'alerts' : 'info'}`] = convertToGarminWorkout(workout, profile, { paceTarget, text: 'before' });
         }
       }
     }

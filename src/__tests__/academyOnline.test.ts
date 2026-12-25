@@ -2,7 +2,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { expectIosContract } from './helpers/ios-contract';
 import { COACH_ID } from '@/lib/constants';
-import { nextZoomDate, parseSeason, splitContent, trackOf, validGoalTitle } from '@/lib/academy/online';
+import { FEATURES } from '@/lib/features/flags';
+import { clearYouthCache } from '@/lib/youth/world';
+import { chosenTrack, nextZoomDate, parseSeason, splitContent, trackOf, validGoalTitle } from '@/lib/academy/online';
 
 /**
  * The online academy (set 13.12, native r-academy-online, flag native_academy_online): the pure rules,
@@ -20,6 +22,7 @@ describe('online academy rules', () => {
     expect(trackOf('online')).toBe('online');
     expect(trackOf(null)).toBe('frontal');
     expect(trackOf('zoom')).toBe('frontal');
+    expect([chosenTrack('online'), chosenTrack('frontal'), chosenTrack(null), chosenTrack('zoom')]).toEqual(['online', 'frontal', null, null]);
   });
 
   it('goal titles: trimmed, 1…120 characters', () => {
@@ -73,8 +76,9 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-const flagOn = { current: true };
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn.current }));
+/** `current` = the online academy; `choice` = the manager's choice of a track, a switch of its own. */
+const flagOn = { current: true, choice: true };
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async (f: string) => (f === 'academy_track_choice' ? flagOn.choice : flagOn.current) }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<typeof import('@/lib/utils')>()), israelToday: () => '2026-12-13' }));
 
 const { GET: ME } = await import('@/app/api/academy/online/me/route');
@@ -104,13 +108,14 @@ const as = (athleteId: string, kind: 'trainee' | 'coach' | 'manager' | 'runner')
   }[kind];
 };
 
-const ATHLETE_COLS = ['id', 'name', 'coach_id', 'is_academy', 'academy_track', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec'];
-function makeDb(opts: { migrated?: boolean } = {}) {
+const ATHLETE_COLS = ['id', 'name', 'coach_id', 'role', 'extra_roles', 'is_academy', 'is_youth', 'academy_track', 'academy_track_source', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec'];
+function makeDb(opts: { migrated?: boolean; without?: string[] } = {}) {
   const migrated = opts.migrated ?? true;
+  const without = opts.without ?? [];
   db = createMemoryDb({
     schema: {
-      athletes: migrated ? ATHLETE_COLS : ATHLETE_COLS.filter((c) => c !== 'academy_track'),
-      academy_trainee_coaches: ['athlete_id', 'coach_id'],
+      athletes: ATHLETE_COLS.filter((c) => !without.includes(c) && (migrated || !c.startsWith('academy_track'))),
+      academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       app_settings: ['key', 'value'],
       content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'pack_id', 'created_at'],
       ...(migrated ? { academy_online_goals: ['id', 'athlete_id', 'set_by', 'text', 'done', 'done_at', 'created_at'] } : {}),
@@ -136,7 +141,9 @@ function makeDb(opts: { migrated?: boolean } = {}) {
 
 beforeEach(() => {
   makeDb();
+  clearYouthCache();
   flagOn.current = true;
+  flagOn.choice = true;
   as(TRAINEE, 'trainee');
 });
 
@@ -281,7 +288,55 @@ describe('goals', () => {
 });
 
 describe('staff: PUT /api/academy/online/track', () => {
-  const trackOfRow = (id: string) => db.tables.athletes.find((a) => a.id === id)?.academy_track;
+  const rowOf = (id: string) => db.tables.athletes.find((a) => a.id === id)!;
+  const trackOfRow = (id: string) => rowOf(id)?.academy_track;
+
+  it('works while the online academy is closed, says a person chose, and the trainee sees nothing of it', async () => {
+    expect(FEATURES.academy_track_choice.defaultEnabled).toBe(true);
+    flagOn.current = false;
+    as(MANAGER, 'manager');
+    expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toEqual({ status: 200, body: { athleteId: OTHER_TRAINEE, track: 'online' } });
+    expect(rowOf(OTHER_TRAINEE)).toMatchObject({ academy_track: 'online', academy_track_source: 'staff', academy_coach_id: OTHER_COACH });
+    expect((await getSeason()).status).toBe(404);
+    as(OTHER_TRAINEE, 'trainee');
+    expect((await me()).status).toBe(404);
+  });
+
+  it('back to "not chosen" is an explicit null, and takes the mark with it', async () => {
+    as(MANAGER, 'manager');
+    rowOf(TRAINEE).academy_track_source = 'staff';
+    expect(await json(await setTrack({ athleteId: TRAINEE, track: null }))).toEqual({ status: 200, body: { athleteId: TRAINEE, track: null } });
+    expect(rowOf(TRAINEE)).toMatchObject({ academy_track: null, academy_track_source: null });
+  });
+
+  it('before 420 the track is saved without who chose it', async () => {
+    makeDb({ without: ['academy_track_source'] });
+    as(MANAGER, 'manager');
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'frontal' })).status).toBe(200);
+    expect(trackOfRow(OTHER_TRAINEE)).toBe('frontal');
+  });
+
+  it('an under-21 member has no track to choose; with no such column nobody is one', async () => {
+    as(MANAGER, 'manager');
+    rowOf(OTHER_TRAINEE).is_youth = true;
+    expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toMatchObject({ status: 400, body: { code: 'u21_member' } });
+    expect(trackOfRow(OTHER_TRAINEE)).toBeNull();
+    for (const held of [{ role: 'u21' }, { role: 'runner', extra_roles: ['u21'] }]) {
+      makeDb();
+      Object.assign(rowOf(OTHER_TRAINEE), held);
+      expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toMatchObject({ status: 400, body: { code: 'u21_member' } });
+    }
+    makeDb({ without: ['is_youth', 'extra_roles'] });
+    rowOf(OTHER_TRAINEE).role = 'u21';
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' })).status).toBe(400);
+    rowOf(OTHER_TRAINEE).role = 'runner';
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' })).status).toBe(200);
+  });
+
+  it('an admin chooses too', async () => {
+    caller.current = { athleteId: MANAGER, isStaff: true, isSuperUser: false, role: 'admin', roles: ['admin'] };
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' })).status).toBe(200);
+  });
 
   it('the manager moves a trainee to online and back; /me follows', async () => {
     as(MANAGER, 'manager');
@@ -318,9 +373,11 @@ describe('staff: PUT /api/academy/online/track', () => {
     expect((await setTrack({ athleteId: OTHER_TRAINEE })).status).toBe(400);
     expect(await json(await setTrack({ athleteId: uid(), track: 'online' }))).toMatchObject({ status: 404, body: { code: 'not_found' } });
     expect(await json(await setTrack({ athleteId: RUNNER, track: 'online' }))).toMatchObject({ status: 400, body: { code: 'not_academy' } });
+    flagOn.choice = false;
+    expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' })).status).toBe(200); // the online pane's own move
     flagOn.current = false;
     expect((await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' })).status).toBe(404);
-    flagOn.current = true;
+    flagOn.choice = true;
     makeDb({ migrated: false });
     expect(await json(await setTrack({ athleteId: OTHER_TRAINEE, track: 'online' }))).toMatchObject({ status: 503, body: { code: 'unavailable' } });
   });

@@ -11,7 +11,7 @@ import type { ActivityEntry } from '@/components/activity/types';
 import { activityWeekStart, cn, formatWeekRange, israelDateAnchor, israelToday, MONDAY_WEEK, shiftWeekStart, weekStartDayOf, weekStartOn, type WeekStartDay } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { fetchActivities as fetchActivitiesScoped } from '@/lib/activities-client';
-import { Spinner, BigStat } from '@/components/ui';
+import { Spinner, BigStat, LoadError, PartialNote } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { ManualActivitySheet } from '@/components/ManualActivitySheet';
 import { appScrollTop } from '@/lib/app-scroll';
@@ -110,6 +110,9 @@ export default function ActivitiesPage() {
   const [syncing, setSyncing] = useState(false);
   const [syncStatus, setSyncStatus] = useState<SyncStatus | null>(null);
   const [loading, setLoading] = useState(true);
+  // The week `activities` was read for, and whether the last read failed: a week that was not read is not a week of zeros.
+  const [readWeek, setReadWeek] = useState<string | null>(null);
+  const [unread, setUnread] = useState(false);
   const [weekOffset, setWeekOffsetState] = useState(() => {
     const w = searchParams.get('week');
     return w ? parseInt(w, 10) : 0;
@@ -161,6 +164,15 @@ export default function ActivitiesPage() {
   // Hoisted above the effects because the fetch is now scoped to this week, so
   // the week is an input to it rather than something only the render needs.
   const weekStartDate = getCurrentActivityWeek(weekOffset, startDay);
+  const shownWeek = useRef(weekStartDate);
+  shownWeek.current = weekStartDate;
+  /** An answer for a week the coach has left is dropped. */
+  const showWeek = async (week: string, res: Response) => {
+    const rows = res.ok ? (await res.json())?.activities : null;
+    if (week !== shownWeek.current) return;
+    if (!Array.isArray(rows)) { setUnread(true); return; }
+    setActivities(rows); setReadWeek(week); setUnread(false);
+  };
 
   useEffect(() => {
     const coachEmail = localStorage.getItem('coach_email');
@@ -225,12 +237,9 @@ export default function ActivitiesPage() {
       const end = new Date(weekStart + 'T00:00:00');
       end.setDate(end.getDate() + 7);
       const res = await fetchActivitiesScoped({ since: weekStart, until: iso(end), listOnly: true });
-      if (res.ok) {
-        const data = await res.json();
-        setActivities(data.activities || []);
-      }
-    } catch { /* silent */ }
-    finally { setLoading(false); }
+      await showWeek(weekStart, res);
+    } catch { if (weekStart === shownWeek.current) setUnread(true); }
+    finally { if (weekStart === shownWeek.current) setLoading(false); }
   };
 
   const syncNow = async (signal: AbortSignal): Promise<SyncStatus> => {
@@ -270,10 +279,7 @@ export default function ActivitiesPage() {
     const end = new Date(weekStartDate + 'T00:00:00');
     end.setDate(end.getDate() + 7);
     const res = await fetchActivitiesScoped({ since: weekStartDate, until: iso(end), listOnly: true });
-    if (res.ok) {
-      const data = await res.json();
-      setActivities(data.activities || []);
-    }
+    await showWeek(weekStartDate, res);
 
     // New rows win over a failure on the other provider: if Strava returned two
     // runs and Garmin 500'd, something did arrive and saying "sync failed" would
@@ -592,7 +598,9 @@ export default function ActivitiesPage() {
       </div>
 
       {/* CONTENT */}
+      {unread && readWeek !== weekStartDate ? <LoadError onRetry={() => { void fetchActivities(weekStartDate); }} /> : (
       <div className="flex-1 px-6 py-6 max-w-7xl mx-auto w-full space-y-5">
+        {unread && <PartialNote onRetry={() => { void fetchActivities(weekStartDate); }} />}
 
         {/* Hero Stats — one shared BigStat for the number+label pattern,
             matching StatisticsScreen instead of four hand-rolled copies. */}
@@ -749,6 +757,7 @@ export default function ActivitiesPage() {
           isStaff={isCoach}
         />
       </div>
+      )}
 
       {athleteId && (
         <ManualActivitySheet

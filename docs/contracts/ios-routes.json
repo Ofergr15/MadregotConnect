@@ -197,6 +197,24 @@
             "null"
           ]
         },
+        "availabilityFrom": {
+          "type": "string"
+        },
+        "availabilityUntil": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "breakType": {
+          "type": "string",
+          "enum": [
+            "trip",
+            "mild_illness",
+            "holiday",
+            "other"
+          ]
+        },
         "lists": {
           "type": "array",
           "items": {
@@ -2225,6 +2243,13 @@
               "none"
             ]
           },
+          "requestStatus": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "declined"
+            ]
+          },
           "isAcademy": {
             "type": "boolean"
           },
@@ -2843,6 +2868,10 @@
                     "string",
                     "null"
                   ]
+                },
+                "actorAthleteId": {
+                  "type": "string",
+                  "$comment": "Whose name actorName is (block list). Absent with no name and on content_report."
                 },
                 "actorAvatarUrl": {
                   "type": [
@@ -4883,7 +4912,7 @@
       "method": "GET",
       "path": "/api/activities/stream",
       "response": {
-        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays.",
+        "$comment": "Run detail charts (?activityId=). stream null = no trace yet. A hidden pace sends t: [] and an all-null pace series; the d axis always stays. laps[].wktStepIndex: the watch's own step number (watchSteps[].index in academy.segments), only to the runner and staff and only on a lap that has one; an older server never sends it.",
         "type": "object",
         "required": [
           "stream"
@@ -4913,7 +4942,15 @@
             "type": [
               "array",
               "null"
-            ]
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "wktStepIndex": {
+                  "type": "number"
+                }
+              }
+            }
           },
           "maxHr": {
             "type": [

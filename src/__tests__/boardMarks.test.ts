@@ -1,5 +1,10 @@
-import { describe, expect, it } from 'vitest';
-import { rowMarks, talkCounts, type BoardMarks } from '@/lib/academy/board-server';
+import { describe, expect, it, vi } from 'vitest';
+import { loadBoardMarks, rowMarks, talkCounts, type BoardMarks } from '@/lib/academy/board-server';
+import { failingReads, filtersBy } from './helpers/failing-reads';
+import { createMemoryDb } from './helpers/memory-db';
+
+let threadDown = false;
+vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => ({ queryChannels: async () => { if (threadDown) throw new Error('stream down'); return []; } }) }));
 
 /**
  * The week board's footer marks (screen 2), the pure halves: how many messages are about
@@ -51,5 +56,33 @@ describe('rowMarks', () => {
   it('nothing is a mark at zero; a planned day with no run shows only its comments', () => {
     expect(rowMarks(marks, '2026-10-14', 'run2')).toEqual({});
     expect(rowMarks(marks, '2026-10-13', null)).toEqual({ comments: 2 });
+  });
+});
+
+describe('which marks were not read', () => {
+  const read = async (fails: Parameters<typeof failingReads>[1]) => {
+    const db = createMemoryDb({ schema: {
+      athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'strava_activity_id', 'start_time', 'activity_type', 'distance', 'duration', 'laps'],
+      academy_workout_feedback: ['athlete_id', 'workout_date'],
+      workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'pain'],
+    } });
+    db.tables.athlete_activities.push({ id: 'run1', athlete_id: 't1', garmin_activity_id: 7, strava_activity_id: null, start_time: '2026-10-13T06:00:00', activity_type: 'running', distance: 5000, duration: 1500, laps: null });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { unread, otherUnread, otherUnreadParts } = await loadBoardMarks(failingReads(db.client as never, fails), { athleteId: 't1', weekStart: WEEK, weekEnd: END, activityIds: ['run1'] });
+    vi.mocked(console.error).mockRestore();
+    return { unread, otherUnread, otherUnreadParts };
+  };
+
+  it('the record history alone is not "reports did not load"; the runs themselves are both', async () => {
+    expect(await read(() => false)).toEqual({});
+    expect(await read((table, calls) => table === 'athlete_activities' && filtersBy(calls, 'gte', 'distance'))).toEqual({ otherUnread: true, otherUnreadParts: ['records'] });
+    expect(await read((table) => table === 'academy_workout_feedback')).toEqual({ otherUnread: true, otherUnreadParts: ['reviews'] });
+    expect(await read((table) => table === 'athlete_activities')).toEqual({ unread: true, otherUnread: true, otherUnreadParts: ['records'] });
+  });
+
+  it('the thread alone: the comments counted are not all of them', async () => {
+    threadDown = true;
+    expect(await read(() => false)).toEqual({ otherUnread: true, otherUnreadParts: ['reviews'] });
+    threadDown = false;
   });
 });

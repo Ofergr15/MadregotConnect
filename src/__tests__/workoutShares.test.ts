@@ -137,7 +137,7 @@ beforeEach(() => {
       athletes: ['id', 'name', 'avatar_url', 'group_id', 'status', 'coach_id'],
       groups: ['id', 'name'],
       athlete_activities: ['id', 'athlete_id', 'summary_polyline', 'name', 'distance'],
-      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts'],
+      weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status'],
       athlete_blocks: ['blocker_athlete_id', 'blocked_athlete_id'],
       workout_shares: ['id', 'from_athlete', 'to_athlete', 'group_id', 'plan_week_start', 'plan_day', 'activity_id', 'message', 'status', 'created_at', 'updated_at'],
       workout_share_responses: ['share_id', 'athlete_id', 'status', 'updated_at'],
@@ -372,11 +372,11 @@ describe('workout summary', () => {
 
   it("a plan-day share names that day's club workout; a personal week is never read", async () => {
     db.tables.weekly_plans.push(
-      { id: uid(), coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-11-29', parsed_workouts: { workouts: [
+      { id: uid(), coach_id: COACH_ID, status: 'pushed', athlete_id: null, week_start_date: '2026-11-29', parsed_workouts: { workouts: [
         { dayOfWeek: 2, workoutName: 'אינטרוולים 8×400', steps: [{ type: 'interval', durationType: 'distance', durationValue: 400 }] },
         { dayOfWeek: 4, workoutName: 'ריצה קלה', steps: [{ type: 'run', durationType: 'distance', durationValue: 8000 }] },
       ] } },
-      { id: uid(), coach_id: COACH_ID, athlete_id: ME, week_start_date: '2026-12-06', parsed_workouts: { workouts: [
+      { id: uid(), coach_id: COACH_ID, status: 'pushed', athlete_id: ME, week_start_date: '2026-12-06', parsed_workouts: { workouts: [
         { dayOfWeek: 1, workoutName: 'אישי — סודי', steps: [{ type: 'run', durationType: 'distance', durationValue: 5000 }] },
       ] } },
     );

@@ -39,6 +39,7 @@ still wait for an answer.
       ],
       "doneCount": 1,
       "dueCount": 1,
+      "noMarks": null,
       "waitingForCoach": { "since": "2026-12-14T08:00:00Z", "waitingHours": 30 }
     }
   ],
@@ -46,10 +47,19 @@ still wait for an answer.
 }
 ```
 
-- `days` always has 7 entries (Sun..Sat). `members[].days` is aligned with it.
-- `status`: `done` (ran ≥ the planned distance band), `partial` (ran, short of it), `missed`
-  (past day, no run), `pending` (today, no run yet), `upcoming` (future day), `rest` (no workout).
-- `doneCount` = done + partial; `dueCount` = days that are not rest/upcoming.
+- `days` always has 7 entries (Sun..Sat). `members[].days` is aligned with it, or empty for a
+  member who is not marked (`noMarks`).
+- `days[].hasWorkout` = the day asks for a run. An optional one, strength and a rest row do not.
+- `status`: `done`, `partial` (ran, short of it), `missed` (past day, no run), `pending` (today, no
+  run yet), `upcoming` (future day), `rest` (no run asked for, whatever was run).
+  The rule is the app's own week (`DayWorkouts`; here `lib/plans/day-outcome.ts`): each workout the day asks
+  for against its own run, `done` from 80% of its shortest distance (of a range the coach wrote: from its short
+  end, less 3%). Two workouts are never added up: one of them short or not run = `partial`. A workout recorded
+  in pieces counts whole. A run with a distance counts also when its time is missing.
+- `noMarks`: `"academy_trainee"` = an academy trainee, so the pack's plan does not judge them: `days` is
+  `[]`, both counts are 0. It does not say whether they have a week of their own. `null` = marked.
+- `doneCount` = done + partial; `dueCount` = done + partial + missed: a day still `pending` is not
+  due before it is over, so nobody reads as behind on today's workout in the morning.
 - `waitingForCoach`: the member is an academy trainee whose last ask-coach message is
   unanswered (same rule as the "לא טופל" list, T120). `null` otherwise. Never the message text.
 - `waitingDegraded: true` = the chat service could not be read; every `waitingForCoach` is null
@@ -65,7 +75,8 @@ still wait for an answer.
 | 403 | `{ error: "forbidden", code: "forbidden" }` | not a leader of this pack, not staff |
 | 404 | `{ error: "not found", code: "feature_off" }` | flag off |
 | 404 | `{ error: "not found", code: "not_found" }` | unknown pack |
-| 500 | `{ error, code: "internal" }` | server failure |
+| 409 | `{ error, code: "pack_unclear" }` | the week is written per pack, and which one is this pack's is not known (lib/groups/pack-lane.ts) |
+| 500 | `{ error, code: "internal" }` | server failure, also when the plan was not read: never an empty week |
 
 ## Native neighbour
 

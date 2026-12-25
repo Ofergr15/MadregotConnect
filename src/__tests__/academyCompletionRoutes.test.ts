@@ -1,5 +1,6 @@
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { failingReads } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
 
 /**
@@ -43,7 +44,12 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 
 let db: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+/** The goals table answers a timeout. */
+let goalsFail = false;
+/** The read of these columns answers a timeout. */
+let unreadColumns: string | null = null;
+const timedOut = () => { const q: Record<string, unknown> = { then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) }; q.select = q.in = () => q; return q; };
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => (goalsFail && t === 'academy_goals' ? timedOut() : failingReads(db.client, (_t, calls) => calls.some(([m, a]) => m === 'select' && a[0] === unreadColumns)).from(t)) }) }));
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => { throw new Error('no Stream in tests'); } }));
 
 // The pairing gates over the fake roster: the legacy `academy_coach_id` is the pair.
@@ -109,7 +115,7 @@ function seed({ goals = true }: { goals?: boolean } = {}) {
   );
 }
 
-beforeEach(() => { notified.length = 0; seed(); });
+beforeEach(() => { notified.length = 0; goalsFail = false; unreadColumns = null; seed(); });
 
 const req = (path: string, init?: RequestInit) => new Request(`http://x${path}`, init);
 const json = (body: unknown) => ({ method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
@@ -172,6 +178,18 @@ describe('POST /api/academy/completion/request', () => {
     expect(notified).toHaveLength(2);
   });
 
+  it('goals that cannot be read stop neither the list nor the request, and nobody is listed as missing one', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    goalsFail = true;
+    asManager();
+    const res = await completion.GET(req('/api/academy/completion'));
+    expect(res.status).toBe(200);
+    const list = await res.json();
+    expect(list).toMatchObject({ goalsUnreadable: true, goalsStored: false, summary: { total: 4 } });
+    expect(list.rows.flatMap((r: any) => r.chips).filter((c: any) => c.key === 'goal')).toEqual([]);
+    expect(await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json()).toMatchObject({ asked: 2 });
+  });
+
   it('two taps at once send once: the second reads the first\'s rows', async () => {
     asCoach();
     const [a, b] = await Promise.all([
@@ -199,6 +217,16 @@ describe('POST /api/academy/completion/request', () => {
     const first = await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json();
     expect(first).toMatchObject({ asked: 1 });
     expect(notified.map(n => n.athleteId)).toEqual([SHAHAR]);
+  });
+
+  it.each(['id, academy_joined_on', 'athlete_id, source', 'athlete_id'])('who must not be asked was not read (%s): an error, and nobody is asked', async (columns) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    asCoach();
+    unreadColumns = columns;
+    expect((await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).status).toBe(500);
+    expect(notified).toEqual([]);
+    unreadColumns = null;
+    expect(await (await request.POST(req('/api/academy/completion/request', { method: 'POST' }))).json()).toMatchObject({ asked: 2 });
   });
 
   it('a coach never reaches another coach\'s trainee', async () => {
@@ -258,6 +286,15 @@ describe('GET /api/academy/tests/entry', () => {
     expect(row).toMatchObject({ test: 'pending', action: 'approve', pendingTest: { protocol: '2000m', status: 'pending' } });
   });
 
+  it('a goal that cannot be read leaves the card, says so, and shuts the goal row', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    goalsFail = true;
+    asTrainee(SHAHAR);
+    const res = await entry.GET(req(`/api/academy/tests/entry?athleteId=${SHAHAR}`));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ show: 'missing', goal: null, goalUnreadable: true, goalsStored: false });
+  });
+
   it('nobody else\'s card', async () => {
     asTrainee(YOAV);
     expect((await entry.GET(req(`/api/academy/tests/entry?athleteId=${SHAHAR}`))).status).toBe(404);
@@ -270,6 +307,8 @@ describe('PUT /api/academy/goal', () => {
     const res = await goal.PUT(req('/api/academy/goal', json({ athleteId: SHAHAR, goalType: 'full', targetRace: 'טבריה', targetRaceDate: '2027-01-08', goalTimeSec: 11700 })));
     expect(res.status).toBe(200);
     expect(db.tables.academy_goals).toEqual([expect.objectContaining({ athlete_id: SHAHAR, goal_time_sec: 11700, updated_by: SHAHAR })]);
+    // R34-02: their coach, and only the coach who may see them, lands on that trainee.
+    expect(notified.map((n) => [n.athleteId, n.url])).toEqual([[COACH, `/dashboard/academy/week?athleteId=${SHAHAR}`]]);
     asManager();
     const body = await (await completion.GET(req('/api/academy/completion'))).json();
     expect(body.rows.find((r: any) => r.athleteId === SHAHAR).goal).toMatchObject({ goalType: 'full', targetRace: 'טבריה', targetRaceDate: '2027-01-08', goalTimeSec: 11700 });

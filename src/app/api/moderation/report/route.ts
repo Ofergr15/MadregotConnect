@@ -16,7 +16,7 @@ export const dynamic = 'force-dynamic';
  * PATCH { id, status: 'actioned'|'dismissed' } → { ok: true }              (staff)
  *
  * The reporter comes from the JWT, never the body. The reported author is never
- * notified and nothing here returns the reporter to anyone but staff. For a feed
+ * notified (staff: see notTheAuthor) and nothing here returns the reporter to anyone but staff. For a feed
  * item or comment the author is read from the row; for targets that live outside
  * our DB (Stream chat / academy thread messages, Drive photos) the body's authorId
  * is kept as a hint with author_verified = false.
@@ -117,6 +117,13 @@ export async function POST(request: Request) {
     }
 
     const id = (data as { id: string }).id;
+    // A staff member who is reported does not hear about it from us. Only an author read from our own row: `authorId`
+    // is what the reporter's app sent, and could keep a report from whoever it names. The only one on the list still
+    // hears, or nobody would.
+    const notTheAuthor = async (ids: string[]) => {
+      const others = verified ? ids.filter((x) => x !== authorId) : ids;
+      return others.length ? others : ids;
+    };
     if (!alreadyOpen) {
       // Staff only. The author is never told, and the copy names neither party.
       await notifyStaff({
@@ -125,6 +132,8 @@ export async function POST(request: Request) {
         tag: `content-report-${input.targetType}-${input.targetId}`,
         category: 'management',
         actorAthleteId: caller.athleteId,
+        hideActor: true,   // S66 (B8): the inbox row would show the reporter's picture
+        narrow: notTheAuthor,
         copy: (locale) =>
           locale === 'en'
             ? { title: 'Content reported', body: `A ${input.targetType.replace(/_/g, ' ')} was reported (${input.reason}). Review within 24 hours.` }
@@ -141,6 +150,7 @@ export async function POST(request: Request) {
         tag: `content-report-${input.targetType}-${input.targetId}`,
         category: 'management',
         actorAthleteId: null,
+        narrow: notTheAuthor,
         copy: (locale) =>
           locale === 'en'
             ? { title: 'Content hidden automatically', body: `${auto.reporters} members reported a ${input.targetType.replace(/_/g, ' ')} — it is hidden until you review it. Dismissing restores it.` }

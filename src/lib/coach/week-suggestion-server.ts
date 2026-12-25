@@ -127,7 +127,8 @@ export async function getSuggestion(g: Extract<SuggestGate, { denied: null }>, g
 
   const { weeks, shape } = await loadBasis(db, group, week);
   const built = buildSuggestion(weeks, shape);
-  if (!built) return NextResponse.json({ suggestion: null });
+  // An admin viewing as the coach stores no draft in their name.
+  if (!built || caller.viewingAsBy) return NextResponse.json({ suggestion: null });
   const { data, error } = await db.from(WEEK_SUGGESTIONS_TABLE)
     .insert({ group_number: group, week_start: week, workouts: built.workouts, basis: built.basis, status: 'draft', created_by: caller.athleteId })
     .select(COLS).single<SuggestionRow>();
@@ -196,10 +197,18 @@ export async function approveSuggestion(g: Extract<SuggestGate, { denied: null }
   const saved = await saveWeekPlanRow(db, {
     weekStart: week, parsed, status: 'draft', athleteId: null,
     originalInput: existing ? undefined : '[week suggestion]', by: caller.athleteId ?? null, kind: 'week_suggestion',
+  }).catch((error: unknown) => {
+    console.error('week suggestion: writing the week threw:', id, error);
+    return { data: null, error };
   });
   if (saved.error) {
     // The week wasn't written: the draft goes back to being a draft.
-    await db.from(WEEK_SUGGESTIONS_TABLE).update({ status: 'draft', approved_by: null, approved_at: null }).eq('id', id);
+    // Only this approval, and said when it stays approved with no week behind it: nobody can approve it again then.
+    const back = () => db.from(WEEK_SUGGESTIONS_TABLE).update({ status: 'draft', approved_by: null, approved_at: null })
+      .eq('id', id).eq('status', 'approved').eq('approved_at', stamp);
+    let { error: stuck } = await back();
+    if (stuck) ({ error: stuck } = await back());
+    if (stuck) console.error('week suggestion: no week was written, and it still reads as approved:', id, stuck.message);
     throw new Error('weekly_plans write failed');
   }
   const planId = String((saved.data as { id?: string } | null)?.id ?? '');

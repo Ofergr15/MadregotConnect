@@ -137,6 +137,13 @@ describe('the request', () => {
     const body = await (await get(`athleteId=${TRAINEE}`)).json();
     expect(body).toEqual({ isMember: false });
   });
+
+  it('is an error when the trainee\'s record was not read, never "not a member"', async () => {
+    db = createMemoryDb({ schema: { ...SCHEMA, athletes: ['id'] } }); // both selects of the record fail
+    const res = await get(`athleteId=${TRAINEE}`);
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty('isMember');
+  });
 });
 
 describe('the day', () => {

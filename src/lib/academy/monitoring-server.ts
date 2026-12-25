@@ -1,8 +1,9 @@
 /**
  * The week board's monitoring reads (flag `academy_monitoring_v1`, lib/academy/monitoring.ts):
  * one trainee's self-reports, pain reports and run questionnaires for one plan week.
- * Server-only. Every read degrades to "nothing said": a missing table or a failed query
- * costs the RPE and pain cells, never the board. Nothing here writes (no read/seen stamps).
+ * Server-only. A read that fails costs its RPE and pain cells, never the board, and sets `missing`:
+ * an empty cell is then "not known", not "nothing said". A table that is not there yet is nothing
+ * said. Nothing here writes (no read/seen stamps).
  */
 
 import type { createServerClient } from '@/lib/supabase/server';
@@ -10,6 +11,7 @@ import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { runnersCallerSeesAsStaff } from '@/lib/feedback/pain-server';
 import { feedbackKeysOf } from './board-server';
 import { addDaysToDateStr } from '@/lib/utils';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import {
   dayPain, dayRpe, indexDays,
   type DayPain, type DayRpe, type PainReportRow, type RunFeedback, type TraineeReportRow,
@@ -31,11 +33,11 @@ export async function monitoredTrainees(supabase: Db, caller: VerifiedCaller, id
 }
 
 export interface WeekMonitoring {
+  /** Some of it could not be read. */
+  missing: boolean;
   /** A day's RPE and pain, given the runs (athlete_activities ids) that belong to the row. */
   forDay(date: string, activityIds: string[]): { rpe: DayRpe | null; pain: DayPain | null };
 }
-
-const rowsOf = <T>(res: { data: unknown; error: unknown }): T[] => (res.error ? [] : ((res.data as T[] | null) ?? []));
 
 export async function loadWeekMonitoring(
   supabase: Db,
@@ -43,6 +45,14 @@ export async function loadWeekMonitoring(
 ): Promise<WeekMonitoring> {
   const { athleteId, weekStart, weekEnd } = input;
   const ids = [...new Set(input.activityIds.filter(Boolean))];
+  let missing = false;
+  const rowsOf = <T>(res: { data: unknown; error: unknown }): T[] => {
+    if (res.error && !isSchemaMissing(res.error)) {
+      console.error('week monitoring: a read failed:', res.error);
+      missing = true;
+    }
+    return res.error ? [] : ((res.data as T[] | null) ?? []);
+  };
   const [reportsRes, painRes, actsRes] = await Promise.all([
     supabase
       .from('academy_trainee_reports')
@@ -83,6 +93,7 @@ export async function loadWeekMonitoring(
 
   const index = indexDays(rowsOf<TraineeReportRow>(reportsRes), rowsOf<PainReportRow>(painRes).filter(p => !!p.created_at));
   return {
+    missing,
     forDay(date, activityIds) {
       if (date < weekStart || date > weekEnd) return { rpe: null, pain: null };
       const runs = activityIds.map(id => fbByActivity.get(id));

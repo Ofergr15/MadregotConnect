@@ -3,9 +3,11 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { mayCoach } from '@/lib/academy/pairing-server';
+import { apiError } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { isCoachingType, setupMissing } from '@/lib/academy/trainee-setup';
 import { israelToday } from '@/lib/utils';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import {
   BASELINE_DISTANCES, BASELINE_PROTOCOL, baselineNotes, baselineTestRow, isBaselineDistance, parseBaselineNotes,
   readSheetResults, suggestFromSheet, thresholdFromRace, validResult, type BaselineSource,
@@ -25,24 +27,32 @@ export const dynamic = 'force-dynamic';
  */
 async function gate(request: Request, athleteId: string) {
   const { denied, caller } = await resolveVerifiedCaller(request);
-  if (denied) return { denied, callerId: null };
-  if (!athleteId || caller.athleteId === athleteId || !(await mayCoach(caller, athleteId))) {
-    return { denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), callerId: null };
-  }
-  return { denied: null as null, callerId: caller.athleteId ?? null };
+  if (denied) return { denied, callerId: null, viewing: false };
+  const refused = () => ({ denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), callerId: null, viewing: false });
+  if (!athleteId || caller.athleteId === athleteId) return refused();
+  // mayCoach throws when the pairing could not be read: said as our own error, not a bare 500.
+  const mine = await mayCoach(caller, athleteId).catch((err: unknown) => { console.error('[academy/trainee-setup] pairing not read:', err); return null; });
+  if (mine === null) return { denied: apiError(503, 'Could not read whose trainee this is. Nothing was changed.'), callerId: null, viewing: false };
+  if (!mine) return refused();
+  return { denied: null as null, callerId: caller.athleteId ?? null, viewing: !!caller.viewingAsBy };
 }
 
 /**
- * The coach's pace baseline: one row per trainee (the old one goes), today's date, approved on
- * arrival like any staff entry. Null clears it. A response only on a bad request or a failure.
+ * The coach's pace baseline: one row per trainee, today's date, approved on arrival like any
+ * staff entry. Null clears it. A response only on a bad request or a failure.
+ *
+ * Checked, then stored, and only then does the one before it go: a refused or failed save leaves
+ * the trainee's paces standing on the baseline they had. Today's own row is replaced in place
+ * (the table holds one per trainee, day and protocol). Between the two writes, or if the second
+ * one fails, an older row is still there: every reader takes the newest day, which is the new one.
  */
 async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId: string, raw: unknown, authorId: string | null): Promise<NextResponse | null> {
-  const del = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL);
-  if (del.error) {
-    console.error('[academy/trainee-setup] baseline clear failed:', del.error);
+  if (raw === null) {
+    const { error } = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL);
+    if (!error) return null;
+    console.error('[academy/trainee-setup] baseline clear failed:', error);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
-  if (raw === null) return null;
   const v = raw as { distance?: unknown; km?: unknown; sec?: unknown; origin?: unknown } | null;
   const distance = isBaselineDistance(v?.distance) ? v!.distance : 'other';
   const km = distance === 'other' ? Number(v?.km) : BASELINE_DISTANCES[distance].km;
@@ -50,9 +60,10 @@ async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId
   if (!validResult(km, sec) || !thresholdFromRace(km, sec)) return NextResponse.json({ error: 'bad baseline' }, { status: 400 });
   const origin: BaselineSource['origin'] = v?.origin === 'sheet' || v?.origin === 'race' ? v.origin : 'estimate';
   const row = baselineTestRow(km, sec)!;
-  const { error } = await db.from('academy_tests').insert({
+  const today = israelToday();
+  const { error } = await db.from('academy_tests').upsert({
     athlete_id: athleteId,
-    test_date: israelToday(),
+    test_date: today,
     protocol: BASELINE_PROTOCOL,
     ...row,
     notes: baselineNotes({ distance, km, sec, origin }),
@@ -60,12 +71,27 @@ async function saveBaseline(db: ReturnType<typeof createServerClient>, athleteId
     status: 'approved',
     approved_by: authorId,
     approved_at: new Date().toISOString(),
-  });
+    excluded_reason: null,
+    updated_at: new Date().toISOString(),
+  }, { onConflict: 'athlete_id,test_date,protocol' });
   if (error) {
     console.error('[academy/trainee-setup] baseline save failed:', error);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
+  const old = await db.from('academy_tests').delete().eq('athlete_id', athleteId).eq('protocol', BASELINE_PROTOCOL).neq('test_date', today);
+  if (old.error) console.error('[academy/trainee-setup] older baseline not removed, the new one is in force:', old.error);
   return null;
+}
+
+/**
+ * A part of the form that was not read is an error, not an empty field (R119-07): the coach would be told that the
+ * goal, the days or the test are still missing. A table that is not there yet has nothing in it, as before.
+ */
+function notRead(...errors: unknown[]): Response | null {
+  const error = errors.find((e) => e && !isSchemaMissing(e));
+  if (!error) return null;
+  console.error('[academy/trainee-setup] form not read:', (error as { code?: string }).code);
+  return apiError(503, 'Could not read the form. Nothing was changed.');
 }
 
 export async function GET(request: Request) {
@@ -73,12 +99,15 @@ export async function GET(request: Request) {
   const g = await gate(request, athleteId);
   if (g.denied) return g.denied;
   const db = createServerClient();
-  const [{ data: a }, { data: bands }, { data: card }, { data: tests }] = await Promise.all([
+  const [{ data: a, error: aErr }, { data: bands, error: bandsErr }, { data: card, error: cardErr }, { data: tests, error: testsErr }] = await Promise.all([
     db.from('athletes').select('id, name, academy_intake, academy_band_id').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle(),
     db.from('academy_bands').select('id, name, active, pace_profile').eq('active', true).order('name'),
     db.from('academy_candidates').select('id').eq('athlete_id', athleteId).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     db.from('academy_tests').select('test_date, protocol, status, excluded_reason, duration_sec, distance_m, notes').eq('athlete_id', athleteId).order('test_date', { ascending: false }).limit(20),
   ]);
+  // Before the card below is created: an unread one is not a missing one.
+  const unread = notRead(aErr, bandsErr, cardErr, testsErr);
+  if (unread) return unread;
   if (!a) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   const row = a as { name: string | null; academy_intake: Record<string, unknown> | null; academy_band_id: string | null };
   let candidateId = (card as { id: string } | null)?.id ?? null;
@@ -86,14 +115,17 @@ export async function GET(request: Request) {
   // (goal, days, km, limits) is keyed on one — so the coach's form could not save it ("אין
   // למתאמן כרטיס במשפך", academy E2E F4). Give them the same 'existing' card the trainee's own
   // form (characterization/self) and the manager's add (manage-server) already create.
-  if (!candidateId) {
+  // An admin viewing as the coach only reads: no card is made.
+  if (!candidateId && !g.viewing) {
     const ins = await db.from('academy_candidates')
       .insert({ name: row.name || '—', source: EXISTING_SOURCE, athlete_id: athleteId, accepted_at: new Date().toISOString() })
       .select('id').single();
     if (!ins.error) candidateId = (ins.data as { id: string }).id;
     else {
       // Two opens at once: the other one's insert won the unique (athlete_id) index — use its card.
-      const { data: again } = await db.from('academy_candidates').select('id').eq('athlete_id', athleteId).limit(1).maybeSingle();
+      const { data: again, error: againErr } = await db.from('academy_candidates').select('id').eq('athlete_id', athleteId).limit(1).maybeSingle();
+      const againUnread = notRead(againErr);
+      if (againUnread) return againUnread;
       candidateId = (again as { id: string } | null)?.id ?? null;
       if (!candidateId) console.warn('[academy/trainee-setup] existing card not created:', ins.error.message);
     }
@@ -101,7 +133,9 @@ export async function GET(request: Request) {
   let goalType: string | null = null;
   let availableDays: number[] = [];
   if (candidateId) {
-    const { data: c } = await db.from('academy_characterizations').select('goal_type, available_days').eq('candidate_id', candidateId).maybeSingle();
+    const { data: c, error: cErr } = await db.from('academy_characterizations').select('goal_type, available_days').eq('candidate_id', candidateId).maybeSingle();
+    const goalUnread = notRead(cErr);
+    if (goalUnread) return goalUnread;
     const ch = c as { goal_type?: string | null; available_days?: number[] | null } | null;
     goalType = ch?.goal_type ?? null;
     availableDays = Array.isArray(ch?.available_days) ? ch!.available_days! : [];
@@ -151,7 +185,12 @@ export async function PUT(request: Request) {
   if (b && 'coachingType' in b) {
     if (b.coachingType !== null && !isCoachingType(b.coachingType)) return NextResponse.json({ error: 'bad coaching type' }, { status: 400 });
     // Into the same answers the form writes, so every screen that shows "מה מדבר אליו" agrees.
-    const { data: a } = await db.from('athletes').select('academy_intake').eq('id', athleteId).maybeSingle();
+    const { data: a, error: readError } = await db.from('athletes').select('academy_intake').eq('id', athleteId).maybeSingle();
+    // Written back whole below: unread answers would be replaced by the coaching type alone.
+    if (readError) {
+      console.error('[academy/trainee-setup] answers read failed:', readError);
+      return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
+    }
     const intake = { ...((a as { academy_intake?: Record<string, unknown> | null } | null)?.academy_intake || {}) };
     if (b.coachingType === null) delete intake.focus; else intake.focus = b.coachingType;
     patch.academy_intake = intake;

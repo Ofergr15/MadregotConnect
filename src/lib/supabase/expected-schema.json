@@ -515,6 +515,7 @@
     "start_time": "schema.sql",
     "strava_activity_id": "013_strava_integration.sql",
     "strava_gpx_url": "051_activity_strava_raw.sql",
+    "strava_private": "463_strava_private_runs.sql",
     "strava_streams": "051_activity_strava_raw.sql",
     "strength_hr": "210_activity_exercise_sets.sql",
     "suffer_score": "210_activity_exercise_sets.sql",
@@ -1287,7 +1288,8 @@
     "payload": "047_social_feed.sql",
     "pinned_until": "161_pin_and_multi_answer.sql",
     "type": "047_social_feed.sql",
-    "visibility": "047_social_feed.sql"
+    "visibility": "047_social_feed.sql",
+    "visibility_source": "463_strava_private_runs.sql"
    }
   },
   "feed_likes": {
@@ -2641,6 +2643,15 @@
     "status": "199_u21_registrations.sql",
     "track": "199_u21_registrations.sql",
     "updated_at": "199_u21_registrations.sql"
+   }
+  },
+  "view_as_log": {
+   "from": "465_view_as_log.sql",
+   "columns": {
+    "id": "465_view_as_log.sql",
+    "started_at": "465_view_as_log.sql",
+    "viewed_athlete_id": "465_view_as_log.sql",
+    "viewer_athlete_id": "465_view_as_log.sql"
    }
   },
   "week_suggestions": {

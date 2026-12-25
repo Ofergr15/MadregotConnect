@@ -2,9 +2,11 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { randomBytes } from 'crypto';
 import { authError, requireSession } from '@/lib/auth-session';
+import { BACK_IN, writeDated } from '@/lib/admin/leaving-date';
 import { releaseFromMaintenance } from '@/lib/maintenance-release';
 import { notifyUserApproved, notifyAdminUserApproved, notifyAcademyApproved } from '@/lib/email';
 import { notifyAthlete } from '@/lib/push';
+import { academyLeftAddress } from '@/lib/onboarding/academy-left-address';
 import { isSynthetic } from '@/lib/onboarding/join-reminder';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
@@ -106,6 +108,7 @@ export async function POST(req: NextRequest) {
       approved_at: new Date().toISOString(),
       approved_by: approverEmail || null,
       status: 'active',
+      ...BACK_IN,
     };
 
     // Academy applicants who haven't connected Garmin yet get a fresh onboarding
@@ -117,12 +120,12 @@ export async function POST(req: NextRequest) {
     // Conditional on `approved = false`, so of two approvers tapping at once only
     // the request whose write flips the row goes on to mail and push; the other
     // finds the row already approved and answers like a replay (B30).
-    const { data: flipped, error: updateError } = await supabase
+    const { data: flipped, error: updateError } = await writeDated(updates, (values) => supabase
       .from('athletes')
-      .update(updates)
+      .update(values)
       .eq('id', athleteId)
       .or('approved.is.null,approved.eq.false')
-      .select('id');
+      .select('id'));
 
     if (updateError) throw updateError;
     if (!flipped || flipped.length === 0) {
@@ -147,12 +150,18 @@ export async function POST(req: NextRequest) {
     await Promise.all([
       (async () => {
         try {
+          // Whether a mail to them really went: the approver's own mail says so.
+          let mailed = !!sync?.emailed;
           if (isAcademyPending) {
-            await notifyAcademyApproved({ name: athlete.name, email: athlete.email, token });
+            // Came in through Strava: no address of their own on the row, only the one they left.
+            const standIn = isSynthetic(athlete.email);
+            const to = standIn ? await academyLeftAddress(supabase, athleteId) : athlete.email;
+            // Signed in already, so no join link: the mail that opens the app.
+            mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId }))?.ok;
           } else if (signedIn) {
             // Already signed in: the "you're in, open the app" mail. Somebody who
             // has not signed in got the link mail from the sync above instead.
-            await notifyUserApproved({ name: athlete.name, email: athlete.email });
+            mailed = !!(await notifyUserApproved({ name: athlete.name, email: athlete.email }))?.ok;
             // A Strava member's address is synthetic, so the mail above is skipped;
             // the address they left on the waiting screen is the one that reaches
             // them (POST /api/onboarding/notify-email, migration 140).
@@ -165,12 +174,12 @@ export async function POST(req: NextRequest) {
                 const { data: g } = athlete.group_id
                   ? await supabase.from('groups').select('name').eq('id', athlete.group_id).maybeSingle()
                   : { data: null };
-                await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, via: 'strava' });
+                mailed = !!(await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, via: 'strava' }))?.ok;
               }
             }
           }
           if (approverEmail) {
-            await notifyAdminUserApproved({ email: approverEmail }, { name: athlete.name, email: athlete.email });
+            await notifyAdminUserApproved({ email: approverEmail }, { name: athlete.name, email: athlete.email }, mailed);
           }
         } catch (emailErr) {
           console.error('Email notification failed:', emailErr);

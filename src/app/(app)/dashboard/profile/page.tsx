@@ -1,5 +1,6 @@
 'use client';
 
+import { phoneZone } from '@/lib/watch/phone-zone';
 import { StravaConnectButton } from '@/components/profile/StravaConnectButton';
 import { PasswordInput } from '@/components/ui/PasswordInput';
 import Link from 'next/link';
@@ -28,7 +29,7 @@ import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { ProfileOverview } from '@/components/profile/ProfileOverview';
 import { SetupChecklist } from '@/components/onboarding/SetupChecklist';
 import { ONBOARDING_KEY } from '@/lib/onboarding/use-onboarding';
-import { Sheet, SegmentedControl, BackNav } from '@/components/ui';
+import { Sheet, SegmentedControl, BackNav, SaveFailed } from '@/components/ui';
 import { PackTiles, dayMonth, laneOf } from '@/components/packs/PackSwitch';
 import { groupChangeDate } from '@/lib/groups/pending-change';
 import { shareTextForDay } from '@/lib/workout-share';
@@ -178,6 +179,8 @@ function ProfileContent() {
   const [athleteEmail, setAthleteEmail] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  /** What was pressed last and not saved, said beside it. */
+  const [failed, setFailed] = useState<'photo' | 'strava' | 'source' | 'group' | 'unfollow' | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   // The deletion-request sheet (see requestDeletion).
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
@@ -242,6 +245,7 @@ function ProfileContent() {
   const [followingCount, setFollowingCount] = useState(0);
   const [followingList, setFollowingList] = useState<FollowedAthlete[]>([]);
   const [showFollowingSheet, setShowFollowingSheet] = useState(false);
+  useEffect(() => { setFailed(null); }, [activeTab, showFollowingSheet]); // another screen: the old failure is not about it
   const [unfollowingId, setUnfollowingId] = useState<string | null>(null);
 
   // --- Copyable workout (current week's plan) ---
@@ -434,6 +438,7 @@ function ProfileContent() {
   // description of what disconnecting does to local state.
   const disconnectStrava = useCallback(async () => {
     setDisconnectingStrava(true);
+    setFailed(null);
     try {
       const res = await fetch('/api/strava/disconnect', {
         method: 'POST',
@@ -449,9 +454,9 @@ function ProfileContent() {
         if (dataSource === 'strava' && hasGarmin) setDataSource('garmin');
         mutateStravaCheck();
         mutateMe();
-      }
+      } else setFailed('strava');
     } catch {
-      /* leave the UI as it was — nothing changed, so there is nothing to report */
+      setFailed('strava'); // still connected
     } finally {
       setDisconnectingStrava(false);
       setConfirmStravaDisconnect(false);
@@ -465,6 +470,7 @@ function ProfileContent() {
   const savePendingGroup = async (groupId: string | null) => {
     if (!athleteId) return;
     setSaving(true);
+    setFailed(null);
     try {
       const res = await fetch('/api/athletes', {
         method: 'PUT',
@@ -476,8 +482,9 @@ function ProfileContent() {
         setPendingGroup(data.pendingGroup || null);
         setSelectedGroupId(currentGroupId);
         mutateMe();
-      }
+      } else setFailed('group');
     } catch {
+      setFailed('group');
     } finally {
       setSaving(false);
     }
@@ -486,6 +493,7 @@ function ProfileContent() {
   const saveGroup = async () => {
     if (!athleteId || !hasChanges) return;
     setSaving(true);
+    setFailed(null);
     setSaved(false);
 
     try {
@@ -500,8 +508,9 @@ function ProfileContent() {
         localStorage.setItem('athlete_group_id', selectedGroupId);
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
-      }
+      } else setFailed('group');
     } catch {
+      setFailed('group');
     } finally {
       setSaving(false);
     }
@@ -512,6 +521,7 @@ function ProfileContent() {
   const handleUnfollow = async (followeeId: string) => {
     if (!athleteId || unfollowingId) return;
     setUnfollowingId(followeeId);
+    setFailed(null);
     try {
       const res = await fetch('/api/athletes/follow', {
         method: 'DELETE',
@@ -523,9 +533,9 @@ function ProfileContent() {
       if (res.ok) {
         setFollowingList(prev => prev.filter(a => a.id !== followeeId));
         setFollowingCount(prev => Math.max(0, prev - 1));
-      }
+      } else setFailed('unfollow');
     } catch {
-      // Network error — nothing changed locally, so nothing to roll back.
+      setFailed('unfollow'); // nothing changed locally, so nothing to roll back
     } finally {
       setUnfollowingId(null);
     }
@@ -556,6 +566,7 @@ function ProfileContent() {
     const file = e.target.files?.[0];
     if (!file || !athleteId) return;
     setUploadingPhoto(true);
+    setFailed(null);
     try {
       const form = new FormData();
       form.append('file', file);
@@ -580,8 +591,8 @@ function ProfileContent() {
         // it's the only one that needs a nudge rather than the checklist's own
         // revalidate-on-open.
         globalMutate(ONBOARDING_KEY);
-      }
-    } catch { /* ignore — keep existing photo */ }
+      } else setFailed('photo');
+    } catch { setFailed('photo'); } // the existing photo stays
     finally {
       setUploadingPhoto(false);
       if (photoInputRef.current) photoInputRef.current.value = '';
@@ -774,6 +785,7 @@ function ProfileContent() {
         className="max-h-[80vh]"
         bodyClassName="px-4 py-2"
       >
+        {failed === 'unfollow' && <SaveFailed action className="pb-1" />}
         {followingList.length === 0 ? (
           <p className="text-center text-sm text-ink-400 py-8">{t('noFollowingYet')}</p>
         ) : (
@@ -826,6 +838,7 @@ function ProfileContent() {
             onFollowingClick={() => setShowFollowingSheet(true)}
             onEditProfile={() => setActiveTab('personalInfo')}
           />
+          {failed === 'photo' && <SaveFailed className="text-center" />}
 
           {/* ═══ NEEDS ATTENTION — only when something is actually broken ═══
               The critical state that used to sit one screen deep: a connection the
@@ -960,6 +973,7 @@ function ProfileContent() {
         <InstallGuide canPrompt={false} memberName={athleteName || null} onLater={() => setShowInstall(false)} />
       )}
 
+      {activeTab === 'setup' && failed === 'photo' && <SaveFailed className="text-center" />}
       {activeTab === 'setup' && (
         <SetupChecklist
           onBack={() => setActiveTab(null)}
@@ -1057,6 +1071,8 @@ function ProfileContent() {
           {changesFromSaturday && hasChanges && !groupLocked && (
             <p className="mt-2 text-center text-xs text-ink-400">⌚ {tp('selfWatch')}</p>
           )}
+
+          {failed === 'group' && <SaveFailed className="mt-3 text-center" />}
 
           {hasChanges && !groupLocked && (
             <button
@@ -1180,14 +1196,14 @@ function ProfileContent() {
                           authRes = await fetch('/api/garmin/authenticate', {
                             method: 'POST',
                             headers: await apiHeaders(true),
-                            body: JSON.stringify({ email: garminEmail, ...mfaTapBody(mfaCode, mfaSessionId, mfaResumeId) }),
+                            body: JSON.stringify({ email: garminEmail, ...mfaTapBody(mfaCode, mfaSessionId, mfaResumeId), timeZone: phoneZone() }),
                           });
                         } else {
                           if (!garminEmail || !garminPassword) { setGarminLoading(false); return; }
                           authRes = await fetch('/api/garmin/authenticate', {
                             method: 'POST',
                             headers: await apiHeaders(true),
-                            body: JSON.stringify({ email: garminEmail, password: garminPassword }),
+                            body: JSON.stringify({ email: garminEmail, password: garminPassword, timeZone: phoneZone() }),
                           });
                         }
                         const authData = await authRes.json();
@@ -1384,16 +1400,20 @@ function ProfileContent() {
           </div>
 
 
+          {(failed === 'strava' || failed === 'source') && <SaveFailed action={failed === 'strava'} className="mt-3 text-center" />}
+
           {/* Switch source (shown if both connected) */}
           {hasStrava && hasGarmin && (
             <button
               onClick={async () => {
                 const newSource = dataSource === 'strava' ? 'garmin' : 'strava';
-                await fetch('/api/admin/athlete-source', {
+                setFailed(null);
+                const res = await fetch('/api/admin/athlete-source', {
                   method: 'PATCH',
                   headers: await bearerHeaders(),
                   body: JSON.stringify({ athleteId, dataSource: newSource }),
-                });
+                }).catch(() => null);
+                if (!res?.ok) { setFailed('source'); return; } // the old source stays, on screen too
                 setDataSource(newSource);
                 // The cached /api/athletes/me still says the old source, and it is
                 // what the landing row's preview reads — without this the two
@@ -1443,13 +1463,14 @@ function ProfileContent() {
                     }
                     const results = await Promise.allSettled(calls);
                     let totalSynced = 0;
+                    let missed = false; // a source that did not answer is not "0 new runs"
                     for (const r of results) {
                       if (r.status === 'fulfilled' && r.value.ok) {
                         const d = await r.value.json();
                         totalSynced += d.synced || 0;
-                      }
+                      } else missed = true;
                     }
-                    setSyncResult(t('syncedNewActivities', { count: totalSynced }));
+                    setSyncResult(missed ? t('syncFailed') : t('syncedNewActivities', { count: totalSynced }));
                   } catch {
                     setSyncResult(t('syncFailed'));
                   } finally {

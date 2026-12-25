@@ -1,0 +1,77 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { createRateLimiter } from '@/lib/academy/intake';
+import type { LockDb } from '@/lib/cron/lock';
+import { hasStar } from '@/lib/signup';
+import { hashStatusSecret, statusSecretMatches } from '@/lib/onboarding/signup-status';
+
+/**
+ * Correcting a join request that is still waiting (POST /api/public/signup with `request`).
+ *
+ * The public form proves nothing about an address, so a resubmission by address writes nothing.
+ * `request: { id, secret }` is the key that the submission that CREATED the row was handed once
+ * (migration 189): whoever holds it sent that form, and may correct it. The same row changes; no
+ * second row, no second mail or push. A request staff already decided is never touched.
+ */
+export interface CorrectionPatch {
+  email: string;
+  /** Absent = keep what is there. */
+  group_id?: string | null;
+  full_name?: string;
+  phone?: string | null;
+  intake?: Record<string, unknown>;
+}
+
+export type CorrectionResult = 'updated' | 'not-found' | 'decided' | 'member' | 'email-in-queue' | 'too-many' | 'invalid-email';
+
+/** Corrections per request in an hour. */
+export const CORRECTIONS_PER_HOUR = 5;
+const HOUR_SEC = 3600;
+const allowHere = createRateLimiter(CORRECTIONS_PER_HOUR, HOUR_SEC * 1000);
+
+/**
+ * The answer says whether an address is a member's or waiting, and a correction alerts nobody: without
+ * a limit one key could test addresses in silence. Counted per request, for every try whose key fits.
+ * Each server process counts its own, so the hour's five places are also held as leases that are never
+ * given back (migration 355, lib/cron/lock.ts); where those do not answer, the process's count stands.
+ */
+async function mayTryAgain(db: LockDb, id: string): Promise<boolean> {
+  if (!allowHere(id)) return false;
+  try {
+    for (let n = 1; n <= CORRECTIONS_PER_HOUR; n++) {
+      const { data } = await db.rpc('cron_lock_acquire', { p_name: `signup-correction:${id}:${n}`, p_holder: 'signup', p_ttl_seconds: HOUR_SEC });
+      if (data !== false) return true;
+    }
+    return false;
+  } catch {
+    return true;
+  }
+}
+
+const ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/** Throws on a database error: never "corrected" when it was not. */
+export async function correctPendingRequest(db: SupabaseClient, key: { id?: unknown; secret?: unknown }, patch: CorrectionPatch): Promise<CorrectionResult> {
+  if (typeof key.id !== 'string' || !ID.test(key.id)) return 'not-found';
+  const { data: row, error } = await db.from('signup_requests').select('id, email, status, status_secret_hash').eq('id', key.id).maybeSingle();
+  // No secret column (before 189) = nobody holds a valid secret.
+  if (error && !['42703', 'PGRST204'].includes(error.code)) throw error;
+  // An unknown id and a wrong secret are one answer, so the route cannot confirm an id.
+  if (!row || !statusSecretMatches(key.secret, row.status_secret_hash as string | null)) return 'not-found';
+  if (row.status !== 'pending') return 'decided';
+  if (!(await mayTryAgain(db as unknown as LockDb, key.id.toLowerCase()))) return 'too-many';
+
+  if (patch.email !== row.email) {
+    if (hasStar(patch.email)) return 'invalid-email';
+    const { data: member, error: memberError } = await db.from('athletes').select('id').eq('email', patch.email).maybeSingle();
+    if (memberError) throw memberError;
+    if (member) return 'member';
+  }
+
+  // Conditions in the write itself: a decision that lands since the read stands.
+  const { data: written, error: writeError } = await db.from('signup_requests').update(patch)
+    .eq('id', key.id).eq('status', 'pending').eq('status_secret_hash', hashStatusSecret(key.secret as string)).select('id');
+  // One waiting request per address (083's partial unique index): that address has its own.
+  if (writeError?.code === '23505') return 'email-in-queue';
+  if (writeError) throw writeError;
+  return written?.length ? 'updated' : 'decided';
+}

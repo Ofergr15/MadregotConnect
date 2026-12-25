@@ -8,7 +8,7 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
 import { deferredCategory, deferredStillEligible } from '@/lib/notifications/quiet-deferred';
-import { pickBilingual } from '@/lib/notifications/copy';
+import { pickBilingual, SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
 import { cronPaused } from '@/lib/cron-pause';
@@ -16,6 +16,7 @@ import { cronAuthDenied } from '@/lib/cron/auth';
 import { nextRecurrence } from '@/lib/notifications/scheduling';
 import { REMINDER_KIND } from '@/lib/survey-reminders';
 import { notifySurveyNonResponders } from '@/lib/surveys';
+import { isPeopleNotRead, PeopleNotRead } from '@/lib/notifications/people-not-read';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -59,6 +60,7 @@ async function run(request: Request) {
   const unified = await unifiedSendersOn();
 
   for (const n of due || []) {
+    let claimed: { status?: string; next_run_at?: string } | null = null;
     try {
       // Claim first. The update only matches while the row still has the next_run_at we
       // read, so whichever run gets here second matches nothing and sends nothing.
@@ -78,6 +80,7 @@ async function run(request: Request) {
         .eq('next_run_at', n.next_run_at)
         .select('id');
       if (!won || won.length === 0) continue;
+      claimed = claim;
 
       // A staff alert held over the recipient's quiet hours (lib/push.ts): to that one
       // person, as management, never as a club announcement.
@@ -90,7 +93,7 @@ async function run(request: Request) {
           results.push({ id: n.id, sent: 0 });
           continue;
         }
-        const one = n.audience_id ? await subscriptionsForAthletes([n.audience_id]) : [];
+        const one = n.audience_id ? await subscriptionsForAthletes([n.audience_id], { orThrow: true }) : [];
         // A pain alert stays management; a held plan / training reminder keeps its own category (SC-2).
         const category = deferredCategory(n);
         // The one sender exempt from quiet hours: it IS the delivery the window held back.
@@ -150,21 +153,41 @@ async function run(request: Request) {
       // Don't let one bad notification block the rest. A claimed row that failed to
       // send is not retried: a missed push is better than the same one twice.
       console.error('[cron/notifications] failed for', n.id, (e as Error).message);
+      // Unless who to send to was not read: then nobody got it, and the claim is given back for the next run.
+      if (claimed && isPeopleNotRead(e)) await giveBack(supabase, n, claimed, nowIso);
     }
   }
 
   return NextResponse.json({ ok: true, processed: results.length, results });
 }
 
+/** The row as it was before this run claimed it. Only while it is still this run's claim: not one that staff cancelled since. */
+async function giveBack(
+  supabase: ReturnType<typeof createServerClient>,
+  n: { id: string; next_run_at: string; last_sent_at?: string | null },
+  claimed: { status?: string; next_run_at?: string },
+  nowIso: string,
+): Promise<void> {
+  const { error } = await supabase
+    .from('scheduled_notifications')
+    .update({ status: 'scheduled', next_run_at: n.next_run_at, last_sent_at: n.last_sent_at ?? null, updated_at: nowIso })
+    .eq('id', n.id)
+    .eq('status', claimed.status ?? 'scheduled')
+    .eq('next_run_at', claimed.next_run_at ?? n.next_run_at)
+    .eq('last_sent_at', nowIso);
+  if (error) console.error('[cron/notifications] not given back, so not sent:', n.id, error.message);
+}
+
 async function surveyReminder(supabase: ReturnType<typeof createServerClient>, n: { survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {
-  const { data: survey } = await supabase.from('surveys').select('closes_at').eq('id', n.survey_id).maybeSingle();
+  const { data: survey, error } = await supabase.from('surveys').select('closes_at').eq('id', n.survey_id).maybeSingle();
+  if (error) throw new PeopleNotRead('the poll', error);
   const closes = (survey as { closes_at?: string | null } | null)?.closes_at;
   if (!survey || (closes && Date.parse(closes) <= Date.now())) return 0;
   return notifySurveyNonResponders({
     surveyId: n.survey_id,
     audienceType: n.audience_type,
     audienceId: n.audience_id,
-    copy: () => ({ title: n.title_he, body: n.body_he }),
+    copy: (locale) => ({ title: n.title_he, body: locale === 'en' ? SURVEY_REMIND_BODY.en : n.body_he }),
     tag: `survey-reminder-${n.id}`,
   });
 }

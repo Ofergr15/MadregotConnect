@@ -40,16 +40,17 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
 
     // Find the feedback row + its athlete (for the push + activity link).
-    const { data: fb } = await supabase
+    const { data: fb, error: fbError } = await supabase
       .from('workout_feedback')
       .select('id, athlete_id, garmin_activity_id')
       .eq('id', feedbackId)
       .maybeSingle();
+    if (fbError) throw fbError;
     if (!fb) return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
     // `isStaff` includes academy coaches, and they answer only their own trainees'
     // feedback (decision 28.11, #204 — the same line the thread and "handled" routes
     // draw). Anyone else's row is a 404, as if it were not there: no reply, no push.
-    const scope = await staffAthleteScope(supabase, caller);
+    const scope = await staffAthleteScope(supabase, caller, { orThrow: true });
     if (scope && !scope.has(fb.athlete_id)) {
       return NextResponse.json({ error: 'feedback not found', code: 'not_found' }, { status: 404 });
     }
@@ -108,7 +109,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true });
   } catch (err: unknown) {
-    return NextResponse.json({ error: (err as Error).message }, { status: 500 });
+    console.error('POST /api/workout-feedback/reply error:', err);
+    return NextResponse.json({ error: 'Internal error' }, { status: 500 });
   }
 }
 

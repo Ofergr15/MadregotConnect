@@ -62,6 +62,8 @@ export interface OutboundEmail {
   fromName?: string | null;
   /** Where a reply goes. Unset, it goes to the sending address, which nobody reads. */
   replyTo?: string | null;
+  /** The same key with the same message is delivered once (Resend, 24 hours): for a caller that may send it again. */
+  idempotencyKey?: string;
 }
 
 /** `Name <addr>` with the configured address and another display name. */
@@ -217,7 +219,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
   try {
     // The transport (lib/email/transport.ts) is the pluggable part; this file keeps
     // the rules: a result not an exception, never throw, log every attempt.
-    const sent = await transport.send({ from, to, subject: msg.subject, html: msg.html, replyTo: msg.replyTo });
+    const sent = await transport.send({ from, to, subject: msg.subject, html: msg.html, replyTo: msg.replyTo, ...(msg.idempotencyKey ? { idempotencyKey: msg.idempotencyKey } : {}) });
     const error = sent.ok ? null : { name: sent.code, message: sent.reason };
     const data = sent.ok ? { id: sent.id ?? null } : null;
 

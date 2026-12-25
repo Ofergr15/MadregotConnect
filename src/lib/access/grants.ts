@@ -1,4 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
+import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { noteSwallowed } from '@/lib/errors/swallowed';
+import { storedJson } from './stored-json';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -63,7 +66,9 @@ export const seesAny = (l: ContentLevels) => CONTENT_KINDS.some((k) => l[k] >= 1
 let cache: { at: number; grants: Grants } | null = null;
 export async function readGrants(supabase: Db): Promise<Grants> {
   if (cache && Date.now() - cache.at < 60_000) return cache.grants;
-  const { data } = await supabase.from('app_settings').select('value').eq('key', GRANTS_KEY).maybeSingle();
+  const { data, error } = await supabase.from('app_settings').select('value').eq('key', GRANTS_KEY).maybeSingle();
+  // Nobody is let in on a guess, but the next request asks again instead of reading "no grants" for a minute.
+  if (error && !isSchemaMissing(error)) { noteSwallowed('access.grants', error); return {}; }
   let grants: Grants = {};
   try {
     const v = JSON.parse((data as { value?: string } | null)?.value || '{}');
@@ -85,11 +90,18 @@ export async function readLog(supabase: Db): Promise<LogEntry[]> {
   try { const v = JSON.parse((data as { value?: string } | null)?.value || '[]'); return Array.isArray(v) ? v : []; } catch { return []; }
 }
 
-/** One entry in the log, newest first (kept to 300). */
+// What a change is written on top of: never the cache, and never "nobody" for a failed read.
+export const grantsToChange = async (supabase: Db): Promise<Grants> =>
+  (await storedJson(supabase, GRANTS_KEY, (v): v is Grants => !!v && typeof v === 'object' && !Array.isArray(v))) ?? {};
+const logToChange = async (supabase: Db): Promise<LogEntry[]> =>
+  (await storedJson(supabase, LOG_KEY, (v): v is LogEntry[] => Array.isArray(v))) ?? [];
+
+/** One entry in the log, newest first (kept to 300). Throws when the log cannot be read or written. */
 export async function appendLog(supabase: Db, entry: Omit<LogEntry, 'at'>): Promise<void> {
-  const log = await readLog(supabase);
+  const log = await logToChange(supabase);
   const now = new Date().toISOString();
-  await supabase.from('app_settings').upsert({ key: LOG_KEY, value: JSON.stringify([{ ...entry, at: now }, ...log].slice(0, 300)), updated_at: now }, { onConflict: 'key' });
+  const { error } = await supabase.from('app_settings').upsert({ key: LOG_KEY, value: JSON.stringify([{ ...entry, at: now }, ...log].slice(0, 300)), updated_at: now }, { onConflict: 'key' });
+  if (error) throw error;
 }
 
 /** Set one person's level for one part, and write it to the log. */
@@ -101,8 +113,7 @@ export function canOrderForOthers(u: { athleteId: string | null; isSuperUser?: b
 
 /** Give or take "order Podium for others" (the permissions screen's group, 10-29). */
 export async function setPodiumForOthers(supabase: Db, input: { athleteId: string; on: boolean }): Promise<Grants> {
-  cache = null;
-  const grants = await readGrants(supabase);
+  const grants = await grantsToChange(supabase);
   const next: Grants = { ...grants };
   const { podium: _p, ...rest } = next[input.athleteId] ?? {};
   const kept: Grant = input.on ? { ...rest, podium: { forOthers: true } } : rest;
@@ -116,8 +127,7 @@ export async function setPodiumForOthers(supabase: Db, input: { athleteId: strin
 export async function setContentLevel(supabase: Db, input: {
   athleteId: string; kind: ContentKind; level: Level; by: string | null; byName?: string | null; name?: string | null;
 }): Promise<Grants> {
-  cache = null;
-  const grants = await readGrants(supabase);
+  const grants = await grantsToChange(supabase);
   const prev = asLevel(grants[input.athleteId]?.content?.[input.kind]);
   const content = { ...(grants[input.athleteId]?.content ?? {}) };
   if (input.level === 0) delete content[input.kind]; else content[input.kind] = input.level;
@@ -127,13 +137,15 @@ export async function setContentLevel(supabase: Db, input: {
   const kept: Grant = Object.keys(content).length ? { ...rest, content } : rest;
   if (Object.keys(kept).length) next[input.athleteId] = kept; else delete next[input.athleteId];
   const now = new Date().toISOString();
-  const { error } = await supabase.from('app_settings').upsert({ key: GRANTS_KEY, value: JSON.stringify(next), updated_at: now }, { onConflict: 'key' });
+  const rows = [{ key: GRANTS_KEY, value: JSON.stringify(next), updated_at: now }];
+  if (prev !== input.level) {
+    const log = await logToChange(supabase);
+    const entry: LogEntry = { at: now, by: input.by, byName: input.byName ?? null, athleteId: input.athleteId, name: input.name ?? null, kind: input.kind, from: prev, to: input.level };
+    rows.push({ key: LOG_KEY, value: JSON.stringify([entry, ...log].slice(0, 300)), updated_at: now });
+  }
+  // The grant and its log line in one statement: both are stored or neither is.
+  const { error } = await supabase.from('app_settings').upsert(rows, { onConflict: 'key' });
   if (error) throw error;
   cache = { at: Date.now(), grants: next };
-  if (prev !== input.level) {
-    const log = await readLog(supabase);
-    const entry: LogEntry = { at: now, by: input.by, byName: input.byName ?? null, athleteId: input.athleteId, name: input.name ?? null, kind: input.kind, from: prev, to: input.level };
-    await supabase.from('app_settings').upsert({ key: LOG_KEY, value: JSON.stringify([entry, ...log].slice(0, 300)), updated_at: now }, { onConflict: 'key' });
-  }
   return next;
 }

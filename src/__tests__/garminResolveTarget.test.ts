@@ -16,7 +16,7 @@ import { resolveGarminTarget } from '@/lib/garmin/store-auth';
 /** Chainable supabase stub; maybeSingle yields `row`. */
 const db = (row: unknown) => {
   const c: Record<string, unknown> = {};
-  for (const m of ['select', 'eq', 'order', 'limit']) c[m] = () => c;
+  for (const m of ['select', 'eq', 'in', 'order', 'limit']) c[m] = () => c;
   c.maybeSingle = async () => ({ data: row, error: null });
   return { from: () => c } as never;
 };
@@ -39,6 +39,16 @@ describe('resolveGarminTarget', () => {
 
   it('door 1: an unknown token is 404', async () => {
     expect(status(await resolveGarminTarget(req(false), db(null), { inviteToken: 'bad' }))).toBe(404);
+  });
+
+  it('door 1: a token that was not read is a 500, not an invalid link', async () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const c: Record<string, unknown> = {};
+    for (const m of ['select', 'eq']) c[m] = () => c;
+    c.maybeSingle = async () => ({ data: null, error: { code: '57014', message: 'canceling statement due to statement timeout' } });
+    const r = await resolveGarminTarget(req(false), { from: () => c } as never, { inviteToken: 'tok' });
+    expect(status(r)).toBe(500);
+    expect(resolveVerifiedCaller).not.toHaveBeenCalled(); // and no other door is tried
   });
 
   it('no token and no bearer is 401', async () => {
@@ -86,5 +96,10 @@ describe('resolveGarminTarget', () => {
     mayActFor.mockReturnValue(false);
     const r = await resolveGarminTarget(req(), db({ id: 'pending1', status: 'pending' }), { signupEmail: 'me@example.test', athleteId: 'x' });
     expect(status(r)).toBe(403);
+  });
+
+  it('staff naming somebody else: marked, so the staff phone\'s time zone is not taken for the runner\'s', async () => {
+    expect(await resolveGarminTarget(req(), db({ status: 'active' }), { athleteId: 'other' })).toEqual({ target: { athleteId: 'other', forOther: true } });
+    expect(await resolveGarminTarget(req(), db({ status: 'active' }), { athleteId: 'me' })).toEqual({ target: { athleteId: 'me' } });
   });
 });

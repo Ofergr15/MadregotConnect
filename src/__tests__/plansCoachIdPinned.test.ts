@@ -16,7 +16,7 @@ const plans = await import('@/app/api/plans/route');
 
 beforeEach(() => {
   db = createMemoryDb({
-    schema: { weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status'] },
+    schema: { weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'] },
     defaults: { weekly_plans: () => ({ id: uid() }) },
   });
 });

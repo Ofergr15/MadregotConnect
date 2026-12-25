@@ -104,6 +104,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
   const planHref = fullPlanHref({ owner, academyOnly: !!me?.academyOnly });
   const t = useTranslations('profile');
   const tc = useTranslations('common');
+  const tErr = useTranslations('trainee.week');
   const locale = useLocale();
   const typeLabel = useWorkoutTypeLabel();
   const units: StepUnits = { km: tc('km'), m: tc('meters'), sec: tc('seconds'), min: tc('minutes') };
@@ -113,7 +114,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
   // The profile body asks for the same key, so this costs no request.
   const { data: stats } = useApi<Stats>(athleteId ? `/api/athletes/${athleteId}/stats` : null);
   const pw = stats?.planWeek;
-  const { data: plan } = useApi<PlanWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=${owner ? 'mine' : athleteId}${academyLane && !owner ? '&academy=1' : ''}` : null);
+  const { data: plan, error: planError } = useApi<PlanWeek>(pw ? `/api/plans/week?weekStart=${pw.weekStart}&lane=${owner ? 'mine' : athleteId}${academyLane && !owner ? '&academy=1' : ''}` : null);
   const [openDay, setOpenDay] = useState<number | null>(null);
   const [sharing, setSharing] = useState(false);
   const weekStory = useStoryAccess('weekly');
@@ -195,7 +196,7 @@ export function MyWeekCard({ athleteId, owner, athleteName, teamDays = [], worko
             {target ? (
               <span className="mt-1 text-xs font-bold text-accent-900">{t('myWeekTarget')} <bdi dir="ltr">{Math.round(target.min)}–{Math.round(target.max)}</bdi></span>
             ) : (
-              <span className="mt-1 text-xs font-semibold text-ink-400">{t('myWeekNoPlan')}</span>
+              <span className="mt-1 text-xs font-semibold text-ink-400">{!plan && planError ? tErr('error') : t('myWeekNoPlan')}</span>
             )}
           </div>
         </div>

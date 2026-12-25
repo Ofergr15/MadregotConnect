@@ -2,10 +2,11 @@
 
 import { use, useState } from 'react';
 import { useRouter } from 'next/navigation';
+import { useTranslations } from 'next-intl';
 import { CalendarPlus, ChevronRight, MapPin, MessageCircle, Plus, Send } from 'lucide-react';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
-import { Spinner } from '@/components/ui';
+import { Spinner, SaveFailed } from '@/components/ui';
 import { dayHeading, KIND_LABEL, paceToSeconds, type MeetupPerson, type RunMeetup } from '@/lib/runs/meetups';
 import { Face, KindChip, MatchChip, PackChip, StaticMap, firstName, packHex } from '@/components/run-together/parts';
 import { useConfirm } from '@/components/ui/ConfirmStrip';
@@ -50,12 +51,15 @@ function downloadIcs(m: RunMeetup) {
 
 export default function RunPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
+  const t = useTranslations('runTogether');
   const router = useRouter();
   const { data, mutate } = useApi<Detail>(`/api/runs/meetups/${id}`);
   const { data: board, mutate: mutateBoard } = useApi<{ today: string; viewer: { pace: string | null } | null }>('/api/runs/meetups');
   const [busy, setBusy] = useState(false);
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  /** What was pressed last and did not go through, said beside it. */
+  const [failed, setFailed] = useState<'join' | 'declined' | 'cancel' | 'send' | 'whatsapp' | null>(null);
   const { ask, confirmUi } = useConfirm();
 
   if (!data) return <div className="flex justify-center py-16"><Spinner /></div>;
@@ -70,25 +74,33 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
 
   const join = async (on: boolean) => {
     setBusy(true);
+    setFailed(null);
     try {
-      await fetch(on ? '/api/runs/meetups/requests' : `/api/runs/meetups/requests?meetupId=${encodeURIComponent(m.id)}`, {
+      const res = await fetch(on ? '/api/runs/meetups/requests' : `/api/runs/meetups/requests?meetupId=${encodeURIComponent(m.id)}`, {
         method: on ? 'POST' : 'DELETE', headers: await apiHeaders(true), ...(on ? { body: JSON.stringify({ meetupId: m.id }) } : {}),
       });
+      if (!res.ok) setFailed('join');
+      // The host said no before: the server answers 200 with that, and asking again does not reopen it.
+      else if (on && ((await res.json().catch(() => null)) as { status?: string } | null)?.status === 'declined') setFailed('declined');
       await Promise.all([mutate(), mutateBoard()]);
-    } finally { setBusy(false); }
+    } catch { setFailed('join'); } finally { setBusy(false); }
   };
   const cancel = () => ask('לבטל את הריצה? מי שהצטרף יראה שהיא בוטלה.', () => void doCancel(), 'כן, לבטל');
   const doCancel = async () => {
     setBusy(true);
-    await fetch(`/api/runs/meetups?id=${encodeURIComponent(m.id)}`, { method: 'DELETE', headers: await apiHeaders(true) }).catch(() => {});
+    setFailed(null);
+    const res = await fetch(`/api/runs/meetups?id=${encodeURIComponent(m.id)}`, { method: 'DELETE', headers: await apiHeaders(true) }).catch(() => null);
+    // Not cancelled: people are still coming, so the host stays here and is told.
+    if (!res?.ok) { setBusy(false); setFailed('cancel'); return; }
     await mutateBoard();
     router.push('/dashboard/run-together');
   };
   const send = async () => {
     if (!text.trim()) return;
     setSending(true);
+    setFailed(null);
     const res = await fetch(`/api/runs/meetups/${m.id}`, { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ body: text.trim() }) }).catch(() => null);
-    if (res?.ok) { setText(''); await mutate(); }
+    if (res?.ok) { setText(''); await mutate(); } else setFailed('send');
     setSending(false);
   };
   const shareText = `יוצאים ל${m.kind ? `ריצה ${KIND_LABEL[m.kind]}` : 'ריצה'} עם ${firstName(m.host.name)} ${dateLine(m, today)} · ${m.location}${m.distanceKm ? ` · ${m.distanceKm} ק״מ` : ''}${m.plannedPace ? ` · קצב ${m.plannedPace}` : ''}. מצטרפים? https://www.madregot.app/dashboard/run-together/${m.id}`;
@@ -96,9 +108,11 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
   // WhatsApp straight to one of the run's people: the server hands back the wa.me link,
   // so a member's number is never in this page's data.
   const waTo = async (toId: string) => {
+    setFailed(null);
     const res = await fetch(`/api/runs/meetups/${m.id}/wa?to=${encodeURIComponent(toId)}`, { headers: await apiHeaders() }).catch(() => null);
     const j = res?.ok ? ((await res.json().catch(() => null)) as { url?: string } | null) : null;
     if (j?.url) window.location.href = j.url;
+    else setFailed('whatsapp');
   };
 
   return (
@@ -141,6 +155,7 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
           )}
         </div>
 
+        {failed === 'whatsapp' && <SaveFailed action className="mt-2 px-0.5" />}
         <p className="mb-2 mt-4 px-0.5 text-[13px] font-extrabold text-ink-400">מגיעים · {m.going.length}</p>
         <div className="flex flex-wrap gap-3">
           {m.going.map((p) => (
@@ -191,21 +206,23 @@ export default function RunPage({ params }: { params: Promise<{ id: string }> })
               className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-brand-600 text-white disabled:opacity-40"><Send className="h-[18px] w-[18px]" /></button>
           </div>
         )}
+        {failed === 'send' && <SaveFailed action className="mt-1.5 px-1" />}
         {m.isHost && !closed && (
           <button type="button" onClick={() => void cancel()} disabled={busy} className="mt-6 min-h-[44px] w-full text-[14px] font-extrabold text-accent-red">ביטול הריצה</button>
         )}
+        {failed === 'cancel' && <SaveFailed action className="text-center" />}
       </div>
 
       {!m.isHost && !closed && (
         <div className="fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+72px)] z-40 mx-auto flex max-w-xl items-center justify-between gap-3 border-t border-ink-900/[0.06] bg-card/95 px-4 py-3 backdrop-blur">
           {m.joined ? (
             <>
-              <div><b className="block text-[15px] font-black text-accent-900">✓ אגיע</b><small className="text-xs font-bold text-ink-400">עדכנו את {firstName(m.host.name)}</small></div>
+              <div><b className="block text-[15px] font-black text-accent-900">✓ אגיע</b>{failed === 'join' ? <SaveFailed action /> : <small className="text-xs font-bold text-ink-400">עדכנו את {firstName(m.host.name)}</small>}</div>
               <button type="button" onClick={() => void join(false)} disabled={busy} className="h-11 rounded-xl px-4 text-[14px] font-extrabold text-ink-500">לא אוכל להגיע</button>
             </>
           ) : (
             <>
-              <div><b className="block text-[15px] font-black text-ink-900">מצטרפים?</b><small className="text-xs font-bold text-ink-400">התראה תגיע ל{firstName(m.host.name)}</small></div>
+              <div><b className="block text-[15px] font-black text-ink-900">מצטרפים?</b>{failed === 'join' ? <SaveFailed action /> : failed === 'declined' ? <SaveFailed text={t('notApproved')} /> : <small className="text-xs font-bold text-ink-400">התראה תגיע ל{firstName(m.host.name)}</small>}</div>
               <button type="button" onClick={() => void join(true)} disabled={busy}
                 className="h-[50px] rounded-2xl bg-brand-600 px-6 text-base font-black text-white shadow-[0_8px_18px_-8px_rgba(21,37,255,0.7)] disabled:opacity-60">{busy ? '…' : 'אצטרף'}</button>
             </>

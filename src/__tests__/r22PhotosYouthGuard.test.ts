@@ -14,7 +14,21 @@ const db = createMemoryDb({
     events: ['id', 'name', 'date', 'end_date'],
   },
 });
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+// run_photos with its faces already joined (the in-memory DB has no list embeds).
+let runPhotos: Array<Record<string, unknown>> = [];
+const runPhotosQuery = () => {
+  const b: Record<string, unknown> = {};
+  for (const m of ['select', 'eq', 'order']) b[m] = () => b;
+  b.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: runPhotos, error: null }).then(ok);
+  return b;
+};
+vi.mock('@/lib/supabase/server', () => ({
+  createServerClient: () => ({ ...db.client, from: (t: string) => (t === 'run_photos' ? runPhotosQuery() : db.client.from(t)) }),
+}));
+vi.mock('@/lib/auth/verify', async (o) => ({
+  ...(await o<object>()),
+  verifyRequest: async () => ({ athleteId: caller.athleteId, role: caller.isStaff ? 'coach' : 'athlete' }),
+}));
 
 type Caller = { athleteId: string; isStaff: boolean; isSuperUser: boolean };
 let caller: Caller;
@@ -32,17 +46,23 @@ vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => true }))
 vi.mock('@/lib/photos/drive-browse', () => ({
   THUMB: 480, FULL: 1600,
   listPhotoFolders: async () => [
-    { id: 'folderAa001', date: '2026-12-13', title: null, name: 'folderAa001', count: 2, covers: ['photoYouth01', 'photoAdult01'] },
+    { id: 'folderAa001', date: '2026-12-13', title: null, name: 'folderAa001', count: 2, covers: ['photoYouth01', 'photoAdult01'], videoCovers: [{ id: 'videoYouth01', ms: 1000 }] },
     { id: 'folderBb001', date: '2026-12-15', title: null, name: 'folderBb001', count: 1, covers: ['photoOther01'] },
   ],
   listFolderPhotos: async (id: string) => ({
-    folder: { id },
+    folder: { id, covers: id === 'folderAa001' ? ['photoYouth01', 'photoAdult01'] : ['photoOther01'], videoCovers: id === 'folderAa001' ? [{ id: 'videoYouth01', ms: 1000 }] : [] },
     photos: id === 'folderAa001'
       ? [{ id: 'photoYouth01', w: 1, h: 1, at: '2026:12:13 07:00:00' }, { id: 'photoAdult01', w: 1, h: 1, at: '2026:12:13 07:05:00' }]
       : [{ id: 'photoOther01', w: 1, h: 1, at: '2026:12:15 07:00:00' }],
-    videos: [],
+    videos: id === 'folderAa001' ? [{ id: 'videoYouth01', ms: 1000, at: null }, { id: 'videoAdult01', ms: 1000, at: null }] : [],
   }),
   signedImageUrl: (id: string) => `https://sig/${id}`,
+  signedVideoUrl: (id: string) => `https://sig/${id}.mp4`,
+}));
+vi.mock('next/cache', async (o) => ({ ...(await o<object>()), unstable_cache: (fn: unknown) => fn }));
+vi.mock('@/lib/photos/mux', () => ({
+  budgetStopped: () => false, markFolderWanted: async () => {}, muxConfigured: () => false, muxHls: () => null, muxPoster: () => null,
+  readMuxBudget: async () => null, readMuxMap: async () => ({}),
 }));
 vi.mock('@/lib/photos/mirror', () => ({ mirroredUrls: async () => ({ thumb: {}, full: {}, lqip: {} }) }));
 
@@ -54,11 +74,19 @@ const TESTER = '00000000-0000-4000-8000-00000000a004';
 const { clearYouthCache } = await import('@/lib/youth/world');
 const albums = await import('@/app/api/photos/albums/route');
 const albumPhotos = await import('@/app/api/photos/albums/photos/route');
+const browse = await import('@/app/api/photos/browse/route');
+const folder = await import('@/app/api/photos/browse/folder/route');
 const sessionPhotos = await import('@/app/api/feed/session-photos/route');
 const tags = await import('@/app/api/photos/tags/route');
+const byDate = await import('@/app/api/photos/route');
 
 const listAlbums = async () => (await albums.GET(new Request('http://x/api/photos/albums?by=week'))).json();
 const openAlbum = (key = 'week:2026-12-13') => albumPhotos.GET(new Request(`http://x/api/photos/albums/photos?key=${key}`));
+
+const openFolder = async (id = 'folderAa001') => {
+  const j = await (await folder.GET(new Request(`http://x/api/photos/browse/folder?id=${id}`))).json();
+  return [...j.photos, ...j.videos].map((x: { id: string }) => x.id).sort();
+};
 
 beforeEach(() => {
   clearYouthCache();
@@ -91,6 +119,48 @@ describe('a non-staff adult: no photo a youth runner is tagged in', () => {
     expect(list.albums[0].covers.join(' ')).toContain('photoAdult01');
     const grid = await (await openAlbum()).json();
     expect(grid.photos.map((p: { id: string }) => p.id).sort()).toEqual(['photoAdult01', 'photoOther01']);
+  });
+
+  it('a folder opened by its address drops it too, a photo and a video; staff still see all of it', async () => {
+    db.tables.photo_tags.push({ id: 't2', photo_id: 'videoYouth01', folder_id: 'folderAa001', athlete_id: YOUTH, tagged_by: YOUTH, status: 'approved' });
+    expect(await openFolder()).toEqual(['photoAdult01', 'videoAdult01']);
+    expect(await openFolder('folderBb001')).toEqual(['photoOther01']);
+    caller = STAFF;
+    expect(await openFolder()).toEqual(['photoAdult01', 'photoYouth01', 'videoAdult01', 'videoYouth01']);
+  });
+
+  it('the list of folders: not as a cover, a video cover or the big photo, and no bare id of it either', async () => {
+    db.tables.photo_tags.push({ id: 't2', photo_id: 'videoYouth01', folder_id: 'folderAa001', athlete_id: YOUTH, tagged_by: YOUTH, status: 'approved' });
+    const list = async () => (await browse.GET(new Request('http://x/api/photos/browse'))).json();
+    const one = async () => (await folder.GET(new Request('http://x/api/photos/browse/folder?id=folderAa001'))).json();
+    const adult = await list();
+    expect(adult.folders[0]).toMatchObject({ covers: ['https://sig/photoAdult01'], videoCovers: [], hero: 'https://sig/photoAdult01' });
+    expect(adult.folders[1].covers).toEqual(['https://sig/photoOther01']);
+    for (const answer of [adult, await one()]) expect(JSON.stringify(answer)).not.toMatch(/(photo|video)Youth01/);
+    caller = STAFF;
+    const staff = await list();
+    expect(staff.folders[0]).toMatchObject({ covers: ['https://sig/photoYouth01', 'https://sig/photoAdult01'], hero: 'https://sig/photoYouth01' });
+    expect(staff.folders[0].videoCovers).toHaveLength(1);
+  });
+
+  it('the old page, photos by date: not a tagged one, nor one with a youth face matched; staff still see all', async () => {
+    const { NextRequest } = await import('next/server');
+    const face = (id: string, name: string) => ({ id: `f-${id}`, athlete_id: id, athletes: { id, name } });
+    runPhotos = [
+      { id: 'r1', drive_file_id: 'photoYouth01', detected_faces: [] },
+      { id: 'r2', drive_file_id: 'photoFace01', detected_faces: [face(ADULT.athleteId, 'Adult Runner'), face(YOUTH, 'Youth Runner')] },
+      { id: 'r3', drive_file_id: 'photoAdult01', detected_faces: [face(ADULT.athleteId, 'Adult Runner')] },
+      { id: 'r4', drive_file_id: 'photoTest01', detected_faces: [face(TESTER, 'Review')] },
+    ];
+    const get = async () => (await (await byDate.GET(new NextRequest('http://x/api/photos?date=2026-12-13'))).json()).photos as Array<{ id: string; detected_faces: unknown[] }>;
+    const adult = await get();
+    expect(adult.map((p) => p.id)).toEqual(['r3', 'r4']);
+    expect(adult[0].detected_faces).toEqual([face(ADULT.athleteId, 'Adult Runner')]);
+    // A test account's face is still an unnamed face, as before.
+    expect(adult[1].detected_faces).toEqual([{ id: `f-${TESTER}`, athlete_id: null, athletes: null }]);
+    expect(JSON.stringify(adult)).not.toMatch(/drive_file_id|Youth/);
+    caller = STAFF;
+    expect((await get()).map((p) => p.id)).toEqual(['r1', 'r2', 'r3', 'r4']);
   });
 
   it('staff see what they saw before (the tagged photo included)', async () => {

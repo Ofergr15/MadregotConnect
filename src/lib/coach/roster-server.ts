@@ -14,7 +14,9 @@
  * from `weekly_km_snapshots`.
  */
 
+import { breakFields, settled, type Break, type BreakType } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
+import { joinedOn, plannedSince } from '@/lib/athletes/joined';
 import { COACH_ID } from '@/lib/constants';
 import {
   activityLocalDateStr, activityWeekOfPlanWeek, addDaysToDateStr, getActivityWeekStart, israelDateAnchor,
@@ -22,12 +24,21 @@ import {
 } from '@/lib/utils';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { runnerWeekReader } from '@/lib/academy/pack-week';
+import { loadPackMoves } from '@/lib/groups/pack-moves';
+import { loadShownPacks } from '@/lib/academy/book-server';
+import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { withoutTwins } from '@/lib/academy/twins';
+import { noClubWeekFor } from '@/lib/plans/club-week';
+import { givenPlans } from '@/lib/plans/given-plan';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { isMissingMatchesTable } from '@/lib/plans/match-athlete-activities';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
+import { coachWeeksFirst } from '@/lib/plans/scope-server';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
 import { normalizeStoredLaps } from '@/lib/garmin/laps';
 import { flattenPlannedSteps } from '@/lib/academy/segments';
@@ -41,7 +52,7 @@ import type { Lane } from '@/lib/academy/group-lane';
 import { ROUTED_KINDS, routingMatrix, ROUTABLE_ROLES } from '@/lib/notifications/routing';
 import {
   attentionRank, BAND_WEEKS, clubKmToDate, clubTotals, compareAttention, easyTooFast, isNewMember, isRepeatPain,
-  missedStreak, normalizeAvailability, normalizeSetBy, painSpot, populationsOf, qualityTooSlow, sessionKind, stripCell,
+  backOn, missedStreak, normalizeAvailability, normalizeSetBy, painSpot, populationsOf, qualityTooSlow, sessionKind, stripCell,
   type Availability, type AvailabilitySetBy, type BandFlag, type ClubTotals, type GradedPaceSession, type StripState,
 } from './attention';
 
@@ -56,6 +67,9 @@ export interface StripDay {
   /** Km run that day (all runs), null when none. */
   km: number | null;
   plannedKm: number;
+  /** Both ends, only on a session the coach wrote as a range. */
+  plannedKmMin?: number;
+  plannedKmMax?: number;
   name: string | null;
 }
 
@@ -74,12 +88,22 @@ export interface RosterRunner {
   joined: string | null;
   availability: Availability;
   availabilitySetBy: AvailabilitySetBy | null;
+  /** A break with days that is on, or ahead (then `availability` is still 'active'). Its last day is inside it. */
+  availabilityFrom?: string;
+  availabilityUntil?: string | null;
+  /** Out of the answer, with the pain, for staff who may not know it (lib/feedback/pain-view). */
+  breakType?: BreakType;
   lists: string[];
   populations: string[];
   /** Plan week (Sun–Sat) km to date, and its targets. */
   planKm: number;
   toDateTarget: number;
   weekTarget: number;
+  /** The low and high ends of the two targets: apart only when a session was written as a range. */
+  toDateTargetMin?: number;
+  toDateTargetMax?: number;
+  weekTargetMin?: number;
+  weekTargetMax?: number;
   /** Activity week (Monday) km — equals fetchWeeklyVolume for that week. */
   kmWeek: number;
   strip: StripDay[];
@@ -88,8 +112,10 @@ export interface RosterRunner {
   offBand: BandFlag | null;
   slowBand: BandFlag | null;
   pain: { date: string; detail: string | null; where: string | null; rpe: number | null; repeat: boolean } | null;
+  /** The caller may not see this runner's pain (lib/feedback/pain-view), so `pain: null` is not "no pain". */
+  painHidden?: boolean;
   weekExec: { done: number; of: number; pct: number | null };
-  /** Per graded plan week, oldest first: assessWeek.avgScore as %, null before the runner joined. */
+  /** Per graded plan week, oldest first: assessWeek.avgScore as %, null before the runner joined or when their pack's paces are not known. */
   accuracy: Array<{ week: string; pct: number | null; done: number; of: number }>;
   plannedToday: boolean;
   ranToday: boolean;
@@ -120,7 +146,7 @@ export interface RosterPayload {
 const r1 = (m: number) => Math.round(m / 100) / 10;
 const midKm = (p: PlannedWorkout) => (p.distanceMin + p.distanceMax) / 2000;
 
-const ATHLETE_COLS = 'id, name, avatar_url, group_id, is_academy, created_at, status, approved, role, groups!group_id(name)';
+const ATHLETE_COLS = 'id, name, avatar_url, group_id, is_academy, created_at, approved_at, status, approved, role, groups!group_id(name)';
 
 // Row shapes of the reads below. The Supabase client here is untyped, so these are what
 // the select strings ask for, nothing more.
@@ -131,15 +157,21 @@ export interface AthleteRow {
   group_id: string | null;
   is_academy: boolean | null;
   created_at: string | null;
+  approved_at?: string | null;
   status: string | null;
   approved: boolean | null;
   role: string | null;
   groups?: { name: string | null } | null;
   availability?: unknown;
   availability_set_by?: unknown;
+  /** When the status last changed; null = never. */
+  availability_since?: string | null;
+  /** As it is stored: `break` is what it says of a break that is on or ahead. */
+  academy_pause_reason?: unknown;
+  break?: Break | null;
 }
 export interface AthleteListRow { id: string; name: string; note: string | null; created_at?: string | null }
-interface PlanRow { id: string; athlete_id?: string | null; week_start_date: string; parsed_workouts: unknown; created_at: string }
+interface PlanRow { id: string; athlete_id?: string | null; status?: string | null; week_start_date: string; parsed_workouts: unknown; created_at: string }
 interface ActivityRow {
   id: string;
   athlete_id: string;
@@ -156,14 +188,18 @@ interface FeedbackRow { athlete_id: string; pain: boolean | null; pain_detail: s
 interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }
 interface LapRow { id: string; laps: unknown; executed_workout?: unknown }
 
-/** The athletes, with availability when migration 186 is in; without it, everyone is active. */
-export async function readAthletes(db: Db): Promise<{ rows: AthleteRow[]; availability: boolean }> {
-  const withAvail = await db
+/** The athletes, with availability as it is today (lib/athletes/away) when migration 186 is in; without it, everyone is active. */
+export async function readAthletes(db: Db, today = israelToday()): Promise<{ rows: AthleteRow[]; availability: boolean }> {
+  const read = (more: string) => db
     .from('athletes')
-    .select(`${ATHLETE_COLS}, availability, availability_set_by`)
+    .select(`${ATHLETE_COLS}, availability, availability_set_by, availability_since${more}`)
     .eq('coach_id', COACH_ID)
     .eq('status', 'active');
-  if (!withAvail.error) return { rows: (withAvail.data || []) as unknown as AthleteRow[], availability: true };
+  let withAvail = await read(', academy_pause_reason');
+  if (withAvail.error && isMissingColumn(withAvail.error)) withAvail = await read(''); // before 188: a break has no days
+  if (!withAvail.error) {
+    return { rows: ((withAvail.data || []) as unknown as AthleteRow[]).map((a) => settled(a, today)), availability: true };
+  }
   const plain = await db.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('status', 'active');
   if (plain.error) throw plain.error;
   return { rows: (plain.data || []) as unknown as AthleteRow[], availability: false };
@@ -233,12 +269,12 @@ export async function computeRoster(
   const from = gradedWeeks[0] < addDaysToDateStr(activityWeek, -7) ? gradedWeeks[0] : addDaysToDateStr(activityWeek, -7);
   const to = addDaysToDateStr(planWeek, 7) > addDaysToDateStr(activityWeek, 6) ? addDaysToDateStr(planWeek, 6) : addDaysToDateStr(activityWeek, 6);
 
-  const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, listsRes, matrix] = await Promise.all([
-    readAthletes(db),
+  const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, listsRes, matrix, packs] = await Promise.all([
+    readAthletes(db, realToday),
     db.from('groups').select('id, name'),
     db
       .from('weekly_plans')
-      .select('id, week_start_date, parsed_workouts, created_at')
+      .select('id, athlete_id, status, week_start_date, parsed_workouts, created_at')
       .eq('coach_id', COACH_ID)
       .in('week_start_date', [...gradedWeeks, nextPlanWeek])
       .is('athlete_id', null)
@@ -246,25 +282,35 @@ export async function computeRoster(
     loadAcademySettings(),
     readLists(db),
     routingMatrix(db).catch(() => null),
+    loadShownPacks(db),
   ]);
+  // Which pack's plan somebody is judged by: not read is not "no pack".
+  if (groupsRes.error) throw groupsRes.error;
   const tolerances = settings.tolerances;
   const athletes = athleteRows.filter(isRosterMember).filter((a) => !opts.onlyAthleteId || a.id === opts.onlyAthleteId);
   const ids = athletes.map((a) => a.id);
   // The pace band per member while `pace_band_setting` is on (lib/pace-band); the club's otherwise.
-  const tolerancesFor = await paceBandTolerancesFor(db, tolerances, ids);
+  const [tolerancesFor, moves, youth] = await Promise.all([paceBandTolerancesFor(db, tolerances, ids), loadPackMoves(db, ids), youthAthleteIds(db)]);
+  // Whose the club's week is goes by the pack of that week: with the moves unread there is no answer.
+  if (moves.error) throw moves.error;
+  // The club's week is not an academy-only trainee's or a youth's (lib/plans/club-week.ts): no own week, no plan.
+  const noClub = noClubWeekFor(athletes, moves.rows, youth);
   const groupNames = new Map<string, string>(((groupsRes.data || []) as Array<{ id: string; name: string }>).map((g) => [g.id, g.name]));
 
   const sharedByWeek = new Map<string, PlanRow>();
-  for (const p of (sharedRes.data || []) as PlanRow[]) if (!sharedByWeek.has(p.week_start_date)) sharedByWeek.set(p.week_start_date, p);
+  // A plan read that failed is not "no plan", and a failed own week must not be graded as the club's.
+  if (sharedRes.error && !isMissingTable(sharedRes.error) && !isMissingColumn(sharedRes.error, 'athlete_id')) throw sharedRes.error;
+  // A draft nobody was sent is not the club's week: not "published", and nobody is graded by it.
+  for (const p of await givenPlans(db, (sharedRes.data || []) as PlanRow[])) if (!sharedByWeek.has(p.week_start_date)) sharedByWeek.set(p.week_start_date, p);
 
   const [indivRows, actRows, feedbackRows, volume] = ids.length ? await Promise.all([
     fetchAllRows<PlanRow>((a, b) => db
       .from('weekly_plans')
-      .select('id, athlete_id, week_start_date, parsed_workouts, created_at')
+      .select('id, athlete_id, week_start_date, parsed_workouts, created_at, status')
       .in('athlete_id', ids)
       .in('week_start_date', gradedWeeks)
       .order('created_at', { ascending: false })
-      .range(a, b)).catch(() => []),
+      .range(a, b)).catch((e): PlanRow[] => { if (!isMissingColumn(e, 'athlete_id')) throw e; return []; }),
     fetchAllRows<ActivityRow>((a, b) => db
       .from('athlete_activities')
       .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source')
@@ -284,7 +330,9 @@ export async function computeRoster(
   ]) : [[] as PlanRow[], [] as ActivityRow[], [] as FeedbackRow[], { weeks: [activityWeek], byAthlete: new Map() }];
 
   const indivByKey = new Map<string, PlanRow>();
-  for (const p of indivRows) {
+  // A week taken back, or a draft nobody was sent, is not theirs to miss: the club's week is, if they have one.
+  // A trainee's race is a row beside the week their coach planned; for a club runner such a row is the week itself.
+  for (const p of coachWeeksFirst(await givenPlans(db, indivRows))) {
     const key = `${p.athlete_id}|${p.week_start_date}`;
     if (!indivByKey.has(key)) indivByKey.set(key, p);
   }
@@ -332,33 +380,35 @@ export async function computeRoster(
 
   // Pass 1: grade every athlete's three plan weeks; collect the quality sessions
   // whose block pace needs the laps.
-  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek> };
+  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek>; noGrade: boolean };
   const gradedByAthlete = new Map<string, Graded[]>();
   const qualityNeeds: Array<{ athleteId: string; raw: ParsedWorkout; w: WorkoutAdherence; lane: Lane }> = [];
-  const laneOf = (a: Pick<AthleteRow, 'group_id'>): Lane => {
-    const idx = resolveGroup(a.group_id ? groupNames.get(a.group_id) : null).index;
-    return (idx >= 0 ? idx + 1 : 2) as Lane;
-  };
+  // The club's week as the runner's watch had it, by the pack they were in that day.
+  const clubWeek = runnerWeekReader(packs, moves);
   for (const a of athletes) {
-    const joined = a.created_at ? String(a.created_at).slice(0, 10) : null;
-    const lane = laneOf(a);
+    const joined = joinedOn(a);
+    const laneOn = (date: string) => packs.versionOf(moves.groupOn(a, date));
     const acts = actsByAthlete.get(a.id) || [];
     const weeks: Graded[] = gradedWeeks.map((week) => {
-      const plan = indivByKey.get(`${a.id}|${week}`) ?? sharedByWeek.get(week);
-      const { planned: all, rawByDate } = plannedForWeek(extractWorkouts(plan?.parsed_workouts, lane), week);
+      const own = indivByKey.get(`${a.id}|${week}`);
+      // The club's week only where it is theirs; with none, no workouts.
+      const plan = own ?? (noClub(a.id, week) ? undefined : sharedByWeek.get(week));
+      const { workouts, noGrade } = own ? { workouts: extractWorkouts(own.parsed_workouts, laneOn(week)), noGrade: false } : clubWeek(plan?.parsed_workouts, a, week);
+      const { planned: all, rawByDate } = plannedForWeek(workouts, week);
       // A member's sessions before they joined are not theirs to miss.
-      const planned = all.filter((p) => !joined || p.date >= joined);
       const end = addDaysToDateStr(week, 6);
+      const planned = plannedSince(joined, end, all, acts);
       const adh = assessWeek(planned, acts.filter((x) => x.date >= week && x.date <= end), tolerancesFor(a.id),
         plan ? attribution.get(`${a.id}|${plan.id}`) : undefined);
-      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh };
+      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh, noGrade };
     });
     gradedByAthlete.set(a.id, weeks);
     for (const g of weeks.slice(-BAND_WEEKS)) {
+      if (g.noGrade) continue;
       for (const w of g.adh.workouts) {
         const raw = g.raw.get(w.date);
         if (!raw || !w.completed || !w.actual || w.planned.optional || w.date > today) continue;
-        if (sessionKind(raw) === 'quality') qualityNeeds.push({ athleteId: a.id, raw, w, lane });
+        if (sessionKind(raw) === 'quality') qualityNeeds.push({ athleteId: a.id, raw, w, lane: laneOn(w.date) });
       }
     }
   }
@@ -391,7 +441,7 @@ export async function computeRoster(
     const weeks = allWeeks.slice(-BAND_WEEKS);
     const cur = weeks[weeks.length - 1];
     const acts = actsByAthlete.get(a.id) || [];
-    const joined = a.created_at ? String(a.created_at).slice(0, 10) : null;
+    const joined = joinedOn(a);
     const groupName = a.groups?.name ?? (a.group_id ? groupNames.get(a.group_id) : null) ?? null;
     const rg = groupName ? resolveGroup(groupName) : null;
     const squad = rg && rg.index >= 0 ? rg.index + 1 : null;
@@ -409,9 +459,11 @@ export async function computeRoster(
       const km = dayActs.length ? r1(dayActs.reduce((t, x) => t + x.distance, 0)) : null;
       return {
         dow, date,
-        s: stripCell({ date, today, planned: w, ran: dayActs.length > 0, joined }),
+        // With no grade a run is a run: "partial" would be one.
+        s: stripCell({ date, today, planned: w && cur.noGrade && w.completed ? { completed: true, score: 1 } : w, ran: dayActs.length > 0, joined }),
         km,
         plannedKm: w ? Math.round(midKm(w.planned) * 10) / 10 : 0,
+        ...(w?.planned.distanceWritten ? { plannedKmMin: r1(w.planned.distanceMin), plannedKmMax: r1(w.planned.distanceMax) } : {}),
         name: w?.name ?? null,
       };
     });
@@ -420,14 +472,17 @@ export async function computeRoster(
     const weekExec = {
       done: toDate.filter((w) => w.completed).length,
       of: toDate.length,
-      pct: toDate.length ? Math.round((toDate.reduce((t, w) => t + w.score, 0) / toDate.length) * 100) : null,
+      pct: toDate.length && !cur.noGrade ? Math.round((toDate.reduce((t, w) => t + w.score, 0) / toDate.length) * 100) : null,
     };
     const allSessions = weeks.flatMap((g) => g.adh.workouts.map((w) => ({ date: w.date, completed: w.completed, optional: w.planned.optional })));
-    const missedRun = missedStreak(allSessions, today, joined);
+    // Back from an injury or a break: what they missed while they were out is not a streak. A past week that closed
+    // before they came back is read as it was.
+    const back = availabilityAvailable ? backOn(a) : null;
+    const missedRun = missedStreak(allSessions, today, back && back <= today && back > (joined ?? '') ? back : joined);
 
     const easy: GradedPaceSession[] = [];
     const quality: GradedPaceSession[] = [];
-    for (const g of weeks) for (const w of g.adh.workouts) {
+    for (const g of weeks) if (!g.noGrade) for (const w of g.adh.workouts) {
       const raw = g.raw.get(w.date);
       if (!raw || !w.completed || w.planned.optional || w.date > today) continue;
       const kind = sessionKind(raw);
@@ -452,6 +507,8 @@ export async function computeRoster(
 
     const todayW = prescribed.find((w) => w.date === today) ?? null;
     if (todayW && !todaySession && squad === 1) todaySession = todayW.name;
+    const weekEnds = plannedEndsMetres(prescribed.map((w) => w.planned));
+    const toDateEnds = plannedEndsMetres(prescribed.filter((w) => w.date <= today).map((w) => w.planned));
     const planActs = acts.filter((x) => x.date >= planWeek && x.date <= today);
     const row: RosterRunner = {
       id: a.id,
@@ -466,10 +523,15 @@ export async function computeRoster(
       joined,
       availability,
       availabilitySetBy: availabilityAvailable ? normalizeSetBy(a.availability_set_by) : null,
+      ...breakFields(a.break),
       lists: listIds,
       populations: populationsOf({ squad, academy: !!a.is_academy, isNew, availability, listIds }),
       planKm: r1(planActs.filter((x) => x.distance > 0 && x.duration > 0).reduce((t, x) => t + x.distance, 0)),
       toDateTarget: Math.round(prescribed.filter((w) => w.date <= today).reduce((t, w) => t + midKm(w.planned), 0) * 10) / 10,
+      toDateTargetMin: r1(toDateEnds.min),
+      toDateTargetMax: r1(toDateEnds.max),
+      weekTargetMin: r1(weekEnds.min),
+      weekTargetMax: r1(weekEnds.max),
       weekTarget: Math.round(prescribed.reduce((t, w) => t + midKm(w.planned), 0) * 10) / 10,
       kmWeek: r1(volume.byAthlete.get(a.id)?.[0]?.meters ?? 0),
       strip,
@@ -484,7 +546,7 @@ export async function computeRoster(
         const before = !!joined && addDaysToDateStr(g.week, 6) < joined;
         return {
           week: g.week,
-          pct: before || !closed.length ? null : Math.round((closed.reduce((t, w) => t + w.score, 0) / closed.length) * 100),
+          pct: before || !closed.length || g.noGrade ? null : Math.round((closed.reduce((t, w) => t + w.score, 0) / closed.length) * 100),
           done: closed.filter((w) => w.completed).length,
           of: closed.length,
         };
@@ -507,7 +569,7 @@ export async function computeRoster(
     availability: r.availability,
     weekDone: r.weekExec.done,
     weekOf: r.weekExec.of,
-    weekScore: (r.weekExec.pct ?? 0) / 100,
+    weekScore: r.weekExec.pct == null ? null : r.weekExec.pct / 100,
     plannedToday: r.plannedToday,
     ranToday: r.ranToday,
     populations: r.populations,

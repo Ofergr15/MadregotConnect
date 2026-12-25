@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * Plan-builder per-athlete (academy trainee) weeks — migration 198, owner decision 2026-11-22.
@@ -10,6 +10,8 @@ const pushed: string[] = [];
 const notified: Array<{ athleteId: string; kind: string }> = [];
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: vi.fn(async (o: any) => { pushed.push(`${o.athlete.id}:${o.paceTarget}`); return { status: 'success' }; }) }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: vi.fn(async () => ({ paceAlerts: true })) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/push', () => { const notifyAthlete = vi.fn(async (o: any) => { notified.push({ athleteId: o.athleteId, kind: o.kind }); return {}; }); return { notifyAthlete, notifyAthletes: async (l: any[]) => Promise.allSettled(l.map((o) => (notifyAthlete as any)(o))) }; });
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: vi.fn(async () => ['staff1']) }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: vi.fn() }));
@@ -24,8 +26,12 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => sta
 type Row = Record<string, any>;
 let tables: Record<string, Row[]>;
 let noAthleteCol: boolean;
+let athletesDown: boolean;
 let seq = 0;
 const VERSIONED = ['weekly_plan_versions', 'plan_edit_locks'];
+
+/** A column, or one key of a jsonb column (`source->>rev`). */
+const cell = (r: Row, c: string) => { const [col, key] = c.split('->>'); return key ? r[col]?.[key] : r[col]; };
 
 /** A tiny PostgREST: eq / is / in / lte / not-in / order / limit / single / maybeSingle over arrays. */
 function from(table: string) {
@@ -38,8 +44,8 @@ function from(table: string) {
   const touch = (c: string) => cols.push(c);
   const q: any = {
     select: () => q,
-    eq: (c: string, v: unknown) => { touch(c); filters.push((r) => r[c] === v); return q; },
-    is: (c: string, v: null) => { touch(c); filters.push((r) => (r[c] ?? null) === v); return q; },
+    eq: (c: string, v: unknown) => { touch(c); filters.push((r) => cell(r, c) === v); return q; },
+    is: (c: string, v: null) => { touch(c); filters.push((r) => (cell(r, c) ?? null) === v); return q; },
     in: (c: string, v: unknown[]) => { touch(c); filters.push((r) => v.includes(r[c])); return q; },
     lte: (c: string, v: string) => { touch(c); filters.push((r) => r[c] != null && r[c] <= v); return q; },
     not: (c: string, _o: string, v: string) => { const s = v.replace(/[()]/g, '').split(','); filters.push((r) => !s.includes(r[c])); return q; },
@@ -55,6 +61,7 @@ function from(table: string) {
   };
   async function run(mode: 'single' | 'maybe' | 'many') {
     const t = (tables[table] ||= []);
+    if (athletesDown && table === 'athletes') return { data: null, error: { code: '08006', message: 'connection lost' } };
     if (noAthleteCol && VERSIONED.includes(table) && (cols.includes('athlete_id') || (payload && 'athlete_id' in payload))) {
       return { data: null, error: { code: '42703', message: `column ${table}.athlete_id does not exist` } };
     }
@@ -94,8 +101,11 @@ const ver = (o: Row) => ({ id: `v-${++seq}`, week_start: W, version: 1, state: '
 const versions = (who: string | null) => tables.weekly_plan_versions.filter((v) => (v.athlete_id ?? null) === who);
 const plans = (who: string | null) => (tables.weekly_plans || []).filter((p) => (p.athlete_id ?? null) === who);
 
+// Before the days of the week: a club week is sent from today on.
+beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-22T10:00:00Z') }); });
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
-  seq = 0; noAthleteCol = false; pushed.length = 0; notified.length = 0;
+  seq = 0; noAthleteCol = false; athletesDown = false; pushed.length = 0; notified.length = 0;
   tables = {
     weekly_plan_versions: [],
     plan_edit_locks: [],
@@ -192,6 +202,49 @@ describe('copyLastWeek', () => {
     tables.weekly_plan_versions = tables.weekly_plan_versions.filter((v) => v.athlete_id !== MAYA);
     const d2 = await S.copyLastWeek(db, W, 'c1', MAYA);
     expect(d2!.body.workouts[0].name).toBe('maya-legacy');
+  });
+});
+
+describe('R89-01: a trainee the club\'s week isn\'t for starts empty', () => {
+  const ONLY = '33333333-3333-4333-8333-333333333333';
+  const BOTH = '44444444-4444-4444-8444-444444444444';
+  const YOUTH = '55555555-5555-4555-8555-555555555555';
+  beforeEach(() => {
+    tables.athletes.push(
+      { id: ONLY, name: 'Only', status: 'active', is_academy: true, group_id: null, is_youth: false },
+      { id: BOTH, name: 'Both', status: 'active', is_academy: true, group_id: 'g1', is_youth: false },
+      { id: YOUTH, name: 'Youth', status: 'active', is_academy: false, group_id: 'g1', is_youth: true },
+    );
+    tables.weekly_plan_versions.push(ver({ body: body('club') }), ver({ week_start: PREV, body: body('club-prev') }));
+  });
+
+  it.each([['academy only', ONLY], ['a youth', YOUTH]])('%s: no seed, and no last week to copy', async (_n, who) => {
+    const s: any = await S.weekState(db, W, 'c1', who);
+    expect(s).toMatchObject({ draft: null, published: null, fromClub: false, lastWeek: false, athleteId: who });
+    expect(await S.copyLastWeek(db, W, 'c1', who)).toBeNull();
+    expect(versions(who)).toEqual([]);
+  });
+
+  it('their own last week still copies, from the builder or the older table', async () => {
+    tables.weekly_plan_versions.push(ver({ week_start: PREV, athlete_id: ONLY, body: body('own-prev') }));
+    expect(((await S.weekState(db, W, 'c1', ONLY)) as any).lastWeek).toBe(true);
+    expect((await S.copyLastWeek(db, W, 'c1', ONLY))!.body.workouts[0].name).toBe('own-prev');
+    tables.weekly_plans.push({ id: 'p-y', athlete_id: YOUTH, week_start_date: PREV, coach_id: 'x', created_at: 'z', parsed_workouts: body('own-older') });
+    expect((await S.copyLastWeek(db, W, 'c1', YOUTH))!.body.workouts[0].name).toBe('own-older');
+  });
+
+  it('a trainee who is also in a pack is as before', async () => {
+    const s: any = await S.weekState(db, W, 'c1', BOTH);
+    expect(s).toMatchObject({ fromClub: true, lastWeek: true });
+    expect(s.draft.body).toEqual(body('club'));
+    expect((await S.copyLastWeek(db, W, 'c1', BOTH))!.body.workouts[0].name).toBe('club-prev');
+  });
+
+  it('a failed read of the trainee stops both, and nothing is saved', async () => {
+    athletesDown = true;
+    await expect(S.weekState(db, W, 'c1', ONLY)).rejects.toBeTruthy();
+    await expect(S.copyLastWeek(db, W, 'c1', ONLY)).rejects.toBeTruthy();
+    expect(versions(ONLY)).toEqual([]);
   });
 });
 
@@ -312,7 +365,7 @@ describe('runScheduledPlanPublishes', () => {
   });
 
   it('the retry guard compares a trainee version against the trainee stream, not the group\'s', async () => {
-    tables.weekly_plan_versions.push(ver({ id: 'g1', version: 9 }), ver({ id: 'm1', athlete_id: MAYA, plan_id: 'mp' }));
+    tables.weekly_plan_versions.push(ver({ id: 'g1', version: 9 }), ver({ id: 'm1', athlete_id: MAYA, plan_id: 'mp', published_at: '2026-11-20T18:00:00Z' }));
     tables.plan_push_status.push({ version_id: 'm1', athlete_id: MAYA, state: 'backoff', retry_at: '2026-11-21T00:00:00Z', attempts: 1 });
     const fired = await S.runScheduledPlanPublishes(db, new Date('2026-11-22T00:00:00Z'));
     expect(fired).toEqual(['planPushRetry 1']);
@@ -345,7 +398,7 @@ describe('writeIndividualWeek (academy day-plan / copy-week)', () => {
     tables.weekly_plans.push({ id: 'p1', coach_id: (await import('@/lib/constants')).COACH_ID, athlete_id: MAYA, week_start_date: W, status: 'draft', parsed_workouts: body('old'), created_at: 'a' });
     tables.weekly_plan_versions.push(ver({ id: 'm1', athlete_id: MAYA }), ver({ id: 'm2', athlete_id: MAYA, version: 2, state: 'scheduled', publish_at: '2026-11-21T10:00:00Z', body: body('next') }));
     const r = await S.writeIndividualWeek(db, { athleteId: MAYA, weekStart: W, parsed: body('repriced'), status: 'published', setStatusOnUpdate: false });
-    expect(r).toEqual({ planId: 'p1', error: null });
+    expect(r).toEqual({ planId: 'p1', error: null, stored: body('repriced') });
     expect(plans(MAYA)[0]).toMatchObject({ status: 'draft', parsed_workouts: body('repriced') });
     expect(versions(MAYA).map((v) => [v.id, v.state])).toEqual([['m1', 'published'], ['m2', 'scheduled']]);
   });
@@ -417,6 +470,30 @@ describe('routes with ?athleteId', () => {
 
   it('copy-last with nothing anywhere is 404', async () => {
     expect((await copyRoute.POST(req(`?athleteId=${MAYA}`, 'POST'), wk)).status).toBe(404);
+  });
+
+  it.each([
+    ['their own last week', 'own', () => tables.weekly_plan_versions.push(ver({ week_start: PREV, athlete_id: MAYA, body: body('maya-prev') }))],
+    ['their own last week, only in the older table', 'own', () => tables.weekly_plans.push({ id: 'p-old', athlete_id: MAYA, week_start_date: PREV, coach_id: 'x', created_at: 'z', parsed_workouts: body('maya-legacy') })],
+    ['none of their own: the club\'s', 'club', () => {}],
+    ['none of their own: the club\'s, only in the older table', 'club', () => {
+      tables.weekly_plan_versions = [];
+      tables.weekly_plans.push({ id: 'p-club', athlete_id: null, week_start_date: PREV, status: 'pushed', coach_id: 'x', created_at: 'z', parsed_workouts: body('club') });
+    }],
+  ] as const)('copy-last says whose week it copied: %s', async (_n, from, arrange) => {
+    tables.weekly_plan_versions.push(ver({ week_start: PREV, body: body('club') }));
+    arrange();
+    const b = await (await copyRoute.POST(req(`?athleteId=${MAYA}`, 'POST'), wk)).json();
+    expect(b.copiedFrom).toBe(from);
+    expect(b.draft).not.toHaveProperty('copiedFrom');
+    expect(b.draft.body.workouts[0].name === 'club').toBe(from === 'club');
+    expect(versions(MAYA).find((v) => v.week_start === W)).not.toHaveProperty('copiedFrom');
+  });
+
+  it('copy-last of the club\'s week says nothing about it', async () => {
+    tables.weekly_plan_versions.push(ver({ week_start: PREV, body: body('club') }));
+    const b = await (await copyRoute.POST(req('', 'POST'), wk)).json();
+    expect(Object.keys(b)).toEqual(['draft']);
   });
 
   it('a held trainee lock is 409 on PUT for another coach', async () => {

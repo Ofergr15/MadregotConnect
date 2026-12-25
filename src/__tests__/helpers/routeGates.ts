@@ -20,7 +20,7 @@ import ts from 'typescript';
  */
 
 /** Callee names that resolve identity server-side. */
-export const GATE_CALL = /^(requireDevice\w*|requireAthlete\w*|requireSession|requireCallerForAthlete|requireMember|requireStaff|requirePackLeader|resolveVerifiedCaller|verifyRequest|loadPain\w*|\w*Gate|authError|cronAuthDenied|isAuthorizedCron)$/;
+export const GATE_CALL = /^(requireDevice\w*|requireAthlete\w*|requireSession|requireCallerForAthlete|requireMember|requireStaff|requireStaffCaller|requirePackLeader|resolveVerifiedCaller|verifyRequest|loadPain\w*|\w*Gate|authError|cronAuthDenied|isAuthorizedCron)$/;
 
 const ENV_GATES = new Set(['CRON_SECRET']);
 

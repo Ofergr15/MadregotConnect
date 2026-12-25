@@ -72,8 +72,9 @@ function inferPartKind(
   if (MORNING_RE.test(text)) return 'morning';
   if (EVENING_RE.test(text)) return 'evening';
   if (/מבחן|test|race|time trial|3000/.test(text)) return 'test';
-  if (workout.steps.every((step) => step.type === 'warmup')) return 'warmup';
-  if (workout.steps.every((step) => step.type === 'cooldown' || step.type === 'recovery')) {
+  const steps = workout.steps ?? []; // a rest day can be stored without a list
+  if (steps.every((step) => step.type === 'warmup')) return 'warmup';
+  if (steps.every((step) => step.type === 'cooldown' || step.type === 'recovery')) {
     return 'cooldown';
   }
   return 'main';

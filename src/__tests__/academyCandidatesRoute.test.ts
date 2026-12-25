@@ -30,13 +30,15 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 
 type Row = Record<string, unknown>;
 
-const db: { academy_candidates: Row[]; academy_candidate_events: Row[]; athletes: Row[] } = {
+const db: { academy_candidates: Row[]; academy_candidate_events: Row[]; athletes: Row[]; academy_trainee_coaches: Row[] } = {
   academy_candidates: [],
   academy_candidate_events: [],
   // The roster, because linking now reads it: the athlete has to exist, and the academy flag
   // has to be set on them. `a1` is an existing club member who never touched the academy —
   // which is the case the flag is FOR.
   athletes: [],
+  // Read for every card with an account; a table the fake lacks would throw, which is a failed read, not "nobody".
+  academy_trainee_coaches: [],
 };
 let seq = 0;
 
@@ -192,6 +194,7 @@ const get = () => GET(new Request('http://localhost/api/academy/candidates'));
 beforeEach(() => {
   db.academy_candidates = [];
   db.academy_candidate_events = [];
+  db.academy_trainee_coaches = [];
   db.athletes = [
     { id: 'a1', name: 'Noa Shemesh', is_academy: false },
     { id: 'a2', name: 'Dor Alon', is_academy: true },
@@ -216,6 +219,10 @@ describe('who may read the funnel', () => {
     });
     expect((await get()).status).toBe(401);
   });
+});
+
+it('tells the app that turning somebody down takes them off the waiting lists', async () => {
+  expect((await (await get()).json()).rejectLeavesQueue).toBe(true);
 });
 
 describe('opening a row', () => {
@@ -391,6 +398,33 @@ describe('becoming a trainee', () => {
     await patch({ id: first.candidate.id, action: 'link', athleteId: 'a1' });
     const res = await patch({ id: second.candidate.id, action: 'link', athleteId: 'a1' });
     expect(res.status).toBe(409);
+  });
+
+  it('refuses an account staff removed, in words the phone shows, and changes nothing', async () => {
+    const id = (await (await post({ name: 'נועה' })).json()).candidate.id;
+    db.athletes.push({ id: 'form1', approved: false, onboarding_status: 'academy_pending' });
+    await patch({ id, action: 'link', athleteId: 'form1' });
+    db.athletes[0].status = 'removed';
+    const before = JSON.stringify(db);
+    const res = await patch({ id, action: 'link', athleteId: 'a1' });
+    // Not 409 or 404: today's phones have fixed words of their own for those two.
+    expect(res.status).toBe(422);
+    const said = await res.json();
+    expect(said).toMatchObject({ code: 'removed', message: said.error });
+    expect(said.message).toMatch(/הוסר מהמועדון.*להחזיר/);
+    // The phone's own filter (ServerWords.said): Hebrew, at most 200 characters, nothing technical.
+    expect(said.message.length).toBeLessThanOrEqual(200);
+    expect(said.message).not.toMatch(/[{}_]|https?:|[A-Za-z]|מיגרצי|במסד/);
+    expect(JSON.stringify(db)).toBe(before);
+
+    db.athletes[0].status = 'active';
+    expect((await patch({ id, action: 'link', athleteId: 'a1' })).status).toBe(200);
+  });
+
+  it('a deleted account links as before', async () => {
+    const id = (await (await post({ name: 'נועה' })).json()).candidate.id;
+    Object.assign(db.athletes[0], { status: 'removed', email: 'deleted+a1@invalid' });
+    expect((await patch({ id, action: 'link', athleteId: 'a1' })).status).toBe(200);
   });
 
   it('needs an athleteId to link', async () => {

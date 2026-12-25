@@ -71,6 +71,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 
 const bulk = await import('@/app/api/academy/members/bulk/route');
 const { acceptAction, acceptCoachIds } = await import('@/lib/academy/admit-server');
+const { REMOVED_NO_ACADEMY } = await import('@/lib/admin/entry-queue');
 const picker = await import('@/lib/academy/coach-picker');
 const { traineesToAdd, addToCoachBody } = await import('@/lib/academy/coach-board');
 const { parseBulk } = await import('@/lib/academy/manage');
@@ -233,11 +234,14 @@ describe('the funnel accept writes the whole set', () => {
   });
 
   it('accepts with two coaches: approved, in the academy, both in the table, legacy = first', async () => {
+    // Left once and applied again; the row is open by now (a removed one is refused below), the old date still on it.
+    Object.assign(athlete('tal'), { removed_at: '2026-10-01T08:00:00Z' });
     const res = await acceptAction('card1', manager as never, { coachIds: ['guy', 'avi'] });
     expect(res.status).toBe(200);
     const body = await res.json();
     expect(body).toMatchObject({ ok: true, coachId: 'guy', coachIds: ['guy', 'avi'], coachName: 'Guy Ziv ו־Avi Peretz', paired: true });
-    expect(athlete('tal')).toMatchObject({ approved: true, is_academy: true, academy_coach_id: 'guy' });
+    // Somebody who left and applied again is back: no leaving date any more.
+    expect(athlete('tal')).toMatchObject({ approved: true, status: 'active', removed_at: null, is_academy: true, academy_coach_id: 'guy' });
     expect(setOf('tal')).toEqual(['avi', 'guy']);
     expect(mails[0].coachName).toBe('Guy Ziv ו־Avi Peretz');
     const { academyAcceptedEmail } = await import('@/lib/email');
@@ -291,11 +295,63 @@ describe('the funnel accept writes the whole set', () => {
     expect(athlete('tal')).toMatchObject({ approved: false, is_academy: false });
   });
 
+  it('a coach who could not be saved is not told of a new trainee; the manager is told so', async () => {
+    // Only the pairing's own writes fail: the account and the card are saved.
+    const realFrom = supabase.from;
+    supabase.from = (t: string) => {
+      const q = realFrom(t);
+      const bad = { eq: () => bad, is: () => bad, in: () => bad, select: () => bad, then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { code: 'XX000', message: 'boom' } }).then(ok) };
+      if (t === 'academy_trainee_coaches') (q as unknown as { upsert: () => unknown }).upsert = () => bad;
+      if (t === 'athletes') {
+        const upd = q.update.bind(q);
+        (q as unknown as { update: (row: Row) => unknown }).update = (row: Row) => ('academy_coach_id' in row ? bad : upd(row));
+      }
+      return q;
+    };
+    try {
+      const res = await acceptAction('card1', manager as never, { coachIds: ['guy'] });
+      expect(await res.json()).toMatchObject({ ok: true, paired: false });
+      expect(athlete('tal').approved).toBe(true);
+      expect(pushes.filter((p) => p.athleteId === 'guy')).toEqual([]);
+      expect(pushes.filter((p) => p.athleteId === 'tal')).toHaveLength(1);
+    } finally {
+      supabase.from = realFrom;
+    }
+  });
+
   it('one coach before 135 still accepts', async () => {
     pre135();
     const res = await acceptAction('card1', manager as never, { coachIds: ['dana'] });
     expect(res.status).toBe(200);
     expect(athlete('tal').academy_coach_id).toBe('dana');
+  });
+});
+
+describe('the linked account was removed from the club', () => {
+  const removed = (over: Row = {}) => Object.assign(athlete('tal'), { status: 'removed', approved: true, ...over });
+  const accept = (over: Row = {}) => acceptAction('card1', manager as never, { coachIds: ['guy'], ...over });
+
+  it.each([['still approved', {}], ['no longer approved', { approved: false }]])('%s: refused with the reason, nothing written, nobody told', async (_n, over) => {
+    removed(over);
+    const before = JSON.stringify(db);
+    for (const body of [{ preview: true }, {}]) {
+      const res = await accept(body);
+      expect(res.status).toBe(422);
+      expect(await res.json()).toEqual({ error: REMOVED_NO_ACADEMY, message: REMOVED_NO_ACADEMY, code: 'removed' });
+    }
+    expect(JSON.stringify(db)).toBe(before);
+    expect([writes, mails, pushes]).toEqual([[], [], []]);
+  });
+
+  it('brought back by staff first: accepted as before', async () => {
+    removed({ status: 'active' });
+    expect((await accept()).status).toBe(200);
+    expect(mails).toHaveLength(1);
+  });
+
+  it('a deleted account answers as before: this is only about people staff can bring back', async () => {
+    removed({ email: 'deleted+tal@invalid' });
+    expect((await accept()).status).toBe(200);
   });
 });
 

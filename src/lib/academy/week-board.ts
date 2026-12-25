@@ -1,14 +1,16 @@
 /** The payload of GET /api/academy/week-board — screen 4 and 5 of the workout book v3. */
 
+import type { AwayFields } from '@/lib/athletes/away';
 import type { WorkoutStep } from '@/lib/ai/types';
 import type { Compliance, WeekTotals } from './compliance';
-import type { OffLine, RowExcuse } from './board';
+import type { OffLine, PlannedRangeFields, RowExcuse } from './board';
 import type { TestState } from './test-state';
 import type { RowMarks } from './board-server';
 import type { DataFeed } from './data-feed';
 import type { DayPain, DayRpe } from './monitoring';
 
-export interface WeekBoardWorkout {
+/** `plannedMinM`… (PlannedRangeFields): only on a session the coach wrote as a range. */
+export interface WeekBoardWorkout extends PlannedRangeFields {
   date: string;
   dayOfWeek: number;
   name: string;
@@ -20,6 +22,12 @@ export interface WeekBoardWorkout {
   /** The work band's centre as planned, and what was run, sec/km. */
   plannedPace: number | null;
   actualPace: number | null;
+  /**
+   * The ends of that band (min = the faster one), only when every work step asks for this one band and it is wider than
+   * one pace. Absent on an older payload, and on a session of two paces: between them is nothing the coach asked for.
+   */
+  plannedPaceMin?: number | null;
+  plannedPaceMax?: number | null;
   /** Delivered to Garmin (a `workout_deliveries` success for that date). */
   onWatch: boolean;
   /** The planned steps at this trainee's own paces — what their watch was given. */
@@ -62,6 +70,26 @@ export interface WeekBoardWorkout {
   pain?: DayPain | null;
 }
 
+/** Do all the work steps ask for one and the same pace band? The steps adherence.ts takes its band from. */
+export function oneWorkPace(steps: WorkoutStep[]): boolean {
+  const flat = (list: WorkoutStep[]): WorkoutStep[] => list.flatMap(s => (s.repeatSteps?.length ? flat(s.repeatSteps) : [s]));
+  const paced = flat(steps).filter(s => s.targetType === 'pace' && s.targetPaceMinPerKm);
+  const work = paced.filter(s => s.type === 'interval' || s.type === 'active');
+  const bands = (work.length ? work : paced).map(s => `${s.targetPaceMinPerKm}-${s.targetPaceMaxPerKm || s.targetPaceMinPerKm}`);
+  return new Set(bands).size === 1;
+}
+
+/**
+ * Seconds the run's pace is outside the plan, from the end that was missed (minus = faster). 0: between the band's
+ * ends, within 5 s of its middle, or nothing to compare. The app's coach week follows the same rule.
+ */
+export function paceOff(w: Pick<WeekBoardWorkout, 'plannedPace' | 'actualPace' | 'plannedPaceMin' | 'plannedPaceMax'>): number {
+  if (!w.actualPace || !w.plannedPace) return 0;
+  const fast = Math.min(w.plannedPace - 5, w.plannedPaceMin || Infinity);
+  const slow = Math.max(w.plannedPace + 5, w.plannedPaceMax || 0);
+  return w.actualPace < fast ? w.actualPace - fast : w.actualPace > slow ? w.actualPace - slow : 0;
+}
+
 /** A run no session claimed: its own row, counted in the done totals. */
 export interface WeekBoardUnplanned {
   activityId: string;
@@ -80,7 +108,8 @@ export interface WeekBoardRestDay {
   pain?: DayPain | null;
 }
 
-export interface WeekBoard {
+/** With the trainee being out, or a break ahead (lib/athletes/away). */
+export interface WeekBoard extends AwayFields {
   /**
    * The coach's view only: the GROUP's session of each day of this week (the club week in the
    * trainee's lane), one quiet line under the day — "לקחת את של הקבוצה ולהתאים".
@@ -90,6 +119,8 @@ export interface WeekBoard {
   weekEnd: string;
   today: string;
   athlete: { id: string; name: string };
+  /** The trainee's own availability could not be read: not "active". */
+  availabilityUnread?: true;
   coachName: string | null;
   /** The coach's gender, for the verbs that name them ("Rina מקבלת התראה"). Optional: older payloads. */
   coachGender?: string | null;
@@ -100,6 +131,9 @@ export interface WeekBoard {
   /** No plan of their own this week — the board shows the senior groups' week. */
   fromClub: boolean;
   totals: WeekTotals & {
+    /** The low and high ends of `plannedKm`: apart only when a session was written as a range. */
+    plannedKmMin?: number;
+    plannedKmMax?: number;
     /** ⚡ planned this week and done so far (v2; absent on an older payload). */
     plannedLoad?: number | null;
     doneLoad?: number | null;
@@ -124,4 +158,14 @@ export interface WeekBoard {
   /** athletes.academy_joined_on. */
   joinedOn?: string | null;
   canPlan: boolean;
+  /** Staff only: which week of the trainee's own this is ('' = none), to send back when the club's week is written over it (copy-week). */
+  weekVersion?: string;
+  /** Some RPE or pain of this week was not read: an empty cell is not "nothing reported". Absent otherwise. */
+  monitoringMissing?: true;
+  /** What the trainee said of this week's runs (feel, note) was not read: a row without it is not "nothing said". Absent otherwise. */
+  marksMissing?: true;
+  /** The 💬 (the coach's reviews, or the thread) or the records of this week were not read: no 💬 or 🏅 is not "none", and a 💬 may be too low. Its own mark: apps say `marksMissing` as "reports". */
+  otherMarksMissing?: true;
+  /** Which of them `otherMarksMissing` is about; there exactly when it is. */
+  otherMarksParts?: Array<'reviews' | 'records'>;
 }
