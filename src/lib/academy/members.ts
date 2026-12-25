@@ -157,6 +157,12 @@ export interface AcademyMember {
   hasTest?: boolean;
   /** Last time the app was open (athletes.last_seen_at). */
   lastSeenAt?: string | null;
+  /**
+   * The Saturday closing the trainee's latest personal plan week ("מתוכנן עד",
+   * lib/academy/planned-through.ts). Null = no personal week in the last 26 weeks.
+   * Absent = flag `academy_planned_through` off for the caller, or the read failed.
+   */
+  plannedThrough?: string | null;
   completedCount: number;
   /** null when nothing was planned — distinct from a real 0%. */
   completionRate: number | null;
@@ -235,6 +241,11 @@ export interface AcademyMembersResponse {
    */
   bands: AcademyBand[];
   team: AcademyTeamTotals;
+  /**
+   * KPI "מתוכננים קדימה": of the members sent, how many are planned past the current
+   * plan week. Present only with `plannedThrough` (flag `academy_planned_through`).
+   */
+  plannedAhead?: number;
   pending: { registrations: number; results: number };
   /**
    * What the caller was allowed to see. `'coach'` means the payload was filtered

@@ -20,6 +20,10 @@ import { academyCoachIds } from '@/lib/academy/coaches';
 import { coachIdsByTrainee, coachesOf, coachesTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isFeatureEnabled } from '@/lib/features/server';
+import {
+  PLANNED_THROUGH_FEATURE, plannedAheadCount, plannedThroughByAthlete, plannedThroughSince, type PlanWeekRow,
+} from '@/lib/academy/planned-through';
 import { internalErrorBody } from '@/lib/api-error';
 export const dynamic = 'force-dynamic';
 
@@ -95,6 +99,11 @@ export async function GET(request: Request) {
       : planWeekStartOf();
 
     const supabase = createServerClient();
+    // "מתוכנן עד" (native screen 7): resolved for the CALLER, default off. Off, or any
+    // error resolving it, = the payload exactly as before. Asked now, read below.
+    const plannedThroughOn: Promise<boolean> = caller.athleteId
+      ? isFeatureEnabled(PLANNED_THROUGH_FEATURE, caller.athleteId, supabase).catch(() => false)
+      : Promise.resolve(false);
 
     let rows: any[] = [];
     // Whether the 1:1 pairing columns exist yet. When they don't, the screen
@@ -229,6 +238,22 @@ export async function GET(request: Request) {
       supabase.from('weekly_plans').select('athlete_id, manual:parsed_workouts->manual').in('athlete_id', memberIds).eq('week_start_date', weekStart),
       supabase.from('academy_tests').select('athlete_id, status').in('athlete_id', memberIds),
     ]);
+    // Each member's latest personal plan week, for the same members only (memberIds is
+    // already the caller's scope: the whole academy for a manager, own trainees for a
+    // coach). Bounded to 26 weeks back from the CURRENT plan week, paged, and best effort:
+    // a failed read sends no `plannedThrough` at all rather than a false "nothing planned".
+    const currentPlanWeek = planWeekStartOf();
+    const plannedThroughRead: Promise<Map<string, string> | null> = plannedThroughOn.then((on) => (on
+      ? fetchAllRows<PlanWeekRow>((from, to) => supabase
+        .from('weekly_plans')
+        .select('athlete_id, week_start_date')
+        .eq('coach_id', COACH_ID)
+        .in('athlete_id', memberIds)
+        .gte('week_start_date', plannedThroughSince(currentPlanWeek))
+        .order('week_start_date')
+        .order('id')
+        .range(from, to)).then(plannedThroughByAthlete).catch(() => null)
+      : null));
     // Ordered, and the shared pager (lib/supabase/paginate): the hand-rolled walk had
     // no order, so a page boundary could repeat or skip a run, and went one page at a time.
     const readRuns = (since?: string) => fetchAllRows<any>((from, to) => {
@@ -300,6 +325,7 @@ export async function GET(request: Request) {
       for (const r of testsRes.data || []) if ((r.status ?? 'approved') === 'approved') tested.add(r.athlete_id);
     }
 
+    const plannedThrough = await plannedThroughRead;
     const nowMs = israelDateAnchor().getTime();
 
     const result: AcademyMember[] = members.map((a) => {
@@ -357,6 +383,7 @@ export async function GET(request: Request) {
         lastActivityAt: last,
         daysSinceActivity: daysSince,
         plannedCount: planned,
+        ...(plannedThrough ? { plannedThrough: plannedThrough.get(a.id) ?? null } : {}),
         hasPersonalPlan: personalKnown ? personal.has(a.id) : undefined,
         hasTest: testsKnown ? tested.has(a.id) : undefined,
         lastSeenAt: a.last_seen_at || null,
@@ -384,6 +411,7 @@ export async function GET(request: Request) {
       // Doc p.2: a pack takes up to 20 (settings packCapacity) — the rollup says which is over.
       bands: rollupBands(result, allBands, (await loadAcademySettings()).packCapacity),
       team: rollupTeam(result),
+      ...(plannedThrough ? { plannedAhead: plannedAheadCount(result, currentPlanWeek) } : {}),
       pending: {
         registrations: result.filter((m) => !m.approved).length,
         results: pendingResults,

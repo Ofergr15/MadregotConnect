@@ -172,6 +172,11 @@ export const FEATURES = {
   academy_chat_send: { label: 'שליחה בצ׳אט אקדמיה (אפליקציה)', defaultEnabled: false },
   /** Native weekly moments: trainee week card + coach queue/compose/receipts + manager on-time board (academy doc p.2–3). */
   academy_week_moments: { label: 'רגעי השבוע באקדמיה (אפליקציה)', defaultEnabled: false },
+  /** Native screen 7 (אקדמיה) "מתוכנן עד" column + KPI "מתוכננים קדימה": GET /api/academy/members adds per member
+   *  `plannedThrough` (the Saturday of their latest personal plan week) and a top-level `plannedAhead` count, for the
+   *  callers who already get that member (manager: whole academy; coach: own trainees). Resolved for the CALLER.
+   *  Off = the payload exactly as before (lib/academy/planned-through.ts). */
+  academy_planned_through: { label: 'אקדמיה: מתוכנן עד (אפליקציה)', defaultEnabled: false },
   /** Native notification preferences screen (own categories). */
   notif_prefs: { label: 'העדפות התראות (אפליקציה)', defaultEnabled: false },
   // 12.12: the redesigned iPhone notifications screen — test push, quiet hours, picked runners' runs (teammateRuns), reminder time.
