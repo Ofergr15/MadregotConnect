@@ -1,4 +1,4 @@
--- 105 — when a report was closed, stamped by the database.
+-- 124 (was 105; renumbered 2026-12-25 so every migration number is unique, see docs/migrations.md) — when a report was closed, stamped by the database.
 --
 -- Reports get closed by hand-pasted `UPDATE feedback SET status = 'done'` SQL far
 -- more often than through the app, so anything the APPLICATION has to remember to

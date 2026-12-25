@@ -20,7 +20,7 @@ const COLS = 'id, session_date, start_time, place, title, quick_text, steps, pac
 // Columns added after migration 150: "הערות לאימון" (151) and "אימון איכות" (153). Until
 // one is pasted every read and write retries without it, so the form and the feed work and
 // that field is simply not kept.
-// b23's late notice (213) rides the same way.
+// b23's late notice (204) rides the same way.
 const OPTIONAL = ['description', 'quality', 'late_minutes', 'late_note', 'late_at'] as const;
 const colsWithout = (skip: ReadonlySet<string>) => [COLS, ...OPTIONAL.filter((c) => !skip.has(c))].join(', ');
 const missingOf = (error: unknown) => OPTIONAL.find((c) => isMissingColumn(error, c)) ?? null;
@@ -209,7 +209,7 @@ export async function sendDaySessionPush(s: DaySession, recipients: string[], no
 // ── b23 "coach is late" ────────────────────────────────────────────────────────────────
 
 /**
- * Write (or clear, with null) the date's late notice. `'not_set_up'` = migration 213 (or
+ * Write (or clear, with null) the date's late notice. `'not_set_up'` = migration 204 (or
  * 150) is not pasted; `null` = no session on that date.
  */
 export async function setLate(date: string, late: LateNotice | null): Promise<DaySession | null | 'not_set_up'> {

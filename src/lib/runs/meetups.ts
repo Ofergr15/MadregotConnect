@@ -1,7 +1,7 @@
 import { israelNow, israelToday } from '@/lib/utils';
 
 
-/** What kind of run it is — the card's first words (v2, migration 157). */
+/** What kind of run it is — the card's first words (v2, migration 181). */
 export type MeetupKind = 'easy' | 'long' | 'quality' | 'recovery';
 export const MEETUP_KINDS: MeetupKind[] = ['easy', 'long', 'quality', 'recovery'];
 export const KIND_LABEL: Record<MeetupKind, string> = { easy: 'קלה', long: 'ארוכה', quality: 'איכות', recovery: 'שחרור' };

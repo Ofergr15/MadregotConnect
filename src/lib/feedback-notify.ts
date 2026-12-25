@@ -22,7 +22,7 @@ import { firedTags } from '@/lib/cron/tick-batch';
  *
  * Two pieces make that safe:
  *
- *  1. `resolved_at`, stamped by a DB trigger (migration 105). A column set by the
+ *  1. `resolved_at`, stamped by a DB trigger (migration 124). A column set by the
  *     database is the only kind that a hand-pasted UPDATE can't forget. Without
  *     it, "resolved" is knowable but "resolved recently" is not, and a
  *     reconciliation pass over all of history would push fifty-five
@@ -168,7 +168,7 @@ export async function reconcileResolvedReports(
     ({ data, error } = await pass('id, athlete_id, message'));
   }
 
-  // Migration 105 not applied yet: "we could not look" is not "there was nothing
+  // Migration 124 not applied yet: "we could not look" is not "there was nothing
   // to find", and it must not read as a healthy pass in the tick's JSON.
   if (error) return { available: false, considered: 0, sent: 0, ids: [] };
 

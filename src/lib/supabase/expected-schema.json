@@ -521,7 +521,7 @@
     "suffer_score": "210_activity_exercise_sets.sql",
     "training_effect": "160_activity_training_effect.sql",
     "vo2max": "005_activity_extra_fields.sql",
-    "workout_title": "165_activity_workout_title.sql"
+    "workout_title": "182_activity_workout_title.sql"
    }
   },
   "athlete_badges": {
@@ -1075,9 +1075,9 @@
     "created_by": "150_day_sessions.sql",
     "description": "151_day_session_description.sql",
     "id": "150_day_sessions.sql",
-    "late_at": "213_day_session_late.sql",
-    "late_minutes": "213_day_session_late.sql",
-    "late_note": "213_day_session_late.sql",
+    "late_at": "204_day_session_late.sql",
+    "late_minutes": "204_day_session_late.sql",
+    "late_note": "204_day_session_late.sql",
     "notified_at": "150_day_sessions.sql",
     "notify": "150_day_sessions.sql",
     "nutrition": "150_day_sessions.sql",
@@ -1326,7 +1326,7 @@
     "image_url": "012_feedback_enhancements.sql",
     "message": "011_feedback.sql",
     "priority": "011_feedback.sql",
-    "resolved_at": "105_feedback_resolved_at.sql",
+    "resolved_at": "124_feedback_resolved_at.sql",
     "signal_strength": "117_bug_detectors.sql",
     "sort_order": "012_feedback_enhancements.sql",
     "source": "117_bug_detectors.sql",
@@ -2206,14 +2206,14 @@
    }
   },
   "run_meetup_messages": {
-   "from": "157_run_meetups_v2.sql",
+   "from": "181_run_meetups_v2.sql",
    "columns": {
-    "athlete_id": "157_run_meetups_v2.sql",
-    "body": "157_run_meetups_v2.sql",
-    "created_at": "157_run_meetups_v2.sql",
-    "id": "157_run_meetups_v2.sql",
+    "athlete_id": "181_run_meetups_v2.sql",
+    "body": "181_run_meetups_v2.sql",
+    "created_at": "181_run_meetups_v2.sql",
+    "id": "181_run_meetups_v2.sql",
     "kind": "190_run_together_v3.sql",
-    "meetup_id": "157_run_meetups_v2.sql"
+    "meetup_id": "181_run_meetups_v2.sql"
    }
   },
   "run_meetup_requests": {
@@ -2232,7 +2232,7 @@
     "area_label": "190_run_together_v3.sql",
     "area_lat": "190_run_together_v3.sql",
     "area_lng": "190_run_together_v3.sql",
-    "audience": "157_run_meetups_v2.sql",
+    "audience": "181_run_meetups_v2.sql",
     "cancel_note": "190_run_together_v3.sql",
     "capacity": "190_run_together_v3.sql",
     "created_at": "107_run_meetups.sql",
@@ -2240,9 +2240,9 @@
     "distance_km": "107_run_meetups.sql",
     "host_athlete_id": "107_run_meetups.sql",
     "id": "107_run_meetups.sql",
-    "kind": "157_run_meetups_v2.sql",
-    "lat": "157_run_meetups_v2.sql",
-    "lng": "157_run_meetups_v2.sql",
+    "kind": "181_run_meetups_v2.sql",
+    "lat": "181_run_meetups_v2.sql",
+    "lng": "181_run_meetups_v2.sql",
     "location": "107_run_meetups.sql",
     "notes": "107_run_meetups.sql",
     "plan_day": "190_run_together_v3.sql",
