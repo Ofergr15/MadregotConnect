@@ -112,7 +112,7 @@ const SCHEMA: Record<string, string[]> = {
   athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source', 'strava_activity_id'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
   athlete_wellness: ['athlete_id', 'date', 'resting_hr', 'sleep_seconds'],
-  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy'],
+  athletes: ['id', 'group_id', 'name', 'academy_coach_id', 'gender', 'is_academy', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at'],
   workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'status', 'parsed_workouts'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'feel', 'comment', 'difficulty', 'pain', 'pain_detail'],
@@ -191,6 +191,38 @@ describe('oneWorkPace', () => {
   it('two work paces, 4:00 and 5:00, are not one', () => {
     expect(oneWorkPace([set(s('interval', 240)), s('active', 300)])).toBe(false);
     expect(oneWorkPace([s('active')])).toBe(false);
+  });
+});
+
+describe('a past day without a run (Tuesday), by what is connected', () => {
+  const board = async (over: Record<string, unknown>, runs: 'kept' | 'old') => {
+    Object.assign(db.tables.athletes[0], over);
+    // `old`: nothing stored in the last 14 days. The week's own two runs stay.
+    if (runs === 'old') db.tables.athlete_activities = db.tables.athlete_activities.filter((r) => [RUN_SUN, RUN_MON].includes(r.id as string));
+    if (runs === 'old') for (const r of db.tables.athlete_activities) r.start_time = `${israelDay(-14)}T07:00:00`;
+    const { workouts } = await (await get()).json();
+    return workouts.map((w: { date: string; compliance: { color: string }; excuse?: string }) => [w.date, w.compliance.color, w.excuse ?? null]);
+  };
+  const graded = [[SUN, 'green', null], [MON, 'yellow', null], [TUE, 'red', null], [THU, 'grey', 'optional']];
+  const neutral = [[SUN, 'green', null], [MON, 'yellow', null], [TUE, 'grey', 'noData'], [THU, 'grey', 'optional']];
+
+  it('nothing connected and nothing logged: no data, and the runs that are there are graded', async () => {
+    expect(await board({}, 'old')).toEqual(neutral);
+  });
+  it('nothing connected but logs by hand: graded as before', async () => {
+    expect(await board({}, 'kept')).toEqual(graded);
+  });
+  it('connected and nothing came: graded as before', async () => {
+    expect(await board({ garmin_auth: 'x', garmin_last_sync_at: new Date().toISOString() }, 'old')).toEqual(graded);
+  });
+  it('a watch that stopped is excused from the day it stopped only', async () => {
+    const stopped = (n: number) => ({ garmin_auth: 'x', garmin_last_sync_at: new Date(Date.now() - n * 86_400_000).toISOString() });
+    expect(await board(stopped(4), 'old')).toEqual(graded);
+    expect(await board(stopped(40), 'old')).toEqual(neutral);
+  });
+  it('a failed read of the connection is not "nothing connected": graded as before', async () => {
+    db = { ...db, client: failingReads(db.client, (_t, calls) => calls.some(([m, a]) => m === 'select' && /has_garmin/.test(String(a[0])))) };
+    expect(await board({}, 'old')).toEqual(graded);
   });
 });
 

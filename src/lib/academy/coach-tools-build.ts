@@ -19,6 +19,7 @@ import {
   loadDecisions, loadEvidence, loadNotes, loadTestBasis, type TestBasis,
 } from './coach-tools-server';
 import { approvedSuggestion, loadOpenPaceUpdates, type OpenPaceUpdate } from './pace-update-work';
+import { loadNoDataIds } from './no-data-server';
 import { loadReadinessInputs, type ReadinessRead } from './readiness-server';
 import type {
   CoachToolsResponse, EmptyNextPayload, MissedPayload, PaceReadiness, PaceSuggestionPayload, PausedPacePayload, TraineeStrip,
@@ -154,12 +155,15 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
     });
   }
 
+  // Nothing connected: nobody knows that they missed it.
+  const noData = await loadNoDataIds(supabase, ids.filter(id => detectMissed(evidence[id]?.weeks ?? [], today)), today);
+
   // ── Missed ──
   const missed: MissedPayload[] = [];
   for (const id of ids) {
     const weeks = evidence[id]?.weeks ?? [];
     const found = detectMissed(weeks, today);
-    if (!found) continue;
+    if (!found || noData.has(id)) continue;
     if (isMissedDecided(decisions, id, found.weekStart)) continue;
     const week = weeks.find(w => w.weekStart === found.weekStart);
     const targetWeek = addDaysToDateStr(found.weekStart, 7);

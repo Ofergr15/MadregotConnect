@@ -448,6 +448,7 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
   onOpen: () => void;
 }) {
   const tm = useTranslations('academyMyView');
+  const tw = useTranslations('trainee.week');
   const s = w.status;
   const km = (m: number | null) => fmtKm(m);
   // Beside the percent of a written range stand its two ends, not the middle (RowStatus.rangePct).
@@ -466,6 +467,8 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
     );
   } else if (s.kind === 'missed') {
     sub = <span>{tm.rich('kmMissed', { km: km(w.plannedM), bdi })}</span>;
+  } else if (w.noData) {
+    sub = <span>{tm.rich('km', { km: km(w.plannedM), bdi })} · {tw('excuse.noData')}</span>;
   } else if (isToday && w.plannedDurationSec) {
     sub = <span>{tm.rich('kmAbout', { km: km(w.plannedM), min: Math.round(w.plannedDurationSec / 60), bdi })}</span>;
   } else {
@@ -501,7 +504,7 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
           {w.hasFeedback && <span className="shrink-0 rounded-md bg-brand-600/10 px-1 text-2xs font-extrabold text-brand-600" aria-label={tm('hasFeedback')}>💬</span>}
         </span>
       </span>
-      <span className="w-[42px] shrink-0 text-center"><RowMark status={s} /></span>
+      <span className="w-[42px] shrink-0 text-center"><RowMark status={s} noData={w.noData} /></span>
       {isToday && w.steps && w.steps.length > 0 && (
         <span
           className="mt-1.5 grid basis-full gap-1 ps-[42px]"
@@ -526,15 +529,16 @@ function WorkoutRow({ w, day, isToday, onOpen }: {
 }
 
 /** The mark at the end of a row — a ring for what was run, ✕ for what was missed, an empty circle for what is to come. */
-function RowMark({ status }: { status: HomeWorkout['status'] }) {
+function RowMark({ status, noData }: { status: HomeWorkout['status']; noData?: true }) {
   const tm = useTranslations('academyMyView');
+  const tw = useTranslations('trainee.week');
   if (status.kind === 'missed') {
     return (
       <span className="mx-auto grid h-7 w-7 place-items-center rounded-full bg-accent-red/10 text-13 font-black text-accent-red" aria-label={tm('missed')}>✕</span>
     );
   }
   if (status.kind === 'upcoming') {
-    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label={tm('upcoming')} />;
+    return <span className="mx-auto block h-7 w-7 rounded-full border-2 border-ink-300" aria-label={noData ? tw('excuse.noData') : tm('upcoming')} />;
   }
   const partial = status.kind === 'partial';
   const donePct = partial ? status.rangePct ?? status.pct : null;

@@ -13,6 +13,7 @@ import { sessionSize } from '@/lib/academy/book-steps';
 import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { feedBroken } from '@/lib/academy/data-feed';
+import { loadNoDataIds, NEVER_CAME } from '@/lib/academy/no-data-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -50,6 +51,7 @@ export async function GET(request: Request) {
     const weeks: string[] = [];
     for (let w = weekStartOf(dates[0]); w <= dates[dates.length - 1]; w = shiftDate(w, 7)) weeks.push(w);
     const supabase = createServerClient();
+    const noDataP = loadNoDataIds(supabase, [athleteId], today);
     const [reports, raceDate, thresholds, me, feeds] = await Promise.all([
       Promise.all(weeks.map(weekStart => computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true }))),
       loadRaceDate(supabase, athleteId),
@@ -62,7 +64,7 @@ export async function GET(request: Request) {
     ]);
     // The week board's excuses (board.ts rowExcuse): before joining, optional, no data.
     const joinedOn = me.error ? null : ((me.data as { academy_joined_on?: string | null } | null)?.academy_joined_on ?? null)?.slice(0, 10) ?? null;
-    const feedLostOn = feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
+    const feedLostOn = (await noDataP).has(athleteId) ? NEVER_CAME : feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
     const thresholdSec = thresholds[athleteId] ?? null;
     // Each week sized the way its week board sizes it (whose paces the steps are in), so a
     // day cannot be green here and yellow in its week.

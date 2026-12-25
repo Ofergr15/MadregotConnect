@@ -7,6 +7,7 @@ import { callerMaySeePain } from '@/lib/feedback/pain-server';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { computeAcademyWeekAdherence, sundayOf } from '@/lib/academy/report';
 import { buildWorkoutSheet } from '@/lib/academy/workout-sheet';
+import { loadNoDataIds } from '@/lib/academy/no-data-server';
 import { toRoute } from '@/lib/feed/project';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { MAX_HR_DAYS, shiftDate, type LoadActivity, type TestPoint } from '@/lib/academy/load';
@@ -236,6 +237,7 @@ export async function GET(request: Request) {
       row,
       tolerances: report.tolerances,
       today: israelToday(),
+      noData: !row.completed && date < israelToday() && (await loadNoDataIds(supabase, [athleteId], israelToday())).has(athleteId),
       activity: activity
         ? {
           startClock: activity.start_time ? formatActivityTime(activity.start_time) : null,

@@ -41,6 +41,8 @@ export interface WorkoutSheet {
   startClock: string | null;
   locationName: string | null;
   status: RowStatus;
+  /** A past day not run, and nothing is connected: nobody knows, so `status` is "upcoming", not "missed". */
+  noData?: true;
   /** The corner badge: accuracy when done, % of the distance when partly done. */
   badge: { value: number; kind: 'accuracy' | 'plan' } | null;
   distance: { actualM: number | null; plannedMinM: number; plannedMaxM: number; verdict: AmountVerdict | null; /** The two ends are the coach's own range (lib/plans/plan-range). */ written?: true };
@@ -104,6 +106,8 @@ export function buildWorkoutSheet(input: {
   row: WorkoutAdherenceRow;
   tolerances: AdherenceTolerances;
   today: string;
+  /** Nothing connected (no-data-server.ts): a past day without a run is not known to be missed. */
+  noData?: boolean;
   activity: {
     startClock: string | null;
     locationName: string | null;
@@ -124,6 +128,7 @@ export function buildWorkoutSheet(input: {
     distancePct: row.distance.pct,
     distanceRangePct: row.distance.rangePct,
     score: row.execution?.score ?? null,
+    noData: input.noData,
   });
 
   const badge: WorkoutSheet['badge'] = status.kind === 'done' && status.score != null
@@ -230,6 +235,7 @@ export function buildWorkoutSheet(input: {
     startClock: input.activity?.startClock ?? null,
     locationName: input.activity?.locationName ?? null,
     status,
+    ...(input.noData && !row.completed && row.date < input.today ? { noData: true as const } : {}),
     badge,
     distance,
     pace,

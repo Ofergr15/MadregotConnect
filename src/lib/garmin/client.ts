@@ -29,9 +29,21 @@ function oauth2Ref(gc: unknown): unknown {
   return (gc as { client?: { oauth2Token?: unknown } } | null)?.client?.oauth2Token;
 }
 
+/** garmin-connect's own refresh calls (its spelling), reached through its HttpClient, which is not exported. */
+type GarminLibRefresh = {
+  checkTokenVaild?(): Promise<void>;
+  refreshOauth2Token?(): Promise<void>;
+  client?: { defaults?: Record<string, unknown> };
+};
+
+/** The library's text for an HTTP refusal: `ERROR: (401), Unauthorized, {...}`. */
+const LIB_401 = /^ERROR: \(401\)/;
+
 export class GarminClient {
   private gc: GarminConnect;
   private auth: GarminAuth;
+  /** Tokens the list call refreshed, until they are written back: `auth` stays what the row held (persist-tokens compares). */
+  private fresh: { oauth1?: unknown; oauth2?: unknown } | null = null;
   /** getWellness is called once per night in a row; loading the stored token each time re-refreshes it each time. */
   private wellnessSession = false;
   /** Logged only as a hash by the outbound gateway: the caller's athlete id, else the login email. */
@@ -93,8 +105,9 @@ export class GarminClient {
   }
 
   async restoreSession(): Promise<void> {
-    if (this.auth.tokens) {
-      const { oauth1, oauth2 } = this.auth.tokens as any;
+    const tokens = this.fresh ?? this.auth.tokens;
+    if (tokens) {
+      const { oauth1, oauth2 } = tokens as any;
       if (oauth1 && oauth2) {
         this.gc.loadToken(oauth1, oauth2);
       }
@@ -119,6 +132,35 @@ export class GarminClient {
   /** After a write-back: later restoreSession() calls load the stored-and-fresh token. */
   adoptTokens(tokens: { oauth1?: unknown; oauth2?: unknown }): void {
     this.auth = { ...this.auth, tokens: { ...(this.auth.tokens ?? {}), ...tokens } };
+    this.fresh = null;
+  }
+
+  /**
+   * Run `fn` with the token refreshed first, never by the library's 401 interceptor (25.12).
+   *
+   * That interceptor keeps `isRefreshing` for the whole process and clears it only when the refresh worked: after one
+   * failed refresh every later account with an expired token waits for an answer that never comes. The library's own
+   * `checkTokenVaild` refreshes by `expires_at` without that flag. `_retry` is the interceptor's own "already tried"
+   * mark: with it a 401 is thrown and not waited on, so a token Garmin ends early is refreshed here, once.
+   */
+  private async withOwnRefresh<T>(fn: () => Promise<T>): Promise<T> {
+    const lib = (this.gc as unknown as { client?: GarminLibRefresh }).client;
+    const defaults = lib?.client?.defaults;
+    if (!lib?.checkTokenVaild || !lib.refreshOauth2Token || !defaults) return fn();
+    const before = oauth2Ref(this.gc);
+    defaults._retry = true;
+    try {
+      await boundedRefresh(lib.checkTokenVaild());
+      try {
+        return await fn();
+      } catch (err) {
+        if (oauth2Ref(this.gc) !== before || !LIB_401.test(err instanceof Error ? err.message : '')) throw err;
+        await boundedRefresh(lib.refreshOauth2Token());
+        return await fn();
+      }
+    } finally {
+      delete defaults._retry;
+    }
   }
 
   /**
@@ -239,7 +281,10 @@ export class GarminClient {
 
   async getActivities(start = 0, limit = 20): Promise<GarminActivity[]> {
     await this.restoreSession();
-    const raw = await this.call('activities_list', `${GC_API}/activitylist-service/activities/search/activities`, () => this.gc.getActivities(start, limit)) as any[];
+    const raw = await this.call('activities_list', `${GC_API}/activitylist-service/activities/search/activities`, () => this.withOwnRefresh(() => this.gc.getActivities(start, limit))) as any[];
+    // The calls after the list (details, trace) load this token, not the expired one of the row again.
+    const { loaded, current } = this.garminTokenSnapshot();
+    if (current && current.oauth2 !== (loaded.tokens as { oauth2?: unknown } | undefined)?.oauth2) this.fresh = current;
     return raw.map(a => ({
       activityId: a.activityId,
       activityName: a.activityName || '',
@@ -460,4 +505,13 @@ export function setGarminTimeout(gc: unknown, timeoutMs = OUTBOUND_TIMEOUT_MS.ga
   if (!axiosInstance?.defaults) return false;
   axiosInstance.defaults.timeout = timeoutMs;
   return true;
+}
+
+/** The refresh starts with a request the library sends with no timeout of its own (its consumer key), so it is bounded here. */
+function boundedRefresh(work: Promise<void>, ms = OUTBOUND_TIMEOUT_MS.garmin): Promise<void> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const late = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`Garmin token refresh timed out after ${Math.round(ms / 1000)}s`)), ms);
+  });
+  return Promise.race([work, late]).finally(() => clearTimeout(timer));
 }

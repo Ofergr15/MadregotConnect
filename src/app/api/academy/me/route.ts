@@ -1,4 +1,5 @@
 import { mayCoach } from '@/lib/academy/pairing-server';
+import { loadNoDataIds } from '@/lib/academy/no-data-server';
 import { NextResponse } from 'next/server';
 import { pricingRows } from '@/lib/academy/coach-baseline';
 import { createServerClient } from '@/lib/supabase/server';
@@ -162,6 +163,7 @@ export async function GET(request: Request) {
     const chartFrom = shiftWeekStart(weekStart, -(CHART_WEEKS - 1));
     const historyFrom = chartFrom < journeyFrom ? chartFrom : journeyFrom;
 
+    const noDataP = loadNoDataIds(supabase, [athleteId], today); // never throws
     // Independent reads, side by side — each is small and the cost of this route is
     // the number of round trips it waits for, not the size of any one answer.
     const [
@@ -228,6 +230,7 @@ export async function GET(request: Request) {
 
     // The report for one trainee carries THEIR band (pace_band_setting on); the club's otherwise.
     const tolerances = adherence.tolerances ?? settings.tolerances;
+    const noData = (await noDataP).has(athleteId);
     const band = bandRes.data ? toBand(bandRes.data as never) : null;
     const coachRows = (coachRes.data || []) as Array<{ id: string; name: string; avatar_url: string | null }>;
     const coach = coachRows[0] ?? null;
@@ -304,8 +307,10 @@ export async function GET(request: Request) {
           distancePct: w.distance.pct,
           distanceRangePct: w.distance.rangePct,
           score: w.execution?.score ?? null,
+          noData,
         }),
         plannedM,
+        ...(noData && !w.completed && w.date < today ? { noData: true as const } : {}),
         actualM: w.distance.actual,
         plannedDurationSec: sized[i].plannedSec ?? (w.duration.planned > 0 ? w.duration.planned : null),
         ...plannedRangeFields(w),

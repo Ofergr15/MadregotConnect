@@ -111,12 +111,23 @@ export function looksLikeAuthFailure(error: unknown): boolean {
   const status = (error as { status?: number; statusCode?: number } | null)?.status
     ?? (error as { statusCode?: number } | null)?.statusCode;
   if (status === 401 || status === 403) return true;
+  // garmin-connect puts the status AND the body in the message ("ERROR: (429), Too Many Requests, {...}"). Too many
+  // requests is never a refusal, and of a 5xx only the two OAuth refusals are (Q-192), whatever else its body says.
+  const lib = /^ERROR: \((\d{3})\)/.exec(message)?.[1];
+  if (lib === '429') return false;
+  if (lib?.startsWith('5')) return OAUTH_REFUSAL.test(message);
+  // garmin-connect, when Garmin answers 401 to the refresh itself: its interceptor returns nothing and the next line
+  // writes on it. A 429, a 5xx or a timeout there throws its own error instead, so these exact words mean a 401.
+  if (message === "Cannot set properties of undefined (setting 'last_update_date')") return true;
   // `client[_ ]?authori[sz]ation`: Garmin's OAuth answer for a credential it no longer accepts
   // ("ClientAuthorization…", night queue #66) — it read as a plain failure, so the athlete was never told.
   if (/\b401\b|\b403\b|unauthor|forbidden|invalid[_ ]grant|invalid[_ ]token|token.*(expired|invalid)|expired.*token|re-?auth|login required|client[_ ]?authori[sz]ation/i
     .test(message)) return true;
   return refusedOnRefresh(error);
 }
+
+/** The two OAuth refusals, wherever an error carries them. */
+const OAUTH_REFUSAL = /client[_ ]?authori[sz]ation|invalid[_ ]grant/i;
 
 /**
  * Q-192: the OAuth2 refresh garmin-connect runs inside any call can fail with the exception
@@ -129,7 +140,7 @@ export function looksLikeAuthFailure(error: unknown): boolean {
 function refusedOnRefresh(error: unknown, depth = 0): boolean {
   if (!error || typeof error !== 'object' || depth > 2) return false;
   const e = error as { name?: unknown; code?: unknown; cause?: unknown; response?: { status?: unknown; data?: unknown } };
-  const refusal = /client[_ ]?authori[sz]ation|invalid[_ ]grant/i;
+  const refusal = OAUTH_REFUSAL;
   const text = (v: unknown) => {
     if (typeof v === 'string') return v;
     try { return v == null ? '' : JSON.stringify(v); } catch { return ''; }

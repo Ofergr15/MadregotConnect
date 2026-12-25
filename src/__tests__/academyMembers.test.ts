@@ -116,6 +116,17 @@ describe('deriveAttention', () => {
     expect(deriveAttention(attn({ hasWatch: false }))).toContain('no_watch');
   });
 
+  it('nothing connected and nothing logged for two weeks: only no_watch is said, not that they do not run', () => {
+    for (const daysSinceActivity of [null, INACTIVE_DAYS, 40]) {
+      expect(deriveAttention(attn({ hasWatch: false, daysSinceActivity, weekRuns: 0, completionRate: 0 }))).toEqual(['no_watch']);
+    }
+    expect(deriveAttention(attn({ hasWatch: false, daysSinceActivity: null, weekRuns: 0, plannedCount: 0, completionRate: null }))).toEqual(['no_watch', 'no_plan']);
+  });
+
+  it('nothing connected but logs by hand: judged as before', () => {
+    expect(deriveAttention(attn({ hasWatch: false, daysSinceActivity: INACTIVE_DAYS - 1, weekRuns: 0, completionRate: 0 }))).toEqual(['no_watch', 'no_runs', 'low_adherence']);
+  });
+
   it('treats never-active as inactive', () => {
     expect(deriveAttention(attn({ daysSinceActivity: null }))).toContain('inactive');
   });

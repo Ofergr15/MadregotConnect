@@ -21,6 +21,7 @@ const SCHEMA = {
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr'],
 };
 
+SCHEMA.athletes.push('strava_auth');
 let mem = createMemoryDb({ schema: SCHEMA });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
 let quiet: Array<{ id: string; name: string; squad: number | null; lastRun: string | null; daysSince: number | null }> = [];
@@ -77,6 +78,19 @@ describe('computeCoachAlerts', () => {
     expect(out.runners.map((r) => [r.id, r.alerts])).toEqual([[A, [{ kind: 'noRun', lastRun: '2026-12-10', daysSince: 6 }]]]);
     expect(out.counts).toMatchObject({ noRun: 1, notOnWatch: 0 });
     expect(JSON.stringify(mem.log).includes(B)).toBe(false);
+  });
+
+  it('nothing connected and nothing logged: named as not connected, never as "did not run"', async () => {
+    const none = { garmin_auth: null, strava_auth: null };
+    const D = 'aaaaaaaa-0000-4000-8000-000000000004';
+    // A: nothing at all. B: logs by hand, last on 12-10. C: Strava. D: nothing, injured.
+    mem.tables.athletes.push(athlete(A, none), athlete(B, none), athlete(C, { ...none, strava_auth: 'enc:s' }), athlete(D, { ...none, availability: 'injured' }));
+    mem.tables.athlete_activities.push({ id: 'm1', athlete_id: B, start_time: '2026-12-10T06:00:00Z', distance: 5000, duration: 1800, moving_duration: null, average_pace: null, average_hr: null, activity_type: 'running', source: 'manual' });
+    quiet = [A, B, C].map((id) => ({ id, name: `Runner ${id.slice(-1)}`, squad: 1, lastRun: id === B ? '2026-12-10' : null, daysSince: id === B ? 6 : null }));
+    const out = await computeCoachAlerts(mem.client, { ...all, health: 'none', healthIds: new Set() });
+    expect(out.runners.map((r) => [r.id, r.alerts.map((a) => a.kind)])).toEqual([[B, ['noRun']], [C, ['noRun']]]);
+    expect(out.counts.noRun).toBe(2);
+    expect(out.notConnected).toEqual([{ id: A, name: 'Runner 1' }]);
   });
 
   it('not on the watch: today\'s session while not run, else tomorrow\'s; no Garmin, no judgement', async () => {

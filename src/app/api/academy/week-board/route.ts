@@ -22,6 +22,7 @@ import { planEstimateOptions } from '@/lib/plans/step-estimate';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
 import { feedBroken } from '@/lib/academy/data-feed';
+import { loadNoDataIds, NEVER_CAME } from '@/lib/academy/no-data-server';
 import { loadTestState } from '@/lib/academy/test-state';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
@@ -94,6 +95,7 @@ export async function GET(request: Request) {
         console.error('week-board loads failed (the week still answers):', err);
         return null;
       });
+    const noDataP = loadNoDataIds(supabase, [athleteId], today);
     // Monitoring (flag academy_monitoring_v1, on by default, resolved for the caller): the trainee's RPE and pain per
     // day, for the staff of this academy trainee only (monitoredTrainees: their coach, the academy manager, admin). Not
     // for the trainee's own read, and not on a club runner's board, which `mayCoach` lets a manager open. Any doubt is "off".
@@ -129,9 +131,9 @@ export async function GET(request: Request) {
         .then(res => (res.error ? { data: [] } : res)),
     ]);
     // What excuses a session from "לא בוצע": a day before joining, an optional session,
-    // a day after the watch stopped sending (data-feed.ts).
+    // a day after the watch stopped sending (data-feed.ts), every day when nothing was ever connected.
     const joinedOn = ((me.data as { academy_joined_on?: string | null } | null)?.academy_joined_on ?? null)?.slice(0, 10) ?? null;
-    const feedLostOn = feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
+    const feedLostOn = (await noDataP).has(athleteId) ? NEVER_CAME : feedBroken(feeds.run) && feeds.run.days != null ? shiftDate(today, -feeds.run.days) : null;
     const thresholdSec = thresholds[athleteId] ?? null;
 
     let coachName: string | null = null;

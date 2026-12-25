@@ -62,7 +62,7 @@ export interface BoardRow extends PlannedRangeFields {
   /**
    * Why a session not run is not "לא בוצע": `optional` (an "ערב - אופציה" — said even when
    * it was run), `beforeJoin` (the day is before the trainee joined the academy), `noData`
-   * (the watch stopped sending, so a run may well have happened). Never red, never in
+   * (the watch stopped sending, or none was ever connected, so a run may well have happened). Never red, never in
    * the planned totals.
    */
   excuse?: RowExcuse;
@@ -75,7 +75,7 @@ export interface BoardRowContext {
   optional?: boolean;
   /** athletes.academy_joined_on: days before it are not graded. */
   joinedOn?: string | null;
-  /** The first day the watch stopped sending (data-feed.ts): days from it are not "not done". */
+  /** The first day the watch stopped sending (data-feed.ts; `NEVER_CAME` when nothing is connected): days from it are not "not done". */
   feedLostOn?: string | null;
 }
 

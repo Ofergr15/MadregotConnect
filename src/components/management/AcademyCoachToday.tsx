@@ -72,6 +72,8 @@ const reasonId = (athleteId: string, r: Reason) => `${athleteId}:${r.kind}`;
 
 export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
   const t = useTranslations('management');
+  const tw = useTranslations('planWatch');
+  const tm = useTranslations('academyMembers');
   const q = scope ? '?scope=coach' : '';
   const { data, error, mutate } = useApi<CoachToday>(`/api/academy/coach-today${q}`);
   const { data: inbox } = useApi<{ rows: InboxRow[] }>(`/api/academy/threads/inbox${q}`);
@@ -98,7 +100,10 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
     open: tr.reasons.filter((r) => !handled.has(reasonId(tr.athleteId, r))),
   })), [data, handled]);
   const attention = trainees.filter((tr) => tr.open.length > 0);
-  const onPlan = trainees.filter((tr) => tr.open.length === 0);
+  const notConnected = trainees.filter((tr) => tr.notConnected).map((tr) => tr.name);
+  // Nothing connected: nobody knows whether they are on plan, so they are a group of their own.
+  const unknown = trainees.filter((tr) => tr.open.length === 0 && tr.notConnected);
+  const onPlan = trainees.filter((tr) => tr.open.length === 0 && !tr.notConnected);
   const counts = {
     all: trainees.length,
     done: trainees.filter((tr) => tr.today.state === 'done').length,
@@ -199,8 +204,11 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
         ))}
       </div>
 
+      {/* Under "needs attention" they are the group below, and are not named twice. */}
+      {filter !== 'attention' && notConnected.length > 0 && <p className="px-1 text-xs font-bold text-ink-500" dir="auto">{tw('noWatch', { names: notConnected.join(', ') })}</p>}
+
       {/* ── Cards ── */}
-      {list.length === 0 && <p className="px-1 py-4 text-center text-sm text-ink-400">{filter === 'attention' ? t('allGood') : t('none')}</p>}
+      {list.length === 0 && !(filter === 'attention' && unknown.length > 0) && <p className="px-1 py-4 text-center text-sm text-ink-400">{filter === 'attention' ? t('allGood') : t('none')}</p>}
       {list.map((tr) => {
         const loud = tr.open.length > 0 && filter !== 'done';
         const expanded = loud || open === tr.athleteId;
@@ -233,6 +241,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
                 <Strip strip={tr.strip} />
                 {tr.today.score != null && <Ring score={tr.today.score} />}
               </Link>
+              {tr.notConnected && <p className="mt-1.5 text-2xs font-bold text-ink-500">{tm('noWatch')}</p>}
               <div className="mt-2.5 grid grid-cols-2 gap-2 text-xs leading-snug">
                 <div className="rounded-xl bg-page/50 px-2.5 py-2"><span className="block text-3xs font-bold text-ink-400">{t('planned')}</span>{planned(tr)}</div>
                 <div className="rounded-xl bg-page/50 px-2.5 py-2"><span className="block text-3xs font-bold text-ink-400">{t('doneLabel')}</span>{done(tr)}</div>
@@ -257,7 +266,7 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
                 {call ? (
                   <a href={`tel:${tr.phone}`} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-page/60 text-xs font-bold text-ink-700"><Phone className="h-4 w-4" />{t('call')}</a>
                 ) : (
-                  <Link href={academyThreadUrl({ recipientIsStaff: true, traineeId: tr.athleteId })} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-page/60 text-xs font-bold text-ink-700"><MessageCircle className="h-4 w-4" />{tr.open.length ? t('message') : t('wellDone')}</Link>
+                  <Link href={academyThreadUrl({ recipientIsStaff: true, traineeId: tr.athleteId })} className="flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-page/60 text-xs font-bold text-ink-700"><MessageCircle className="h-4 w-4" />{tr.open.length || tr.notConnected ? t('message') : t('wellDone')}</Link>
                 )}
                 {tr.phone && !call && (
                   <a href={`https://wa.me/${waNumber(tr.phone)}`} target="_blank" rel="noreferrer" className="grid h-10 w-11 place-items-center rounded-xl bg-page/60 text-xs font-bold text-ink-700" aria-label={t('whatsapp')}>WA</a>
@@ -272,12 +281,12 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
           </article>
         );
       })}
-      {filter === 'attention' && onPlan.length > 0 && (
-        <section>
-          <h2 className="mb-1.5 px-1 text-sm font-extrabold text-ink-700">{t('onPlan')} <span className="font-medium text-ink-400">· {onPlan.length}</span></h2>
+      {filter === 'attention' && [{ title: tm('noWatch'), people: unknown }, { title: t('onPlan'), people: onPlan }].map(({ title, people }) => people.length > 0 && (
+        <section key={title}>
+          <h2 className="mb-1.5 px-1 text-sm font-extrabold text-ink-700">{title} <span className="font-medium text-ink-400">· {people.length}</span></h2>
           <div className="space-y-1.5">
-            {onPlan.map((tr) => (
-              open === tr.athleteId ? null : (
+            {people.map((tr) => {
+              return (
                 <button key={tr.athleteId} onClick={() => { setFilter('all'); setOpen(tr.athleteId); }} className="flex w-full items-center gap-2.5 rounded-card border border-page bg-card px-3 py-2.5 text-start">
                   <FeedAvatar name={tr.name} url={tr.avatarUrl} className="h-8 w-8" />
                   <div className="min-w-0 flex-1">
@@ -287,11 +296,11 @@ export function AcademyCoachToday({ scope }: { scope?: 'coach' }) {
                   <Strip strip={tr.strip} />
                   {tr.today.score != null && <Ring score={tr.today.score} size={30} />}
                 </button>
-              )
-            ))}
+              );
+            })}
           </div>
         </section>
-      )}
+      ))}
 
       {/* ── Recent ── */}
       {data.events.length > 0 && (

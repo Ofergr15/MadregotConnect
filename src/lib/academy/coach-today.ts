@@ -42,6 +42,8 @@ export type Reason =
 export interface BoardTrainee {
   athleteId: string;
   name: string;
+  /** Neither Garmin nor Strava, and no run logged lately: their past days without a run are not known, so they are neutral in `strip`. */
+  notConnected?: true;
   today: BoardToday;
   tomorrow: ({ name: string; plannedM: number } & PlannedRangeFields) | null;
   /** The last seven days, oldest first, today last. */
@@ -88,6 +90,8 @@ export type CoachTodayPart = 'lastWeek' | 'nextWeek' | 'feedback' | 'contact' | 
 
 export function buildCoachBoard(input: {
   today: string;
+  /** Who has nothing connected and logs nothing (no-data-server.ts). */
+  noData?: ReadonlySet<string>;
   /** This week's and last week's reports (and next week's, for "tomorrow" on a Saturday). */
   reports: AthleteAdherence[][];
   feedback: FeedbackRow[];
@@ -125,11 +129,14 @@ export function buildCoachBoard(input: {
     const planned = rows.filter(isPlanned);
     const onDay = (d: string) => planned.filter((w) => w.date === d);
 
+    const noData = !!input.noData?.has(athleteId);
     const strip = days.map((d) => {
       const ws = onDay(d);
       if (!ws.length) return { date: d, state: 'rest' as DayState };
       if (ws.every((w) => w.completed)) return { date: d, state: 'done' as DayState };
       if (d === today) return { date: d, state: 'today' as DayState };
+      // Nobody knows that they missed it: the neutral dot, which every installed app draws. It is no streak either.
+      if (noData && d < today) return { date: d, state: 'rest' as DayState };
       return { date: d, state: (d < today ? 'missed' : 'upcoming') as DayState };
     });
 
@@ -202,6 +209,7 @@ export function buildCoachBoard(input: {
     trainees.push({
       athleteId,
       name,
+      ...(noData ? { notConnected: true as const } : {}),
       today: t,
       tomorrow: next ? { name: next.name, plannedM: mid(next), ...plannedRangeFields(next) } : null,
       strip,

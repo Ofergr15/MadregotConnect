@@ -325,11 +325,14 @@ export function deriveAttention(m: AttentionInput): AttentionReason[] {
   if (!m.hasWatch) attention.push('no_watch');
   // Inactive subsumes "no runs this week" — reporting both would list the same
   // person twice under two headings for one underlying fact.
-  if (m.daysSinceActivity === null || m.daysSinceActivity >= INACTIVE_DAYS) attention.push('inactive');
-  else if (m.weekRuns === 0) attention.push('no_runs');
+  // And with nothing connected, and no run logged by hand lately, nobody knows whether they ran: `no_watch` says it all.
+  const quiet = m.daysSinceActivity === null || m.daysSinceActivity >= INACTIVE_DAYS;
+  const noData = !m.hasWatch && quiet;
+  if (quiet && !noData) attention.push('inactive');
+  else if (!quiet && m.weekRuns === 0) attention.push('no_runs');
   // Likewise: with no plan there is no adherence to be low.
   if (m.plannedCount === 0) attention.push('no_plan');
-  else if (m.completionRate !== null && m.completionRate < LOW_ADHERENCE) attention.push('low_adherence');
+  else if (!noData && m.completionRate !== null && m.completionRate < LOW_ADHERENCE) attention.push('low_adherence');
   return attention;
 }
 

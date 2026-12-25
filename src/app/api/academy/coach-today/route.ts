@@ -25,6 +25,7 @@ import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { monitoredTrainees } from '@/lib/academy/monitoring-server';
 import type { PainReportRow, TraineeReportRow } from '@/lib/academy/monitoring';
+import { loadNoDataIds } from '@/lib/academy/no-data-server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
@@ -45,6 +46,7 @@ export async function GET(request: Request) {
     if (!ids.length) return NextResponse.json({ today: israelToday(), trainees: [], events: [] });
 
     const today = israelToday();
+    const noDataP = loadNoDataIds(supabase, ids, today);
     const thisWeek = planWeekStartOf(today);
     const lastWeek = addDaysToDateStr(thisWeek, -7);
     // On the week's last day "tomorrow" is the next plan week.
@@ -88,6 +90,7 @@ export async function GET(request: Request) {
       reports: [current.athletes, ...(previous ? [previous.athletes] : []), ...(upcoming ? [upcoming.athletes] : [])],
       feedback,
       ...(monitoring ? { monitoring } : {}),
+      noData: await noDataP,
     });
     const trainees = board.trainees.map((t) => ({
       ...t,

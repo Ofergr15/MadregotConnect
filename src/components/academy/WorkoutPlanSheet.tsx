@@ -86,6 +86,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
 }) {
   const t = useTranslations('academy.workoutPlanSheet');
   const tp = useTranslations('paceMark');
+  const tw = useTranslations('trainee.week');
   const [allSteps, setAllSteps] = useState(false);
   const done = sheet.status.kind === 'done' || sheet.status.kind === 'partial';
   const coachFull = sheet.feedback?.mentorName || coachName;
@@ -100,7 +101,7 @@ function SheetBody({ sheet, coachName, onOpenThread }: {
   if (sheet.locationName) tail.push(sheet.locationName);
   if (sheet.status.kind === 'partial' && sheet.distance.actualM != null) tail.push(t('stoppedAfter', { km: fmtKm(sheet.distance.actualM) }));
   if (sheet.status.kind === 'missed') tail.push(t('notDone'));
-  if (sheet.status.kind === 'upcoming') tail.push(t('notDoneYet'));
+  if (sheet.status.kind === 'upcoming') tail.push(sheet.noData ? tw('excuse.noData') : t('notDoneYet'));
 
   // A range the coach wrote reads as its two ends, kept in order inside the Hebrew line (isolate marks).
   const plannedKm = sheet.distance.written

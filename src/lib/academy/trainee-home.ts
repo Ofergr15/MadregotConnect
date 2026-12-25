@@ -57,6 +57,8 @@ export interface HomeWorkout extends PlannedRangeFields {
   plannedPace: number | null;
   /** The coach wrote feedback on this day — the 💬 chip. */
   hasFeedback: boolean;
+  /** A past day not run, and nothing is connected (no-data-server.ts): nobody knows, so `status` is "upcoming", not "missed". */
+  noData?: true;
   /** Up to three tiles; only sent for today's row. */
   steps?: StepTile[];
   /**
@@ -183,8 +185,10 @@ export function rowStatus(input: {
   /** adherence `distance.rangePct`. */
   distanceRangePct?: number;
   score: number | null | undefined;
+  /** Nothing connected (no-data-server.ts): a past day without a run is not known to be missed. */
+  noData?: boolean;
 }): RowStatus {
-  if (!input.completed) return input.date < input.today ? { kind: 'missed' } : { kind: 'upcoming' };
+  if (!input.completed) return input.date < input.today && !input.noData ? { kind: 'missed' } : { kind: 'upcoming' };
   if (input.distanceStatus === 'under' && input.distancePct != null) {
     const percent = (share: number) => Math.max(0, Math.min(99, Math.round(share * 100)));
     return {
