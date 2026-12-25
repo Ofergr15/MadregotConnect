@@ -43,7 +43,7 @@ vi.mock('@/lib/supabase/server', () => ({
         if (table === 'groups') return Promise.resolve({ data: GROUPS, error: null });
         return q;
       };
-      q.maybeSingle = async () => ({ data: table === 'weekly_plans' ? { parsed_workouts: PLAN } : null, error: null });
+      q.maybeSingle = async () => ({ data: table === 'weekly_plans' ? { parsed_workouts: PLAN, status: 'pushed' } : null, error: null });
       q.then = (res: (v: unknown) => unknown) => Promise.resolve({ data: null, error: null }).then(res);
       return q;
     },

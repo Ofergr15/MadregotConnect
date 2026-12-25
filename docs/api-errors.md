@@ -30,6 +30,7 @@ Every 4xx/5xx body is
 | `not_found` | 404 | the thing does not exist (or is not yours) | show empty / gone |
 | `conflict` | 409 | state changed under you | reload and retry |
 | `newer_draft` | 409 | a club week is sent again while its newest saved version is a draft; nothing was sent | publish the draft or drop it, then send |
+| `draft_not_sent` | 409 | a club week that no runner was given yet is sent to the watches by anything but the week setup's publishing send; nothing was sent, and the week stays hidden | publish the week, then send |
 | `payload_too_large` | 413 | body or file too big | shrink |
 | `rate_limited` | 429 | too many requests | back off |
 | `internal` | 500 | server error (logged) | retry later |

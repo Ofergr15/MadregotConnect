@@ -122,7 +122,7 @@ describe.each([['f4bf635b3 and the website', {}], ['the newer app versions', { r
   });
 
   it('days alone never make a week "pushed", and it is not hidden from who got them', async () => {
-    if ('resend' in over) db.tables.weekly_plans[0].status = 'partial'; // a draft is not sent again (watchResendNewerDraft)
+    db.tables.weekly_plans[0].status = 'partial'; // a draft is not sent (draftIsNotSent), nor sent again (watchResendNewerDraft)
     await sendDays([1], ALL, over);
     expect(status()).toBe('partial');
     expect(record().runners).toEqual({});
@@ -215,6 +215,7 @@ describe('the next send of the week after a send of some days', () => {
 
 describe('at the same time', () => {
   it('a day sent while the week goes out does not take the runner off the week', async () => {
+    db.tables.weekly_plans[0].status = 'pushed';
     let day: Promise<unknown> | null = null;
     h.before = async () => { day ??= sendDays([2], ['f']); await new Promise((r) => setTimeout(r, 40)); };
     await send();

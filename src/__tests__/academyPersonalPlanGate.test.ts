@@ -101,7 +101,7 @@ describe('POST /api/garmin/push-workouts', () => {
     db.tables.groups.push({ id: 'g1', coach_id: COACH_ID, pace_profile: { marathonGoal: 'SUB 2:30' }, created_at: '2026-01-01' });
     for (const row of db.tables.athletes) if (row.id === TRAINEE || row.id === RUNNER) row.group_id = 'g1';
     const planId = uid();
-    db.tables.weekly_plans.push({ id: planId, coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { workouts: [] }, status: 'draft' });
+    db.tables.weekly_plans.push({ id: planId, coach_id: COACH_ID, athlete_id: null, week_start_date: '2026-10-11', parsed_workouts: { workouts: [] }, status: 'pushed' });
     who.user = user(CLUB_COACH, ['coach']);
     expect((await push({ planId, athleteIds: [TRAINEE, RUNNER] })).status).toBe(200);
     expect(pushed.sort()).toEqual([TRAINEE, RUNNER].sort());

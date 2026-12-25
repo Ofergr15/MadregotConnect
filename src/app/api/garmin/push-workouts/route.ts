@@ -25,6 +25,7 @@ import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
+import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { membershipFor } from '@/lib/auth/membership';
 import { heldRoles, holdsStaffRole } from '@/lib/auth/roles';
 
@@ -43,6 +44,9 @@ const OLD_STAYS = 'אימון קודם שבוטל אולי עדיין בשעון
 const DAY_STAYS = 'לא נשלח: מהיום הזה הוצא אימון, ולכן היום נשאר בשעון כמו שהוא. לעדכון צריך לשלוח את היום מחדש מהתכנון, ולסמן שוב מה לא לשלוח.';
 
 const NEWER_DRAFT = 'לא נשלח לאף אחד: לשבוע הזה נשמרה טיוטה שעוד לא פורסמה.';
+
+/** The club's week is a draft that no runner sees: a day of it on one watch would open all of it to everybody. */
+const DRAFT_NOT_SENT = 'לא נשלח לאף אחד: השבוע עוד טיוטה, והרצים לא רואים אותו. קודם מפרסמים את השבוע, ואחר כך אפשר לשלוח גם יום אחד או לרץ אחד.';
 
 /** Why somebody still waiting for approval is left out — the `skipped` value in the results. */
 const NOT_APPROVED = 'not-approved' as const;
@@ -181,6 +185,16 @@ export async function POST(req: NextRequest) {
       const newest = (rows ?? [])[0];
       const draft = before === 'draft' || (!!newest && !isUp(newest));
       if (draft) return apiError(409, NEWER_DRAFT, 'newer_draft');
+    }
+    // Sending is not publishing. A send that reached one runner left the club's draft 'partial', which every reader shows
+    // to the whole club; and with the status left alone its delivery still counts as a trace of a send (lib/plans/given-plan).
+    // So a draft that nobody was given is not sent from here. The one send that publishes is the week setup's whole week to
+    // everybody; the planner's own, which always names its lines, is for whoever was picked and is not that one.
+    const publishes = wholeRequest && wholeWeek === true && notifyLines === undefined;
+    if (clubWeek && before === 'draft' && !publishes) {
+      const { given, unread } = await splitGivenPlans(supabase, [{ id: String(planId), status: 'draft', parsed_workouts: storedPlan, week_start_date: planWeek ?? undefined, athlete_id: null }]);
+      if (unread.length) return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לקרוא את התוכנית. אפשר לנסות שוב.');
+      if (!given.length) return apiError(409, DRAFT_NOT_SENT, 'draft_not_sent');
     }
     // A trainee's PERSONAL plan goes only to that trainee, and only from one of their
     // coaches or the manager (pairing-server.ts academyTraineesNotYours) — the line

@@ -141,7 +141,8 @@ describe('the whole week in one request', () => {
     await call({ planId: 'p1', weekStartDate: '2026-09-27', wholeWeek: true, batches: [{ workouts: [workout(0)], athleteIds: ['a'] }] });
     expect(h.planUpdates).toEqual([{ status: 'pushed' }]);
     expect(h.kept).toHaveLength(1);
-    h.status = 'draft'; // some days of a week that is not up (one that is: weekSendSomeDays)
+    // Some days of a week that is up, with the record of a week that was not whole. Of a draft nobody sees: draftIsNotSent.
+    h.status = 'partial'; h.store = {};
     await call({ planId: 'p1', weekStartDate: '2026-09-27', wholeWeek: false, batches: [{ workouts: [workout(0)], athleteIds: ['a'] }] });
     expect(h.planUpdates[1]).toEqual({ status: 'partial' });
   });

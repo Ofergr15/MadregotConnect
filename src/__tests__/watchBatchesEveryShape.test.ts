@@ -198,12 +198,13 @@ describe('nothing to send is a failure', () => {
 
   it.each([['no batches', { batches: [], wholeWeek: true }], ['a batch of nobody', { batches: [{ workouts: [SUN], athleteIds: [] }] }],
     ['a batch with no workouts', { batches: [{ workouts: [], athleteIds: [P1] }] }], ['the single form', { workouts: [], athleteIds: [P1] }]])('POST with %s: 409', async (_n, body) => {
-    club(GROUPED, 'draft');
+    club(GROUPED, 'pushed');
     const res = await post(body);
     expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe('nothing_to_send');
     expect(g.calls).toBe(0);
     expect(g.notified).toEqual([]);
-    expect(db.tables.weekly_plans[0].status).toBe('draft');
+    expect(db.tables.weekly_plans[0].status).toBe('pushed');
   });
 
   it('one empty batch among full ones: those runners come back failed, not delivered', async () => {
