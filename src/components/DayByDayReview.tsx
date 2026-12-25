@@ -82,6 +82,8 @@ export interface DayByDayReviewProps {
   previewText: string;
   loading: boolean;
   publishing: boolean;
+  /** What the last publish did, beside the button that did it. */
+  afterPublish?: ReactNode;
   saving: boolean;
   onEditSteps: () => void;
   programPdfUrl: string | null;
@@ -270,6 +272,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
 
       {/* ═══ the step bar ═══ */}
       <div className="sticky bottom-0 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-t border-page bg-card px-4 py-3">
+        {props.afterPublish && <div className="basis-full">{props.afterPublish}</div>}
         <span className="text-xs font-bold text-ink-900">
           {day
             ? t('flowStep', { n: step + 1 })

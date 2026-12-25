@@ -17,9 +17,13 @@
  * Backslash-escapes the LIKE metacharacters so the pattern matches the text the
  * user actually typed. Backslash itself has to go first (it is Postgres's
  * default LIKE escape character), which `[\\%_]` in one pass gives us for free.
+ *
+ * `*` is a wildcard too: PostgREST turns each one into `%` and has no way to escape it. It
+ * becomes `_`, exactly one character, which finds the `*` and at most a few rows more. Where
+ * a row more matters (an address), compare again: lib/db/exact-address.
  */
 export function escapeLike(value: string): string {
-  return value.replace(/[\\%_]/g, m => `\\${m}`);
+  return value.replace(/[\\%_]/g, m => `\\${m}`).replace(/\*/g, '_');
 }
 
 /** `%foo%`, with anything wildcard-ish in `foo` neutralised. */

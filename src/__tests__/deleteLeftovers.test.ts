@@ -14,7 +14,7 @@ const PHONE = '0501234567';
 const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'name', 'email', 'phone', 'role', 'status', 'removed_at', 'approved', 'onboarding_status', 'coach_id', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'academy_intake', 'is_super_user', 'extra_roles'],
   practice_presence: ['id', 'athlete_id', 'marked_by'], run_photos: ['id', 'coach_id'],
-  signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'source', 'created_at'],
+  signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'source', 'created_at', 'intake'],
   academy_candidates: ['id', 'athlete_id', 'name', 'email', 'phone', 'intake', 'goal', 'source', 'archived_at', 'archived_reason'],
   academy_characterizations: ['id', 'candidate_id', 'limitations', 'weekly_km', 'available_days', 'pr_time_sec', 'target_race', 'fit'],
   feedback: ['id', 'athlete_id', 'athlete_name', 'athlete_email', 'message'],
@@ -27,6 +27,7 @@ const SCHEMA: Record<string, string[]> = {
   account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
   push_subscriptions: ['id', 'athlete_id'], coaches: ['id', 'email'], weekly_plans: ['id', 'coach_id', 'athlete_id'],
   athlete_activities: ['id', 'athlete_id'], workout_deliveries: ['id', 'athlete_id'],
+  app_settings: ['key', 'value', 'updated_at'],
 };
 let db = createMemoryDb({ schema: SCHEMA });
 let users: Array<{ id: string; email: string }> = [];
@@ -80,9 +81,9 @@ function seed(schema = SCHEMA) {
     { id: ME, name: 'Dana Levi', email: 'dana@example.test', phone: PHONE, role: 'runner', status: 'active', approved: true, coach_id: COACH_ID, strava_athlete_id: 42, academy_intake: { firstName: 'Dana', medicalHistory: 'x' } },
     { id: OTHER, name: 'Gil Levi', email: 'gil@example.test', phone: PHONE, role: 'runner', status: 'active', approved: true, coach_id: COACH_ID, strava_athlete_id: null, academy_intake: { firstName: 'Gil' } });
   put('signup_requests',
-    { id: 'q1', email: 'dana@example.test', full_name: 'Dana Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: ME, source: 'public-form' },
-    { id: 'q2', email: 'Dana@Example.test', full_name: 'Dana L', phone: PHONE, notify_email: 'd2@example.test', status: 'pending', athlete_id: null, source: 'club-backfill' },
-    { id: 'q3', email: 'gil@example.test', full_name: 'Gil Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: OTHER },
+    { id: 'q1', email: 'dana@example.test', full_name: 'Dana Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: ME, source: 'public-form', intake: { goal: 'half', heard: 'from Noa' } },
+    { id: 'q2', email: 'Dana@Example.test', full_name: 'Dana L', phone: PHONE, notify_email: 'd2@example.test', status: 'pending', athlete_id: null, source: 'club-backfill', intake: { goal: '10k' } },
+    { id: 'q3', email: 'gil@example.test', full_name: 'Gil Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: OTHER, intake: { goal: '5k' } },
     { id: 'q4', email: 'dad@example.test', full_name: 'Avi Levi', phone: PHONE, notify_email: 'dana@example.test', status: 'pending', athlete_id: null });
   put('academy_candidates', { id: 'k1', athlete_id: ME, name: 'Dana Levi', email: 'dana@example.test', phone: PHONE, intake: { firstName: 'Dana' }, goal: '10k', source: 'form' }, { id: 'k2', athlete_id: null, name: 'Avi', email: null, phone: PHONE, intake: null });
   put('academy_characterizations', { id: 'h1', candidate_id: 'k1', limitations: 'knee surgery', weekly_km: 40, pr_time_sec: 2400 }, { id: 'h2', candidate_id: 'k2', limitations: 'back pain' });
@@ -106,8 +107,8 @@ describe('self-delete', () => {
     const { email_log: mails, ...rest } = t();
     expect(JSON.stringify({ ...rest, athletes: [row()], signup_requests: t().signup_requests.slice(0, 2), academy_candidates: [t().academy_candidates[0]], store_orders: [t().store_orders[0]] })).not.toMatch(/Dana|dana@|d2@|0501234567/);
     expect(t().signup_requests.slice(0, 2)).toMatchObject([
-      { id: 'q1', email: 'deleted+q1@invalid', full_name: null, phone: null, status: 'approved', source: 'public-form' },
-      { id: 'q2', email: 'deleted+q2@invalid', notify_email: null, status: 'rejected', rejected_by: 'account-deleted', athlete_id: ME },
+      { id: 'q1', email: 'deleted+q1@invalid', full_name: null, phone: null, intake: null, status: 'approved', source: 'public-form' },
+      { id: 'q2', email: 'deleted+q2@invalid', notify_email: null, intake: null, status: 'rejected', rejected_by: 'account-deleted', athlete_id: ME },
     ]);
     expect(t().academy_candidates[0]).toMatchObject({ name: FORMER_MEMBER, goal: '10k', source: 'form', intake: null });
     expect(t().benchmark_results[0]).toMatchObject({ athlete_name: FORMER_MEMBER, time_seconds: 420 });
@@ -219,6 +220,7 @@ describe('the nightly job', () => {
     const others = othersOf();
     expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(9);
     expect(othersOf()).toBe(others);
+    expect(t().signup_requests.map((r) => r.intake ?? null)).toEqual([null, null, { goal: '5k' }, null]);
     expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(0);
   });
 
@@ -320,7 +322,9 @@ describe.each([
   };
 
   it('removes the row and the login, and only theirs', async () => {
+    t().app_settings.push({ key: `packwelcome:p:${ME}`, value: '{}' }, { key: `packwelcome:p:${OTHER}`, value: '{}' });
     expect(await del()).toBe(200);
+    expect(t().app_settings.map((r) => r.key)).toEqual([`packwelcome:p:${OTHER}`]); // lib/account/stored-ids
     expect(row()).toBeUndefined();
     expect(logins()).toEqual(['u-gil']);
     expect(row(OTHER)).toBeDefined();
@@ -340,7 +344,7 @@ describe.each([
   it('nobody can say who else uses the login → 500, the login and the row stay', async () => {
     t().athletes[0].email = 'dana@example.test';
     const from = db.client.from.bind(db.client);
-    (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.ilike = () => ({ neq: () => ({ limit: async () => ({ data: null, error: { code: '57014', message: 'db timeout' } }) }) }); return q; };
+    (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.ilike = async () => ({ data: null, error: { code: '57014', message: 'db timeout' } }); return q; };
     expect(await del()).toBe(500);
     expect(logins()).toHaveLength(3);
     expect(row()).toBeDefined();

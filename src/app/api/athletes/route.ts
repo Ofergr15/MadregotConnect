@@ -1,12 +1,15 @@
 import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
+import { hasStar, STAR_HE } from '@/lib/signup';
+import { rowsAtAddress } from '@/lib/db/exact-address';
 import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
 import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
-import { DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
+import { APPROVE_FIRST, DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
+import { HIDDEN_NAME, neverLetIn, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { APP_URL, COACH_ID, isProtectedEmail } from '@/lib/constants';
 import { groupDisplayName, israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
@@ -19,8 +22,12 @@ import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { notifyMembershipChange } from '@/lib/academy/membership-notify';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
+import { hasRole } from '@/lib/auth/roles';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
+import { ASK_ADMIN, eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
 interface RosterDbRow {
@@ -130,12 +137,14 @@ export async function GET(request: Request) {
     if (hiddenTest.size) athletes = (athletes || []).filter((a: { id: string }) => !hiddenTest.has(a.id));
 
     // Transform data to include group name and last synced
-    const transformedAthletes = athletes?.map(athlete => ({
+    // Who was never let in: by the caller (behind a switch, lib/admin/not-let-in.ts).
+    const view = await waitingView(supabase, auth.user);
+    const transformedAthletes = athletes?.filter((athlete) => view(athlete.id) !== 'gone').map(athlete => ({
       id: athlete.id,
-      name: athlete.name,
+      name: view(athlete.id) === 'dash' ? HIDDEN_NAME : athlete.name,
       // Staff only — see the same split in GET /api/groups. The non-staff callers
       // of this route (academy, profile) use the id and the name.
-      email: auth.user.isStaff ? athlete.email : null,
+      email: auth.user.isStaff && view(athlete.id) === 'open' ? athlete.email : null,
       status: athlete.status,
       groupName: athlete.groups?.name ? groupDisplayName(athlete.groups.name) : null,
       groupId: athlete.group_id,
@@ -207,6 +216,11 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    if (hasStar(email)) return NextResponse.json({ error: STAR_HE, code: 'invalid-email' }, { status: 400 });
+
+    // The owner's, approvers' and old coaches' powers come with the address, and this answer holds the join
+    // link: only somebody with the approval right puts one on a row.
+    if (!caller?.canApprove && await addressCarriesPowers(supabase, String(email))) return privilegedEmailResponse();
 
     const inviteToken = randomBytes(16).toString('hex');
 
@@ -247,13 +261,15 @@ export async function POST(request: Request) {
     // invite: close their request and mail them the link, as the entry queue would.
     // Without it they stayed "pending" with nothing sent (Yoav Shachaf, 2026-10-13).
     // A plain invite still hands the link to the coach to pass on, as before.
-    const { count: asked } = await supabase.from('signup_requests').select('id', { count: 'exact', head: true })
-      .eq('status', 'pending').is('athlete_id', null).ilike('email', email.toLowerCase().trim());
+    const { data: asked, error: askedUnread } = await rowsAtAddress(supabase.from('signup_requests').select('id, email')
+      .eq('status', 'pending').is('athlete_id', null), 'email', email.toLowerCase().trim());
+    // The invite exists, so not a failure of the whole: say that nothing was mailed, and staff pass the link on.
+    if (askedUnread) console.error('invite: open requests not read:', askedUnread.code ?? '');
     // …or the invite asked for it outright (People → "+ הזמנה", 2026-10-20): the same
     // personal-link mail an approval sends.
-    const sync = asked || sendEmail === true
+    const sync = asked.length || sendEmail === true
       ? await syncApprovedJoiner({ athleteId: athlete.id, approverEmail: caller?.athleteEmail || caller?.email || null, approverIsSuperUser: !!caller?.isSuperUser })
-      : null;
+      : askedUnread ? { emailed: false, emailReason: 'failed' } : null;
 
     return NextResponse.json({
       athlete,
@@ -261,7 +277,9 @@ export async function POST(request: Request) {
       ...(sync ? { emailed: sync.emailed, emailReason: sync.emailReason } : {}),
     });
   } catch (error) {
-    console.error('Failed to create athlete invitation:', error);
+    // Not the whole error: for an address that is on a row already, the database puts the address in `details`.
+    const e = error as { code?: string; name?: string; message?: string } | null;
+    console.error('Failed to create athlete invitation:', e?.code ?? e?.name ?? null, e?.message ?? null);
     return NextResponse.json(
       { error: 'Failed to create invitation' },
       { status: 500 }
@@ -351,9 +369,11 @@ export async function PUT(request: Request) {
 
     // The other way back into the club: same rule as the restore button (entry-queue/remove).
     if (status && status !== 'removed') {
-      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email').eq('id', id).maybeSingle();
+      const { data: row, error: rowError } = await supabase.from('athletes').select('id, email, approved, role, extra_roles, is_super_user').eq('id', id).maybeSingle();
       if (rowError) throw rowError;
       if (row && hasDeletedAddress(row)) return NextResponse.json({ error: DELETED_NO_RESTORE, code: 'deleted_account' }, { status: 409 });
+      // Letting somebody in is an approval (/api/admin/approve), an admin's too: it also mails them and closes the request.
+      if (status === 'active' && row && neverLetIn(row)) return NextResponse.json({ error: APPROVE_FIRST, code: 'approve_first' }, { status: 409 });
     }
 
     // In or out of the academy: who is told, read before the write. The value they already have
@@ -430,7 +450,9 @@ export async function PUT(request: Request) {
       await syncClubFollows(supabase, id);
     } catch { /* best-effort — never break the athlete update itself */ }
 
-    return NextResponse.json({ athlete });
+    // Written already: when who waits cannot be read, the answer hides and does not say "failed".
+    const seen = athlete.approved === false ? await waitingView(supabase, auth.user).then((view) => view(id), () => 'dash' as const) : OPEN(id);
+    return NextResponse.json({ athlete: seen === 'open' ? athlete : { ...athlete, name: HIDDEN_NAME, email: null } });
   } catch (error) {
     console.error('Failed to update athlete:', error);
     return NextResponse.json(
@@ -494,13 +516,25 @@ export async function DELETE(request: Request) {
       if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
     }
 
+    // The under-21 form is found by the address only. It may be somebody else's: nothing is deleted. Only an admin may
+    // see those forms, so only an admin is told about them.
+    const isAdmin = user.isSuperUser || hasRole(user, 'admin');
+    const own21 = await youthFormsToErase(supabase, id, target ? [target.email] : []);
+    if (own21.error) throw new Error(`under-21 forms not read: ${own21.error}`);
+    if (own21.unsure) return NextResponse.json({ error: isAdmin ? SHARED_ADDRESS : ASK_ADMIN, code: 'blocked' }, { status: 409 });
+
     if (target) {
       const stop = await releaseBeforeLeaving(supabase, { id }, user.athleteId);
       if (stop) return NextResponse.json(stop, { status: 500 });
     }
 
-    // Their login before anything else (lib/admin/logins says why): it fails → nothing was deleted, try
-    // again. No target (wrong id, another coach's row) → the delete below matches nothing, so no login goes.
+    // The form (health answers, a parent's details), while the address is known: it fails → the person and the login stay.
+    const youth = target ? await eraseYouthData(supabase, id, own21.forms) : { failed: [], erased: 0 };
+    if (youth.failed.length) throw new Error(`youth data not erased: ${youth.failed.join('; ')}`);
+
+    // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms
+    // and health answers are already gone), try again. No target (wrong id, another coach's row) → the delete below
+    // matches nothing, so no login goes.
     if (target) {
       const loginError = await removeOwnLogins(supabase, { id, email: target.email, strava_athlete_id: target.strava_athlete_id });
       if (loginError) throw new Error(`login not removed: ${loginError}`);
@@ -524,8 +558,10 @@ export async function DELETE(request: Request) {
       .eq('coach_id', DEMO_COACH_ID);
 
     if (error) throw error;
+    if (target) await eraseStoredIdsAfterDelete(supabase, id);
+    if (youth.erased) console.log(`[athletes] deleted ${id}: under-21 forms erased: ${youth.erased}`);
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, ...(youth.erased && isAdmin ? { youthForms: youth.erased } : {}) });
   } catch (error) {
     console.error('Failed to delete athlete:', error);
     if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });

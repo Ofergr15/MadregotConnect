@@ -11,6 +11,7 @@ import { useApi, apiHeaders } from '@/lib/api';
 import { useSWRConfig } from 'swr';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { useFeature } from '@/lib/features/use-feature';
+import { useShoesShown, withoutShoeAlerts } from '@/lib/features/use-shoes-shown';
 import { SkeletonList, EmptyState, InsetSection, InsetRow, SaveFailed } from '@/components/ui';
 import {
   type HistoryItem as Item,
@@ -262,7 +263,8 @@ export default function NotificationsInboxPage() {
   const { data } = useApi<{ items?: Item[] }>(
     athleteId ? `/api/notifications/inbox?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
-  const allItems = useMemo(() => data?.items || [], [data]);
+  const shoesShown = useShoesShown();
+  const allItems = useMemo(() => withoutShoeAlerts(data?.items || [], shoesShown), [data, shoesShown]);
   // Two tabs: what is about you, and what happened in the club (isClubItem).
   const [tab, setTab] = useState<'you' | 'club'>('you');
   // What is asked of the athlete goes on top, and the polls past answering fold away at
@@ -297,9 +299,12 @@ export default function NotificationsInboxPage() {
   // the member is here, even after the server has been told they were seen; reading them is the
   // point of the visit, and un-highlighting them mid-read is what made "which 2?" unanswerable.
   const [newIds, setNewIds] = useState<Set<string> | null>(null);
+  // An unread shoe alert is not listed, but the server still counts it: this visit tells it that it was seen, or the number stays.
+  const [hiddenNew, setHiddenNew] = useState(false);
   useEffect(() => {
     if (newIds || !data) return;
     setNewIds(new Set(visibleUnread(allItems, clearedIds).map((it) => it.id)));
+    setHiddenNew((data.items || []).some((it) => it.unread && !allItems.includes(it)));
   }, [data, allItems, clearedIds, newIds]);
 
   // Marked read only once actually SEEN: after 3 s with the page visible, or when the member
@@ -308,13 +313,13 @@ export default function NotificationsInboxPage() {
   const { mutate } = useSWRConfig();
   const seenSent = useRef(false);
   const markSeen = useCallback(() => {
-    if (seenSent.current || !newIds || newIds.size === 0) return;
+    if (seenSent.current || !newIds || (newIds.size === 0 && !hiddenNew)) return;
     seenSent.current = true;
     apiHeaders(true).then((headers) => fetch('/api/notifications/seen', { method: 'POST', headers, keepalive: true }))
       .catch(() => { seenSent.current = false; });
-  }, [newIds]);
+  }, [newIds, hiddenNew]);
   useEffect(() => {
-    if (!newIds || newIds.size === 0) return;
+    if (!newIds || (newIds.size === 0 && !hiddenNew)) return;
     let timer: ReturnType<typeof setTimeout> | null = null;
     const arm = () => {
       if (timer || document.visibilityState !== 'visible') return;
@@ -334,7 +339,7 @@ export default function NotificationsInboxPage() {
         mutate(`/api/notifications/unread?athleteId=${encodeURIComponent(athleteId)}`);
       }
     };
-  }, [newIds, markSeen, mutate, athleteId]);
+  }, [newIds, hiddenNew, markSeen, mutate, athleteId]);
 
   const isUnread = useCallback((it: Item) => (newIds ? newIds.has(it.id) : it.unread) && !clearedIds.has(it.id), [clearedIds, newIds]);
   const totalUnread = useMemo(() => items.filter(isUnread).length, [items, isUnread]);

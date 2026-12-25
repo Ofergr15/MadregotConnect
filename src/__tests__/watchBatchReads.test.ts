@@ -108,7 +108,7 @@ describe('one runner in a batch', () => {
 
   it.each([
     ['what was sent of this plan', /^id, garmin_workout_id, workout_date(, workout_key)?, status, error_message$/, null],
-    ["the club's workout of the day", /^id, plan_id, garmin_workout_id, workout_date, status, error_message$/, 'a'],
+    ["the club's workout of the day", /^id, plan_id, workout_key, garmin_workout_id, workout_date, status, error_message$/, 'a'],
     ['a session taken out of the week', /^id, garmin_workout_id, status, error_message$/, null],
   ] as const)('%s not read: no second workout beside it', async (_n, cols, who) => {
     const id = w.plan(who, [4], 'x');

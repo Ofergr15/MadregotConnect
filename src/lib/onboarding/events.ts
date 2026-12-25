@@ -59,7 +59,8 @@ export function deviceFromUa(ua: string | null | undefined): string | null {
   return 'computer';
 }
 
-export async function recordOnbEvent(e: OnbEvent): Promise<void> {
+/** True when the row was written. Most callers ignore it; the address-change limit counts these rows. */
+export async function recordOnbEvent(e: OnbEvent): Promise<boolean> {
   try {
     const db = createServerClient();
     const row = {
@@ -76,9 +77,12 @@ export async function recordOnbEvent(e: OnbEvent): Promise<void> {
     const { error } = await db.from('onboarding_events').insert(withChannel);
     // Migration 207 not pasted yet: keep the event, drop the channel.
     if (error && e.channel && (error.code === 'PGRST204' || error.code === '42703')) {
-      await db.from('onboarding_events').insert(row);
+      const again = await db.from('onboarding_events').insert(row);
+      return !again.error;
     }
+    return !error;
   } catch {
     /* never fail the step being recorded */
+    return false;
   }
 }

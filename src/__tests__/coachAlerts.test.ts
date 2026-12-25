@@ -17,7 +17,7 @@ const SCHEMA = {
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'activity_type', 'source'],
   activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
-  workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status'],
+  workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status', 'workout_key'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr'],
 };
 
@@ -125,6 +125,12 @@ describe('computeCoachAlerts', () => {
     mem.tables.workout_deliveries.push({ id: 'd1', athlete_id: A, workout_date: TODAY, status: 'success' });
     const out = await computeCoachAlerts(mem.client, all);
     expect(out.runners).toEqual([]);
+  });
+
+  it('a library workout sent to the pack does not clear it: the day\'s own is still missing', async () => {
+    mem.tables.athletes.push(athlete(A));
+    mem.tables.workout_deliveries.push({ id: 'd1', athlete_id: A, workout_date: TODAY, status: 'success', workout_key: `pack:lib:${TODAY}` });
+    expect((await computeCoachAlerts(mem.client, all)).runners.map((r) => r.alerts)).toEqual([[{ kind: 'notOnWatch', date: TODAY, workout: 'Wed easy' }]]);
   });
 
   it('sleep and resting HR: only for the runners the caller may read health data of', async () => {

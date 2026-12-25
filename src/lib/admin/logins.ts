@@ -1,9 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isProtectedEmail } from '@/lib/constants';
 import { deleteAuthUsersByEmail, stravaLoginEmail } from '@/lib/admin/purge-athlete';
-
-/** Escape LIKE wildcards so an address is matched literally (case-insensitively) by ilike. */
-const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
+import { rowsAtAddress } from '@/lib/db/exact-address';
 
 export interface LoginOwner { id: string; email: string | null; strava_athlete_id?: number | null }
 
@@ -24,9 +22,9 @@ export async function ownLogins(db: SupabaseClient, a: LoginOwner, opts: { coach
   try {
     for (const email of addresses) {
       if (isProtectedEmail(email)) continue;
-      const same = await db.from('athletes').select('id').ilike('email', likeLiteral(email)).neq('id', a.id).limit(1);
+      const same = await rowsAtAddress(db.from('athletes').select('id, email').neq('id', a.id), 'email', email);
       if (same.error) return { emails: [], error: `athletes: ${same.error.message}` };
-      if (same.data?.length) continue;
+      if (same.data.length) continue;
       const stravaId = /^strava_(\d+)@strava\.madregot\.local$/.exec(email)?.[1];
       if (stravaId) {
         const linked = await db.from('athletes').select('id').eq('strava_athlete_id', Number(stravaId)).neq('id', a.id).limit(1);
@@ -34,9 +32,9 @@ export async function ownLogins(db: SupabaseClient, a: LoginOwner, opts: { coach
         if (linked.data?.length) continue;
       }
       if (!opts.coachRowGoes) {
-        const coach = await db.from('coaches').select('id').ilike('email', likeLiteral(email)).limit(1);
+        const coach = await rowsAtAddress(db.from('coaches').select('id, email'), 'email', email);
         if (coach.error) return { emails: [], error: `coaches: ${coach.error.message}` };
-        if (coach.data?.length) continue;
+        if (coach.data.length) continue;
       }
       emails.push(email);
     }

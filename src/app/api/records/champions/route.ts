@@ -62,7 +62,7 @@ export async function GET(request: Request) {
     const { byAthlete } = await fetchWeeklyVolume(db, { athleteIds: ids, weeks: STREAK_WEEKS + 1, currentWeekStart: getActivityWeekStart(israelDateAnchor()) });
     const weeksHit = new Map([...byAthlete].map(([id, w]) => [id, w.slice(0, -1).map((b) => b.runs >= STREAK_TARGET_RUNS)]));
 
-    const { snapshot } = await getClubRecords(db);
+    const { snapshot } = await getClubRecords(db, { readOnly: !!caller.viewingAsBy });
     const facts = new Map(roster.map((p) => [p.id, p]));
     const monthRecordBreaks = Object.entries(snapshot.breaks ?? {}).flatMap(([bucketKey, byA]) =>
       clubRecordHistory(new Map(Object.entries(byA)), facts)

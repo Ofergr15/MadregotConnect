@@ -134,6 +134,10 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     return false;
   }
 
+  /** As PostgREST: every `*` becomes `%`, an escaped one too (`\*` = a literal percent). Then Postgres reads the escapes. */
+  const ilikeRe = (pattern: string) => new RegExp('^' + pattern.replace(/\*/g, '%').replace(/\\(.)|[\s\S]/g, (m, escaped?: string) =>
+    escaped === undefined && m === '%' ? '[\\s\\S]*' : escaped === undefined && m === '_' ? '[\\s\\S]' : (escaped ?? m).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) + '$', 'i');
+
   class Builder implements PromiseLike<any> {
     private filters: Filter[] = [];
     private filterLog: string[] = [];
@@ -175,7 +179,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       return this.add(`${c}=like.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     ilike(c: string, pattern: string) {
-      const re = new RegExp('^' + pattern.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/%/g, '.*').replace(/_/g, '.') + '$', 'i');
+      const re = ilikeRe(pattern);
       return this.add(`${c}=ilike.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     in(c: string, vs: unknown[]) { return this.add(`${c}=in.(${vs.join(',')})`, (r) => vs.includes(r[c])); }
@@ -213,9 +217,9 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         if (op === 'is' && v === 'null') return (r: Row) => r[c] == null;
         if (op === 'not' && v === 'is.null') return (r: Row) => r[c] != null;
         if (op === 'ilike') {
-          // lib/db/like: quoteFilterValue(escapeLike(address)) — a literal, compared without case.
-          const literal = v.replace(/^"|"$/g, '').replace(/\\\\/g, '\\').replace(/\\(.)/g, '$1').toLowerCase();
-          return (r: Row) => typeof r[c] === 'string' && (r[c] as string).toLowerCase() === literal;
+          // lib/db/like: quoteFilterValue(escapeLike(address)): unquoted first, then the pattern.
+          const re = ilikeRe(v.replace(/^"|"$/g, '').replace(/\\(.)/g, '$1'));
+          return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string);
         }
         if (op === 'like') { const re = new RegExp('^' + v.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/_/g, '.') + '$'); return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string); }
         if (op === 'in') { const vs = v.replace(/^\(|\)$/g, '').split('|'); return (r: Row) => vs.includes(String(r[c])); }

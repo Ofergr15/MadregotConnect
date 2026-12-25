@@ -5,7 +5,7 @@ import { Footprints } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn, memberPackName } from '@/lib/utils';
-import { LOGS_WITHIN_DAYS } from '@/lib/academy/no-data-server';
+import { LOGS_WITHIN_DAYS } from '@/lib/academy/no-data';
 import { StaffBack } from '@/components/staff/StaffBack';
 import { BULK_TEXT_MAX, LAST_RUN_LOOKBACK_DAYS, type NotRunPerson, type NotRunResult } from '@/lib/admin/not-run';
 import { dryRunBody, dryRunErrorKey, filterChips, shortDay, splitNotRun, type DryRunResult } from '@/lib/admin/not-run-view';

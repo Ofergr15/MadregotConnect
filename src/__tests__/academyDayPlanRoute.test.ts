@@ -133,6 +133,8 @@ vi.mock('@/lib/academy/book-server', async (orig) => ({
   },
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 
 let busy = false;

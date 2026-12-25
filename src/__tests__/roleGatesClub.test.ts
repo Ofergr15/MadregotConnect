@@ -147,6 +147,7 @@ const ROWS: GateRow[] = [
   ['PATCH', 'photos/uploads', 'staff', 400],
   ['DELETE', 'photos/uploads', 'staff', 400],
   ['GET', 'plan-builder/config', 'staff', 200],
+  ['GET', 'plan-builder/parse-jobs', 'staff', 400],
   ['POST', 'plan-builder/parse-jobs', 'staff', 400],
   ['GET', 'plan-builder/parse-jobs/[id]', 'staff', 404],
   ['DELETE', 'plan-builder/parse-jobs/[id]', 'staff', 200],

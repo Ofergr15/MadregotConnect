@@ -241,8 +241,23 @@ export function israelHourToIso(date: string, hour: number): string {
  */
 export interface Readiness { done: number; total: number; missing: Step[]; next: Step | null }
 
+export type PlanStatus = 'none' | 'draft' | 'partial' | 'pushed';
+type PlanOnWatches = { status: PlanStatus; delivered?: boolean | null };
+
+/** Published, and whether it reached the watches could not be read. */
+export const watchesUnknown = (p: PlanOnWatches) => (p.status === 'pushed' || p.status === 'partial') && p.delivered === null;
+
+/** What the watches step says of the plan (messages weekSetup): publishing to the app alone is not "on the watches". */
+export const watchesLabel = (p: PlanOnWatches) => (watchesUnknown(p) ? 'plan_unknown' as const
+  : (p.status === 'pushed' || p.status === 'partial') && !p.delivered ? 'plan_published' as const : `plan_${p.status}` as const);
+
+/** What is still missing, in words. Not known whether it was sent is never "send it". */
+export const missLabel = (step: Step, p: PlanOnWatches) => (step === 'watches' && watchesUnknown(p) ? 'miss_watches_unknown' as const : `miss_${step}` as const);
+
 export function readiness(x: {
-  planStatus: 'none' | 'draft' | 'partial' | 'pushed';
+  planStatus: PlanStatus;
+  /** Something of the published plan reached a watch (lib/watch/delivered); null = not read, and then it is not done. */
+  delivered: boolean | null;
   nutrition: boolean;
   qualityPicked: boolean;
   toApprove: number;
@@ -256,7 +271,7 @@ export function readiness(x: {
     ['notifications', x.toApprove === 0],
     ['polls', x.polls],
     ['message', x.message],
-    ['watches', x.planStatus === 'pushed'],
+    ['watches', x.planStatus === 'pushed' && x.delivered === true],
   ];
   const missing = checks.filter(([, ok]) => !ok).map(([s]) => s);
   return { done: checks.length - missing.length, total: checks.length, missing, next: missing[0] ?? null };

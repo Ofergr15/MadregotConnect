@@ -7,7 +7,7 @@ import { ONBOARDING_V2_FOR_ALL } from '@/lib/install/flag';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { signupRequestCopy } from '@/lib/notifications/copy';
 import { groupDisplayName } from '@/lib/utils';
-import { isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
+import { hasStar, isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { signupChannel } from '@/lib/onboarding/channel';
 import { correctPendingRequest } from '@/lib/onboarding/signup-correction';
@@ -155,6 +155,7 @@ export async function POST(request: Request) {
       });
       if (result === 'updated') return NextResponse.json({ ok: true, state: 'pending', updated: true });
       if (result === 'member') return NextResponse.json({ ok: true, state: 'member', updated: false });
+      if (result === 'invalid-email') return NextResponse.json({ error: 'invalid-email', code: 'invalid-email' }, { status: 400 });
       if (result === 'not-found') return NextResponse.json({ error: 'not-found' }, { status: 404 });
       if (result === 'too-many') {
         return NextResponse.json({ error: 'too-many-corrections', message: 'תיקנת את הבקשה כמה פעמים בשעה האחרונה. אפשר לנסות שוב בעוד שעה.' }, { status: 429 });
@@ -233,7 +234,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ ok: true, state: 'member' });
     }
 
-    // 3. New request.
+    // 3. New request. Only here: a member, or a request, that already has such an address got its answer above.
+    if (hasStar(email)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email' }, { status: 400 });
     const row = { email, group_id: resolvedGroupId, status: 'pending', source: 'public-form' };
     let { error: insertError } = await supabase.from('signup_requests').insert({ ...row, ...contact, ...(intake ? { intake } : {}), channel });
     // Migration 207 (channel) not pasted yet: the same insert without it, so the request is never lost to it.

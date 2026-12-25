@@ -112,7 +112,13 @@ Push one library workout (`GET /api/workouts/library` → `items[].id`) to every
 
 The workout is placed on `date` (its weekday replaces the stored one) and sent through
 `POST /api/garmin/push-workouts` with the caller's own auth — same delivery as the planner
-(Garmin or Apple per athlete, that day's earlier copy replaced, athletes notified).
+(Garmin or Apple per athlete, athletes notified). It goes beside whatever the day already has: the club's
+workout, a one-day session, another library workout.
+
+The same library workout sent again to the same date replaces its first copy: on an Apple Watch always, on Garmin
+only with the switch `pack_send_record` (club scope, default off), which also leaves a delivery record there. With it
+off, a second send to a Garmin watch goes beside the first. A pack send never counts as that day's own workout having
+arrived (`src/lib/watch/pack-row.ts`).
 
 **200** — push-workouts' answer plus the echo:
 
@@ -128,7 +134,11 @@ The workout is placed on `date` (its weekday replaces the stored one) and sent t
 }
 ```
 
-An empty pack answers `{ "results": [], "pushed": 0, "packId": …, "date": … }`.
+An empty pack answers `{ "results": [], "pushed": 0, "packId": …, "date": …, "acceptsAthleteIds": true }`.
+
+`athleteIds` (optional): only these of the pack, to send again to whoever the first send failed for. An id outside the pack is
+passed over; an empty or unreadable list is a 400. Who may send is still decided for the whole pack. The answer carries
+`acceptsAthleteIds: true`: a client sends `athleteIds` only after it saw this, because an older server sends to everybody.
 
 ## Errors
 

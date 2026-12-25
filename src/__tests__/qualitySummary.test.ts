@@ -32,15 +32,15 @@ const person = (id: string, over: Record<string, unknown> = {}) => db.tables.ath
   is_academy: false, academy_track: null, academy_band_id: null, group_id: 'g1', is_youth: false, created_at: '2026-01-01', garmin_auth: 'set', strava_auth: null,
   garmin_last_sync_at: '2026-12-29T20:00:00Z', strava_last_sync_at: null, ...over,
 });
-/** A run of the marked workout, unless `free`; `answer`: effort, and whether there was pain. */
-const ran = (who: string, o: { free?: boolean; km?: number; day?: string; answer?: [number | null, boolean?]; fast?: number; planId?: string } = {}) => {
+/** A run of the marked workout; `of`: of that day's workout; `free`: matched to none; `answer`: effort, and whether there was pain. */
+const ran = (who: string, o: { free?: boolean; km?: number; day?: string; of?: number; strava?: number; answer?: [number | null, boolean?]; fast?: number; planId?: string } = {}) => {
   const id = `r${++n}`, day = o.day ?? TUE, km = o.km ?? 10;
   db.tables.athlete_activities.push({
-    id, garmin_activity_id: n, athlete_id: who, start_time: `${day}T05:${String(n).padStart(2, '0')}:00`, distance: km * 1000, duration: 3000 + n * 40, average_pace: 300, average_hr: null, activity_type: 'running',
+    id, garmin_activity_id: n, strava_activity_id: o.strava ?? null, athlete_id: who, start_time: `${day}T05:${String(n).padStart(2, '0')}:00`, distance: km * 1000, duration: 3000 + n * 40, average_pace: 300, average_hr: null, activity_type: 'running',
     laps: o.fast ? [{ distance: 3000, duration: 990 }, { distance: 4000, duration: o.fast * 4 }, { distance: 3000, duration: 990 }] : null,
   });
-  if (!o.free) db.tables.activity_plan_matches.push({ activity_id: id, weekly_plan_id: o.planId ?? 'p1', workout_key: `day-${day === WED ? 3 : 2}-part-1-single`, group_number: 1, athlete_id: who });
-  if (o.answer) db.tables.workout_feedback.push({ athlete_id: who, garmin_activity_id: n, difficulty: o.answer[0], pain: o.answer[1] ?? false, withdrawn_at: null });
+  if (!o.free) db.tables.activity_plan_matches.push({ activity_id: id, weekly_plan_id: o.planId ?? 'p1', workout_key: `day-${o.of ?? (day === WED ? 3 : 2)}-part-1-single`, group_number: 1, athlete_id: who });
+  if (o.answer) db.tables.workout_feedback.push({ athlete_id: who, garmin_activity_id: o.strava ? -o.strava : n, difficulty: o.answer[0], pain: o.answer[1] ?? false, withdrawn_at: null });
 };
 const on = (feature: string, scope = '*') => db.tables.feature_enablements.push({ feature, scope_type: scope === '*' ? 'club' : 'athlete', scope_id: scope, enabled: true, set_by: null, set_at: null });
 
@@ -52,7 +52,8 @@ beforeEach(() => {
     athletes: ['id', 'name', 'status', 'approved', 'email', 'role', 'extra_roles', 'is_super_user', 'is_academy', 'academy_track', 'academy_band_id', 'group_id', 'is_youth', 'created_at', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'strava_last_sync_at',
       'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
     groups: ['id', 'name'], academy_bands: ['id', 'name', 'band_number', 'sort_order'], workout_attendance: ['athlete_id', 'group_label', 'week_start_date', 'day_of_week', 'attending'],
-    athlete_activities: ['id', 'garmin_activity_id', 'athlete_id', 'start_time', 'distance', 'duration', 'average_pace', 'average_hr', 'activity_type', 'laps'],
+    athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'start_time', 'distance', 'duration', 'average_pace', 'average_hr', 'activity_type', 'laps'],
+    workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'workout_key', 'status', 'garmin_workout_id', 'provider', 'superseded_at', 'created_at'],
     activity_plan_matches: ['activity_id', 'weekly_plan_id', 'workout_key', 'group_number', 'athlete_id'],
     athlete_pack_history: ['athlete_id', 'group_id', 'from_date', 'created_at'], athlete_devices: ['athlete_id', 'health_authorized', 'scheduler_authorized', 'revoked_at'],
     pain_reports: ['athlete_id', 'withdrawn_at', 'created_at'], workout_feedback: ['athlete_id', 'garmin_activity_id', 'difficulty', 'pain', 'withdrawn_at'],
@@ -95,10 +96,17 @@ describe('the numbers of a group', () => {
     expect(g).toMatchObject({ planned: 5, ran: 1 }); // b, c, e, f, g
     expect(g.noData + g.missed).toBe(4);
   });
-  it('a run that is not the workout: ran, and nothing else of it counts. The same run twice counts once, a stub not at all', async () => {
-    for (const id of ['a', 'b', 'c', 'd']) ran(id, { free: true, answer: [9] });
+  it('a run that is not the workout is no "ran", and nothing of it counts. The same run twice counts once, a stub not at all', async () => {
+    for (const id of ['a', 'b', 'c', 'd']) ran(id, { of: 3, answer: [9] });
     ran('e', { free: true, km: 0.4 });
-    expect(await group('pack-1')).toMatchObject({ ran: 4, answers: { withheld: 'few_answers' }, vsPlan: { distance: { withheld: 'few_runs' } } });
+    db.tables.athletes.find((p) => p.id === 'd')!.garmin_last_sync_at = null;
+    expect(await group('pack-1')).toMatchObject({ planned: 5, ran: 0, noData: 1, missed: 4, answers: { withheld: 'few_answers' }, vsPlan: { distance: { withheld: 'few_runs' } } });
+  });
+  it('a run that day with no match at all is not known, not "missed": the matcher may have failed', async () => {
+    ran('a'); ran('b', { free: true }); ran('c', { of: 3 }); ran('d', { free: true, day: WED });
+    expect(await group('pack-1')).toMatchObject({ planned: 5, ran: 1, noData: 1, missed: 3 });
+    ran('b', { of: 3 }); // another run of theirs was matched, so the matcher did work
+    expect(await group('pack-1')).toMatchObject({ ran: 1, noData: 0, missed: 4 });
   });
   it('a plan that does not say it is null, not 0', async () => {
     db.tables.weekly_plans[0].parsed_workouts = plan(workout(2, true, { expectedDistanceM: undefined, steps: [] }));
@@ -147,6 +155,63 @@ describe('the numbers of a group', () => {
   });
 });
 
+describe('a session a coach moved for one runner', () => {
+  const KEY = 'day-2-part-1-single';
+  const moved = (who: string, to: string, over: Record<string, unknown> = {}) => db.tables.workout_deliveries.push({
+    id: `d${db.tables.workout_deliveries.length}`, athlete_id: who, plan_id: 'p1', workout_date: to, workout_key: KEY, status: 'success', garmin_workout_id: '7', provider: 'garmin', superseded_at: null, created_at: '2026-12-28T08:00:00Z', ...over,
+  });
+  const planned = async () => { const { weekMarked, day } = (await page()).body; return [day.groups[0].planned, weekMarked]; };
+  it('is not planned on the day it left; on a day that is marked too it is planned, and run, there', async () => {
+    db.tables.weekly_plans[0].parsed_workouts = plan(workout(2, true), workout(3, true));
+    moved('a', '2026-12-31');
+    expect(await planned()).toEqual([4, [TUE, WED]]);
+    db.tables.workout_deliveries.length = 0;
+    moved('x', WED); moved('a', WED);
+    ran('a', { day: WED, of: 2 }); ran('b', { day: WED });
+    expect(await group('pack-1', `date=${WED}`)).toMatchObject({ planned: 5, ran: 2 });
+    expect((await group('pack-1')).planned).toBe(4);
+  });
+  it('four of them on a day with no mark make it a marked day; three do not', async () => {
+    for (const id of ['a', 'b', 'c']) moved(id, WED);
+    expect((await page()).body.weekMarked).toEqual([TUE]);
+    moved('d', WED);
+    for (const id of ['a', 'b', 'c', 'd']) ran(id, { day: WED, of: 2 });
+    expect((await page(`date=${WED}`)).body).toMatchObject({ weekMarked: [TUE, WED], day: { state: 'marked', total: { planned: 4, ran: 4 } } });
+  });
+  it('run on the day it was moved to, and matched to something else or to nothing: not known. No run that day: missed', async () => {
+    db.tables.weekly_plans[0].parsed_workouts = plan(workout(2, true), workout(5, true));
+    const FRI = '2027-01-01';
+    vi.setSystemTime(at('2027-01-02', '10:00'));
+    for (const p of db.tables.athletes) p.garmin_last_sync_at = '2027-01-01T20:00:00Z';
+    for (const id of ['a', 'b', 'c']) moved(id, FRI);
+    ran('a', { day: FRI, of: 5 }); ran('b', { day: FRI, of: 3 }); ran('d', { day: FRI, of: 3 }); ran('e', { day: FRI, of: 5 });
+    // a's own Friday workout is marked too, so a did run one; d was not moved and ran something else.
+    expect(await group('pack-1', `date=${FRI}`)).toMatchObject({ planned: 5, ran: 2, noData: 1, missed: 2 });
+  });
+  it('only who can be in a group makes a day a marked one: not under-21, online or not approved', async () => {
+    person('youth', { is_youth: true }); person('new', { approved: false }); person('online', { is_academy: true, academy_track: 'online' });
+    for (const id of ['a', 'b', 'c', 'youth', 'new', 'online']) moved(id, WED);
+    expect((await page()).body.weekMarked).toEqual([TUE]);
+    moved('d', WED);
+    expect((await page()).body.weekMarked).toEqual([TUE, WED]);
+  });
+  it('the newest place that stands decides, the watch\'s before the iPhone\'s; not one that failed, was replaced, or is of another plan', async () => {
+    moved('a', WED); moved('a', TUE, { created_at: '2026-12-28T09:00:00Z' });
+    moved('b', WED, { status: 'failed' }); moved('c', WED, { plan_id: 'other' });
+    moved('d', WED, { provider: 'apple', garmin_workout_id: null, superseded_at: '2026-12-28T09:00:00Z' });
+    expect((await planned())[0]).toBe(5);
+    moved('e', WED, { provider: 'apple', garmin_workout_id: null, status: 'pending' });
+    expect((await planned())[0]).toBe(4);
+  });
+  it('by the week they have: their own, not the club\'s they had before', async () => {
+    db.week(WEEK, 'pushed', { workouts: [workout(2, true)] }, { athlete_id: 'a' });
+    moved('a', WED);
+    expect((await planned())[0]).toBe(5);
+    moved('a', WED, { plan_id: 'p2' });
+    expect((await planned())[0]).toBe(4);
+  });
+});
+
 describe('what is withheld', () => {
   it('a group of fewer than four: a reason and nothing else, and it is not in the total', async () => {
     ran('a'); ran('x', { answer: [10, true] });
@@ -188,7 +253,25 @@ describe('what is withheld', () => {
     expect(await answers()).toMatchObject({ answered: 4, pain: 0 });
     ran('i', { answer: [9, true] });
     expect(await answers()).toEqual({ answered: 8, effort: 8, pain: 4 });
-    expect(db.tables.app_settings.map((r) => [r.key, r.value])).toEqual([[`quality_summary_answers:${TUE}`, '{"pack-1":{"answered":8,"effort":8,"pain":4}}']]);
+    expect(db.tables.app_settings.map((r) => [r.key, JSON.parse(r.value as string)])).toEqual([[`quality_summary_answers:${TUE}`, { 'pack-1': { answered: 8, effort: 8, pain: 4 }, 'pack-1/distance': { runs: 8, planned: 10, actual: 10 } }]]);
+  });
+  it('distance and pace are kept the same way: one more run changes nothing, four more do; a day kept with answers alone gets them', async () => {
+    for (const id of ['f', 'g', 'h']) person(id);
+    db.tables.app_settings.push({ key: `quality_summary_answers:${TUE}`, value: '{"pack-1":{"answered":4,"effort":7,"pain":0}}' });
+    const vsPlan = async () => (await group('pack-1')).vsPlan;
+    for (const id of ['a', 'b', 'c']) ran(id, { fast: 240 });
+    expect(await vsPlan()).toEqual({ distance: { withheld: 'few_runs' }, fastPace: { withheld: 'few_runs' } });
+    ran('d', { fast: 240 });
+    const first = { distance: { planned: 10, actual: 10 }, fastPace: { planned: 240, actual: 240 } };
+    expect(await vsPlan()).toEqual(first);
+    ran('e', { fast: 200, km: 20 });
+    expect(await group('pack-1')).toMatchObject({ ran: 5, vsPlan: first, answers: { answered: 4, effort: 7 } });
+    for (const id of ['f', 'g', 'h']) ran(id, { fast: 240, km: 10 });
+    expect(await vsPlan()).toEqual({ distance: { planned: 10, actual: 11.3 }, fastPace: { planned: 240, actual: 235 } });
+  });
+  it('an answer under the number a run had before it became the watch\'s is counted', async () => {
+    for (const [i, id] of ['a', 'b', 'c', 'd'].entries()) ran(id, { answer: [6], strava: 700 + i });
+    expect(await answers()).toMatchObject({ answered: 4, effort: 6 });
   });
   it('before 08:00 the next morning there are no answers yet, whatever came; two readers together see the same', async () => {
     four();
@@ -196,6 +279,7 @@ describe('what is withheld', () => {
       vi.setSystemTime(at(day, time));
       expect((await page()).body.day).toMatchObject({ total: { ran: 4, answers: { withheld: 'not_yet' } } });
       expect(await answers()).toEqual({ withheld: 'not_yet' });
+      expect((await group('pack-1')).vsPlan).toEqual({ distance: { withheld: 'not_yet' }, fastPace: { withheld: 'not_yet' } });
     }
     expect(db.tables.app_settings).toEqual([]);
     vi.setSystemTime(at(WED, '08:00'));
@@ -248,7 +332,7 @@ describe('GET /api/quality-summary', () => {
     db.tables.feature_enablements.length = 0;
     expect((await page()).status).toBe(404);
   });
-  it.each(['weekly_plans', 'athlete_activities', 'workout_attendance', 'groups', 'academy_bands', 'activity_plan_matches', 'workout_feedback', 'pain_reports', 'athlete_pack_history', 'athlete_devices', 'app_settings'])('%s not read: 500, never zeros', async (table) => {
+  it.each(['weekly_plans', 'athlete_activities', 'workout_attendance', 'groups', 'academy_bands', 'activity_plan_matches', 'workout_feedback', 'pain_reports', 'athlete_pack_history', 'athlete_devices', 'workout_deliveries', 'app_settings'])('%s not read: 500, never zeros', async (table) => {
     ran('a'); db.fails(table);
     expect(await page()).toEqual({ status: 500, body: { error: 'Could not read the summary', code: 'internal' } });
   });

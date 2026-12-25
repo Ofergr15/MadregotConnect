@@ -8,6 +8,7 @@ import { lastWeekSummary, type LastWeekSummary } from '@/lib/home/today';
 import { joinedOn } from '@/lib/athletes/joined';
 import { filterQualifyingRuns, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { pickPlan, planRowsFilter, rowsForReader, withoutDraftsFor } from '@/lib/plans/scope';
+import { pickedOneByHand } from '@/lib/plans/by-hand';
 import { breakdownForLane } from '@/lib/plans/lane-breakdown';
 import { ownPlanRowsCount, withoutOwnRows, youthPlanReader } from '@/lib/plans/scope-server';
 import { clubWeekRuleOn, loadNoClubWeek } from '@/lib/plans/club-week';
@@ -132,7 +133,8 @@ export async function planBreakdownFor(db: Db, athleteId: string, weekStart: str
   if (error) throw new Error(`plan read failed: ${error.message}`);
   const noClub = clubWeekRuleOn(weekStart) && (youth !== false || (await noClubRead)(athleteId, weekStart));
   const rows = rowsForReader(withoutDraftsFor(withoutOwnRows(rowsRaw, own), opts.isStaff), athleteId, noClub);
-  const plan = pickPlan(rows, athleteId);
+  // For staff that can be a week written by hand: its club days are the published ones (lib/plans/by-hand.ts).
+  const plan = await pickedOneByHand(db, pickPlan(rows, athleteId), weekStart);
   if (opts.ownOnly && !plan?.athlete_id) return null;
   const dayWorkouts = opts.ownOnly || noClub ? [] : await daySessionWorkouts(weekStart);
   const lane = plan && !plan.athlete_id ? (await groupNumberForAthlete(db as never, athleteId, weekStart)) as Lane : null;

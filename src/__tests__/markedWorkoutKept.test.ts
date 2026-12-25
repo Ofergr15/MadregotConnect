@@ -4,6 +4,7 @@ import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { COACH_ID } from '@/lib/constants';
 import { createMemoryDb, uid } from './helpers/memory-db';
+import { takenBackIds } from '@/lib/plans/given-plan';
 
 /**
  * `important` (item 159) through the doors that write a week: an app or an open planner page from before the mark saves
@@ -24,6 +25,7 @@ vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client })
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)]));
 const plans = await import('@/app/api/plans/route');
 const S = await import('@/lib/plan-builder/server');
+const { clubWeekVersion, storedWeekVersion } = await import('@/lib/plans/week-guard');
 
 const run = (dayOfWeek: number, name: string, m = 8000, over: Partial<ParsedWorkout> = {}) => ({ dayOfWeek, name, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: m, targetType: 'no_target' }], ...over }) as ParsedWorkout;
 const packs = (...one: ParsedWorkout[]) => splitIntoGroups({ workouts: one } as never);
@@ -56,11 +58,26 @@ describe('/api/plans', () => {
     await call('PUT', { plan_id: made.id, parsed_workouts: packs(run(2, 'tue', 10000, { important: false }), run(5, 'fri', 8000, { important: true })) });
     expect(all()).toEqual(Array(3).fill([false, true]));
   });
-  it('only the mark was changed: saved, with the version the page had, and that version stays good', async () => {
+  it('only the mark was changed: saved, with the version the page had; that page may save again with either version', async () => {
     const made = await post(packs(run(2, 'tue')));
     const after = await call('PUT', { plan_id: made.id, parsed_workouts: packs(run(2, 'tue', 8000, { important: true })), weekVersion: made.weekVersion });
     expect(marks(rowOf(null).group1)).toEqual([true]);
-    expect(after.weekVersion).toBe(made.weekVersion);
+    expect(after.weekVersion).not.toBe(made.weekVersion);
+    for (const weekVersion of [made.weekVersion, after.weekVersion]) await call('PUT', { plan_id: made.id, parsed_workouts: packs(run(2, 'tue', 9000, { important: true })), weekVersion });
+  });
+  it.each([['the club', null], ['a trainee', T]])('%s: a page open since before another coach\'s mark: its "no" is stopped once, a page that doesn\'t know the mark is not', async (_n, who) => {
+    const week = (over: Partial<ParsedWorkout>, m = 8000) => (who ? { workouts: [run(2, 'tue', m, over)] } : packs(run(2, 'tue', m, over)));
+    const made = await post(week({}), who ? { athlete_id: who } : {});
+    const seen = who ? storedWeekVersion(rowOf(who)) : made.weekVersion;
+    await call('PUT', { plan_id: made.id, parsed_workouts: week({ important: true }), weekVersion: seen });
+    const mine = () => { const s = rowOf(who); return marks(s.group1 ?? s); };
+    const old = (over: Partial<ParsedWorkout>, m: number, weekVersion: string) => plans.PUT(new Request('http://x/api/plans', { method: 'PUT', body: JSON.stringify({ plan_id: made.id, parsed_workouts: week(over, m), weekVersion }) }) as never);
+    const stopped = await old({ important: false }, 8000, seen);
+    const said = await stopped.json();
+    expect([stopped.status, said.code, said.days, mine()]).toEqual([409, 'week_changed', [2], [true]]);
+    expect([(await old({}, 9000, seen)).status, mine()]).toEqual([200, [true]]);
+    const now = who ? storedWeekVersion(rowOf(who)) : clubWeekVersion(rowOf(who));
+    expect([(await old({ important: false }, 9000, now)).status, mine()]).toEqual([200, [false]]);
   });
   it('a trainee\'s own week too', async () => {
     await post({ workouts: [run(2, 'tue', 8000, { important: true })] }, { athlete_id: T });
@@ -91,6 +108,24 @@ describe('the plan builder', () => {
     const stored = rowOf(who);
     expect(marks(stored.group1 ?? stored)).toEqual([true]);
     expect(marks(db.tables.weekly_plan_versions.find((v) => v.id === d.id)!.body)).toEqual([true]);
+  });
+  it('a trainee marked on the website while a page that knows the mark has a draft that says "no": the publish is stopped, and the next one goes', async () => {
+    await post({ workouts: [run(2, 'tue')] }, { status: 'pushed', athlete_id: T });
+    await draft(T, run(2, 'tue', 8000, { important: false }));
+    db.tables.weekly_plans.find((r) => r.athlete_id === T)!.parsed_workouts = { workouts: [run(2, 'tue', 8000, { important: true })] };
+    const publish = async () => S.publishVersion(c(), (await S.draftFor(c(), WEEK, T))!, S.defaultOpts({ notify: false } as never), 'me');
+    await expect(publish()).rejects.toMatchObject({ code: 'week_changed', week: { days: [2] } });
+    expect(marks(rowOf(T))).toEqual([true]);
+    await publish();
+    expect(marks(rowOf(T))).toEqual([false]);
+  });
+  it('a week that was taken back and then marked is still taken back', async () => {
+    const d = await draft(T, run(2, 'tue'));
+    await S.publishVersion(c(), d, S.defaultOpts({ notify: false } as never), 'me');
+    await S.unpublish(c(), WEEK, T);
+    const row = db.tables.weekly_plans.find((r) => r.athlete_id === T)!;
+    row.parsed_workouts = { workouts: rowOf(T).workouts.map((x: ParsedWorkout) => ({ ...x, important: true })) };
+    expect([...await takenBackIds(c(), [row] as never)]).toEqual([row.id]);
   });
   it('a trainee who starts from the club\'s week, in an app that drops the mark', async () => {
     db.tables.athletes[0].is_academy = false;

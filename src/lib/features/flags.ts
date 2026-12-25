@@ -758,6 +758,10 @@ export const FEATURES = {
   /** Roi 12.12 item 10: GET/POST /api/coach/packs/overview — every pack's week with the club pace notation, and a
    *  library workout (T122) pushed to one pack through POST /api/garmin/push-workouts. Club scope; off = 404. */
   coach_packs_overview: { label: 'ממשק מאמן: דבוקות ודחיפה מהספרייה', defaultEnabled: false },
+  /** P-45: a library workout sent to a pack leaves a delivery record on Garmin too, and the same workout sent again to the
+   *  same day replaces its first copy (lib/garmin/push-week.ts). It takes something off a watch, so the owner turns it on.
+   *  Club scope only; unreadable = off. Off = no record, and a second send goes beside the first, as before. */
+  pack_send_record: { label: 'אימון מהספרייה לדבוקה: שליחה חוזרת מחליפה את הקודמת בגרמין', defaultEnabled: false },
   /** T120: "לא טופל" — ask-coach messages nobody answered: GET /api/academy/threads/unhandled (staff) and a reminder to
    *  the trainee's pack leader after ASK_COACH_LEADER_REMINDER_HOURS (cron/tick). Club scope only. lib/academy/ask-coach-unhandled.ts. */
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
@@ -989,8 +993,9 @@ export const FEATURES = {
   native_registrations_v2: { label: 'ניהול: בקשות הצטרפות — רשימה חדשה (אפליקציה)', defaultEnabled: true },
   /** ACADEMY-FULL B5: screen 7 הזזת שבוע, the day-shift row (no route yet, Q-A3). Off = no row. */
   native_academy_week_shift: { label: 'אקדמיה: הזזת שבוע — שורת הזזת ימים (אפליקציה)', defaultEnabled: false },
-  /** 22.12 owner: the trainee's own pace-alert choice (beep on pace) on the workout (server PR #1364 carries the data).
-   *  Off = no choice shown, the watch as before. */
+  /** 25.12 owner (item 175): a trainee's watch beeps on pace only when they chose it themselves (lib/academy/pace-alerts.ts,
+   *  GET/POST /api/academy/me/pace-alerts); never asked = no beep, and the academy's setting is only a stop for all.
+   *  Off = no choice shown, and no beep. */
   native_pace_alerts_pref: { label: 'אקדמיה: בחירת התראות קצב בשעון למתאמנים (אפליקציה)', defaultEnabled: false },
   /** social-v1 T5: the after-workout sheet, who ran today by pack + a pack filter, from reads the feed already makes.
    *  Off = no sheet. */
@@ -1166,14 +1171,25 @@ export const FEATURES = {
   native_help_no_strava_line: { label: 'עזרה ואודות: בלי שורת Strava בתחתית (אפליקציה)', defaultEnabled: true },
   /** no shoes anywhere in the app (item 157, owner 25.12), and no "replace your shoes" push while it is on (lib/shoes). The
    * pairs, their km and the shoe on each run stay as they are. Off (a row) = the shoes and their alert are back. */
-  native_shoes_hidden: { label: 'נעליים: מוסתרות באפליקציה, בלי התראת החלפה (אפליקציה)', defaultEnabled: true },
+  native_shoes_hidden: { label: 'נעליים: מוסתרות באפליקציה ובאתר, בלי התראת החלפה', defaultEnabled: true },
   /** the own track (pack, academy online or in the packs) under the name on the own profile (item 152, app v250); off = the pack alone. */
   native_own_track: { label: 'פרופיל: המסלול שלי מתחת לשם (אפליקציה)', defaultEnabled: true },
+  /** the pack's button in "הדבוקות שלי" opens the one page "לשלוח אימון" (P-45); off = the pack's own sheet, as before. */
+  native_pack_one_door: { label: 'הדבוקות שלי: שליחת אימון לדבוקה מהדף "לשלוח אימון" (אפליקציה)', defaultEnabled: true },
+  /** the club's runs start at "מדרגות גורדון" (owner 25.12; app v288 ClubStart): said once where a club workout has no typed place, and
+   *  the forecast's default place. Off = no place is said and the forecast is of פארק הירקון, as before. */
+  native_gordon_start: { label: 'ריצות המועדון מתחילות במדרגות גורדון, אם המאמן לא כתב מקום אחר (אפליקציה)', defaultEnabled: true },
+  /** the app's strength library: exercises by body area, tags, and the video plays inside the app (app c2/v286-strength-library).
+   *  Off = the screens before it, where native_inapp_video decides how a video opens. */
+  native_strength_library: { label: 'ספריית הכוח: תרגילים לפי אזור, תוויות וסרטון בתוך האפליקציה', defaultEnabled: true },
   /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
   native_u21_soon_hidden: { label: 'לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה)', defaultEnabled: false },
   /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.
    *  What a person on it sees still follows their role (lib/admin/inquiries-access.ts). No rows = closed for everyone. */
   inquiries_access: { label: 'פניות: מי רואה את הרשימה (לפי אדם בלבד)', defaultEnabled: false },
+  /** who waits to be let in has no name, mail or picture on the staff's lists of people, but for whoever decides or is on 'פניות'
+   *  (lib/admin/not-let-in.ts). One switch for the club: only the club row counts. Off = as before; the owner's decision. */
+  waiting_names_guarded: { label: 'ממתינים לאישור: השם רק למי שמאשר (כל המועדון)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -1244,6 +1260,9 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_help_no_strava_line',
   'native_shoes_hidden',
   'native_own_track',
+  'native_pack_one_door',
+  'native_gordon_start',
+  'native_strength_library',
 ];
 
 /**
@@ -1412,7 +1431,7 @@ export interface ToggleTarget {
  * `pain_answers_to_leaders` opens health data to its reader: no coach may open it for themselves.
  * `inquiries_access` opens strangers' names.
  */
-export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access'];
+export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded'];
 export function isAdminOnlyFeature(feature: string | undefined): boolean {
   return typeof feature === 'string' && (feature.startsWith('native_mgmt_') || (ADMIN_ONLY_FEATURES as readonly string[]).includes(feature));
 }

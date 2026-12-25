@@ -220,7 +220,7 @@ export function parseFormRows(rows: CellValue[][]): ImportRow[] {
       key: `r${i + 1}`,
       submittedAt: excelDateToIso(at(r, 'submittedAt')),
       name,
-      email: email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null,
+      email: email && /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email) ? email : null,
       phone: phoneIL(at(r, 'phone')),
       coachNick: text(at(r, 'coachNick')),
       staffNote: callNotes,
@@ -515,7 +515,7 @@ export function cleanRows(raw: unknown): ImportRow[] {
     out.push({
       key, name,
       submittedAt: str(r.submittedAt, 40),
-      email: email && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ? email : null,
+      email: email && /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email) ? email : null,
       phone: phoneIL(str(r.phone, 30)),
       coachNick: str(r.coachNick, 40),
       staffNote: str(r.staffNote, 600),

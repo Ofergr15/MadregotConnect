@@ -32,12 +32,16 @@
  * Latin `m` is METRES, the reverse of Intervals.icu, because that is what `800m` means to
  * everyone this screen is for.
  *
+ * Before the grammar the sentence is put in its words (quick-words.ts): hours, counts, sets of sets, English.
+ *
  * Pure. Absolute paces stay absolute here: turning `4:05` into "110% of this trainee's
  * threshold" needs the trainee, and `quickToBook` is where that happens.
  */
 
 import type { DraftZone } from './library-draft';
 import { unshiftPace, type PaceAdjust } from './pace-kinds';
+import { mustAsk } from './quick-known';
+import { readSentence } from './quick-words';
 import {
   effortFromPct,
   effortFromZone,
@@ -89,6 +93,12 @@ export interface QuickParse {
   assumptions: Assumption[];
   /** Words nothing understood. Shown, never dropped silently. */
   unknown: string[];
+  /** The words of each run or set with no length. The run is built open; the set is not built. */
+  noLength: string[];
+  /** Read, but it can mean something else (`45 קל` → 45 km). */
+  looks: string[];
+  /** Not a form that is sure to be read as it was meant (quick-known.ts): the coach confirms it. */
+  ask: boolean;
   /** What the words said about the session as a whole, for the book's chip. */
   kindHint: 'long' | 'hills' | 'test' | null;
 }
@@ -116,7 +126,7 @@ export function normalizeQuick(text: string): string {
 }
 
 /** Split on a separator, ignoring any inside parentheses. */
-function splitOutside(text: string, separators: RegExp): string[] {
+export function splitOutside(text: string, separators: RegExp): string[] {
   const out: string[] = [];
   let depth = 0;
   let current = '';
@@ -147,17 +157,17 @@ const UNIT_SEC = `שניות|שנ'|שנ|ש'|sec|s`;
 const UNIT = `(${UNIT_KM})|(${UNIT_M})|(${UNIT_MIN})|(${UNIT_SEC})`;
 
 const NUM = `\\d+(?:\\.\\d+)?`;
-const LENGTH_RE = new RegExp(`(${NUM})(?:\\s*-\\s*(${NUM}))?\\s*(?:${UNIT})(?![${H}a-z])`);
+export const LENGTH_RE = new RegExp(`(${NUM})(?:\\s*-\\s*(${NUM}))?\\s*(?:${UNIT})(?![${H}a-z])`);
 const PACE_RE = /(?:ב-?|בקצב|@)\s*(\d{1,2}:\d{2})(?:\s*-\s*(\d{1,2}:\d{2}))?/;
-const CLOCK_RE = /(\d{1,2}:\d{2})(?:\s*-\s*(\d{1,2}:\d{2}))?/;
-const BARE_RE = new RegExp(`(?<![\\d:.])(${NUM})(?![\\d:.])`);
+export const CLOCK_RE = /(\d{1,2}:\d{2})(?:\s*-\s*(\d{1,2}:\d{2}))?/;
+export const BARE_RE = new RegExp(`(?<![\\d:.])(${NUM})(?![\\d:.])`);
 
 const EFFORT_WORDS: Array<{ re: RegExp; zone: DraftZone | null; role?: 'warmup' | 'cooldown'; kind?: QuickParse['kindHint']; easy?: boolean }> = [
   { re: word('חימום|ווארם ?אפ'), zone: 'easy', role: 'warmup', easy: true },
   { re: word('שחרור|צינון|קולדאון|קול ?דאון'), zone: 'easy', role: 'cooldown', easy: true },
   { re: word('ארוכה|ארוך|ריצה ארוכה'), zone: 'easy', kind: 'long', easy: true },
   { re: word('קצב סף|סף'), zone: 'threshold' },
-  { re: word('קצב מרתון|מרתון'), zone: 'marathon_pace' },
+  { re: word('קצב מרתון|(?<!(?:חצי|מחצית|1/2|½|0\\.5)[ -]{1,3}ה?)מרתון'), zone: 'marathon_pace' },
   { re: word('טמפו'), zone: 'tempo' },
   { re: word('ספרינט|ספרינטים|האצות|סטריידים|מתגברת'), zone: 'sprint' },
   { re: word('מהיר|מהירה|אינטרוול(?:ים)?'), zone: 'interval' },
@@ -174,7 +184,7 @@ const FILLER = word(`ריצה|ריצת|ריצות|קצב|של|את|עם|ו|חז�
 /** "4:75" or "1:04:75", alone or in a range, with the word before it: no such clock. It was read as 5:15. */
 const BAD_CLOCK = String.raw`(?:\d{1,2}:[6-9]\d(?::\d{2})?|\d{1,2}:\d{2}:[6-9]\d)`;
 const BAD_CLOCK_RE = new RegExp(
-  `(?:(?<![${H}a-z])(?:ב\\s*-?|בקצב|@)\\s*)?(?<![\\d:])(${BAD_CLOCK}(?:\\s*-\\s*\\d{1,2}:\\d{2})?|\\d{1,2}:\\d{2}\\s*-\\s*${BAD_CLOCK})(?![\\d:])`, 'g');
+  `(?:(?<![${H}a-z])(?:ב\\s*-?|בקצב|at|pace|@)\\s*:?\\s*)?(?<![\\d:])(${BAD_CLOCK}(?:\\s*-\\s*\\d{1,2}:\\d{2})?|\\d{1,2}:\\d{2}\\s*-\\s*${BAD_CLOCK})(?![\\d:])`, 'g');
 // "0:90" is ninety seconds, but only where a duration stands: the length of a rep, or a rest. A pace is never read so.
 const SHORT_AFTER_RE = new RegExp(
   `((?:\\dx\\s*\\(?|(?<![${H}a-z])(?:${REST_WORD})(?![${H}a-z])\\s*(?:של|[-:])?)\\s*)0{1,2}:([6-9]\\d)(?![\\d:])(?!\\s*-\\s*\\d)`, 'g');
@@ -192,12 +202,12 @@ export function cleanClocks(normalized: string): { text: string; bad: string[] }
   return { text, bad };
 }
 
-function clockSec(s: string): number {
+export function clockSec(s: string): number {
   const [m, sec] = s.split(':').map(Number);
   return m * 60 + sec;
 }
 
-function unitLength(value: number, unitGroup: number): Length {
+export function unitLength(value: number, unitGroup: number): Length {
   switch (unitGroup) {
     case 1: return { measure: 'distance', value: Math.round(value * 1000) };
     case 2: return { measure: 'distance', value: Math.round(value) };
@@ -206,7 +216,7 @@ function unitLength(value: number, unitGroup: number): Length {
   }
 }
 
-function matchedUnit(m: RegExpMatchArray): number {
+export function matchedUnit(m: RegExpMatchArray): number {
   for (let g = 3; g <= 6; g++) if (m[g] !== undefined) return g - 2;
   return 4;
 }
@@ -223,7 +233,7 @@ interface WorkRead {
   leftover: string;
 }
 
-function readWork(raw: string, inRepeat: boolean): WorkRead {
+export function readWork(raw: string, inRepeat: boolean): WorkRead {
   let text = ` ${raw} `;
   const out: WorkRead = { length: null, effort: null, role: null, easyWord: false, kind: null, assumptions: [], leftover: '' };
   const take = (m: RegExpMatchArray) => { text = text.replace(m[0], ' '); };
@@ -243,7 +253,8 @@ function readWork(raw: string, inRepeat: boolean): WorkRead {
 
   const pace = text.match(PACE_RE);
   if (pace) {
-    take(pace);
+    // A mark stays where the pace was: "400 ב-3:20 דקה" is not 400 minutes.
+    text = text.replace(pace[0], ' . ');
     const a = clockSec(pace[1]);
     const b = pace[2] ? clockSec(pace[2]) : a;
     out.effort = { kind: 'pace', min: Math.min(a, b), max: Math.max(a, b) };
@@ -381,7 +392,7 @@ function readRest(raw: string): RestRead {
  * (`60 מנוחה`, `2 דק מנוחה`). `ג'וג`/`הליכה` only count as a rest inside a repeat or with
  * a time on them — on their own `2 ק"מ ג'וג` is an easy run.
  */
-function restStart(text: string, inRepeat: boolean): number {
+export function restStart(text: string, inRepeat: boolean): number {
   const strong = new RegExp(`(?<![${H}a-z])(?:מנוחה|מנוחות|התאוששות|הפסקה|r|עמידה)(?![${H}a-z])`);
   const weak = new RegExp(`(?<![${H}a-z])(?:הליכה|ג'וג|גוג)(?![${H}a-z])`);
   let m = text.match(strong);
@@ -409,10 +420,33 @@ function restStart(text: string, inRepeat: boolean): number {
 // ── The parser ─────────────────────────────────────────────────────────────────────────
 
 export function parseQuickText(input: string): QuickParse {
-  const { text, bad } = cleanClocks(normalizeQuick(input));
+  const said = readSentence(input);
+  const parse = parsePlain(said.text.replace(/\n/g, ', '), said);
+  return { ...parse, ask: mustAsk(input, said.text, parse) };
+}
+
+/** A guess that can be another workout. `bookend`: beside a warm-up or cool-down word. */
+function twoReadings(a: Assumption, s: QuickStep, bookend: boolean, long: boolean): boolean {
+  const n = Number(a.text) || 0;
+  if (a.code === 'second-work' || a.code === 'rest-ambiguous' || a.code === 'rest-default') return true;
+  // `5x3`: kilometres, or minutes? With a pace it is a distance.
+  if (a.code === 'bare-rep-km') return n > 1 && s.kind === 'reps' && s.effort?.kind !== 'pace';
+  if (a.code !== 'bare-km') return false;
+  // `8 קל` is surely km; `15 קל`, `10 טמפו` and a bare warm-up may be minutes.
+  if (bookend) return true;
+  if (s.kind === 'run' && !(s.effort?.kind === 'zone' && s.effort.zone === 'easy')) return n >= 10;
+  return n > (long ? 42 : 12);
+}
+
+/** The grammar alone, for a sentence `readSentence` has read; `asked` is what that reading had to ask. */
+export function parsePlain(input: string, asked: { unread: string[]; noLength: string[]; looks: string[] }): Omit<QuickParse, 'ask'> {
+  // `6x1000 3:35`, `6x1000 ב-3:15 (3:25)`: metres with a pace, not a clock.
+  const text = normalizeQuick(input)
+    .replace(/(\d+x\d{3,5})(?=\s+(?:\d{1,2}:\d{2}|(?:ב-?|בקצב|@)\s*\d{1,2}:\d{2}(?:\s*-\s*\d{1,2}:\d{2})?\s*\())/g, "$1 מ'");
   const steps: QuickStep[] = [];
   const assumptions: Assumption[] = [];
-  const unknown: string[] = [...bad];
+  const unknown: string[] = [...asked.unread];
+  const noLength: string[] = [...asked.noLength];
   let kindHint: QuickParse['kindHint'] = null;
   const explicitRole = new Set<number>();
 
@@ -489,6 +523,7 @@ export function parseQuickText(input: string): QuickParse {
         if (work.role) explicitRole.add(index);
         note(work.assumptions, index);
         if (work.leftover) unknown.push(work.leftover);
+        if (!work.length) noLength.push(workText.trim());
       }
       if (cut > 0) {
         const rest = readRest(part.slice(cut));
@@ -541,7 +576,8 @@ export function parseQuickText(input: string): QuickParse {
     steps[0].role = 'main';
   }
 
-  return { steps, assumptions, unknown: unknown.filter(Boolean), kindHint };
+  const looks = [...asked.looks, ...assumptions.filter((a) => twoReadings(a, steps[a.step], explicitRole.has(a.step), kindHint === 'long')).map((a) => a.text).filter(Boolean)];
+  return { steps, assumptions, unknown: unknown.filter(Boolean), noLength, looks, kindHint };
 }
 
 // ── Into the book ──────────────────────────────────────────────────────────────────────

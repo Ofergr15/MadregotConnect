@@ -5,6 +5,7 @@ import { EARLIER_ACCOUNT, onEarlierAccount } from '@/lib/garmin/earlier-account'
 import { packDays, planKeys } from '@/lib/plans/pack-copies';
 import type { PaceGroupKey } from '@/lib/plans/pace-group';
 import { packReaders } from '@/lib/plans/pack-key';
+import { splitGivenPlans, type GivenPlanRow } from '@/lib/plans/given-plan';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { approvedForWatch } from '@/lib/watch/approved';
@@ -43,6 +44,10 @@ export interface PlanWatchStatus {
   notSent: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }>;
   /** The first pack's days; each runner is judged by their own pack's. */
   planDays: number[];
+  /** Something of the plan reached a watch (the test of lib/watch/delivered). */
+  delivered: boolean;
+  /** The runners have the week: published, or a draft saved over one they were given. null = not read. */
+  given: boolean | null;
 }
 
 interface Row { athlete_id: string; plan_id?: string | null; workout_key?: string | null; workout_date: string; status: string; garmin_workout_id: string | null; provider?: string | null; device_confirmed_at?: string | null; superseded_at?: string | null; error_message: string | null; created_at: string }
@@ -83,7 +88,7 @@ export function runnerWeek(rows: Row[], weekStart: string, planDays: number[], k
 export async function planWatchStatus(planId: string, weekStart: string): Promise<PlanWatchStatus> {
   const db = createServerClient();
   const [{ data: plan, error: planError }, rows, { data: members, error: membersError }, { keyOf, clubPackOf }] = await Promise.all([
-    db.from('weekly_plans').select('parsed_workouts, athlete_id').eq('id', planId).maybeSingle(),
+    db.from('weekly_plans').select('id, status, week_start_date, parsed_workouts, athlete_id').eq('id', planId).maybeSingle(),
     fetchAllRows<Row>((from, to) => db.from('workout_deliveries')
       .select('athlete_id, plan_id, workout_key, workout_date, status, garmin_workout_id, provider, device_confirmed_at, superseded_at, error_message, created_at')
       .eq('plan_id', planId).order('id').range(from, to) as never),
@@ -111,7 +116,10 @@ export async function planWatchStatus(planId: string, weekStart: string): Promis
   const theirs = (a: { id: string }) => mayGet.has(a.id) && !noClubWeek.has(a.id);
   // The club's week that did not reach somebody who is not to have it is nothing to send again.
   const notTheirs = (r: PlanRunner) => r.state === 'failed' && !plan?.athlete_id && noClubWeek.has(r.athleteId);
+  const split = plan ? await splitGivenPlans(db, [plan as GivenPlanRow]) : null;
   return {
+    delivered: rows.some((r) => r.status === 'success'),
+    given: !split ? false : split.unread.length ? null : split.given.length > 0,
     planDays: days.of('group1'),
     notSent: named(waiting.filter(theirs)),
     runners: ids.map((id) => ({

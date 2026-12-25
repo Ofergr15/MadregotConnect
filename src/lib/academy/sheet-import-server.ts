@@ -384,7 +384,7 @@ export async function remindStuck(supabase: Db): Promise<number> {
 
 export async function setCardEmail(supabase: Db, cardId: string, raw: string): Promise<Response> {
   const email = normalizeEmail(raw);
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'email' }, { status: 400 });
+  if (!email || !/^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email)) return NextResponse.json({ error: 'email' }, { status: 400 });
   const { data, error: unread } = await supabase.from('academy_candidates').select('id, intake, invited_at').eq('id', cardId).maybeSingle();
   if (unread) throw unread;
   const card = data as { id: string; intake: unknown; invited_at: string | null } | null;

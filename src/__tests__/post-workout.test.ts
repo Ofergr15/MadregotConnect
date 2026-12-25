@@ -70,7 +70,7 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'status', 'week_start_date', 'created_at', 'parsed_workouts'],
       weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
       athletes: ['id', 'is_academy', 'group_id'],
-      athlete_activities: ['id', 'garmin_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
+      athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
       feed_items: ['id', 'activity_id', 'author_athlete_id', 'visibility', 'deleted_at'],
       scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
     },

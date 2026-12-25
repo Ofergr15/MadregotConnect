@@ -6,7 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { requireTraineeAccess, visibleTraineeIds } from '@/lib/academy/pairing-server';
-import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import { laneForBand, lanesDiffer, type Lane } from '@/lib/academy/group-lane';
 import { fromClubPaces, pickSeniorDay, seniorFromWorkout } from '@/lib/academy/senior-pick';
@@ -21,7 +21,7 @@ import {
   hasAbsolutePaces, resolveLibraryWorkout, type LibraryStep,
 } from '@/lib/academy/library';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
-import { sameVersions, versionsOf } from '@/lib/plan-builder/week-version';
+import { sameVersions, versionsOf, withoutMarks } from '@/lib/plan-builder/week-version';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { applyPaceAdjust } from '@/lib/academy/coach-tools';
 import { loadPaceAdjusts } from '@/lib/academy/coach-tools-server';
@@ -321,13 +321,12 @@ export async function POST(request: Request) {
     const overAccess = await Promise.all(over.map(id => requireTraineeAccess(request, id)));
     const overAllowed = over.filter((_, i) => !overAccess[i]!.denied);
 
-    const [trainees, thresholds, weeks, settings, adjusts] = await Promise.all([
+    const [trainees, thresholds, weeks, adjusts] = await Promise.all([
       // Not read is not "no test" (the band's pace would go to the watch), nor "no paces set by hand": it stops here too.
       loadTrainees(supabase, [...allowed, ...overAllowed], { orThrow: true }),
       loadThresholdSources(supabase, allowed, { orThrow: true }),
       // Written back below with this day in it, so a failed read stops here: nothing saved, nothing sent.
       loadTraineeWeeks(supabase, allowed, weekStart, { orThrow: true, skipTakenBack: true }),
-      loadAcademySettings(),
       loadPaceAdjusts(supabase, allowed, weekStart, { orThrow: true }),
     ]);
     if ((expected !== undefined || expectedVersions !== undefined) && !dryRun) {
@@ -335,8 +334,10 @@ export async function POST(request: Request) {
       const now = onDay(weeks[primary]?.workouts, dayOfWeek);
       const existing = namesOf(now.map(w => w.name));
       const existingVersions = versionsOf(now);
+      // Without `workout.important` the mark there is kept, so a mark that came since is nothing this write replaces.
+      const compared = (list: string[]) => (typeof important === 'boolean' ? list : list.map(withoutMarks));
       if ((expected !== undefined && !sameNames(existing, namesOf(expected as string[])))
-        || (expectedVersions !== undefined && !sameVersions(existingVersions, expectedVersions as string[]))) {
+        || (expectedVersions !== undefined && !sameVersions(compared(existingVersions), compared(expectedVersions as string[])))) {
         return NextResponse.json({
           error: 'The day holds something else', code: 'day-changed', athleteId: primary, existing,
           ...(expectedVersions !== undefined ? { existingVersions } : {}),
@@ -453,7 +454,7 @@ export async function POST(request: Request) {
         planId,
         // Priced from the trainee's own test, so a pace alert is set to a number that is
         // theirs — the one case the planner's veto exists for does not arise here.
-        paceTarget: !!athlete.is_academy && settings.paceAlerts,
+        paceTarget: await paceAlertsFor(athlete, supabase),
         cleanDayOnce: true,
         notify: !quiet,
       });

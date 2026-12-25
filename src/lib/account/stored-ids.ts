@@ -1,0 +1,139 @@
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+
+/**
+ * Rows that are kept under a person's id in tables with no `athlete_id` column, so neither the copies (./leftovers) nor
+ * the purge (lib/admin/purge-athlete) found them. Both call this.
+ *
+ *   app_settings  packwelcome:<pack>:<person>            welcomed to a pack: the row goes
+ *   app_settings  packjoin:<leader>:<pack>:<person>      a leader was told of them, or they were the leader: the row goes
+ *   app_settings  birthday_year:<person>:<birthday>      what was prepared for their birthday story: its photos
+ *                                                        and then the row, which is the only thing that says where they are.
+ *                                                        A photo that somebody else's story also names stays
+ *   app_settings  connectnudge:<person>, connectfail:<provider>:<person>   reminders to connect a watch: the row goes
+ *   app_settings  packwelcome:<pack>:<somebody else>     they sent the welcome (`by` in the value): only their id comes
+ *                                                        out. The row stays, or the other person is welcomed again
+ *   app_settings  feedback_question                      they wrote it (`by`): only their id comes out
+ *   scheduled_notifications, kind plan_told              told of a week's plan (lib/plan-builder/week-told.ts)
+ *   feature_enablements, scope athlete                   opened or closed for them alone (the inquiries list too)
+ *
+ * Everything is read first, and one read that failed = nothing is deleted. Each key is taken apart and the id compared
+ * whole, so an id that only begins or ends like theirs is never theirs. Never throws. `write: false` only counts.
+ * Stays, as the record of who did what: `feature_enablement_audit`, and `set_by` on other people's switches.
+ */
+export interface StoredIdsReport { found: number; removed: Record<string, number>; failed: string[] }
+
+type Err = { code?: string; message?: string } | null;
+interface Setting { key: string; value: string | null; updated_at?: string }
+
+const missingTable = (e: Err) => !!e && (e.code === '42P01' || e.code === 'PGRST205');
+/** Keys per request: they travel in the address, and each is up to 90 characters. */
+const KEYS = 40;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+const partsOf = (key: string, prefix: string, length: number) => {
+  const p = key.split(':');
+  return p[0] === prefix && p.length === length ? p : null;
+};
+/** Is this row nothing but a note about this person? */
+export function isTheirSetting(key: string, id: string): boolean {
+  const join = partsOf(key, 'packjoin', 4);
+  return partsOf(key, 'packwelcome', 3)?.[2] === id || join?.[1] === id || join?.[3] === id
+    || partsOf(key, 'birthday_year', 3)?.[1] === id || partsOf(key, 'connectnudge', 2)?.[1] === id || partsOf(key, 'connectfail', 3)?.[2] === id;
+}
+
+/** A row that stays, without their id in `by`. Null = it is not in there. */
+export function withoutTheirId(s: Setting, id: string): string | null {
+  if (s.key !== 'feedback_question' && !partsOf(s.key, 'packwelcome', 3)) return null;
+  let v: Record<string, unknown> | null = null;
+  try { v = JSON.parse(s.value ?? '') as Record<string, unknown>; } catch { return null; }
+  if (!v || typeof v !== 'object' || v.by !== id) return null;
+  // Whether a welcome that stopped halfway arrived is looked up by its sender. With no sender left it counts as sent.
+  return JSON.stringify({ ...v, by: null, ...(v.state === 'sending' ? { state: 'sent' } : {}) });
+}
+
+/** The photos of a birthday story, as api/admin/birthdays/photo names them: a random name per upload, in a public bucket. */
+export function birthdayPhotos(value: string | null): string[] {
+  let photos: unknown;
+  try { photos = (JSON.parse(value ?? '') as { photos?: unknown } | null)?.photos; } catch { return []; }
+  return Object.values((photos && typeof photos === 'object' ? photos : {}) as Record<string, unknown>).flatMap((url) => {
+    const path = typeof url === 'string' ? /\/feed-media\/(birthday\/[0-9a-f-]{36}\.(?:jpg|png|webp))(?:\?|$)/.exec(url)?.[1] : null;
+    return path ? [path] : [];
+  });
+}
+
+export async function eraseStoredIds(db: SupabaseClient, person: string, opts: { write?: boolean } = {}): Promise<StoredIdsReport> {
+  const write = opts.write ?? true;
+  const out: StoredIdsReport = { found: 0, removed: {}, failed: [] };
+  // The database takes an id in capitals for the same one; a text key does not.
+  const athleteId = person.toLowerCase();
+  if (!UUID.test(athleteId)) return { ...out, failed: ['stored ids: not a person\'s id'] };
+
+  // Asked twice, as in ./leftovers. A table that is not there holds nothing.
+  const read = async <T>(what: string, page: (from: number, to: number) => PromiseLike<{ data: unknown; error: Err }>): Promise<T[]> => {
+    const once = () => fetchAllRows<T>(async (from, to) => { const { data, error } = await page(from, to); return { data: data as T[] | null, error }; });
+    try { return await once().catch((e: Err) => { if (missingTable(e)) throw e; return once(); }); } catch (e) {
+      if (missingTable(e as Err)) return [];
+      out.failed.push(`${what}: ${(e as Err)?.message ?? 'not read'}`);
+      return [];
+    }
+  };
+  const settings = (what: string, ...like: Array<[column: 'key' | 'value', pattern: string]>) => read<Setting>(what, (from, to) =>
+    like.reduce((q, [column, pattern]) => q.like(column, pattern), db.from('app_settings').select('key, value, updated_at')).order('key').range(from, to));
+  const [welcomed, joins, birthdays, nudges, connects, sentBy, question, told, own] = await Promise.all([
+    settings('app_settings packwelcome', ['key', `packwelcome:%:${athleteId}`]),
+    settings('app_settings packjoin', ['key', 'packjoin:%'], ['key', `%:${athleteId}%`]),
+    settings('app_settings birthday_year', ['key', `birthday_year:${athleteId}:%`]),
+    settings('app_settings connectnudge', ['key', `connectnudge:${athleteId}`]),
+    settings('app_settings connectfail', ['key', `connectfail:%:${athleteId}`]),
+    settings('app_settings packwelcome by', ['key', 'packwelcome:%'], ['value', `%${athleteId}%`]),
+    settings('app_settings feedback_question', ['key', 'feedback_question'], ['value', `%${athleteId}%`]),
+    read<{ id: string }>('scheduled_notifications', (from, to) => db.from('scheduled_notifications').select('id').eq('kind', 'plan_told').eq('audience_type', 'athlete').eq('audience_id', athleteId).order('id').range(from, to)),
+    read<{ id: string }>('feature_enablements', (from, to) => db.from('feature_enablements').select('id').eq('scope_type', 'athlete').eq('scope_id', athleteId).order('id').range(from, to)),
+  ]);
+  if (out.failed.length) return out;
+
+  const keys = [...new Set([...welcomed, ...joins, ...birthdays, ...nudges, ...connects].map((s) => s.key).filter((k) => isTheirSetting(k, athleteId)))];
+  const blank = [...sentBy, ...question].flatMap((s) => {
+    const value = isTheirSetting(s.key, athleteId) ? null : withoutTheirId(s, athleteId);
+    return value === null ? [] : [{ ...s, to: value }];
+  });
+  out.found = keys.length + blank.length + told.length + own.length;
+  if (!write) return out;
+
+  const run = async (what: string, count: number, call: () => PromiseLike<{ error: Err }>) => {
+    const once = async (): Promise<Err> => { try { return (await call()).error; } catch (e) { return { message: (e as Error)?.message ?? 'failed' }; } };
+    const error = (await once()) && (await once());
+    if (error) out.failed.push(`${what}: ${error.message}`);
+    else out.removed[what] = (out.removed[what] ?? 0) + count;
+  };
+  let photos = [...new Set(birthdays.filter((s) => keys.includes(s.key)).flatMap((s) => birthdayPhotos(s.value)))];
+  if (photos.length) {
+    // The birthdays screen takes any link, so somebody else's story can name the same file: that photo stays.
+    const everyone = await settings('birthday photos of others', ['key', 'birthday_year:%']);
+    const shared = new Set(everyone.filter((s) => !keys.includes(s.key)).flatMap((s) => birthdayPhotos(s.value)));
+    photos = out.failed.length ? [] : photos.filter((p) => !shared.has(p));
+  }
+  if (photos.length) await run('birthday photos', photos.length, () => db.storage.from('feed-media').remove(photos));
+  // Not removed, or not known whose they are: the rows stay, or nobody would know where the photos are.
+  const go = out.failed.length ? keys.filter((k) => !birthdays.some((s) => s.key === k)) : keys;
+  for (let i = 0; i < go.length; i += KEYS) {
+    const some = go.slice(i, i + KEYS);
+    await run('app_settings', some.length, () => db.from('app_settings').delete().in('key', some));
+  }
+  // Only while it is what was read: a save made meanwhile is not overwritten. The question by its time, as its own save
+  // does it: its words are too long for an address.
+  for (const s of blank) {
+    const [column, was] = s.key === 'feedback_question' ? ['updated_at', s.updated_at as string] : ['value', s.value as string];
+    await run('app_settings (by)', 1, () => db.from('app_settings').update({ value: s.to }).eq('key', s.key).eq(column, was));
+  }
+  if (told.length) await run('scheduled_notifications (plan_told)', told.length, () => db.from('scheduled_notifications').delete().eq('kind', 'plan_told').eq('audience_type', 'athlete').eq('audience_id', athleteId));
+  if (own.length) await run('feature_enablements', own.length, () => db.from('feature_enablements').delete().eq('scope_type', 'athlete').eq('scope_id', athleteId));
+  return out;
+}
+
+/** For a door that deletes the athlete row itself, right after it did. What failed is in the log. */
+export async function eraseStoredIdsAfterDelete(db: SupabaseClient, athleteId: string): Promise<void> {
+  const { failed } = await eraseStoredIds(db, athleteId);
+  if (failed.length) console.error(`[delete] ${athleteId}: rows kept under this id were left:`, failed.join('; '));
+}

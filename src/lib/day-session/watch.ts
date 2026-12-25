@@ -4,6 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { COACH_ID } from '@/lib/constants';
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { withDayNote } from './workout';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { withGroupPaces } from '@/lib/plans/watch-paces';
@@ -17,6 +18,7 @@ import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch'
 import { SEND_RUNNING_ERROR, withSendLock } from '@/lib/watch/send-lock';
 import { approvedForWatch } from '@/lib/watch/approved';
 import { ranDeliveries } from '@/lib/watch/ran';
+import { notPackSend, PACK_KEYS } from '@/lib/watch/pack-row';
 import { addDaysToDateStr, getPlanWeekStart, israelNow, israelToday } from '@/lib/utils';
 import { firstOpenDay } from '@/lib/watch/local-day';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
@@ -73,7 +75,8 @@ async function tryRows(db: Db, date: string, athleteIds?: string[], opts: { ours
     .or(`workout_key.eq.${dayKey(date)},provider.eq.apple`);
   if (athleteIds) q = q.in('athlete_id', athleteIds);
   const { data, error } = await q;
-  if (!error) return (data || []) as Row[];
+  // A pack's library workout on an Apple Watch is not this session.
+  if (!error) return ((data || []) as Row[]).filter(notPackSend);
   if (!isMissingColumn(error) && !opts.oursDo) {
     console.error('[day-session/watch] rows unreadable:', error.message);
     return null;
@@ -234,7 +237,7 @@ export async function startDaySessionSend(s: DaySession, athleteIds: string[], s
     let result: PushResult | null;
     try {
       const own: ParsedWorkout[] = grouped[packKey(athlete.group_id)]?.workouts ?? base;
-      const plannedWorkouts = withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, grouped);
+      const plannedWorkouts = withDayNote(withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, grouped), s);
       const provider = resolveWatchProvider(athlete as never, appleIds);
       // Taking the earlier copy off is part of the send, so the day is held around both.
       const out = await withSendLock(db, athlete.id, [s.date], async (): Promise<PushResult | null> => {
@@ -420,6 +423,11 @@ export async function removeFromOneWatch(date: string, athleteId: string): Promi
   const db = createServerClient();
   // What is on an earlier account is not taken off it, so its row stays. Not read: throws before anything is taken off.
   const elsewhere = (await changeOn(db)) ? (await readRows(db, date, [athleteId])).filter(onEarlierAccount).map((r) => r.id) : [];
+  // Taking the session off drops the date's Apple rows: a pack's library workout stays, also for whoever moved to Garmin
+  // since and has the session only there. Not read: nothing is taken off.
+  const packs = await db.from('workout_deliveries').select('id').is('plan_id', null).eq('workout_date', date).eq('athlete_id', athleteId).like('workout_key', PACK_KEYS);
+  if (packs.error) throw packs.error;
+  elsewhere.push(...((packs.data || []) as Array<{ id: string }>).map((r) => r.id));
   if (holder.garminIds.length) {
     const { data, error } = await db.from('athletes').select('garmin_auth').eq('id', athleteId).maybeSingle();
     // The caller answers it as a failure to try again, not as a watch that is gone.

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { saveDraft, weekState, readLock } from '@/lib/plan-builder/server';
+import { waitingAt } from '@/lib/plan-builder/week-told-clock';
 import { mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { isWeekVersion } from '@/lib/plan-builder/week-version';
 import { lockView } from '@/lib/plan-builder/lock';
@@ -24,6 +25,8 @@ type P = { params: Promise<{ week: string }> };
  * `published.body` with those days in it sends it back as `weekVersion`; `toldDays` [dayOfWeek], the days a 422
  * `week_changed` already named for this draft, where the draft still has its own: a publish replaces them.
  * `mayDeleteDraft: true` while the trainee has a stored draft that DELETE ./draft would take; PUT and copy-last say it too.
+ * Switch `saturday_plan_push`: `announceAt` = when the message about the published week goes out by itself (ISO), null = none
+ * waits. Not there = the switch is off, or it could not be read: the page does not know.
  */
 export async function GET(req: NextRequest, { params }: P) {
   const { denied, me, caller, who } = await gate(req);
@@ -32,9 +35,10 @@ export async function GET(req: NextRequest, { params }: P) {
   const bad = badWeek(week);
   if (bad) return bad;
   try {
-    const state = await weekState(createServerClient(), week, me, who);
+    const db = createServerClient();
+    const [state, announceAt] = await Promise.all([weekState(db, week, me, who), waitingAt(db, week, who)]);
     return NextResponse.json({
-      ...state, ...PAST_DAYS_STAY, draft: state.draft && withDraftVersion(state.draft),
+      ...state, ...(announceAt !== undefined ? { announceAt } : {}), ...PAST_DAYS_STAY, draft: state.draft && withDraftVersion(state.draft),
       ...(caller.viewingAsBy ? {} : mayDeleteDraft(who, state.draft)),
     });
   }

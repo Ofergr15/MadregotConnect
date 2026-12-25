@@ -167,7 +167,7 @@ export default function EntryQueuePage() {
   // in a different place — not the same spot the first tap was in.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [removeRefusal, setRemoveRefusal] = useState<Record<string, string>>({});
-  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'restored' | 'failed' | null>>({});
+  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'restored' | 'waiting' | 'failed' | null>>({});
 
   const allMembers = useMemo(() => data?.members || [], [data]);
   // Two lists, and everything below the split is about the first one. A removed
@@ -388,7 +388,8 @@ export default function EntryQueuePage() {
         body: JSON.stringify({ athleteId: member.id, action }),
       });
       if (res.ok) {
-        setRemoveResult((prev) => ({ ...prev, [member.id]: action === 'remove' ? 'removed' : 'restored' }));
+        const answer = (await res.json().catch(() => ({}))) as { waiting?: boolean };
+        setRemoveResult((prev) => ({ ...prev, [member.id]: action === 'remove' ? 'removed' : answer.waiting ? 'waiting' : 'restored' }));
         setConfirmRemove(null);
         mutate();
         mutateMaintenance();
@@ -835,6 +836,11 @@ export default function EntryQueuePage() {
           there is exactly one thing to know about them (they're out) and one thing
           to do (put them back), and drawing six steps for somebody who isn't
           walking them would say they're stuck when they're simply not here. */}
+      {/* Their card left this list with the answer, so it is said here, until they are approved. */}
+      {filter === 'removed' && members.filter((m) => removeResult[m.id] === 'waiting' && !m.approved).map((m) => (
+        <p key={m.id} role="status" dir="auto" className="text-sm font-semibold text-ink-700">{t('restoreWaiting', { name: m.name })}</p>
+      ))}
+
       {visibleRemoved.length > 0 && (
         <div className="space-y-3">
           <p className="text-xs text-ink-400 leading-relaxed" dir="rtl">{t('removedIntro')}</p>
@@ -1159,7 +1165,7 @@ export default function EntryQueuePage() {
                   </div>
                 )}
 
-                {removeResult[m.id] && (
+                {removeResult[m.id] && !(removeResult[m.id] === 'waiting' && m.approved) && (
                   <p
                     className={cn(
                       'mt-2.5 text-xs font-semibold',
@@ -1171,6 +1177,8 @@ export default function EntryQueuePage() {
                       ? t('removeDone')
                       : removeResult[m.id] === 'restored'
                         ? t('restoreDone')
+                        : removeResult[m.id] === 'waiting'
+                          ? t('restoreWaiting', { name: m.name })
                         : removeRefusal[m.id] || t('resultFailed')}
                   </p>
                 )}

@@ -151,6 +151,8 @@ describe('side-effect GETs while viewing as somebody', () => {
     'app/api/run-chat/laps/route.ts',
     'app/api/strava/account-check/route.ts',
     'app/api/whats-new/route.ts',
+    'app/api/records/progress/route.ts',
+    'app/api/academy/trainee-setup/route.ts',
   ])('%s checks viewingAsBy before its side-effect write', (route) => {
     const source = readFileSync(new URL(`../${route}`, import.meta.url), 'utf8');
     expect(source).toMatch(/viewingAsBy/);

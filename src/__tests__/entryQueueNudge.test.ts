@@ -26,6 +26,8 @@ import { snapshotRowCopy } from '@/lib/notifications/copy';
 let athlete: Record<string, unknown> | null;
 /** Devices a push reaches, browsers and the iPhone app; null = could not be read. */
 let pushCount: number | null;
+/** What the push came to: the devices, and how many of them took it. */
+let pushed: { subscriptions: number; delivered: number | null; unsure?: true };
 let canApprove: boolean;
 let isStaff: boolean;
 /** What notifyAthlete was handed, so the copy branch is inspectable. */
@@ -51,6 +53,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 vi.mock('@/lib/push', () => ({
   notifyAthlete: async (args: Record<string, unknown>) => {
     notified = args;
+    return pushed;
   },
   pushReach: async (ids: string[]) => (pushCount === null ? null : new Map(pushCount ? ids.map((id) => [id, { devices: pushCount, iphone: true }]) : [])),
 }));
@@ -77,6 +80,7 @@ const nudge = (athleteId?: string) =>
 beforeEach(() => {
   athlete = { id: 'dana-1', name: 'דנה', garmin_auth: null, strava_auth: null };
   pushCount = 2;
+  pushed = { subscriptions: 2, delivered: 2 };
   canApprove = true;
   isStaff = true;
   notified = null;
@@ -179,6 +183,26 @@ describe('POST /api/admin/entry-queue/nudge', () => {
     athlete = { ...athlete!, email: 'eli@example.com' };
     const res = await nudge('dana-1');
     expect(await res.json()).toMatchObject({ reachable: true, emailed: false });
+    expect(mailed).toBeNull();
+  });
+
+  it('a phone that did not take the push: the mail goes out instead, and it is not reported as pushed', async () => {
+    pushed = { subscriptions: 1, delivered: 0 };
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    expect(await (await nudge('dana-1')).json()).toMatchObject({ reachable: false, emailed: true });
+    const rows = (mailed!.setup as { rows: Array<{ name: string; done: boolean }> }).rows;
+    const name = snapshotRowCopy('he', { key: 'notifications', done: false }).name;
+    expect(rows.find((r) => r.name === name)).toMatchObject({ done: false });
+  });
+
+  it.each([
+    ['the phone gave no answer', { subscriptions: 1, delivered: 0, unsure: true as const }],
+    ['the send itself broke off', { subscriptions: 1, delivered: null }],
+    ['one of two devices took it', { subscriptions: 2, delivered: 1 }],
+  ])('never both: %s, so no mail', async (_what, result) => {
+    pushed = result;
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    expect(await (await nudge('dana-1')).json()).toMatchObject({ reachable: true, emailed: false });
     expect(mailed).toBeNull();
   });
 

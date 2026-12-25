@@ -4,6 +4,9 @@ import type { SessionUser } from '@/lib/auth-session';
 import { hasRole } from '@/lib/auth/roles';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { ENABLEMENTS_TABLE } from '@/lib/features/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { youthAthleteIds } from '@/lib/youth/world';
 import { norm, type Lead, type TimelineItem } from './leads';
 
 /**
@@ -108,3 +111,30 @@ export const youthKeys = (ids: Set<string>, athletes: Array<{ id: string; email:
 /** Under-21 by the form they filled, by any door of a merged person, or by an athlete row marked so: its id, or its mail alone. */
 export const isYouthInquiry = (lead: Pick<Lead, 'tracks' | 'athleteIds' | 'emails'>, youth: { ids: Set<string>; emails: Set<string> }) =>
   lead.tracks.includes('u21') || lead.athleteIds.some((id) => youth.ids.has(id)) || lead.emails.some((e) => youth.emails.has(e));
+
+/** Whoever lets people in: they decide on each request, so they see who it is, wherever it is shown. */
+export const decidesOnPeople = (c: Pick<SessionUser, 'role' | 'roles' | 'isSuperUser' | 'canApprove'>) =>
+  c.canApprove === true || c.isSuperUser === true || hasRole(c, 'admin');
+
+/**
+ * May this caller read the name of somebody who waits to be let in, on a screen that is not 'פניות' itself (the entry
+ * queue, the manager's home)? Whoever decides: always. On the list: yes, but never of somebody under 21. Anybody else:
+ * no. Who is under 21 could not be read = no name at all.
+ */
+export async function waitingNames(db: Db, c: InquiriesCaller): Promise<(who: { athleteId?: string | null; email?: string | null }) => boolean> {
+  if (decidesOnPeople(c)) return () => true;
+  if ((await mayReadInquiries(db, c)).level === 'none') return () => false;
+  try {
+    const [youth, forms] = await Promise.all([
+      youthAthleteIds(db as never),
+      fetchAllRows<{ email: string | null }>((from, to) => db.from('u21_registrations').select('email').order('id').range(from, to))
+        .catch((error: unknown) => { if (isMissingTable(error)) return []; throw error; }),
+    ]);
+    if (youth.failed) return () => false;
+    const young = new Set(forms.map((f) => norm(f.email)).filter(Boolean));
+    return (who) => !(who.athleteId && youth.ids.has(who.athleteId)) && !young.has(norm(who.email));
+  } catch (err) {
+    noteSwallowed('inquiries.waiting-names', err);
+    return () => false;
+  }
+}

@@ -46,6 +46,7 @@ export function QuickTextScreen({ traineeName, thresholdSec, paceAdjust, onCance
   const book = useMemo(() => quickToBook(parse, thresholdSec, paceAdjust), [parse, thresholdSec, paceAdjust]);
   const steps = book.steps;
   const totals = steps.length ? bookTotals(steps, thresholdSec) : null;
+  const check = [...new Set([...parse.noLength, ...parse.looks])];
   const loud = parse.assumptions.filter(a => LOUD.includes(a.code));
   const main = steps[mainStepIndex(steps)];
   const mainEffort = main && (main.kind === 'reps' || main.kind === 'run') ? main.effort : null;
@@ -109,10 +110,11 @@ export function QuickTextScreen({ traineeName, thresholdSec, paceAdjust, onCance
       {book.needsThreshold && (
         <p className="rounded-[14px] bg-[#FDF0E2] px-3 py-2.5 text-sm font-bold text-[#8A4308]">{t('quickNoTest', { name: traineeName })}</p>
       )}
-      {(loud.length > 0 || parse.unknown.length > 0) && (
+      {(loud.length > 0 || parse.unknown.length > 0 || check.length > 0) && (
         <ul className="space-y-1 px-1 text-13 text-[#8A4308]">
           {loud.map((a, i) => <li key={`${a.code}${i}`}>• {t(`assume.${a.code}`, { text: a.text })}</li>)}
           {parse.unknown.map(u => <li key={u}>• {t('unknownWords', { text: u })}</li>)}
+          {check.map(u => <li key={`check-${u}`}>• {t('checkWords', { text: u })}</li>)}
         </ul>
       )}
     </FlowScreen>

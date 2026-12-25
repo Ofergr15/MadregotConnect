@@ -86,7 +86,7 @@ function fresh(withLibrary = true) {
       weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'version', 'body', 'source', 'state', 'publish_at', 'publish_opts', 'published_at', 'published_by', 'created_by', 'created_at'],
       feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
       athletes: ['id', 'name', 'group_id', 'role', 'extra_roles', 'is_academy', 'garmin_auth', 'coach_id', 'status'],
-      workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id'],
+      workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
       // Read when a draft is saved again: was it ever sent (lib/plans/given-plan)?
       activity_plan_matches: ['weekly_plan_id', 'workout_key'],
       app_settings: ['key', 'value', 'updated_at'],

@@ -5,6 +5,7 @@ import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { announceSignupRequest } from '@/lib/signup-queue';
 import { notifyRegistrationReceived } from '@/lib/email';
+import { EMAIL_CHANGES_PER_HOUR, TOO_MANY_CHANGES_HE, recentEmailChanges } from '@/lib/onboarding/notify-email-limit';
 import { recordPackChange } from '@/lib/groups/pack-history';
 import { israelToday } from '@/lib/utils';
 import { COACH_ID } from '@/lib/constants';
@@ -29,7 +30,7 @@ export const dynamic = 'force-dynamic';
 //
 // The first save is also when the approvers hear about them (announceSignupRequest):
 // queuePendingStravaSignup holds the alert back until there is someone to tell.
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL = /^[^\s@*]+@[^\s@*]+\.[^\s@*]{2,}$/;
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -82,6 +83,11 @@ export async function POST(request: Request) {
 
   const first = !row?.notify_email;
   const changed = row?.notify_email !== clean;
+  // A few changes an hour, as for the claim link: enough to fix a typing mistake.
+  const before = changed ? await recentEmailChanges(db, athleteId) : null;
+  if (before !== null && before >= EMAIL_CHANGES_PER_HOUR) {
+    return NextResponse.json({ ok: false, saved: false, error: 'too-many', message: TOO_MANY_CHANGES_HE }, { status: 429 });
+  }
   let requestEmail = row?.email || (a.email ?? '');
   if (row) {
     if (changed) {
@@ -113,12 +119,20 @@ export async function POST(request: Request) {
 
   // "We got it" to the new address, at once: the wrong address shows up as a mail that
   // never came, while they are still looking at the screen that lets them fix it.
-  if (changed && a.approved !== true) {
-    await notifyRegistrationReceived({ email: clean, name: a.name ?? null }).catch(() => undefined);
+  // The change is recorded first and counted again with itself in: requests that arrive together
+  // can't all pass the check above. Not recorded or not counted = the address is saved, no mail.
+  const recorded = await recordOnbEvent({ step: 'notify_email_left', athleteId, device: deviceFromUa(request.headers.get('user-agent')), meta: { first, changed } });
+  const counted = changed && before !== null && recorded ? await recentEmailChanges(db, athleteId) : null;
+  // Approved while this was being saved: the approval's own mail is the one to get, not "we got it" after it.
+  const again = await db.from('athletes').select('approved').eq('id', athleteId).maybeSingle();
+  const letIn = (again.data as { approved?: boolean | null } | null)?.approved === true;
+  let mailed = false;
+  if (counted !== null && counted <= EMAIL_CHANGES_PER_HOUR && a.approved !== true && !again.error && again.data && !letIn) {
+    const r = await notifyRegistrationReceived({ email: clean, name: a.name ?? null, athleteId, via: 'strava' }).catch(() => null);
+    mailed = !!r?.ok;
   }
-  if (first && a.approved !== true) {
+  if (first && a.approved !== true && !letIn) {
     await announceSignupRequest({ athleteId, email: requestEmail || a.email || clean, groupName, contactEmail: clean });
   }
-  await recordOnbEvent({ step: 'notify_email_left', athleteId, device: deviceFromUa(request.headers.get('user-agent')), meta: { first } });
-  return NextResponse.json({ ok: true, saved: true, email: clean });
+  return NextResponse.json({ ok: true, saved: true, email: clean, mailed });
 }

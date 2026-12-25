@@ -16,6 +16,8 @@ let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/garmin/push-week', () => ({ pushWeekToAthlete: async (o: { athlete: { id: string }; paceTarget: boolean; plannedWorkouts: Array<{ steps: Sent['steps'] }> }) => { sent.push({ who: o.athlete.id, paceTarget: o.paceTarget, steps: o.plannedWorkouts.flatMap((w) => w.steps) }); return { status: 'success' }; } }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({}), notifyAthletes: async (l: Array<{ athleteId: string }>) => { told.push(...l.map((x) => x.athleteId)); } }));
 vi.mock('@/lib/notifications/routing', () => ({ recipientsForKind: async () => [] }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => undefined }));

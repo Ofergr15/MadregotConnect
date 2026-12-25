@@ -4,6 +4,7 @@ import { notifyAthlete } from '@/lib/push';
 import { openCoreRound, welcomeCopy } from '@/lib/core-runner-add';
 import { openCopy, PODIUM_URL } from '@/lib/podium/notify';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { CORE_RUNNER_ROLE, isCoreRunner, isLegacyCoreRunner } from '@/lib/core-runner';
 
@@ -72,13 +73,13 @@ export async function GET(request: Request) {
           .order('name');
         return NextResponse.json({
           migrated: false,
-          athletes: (legacy.data || []).map(shapeFor),
+          athletes: (await hideWaiting(supabase, caller, legacy.data || [], (a) => a.id, 'by-name')).map(shapeFor),
         });
       }
       throw error;
     }
 
-    return NextResponse.json({ migrated: true, athletes: (data || []).map(shapeFor) });
+    return NextResponse.json({ migrated: true, athletes: (await hideWaiting(supabase, caller, data || [], (a) => a.id, 'by-name')).map(shapeFor) });
   } catch (error) {
     console.error('Failed to load core runners:', error);
     return NextResponse.json({ error: 'Failed to load core runners' }, { status: 500 });

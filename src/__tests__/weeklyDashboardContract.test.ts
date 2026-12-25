@@ -28,7 +28,7 @@ function builder(table: string) {
 const db = { from: (t: string) => builder(t) };
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db }));
 
-let caller: { athleteId: string | null; isStaff: boolean; isSuperUser: boolean } | null = null;
+let caller: { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; viewingAsBy?: string } | null = null;
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<typeof import('@/lib/auth/self-or-staff')>()),
   resolveVerifiedCaller: async () => (caller
@@ -86,7 +86,7 @@ describe('GET /api/dashboard/weekly — shape', () => {
     const body = await res.json();
     expectIosContract('dashboard.weekly', body);
     expect(Object.keys(body).sort()).toEqual([
-      'currentWeekStart', 'dailyDistances', 'hasClubPlan', 'hasPlan', 'longRunProgression', 'planCoach', 'prevWeekTotal',
+      'currentWeekStart', 'dailyDistances', 'hasClubPlan', 'hasPlan', 'longRunProgression', 'ownPlan', 'planCoach', 'prevWeekTotal',
       'publishedAt', 'sessions', 'trainingDays', 'typeDistribution', 'weekDelta', 'weekTarget', 'weekTotalMax', 'weekTotalMin', 'weeklyVolumes',
     ]);
     expect(body).toMatchObject({
@@ -261,5 +261,55 @@ describe('GET /api/dashboard/weekly — planCoach (X4)', () => {
     plans = [];
     expect((await body()).planCoach).toBeNull();
     expect(log.some((x) => x.table === 'weekly_plan_versions')).toBe(false);
+  });
+});
+
+describe('GET /api/dashboard/weekly — ownPlan (the club\'s start place)', () => {
+  const WEEK = '2026-11-15';
+  const own = (extra: Record<string, unknown> = {}) => plan(WEEK, [run(0, 9000)], { id: 'own', athlete_id: ME, ...extra });
+  const club = () => plan(WEEK, [run(0, 12000)]);
+  const as = (me: Record<string, unknown>) => { answer = (q) => (q.table === 'athletes' ? { data: me, error: null } : dbFor(q)); };
+  const body = async () => (await weekly.GET(req())).json();
+  beforeEach(() => at('2026-11-18T09:00:00Z'));
+
+  it('false on the club\'s week, and in a week with no plan', async () => {
+    plans = [club()];
+    const b = await body();
+    expect(b.ownPlan).toBe(false);
+    expectIosContract('dashboard.weekly', b);
+    plans = [];
+    expect((await body()).ownPlan).toBe(false);
+  });
+  it('true when this week was written for the reader', async () => {
+    as({ is_academy: true, group_id: 'g1' });
+    plans = [club(), own()];
+    const b = await body();
+    expect(b.ownPlan).toBe(true);
+    expectIosContract('dashboard.weekly', b);
+  });
+  it('false when only another week was their own', async () => {
+    as({ is_academy: true, group_id: 'g1' });
+    plans = [own({ week_start_date: '2026-11-08' }), club()];
+    expect((await body()).ownPlan).toBe(false);
+  });
+  it('false for somebody who left the academy and reads the club\'s week again', async () => {
+    plans = [club(), own()];
+    expect((await body()).ownPlan).toBe(false);
+  });
+  it('left out when whether their own week counts could not be read, and nothing else changes', async () => {
+    plans = [club(), own()];
+    answer = (q) => (q.table === 'athletes' ? { data: null, error: { code: '57014', message: 'timeout' } } : dbFor(q));
+    const res = await weekly.GET(req());
+    expect(res.status).toBe(200);
+    const b = await res.json();
+    expect(b).not.toHaveProperty('ownPlan');
+    expect(b.hasPlan).toBe(true);
+  });
+  it('left out for an account with no athlete row, and while somebody else is viewed', async () => {
+    plans = [club()];
+    caller = { athleteId: null, isStaff: true, isSuperUser: false };
+    expect(await body()).not.toHaveProperty('ownPlan');
+    caller = { athleteId: ME, isStaff: false, isSuperUser: false, viewingAsBy: 'admin@example.com' };
+    expect(await body()).not.toHaveProperty('ownPlan');
   });
 });

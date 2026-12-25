@@ -14,7 +14,7 @@
 import { createClient } from '@supabase/supabase-js';
 import { NextRequest } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { escapeLike } from '@/lib/db/like';
+import { rowsAtAddress } from '@/lib/db/exact-address';
 import { requireSession } from '@/lib/auth-session';
 import { VIEW_AS_HEADER } from '@/lib/auth/view-as';
 import { isClosedRow } from '@/lib/auth/closed-row';
@@ -59,16 +59,15 @@ export async function verifyRequest(req: NextRequest): Promise<VerifiedUser | nu
 
     // Resolve the athlete record to get our app-level id + role
     const supabase = createServerClient();
-    const { data: athlete, error: athleteErr } = await supabase
-      .from('athletes')
-      .select('id, role, status, approved, is_super_user')
-      // escapeLike, not the raw address: `_` is a LIKE wildcard AND a legal
-      // character in an email, so `first_last@x.com` also matched
-      // `firstXlast@x.com` — a cross-account resolution, silently.
-      .ilike('email', escapeLike(email))
-      .maybeSingle();
+    // Exactly this address: `_` and `*` are wildcards AND legal characters in an
+    // email, so `first_last@x.com` also matched `firstXlast@x.com` — a
+    // cross-account resolution, silently.
+    const { data: found, error: athleteErr } = await rowsAtAddress(
+      supabase.from('athletes').select('id, email, role, status, approved, is_super_user'), 'email', email);
 
-    if (athleteErr || !athlete) return null;
+    // Two rows on one address: nobody can say which, so nobody.
+    if (athleteErr || found.length !== 1) return null;
+    const athlete = found[0];
     // Owner rule 2026-12-02: an unapproved runner is not in the app, here as in
     // requireSession (lib/auth/approval-gate.ts). Staff and super users never are.
     const row = athlete as { id: string; role: string; status?: string | null; approved?: boolean | null; is_super_user?: boolean | null };

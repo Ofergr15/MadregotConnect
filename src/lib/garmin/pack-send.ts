@@ -2,6 +2,8 @@ import type { createServerClient } from '@/lib/supabase/server';
 import type { SessionUser } from '@/lib/auth-session';
 import { mayWriteClubPlan } from '@/lib/auth/roles';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
+import { resolveClubScope } from '@/lib/features/flags';
+import { readClubEnablementRows } from '@/lib/features/server';
 import { youthCoachSeat } from '@/lib/youth/coach-role';
 import { youthAthleteIds } from '@/lib/youth/world';
 
@@ -12,9 +14,25 @@ import { youthAthleteIds } from '@/lib/youth/world';
  * It is known by the very Request object that route built in this process. Nothing in a body, a header or an address can
  * say it: `packWorkout: true` in the body used to, and any staff account could write it with any workout and any people.
  */
-const packSends = new WeakSet<Request>();
-export const markPackSend = <T extends Request>(request: T): T => { packSends.add(request); return request; };
+const packSends = new WeakMap<Request, { key?: string; pack?: string[] }>();
+/**
+ * `key`: what the send's delivery rows are known by (lib/watch/pack-row.ts packSendKey). `pack`: everybody in the pack, when
+ * only some of them are sent to: who may send is decided for the whole pack.
+ */
+export const markPackSend = <T extends Request>(request: T, key?: string, pack?: string[]): T => { packSends.set(request, { key, pack }); return request; };
 export const isPackSend = (request: Request): boolean => packSends.has(request);
+export const packSendKeyOf = (request: Request): string | undefined => packSends.get(request)?.key;
+export const packSendAll = (request: Request): Array<{ id: string }> | undefined => packSends.get(request)?.pack?.map((id) => ({ id }));
+
+/** Does a pack send leave its record for a Garmin watch, and so replace its own first copy when sent again? Not read = off. */
+export async function packSendRecordOn(db: ReturnType<typeof createServerClient>): Promise<boolean> {
+  try {
+    const { rows, failed } = await readClubEnablementRows(['pack_send_record'], db);
+    return !failed && resolveClubScope('pack_send_record', rows ?? []);
+  } catch {
+    return false;
+  }
+}
 
 /**
  * How many of a pack send's people this caller may not send to. A club coach and an admin send to a whole pack, trainees

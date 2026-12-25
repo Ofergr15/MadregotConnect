@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { isClosedRow } from '@/lib/auth/closed-row';
+import { exactlyAt, rowsAtAddress } from '@/lib/db/exact-address';
 import { escapeLike, quoteFilterValue } from '@/lib/db/like';
 import {
   pickAthleteRow,
@@ -76,13 +77,20 @@ export async function POST(request: NextRequest) {
     const query = supabase
       .from('athletes')
       .select('id, name, email, role, status, created_at, strava_athlete_id, strava_auth, garmin_auth');
-    const { data: rows } = await (stravaId
-      // Escaped, and quoted for the filter string: `_` is both a LIKE wildcard
-      // and a legal email character, so an address containing one matched more
-      // rows than its owner's.
+    // Exactly this address: `_` and `*` are wildcards and legal email characters, so an
+    // address containing one matched more rows than its owner's.
+    const { data: rows, error: unread } = await (stravaId
       ? query.or(`email.ilike.${quoteFilterValue(escapeLike(email))},strava_athlete_id.eq.${stravaId}`)
-      : query.ilike('email', escapeLike(email)));
-    const athlete = pickAthleteRow((rows || []) as unknown as IdentityRow[], stravaId);
+      : rowsAtAddress<IdentityRow>(query, 'email', email));
+    // Not read is not "never signed in": the cookie stays, and the next try can succeed.
+    if (unread) {
+      console.error('silent-session: member not read:', unread.code ?? '');
+      return NextResponse.json({ error: 'silent_session_failed', code: 'auth_unavailable' }, { status: 503 });
+    }
+    const found = (rows || []) as unknown as IdentityRow[];
+    const athlete = pickAthleteRow(stravaId
+      ? found.filter((r) => Number(r.strava_athlete_id) === stravaId || exactlyAt([r], 'email', email).length > 0)
+      : found, stravaId);
     // Removed by staff: same answer as a device that never signed in, and the cookie goes. The
     // browser falls back to the sign-in screen, which refuses them and says why.
     if (!athlete || isClosedRow(athlete, email)) {

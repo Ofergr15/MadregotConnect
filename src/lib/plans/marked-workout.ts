@@ -7,8 +7,9 @@ import { isQualityWorkout } from './session-summary';
  * the run (item 159), the staff's summary, its page and its push (161), and later the runner's summary and the coach's insights (160).
  *
  * true = marked, false = the coach said no, not there = nobody chose, or it was saved by a page that doesn't know the
- * field. Only `true` counts, so an old week has no question and no summary. It says nothing about the workout itself:
- * it is in no week version, no watch workout, and in no message about a changed week.
+ * field. Only `true` counts, so an old week has no question and no summary. It says nothing about the workout itself: it is in
+ * no watch workout and in no message to a runner about a changed week. It is part of the week's version
+ * (lib/plan-builder/week-version.ts), so a page that was open before another coach marked the workout can't undo that unasked.
  * Safe for a page in the browser; what the server keeps on a save is ./carry-mark.ts.
  */
 type Marked = { important?: unknown } | null | undefined;

@@ -172,6 +172,7 @@ export const DEV_API_ALLOWLIST: ReadonlyArray<readonly [string, string]> = [
   ['GET', '/api/pain-reports/*'],
   ['GET', '/api/pain-reports/recipients'],
   ['GET', '/api/plan-builder/config'],
+  ['GET', '/api/plan-builder/parse-jobs'],
   ['GET', '/api/plan-builder/parse-jobs/*'],
   ['GET', '/api/plan-builder/weeks/*'],
   ['GET', '/api/plan-builder/weeks/*/push'],

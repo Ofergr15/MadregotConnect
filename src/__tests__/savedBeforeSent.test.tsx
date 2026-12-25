@@ -89,6 +89,11 @@ describe('the academy board to several trainees', () => {
     const send = he.academyPlanComposer.sendToCount.replace('{count}', '2');
     await waitFor(() => expect(button(send).hasAttribute('disabled')).toBe(false));
     fireEvent.click(button(send));
+    // Asked first, with the names; nothing is saved or sent before the yes.
+    const ask = () => [...document.querySelectorAll('[role="alertdialog"], [role="dialog"]')].find((d) => /Noa Levi, Dan Cohen|Dan Cohen, Noa Levi/.test(d.textContent!));
+    await waitFor(() => expect(ask()).toBeTruthy());
+    expect(watch).toEqual([]);
+    fireEvent.click([...ask()!.querySelectorAll('button')].find((b) => b.textContent?.includes(send))!);
     await waitFor(() => expect(document.body.textContent).toContain(he.academyPlanComposer.saveFailed));
     return watch.map((w) => [w.athleteIds[0], w.planId]);
   };
@@ -96,6 +101,27 @@ describe('the academy board to several trainees', () => {
 
   it("one trainee's save fails: nothing goes to their watch, they are named, and the other gets theirs", async () => {
     expect(await sendTo(answer(A))).toEqual([[B, `plan-${B}`]]);
+  });
+
+  it.each([['one has no watch', true, 1], ['nobody has one', false, 0]])('the question counts only who has a watch: %s', async (_n, first, n) => {
+    vi.stubGlobal('fetch', vi.fn(async (url: string) => (url.startsWith('/api/plans?') && url.includes(`athlete_id=${A}`)
+      ? Response.json({ plans: [{ id: 'pa', week_start_date: new URL(url, 'http://x').searchParams.get('week_start_date'), weekVersion: 'v', parsed_workouts: { workouts: [workout] } }] }) : Response.json({}))));
+    const who = (id: string, name: string, hasGarmin: boolean) => ({ id, name, hasGarmin, band: null, paceOffsetSec: null });
+    render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><AcademyPlanComposer athletes={[who(A, 'Noa Levi', first), who(B, 'Dan Cohen', false)]} initialAthleteId={A} /></NextIntlClientProvider>);
+    const button = (text: string, at: ParentNode = document) => [...at.querySelectorAll('button')].find((b) => b.textContent?.includes(text));
+    const c = he.academyPlanComposer;
+    fireEvent.click(button('Noa Levi')!);
+    await waitFor(() => expect(button('Dan Cohen')).toBeTruthy());
+    fireEvent.click(button('Dan Cohen')!);
+    const send = c.sendToCount.replace('{count}', '2');
+    await waitFor(() => expect(button(send)?.hasAttribute('disabled')).toBe(false));
+    fireEvent.click(button(send)!);
+    const label = n ? c.sendTo.replace('{name}', 'Noa') : c.askSave;
+    const ask = () => [...document.querySelectorAll('[role="alertdialog"], [role="dialog"]')].find((d) => button(label, d));
+    await waitFor(() => expect(ask()).toBeTruthy());
+    expect(ask()!.textContent).toContain(n ? 'ויישלח אל: Noa Levi.' : 'Noa Levi, Dan Cohen');
+    if (n) expect(ask()!.textContent).toContain(c.noGarminWarning.replace('{names}', 'Dan Cohen'));
+    else expect(ask()!.textContent).not.toContain('ויישלח');
   });
 
   it('the whole save fails: nothing goes to anybody', async () => {

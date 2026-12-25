@@ -1,4 +1,5 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { markChosen } from '@/lib/plans/marked-workout';
 import { bodyRev } from './draft-version';
 
 /**
@@ -12,16 +13,22 @@ import { bodyRev } from './draft-version';
 
 /**
  * Of one workout: what its coach would lose. Not what normalizing derives (keys, expected distance): that moves
- * with the other days of the week.
+ * with the other days of the week. The coach's mark ("important") is one character more at the end, and none where nobody
+ * chose: a week without marks keeps the version it always had, and whoever asks about the workouts alone can leave it out.
  */
-export const workoutVersion = (w: ParsedWorkout): string => bodyRev({
+export const workoutVersion = (w: ParsedWorkout): string => contentVersion(w) + (markChosen(w) ? Number(w.important) : '');
+/** The same without the mark. */
+export const contentVersion = (w: ParsedWorkout): string => bodyRev({
   name: (w.name ?? '').trim(),
   title: w.workoutName ?? null,
   note: w.description || null,
   steps: w.steps ?? [],
   km: [w.distanceMinKm ?? null, w.distanceMaxKm ?? null],
   optional: w.optional === true,
-}).slice(0, 12);
+}).slice(0, LONG);
+const LONG = 12;
+/** A version of a day, a week or the club's week, without the marks in it. */
+export const withoutMarks = (version: string): string => version.replace(/([0-9a-f]{12})[01](?![0-9a-f])/g, '$1');
 
 /** Of one day's workouts, in the order they are given. */
 export const versionsOf = (workouts: ParsedWorkout[]): string[] => workouts.map(workoutVersion);
@@ -46,15 +53,39 @@ const daysOf = (version: string) => new Map(version.split(',').filter(Boolean).m
 }));
 
 /**
+ * Is every mark of the day `from` in the day `into` as well? Of the same workout, or of one that was edited: one that `from`
+ * does not have. Which of several it was edited to can't be told, so then all of them must have the mark. Not asked about: a
+ * mark that was there before (`was`).
+ */
+function marksIn(from: string, into: string, was: string): boolean {
+  const split = (day: string) => day.split('+').filter(Boolean);
+  const old = split(was), there = split(into);
+  const rest = split(from).filter((v) => {
+    const at = there.indexOf(v);
+    if (at >= 0) there.splice(at, 1);
+    return at < 0 && v.length > LONG && !old.includes(v);
+  });
+  const known = new Set(split(withoutMarks(from)));
+  const edited = there.filter((t) => !known.has(withoutMarks(t)));
+  return rest.every((v) =>
+    // The same workout with another mark, or none, is not an edited one.
+    !there.some((t) => withoutMarks(t) === withoutMarks(v))
+    && edited.length > 0 && edited.every((t) => t.length > LONG && t.at(-1) === v.at(-1)));
+}
+/**
+ * Does writing `mine` over the day `now` lose what somebody did since it was `was`? Not when they only marked a workout
+ * and the write has that mark: a page that doesn't know the mark gets it from the stored week (lib/plans/carry-mark.ts).
+ */
+const loses = (was: string, now: string, mine: string): boolean =>
+  now !== was && now !== mine && !(withoutMarks(now) === withoutMarks(was) && marksIn(now, mine, was));
+
+/**
  * The days a save would write over that are not what its screen saw (`seen`, a `weekVersionOf`), of the days in `open`.
  * A day that already holds what the save writes is not one of them: that is the same save, sent again.
  */
 export function changedDays(seen: string, now: ParsedWorkout[], writing: ParsedWorkout[], open: ReadonlySet<number>): number[] {
   const was = daysOf(seen);
-  return DAYS.filter((d) => {
-    const cur = dayOf(now, d);
-    return open.has(d) && cur !== (was.get(d) ?? '') && cur !== dayOf(writing, d);
-  });
+  return DAYS.filter((d) => open.has(d) && loses(was.get(d) ?? '', dayOf(now, d), dayOf(writing, d)));
 }
 
 /**
@@ -64,7 +95,11 @@ export function changedDays(seen: string, now: ParsedWorkout[], writing: ParsedW
 export function joinDraft(seen: string, now: ParsedWorkout[], draft: ParsedWorkout[]): { kept: number[]; changed: number[] } {
   const was = daysOf(seen);
   const moved = changedDays(seen, now, draft, new Set(DAYS));
-  const untouched = (d: number) => dayOf(draft, d) === (was.get(d) ?? '');
+  // A mark the draft got from the week as it is now is not its coach's.
+  const untouched = (d: number) => {
+    const mine = dayOf(draft, d), old = was.get(d) ?? '';
+    return mine === old || (withoutMarks(mine) === withoutMarks(old) && marksIn(mine, dayOf(now, d), old));
+  };
   return { kept: moved.filter(untouched), changed: moved.filter((d) => !untouched(d)) };
 }
 
@@ -81,7 +116,7 @@ export function olderPageDays(saw: string, seen: string, draft: ParsedWorkout[],
   const was = daysOf(saw), newer = daysOf(seen);
   return daysApart(draft, writing).filter((d) => {
     const old = was.get(d) ?? '', now = newer.get(d) ?? '', mine = dayOf(writing, d);
-    return old !== now && mine !== now && !(told.includes(d) && mine !== old);
+    return loses(old, now, mine) && !(told.includes(d) && mine !== old);
   });
 }
 
@@ -98,7 +133,7 @@ export function toldOf(seen: string, now: ParsedWorkout[], days: number[]): stri
  * that was sent again as the draft saw it, and is gone, was taken out by somebody.
  */
 export function withoutCleared(seen: string, now: ParsedWorkout[], cleared: Array<{ week: string; since: string[] }>): string {
-  const was = daysOf(seen);
-  const lost = (d: number) => !dayOf(now, d) && cleared.some((c) => daysOf(c.week).has(d) && !c.since.some((w) => daysOf(w).get(d) === was.get(d)));
+  const was = daysOf(seen), bare = daysOf(withoutMarks(seen));
+  const lost = (d: number) => !dayOf(now, d) && cleared.some((c) => daysOf(c.week).has(d) && !c.since.some((w) => daysOf(withoutMarks(w)).get(d) === bare.get(d)));
   return DAYS.flatMap((d) => (was.get(d) && !lost(d) ? [`${d}:${was.get(d)}`] : [])).join(',');
 }

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { encrypt } from '@/lib/encryption';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent, inviteTokenSpentResponse } from '@/lib/auth/invite-token';
 import { NOT_REMOVED, accountNotActiveResponse, wroteNothing } from '@/lib/auth/account-inactive';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
@@ -92,6 +93,12 @@ export async function resolveGarminTarget(
   const wanted = typeof body.athleteId === 'string' && body.athleteId ? body.athleteId : caller.athleteId;
   if (!wanted || !mayActFor(caller, wanted)) {
     return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
+  }
+  if (wanted !== caller.athleteId) {
+    // Somebody else's watch account goes on no row that gives more than the caller has.
+    const more = await rowGivesMore(supabase, wanted, caller).catch(() => null);
+    if (more === null) return { denied: NextResponse.json({ error: 'Internal error' }, { status: 500 }) };
+    if (more) return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }) };
   }
   const { data: row } = await supabase.from('athletes').select('status').eq('id', wanted).maybeSingle();
   if (row?.status === 'removed') return { denied: accountNotActiveResponse() };

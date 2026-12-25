@@ -54,6 +54,9 @@ jobs:
           path: tsconfig.tsbuildinfo
           key: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-${{ github.sha }}
           restore-keys: tsc-${{ runner.os }}-${{ hashFiles('package-lock.json') }}-
+      # The route types (.next/types/validator.ts etc.) that `next build` would check. The CI
+      # build skips its own TypeScript pass (NEXT_BUILD_SKIP_TYPECHECK), so they are checked here.
+      - run: npx next typegen
       - run: npm run typecheck
 
   test:
@@ -128,6 +131,8 @@ jobs:
           NEXT_PUBLIC_SUPABASE_ANON_KEY: placeholder
           SUPABASE_SERVICE_ROLE_KEY: placeholder
           ANTHROPIC_API_KEY: placeholder
+          # Types are the `typecheck` job's work; skipping Next's repeat of it saves ~2.5 min.
+          NEXT_BUILD_SKIP_TYPECHECK: '1'
 
   # The single status the branch rules know. Green only if every job above is green.
   check:

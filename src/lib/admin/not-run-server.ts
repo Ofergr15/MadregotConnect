@@ -2,7 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { loadNoDataIds } from '@/lib/academy/no-data-server';
+import { loadNotConnectedIds } from '@/lib/academy/no-data-server';
 import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
 import { LAST_RUN_LOOKBACK_DAYS, lastRunDays, notRunThisWeek, type GroupFilter, type NotRunResult } from './not-run';
 
@@ -38,7 +38,7 @@ export async function loadNotRun(db: Db, filter: GroupFilter, now: Date = new Da
   );
   const people = out.groups.flatMap((g) => g.people);
   // Never throws: when it was not read nobody is marked, and the list is as before.
-  const bare = await loadNoDataIds(db, people.map((p) => p.id), israelToday(now));
+  const bare = await loadNotConnectedIds(db, people.map((p) => p.id), israelToday(now));
   for (const p of people) if (bare.has(p.id)) p.notConnected = true;
   return out;
 }

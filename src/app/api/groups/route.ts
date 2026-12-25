@@ -5,6 +5,8 @@ import { groupDisplayName } from '@/lib/utils';
 import { paceLevelFromOffset } from '@/lib/groups/pace-level';
 import { authError, requireSession } from '@/lib/auth-session';
 import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accounts';
+import { applyView, neverLetIn, OPEN, waitingGuarded, waitingView, type WaitingView } from '@/lib/admin/not-let-in';
+import type { SessionUser } from '@/lib/auth-session';
 import { forYouthWorld, youthAthleteIds } from '@/lib/youth/world';
 
 const DEMO_COACH_ID = COACH_ID;
@@ -28,7 +30,7 @@ export const dynamic = 'force-dynamic';
 // watching the result of.
 const MEMO_TTL_MS = 10_000;
 type GroupsBody = { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }>; academyCount: number | null; garminUnread?: true };
-const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; expires: number }>();
+const memo = new Map<string, { body: GroupsBody; testIds: Set<string>; waiting: Set<string>; expires: number }>();
 
 /** Called by this file's own POST/PUT/DELETE. */
 function clearGroupsMemo(): void {
@@ -99,6 +101,31 @@ function forCaller<B extends { groups: Array<{ athletes: Array<{ id?: string; em
   return { ...body, groups };
 }
 
+/**
+ * Whoever was never let in, for THIS caller (lib/admin/not-let-in.ts; behind `waiting_names_guarded`, off = as it was).
+ * Staff: that rule. A member, who does not see them on any other list: they are not there. Always on the copy that goes
+ * out, last: the memo holds the full body, so one caller's answer is never another's. Nobody waits = nothing is read.
+ */
+async function forWaiting<B extends { groups: Array<{ athletes: Array<{ id?: string; email: string | null }> }> }>(
+  db: ReturnType<typeof createServerClient>,
+  body: B,
+  caller: SessionUser,
+  waiting: Set<string>,
+): Promise<B> {
+  if (![...waiting].some((id) => id !== caller.athleteId)) return body;
+  let view: (id: string) => WaitingView = OPEN;
+  if (caller.isStaff || caller.isSuperUser) view = await waitingView(db, caller);
+  else if (await waitingGuarded(db)) view = (id) => (waiting.has(id) && id !== caller.athleteId ? 'gone' : 'open');
+  if (view === OPEN) return body;
+  return {
+    ...body,
+    groups: body.groups.map((g) => {
+      const athletes = applyView(view, g.athletes, (a) => a.id ?? null);
+      return athletes.length === g.athletes.length ? { ...g, athletes } : { ...g, athletes, athleteCount: athletes.length, athlete_count: athletes.length };
+    }),
+  };
+}
+
 // GET - List all groups for the coach with athlete details
 export async function GET(request: Request) {
   try {
@@ -117,7 +144,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     if (hit && hit.expires > Date.now()) {
       const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-      return NextResponse.json(forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth));
+      return NextResponse.json(await forWaiting(supabase, forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth), auth.user, hit.waiting));
     }
 
     // `garmin_auth` / `strava_auth` are deliberately NOT selected here even
@@ -155,7 +182,7 @@ export async function GET(request: Request) {
           name,
           pace_profile,
           created_at,
-          athletes:athletes!group_id(id, name, email, status, data_source, avatar_url)
+          athletes:athletes!group_id(id, name, email, status, approved, role, extra_roles, is_super_user, data_source, avatar_url)
         `)
         .eq('coach_id', coachId)
         .order('created_at', { ascending: true }),
@@ -239,11 +266,14 @@ export async function GET(request: Request) {
     // Only a read that answered — the catch below is a 500, so there is no
     // empty-club response to memoise.
     const testIds = await testRead;
+    // Who was never let in (never somebody on the staff): asked about per caller, never part of the kept body.
+    const waiting = new Set((groups ?? []).flatMap((g) => (Array.isArray(g.athletes) ? g.athletes : []) as Array<{ id: string } & Parameters<typeof neverLetIn>[0]>)
+      .filter(neverLetIn).map((a) => a.id));
     // Nor one with a connection lookup that failed: the next reader asks again.
-    if (!garminRes.error && !stravaRes.error) memo.set(coachId, { body, testIds, expires: Date.now() + MEMO_TTL_MS });
+    if (!garminRes.error && !stravaRes.error) memo.set(coachId, { body, testIds, waiting, expires: Date.now() + MEMO_TTL_MS });
 
     const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-    return NextResponse.json(forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth));
+    return NextResponse.json(await forWaiting(supabase, forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth), auth.user, waiting));
   } catch (error) {
     console.error('Failed to fetch groups:', error);
     return NextResponse.json(

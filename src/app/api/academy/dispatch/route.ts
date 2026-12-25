@@ -24,6 +24,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { personalDates } from '@/lib/plans/personal-week';
 import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
+import { notPackSend } from '@/lib/watch/pack-row';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -157,7 +158,7 @@ export async function GET(request: Request) {
       .then((data) => ({ data, error: null as unknown }), (error: unknown) => ({ data: null, error }));
 
     let deliveryRows: unknown[] | null = null;
-    const confirmed = await week(`${DELIVERY}, device_confirmed_at`);
+    const confirmed = await week(`${DELIVERY}, workout_key, device_confirmed_at`);
     if (isMissingColumn(confirmed.error, 'device_confirmed_at')) {
       const withoutConfirmation = await week(DELIVERY);
       if (withoutConfirmation.error) {
@@ -167,7 +168,7 @@ export async function GET(request: Request) {
     } else if (confirmed.error) {
       return NextResponse.json({ error: 'Failed to read the deliveries' }, { status: 500 });
     } else {
-      deliveryRows = confirmed.data as unknown[];
+      deliveryRows = ((confirmed.data ?? []) as Array<{ workout_key?: string | null }>).filter(notPackSend);
     }
 
     // Which days a run was recorded at all — the ONLY thing separating "ran it

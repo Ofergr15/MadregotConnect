@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
 import { createMemoryDb } from './helpers/memory-db';
 
-const h = vi.hoisted(() => ({ created: 0, after: [] as Array<Promise<unknown>>, seq: 0, plansDown: false, pushes: [] as Array<{ athleteId: string; kind: string }> }));
+const h = vi.hoisted(() => ({ created: 0, after: [] as Array<Promise<unknown>>, seq: 0, plansDown: false, note: null as string | null, pushes: [] as Array<{ athleteId: string; kind: string }> }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: (p: Promise<unknown>) => { h.after.push(p); } }));
 vi.mock('@/lib/auth-session', async (orig) => ({
   ...(await orig<object>()), requireSession: async () => ({ ok: true, user: { athleteId: 'coach', role: 'coach', roles: ['coach'], isStaff: true, isSuperUser: false } }),
@@ -25,7 +25,7 @@ const DATE = '2026-12-23', WEEK = '2026-12-20';
 vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-23T08:00:00Z') });
 vi.mock('@/lib/day-session/server', async (orig) => ({
   ...(await orig<object>()),
-  readDaySession: async () => ({ setup: true, session: { id: 's', date: DATE, title: 'טמפו', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target' }] } }),
+  readDaySession: async () => ({ setup: true, session: { id: 's', date: DATE, title: 'טמפו', description: h.note, steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target' }] } }),
 }));
 
 const mem = createMemoryDb({
@@ -47,6 +47,7 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({ from: (t: string) => (t === 'weekly_plans' && h.plansDown ? down() : mem.client.from(t)), rpc: async () => ({ data: true, error: null }) }),
 }));
 
+const { dayWatchChanges } = await import('@/lib/watch/changes');
 const { POST } = await import('@/app/api/day-session/watch/route');
 const send = async (athleteIds: string[]) => {
   const res = await POST(new Request('https://x.test/api/day-session/watch', { method: 'POST', body: JSON.stringify({ date: DATE, athleteIds }) }));
@@ -112,5 +113,22 @@ describe('who keeps a day of their own', () => {
   it('nobody gets a message they did not get before', async () => {
     await send(['plain', 'own']);
     expect(h.pushes.filter((p) => p.kind !== 'watch_sync')).toEqual([{ athleteId: 'coach', kind: 'day_session_watch' }]);
+  });
+});
+
+describe("the coach's note on a one-day session", () => {
+  it('goes to the watch with it, and a copy sent before notes went is not taken for an old version', async () => {
+    h.note = 'נפגשים ליד המים';
+    try {
+      await send(['plain']);
+      const row = mem.tables.workout_deliveries.find((r) => r.athlete_id === 'plain' && r.garmin_workout_id)!;
+      expect(row.workout_data).toMatchObject({ workoutName: 'טמפו', description: 'נפגשים ליד המים' });
+      expect((await dayWatchChanges(DATE)).staleAthletes).toEqual([]);
+      const { watchText: _now, ...sent } = row.workout_data as Record<string, unknown>;
+      row.workout_data = { ...sent, description: 'Added by Madregot app' };
+      expect((await dayWatchChanges(DATE)).staleAthletes).toEqual([]);
+      row.workout_data = { ...(row.workout_data as object), workoutName: 'אחר' };
+      expect((await dayWatchChanges(DATE)).staleAthletes).toEqual(['plain']);
+    } finally { h.note = null; }
   });
 });

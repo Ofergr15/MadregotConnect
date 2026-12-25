@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { createServerClient } from '@/lib/supabase/server';
+import { HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { coachReplyName } from '@/lib/feedback/coach-reply-name';
 import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import {
@@ -31,13 +32,14 @@ interface FeedbackDbRow {
   coach_reply?: string | null;
   coach_reply_at?: string | null;
   created_at?: string | null;
-  athletes?: { name?: string | null; avatar_url?: string | null; groups?: { name?: string | null } | null } | null;
+  athletes?: { name?: string | null; avatar_url?: string | null; approved?: boolean | null; groups?: { name?: string | null } | null } | null;
 }
 
 interface ActiveAthleteDbRow {
   id: string;
   name?: string | null;
   avatar_url?: string | null;
+  approved?: boolean | null;
   groups?: { name?: string | null } | null;
 }
 
@@ -213,7 +215,7 @@ export async function GET(request: Request) {
       // Prefer the reply-aware select; fall back if migration 036 isn't applied.
       const REPLY_COLS = 'coach_reply, coach_reply_at, coach_reply_by, ';
       const baseCols = (extra: string) =>
-        `id, athlete_id, garmin_activity_id, difficulty, feel, pain, pain_detail, wants_feedback, comment, ${extra}created_at, athletes(name, avatar_url, group_id, groups!group_id(name))`;
+        `id, athlete_id, garmin_activity_id, difficulty, feel, pain, pain_detail, wants_feedback, comment, ${extra}created_at, athletes(name, avatar_url, approved, group_id, groups!group_id(name))`;
       // The reports and the active roster in one wave — the roster is needed only
       // for the "who hasn't given feedback yet" list further down and has no
       // reason to wait for the reports. This route ran five round trips strictly
@@ -234,13 +236,19 @@ export async function GET(request: Request) {
           : res)),
         supabase
           .from('athletes')
-          .select('id, name, avatar_url, group_id, groups!group_id(name)')
+          .select('id, name, avatar_url, approved, group_id, groups!group_id(name)')
           .eq('status', 'active'),
       ]);
       if (feedbackRes.error) throw feedbackRes.error;
       if (activeRes.error) throw activeRes.error;
       const data = inScope(feedbackRes.data as unknown as FeedbackDbRow[] | null, scope, r => r.athlete_id);
       const activeAthletes = inScope(activeRes.data as unknown as ActiveAthleteDbRow[] | null, scope, a => a.id);
+
+      // Whoever was never let in keeps their row, with no name or picture, for whoever may not see them.
+      const view = (data || []).some((r) => r.athletes?.approved === false) || (activeAthletes || []).some((a) => a.approved === false)
+        ? await waitingView(supabase, caller) : OPEN;
+      const face = (id: string, name: string | null | undefined, avatarUrl: string | null | undefined) => (view(id) === 'open'
+        ? { name: name || '', avatarUrl: avatarUrl || null } : { name: HIDDEN_NAME, avatarUrl: null });
 
       // Attach the activity each feedback is about (name/type/distance/time).
       const actIds = Array.from(
@@ -287,10 +295,9 @@ export async function GET(request: Request) {
         const act = r.garmin_activity_id ? actMap.get(r.garmin_activity_id) : null;
         const item = {
           id: r.id,
-          messages: threads.get(r.id) || [],
+          messages: (threads.get(r.id) || []).map((m) => (m.fromStaff || view(r.athlete_id) === 'open' ? m : { ...m, senderName: HIDDEN_NAME, senderAvatarUrl: null })),
           athleteId: r.athlete_id,
-          name: r.athletes?.name || '',
-          avatarUrl: r.athletes?.avatar_url || null,
+          ...face(r.athlete_id, r.athletes?.name, r.athletes?.avatar_url),
           squad: r.athletes?.groups?.name || null,
           activityId: r.garmin_activity_id,
           activityName: act?.activity_name || null,
@@ -330,6 +337,7 @@ export async function GET(request: Request) {
             athleteId: a.id,
             name: a.name,
             avatarUrl: a.avatar_url || null,
+            ...(view(a.id) === 'open' ? {} : { name: HIDDEN_NAME, avatarUrl: null }),
             squad: a.groups?.name || null,
             activityId: act.garmin_activity_id,
             activityName: act.activity_name || null,

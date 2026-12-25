@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { canApprove, isSuperUser } from '@/lib/constants';
+import { canApprove, canGrantAdmin, isProtectedEmail, isSuperUser } from '@/lib/constants';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 
 /**
@@ -77,7 +77,24 @@ export async function stampSignedIn(supabase: SupabaseClient, athleteId: string)
  * address nobody has proved yet may never become one of theirs.
  */
 export function isPrivilegedEmail(email: string | null | undefined): boolean {
-  return isSuperUser(email) || canApprove(email);
+  return isSuperUser(email) || canApprove(email) || canGrantAdmin(email) || isProtectedEmail(email);
+}
+
+/**
+ * The same, with the old `coaches` table: an address there is staff whenever no athletes row has it
+ * (lib/auth-session). For the doors where somebody else names the address, and for the join link that
+ * opens a session without proving it. Throws when it cannot be read; a table that does not exist is empty.
+ */
+export async function addressCarriesPowers(supabase: SupabaseClient, email: string | null | undefined): Promise<boolean> {
+  if (isPrivilegedEmail(email)) return true;
+  const address = (email || '').toLowerCase().trim();
+  if (!address) return false;
+  const { data, error } = await supabase.from('coaches').select('id').eq('email', address).limit(1);
+  if (error) {
+    if (isMissingTable(error)) return false;
+    throw new Error(`address: coaches unreadable (${error.code})`);
+  }
+  return (data ?? []).length > 0;
 }
 
 export function privilegedEmailResponse(): Response {

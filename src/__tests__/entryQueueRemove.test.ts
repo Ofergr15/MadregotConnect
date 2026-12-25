@@ -43,7 +43,7 @@ vi.mock('@/lib/supabase/server', () => ({
         select: (cols: string) => ({ eq: () => ({ maybeSingle: async () => (dateReadError && cols.includes('removed_at')
           ? { data: null, error: dateReadError } : { data: athlete, error: null }) }) }),
         update: (values: Record<string, unknown>) => ({
-          eq: async () => { updates.push(values); return { error: updateErrors.shift() ?? null }; },
+          eq: () => ({ select: async () => { updates.push(values); const error = updateErrors.shift() ?? null; return { data: error ? null : [{ id: 'dana-1' }], error }; } }),
         }),
         delete: () => { deletes += 1; return { eq: async () => ({ error: null }) }; },
       };
@@ -105,6 +105,17 @@ describe('POST /api/admin/entry-queue/remove', () => {
     expect(updates).toEqual([{ status: 'removed', removed_at: expect.any(String) }]);
     expect(Math.abs(Date.now() - Date.parse(updates[0].removed_at as string))).toBeLessThan(60_000);
     expect(deletes).toBe(0);
+  });
+
+  it('the server log says who by id only: no name, no mail, in or out', async () => {
+    const log = vi.spyOn(console, 'log').mockImplementation(() => {});
+    await call({ athleteId: 'dana-1' });
+    await call({ athleteId: 'dana-1', action: 'restore' });
+    const said = log.mock.calls.flat().join(' ');
+    log.mockRestore();
+    expect(said).toContain('admin-1 removed athlete dana-1');
+    expect(said).toContain('admin-1 restored athlete dana-1');
+    expect(said).not.toMatch(/דנה|@/);
   });
 
   it('somebody already out keeps the first date; one who came back gets a new one', async () => {

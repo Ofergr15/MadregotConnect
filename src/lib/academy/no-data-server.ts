@@ -2,12 +2,11 @@ import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { activityLocalDateStr, addDaysToDateStr } from '@/lib/utils';
 import type { loadAthleteFeeds } from './data-feed-server';
+import { LOGS_WITHIN_DAYS } from './no-data';
 
 /** The same client as the feed reads next door (a type only, nothing is imported at run time). */
 type Db = Parameters<typeof loadAthleteFeeds>[0];
 
-/** A run stored in the last 14 days (today is one of them), by hand too: their data does arrive, so they are graded. */
-export const LOGS_WITHIN_DAYS = 14;
 /** `feedLostOn` (board.ts) of somebody whose data never came: before every plan. */
 export const NEVER_CAME = '0001-01-01';
 const CHUNK = 200;
@@ -35,6 +34,27 @@ export async function loadNoDataIds(db: Db, athleteIds: string[], today: string)
     return out;
   } catch (err) {
     console.error('who has nothing connected was not read (all are graded as before):', err);
+    return new Set();
+  }
+}
+
+/**
+ * Who to CALL "בלי שעון מחובר" (the not-run list, today's list of the coaches): of those, not somebody with a live Apple Watch.
+ * For the words only: what is graded goes on by `loadNoDataIds`. Not read = nobody is called that.
+ */
+export async function loadNotConnectedIds(db: Db, athleteIds: string[], today: string): Promise<Set<string>> {
+  const bare = await loadNoDataIds(db, athleteIds, today);
+  try {
+    if (!bare.size) return bare;
+    // Here and not at the top: the watch code brings the whole push with it, and the graded screens don't need it.
+    const { loadAppleAthleteIds } = await import('@/lib/watch/providers/apple');
+    const ids = [...bare];
+    for (let i = 0; i < ids.length; i += CHUNK) {
+      for (const id of await loadAppleAthleteIds(db as Parameters<typeof loadAppleAthleteIds>[0], ids.slice(i, i + CHUNK), { orThrow: true })) bare.delete(id);
+    }
+    return bare;
+  } catch (err) {
+    console.error('who has an Apple Watch was not read (nobody is called not connected):', err);
     return new Set();
   }
 }

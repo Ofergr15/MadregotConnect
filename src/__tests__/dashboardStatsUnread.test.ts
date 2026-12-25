@@ -14,7 +14,7 @@ function builder(table: string) {
   return b;
 }
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: builder }) }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaff: async () => null }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: {} }) }));
 const { GET } = await import('@/app/api/dashboard/stats/route');
 const get = async () => { const r = await GET(new Request('http://x/api/dashboard/stats')); return { status: r.status, body: await r.json() }; };
 const all = { athleteCount: 4, totalAthletes: 4, groupCount: 4, planCount: 4, deliverySuccessRate: 75, deliveryCount: 4 };

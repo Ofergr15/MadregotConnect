@@ -4,7 +4,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { stripAnnotations } from '@/lib/plan-builder/provenance';
 import { diffPlans } from '@/lib/plan-builder/diff';
-import { weekVersionOf } from '@/lib/plan-builder/week-version';
+import { weekVersionOf, withoutMarks } from '@/lib/plan-builder/week-version';
 import { isMarkedWorkout, presetMark } from '@/lib/plans/marked-workout';
 import { carryMark } from '@/lib/plans/carry-mark';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
@@ -61,9 +61,10 @@ describe('the mark survives', () => {
     expect(out().length).toBeGreaterThan(0);
     for (const w of out()) expect(isMarkedWorkout(w)).toBe(true);
   });
-  it('and is no change of the workout: same version, no message, same watch workout', () => {
+  it('is part of the week\'s version, and no change of the workout: no message, same watch workout', () => {
     const plain = week(run(2, 'אינטרוולים', 10000));
-    expect(weekVersionOf(marked.workouts)).toBe(weekVersionOf(plain.workouts));
+    expect(weekVersionOf(marked.workouts)).not.toBe(weekVersionOf(plain.workouts));
+    expect(withoutMarks(weekVersionOf(marked.workouts))).toBe(weekVersionOf(plain.workouts));
     expect(diffPlans(plain, marked)).toEqual([]);
     expect(convertToGarminWorkout(marked.workouts[0], undefined as never)).toEqual(convertToGarminWorkout(plain.workouts[0], undefined as never));
   });

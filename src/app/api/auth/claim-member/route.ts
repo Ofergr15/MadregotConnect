@@ -1,8 +1,9 @@
-import { NextResponse } from 'next/server';
+import { after, NextResponse } from 'next/server';
 import { randomBytes } from 'crypto';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { notifyAthleteClaim } from '@/lib/email';
 
 export const dynamic = 'force-dynamic';
@@ -33,7 +34,12 @@ export const dynamic = 'force-dynamic';
  * account can call this, so a per-address yes/no would turn it into an oracle for
  * "is this person in the club" — a membership list, one guess at a time. The person
  * who typed their own address correctly gets an email; everybody else gets silence,
- * which is also what they should get.
+ * which is also what they should get. The work for a match runs after the answer, so
+ * the time it takes says nothing either.
+ *
+ * A row with staff rights is never mailed: one press there would let a stranger's
+ * Strava sign in as that person. They sign in with a code to their address and connect
+ * their own Strava from inside the app.
  */
 
 /** A shell may ask a handful of times an hour. Enough for a typo and a retry; not
@@ -65,15 +71,30 @@ export async function POST(request: Request) {
 
     const supabase = createServerClient();
 
-    const { count } = await supabase
+    // Every try is written down before anything is looked up, whoever the address belongs to: the limit then says
+    // nothing about who is a member, and tries sent together all see each other. The row names only the sign-in
+    // that asked. The typed address is not in it, and the row is born expired, so its token opens nothing.
+    const { data: mine, error: triedError } = await supabase.from('athlete_claims')
+      .insert({ token: randomBytes(32).toString('hex'), shell_athlete_id: shellId, target_athlete_id: shellId, sent_to: '', expires_at: new Date().toISOString() })
+      .select('id').single();
+    const { data: tries, error: triesError } = triedError ? { data: null, error: null } : await supabase
       .from('athlete_claims')
-      .select('id', { count: 'exact', head: true })
+      .select('id')
       .eq('shell_athlete_id', shellId)
-      .gt('created_at', new Date(Date.now() - 3600_000).toISOString());
-    if ((count ?? 0) >= MAX_PER_HOUR) {
+      .eq('target_athlete_id', shellId)
+      .gt('created_at', new Date(Date.now() - 3600_000).toISOString())
+      .limit(MAX_PER_HOUR + 1);
+    if (triedError || triesError || !mine) {
+      // Includes "relation does not exist" where 098 was not applied. Said to everybody, match or not.
+      console.error('claim-member: could not count the tries', triedError ?? triesError);
+      return NextResponse.json({ error: 'claim-unavailable', code: 'unavailable' }, { status: 503 });
+    }
+    if ((tries ?? []).length > MAX_PER_HOUR) {
+      // A refused try does not count, or trying again would keep them out for good.
+      await supabase.from('athlete_claims').delete().eq('id', (mine as { id: string }).id);
       // The one case worth naming: the person is stuck and needs to know to stop
       // trying and ask the coach, rather than typing variations of their address.
-      return NextResponse.json({ error: 'too-many' }, { status: 429 });
+      return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
     }
 
     // Only 'removed' is filtered: a claim would move this sign-in (and its Strava) onto a row
@@ -88,43 +109,40 @@ export async function POST(request: Request) {
       .limit(2);
     const target = (matches || []).find(a => a.id !== shellId && !isSyntheticAuthEmail(a.email) && a.status !== 'removed');
 
-    if (target) {
-      const token = randomBytes(32).toString('hex');
-      const { error: insertError } = await supabase.from('athlete_claims').insert({
-        token,
-        shell_athlete_id: shellId,
-        target_athlete_id: target.id,
-        sent_to: email,
-      });
-      if (insertError) {
-        // Includes "relation does not exist" until 098 has been pasted into the SQL
-        // editor — migrations here are applied by hand. This one does NOT hide
-        // behind the uniform answer: the caller is a member who will otherwise
-        // wait for an email that was never going to arrive.
-        console.error('claim-member: could not record the claim', insertError);
-        return NextResponse.json({ error: 'claim-unavailable' }, { status: 503 });
-      }
-      // The mail is the whole feature, so its failure is reported. Everything else
-      // about this route is uniform on purpose; this is not, because a member
-      // staring at "check your email" with nothing in their inbox has no way to
-      // tell that the sender domain is unverified.
-      const sent = await notifyAthleteClaim({
-        email,
-        token,
-        stravaName: auth.user.name || null,
-        targetName: target.name || null,
-        athleteId: target.id,
-      });
-      if (!sent.ok) {
-        console.error('claim-member: the claim mail did not go out', sent.reason);
-        return NextResponse.json({ ok: false, error: 'email-failed', reason: sent.reason ?? null }, { status: 502 });
-      }
-    }
+    if (target) after(() => mailClaim({ shellId, stravaName: auth.user.name || null, target: { id: target.id, name: target.name }, email }));
 
     // Same answer for "mailed" and "no such member". See the header.
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error('claim-member failed:', err);
     return NextResponse.json({ error: 'failed' }, { status: 500 });
+  }
+}
+
+/** After the answer: nothing here can be told to the caller, so what fails is logged. */
+async function mailClaim(c: { shellId: string; stravaName: string | null; target: { id: string; name: string | null }; email: string }): Promise<void> {
+  try {
+    const supabase = createServerClient();
+    // Could not check is a yes: no mail.
+    const more = await rowGivesMore(supabase, c.target.id, null).catch((err: unknown) => {
+      console.error('claim-member: rights not read', err);
+      return true;
+    });
+    if (more) return;
+    const token = randomBytes(32).toString('hex');
+    const { error } = await supabase.from('athlete_claims').insert({
+      token,
+      shell_athlete_id: c.shellId,
+      target_athlete_id: c.target.id,
+      sent_to: c.email,
+    });
+    if (error) {
+      console.error('claim-member: could not record the claim', error);
+      return;
+    }
+    const sent = await notifyAthleteClaim({ email: c.email, token, stravaName: c.stravaName, targetName: c.target.name || null, athleteId: c.target.id });
+    if (!sent.ok) console.error('claim-member: the claim mail did not go out', sent.reason);
+  } catch (err) {
+    console.error('claim-member: after the answer failed:', err);
   }
 }

@@ -11,6 +11,8 @@ vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: as
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => w.client }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => {} }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy && paceAlerts }));
 
 const { sendWaitingAfterReconnect } = await import('@/lib/watch/reconnect');
 const { pushOwnWeek, loadOwnWeek } = await import('@/lib/watch/own-week');

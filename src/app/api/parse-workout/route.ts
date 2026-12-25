@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { EmptyParseError, ParseTimeoutError, parseWorkoutPlan } from '@/lib/ai/parser';
 import { authError, requireSession } from '@/lib/auth-session';
+import { unreadableFile } from '@/lib/ai/media-type';
 
 // Image/PDF plans go through Opus 4.8 vision + adaptive thinking, which can take
 // 60–180s on a dense Hebrew table (and up to 2x if the one-shot JSON retry fires).
@@ -43,6 +44,10 @@ export async function POST(req: NextRequest) {
 
     const status: number | undefined = error?.status;
     const rawMessage: string = error?.message || '';
+
+    // A type nobody can read, or too big: the coach picks another file.
+    const file = unreadableFile(error);
+    if (file) return NextResponse.json({ error: file.message, code: file.code }, { status: file.status });
 
     // Read succeeded mechanically but found no workouts — not a server fault,
     // and the one failure the coach can actually act on.

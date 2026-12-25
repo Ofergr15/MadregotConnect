@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-25 (646 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-25 (647 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -119,6 +119,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/academy/library` | GET,PATCH,POST | resolveVerifiedCaller | verified |
 | `/api/academy/load` | GET | requireCallerForAthlete | verified |
 | `/api/academy/me` | GET | requireCallerForAthlete | verified |
+| `/api/academy/me/pace-alerts` | GET,POST | requireSelfOrTraineeAccess, resolveVerifiedCaller | verified |
 | `/api/academy/members/application` | DELETE | requireAcademyManager | verified |
 | `/api/academy/members/bulk` | POST | requireAcademyManager, runBulk | verified |
 | `/api/academy/members/invite/resend` | POST | requireAcademyManager | verified |
@@ -599,7 +600,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/ping` | GET | - | allowlisted |
 | `/api/plan-builder/config` | GET | staff | verified |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
-| `/api/plan-builder/parse-jobs` | POST | runParseJob, staff | verified |
+| `/api/plan-builder/parse-jobs` | GET,POST | runParseJob, staff | verified |
 | `/api/plan-builder/weeks/[week]/copy-last` | POST | gate | verified |
 | `/api/plan-builder/weeks/[week]/draft` | DELETE | gate | verified |
 | `/api/plan-builder/weeks/[week]/lock` | DELETE,POST | gate | verified |

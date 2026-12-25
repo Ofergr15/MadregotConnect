@@ -86,7 +86,7 @@ const REFUSED = { ok: false, status: 403, error: 'account-inactive' };
 beforeEach(() => {
   db = createMemoryDb({
     schema: {
-      athletes: COLS, coaches: ['id', 'email', 'name', 'role'], signup_requests: ['id', 'athlete_id', 'full_name'], login_handoffs: ['challenge', 'auth_email', 'expires_at', 'claimed_at'],
+      athletes: COLS, coaches: ['id', 'email', 'name', 'role'], signup_requests: ['id', 'athlete_id', 'full_name', 'email', 'status', 'created_at'], login_handoffs: ['challenge', 'auth_email', 'expires_at', 'claimed_at'],
       app_settings: ['key', 'value'], workout_attendance: ['id', 'athlete_id', 'week_start_date', 'day_of_week', 'attending', 'updated_at', 'group_label', 'created_at'],
     },
     unique: { athletes: [['strava_athlete_id']] },

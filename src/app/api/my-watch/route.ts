@@ -19,6 +19,7 @@ import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider 
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { watchDays, type WatchDay } from '@/lib/watch/day-status';
 import { internalErrorBody } from '@/lib/api-error';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 /**
  * "Is this week's training actually on my watch?" — and, if it isn't, the one tap
@@ -111,7 +112,8 @@ async function readDeliveries(
     .gte('workout_date', weekStartDate)
     .lte('workout_date', weekEndStr);
   if (error) throw error; // not read is not "nothing was sent"
-  return (data || []) as DeliveryRow[];
+  // The days of their week: a library workout sent to the pack is beside them (lib/watch/pack-row.ts).
+  return ((data || []) as DeliveryRow[]).filter(notPackSend);
 }
 
 function watchState(

@@ -37,14 +37,21 @@ export function isDraftZone(value: unknown): value is DraftZone {
   return typeof value === 'string' && (DRAFT_ZONES as readonly string[]).includes(value);
 }
 
+/**
+ * The zones that only a coach's own word gives. Easy, interval and sprint are also what the reader puts on "10 ק״מ", "10x400"
+ * and "8 האצות", and a stored `no_target` step does not say which it was: it gets no pace, so a trainee's watch never beeps at a guess.
+ */
+export const SURELY_TYPED: ReadonlySet<string> = new Set(['threshold', 'tempo', 'marathon_pace']);
+
 /** Metres, or seconds. One field, so the form cannot hold both and mean neither. */
 export type DraftMeasure = 'distance' | 'time';
 
+/** `guess`: the zone of a stored step with no pace (SURELY_TYPED). Carried, not shown, so a save changes nothing; a zone the coach picks wins. */
 export type DraftStep =
   /** The jog at each end. Always easy, which is the only reason it needs no effort field. */
-  | { kind: 'easy'; role: 'warmup' | 'cooldown'; metres: number }
+  | { kind: 'easy'; role: 'warmup' | 'cooldown'; metres: number; guess?: DraftZone }
   /** One unbroken block — a tempo, a long run, the 30 minutes of a test. */
-  | { kind: 'continuous'; measure: DraftMeasure; value: number; zone: DraftZone | null }
+  | { kind: 'continuous'; measure: DraftMeasure; value: number; zone: DraftZone | null; guess?: DraftZone }
   /**
    * `count ×` a block, with a recovery between them.
    *
@@ -56,7 +63,7 @@ export type DraftStep =
    * means it is not a second place to type a pace — a rest step carries no intensity, so
    * `stepHasAbsolutePace` does not read its note, and an editable one would be a hole.
    */
-  | { kind: 'reps'; count: number; measure: DraftMeasure; value: number; zone: DraftZone; restSec: number; restNote?: string }
+  | { kind: 'reps'; count: number; measure: DraftMeasure; value: number; zone: DraftZone | null; restSec: number; restNote?: string; guess?: DraftZone }
   /** A block held at a share of max heart rate — the one kind that needs no threshold. */
   | { kind: 'hr'; seconds: number; minPct: number; maxPct: number };
 
@@ -75,8 +82,12 @@ function paceStep(
   type: LibraryStep['type'],
   measure: DraftMeasure,
   value: number,
-  zone: DraftZone,
+  zone: DraftZone | null,
+  guess?: DraftZone,
 ): LibraryStep {
+  if (!zone) {
+    return { order, type, durationType: measure, durationValue: value, targetType: 'no_target', ...(guess ? { targetZone: guess } : {}) };
+  }
   return {
     order,
     type,
@@ -94,18 +105,15 @@ export function toLibrarySteps(draft: DraftStep[]): LibraryStep[] {
     const order = index + 1;
     switch (step.kind) {
       case 'easy':
-        return paceStep(order, step.role, 'distance', step.metres, 'easy');
+        return paceStep(order, step.role, 'distance', step.metres, step.guess ? null : 'easy', step.guess);
 
       case 'continuous':
-        if (!step.zone) {
-          // No effort named, and that is a statement rather than an omission: a 30-minute
-          // test is run at whatever the athlete can hold, which is the entire point of it.
-          return { order, type: 'active', durationType: step.measure, durationValue: step.value, targetType: 'no_target' };
-        }
-        return paceStep(order, 'active', step.measure, step.value, step.zone);
+        // No effort named, and that is a statement rather than an omission: a 30-minute
+        // test is run at whatever the athlete can hold, which is the entire point of it.
+        return paceStep(order, 'active', step.measure, step.value, step.zone, step.guess);
 
       case 'reps': {
-        const inner: LibraryStep[] = [paceStep(1, 'interval', step.measure, step.value, step.zone)];
+        const inner: LibraryStep[] = [paceStep(1, 'interval', step.measure, step.value, step.zone, step.guess)];
         if (step.restSec > 0) {
           inner.push({
             order: 2, type: 'rest', durationType: 'time', durationValue: step.restSec, targetType: 'no_target',
@@ -143,6 +151,12 @@ function isPlain(step: LibraryStep, allowed: readonly string[]): boolean {
   return Object.keys(step).every(key => known.has(key) || (step as Record<string, unknown>)[key] === undefined);
 }
 
+/** The zone the form shows. One that may be a guess is kept beside it and not chosen. */
+function zoneOf(step: LibraryStep): { zone: DraftZone | null; guess?: DraftZone } {
+  if (!isDraftZone(step.targetZone)) return { zone: null };
+  return step.targetType === 'no_target' && !SURELY_TYPED.has(step.targetZone) ? { zone: null, guess: step.targetZone } : { zone: step.targetZone };
+}
+
 function measureOf(step: LibraryStep): DraftMeasure | null {
   if (step.durationType === 'distance' || step.durationType === 'time') return step.durationType;
   return null;
@@ -170,7 +184,8 @@ export function fromLibrarySteps(steps: LibraryStep[]): DraftStep[] | null {
       // A note is allowed on the recovery and nowhere else — see `restNote` on `DraftStep`.
       if (!isPlain(work, []) || (rest && !isPlain(rest, ['notes']))) return null;
       if (work.repeatSteps?.length) return null;
-      if (work.targetType !== 'pace' || !isDraftZone(work.targetZone)) return null;
+      // A typed zone ("סף") is stored as `no_target` with its zone.
+      if ((work.targetType !== 'pace' && work.targetType !== 'no_target') || !isDraftZone(work.targetZone)) return null;
       const measure = measureOf(work);
       if (!measure || !work.durationValue) return null;
       if (rest && (rest.type !== 'rest' || rest.durationType !== 'time' || !rest.durationValue)) return null;
@@ -179,7 +194,7 @@ export function fromLibrarySteps(steps: LibraryStep[]): DraftStep[] | null {
         count: step.repeatCount,
         measure,
         value: work.durationValue,
-        zone: work.targetZone,
+        ...zoneOf(work),
         restSec: rest?.durationValue ?? 0,
         ...(rest?.notes ? { restNote: rest.notes } : {}),
       });
@@ -199,12 +214,12 @@ export function fromLibrarySteps(steps: LibraryStep[]): DraftStep[] | null {
 
     if ((step.type === 'warmup' || step.type === 'cooldown')
         && measure === 'distance' && step.targetZone === 'easy') {
-      draft.push({ kind: 'easy', role: step.type, metres: step.durationValue });
+      draft.push({ kind: 'easy', role: step.type, metres: step.durationValue, ...(step.targetType === 'no_target' ? { guess: 'easy' as const } : {}) });
       continue;
     }
 
     if (step.targetType === 'no_target') {
-      draft.push({ kind: 'continuous', measure, value: step.durationValue, zone: null });
+      draft.push({ kind: 'continuous', measure, value: step.durationValue, ...zoneOf(step) });
       continue;
     }
     if (step.targetType === 'pace' && isDraftZone(step.targetZone)) {

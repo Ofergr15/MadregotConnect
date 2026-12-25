@@ -39,7 +39,7 @@ it.each([['he', 'נשלח לחשבון גרמין קודם'], ['en', 'Sent to an
   cleanup();
 
   const runner = { athleteId: 'x', name: 'Runner', pack: 0 as const, days: Array(7).fill('failed'), state: 'failed' as const, error: EARLIER_ACCOUNT, ok: 0, total: 7, at: null };
-  await show(locale, <PlanWatchTrack data={{ runners: [runner], noWatch: [], notSent: [], planDays: [0] }} pushing={false} busy={false} onRetry={() => {}} />);
+  await show(locale, <PlanWatchTrack data={{ runners: [runner], noWatch: [], notSent: [], planDays: [0], delivered: false, given: true }} pushing={false} busy={false} onRetry={() => {}} />);
   expect(document.body.textContent).toContain(line);
   expect(document.body.textContent).not.toContain(EARLIER_ACCOUNT);
 });

@@ -39,7 +39,7 @@ beforeEach(() => {
     group_change_requests: ['id', 'athlete_id', 'from_group_id', 'to_group_id', 'note', 'status', 'created_at', 'decided_at', 'decided_by'],
     athlete_pack_history: ['id', 'athlete_id', 'group_id', 'from_date', 'changed_by', 'created_at'],
     weekly_plans: ['id', 'coach_id', 'week_start_date', 'athlete_id', 'status', 'parsed_workouts'],
-    workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status'],
+    workout_deliveries: ['id', 'athlete_id', 'workout_date', 'status', 'workout_key'],
   } });
   mem.tables.athletes.push({ id: 'm', coach_id: COACH_ID, name: 'M', email: 'm@example.test', status: 'active', approved: true, group_id: 'g3', pending_group_id: 'g1', pending_group_from: '2099-01-03', garmin_auth: 'x' });
   mem.tables.groups.push(

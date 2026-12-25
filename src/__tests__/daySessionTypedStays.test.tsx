@@ -122,3 +122,35 @@ describe('the save says what was seen', () => {
     expect(r.queryByRole('alert')).toBeNull();
   });
 });
+
+describe('a sentence in doubt is not published', () => {
+  const typed = async (text: string) => {
+    h.byKey[key(DATE)] = { setup: true, session: null };
+    const r = ui();
+    await act(async () => {});
+    fireEvent.change(r.getByPlaceholderText(t.workoutPlaceholder.split('\n')[0], { exact: false }), { target: { value: text } });
+    return r;
+  };
+  it('it says so, and a clear one does not', async () => {
+    expect((await typed('40 דקות ריצה קלה קצב 5:00 בננה')).queryByText(t.doubtStops)).not.toBeNull();
+    cleanup();
+    expect((await typed('40 דקות ריצה קלה קצב 5:00')).queryByText(t.doubtStops)).toBeNull();
+  });
+  it.each([
+    ['40 דקות ריצה קלה קצב 5:00 בננה', t.unknownWords.replace('{text}', 'בננה')],
+    ['10 ק״מ מ-5:00 ל-4:30', t.checkWords.replace('{text}', '5:00-4:30')],
+    ['6x1000 ב-3:15 (1:30)', t.whyPacks.replace('{text}', '(1:30)')],
+    ['6x1000, 90 דקות קל', t.whyNumber.replace('{step}', '2')],
+    ['60x400', t.whyForm.replace('{text}', '60x400')],
+  ])('it says why: %s', async (text, why) => {
+    expect((await typed(text)).queryByText(why)).not.toBeNull();
+  });
+  it('the button is closed', async () => {
+    for (const [text, shut] of [['40 דקות ריצה קלה קצב 5:00 בננה', true], ['40 דקות ריצה קלה קצב 5:00', false]] as const) {
+      const r = await typed(text);
+      fireEvent.click(r.getByText(t.toNutrition));
+      expect((r.getByText((s) => s.startsWith(`${t.publish} · `)).closest('button') as HTMLButtonElement).disabled).toBe(shut);
+      cleanup();
+    }
+  });
+});

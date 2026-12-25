@@ -18,6 +18,8 @@ export const dynamic = 'force-dynamic';
 export async function GET(request: Request) {
   const auth = await requireAthlete(request);
   if (!auth.ok) return authError(auth);
+  // An admin viewing the app as somebody: no link is signed in their name.
+  if (auth.user.viewingAsBy) return authError({ status: 403, error: 'view_as_read_only' });
   const clientId = process.env.STRAVA_CLIENT_ID;
   if (!clientId) return NextResponse.json({ error: 'Strava not configured' }, { status: 500 });
   const athleteId = auth.user.athleteId;

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { withoutAccountMark } from '@/lib/garmin/account-change';
 import { sameOnWatch } from '@/lib/watch/changes';
 
 const step = (description: string, seconds: number) => ({ description, endCondition: { conditionTypeKey: 'time' }, endConditionValue: seconds, stepId: 1 });
@@ -12,6 +13,13 @@ describe('what is on the watch, against what would go now', () => {
 
   it('ignores spacing and dash style in the watch text', () => {
     expect(sameOnWatch(wk([step('4:50–5:30', 1800)]), wk([step('4:50 – 5:30', 1800)]))).toBe(true);
+  });
+
+  it('leaves out the mark a later version puts on what it sent, and still sees an edit under it', () => {
+    const now = wk([step('3:10', 45)]);
+    expect(sameOnWatch(now, { ...now, watchText: 2 })).toBe(true);
+    expect(sameOnWatch(now, { ...wk([step('3:15', 45)]), watchText: 2 })).toBe(false);
+    expect(withoutAccountMark({ ...now, watchText: 2 })).toEqual(now);
   });
 
   it('sees a real edit: a different pace, distance or number of reps', () => {

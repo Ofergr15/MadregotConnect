@@ -16,6 +16,7 @@ import { shiftDate } from '@/lib/academy/load';
 import { DISPLAY_REFERENCE } from '@/lib/academy/plan-basis';
 import { testStateOf, type TestRow } from '@/lib/academy/test-state';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { readPaceAlerts } from '@/lib/academy/pace-alerts';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { toBand, bandMeaning } from '@/lib/academy/bands';
 import { thresholdPaceSec } from '@/lib/academy/tests';
@@ -356,9 +357,13 @@ export async function GET(request: Request) {
 
     const missing: NonNullable<TraineeHome['missing']> = [...(history ? [] : ['history' as const]), ...(coachRes.unread ? ['coaches' as const] : [])];
 
+    // Not offered, or not read: the field is left out, and the app draws nothing about it.
+    const paceAlerts = await readPaceAlerts(athleteId, supabase).catch(() => null);
+
     const body: TraineeHome = {
       isMember: true,
       weekStart,
+      ...(paceAlerts ? { paceAlertsPref: paceAlerts.pref, paceAlertsAllowed: paceAlerts.allowed } : {}),
       ...(missing.length ? { missing } : {}),
       test: testStateOf((((tests as { data: any[] | null }).data) || []) as TestRow[], today),
       athlete: {

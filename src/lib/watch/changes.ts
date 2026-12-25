@@ -7,6 +7,7 @@ import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
+import { WATCH_TEXT, isWhatWasSent } from '@/lib/garmin/watch-text';
 import { personalDeliveryDays } from '@/lib/garmin/push-week';
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { personalDates } from '@/lib/plans/personal-week';
@@ -15,6 +16,7 @@ import { readSetting } from '@/lib/week-setup/server';
 import { WATCH_RESULTS_KEY, choseNot, type WatchResultsStore } from '@/lib/week-setup/watch-results';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { readDaySession } from '@/lib/day-session/server';
+import { withDayNote } from '@/lib/day-session/workout';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "לעדכן בשעונים" (mockup watch-update; Ofer, 10-20)
@@ -36,7 +38,7 @@ type Db = ReturnType<typeof createServerClient>;
 type StoredPaceProfile = Parameters<typeof convertToGarminWorkout>[1];
 
 /** Fields Garmin or the sender fill in that say nothing about the workout itself. */
-const VOLATILE = new Set(['workoutId', 'ownerId', 'createdDate', 'updatedDate', 'author', 'uploadTimestamp', 'shared', 'consumer', 'atpPlanId', 'workoutProvider', 'workoutSourceId', 'garminAccountRef', 'garminAccountLeft']);
+const VOLATILE = new Set(['workoutId', 'ownerId', 'createdDate', 'updatedDate', 'author', 'uploadTimestamp', 'shared', 'consumer', 'atpPlanId', 'workoutProvider', 'workoutSourceId', 'garminAccountRef', 'garminAccountLeft', WATCH_TEXT]);
 
 export function stable(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(stable);
@@ -59,6 +61,10 @@ export function stable(v: unknown): unknown {
 export function sameOnWatch(now: unknown, sent: unknown): boolean {
   return JSON.stringify(stable(now)) === JSON.stringify(stable(sent));
 }
+
+/** `w` as it would go now is what this row holds. The converter's own new words are no edit (lib/garmin/watch-text). */
+const holds = (w: ParsedWorkout, profile: StoredPaceProfile, sent: unknown, note: boolean) =>
+  isWhatWasSent((text) => convertToGarminWorkout(w, profile, { paceTarget: false, text, note }), sent, sameOnWatch);
 
 export interface WatchChangeDay {
   key: string;
@@ -110,16 +116,17 @@ function compare(
   for (const a of people) {
     const profile = (a.groups?.pace_profile || {}) as StoredPaceProfile;
     const workouts = workoutsFor(a);
+    // As the sender does: the note goes with a one-day session, not with the club week.
+    const note = !week;
     for (const w of workouts) {
       const key = w.workoutKey;
       if (!key) continue;
       const row = latest.get(`${a.id}|${key}`);
       if (!row) week?.absent.push({ athlete: a, workout: w, key, date: dateOf(w), keys: new Set(workouts.map((x) => x.workoutKey)) });
       if (!row || isQueued(row) || (week && row.workout_date < week.from)) continue;
-      const now = convertToGarminWorkout(w, profile, { paceTarget: false });
-      if (sameOnWatch(now, row.workout_data)) continue;
+      if (holds(w, profile, row.workout_data, note)) continue;
       const other = alsoCurrent.get(key);
-      if (other && sameOnWatch(convertToGarminWorkout(other, profile, { paceTarget: false }), row.workout_data)) continue;
+      if (other && holds(other, profile, row.workout_data, note)) continue;
       tell(byKey, key, w.dayOfWeek, dateOf(w), a.id);
     }
   }
@@ -161,8 +168,8 @@ async function withoutIt(db: Db, absent: Absent[], latest: Map<string, Row>, wee
   left = left.filter((x) => !(old.get(x.athlete.id) ?? []).some((r) => r.workout_key?.startsWith(`day-${x.workout.dayOfWeek}-`) && r.workout_date !== x.date));
   left = left.filter((x) => {
     const rows = old.get(x.athlete.id) ?? [];
-    const now = convertToGarminWorkout(x.workout, (x.athlete.groups?.pace_profile || {}) as StoredPaceProfile, { paceTarget: false });
-    const i = rows.findIndex((r) => r.workout_date === x.date && !x.keys.has(r.workout_key ?? undefined) && sameOnWatch(now, r.workout_data));
+    const profile = (x.athlete.groups?.pace_profile || {}) as StoredPaceProfile;
+    const i = rows.findIndex((r) => r.workout_date === x.date && !x.keys.has(r.workout_key ?? undefined) && holds(x.workout, profile, r.workout_data, false));
     // One delivery is one workout: of two alike, the second is still missing.
     if (i >= 0) rows.splice(i, 1);
     return i < 0;
@@ -234,6 +241,6 @@ export async function dayWatchChanges(date: string, db: Db = createServerClient(
   return compare(latest, people, (a) => {
     const own = split[packOf(a.group_id)]?.workouts ?? base;
     // The day's delivery rows carry the session's own key, whatever key the planner shape made.
-    return (withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, split) as ParsedWorkout[]).map((w) => ({ ...w, workoutKey: key }));
+    return withDayNote(withGroupPaces(normalizeWorkoutParts({ workouts: own }).workouts, split) as ParsedWorkout[], s).map((w) => ({ ...w, workoutKey: key }));
   }, () => date);
 }

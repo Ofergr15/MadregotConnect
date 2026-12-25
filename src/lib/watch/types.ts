@@ -40,6 +40,8 @@ export interface DeliverWeekInput {
   leave?: ReadonlySet<string>;
   /** The caller already holds these days (send-lock.ts). */
   lockHeld?: boolean;
+  /** A workout of no plan: what its rows are known by (lib/garmin/push-week.ts). For Apple, a pack send's (./pack-row). */
+  deliveryKey?: string;
   /** Garmin: the earlier copy goes only once the new one is there (lib/garmin/push-week.ts). The iPhone's queue always works so. */
   keepUntilSent?: boolean;
 }

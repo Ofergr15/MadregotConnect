@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { storedRow } from '@/lib/access/stored-json';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { isYouthNow } from '@/lib/youth/world';
 import { checkWords, isDefault, type QuestionWords } from './question-text';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -27,9 +28,17 @@ export async function readQuestion(db: Db): Promise<QuestionNow> {
   return { words: checked?.ok ? checked.words : null, version: row.updatedAt ?? '', by: row.value?.by ?? null, at: row.value?.at ?? null };
 }
 
-/** The coach's question for a push; null = ours, also when it could not be read: the push goes out either way. */
-export async function customQuestion(db: Db): Promise<string | null> {
-  try { return (await readQuestion(db)).words?.question ?? null; } catch (err) { noteSwallowed('feedback.question', err); return null; }
+/**
+ * The words this runner is asked with: null = ours. Under-21 always get ours, never the club coach's; so does whoever is not
+ * known to be older.
+ */
+export async function wordsFor(db: Db, athleteId: string | null, now: QuestionNow): Promise<QuestionWords | null> {
+  return now.words && athleteId && !(await isYouthNow(db as never, athleteId)) ? now.words : null;
+}
+
+/** The coach's question for a push to this runner; null = ours, also when it could not be read: the push goes out either way. */
+export async function customQuestion(db: Db, athleteId: string): Promise<string | null> {
+  try { return (await wordsFor(db, athleteId, await readQuestion(db)))?.question ?? null; } catch (err) { noteSwallowed('feedback.question', err); return null; }
 }
 
 /** Written only over the version its editor saw. false = somebody saved since. `words` null = back to the default. */

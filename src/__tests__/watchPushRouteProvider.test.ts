@@ -16,6 +16,8 @@ vi.mock('@/lib/auth-session', () => ({
   authError: () => new Response(null, { status: 401 }),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: vi.fn() }));
 vi.mock('@/lib/garmin/push-week', () => ({

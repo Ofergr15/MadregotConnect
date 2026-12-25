@@ -393,12 +393,13 @@ ${preheader}
 
 /**
  * The 4-step journey (signup · approval · install · sign-in), the same tracker the
- * join screens draw, so the mail and the screens say where the member is in one
- * picture. `done` steps are filled, the `at` step is ringed. Tables, not flexbox:
+ * join screens draw. `signInFirst`: the way in by personal link, where the sign-in comes
+ * before the install, so the circles follow the steps written under them. One picture in
+ * the mail and on the screens of where the member is. `done` steps are filled, the `at` step is ringed. Tables, not flexbox:
  * this has to survive Outlook.
  */
-export function renderJourney(done: number): string {
-  const labels = ['הרשמה', 'אישור', 'התקנה', 'כניסה'];
+export function renderJourney(done: number, order?: 'signInFirst'): string {
+  const labels = ['הרשמה', 'אישור', ...(order === 'signInFirst' ? ['כניסה', 'התקנה'] : ['התקנה', 'כניסה'])];
   // The academy tracker's look: done = sunset filled, current = dusk ring, later = quiet.
   const seg = (color: string | null) => color
     ? `<td valign="middle"><div style="height: 2px; background: ${color}; font-size: 0; line-height: 0;">&nbsp;</div></td>`

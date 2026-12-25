@@ -36,7 +36,7 @@ export default function TrainingPage() {
         <InsetRow icon={CheckSquare} iconBg="bg-accent-900" label="נוכחות" sublabel="מי באמת רץ עם הקבוצה" href="/dashboard/practice-attendance" />
         <InsetRow icon={BarChart3} iconBg="bg-[#5ac8fa]" label="נפח הקבוצה" sublabel="ק״מ שבועי לכל רץ" href="/dashboard/team-volume" />
         <InsetRow icon={History} iconBg="bg-ink-400" label="תוכניות קודמות" sublabel="כל מה שנשלח, ושליחה מחדש" href="/dashboard/history" />
-        <InsetRow icon={BookOpen} iconBg="bg-ink-400" label="ספריית האימונים" sublabel="האימונים הקבועים של המועדון" href="/dashboard/practice" />
+        <InsetRow icon={BookOpen} iconBg="bg-ink-400" label="סרטוני כוח ומתיחות" sublabel="תרגילים משלימים לריצה" href="/dashboard/practice" />
       </InsetSection>
     </div>
   );

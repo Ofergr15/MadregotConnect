@@ -354,6 +354,9 @@ const NATIVE_KEYS = [
   'native_help_no_strava_line',
   'native_shoes_hidden',
   'native_own_track',
+  'native_pack_one_door',
+  'native_gordon_start',
+  'native_strength_library',
   'native_u21_soon_hidden',
 ] as const;
 
@@ -422,6 +425,9 @@ const DEFAULT_ON: readonly string[] = [
   'native_help_no_strava_line',
   'native_shoes_hidden',
   'native_own_track',
+  'native_pack_one_door',
+  'native_gordon_start',
+  'native_strength_library',
 ];
 
 describe('native_* feature keys', () => {

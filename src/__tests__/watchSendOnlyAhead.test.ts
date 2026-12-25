@@ -18,6 +18,8 @@ vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () =
 vi.mock('@/lib/watch/schema', async (orig) => ({ ...(await orig<object>()), hasWatchSchema: async () => false }));
 
 const { WATCH_RESULTS_KEY } = await import('@/lib/week-setup/watch-results');
+const { packCopies } = await import('@/lib/plans/pack-copies');
+const { planWatchChanges } = await import('@/lib/watch/changes');
 const { pushWeekToAthlete } = await import('@/lib/garmin/push-week');
 const { resendOwnDay } = await import('@/lib/watch/resend-day');
 const { pushOwnWeek } = await import('@/lib/watch/own-week');
@@ -162,5 +164,30 @@ describe('nothing left to send', () => {
     await s.work;
     expect(onAccount()).toEqual([`${dateOf(3)} קודם`]);
     expect(rows().map((x) => x.id)).toEqual([d]);
+  });
+});
+
+describe("the coach's note", () => {
+  const NOTE = 'נפגשים ליד המים';
+  const noted = (d: number) => [{ ...w.workout(d, 'חדש'), description: NOTE }] as never;
+  const sentNotes = () => rows().map((x) => (x.workout_data as { description?: string }).description);
+
+  it("goes with a trainee's own week and a one-day session, not with the club week", async () => {
+    await push(w.plan(null, [4], 'מועדון'), [4], { plannedWorkouts: noted(4) });
+    expect(sentNotes()).toEqual(['Added by Madregot app']);
+    rows().length = 0;
+    await push(w.plan('a', [5], 'אישי'), [5], { plannedWorkouts: noted(5) });
+    expect(sentNotes()).toEqual([NOTE]);
+    rows().length = 0;
+    await push('', [6], { planId: null, deliveryKey: `day:${dateOf(6)}`, plannedWorkouts: noted(6) });
+    expect(sentNotes()).toEqual([NOTE]);
+  });
+
+  it('is no change on a club week that was sent without it', async () => {
+    const id = w.plan(null, [4], 'מועדון');
+    const week = w.tables.weekly_plans.find((p) => p.id === id) as { parsed_workouts: { workouts: object[] } };
+    Object.assign(week.parsed_workouts.workouts[0], { description: NOTE });
+    await push(id, [4], { plannedWorkouts: packCopies(week.parsed_workouts as never)!.group2.workouts });
+    expect((await planWatchChanges(id)).days).toEqual([]);
   });
 });

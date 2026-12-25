@@ -1,7 +1,9 @@
 import { ParsedWorkout, WorkoutStep } from '../ai/types';
 import { GarminWorkout, GarminWorkoutStep, StoredPaceProfile } from './types';
 import { formatPace, getPaceForZone, paceToMetersPerSecond } from './pace';
-import { groupPaceText, notesWithoutPace } from '../plans/group-pace-text';
+import { groupPaceText, noteHoldsPace, notesWithoutPace } from '../plans/group-pace-text';
+import type { EarlierWords } from './watch-text';
+import { suggestedName } from '../plans/plan-names';
 import { hrTargetOf } from '../academy/segments';
 import { watchRange, watchRangeKind } from '../academy/watch-range';
 
@@ -12,7 +14,17 @@ export interface ConvertOptions {
   // pace shows as on-screen text via the description, with no alert) — the default
   // for regular club athletes.
   paceTarget?: boolean;
+  /** The words as they were before WATCH_TEXT (./watch-text): only to compare with a workout that was sent with them. */
+  text?: EarlierWords;
+  /**
+   * Put the coach's note in the workout's Notes. Only for a one-day session and a trainee's own week: the note of a
+   * club week cannot be edited after the plan is read, and can hold the other packs' paces.
+   */
+  note?: boolean;
 }
+
+/** Garmin's Notes field holds 1024. */
+const NOTE_MAX = 1000;
 
 const STEP_TYPE_MAP: Record<string, { stepTypeId: number; stepTypeKey: string }> = {
   warmup: { stepTypeId: 1, stepTypeKey: 'warmup' },
@@ -104,7 +116,7 @@ function convertStep(
   // beep/vibrate whenever the runner drifts out of range, and Garmin has no "target
   // pace without alert". Instead we surface the target pace as info only, via this
   // description text (the step keeps the default 'no.target' set above).
-  const description = watchStepText(step, paceProfile);
+  const description = watchStepText(step, paceProfile, opts.text);
   if (description) {
     garminStep.description = description;
   }
@@ -176,14 +188,77 @@ function buildPaceLabel(
   return undefined;
 }
 
-// Guarantee the on-screen description carries the target pace. Notes are the
-// source of truth (they hold the coach's "3:20 (3:30) ((3:40))" bracket notation),
-// so we keep them verbatim when they already contain a pace token. Otherwise we
-// synthesize the pace from the numeric fields/zone so pace still shows even on
-// regex-fallback or zone-only steps whose notes were stripped of the pace.
+/**
+ * The effort a coach wrote with no pace, in the words the app shows it in (messages/he.json, zone*). Only these three:
+ * easy, interval and sprint are also what the readers put on a step whose words they did not know ("5 ק״מ חזק", "6x1000").
+ */
+const EFFORT: Record<string, { word: string; said: RegExp }> = {
+  tempo: { word: 'טמפו', said: /טמפו|tempo/i },
+  threshold: { word: 'סף', said: /(?<![\u0590-\u05FF])[בהלומכ]{0,2}(?:סף|ספי)(?![\u0590-\u05FF])|threshold/i },
+  marathon_pace: { word: 'קצב מרתון', said: /מרתו[ןנ]|marathon|\bmp\b/i },
+};
+const SAID_SECOND: Record<string, RegExp> = { threshold: /(?<![\u0590-\u05FF])[בהל]?סף(?![\u0590-\u05FF])|threshold/i, marathon_pace: /מרתון|marathon|\bmp\b/i };
+
+const CLOCK = String.raw`(?<![\d:])(\d{1,2}:\d{2})(?![\d:])`;
+/** A clock that can only be a pace: alone, after "קצב" or an effort's word, per km, a range, or with another pack's in brackets. */
+const SURE_PACE = [
+  String.raw`^(?:ב-?\s*)?${CLOCK}$`,
+  String.raw`(?:קצב|(?<![\u0590-\u05FF])[בהלומכ]{0,2}סף|טמפו|מרתון|@|pace|threshold|tempo|mp)\s*:?\s*(?:של\s+)?(?:ב-?\s*)?${CLOCK}`,
+  String.raw`${CLOCK}\s*(?:/\s*|ל-?\s*|per\s+)(?:ק["״']?מ|קילומטר|km)`,
+  String.raw`${CLOCK}\s*[-–—]\s*\d{1,2}:\d{2}(?![\d:])(?!\s*(?:דק|מנוחה|התאוששות|הפסקה|הליכה|ג['׳]וג|בבוקר|בערב|בצהריים|rest|jog|walk|min))`,
+  String.raw`${CLOCK}\s*\(+\s*\d{1,2}:\d{2}`,
+].map((p) => new RegExp(p, 'i'));
+/** Under 2:30 or over 10:00 a km is a time, not a pace. */
+const saysPace = (notes: string) => SURE_PACE.some((p) => {
+  const [m, s] = (p.exec(notes)?.[1] ?? '0:0').split(':').map(Number);
+  return m * 60 + s >= 150 && m * 60 + s <= 600;
+});
+
+/**
+ * "טמפו" on a running step that has no pace. Not on a warm-up or a rest, which the watch names itself. An effort typed in
+ * words is stored as `no_target` with its zone: that one also gets the pack's range, where the pack has paces for this very
+ * zone, and stands beside a note, once. Text only, never a target.
+ */
+function effortText(step: WorkoutStep, paceProfile: StoredPaceProfile, text?: EarlierWords): string | undefined {
+  if (step.targetType === 'heart_rate' || (step.type !== 'active' && step.type !== 'interval')) return undefined;
+  const effort = step.targetZone ? EFFORT[step.targetZone] : undefined;
+  const notes = step.notes?.trim();
+  if (!effort) return undefined;
+  if (step.targetType !== 'no_target') return notes ? undefined : effort.word;
+  // getPaceForZone answers a zone the pack has no paces for with its easy ones.
+  const own = (paceProfile as Record<string, unknown> | null)?.[step.targetZone!] ? getPaceForZone(step.targetZone!, paceProfile) : null;
+  const range = own && (own.min === own.max ? formatPace(own.min) : `${formatPace(own.min)}-${formatPace(own.max)}`);
+  const said = (text === 'second' && SAID_SECOND[step.targetZone!]) || effort.said;
+  return [notes && said.test(notes) ? null : effort.word, range].filter(Boolean).join(' ') || undefined;
+}
+
+/** "עד 70 דק׳" on a step written "50-70 דק׳": the watch counts to the near end alone. Not when the note says the range. */
+function upToText(step: WorkoutStep): string | undefined {
+  const max = step.durationMaxValue;
+  if (step.durationType !== 'time' || !max || max <= (step.durationValue ?? 0)) return undefined;
+  const [n, unit] = max % 60 ? [max, 'שנ׳'] : [max / 60, 'דק׳'];
+  return new RegExp(`\\d\\s*[-–—]\\s*${n}(?![\\d:])`).test(step.notes ?? '') ? undefined : `עד ${n} ${unit}`;
+}
+
+// Guarantee the on-screen description carries the step's own pace. A note that holds it
+// ("3:20 (3:30) ((3:40))") is kept as the coach wrote it. Any other note comes after the pace:
+// a time in it can be a rest ("מנוחה 1:30") or the pace from before an edit, and the watch
+// showed that alone. The note stays whole: nothing tells an old pace from a real time ("2:30 ל-500").
+// A step with no pace in numbers has only its note to go by.
 export function buildStepDescription(
   step: WorkoutStep,
-  paceProfile: StoredPaceProfile
+  paceProfile: StoredPaceProfile,
+  text?: EarlierWords
+): string | undefined {
+  const said = paceAndNote(step, paceProfile, text);
+  const upTo = text === 'before' ? undefined : upToText(step);
+  return upTo ? [said, upTo].filter(Boolean).join(' ') : said;
+}
+
+function paceAndNote(
+  step: WorkoutStep,
+  paceProfile: StoredPaceProfile,
+  text?: EarlierWords
 ): string | undefined {
   // A club week carries every pack's pace (lib/plans/watch-paces.ts): print those,
   // and keep the rest of the coach's note after them.
@@ -193,8 +268,11 @@ export function buildStepDescription(
     return [groupPaceText(step.groupPaces), rest].filter(Boolean).join(' ');
   }
   const notes = step.notes?.trim();
-  const label = buildPaceLabel(step, paceProfile);
-  const notesHavePace = !!notes && /\d+:\d{2}/.test(notes);
+  const effort = text === 'before' ? undefined : effortText(step, paceProfile, text);
+  const label = buildPaceLabel(step, paceProfile) ?? effort;
+  const min = step.targetPaceMinPerKm || step.targetPaceMaxPerKm;
+  const mine = text !== 'before' && step.targetType === 'pace' && min ? { min, max: step.targetPaceMaxPerKm || min } : null;
+  const notesHavePace = !!notes && (mine ? noteHoldsPace(notes, mine) : effort && text !== 'second' ? saysPace(notes) : /\d+:\d{2}/.test(notes));
 
   if (notes && notesHavePace) return notes; // normal Claude path — keep verbatim
   if (notes && label) return `${label} ${notes}`; // e.g. "3:20 ג׳ל"
@@ -215,13 +293,22 @@ export function heartRateText(step: WorkoutStep): string | null {
 }
 
 /** Everything a Garmin step shows: the pace and the coach's note, then the heart rate unless the note already says it. */
-export function watchStepText(step: WorkoutStep, paceProfile: StoredPaceProfile): string | undefined {
-  const text = buildStepDescription(step, paceProfile);
+export function watchStepText(step: WorkoutStep, paceProfile: StoredPaceProfile, words?: EarlierWords): string | undefined {
+  const text = buildStepDescription(step, paceProfile, words);
   const hr = heartRateText(step);
   if (!hr) return text;
   const range = hr.replace(/[^\d-]/g, '');
   const said = (text ?? '').replace(/%|\s/g, '').replace(/[–—־]/g, '-').match(/\d+(-\d+)?/g)?.includes(range);
   return said ? text : [text, hr].filter(Boolean).join(' ');
+}
+
+/**
+ * The name the staff approved, which the feed and the packs' pages show, or else the plan's own. An approved name with
+ * a number in it ("10 × 1600") counts only while the steps still say it: an edit to 8 repeats leaves the name as it was.
+ */
+export function watchName(workout: ParsedWorkout, text?: EarlierWords): string {
+  const approved = text === 'before' ? undefined : workout.workoutName?.trim();
+  return approved && (!/\d/.test(approved) || approved === suggestedName(workout)) ? approved : workout.name;
 }
 
 export function convertToGarminWorkout(
@@ -237,10 +324,10 @@ export function convertToGarminWorkout(
   );
 
   return {
-    workoutName: workout.name,
-    // Sets the workout Notes on Garmin. Without this the garmin-connect library
-    // stamps its default "Added by garmin-connect for Node.js".
-    description: 'Added by Madregot app',
+    workoutName: watchName(workout, opts.text),
+    // The workout Notes on Garmin: the coach's note to the runners, where it is asked for (opts.note). With none, our own
+    // line: without any the garmin-connect library stamps "Added by garmin-connect for Node.js". Nothing reads it back.
+    description: (opts.note && opts.text !== 'before' && workout.description?.trim().slice(0, NOTE_MAX)) || 'Added by Madregot app',
     sportType: { sportTypeId: 1, sportTypeKey: 'running' },
     workoutSegments: [
       {

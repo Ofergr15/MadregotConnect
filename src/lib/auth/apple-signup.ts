@@ -1,4 +1,5 @@
 import { appleAudiences, verifyAppleIdentityToken, type VerifyOptions } from '@/lib/auth/apple-identity';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 /**
@@ -63,7 +64,7 @@ export async function stampSignupAppleSub(db: Db, requestId: string, sub: string
   }
 }
 
-export type AppleCarryResult = 'linked' | 'none' | 'clash' | 'not-ready' | 'failed';
+export type AppleCarryResult = 'linked' | 'none' | 'clash' | 'not-ready' | 'not-allowed' | 'failed';
 
 /**
  * At approval: copy the request's apple_sub onto the athlete, only if no other athlete
@@ -83,6 +84,12 @@ export async function carryAppleSubToAthlete(db: Db, requestId: string, athleteI
     if (holders.length > 0) {
       console.warn('[approve] apple sub already held by another athlete; not linked', { requestId, athleteId });
       return 'clash';
+    }
+
+    // The address on a request is only typed: it proves nothing about a row with staff rights.
+    if (await rowGivesMore(db as never, athleteId, null)) {
+      console.warn('[approve] apple sub not linked: the athlete has staff rights', { requestId, athleteId });
+      return 'not-allowed';
     }
 
     const upd = await db.from('athletes').update({ apple_sub: sub }).eq('id', athleteId).is('apple_sub', null).select('id');

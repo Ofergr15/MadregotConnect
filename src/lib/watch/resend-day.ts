@@ -7,7 +7,7 @@ import { planDayKey } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
-import { chooseOwnPlan } from '@/lib/watch/own-plan';
+import { chooseOwnPlan, weeksByHandOf } from '@/lib/watch/own-plan';
 import { academyAlarms, providerFor } from '@/lib/watch/own-week';
 import { sendOwn } from '@/lib/watch/own-send';
 import { leftBehind, type LeftBehind } from '@/lib/watch/old-stays';
@@ -63,7 +63,7 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   // Their own week, or the club's when it is the one they would get, could not be read: nothing else goes in its place.
   if (own.notRead) return { status: 'failed', error: 'plan-not-read' };
   // The day of a race written for them is the race's, also inside an academy week.
-  const race = own.kind === 'academy' ? split.given.find((p) => p.athlete_id === athleteId && personalDates(p, weekStartDate).includes(date)) : null;
+  const race = own.kind === 'academy' ? weeksByHandOf(split, athleteId).find((p) => personalDates(p, weekStartDate).includes(date)) : null;
   const { plan, kind } = race ? { plan: race, kind: 'manual' as const } : own;
   if (!plan?.parsed_workouts) return { status: 'no-workout' };
 

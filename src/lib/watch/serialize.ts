@@ -2,7 +2,8 @@ import { createHash } from 'crypto';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { getPaceForZone } from '@/lib/garmin/pace';
-import { buildStepDescription, heartRateText } from '@/lib/garmin/converter';
+import type { EarlierWords } from '@/lib/garmin/watch-text';
+import { buildStepDescription, heartRateText, watchName } from '@/lib/garmin/converter';
 
 /**
  * ParsedWorkout → WatchWorkoutV1: the provider-neutral, already-flattened shape
@@ -109,6 +110,8 @@ export interface SerializeOptions {
    * academy athlete, coach setting on, caller didn't veto. False ⇒ info-only.
    */
   alerts?: boolean;
+  /** The words as they were before (lib/garmin/watch-text): only to find a workout that was queued with them. */
+  text?: EarlierWords;
 }
 
 const isRepeat = (step: WorkoutStep): boolean => !!(step.repeatCount && step.repeatSteps);
@@ -198,7 +201,7 @@ function buildStep(
     }
   }
 
-  const base = buildStepDescription(step, profile);
+  const base = buildStepDescription(step, profile, opts.text);
   const displayName = trimName([base, hrText].filter(Boolean).join(' '), warn);
 
   return {
@@ -308,7 +311,7 @@ export function serializeWatchWorkout(workout: ParsedWorkout, opts: SerializeOpt
       warn('empty-workout');
       blocks.push({
         iterations: 1,
-        steps: [{ purpose: 'work', goal: { type: 'open' }, alert: null, displayName: trimName(workout.name, warn), target: null, sourcePath: [] }],
+        steps: [{ purpose: 'work', goal: { type: 'open' }, alert: null, displayName: trimName(watchName(workout, opts.text), warn), target: null, sourcePath: [] }],
       });
     }
   }
@@ -316,7 +319,7 @@ export function serializeWatchWorkout(workout: ParsedWorkout, opts: SerializeOpt
   const body: Omit<WatchWorkoutV1, 'hash'> = {
     schema: WATCH_WORKOUT_SCHEMA,
     version: WATCH_WORKOUT_VERSION,
-    name: trimName(workout.name, warn) || 'אימון',
+    name: trimName(watchName(workout, opts.text), warn) || 'אימון',
     activity: 'running',
     location: 'outdoor',
     workoutKey: workout.workoutKey || null,

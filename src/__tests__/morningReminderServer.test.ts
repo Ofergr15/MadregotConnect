@@ -55,7 +55,7 @@ const SCHEMA: Record<string, string[]> = {
   weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'state', 'published_at', 'source'],
   activity_plan_matches: ['id', 'weekly_plan_id', 'workout_key'],
   app_settings: ['key', 'value'],
-  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id'],
+  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
   scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
@@ -296,6 +296,19 @@ describe('dispatchMorningReminders', () => {
     expect(ranBefore('2026-10-13T05:30:00+00:00', TODAY, 6 * 60)).toBe(true);
     expect(ranBefore('2026-10-13T06:30:00', TODAY, 6 * 60)).toBe(false);
     expect(ranBefore('2026-10-12T05:30:00+00:00', TODAY, 6 * 60)).toBe(false);
+  });
+
+  it('a library workout sent to the pack says nothing about today\'s: the reminder is as with no delivery at all', async () => {
+    const said = async (rows: 'its own' | 'none' | 'the pack\'s') => {
+      seed(); plan(SHAHAR, [FIVE_BY_ONE]); notifyAthlete.mockClear();
+      if (rows === 'none') db.tables.workout_deliveries.length = 0;
+      if (rows === 'the pack\'s') db.tables.workout_deliveries[0].workout_key = `pack:lib:${TODAY}`;
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(1);
+      return JSON.stringify(notifyAthlete.mock.calls[0][0].copy('he'));
+    };
+    const none = await said('none');
+    expect(await said('the pack\'s')).toBe(none);
+    expect(await said('its own')).not.toBe(none);
   });
 
   it('after the coach\'s own watch push for the day, the reminder takes its tag (one notification)', async () => {

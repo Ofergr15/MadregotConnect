@@ -55,6 +55,7 @@ describe('mergePersonalDays', () => {
 // ── The route's gates ──
 let session: any = { ok: false, status: 401, error: 'Unauthorized' };
 let flagOn = false;
+let deliveredKey = 'personal-2026-12-06';
 const save = vi.fn(async () => ({ planId: 'p', weekStartDate: '2026-12-06' }));
 const push = vi.fn(async () => ({ status: 'ok' }));
 
@@ -68,7 +69,7 @@ vi.mock('@/lib/watch/own-week', () => ({ pushOwnWeek: (...a: unknown[]) => (push
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => {
     const q: any = {
-      select: () => q, eq: () => q, limit: () => Promise.resolve({ data: [{ workout_date: '2026-12-06' }] }),
+      select: () => q, eq: () => q, limit: () => Promise.resolve({ data: [{ workout_date: '2026-12-06', workout_key: deliveredKey }] }),
       maybeSingle: () => Promise.resolve({ data: { id: ATH } }),
     };
     return { from: () => q };
@@ -112,6 +113,13 @@ describe('POST /api/staff/personal-workout', () => {
     session = user({ role: 'coach', roles: ['coach'], isStaff: true });
     const bad = { ...body, workout: { name: 'x', steps: [{ durationType: 'distance' }] } };
     expect((await call(bad)).status).toBe(400);
+  });
+
+  it('only the pack\'s library workout is on the watch that day: never "it is on Garmin"', async () => {
+    flagOn = true;
+    session = user({ role: 'admin', roles: ['admin'], isStaff: true });
+    deliveredKey = 'pack:lib:2026-12-06';
+    try { expect(await (await call()).json()).toMatchObject({ onGarmin: false, push: 'ok' }); } finally { deliveredKey = 'personal-2026-12-06'; save.mockClear(); push.mockClear(); }
   });
 
   it('flag on: saves for that athlete only, pushes their week, answers with the read-back', async () => {

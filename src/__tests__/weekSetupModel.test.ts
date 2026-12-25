@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  DEFAULT_OWNERS, canEdit, israelHourToIso, normalizeOwners, overrideFor, readiness, slotKey, weekTimeline, withOverride, withOverrideCopy,
+  DEFAULT_OWNERS, canEdit, israelHourToIso, normalizeOwners, missLabel, overrideFor, readiness, slotKey, watchesLabel, weekTimeline, withOverride, withOverrideCopy,
   type TimelineInput,
 } from '@/lib/week-setup/model';
 
@@ -82,14 +82,25 @@ describe('israelHourToIso', () => {
 
 describe("readiness — the Saturday's seven steps, the watches last (10-24)", () => {
   it('counts all seven, in order, and names the next one', () => {
-    expect(readiness({ planStatus: 'draft', nutrition: true, qualityPicked: false, toApprove: 2, polls: false, message: false }))
+    expect(readiness({ planStatus: 'draft', delivered: false, nutrition: true, qualityPicked: false, toApprove: 2, polls: false, message: false }))
       .toEqual({ done: 2, total: 7, missing: ['quality', 'notifications', 'polls', 'message', 'watches'], next: 'quality' });
   });
   it('the watches are done only once the whole week reached them', () => {
-    const all = { nutrition: true, qualityPicked: true, toApprove: 0, polls: true, message: true };
+    const all = { delivered: true, nutrition: true, qualityPicked: true, toApprove: 0, polls: true, message: true };
     expect(readiness({ planStatus: 'partial', ...all })).toMatchObject({ done: 6, next: 'watches' });
     expect(readiness({ planStatus: 'pushed', ...all })).toMatchObject({ done: 7, missing: [], next: null });
     expect(readiness({ planStatus: 'none', ...all })).toMatchObject({ next: 'workouts' });
+    // Published to the app alone, or not known whether it was sent.
+    for (const delivered of [false, null]) expect(readiness({ planStatus: 'pushed', ...all, delivered })).toMatchObject({ done: 6, next: 'watches' });
+  });
+  it('what the step says: on the watches only with a delivery, and "not known" is never "send it"', () => {
+    const said = (status: 'draft' | 'partial' | 'pushed', delivered: boolean | null) => [watchesLabel({ status, delivered }), missLabel('watches', { status, delivered })];
+    expect(said('pushed', true)).toEqual(['plan_pushed', 'miss_watches']);
+    expect(said('pushed', false)).toEqual(['plan_published', 'miss_watches']);
+    expect(said('pushed', null)).toEqual(['plan_unknown', 'miss_watches_unknown']);
+    expect(said('partial', true)[0]).toBe('plan_partial');
+    expect(said('draft', false)).toEqual(['plan_draft', 'miss_watches']);
+    expect(missLabel('polls', { status: 'pushed', delivered: null })).toBe('miss_polls');
   });
 });
 

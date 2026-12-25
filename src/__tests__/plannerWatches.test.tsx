@@ -54,6 +54,8 @@ let refuse: (b: Sent) => Response | null;
 let elsewhere: boolean, unknown: boolean, posts: number, postedTo: string[], postAnswer: () => Response;
 const theirs = () => ({ id: 'p', week_start_date: first, status: 'pushed', created_at: '2026-12-01T00:00:00Z', parsed_workouts: packs('theirs') });
 const t = he.planner, r = he.publishReview;
+const none = { runners: [], notSent: [], noWatch: [], planDays: [0], given: false };
+const badge = () => document.querySelector('span.rounded-full.text-3xs')?.textContent;
 const answer = (code: number, body: unknown) => new Response(JSON.stringify(body), { status: code });
 
 beforeEach(() => {
@@ -104,6 +106,8 @@ const review = async () => {
     fireEvent.click(next); await settle();
   }
 };
+/** "Also to the watches" is off until it is ticked. */
+const tick = async () => { expect(box()?.checked).toBe(false); fireEvent.click(box()!); await settle(); };
 const box = () => document.querySelector<HTMLInputElement>('input[type="checkbox"].accent-brand-600');
 const who = (s: Sent) => s.batches.map((b) => [b.athleteIds, b.workouts.map((w) => w.name)]);
 const names = (p: Put) => p.parsed_workouts?.group1.workouts.map((w) => w.name);
@@ -111,7 +115,7 @@ const updateButton = () => Array.from(document.querySelectorAll('button')).find(
 
 describe('publishing on a fresh page', () => {
   it('shows "also to the watches" with the number, and sends each pack its own week', async () => {
-    await open(); await review();
+    await open(); await review(); await tick();
     expect(box()?.checked).toBe(true);
     expect(body()).toContain(r.alsoWatches.replace('{n}', '3'));
     await press(r.publishAndWatches);
@@ -120,11 +124,40 @@ describe('publishing on a fresh page', () => {
     expect(sent[0].wholeWeek).toBe(true);
   });
 
-  it('unticked: published, and nothing goes to a watch', async () => {
+  it('not ticked, as it opens: published, and nothing goes to a watch', async () => {
     await open(); await review();
-    fireEvent.click(box()!); await settle();
+    expect(box()?.checked).toBe(false);
     await press(t.publishAllClipboards);
     expect([published, sent.length]).toEqual([1, 0]);
+  });
+
+  it('published to the app alone: it is said, the week is "published" and not "sent", and the button opens the send with nobody chosen', async () => {
+    track.data = { ...none, delivered: false };
+    await open(); await review(); await press(t.publishAllClipboards);
+    expect(body()).toContain(t.publishedNotSent);
+    expect(badge()).toBe(t.published);
+    fireEvent.click(Array.from(document.querySelector('[role="status"] button.underline')!.parentElement!.querySelectorAll('button'))[0]); await settle();
+    await waitFor(() => expect(body()).toContain('Runner a'), { timeout: 20_000 });
+    expect(buttons(t.pushWorkouts).at(-1)!.disabled).toBe(true);
+    expect(body()).not.toContain(t.publishedNotSent);
+    expect(sent).toEqual([]);
+  });
+
+  it('a week the watches had before: only that this publish did not go to them', async () => {
+    status = 'pushed'; track.data = { ...none, delivered: true };
+    await open(); await review(); await press(t.publishAllClipboards);
+    expect(body()).toContain(t.publishedNotSentNow);
+    expect(body()).not.toContain(t.publishedNotSent);
+  });
+
+  it.each([
+    ['delivered', { delivered: true }, undefined, 'pushed', t.pushed], ['delivered to some', { delivered: true }, undefined, 'partial', t.partial],
+    ['nothing arrived', { delivered: false }, undefined, 'pushed', t.published], ['not read', null, new Error('500'), 'pushed', t.publishedUnknown],
+    ['a draft', null, new Error('500'), 'draft', t.draft], ['still being read', null, undefined, 'pushed', undefined],
+  ])('the badge, %s', async (_n, data, error, st, said) => {
+    status = st; track.data = data ? { ...none, ...data } : undefined; track.error = error;
+    await open();
+    expect(badge()).toBe(said);
   });
 
   it('waits while the runners are being read', async () => {
@@ -136,6 +169,7 @@ describe('publishing on a fresh page', () => {
     await act(async () => { end(answer(200, { athletes: RUNNERS })); });
     await settle();
     expect(body()).not.toContain(r.runnersReading);
+    await tick();
     expect(buttons(r.publishAndWatches).at(-1)!.disabled).toBe(false);
   });
 
@@ -143,7 +177,7 @@ describe('publishing on a fresh page', () => {
     await open();
     let end: (r: Response) => void = () => {};
     runnersAnswer = () => new Promise<Response>((ok) => { end = ok; });
-    await review();
+    await review(); await tick();
     expect(body()).toContain(r.runnersReading);
     expect(buttons(r.publishAndWatches).at(-1)!.disabled).toBe(true);
     await act(async () => { end(answer(200, { athletes: RUNNERS })); });
@@ -179,7 +213,6 @@ describe('publishing on a fresh page', () => {
     let end: () => void = () => {};
     publishing = new Promise((ok) => { end = ok; });
     await open(); await review();
-    fireEvent.click(box()!); await settle();
     await press(t.publishAllClipboards);
     fireEvent.click(document.querySelector(`button[aria-label="${t.nextWeek}"]`)!);
     await waitFor(() => expect(week()).toBe('other 1'), { timeout: 20_000 });
@@ -206,7 +239,7 @@ describe('publishing on a fresh page', () => {
     runnersAnswer = () => answer(200, { athletes: RUNNERS }); packsAnswer = () => answer(200, { groups: PACKS });
     await press(t.readRunnersAgain);
     expect(body()).not.toContain(r.runnersNotRead);
-    expect(box()?.checked).toBe(true);
+    expect(box()?.checked).toBe(false);
     expect(sent).toEqual([]);
   });
 });
@@ -356,10 +389,65 @@ it('the send sheet: packs not read, so it says so and has nobody to send to', as
   expect(body()).not.toContain('Runner a');
 });
 
+describe('the send sheet', () => {
+  const w = he.watchSend;
+  const sheet = async () => { await open(); await press(t.pushToAthletesShort + t.pushToAthletes); await waitFor(() => expect(body()).toContain('Runner a'), { timeout: 20_000 }); };
+  const send = () => buttons(t.pushWorkouts).at(-1)!;
+  const tab = async (text: string) => { const b = Array.from(document.querySelectorAll('button')).filter((x) => x.textContent!.includes(text)).at(-1)!; expect(b, text).toBeTruthy(); fireEvent.click(b); await settle(); };
+  const asked = () => document.querySelector('[role="alertdialog"]');
+  beforeEach(() => { status = 'pushed'; });
+
+  it('opens with nobody chosen, so there is nothing to send', async () => {
+    await sheet();
+    expect(send().disabled).toBe(true);
+  });
+
+  it('everyone: asked first; "cancel" sends nothing, and yes sends', async () => {
+    await sheet(); await tab(w.mode_all);
+    fireEvent.click(send()); await settle();
+    expect(asked()?.textContent).toContain('3 אנשים יקבלו');
+    expect(sent).toEqual([]);
+    fireEvent.click(asked()!.querySelectorAll('button')[1]); await settle();
+    expect([asked(), sent.length]).toEqual([null, 0]);
+    fireEvent.click(send()); await settle();
+    fireEvent.click(asked()!.querySelectorAll('button')[0]); await settle();
+    expect(sent.flatMap((s) => s.batches.flatMap((b) => b.athleteIds)).sort()).toEqual(['a', 'b', 'c']);
+  });
+
+  it('people picked by name: they were chosen one by one, and it goes', async () => {
+    await sheet(); await tab('Runner b');
+    fireEvent.click(send()); await settle();
+    expect(asked()).toBeNull();
+    expect(sent.flatMap((s) => s.batches.flatMap((b) => b.athleteIds))).toEqual(['b']);
+  });
+
+  it('a draft: it is said that the week is published first, and a published week has no such line', async () => {
+    await sheet();
+    expect(body()).not.toContain(t.draftBeforeWatches);
+    cleanup(); status = 'draft'; track.data = { ...none, delivered: false };
+    await sheet();
+    expect(body()).toContain(t.draftBeforeWatches);
+  });
+
+  it.each([['given already, and saved as a draft since', true], ['not known', null]])('a draft %s: no such line', async (_n, given) => {
+    status = 'draft'; track.data = { ...none, delivered: true, given };
+    await sheet();
+    expect(body()).not.toContain(t.draftBeforeWatches);
+  });
+
+  it('the server refuses a draft: said in the language of the screen, not in the server\'s', async () => {
+    refuse = () => answer(409, { code: 'draft_not_sent', error: 'server words' });
+    await sheet(); await tab('Runner b');
+    fireEvent.click(send()); await settle();
+    expect(body()).toContain(t.errors.draftNotSent);
+    expect(body()).not.toContain('server words');
+  });
+});
+
 it('a later read that fails keeps the list there is', async () => {
   await open();
   packsAnswer = () => answer(500, {});
-  await review();
+  await review(); await tick();
   await press(r.publishAndWatches);
   expect(sent.map(who)).toEqual([[[['a'], ['published 1']], [['b'], ['published 2']], [['c'], ['published 3']]]]);
 });
@@ -402,7 +490,7 @@ describe('the file read again over a week', () => {
 
   it('published by hand: saved first, and the watches get what was published', async () => {
     status = 'pushed';
-    await read(); await review(); await press(r.publishAndWatches);
+    await read(); await review(); await tick(); await press(r.publishAndWatches);
     expect(puts[0].status).toBeUndefined();
     expect(names(puts[0])).toEqual(['new text']);
     expect(said()).toBe(false);

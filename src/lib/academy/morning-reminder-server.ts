@@ -26,6 +26,7 @@ import {
   decideMorningReminder, isDue, isolateLtr, isolateNumbers, readReminderPref, reminderCopy, reminderLedgerUrl, targetDateFor,
   type ReminderBody, type ReminderForm, type ReminderLines, type SkipReason,
 } from './morning-reminder';
+import { notPackSend } from '@/lib/watch/pack-row';
 
 type Db = SupabaseClient<any, any, any>;
 
@@ -143,7 +144,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         .eq('coach_id', COACH_ID).in('athlete_id', ids).in('week_start_date', weekStarts),
       // Not clear or not read: a club day is still announced, without a pace.
       loadShownPacks(db as never),
-      db.from('workout_deliveries').select('athlete_id, workout_date, status, plan_id').in('athlete_id', ids).in('workout_date', targets),
+      db.from('workout_deliveries').select('athlete_id, workout_date, status, plan_id, workout_key').in('athlete_id', ids).in('workout_date', targets),
       db.from('scheduled_notifications').select('url').eq('kind', LEDGER_KIND).in('url', urls),
       // The coach's own "sent to your watch" push (push-week.ts, kind plan_pushed) of the
       // last day: the reminder then takes its tag, so the phone shows ONE notification.
@@ -187,7 +188,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
       : () => false;
     const sentAlready = new Set((ledgerRes.data || []).map((r: any) => String(r.url)));
     // A workout of a week that was taken back says nothing about the one announced now.
-    const deliveries = ((deliveriesRes.data || []) as any[]).filter(d => !d.plan_id || !droppedIds.has(String(d.plan_id)));
+    const deliveries = ((deliveriesRes.data || []) as any[]).filter(d => notPackSend(d) && (!d.plan_id || !droppedIds.has(String(d.plan_id))));
     const planPushedTo = new Set(((planPushRes.error ? [] : planPushRes.data) || []).map((r: any) => String(r.audience_id)));
     const acts = (actsRes.error ? [] : actsRes.data || []) as any[];
     const nights = (nightsRes.error ? [] : nightsRes.data || []) as any[];

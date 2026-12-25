@@ -12,8 +12,10 @@
  *     on read, so old rows keep working and no migration is needed: `steps` is JSONB.
  */
 
-import type { GroupPace, WorkoutStep } from '@/lib/ai/types';
-import { cleanClocks, normalizeQuick, parseQuickText, type QuickEffort, type QuickStep } from '@/lib/academy/quick-text';
+import type { GroupPace, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
+import { normalizeQuick, parsePlain, type QuickEffort, type QuickStep } from '@/lib/academy/quick-text';
+import { packsOk, whyAsk, type AskWhy } from '@/lib/academy/quick-known';
+import { FASTEST_PACE, SLOWEST_PACE, readSentence } from '@/lib/academy/quick-words';
 import type { Length, RestMode } from '@/lib/academy/book-steps';
 import { sessionHeadline } from '@/lib/plans/session-summary';
 import { isRestStep, stepMetric, type StepUnits } from '@/lib/plans/step-display';
@@ -74,6 +76,14 @@ function withPackPaces(step: WorkoutStep, paces: PackPaces): WorkoutStep {
   };
 }
 
+/** `2x(5x400) מנוחה 3`: the rest after reps `i` stands between two of the same set, and none after the last. */
+function betweenSets(steps: QuickStep[], i: number): boolean {
+  const same = (a: QuickStep, b: QuickStep | undefined) => JSON.stringify(a) === JSON.stringify(b);
+  let last = i;
+  while (steps[last + 1]?.kind === 'rest' && same(steps[i], steps[last + 2])) last += 2;
+  return last > i && steps[last + 1]?.kind !== 'rest';
+}
+
 /**
  * Quick steps → planner steps. A rest written right after reps that have none of their own
  * ("15 x 200 · 100 מ׳ הליכה") is the recovery between them, so it goes inside the repeat.
@@ -100,7 +110,7 @@ export function quickToWorkout(steps: QuickStep[], packPaces: PackPaces = [null,
         ? { order: 0, type: 'rest', ...duration(s.rest.length), targetType: 'no_target', ...(s.rest.mode ? { notes: REST_NOTE[s.rest.mode] } : {}) }
         : null;
       const after = steps[i + 1];
-      if (!rest && after?.kind === 'rest') {
+      if (!rest && after?.kind === 'rest' && !betweenSets(steps, i)) {
         rest = { order: 0, type: 'rest', ...duration(after.length), targetType: 'no_target', ...(after.mode ? { notes: REST_NOTE[after.mode] } : {}) };
         i++;
       }
@@ -130,10 +140,12 @@ const rangeOf = (m: RegExpExecArray): GroupPace => {
   return { min: Math.min(a, b), max: Math.max(a, b) };
 };
 
-export interface ClubParse {
+/** What the coach is asked about: words not understood, no length, read but doubtful. `ask` is true for
+ * these and for any sentence that is not in a known form (quick-known.ts); `why` says what, when the lists are empty. */
+export interface ToAsk { unknown: string[]; noLength: string[]; looks: string[]; ask: boolean; why?: AskWhy | null }
+
+export interface ClubParse extends ToAsk {
   steps: WorkoutStep[];
-  /** Words nothing understood. Shown, never dropped silently. */
-  unknown: string[];
 }
 
 /**
@@ -143,13 +155,8 @@ export interface ClubParse {
  * (lib/academy/quick-text.ts), read as one sentence so "2 קל" first is still the warm-up.
  */
 export function parseClubText(text: string): ClubParse {
-  // "(4:75)" is no pack's pace: it is named with the other words that were not understood.
-  const bad: string[] = [];
-  const raw = text.split(/\n+/).map((l) => {
-    const clean = cleanClocks(normalizeQuick(l));
-    bad.push(...clean.bad);
-    return clean.text.trim();
-  }).filter(Boolean);
+  const said = readSentence(text);
+  const raw = said.text.split(/\n+/).map((l) => normalizeQuick(l).trim()).filter(Boolean);
   const lines: string[] = [];
   for (const l of raw) {
     const prev = lines[lines.length - 1];
@@ -162,24 +169,32 @@ export function parseClubText(text: string): ClubParse {
     let rest = line;
     const extra: PackExtra = {};
     const d = DOUBLE.exec(rest);
-    if (d) { extra.g3 = rangeOf(d); rest = rest.replace(DOUBLE, ' '); }
+    // No pace: it is in the sentence, and asked about (packsOk).
+    const pace = (g: GroupPace) => (g.min >= FASTEST_PACE && g.max <= SLOWEST_PACE ? g : undefined);
+    if (d) { extra.g3 = pace(rangeOf(d)); rest = rest.replace(DOUBLE, ' '); }
     const s = SINGLE.exec(rest);
-    if (s) { extra.g2 = rangeOf(s); rest = rest.replace(SINGLE, ' '); }
+    if (s) { extra.g2 = pace(rangeOf(s)); rest = rest.replace(SINGLE, ' '); }
     rest = rest.replace(/\s+/g, ' ').replace(/[,\s]+$/, '').trim()
       // "6x1000 3:35": a rep of 100+ followed by a pace is metres, not a clock.
       .replace(/(\d+x\d{3,5})(?=\s+\d{1,2}[:.]\d{2})/g, "$1 מ'");
     if (!rest) continue;
     // Each line's own steps, so its packs' paces land on the step that has a pace.
-    const own = parseQuickText(rest).steps;
+    const own = parsePlain(rest, { unread: [], noLength: [], looks: [] }).steps;
     const paced = own.findIndex((st) => (st.kind === 'run' || st.kind === 'reps') && st.effort?.kind === 'pace');
     own.forEach((_, j) => extras.push(j === paced && (extra.g2 || extra.g3) ? extra : null));
     plain.push(rest);
   }
-  const parse = parseQuickText(plain.join(', '));
+  const parse = parsePlain(plain.join(', '), said);
   // The whole sentence can read differently from its lines (a rest folded into reps);
   // then the line mapping no longer lines up and the extra packs are left to the editor.
-  const map = parse.steps.length === extras.length ? extras : [];
-  return { steps: quickToWorkout(parse.steps, [null, null, null], map), unknown: [...bad, ...parse.unknown] };
+  const mapped = parse.steps.length === extras.length;
+  const map = mapped ? extras : [];
+  const { unknown, noLength, looks } = parse;
+  // The other packs' paces are read above; the forms are checked without them.
+  const packs = packsOk(said.text) && (mapped || !extras.some(Boolean));
+  const why: AskWhy | null = !packs ? { code: 'packs', text: (said.text.match(/\([^)]*\)+/g) ?? [said.text]).join(' ') } : whyAsk(text, said.text.replace(/\(\(?\s*\d{1,2}:\d{2}(?:\s*-\s*\d{1,2}:\d{2})?\s*\)\)?/g, ' '), parse);
+  const ask = why !== null || unknown.length + noLength.length + looks.length > 0;
+  return { steps: quickToWorkout(parse.steps, [null, null, null], map), unknown, noLength, looks, ask, why };
 }
 
 // ── What the card and the push say ─────────────────────────────────────────────────────
@@ -292,4 +307,9 @@ export function workoutSummary(steps: WorkoutStep[], units: StepUnits = HE_UNITS
     }
   }
   return parts.join(' + ');
+}
+
+/** The coach's note on the session, put on what goes to a watch. Last: the parts of a day are named by the words in it. */
+export function withDayNote(workouts: ParsedWorkout[], s: { description?: string | null }): ParsedWorkout[] {
+  return s.description ? workouts.map((w) => ({ ...w, description: s.description! })) : workouts;
 }

@@ -20,8 +20,8 @@ const mine = { ...DEFAULT_WORDS, question: 'איך הרגיש האימון?' };
 
 beforeEach(() => {
   down = false; caller = COACH;
-  db = createMemoryDb({ schema: { app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'name'] }, unique: { app_settings: [['key']] }, fail: (q) => (down && q.table === 'app_settings' ? { code: '57014', message: 'timeout' } : null) });
-  db.tables.athletes.push({ id: 'c', name: 'Coach One' });
+  db = createMemoryDb({ schema: { app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'name', 'is_youth'] }, unique: { app_settings: [['key']] }, fail: (q) => (down && q.table === 'app_settings' ? { code: '57014', message: 'timeout' } : null) });
+  db.tables.athletes.push({ id: 'c', name: 'Coach One', is_youth: false }, { id: 'r', name: 'x', is_youth: false }, { id: 'y', name: 'y', is_youth: true });
   for (const m of ['warn', 'error'] as const) vi.spyOn(console, m).mockClear().mockImplementation(() => {});
 });
 
@@ -37,6 +37,12 @@ describe('the route', () => {
     expect(saved.body).toMatchObject({ custom: true, words: mine, changedBy: 'Coach One', changedAt: expect.any(String) });
     caller = RUNNER;
     expect((await get()).body).toEqual({ custom: true, words: mine, canEdit: false });
+  });
+  it('under 21: always the built-in words, in the app and in the push', async () => {
+    await put({ words: mine, version: '' });
+    caller = { ...RUNNER, athleteId: 'y' };
+    expect((await get()).body).toEqual({ custom: false, words: DEFAULT_WORDS, canEdit: false });
+    expect([await customQuestion(db.client as never, 'y'), await customQuestion(db.client as never, 'r')]).toEqual([null, mine.question]);
   });
   it('two editors: the second is told and given the words as they are now', async () => {
     const first = (await get()).body.version;
@@ -69,7 +75,7 @@ describe('the route', () => {
   it('not read: 500, nothing is written, and the push has our words', async () => {
     down = true;
     expect([(await get()).status, (await put({ words: mine, version: '' })).status]).toEqual([500, 500]);
-    expect(await customQuestion(db.client as never)).toBeNull();
+    expect(await customQuestion(db.client as never, 'r')).toBeNull();
   });
   it('a stored text that is not ours is the default', async () => {
     db.tables.app_settings.push({ key: QUESTION_KEY, value: JSON.stringify({ v: 1, all: { question: 'http://x' }, by: null, at: '' }), updated_at: '2026-12-25T08:00:00.000Z' });
