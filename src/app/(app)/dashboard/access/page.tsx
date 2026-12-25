@@ -11,7 +11,7 @@ import { CONTENT_TYPES, TYPE_ORDER, type ContentType } from '@/lib/content/hub';
 import type { RolePerson } from '@/lib/auth/roles';
 import type { Grants, LogEntry } from '@/lib/access/grants';
 import { AlertsTab, PagesTab } from '@/components/access/RoleTabs';
-import { DRAFTABLE, PeopleTab, PersonPage, PickPerson, dm, isStaff, levelOf, levelText, logText, type G, type Lvl } from '@/components/access/PeopleTab';
+import { asksToCheck, CheckNote, DRAFTABLE, PeopleTab, PersonPage, PickPerson, dm, isStaff, levelOf, levelText, logText, type G, type Lvl } from '@/components/access/PeopleTab';
 import { SaveFailed } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -33,16 +33,19 @@ export default function AccessPage() {
   const [adding, setAdding] = useState<{ kind: ContentType; level: Lvl } | null>(null);
   const [busy, setBusy] = useState(false);
   const [failed, setFailed] = useState(false);
+  // The last content level was saved, and the account has a Strava to check.
+  const [toCheck, setToCheck] = useState(false);
   const grants: G = useMemo(() => ({ ...(acc?.grants ?? {}), __supers: acc?.supers ?? [] }) as G, [acc]);
   const people = roles?.people ?? [];
-  const setOpen = (p: RolePerson | null) => { setFailed(false); setOpenId(p?.id ?? null); if (p) window.scrollTo({ top: 0 }); };
+  const setOpen = (p: RolePerson | null) => { setFailed(false); setToCheck(false); setOpenId(p?.id ?? null); if (p) window.scrollTo({ top: 0 }); };
 
   const set = async (athleteId: string, kind: ContentType, level: Lvl) => {
     setBusy(true);
     setFailed(false);
+    setToCheck(false);
     try {
       const res = await fetch('/api/admin/access', { method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ athleteId, kind, level }) });
-      if (res.ok) await mutate();
+      if (res.ok) { setToCheck(await asksToCheck(res)); await mutate(); }
       else setFailed(true);
       return res.ok;
     } catch { setFailed(true); return false; } finally { setBusy(false); }
@@ -51,7 +54,7 @@ export default function AccessPage() {
 
   const open = openId ? people.find((p) => p.id === openId) : null;
   if (open) {
-    return <PersonPage p={open} grants={grants} log={acc?.log ?? []} busy={busy} levelFailed={failed} onBack={() => setOpen(null)} onChanged={reload} onSetLevel={(k, l) => void set(open.id, k, l)} />;
+    return <PersonPage p={open} grants={grants} log={acc?.log ?? []} busy={busy} levelFailed={failed} levelNote={toCheck} onBack={() => setOpen(null)} onChanged={reload} onSetLevel={(k, l) => void set(open.id, k, l)} />;
   }
 
   return (
@@ -73,6 +76,7 @@ export default function AccessPage() {
       {tab === 'content' && (
         <>
           <p className="mb-2.5 px-1 text-[12.5px] text-ink-500">כל חלק בתוכן — מי מפרסם, ומי רק רואה. מי שלא כתוב כאן לא רואה אותו בכלל.</p>
+          {toCheck && <div className="mb-2.5"><CheckNote>{tp('stravaToCheck')}</CheckNote></div>}
           {TYPE_ORDER.map((k) => {
             const m = CONTENT_TYPES[k];
             const pub = people.filter((p) => !isStaff(p, grants) && levelOf(p, grants, k).level === 3);

@@ -71,21 +71,30 @@ export async function POST(request: Request) {
 
     const supabase = createServerClient();
 
-    const { data: asked, error: askedError } = await supabase
+    // Every try is written down before anything is looked up, whoever the address belongs to: the limit then says
+    // nothing about who is a member, and tries sent together all see each other. The row names only the sign-in
+    // that asked. The typed address is not in it, and the row is born expired, so its token opens nothing.
+    const { data: mine, error: triedError } = await supabase.from('athlete_claims')
+      .insert({ token: randomBytes(32).toString('hex'), shell_athlete_id: shellId, target_athlete_id: shellId, sent_to: '', expires_at: new Date().toISOString() })
+      .select('id').single();
+    const { data: tries, error: triesError } = triedError ? { data: null, error: null } : await supabase
       .from('athlete_claims')
       .select('id')
       .eq('shell_athlete_id', shellId)
+      .eq('target_athlete_id', shellId)
       .gt('created_at', new Date(Date.now() - 3600_000).toISOString())
-      .limit(MAX_PER_HOUR);
-    if (askedError) {
+      .limit(MAX_PER_HOUR + 1);
+    if (triedError || triesError || !mine) {
       // Includes "relation does not exist" where 098 was not applied. Said to everybody, match or not.
-      console.error('claim-member: could not read the claims', askedError);
-      return NextResponse.json({ error: 'claim-unavailable' }, { status: 503 });
+      console.error('claim-member: could not count the tries', triedError ?? triesError);
+      return NextResponse.json({ error: 'claim-unavailable', code: 'unavailable' }, { status: 503 });
     }
-    if ((asked ?? []).length >= MAX_PER_HOUR) {
+    if ((tries ?? []).length > MAX_PER_HOUR) {
+      // A refused try does not count, or trying again would keep them out for good.
+      await supabase.from('athlete_claims').delete().eq('id', (mine as { id: string }).id);
       // The one case worth naming: the person is stuck and needs to know to stop
       // trying and ask the coach, rather than typing variations of their address.
-      return NextResponse.json({ error: 'too-many' }, { status: 429 });
+      return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
     }
 
     // Only 'removed' is filtered: a claim would move this sign-in (and its Strava) onto a row
@@ -119,20 +128,18 @@ async function mailClaim(c: { shellId: string; stravaName: string | null; target
       console.error('claim-member: rights not read', err);
       return true;
     });
+    if (more) return;
     const token = randomBytes(32).toString('hex');
     const { error } = await supabase.from('athlete_claims').insert({
       token,
       shell_athlete_id: c.shellId,
       target_athlete_id: c.target.id,
       sent_to: c.email,
-      // Not mailed, so born expired: stored only so the hourly limit counts it like any other.
-      ...(more ? { expires_at: new Date().toISOString() } : {}),
     });
     if (error) {
       console.error('claim-member: could not record the claim', error);
       return;
     }
-    if (more) return;
     const sent = await notifyAthleteClaim({ email: c.email, token, stravaName: c.stravaName, targetName: c.target.name || null, athleteId: c.target.id });
     if (!sent.ok) console.error('claim-member: the claim mail did not go out', sent.reason);
   } catch (err) {

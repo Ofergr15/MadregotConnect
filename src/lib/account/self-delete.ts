@@ -5,6 +5,7 @@ import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { claimOwnRequests, eraseIdentityCopies, eraseSignInTraces } from '@/lib/account/leftovers';
+import { DELETED_EMAIL, eraseYouthData, youthFormsToErase } from '@/lib/account/youth-data';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
@@ -23,6 +24,9 @@ import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
  *     best time, race) are deleted. They hang on the academy card, which stays without a name, so nothing
  *     cascades. The nightly job does not know them and nobody can ask again without a login, so this is
  *     before the login goes. Fails → stop, the account as it was.
+ *  02. eraseYouthData: the under-21 forms on their address that are surely theirs (lib/account/youth-data), youth_health,
+ *     youth_guardian_consent, youth_messages. Before the login goes and the address is rewritten. Fails → stop, so a
+ *     retry still finds the address. A form that may be somebody else's stays, and staff are told (`youthFormsKept`).
  *  1. Strava is told (`oauth/deauthorize`), best effort, BEFORE the token is erased.
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
@@ -35,8 +39,6 @@ import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
  *  4. Face-recognition rows (athlete_faces / detected_faces) deleted.
  *  5. Native devices revoked (athlete_devices + device_tokens): no more APNs pushes and the
  *     phone's device credentials stop working.
- *  1b. eraseYouthData: u21_registrations (by address, before anonymise rewrites it), youth_health,
- *      youth_guardian_consent, youth_messages.
  *  5b. eraseMemberContent: activity_streams traces, comment text, avatar + feed uploads.
  *  0. (first, see below) The Supabase auth user(s) deleted — the session's address, the row's, the Strava one —
  *     so the refresh token dies and the next sign-in creates nobody.
@@ -57,7 +59,7 @@ export interface SelfRow {
 }
 
 export const CONFIRM_WORD = 'DELETE';
-export const DELETED_EMAIL = /^deleted\+[0-9a-f-]+@invalid$/i;
+export { DELETED_EMAIL };
 
 /** Pure: may this caller delete this row (their own) now? null = yes. */
 export function selfDeleteRefusal(
@@ -107,6 +109,9 @@ export interface SelfDeleteResult {
   /** The audit row in account_deletion_requests: an existing request closed, or a new one. */
   audit?: 'request_closed' | 'inserted' | 'failed';
   failed: string[];
+  /** Under-21 forms on their address that stayed: not surely theirs. Staff look at them. */
+  youthFormsKept?: string[];
+  youthFormsErased?: number;
 }
 
 /** One `list` call that finds a member's objects: the folder, an optional search, and which names are theirs. */
@@ -249,34 +254,6 @@ export async function auditSelfDelete(db: SupabaseClient, athleteId: string, req
   }
 }
 
-/** Youth tables keyed by athlete_id (migrations 414, 415). They cascade from athletes, but the
- *  account is anonymised, not deleted, so the cascade never fires: delete them explicitly. */
-export const YOUTH_ATHLETE_TABLES = ['youth_health', 'youth_guardian_consent', 'youth_messages'] as const;
-
-/** Escape LIKE wildcards so an address is matched literally (case-insensitively) by ilike. */
-const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
-
-/**
- * Youth data: the U21 registration form (migration 199 — guardian name/phone/consent, health
- * answers) has no athlete_id, so it is matched by the member's real address(es), case-insensitively.
- * Runs BEFORE anonymise rewrites row.email. A missing table (unapplied migration) is nothing to delete.
- */
-export async function eraseYouthData(db: SupabaseClient, athleteId: string, emails: Array<string | null | undefined>): Promise<string[]> {
-  const failed: string[] = [];
-  const real = [...new Set(emails
-    .filter((e): e is string => !!e && !DELETED_EMAIL.test(e) && !/@strava\.madregot\.local$/i.test(e))
-    .map((e) => e.trim().toLowerCase()))];
-  for (const email of real) {
-    const { error } = await db.from('u21_registrations').delete().ilike('email', likeLiteral(email));
-    if (error && !missing(error)) failed.push(`u21_registrations: ${error.message}`);
-  }
-  for (const table of YOUTH_ATHLETE_TABLES) {
-    const { error } = await db.from(table).delete().eq('athlete_id', athleteId);
-    if (error && !missing(error)) failed.push(`${table}: ${error.message}`);
-  }
-  return failed;
-}
-
 /**
  * What the member told the academy in the characterization call or the four questions. Found by the card, the only key
  * there is. The row is nothing but the answers (migration 111), so it goes; the card stays, as with the form's answers.
@@ -304,6 +281,11 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   const answersError = await eraseCharacterization(db, row.id) && await eraseCharacterization(db, row.id); // asked again once
   if (answersError && !opts.resume) return { ok: false, error: answersError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [answersError] };
   if (answersError) failed.push(answersError); // a resume has more to finish
+  // On a resume this was done, and the row no longer has the birth date to tell whose a form is.
+  const forms = opts.resume ? { forms: [], kept: [], error: undefined } : await youthFormsToErase(db, row.id, [sessionEmail, row.email]);
+  const youth = forms.error ? { failed: [forms.error], erased: 0 } : await eraseYouthData(db, row.id, forms.forms);
+  if (youth.failed.length && !opts.resume) return { ok: false, error: youth.failed.join('; '), stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: youth.failed };
+  failed.push(...youth.failed);
   const stravaDeauthorized = opts.resume ? null : await deauthorizeStrava(db, row);
 
   // Logins go FIRST, while row.email is still the real address: anonymise rewrites it, and a retry
@@ -312,13 +294,11 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   // member can always delete themselves; staff are refused before this, so a `coaches` row is not a reason.
   const own = await ownLogins(db, row, { coachRowGoes: true, also: [sessionEmail] });
   const auth = own.error ? { deleted: 0, error: own.error } : await deleteAuthUsersByEmail(db, own.emails);
-  if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, failed: [`auth: ${auth.error}`] };
-
-  failed.push(...(await eraseYouthData(db, row.id, [sessionEmail, row.email])));
+  if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, failed: [`auth: ${auth.error}`], youthFormsKept: forms.kept, youthFormsErased: youth.erased };
 
   if (!opts.resume) {
     const { error: rpcError } = await db.rpc('anonymise_athlete', { target: row.id, admin_id: null });
-    if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed };
+    if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed, youthFormsKept: forms.kept, youthFormsErased: youth.erased };
   }
 
   // Right after the anonymise, before anything that asks whether they still have a join request waiting.
@@ -351,5 +331,5 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   if (audit === 'failed') failed.push('audit');
 
   const ok = failed.length === 0;
-  return { ok, ...(ok ? {} : { error: failed.join('; ') }), stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, garminRetriesCancelled, audit, failed };
+  return { ok, ...(ok ? {} : { error: failed.join('; ') }), stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, garminRetriesCancelled, audit, failed, youthFormsKept: forms.kept, youthFormsErased: youth.erased };
 }

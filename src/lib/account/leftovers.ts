@@ -39,7 +39,8 @@ export const COPIES: readonly Copy[] = [
   {
     table: 'signup_requests', key: 'athlete_id',
     // NOT NULL, and unique among waiting requests: a placeholder per row.
-    blank: { email: (r) => `deleted+${r.id}@invalid`, full_name: null, phone: null, notify_email: null, status: (r) => (r.status === 'pending' ? 'rejected' : r.status) },
+    // `intake` (158): what they answered when they asked to join.
+    blank: { email: (r) => `deleted+${r.id}@invalid`, full_name: null, phone: null, notify_email: null, intake: null, status: (r) => (r.status === 'pending' ? 'rejected' : r.status) },
     // A request still waiting for a deleted account must not sit in the approval queue.
     also: (r) => (r.status === 'pending' ? { rejected_at: new Date().toISOString(), rejected_by: 'account-deleted' } : {}),
   },

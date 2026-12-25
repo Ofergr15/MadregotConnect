@@ -92,7 +92,7 @@ export async function GET(request: Request) {
     }
     // Signed and short-lived (lib/strava/link-state.ts): the callback writes only
     // onto the athlete this verified caller was allowed to act for.
-    const signed = signLinkState(athleteId);
+    const signed = signLinkState(athleteId, undefined, caller.athleteId);
     if (!signed) return NextResponse.json({ error: 'Strava not configured' }, { status: 500 });
     // One use (lib/strava/link-state.ts). No reservation, no link: fail closed.
     // A member linking their own Strava comes back to their profile; a coach to the athletes page.

@@ -78,3 +78,18 @@ it('activating somebody who was never approved says to approve them first; any o
   expect(text()).not.toContain(t.approveFirst);
   expect(text()).toContain(he.manageMembersSheets.saveFailed);
 });
+
+it.each([['not_allowed', t.stravaNotAllowed], ['save_failed', t.stravaNotConnected]])('back from Strava, refused (%s): said on the page', async (reason, words) => {
+  h.byKey['/api/athletes'] = { data: { athletes: [A] } };
+  window.history.replaceState(null, '', `/dashboard/athletes?strava=error&reason=${reason}`);
+  await show(<Page />);
+  expect(text()).toContain(words);
+  expect(window.location.search).toBe('');
+});
+it('back from Strava, connected: nothing is refused', async () => {
+  h.byKey['/api/athletes'] = { data: { athletes: [A] } };
+  window.history.replaceState(null, '', '/dashboard/athletes?strava=connected');
+  await show(<Page />);
+  expect(text()).not.toContain(t.stravaNotConnected);
+  window.history.replaceState(null, '', '/');
+});
