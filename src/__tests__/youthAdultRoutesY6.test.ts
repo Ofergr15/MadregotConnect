@@ -288,6 +288,13 @@ describe('Y6: per route, an adult gets no youth row', () => {
     expect(JSON.stringify(await res.json())).not.toContain(YAEL_NAME);
   });
 
+  it('GET /api/academy/benchmarks: a result with no account is on the adult board, not in a youth world', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results.push({ id: 'guest', test_name: '2000m', athlete_name: 'Guest Runner', athlete_id: null, time_seconds: 390, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    const { adult, youth } = await worlds(() => GET(req('/api/academy/benchmarks?test=2000m')));
+    expect(adult).toContain('Guest Runner');
+    expect(youth).not.toContain('Guest Runner');
+  });
   it('GET /api/academy/benchmarks: the club board has no youth row and no gap in the ranks', async () => {
     const { GET } = await import('@/app/api/academy/benchmarks/route');
     h.user = DANA_U;
