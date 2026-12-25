@@ -9,6 +9,7 @@ import { COACH_ID } from '@/lib/constants';
 import { MOMENT_KINDS, type MomentKind, draftFor, momentState, onTime, windowOf } from './week-moments';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { swallowAs } from '@/lib/errors/swallowed';
+import { heldRoles } from '@/lib/auth/roles';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -280,13 +281,28 @@ export async function traineeWeek(db: Db, athleteId: string, weekStart: string) 
   }).sort((a, b) => MOMENT_KINDS.indexOf(a.kind) - MOMENT_KINDS.indexOf(b.kind));
 }
 
+const BOARD_SEAT_ROLES = ['academy_coach', 'coach', 'admin'];
+
+/** Accounts holding a board seat role, primary or extra. Pre-127 databases (no extra_roles): primary only. */
+async function boardSeatIds(db: Db): Promise<string[]> {
+  const set = BOARD_SEAT_ROLES.join(',');
+  const res = await db.from('athletes').select('id, role, extra_roles')
+    .or(`role.in.(${set}),extra_roles.ov.{${set}}`);
+  const rows = (res.error
+    ? (await db.from('athletes').select('id, role').in('role', BOARD_SEAT_ROLES)).data
+    : res.data) as Array<{ id: string; role?: string | null; extra_roles?: unknown }> | null;
+  return (rows || [])
+    .filter((r) => heldRoles(r.role, r.extra_roles).some((x) => BOARD_SEAT_ROLES.includes(x)))
+    .map((r) => r.id);
+}
+
 /** Manager: on time per coach × kind. Names of coaches only; no message text, no trainee names. */
 export async function managerBoard(db: Db, weekStart: string, nowIso: string) {
   const offset = israelOffsetOn(weekStart);
-  // The academy's coaches with at least one trainee (the same seat list as hub?view=manager).
-  const { data: seat } = await db.from('athletes').select('id').in('role', ['academy_coach', 'coach', 'admin']);
+  // The academy's coaches with at least one trainee. A seat role counts as the primary role OR one of
+  // extra_roles (migration 127), the way /api/academy/coaches lists them (holdsAcademyCoachRole).
   const coachIds: string[] = [];
-  for (const c of (seat || []) as Array<{ id: string }>) if ((await traineeIdsOfCoach(db, c.id)).length) coachIds.push(c.id);
+  for (const id of await boardSeatIds(db)) if ((await traineeIdsOfCoach(db, id)).length) coachIds.push(id);
   const rows = await readMoments(db, coachIds, weekStart);
   const counts = await receiptCounts(db, rows.filter((r) => r.sent_at).map((r) => r.id));
   const { data: names } = coachIds.length ? await db.from('athletes').select('id, name').in('id', coachIds) : { data: [] };
