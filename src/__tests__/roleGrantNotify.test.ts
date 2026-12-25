@@ -128,6 +128,18 @@ describe('the pure half', () => {
 });
 
 describe('PUT /api/admin/roles', () => {
+  it('a Strava that is on the row already is said with a new right, not without one, and is left alone', async () => {
+    const { PUT } = await import('@/app/api/admin/roles/route');
+    const put = async (body: object) => (await PUT(req('PUT', { athleteId: 'shahar', ...body }))).json();
+    expect(await put({ roles: ['coach'] })).not.toHaveProperty('stravaToCheck');
+    const shahar = db.athletes.find((a) => a.id === 'shahar')!;
+    shahar.strava_athlete_id = 5;
+    expect(await put({ roles: ['coach'] })).not.toHaveProperty('stravaToCheck');
+    expect(await put({ roles: ['coach', 'academy_coach'] })).toMatchObject({ success: true, stravaToCheck: true });
+    expect(await put({ roles: ['coach', 'academy_coach'], storyEditor: true })).toMatchObject({ stravaToCheck: true });
+    expect(await put({ roles: [] })).not.toHaveProperty('stravaToCheck');
+    expect(shahar.strava_athlete_id).toBe(5);
+  });
   it('pushes the new role, opening its view', async () => {
     const { PUT } = await import('@/app/api/admin/roles/route');
     const res = await PUT(req('PUT', { athleteId: 'shahar', roles: ['academy_coach'] }));

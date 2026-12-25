@@ -41,7 +41,7 @@ import {
   type LibraryStep,
   type RelativeIntensity,
 } from './library';
-import { DRAFT_ZONES, isDraftZone, type DraftZone } from './library-draft';
+import { DRAFT_ZONES, SURELY_TYPED, isDraftZone, type DraftZone } from './library-draft';
 
 export type Measure = 'distance' | 'time';
 
@@ -396,12 +396,6 @@ export interface Converted {
   /** Why a human should look before this is saved. Empty when the conversion was exact. */
   review: string[];
 }
-
-/**
- * The zones that only a coach's own word gives. Easy, interval and sprint are also what the reader puts on "10 ק״מ", "10x400"
- * and "8 האצות", and a stored step does not say which it was: those get no pace here, so a trainee's watch never beeps at a guess.
- */
-const SURELY_TYPED = new Set<string>(['threshold', 'tempo', 'marathon_pace']);
 
 /**
  * Steps written at absolute paces (a club lane, a trainee's saved week) → book steps,

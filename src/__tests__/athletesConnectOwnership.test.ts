@@ -123,6 +123,16 @@ describe('token-less connect needs the session to own the address', () => {
     expect(rows.find((x) => x.id === 'a-false')).toMatchObject({ name: 'A2', status: 'invited' });
   });
 
+  it('the "waiting for approval" mail goes for somebody who is waiting, never for one approved already', async () => {
+    resolveVerifiedCaller.mockResolvedValue(caller('a@x'));
+    await call(req({ name: 'A2', email: 'a@x' }));
+    expect(mails).toBe(1);
+    resolveVerifiedCaller.mockResolvedValue(caller('t@x'));
+    await call(req({ name: 'T2', email: 't@x' }));
+    await call(req({ inviteToken: 'tok-123', name: 'I2' }, false));
+    expect(mails).toBe(1);
+  });
+
   it('a session already linked to the row may write it (synthetic Strava address)', async () => {
     resolveVerifiedCaller.mockResolvedValue(caller('strava-1@synthetic', 'a-true'));
     const r = await call(req({ name: 'T2', email: 't@x' }));

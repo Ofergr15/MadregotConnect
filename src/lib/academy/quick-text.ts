@@ -167,7 +167,7 @@ const EFFORT_WORDS: Array<{ re: RegExp; zone: DraftZone | null; role?: 'warmup' 
   { re: word('שחרור|צינון|קולדאון|קול ?דאון'), zone: 'easy', role: 'cooldown', easy: true },
   { re: word('ארוכה|ארוך|ריצה ארוכה'), zone: 'easy', kind: 'long', easy: true },
   { re: word('קצב סף|סף'), zone: 'threshold' },
-  { re: word('קצב מרתון|(?<!חצי[ -]+ה?)מרתון'), zone: 'marathon_pace' },
+  { re: word('קצב מרתון|(?<!(?:חצי|מחצית|1/2|½|0\\.5)[ -]{1,3}ה?)מרתון'), zone: 'marathon_pace' },
   { re: word('טמפו'), zone: 'tempo' },
   { re: word('ספרינט|ספרינטים|האצות|סטריידים|מתגברת'), zone: 'sprint' },
   { re: word('מהיר|מהירה|אינטרוול(?:ים)?'), zone: 'interval' },

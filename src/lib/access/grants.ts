@@ -91,7 +91,7 @@ export async function readLog(supabase: Db): Promise<LogEntry[]> {
 }
 
 // What a change is written on top of: never the cache, and never "nobody" for a failed read.
-const grantsToChange = async (supabase: Db): Promise<Grants> =>
+export const grantsToChange = async (supabase: Db): Promise<Grants> =>
   (await storedJson(supabase, GRANTS_KEY, (v): v is Grants => !!v && typeof v === 'object' && !Array.isArray(v))) ?? {};
 const logToChange = async (supabase: Db): Promise<LogEntry[]> =>
   (await storedJson(supabase, LOG_KEY, (v): v is LogEntry[] => Array.isArray(v))) ?? [];

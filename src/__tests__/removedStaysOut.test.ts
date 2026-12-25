@@ -187,7 +187,13 @@ describe('a removed member cannot bring themselves back', () => {
     db.tables.athletes.push({ ...me(), id: SHELL, email: SHELL_EMAIL, status: 'invited', approved: false, strava_athlete_id: S, strava_auth: 'enc', invite_token: null });
     caller = { ...self, email: SHELL_EMAIL, athleteId: SHELL };
     const claim = await import('@/app/api/auth/claim-member/route');
-    expect(await untouched(async () => answer(await claim.POST(req('/x', { email: 'dana@example.test' }))))).toEqual({ status: 200, body: { ok: true } });
+    const people = JSON.stringify(db.tables.athletes);
+    expect(await answer(await claim.POST(req('/x', { email: 'dana@example.test' })))).toEqual({ status: 200, body: { ok: true } });
+    expect(JSON.stringify(db.tables.athletes)).toBe(people);
+    expect(out).toEqual([]);
+    // The one thing written is that they asked: it names nobody and opens nothing.
+    expect(db.tables.athlete_claims).toHaveLength(1);
+    expect(db.tables.athlete_claims[0]).toMatchObject({ shell_athlete_id: SHELL, target_athlete_id: SHELL, sent_to: '' });
     const t = 'a'.repeat(64);
     db.tables.athlete_claims.push({ id: 'c1', token: t, shell_athlete_id: SHELL, target_athlete_id: ME, sent_to: 'dana@example.test', claimed_at: null, expires_at: '2999-01-01T00:00:00Z' });
     const confirm = await import('@/app/api/auth/claim-member/confirm/route');

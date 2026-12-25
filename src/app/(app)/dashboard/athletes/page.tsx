@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import {
   UserPlus, Copy, CheckCircle2, Wifi, WifiOff, Clock,
@@ -204,7 +204,18 @@ export default function AthletesPage() {
     }
   };
 
+  // A link that was started here comes back here (api/strava/callback), and a refusal used to look like nothing happened.
+  const [stravaRefused, setStravaRefused] = useState<'stravaNotAllowed' | 'stravaNotConnected' | null>(null);
+  useEffect(() => {
+    const q = new URLSearchParams(window.location.search);
+    if (!q.has('strava')) return;
+    if (q.get('strava') === 'error') setStravaRefused(q.get('reason') === 'not_allowed' ? 'stravaNotAllowed' : 'stravaNotConnected');
+    // Said once: not again on a reload.
+    window.history.replaceState(null, '', window.location.pathname);
+  }, []);
+
   const connectStrava = async (athleteId: string) => {
+    setStravaRefused(null);
     try {
       // Authenticated: the link branch of /api/strava is self-or-staff gated,
       // because its `state` decides whose athlete row the returning Strava
@@ -215,8 +226,11 @@ export default function AthletesPage() {
       const data = await res.json();
       if (data.authUrl) {
         window.location.href = data.authUrl;
+      } else {
+        setStravaRefused(res.status === 403 ? 'stravaNotAllowed' : 'stravaNotConnected');
       }
     } catch (error) {
+      setStravaRefused('stravaNotConnected');
       console.error('Failed to connect Strava:', error);
     }
   };
@@ -406,6 +420,8 @@ ${inviteLink}`;
           {t('inviteAthlete')}
         </Button>
       </div>
+
+      {stravaRefused && <p role="alert" className="text-sm font-semibold text-accent-red">{t(stravaRefused)}</p>}
 
       {/* Maintenance banner — the club is closed and this is the screen where you
           find out who that hurts, with the switch right here instead of buried in

@@ -1,5 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { deviceFromUa } from '@/lib/onboarding/events';
+import { PHONE_LINK_ASKED } from '@/lib/onboarding/phone-link-step';
 import { buildMember, summarise, type MemberInput, type TimelineEvent } from '@/lib/onboarding/funnel';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { TEST_ACCOUNT_IDS } from '@/lib/auth/test-accounts';
@@ -111,7 +112,7 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
   })();
   const [reqRes, ev, athRes, mails, pushes, academy] = await Promise.all([reqRead, evRead, athRead, mailsRead, pushesRead, academyReads(db)]);
   const reqs = (reqRes.data ?? []) as Req[];
-  const events = ev.rows;
+  const events = ev.rows.filter((e) => e.step !== PHONE_LINK_ASKED);
   const athletes = (athRes.data ?? []) as Ath[];
   const byEmail = new Map(athletes.map((a) => [(a.email || '').toLowerCase(), a]));
   const byId = new Map(athletes.map((a) => [a.id, a]));

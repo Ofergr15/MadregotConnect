@@ -24,8 +24,10 @@ import { notifyMembershipChange } from '@/lib/academy/membership-notify';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
+import { hasRole } from '@/lib/auth/roles';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
+import { ASK_ADMIN, eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
 interface RosterDbRow {
@@ -514,13 +516,25 @@ export async function DELETE(request: Request) {
       if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
     }
 
+    // The under-21 form is found by the address only. It may be somebody else's: nothing is deleted. Only an admin may
+    // see those forms, so only an admin is told about them.
+    const isAdmin = user.isSuperUser || hasRole(user, 'admin');
+    const own21 = await youthFormsToErase(supabase, id, target ? [target.email] : []);
+    if (own21.error) throw new Error(`under-21 forms not read: ${own21.error}`);
+    if (own21.unsure) return NextResponse.json({ error: isAdmin ? SHARED_ADDRESS : ASK_ADMIN, code: 'blocked' }, { status: 409 });
+
     if (target) {
       const stop = await releaseBeforeLeaving(supabase, { id }, user.athleteId);
       if (stop) return NextResponse.json(stop, { status: 500 });
     }
 
-    // Their login before anything else (lib/admin/logins says why): it fails → nothing was deleted, try
-    // again. No target (wrong id, another coach's row) → the delete below matches nothing, so no login goes.
+    // The form (health answers, a parent's details), while the address is known: it fails → the person and the login stay.
+    const youth = target ? await eraseYouthData(supabase, id, own21.forms) : { failed: [], erased: 0 };
+    if (youth.failed.length) throw new Error(`youth data not erased: ${youth.failed.join('; ')}`);
+
+    // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms
+    // and health answers are already gone), try again. No target (wrong id, another coach's row) → the delete below
+    // matches nothing, so no login goes.
     if (target) {
       const loginError = await removeOwnLogins(supabase, { id, email: target.email, strava_athlete_id: target.strava_athlete_id });
       if (loginError) throw new Error(`login not removed: ${loginError}`);
@@ -545,8 +559,9 @@ export async function DELETE(request: Request) {
 
     if (error) throw error;
     if (target) await eraseStoredIdsAfterDelete(supabase, id);
+    if (youth.erased) console.log(`[athletes] deleted ${id}: under-21 forms erased: ${youth.erased}`);
 
-    return NextResponse.json({ success: true });
+    return NextResponse.json({ success: true, ...(youth.erased && isAdmin ? { youthForms: youth.erased } : {}) });
   } catch (error) {
     console.error('Failed to delete athlete:', error);
     if (isReferenceError(error)) return NextResponse.json({ error: UNKNOWN_BLOCK, code: 'blocked' }, { status: 409 });

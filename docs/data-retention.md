@@ -96,7 +96,9 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `athletes` name, email, phone | blanked | blanked | row deleted | row deleted | kept (reversible) |
 | `athletes.academy_intake`, `academy_candidates` (name, email, phone, form answers) | blanked | nightly | deleted | **card kept**, archived by `/api/athletes` | kept |
 | `academy_characterizations` (injuries in free text, weekly km, best time, race) | deleted | **kept: delete it by hand** | deleted (cascade) | **kept with the card** | kept |
-| `signup_requests` (email, name, phone, notify_email) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
+| `u21_registrations` (the under-21 form: health answers, a parent's name and phone), found by the address | deleted | **kept: delete it by hand** | deleted, before the person | deleted, before the login | kept |
+| `youth_health`, `youth_guardian_consent`, `youth_messages` | deleted | **kept: delete them by hand** | deleted | deleted (cascade) | kept |
+| `signup_requests` (email, name, phone, notify_email, `intake`: the answers) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
 | `feedback`, `store_orders.contact_phone` | blanked | nightly | deleted | deleted (cascade) | kept |
 | `benchmark_results.athlete_name` | blanked | nightly | deleted | **kept** | kept |
 | `athlete_claims` | deleted | nightly | deleted (cascade) | deleted (cascade) | kept |
@@ -109,6 +111,13 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 `athletes` row (cascade); after a self-delete they point at the blanked row. The viewer's id stays when the viewer is deleted. An admin
 with no `athletes` row leaves a log line and no row. No window yet.
 
+An under-21 form carries an address and no id, and a parent may have used one address for their children. Every deletion compares
+the whole address and erases only the forms that are surely this person's (`src/lib/account/youth-data.ts`): forms of one child, unless
+the birth date on the account is another one; of several children, the same full name and birth date while the others differ in both;
+and never when another account has the same address in other capitals. When it cannot be told, an admin delete stops with 409 and deletes
+nothing, and a self-delete goes on, leaves the form and tells the staff (its id is in the log line). A form that arrives after the check
+stays. "Reject and remove" of an academy applicant is `DELETE /api/athletes`, so it erases their form too, also one waiting for review.
+
 A login another row still signs in with is never deleted (`src/lib/admin/logins.ts`).
 
 A hard delete is refused before anything is touched (`src/lib/admin/delete-guard.ts`): 403 for an admin (only a super
@@ -119,4 +128,4 @@ legacy coach row still owns athletes or run photos. Use the soft remove for them
 **Kept everywhere, on purpose or for lack of a decision:** `email_log` (owner decision); `athlete_merge_discarded`
 and `migration_080_*` (whole old rows, kept so a merge can be undone); free text somebody else wrote that may
 name the person (coach notes, `lead_touches.note`, `academy_candidate_events.note`, club posts, sent notifications,
-`feedback.message`); the answers in `signup_requests.intake` (best time, how they heard of us).
+`feedback.message`).

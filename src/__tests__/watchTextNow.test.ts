@@ -3,7 +3,7 @@
 import { describe, expect, it } from 'vitest';
 import { parseWorkout } from '@/lib/day-session/model';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
-import { isWhatWasSent, withTextMark } from '@/lib/garmin/watch-text';
+import { isWhatWasSent, withTextMark, type EarlierWords } from '@/lib/garmin/watch-text';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { suggestedName } from '@/lib/plans/plan-names';
@@ -16,7 +16,7 @@ import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 const step = (o: Partial<WorkoutStep>): WorkoutStep => ({ order: 1, type: 'interval', durationType: 'distance', durationValue: 1000, targetType: 'no_target', ...o });
 const paced = (min: number, notes?: string, max = min) => step({ targetType: 'pace', targetPaceMinPerKm: min, targetPaceMaxPerKm: max, notes });
 const wk = (steps: WorkoutStep[], o: Partial<ParsedWorkout> = {}): ParsedWorkout => ({ dayOfWeek: 2, name: 'שלישי', steps, ...o });
-const garmin = (w: ParsedWorkout, text?: 'before') => convertToGarminWorkout(w, {}, { text, note: true });
+const garmin = (w: ParsedWorkout, text?: EarlierWords) => convertToGarminWorkout(w, {}, { text, note: true });
 const shown = (s: WorkoutStep) => {
   const text = garmin(wk([s])).workoutSegments[0].workoutSteps[0].description;
   expect(serializeWatchWorkout(wk([s])).blocks[0].steps[0].displayName ?? undefined).toBe(text);

@@ -4,6 +4,7 @@ import { PLAN_STATUSES } from './plan-status';
 import { normalizeParsedWorkouts } from './normalize-plan';
 import { notPlannedKey } from './not-planned';
 import { isManualPlan } from './scope-server';
+import { weeksByHand } from './by-hand';
 import { withoutMarks } from '@/lib/plan-builder/week-version';
 import { storedWeekVersion, workoutsOf } from './week-guard';
 import { WATCH_RESULTS_KEY, type WatchResultsStore } from '@/lib/week-setup/watch-results';
@@ -12,7 +13,8 @@ import { WATCH_RESULTS_KEY, type WatchResultsStore } from '@/lib/week-setup/watc
  * Which `weekly_plans` rows were given to the runner (2026-12-23). `status` alone can't say it:
  *
  *  - `pushed` / `partial` (PLAN_STATUSES): sent;
- *  - a week written by hand (isManualPlan) is stored as `draft` and is the runner's real plan;
+ *  - a week written by hand (isManualPlan) is stored as `draft` and is the runner's real plan: their own days, and the
+ *    club's only as published (by-hand.ts), whatever the row holds;
  *  - a sent week edited in the web planner goes back to `draft` until it is sent again. A version
  *    of it, or of the same week of the same reader when the row was deleted and written again,
  *    says it was sent (weekly_plan_versions). One the coach took back (`unpublished`) says it is
@@ -145,17 +147,22 @@ async function readClubSends(db: Db): Promise<Map<string, number>> {
  *
  * `unread`: the versions could not be read, so the week may have been taken back, whatever else says
  * it was sent; or there is none, and another trace could not be read. That is not "no plan": never show or send the row, never put the club's week in its place, and say it could
- * not be loaded (`PlanNotRead`) or try again later. `allFailed`: no draft could be read, so it is the read that is down.
+ * not be loaded (`PlanNotRead`) or try again later. A week written by hand is there when the club's week was not read: the
+ * row then holds the runner's own days alone, and those are sure. It is there too when no day in it is surely theirs
+ * (`unclear`): then no later try helps, only the club's week being published. `allFailed`: no draft could be read, so it is the read that is down.
  */
-export async function splitGivenPlans<T extends GivenPlanRow>(db: Db, rows: T[]): Promise<{ given: T[]; dropped: T[]; unread: T[]; allFailed?: true }> {
+export async function splitGivenPlans<T extends GivenPlanRow>(db: Db, rows: T[]): Promise<{ given: T[]; dropped: T[]; unread: T[]; unclear?: T[]; allFailed?: true }> {
   const drafts = rows.filter((r) => !givenByRow(r));
-  if (!drafts.length) return { given: rows, dropped: [], unread: [] };
+  const hand = rows.filter(isManualPlan);
+  if (!drafts.length && !hand.length) return { given: rows, dropped: [], unread: [] };
+  const byHand = hand.length ? await weeksByHand(db as never, (await withWeekAndReader(db, hand).catch(() => ({ rows: hand as GivenPlanRow[] }))).rows) : null;
+  if (byHand) rows = rows.map((r) => (byHand.has(r.id) ? { ...r, parsed_workouts: byHand.get(r.id)!.parsed } : r));
   const sent = new Set<string>();
   const unread = new Set<string>();
   let why = 'a trace of a send could not be read';
   const failed = (err: unknown) => { why = err instanceof Error ? err.message : String((err as { message?: string } | null)?.message ?? 'error'); return null; };
-  const known = await withWeekAndReader(db, drafts).catch((err) => { failed(err); return { rows: drafts as GivenPlanRow[], failed: true }; });
-  const versions = await readVersions(db, known.rows).catch(failed);
+  const known = !drafts.length ? { rows: [] as GivenPlanRow[], failed: false } : await withWeekAndReader(db, drafts).catch((err) => { failed(err); return { rows: drafts as GivenPlanRow[], failed: true }; });
+  const versions = known.rows.length ? await readVersions(db, known.rows).catch(failed) : [] as Version[];
   let sends: Promise<Map<string, number>> | null = null;
   await Promise.all(known.rows.map(async (row) => {
     // Without its week and reader, only the versions of this very row were read: a live one is an answer, no other is.
@@ -167,8 +174,9 @@ export async function splitGivenPlans<T extends GivenPlanRow>(db: Db, rows: T[])
   }));
   if (unread.size) console.error(`[given-plan] read failed, ${unread.size} draft(s) unread:`, why);
   const out = { given: [] as T[], dropped: [] as T[], unread: [] as T[] };
-  for (const row of rows) (isGivenPlan(row, sent) ? out.given : unread.has(row.id) ? out.unread : out.dropped).push(row);
-  return unread.size && (!versions || (unread.size > 1 && unread.size === drafts.length)) ? { ...out, allFailed: true } : out;
+  for (const row of rows) ((byHand?.get(row.id)?.state ?? 'read') !== 'read' ? out.unread : isGivenPlan(row, sent) ? out.given : unread.has(row.id) ? out.unread : out.dropped).push(row);
+  const unclear = out.unread.filter((r) => byHand?.get(r.id)?.state === 'unclear');
+  return { ...out, ...(unclear.length ? { unclear } : {}), ...(unread.size && (!versions || (unread.size > 1 && unread.size === drafts.length)) ? { allFailed: true as const } : {}) };
 }
 
 /** A stored week's version, as it is and as it would be written today: a repair rule added since is no change by somebody. */
@@ -215,22 +223,26 @@ export const readerWeek = (athleteId: string | null | undefined, week: unknown) 
 
 /**
  * The rows given to their readers, for a list of many people. `notRead` (`readerWeek`): a week whose only answer is an
- * unread row. That person is "not known" in the list, never "no plan", and the others stay. Throws PlanNotRead when no
+ * unread row (`unclear`: of those, a week by hand that no later read will tell). That person is "not known" in the list, never "no plan", and the others stay. Throws PlanNotRead when no
  * draft at all could be read.
  */
-export async function givenPlansOfMany<T extends GivenPlanRow>(db: Db, rows: T[]): Promise<{ given: T[]; notRead: Set<string> }> {
-  const { given, unread, allFailed } = await splitGivenPlans(db, rows);
+export async function givenPlansOfMany<T extends GivenPlanRow>(db: Db, rows: T[]): Promise<{ given: T[]; notRead: Set<string>; unclear: Set<string> }> {
+  const { given, unread, unclear, allFailed } = await splitGivenPlans(db, rows);
   const key = (r: T) => readerWeek(r.athlete_id, r.week_start_date);
   const have = new Set(given.map(key));
   const notRead = new Set(unread.map(key).filter((k) => !have.has(k)));
   if (notRead.size && allFailed) throw new PlanNotRead();
-  return { given, notRead };
+  const other = new Set(unread.filter((r) => !unclear?.includes(r)).map(key)); // the same week, and a later read can tell
+  return { given, notRead, unclear: new Set((unclear ?? []).map(key).filter((k) => !other.has(k))) };
 }
 
-/** The rows given to their readers, for a reader of one stream (the club's weeks). Throws PlanNotRead for a week whose only answer is an unread row. */
+/**
+ * The rows given to their readers, for a reader of one stream (the club's weeks). Throws PlanNotRead for a week whose only answer is an unread row,
+ * but not for an unclear week by hand: that one is left out, or it would take a list of everybody down until the club's week is published.
+ */
 export async function givenPlans<T extends GivenPlanRow>(db: Db, rows: T[]): Promise<T[]> {
-  const { given, notRead } = await givenPlansOfMany(db, rows);
-  if (notRead.size) throw new PlanNotRead();
+  const { given, notRead, unclear } = await givenPlansOfMany(db, rows);
+  if ([...notRead].some((k) => !unclear.has(k))) throw new PlanNotRead();
   return given;
 }
 

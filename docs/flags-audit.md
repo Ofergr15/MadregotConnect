@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**458 enablement keys**: 92 server-gated, 10 read only by web UI, 0 read only on the native branch, **356 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**460 enablement keys**: 92 server-gated, 10 read only by web UI, 0 read only on the native branch, **358 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -544,6 +544,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_shoes_hidden` | נעליים: מוסתרות באפליקציה ובאתר, בלי התראת החלפה | on |  | `lib/shoes.ts` | — | `lib/features/use-shoes-shown.ts` | — | server-gated |
 | `native_own_track` | פרופיל: המסלול שלי מתחת לשם (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_pack_one_door` | הדבוקות שלי: שליחת אימון לדבוקה מהדף "לשלוח אימון" (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_gordon_start` | ריצות המועדון מתחילות במדרגות גורדון, אם המאמן לא כתב מקום אחר (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_strength_library` | ספריית הכוח: תרגילים לפי אזור, תוויות וסרטון בתוך האפליקציה | on |  | — | — | — | — | catalog-only |
 | `native_u21_soon_hidden` | לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `inquiries_access` | פניות: מי רואה את הרשימה (לפי אדם בלבד) | off |  admin-only | `lib/admin/inquiries-access.ts` | — | `app/api/admin/leads/route.ts`, `app/api/admin/leads/touch/route.ts` +1 | — | server-gated |
 | `waiting_names_guarded` | ממתינים לאישור: השם רק למי שמאשר (כל המועדון) | off |  admin-only | `lib/admin/not-let-in.ts` | — | `app/api/groups/route.ts` | — | server-gated |

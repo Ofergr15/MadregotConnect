@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
 import { eraseStoredIds } from '@/lib/account/stored-ids';
+import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 // Removing a member, the two ways (Ofer 10-21: "soft, and a sweeping delete so they're
 // in nothing — with a confirmation first"). Pure lists and the two operations; the route
@@ -68,11 +69,20 @@ export async function softRemove(db: SupabaseClient, athleteId: string, actorId:
 }
 
 /** Full: every row about them, the athlete row, and their login(s). */
-export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }, actorId: string | null = null): Promise<PurgeReport & { ok: boolean; error?: string; code?: 'trainees_not_released' }> {
+export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: string | null; strava_athlete_id: number | null }, actorId: string | null = null): Promise<PurgeReport & { ok: boolean; error?: string; code?: 'trainees_not_released' | 'blocked' }> {
   const removed: Record<string, number> = {};
   const failed: string[] = [];
+  // Forms on their address that may be somebody else's: nothing is deleted.
+  const own21 = await youthFormsToErase(db, a.id, [a.email]);
+  if (own21.error) return { ok: false, error: own21.error, removed, failed: [own21.error], authUsers: 0 };
+  if (own21.unsure) return { ok: false, error: SHARED_ADDRESS, code: 'blocked', removed, failed, authUsers: 0 };
   const stop = await releaseBeforeLeaving(db, { id: a.id }, actorId);
   if (stop) return { ok: false, ...stop, removed, failed, authUsers: 0 };
+  // The under-21 form (health answers, a parent's details) has no athlete_id: only the address on their row finds it, and
+  // that row is about to go. So it is first, and if it fails the rest stays and the admin can press again.
+  const youth = await eraseYouthData(db, a.id, own21.forms);
+  if (youth.erased) removed.u21_registrations = youth.erased;
+  if (youth.failed.length) return { ok: false, error: youth.failed.join('; '), removed, failed: youth.failed, authUsers: 0 };
   for (const key of ABOUT_THEM_PAYLOAD_KEYS) {
     const { data, error } = await db.from('feed_items').delete().eq(`payload->>${key}`, a.id).select('id');
     if (error && !missing(error)) failed.push(`feed_items.payload.${key}`);

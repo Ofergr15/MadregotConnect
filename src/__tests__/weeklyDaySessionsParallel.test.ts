@@ -19,6 +19,7 @@ vi.mock('@/lib/plans/scope-server', () => ({
   ownPlanRowsCount: () => timed('ownCounts', () => false),
   academyOnlyReader: () => timed('academyOnly', () => state.academyOnly),
   withoutOwnRows: (rows: unknown) => rows,
+  isManualPlan: () => false,
 }));
 vi.mock('@/lib/day-session/week-merge', async (orig) => {
   const real = await orig<typeof import('@/lib/day-session/week-merge')>();
@@ -57,6 +58,8 @@ async function run(h: (r: Request) => Promise<Response>) {
   if (h === patched && body && typeof body === 'object' && 'planCoach' in body) {
     expect(body.planCoach).toBeNull();
     delete body.planCoach;
+    // `ownPlan` came later too; its values are pinned in weeklyDashboardContract.
+    delete body.ownPlan;
   }
   // Q-208 added `weekTarget` (the caller's lane band) after it too; pinned in q208PlanKmOneWeek.test.ts.
   if (h === patched && body && typeof body === 'object' && 'weekTarget' in body) delete body.weekTarget;

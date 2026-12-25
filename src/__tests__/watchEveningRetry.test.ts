@@ -60,3 +60,26 @@ it('the tick marks the evening as done only after the reminder answered', () => 
   expect(src).toMatch(/const n = await sendEveningWatchReminders\(supabase, now\);\s*await markFired\(tag, n\);/);
   expect(src).toMatch(/cron\.fail\('evening watch reminder', err\)/);
 });
+
+it('one runner\'s week by hand that nobody can tell apart is not known for them alone: the others hear', async () => {
+  w.runner('b', { garmin_auth: null });
+  w.plan(null, [4], 'טיוטה', { status: 'draft' });
+  w.plan('b', [4], 'טיוטה', { status: 'draft' }, { manual: true }); // names no day, and its only day is the draft's
+  const all = await missingForAthletes(w.tables.athletes as never, WEEK, dateOf(3), w.client as never, { orThrow: true });
+  expect(all.get('a')).toMatchObject({ missing: [dateOf(4)], reason: 'disconnected' });
+  expect(all.get('b')).toMatchObject({ expected: [], missing: [] });
+  expect(await sendEveningWatchReminders(w.client as never, NOW)).toBe(1);
+  expect(notify.mock.calls.map(([m]) => m.athleteId)).toEqual(['a']);
+});
+
+it('beside such a week, a read that failed is still an error for everybody', async () => {
+  w.runner('b', { garmin_auth: null }); w.runner('c', { garmin_auth: null });
+  w.plan(null, [4], 'טיוטה', { status: 'draft' });
+  w.plan('b', [4], 'טיוטה', { status: 'draft' }, { manual: true });
+  w.plan('c', [4], 'מרוץ', { status: 'draft' }, { manual: true, personalDays: [4] });
+  const up = down('weekly_plan_versions'); // whether the club's draft was sent before
+  await expect(sendEveningWatchReminders(w.client as never, NOW)).rejects.toThrow();
+  expect(notify).not.toHaveBeenCalled();
+  up();
+  expect(await sendEveningWatchReminders(w.client as never, NOW)).toBe(2);
+});

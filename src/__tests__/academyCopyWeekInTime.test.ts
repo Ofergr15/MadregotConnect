@@ -137,7 +137,7 @@ describe('the same copy again, when something changed since', () => {
   it('a week that was sent before the watch words changed is not sent again for them', async () => {
     await copy(one);
     const rows = w.tables.workout_deliveries.filter((r) => r.athlete_id === 't0' && r.garmin_workout_id);
-    for (const r of rows) { const { watchText, ...sent } = r.workout_data as Record<string, unknown>; expect(watchText).toBe(2); r.workout_data = sent; }
+    for (const r of rows) { const { watchText, ...sent } = r.workout_data as Record<string, unknown>; expect(watchText).toBe(3); r.workout_data = sent; }
     const n = garmin.creates;
     await copy(one);
     expect(garmin.creates).toBe(n);

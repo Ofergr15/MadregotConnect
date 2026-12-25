@@ -19,7 +19,7 @@ vi.mock('@/lib/constants', async (orig) => {
 
 const ATHLETE = ['id', 'name', 'email', 'phone', 'role', 'extra_roles', 'is_super_user', 'is_approver', 'is_core_runner', 'status', 'approved', 'approved_at', 'approved_by', 'created_at', 'first_seen_at',
   'last_seen_at', 'invite_token', 'group_id', 'garmin_auth', 'has_garmin', 'strava_auth', 'has_strava', 'strava_athlete_id', 'strava_enabled', 'data_source', 'avatar_url',
-  'onboarding_status', 'week_start_day', 'apple_sub', 'coach_id', 'is_academy', 'academy_intake', 'academy_band_id', 'academy_training_since'];
+  'onboarding_status', 'week_start_day', 'apple_sub', 'coach_id', 'is_academy', 'is_story_editor', 'academy_intake', 'academy_band_id', 'academy_training_since'];
 const SCHEMA = {
   athletes: ATHLETE,
   coaches: ['id', 'email', 'name', 'role'],
@@ -68,7 +68,7 @@ const row = (over: Record<string, unknown>): Row => {
   const r: Row = {
     phone: null, role: 'runner', extra_roles: null, is_super_user: false, is_approver: false, is_core_runner: false, status: 'active', approved: true, created_at: '2026-01-01T00:00:00Z',
     first_seen_at: null, last_seen_at: '2026-11-01T00:00:00Z', invite_token: null, group_id: null, garmin_auth: null, strava_auth: null, strava_athlete_id: null, strava_enabled: false,
-    data_source: null, avatar_url: null, onboarding_status: null, coach_id: 'c', is_academy: false, academy_intake: null, ...over, email: over.email as string,
+    data_source: null, avatar_url: null, onboarding_status: null, coach_id: 'c', is_academy: false, is_story_editor: false, academy_intake: null, ...over, email: over.email as string,
   };
   db.tables.athletes.push(r);
   return r;
@@ -288,6 +288,149 @@ describe('connecting Strava for a row whose role gives more than the caller has'
   });
 });
 
+const setting = (key: string, value: unknown) => { db.tables.app_settings.push({ key, value: JSON.stringify(value), updated_at: '2026-12-01T00:00:00Z' }); };
+
+describe('what the permissions screen gives counts too', () => {
+  const ADMIN = 'admin@club.example';
+  const GIVES: Array<[string, () => void]> = [
+    ['the club managers list', () => setting('club_managers', [ID(7)])],
+    ['the sharing switch', () => { rowOf('target@example.test')!.is_story_editor = true; }],
+    ['a content permission', () => setting('access_grants', { [ID(7)]: { content: { messages: 1 } } })],
+    ['ordering for others', () => setting('access_grants', { [ID(7)]: { podium: { forOthers: true } } })],
+  ];
+  beforeEach(() => { row({ id: ID(4), name: 'Admin', email: ADMIN, role: 'admin' }); row({ id: ID(7), name: 'Target', email: 'target@example.test' }); });
+
+  it.each(GIVES)('%s: a member link gives more, an admin has it all, they themselves always can', async (_n, give) => {
+    give();
+    const { rowGivesMore } = await import('@/lib/auth/row-powers');
+    expect(await rowGivesMore(db.client as never, ID(7), null)).toBe(true);
+    expect((await connectFor(ID(7), ADMIN)).status).toBe(200);
+    expect((await connectFor(ID(7), 'target@example.test')).status).toBe(200);
+  });
+  it('a club coach cannot for a club manager or a story editor, and can for content that staff have anyway', async () => {
+    setting('access_grants', { [ID(7)]: { content: { messages: 3 } } });
+    expect((await connectFor(ID(7))).status).toBe(200);
+    rowOf('target@example.test')!.is_story_editor = true;
+    expect((await connectFor(ID(7))).status).toBe(403);
+    rowOf('target@example.test')!.is_story_editor = false;
+    setting('club_managers', [ID(7)]);
+    expect((await connectFor(ID(7))).status).toBe(403);
+  });
+  it('a club manager can for a club manager', async () => {
+    setting('club_managers', [ID(7), ID(1)]);
+    expect((await connectFor(ID(7))).status).toBe(200);
+  });
+  it.each(['club_managers', 'access_grants'])('%s that cannot be read refuses', async (key) => {
+    const people = db.tables.athletes;
+    db = createMemoryDb({ schema: SCHEMA, fail: (q) => (q.table === 'app_settings' && q.filters.some((f) => f.includes(key)) ? { code: '57014', message: 'timeout' } : null) });
+    db.tables.athletes.push(...people);
+    expect((await connectFor(ID(7))).status).toBe(503);
+  });
+});
+
+describe('a link that was started for somebody else is checked again when it comes back', () => {
+  beforeEach(() => { row({ id: ID(7), name: 'Target', email: 'target@example.test' }); });
+  const t = () => rowOf('target@example.test')!;
+  const NOTHING = { strava_athlete_id: null, strava_auth: null, strava_enabled: false };
+
+  it.each([['a role', { role: 'admin' }], ['an extra role', { extra_roles: ['academy_manager'] }], ['the approver mark', { is_approver: true }], ['the sharing switch', { is_story_editor: true }]])('%s given meanwhile: nothing is stored', async (_n, over) => {
+    const { state } = await connectFor(ID(7));
+    Object.assign(t(), over);
+    const l = await back(state!);
+    expect(l.pathname + l.search).toBe('/dashboard/athletes?strava=error&reason=not_allowed');
+    expect(t()).toMatchObject(NOTHING);
+  });
+  it('the one who asked lost the right meanwhile: nothing is stored', async () => {
+    t().role = 'coach';
+    const { state } = await connectFor(ID(7));
+    rowOf(COACH)!.role = 'runner';
+    expect((await back(state!)).search).toContain('reason=not_allowed');
+    expect(t()).toMatchObject(NOTHING);
+  });
+  it('the check cannot be read: nothing is stored', async () => {
+    const { state } = await connectFor(ID(7));
+    const tables = db.tables;
+    db = createMemoryDb({ schema: SCHEMA, fail: (q) => (q.table === 'athletes' && !!q.columns?.includes('is_approver') ? { code: '57014', message: 'timeout' } : null) });
+    db.tables.athletes.push(...tables.athletes); db.tables.app_settings.push(...tables.app_settings);
+    expect((await back(state!)).search).toContain('reason=link_unavailable');
+    expect(t()).toMatchObject(NOTHING);
+  });
+  it('their own link: whatever they were given meanwhile, it connects', async () => {
+    const { state } = await connectFor(ID(7), 'target@example.test');
+    Object.assign(t(), { role: 'admin', is_approver: true });
+    expect((await back(state!)).search).toContain('strava=connected');
+    expect(t().strava_athlete_id).toBe(777);
+  });
+  it('a link that does not say who asked is taken as nobody\'s: only for a row without rights', async () => {
+    const { signLinkState, reserveLinkState } = await import('@/lib/strava/link-state');
+    const go = async () => { const s = signLinkState(ID(7), undefined, null)!; await reserveLinkState(db.client as never, s, ID(7)); return (await back(s)).search; };
+    t().role = 'coach';
+    expect(await go()).toContain('reason=not_allowed');
+    t().role = 'runner';
+    expect(await go()).toContain('strava=connected');
+  });
+});
+
+describe('a staff role for a row that has a Strava already', () => {
+  beforeEach(() => { row({ id: ID(6), name: 'Granter', email: GRANTER, role: 'admin' }); row({ id: ID(7), name: 'Target', email: 'target@example.test' }); });
+  const role = async (to: string) => (await (await import('@/app/api/admin/users/route')).PUT(new Request('https://x.test/api/admin/users', { method: 'PUT', headers: { authorization: `Bearer ${tokenOf(GRANTER)}` }, body: JSON.stringify({ email: 'target@example.test', role: to }) }))).json();
+  const t = () => rowOf('target@example.test')!;
+
+  it('connected by somebody else, or by nobody knows whom: said, and the role is given all the same', async () => {
+    await back((await connectFor(ID(7))).state!);
+    expect(await role('coach')).toMatchObject({ success: true, stravaToCheck: true });
+    expect(t()).toMatchObject({ role: 'coach', strava_athlete_id: 777 });
+    Object.assign(t(), { role: 'runner', strava_auth: 'old' });
+    expect(await role('coach')).toMatchObject({ success: true, stravaToCheck: true });
+  });
+  it('connected by themselves, also after the token was renewed: nothing to say', async () => {
+    await back((await connectFor(ID(7), 'target@example.test')).state!);
+    const { decrypt } = await import('@/lib/encryption');
+    const { getValidStravaToken } = await import('@/lib/strava/enrich');
+    await getValidStravaToken(db.client as never, ID(7), { ...(decrypt(t().strava_auth as string) as object), expires_at: 1 } as never);
+    expect((decrypt(t().strava_auth as string) as { expires_at: number }).expires_at).toBe(9999999999);
+    expect(await role('coach')).not.toHaveProperty('stravaToCheck');
+  });
+  it('the mark is for one row: the same credential on another row, as after a merge, says nothing about it', async () => {
+    await back((await connectFor(ID(7), 'target@example.test')).state!);
+    const { stravaToCheck } = await import('@/lib/strava/whose');
+    row({ id: ID(8), name: 'Other', email: 'other@example.test', strava_athlete_id: 777, strava_auth: t().strava_auth });
+    expect(await stravaToCheck(db.client as never, ID(7))).toBe(false);
+    expect(await stravaToCheck(db.client as never, ID(8))).toBe(true);
+  });
+  it('signing in with the same Strava keeps the mark, and never makes one', async () => {
+    const { stravaToCheck } = await import('@/lib/strava/whose');
+    await back((await connectFor(ID(7), 'target@example.test')).state!);
+    const first = t().strava_auth;
+    expect((await loginByStrava()).hash).toContain('access_token');
+    expect(t().strava_auth).not.toBe(first);
+    expect(await stravaToCheck(db.client as never, ID(7))).toBe(false);
+    for (const was of ['unreadable', null]) {
+      t().strava_auth = was;
+      expect((await loginByStrava()).hash).toContain('access_token');
+      expect(await stravaToCheck(db.client as never, ID(7))).toBe(true);
+    }
+  });
+  it('a content level or ordering for others that goes up says it too; down or the same does not', async () => {
+    t().strava_athlete_id = 5;
+    const access = async (body: object) => (await (await import('@/app/api/admin/access/route')).PUT(new Request('https://x.test/api/admin/access', { method: 'PUT', headers: { authorization: `Bearer ${tokenOf(GRANTER)}` }, body: JSON.stringify({ athleteId: ID(7), ...body }) })))!.json();
+    expect(await access({ kind: 'messages', level: 1 })).toMatchObject({ grants: { [ID(7)]: { content: { messages: 1 } } }, stravaToCheck: true });
+    expect(await access({ kind: 'messages', level: 3 })).toHaveProperty('stravaToCheck', true);
+    for (const level of [3, 1, 0]) expect(await access({ kind: 'messages', level })).not.toHaveProperty('stravaToCheck');
+    expect(await access({ podiumForOthers: true })).toMatchObject({ grants: { [ID(7)]: { podium: { forOthers: true } } }, stravaToCheck: true });
+    for (const podiumForOthers of [true, false]) expect(await access({ podiumForOthers })).not.toHaveProperty('stravaToCheck');
+    expect(t().strava_athlete_id).toBe(5);
+    t().strava_athlete_id = null;
+    expect(await access({ podiumForOthers: true })).not.toHaveProperty('stravaToCheck');
+  });
+  it('no Strava, or no new staff role: nothing to say', async () => {
+    expect(await role('coach')).not.toHaveProperty('stravaToCheck');
+    t().strava_athlete_id = 5;
+    expect(await role('coach')).not.toHaveProperty('stravaToCheck');
+    expect(await role('runner')).not.toHaveProperty('stravaToCheck');
+  });
+});
+
 /** What a member's row can hold that gives more than an ordinary member has. */
 const MORE: Array<[string, Record<string, unknown>]> = [
   ['an admin', { role: 'admin' }], ['a manager by an extra role', { extra_roles: ['academy_manager'] }], ['an approver by the mark', { is_approver: true }], ['the owner', { email: OWNER }],
@@ -456,6 +599,27 @@ describe('"I am a member already": the mail that joins a Strava sign-in to a row
     for (let i = 0; i < 5; i++) expect((await claim(OWNER)).status).toBe(200);
     expect((await claim(OWNER)).status).toBe(429);
     for (const c of db.tables.athlete_claims) expect(await confirm(String(c.token))).toBe(410);
+  });
+
+  it('every try counts, also for an address nobody has, and no such address is kept', async () => {
+    row({ id: ID(7), name: 'Runner', email: 'dana@example.test' });
+    for (let i = 0; i < 5; i++) expect((await claim(`nobody${i}@example.test`)).status).toBe(200);
+    const last = await claim('dana@example.test');
+    expect(last).toMatchObject({ status: 429, body: { error: 'too-many', code: 'rate_limited' } });
+    expect(await claim('nobody9@example.test')).toEqual(last);
+    expect(mails).toEqual([]);
+    expect(JSON.stringify(db.tables)).not.toContain('nobody');
+    // An hour later all five are there again: refused tries were not counted.
+    for (const c of db.tables.athlete_claims) c.created_at = new Date(Date.now() - 3601_000).toISOString();
+    for (let i = 0; i < 5; i++) expect((await claim('dana@example.test')).status).toBe(200);
+    expect(mails).toHaveLength(5);
+  });
+
+  it('many at once: never more than five go through', async () => {
+    row({ id: ID(7), name: 'Runner', email: 'dana@example.test' });
+    const all = await Promise.all(Array.from({ length: 12 }, () => claim('dana@example.test')));
+    expect(all.filter((r) => r.status === 200).length).toBeLessThanOrEqual(5);
+    expect(mails.length).toBeLessThanOrEqual(5);
   });
 
   it('rights given after the mail went out: the link joins nothing', async () => {
