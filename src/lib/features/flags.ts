@@ -278,6 +278,11 @@ export const FEATURES = {
   academy_pack_leader: { label: 'מוביל/ת דבוקה (אפליקציה)', defaultEnabled: false },
   /** b23: a coach's race plan for a trainee's own race (migration 217). */
   academy_race_plan: { label: 'תוכנית מרוץ ממאמן (אפליקציה)', defaultEnabled: false },
+  /** Native screen 7 (אקדמיה) פרונטלית · אונליין pills + online pane: GET /api/academy/members adds per member
+   *  `academyTrack` (athletes.academy_track, migration 411) and top-level `tracks` counts, for the callers who already
+   *  get that member (manager: whole academy; coach: own trainees). Resolved for the CALLER. Off = the payload exactly
+   *  as before (lib/academy/members-track.ts). */
+  academy_members_track: { label: 'אקדמיה: מסלול פרונטלי / אונליין ברשימת המתאמנים (אפליקציה)', defaultEnabled: false },
   /** b23: a runner's own races list (migration 217). */
   athlete_races: { label: 'המרוצים שלי (אפליקציה)', defaultEnabled: false },
   /** b23: pack chat + the staff-only weekly digest (migration 218). */

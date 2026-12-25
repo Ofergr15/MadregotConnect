@@ -141,6 +141,11 @@ export interface AcademyMember {
    * month into the academy, and the two dates answer different questions.
    */
   academyJoinedOn: string | null;
+  /**
+   * פרונטלית / אונליין (athletes.academy_track, migration 411; NULL = frontal). Absent =
+   * flag `academy_members_track` off for the caller, or the column / read is unavailable.
+   */
+  academyTrack?: 'frontal' | 'online';
   weekKm: number;
   weekRuns: number;
   weekDurationMin: number;
@@ -226,6 +231,8 @@ export interface AcademyMembersResponse {
   weekStart: string;
   members: AcademyMember[];
   groups: AcademyGroupSummary[];
+  /** Pill counts over the members sent. Present only with `academyTrack` (flag `academy_members_track`). */
+  tracks?: { frontal: number; online: number };
   /** Empty before migration 077 is applied, and for a coach seeing only their own. */
   coaches: AcademyCoachSummary[];
   /**

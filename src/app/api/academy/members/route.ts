@@ -17,6 +17,8 @@ import { toBand, type AcademyBand } from '@/lib/academy/bands';
 import { isStaffRole, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { academyCoachIds } from '@/lib/academy/coaches';
+import { trackCounts } from '@/lib/academy/members-track';
+import { readMembersTrack } from '@/lib/academy/members-track-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee, hasTraineeCoachesTable } from '@/lib/academy/trainee-coaches';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
@@ -204,6 +206,9 @@ export async function GET(request: Request) {
     }
 
     const memberIds = members.map((a) => a.id);
+    // פרונטלית · אונליין (native screen 7), flag `academy_members_track`, resolved for the CALLER, for the same
+    // members only (memberIds is already the caller's scope). null = off or unreadable: nothing is sent.
+    const tracksRead = readMembersTrack(supabase, caller.athleteId, memberIds);
 
     // Whether pairing is even possible yet — see `academyHasCoaches` in
     // deriveAttention. Read off the athletes rows so it holds for a coach's own
@@ -278,6 +283,7 @@ export async function GET(request: Request) {
       if (r.start_time && (!prev || r.start_time > prev)) lastAt.set(r.athlete_id, r.start_time);
     }
 
+    const tracks = await tracksRead;
     // Planned-vs-actual for the same week (the compliance tab's and the weekly cron's own
     // implementation), the pending results queue, whose PERSONAL week is still unwritten
     // and who has an approved test: four reads that need only the member ids, together
@@ -348,6 +354,7 @@ export async function GET(request: Request) {
         hasStrava,
         joinedAt: a.created_at || null,
         academyJoinedOn: a.academy_joined_on || null,
+        ...(tracks ? { academyTrack: tracks.get(a.id) ?? 'frontal' } : {}),
         weekKm: round1(w.km),
         weekRuns: w.runs,
         weekDurationMin: toMin(w.dur),
@@ -380,6 +387,7 @@ export async function GET(request: Request) {
       weekStart,
       members: result.sort((x, y) => y.weekKm - x.weekKm || x.name.localeCompare(y.name)),
       groups: rollupGroups(result),
+      ...(tracks ? { tracks: trackCounts(result) } : {}),
       coaches: rollupCoaches(result, coachRoster) as AcademyCoachSummary[],
       // Doc p.2: a pack takes up to 20 (settings packCapacity) — the rollup says which is over.
       bands: rollupBands(result, allBands, (await loadAcademySettings()).packCapacity),
