@@ -343,7 +343,7 @@ describe.each([
   it('nobody can say who else uses the login → 500, the login and the row stay', async () => {
     t().athletes[0].email = 'dana@example.test';
     const from = db.client.from.bind(db.client);
-    (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.ilike = () => ({ neq: () => ({ limit: async () => ({ data: null, error: { code: '57014', message: 'db timeout' } }) }) }); return q; };
+    (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.ilike = async () => ({ data: null, error: { code: '57014', message: 'db timeout' } }); return q; };
     expect(await del()).toBe(500);
     expect(logins()).toHaveLength(3);
     expect(row()).toBeDefined();

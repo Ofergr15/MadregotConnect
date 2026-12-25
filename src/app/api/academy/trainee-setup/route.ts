@@ -27,14 +27,14 @@ export const dynamic = 'force-dynamic';
  */
 async function gate(request: Request, athleteId: string) {
   const { denied, caller } = await resolveVerifiedCaller(request);
-  if (denied) return { denied, callerId: null };
-  const refused = () => ({ denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), callerId: null });
+  if (denied) return { denied, callerId: null, viewing: false };
+  const refused = () => ({ denied: NextResponse.json({ error: 'Not allowed' }, { status: 403 }), callerId: null, viewing: false });
   if (!athleteId || caller.athleteId === athleteId) return refused();
   // mayCoach throws when the pairing could not be read: said as our own error, not a bare 500.
   const mine = await mayCoach(caller, athleteId).catch((err: unknown) => { console.error('[academy/trainee-setup] pairing not read:', err); return null; });
-  if (mine === null) return { denied: apiError(503, 'Could not read whose trainee this is. Nothing was changed.'), callerId: null };
+  if (mine === null) return { denied: apiError(503, 'Could not read whose trainee this is. Nothing was changed.'), callerId: null, viewing: false };
   if (!mine) return refused();
-  return { denied: null as null, callerId: caller.athleteId ?? null };
+  return { denied: null as null, callerId: caller.athleteId ?? null, viewing: !!caller.viewingAsBy };
 }
 
 /**
@@ -115,7 +115,8 @@ export async function GET(request: Request) {
   // (goal, days, km, limits) is keyed on one — so the coach's form could not save it ("אין
   // למתאמן כרטיס במשפך", academy E2E F4). Give them the same 'existing' card the trainee's own
   // form (characterization/self) and the manager's add (manage-server) already create.
-  if (!candidateId) {
+  // An admin viewing as the coach only reads: no card is made.
+  if (!candidateId && !g.viewing) {
     const ins = await db.from('academy_candidates')
       .insert({ name: row.name || '—', source: EXISTING_SOURCE, athlete_id: athleteId, accepted_at: new Date().toISOString() })
       .select('id').single();

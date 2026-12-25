@@ -232,7 +232,7 @@ describe('everybody else is as before', () => {
     is({ status: 'disconnected', approved: true });
     expect((await connect({ ...byLink, email: undefined }, false)).body).toEqual({ success: true, alreadyJoined: true });
     expect((await garminLogin({ inviteToken: TOKEN }, false)).status).toBe(409);
-    expect(await strava(`join:${TOKEN}`)).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(await strava(`join:${TOKEN}`)).toBe(`/join/${TOKEN}?strava=code`);
     expect(me()).toMatchObject({ status: 'disconnected', garmin_auth: null });
     for (const go of [() => connect(bySession), () => regroup({ email: 'dana@example.test' })]) {
       is({ status: 'disconnected' });

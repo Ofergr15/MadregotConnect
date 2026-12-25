@@ -134,7 +134,7 @@ describe.each(SIGNED_IN)('already signed in (%s): the link opens nothing', (_n, 
   });
 
   it('strava callback: no Strava on the row and no session', async () => {
-    expect(await strava()).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(await strava()).toBe(`/join/${TOKEN}?strava=code`);
     expect(sessions).toEqual([]);
     untouched();
   });
@@ -244,7 +244,7 @@ describe.each(NOT_YET)('not signed in yet (%s): joining works as before', (_n, o
     expect(sessions).toEqual(['right@example.test']);
     expect(me()).toMatchObject({ strava_athlete_id: 777, status: 'active' });
     // …and from that moment the same link is spent.
-    expect(await strava()).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(await strava()).toBe(`/join/${TOKEN}?strava=code`);
     expect((await connect({ email: EVIL })).json.error).toBe('email-locked');
   });
 

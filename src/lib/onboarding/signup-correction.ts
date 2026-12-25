@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createRateLimiter } from '@/lib/academy/intake';
 import type { LockDb } from '@/lib/cron/lock';
+import { hasStar } from '@/lib/signup';
 import { hashStatusSecret, statusSecretMatches } from '@/lib/onboarding/signup-status';
 
 /**
@@ -20,7 +21,7 @@ export interface CorrectionPatch {
   intake?: Record<string, unknown>;
 }
 
-export type CorrectionResult = 'updated' | 'not-found' | 'decided' | 'member' | 'email-in-queue' | 'too-many';
+export type CorrectionResult = 'updated' | 'not-found' | 'decided' | 'member' | 'email-in-queue' | 'too-many' | 'invalid-email';
 
 /** Corrections per request in an hour. */
 export const CORRECTIONS_PER_HOUR = 5;
@@ -60,6 +61,7 @@ export async function correctPendingRequest(db: SupabaseClient, key: { id?: unkn
   if (!(await mayTryAgain(db as unknown as LockDb, key.id.toLowerCase()))) return 'too-many';
 
   if (patch.email !== row.email) {
+    if (hasStar(patch.email)) return 'invalid-email';
     const { data: member, error: memberError } = await db.from('athletes').select('id').eq('email', patch.email).maybeSingle();
     if (memberError) throw memberError;
     if (member) return 'member';

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { hasStar, STAR_HE } from '@/lib/signup';
 import { createServerClient } from '@/lib/supabase/server';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
 import { COACH_ID } from '@/lib/constants';
@@ -6,6 +7,7 @@ import { recordPackChange } from '@/lib/groups/pack-history';
 import { israelToday } from '@/lib/utils';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
 
@@ -57,6 +59,12 @@ async function gateEstablishedMember(req: Request, athleteId: string): Promise<R
   return null;
 }
 
+/** Also for a row with staff rights nobody has entered yet: the way out is the same, write to the staff. */
+const emailLockedResponse = () => NextResponse.json(
+  { error: 'email-locked', message: 'אי אפשר להחליף מייל דרך קישור ההצטרפות. כתבו לצוות ונסדר.' },
+  { status: 409 },
+);
+
 export async function POST(req: NextRequest) {
   try {
     // No `garminAuth` any more (2026-11-21): the Garmin credential is written by
@@ -92,10 +100,7 @@ export async function POST(req: NextRequest) {
       // come back with it.
       if (await inviteTokenSpent(supabase, athlete.id)) {
         if (changesEmail) {
-          return NextResponse.json(
-            { error: 'email-locked', message: 'אי אפשר להחליף מייל דרך קישור ההצטרפות אחרי שכבר נכנסו לאפליקציה. כתבו לצוות ונסדר.' },
-            { status: 409 },
-          );
+          return emailLockedResponse();
         }
         return NextResponse.json({ success: true, alreadyJoined: true });
       }
@@ -103,6 +108,9 @@ export async function POST(req: NextRequest) {
       // and the Strava step of the join opens a session without proving the address. So nobody
       // may type one of those in.
       if (changesEmail && isPrivilegedEmail(wantedEmail)) return privilegedEmailResponse();
+      if (changesEmail && hasStar(wantedEmail)) return NextResponse.json({ error: 'invalid-email', code: 'invalid-email', message: STAR_HE }, { status: 400 });
+      // Nor move a row that gives staff rights to another address: a code to that address would open it.
+      if (changesEmail && await rowGivesMore(supabase, athlete.id, null)) return emailLockedResponse();
 
       // Connecting a watch does not grant access — only coach approval flips a
       // user to 'active' (/api/admin/approve). Academy join links are issued

@@ -4,6 +4,7 @@ import { loginState, joinState } from '@/lib/auth/login-handoff';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { reserveLinkState, signLinkState } from '@/lib/strava/link-state';
 import { createServerClient } from '@/lib/supabase/server';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 
 export const dynamic = 'force-dynamic';
 
@@ -81,6 +82,14 @@ export async function GET(request: Request) {
     // is why this is `requireCallerForAthlete` and not a staff-only gate.
     const { denied, caller } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
+    // An admin viewing the app as somebody answers as that person here: no link is signed in their name.
+    if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
+    // Whoever's Strava is on a row signs in as that row: for somebody with more rights than the caller, never.
+    if (caller.athleteId !== athleteId) {
+      const more = await rowGivesMore(createServerClient(), athleteId, caller).catch(() => null);
+      if (more === null) return NextResponse.json({ error: 'Could not start Strava linking', code: 'unavailable' }, { status: 503 });
+      if (more) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
+    }
     // Signed and short-lived (lib/strava/link-state.ts): the callback writes only
     // onto the athlete this verified caller was allowed to act for.
     const signed = signLinkState(athleteId);

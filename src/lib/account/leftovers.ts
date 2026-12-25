@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { DELETED_PROOF_COLUMNS, hasDeletedAddress, isProvenDeleted, type DeletedProofRow } from '@/lib/account/deleted-proof';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseStoredIds } from '@/lib/account/stored-ids';
+import { rowsAtAddress } from '@/lib/db/exact-address';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The other places a deleted member's name, email and phone are written.
@@ -65,8 +66,6 @@ async function twice(what: () => PromiseLike<unknown>): Promise<Answer> {
   return first.error && !missingTable(first.error) && !missingColumn(first.error) ? once() : first;
 }
 
-/** Escape LIKE wildcards so an address is matched literally (case-insensitively) by ilike. */
-const likeLiteral = (s: string) => s.replace(/[\\%_]/g, (c) => `\\${c}`);
 const realAddresses = (emails: Array<string | null | undefined>) =>
   [...new Set(emails.filter((e): e is string => !!e && !/@invalid$/i.test(e)).map((e) => e.trim().toLowerCase()))];
 
@@ -77,7 +76,10 @@ const realAddresses = (emails: Array<string | null | undefined>) =>
  */
 export async function claimOwnRequests(db: SupabaseClient, athleteId: string, emails: Array<string | null | undefined>): Promise<string | null> {
   for (const email of realAddresses(emails)) {
-    const { error } = await twice(() => db.from('signup_requests').update({ athlete_id: athleteId }).ilike('email', likeLiteral(email)).is('athlete_id', null));
+    const found = await twice(() => rowsAtAddress(db.from('signup_requests').select('id, email').is('athlete_id', null), 'email', email));
+    const ids = ((found.data ?? []) as Row[]).map((r) => r.id);
+    const { error } = found.error || !ids.length ? found
+      : await twice(() => db.from('signup_requests').update({ athlete_id: athleteId }).in('id', ids).is('athlete_id', null));
     if (error && !missingTable(error) && !missingColumn(error)) return `signup_requests: ${error.message}`;
   }
   return null;
@@ -143,8 +145,10 @@ export async function eraseIdentityCopies(db: SupabaseClient, athleteId: string,
 export async function eraseSignInTraces(db: SupabaseClient, emails: Array<string | null | undefined>): Promise<string[]> {
   const failed: string[] = [];
   for (const email of realAddresses(emails)) {
-    for (const [table, column] of [['login_codes', 'email'], ['login_handoffs', 'auth_email']] as const) {
-      const { error } = await twice(() => db.from(table).delete().ilike(column, likeLiteral(email)));
+    for (const [table, column, key] of [['login_codes', 'email', 'id'], ['login_handoffs', 'auth_email', 'challenge']] as const) {
+      const found = await twice(() => rowsAtAddress(db.from(table).select(`${key}, ${column}`), column, email));
+      const keys = ((found.data ?? []) as Row[]).map((r) => r[key] as string);
+      const { error } = found.error || !keys.length ? found : await twice(() => db.from(table).delete().in(key, keys));
       if (error && !missingTable(error)) failed.push(`${table}: ${error.message}`);
     }
   }

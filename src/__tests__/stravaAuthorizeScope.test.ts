@@ -3,7 +3,7 @@ import { expectIosContract } from './helpers/ios-contract';
 import { verifyLinkState } from '@/lib/strava/link-state';
 import { createMemoryDb } from './helpers/memory-db';
 
-const settingsDb = createMemoryDb({ schema: { app_settings: ['key', 'value', 'updated_at'] }, unique: { app_settings: [['key']] } });
+const settingsDb = createMemoryDb({ schema: { app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'email', 'role', 'extra_roles', 'is_super_user', 'is_approver'], coaches: ['id', 'email'] }, unique: { app_settings: [['key']] } });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => settingsDb.client }));
 
 /**

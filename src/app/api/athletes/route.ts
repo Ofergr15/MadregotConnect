@@ -1,5 +1,7 @@
 import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
+import { hasStar, STAR_HE } from '@/lib/signup';
+import { rowsAtAddress } from '@/lib/db/exact-address';
 import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { removeOwnLogins } from '@/lib/admin/logins';
@@ -20,6 +22,7 @@ import { writePackMove } from '@/lib/groups/write-pack-move';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { notifyMembershipChange } from '@/lib/academy/membership-notify';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
@@ -211,6 +214,11 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+    if (hasStar(email)) return NextResponse.json({ error: STAR_HE, code: 'invalid-email' }, { status: 400 });
+
+    // The owner's, approvers' and old coaches' powers come with the address, and this answer holds the join
+    // link: only somebody with the approval right puts one on a row.
+    if (!caller?.canApprove && await addressCarriesPowers(supabase, String(email))) return privilegedEmailResponse();
 
     const inviteToken = randomBytes(16).toString('hex');
 
@@ -251,13 +259,15 @@ export async function POST(request: Request) {
     // invite: close their request and mail them the link, as the entry queue would.
     // Without it they stayed "pending" with nothing sent (Yoav Shachaf, 2026-10-13).
     // A plain invite still hands the link to the coach to pass on, as before.
-    const { count: asked } = await supabase.from('signup_requests').select('id', { count: 'exact', head: true })
-      .eq('status', 'pending').is('athlete_id', null).ilike('email', email.toLowerCase().trim());
+    const { data: asked, error: askedUnread } = await rowsAtAddress(supabase.from('signup_requests').select('id, email')
+      .eq('status', 'pending').is('athlete_id', null), 'email', email.toLowerCase().trim());
+    // The invite exists, so not a failure of the whole: say that nothing was mailed, and staff pass the link on.
+    if (askedUnread) console.error('invite: open requests not read:', askedUnread.code ?? '');
     // …or the invite asked for it outright (People → "+ הזמנה", 2026-10-20): the same
     // personal-link mail an approval sends.
-    const sync = asked || sendEmail === true
+    const sync = asked.length || sendEmail === true
       ? await syncApprovedJoiner({ athleteId: athlete.id, approverEmail: caller?.athleteEmail || caller?.email || null, approverIsSuperUser: !!caller?.isSuperUser })
-      : null;
+      : askedUnread ? { emailed: false, emailReason: 'failed' } : null;
 
     return NextResponse.json({
       athlete,

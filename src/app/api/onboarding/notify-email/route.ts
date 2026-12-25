@@ -29,7 +29,7 @@ export const dynamic = 'force-dynamic';
 //
 // The first save is also when the approvers hear about them (announceSignupRequest):
 // queuePendingStravaSignup holds the alert back until there is someone to tell.
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
+const EMAIL = /^[^\s@*]+@[^\s@*]+\.[^\s@*]{2,}$/;
 
 type Db = ReturnType<typeof createServerClient>;
 

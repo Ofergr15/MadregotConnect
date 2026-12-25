@@ -28,6 +28,7 @@ import {
   rosterNameFromProvider,
 } from '@/lib/names/latin';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
@@ -311,7 +312,16 @@ export async function GET(request: Request) {
       // code sign-in. Throws (-> the generic error) when it cannot be checked.
       if (await inviteTokenSpent(admin, invited.id)) {
         console.warn(`[auth-debug:${debugId}] callback:invite_spent`, { athleteId: invited.id });
-        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=invalid`, origin));
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=code`, origin));
+      }
+
+      // This row gives staff rights (by its address, a mark or a role), and staff who added the person hold the
+      // link too: no session, and no Strava on the row either (the next Strava sign-in would open it). They come
+      // in with a code to the address on the row. Throws like the check above.
+      if (await rowGivesMore(admin, invited.id, null)) {
+        console.warn(`[auth-debug:${debugId}] callback:invite_row_has_powers`, { athleteId: invited.id });
+        // The same word as a spent link: the page says to use a code, not why.
+        return NextResponse.redirect(new URL(`/join/${joinToken}?strava=code`, origin));
       }
 
       // strava_athlete_id is UNIQUE (migration 053), so if this Strava account

@@ -184,7 +184,7 @@ export function fieldVisible(key: string, answers: U21Answers, age: number | nul
   return true;
 }
 
-const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const EMAIL_RE = /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/;
 const PHONE_RE = /^0\d{8,9}$/;
 const normPhone = (s: string) => s.replace(/[\s-]/g, '');
 
