@@ -37,7 +37,7 @@ export async function POST(req: NextRequest) {
   }
   const code = rawCode == null || rawCode === '' ? null : normalizeHandoffCode(rawCode);
   if (rawCode != null && rawCode !== '' && !code) {
-    return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+    return NextResponse.json({ error: 'Bad request', code: 'bad_request' }, { status: 400 });
   }
 
   const challenge = await challengeFor(verifier);
