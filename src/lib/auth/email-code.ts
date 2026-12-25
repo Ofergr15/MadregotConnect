@@ -5,7 +5,8 @@
 // The code is never stored, only an HMAC of it under ENCRYPTION_KEY (own label,
 // like the device token), bound to the address so a hash cannot be replayed for
 // someone else. Five wrong tries burn a code; three sends per quarter hour per
-// address stop the form from being used to flood an inbox.
+// address stop the form from being used to flood an inbox. Over a day, an address
+// gets at most DAILY_MAX_ATTEMPTS tries and DAILY_MAX_SENDS mails, whatever the codes.
 
 import { createHmac, randomInt, timingSafeEqual } from 'crypto';
 
@@ -13,6 +14,13 @@ export const CODE_TTL_MS = 10 * 60_000;
 export const MAX_ATTEMPTS = 5;
 export const MAX_SENDS = 3;
 export const SEND_WINDOW_MS = 15 * 60_000;
+/**
+ * Per address, over the last day and across every code: at most this many tries and this many
+ * mails. The per-code limits above reset with each new code; these do not.
+ */
+export const DAILY_MAX_ATTEMPTS = 15;
+export const DAILY_MAX_SENDS = 10;
+export const DAY_MS = 24 * 60 * 60_000;
 const LABEL = 'login-code-v1';
 
 export function newCode(): string {

@@ -23,7 +23,7 @@ vi.mock('@/lib/supabase/server', () => ({
       let del = false;
       let wantRows = false;
       const match = (r: Record<string, unknown>) => filters.every(([op, c, v]) =>
-        op === 'eq' ? r[c] === v : op === 'lt' ? (r[c] as any) < (v as any) : (r[c] as any) > (v as any));
+        op === 'eq' ? r[c] === v : op === 'lt' ? (r[c] as any) < (v as any) : op === 'gte' ? (r[c] as any) >= (v as any) : (r[c] as any) > (v as any));
       const live = () => (table === 'login_codes' ? rows : []).filter((r) => match(r as any))
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
       const run = async () => {
@@ -43,6 +43,7 @@ vi.mock('@/lib/supabase/server', () => ({
         eq: (c: string, v: unknown) => { filters.push(['eq', c, v]); return chain; },
         lt: (c: string, v: unknown) => { filters.push(['lt', c, v]); return chain; },
         gt: (c: string, v: unknown) => { filters.push(['gt', c, v]); return chain; },
+        gte: (c: string, v: unknown) => { filters.push(['gte', c, v]); return chain; },
         order: () => chain,
         limit: () => chain,
         maybeSingle: async () => {
@@ -63,7 +64,7 @@ vi.mock('@/lib/email', () => ({ notifyLoginCode: vi.fn(), notifyAccountClosed: v
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: vi.fn(), deviceFromUa: () => 'test' }));
 
 import { POST } from '@/app/api/auth/email-code/route';
-import { hashCode, MAX_ATTEMPTS } from '@/lib/auth/email-code';
+import { DAILY_MAX_ATTEMPTS, DAILY_MAX_SENDS, hashCode, MAX_ATTEMPTS } from '@/lib/auth/email-code';
 
 const verify = (code: string) => POST(new Request('http://x/api/auth/email-code', {
   method: 'POST', headers: { 'content-type': 'application/json' },
@@ -105,5 +106,35 @@ describe('email-code verify after a resend', () => {
     expect((await verify('111111')).status).toBe(401);
     expect((await verify('444444')).status).toBe(401);
     expect(minted).not.toHaveBeenCalled();
+  });
+});
+
+describe('an address over a day, across every code', () => {
+  const send = () => POST(new Request('http://x/api/auth/email-code', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ action: 'send', email: EMAIL }),
+  }));
+  it(`takes at most ${DAILY_MAX_ATTEMPTS} tries, even with a fresh code and the right digits`, async () => {
+    rows = [
+      row('a', '111111', 5 * 3_600_000, { attempts: MAX_ATTEMPTS }),
+      row('b', '222222', 3 * 3_600_000, { attempts: MAX_ATTEMPTS }),
+      row('c', '333333', 3_600_000, { attempts: MAX_ATTEMPTS }),
+      row('new', '444444', 10_000),
+    ];
+    expect((await verify('444444')).status).toBe(429);
+    expect(minted).not.toHaveBeenCalled();
+  });
+  it('counts only the last day', async () => {
+    rows = [
+      row('a', '111111', 30 * 3_600_000, { attempts: MAX_ATTEMPTS }),
+      row('b', '222222', 29 * 3_600_000, { attempts: MAX_ATTEMPTS }),
+      row('c', '333333', 26 * 3_600_000, { attempts: MAX_ATTEMPTS }),
+      row('new', '444444', 10_000),
+    ];
+    expect((await verify('444444')).status).toBe(200);
+  });
+  it(`is mailed at most ${DAILY_MAX_SENDS} codes`, async () => {
+    rows = Array.from({ length: DAILY_MAX_SENDS }, (_, i) => row(`s${i}`, '111111', (i + 1) * 3_600_000));
+    expect((await send()).status).toBe(429);
   });
 });
