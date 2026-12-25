@@ -57,7 +57,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'file must be an image' }, { status: 400 });
     }
     if (file.size > MAX_AVATAR_BYTES) {
-      return NextResponse.json({ error: 'photo_too_large' }, { status: 413 });
+      return NextResponse.json({ error: 'photo_too_large', code: 'payload_too_large' }, { status: 413 });
     }
 
     const { denied } = await requireCallerForAthlete(request, athleteId);
@@ -75,7 +75,7 @@ export async function POST(request: Request) {
         .jpeg({ quality: 85 })
         .toBuffer();
     } catch {
-      return NextResponse.json({ error: 'photo_format' }, { status: 415 });
+      return NextResponse.json({ error: 'photo_format', code: 'photo_format' }, { status: 415 });
     }
     // A new path per upload, so a new photo is a new URL (what makes the year-long cache
     // safe) and an old URL stops working once its object is deleted below. `?v=` stays on
