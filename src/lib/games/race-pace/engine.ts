@@ -1,0 +1,1163 @@
+/*
+ * Race Pace — an original 3-lane endless runner for the Madregot running club.
+ *
+ * One engine for every host: the web app's game screen, the demo page and the
+ * iPhone app's bundled copy. It only needs the canvas it is given: menus,
+ * scores and storage belong to the host, which hears about the game through
+ * `onState`.
+ *
+ * Everything is drawn in code at a low resolution (GAME_W x GAME_H) and scaled
+ * up with nearest-neighbour by the host's CSS (`image-rendering: pixelated`).
+ */
+
+import { RGB, hex, css, mix, textWidth, drawText, drawLabel, Painter, sprite } from './pixels';
+import { COURSES, CourseId, Course, DecoPick, zoneAt, buildCourseArt, CourseArt, GROUND, SURFACE, WALK, SKY_H, SKY_W, Ground } from './courses';
+export { COURSES, COURSE_LIST } from './courses';
+export type { CourseId, Course } from './courses';
+
+export const GAME_W = 288;
+export const GAME_H = 512;
+
+export type GameState = 'ready' | 'running' | 'paused' | 'revive' | 'over';
+
+export interface StateInfo {
+  /** Metres run in this run so far (whole metres). */
+  meters: number;
+  /** Energy gels carried. */
+  gels: number;
+  /** Seconds left to take a gel while in `revive`. */
+  reviveSecondsLeft: number;
+  /** Gels used in this run. */
+  gelsUsed: number;
+  /** Run time in ms, pauses excluded. */
+  durationMs: number;
+}
+
+export type GameAction = 'left' | 'right' | 'jump' | 'slide';
+
+export interface RacePaceOptions {
+  canvas: HTMLCanvasElement;
+  /** Element that listens for swipes. Defaults to the canvas. */
+  touchTarget?: HTMLElement;
+  /** Listen to the keyboard on window (arrows, WASD, space). Default true. */
+  keyboard?: boolean;
+  onState?: (state: GameState, info: StateInfo) => void;
+  /** Metres. Draws a line across the road where the runner passes it. */
+  personalBest?: number | null;
+  clubBest?: number | null;
+  muted?: boolean;
+  /** Seconds the revive offer stays up. Default 5. */
+  reviveSeconds?: number;
+  seed?: number;
+  course?: CourseId;
+  /** No screen shake. */
+  reducedMotion?: boolean;
+  /** For tests and screenshots: start further along, or never crash. */
+  debug?: { startAt?: number; noCrash?: boolean; gels?: number };
+}
+
+export interface RacePaceHandle {
+  start(): void;
+  /** Use a gel to keep running. False when there is none or nothing to revive. */
+  revive(): boolean;
+  /** Decline the revive offer and end the run. */
+  giveUp(): void;
+  /** End the run now (from running, paused or revive). */
+  finish(): void;
+  /** Back to the start screen's world, no run. */
+  reset(): void;
+  pause(): void;
+  resume(): void;
+  act(action: GameAction): void;
+  setBests(b: { personalBest?: number | null; clubBest?: number | null }): void;
+  setMuted(muted: boolean): void;
+  /** Width of the game picture in game pixels (height stays 512). Use the screen's aspect so nothing is cropped. */
+  resize(width: number): void;
+  /** Change course. Only between runs. */
+  setCourse(id: CourseId): void;
+  state(): GameState;
+  destroy(): void;
+}
+
+/* ------------------------------------------------------------------ */
+/* Projection                                                          */
+/* ------------------------------------------------------------------ */
+
+const HORIZON = 190;
+/** Pixels between lane centres at the runner's depth. */
+const L0 = 84;
+const D = 3;
+const F = L0 * D;
+/** Camera height: puts the runner's feet at y = 470. */
+const CAMH = (470 - HORIZON) / L0;
+const ZMAX = 46;
+const RUNNER_Y = HORIZON + CAMH * L0;
+
+const scaleAt = (z: number) => F / (z + D);
+const yAt = (z: number) => HORIZON + CAMH * scaleAt(z);
+
+interface Palette {
+  sky0: RGB; sky1: RGB; sky2: RGB; sun: RGB;
+  city: RGB; cityHi: RGB;
+  grass0: RGB; grass1: RGB;
+  walk0: RGB; walk1: RGB;
+  road0: RGB; road1: RGB; line: RGB;
+  tint: RGB; dark: number; windows: number; stars: number;
+}
+
+const P = (o: Record<string, string | number>): Palette => {
+  const out: Record<string, RGB | number> = {};
+  for (const [k, v] of Object.entries(o)) out[k] = typeof v === 'number' ? v : hex(v);
+  return out as unknown as Palette;
+};
+
+/** Time of day moves with the distance: a long run goes into the evening. */
+const DAY_KEYS: Array<[number, Palette]> = [
+  [0, P({ sky0: '#3f8fe0', sky1: '#79bdf2', sky2: '#c6e8fb', sun: '#fff6c9', city: '#8fb3d6', cityHi: '#a9c7e3', grass0: '#5cb85a', grass1: '#52ab50', walk0: '#d6d1c6', walk1: '#ccc6ba', road0: '#5a5f6e', road1: '#555a68', line: '#f4f1e6', tint: '#ffffff', dark: 0, windows: 0, stars: 0 })],
+  [1800, P({ sky0: '#3d7fd0', sky1: '#8fbde8', sky2: '#f6d9a8', sun: '#ffe08a', city: '#9aa7c4', cityHi: '#b6bdd2', grass0: '#6ab352', grass1: '#5fa64a', walk0: '#dccdb4', walk1: '#d1c1a8', road0: '#5f5d68', road1: '#595762', line: '#f6efdc', tint: '#fff3dc', dark: 0.04, windows: 0, stars: 0 })],
+  [3000, P({ sky0: '#3b3f8f', sky1: '#d0628a', sky2: '#ffb36b', sun: '#ffcf6b', city: '#6a5284', cityHi: '#83659a', grass0: '#5e9150', grass1: '#558648', walk0: '#c9a99a', walk1: '#bd9e90', road0: '#544c62', road1: '#4f475c', line: '#f3dcc8', tint: '#ffd0b0', dark: 0.12, windows: 0.4, stars: 0 })],
+  [4200, P({ sky0: '#0c1233', sky1: '#1c2a5c', sky2: '#3b3f78', sun: '#e8ecff', city: '#232a52', cityHi: '#2c3463', grass0: '#2c4c3f', grass1: '#284538', walk0: '#5c6076', walk1: '#565a70', road0: '#31354a', road1: '#2e3246', line: '#c9cfe6', tint: '#7d8fd6', dark: 0.36, windows: 1, stars: 1 })],
+  [5400, P({ sky0: '#0c1233', sky1: '#1c2a5c', sky2: '#3b3f78', sun: '#e8ecff', city: '#232a52', cityHi: '#2c3463', grass0: '#2c4c3f', grass1: '#284538', walk0: '#5c6076', walk1: '#565a70', road0: '#31354a', road1: '#2e3246', line: '#c9cfe6', tint: '#7d8fd6', dark: 0.36, windows: 1, stars: 1 })],
+  [6400, P({ sky0: '#4a5aa8', sky1: '#e48aa0', sky2: '#ffd2a0', sun: '#fff0b8', city: '#7d7aa3', cityHi: '#9692b8', grass0: '#5aa35a', grass1: '#509650', walk0: '#d2c6c0', walk1: '#c7bbb5', road0: '#585868', road1: '#535363', line: '#f4ece4', tint: '#ffe4d8', dark: 0.08, windows: 0.2, stars: 0 })],
+  [7200, P({ sky0: '#3f8fe0', sky1: '#79bdf2', sky2: '#c6e8fb', sun: '#fff6c9', city: '#8fb3d6', cityHi: '#a9c7e3', grass0: '#5cb85a', grass1: '#52ab50', walk0: '#d6d1c6', walk1: '#ccc6ba', road0: '#5a5f6e', road1: '#555a68', line: '#f4f1e6', tint: '#ffffff', dark: 0, windows: 0, stars: 0 })],
+];
+const DAY_LEN = 7200;
+
+function paletteAt(meters: number): Palette {
+  const m = meters % DAY_LEN;
+  let i = 0;
+  while (i < DAY_KEYS.length - 2 && DAY_KEYS[i + 1][0] <= m) i++;
+  const [m0, a] = DAY_KEYS[i];
+  const [m1, b] = DAY_KEYS[i + 1];
+  const t = Math.min(1, Math.max(0, (m - m0) / (m1 - m0)));
+  const out: Record<string, RGB | number> = {};
+  for (const k of Object.keys(a) as Array<keyof Palette>) {
+    const va = a[k];
+    const vb = b[k];
+    out[k] = typeof va === 'number' ? va + ((vb as number) - va) * t : mix(va, vb as RGB, t);
+  }
+  return out as unknown as Palette;
+}
+
+export interface Kit {
+  jersey: string; jerseyDark: string; jerseyLight: string; jerseyText: string | null;
+  skin: string; skinDark: string; hair: string; hairLight: string;
+  shorts: string; shortsLight: string; band: string | null;
+  upper: string; upperDark: string; midsole: string; midsoleDark: string;
+}
+
+export const CLUB_KIT: Kit = {
+  jersey: '#1f62d8', jerseyDark: '#1548a6', jerseyLight: '#4a86f0', jerseyText: 'MADREGOT',
+  skin: '#e2a57c', skinDark: '#c0805a', hair: '#3a2a20', hairLight: '#5c4332',
+  shorts: '#1b2240', shortsLight: '#2d3866', band: '#ffffff',
+  upper: '#f5f7fb', upperDark: '#c5cedd', midsole: '#ff8a1f', midsoleDark: '#d9600c',
+};
+
+const OTHER_KITS: Kit[] = [
+  { ...CLUB_KIT, jersey: '#d9423a', jerseyDark: '#a92f29', jerseyLight: '#f06a5f', jerseyText: null, hair: '#1f1a17', hairLight: '#3b322c', band: null, midsole: '#f2f2f2', midsoleDark: '#c8c8c8', upper: '#2b2f3a', upperDark: '#1d2029' },
+  { ...CLUB_KIT, jersey: '#f0b429', jerseyDark: '#c98f12', jerseyLight: '#ffd060', jerseyText: null, skin: '#a8714f', skinDark: '#87573b', hair: '#121010', hairLight: '#2c2622', band: '#d9423a', midsole: '#38c6a8', midsoleDark: '#22977f' },
+  { ...CLUB_KIT, jersey: '#7c4dd6', jerseyDark: '#5c35a8', jerseyLight: '#9d74ee', jerseyText: null, skin: '#f0c19c', skinDark: '#d39d77', hair: '#c88a3a', hairLight: '#e0a95a', band: null, midsole: '#ff5fa2', midsoleDark: '#d8407f' },
+];
+
+const RW = 48; // runner sprite size, at the runner's depth
+const RH = 76;
+
+type Pose = 'run0' | 'run1' | 'run2' | 'run3' | 'jump' | 'slide' | 'fall';
+
+/** The runner, seen from behind. Feet on the bottom row. */
+function paintRunner(p: Painter, pose: Pose, k: Kit) {
+  if (pose === 'slide') return paintSlide(p, k);
+  const run = pose.startsWith('run') ? Number(pose[3]) : -1;
+  const lifts: Record<number, [number, number]> = { 0: [0, 10], 1: [4, 4], 2: [10, 0], 3: [4, 4] };
+  const [liftL, liftR] = run >= 0 ? lifts[run] : pose === 'jump' ? [9, 9] : [3, 12];
+  const bob = run === 1 || run === 3 ? 1 : 0;
+  const by = bob + (pose === 'jump' ? -2 : 0);
+
+  // legs
+  const leg = (x: number, lift: number) => {
+    const top = 50 + by;
+    const bottom = 67 - lift;
+    p.r(x, top, 7, bottom - top, k.skin);
+    p.r(x + 5, top, 2, bottom - top, k.skinDark);
+    p.r(x, bottom - 2, 7, 2, '#f2f2f2'); // sock
+    shoe(x - 1, bottom, lift >= 6);
+  };
+  const shoe = (x: number, y: number, soleUp: boolean) => {
+    if (soleUp) {
+      // lifted foot: the camera sees the thick sole and its rocker
+      p.r(x, y, 9, 2, k.upper);
+      p.r(x, y + 2, 9, 4, k.midsole);
+      p.r(x, y + 5, 9, 1, k.midsoleDark);
+      p.r(x + 1, y + 3, 7, 2, '#2a2b35');
+      p.p(x + 2, y + 3, '#3d3f4c'); p.p(x + 5, y + 4, '#3d3f4c');
+    } else {
+      p.r(x, y, 9, 3, k.upper);
+      p.r(x + 6, y, 3, 3, k.upperDark);
+      p.r(x - 1, y + 3, 11, 4, k.midsole); // max-cushion midsole, wider than the upper
+      p.r(x - 1, y + 6, 11, 1, k.midsoleDark);
+      p.r(x + 3, y + 1, 3, 1, k.jersey); // heel tab
+      p.r(x - 1, y + 7, 11, 1, '#2a2b35');
+    }
+  };
+  leg(15, liftL);
+  leg(27, liftR);
+
+  // shorts
+  p.r(12, 42 + by, 25, 10, k.shorts);
+  p.r(12, 42 + by, 25, 2, k.shortsLight);
+  p.r(24, 48 + by, 1, 4, '#0f1428');
+
+  // arms: the forward arm is bent and hides its hand
+  const arm = (x: number, up: boolean, outward: number) => {
+    const y = 23 + by;
+    const len = up ? 12 : 20;
+    p.r(x + outward, y, 4, len, k.skin);
+    p.r(x + outward + 3, y, 1, len, k.skinDark);
+    if (!up) p.r(x + outward, y + len, 4, 3, k.skinDark);
+  };
+  const armsUp = pose === 'jump' || pose === 'fall';
+  const leftUp = armsUp || run === 0 || run === 1;
+  const rightUp = armsUp || run === 2 || run === 3;
+  arm(3, leftUp, pose === 'fall' ? -2 : 0);
+  arm(41, rightUp, pose === 'fall' ? 2 : 0);
+
+  // singlet
+  const tY = 21 + by;
+  p.r(7, tY + 1, 34, 18, k.jersey);
+  p.r(8, tY, 32, 1, k.jersey);
+  p.r(9, tY + 19, 30, 3, k.jersey);
+  p.r(7, tY + 1, 2, 18, k.jerseyLight);
+  p.r(37, tY + 1, 4, 18, k.jerseyDark);
+  p.r(9, tY + 21, 30, 1, k.jerseyDark);
+  p.r(20, tY, 8, 2, k.jerseyDark); // back neckline
+  if (k.jerseyText) p.t(k.jerseyText, 24 - textWidth(k.jerseyText) / 2, tY + 6, '#ffffff');
+  else p.r(13, tY + 7, 22, 2, k.jerseyLight); // stripe on the other clubs' kit
+
+  // neck and head
+  p.r(21, 18 + by, 6, 4, k.skinDark);
+  p.r(18, 5 + by, 12, 14, k.hair);
+  p.r(17, 7 + by, 14, 10, k.hair);
+  p.r(19, 5 + by, 5, 2, k.hairLight);
+  p.r(18, 7 + by, 2, 4, k.hairLight);
+  p.r(16, 11 + by, 1, 4, k.skin); // ears
+  p.r(31, 11 + by, 1, 4, k.skinDark);
+  if (k.band) p.r(17, 9 + by, 14, 2, k.band);
+}
+
+function paintSlide(p: Painter, k: Kit) {
+  const o = 32; // everything sits low
+  // shoes, soles to the camera, spread out in front
+  for (const x of [8, 30]) {
+    p.r(x, o + 34, 10, 2, k.upper);
+    p.r(x, o + 36, 10, 5, k.midsole);
+    p.r(x + 1, o + 37, 8, 3, '#2a2b35');
+    p.r(x, o + 41, 10, 1, k.midsoleDark);
+  }
+  p.r(11, o + 26, 26, 9, k.shorts);
+  p.r(11, o + 26, 26, 2, k.shortsLight);
+  // arms out to the sides, hands on the road
+  p.r(0, o + 22, 9, 4, k.skin);
+  p.r(39, o + 22, 9, 4, k.skinDark);
+  // singlet, leaning back
+  p.r(8, o + 10, 32, 16, k.jersey);
+  p.r(8, o + 10, 2, 16, k.jerseyLight);
+  p.r(36, o + 10, 4, 16, k.jerseyDark);
+  if (k.jerseyText) p.t(k.jerseyText, 24 - textWidth(k.jerseyText) / 2, o + 15, '#ffffff');
+  // head, tipped back
+  p.r(18, o, 12, 11, k.hair);
+  p.r(19, o, 5, 2, k.hairLight);
+  if (k.band) p.r(18, o + 3, 12, 2, k.band);
+}
+
+/** Front view for the start screen: chest text, face and the shoes. */
+export function paintRunnerFront(p: Painter, k: Kit = CLUB_KIT) {
+  // shoes
+  for (const x of [13, 27]) {
+    p.r(x, 66, 10, 4, k.upper);
+    p.r(x + 2, 66, 6, 1, k.upperDark);
+    p.r(x - 1, 70, 12, 5, k.midsole);
+    p.r(x - 1, 74, 12, 1, k.midsoleDark);
+    p.r(x - 1, 75, 12, 1, '#2a2b35');
+  }
+  // legs
+  p.r(15, 50, 7, 14, k.skin); p.r(27, 50, 7, 14, k.skin);
+  p.r(15, 50, 2, 14, k.skinDark);
+  p.r(15, 63, 7, 3, '#f2f2f2'); p.r(27, 63, 7, 3, '#f2f2f2');
+  // shorts
+  p.r(12, 42, 25, 10, k.shorts); p.r(12, 42, 25, 2, k.shortsLight); p.r(24, 47, 1, 5, '#0f1428');
+  // arms
+  p.r(3, 23, 4, 20, k.skin); p.r(3, 43, 4, 3, k.skinDark);
+  p.r(41, 23, 4, 20, k.skinDark); p.r(41, 43, 4, 3, k.skinDark);
+  // singlet
+  p.r(7, 22, 34, 18, k.jersey); p.r(8, 21, 32, 1, k.jersey); p.r(9, 40, 30, 3, k.jersey);
+  p.r(7, 22, 2, 18, k.jerseyLight); p.r(37, 22, 4, 18, k.jerseyDark);
+  p.r(19, 21, 10, 3, k.skin); p.r(21, 24, 6, 1, k.skin); // v-neck
+  if (k.jerseyText) p.t(k.jerseyText, 24 - textWidth(k.jerseyText) / 2, 28, '#ffffff');
+  // head
+  p.r(21, 18, 6, 4, k.skinDark);
+  p.r(18, 6, 12, 13, k.skin);
+  p.r(17, 8, 14, 9, k.skin);
+  p.r(18, 4, 12, 4, k.hair); p.r(17, 6, 2, 5, k.hair); p.r(29, 6, 2, 5, k.hair);
+  if (k.band) p.r(17, 8, 14, 2, k.band);
+  p.r(20, 12, 2, 2, '#1b1f36'); p.r(26, 12, 2, 2, '#1b1f36'); // eyes
+  p.r(22, 16, 4, 1, k.skinDark); // smile
+  p.r(21, 15, 1, 1, k.skinDark); p.r(26, 15, 1, 1, k.skinDark);
+}
+
+/** Side view of the shoe, for the kit card. Chunky rocker midsole, wordmark on the midsole. */
+export function paintShoeSide(p: Painter, k: Kit = CLUB_KIT, mark = 'HOKA') {
+  // upper: high padded heel collar on the left, toe box low on the right
+  p.r(3, 1, 9, 2, k.upper);
+  p.r(2, 3, 16, 2, k.upper);
+  p.r(2, 5, 26, 2, k.upper);
+  p.r(2, 7, 33, 2, k.upper);
+  p.r(2, 9, 37, 2, k.upper);
+  p.r(3, 1, 3, 9, k.jersey); // heel tab
+  for (let i = 0; i < 5; i++) p.r(14 + i * 3, 3 + Math.floor(i * 0.9), 2, 2, k.jersey); // laces
+  p.r(28, 7, 9, 4, k.upperDark); // toe overlay
+  // max-cushion midsole: thick under the heel, rockered up at the toe
+  p.r(1, 11, 34, 8, k.midsole);
+  p.r(35, 11, 4, 6, k.midsole);
+  p.r(39, 11, 2, 4, k.midsole);
+  p.r(1, 18, 34, 1, k.midsoleDark);
+  p.r(1, 19, 33, 2, '#2a2b35');
+  p.r(34, 17, 5, 2, '#2a2b35');
+  p.r(39, 15, 2, 2, '#2a2b35');
+  if (mark) p.t(mark, 18 - textWidth(mark) / 2, 13, '#ffffff');
+}
+
+/* ---- obstacles and props ---- */
+
+const OB = {
+  hurdle: () => sprite(70, 34, (p) => {
+    for (let x = 0; x < 70; x += 10) { p.r(x, 4, 5, 6, '#ffffff'); p.r(x + 5, 4, 5, 6, '#1d2033'); }
+    p.r(0, 9, 70, 1, '#9aa0b4');
+    for (const x of [5, 62]) { p.r(x, 10, 3, 22, '#c8ccd8'); p.r(x + 2, 10, 1, 22, '#8d93a8'); p.r(x - 4, 31, 11, 3, '#e04a3f'); }
+  }),
+  table: () => sprite(74, 38, (p) => {
+    for (let i = 0; i < 6; i++) {
+      const x = 4 + i * 11;
+      p.r(x, 2, 7, 7, '#ffffff'); p.r(x + 1, 3, 5, 2, '#4cb4f0'); p.r(x + 5, 2, 2, 7, '#d8dce6');
+    }
+    p.r(0, 9, 74, 4, '#ffffff'); p.r(0, 13, 74, 8, '#1f62d8'); p.r(0, 13, 74, 1, '#4a86f0');
+    p.t('WATER', 37 - textWidth('WATER') / 2, 15, '#ffffff');
+    for (const x of [4, 66]) { p.r(x, 21, 4, 17, '#7a5236'); p.r(x + 3, 21, 1, 17, '#5c3c27'); }
+  }),
+  banner: () => sprite(84, 86, (p) => {
+    for (const x of [1, 78]) { p.r(x, 0, 5, 86, '#e6e8ef'); p.r(x + 4, 0, 1, 86, '#a4a9bc'); p.r(x - 2, 82, 9, 4, '#5b6073'); }
+    p.r(6, 4, 72, 36, '#ff6b2c'); p.r(6, 4, 72, 3, '#ff9a60'); p.r(6, 37, 72, 3, '#cc4d17');
+    p.t('DUCK!', 42 - textWidth('DUCK!', 2) / 2, 12, '#ffffff', 2);
+    for (let x = 10; x < 74; x += 8) p.r(x, 28, 4, 4, '#ffd8c2');
+  }),
+  porta: () => sprite(54, 96, (p) => {
+    p.r(2, 0, 50, 10, '#f2f4f8'); p.r(2, 8, 50, 2, '#c6ccd9');
+    p.r(4, 10, 46, 86, '#2aa879'); p.r(4, 10, 3, 86, '#45c793'); p.r(44, 10, 6, 86, '#1d8460');
+    p.r(10, 18, 34, 76, '#239469'); p.r(10, 18, 34, 2, '#3db886');
+    for (let y = 24; y < 34; y += 3) p.r(16, y, 22, 1, '#196b4f');
+    p.r(17, 42, 20, 9, '#ffffff'); p.t('WC', 27 - textWidth('WC') / 2, 44, '#1d8460');
+    p.r(38, 58, 3, 8, '#dfe3ec');
+  }),
+  gel: () => sprite(16, 24, (p) => {
+    p.r(1, 0, 14, 4, '#dfe3ec'); for (let x = 1; x < 15; x += 2) p.p(x, 3, '#aab1c2');
+    p.r(0, 4, 16, 18, '#9bee3b'); p.r(0, 4, 3, 18, '#c4ff72'); p.r(12, 4, 4, 18, '#6cc21f');
+    p.r(2, 22, 12, 2, '#6cc21f');
+    p.t('GEL', 8 - textWidth('GEL') / 2, 8, '#1b3a12');
+    p.r(5, 15, 6, 2, '#1b3a12'); p.r(7, 14, 2, 4, '#1b3a12');
+  }),
+};
+
+/* ------------------------------------------------------------------ */
+/* Sound                                                               */
+/* ------------------------------------------------------------------ */
+
+class Sfx {
+  ctx: AudioContext | null = null;
+  muted = false;
+  unlock() {
+    if (this.ctx) { void this.ctx.resume?.(); return; }
+    try {
+      const AC = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+      if (AC) this.ctx = new AC();
+    } catch { this.ctx = null; }
+  }
+  tone(f0: number, f1: number, dur: number, type: OscillatorType = 'square', vol = 0.06, delay = 0) {
+    if (this.muted || !this.ctx) return;
+    try {
+      const t = this.ctx.currentTime + delay;
+      const o = this.ctx.createOscillator();
+      const g = this.ctx.createGain();
+      o.type = type;
+      o.frequency.setValueAtTime(f0, t);
+      o.frequency.exponentialRampToValueAtTime(Math.max(30, f1), t + dur);
+      g.gain.setValueAtTime(vol, t);
+      g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+      o.connect(g).connect(this.ctx.destination);
+      o.start(t);
+      o.stop(t + dur + 0.02);
+    } catch { /* sound is a nicety */ }
+  }
+  jump() { this.tone(320, 640, 0.14); }
+  slide() { this.tone(420, 160, 0.16, 'triangle', 0.08); }
+  lane() { this.tone(520, 560, 0.05, 'triangle', 0.04); }
+  gel() { this.tone(660, 990, 0.08, 'square', 0.05); this.tone(990, 1320, 0.1, 'square', 0.05, 0.08); }
+  crash() { this.tone(200, 50, 0.4, 'sawtooth', 0.09); }
+  km() { [523, 659, 784, 1047].forEach((f, i) => this.tone(f, f, 0.09, 'square', 0.05, i * 0.08)); }
+  revive() { [392, 523, 659].forEach((f, i) => this.tone(f, f * 1.01, 0.1, 'triangle', 0.08, i * 0.07)); }
+}
+
+/* ------------------------------------------------------------------ */
+/* World                                                               */
+/* ------------------------------------------------------------------ */
+
+type ObType = 'hurdle' | 'table' | 'banner' | 'porta' | 'runner';
+interface Obstacle { kind: 'ob'; type: ObType; lane: number; z: number; v: number; kit: number; hit: boolean }
+interface Gel { kind: 'gel'; lane: number; z: number; high: boolean; taken: boolean }
+interface Deco { kind: 'deco'; side: -1 | 1; z: number; img: HTMLCanvasElement; off: number; lamp: boolean }
+interface Arch { kind: 'arch'; z: number; km: number }
+interface Mark { kind: 'mark'; z: number; label: 'PB' | 'CLUB' }
+type Thing = Obstacle | Gel | Deco | Arch | Mark;
+
+/** How far each thing reaches along the road, in world units, for collisions. */
+const DEPTH: Record<ObType, number> = { hurdle: 0.25, table: 0.45, banner: 0.25, porta: 0.7, runner: 0.4 };
+/** Jump height (sprite pixels) that clears a low obstacle. */
+const CLEAR: Partial<Record<ObType, number>> = { hurdle: 28, table: 34 };
+
+const JUMP_T = 0.62;
+const JUMP_H = 60;
+const SLIDE_T = 0.62;
+const LANE_T = 0.13;
+const MAX_GELS = 3;
+
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
+  const canvas = opts.canvas;
+  let W = GAME_W;
+  let CX = W / 2;
+  const xAt = (laneX: number, z: number) => CX + laneX * scaleAt(z);
+  canvas.width = GAME_W;
+  canvas.height = GAME_H;
+  const ctx = canvas.getContext('2d')!;
+  ctx.imageSmoothingEnabled = false;
+
+  const sfx = new Sfx();
+  sfx.muted = !!opts.muted;
+  const reviveSeconds = opts.reviveSeconds ?? 5;
+  let rnd = mulberry32(opts.seed ?? Date.now());
+
+  // sprite sheets
+  const runnerSprites = (k: Kit) => {
+    const out = {} as Record<Pose, HTMLCanvasElement>;
+    for (const pose of ['run0', 'run1', 'run2', 'run3', 'jump', 'slide', 'fall'] as Pose[]) out[pose] = sprite(RW, RH, (p) => paintRunner(p, pose, k));
+    return out;
+  };
+  const hero = runnerSprites(CLUB_KIT);
+  const others = OTHER_KITS.map(runnerSprites);
+  const obImg: Record<Exclude<ObType, 'runner'>, HTMLCanvasElement> = { hurdle: OB.hurdle(), table: OB.table(), banner: OB.banner(), porta: OB.porta() };
+  const gelImg = OB.gel();
+  let course: Course = COURSES[opts.course ?? 'yarkon'] ?? COURSES.yarkon;
+  let art: CourseArt = buildCourseArt(course);
+  const archCache = new Map<number, HTMLCanvasElement>();
+  const archImg = (km: number) => {
+    let img = archCache.get(km);
+    if (!img) {
+      const label = km === 0 ? 'START' : `KM ${km}`;
+      img = sprite(320, 120, (p) => {
+        for (const x of [0, 296]) { p.r(x, 0, 24, 120, '#1f62d8'); p.r(x, 0, 6, 120, '#4a86f0'); p.r(x + 18, 0, 6, 120, '#1548a6'); }
+        p.r(24, 6, 272, 34, '#ffffff'); p.r(24, 36, 272, 4, '#c5cedd');
+        p.t(label, 160 - textWidth(label, 4) / 2, 13, '#1f62d8', 4);
+        for (let x = 30; x < 290; x += 24) { p.r(x, 40, 12, 6, '#ff6b2c'); p.r(x + 12, 40, 12, 6, '#f0b429'); }
+      });
+      archCache.set(km, img);
+    }
+    return img;
+  };
+
+  const clouds = Array.from({ length: 5 }, (_, i) => ({ x: i * 70 + 10, y: 30 + (i * 37) % 70, w: 26 + (i * 13) % 20 }));
+  const stars = Array.from({ length: 40 }, (_, i) => ({ x: (i * 73) % 420, y: (i * 41) % (HORIZON - 40), tw: i % 3 }));
+
+  // state
+  let state: GameState = 'ready';
+  let dist = 0;
+  let speed = 0;
+  let lane = 0;
+  let laneX = 0;
+  let laneFrom = 0;
+  let laneT = 1;
+  let jumpT = -1;
+  let slideT = -1;
+  let gels = 0;
+  let gelsUsed = 0;
+  let things: Thing[] = [];
+  let nextRow = 0;
+  let nextDeco = 0;
+  let nextGelAt = 0;
+  let invuln = 0;
+  let crashT = 0;
+  let reviveLeft = 0;
+  let shake = 0;
+  let runTime = 0;
+  let animT = 0;
+  let lastKm = 0;
+  let flash = '';
+  let flashT = 0;
+  let personalBest = opts.personalBest ?? null;
+  let clubBest = opts.clubBest ?? null;
+  let passedPb = false;
+  let passedClub = false;
+  const particles: Array<{ x: number; y: number; vx: number; vy: number; life: number; c: string }> = [];
+
+  const info = (): StateInfo => ({ meters: Math.floor(dist), gels, reviveSecondsLeft: Math.ceil(reviveLeft), gelsUsed, durationMs: Math.round(runTime * 1000) });
+  const setState = (s: GameState) => { state = s; opts.onState?.(s, info()); };
+
+  function resetWorld() {
+    dist = 0; speed = 0; lane = 0; laneX = 0; laneFrom = 0; laneT = 1; jumpT = -1; slideT = -1;
+    gels = 0; gelsUsed = 0; things = []; nextRow = 40; nextDeco = 0; nextGelAt = 180 + rnd() * 120;
+    invuln = 0; crashT = 0; reviveLeft = 0; shake = 0; runTime = 0; lastKm = 0; flash = ''; flashT = 0;
+    passedPb = false; passedClub = false; particles.length = 0;
+    if (course.id === 'yarkon') {
+      // the club's start: the Gordon beach stairs down to the sand
+      things.push({ kind: 'deco', side: -1, z: 1.5, img: art.deco.gordon, off: 2.25, lamp: false });
+      for (const z of [4, 8.5, 13]) things.push({ kind: 'deco', side: -1, z, img: art.deco.stairs, off: 2.8, lamp: false });
+    }
+    nextDeco = 0;
+    while (nextDeco < ZMAX + 10) nextDeco = spawnDeco(nextDeco);
+    things.push({ kind: 'arch', z: 7, km: 0 });
+    addMarks();
+  }
+
+  function addMarks() {
+    things = things.filter((t) => t.kind !== 'mark');
+    if (personalBest && personalBest > 50) things.push({ kind: 'mark', z: personalBest, label: 'PB' });
+    if (clubBest && clubBest > 50 && clubBest !== personalBest) things.push({ kind: 'mark', z: clubBest, label: 'CLUB' });
+  }
+
+  function pickDeco(list: DecoPick[]) {
+    const total = list.reduce((a, d) => a + d[1], 0);
+    let r = rnd() * total;
+    for (const d of list) { r -= d[1]; if (r <= 0) return d; }
+    return list[0];
+  }
+
+  function spawnDeco(z: number) {
+    const zone = zoneAt(course, z);
+    for (const side of [-1, 1] as const) {
+      const [key, , o0, o1] = pickDeco(side < 0 ? zone.decoLeft : zone.decoRight);
+      const img = key === 'fan' ? art.fans[Math.floor(rnd() * art.fans.length)] : art.deco[key];
+      if (!img) continue;
+      things.push({ kind: 'deco', side, z: z + rnd() * 2, img, off: o0 + rnd() * (o1 - o0), lamp: key === 'lamp' });
+    }
+    return z + (zone.id === 'city' ? 2.4 : 3.2) + rnd() * 2.6;
+  }
+
+
+  function spawnRow(z: number) {
+    const m = z;
+    const hard = Math.min(1, m / 3500);
+    // a slower runner ahead keeps their lane: work out where each will be when we reach this row
+    const busy = new Set<number>();
+    const eta = (z - dist) / Math.max(8, speed || 11);
+    for (const t of things) if (t.kind === 'ob' && t.type === 'runner' && Math.abs(t.z + t.v * eta - z) < 7) busy.add(t.lane);
+    const open = [-1, 0, 1].filter((l) => !busy.has(l));
+    if (!open.length) return;
+    const free = open[Math.floor(rnd() * open.length)];
+    const types: ObType[] = ['hurdle', 'table', 'banner', 'porta', 'runner'];
+    const weights = [3, 2, 2.2, 1.6 + hard, m > 400 ? 1.2 : 0];
+    const pick = (): ObType => {
+      const total = weights.reduce((a, b) => a + b, 0);
+      let r = rnd() * total;
+      for (let i = 0; i < types.length; i++) { r -= weights[i]; if (r <= 0) return types[i]; }
+      return 'hurdle';
+    };
+    const count = m < 250 ? 1 : rnd() < 0.35 + hard * 0.4 ? 2 : 1;
+    const lanes = open.filter((l) => l !== free);
+    while (lanes.length > count) lanes.splice(Math.floor(rnd() * lanes.length), 1);
+    // sometimes block every lane with things that can all be jumped, or all slid under
+    if (m > 900 && !busy.size && rnd() < 0.12 + hard * 0.1) {
+      const t: ObType = rnd() < 0.5 ? 'hurdle' : 'banner';
+      for (const l of [-1, 0, 1]) things.push({ kind: 'ob', type: t, lane: l, z, v: 0, kit: 0, hit: false });
+      return;
+    }
+    for (const l of lanes) {
+      const type = pick();
+      const v = type === 'runner' ? 4 + rnd() * 2 : 0;
+      things.push({ kind: 'ob', type, lane: l, z: type === 'runner' ? z + 6 : z, v, kit: Math.floor(rnd() * others.length), hit: false });
+    }
+    if (dist + 40 > nextGelAt && gels + countGels() < MAX_GELS) {
+      const high = rnd() < 0.4;
+      things.push({ kind: 'gel', lane: free, z: z + 0.1, high, taken: false });
+      nextGelAt = z + 450 + rnd() * 450;
+    }
+  }
+  const countGels = () => things.filter((t) => t.kind === 'gel' && !t.taken).length;
+
+  /* ---- input ---- */
+
+  function act(a: GameAction) {
+    if (state !== 'running') return;
+    if (a === 'left' || a === 'right') {
+      const next = Math.max(-1, Math.min(1, lane + (a === 'left' ? -1 : 1)));
+      if (next !== lane) { laneFrom = laneX; lane = next; laneT = 0; sfx.lane(); }
+    } else if (a === 'jump') {
+      if (jumpT < 0) { jumpT = 0; slideT = -1; sfx.jump(); }
+    } else if (a === 'slide') {
+      if (jumpT >= 0) jumpT = Math.max(jumpT, JUMP_T * 0.75); // drop out of the air fast
+      slideT = 0; sfx.slide();
+    }
+  }
+
+  const keyMap: Record<string, GameAction> = {
+    ArrowLeft: 'left', KeyA: 'left', ArrowRight: 'right', KeyD: 'right',
+    ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', ArrowDown: 'slide', KeyS: 'slide',
+  };
+  const onKey = (e: KeyboardEvent) => {
+    if (e.code === 'Escape' || e.code === 'KeyP') {
+      if (state === 'running') { e.preventDefault(); pause(); } else if (state === 'paused') { e.preventDefault(); resume(); }
+      return;
+    }
+    const a = keyMap[e.code];
+    if (!a) return;
+    if (state === 'running') { e.preventDefault(); act(a); }
+  };
+  if (opts.keyboard !== false) window.addEventListener('keydown', onKey);
+
+  const target = opts.touchTarget ?? canvas;
+  let sx = 0, sy = 0, swiping = false;
+  const onDown = (e: PointerEvent) => { sx = e.clientX; sy = e.clientY; swiping = true; };
+  const onMove = (e: PointerEvent) => {
+    if (!swiping) return;
+    const dx = e.clientX - sx;
+    const dy = e.clientY - sy;
+    const min = 22;
+    if (Math.abs(dx) < min && Math.abs(dy) < min) return;
+    if (Math.abs(dx) > Math.abs(dy)) act(dx < 0 ? 'left' : 'right');
+    else act(dy < 0 ? 'jump' : 'slide');
+    swiping = false;
+  };
+  const onUp = () => { swiping = false; };
+  target.addEventListener('pointerdown', onDown);
+  target.addEventListener('pointermove', onMove);
+  target.addEventListener('pointerup', onUp);
+  target.addEventListener('pointercancel', onUp);
+  const onVis = () => { if (document.hidden && state === 'running') pause(); };
+  document.addEventListener('visibilitychange', onVis);
+
+  /* ---- simulation ---- */
+
+  function jumpHeight() {
+    if (jumpT < 0) return 0;
+    const u = jumpT / JUMP_T;
+    return 4 * JUMP_H * u * (1 - u);
+  }
+
+  function crash() {
+    crashT = 0.7;
+    shake = opts.reducedMotion ? 0 : 0.35;
+    try { navigator.vibrate?.(80); } catch { /* not every device */ }
+    sfx.crash();
+    for (let i = 0; i < 14; i++) particles.push({ x: xAt(laneX, 0), y: RUNNER_Y - 30, vx: (rnd() - 0.5) * 160, vy: -rnd() * 160, life: 0.6, c: i % 2 ? '#ffffff' : '#ff8a1f' });
+  }
+
+  function update(dt: number) {
+    animT += dt;
+    if (flashT > 0) flashT -= dt;
+    if (shake > 0) shake -= dt;
+    for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.life -= dt; }
+    for (let i = particles.length - 1; i >= 0; i--) if (particles[i].life <= 0) particles.splice(i, 1);
+
+    if (state === 'ready') { dist += 2.2 * dt; recycle(); return; }
+    if (state === 'revive') {
+      const before = Math.ceil(reviveLeft);
+      reviveLeft -= dt;
+      if (Math.ceil(reviveLeft) !== before) opts.onState?.('revive', info());
+      if (reviveLeft <= 0) endRun();
+      return;
+    }
+    if (state !== 'running') return;
+
+    if (crashT > 0) {
+      crashT -= dt;
+      speed *= 0.9;
+      dist += speed * dt;
+      if (crashT <= 0) {
+        if (gels > 0) { reviveLeft = reviveSeconds; setState('revive'); }
+        else endRun();
+      }
+      return;
+    }
+
+    runTime += dt;
+    const target = 11 + 13 * (1 - Math.exp(-dist / 2600));
+    speed += (target - speed) * Math.min(1, dt * 1.5);
+    dist += speed * dt;
+    if (invuln > 0) invuln -= dt;
+
+    if (laneT < 1) { laneT = Math.min(1, laneT + dt / LANE_T); const e = 1 - (1 - laneT) ** 3; laneX = laneFrom + (lane - laneFrom) * e; }
+    if (jumpT >= 0) { jumpT += dt; if (jumpT >= JUMP_T) { jumpT = -1; dust(); } }
+    if (slideT >= 0) { slideT += dt; if (slideT >= SLIDE_T) slideT = -1; }
+
+    const km = Math.floor(dist / 1000);
+    if (km > lastKm) { lastKm = km; flash = `KM ${km}!`; flashT = 1.6; sfx.km(); confetti(); }
+    if (personalBest && !passedPb && dist > personalBest) { passedPb = true; flash = 'NEW PB!'; flashT = 1.8; sfx.km(); confetti(); }
+    else if (clubBest && !passedClub && dist > clubBest) { passedClub = true; flash = 'CLUB BEST!'; flashT = 2; sfx.km(); confetti(); }
+
+    while (nextRow < dist + ZMAX) {
+      spawnRow(nextRow);
+      const gap = Math.max(10, 17 - dist / 450) + rnd() * 6;
+      nextRow += gap;
+      if (Math.floor(nextRow / 1000) > Math.floor((nextRow - gap) / 1000)) {
+        const k = Math.floor(nextRow / 1000);
+        things.push({ kind: 'arch', z: k * 1000, km: k });
+        nextRow = Math.max(nextRow, k * 1000 + 8);
+      }
+    }
+    recycle();
+
+    // collisions
+    const h = jumpHeight();
+    const sliding = slideT >= 0;
+    for (const t of things) {
+      if (t.kind === 'ob') {
+        if (t.v) t.z += t.v * dt;
+        const rel = t.z - dist;
+        if (t.hit || Math.abs(rel) > DEPTH[t.type] + 0.25) continue;
+        if (Math.abs(laneX - t.lane) > 0.55) continue;
+        let safe = false;
+        if (t.type === 'hurdle' || t.type === 'table') safe = h >= (CLEAR[t.type] ?? 0);
+        else if (t.type === 'banner') safe = sliding;
+        if (!safe && invuln <= 0 && !opts.debug?.noCrash) { t.hit = true; crash(); return; }
+      } else if (t.kind === 'gel' && !t.taken) {
+        const rel = t.z - dist;
+        if (Math.abs(rel) < 0.5 && Math.abs(laneX - t.lane) < 0.5 && (!t.high || h > 20)) {
+          t.taken = true;
+          gels = Math.min(MAX_GELS, gels + 1);
+          sfx.gel();
+          for (let i = 0; i < 10; i++) particles.push({ x: xAt(laneX, 0), y: RUNNER_Y - 40 - h, vx: (rnd() - 0.5) * 120, vy: -rnd() * 120, life: 0.5, c: '#c4ff72' });
+          opts.onState?.('running', info());
+        }
+      }
+    }
+  }
+
+  function recycle() {
+    things = things.filter((t) => {
+      const rel = t.z - dist;
+      if (t.kind === 'mark') return rel > -3;
+      return rel > -3;
+    });
+    while (nextDeco < dist + ZMAX + 4) nextDeco = spawnDeco(nextDeco);
+  }
+
+  function dust() {
+    for (let i = 0; i < 6; i++) particles.push({ x: xAt(laneX, 0) + (rnd() - 0.5) * 20, y: RUNNER_Y, vx: (rnd() - 0.5) * 60, vy: -rnd() * 40, life: 0.35, c: '#e9e3d6' });
+  }
+  function confetti() {
+    const cols = ['#ff6b2c', '#f0b429', '#1f62d8', '#ffffff', '#9bee3b'];
+    for (let i = 0; i < 40; i++) particles.push({ x: rnd() * W, y: 60 + rnd() * 40, vx: (rnd() - 0.5) * 80, vy: -40 - rnd() * 80, life: 1.4, c: cols[i % cols.length] });
+  }
+
+  function endRun() {
+    crashT = 0;
+    setState('over');
+  }
+
+  /* ---- drawing ---- */
+
+  function drawSky(pal: Palette) {
+    const bands = 9;
+    for (let i = 0; i < bands; i++) {
+      const t = i / (bands - 1);
+      const c = t < 0.5 ? mix(pal.sky0, pal.sky1, t * 2) : mix(pal.sky1, pal.sky2, (t - 0.5) * 2);
+      ctx.fillStyle = css(c);
+      const y0 = Math.floor((i / bands) * HORIZON);
+      ctx.fillRect(0, y0, W, Math.ceil(HORIZON / bands) + 1);
+    }
+    if (pal.stars > 0.05) {
+      ctx.globalAlpha = pal.stars;
+      for (const s of stars) { ctx.fillStyle = (Math.floor(animT * 2) + s.tw) % 3 ? '#ffffff' : '#9fb0ff'; ctx.fillRect(s.x, s.y, 1, 1); }
+      ctx.globalAlpha = 1;
+    }
+    // sun / moon, sinking through the evening
+    const m = dist % DAY_LEN;
+    const sunY = 40 + Math.min(1, m / 3600) * 120 - (m > 6000 ? (m - 6000) / 1200 * 120 : 0);
+    const sunX = Math.round(CX + 70);
+    const r = 13;
+    ctx.fillStyle = css(pal.sun);
+    for (let dy = -r; dy <= r; dy++) {
+      const w = Math.round(Math.sqrt(r * r - dy * dy));
+      ctx.fillRect(sunX - w, Math.round(sunY + dy), w * 2, 1);
+    }
+    if (pal.dark < 0.2) {
+      ctx.globalAlpha = 0.35;
+      ctx.fillStyle = '#ffffff';
+      for (const c of clouds) {
+        const x = Math.round(((c.x - animT * 3) % (W + 60) + W + 60) % (W + 60) - 30);
+        ctx.fillRect(x, c.y, c.w, 5); ctx.fillRect(x + 5, c.y - 4, c.w - 12, 4); ctx.fillRect(x + 10, c.y - 7, 8, 3);
+      }
+      ctx.globalAlpha = 1;
+    }
+    // what stands on the horizon follows the course, fading from one zone to the next
+    const ahead = dist + 25;
+    const now = zoneAt(course, ahead);
+    const before = zoneAt(course, ahead - 160);
+    const into = ahead < 160 ? 1 : Math.min(1, Math.max(0, (((ahead % course.length) + course.length) % course.length - now.from) / 160));
+    if (before.skyline !== now.skyline && into < 1) paintSkyline(before.skyline, pal, 1);
+    paintSkyline(now.skyline, pal, before.skyline !== now.skyline ? into : 1);
+  }
+
+  const skyTmp = document.createElement('canvas');
+  skyTmp.width = SKY_W;
+  skyTmp.height = SKY_H;
+  const skyCtx = skyTmp.getContext('2d')!;
+  function paintSkyline(key: string, pal: Palette, alpha: number) {
+    const sk = art.skylines[key];
+    if (!sk || alpha <= 0) return;
+    skyCtx.globalCompositeOperation = 'source-over';
+    skyCtx.clearRect(0, 0, SKY_W, SKY_H);
+    skyCtx.drawImage(sk.base, 0, 0);
+    skyCtx.globalCompositeOperation = 'source-atop';
+    skyCtx.fillStyle = css(pal.sky2);
+    skyCtx.globalAlpha = 0.22;
+    skyCtx.fillRect(0, 0, SKY_W, SKY_H);
+    skyCtx.globalAlpha = Math.min(0.72, pal.dark * 1.9);
+    skyCtx.fillStyle = '#0a1030';
+    skyCtx.fillRect(0, 0, SKY_W, SKY_H);
+    skyCtx.globalAlpha = 1;
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(skyTmp, Math.round(CX - SKY_W / 2), HORIZON - SKY_H);
+    if (pal.windows > 0.05) { ctx.globalAlpha = alpha * pal.windows; ctx.drawImage(sk.lights, Math.round(CX - SKY_W / 2), HORIZON - SKY_H); }
+    ctx.globalAlpha = 1;
+  }
+
+  const WAVE: Record<string, string> = { sea: '#7cc4f2', river: '#6fb8c2', pool: '#a3e6f8' };
+  function span(side: -1 | 1, from: number, to: number, y: number, color: string) {
+    const a = side < 0 ? CX - to : CX + from;
+    const b = side < 0 ? CX - from : CX + to;
+    const x0 = Math.max(0, Math.round(a));
+    const x1 = Math.min(W, Math.round(b));
+    if (x1 <= x0) return;
+    ctx.fillStyle = color;
+    ctx.fillRect(x0, y, x1 - x0, 1);
+  }
+  function water(kind: 'sea' | 'river' | 'pool', wz: number, side: number) {
+    const ripple = ((wz * 0.5 + animT * (kind === 'pool' ? 0.3 : 0.7) + side * 0.4) % 2.6 + 2.6) % 2.6 < 0.3;
+    if (ripple) return WAVE[kind];
+    return GROUND[kind][Math.floor(wz / 7) % 2];
+  }
+  function side(g: Ground, sd: -1 | 1, y: number, s: number, wz: number, edge: number) {
+    const far = 999;
+    const alt = (pair: string[], len: number) => pair[Math.floor(wz / len) % 2];
+    if (g === 'grass' || g === 'sand' || g === 'plaza') span(sd, edge, far, y, alt(GROUND[g], g === 'plaza' ? 2 : 6));
+    else if (g === 'sea') {
+      span(sd, edge, edge + 1.2 * s, y, alt(GROUND.sand, 4));
+      span(sd, edge + 1.2 * s, edge + 1.32 * s, y, ((wz * 0.4 + animT * 0.5) % 3) < 1.6 ? GROUND.foam : GROUND.sand[0]);
+      span(sd, edge + 1.32 * s, far, y, water('sea', wz, sd));
+    } else if (g === 'river') {
+      span(sd, edge, edge + 0.7 * s, y, alt(GROUND.grass, 6));
+      span(sd, edge + 0.7 * s, edge + 0.82 * s, y, GROUND.bank);
+      span(sd, edge + 0.82 * s, edge + 2.7 * s, y, water('river', wz, sd));
+      span(sd, edge + 2.7 * s, edge + 2.82 * s, y, GROUND.bank);
+      span(sd, edge + 2.82 * s, far, y, alt(GROUND.grass, 6));
+    } else if (g === 'pool') span(sd, edge, far, y, water('pool', wz, sd));
+  }
+
+  function drawGround() {
+    for (let y = HORIZON; y < GAME_H; y++) {
+      const s = (y + 0.5 - HORIZON) / CAMH;
+      const z = F / s - D;
+      const wz = z + dist;
+      const zone = zoneAt(course, wz);
+      const roadHalf = 1.55 * s;
+      const walk = 0.5 * s;
+      const edge = roadHalf + walk;
+      side(zone.left, -1, y, s, wz, edge);
+      side(zone.right, 1, y, s, wz, edge);
+      const wc = WALK[zone.walk];
+      const seam = zone.walk === 'planks' ? (wz / 0.7) % 1 < 0.18 : (wz / 2) % 1 < 0.1;
+      ctx.fillStyle = seam ? wc[1] : wc[0];
+      ctx.fillRect(Math.round(CX - edge), y, Math.round(2 * edge), 1);
+      const curb = Math.max(1, Math.round(0.09 * s));
+      if (zone.walk === 'rail') ctx.fillStyle = '#9aa6b8';
+      else ctx.fillStyle = Math.floor(wz / 1.5) % 2 ? '#ffffff' : '#1f62d8';
+      ctx.fillRect(Math.round(CX - roadHalf - curb), y, curb, 1);
+      ctx.fillRect(Math.round(CX + roadHalf), y, curb, 1);
+      const [ra, rb, line] = SURFACE[zone.surface];
+      let road = Math.floor(wz / 5) % 2 ? ra : rb;
+      if (zone.surface === 'planks') road = (wz / 0.6) % 1 < 0.16 ? '#7a5634' : ra;
+      else if (zone.surface === 'tiles') road = Math.floor(wz / 1.2) % 2 ? ra : rb;
+      ctx.fillStyle = road;
+      ctx.fillRect(Math.round(CX - roadHalf), y, Math.round(2 * roadHalf), 1);
+      if (zone.surface === 'tiles' && (wz / 1.2) % 1 < 0.06) { ctx.fillStyle = '#a98a7c'; ctx.fillRect(Math.round(CX - roadHalf), y, Math.round(2 * roadHalf), 1); }
+      if (wz % 6 < 3) {
+        const lw = Math.max(1, Math.round(0.05 * s));
+        ctx.fillStyle = line;
+        ctx.fillRect(Math.round(CX - 0.5 * s - lw / 2), y, lw, 1);
+        ctx.fillRect(Math.round(CX + 0.5 * s - lw / 2), y, lw, 1);
+      }
+      if (zone.surface === 'asphalt' || zone.surface === 'path') {
+        // the painted line that marks a race course
+        ctx.fillStyle = '#3aa0ff';
+        ctx.fillRect(Math.round(CX + 0.18 * s), y, Math.max(1, Math.round(0.035 * s)), 1);
+      }
+    }
+  }
+
+  function blit(img: HTMLCanvasElement, laneX0: number, z: number, lift = 0, alpha = 1) {
+    const s = scaleAt(z) / L0;
+    const w = Math.max(1, Math.round(img.width * s));
+    const h = Math.max(1, Math.round(img.height * s));
+    const x = Math.round(xAt(laneX0, z) - w / 2);
+    const y = Math.round(yAt(z) - h - lift * s);
+    const fade = Math.min(1, Math.max(0, (ZMAX - z) / 8)) * alpha;
+    if (fade <= 0) return;
+    ctx.globalAlpha = fade;
+    ctx.drawImage(img, x, y, w, h);
+    ctx.globalAlpha = 1;
+  }
+
+  function shadow(laneX0: number, z: number, w: number, alpha = 0.25) {
+    const s = scaleAt(z) / L0;
+    const x = xAt(laneX0, z);
+    const y = yAt(z);
+    ctx.fillStyle = `rgba(16,20,40,${alpha})`;
+    const ww = Math.round(w * s);
+    ctx.fillRect(Math.round(x - ww / 2), Math.round(y - 2 * s), ww, Math.max(1, Math.round(3 * s)));
+    ctx.fillRect(Math.round(x - ww / 2 + 2 * s), Math.round(y + s), Math.round(ww - 4 * s), Math.max(1, Math.round(2 * s)));
+  }
+
+  function drawMark(t: Mark, rel: number) {
+    const y = Math.round(yAt(rel));
+    const s = scaleAt(rel);
+    const half = 1.55 * s;
+    const color = t.label === 'PB' ? '#ffffff' : '#f0b429';
+    ctx.fillStyle = color;
+    const thick = Math.max(1, Math.round(0.12 * s));
+    for (let x = -half; x < half; x += 0.3 * s) ctx.fillRect(Math.round(CX + x), y, Math.max(1, Math.round(0.18 * s)), thick);
+    const sc = s > 40 ? 2 : 1;
+    if (s > 8) {
+      const label = t.label === 'PB' ? 'YOUR PB' : 'CLUB BEST';
+      drawLabel(ctx, label, CX - half - 2 - textWidth(label, sc), y - 6 * sc, color, sc);
+    }
+  }
+
+  function drawArch(t: Arch, rel: number) {
+    const img = archImg(t.km);
+    const s = scaleAt(rel) / L0;
+    const w = Math.round(img.width * s);
+    const h = Math.round(img.height * s);
+    ctx.drawImage(img, Math.round(CX - w / 2), Math.round(yAt(rel) - h), w, h);
+  }
+
+  function runnerPose(): Pose {
+    if (crashT > 0 || state === 'revive' || state === 'over') return 'fall';
+    if (slideT >= 0) return 'slide';
+    if (jumpT >= 0) return 'jump';
+    if (state === 'ready') return (['run1', 'run3'] as Pose[])[Math.floor(animT * 3) % 2];
+    const rate = 6 + speed * 0.35;
+    return (['run0', 'run1', 'run2', 'run3'] as Pose[])[Math.floor(animT * rate) % 4];
+  }
+
+  function drawRunner() {
+    const pose = runnerPose();
+    const img = hero[pose];
+    const h = jumpHeight();
+    const x = Math.round(xAt(laneX, 0) - img.width / 2);
+    const y = Math.round(RUNNER_Y - img.height + 1 - h);
+    // shadow shrinks while airborne
+    const sw = 30 - h * 0.25;
+    ctx.fillStyle = 'rgba(16,20,40,0.28)';
+    ctx.fillRect(Math.round(xAt(laneX, 0) - sw / 2), RUNNER_Y - 2, Math.round(sw), 4);
+    if (invuln > 0 && Math.floor(invuln * 12) % 2) return;
+    ctx.drawImage(img, x, y);
+  }
+
+  function drawHud() {
+    const m = Math.floor(dist);
+    const txt = `${m}M`;
+    drawLabel(ctx, txt, 10, 10, '#ffffff', 3);
+    // the game's speed, read out as a running pace
+    const pace = Math.round(300 - Math.max(0, Math.min(1, (speed - 11) / 13)) * 130);
+    drawLabel(ctx, `${Math.floor(pace / 60)}:${String(pace % 60).padStart(2, '0')} /KM`, 10, 30, '#ffffff', 1);
+    if (personalBest) drawLabel(ctx, `PB ${Math.floor(personalBest)}M`, 10, 39, '#c8d4ff', 1);
+    if (clubBest) drawLabel(ctx, `CLUB ${Math.floor(clubBest)}M`, 10, 47, '#ffd98a', 1);
+    // gels carried
+    for (let i = 0; i < MAX_GELS; i++) {
+      const x = W - 12 - (MAX_GELS - 1 - i) * 13;
+      ctx.globalAlpha = i < gels ? 1 : 0.28;
+      ctx.drawImage(gelImg, x - 6, 8, 11, 16);
+      ctx.globalAlpha = 1;
+    }
+    if (flashT > 0 && flash) {
+      const sc = 4;
+      const bounce = Math.round(Math.max(0, flashT - 1.3) * 30);
+      drawLabel(ctx, flash, CX - textWidth(flash, sc) / 2, 120 - bounce, '#fff16b', sc, '#1f2a6b');
+    }
+  }
+
+  function render() {
+    const pal = paletteAt(dist);
+    ctx.save();
+    if (shake > 0) ctx.translate(Math.round((rnd() - 0.5) * 6), Math.round((rnd() - 0.5) * 6));
+    drawSky(pal);
+    drawGround();
+
+    const list = things.map((t) => ({ t, rel: t.z - dist })).filter((o) => o.rel < ZMAX && o.rel > -2.5);
+    list.sort((a, b) => b.rel - a.rel);
+    let runnerDrawn = false;
+    for (const { t, rel } of list) {
+      if (!runnerDrawn && rel < 0) { drawRunner(); runnerDrawn = true; }
+      if (rel < -D + 0.6) continue;
+      if (t.kind === 'deco') blit(t.img, t.side * t.off, rel);
+      else if (t.kind === 'arch') drawArch(t, rel);
+      else if (t.kind === 'mark') drawMark(t, rel);
+      else if (t.kind === 'gel') {
+        if (t.taken) continue;
+        const bobY = Math.sin(animT * 6 + t.z) * 3;
+        shadow(t.lane, rel, 14, 0.2);
+        blit(gelImg, t.lane, rel, (t.high ? 34 : 8) + bobY);
+        if (Math.floor(animT * 4 + t.z) % 4 === 0) {
+          const s = scaleAt(rel) / L0;
+          ctx.fillStyle = '#ffffff';
+          ctx.fillRect(Math.round(xAt(t.lane, rel) + 8 * s), Math.round(yAt(rel) - (t.high ? 60 : 34) * s), Math.max(1, Math.round(2 * s)), Math.max(1, Math.round(2 * s)));
+        }
+      } else if (t.kind === 'ob') {
+        if (t.type === 'runner') {
+          const set = others[t.kit];
+          const pose = (['run0', 'run1', 'run2', 'run3'] as Pose[])[Math.floor(animT * 9 + t.kit) % 4];
+          shadow(t.lane, rel, 30);
+          blit(set[pose], t.lane, rel);
+        } else {
+          shadow(t.lane, rel, t.type === 'porta' ? 50 : 60, 0.18);
+          blit(obImg[t.type], t.lane, rel);
+        }
+      }
+    }
+    if (!runnerDrawn) drawRunner();
+
+    for (const p of particles) { ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
+
+    if (pal.dark > 0.01) {
+      ctx.globalCompositeOperation = 'multiply';
+      ctx.fillStyle = css(mix([255, 255, 255], pal.tint, Math.min(1, pal.dark * 2)));
+      ctx.fillRect(0, HORIZON - 70, W, GAME_H);
+      ctx.globalCompositeOperation = 'source-over';
+      // lamp light pools on the pavement
+      ctx.globalCompositeOperation = 'lighter';
+      for (const { t, rel } of list) {
+        if (t.kind !== 'deco' || !t.lamp || rel < 0 || rel > 30) continue;
+        const s = scaleAt(rel);
+        const x = xAt(t.side * (t.off - 0.6), rel);
+        const y = yAt(rel);
+        ctx.fillStyle = `rgba(255,214,107,${0.12 * pal.dark * 2})`;
+        ctx.fillRect(Math.round(x - 0.9 * s), Math.round(y - 0.12 * s), Math.round(1.8 * s), Math.max(1, Math.round(0.24 * s)));
+        ctx.fillRect(Math.round(x - 0.6 * s), Math.round(y - 0.22 * s), Math.round(1.2 * s), Math.max(1, Math.round(0.44 * s)));
+      }
+      ctx.globalCompositeOperation = 'source-over';
+    }
+    ctx.restore();
+    if (state !== 'ready') drawHud();
+  }
+
+  /* ---- loop ---- */
+
+  let raf = 0;
+  let last = 0;
+  let alive = true;
+  const frame = (t: number) => {
+    if (!alive) return;
+    const dt = last ? Math.min(0.05, (t - last) / 1000) : 0;
+    last = t;
+    if (state !== 'paused') update(dt);
+    render();
+    raf = requestAnimationFrame(frame);
+  };
+  resetWorld();
+  raf = requestAnimationFrame(frame);
+
+  function start() {
+    sfx.unlock();
+    rnd = mulberry32((opts.seed ?? Date.now()) + Math.floor(Math.random() * 1e6));
+    resetWorld();
+    if (opts.debug?.startAt) { dist = opts.debug.startAt; nextRow = dist + 26; nextDeco = dist; things = []; lastKm = Math.floor(dist / 1000); passedPb = !!personalBest && dist > personalBest; passedClub = !!clubBest && dist > clubBest; while (nextDeco < dist + ZMAX + 10) nextDeco = spawnDeco(nextDeco); addMarks(); }
+    if (opts.debug?.gels) gels = Math.min(MAX_GELS, opts.debug.gels);
+    speed = 8;
+    setState('running');
+  }
+  function revive() {
+    if (state !== 'revive' || gels <= 0) return false;
+    gels--; gelsUsed++;
+    things = things.filter((t) => !(t.kind === 'ob' && t.z - dist < 16 && t.z - dist > -3));
+    invuln = 1.6; speed = Math.max(speed, 10); jumpT = -1; slideT = -1;
+    sfx.revive();
+    for (let i = 0; i < 18; i++) particles.push({ x: xAt(laneX, 0), y: RUNNER_Y - 40, vx: (rnd() - 0.5) * 140, vy: -rnd() * 160, life: 0.7, c: '#c4ff72' });
+    setState('running');
+    return true;
+  }
+  function giveUp() { if (state === 'revive') endRun(); }
+  function finish() { if (state === 'running' || state === 'paused' || state === 'revive') endRun(); }
+  function reset() { resetWorld(); setState('ready'); }
+  function pause() { if (state === 'running') setState('paused'); }
+  function resume() { if (state === 'paused') { last = 0; setState('running'); } }
+
+  return {
+    start, revive, giveUp, finish, reset, pause, resume, act,
+    setBests(b) {
+      if (b.personalBest !== undefined) personalBest = b.personalBest;
+      if (b.clubBest !== undefined) clubBest = b.clubBest;
+      if (state === 'ready') addMarks();
+    },
+    setMuted(m) { sfx.muted = m; },
+    resize(width) {
+      const w = Math.max(232, Math.min(420, Math.round(width)));
+      if (w === W) return;
+      W = w; CX = W / 2; canvas.width = W;
+      ctx.imageSmoothingEnabled = false;
+    },
+    setCourse(id) {
+      if (state === 'running' || state === 'revive' || !COURSES[id] || id === course.id) return;
+      course = COURSES[id];
+      art = buildCourseArt(course);
+      resetWorld();
+      if (state !== 'ready') setState('ready');
+    },
+    state: () => state,
+    destroy() {
+      alive = false;
+      cancelAnimationFrame(raf);
+      window.removeEventListener('keydown', onKey);
+      target.removeEventListener('pointerdown', onDown);
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onUp);
+      document.removeEventListener('visibilitychange', onVis);
+      void sfx.ctx?.close?.();
+    },
+  };
+}
+
+/** Draw a painted sprite (front view, shoe) into a canvas the host owns, for menus. */
+export function renderPortrait(canvas: HTMLCanvasElement, what: 'runner' | 'shoe', kit: Kit = CLUB_KIT) {
+  const img = what === 'runner' ? sprite(RW, RH, (p) => paintRunnerFront(p, kit)) : sprite(42, 21, (p) => paintShoeSide(p, kit));
+  canvas.width = img.width;
+  canvas.height = img.height;
+  const c = canvas.getContext('2d')!;
+  c.imageSmoothingEnabled = false;
+  c.clearRect(0, 0, img.width, img.height);
+  c.drawImage(img, 0, 0);
+}
+
+/** Every pose of a kit's runner, from behind. Used by the start screen and by tests. */
+export function runnerPoses(kit: Kit = CLUB_KIT): Record<string, HTMLCanvasElement> {
+  const out: Record<string, HTMLCanvasElement> = {};
+  for (const pose of ['run0', 'run1', 'run2', 'run3', 'jump', 'slide', 'fall'] as Pose[]) out[pose] = sprite(RW, RH, (p) => paintRunner(p, pose, kit));
+  return out;
+}

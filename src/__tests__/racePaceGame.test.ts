@@ -1,0 +1,186 @@
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { createMemoryDb, uid } from './helpers/memory-db';
+import { buildBoard, checkRun, MAX_GAME_SPEED } from '@/lib/games/race-pace/scores';
+import { COURSES, zoneAt } from '@/lib/games/race-pace/courses';
+import en from '../../messages/en.json';
+import he from '../../messages/he.json';
+
+/**
+ * Race Pace (flag `race_pace_game`, migration 467): what a saved run must look like, how the club board is built,
+ * and who may read or write through GET/POST /api/games/race-pace.
+ */
+
+const ME = uid();
+const MATE = uid();
+const HIDDEN = uid();
+const GONE = uid();
+
+const caller = vi.fn();
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: () => caller() }));
+const flagOn = vi.fn(async (_f: string, _who: string | null | undefined) => true);
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: (f: string, who: string | null | undefined) => flagOn(f, who) }));
+vi.mock('@/lib/athletes/test-caller-scope', () => ({
+  callerVisibility: async () => ({ scope: null, hidden: new Set([HIDDEN]), sees: (id: string) => id !== HIDDEN }),
+}));
+
+let db: ReturnType<typeof createMemoryDb>;
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
+
+const { GET, POST } = await import('@/app/api/games/race-pace/route');
+
+const member = (over: Record<string, unknown> = {}) => ({
+  denied: null,
+  caller: { email: 'me@x', athleteId: ME, isStaff: false, isSuperUser: false, role: 'runner', canApprove: false, isCoreRunner: false, ...over },
+});
+
+function freshDb(withTable = true) {
+  db = createMemoryDb({
+    schema: {
+      athletes: ['id', 'name', 'avatar_url', 'status'],
+      ...(withTable ? { race_pace_runs: ['id', 'athlete_id', 'course', 'meters', 'duration_ms', 'gels_used', 'created_at'] } : {}),
+    },
+    defaults: { race_pace_runs: () => ({ id: uid(), created_at: new Date().toISOString() }) },
+  });
+  db.tables.athletes.push(
+    { id: ME, name: 'Me Runner', avatar_url: null, status: 'active' },
+    { id: MATE, name: 'Noa', avatar_url: null, status: 'active' },
+    { id: HIDDEN, name: 'Hidden', avatar_url: null, status: 'active' },
+    { id: GONE, name: 'Gone', avatar_url: null, status: 'removed' },
+  );
+  if (withTable) {
+    const run = (athlete_id: string, course: string, meters: number, at: string) =>
+      db.tables.race_pace_runs.push({ id: uid(), athlete_id, course, meters, duration_ms: meters * 100, gels_used: 0, created_at: at });
+    run(MATE, 'yarkon', 4100, '2026-12-20T10:00:00Z');
+    run(MATE, 'yarkon', 3000, '2026-12-21T10:00:00Z');
+    run(HIDDEN, 'yarkon', 9000, '2026-12-20T10:00:00Z');
+    run(GONE, 'yarkon', 8000, '2026-12-20T10:00:00Z');
+    run(ME, 'yarkon', 1200, '2026-12-19T10:00:00Z');
+    run(MATE, 'valencia', 5000, '2026-12-19T10:00:00Z');
+  }
+}
+
+const get = (course = 'yarkon') => GET(new Request(`http://x/api/games/race-pace?course=${course}`) as never);
+const post = (body: unknown) => POST(new Request('http://x/api/games/race-pace', { method: 'POST', body: JSON.stringify(body) }) as never);
+
+beforeEach(() => {
+  freshDb();
+  caller.mockReset();
+  caller.mockResolvedValue(member());
+  flagOn.mockReset();
+  flagOn.mockResolvedValue(true);
+});
+
+describe('checkRun', () => {
+  const ok = { course: 'yarkon', meters: 1500, durationMs: 90_000, gelsUsed: 1 };
+  it('takes a run the game could have run', () => {
+    expect(checkRun(ok)).toEqual({ ok: true, run: ok });
+    expect(checkRun({ ...ok, gelsUsed: undefined })).toMatchObject({ ok: true, run: { gelsUsed: 0 } });
+  });
+  it('refuses an unknown course, fractions, negatives and a pace faster than the game', () => {
+    expect(checkRun({ ...ok, course: 'boston' })).toEqual({ ok: false, error: 'course' });
+    expect(checkRun({ ...ok, meters: 10.5 })).toEqual({ ok: false, error: 'meters' });
+    expect(checkRun({ ...ok, meters: -1 })).toEqual({ ok: false, error: 'meters' });
+    expect(checkRun({ ...ok, meters: 3000, durationMs: 10_000 })).toEqual({ ok: false, error: 'pace' });
+    expect(checkRun({ ...ok, meters: Math.floor(60 * MAX_GAME_SPEED), durationMs: 60_000 })).toMatchObject({ ok: true });
+    expect(checkRun(null)).toEqual({ ok: false, error: 'body' });
+  });
+});
+
+describe('buildBoard', () => {
+  it("keeps each runner's best, best first, earlier run winning a tie, and drops whom the caller can't see", () => {
+    const people = new Map([[ME, { name: 'Me', avatarUrl: null }], [MATE, { name: 'Noa', avatarUrl: null }], [HIDDEN, { name: 'H', avatarUrl: null }]]);
+    const rows = [
+      { athlete_id: MATE, meters: 300, created_at: '2026-12-02' },
+      { athlete_id: ME, meters: 300, created_at: '2026-12-01' },
+      { athlete_id: MATE, meters: 200, created_at: '2026-12-01' },
+      { athlete_id: HIDDEN, meters: 900, created_at: '2026-12-01' },
+    ];
+    const board = buildBoard(rows, people, (id) => id !== HIDDEN, ME);
+    expect(board.map((r) => [r.name, r.meters, r.me])).toEqual([['Me', 300, true], ['Noa', 300, false]]);
+  });
+});
+
+describe('courses', () => {
+  it('Park Hayarkon starts on the beach, passes the port and ends in the park, then repeats', () => {
+    const c = COURSES.yarkon;
+    expect(zoneAt(c, 0).id).toBe('beach');
+    expect(zoneAt(c, 1500).id).toBe('port');
+    expect(zoneAt(c, 3000).id).toBe('park');
+    expect(zoneAt(c, c.length + 10).id).toBe('beach');
+  });
+  it('Valencia goes old town, Turia, City of Arts', () => {
+    expect([0, 2000, 4000].map((m) => zoneAt(COURSES.valencia, m).id)).toEqual(['city', 'turia', 'arts']);
+  });
+});
+
+describe('GET /api/games/race-pace', () => {
+  it('is 404 while the flag is off for the caller, before anything is read', async () => {
+    flagOn.mockResolvedValue(false);
+    const res = await get();
+    expect(res.status).toBe(404);
+    expect(db.log.filter((q) => q.table === 'race_pace_runs')).toHaveLength(0);
+  });
+  it('passes the gate through when the caller is not verified', async () => {
+    caller.mockResolvedValue({ denied: new Response(null, { status: 401 }), caller: {} });
+    expect((await get()).status).toBe(401);
+  });
+  it('answers my best and the club board without hidden or removed members', async () => {
+    const res = await get();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(body.personalBest).toBe(1200);
+    expect(body.clubBest).toEqual({ name: 'Noa', meters: 4100 });
+    expect(body.board.map((r: { name: string }) => r.name)).toEqual(['Noa', 'Me Runner']);
+    expect(JSON.stringify(body)).not.toContain('Hidden');
+    expect(JSON.stringify(body)).not.toContain('Gone');
+  });
+  it('keeps the courses apart and refuses an unknown one', async () => {
+    expect((await (await get('valencia')).json()).clubBest).toEqual({ name: 'Noa', meters: 5000 });
+    expect((await get('boston')).status).toBe(400);
+  });
+  it('answers 503 not_set_up while migration 467 is unapplied', async () => {
+    freshDb(false);
+    const res = await get();
+    expect(res.status).toBe(503);
+    expect((await res.json()).code).toBe('not_set_up');
+  });
+});
+
+describe('POST /api/games/race-pace', () => {
+  it('saves my run for me alone, whatever the body names', async () => {
+    const res = await post({ course: 'yarkon', meters: 5000, durationMs: 300_000, gelsUsed: 2, athleteId: MATE });
+    expect(res.status).toBe(200);
+    const saved = db.tables.race_pace_runs.filter((r) => r.meters === 5000 && r.course === 'yarkon');
+    expect(saved).toEqual([expect.objectContaining({ athlete_id: ME, course: 'yarkon', duration_ms: 300_000, gels_used: 2 })]);
+    const body = await res.json();
+    expect(body.personalBest).toBe(5000);
+    expect(body.clubBest).toEqual({ name: 'Me Runner', meters: 5000 });
+  });
+  it('refuses a run the game could not have run', async () => {
+    const res = await post({ course: 'yarkon', meters: 50_000, durationMs: 1000 });
+    expect(res.status).toBe(400);
+    expect(db.tables.race_pace_runs.some((r) => r.meters === 50_000)).toBe(false);
+  });
+  it('refuses a write in view-as and with the flag off', async () => {
+    caller.mockResolvedValue(member({ viewingAsBy: 'admin@x' }));
+    expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(403);
+    caller.mockResolvedValue(member());
+    flagOn.mockResolvedValue(false);
+    expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(404);
+    expect(db.tables.race_pace_runs.some((r) => r.meters === 100)).toBe(false);
+  });
+  it('treats a second run within 3 seconds as a double send', async () => {
+    expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(200);
+    expect((await post({ course: 'yarkon', meters: 120, durationMs: 60_000 })).status).toBe(429);
+  });
+  it('answers 503 and saves nothing while migration 467 is unapplied', async () => {
+    freshDb(false);
+    expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(503);
+  });
+});
+
+describe('messages', () => {
+  it('the game has the same keys in both languages', () => {
+    expect(Object.keys(he.racePace).sort()).toEqual(Object.keys(en.racePace).sort());
+  });
+});

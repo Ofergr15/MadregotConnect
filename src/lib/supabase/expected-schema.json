@@ -2017,6 +2017,18 @@
     "start_at": "399_race_official_audit.sql"
    }
   },
+  "race_pace_runs": {
+   "from": "467_race_pace_game.sql",
+   "columns": {
+    "athlete_id": "467_race_pace_game.sql",
+    "course": "467_race_pace_game.sql",
+    "created_at": "467_race_pace_game.sql",
+    "duration_ms": "467_race_pace_game.sql",
+    "gels_used": "467_race_pace_game.sql",
+    "id": "467_race_pace_game.sql",
+    "meters": "467_race_pace_game.sql"
+   }
+  },
   "race_plans": {
    "from": "217_athlete_races.sql",
    "columns": {
