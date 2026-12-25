@@ -5,11 +5,13 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 let athlete: Record<string, unknown> | null = null;
 let athletesError: { code: string; message: string } | null = null;
 const WEEK = '2026-10-11';
+/** More of the trainees' rows, beside the week their coach planned. */
+let beside: object[] = [];
 const from = (t: string) => {
   const q: Record<string, unknown> = {};
   for (const m of ['select', 'in', 'gte', 'lte', 'eq', 'order']) q[m] = () => q;
   q.then = (ok: (v: unknown) => unknown) => Promise.resolve(t === 'weekly_plans'
-    ? { data: [{ id: 'p', athlete_id: 't1', week_start_date: WEEK, status: 'pushed', parsed_workouts: { workouts: [] } }], error: null }
+    ? { data: [{ id: 'p', athlete_id: 't1', week_start_date: WEEK, status: 'pushed', parsed_workouts: { workouts: [] } }, ...beside], error: null }
     : { data: athlete && !athletesError ? [athlete] : null, error: athletesError }).then(ok);
   return q;
 };
@@ -34,9 +36,18 @@ const { detectMissed } = await import('@/lib/academy/coach-tools');
 const weeks = async () => (await loadEvidence(db, ['t1'], { t1: 250 }, '2026-10-16')).t1.weeks;
 
 beforeEach(() => {
+  beside = [];
   optional = [];
   athletesError = null;
   athlete = { id: 't1', academy_joined_on: '2026-01-01', garmin_auth: true, strava_auth: false, garmin_last_sync_at: '2026-10-16T06:00:00Z' };
+});
+
+it('a race by hand that cannot be told apart is no part of this: the weeks are not called unread for everybody', async () => {
+  beside = [{ id: 'race', athlete_id: 't2', week_start_date: WEEK, status: 'draft', parsed_workouts: { manual: true, workouts: [{ dayOfWeek: 2 }] } }];
+  const unread = vi.fn();
+  const got = await loadEvidence(db, ['t1', 't2'], { t1: 250, t2: null }, '2026-10-16', unread);
+  expect(unread).not.toHaveBeenCalled();
+  expect(got.t1.weeks).toHaveLength(1);
 });
 
 describe('days that can be missed', () => {

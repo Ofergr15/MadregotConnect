@@ -7,6 +7,8 @@ import { WEEKLY_PLANS_TAG } from '@/lib/plans/cache';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { planRowsFilter, prefersPlan, rowsForReader } from '@/lib/plans/scope';
+import { pickedByHand } from '@/lib/plans/by-hand';
+import { PlanNotRead } from '@/lib/plans/given-plan';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { getDisplayWeekStart, extractWorkouts, getWorkoutKm, buildWeekBreakdown, dedupeWorkoutsByDay } from '@/lib/plans/workout-parsing';
 import { academyOnlyReader, ownPlanRowsCount, withoutOwnRows } from '@/lib/plans/scope-server';
@@ -87,7 +89,10 @@ async function handleGET(request: Request) {
         }
       }
     }
-    const uniquePlans = Array.from(plansByWeek.values());
+    // Staff see drafts, and a week written by hand is one: its club days are the published ones (lib/plans/by-hand.ts).
+    // The displayed week not known is an error, as a failed read; an older one only leaves the charts.
+    const { plans: uniquePlans, notRead } = await pickedByHand(supabase, Array.from(plansByWeek.values()));
+    if (notRead.some((p) => p.week_start_date === currentWeekStart)) throw new PlanNotRead();
 
     // ONLY the displayed week's plan. There used to be a fallback here to
     // "whatever the newest plan is" when the displayed week had none — while

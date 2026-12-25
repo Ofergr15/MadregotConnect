@@ -129,6 +129,16 @@ describe('Apple delivery queues rows for the phone', () => {
     expect(await enqueueAppleWeek(input(d, [edited]))).toEqual({ inserted: 1, kept: 0, superseded: 1 });
   });
 
+  it('and so does one queued in the words of the version after that', async () => {
+    const d = db();
+    const w = { ...intervals, steps: [{ order: 1, type: 'active' as const, durationType: 'time' as const, durationValue: 1200, targetType: 'no_target' as const, targetZone: 'threshold', notes: 'ג׳ל אחרי 10:00' }] };
+    await enqueueAppleWeek(input(d, [w]));
+    const now = d.tables.workout_deliveries[0].workout_data.hash;
+    d.tables.workout_deliveries[0].workout_data = serializeWatchWorkout(w, { paceProfile: {}, text: 'second' });
+    expect(d.tables.workout_deliveries[0].workout_data.hash).not.toBe(now);
+    expect(await enqueueAppleWeek(input(d, [w]))).toEqual({ inserted: 0, kept: 1, superseded: 0 });
+  });
+
   it('an edited workout supersedes its row and gets a new plan id; a removed part is superseded too', async () => {
     const d = db();
     await enqueueAppleWeek(input(d, doubleDayParts));

@@ -19,6 +19,7 @@ vi.mock('@/lib/plans/scope-server', () => ({
   ownPlanRowsCount: () => timed('ownCounts', () => false),
   academyOnlyReader: () => timed('academyOnly', () => state.academyOnly),
   withoutOwnRows: (rows: unknown) => rows,
+  isManualPlan: () => false,
 }));
 vi.mock('@/lib/day-session/week-merge', async (orig) => {
   const real = await orig<typeof import('@/lib/day-session/week-merge')>();

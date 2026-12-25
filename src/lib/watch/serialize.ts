@@ -2,6 +2,7 @@ import { createHash } from 'crypto';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import type { StoredPaceProfile } from '@/lib/garmin/types';
 import { getPaceForZone } from '@/lib/garmin/pace';
+import type { EarlierWords } from '@/lib/garmin/watch-text';
 import { buildStepDescription, heartRateText, watchName } from '@/lib/garmin/converter';
 
 /**
@@ -110,7 +111,7 @@ export interface SerializeOptions {
    */
   alerts?: boolean;
   /** The words as they were before (lib/garmin/watch-text): only to find a workout that was queued with them. */
-  text?: 'before';
+  text?: EarlierWords;
 }
 
 const isRepeat = (step: WorkoutStep): boolean => !!(step.repeatCount && step.repeatSteps);

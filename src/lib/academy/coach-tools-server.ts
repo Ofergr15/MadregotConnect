@@ -249,10 +249,11 @@ export async function loadEvidence(
     onUnread?.();
   }
   // As the report below reads them: with a week taken back, what it grades is the club's.
-  const { given, unread } = await splitGivenPlans(supabase, (own || []) as any[]);
+  // A race written by hand is not such a week, so one that is not known must not leave every trainee's weeks unread.
+  const { given, unread } = await splitGivenPlans(supabase, ((own || []) as any[]).filter(r => !isManualPlan(r)));
   // A draft that may have been sent: whether that week was theirs is not known.
   if (unread.length) onUnread?.();
-  const hasOwn = new Set(given.filter(r => !isManualPlan(r)).map(r => `${r.athlete_id}:${String(r.week_start_date).slice(0, 10)}`));
+  const hasOwn = new Set(given.map(r => `${r.athlete_id}:${String(r.week_start_date).slice(0, 10)}`));
 
   const reports = await Promise.all(weeks.map(weekStart => computeAcademyWeekAdherence({
     weekStart, onlyAthleteIds: athleteIds, keepDetail: true,

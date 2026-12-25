@@ -24,6 +24,12 @@ type Rule = [pattern: string, to: string];
 
 /** {B} and {E}: no letter beside. A digit is fine: "20min". */
 const TOKENS: Rule[] = [
+  ['{HARDER}', String.raw`(?:{HOWLONG}\s+{HARDWORD}{E}|{HARDWORD}\s+{HOWLONG}{E}|(?:{HOWLONG}(?:\s+{EASYWORD})?|{EASYWORD}\s+{HOWLONG})\s+(?:ב-?\s*|ב?קצב\s+)?{C}|\d+x\d)`],
+  ['{HARDWORD}', String.raw`(?:טמפו|(?:קצב\s+)?סף|קצב\s+מרתון|מהירה|מהיר)`],
+  ['{EASYWORD}', String.raw`(?:(?:ריצה\s+)?(?:קלה|קל))`],
+  ['{NEXT}', String.raw`(?:{HOWLONG}\s+{EFFORT}{E}|{EFFORT}\s+{HOWLONG}{E}|\d+x\d)`],
+  ['{HOWLONG}', String.raw`(?:{LEN}|שעה(?:\s+(?:וחצי|ורבע))?|שעתיים)`],
+  ['{EFFORT}', String.raw`(?:(?:ריצה\s+)?(?:קלה|קל|ארוכה)|חימום|שחרור|צינון|טמפו|(?:קצב\s+)?סף|קצב\s+מרתון|מהירה|מהיר)`],
   ['{AMOUNT}', String.raw`(?:{C}|{N}(?:\s*{TIME}{E})?)`],
   ['{LEN}', String.raw`(?:{N}\s*(?:{TIME}|ק"מ|קמ|מטר|מ'))`],
   ['{START}', String.raw`((?:^|[,;+])\s*)`],
@@ -80,7 +86,7 @@ const NUMBERS: Rule[] = [
   [String.raw`{B}plus{E}`, '+'],
   [String.raw`{B}(?:an?|one|1)\s+hour\s+and\s+a\s+half{E}`, '90 min'],
   [String.raw`{B}half(?:\s+an?|-)?\s*hour{E}`, '30 min'],
-  [String.raw`(?<!\d)1/2[\s-]+(?=(?:marathon|mp){E})`, 'half '],
+  [String.raw`(?<![\d.])(?:1/2|½|0\.5)[\s-]+(?=(?:marathon|mp){E})`, 'half '],
   [String.raw`(\d) 1/2(?!\d)`, '$1.5'],
   [String.raw`(?<!\d)1/2(?!\d)`, '0.5'],
   [String.raw`(?<!\d)1/4(?!\d)`, '0.25'],
@@ -113,7 +119,7 @@ const WORDS: Rule[] = [
   [String.raw`{B}(?:(?:easy|slow)\s+)?walk(?:ing)?\s+{RESTS}{E}|{B}{RESTS}\s+walk(?:ing)?{E}`, 'מנוחה הליכה'],
   [String.raw`{B}stand(?:ing)?\s+{RESTS}{E}|{B}{RESTS}\s+standing{E}`, 'מנוחה עמידה'],
   [String.raw`{B}(?:easy|slow|light)\s+jog(?:ging)?{E}`, 'jog'],
-  [String.raw`(?<!half[\s-]){B}(?:marathon\s+(?:pace|effort)|mp){E}`, 'קצב מרתון'],
+  [String.raw`(?<!(?:half|semi)[\s-]{1,3}){B}(?:marathon\s+(?:pace|effort)|mp){E}`, 'קצב מרתון'],
   [String.raw`{B}tempo{E}`, 'טמפו'],
   [String.raw`{B}threshold{E}`, 'סף'],
   [String.raw`{B}(?:easy|slow|relaxed){E}`, 'קל'],
@@ -200,7 +206,7 @@ const PHRASES = [
   // "שעה ו-10 ק״מ": a second length, straight after a time. Not "8x400, ו-2 ק״מ שחרור".
   String.raw`(?<=(?:דקות|שעות|שעה)\s)ו-?\s*{N}\s*(?:ק"מ|ק'מ|קמ|קילומטר|מטר|מ'){E}`,
   String.raw`{B}(?:דופק|hr|heart\s+rate)\s*(?:עד|מתחת\s+ל-?|מעל|under|below)?\s*(?:\d{2,3}(?:\s*-\s*\d{2,3})?%?)?(?:\s*bpm)?`,
-  String.raw`{B}(?:קצב\s+)?(?:(?:חצי|1/2)[\s-]+ה?מרתון|half[\s-]+(?:marathon|mp))(?:\s+(?:pace|effort))?{E}`,
+  String.raw`{B}(?:קצב\s+)?(?:(?:ב?(?:חצי|מחצית)|(?<![\d.])(?:1/2|½|0\.5))[\s-]+ה?מרתון|(?:half|semi)[\s-]+(?:marathon|mp))(?:\s+(?:pace|effort))?{E}`,
   String.raw`{B}(?:כל|every)\s+(?:{C}|{N}(?:\s*{TIME})?)`,
 ];
 
@@ -316,6 +322,13 @@ const SAID: Rule[] = [
   [String.raw`${HOURS_BEFORE}1\.5\s*ש'${HOURS_AFTER}`, '$1 90 דקות'],
   [String.raw`${HOURS_BEFORE}2\s*ש'${HOURS_AFTER}`, '$1 120 דקות'],
   [String.raw`({N})\s*(?:קילומטרים|קילומטר|ק'מ){E}`, '$1 ק"מ'],
+  // "18 ק״מ ארוכה ו-5 ק״מ קצב מרתון": after the long run, or 5 of the 18? The "ו" stays, so it is asked about.
+  [String.raw`({B}(?:ארוכה|ארוך|נפח){E}[^,;+]*?)\s*,?\s*{B}ו-?\s*(?={HARDER})`, '$1 ו, '],
+  // "3 ק״מ חימום ו-2 ק״מ שחרור": the next part, when both have a length and a word of their own. A set needs only "ו-2 ק״מ שחרור" after it.
+  // "שעה ו-10 ק״מ" has no word, and is asked about.
+  [String.raw`((?:(?<![\d.:x-])|(?<=ו-)){HOWLONG}\s+{EFFORT}{E}(?:\s+(?:ב-?\s*|ב?קצב\s+)?{CC})?|{B}{EFFORT}\s+{HOWLONG}{E}(?:\s+(?:ב-?\s*|ב?קצב\s+)?{CC})?)\s*,?\s*{B}ו-?\s*(?={NEXT})`, '$1, '],
+  [String.raw`{START}(\d+x[^,;+()]*?)\s*{B}ו-?\s*(?={HOWLONG}\s+(?:שחרור|צינון){E}|(?:שחרור|צינון)\s+{HOWLONG}{E})`, '$1$2, '],
+  [String.raw`{START}ו-?\s*(?={NEXT})`, '$1'],
   [String.raw`(?<![x\d.:-])(\d{1,2})\s*חזרות\s*(?:של\s*)?(?=\d+(?!\d*x))`, '$1x'],
   // "5 על 1000". Not "30 על 30 שניות", which is a run and a rest.
   [String.raw`(?<![x\d.:-])(\d{1,2})\s*על\s+(?=(?:\d{3,5}(?![\dx:.])(?!\s*{TIME})|{N}\s*(?:ק"מ|ק'מ|קמ|קילומטר|מטר|מ'){E}))`, '$1x'],

@@ -1,5 +1,6 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { plansForRunner, type RunnerPlanRow } from '@/lib/plans/given-plan';
+import { pickedByHand } from '@/lib/plans/by-hand';
 import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
 import { planRowsFilter, prefersPlan } from '@/lib/plans/scope';
 import { isManualPlan, ownPlanRowsCount } from '@/lib/plans/scope-server';
@@ -57,10 +58,12 @@ export async function fetchWeekTargets(
   const chosen = new Map<string, any>();
   for (const row of rows) if (prefersPlan(row, chosen.get(row.week_start_date), athleteId)) chosen.set(row.week_start_date, row);
 
-  for (const [weekStart, row] of chosen) {
+  // A runner's own chart has them as given already. For staff, a week by hand that is not known has no target.
+  const picked = opts.forRunner ? [...chosen.values()] : (await pickedByHand(supabase as never, [...chosen.values()])).plans;
+  for (const row of picked) {
     const breakdown = buildWeekBreakdown(row.parsed_workouts);
     const target = weekTargetRange({ hasPlan: true, ...breakdown });
-    if (target) out.set(weekStart, target);
+    if (target) out.set(row.week_start_date, target);
   }
   return out;
 }

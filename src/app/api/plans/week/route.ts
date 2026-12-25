@@ -6,6 +6,7 @@ import { WEEKLY_PLANS_TAG } from '@/lib/plans/cache';
 import { COACH_ID } from '@/lib/constants';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { pickPlan, planRowsFilter, isAcademyOnly, rowsForReader } from '@/lib/plans/scope';
+import { pickedOneByHand } from '@/lib/plans/by-hand';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
 import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
@@ -105,7 +106,8 @@ export async function GET(req: NextRequest) {
     const rows = forOther && !asTrainee ? (rowsRaw || []).filter((r) => !r.athlete_id) : rowsForReader(withoutOwnRows(rowsRaw, ownCounts), whose, academyOnly);
 
     // The caller's own academy week first, never another trainee's (lib/plans/scope.ts).
-    const plan = pickPlan(withoutDraftsFor(rows, !!caller.isStaff || !!caller.isSuperUser), whose);
+    // Staff see drafts, and a week written by hand is one: its club days are the published ones (lib/plans/by-hand.ts).
+    const plan = await pickedOneByHand(supabase, pickPlan(withoutDraftsFor(rows, !!caller.isStaff || !!caller.isSuperUser), whose), weekStart);
 
     // One-day sessions on days the plan leaves empty are the week's too (lib/day-session/week-merge.ts).
     if (!academyOnly && !daySessionsAll.ok) throw daySessionsAll.e;

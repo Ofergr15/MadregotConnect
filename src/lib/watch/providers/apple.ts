@@ -1,3 +1,4 @@
+import { EARLIER_WORDS } from '@/lib/garmin/watch-text';
 import { notifyAthlete } from '@/lib/push';
 import { watchSentCopy } from '@/lib/notifications/watch-push-copy';
 import { programWeekUrl } from '@/lib/academy/member-links';
@@ -95,7 +96,7 @@ export async function enqueueAppleWeek(
     date: workoutDate(weekStartDate, w.dayOfWeek),
     workout: serializeWatchWorkout(w, { paceProfile, maxHrBpm, alerts: paceTarget }),
     // The same workout in the words of before stays as it is: only our words changed (lib/garmin/watch-text).
-    before: serializeWatchWorkout(w, { paceProfile, maxHrBpm, alerts: paceTarget, text: 'before' }).hash,
+    before: EARLIER_WORDS.map((text) => serializeWatchWorkout(w, { paceProfile, maxHrBpm, alerts: paceTarget, text }).hash),
   }));
   const dates = [...new Set(plannedWorkouts.map((w) => workoutDate(weekStartDate, w.dayOfWeek)))];
   if (dates.length === 0) return { inserted: 0, kept: 0, superseded: 0, ...stayed };
@@ -123,7 +124,7 @@ export async function enqueueAppleWeek(
   for (const p of planned) {
     const same = live.filter((r) => r.workout_date === p.date && r.workout_key === p.key);
     const keep = same.find((r) => r.workout_data?.hash === p.workout.hash && !claimed.has(r.id))
-      ?? same.find((r) => r.workout_data?.hash === p.before && !claimed.has(r.id));
+      ?? same.find((r) => !!r.workout_data?.hash && p.before.includes(r.workout_data.hash) && !claimed.has(r.id));
     if (keep) {
       claimed.add(keep.id);
       kept++;

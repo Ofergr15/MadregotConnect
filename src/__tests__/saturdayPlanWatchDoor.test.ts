@@ -83,4 +83,45 @@ describe('a send with no plan of the week says nothing about the week', () => {
     expect(notifyAthlete).toHaveBeenCalledTimes(1);
     expect(await told()).toBe(true);
   });
+
+  describe('a week written by hand, confirmed on an Apple Watch', () => {
+    const week = (who: string | null, days: number[], o: object = {}, blob: object = {}) => w.plan(who, days, 'טמפו', { week_start_date: NEXT, ...o }, blob as never);
+    /** Tuesday is the runner's own day, the rest is the club's. */
+    const byHand = (days: number[]) => week('r', days, { status: 'draft' }, { manual: true, personalDays: [2] });
+    /** "On your watch" always goes; what differs is whether the club's week counts as told. */
+    const confirmed = async () => { expect((await onTheWatch()).status).toBe(200); expect(notifyAthlete).toHaveBeenCalledTimes(1); return told(); };
+
+    it('only the hand-written day: the club\'s week is still to be told', async () => {
+      week(null, [2, 3]); await apple(byHand([2, 3]), 2, { notify: false });
+      expect(await confirmed()).toBe(false);
+    });
+    it('the whole week over a published club week: told', async () => {
+      week(null, [2, 3]); const plan = byHand([2, 3]);
+      await apple(plan, 2, { notify: false, plannedWorkouts: [w.workout(2, 'מרוץ'), w.workout(3, 'טמפו')] });
+      expect(await confirmed()).toBe(true);
+    });
+    it('the same over a club draft: not told', async () => {
+      week(null, [2, 3], { status: 'draft' }); const plan = byHand([2, 3]);
+      await apple(plan, 2, { notify: false, plannedWorkouts: [w.workout(2, 'מרוץ'), w.workout(3, 'טמפו')] });
+      expect(await confirmed()).toBe(false);
+    });
+    it('a trainee\'s race beside the coach\'s week, confirmed alone: not told', async () => {
+      Object.assign(w.tables.athletes[0], { is_academy: true });
+      week(null, [2, 3]); week('r', [3, 4]); await apple(byHand([2, 3]), 2, { notify: false });
+      expect(await confirmed()).toBe(false);
+      expect(w.tables.scheduled_notifications.filter((r) => r.body_he === 'watch')).toEqual([]);
+    });
+    it.each(['id, athlete_id, week_start_date, parsed_workouts', 'id, week_start_date, athlete_id, status, parsed_workouts'])('a plan read that fails (%s): not told, and the message goes', async (columns) => {
+      week(null, [2, 3]); const plan = byHand([2, 3]);
+      await apple(plan, 2, { notify: false, plannedWorkouts: [w.workout(2, 'מרוץ'), w.workout(3, 'טמפו')] });
+      const from = w.client.from.bind(w.client);
+      w.client.from = ((t: string) => {
+        const q = from(t); const select = q.select.bind(q);
+        const down: unknown = new Proxy({}, { get: (_o, k) => (k === 'then' ? (ok: (v: unknown) => unknown) => Promise.resolve({ data: null, error: { message: 'timeout' } }).then(ok) : () => down) });
+        if (t === 'weekly_plans') q.select = ((c: string) => (c === columns ? down : select(c))) as never;
+        return q;
+      }) as never;
+      expect(await confirmed()).toBe(false);
+    });
+  });
 });

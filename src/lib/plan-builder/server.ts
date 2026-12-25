@@ -453,8 +453,9 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   const prevWeek = addDaysToDateStr(week, -7);
   let body = live(await versionsFor(db, prevWeek, who))?.body as ParsedWeeklyPlan | undefined;
   if (!body && who) {
-    const rows = check(await db.from('weekly_plans').select('parsed_workouts, created_at').eq('week_start_date', prevWeek).eq('athlete_id', who).order('created_at', { ascending: false }).limit(1)) as Array<{ parsed_workouts?: unknown }> | null;
-    body = legacyBody(rows?.[0]?.parsed_workouts) ?? undefined;
+    // Not a race written by hand: that row is the runner's day, with or without the club's, not their coach's week.
+    const rows = check(await db.from('weekly_plans').select('parsed_workouts, created_at').eq('week_start_date', prevWeek).eq('athlete_id', who).order('created_at', { ascending: false })) as Array<{ parsed_workouts?: unknown }> | null;
+    body = legacyBody(rows?.find((r) => !isManualPlan(r))?.parsed_workouts) ?? undefined;
   }
   const own = !!body;
   if (!body && who && await startsEmpty(db, who)) return null;

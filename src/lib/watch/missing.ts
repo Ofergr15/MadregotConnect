@@ -11,7 +11,7 @@ import { addDaysToDateStr } from '@/lib/utils';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { isManualPlan, YouthNotRead, youthReaders } from '@/lib/plans/scope-server';
 import { personalDates } from '@/lib/plans/personal-week';
-import { chooseOwnPlan } from './own-plan';
+import { chooseOwnPlan, weeksByHandOf } from './own-plan';
 import { ownRestDays } from './own-rest-days';
 import { notPackSend } from './pack-row';
 import { movedFrom, onEarlierOnly } from './session-day';
@@ -103,7 +103,8 @@ async function weekPlans(db: Db, weekStart: string, athleteIds: string[], orThro
   ]);
   const split = await splitGivenPlans(db, [...((own || []) as PlanRow[]), ...(club ? [club as PlanRow] : [])]);
   const failed = { own: !!ownError, club: !!clubError };
-  if (orThrow && (ownError || clubError || split.allFailed || split.unread.some((p) => !p.athlete_id))) throw new Error('the weeks of the runners could not be read');
+  // A week by hand nobody can tell apart (`unclear`) is no failed read: it is not known for its own runner (own-plan.ts), and the others get their answer.
+  if (orThrow && (ownError || clubError || split.allFailed || split.unread.some((p) => !p.athlete_id || (isManualPlan(p) && !split.unclear?.includes(p))))) throw new Error('the weeks of the runners could not be read');
   // Whether the club's week went out to the watches.
   const clubId = split.given.find((p) => !p.athlete_id)?.id;
   if (!clubId) return { split, failed, clubSent: false };
@@ -203,7 +204,7 @@ export async function missingForAthletes(
     const planDays = plan && (plan.athlete_id || clubSent) ? await daysOf(plan, a.group_id) : [];
     // A race written for them (lib/plans/personal-week.ts) has its day beside their academy week, and
     // is all of the club-shaped week it is stored in for someone with no club week.
-    const byHand = split.given.filter((p) => p.athlete_id === a.id && isManualPlan(p));
+    const byHand = weeksByHandOf(split, a.id);
     const races = new Map(kind === 'academy' || (kind === 'manual' && ownOnly) ? byHand.flatMap((p) => personalDates(p, weekStart).map((d) => [d, p.id] as const)) : []);
     const raceDows = [...races.keys()].map((d) => (Date.parse(d) - Date.parse(weekStart)) / 86400000);
     const ownWeek = plan && kind && kind !== 'club' ? ownDays(plan, planDays, kind, mine, { clubSent, whole: opts.reconnected === true || !a.garmin_auth }) : null;

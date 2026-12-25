@@ -12,7 +12,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { loadPair } from '@/lib/academy/pairing-server';
 import { hasOwnPaces } from '@/lib/academy/own-paces';
-import { chooseOwnPlan } from './own-plan';
+import { chooseOwnPlan, weeksByHandOf } from './own-plan';
 import { sendOwn } from './own-send';
 import { firstOpenDay } from './local-day';
 import { leftBehind, type LeftBehind } from './old-stays';
@@ -117,7 +117,7 @@ function raceDays(plan: PlanRow, week: string, o: { trainee: boolean; ownOnly: b
 export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opts: { planId?: string; date?: string; byRunner?: true; without?: ReadonlySet<string>; today?: string } = {}): Promise<OwnWeekResult> {
   const own = await loadOwnWeek(athleteId, weekStartDate);
   const { supabase, weekStartDate: week, athlete } = own;
-  const named = opts.planId ? own.split.given.find((p) => p.id === opts.planId && p.athlete_id === athleteId) : null;
+  const named = opts.planId ? own.split.given.find((p) => p.id === opts.planId && p.athlete_id === athleteId) ?? weeksByHandOf(own.split, athleteId).find((p) => p.id === opts.planId) : null;
   // A named plan that is not there is never replaced by another one.
   const plan = opts.planId ? named : own.plan;
   if (!athlete && own.notRead) return { status: 'failed', error: 'plan-not-read' };
@@ -151,7 +151,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   const raceMissing = new Set<string>();
   const lefts: Array<LeftBehind | undefined> = [];
   if (!opts.planId && own.kind === 'academy' && provider !== 'apple') {
-    for (const r of own.split.given.filter((p) => p.athlete_id === athleteId && personalDates(p, week).some((d) => d >= firstOpenDay(opts.today)))) {
+    for (const r of weeksByHandOf(own.split, athleteId).filter((p) => personalDates(p, week).some((d) => d >= firstOpenDay(opts.today)))) {
       for (const date of personalDates(r, week)) {
         const out = await pushOwnWeek(athleteId, week, { planId: r.id, byRunner: true, date, today: opts.today });
         if (out.status === SEND_RUNNING) return out;
