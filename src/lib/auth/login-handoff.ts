@@ -18,10 +18,9 @@
  *   verifier   32 random bytes, generated in the app, never leaves its storage
  *   challenge  base64url(SHA-256(verifier)), travels in the OAuth `state`
  *
- * The challenge is public — it goes through Strava's servers and shows up in
- * request logs — and knowing it buys nothing, because claiming the row requires
- * presenting a verifier that hashes to it. Only the app that started the login
- * has that. The row is single-use and short-lived on top.
+ * Claiming the row requires presenting a verifier that hashes to the challenge,
+ * and, for a Strava login, the code that the page at the end of that login shows
+ * (lib/auth/login-handoff-server). The row is single-use and short-lived on top.
  *
  * Web Crypto rather than node:crypto on purpose: this module is imported by both
  * the browser and the route handlers, and `crypto.subtle` is present in both.
@@ -113,9 +112,49 @@ export function clearPendingVerifier(): void {
   if (typeof localStorage === 'undefined') return;
   try {
     localStorage.removeItem(HANDOFF_STORAGE_KEY);
+    localStorage.removeItem(HANDOFF_CODE_STORAGE_KEY);
   } catch {
     /* nothing to do */
   }
+}
+
+/**
+ * The code the end of a Strava login shows, which the app types in to collect it
+ * (lib/auth/login-handoff-server). Kept only when the login finished in the same
+ * browser that started it, so the app does not have to ask for it.
+ */
+export const HANDOFF_CODE_STORAGE_KEY = 'mc_login_handoff_code';
+
+export function storePendingCode(code: string): void {
+  if (typeof localStorage === 'undefined') return;
+  try {
+    localStorage.setItem(HANDOFF_CODE_STORAGE_KEY, JSON.stringify({ code, at: Date.now() }));
+  } catch {
+    /* the app asks for it instead */
+  }
+}
+
+export function readPendingCode(): string | null {
+  if (typeof localStorage === 'undefined') return null;
+  try {
+    const raw = localStorage.getItem(HANDOFF_CODE_STORAGE_KEY);
+    if (!raw) return null;
+    const { code, at } = JSON.parse(raw) as { code?: string; at?: number };
+    if (!code || !at || Date.now() - at > HANDOFF_TTL_MS) {
+      localStorage.removeItem(HANDOFF_CODE_STORAGE_KEY);
+      return null;
+    }
+    return code;
+  } catch {
+    return null;
+  }
+}
+
+/** The code in the page's fragment (`#code=123456`), or null. */
+export function handoffCodeFromHash(hash: string | null | undefined): string | null {
+  if (!hash) return null;
+  const code = new URLSearchParams(hash.replace(/^#/, '')).get('code');
+  return code && /^\d{6}$/.test(code) ? code : null;
 }
 
 function base64url(bytes: Uint8Array): string {

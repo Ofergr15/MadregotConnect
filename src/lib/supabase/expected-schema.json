@@ -1464,7 +1464,9 @@
     "challenge": "082_login_handoffs.sql",
     "claimed_at": "082_login_handoffs.sql",
     "created_at": "082_login_handoffs.sql",
-    "expires_at": "082_login_handoffs.sql"
+    "expires_at": "082_login_handoffs.sql",
+    "grant_attempts": "466_login_handoff_code.sql",
+    "grant_hash": "466_login_handoff_code.sql"
    }
   },
   "migration_080_discarded": {

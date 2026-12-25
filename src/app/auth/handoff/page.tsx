@@ -49,8 +49,8 @@ export default function AuthHandoffPage() {
 
         <h1 className="text-xl font-bold text-ink-900">התחברת בהצלחה</h1>
         <p className="mt-3 text-sm leading-relaxed text-ink-700">
-          סגרו את החלון הזה בכפתור <span className="font-bold">✕</span> שלמעלה —
-          האפליקציה תמשיך מכאן בעצמה.
+          שימו לב לקוד שמופיע כאן, סגרו את החלון הזה בכפתור <span className="font-bold">✕</span> שלמעלה
+          והקלידו את הקוד באפליקציה.
         </p>
         <p className="mt-4 text-xs leading-relaxed text-ink-500">
           החלון הזה נפתח על ידי האייפון מחוץ לאפליקציה, ולכן ההתחברות מסתיימת בתוך
