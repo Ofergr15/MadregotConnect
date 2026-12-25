@@ -765,6 +765,11 @@ export const FEATURES = {
   /** T120: "לא טופל" — ask-coach messages nobody answered: GET /api/academy/threads/unhandled (staff) and a reminder to
    *  the trainee's pack leader after ASK_COACH_LEADER_REMINDER_HOURS (cron/tick). Club scope only. lib/academy/ask-coach-unhandled.ts. */
   ask_coach_unhandled: { label: 'שאלות למאמן שלא טופלו + תזכורת למובילי הדבוקה', defaultEnabled: false },
+  /** Ori 17.12: after a Tuesday / Friday quality session or long run, the runners who took part give RPE 1-10 and a
+   *  note; on Saturday, everyone who ran that week reviews the week; admins may add their own questions; a runner may
+   *  answer without their name. Staff read the answers (lib/session-review, migration 453). Resolved per runner for
+   *  the push and the form; staff need it on for themselves to read the answers. */
+  session_review: { label: 'משוב אחרי אימוני האיכות והארוכות (שלישי ושישי) ועל השבוע (שבת)', defaultEnabled: false },
   /** Gap 7 (night review 22.12): GET /api/surveys/:id/by-pack — a poll's results per pack, counts only, packs under 4
    *  members folded into one bucket. Staff only (requireStaff). Club scope; off = 404. lib/survey-by-pack.ts. */
   survey_by_pack: { label: 'סקרים: תוצאות לפי דבוקה (צוות)', defaultEnabled: false },

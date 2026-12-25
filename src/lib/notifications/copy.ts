@@ -1662,6 +1662,24 @@ export function askCoachUnhandledStaffCopy(locale: NotificationLocale, p: { name
 }
 
 /**
+ * The session review (lib/session-review): after a Tuesday / Friday quality session, to a runner
+ * who took part. Names the workout when the plan has one; never anyone else.
+ */
+export function sessionReviewPromptCopy(locale: NotificationLocale, p: { workout: string | null | undefined }): PushCopy {
+  const w = (p.workout || '').trim();
+  return locale === 'he'
+    ? { title: '⭐ איך היה האימון הבוקר?', body: w ? `${w} · דרגו את האימון, לוקח חצי דקה` : 'דרגו את האימון, לוקח חצי דקה' }
+    : { title: '⭐ How was this morning’s session?', body: w ? `${w} · Rate the session, it takes half a minute` : 'Rate the session, it takes half a minute' };
+}
+
+/** Saturday: how was the plan week that ends today (lib/session-review, kind `week`). */
+export function weekReviewPromptCopy(locale: NotificationLocale): PushCopy {
+  return locale === 'he'
+    ? { title: '📋 איך היה השבוע?', body: 'ספרו למאמנים איך עבר עליכם שבוע האימונים, לוקח חצי דקה' }
+    : { title: '📋 How was your week?', body: 'Tell the coaches how this training week went, it takes half a minute' };
+}
+
+/**
  * T119: a trainee in the leader's pack asked their coach something. To a pack leader, who is
  * a runner: the name only, never the text (it can be about pain — lib/packs/leader-safe.ts).
  */

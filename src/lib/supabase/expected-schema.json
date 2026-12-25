@@ -2398,6 +2398,34 @@
     "source": "397_server_error_groups.sql"
    }
   },
+  "session_review_questions": {
+   "from": "453_session_reviews.sql",
+   "columns": {
+    "active": "453_session_reviews.sql",
+    "created_at": "453_session_reviews.sql",
+    "created_by": "453_session_reviews.sql",
+    "id": "453_session_reviews.sql",
+    "kind": "453_session_reviews.sql",
+    "options": "453_session_reviews.sql",
+    "question": "453_session_reviews.sql",
+    "review_date": "453_session_reviews.sql"
+   }
+  },
+  "session_reviews": {
+   "from": "453_session_reviews.sql",
+   "columns": {
+    "anonymous": "453_session_reviews.sql",
+    "answers": "453_session_reviews.sql",
+    "athlete_id": "453_session_reviews.sql",
+    "comment": "453_session_reviews.sql",
+    "created_at": "453_session_reviews.sql",
+    "id": "453_session_reviews.sql",
+    "kind": "453_session_reviews.sql",
+    "review_date": "453_session_reviews.sql",
+    "rpe": "453_session_reviews.sql",
+    "updated_at": "453_session_reviews.sql"
+   }
+  },
   "shoes": {
    "from": "075_shoes.sql",
    "columns": {

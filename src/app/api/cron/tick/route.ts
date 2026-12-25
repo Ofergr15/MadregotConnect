@@ -1351,6 +1351,18 @@ async function run(request: Request) {
     }
   }
 
+  // The session review (lib/session-review): 10:00-14:00 Israel on a Tuesday / Friday the plan calls a
+  // quality session or long run, one push per runner who took part; 18:00-21:00 on Saturday, the week review, one push
+  // per runner who ran that week. Only with `session_review` on for them, once each (ledger per runner, so a
+  // run that syncs late is still asked once). One feature read per tick while it is off. Never fails the tick.
+  try {
+    const { runSessionReviewPushes } = await import('@/lib/session-review/server');
+    const review = await runSessionReviewPushes(supabase, now);
+    if (review.sent) fired.push(`${review.kind}Review:${review.date} → ${review.sent}`);
+  } catch (err) {
+    cron.fail('session review', err);
+  }
+
   // ── Plan builder: scheduled publishes + Garmin backoff retries (lib/plan-builder) ──
   // Last: a long list may take all that is left of the run, and the other stages must not wait for it.
   try {
