@@ -59,10 +59,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
   if (result.kind === 'code_required') {
-    return NextResponse.json({ error: 'code_required', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 409 });
+    return NextResponse.json({ error: 'code_required', code: 'code_required', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 409 });
   }
   if (result.kind === 'wrong_code') {
-    return NextResponse.json({ error: 'wrong_code', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 403 });
+    return NextResponse.json({ error: 'wrong_code', code: 'wrong_code', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 403 });
   }
   if (result.kind !== 'claimed') {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
