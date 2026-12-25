@@ -122,7 +122,9 @@ export async function GET() {
       const approved = youth.failed ? [] : bench.filter((b: any) => (b.status ?? 'approved') === 'approved' && !(b.athlete_id && youth.ids.has(String(b.athlete_id))));
       const test = approved.find((b: any) => b.test_name === '2000m')?.test_name || approved[0]?.test_name;
       const forTest = approved.filter((b: any) => b.test_name === test);
-      out.topResults = forTest.slice(0, 3).map((b: any) => ({ name: b.athlete_name, timeSeconds: Number(b.time_seconds), test: b.test_name }));
+      // Times only: the public page names nobody (the board with names is members-only,
+      // GET /api/academy/benchmarks). `name` stays in the shape, empty, for the apps that read it.
+      out.topResults = forTest.slice(0, 3).map((b: any) => ({ name: '', timeSeconds: Number(b.time_seconds), test: b.test_name }));
       out.testDate = forTest.find((b: any) => b.recorded_on)?.recorded_on || null;
     }
     ok = true;
