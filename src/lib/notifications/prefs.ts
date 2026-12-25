@@ -240,35 +240,75 @@ export const KIND_CATEGORY: Record<string, Category> = {
   // d0112 workout sharing (lib/workout-shares, flag notif_workout_share): a share to you, and the answer to yours.
   workout_share: 'sharing',
   workout_share_response: 'sharing',
-  // Q-010 (gaps-notifications #2): kinds whose send site already passes a category but had no row
-  // here, so muting stopped the push while the badge and inbox kept counting it. Each row is the
-  // category its send site passes; notificationKindContract.test.ts keeps the two in step.
-  // Run together (lib/runs, app/api/runs/meetups): every meetup push goes out under `teammates`.
+  // 15.12 audit gap 2: kinds that were sent but had no row, so a muted switch still let them into
+  // the inbox and the badge. Each keeps the category its push already went out under; the ones
+  // that went out with none now take this one (notifyAthlete defaults to KIND_CATEGORY[kind]).
+  // Shared runs (lib/runs): all pushed under `teammates`.
   meetup_posted: 'teammates',
   meetup_accepted: 'teammates',
   meetup_promoted: 'teammates',
   meetup_message: 'teammates',
   meetup_time_changed: 'teammates',
-  meetup_cancelled: 'teammates',
   meetup_reminder: 'teammates',
   meetup_soon: 'teammates',
-  // A coach's feedback on a trainee's run (app/api/academy/feedback).
+  meetup_cancelled: 'teammates',
+  meetup_request: 'teammates',
+  meetup_joined: 'teammates',
+  // Club updates (lib/club-updates): the update is news; being tagged in one is social, as pushed.
+  club_update: 'news',
+  club_update_mention: 'teammates',
+  academy_move_in_nudge: 'coach',
+  // Group chat: `teammates` while group_chat_notif_kind is off (kindCategory overrides when on).
+  group_chat_message: 'teammates',
+  group_chat_mention: 'teammates',
+  feed_post: 'teammates',
+  // The academy conversation and loop, both directions (trainee <-> coach).
+  academy_message: 'coach',
   academy_feedback: 'coach',
-  // Joining the core team (app/api/admin/core-runners).
-  core_welcome: 'achievements',
-  // The one-day session's watch sync result, to the runner (lib/day-session/watch.ts).
+  academy_goal_set: 'coach',
+  academy_questions_answered: 'coach',
+  academy_read_nudge: 'coach',
+  academy_week_moment: 'coach',
+  academy_trainee_assigned: 'coach',
+  academy_trainee_removed: 'coach',
+  academy_coach_role_removed: 'coach',
+  pack_moved: 'coach',
+  // Plans: `plan_changed` stays unmapped on purpose (staff also get it under `management`).
+  plan_published: 'program',
+  program_week_missing: 'program',
   watch_sync: 'workouts',
-  // Staff-only: champions waiting for approval (cron/tick), the plan builder's lock request and
-  // parse result (lib/plan-builder/server.ts), and the week set-up being done (lib/week-setup).
+  core_welcome: 'achievements',
+  weekly_report: 'achievements',
+  event_new: 'events',
+  event_tomorrow: 'events',
+  event_registration_closing: 'events',
+  survey_reminder: 'news',
+  quality_session: 'news',
+  session_photos: 'news',
   champions_pending: 'management',
+  content_draft: 'management',
+  session_folder: 'management',
   plan_lock_release: 'management',
   plan_parse_done: 'management',
   plan_parse_failed: 'management',
   week_setup_done: 'management',
-  // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
-  // staff also get under `management`, so that one stays unmapped).
-  plan_published: 'program',
+  quiet_deferred: 'management',
 };
+
+/**
+ * Kinds sent on purpose with NO category: no switch mutes them, so the badge counts them too.
+ * The contract test (notificationKindCoverage.test.ts) requires every sent kind to be either in
+ * KIND_CATEGORY or here, so a new kind can't slip past the mute rule unnoticed.
+ */
+// approval / role_granted / story_editor: one-time "you are in" / "you have a new role".
+// review_resolved — a direct answer to a message this person sent. entry_nudge / setup_snapshot:
+// finish-signing-up reminders nobody asked to mute. payment_reminder: an academy payment due.
+// push_test / move_check: test pushes. youth_message: category picked per recipient at the send site.
+// patrick: owner-only ops alert (lib/patrick/core.ts), no member switch governs it.
+export const UNMUTED_KINDS: readonly string[] = [
+  'approval', 'review_resolved', 'role_granted', 'story_editor', 'entry_nudge', 'setup_snapshot',
+  'payment_reminder', 'push_test', 'move_check', 'youth_message', 'patrick',
+];
 
 /**
  * True when this kind belongs to a category the athlete explicitly muted.

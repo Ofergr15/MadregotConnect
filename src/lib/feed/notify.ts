@@ -10,6 +10,15 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { isStaffRole } from '@/lib/constants';
 import { KIND_CATEGORY } from '@/lib/notifications/prefs';
 
+/**
+ * How a comment is announced: from staff (coach / academy_coach / admin) it is the coach's
+ * feedback on your run, under `coach` (kind coach_comment), so muting teammates' likes and
+ * comments doesn't also silence it. From anyone else it stays a `teammates` comment.
+ */
+export function commentNotice(actorRole: string | null | undefined): { kind: 'comment' | 'coach_comment'; category: 'teammates' | 'coach' } {
+  return isStaffRole(actorRole) ? { kind: 'coach_comment', category: 'coach' } : { kind: 'comment', category: 'teammates' };
+}
+
 export interface FeedInteractionInput {
   authorAthleteId: string | null;
   actorAthleteId: string;

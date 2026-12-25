@@ -88,14 +88,14 @@ describe('POST /api/group-chat/messages — which switch governs the push', () =
 });
 
 describe('prefs — group_chat is a channel only with the flag on', () => {
-  it('off: CATEGORIES, KIND_CATEGORY and kindCategory are untouched', () => {
+  it('off: no group_chat channel; the chat kinds answer to teammates, as their pushes do', () => {
     expect(CATEGORIES).not.toContain('group_chat');
     expect(categoriesFor()).toBe(CATEGORIES);
-    expect(KIND_CATEGORY.group_chat_message).toBeUndefined();
-    expect(kindCategory('group_chat_message')).toBeUndefined();
+    // 15.12 audit gap 2: mapped, so the inbox and badge agree with the push's teammates switch.
+    expect(KIND_CATEGORY.group_chat_message).toBe('teammates');
+    expect(kindCategory('group_chat_message')).toBe('teammates');
     expect(kindCategory('like')).toBe('teammates');
-    // never muted in the inbox while off, exactly as before
-    expect(isKindMuted('group_chat_message', { teammates: false })).toBe(false);
+    expect(isKindMuted('group_chat_message', { teammates: false })).toBe(true);
   });
 
   it('on: the two chat kinds map to group_chat, nothing else moves', () => {
@@ -132,8 +132,8 @@ describe('prefs — group_chat is a channel only with the flag on', () => {
 describe('inbox — mute and icon', () => {
   const row = (kind: string): RawItem => ({ id: kind, kind, title: 'Dana · Pack A', body: 'training tomorrow?', url: '/chat/g1', sentAt: '2026-12-09', unread: true } as RawItem);
 
-  it('off: a chat row stays unread for a member who muted teammates, and is styled by its text', () => {
-    expect(clearMutedUnread([row('group_chat_message')], { teammates: false }, false)[0].unread).toBe(true);
+  it('off: a chat row is cleared for a member who muted teammates, and is styled by its text', () => {
+    expect(clearMutedUnread([row('group_chat_message')], { teammates: false }, false)[0].unread).toBe(false);
     expect(styleKindFor(row('group_chat_message'))).toBe('workout');
   });
 
