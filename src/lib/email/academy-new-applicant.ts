@@ -2,7 +2,7 @@ import { esc } from './template';
 import { BODY, DUSK, EYEBROW, FONT, HEADER_SUB, INK, LOGO, MUTED, MUTED_LINE, PAGE, SOFT, SUN, TAG, TAG_BG } from './academy-form-received';
 
 /**
- * "מועמד חדש לאקדמיה" — the staff mail when somebody sends the academy form.
+ * "מועמדות חדשה לאקדמיה" — the staff mail when somebody sends the academy form.
  *
  * Same "sunset on the track" look as the applicant's own mail, so the two read as
  * one academy. Its job is the intro call: who this is at a glance, the phone as a
@@ -65,7 +65,7 @@ export function newApplicantSubject(p: Pick<NewApplicant, 'name' | 'intake' | 'e
   if (p.existingTrainee) return `📋 ${p.name} · הטופס מולא · כבר באקדמיה`;
   const age = ageFrom(p.intake?.birthDate);
   const parts = [p.name, age ? String(age) : '', focusShort(p.intake?.focus)].filter(Boolean);
-  return `🎓 מועמד חדש: ${parts.join(' · ')}`;
+  return `🎓 מועמדות חדשה: ${parts.join(' · ')}`;
 }
 
 function fact(label: string, value: string, first: boolean, ltr = false): string {
@@ -102,7 +102,7 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
   const want = focus || group
     ? `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
         <td bgcolor="${TAG_BG}" align="center" style="background-color: ${TAG_BG}; border-radius: 18px; padding: 15px 16px 16px; text-align: center; font-family: ${FONT};">
-          <div style="font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: ${TAG};">מה מעניין אותו</div>
+          <div style="font-size: 11px; font-weight: 800; letter-spacing: 0.12em; color: ${TAG};">מה מעניין</div>
           ${focus ? `<div style="font-size: 17px; font-weight: 800; color: ${INK}; line-height: 1.4; margin-top: 5px;">${esc(focus)}</div>` : ''}
           ${group ? `<div style="font-size: 14px; line-height: 1.5; color: ${SOFT}; margin-top: 5px;">רוצה ל${esc(group)}</div>` : ''}
         </td>
@@ -110,25 +110,25 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
     : '';
 
   const existing = p.removedBefore
-    ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #8A4B00;">👤 הוסר מהמועדון</div>`
+    ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #8A4B00;">👤 החשבון הוסר מהמועדון</div>`
     : p.existingTrainee
     ? `<div style="margin: 14px 0 0; background: #EEF0FF; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 700; color: #1A22A8;">🎓 כבר באקדמיה — לא הרשמה חדשה. הפרטים מולאו לקראת המעבר לאפליקציה; המאמן כבר נבחר, ונשאר רק לאשר.</div>`
     : p.existingMember
-    ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 600; color: #8A4B00;">👤 המייל הזה כבר שייך לרץ במועדון, והחשבון שלו לא שונה. אפשר לקשר מהכרטיס.</div>`
+    ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 600; color: #8A4B00;">👤 המייל הזה כבר שייך לחשבון במועדון, והחשבון לא שונה. אפשר לקשר מהכרטיס.</div>`
     : str(p.likelyMember)
-      ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 600; color: #8A4B00;">👤 ייתכן שזה <b dir="ltr">${esc(str(p.likelyMember))}</b>, שכבר רץ במועדון (לפי השם). אפשר לאשר את ההתאמה מהכרטיס.</div>`
+      ? `<div style="margin: 14px 0 0; background: #FFF4E5; border-radius: 12px; padding: 10px 13px; font-size: 13.5px; line-height: 1.55; font-weight: 600; color: #8A4B00;">👤 ייתכן שזה <b dir="ltr">${esc(str(p.likelyMember))}</b>, עם חשבון קיים במועדון (לפי השם). אפשר לאשר את ההתאמה מהכרטיס.</div>`
       : '';
 
   const rows: Array<[string, string, boolean?]> = [];
   if (age) rows.push(['גיל', String(age)]);
   if (city) rows.push(['עיר', esc(city)]);
-  if (heard) rows.push(['הגיע דרך', esc(heard)]);
+  if (heard) rows.push(['איך שמעו עלינו', esc(heard)]);
   rows.push(['מייל', esc(p.email), true]);
   const facts = rows.map(([k, v, ltr], i) => fact(k, v, i === 0, ltr)).join('');
 
   const background = history
     ? `<div style="margin: 16px 0 0; font-family: ${FONT};">
-        <div style="font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: ${MUTED}; margin-bottom: 4px;">הרקע שלו בריצה</div>
+        <div style="font-size: 11px; font-weight: 800; letter-spacing: 0.1em; color: ${MUTED}; margin-bottom: 4px;">רקע בריצה</div>
         <div style="border-right: 3px solid ${SUN}; padding: 0 10px 0 0; font-size: 14.5px; line-height: 1.7; color: ${BODY}; white-space: pre-line;">${esc(history)}</div>
       </div>`
     : '';
@@ -140,7 +140,7 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <meta name="color-scheme" content="light only" />
 <meta name="supported-color-schemes" content="light only" />
-<title>מועמד חדש לאקדמיה</title>
+<title>מועמדות חדשה לאקדמיה</title>
 </head>
 <body style="margin: 0; padding: 0; background-color: ${PAGE};">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" bgcolor="${PAGE}" style="background-color: ${PAGE};">
@@ -149,7 +149,7 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
 
   <tr><td bgcolor="${DUSK}" align="center" style="background-color: ${DUSK}; background-image: linear-gradient(160deg, ${DUSK} 0%, ${SUN} 100%); border-radius: 26px 26px 0 0; padding: 26px 20px 24px;">
     <img src="${LOGO}" width="88" height="88" alt="Madregot After 2KM Running Club" style="display: block; width: 88px; height: 88px; border: 0; margin: 0 auto;" />
-    <div style="font-family: ${FONT}; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: ${EYEBROW}; margin-top: 12px;">${p.existingTrainee ? 'מתאמן קיים — מילא את הטופס' : 'מועמד חדש לאקדמיה'}</div>
+    <div style="font-family: ${FONT}; font-size: 12px; font-weight: 700; letter-spacing: 0.14em; color: ${EYEBROW}; margin-top: 12px;">${p.existingTrainee ? 'כבר באקדמיה — הטופס מולא' : 'מועמדות חדשה לאקדמיה'}</div>
     <div style="font-family: ${FONT}; font-size: 28px; font-weight: 800; color: #ffffff; line-height: 1.25; margin-top: 4px;">${esc(p.name)}</div>
     ${sub ? `<div style="font-family: ${FONT}; font-size: 14px; color: ${HEADER_SUB}; margin-top: 5px;">${sub}</div>` : ''}
   </td></tr>
@@ -167,7 +167,7 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
         <a href="${esc(p.href)}" style="display: block; padding: 14px 10px; font-family: ${FONT}; font-size: 15.5px; font-weight: 800; color: #ffffff; text-decoration: none;">${p.existingTrainee ? `לאישור של ${esc(firstName)} ←` : `לכרטיס של ${esc(firstName)} באקדמיה ←`}</a>
       </td>
     </tr></table>
-    <div style="text-align: center; font-size: 12px; color: ${MUTED}; margin-top: 8px;">נפתח באפליקציה, על הכרטיס שלו בלוח המועמדים</div>
+    <div style="text-align: center; font-size: 12px; color: ${MUTED}; margin-top: 8px;">נפתח באפליקציה, על הכרטיס בלוח המועמדים</div>
   </td></tr>
 
   <tr><td align="center" style="padding: 18px 10px 0; font-family: ${FONT}; font-size: 11px; font-weight: 700; letter-spacing: 0.2em; color: ${MUTED};" dir="ltr">MADREGOT · AFTER 2KM · RUNNING CLUB</td></tr>

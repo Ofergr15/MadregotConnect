@@ -159,8 +159,9 @@ export async function POST(req: NextRequest) {
       } catch { /* best-effort — never break the connect flow itself */ }
 
       // "New user" means new: a member who is already in walking the join screen again (a
-      // second invite link, a re-connect) is not news to the admin inbox.
-      if (athlete.status !== 'active') {
+      // second invite link, a re-connect) is not news to the admin inbox. Nor is an approved one
+      // on the way in: the mail says "waiting for approval", and nobody has to approve them.
+      if (athlete.status !== 'active' && athlete.approved === false) {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');
           if (!(await isTestAccount(supabase, athlete.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updateData.onboarding_status, hasGarmin: !!athlete.garmin_auth });
@@ -243,7 +244,7 @@ export async function POST(req: NextRequest) {
       } catch { /* best-effort — never break the connect flow itself */ }
 
       // Same as the invite branch: an active member signing in again is not a new user.
-      if (existing.status !== 'active') {
+      if (existing.status !== 'active' && existing.approved === false) {
         try {
           const { notifyAdminNewUser } = await import('@/lib/email');
           if (!(await isTestAccount(supabase, existing.id))) await notifyAdminNewUser({ name: updated?.name || email, email: updated?.email || email, onboardingStatus: updatePayload.onboarding_status, hasGarmin: !!existing.garmin_auth });

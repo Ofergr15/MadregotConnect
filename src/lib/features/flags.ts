@@ -1171,6 +1171,12 @@ export const FEATURES = {
   native_own_track: { label: 'פרופיל: המסלול שלי מתחת לשם (אפליקציה)', defaultEnabled: true },
   /** the pack's button in "הדבוקות שלי" opens the one page "לשלוח אימון" (P-45); off = the pack's own sheet, as before. */
   native_pack_one_door: { label: 'הדבוקות שלי: שליחת אימון לדבוקה מהדף "לשלוח אימון" (אפליקציה)', defaultEnabled: true },
+  /** the club's runs start at "מדרגות גורדון" (owner 25.12; app v288 ClubStart): said once where a club workout has no typed place, and
+   *  the forecast's default place. Off = no place is said and the forecast is of פארק הירקון, as before. */
+  native_gordon_start: { label: 'ריצות המועדון מתחילות במדרגות גורדון, אם המאמן לא כתב מקום אחר (אפליקציה)', defaultEnabled: true },
+  /** the app's strength library: exercises by body area, tags, and the video plays inside the app (app c2/v286-strength-library).
+   *  Off = the screens before it, where native_inapp_video decides how a video opens. */
+  native_strength_library: { label: 'ספריית הכוח: תרגילים לפי אזור, תוויות וסרטון בתוך האפליקציה', defaultEnabled: true },
   /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
   native_u21_soon_hidden: { label: 'לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה)', defaultEnabled: false },
   /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.
@@ -1250,6 +1256,8 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_shoes_hidden',
   'native_own_track',
   'native_pack_one_door',
+  'native_gordon_start',
+  'native_strength_library',
 ];
 
 /**

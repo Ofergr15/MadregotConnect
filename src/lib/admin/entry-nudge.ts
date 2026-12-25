@@ -110,6 +110,7 @@ export async function nudgeOne(
       athleteId,
       // Somebody who never got in gets their own link and the steps, not the generic sign-in.
       token: (athlete as { invite_token?: string | null }).invite_token ?? null,
+      placed: !!athlete.group_id,
       // The same marked checklist the snapshot mail draws, from the state that was
       // computed above anyway. Note this list DOES include 'notifications', which
       // `gaps` deliberately drops: a push cannot ask you to turn on push, but this

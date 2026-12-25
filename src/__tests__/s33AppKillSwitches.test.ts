@@ -73,6 +73,8 @@ const ADDED_ON = [
   'native_own_track',
   // The pack's button (P-45).
   'native_pack_one_door',
+  'native_gordon_start',
+  'native_strength_library',
 ] as const;
 /** Known to the server before S33 and also on by default in the app. */
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];

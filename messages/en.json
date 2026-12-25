@@ -4213,6 +4213,7 @@
       "continueHere": "I'll stay on the computer for now",
       "sentTo": "We sent it to <bdi>{to}</bdi>. Open the email on your phone and tap the link.",
       "sentPlain": "We sent it. Open the email on your phone and tap the link.",
+      "justAsked": "The link was asked for a moment ago. Didn't get it, or fixed the address? You can ask again in two minutes.",
       "error": "We couldn't send it right now. You can scan the code, or try again.",
       "scan": "Scan with your phone camera",
       "scanSub": "and your phone will guide you through the install, step by step"
@@ -7296,6 +7297,7 @@
   },
   "pendingEmail": {
     "bad": "That address doesn't look right.",
+    "tooMany": "The address was changed a few times in the last hour. You can try again in an hour.",
     "error": "Couldn't save it. Try again.",
     "placeholder": "you@example.com",
     "stepEyebrow": "Madregot running club",
@@ -8665,7 +8667,7 @@
     "otherDate": "Other date",
     "time": "Time",
     "place": "Place",
-    "placePlaceholder": "Yarkon Park · the bridge",
+    "placePlaceholder": "Gordon stairs, unless you write another place",
     "workout": "The session · write it like on WhatsApp",
     "workoutPlaceholder": "50 min 4:40 - 5:15\n15 x 200 m 3:15 (3:25) ((3:35))\n100 m walk",
     "understood": "Understood as",
