@@ -1017,7 +1017,7 @@ export default function WeeklyPlannerPage() {
         body: JSON.stringify({
           plan_id: savedPlanId,
           parsed_workouts: groupedPlans,
-          status: 'draft',
+          // No status: a publish that fails after this save must leave a published week published.
         }),
       });
       if (!saveRes.ok) throw new Error(t('errors.couldNotSaveReviewed'));
@@ -1122,7 +1122,7 @@ export default function WeeklyPlannerPage() {
         body: JSON.stringify({
           plan_id: savedPlanId,
           parsed_workouts: groupedPlans,
-          status: 'draft',
+          // No status, so the stored one stays: 'draft' here took a published week off every runner's phone.
         }),
       });
       if (!res.ok) {
@@ -2022,6 +2022,7 @@ export default function WeeklyPlannerPage() {
             refineNote={refineNote}
             saving={saving}
             onSaveDraft={saveDraft}
+            published={currentPlan?.status === 'pushed' || currentPlan?.status === 'partial'}
             onPublish={publishClipboards}
             alsoWatches={alsoWatches}
             onAlsoWatches={setAlsoWatches}

@@ -1,14 +1,14 @@
 'use client';
 
-import { useState, useEffect } from 'react';
+import { useCallback, useState, useEffect } from 'react';
 import { CheckCircle2 } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
-import { Sheet, Button, SegmentedControl, Skeleton, Switch } from '@/components/ui';
+import { Sheet, Button, SegmentedControl, Skeleton, Switch, SaveFailed, LoadError } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 import { EU_SHOE_SIZES } from '@/lib/shoe-catalog';
 import { CLOTHING_SIZES, SOCK_SIZES, type ClothingSize, type SockSize } from '@/lib/kit-sizes';
-import { type NameProblem, nameProblem, normalizeDisplayName } from '@/lib/names/latin';
+import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 
 // EU running-shoe sizing, half-size steps — a free-text field let people type
 // anything (US/UK/cm mixed in), so this is a fixed picklist instead. The range
@@ -36,6 +36,14 @@ type EditField =
   | 'name' | 'birthDate' | 'gender' | 'shoeSize'
   | 'shirtSize' | 'pantsSize' | 'tightsSize' | 'socksSize'
   | 'phone' | 'height' | 'weight' | null;
+type SavedField = NonNullable<EditField> | 'discoverable';
+
+/** What was typed as a number the server keeps: null = cleared, undefined = out of range (the server drops it and answers 200). */
+function measure(raw: string, lo: number, hi: number, decimals: 0 | 1): number | null | undefined {
+  if (!raw.trim()) return null;
+  const n = Number(Number(raw.trim().replace(',', '.')).toFixed(decimals));
+  return n >= lo && n <= hi ? n : undefined;
+}
 
 // Athlete self-service personal info (name / birth date / gender / shoe size /
 // the four kit sizes / phone) — Settings detail screen. shirtSize/phone were already
@@ -73,15 +81,38 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [editField, setEditField] = useState<EditField>(null);
-  const [nameError, setNameError] = useState<NameProblem | null>(null);
+  /** The field whose save did not go through, with the reason when it is known. */
+  const [failed, setFailed] = useState<{ field: SavedField; why?: string } | null>(null);
+  const [attempt, setAttempt] = useState(0);
+
+  /** Puts every field of the form on what is stored. */
+  const fill = useCallback((info: PersonalInfoData) => {
+    setName(info.name);
+    setBirthDate(info.birthDate || '');
+    setGender(info.gender);
+    setShoeSize(info.shoeSize || '');
+    setShirtSize(info.shirtSize);
+    setPantsSize(info.pantsSize);
+    setTightsSize(info.tightsSize);
+    setSocksSize(info.socksSize);
+    setPhone(info.phone || '');
+    setDiscoverable(info.discoverable);
+    setHeight(info.heightCm != null ? String(info.heightCm) : '');
+    setWeight(info.weightKg != null ? String(info.weightKg) : '');
+  }, []);
 
   useEffect(() => {
     if (!athleteId) return;
+    let gone = false;
+    // Until the read worked there is nothing to edit: a form of blanks could be saved over what is stored.
+    setInitial(null);
+    setLoading(true);
     apiHeaders()
       .then(headers => fetch(`/api/athletes/me?id=${athleteId}`, { headers }))
       .then(r => (r.ok ? r.json() : null))
       .then(data => {
         const a = data?.athlete;
+        if (gone || !a) return;
         const info: PersonalInfoData = {
           name: a?.name || '',
           birthDate: a?.birthDate || null,
@@ -97,24 +128,14 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
           weightKg: a?.weightKg ?? null,
         };
         setInitial(info);
-        setName(info.name);
-        setBirthDate(info.birthDate || '');
-        setGender(info.gender);
-        setShoeSize(info.shoeSize || '');
-        setShirtSize(info.shirtSize);
-        setPantsSize(info.pantsSize);
-        setTightsSize(info.tightsSize);
-        setSocksSize(info.socksSize);
-        setPhone(info.phone || '');
-        setDiscoverable(info.discoverable);
-        setHeight(info.heightCm != null ? String(info.heightCm) : '');
-        setWeight(info.weightKg != null ? String(info.weightKg) : '');
+        fill(info);
         setHrTracePublic(a?.hrTracePublic ?? true);
         setHrTraceAvailable(typeof a?.hrTracePublic === 'boolean');
       })
       .catch(() => {})
-      .finally(() => setLoading(false));
-  }, [athleteId]);
+      .finally(() => { if (!gone) setLoading(false); });
+    return () => { gone = true; };
+  }, [athleteId, attempt, fill]);
 
   // Deep link from the setup checklist (`?focus=<field>`): once the values are in, bring the
   // missing field's row into view and open its editor — the member lands ON the step, not on
@@ -128,38 +149,52 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
     setEditField(focusField as EditField);
   }, [initial, focusField, focusDone]);
 
-  // Persists a full snapshot (all fields travel together in one PUT) — called
-  // from each field's own edit sheet once the user commits that field's
-  // change. `name` also propagates to localStorage since the greeting/avatar
+  // Saves what one field's sheet changed, and only that: a field that is the same as what is
+  // stored is not sent, so neither a blank nor an old value of another field can overwrite it.
+  // `name` also propagates to localStorage since the greeting/avatar
   // initials elsewhere in the app read it from there, not from a live fetch.
-  const persist = async (data: PersonalInfoData) => {
-    if (!athleteId) return;
+  // The sheet closes only after a save; until then it says what is wrong, beside the field.
+  const persist = async (field: SavedField, change: Partial<PersonalInfoData>) => {
+    if (!athleteId || !initial || saving) return;
+    const sent = Object.fromEntries(
+      Object.entries(change).filter(([key, value]) => value !== initial[key as keyof PersonalInfoData]),
+    ) as Partial<PersonalInfoData>;
+    setFailed(null);
+    const close = () => setEditField(now => (now === field ? null : now));
+    if (!Object.keys(sent).length) { fill(initial); close(); return; }
     setSaving(true);
     setSaved(false);
     try {
       const res = await fetch('/api/athletes/me', {
         method: 'PUT',
         headers: await apiHeaders(true),
-        body: JSON.stringify({ id: athleteId, ...data }),
+        body: JSON.stringify({ id: athleteId, ...sent }),
       });
-      if (res.ok) {
-        setInitial(data);
-        setName(data.name);
-        setBirthDate(data.birthDate || '');
-        setGender(data.gender);
-        setShoeSize(data.shoeSize || '');
-        setShirtSize(data.shirtSize);
-        setPantsSize(data.pantsSize);
-        setTightsSize(data.tightsSize);
-        setSocksSize(data.socksSize);
-        setPhone(data.phone || '');
-        setDiscoverable(data.discoverable);
-        try { localStorage.setItem('athlete_name', data.name); } catch { /* ignore */ }
+      const answer = (await res.json().catch(() => null)) as { code?: string; athlete?: Record<string, unknown> } | null;
+      if (res.status === 400) {
+        // The one field that was sent is the one refused.
+        setFailed({ field, why: t(answer?.code === 'not-latin' ? 'nameEnglishOnly' : answer?.code === 'empty' ? 'nameRequired' : 'valueRefused') });
+        setDiscoverable(initial.discoverable);
+        return;
+      }
+      // A 200 is a save only of what its answer shows: a value the server dropped, or a column it does not have yet, is
+      // missing there or different. Height and weight saved but not read back are left out of the answer: bodySaved says so.
+      const kept = answer?.athlete;
+      const isKept = ([key, value]: [string, unknown]) => (kept && key in kept ? kept[key] === value
+        : (key === 'heightCm' || key === 'weightKg') && kept?.bodySaved === true);
+      if (res.ok && Object.entries(sent).every(isKept)) {
+        const stored = { ...initial, ...sent };
+        setInitial(stored);
+        fill(stored);
+        close();
+        if (sent.name) { try { localStorage.setItem('athlete_name', sent.name); } catch { /* ignore */ } }
         setSaved(true);
         setTimeout(() => setSaved(false), 2000);
-      }
+      } else throw new Error(String(res.status));
     } catch {
-      // ignore — the field keeps the attempted value, user can retry
+      // What was typed stays, for another try. The privacy switch goes back: it must show what others really see.
+      setFailed({ field });
+      setDiscoverable(initial.discoverable);
     } finally {
       setSaving(false);
     }
@@ -189,19 +224,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
     }
   };
 
-  // Every field travels together in one PUT — this builds that snapshot from
-  // current state plus a single override, so each sheet only needs to name
-  // what it's actually changing.
-  const snapshot = (override: Partial<PersonalInfoData>): PersonalInfoData => ({
-    name, birthDate: birthDate || null, gender, shoeSize: shoeSize.trim() || null,
-    shirtSize, pantsSize, tightsSize, socksSize,
-    phone: phone.trim() || null, discoverable,
-    heightCm: height.trim() ? Number(height) : null,
-    weightKg: weight.trim() ? Number(weight.replace(',', '.')) : null,
-    ...override,
-  });
-
-  // field ⇄ current value ⇄ its option list ⇄ the snapshot override to save.
+  // field ⇄ current value ⇄ its option list ⇄ the change to save.
   // `apply` casts at the one point where a picked string becomes a typed size: the
   // options come from the same constants as the API's validation and the column
   // CHECK (see lib/kit-sizes.ts), so the cast cannot widen what reaches the DB.
@@ -231,6 +254,12 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
       </InsetSection>
     );
   }
+
+  if (!initial) return <LoadError title={t('personalInfoLoadFailed')} onRetry={() => setAttempt(n => n + 1)} />;
+
+  /** Closed without a save: the rows go back to what is stored. */
+  const dismiss = () => { setEditField(null); setFailed(null); fill(initial); };
+  const problem = (field: SavedField) => failed?.field === field && <SaveFailed text={failed.why} className="mb-2" />;
 
   const genderLabel = gender ? t(gender === 'male' ? 'genderMale' : 'genderFemale') : undefined;
   const notSet = t('notSet');
@@ -322,7 +351,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
           trailing={
             <Switch
               checked={discoverable}
-              onChange={(v) => { setDiscoverable(v); persist(snapshot({ discoverable: v })); }}
+              onChange={(v) => { setDiscoverable(v); void persist('discoverable', { discoverable: v }); }}
               disabled={saving}
               loading={saving}
               ariaLabel={t('discoverable')}
@@ -345,6 +374,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
         />}
       </InsetSection>
 
+      {failed && failed.field !== editField && <SaveFailed text={failed.why} className="-mt-2 mb-2 px-1" />}
       {saved && (
         <p className="flex items-center gap-1.5 text-accent-900 px-1 -mt-2 mb-2">
           <CheckCircle2 className="h-3.5 w-3.5" />
@@ -355,30 +385,23 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
       {/* Name edit sheet — shown everywhere else in the app (greeting, feed,
           leaderboards), so it can't be saved empty, and it is the key matching a
           Strava profile to this row, so it can't be saved in Hebrew either. */}
-      <Sheet open={editField === 'name'} onOpenChange={o => !o && setEditField(null)} title={t('fullName')}>
+      <Sheet open={editField === 'name'} onOpenChange={o => !o && dismiss()} title={t('fullName')}>
         <input aria-label={t('fullNamePlaceholder')}
           type="text"
           value={name}
-          onChange={e => { setName(e.target.value); setNameError(null); }}
+          onChange={e => { setName(e.target.value); setFailed(null); }}
           placeholder={t('fullNamePlaceholder')}
           className="w-full px-3 py-2.5 rounded-xl bg-page/50 border border-page/50 text-sm text-ink-700 placeholder-ink-400 focus:outline-none focus:border-brand-600/50 mb-2"
         />
-        {nameError && (
-          <p className="text-xs text-accent-red mb-2">
-            {t(nameError === 'not-latin' ? 'nameEnglishOnly' : 'nameRequired')}
-          </p>
-        )}
+        {problem('name')}
         <Button
           className="w-full mt-2"
           disabled={saving}
           onClick={() => {
-            // Latin-only, and refused here rather than by the PUT: persist()
-            // ignores a non-ok response, so a server rejection would read as
-            // nothing having happened at all. See src/lib/names/latin.ts.
-            const problem = nameProblem(name);
-            if (problem) { setNameError(problem); return; }
-            persist(snapshot({ name: normalizeDisplayName(name) }));
-            setEditField(null);
+            // Latin-only; the PUT refuses the same names. See src/lib/names/latin.ts.
+            const wrong = nameProblem(name);
+            if (wrong) { setFailed({ field: 'name', why: t(wrong === 'not-latin' ? 'nameEnglishOnly' : 'nameRequired') }); return; }
+            void persist('name', { name: normalizeDisplayName(name) });
           }}
         >
           {t('saveChanges')}
@@ -386,21 +409,22 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
       </Sheet>
 
       {/* Birth date edit sheet */}
-      <Sheet open={editField === 'birthDate'} onOpenChange={o => !o && setEditField(null)} title={t('birthDate')}>
+      <Sheet open={editField === 'birthDate'} onOpenChange={o => !o && dismiss()} title={t('birthDate')}>
         <input
           type="date"
           value={birthDate}
           onChange={e => setBirthDate(e.target.value)}
           className="w-full px-3 py-2.5 rounded-xl bg-page/50 border border-page/50 text-sm text-ink-700 placeholder-ink-400 focus:outline-none focus:border-brand-600/50 [color-scheme:dark] mb-4"
         />
-        <Button className="w-full" disabled={saving} onClick={() => { persist(snapshot({})); setEditField(null); }}>
+        {problem('birthDate')}
+        <Button className="w-full" disabled={saving} onClick={() => void persist('birthDate', { birthDate: birthDate || null })}>
           {t('saveChanges')}
         </Button>
       </Sheet>
 
-      {/* Height and weight (migration 155): a number each, saved with the rest. */}
+      {/* Height and weight (migration 155): a number each. */}
       {(['height', 'weight'] as const).map((field) => (
-        <Sheet key={field} open={editField === field} onOpenChange={o => !o && setEditField(null)} title={t(field)}>
+        <Sheet key={field} open={editField === field} onOpenChange={o => !o && dismiss()} title={t(field)}>
           <div className="mb-4 flex items-center gap-2">
             <input
               type="text"
@@ -413,7 +437,12 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
             />
             <span className="shrink-0 text-sm font-bold text-ink-400">{field === 'height' ? t('unitCm') : t('unitKg')}</span>
           </div>
-          <Button className="w-full" disabled={saving} onClick={() => { persist(snapshot({})); setEditField(null); }}>
+          {problem(field)}
+          <Button className="w-full" disabled={saving} onClick={() => {
+            const n = field === 'height' ? measure(height, 100, 250, 0) : measure(weight, 25, 250, 1);
+            if (n === undefined) { setFailed({ field, why: t(field === 'height' ? 'heightInvalid' : 'weightInvalid') }); return; }
+            void persist(field, field === 'height' ? { heightCm: n } : { weightKg: n });
+          }}>
             {t('saveChanges')}
           </Button>
         </Sheet>
@@ -421,10 +450,11 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
 
       {/* Gender edit sheet — a two-option exclusive choice, so selecting a
           segment saves and closes immediately (no extra "Save" tap needed). */}
-      <Sheet open={editField === 'gender'} onOpenChange={o => !o && setEditField(null)} title={t('gender')}>
+      <Sheet open={editField === 'gender'} onOpenChange={o => !o && dismiss()} title={t('gender')}>
+        {problem('gender')}
         <SegmentedControl<'male' | 'female'>
           value={gender}
-          onChange={(g) => { persist(snapshot({ gender: g })); setEditField(null); }}
+          onChange={(g) => void persist('gender', { gender: g })}
           options={[
             { value: 'male', label: t('genderMale'), activeBg: 'bg-band-2' },
             { value: 'female', label: t('genderFemale'), activeBg: 'bg-accent-red' },
@@ -435,7 +465,8 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
       {/* Shoe size edit sheet — fixed EU picklist (was free text), same
           instant-save-on-tap pattern as gender/shirt size. Scrollable since
           21 half-size options don't fit a SegmentedControl row. */}
-      <Sheet open={editField === 'shoeSize'} onOpenChange={o => !o && setEditField(null)} title={t('shoeSize')}>
+      <Sheet open={editField === 'shoeSize'} onOpenChange={o => !o && dismiss()} title={t('shoeSize')}>
+        {problem('shoeSize')}
         <div className="max-h-[50vh] overflow-y-auto -mx-1 px-1">
           <InsetSection>
             {SHOE_SIZES.map(size => {
@@ -444,7 +475,7 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
                 <InsetRow
                   key={size}
                   label={size}
-                  onClick={() => { setShoeSize(size); persist(snapshot({ shoeSize: size })); setEditField(null); }}
+                  onClick={() => void persist('shoeSize', { shoeSize: size })}
                   trailing={isSelected ? <CheckCircle2 className="h-5 w-5 text-brand-600" /> : undefined}
                 />
               );
@@ -457,17 +488,18 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
           gender. Socks carry four EU shoe spans, not XS–XXL, which is why each row
           brings its own option list. */}
       {KIT_ROWS.map(({ field, value, options, apply }) => (
-        <Sheet key={field} open={editField === field} onOpenChange={o => !o && setEditField(null)} title={t(field)}>
+        <Sheet key={field} open={editField === field} onOpenChange={o => !o && dismiss()} title={t(field)}>
+          {problem(field)}
           <SegmentedControl<string>
             value={value}
-            onChange={(s) => { persist(snapshot(apply(s))); setEditField(null); }}
+            onChange={(s) => void persist(field, apply(s))}
             options={options.map(o => ({ value: o as string, label: o }))}
           />
         </Sheet>
       ))}
 
       {/* Phone edit sheet */}
-      <Sheet open={editField === 'phone'} onOpenChange={o => !o && setEditField(null)} title={t('phone')}>
+      <Sheet open={editField === 'phone'} onOpenChange={o => !o && dismiss()} title={t('phone')}>
         <input aria-label={t('phonePlaceholder')}
           type="tel"
           value={phone}
@@ -476,7 +508,8 @@ export function PersonalInfo({ athleteId, focusField }: { athleteId: string; foc
           dir="ltr"
           className="w-full px-3 py-2.5 rounded-xl bg-page/50 border border-page/50 text-sm text-ink-700 placeholder-ink-400 text-end focus:outline-none focus:border-brand-600/50 mb-4"
         />
-        <Button className="w-full" disabled={saving} onClick={() => { persist(snapshot({})); setEditField(null); }}>
+        {problem('phone')}
+        <Button className="w-full" disabled={saving} onClick={() => void persist('phone', { phone: phone.trim() || null })}>
           {t('saveChanges')}
         </Button>
       </Sheet>

@@ -93,6 +93,8 @@ export interface DayByDayReviewProps {
   /** After a change for all packs: which of them don't have this session. */
   refineNote?: string | null;
   onSaveDraft: () => void;
+  /** The week is with its runners, and a save keeps it there: the button does not call it a draft. */
+  published: boolean;
   onPublish: () => void;
   /**
    * "וגם לשעונים" (2026-10-20, Ofer: publishing and sending to the watches were two
@@ -301,7 +303,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
                 disabled={props.saving || props.loading}
               >
                 {props.saving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                {tp('saveDraft')}
+                {tp(props.published ? 'saveChanges' : 'saveDraft')}
               </Button>
               {/* Blocked until all seven are approved — with the reason next to
                   the button, since a disabled button that doesn't say why reads

@@ -58,9 +58,12 @@ const FULL_COLUMNS = `${PRE_119_COLUMNS}, week_start_day`;
 /**
  * Height and weight (migration 155), read and written on their own so that a database
  * without the columns degrades to "unset" and never touches the rest of the profile.
+ * null = they could not be read. That is not "unset": an app that is told both are empty sends them back empty on its
+ * next save, and they are gone.
  */
-async function readBody(supabase: ReturnType<typeof createServerClient>, id: string): Promise<{ heightCm: number | null; weightKg: number | null }> {
+async function readBody(supabase: ReturnType<typeof createServerClient>, id: string): Promise<{ heightCm: number | null; weightKg: number | null } | null> {
   const { data, error } = await supabase.from('athletes').select('height_cm, weight_kg').eq('id', id).maybeSingle();
+  if (error && error.code !== '42703' && error.code !== 'PGRST204') return null;
   if (error || !data) return { heightCm: null, weightKg: null };
   const row = data as { height_cm?: number | null; weight_kg?: number | string | null };
   return { heightCm: row.height_cm ?? null, weightKg: row.weight_kg == null ? null : Number(row.weight_kg) };
@@ -135,6 +138,10 @@ async function handleGET(req: NextRequest) {
   if (error || !data) {
     return NextResponse.json({ error: 'Not found' }, { status: 404 });
   }
+
+  // Not read: an error, so the apps say "not loaded" and refuse a save, instead of a 200 with both empty.
+  const bodyValues = await bodyRead;
+  if (!bodyValues) return NextResponse.json({ error: 'Height and weight could not be read', code: 'body-unread' }, { status: 503 });
 
   // How far the scheduled backwards walk has got through this athlete's Garmin
   // past — the "we pulled everything" line on the connection card. Read here, on
@@ -218,7 +225,7 @@ async function handleGET(req: NextRequest) {
       hrTracePublic,
       // Migration 193; null while unapplied (the Privacy screen then hides the switches).
       defaultHiddenFields: await defaultHiddenRead,
-      ...(await bodyRead),
+      ...bodyValues,
     },
   });
 }
@@ -317,10 +324,28 @@ export async function PUT(req: NextRequest) {
       if (res === 'error') throw new Error('default_hidden_fields write failed');
       if (res === 'ok') defaultHiddenSaved = list;
     }
+    // Height and weight (155) on their own write: a database without the columns keeps
+    // everything else saved, and the answer says so (bodySaved false).
+    const heightCm = numberIn(body.heightCm, 100, 250, 1);
+    const weightKg = numberIn(body.weightKg, 25, 250, 0.1);
+    const saveBody = async (): Promise<boolean | undefined> => {
+      if (heightCm === undefined && weightKg === undefined) return undefined;
+      const bodyUpdate: Record<string, number | null> = {};
+      if (heightCm !== undefined) bodyUpdate.height_cm = heightCm;
+      if (weightKg !== undefined) bodyUpdate.weight_kg = weightKg;
+      const { error: bodyError } = await supabase.from('athletes').update(bodyUpdate).eq('id', id);
+      if (bodyError && !missingColumn(bodyError)) console.error('height/weight save failed:', bodyError.message);
+      return !bodyError;
+    };
+
     if (Object.keys(updates).length === 0) {
+      // Height or weight alone is a save too.
+      const bodySaved = await saveBody();
       // The iOS contract (athletes.me.put) requires athlete.name on every 200, privacy-only saves included.
       const { data: own } = await supabase.from('athletes').select('name').eq('id', id).maybeSingle();
-      return NextResponse.json({ athlete: { id, name: (own as { name: string | null } | null)?.name ?? null, hrTracePublic: !!hrTracePublic, hrTraceSaved, defaultHiddenFields: defaultHiddenSaved } });
+      return NextResponse.json({ athlete: { id, name: (own as { name: string | null } | null)?.name ?? null,
+        ...(hrTracePublic !== undefined ? { hrTracePublic: !!hrTracePublic, hrTraceSaved } : {}), defaultHiddenFields: defaultHiddenSaved,
+        ...(bodySaved !== undefined ? { ...(await readBody(supabase, id)), bodySaved } : {}) } });
     }
     // PRE_101, not FULL: this handler neither writes nor returns the connection
     // health timestamps, so naming them here would only add a fourth way for a
@@ -356,19 +381,7 @@ export async function PUT(req: NextRequest) {
 
     if (error || !data) throw error || new Error('Update returned no row');
 
-    // Height and weight (155) on their own write: a database without the columns keeps
-    // everything above saved, and the answer says so (bodySaved false).
-    const heightCm = numberIn(body.heightCm, 100, 250, 1);
-    const weightKg = numberIn(body.weightKg, 25, 250, 0.1);
-    let bodySaved: boolean | undefined;
-    if (heightCm !== undefined || weightKg !== undefined) {
-      const bodyUpdate: Record<string, number | null> = {};
-      if (heightCm !== undefined) bodyUpdate.height_cm = heightCm;
-      if (weightKg !== undefined) bodyUpdate.weight_kg = weightKg;
-      const { error: bodyError } = await supabase.from('athletes').update(bodyUpdate).eq('id', id);
-      bodySaved = !bodyError;
-      if (bodyError && !missingColumn(bodyError)) console.error('height/weight save failed:', bodyError.message);
-    }
+    const bodySaved = await saveBody();
 
     return NextResponse.json({
       athlete: {

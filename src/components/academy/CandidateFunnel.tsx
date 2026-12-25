@@ -22,6 +22,7 @@ import {
   PARKED_STAGES,
 } from '@/lib/academy/funnel';
 import type { Characterization } from '@/lib/academy/characterization';
+import { loadCharacterization, saveCharacterization, savePending } from '@/lib/academy/load-characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
 import type { LinkableAthlete } from '@/lib/academy/link';
 import { CharacterizationSheet } from './CharacterizationForm';
@@ -1215,6 +1216,7 @@ export function CandidateFunnel({
   const [characterization, setCharacterization] = useState<Characterization | null | undefined>(undefined);
   const echoes = useRef(latestEcho());
   const [charError, setCharError] = useState(false);
+  const [charRead, setCharRead] = useState(0);
   // The roster, for joining a candidate to the account they registered. Fetched once, on the
   // first card that asks for it: it is 25 rows of staff-only data and most visits to this board
   // never open the sheet at all, so it does not belong on the board's own load.
@@ -1274,12 +1276,8 @@ export function CandidateFunnel({
     setCharError(false);
     void (async () => {
       try {
-        const res = await fetch(`/api/academy/characterization?candidateId=${encodeURIComponent(openId)}`, {
-          headers: await apiHeaders(),
-        });
-        if (!res.ok) { if (live) setCharError(true); return; }
-        const body = await res.json();
-        if (live) setCharacterization(body?.characterization ?? null);
+        const answers = await loadCharacterization(openId);
+        if (live) setCharacterization(answers);
       } catch {
         // A failed read must NOT open an empty form. The save is a PUT of the whole form — that
         // is what lets an answer be taken back — so a blank form opened over answers nobody
@@ -1288,7 +1286,7 @@ export function CandidateFunnel({
       }
     })();
     return () => { live = false; };
-  }, [openId]);
+  }, [openId, charRead]);
 
   /**
    * The club roster, read once and kept.
@@ -1496,26 +1494,26 @@ export function CandidateFunnel({
       {open && characterization !== undefined && (
         <CharacterizationSheet
           open={characterizing}
-          onOpenChange={setCharacterizing}
+          onOpenChange={o => {
+            setCharacterizing(o);
+            // A save is on its way: what is here is older than it. Read again before the form can be opened again.
+            if (!o && savePending(open.id)) setCharRead(n => n + 1);
+          }}
           candidateName={open.name}
           candidateId={open.id}
           value={characterization}
           onSave={async next => {
             const ticket = echoes.current.begin();
-            const res = await fetch('/api/academy/characterization', {
-              method: 'PUT',
-              headers: { 'Content-Type': 'application/json', ...(await apiHeaders()) },
-              body: JSON.stringify({ ...next, candidateId: open.id }),
-            });
-            if (!res.ok) return false;
+            const { ok, echo } = await saveCharacterization(open.id, next);
+            if (!ok) return false;
             // The saved row and not the sent one, so the card's `מולא` and the form's fields
             // agree with what the table actually holds — a date the column refused is null
             // here, and the coach sees that rather than a value that only exists on screen.
-            const body = await res.json().catch(() => null);
             // Only the newest save's echo, and only while that candidate is still the open
             // card: a slow echo never reverts newer answers or lands on somebody else's card.
-            if (body?.characterization && echoes.current.isLatest(ticket) && openIdNow.current === next.candidateId) {
-              setCharacterization(body.characterization);
+            // While the answers are being read, the read waits for the saves and brings them.
+            if (echo && echoes.current.isLatest(ticket) && openIdNow.current === next.candidateId) {
+              setCharacterization(was => (was === undefined ? was : echo));
             }
             return true;
           }}

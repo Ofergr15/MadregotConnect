@@ -8,6 +8,7 @@ import { cn, israelToday } from '@/lib/utils';
 import { Sheet } from '@/components/ui';
 import type { Characterization } from '@/lib/academy/characterization';
 import { latestEcho } from '@/lib/academy/latest-echo';
+import { loadCharacterization, saveCharacterization } from '@/lib/academy/load-characterization';
 import { COACHING_TYPES, type SetupMissing } from '@/lib/academy/trainee-setup';
 import { CharacterizationForm } from './CharacterizationForm';
 import { ZoneRows } from './ZoneRows';
@@ -95,19 +96,28 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
   const [coachingType, setCoachingType] = useState<string | null>(setup.coachingType);
   const [bandId, setBandId] = useState<string | null>(setup.bandId);
   const [err, setErr] = useState<string | null>(null);
-  const [characterization, setCharacterization] = useState<Characterization | null | undefined>(undefined);
+  // The answers with whose they are. Until they were read there is no form: it saves itself, whole, so an empty one over
+  // answers that did not load erased them. undefined = being read.
+  const [answers, setAnswers] = useState<{ of: string; value: Characterization | null } | 'failed' | undefined>(undefined);
+  const [attempt, setAttempt] = useState(0);
+  // Another person, or opened again: what was here before is not shown while the new read runs, not even for one draw.
+  const reading = open ? setup.candidateId : null;
+  const [readFor, setReadFor] = useState(reading);
+  if (readFor !== reading) {
+    setReadFor(reading);
+    if (reading) setAnswers(undefined);
+  }
   const echoes = useRef(latestEcho());
   useEffect(() => { if (open) { setCoachingType(setup.coachingType); setBandId(setup.bandId); setErr(null); } }, [open, setup.coachingType, setup.bandId]);
   useEffect(() => {
-    if (!open || !setup.candidateId) return;
+    if (!reading) return;
     let live = true;
-    void (async () => {
-      const res = await fetch(`/api/academy/characterization?candidateId=${encodeURIComponent(setup.candidateId!)}`, { headers: await apiHeaders() });
-      const body = await res.json().catch(() => null);
-      if (live) setCharacterization(res.ok ? (body?.characterization ?? null) : null);
-    })();
+    void loadCharacterization(reading).then(
+      (value) => { if (live) setAnswers({ of: reading, value }); },
+      () => { if (live) setAnswers('failed'); },
+    );
     return () => { live = false; };
-  }, [open, setup.candidateId]);
+  }, [reading, attempt]);
 
   const save = async (patch: { coachingType?: string | null; bandId?: string | null }) => {
     setErr(null);
@@ -168,22 +178,28 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
           <p className="mb-2 px-1 text-[12px] text-ink-400">{t('characterizationHint')}</p>
           {!setup.candidateId ? (
             <p className="px-1 text-[13px] text-ink-400">{t('noCandidate')}</p>
-          ) : characterization === undefined ? (
+          ) : answers === 'failed' ? (
+            <div role="alert" className="flex items-center justify-between gap-3 px-1">
+              <p className="text-[13px] font-bold text-accent-red-ink">{t('answersNotLoaded')}</p>
+              <button type="button" onClick={() => { setAnswers(undefined); setAttempt((n) => n + 1); }}
+                className="min-h-[44px] shrink-0 px-2 text-[14px] font-extrabold text-brand-600">{t('retry')}</button>
+            </div>
+          ) : answers?.of !== setup.candidateId ? (
             <p className="px-1 text-[13px] text-ink-400">{t('loading')}</p>
           ) : (
             <CharacterizationForm
               candidateId={setup.candidateId}
-              value={characterization}
+              value={answers.value}
               today={israelToday()}
               onSave={async (next) => {
                 const ticket = echoes.current.begin();
-                const res = await fetch('/api/academy/characterization', {
-                  method: 'PUT', headers: await apiHeaders(true), body: JSON.stringify({ ...next, candidateId: setup.candidateId }),
-                });
-                if (!res.ok) return false;
-                const body = await res.json().catch(() => null);
-                // Only the newest save's echo may replace the answers (lib/academy/latest-echo).
-                if (body?.characterization && echoes.current.isLatest(ticket)) setCharacterization(body.characterization);
+                const of = setup.candidateId!;
+                const { ok, echo } = await saveCharacterization(of, next);
+                if (!ok) return false;
+                // Only the newest save's echo may replace the answers (lib/academy/latest-echo), and only this person's own.
+                if (echo && echoes.current.isLatest(ticket)) {
+                  setAnswers((now) => (typeof now === 'object' && now.of === of ? { of, value: echo } : now));
+                }
                 onSaved();
                 return true;
               }}

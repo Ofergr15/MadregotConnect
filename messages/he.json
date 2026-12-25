@@ -2018,6 +2018,10 @@
     "fullNamePlaceholder": "שם מלא באנגלית",
     "nameRequired": "השם לא יכול להיות ריק",
     "nameEnglishOnly": "אנא כתבו את השם באותיות אנגליות",
+    "heightInvalid": "גובה לא תקין (100–250 ס״מ).",
+    "weightInvalid": "משקל לא תקין (25–250 ק״ג).",
+    "valueRefused": "הערך לא התקבל. כדאי לבדוק ולנסות שוב.",
+    "personalInfoLoadFailed": "הפרטים לא נטענו",
     "birthDate": "תאריך לידה",
     "gender": "מגדר",
     "genderMale": "זכר",
@@ -12385,6 +12389,7 @@
     "withdrawn": "ההזמנה לטסט של {name} בוטלה."
   },
   "traineeSetup": {
+    "answersNotLoaded": "הפרטים לא נטענו",
     "band": "דבוקה",
     "bannerDone": "טופס התאמה ✓",
     "bannerDoneHint": "סוג ליווי, דבוקה, מטרה וימים — מולאו",
@@ -12424,6 +12429,7 @@
     "outlierWarning": "{outliers} בקובץ לא מתאים לשאר התוצאות — כנראה ישן. הצענו לפי {pick}.",
     "pacePerKm": "קצב לק״מ",
     "resultOriginAria": "מאיפה התוצאה",
+    "retry": "לנסות שוב",
     "saveBaseline": "לשמור כבסיס הקצב של {name}",
     "saveFailed": "לא נשמר — נסו שוב",
     "saving": "שומר…",
