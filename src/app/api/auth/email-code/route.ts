@@ -129,7 +129,7 @@ export async function POST(request: Request) {
       const { count } = await supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', since);
       if ((count ?? 0) >= MAX_SENDS) return NextResponse.json({ error: 'too-many' }, { status: 429 });
       const day = await lastDay(supabase, email);
-      if (day.sends >= DAILY_MAX_SENDS || day.attempts >= DAILY_MAX_ATTEMPTS) return NextResponse.json({ error: 'too-many' }, { status: 429 });
+      if (day.sends >= DAILY_MAX_SENDS || day.attempts >= DAILY_MAX_ATTEMPTS) return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
       // Gap 1: dev project + seeded test address only (lib/auth/dev-login). Never prod.
       const code = devFixedCodeFor(email) ?? newCode();
       const hash = hashCode(email, code);
@@ -163,7 +163,7 @@ export async function POST(request: Request) {
       const code = normaliseCode(body?.code);
       if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
       if ((await lastDay(supabase, email)).attempts >= DAILY_MAX_ATTEMPTS) {
-        return NextResponse.json({ error: 'too-many' }, { status: 429 });
+        return NextResponse.json({ error: 'too-many', code: 'rate_limited' }, { status: 429 });
       }
       const { data: row } = await supabase
         .from('login_codes')
