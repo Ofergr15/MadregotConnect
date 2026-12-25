@@ -201,3 +201,35 @@ it('a new result is as before', async () => {
   expect(await add({ athleteName: 'Noa Gal', timeSeconds: 300, athleteId: 'a2', submittedBy: 'a2' })).toBe(201);
   expect(row('new')).toMatchObject({ athlete_id: 'a2', status: 'pending', submitted_by: 'a2' });
 });
+
+describe("a runner's own result is theirs, and the top 3 waits for approval", () => {
+  const post = async (body: Row) => {
+    const res = await POST(new Request('http://x/api/academy/benchmarks', { method: 'POST', body: JSON.stringify(body) }));
+    return { status: res.status, body: await res.json() };
+  };
+  it('a runner posts only as themselves, under the name on their own row', async () => {
+    h.caller = runner('a2');
+    const r = await post({ testName: '2000m', athleteName: 'Tal Bar', athleteId: 'a3', submittedBy: 'a2', timeSeconds: 999 });
+    expect(r.status).toBe(201);
+    expect(r.body.result).toMatchObject({ athlete_id: 'a2', athlete_name: 'Noa Gal', submitted_by: 'a2' });
+  });
+  it("a runner's correction that would enter the top 3 waits for approval", async () => {
+    h.caller = runner('a2');
+    await edit('short', { timeSeconds: 300 });
+    expect(row('short')).toMatchObject({ time_seconds: 300, status: 'pending' });
+  });
+  it("a runner's correction that stays out of the top 3 stays on the board", async () => {
+    h.db.benchmark_results.unshift(
+      { id: 'f1', coach_id: 'club', test_name: '2000m', athlete_name: 'A', athlete_id: null, time_seconds: 350, status: 'approved' },
+      { id: 'f2', coach_id: 'club', test_name: '2000m', athlete_name: 'B', athlete_id: null, time_seconds: 360, status: 'approved' },
+      { id: 'f3', coach_id: 'club', test_name: '2000m', athlete_name: 'C', athlete_id: null, time_seconds: 370, status: 'approved' },
+    );
+    h.caller = runner('a2');
+    await edit('short', { timeSeconds: 405 });
+    expect(row('short')).toMatchObject({ time_seconds: 405, status: 'approved' });
+  });
+  it("staff correct a result without sending it back for approval", async () => {
+    await edit('short', { timeSeconds: 300 });
+    expect(row('short')).toMatchObject({ time_seconds: 300, status: 'approved' });
+  });
+});
