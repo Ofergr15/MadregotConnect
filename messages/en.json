@@ -834,7 +834,20 @@
     "finishing": "Finishing sign-in…",
     "approved": "Sign-in approved",
     "otherTab": "If you started signing in in another window or tab, go back to it — it will continue on its own.",
-    "continueHere": "Continue in this tab"
+    "continueHere": "Continue in this tab",
+    "codeTitle": "Almost done",
+    "codeLead": "Type this code in the app to finish signing in:",
+    "codeClose": "Close this window with the ✕ above, then type the code in the app.",
+    "codeOtherTab": "Started signing in in another window or tab? Type the code there.",
+    "codeWarning": "Never give this code to anyone. It only signs in the device that asked for it.",
+    "enterTitle": "Type the code from the Strava window",
+    "enterLead": "A 6-digit code appeared at the end of the Strava sign-in. Type it here to sign in.",
+    "enterLabel": "6-digit code",
+    "enterSubmit": "Sign in",
+    "enterCancel": "Cancel",
+    "enterWrong": "That code isn't right. {left} tries left.",
+    "enterExpired": "This sign-in has expired. Please sign in again.",
+    "enterFailed": "We couldn't finish signing in. Please try again."
   },
   "personalRecords": {
     "badgeHalf": "HM",

@@ -4,11 +4,12 @@ import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { challengeFor } from '@/lib/auth/login-handoff';
 import { isClosedLogin } from '@/lib/auth/closed-row';
+import { claimHandoff, normalizeHandoffCode } from '@/lib/auth/login-handoff-server';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * POST /api/auth/claim-login  { verifier }
+ * POST /api/auth/claim-login  { verifier, code? }
  *
  * Collects a Strava login that finished somewhere this browser cannot see — iOS's
  * in-app browser sheet, which a standalone PWA is forced to open for a
@@ -18,15 +19,24 @@ export const dynamic = 'force-dynamic';
  *
  * 404 is the normal, expected answer: the app polls on every foreground, and most
  * of the time there is nothing waiting. It must not be treated as a failure.
+ *
+ * A Strava login also needs the code the page at the end of that login showed
+ * (lib/auth/login-handoff-server): without it the answer is 409 `code_required`, and a
+ * wrong one is 403 `wrong_code` with the tries left. An install-key row needs no code.
  */
 export async function POST(req: NextRequest) {
   let verifier: unknown;
+  let rawCode: unknown;
   try {
-    ({ verifier } = await req.json());
+    ({ verifier, code: rawCode } = await req.json());
   } catch {
     return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   }
   if (typeof verifier !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(verifier)) {
+    return NextResponse.json({ error: 'Bad request' }, { status: 400 });
+  }
+  const code = rawCode == null || rawCode === '' ? null : normalizeHandoffCode(rawCode);
+  if (rawCode != null && rawCode !== '' && !code) {
     return NextResponse.json({ error: 'Bad request' }, { status: 400 });
   }
 
@@ -38,29 +48,26 @@ export async function POST(req: NextRequest) {
     { auth: { autoRefreshToken: false, persistSession: false } },
   );
 
-  // Claim and read in ONE statement. `claimed_at IS NULL` in the WHERE clause is
-  // what makes the row single-use: two requests racing on the same verifier —
-  // the foreground poll and a visibilitychange firing together, say — cannot both
-  // match, so only one ever mints a session. A read-then-write would let both.
-  const { data: claimed, error } = await admin
-    .from('login_handoffs')
-    .update({ claimed_at: new Date().toISOString() })
-    .eq('challenge', challenge)
-    .is('claimed_at', null)
-    .gt('expires_at', new Date().toISOString())
-    .select('auth_email')
-    .maybeSingle();
-
-  if (error) {
+  let result: Awaited<ReturnType<typeof claimHandoff>>;
+  try {
+    result = await claimHandoff(admin, challenge, code);
+  } catch (error) {
     // Includes "relation does not exist" until migration 082 is applied. Say
     // nothing useful to the caller; the app treats it the same as "nothing
     // waiting" and falls back to the normal login.
     console.error('claim-login: lookup failed', error);
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
-  if (!claimed?.auth_email) {
+  if (result.kind === 'code_required') {
+    return NextResponse.json({ error: 'code_required', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 409 });
+  }
+  if (result.kind === 'wrong_code') {
+    return NextResponse.json({ error: 'wrong_code', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 403 });
+  }
+  if (result.kind !== 'claimed') {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
+  const claimed = { auth_email: result.authEmail };
 
   // Removed since the login was parked (an install key waits up to six hours): nothing to hand over.
   if (await isClosedLogin(admin, claimed.auth_email)) {

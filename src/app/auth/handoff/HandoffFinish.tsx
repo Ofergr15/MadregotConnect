@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { handoffContext, readPendingVerifier, type HandoffContext } from '@/lib/auth/login-handoff';
+import { handoffCodeFromHash, handoffContext, readPendingVerifier, storePendingCode, type HandoffContext } from '@/lib/auth/login-handoff';
 
 /**
  * Decides whether "close this window" is even true.
@@ -27,13 +27,22 @@ import { handoffContext, readPendingVerifier, type HandoffContext } from '@/lib/
  * So a verifier here means this browser can finish the login itself, and the
  * landing page's own claim does precisely that. No verifier means we really are
  * the sheet, and the ✕ really is the way out.
+ *
+ * The login also carries a code (`#code=…`, lib/auth/login-handoff-server) that the
+ * app has to type before it can collect it. Where this browser started the login,
+ * the code is kept beside the verifier and the landing page sends it by itself;
+ * anywhere else this page shows it, to be typed in the app.
  */
 export function HandoffFinish() {
   const [ctx, setCtx] = useState<HandoffContext>('sheet');
+  const [code, setCode] = useState<string | null>(null);
   const t = useTranslations('handoffFinish');
 
   useEffect(() => {
+    const found = handoffCodeFromHash(window.location.hash);
     const next = handoffContext(!!readPendingVerifier(), navigator.userAgent, navigator.maxTouchPoints ?? 0);
+    if (found && next === 'finish') storePendingCode(found);
+    setCode(found);
     setCtx(next);
     // '/' claims the parked login with the verifier this partition kept — the
     // same path a returning app takes. replace(), so Back cannot land them here
@@ -41,8 +50,19 @@ export function HandoffFinish() {
     if (next === 'finish') window.location.replace('/');
   }, []);
 
-  // A real iOS sheet: leave the server-rendered "close with the ✕" up.
-  if (ctx === 'sheet') return null;
+  // A real iOS sheet with no code: leave the server-rendered "close with the ✕" up.
+  if (ctx === 'sheet' && !code) return null;
+
+  if (ctx === 'sheet' && code) {
+    return (
+      <div className="fixed inset-0 z-10 flex flex-col items-center justify-center bg-page px-6" dir="rtl" data-testid="handoff-code">
+        <div className="fixed top-3 start-4 flex items-center gap-2 text-ink-500" aria-hidden="true">
+          <span className="text-2xl leading-none">↖</span>
+        </div>
+        <CodeCard code={code} title={t('codeTitle')} lead={t('codeLead')} after={t('codeClose')} warning={t('codeWarning')} />
+      </div>
+    );
+  }
 
   // Covers the "close this window" card rather than racing it: the instruction is
   // already painted (it is server-rendered, deliberately, so it survives a bad
@@ -64,9 +84,17 @@ export function HandoffFinish() {
     <div className="fixed inset-0 z-10 flex flex-col items-center justify-center bg-page px-6" dir="rtl" data-testid="handoff-browser">
       <div className="w-full max-w-sm rounded-3xl bg-white p-8 text-center shadow-sm">
         <h1 className="text-xl font-bold text-ink-900">{t('approved')}</h1>
-        <p className="mt-3 text-sm leading-relaxed text-ink-700">
-          {t('otherTab')}
-        </p>
+        {code ? (
+          <>
+            <p className="mt-3 text-sm leading-relaxed text-ink-700">{t('codeOtherTab')}</p>
+            <CodeDigits code={code} />
+            <p className="mt-3 text-xs leading-relaxed text-ink-500">{t('codeWarning')}</p>
+          </>
+        ) : (
+          <p className="mt-3 text-sm leading-relaxed text-ink-700">
+            {t('otherTab')}
+          </p>
+        )}
         <Link
           href="/"
           className="mt-6 inline-flex min-h-[44px] w-full items-center justify-center rounded-full bg-brand-600 px-6 text-sm font-bold text-white"
@@ -74,6 +102,26 @@ export function HandoffFinish() {
           {t('continueHere')}
         </Link>
       </div>
+    </div>
+  );
+}
+
+function CodeDigits({ code }: { code: string }) {
+  return (
+    <p className="mt-5 select-all font-mono text-4xl font-black tracking-[0.3em] text-ink-900" dir="ltr" data-testid="handoff-code-digits">
+      {code}
+    </p>
+  );
+}
+
+function CodeCard({ code, title, lead, after, warning }: { code: string; title: string; lead: string; after: string; warning: string }) {
+  return (
+    <div className="w-full max-w-sm rounded-3xl bg-white p-8 text-center shadow-sm">
+      <h1 className="text-xl font-bold text-ink-900">{title}</h1>
+      <p className="mt-3 text-sm leading-relaxed text-ink-700">{lead}</p>
+      <CodeDigits code={code} />
+      <p className="mt-5 text-sm leading-relaxed text-ink-700">{after}</p>
+      <p className="mt-3 text-xs leading-relaxed text-ink-500">{warning}</p>
     </div>
   );
 }

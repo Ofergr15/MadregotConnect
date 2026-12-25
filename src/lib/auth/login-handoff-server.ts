@@ -1,0 +1,143 @@
+import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { HANDOFF_TTL_MS } from '@/lib/auth/login-handoff';
+
+/**
+ * The server half of handing a Strava login back to the app that started it
+ * (lib/auth/login-handoff explains why the handoff exists).
+ *
+ * A login that the Strava callback parks carries a short code. The page that ends the
+ * login shows it, and the app types it in before it can collect the login. The code
+ * never travels anywhere else: only its hash is stored (`grant_hash`, migration 466),
+ * and a few wrong tries end the parked login for good (`grant_attempts`).
+ *
+ * Rows that `/api/auth/install-key` parks have no code: the member was already signed
+ * in when the row was made, and the verifier is the server's own. `grant_hash` null
+ * means exactly that row; the Strava callback always writes one.
+ *
+ * Before migration 466 is pasted, the callback's insert fails, so no Strava login is
+ * parked at all (the callback then signs in where the login finished, as it did before
+ * migration 082), and `claimHandoff` still serves the install-key rows.
+ */
+
+export const HANDOFF_CODE_LENGTH = 6;
+/** Wrong codes a parked login takes before it is spent. */
+export const HANDOFF_CODE_TRIES = 5;
+
+type Db = { from: (t: string) => any };
+
+export function newHandoffCode(): string {
+  return String(randomInt(0, 10 ** HANDOFF_CODE_LENGTH)).padStart(HANDOFF_CODE_LENGTH, '0');
+}
+
+/** Digits only, exactly HANDOFF_CODE_LENGTH of them after spaces and dashes are dropped. */
+export function normalizeHandoffCode(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const s = raw.replace(/[\s-]/g, '');
+  return new RegExp(`^\\d{${HANDOFF_CODE_LENGTH}}$`).test(s) ? s : null;
+}
+
+/** Bound to the row's challenge, so one code is worth nothing for any other login. */
+export function handoffGrantHash(challenge: string, code: string): string {
+  return createHash('sha256').update(`${challenge}:${code}`).digest('hex');
+}
+
+function sameHash(a: string, b: string): boolean {
+  const x = Buffer.from(a, 'utf8');
+  const y = Buffer.from(b, 'utf8');
+  return x.length === y.length && timingSafeEqual(x, y);
+}
+
+/**
+ * Parks a finished Strava login under `challenge` and returns the code the member types
+ * in the app, or null when it could not be parked (the caller then signs in right here).
+ */
+export async function parkStravaLogin(db: Db, challenge: string, authEmail: string, now = Date.now()): Promise<string | null> {
+  try {
+    // Self-cleaning, so no cron has to remember this table exists.
+    await db.from('login_handoffs').delete().lt('expires_at', new Date(now).toISOString());
+  } catch { /* the insert below still decides */ }
+  const code = newHandoffCode();
+  try {
+    const { error } = await db.from('login_handoffs').insert({
+      challenge,
+      auth_email: authEmail,
+      expires_at: new Date(now + HANDOFF_TTL_MS).toISOString(),
+      grant_hash: handoffGrantHash(challenge, code),
+      grant_attempts: 0,
+    });
+    if (error) {
+      console.error('login-handoff: park failed', error.message || error);
+      return null;
+    }
+  } catch (err) {
+    console.error('login-handoff: park failed', err);
+    return null;
+  }
+  return code;
+}
+
+export type ClaimResult =
+  | { kind: 'none' }
+  | { kind: 'code_required'; attemptsLeft: number }
+  | { kind: 'wrong_code'; attemptsLeft: number }
+  | { kind: 'claimed'; authEmail: string };
+
+interface Row { auth_email: string; grant_hash?: string | null; grant_attempts?: number | null }
+
+/** The live row, and whether the code columns exist yet (migration 466). */
+async function readLive(db: Db, challenge: string, nowIso: string): Promise<{ row: Row | null; codeColumns: boolean } | null> {
+  const withCode = await db.from('login_handoffs').select('auth_email, grant_hash, grant_attempts')
+    .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
+  if (!withCode.error) return { row: withCode.data ?? null, codeColumns: true };
+  // Before 466 the code columns are missing: only install-key rows can be waiting then.
+  const plain = await db.from('login_handoffs').select('auth_email')
+    .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
+  if (plain.error) return null;
+  return { row: plain.data ?? null, codeColumns: false };
+}
+
+/**
+ * Collects the login parked under `challenge`, once. A row with a code needs that code;
+ * a wrong one counts, and the last allowed wrong one spends the row.
+ */
+export async function claimHandoff(db: Db, challenge: string, code: string | null, now = Date.now()): Promise<ClaimResult> {
+  const nowIso = new Date(now).toISOString();
+  const live = await readLive(db, challenge, nowIso);
+  if (!live?.row?.auth_email) return { kind: 'none' };
+  const { row, codeColumns } = live;
+
+  // An install-key row: the verifier alone, as before. Claim and read in ONE statement;
+  // `claimed_at IS NULL` in the WHERE clause is what makes the row single-use.
+  if (!codeColumns || !row.grant_hash) {
+    let q = db.from('login_handoffs').update({ claimed_at: nowIso })
+      .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso);
+    if (codeColumns) q = q.is('grant_hash', null);
+    const { data, error } = await q.select('auth_email').maybeSingle();
+    if (error || !data?.auth_email) return { kind: 'none' };
+    return { kind: 'claimed', authEmail: data.auth_email };
+  }
+
+  const attempts = Math.max(0, Number(row.grant_attempts) || 0);
+  if (attempts >= HANDOFF_CODE_TRIES) {
+    await db.from('login_handoffs').update({ claimed_at: nowIso }).eq('challenge', challenge).is('claimed_at', null);
+    return { kind: 'none' };
+  }
+  if (!code) return { kind: 'code_required', attemptsLeft: HANDOFF_CODE_TRIES - attempts };
+
+  if (!sameHash(handoffGrantHash(challenge, code), row.grant_hash)) {
+    const next = attempts + 1;
+    const patch: Record<string, unknown> = { grant_attempts: next };
+    if (next >= HANDOFF_CODE_TRIES) patch.claimed_at = nowIso;
+    // Counted against the value read, so two wrong tries at once cannot both count as the same one.
+    await db.from('login_handoffs').update(patch)
+      .eq('challenge', challenge).is('claimed_at', null).eq('grant_attempts', attempts);
+    return { kind: 'wrong_code', attemptsLeft: Math.max(0, HANDOFF_CODE_TRIES - next) };
+  }
+
+  const { data, error } = await db.from('login_handoffs').update({ claimed_at: nowIso })
+    .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso)
+    .eq('grant_hash', row.grant_hash).lt('grant_attempts', HANDOFF_CODE_TRIES)
+    .select('auth_email').maybeSingle();
+  if (error || !data?.auth_email) return { kind: 'none' };
+  return { kind: 'claimed', authEmail: data.auth_email };
+}
