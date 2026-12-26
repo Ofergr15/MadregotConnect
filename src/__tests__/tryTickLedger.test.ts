@@ -66,10 +66,15 @@ describe('the eight points, on a stand-in for the Supabase API', () => {
   }) as typeof fetch;
   const go = async (rows: Row[], o: { key?: boolean; ignoreMark?: boolean } = {}) => {
     const lines: string[] = [];
-    const good = await tryTickLedger({ url: 'http://127.0.0.1:1', key, log: (l) => lines.push(l), fetch: server(rows, o) });
+    // The client waits 1, 2 and 4 seconds before it asks a failed read again: the clock is moved, nobody waits.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    let done = false;
+    const run = tryTickLedger({ url: 'http://127.0.0.1:1', key, log: (l) => lines.push(l), fetch: server(rows, o) }).finally(() => { done = true; });
+    while (!done) { await vi.advanceTimersByTimeAsync(500); await new Promise((ok) => { setImmediate(ok); }); }
+    const good = await run;
     return { good, lines, failed: lines.filter((l) => l.startsWith('FAIL')).map((l) => l.slice(5, 7)) };
   };
-  afterEach(() => { vi.restoreAllMocks(); });
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers(); });
 
   it("all pass, its rows are gone, and nobody else's row was touched", async () => {
     const other: Row = { id: 'someone-else', kind: 'training_before', status: 'sent', url: '#ledger:theirs', body_en: 'm', last_sent_at: new Date().toISOString() };
@@ -79,7 +84,7 @@ describe('the eight points, on a stand-in for the Supabase API', () => {
     expect(r.good).toBe(true);
     expect(r.lines).toHaveLength(9);
     expect(rows).toEqual([before]);
-  }, 30_000); // the client asks a read that failed again, after a few seconds
+  });
 
   it('a table with no key, and a delete that does not look at the mark, are caught', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
@@ -89,5 +94,5 @@ describe('the eight points, on a stand-in for the Supabase API', () => {
     expect(r.failed).toEqual(expect.arrayContaining(['1.', '2.']));
     expect(rows).toEqual([]);
     expect((await go([], { ignoreMark: true })).failed).toContain('4.');
-  }, 60_000);
+  });
 });
