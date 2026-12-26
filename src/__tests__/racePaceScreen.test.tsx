@@ -1,4 +1,5 @@
 // @vitest-environment happy-dom
+import { readFileSync } from 'node:fs';
 import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
@@ -121,6 +122,10 @@ describe('Race Pace screen', () => {
 });
 
 describe('Race Pace home card', () => {
+  it('does not import the game engine into the home screen', () => {
+    const source = readFileSync('src/components/home/RacePaceCard.tsx', 'utf8');
+    expect(source).not.toMatch(/^import .*race-pace\/engine/m);
+  });
   it('shows nothing while the flag is off, and a link into the game when it is on', () => {
     h.flag = false;
     expect(wrap(<RacePaceCard />).container.innerHTML).toBe('');

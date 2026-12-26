@@ -4,8 +4,9 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { buildBoard, type BoardRow, type RacePaceCourse, type RunRow, type SubmittedRun } from './scores';
 
 export const RUNS_TABLE = 'race_pace_runs';
-/** How many of the best runs are read to build the board: plenty for a club of this size. */
-const BOARD_READ = 500;
+/** Runs are read best first in pages of this size, until the board is full or the course has no more. */
+const BOARD_PAGE = 500;
+const BOARD_SIZE = 10;
 
 export interface RacePaceBests {
   course: RacePaceCourse;
@@ -20,28 +21,43 @@ type Caller = { athleteId: string | null; isStaff: boolean };
 export const tableMissing = (e: { code?: string } | null | undefined) => e?.code === '42P01' || e?.code === 'PGRST205';
 
 export async function readBests(db: SupabaseClient, course: RacePaceCourse, caller: Caller): Promise<RacePaceBests | 'missing'> {
-  const [runs, mine, vis] = await Promise.all([
-    db.from(RUNS_TABLE).select('athlete_id, meters, created_at').eq('course', course).order('meters', { ascending: false }).limit(BOARD_READ),
+  const [mine, vis] = await Promise.all([
     caller.athleteId
       ? db.from(RUNS_TABLE).select('meters').eq('course', course).eq('athlete_id', caller.athleteId).order('meters', { ascending: false }).limit(1)
       : Promise.resolve({ data: [] as { meters: number }[], error: null }),
     callerVisibility(db, caller),
   ]);
-  if (tableMissing(runs.error) || tableMissing(mine.error)) return 'missing';
-  if (runs.error) throw new Error(runs.error.message);
+  if (tableMissing(mine.error)) return 'missing';
   if (mine.error) throw new Error(mine.error.message);
-  const rows = (runs.data ?? []) as RunRow[];
-  const ids = [...new Set(rows.map((r) => r.athlete_id))];
+
+  // One player can hold any number of the best runs, so a single capped read would push others off the board.
+  // Pages come best first: once the board is full, no later run can change it.
+  const rows: RunRow[] = [];
+  const looked = new Set<string>();
   const people = new Map<string, { name: string; avatarUrl: string | null }>();
-  if (ids.length) {
-    const { data, error } = await db.from('athletes').select('id, name, avatar_url, status').in('id', ids);
-    if (error) throw new Error(error.message);
-    for (const a of (data ?? []) as { id: string; name: string | null; avatar_url: string | null; status: string | null }[]) {
-      // Only active members are named; a removed or deleted account leaves the board.
-      if (a.status === 'active' && a.name) people.set(a.id, { name: a.name, avatarUrl: a.avatar_url });
+  let board: BoardRow[] = [];
+  for (let from = 0; ; from += BOARD_PAGE) {
+    const runs = await db.from(RUNS_TABLE).select('athlete_id, meters, created_at').eq('course', course)
+      .order('meters', { ascending: false }).order('created_at', { ascending: true }).order('id', { ascending: true })
+      .range(from, from + BOARD_PAGE - 1);
+    if (tableMissing(runs.error)) return 'missing';
+    if (runs.error) throw new Error(runs.error.message);
+    const page = (runs.data ?? []) as RunRow[];
+    rows.push(...page);
+    const ids = [...new Set(page.map((r) => r.athlete_id))].filter((id) => !looked.has(id));
+    if (ids.length) {
+      const { data, error } = await db.from('athletes').select('id, name, avatar_url, status').in('id', ids);
+      if (error) throw new Error(error.message);
+      for (const id of ids) looked.add(id);
+      for (const a of (data ?? []) as { id: string; name: string | null; avatar_url: string | null; status: string | null }[]) {
+        // Only active members are named; a removed or deleted account leaves the board.
+        if (a.status === 'active' && a.name) people.set(a.id, { name: a.name, avatarUrl: a.avatar_url });
+      }
     }
+    board = buildBoard(rows, people, (id) => vis.sees(id), caller.athleteId, BOARD_SIZE);
+    if (board.length >= BOARD_SIZE || page.length < BOARD_PAGE) break;
   }
-  const board = buildBoard(rows, people, (id) => vis.sees(id), caller.athleteId);
+
   const top = board[0];
   return {
     course,

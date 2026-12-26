@@ -169,6 +169,13 @@ describe('GET /api/games/race-pace', () => {
     expect(JSON.stringify(body)).not.toContain('Hidden');
     expect(JSON.stringify(body)).not.toContain('Gone');
   });
+  it('keeps everyone on the board when one player holds more of the best runs than a single read', async () => {
+    for (let i = 0; i < 1200; i++) {
+      db.tables.race_pace_runs.push({ id: uid(), athlete_id: MATE, course: 'yarkon', meters: 5000 + i, duration_ms: 600_000, gels_used: 0, created_at: '2026-12-22T10:00:00Z' });
+    }
+    const body = await (await get()).json();
+    expect(body.board.map((r: { name: string; meters: number }) => [r.name, r.meters])).toEqual([['Noa', 6199], ['Me Runner', 1200]]);
+  });
   it('keeps the courses apart and refuses an unknown one', async () => {
     expect((await (await get('valencia')).json()).clubBest).toEqual({ name: 'Noa', meters: 5000 });
     expect((await get('boston')).status).toBe(400);

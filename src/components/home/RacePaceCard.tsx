@@ -2,11 +2,15 @@
 
 // The home screen's way into Race Pace. Renders nothing unless `race_pace_game` is on for this member.
 
+import dynamic from 'next/dynamic';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useFeature } from '@/lib/features/use-feature';
-import { renderPortrait } from '@/lib/games/race-pace/engine';
+
+// The same size as the portrait, so the card does not jump when it arrives.
+const PORTRAIT = 'h-[62px] w-[40px] flex-none [image-rendering:pixelated]';
+const RacePacePortrait = dynamic(() => import('./RacePacePortrait'), { ssr: false, loading: () => <span className={PORTRAIT} /> });
 
 export function RacePaceCard() {
   const t = useTranslations('racePace');
@@ -15,8 +19,7 @@ export function RacePaceCard() {
   return (
     <Link href="/dashboard/race-pace"
       className="flex items-center gap-3 rounded-2xl bg-[#0b1230] p-3 text-white shadow-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600">
-      <canvas ref={(el) => { if (el) renderPortrait(el, 'runner'); }} aria-hidden="true"
-        className="h-[62px] w-[40px] flex-none [image-rendering:pixelated]" />
+      <RacePacePortrait className={PORTRAIT} />
       <span className="min-w-0 flex-1">
         <b className="block text-[17px]" dir="ltr">RACE PACE</b>
         <span className="block text-13 text-[#a9b6e6]">{t('homeCard')}</span>
