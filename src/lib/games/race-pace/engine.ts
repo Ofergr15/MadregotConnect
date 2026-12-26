@@ -12,6 +12,9 @@
 
 import { RGB, hex, css, mix, textWidth, drawText, drawLabel, Painter, sprite, BAYER4 } from './pixels';
 import { COURSES, CourseId, Course, DecoPick, zoneAt, mirrorZone, Zone, Leg, LatLon, ForkWay, buildCourseArt, CourseArt, GROUND, SURFACE, WALK, SKY_H, SKY_W, SKY_X, Ground } from './courses';
+import { gameTargetSpeed } from './scores';
+/** The same rule as the web screen's, for the iPhone app's page, which gets only this engine. */
+export { isNewPersonalBest } from './scores';
 export { COURSES, COURSE_LIST } from './courses';
 export type { CourseId, Course } from './courses';
 
@@ -949,7 +952,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     }
 
     runTime += dt;
-    const target = 11 + 13 * (1 - Math.exp(-dist / 2600));
+    const target = gameTargetSpeed(dist);
     speed += (target - speed) * Math.min(1, dt * 1.5);
     dist += speed * dt;
     if (invuln > 0) invuln -= dt;

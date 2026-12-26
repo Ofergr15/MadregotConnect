@@ -112,6 +112,44 @@ describe('Race Pace screen', () => {
     expect(h.calls.filter((c) => c === 'start')).toHaveLength(2);
   });
 
+  it('does not call a run a new best while the saved best has not loaded, and takes the answer from the save', async () => {
+    let releaseGet: () => void = () => {};
+    const getDone = new Promise<void>((r) => { releaseGet = r; });
+    let postAnswer = false;
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Response(JSON.stringify({ ...bests(9000), newPersonalBest: postAnswer }), { status: 200 });
+      await getDone; // the first read of the saved best is still on its way
+      return new Response(JSON.stringify(bests(9000)), { status: 200 });
+    });
+    const { getByText, findByText, queryByText } = wrap(<RacePaceGame />);
+    fireEvent.click(getByText(he.racePace.run));
+    act(() => h.onState!('over', { meters: 700, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 60_000 }));
+    await findByText(he.racePace.youRan);
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(true));
+    expect(queryByText(he.racePace.newPb)).toBeNull();
+
+    // the next run, with the server saying it beat the saved best
+    postAnswer = true;
+    fireEvent.click(getByText(he.racePace.again));
+    act(() => h.onState!('over', { meters: 9500, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 500_000 }));
+    await findByText(he.racePace.newPb);
+    releaseGet();
+  });
+
+  it('does not call a run a new best when the save says it was not one', async () => {
+    fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+      if (init?.method === 'POST') return new Response(JSON.stringify({ ...bests(9000), newPersonalBest: false }), { status: 200 });
+      return new Response('{}', { status: 500 }); // the first read failed
+    });
+    const { getByText, findByText, queryByText } = wrap(<RacePaceGame />);
+    fireEvent.click(getByText(he.racePace.run));
+    act(() => h.onState!('over', { meters: 700, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 60_000 }));
+    await findByText(he.racePace.youRan);
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(true));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(queryByText(he.racePace.newPb)).toBeNull();
+  });
+
   it('says so when scores are not saved yet (migration 467 not pasted), and still plays', async () => {
     fetchMock.mockImplementation(async () => new Response('{}', { status: 503 }));
     const { findByText, getByText } = wrap(<RacePaceGame />);

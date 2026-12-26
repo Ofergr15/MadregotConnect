@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
-import { buildBoard, checkRun, MAX_GAME_SPEED } from '@/lib/games/race-pace/scores';
+import { buildBoard, checkRun, gameTargetSpeed, isNewPersonalBest, maxGelsFor, MAX_RUNS_PER_HOUR, minSecondsFor } from '@/lib/games/race-pace/scores';
 import { COURSES, zoneAt } from '@/lib/games/race-pace/courses';
 import { CHARACTERS, CLUB_KIT, kitFor, paceFor } from '@/lib/games/race-pace/engine';
 import en from '../../messages/en.json';
@@ -72,7 +72,7 @@ beforeEach(() => {
 });
 
 describe('checkRun', () => {
-  const ok = { course: 'yarkon', meters: 1500, durationMs: 90_000, gelsUsed: 1 };
+  const ok = { course: 'yarkon', meters: 1500, durationMs: 130_000, gelsUsed: 1 };
   it('takes a run the game could have run', () => {
     expect(checkRun(ok)).toEqual({ ok: true, run: ok });
     expect(checkRun({ ...ok, gelsUsed: undefined })).toMatchObject({ ok: true, run: { gelsUsed: 0 } });
@@ -82,8 +82,56 @@ describe('checkRun', () => {
     expect(checkRun({ ...ok, meters: 10.5 })).toEqual({ ok: false, error: 'meters' });
     expect(checkRun({ ...ok, meters: -1 })).toEqual({ ok: false, error: 'meters' });
     expect(checkRun({ ...ok, meters: 3000, durationMs: 10_000 })).toEqual({ ok: false, error: 'pace' });
-    expect(checkRun({ ...ok, meters: Math.floor(60 * MAX_GAME_SPEED), durationMs: 60_000 })).toMatchObject({ ok: true });
     expect(checkRun(null)).toEqual({ ok: false, error: 'body' });
+  });
+
+  // The engine's own movement: speed eases towards the target each frame, distance follows (engine.ts, `update`).
+  function flawless(seconds: number, dt: number) {
+    let dist = 0, speed = 8, t = 0;
+    while (t < seconds) {
+      t += dt;
+      speed += (gameTargetSpeed(dist) - speed) * Math.min(1, dt * 1.5);
+      dist += speed * dt;
+    }
+    return { meters: Math.floor(dist), durationMs: Math.round(t * 1000) };
+  }
+  it('takes a flawless run of any length, at any frame rate the game runs at', () => {
+    for (const dt of [1 / 120, 1 / 60, 1 / 30, 0.05]) {
+      for (const seconds of [5, 30, 120, 600, 1800, 3600]) {
+        const run = flawless(seconds, dt);
+        expect(checkRun({ course: 'yarkon', ...run, gelsUsed: 0 }), `${seconds}s at ${dt}`).toMatchObject({ ok: true });
+      }
+    }
+  });
+  it('refuses more metres than the game covers in the time played', () => {
+    for (const meters of [2000, 10_000, 40_000]) {
+      const tooQuick = { course: 'yarkon', meters, durationMs: Math.round(minSecondsFor(meters) * 900), gelsUsed: 0 };
+      expect(checkRun(tooQuick), `${meters} m`).toEqual({ ok: false, error: 'pace' });
+    }
+    expect(minSecondsFor(0)).toBe(0);
+    expect(minSecondsFor(10_000)).toBeGreaterThan(10_000 / 24);
+  });
+  it('refuses more gels than the distance hands out', () => {
+    expect(maxGelsFor(100)).toBe(0);
+    expect(maxGelsFor(1500)).toBe(4);
+    const run = flawless(120, 1 / 60);
+    expect(checkRun({ course: 'yarkon', ...run, gelsUsed: maxGelsFor(run.meters) })).toMatchObject({ ok: true });
+    expect(checkRun({ course: 'yarkon', ...run, gelsUsed: maxGelsFor(run.meters) + 1 })).toEqual({ ok: false, error: 'gelsUsed' });
+  });
+});
+
+describe('isNewPersonalBest', () => {
+  it('beats the saved best and this visit\'s best when the saved best is known', () => {
+    expect(isNewPersonalBest(1300, 1200, undefined)).toBe(true);
+    expect(isNewPersonalBest(1100, 1200, undefined)).toBe(false);
+    expect(isNewPersonalBest(1300, 1200, 1500)).toBe(false);
+    expect(isNewPersonalBest(500, null, undefined)).toBe(true);
+    expect(isNewPersonalBest(0, null, undefined)).toBe(false);
+  });
+  it('calls nothing a best against a saved best that has not loaded, except a better run of this visit', () => {
+    expect(isNewPersonalBest(5000, undefined, undefined)).toBe(false);
+    expect(isNewPersonalBest(5000, undefined, 4000)).toBe(true);
+    expect(isNewPersonalBest(3000, undefined, 4000)).toBe(false);
   });
 });
 
@@ -214,6 +262,22 @@ describe('POST /api/games/race-pace', () => {
   it('treats a second run within 3 seconds as a double send', async () => {
     expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(200);
     expect((await post({ course: 'yarkon', meters: 120, durationMs: 60_000 })).status).toBe(429);
+  });
+  it('says whether the run beat my saved best', async () => {
+    expect((await (await post({ course: 'yarkon', meters: 1000, durationMs: 80_000 })).json()).newPersonalBest).toBe(false);
+    db.tables.race_pace_runs.forEach((r) => { r.created_at = '2026-12-19T10:00:00Z'; });
+    expect((await (await post({ course: 'yarkon', meters: 1500, durationMs: 130_000 })).json()).newPersonalBest).toBe(true);
+  });
+  it('caps the runs one runner saves in an hour', async () => {
+    const recent = new Date(Date.now() - 10 * 60 * 1000).toISOString();
+    for (let i = 0; i < MAX_RUNS_PER_HOUR; i++) {
+      db.tables.race_pace_runs.push({ id: uid(), athlete_id: ME, course: 'yarkon', meters: 10, duration_ms: 5000, gels_used: 0, created_at: recent });
+    }
+    const res = await post({ course: 'yarkon', meters: 100, durationMs: 60_000 });
+    expect(res.status).toBe(429);
+    expect(db.tables.race_pace_runs.some((r) => r.meters === 100)).toBe(false);
+    caller.mockResolvedValue(member({ athleteId: MATE }));
+    expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(200);
   });
   it('answers 503 and saves nothing while migration 467 is unapplied', async () => {
     freshDb(false);

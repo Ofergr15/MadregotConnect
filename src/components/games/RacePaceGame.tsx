@@ -10,6 +10,7 @@ import { useLocale, useTranslations } from 'next-intl';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { isNewPersonalBest } from '@/lib/games/race-pace/scores';
 import {
   CHARACTERS, COURSE_LIST, GAME_H, PACKS, createRacePace, renderPortrait,
   type CharacterId, type CourseId, type PackId, type GameState, type RacePaceHandle, type StateInfo,
@@ -66,8 +67,10 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
 
   const onEnd = useCallback(async (i: StateInfo) => {
     const c = courseRef.current;
-    const before = bests[c]?.personalBest ?? sessionBest.current[c] ?? 0;
-    setResult({ meters: i.meters, isPb: i.meters > before, gelsUsed: i.gelsUsed });
+    // Undefined while the saved best is not known: then only an earlier run of this visit can be beaten here, and
+    // the server's answer to the save says whether it was a best.
+    const savedBest = bests[c] ? bests[c].personalBest : undefined;
+    setResult({ meters: i.meters, isPb: isNewPersonalBest(i.meters, savedBest, sessionBest.current[c]), gelsUsed: i.gelsUsed });
     sessionBest.current[c] = Math.max(sessionBest.current[c] ?? 0, i.meters);
     setSaveFailed(false);
     if (i.meters <= 0) return;
@@ -80,8 +83,12 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
       if (res.status === 503) { setSaved('not_set_up'); return; }
       if (!res.ok) { setSaveFailed(true); return; }
       setSaved('on');
-      const body = (await res.json()) as Bests;
+      const body = (await res.json()) as Bests & { newPersonalBest?: boolean };
       setBests((b) => ({ ...b, [c]: body }));
+      if (typeof body.newPersonalBest === 'boolean') {
+        const pb = body.newPersonalBest;
+        setResult((r) => (r && r.meters === i.meters ? { ...r, isPb: pb } : r));
+      }
     } catch { setSaveFailed(true); }
   }, [bests]);
   const onEndRef = useRef(onEnd);

@@ -75,6 +75,21 @@ export async function secondsSinceLastRun(db: SupabaseClient, athleteId: string)
   return last ? (Date.now() - new Date(last.created_at).getTime()) / 1000 : null;
 }
 
+/** This runner's best saved run on a course, or null for none. */
+export async function personalBestOf(db: SupabaseClient, athleteId: string, course: RacePaceCourse): Promise<number | null> {
+  const { data, error } = await db.from(RUNS_TABLE).select('meters').eq('course', course).eq('athlete_id', athleteId).order('meters', { ascending: false }).limit(1);
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return ((data ?? [])[0] as { meters: number } | undefined)?.meters ?? null;
+}
+
+/** How many runs this runner saved in the last hour. */
+export async function runsInLastHour(db: SupabaseClient, athleteId: string): Promise<number> {
+  const since = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+  const { count, error } = await db.from(RUNS_TABLE).select('id', { count: 'exact', head: true }).eq('athlete_id', athleteId).gte('created_at', since);
+  if (error) throw Object.assign(new Error(error.message), { code: error.code });
+  return count ?? 0;
+}
+
 export async function saveRun(db: SupabaseClient, athleteId: string, run: SubmittedRun): Promise<void> {
   const { error } = await db.from(RUNS_TABLE).insert({
     athlete_id: athleteId,
