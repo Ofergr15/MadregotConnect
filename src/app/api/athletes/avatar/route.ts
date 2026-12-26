@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import sharp from 'sharp';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { randomUUID } from 'node:crypto';
@@ -23,6 +24,11 @@ const UPLOAD_FAILED = 'Upload failed, please try again';
 // page, a copied URL, the optimizer's copy) kept serving the newest photo, and a replaced photo
 // was never really gone. Once the new URL is saved, the previous upload and its variants are
 // deleted, best effort: a failed delete is logged and the upload still succeeds.
+/** What a profile photo may weigh before it is read at all. */
+const MAX_AVATAR_BYTES = 15 * 1024 * 1024;
+/** The longest side of the stored photo; a profile photo is never shown larger. */
+const AVATAR_MAX_PX = 1024;
+
 export async function POST(request: Request) {
   // Q-163: a body that isn't multipart is the caller's mistake, not a server failure.
   const contentType = request.headers.get('content-type') ?? '';
@@ -50,21 +56,36 @@ export async function POST(request: Request) {
     if (!file.type.startsWith('image/')) {
       return NextResponse.json({ error: 'file must be an image' }, { status: 400 });
     }
+    if (file.size > MAX_AVATAR_BYTES) {
+      return NextResponse.json({ error: 'photo_too_large', code: 'payload_too_large' }, { status: 413 });
+    }
 
     const { denied } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
 
     const supabase = createServerClient();
-    const buffer = Buffer.from(await file.arrayBuffer());
+    // Re-encoded here, whatever the file said it was: the stored photo is a JPEG that sharp made,
+    // so its type and name are ours and it carries no metadata (sharp writes none, so no location
+    // either). A file sharp cannot read is refused rather than stored as sent.
+    let buffer: Buffer;
+    try {
+      buffer = await sharp(Buffer.from(await file.arrayBuffer()), { failOn: 'error' })
+        .rotate()
+        .resize(AVATAR_MAX_PX, AVATAR_MAX_PX, { fit: 'inside', withoutEnlargement: true })
+        .jpeg({ quality: 85 })
+        .toBuffer();
+    } catch {
+      return NextResponse.json({ error: 'photo_format', code: 'photo_format' }, { status: 415 });
+    }
     // A new path per upload, so a new photo is a new URL (what makes the year-long cache
     // safe) and an old URL stops working once its object is deleted below. `?v=` stays on
     // the stored URL for clients that key on it.
-    const path = newAvatarPath(athleteId, file.name, randomUUID());
+    const path = newAvatarPath(athleteId, 'avatar.jpg', randomUUID());
     const previousUrl = await currentAvatarUrl(supabase, athleteId);
 
     const { error: uploadError } = await supabase.storage
       .from('avatars')
-      .upload(path, buffer, { contentType: file.type, upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
+      .upload(path, buffer, { contentType: 'image/jpeg', upsert: false, cacheControl: IMMUTABLE_CACHE_SECONDS });
     if (uploadError) {
       // The storage error names buckets, policies and paths: logged here, never sent.
       console.error('Avatar upload: storage rejected the upload:', uploadError.message);
