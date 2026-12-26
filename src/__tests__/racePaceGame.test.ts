@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { buildBoard, checkRun, gameTargetSpeed, isNewPersonalBest, maxGelsFor, MAX_RUNS_PER_HOUR, minSecondsFor } from '@/lib/games/race-pace/scores';
 import { COURSES, zoneAt } from '@/lib/games/race-pace/courses';
+import { checkRunToken, RUN_TOKEN_MAX_AGE_MS, signRunToken } from '@/lib/games/race-pace/run-token';
 import { CHARACTERS, CLUB_KIT, kitFor, paceFor } from '@/lib/games/race-pace/engine';
 import en from '../../messages/en.json';
 import he from '../../messages/he.json';
@@ -11,6 +12,7 @@ import he from '../../messages/he.json';
  * and who may read or write through GET/POST /api/games/race-pace.
  */
 
+process.env.ENCRYPTION_KEY = 'race-pace-test-key-0123456789abcdef0123456789';
 const ME = uid();
 const MATE = uid();
 const HIDDEN = uid();
@@ -61,7 +63,10 @@ function freshDb(withTable = true) {
 }
 
 const get = (course = 'yarkon') => GET(new Request(`http://x/api/games/race-pace?course=${course}`) as never);
-const post = (body: unknown) => POST(new Request('http://x/api/games/race-pace', { method: 'POST', body: JSON.stringify(body) }) as never);
+// A mark handed out an hour ago, so every run below fits in the time since.
+const hourAgo = () => signRunToken(ME, Date.now() - 60 * 60 * 1000);
+const post = (body: Record<string, unknown>, runToken: string | null = hourAgo()) =>
+  POST(new Request('http://x/api/games/race-pace', { method: 'POST', body: JSON.stringify({ runToken, ...body }) }) as never);
 
 beforeEach(() => {
   freshDb();
@@ -277,7 +282,38 @@ describe('POST /api/games/race-pace', () => {
     expect(res.status).toBe(429);
     expect(db.tables.race_pace_runs.some((r) => r.meters === 100)).toBe(false);
     caller.mockResolvedValue(member({ athleteId: MATE }));
-    expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).status).toBe(200);
+    expect((await post({ course: 'yarkon', meters: 100, durationMs: 60_000 }, signRunToken(MATE, Date.now() - 3_600_000))).status).toBe(200);
+  });
+  it('hands out a fresh run mark with every answer', async () => {
+    const read = await (await get()).json();
+    expect(checkRunToken(read.runToken, ME, 0)).toEqual({ ok: true });
+    const saved = await (await post({ course: 'yarkon', meters: 100, durationMs: 60_000 })).json();
+    expect(checkRunToken(saved.runToken, ME, 0)).toEqual({ ok: true });
+  });
+  it('refuses a save without a mark, with another runner\'s, or claiming more play time than has passed', async () => {
+    const attempt = { course: 'yarkon', meters: 100, durationMs: 60_000 };
+    expect((await post(attempt, null)).status).toBe(400);
+    expect((await post(attempt, signRunToken(MATE, Date.now() - 3_600_000))).status).toBe(400);
+    expect((await post(attempt, 'r1.x.1.y')).status).toBe(400);
+    const tenSecondsAgo = signRunToken(ME, Date.now() - 10_000);
+    const res = await post(attempt, tenSecondsAgo);
+    expect(res.status).toBe(400);
+    expect((await res.json()).code).toBe('invalid_run_token');
+    expect(db.tables.race_pace_runs.some((r) => r.meters === 100)).toBe(false);
+  });
+  it('takes a late save after a long pause: the time since the mark only grows', () => {
+    const issued = Date.now() - 3 * 60 * 60 * 1000;
+    expect(checkRunToken(signRunToken(ME, issued), ME, 20 * 60 * 1000)).toEqual({ ok: true });
+  });
+  it('refuses a mark older than a day, or one with no usable key', () => {
+    expect(checkRunToken(signRunToken(ME, Date.now() - RUN_TOKEN_MAX_AGE_MS - 1000), ME, 1000)).toEqual({ ok: false, error: 'run_token' });
+    const t = signRunToken(ME, Date.now() - 60_000);
+    const key = process.env.ENCRYPTION_KEY;
+    process.env.ENCRYPTION_KEY = '';
+    try {
+      expect(signRunToken(ME)).toBeNull();
+      expect(checkRunToken(t, ME, 1000)).toEqual({ ok: false, error: 'run_token' });
+    } finally { process.env.ENCRYPTION_KEY = key; }
   });
   it('answers 503 and saves nothing while migration 467 is unapplied', async () => {
     freshDb(false);

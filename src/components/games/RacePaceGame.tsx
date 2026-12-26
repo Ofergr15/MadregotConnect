@@ -51,6 +51,12 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
   courseRef.current = course;
   // Bests from this visit, for when the scores aren't saved on the server yet.
   const sessionBest = useRef<Record<string, number>>({});
+  // The server's newest run mark, and the one held when the current run started: a save must bring back a mark from
+  // before the run, so one that arrives during it waits for the next run.
+  const latestToken = useRef<string | null>(null);
+  const runToken = useRef<string | null>(null);
+  const keepToken = (body: { runToken?: unknown }) => { if (typeof body.runToken === 'string') latestToken.current = body.runToken; };
+  const startRun = () => { setResult(null); runToken.current = latestToken.current; gameRef.current?.start(); };
 
   const fmt = useCallback((m: number) => t('meters', { m: Math.floor(m).toLocaleString(locale === 'he' ? 'he-IL' : 'en-US') }), [t, locale]);
 
@@ -60,7 +66,8 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
       if (res.status === 503) { setSaved('not_set_up'); return; }
       if (!res.ok) return;
       setSaved('on');
-      const body = (await res.json()) as Bests;
+      const body = (await res.json()) as Bests & { runToken?: unknown };
+      keepToken(body);
       setBests((b) => ({ ...b, [c]: body }));
     } catch { /* offline: the game still plays */ }
   }, []);
@@ -78,12 +85,13 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
       const res = await fetch('/api/games/race-pace', {
         method: 'POST',
         headers: await bearerHeaders(),
-        body: JSON.stringify({ course: c, meters: i.meters, durationMs: i.durationMs, gelsUsed: i.gelsUsed }),
+        body: JSON.stringify({ course: c, meters: i.meters, durationMs: i.durationMs, gelsUsed: i.gelsUsed, runToken: runToken.current }),
       });
       if (res.status === 503) { setSaved('not_set_up'); return; }
       if (!res.ok) { setSaveFailed(true); return; }
       setSaved('on');
-      const body = (await res.json()) as Bests & { newPersonalBest?: boolean };
+      const body = (await res.json()) as Bests & { newPersonalBest?: boolean; runToken?: unknown };
+      keepToken(body);
       setBests((b) => ({ ...b, [c]: body }));
       if (typeof body.newPersonalBest === 'boolean') {
         const pb = body.newPersonalBest;
@@ -222,7 +230,7 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
               <div className="rounded-lg bg-[#0f1840] px-3 py-1.5 text-start"><span className="block text-[13px] text-[#a9b6e6]">{t('yourBest')}</span><b className="text-lg" dir="ltr">{myBest ? fmt(myBest) : t('noRunYet')}</b></div>
               <div className="rounded-lg bg-[#0f1840] px-3 py-1.5 text-start"><span className="block text-[13px] text-[#a9b6e6]">{t('clubBest')}</span><b className="text-lg text-[#f0b429]">{b?.clubBest ? <><bdi dir="ltr">{fmt(b.clubBest.meters)}</bdi> · {b.clubBest.name}</> : '—'}</b></div>
             </div>
-            <button type="button" className={btn} onClick={() => { setResult(null); gameRef.current?.start(); }}>{t('run')}</button>
+            <button type="button" className={btn} onClick={startRun}>{t('run')}</button>
             <p className="m-0 max-w-[340px] text-[13px] text-[#a9b6e6]">{t('how')}</p>
             {saved === 'not_set_up' && <p className="m-0 max-w-[340px] text-[12px] text-[#a9b6e6]">{t('notSetUp')}</p>}
             <div className="flex items-center gap-2">
@@ -272,7 +280,7 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
             {saveFailed && <p className="m-0 text-[13px] text-[#ffb4a8]">{t('saveFailed')}</p>}
             {saved === 'not_set_up' && <p className="m-0 max-w-[340px] text-[12px] text-[#a9b6e6]">{t('notSetUp')}</p>}
             <div className="flex flex-wrap items-center justify-center gap-3">
-              <button type="button" className={btn} onClick={() => { setResult(null); gameRef.current?.start(); }}>{t('again')}</button>
+              <button type="button" className={btn} onClick={startRun}>{t('again')}</button>
               <button type="button" className={cn(btn, 'bg-white px-5 text-lg shadow-[0_5px_0_#a9b6e6]')} onClick={() => gameRef.current?.reset()}>{t('menu')}</button>
             </div>
           </section>

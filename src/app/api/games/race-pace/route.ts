@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { checkRun, isRacePaceCourse, MAX_RUNS_PER_HOUR } from '@/lib/games/race-pace/scores';
+import { checkRunToken, signRunToken } from '@/lib/games/race-pace/run-token';
 import { personalBestOf, readBests, runsInLastHour, saveRun, secondsSinceLastRun, tableMissing } from '@/lib/games/race-pace/server';
 
 export const dynamic = 'force-dynamic';
@@ -10,12 +11,14 @@ export const dynamic = 'force-dynamic';
 /**
  * Race Pace, the club's running game (flag `race_pace_game`, resolved for the caller; off = 404).
  *
- * GET  ?course=yarkon|valencia → { course, personalBest, clubBest: { name, meters } | null, board: [...] }
+ * GET  ?course=yarkon|valencia → { course, personalBest, clubBest: { name, meters } | null, board: [...], runToken }
  *      Any verified member whose flag is on. The board names members, so it goes through callerVisibility:
  *      test accounts, unapproved runners and the U21 youth world are hidden exactly as on every other board.
- * POST { course, meters, durationMs, gelsUsed } → the same body plus `newPersonalBest` (this run beat the caller's
+ * POST { course, meters, durationMs, gelsUsed, runToken } → the same body plus `newPersonalBest` (this run beat the caller's
  *      saved best on that course), after the run is saved. Refused in view-as. A run must fit what the game can do
  *      in the time played (400 `invalid_run`), and a runner saves a limited number of runs an hour (429).
+ *      `runToken` is the one the game held when the run started (from the last GET or POST); a run may not claim more
+ *      play time than has passed since it was handed out (400 `invalid_run_token`). Each answer hands out a fresh one.
  *
  * 503 `not_set_up` while migration 467 is unapplied: the game still plays, nothing is saved.
  */
@@ -40,7 +43,7 @@ export async function GET(req: NextRequest) {
     if (!isRacePaceCourse(course)) return NextResponse.json({ error: 'course must be yarkon or valencia', code: 'invalid_course' }, { status: 400 });
     const bests = await readBests(g.db!, course, { athleteId: g.caller.athleteId, isStaff: g.caller.isStaff || g.caller.isSuperUser });
     if (bests === 'missing') return notSetUp();
-    return NextResponse.json(bests, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ ...bests, runToken: signRunToken(g.caller.athleteId) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     console.error('race-pace GET failed', error);
     return NextResponse.json({ error: error instanceof Error ? error.message : 'failed', code: 'server_error' }, { status: 500 });
@@ -57,6 +60,8 @@ export async function POST(req: NextRequest) {
     const body = await req.json().catch(() => null);
     const check = checkRun(body);
     if (!check.ok) return NextResponse.json({ error: `invalid ${check.error}`, code: 'invalid_run' }, { status: 400 });
+    const mark = checkRunToken((body as { runToken?: unknown }).runToken, me, check.run.durationMs);
+    if (!mark.ok) return NextResponse.json({ error: `invalid ${mark.error}`, code: 'invalid_run_token' }, { status: 400 });
     const db = g.db!;
     let before: number | null;
     try {
@@ -72,7 +77,7 @@ export async function POST(req: NextRequest) {
     }
     const bests = await readBests(db, check.run.course, { athleteId: me, isStaff: g.caller.isStaff || g.caller.isSuperUser });
     if (bests === 'missing') return notSetUp();
-    return NextResponse.json({ ...bests, newPersonalBest: check.run.meters > (before ?? 0) }, { headers: { 'Cache-Control': 'private, no-store' } });
+    return NextResponse.json({ ...bests, newPersonalBest: check.run.meters > (before ?? 0), runToken: signRunToken(me) }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error: unknown) {
     console.error('race-pace POST failed', error);
     return NextResponse.json({ error: error instanceof Error ? error.message : 'failed', code: 'server_error' }, { status: 500 });

@@ -49,8 +49,9 @@ let fetchMock: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   h.calls = []; h.onState = null; h.flag = false;
   localStorage.clear();
+  let marks = 0;
   fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
-    new Response(JSON.stringify(bests(init?.method === 'POST' ? 5000 : 1200)), { status: 200 }));
+    new Response(JSON.stringify({ ...bests(init?.method === 'POST' ? 5000 : 1200), runToken: `mark-${++marks}` }), { status: 200 }));
   vi.stubGlobal('fetch', fetchMock);
 });
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
@@ -107,7 +108,7 @@ describe('Race Pace screen', () => {
     act(() => h.onState!('over', { meters: 5000, gels: 0, reviveSecondsLeft: 0, gelsUsed: 1, durationMs: 300_000 }));
     await findByText(he.racePace.newPb);
     const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
-    expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ course: 'yarkon', meters: 5000, durationMs: 300_000, gelsUsed: 1 });
+    expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ course: 'yarkon', meters: 5000, durationMs: 300_000, gelsUsed: 1, runToken: 'mark-1' });
     fireEvent.click(getByText(he.racePace.again));
     expect(h.calls.filter((c) => c === 'start')).toHaveLength(2);
   });
@@ -148,6 +149,20 @@ describe('Race Pace screen', () => {
     await waitFor(() => expect(fetchMock.mock.calls.some((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toBe(true));
     await new Promise((r) => setTimeout(r, 0));
     expect(queryByText(he.racePace.newPb)).toBeNull();
+  });
+
+  it('sends the run mark it held when the run started, not one that came during the run', async () => {
+    const { getByText, findByText } = wrap(<RacePaceGame />);
+    await findByText(/1,200/);
+    fireEvent.click(getByText(he.racePace.run)); // starts with mark-1
+    act(() => h.onState!('over', { meters: 300, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 30_000 }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(1));
+    fireEvent.click(getByText(he.racePace.again)); // the save answered with mark-2
+    act(() => h.onState!('over', { meters: 400, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 40_000 }));
+    await waitFor(() => expect(fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')).toHaveLength(2));
+    const sent = fetchMock.mock.calls.filter((c) => (c[1] as RequestInit | undefined)?.method === 'POST')
+      .map((c) => JSON.parse((c[1] as RequestInit).body as string).runToken);
+    expect(sent).toEqual(['mark-1', 'mark-2']);
   });
 
   it('says so when scores are not saved yet (migration 467 not pasted), and still plays', async () => {
