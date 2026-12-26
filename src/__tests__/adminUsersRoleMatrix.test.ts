@@ -5,7 +5,7 @@ import { NextResponse } from 'next/server';
 import { createMemoryDb } from './helpers/memory-db';
 
 let unread = false;
-const db = createMemoryDb({ fail: (q) => (unread && q.op === 'select' && /status/.test(q.columns ?? '') ? { message: 'timeout' } : null), schema: { athletes: ['id', 'email', 'role', 'extra_roles', 'status'] } });
+const db = createMemoryDb({ fail: (q) => (unread && q.op === 'select' && /status/.test(q.columns ?? '') ? { message: 'timeout' } : null), schema: { athletes: ['id', 'email', 'role', 'extra_roles', 'status', 'approved'] } });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<typeof import('@/lib/constants')>()), canGrantAdmin: (e?: string | null) => e === 'granter@example.test' }));
 let caller: any = null;
@@ -23,9 +23,9 @@ const roleOf = (e: string) => db.tables.athletes.find((r) => r.email === e)!.rol
 beforeEach(() => {
   db.tables.athletes.length = 0;
   db.tables.athletes.push(
-    { id: '1', email: 'runner@example.test', role: 'runner' },
-    { id: '2', email: 'coach2@example.test', role: 'coach' },
-    { id: '3', email: 'admin2@example.test', role: 'admin' },
+    { id: '1', email: 'runner@example.test', role: 'runner', status: 'active' },
+    { id: '2', email: 'coach2@example.test', role: 'coach', status: 'active' },
+    { id: '3', email: 'admin2@example.test', role: 'admin', status: 'active' },
   );
 });
 
@@ -91,6 +91,15 @@ describe('PUT /api/admin/users role matrix', () => {
     expect(await put('admin2@example.test', 'runner')).toBe(400);
     expect(roleOf('admin2@example.test')).toBe('admin');
     db.tables.athletes.push({ id: '5', email: 'both@example.test', role: 'coach', extra_roles: ['admin'], status: 'active' });
+    expect(await put('admin2@example.test', 'runner')).toBe(200);
+  });
+  it.each([['invited', 'invited', true], ['paused', 'paused', true], ['disconnected', 'disconnected', true], ['not approved', 'active', false]])('another admin who can not sign in today does not count: %s', async (_n, status, approved) => {
+    caller = who('runner', true, 'granter@example.test', true);
+    const other = { id: '4', email: 'other@example.test', role: 'admin', status, approved } as Record<string, unknown>;
+    db.tables.athletes.push(other, { ...other, id: '5', email: 'beside@example.test', role: 'coach', extra_roles: ['admin'] });
+    expect(await put('admin2@example.test', 'runner')).toBe(400);
+    expect(roleOf('admin2@example.test')).toBe('admin');
+    Object.assign(other, { status: 'active', approved: true });
     expect(await put('admin2@example.test', 'runner')).toBe(200);
   });
   it('whether there is another admin can not be read: nothing changes', async () => {

@@ -6,6 +6,7 @@ import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
 import { claimOwnRequests, eraseIdentityCopies, eraseSignInTraces } from '@/lib/account/leftovers';
 import { DELETED_EMAIL, eraseYouthData, youthFormsToErase } from '@/lib/account/youth-data';
+import { provenAddresses } from '@/lib/account/proven-address';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
@@ -27,6 +28,8 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *  02. eraseYouthData: the under-21 forms on their address that are surely theirs (lib/account/youth-data), youth_health,
  *     youth_guardian_consent, youth_messages. Before the login goes and the address is rewritten. Fails → stop, so a
  *     retry still finds the address. A form that may be somebody else's stays, and staff are told (`youthFormsKept`).
+ *     With `provenOnly` (`self_delete_proven_address`) the forms are looked for only at an address of theirs that was proven
+ *     (lib/account/proven-address). None, or not known: no form is looked for and none is erased.
  *  1. Strava is told (`oauth/deauthorize`), best effort, BEFORE the token is erased.
  *  2. `anonymise_athlete(self)` (migration 193): name, contact, avatar, provider tokens,
  *     GPS traces, feed presence and web-push subscriptions go; the run numbers stay in
@@ -267,7 +270,7 @@ export async function eraseCharacterization(db: SupabaseClient, athleteId: strin
   return error && !missing(error) ? `academy_characterizations: ${error.message}` : null;
 }
 
-export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean } = {}): Promise<SelfDeleteResult> {
+export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean; provenOnly?: boolean } = {}): Promise<SelfDeleteResult> {
   const failed: string[] = [];
   const startedAt = new Date().toISOString();
   // Staff are refused before this, but somebody who used to coach may still have trainees. While nothing has changed, so
@@ -282,7 +285,8 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   if (answersError && !opts.resume) return { ok: false, error: answersError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [answersError] };
   if (answersError) failed.push(answersError); // a resume has more to finish
   // On a resume this was done, and the row no longer has the birth date to tell whose a form is.
-  const forms = opts.resume ? { forms: [], kept: [], error: undefined } : await youthFormsToErase(db, row.id, [sessionEmail, row.email]);
+  const lookAt = async () => (opts.provenOnly ? provenAddresses(db, row.id, [sessionEmail, row.email]) : [sessionEmail, row.email]);
+  const forms = opts.resume ? { forms: [], kept: [], error: undefined } : await youthFormsToErase(db, row.id, await lookAt());
   const youth = forms.error ? { failed: [forms.error], erased: 0 } : await eraseYouthData(db, row.id, forms.forms);
   if (youth.failed.length && !opts.resume) return { ok: false, error: youth.failed.join('; '), stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: youth.failed };
   failed.push(...youth.failed);

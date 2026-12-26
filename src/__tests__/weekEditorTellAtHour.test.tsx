@@ -17,6 +17,7 @@ const w = he.webAdmin.week;
 let features: Response | null;
 let answer: object;
 let published: object | null;
+/** The publish requests, without `publishedId`: which week was seen is weekEditorDraftVersion's. */
 let sent: unknown[];
 let asked: string[];
 /** The hour the server says is over, for a scheduled publish. */
@@ -27,7 +28,7 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-17T15:20:00Z') }); // 17:20 in Israel
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/features/me') return features ?? new Response('', { status: 500 });
-    if (url.includes('/publish')) { const b = JSON.parse(String(init?.body)) as { mode: string }; sent.push(b); if (passed && b.mode === 'scheduled') return Response.json({ code: 'schedule_passed', error: 'x', publishAt: passed }, { status: 409 }); return Response.json({ published: true, ...answer }); }
+    if (url.includes('/publish')) { const b = JSON.parse(String(init?.body)) as { mode: string; publishedId?: string }; delete b.publishedId; sent.push(b); if (passed && b.mode === 'scheduled') return Response.json({ code: 'schedule_passed', error: 'x', publishAt: passed }, { status: 409 }); return Response.json({ published: true, ...answer }); }
     return Response.json({ week: '2026-12-20', published, draft: { id: 'v', version: 1, state: 'draft', publish_at: null, body: { workouts: [] } }, push: null, audience: { runners: 12, garmin: 7, academy: 3 } });
   }));
   window.confirm = (text?: string) => { asked.push(String(text)); return true; };

@@ -31,7 +31,8 @@ import { affectedGroups, changeMessage, diffPlans, type GroupNo } from './diff';
 import { DraftChanged, DraftIsOut, NO_DRAFT, bodyRev, draftVersionOf } from './draft-version';
 import { lockView, mayTakeLock, type LockRow } from './lock';
 import { SEND_LOCK_TTL_SEC } from '@/lib/watch/send-lock';
-import { lastPartsOf } from './last-parts';
+import { lastPartsOf, usedPartsOf } from './last-parts';
+import { freeCopiedParts } from './copied-parts';
 import { WeekBusy, WeekChanged, holdWeeks, inWeekTurn, storedWeekVersion, workoutsOf } from '@/lib/plans/week-guard';
 import { daysApart, joinDraft, olderPageDays, toldOf, weekVersionOf, withoutCleared } from './week-version';
 import { GARMIN_DOWN, classifyPushError, nextRetryAt, reasonCode, sinceOf, withSince, withoutSince, NOTHING_NEW, sentNoWorkout, withNoWorkout } from './push-status';
@@ -224,10 +225,11 @@ export function jobView(row: any, now = Date.now(), me?: string) {
   const start = Date.parse(row.started_at || row.created_at);
   const end = row.finished_at ? Date.parse(row.finished_at) : now;
   const days: DaySoFar[] | undefined = me && row.created_by === me && row.status === 'running' && now - Date.parse(row.created_at) < READING_ENDS_MS ? row.result?.days : undefined;
+  // `result` is left out until there is one: the phone app reads this answer, and an empty value there is not the same as no field.
   return {
     id: row.id, status: row.status, stage: row.stage, inputKind: row.input_kind,
     elapsedSec: Math.max(0, Math.round((end - start) / 1000)),
-    result: row.status === 'done' ? row.result : null,
+    ...(row.status === 'done' && row.result != null ? { result: row.result } : {}),
     error: row.status === 'failed' ? { code: row.error_code, message: row.error } : null,
     ...(days?.length ? { daysSoFar: days } : {}),
   };
@@ -543,8 +545,10 @@ async function withRowMarks(db: Db, v: VersionRow, who: Who): Promise<VersionRow
  * previous week — today's copy-week semantics. A trainee the club's week isn't for: only their own.
  * `copiedFrom`, for a trainee only: whose week it was. Not a column: the route answers it beside the draft.
  * `over`, `out`: what the page read, as in saveDraft.
+ * `partsFree`: this week had used numbers, and no workout of the copy has one that another used (./copied-parts). Not there = none
+ * was used, or that was not read, and the numbers are as they came. Not a column either.
  */
-export async function copyLastWeek(db: Db, week: string, by: string, who: Who = null, over?: string, out?: string): Promise<(VersionRow & { copiedFrom?: 'own' | 'club' }) | null> {
+export async function copyLastWeek(db: Db, week: string, by: string, who: Who = null, over?: string, out?: string): Promise<(VersionRow & { copiedFrom?: 'own' | 'club'; partsFree?: true }) | null> {
   const prevWeek = addDaysToDateStr(week, -7);
   let body = live(await versionsFor(db, prevWeek, who))?.body as ParsedWeeklyPlan | undefined;
   if (!body && who) {
@@ -562,8 +566,19 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
     body = clubBody(rows?.[0]?.parsed_workouts) ?? undefined;
   }
   if (!body) return null;
-  const draft = await saveDraft(db, week, shiftPaces(body, COPY_LAST_WEEK_PACE_SHIFT_SEC), by, who, undefined, true, over, out);
-  return who ? { ...draft, copiedFrom: own ? 'own' : 'club' } : draft;
+  const copied = shiftPaces(body, COPY_LAST_WEEK_PACE_SHIFT_SEC);
+  const free = await partsFreed(db, week, copied, who);
+  const draft = await saveDraft(db, week, free ?? copied, by, who, undefined, true, over, out);
+  return { ...draft, ...(who ? { copiedFrom: own ? 'own' as const : 'club' as const } : {}), ...(free ? { partsFree: true as const } : {}) };
+}
+/** The copied week with no number that this week used for another workout. Null = none was used, or that is not known: it goes as it came. */
+async function partsFreed(db: Db, week: string, copied: ParsedWeeklyPlan, who: Who): Promise<ParsedWeeklyPlan | null> {
+  try {
+    const [vs, row] = await Promise.all([versionsFor(db, week, who), who ? traineeRowOf(db, week, who) : null]);
+    const used = await usedPartsOf(db, vs, who, row?.id ?? null);
+    // A trainee's row can hold a day that was sent with no version of its own (daysNow).
+    return used?.size ? freeCopiedParts(copied, [row?.parsed_workouts, ...vs.filter((v) => v.state === 'published' || v.published_at).map((v) => v.body)].filter(Boolean), used) : null;
+  } catch (e) { noteSwallowed('plan-builder.copiedParts', e); return null; }
 }
 
 /**

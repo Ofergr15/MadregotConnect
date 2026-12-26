@@ -13,6 +13,7 @@ import { cn, israelToday, MONDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 import { apiHeaders, useApi } from '@/lib/api';
 import { useTranslations, useFormatter, useLocale } from 'next-intl';
 import type { ConnectionState } from '@/lib/providers/health';
+import { DeleteFormNote } from '@/components/profile/DeleteFormNote';
 import { StatisticsScreen } from '@/components/StatisticsScreen';
 import { BadgesGrid } from '@/components/BadgesGrid';
 import { ChallengesGrid } from '@/components/ChallengesGrid';
@@ -713,6 +714,7 @@ function ProfileContent() {
       <Sheet open={showDeleteSheet} onOpenChange={(o) => { setShowDeleteSheet(o); if (!o) setDeleteState('idle'); }} title={t('deleteAccount')}>
         <div className="space-y-3 px-1 pb-2">
           <p className="text-sm leading-relaxed text-ink-500">{deleteState === 'sent' ? t('deleteSent') : t('deleteBody')}</p>
+          {deleteState === 'sent' && <DeleteFormNote />}
           {deleteState === 'error' && <p className="text-sm text-accent-red">{t('deleteFailed')}</p>}
           {deleteState !== 'sent' && (
             <button

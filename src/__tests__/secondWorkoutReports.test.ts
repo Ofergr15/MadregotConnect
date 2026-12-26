@@ -11,7 +11,8 @@ import { createMemoryDb, uid } from './helpers/memory-db';
  */
 vi.setConfig({ testTimeout: 60_000 });
 let from: string | null = null;
-vi.mock('@/lib/plans/second-workout-from', () => ({ get SECOND_WORKOUT_FROM() { return from; }, SECOND_WORKOUT_SHOWN_FROM: null }));
+let shown: string | null = null;
+vi.mock('@/lib/plans/second-workout-from', () => ({ get SECOND_WORKOUT_FROM() { return from; }, get SECOND_WORKOUT_SHOWN_FROM() { return shown; } }));
 const COACH = uid(), RUNNER = uid(), GROUP = uid(), PLAN = uid(), A = uid(), B = uid();
 const staff = { athleteId: COACH, isStaff: true, isSuperUser: true, email: '', role: 'admin', roles: ['admin'], viewingAsBy: null };
 const own = { ...staff, athleteId: RUNNER, isStaff: false, isSuperUser: false, role: 'athlete', roles: ['athlete'] };
@@ -45,7 +46,7 @@ const OK = [200, { ok: true }], REFUSED = [409, { error: 'other_run_reported', c
 
 beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-30T09:00:00+02:00') }); });
 afterAll(() => { vi.useRealTimers(); });
-beforeEach(() => { from = WEEK; who = own; fresh([DAY]); });
+beforeEach(() => { from = WEEK; shown = null; who = own; fresh([DAY]); });
 
 describe.each(TABLES)('saving, the table keeps %s', (name, unique) => {
   const two = name === 'one a run';
@@ -123,6 +124,10 @@ describe('reading my own', () => {
     db.tables.feature_enablements[0].enabled = true;
     from = null;
     expect(await read()).toEqual({ reports: body.reports });
+    shown = WEEK;
+    expect(await read()).toEqual({ reports: body.reports });
+    from = WEEK;
+    expect((await read()).perRun).toBe(true);
   });
 });
 

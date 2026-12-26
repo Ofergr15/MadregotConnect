@@ -15,7 +15,8 @@ export const SECOND_WORKOUT_SET_ON: string | null = null;
 
 /**
  * From this day on the second workout is shown beside the first and counted nowhere: the day's own row, every count and
- * every grade stay as they are. null = off. The same rule: never a date in the past. A day counted by
+ * every grade stay as they are, and so do the reminders, the titles in the pack and in shares, and how a report is saved.
+ * null = off. The same rule: never a date in the past. A day counted by
  * SECOND_WORKOUT_FROM is shown in any case.
  */
 export const SECOND_WORKOUT_SHOWN_FROM: string | null = null;

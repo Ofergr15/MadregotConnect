@@ -9,7 +9,7 @@ import { SECOND_WORKOUT_FROM, SECOND_WORKOUT_SHOWN_FROM } from './second-workout
 
 /** Is every workout of this day told apart? Days before the start day, and every day while it is not set, are not. */
 export const tellsWorkoutsApart = (date: string): boolean => !!SECOND_WORKOUT_FROM && date.slice(0, 10) >= SECOND_WORKOUT_FROM;
-/** Are they listed, counted or not? */
+/** Are they listed, counted or not? For what a screen lists only: a text, a title and what is saved ask tellsWorkoutsApart. */
 export const showsWorkoutsApart = (date: string): boolean => tellsWorkoutsApart(date) || (!!SECOND_WORKOUT_SHOWN_FROM && date.slice(0, 10) >= SECOND_WORKOUT_SHOWN_FROM);
 
 type Part = Pick<ParsedWorkout, 'partKind'>;

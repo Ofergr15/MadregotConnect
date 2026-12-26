@@ -236,7 +236,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           onWatch,
           doneOn: () => false,
           // Nobody who ran is reminded, so there are no runs to tell apart: only which workouts the day has.
-          second: (weekStart, plan) => secondWorkouts(plan.workouts, weekStart, { own: plan.own, runs: [], shown: { startOf: new Map(), sure: new Set() } }),
+          second: (weekStart, plan) => secondWorkouts(plan.workouts, weekStart, { own: plan.own, runs: [] }),
           keyOnWatch: (_date, key) => !!key && keysOnWatch.has(key),
         });
         const found = cards[person.target] ?? null;

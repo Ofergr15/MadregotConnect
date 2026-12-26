@@ -4,6 +4,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { invalidateToken } from '@/lib/auth-session';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { notifyStaff } from '@/lib/notifications/staff';
+import { formNote } from '@/lib/account/form-note';
+import { onlyProvenAddress } from '@/lib/account/proven-address';
 import { DELETED_EMAIL, anonymiseAvailable, selfDeleteAccount, selfDeleteRefusal, type SelfRow } from '@/lib/account/self-delete';
 
 export const dynamic = 'force-dynamic';
@@ -43,7 +45,8 @@ async function tellStaff(athleteId: string, kept: boolean, unfinished = false): 
  *  - Migration 193 missing → 503 before anything is touched.
  *  - Idempotent: an already-anonymised row answers 200 { deleted: true, alreadyDeleted: true }.
  *
- * 200 → { deleted: true, alreadyDeleted?, stravaDeauthorized: boolean | null, signedOut: true }
+ * 200 → { deleted: true, alreadyDeleted?, stravaDeauthorized: boolean | null, signedOut: true, formNote?: { he, en } }
+ * `formNote` (`self_delete_form_note`, off by default): one line, the same in every 200 (lib/account/form-note).
  */
 export async function POST(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
@@ -64,6 +67,7 @@ export async function POST(request: Request) {
   const refusal = selfDeleteRefusal(caller, row, body?.confirm);
   if (refusal) return NextResponse.json({ error: refusal.error, code: refusal.code }, { status: refusal.status });
   const self = row as SelfRow;
+  const note = await formNote(db, self.id);
 
   const token = request.headers.get('authorization')?.replace(/^Bearer\s+/i, '') || '';
   if (self.email && DELETED_EMAIL.test(self.email)) {
@@ -75,13 +79,13 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
     }
     if (token) invalidateToken(token);
-    return NextResponse.json({ deleted: true, alreadyDeleted: true, stravaDeauthorized: null, signedOut: true });
+    return NextResponse.json({ deleted: true, alreadyDeleted: true, stravaDeauthorized: null, signedOut: true, ...note });
   }
   if (!(await anonymiseAvailable(db))) {
     return NextResponse.json({ error: 'account deletion not migrated yet (193)', code: 'migration_pending' }, { status: 503 });
   }
 
-  const r = await selfDeleteAccount(db, self, caller.email || null);
+  const r = await selfDeleteAccount(db, self, caller.email || null, { provenOnly: await onlyProvenAddress(db, self.id) });
   const kept = !!r.youthFormsKept?.length; // which ones: the ids are in the log
   if (!r.ok) {
     console.error('[account/delete] failed:', r.error, kept ? `under-21 forms kept: ${r.youthFormsKept!.join(', ')}` : '');
@@ -95,5 +99,5 @@ export async function POST(request: Request) {
 
   await tellStaff(self.id, kept);
 
-  return NextResponse.json({ deleted: true, stravaDeauthorized: r.stravaDeauthorized, signedOut: true });
+  return NextResponse.json({ deleted: true, stravaDeauthorized: r.stravaDeauthorized, signedOut: true, ...note });
 }

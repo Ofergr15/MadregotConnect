@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockReset().mockImplementation(() => {});
   push.mockClear(); membership.mockReset(); onQuery = () => false;
   db = createMemoryDb({ fail: (q) => (onQuery(q as Query) ? { code: '57014', message: 'timeout' } : null), schema: {
-    athletes: ['id', 'coach_id', 'name', 'status', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id'],
+    athletes: ['id', 'coach_id', 'name', 'status', 'approved', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
     academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason'],
   } });

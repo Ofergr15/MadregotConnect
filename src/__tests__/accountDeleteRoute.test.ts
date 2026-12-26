@@ -1,12 +1,14 @@
 // POST /api/account/delete — the member's own, immediate account deletion (App Store 5.1.1(v)).
 // The real handler against an in-memory DB; anonymise_athlete is modelled on migration 193, the
 // Supabase auth admin API and Strava are stubbed and counted. FIXTURE only, nothing leaves the test.
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { expectIosContract } from './helpers/ios-contract';
 import { selfDeleteRefusal, CONFIRM_WORD, SELF_DELETE_REASON } from '@/lib/account/self-delete';
 import { HISTORY_CURSOR_KEY, runScheduledHistoryBackfill } from '@/lib/garmin/history-schedule';
 import { COACH_ID } from '@/lib/constants';
+import { FORM_NOTE } from '@/lib/account/form-note';
+import { signInAddressHash } from '@/lib/auth/sign-in-erase';
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -26,6 +28,7 @@ const SCHEMA = {
   activity_streams: ['activity_id', 'series', 'created_at'],
   feed_comments: ['id', 'athlete_id', 'feed_item_id', 'body', 'deleted_at', 'created_at'],
   u21_registrations: ['id', 'email', 'first_name', 'last_name', 'birth_date', 'guardian_name', 'guardian_phone', 'guardian_consent', 'created_at'],
+  sign_in_sessions: ['session_id', 'athlete_id', 'auth_email_hash', 'way', 'created_at'],
   youth_health: ['athlete_id', 'answers', 'created_at'],
   youth_guardian_consent: ['id', 'athlete_id', 'guardian_email', 'consented_at'],
   youth_messages: ['id', 'athlete_id', 'sender_id', 'body', 'created_at'],
@@ -105,7 +108,15 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 const invalidated: string[] = [];
 vi.mock('@/lib/auth-session', () => ({ invalidateToken: (t: string) => { invalidated.push(t); } }));
 let flagOn = true;
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn }));
+// The switches asked one by one: none has a row, unless a test puts one.
+let switches: { on: string[]; unread: boolean } = { on: [], unread: false };
+vi.mock('@/lib/features/server', () => ({
+  isFeatureEnabled: async () => flagOn,
+  readEnablementRows: async (keys: string[]) => ({
+    rows: keys.filter((k) => switches.on.includes(k)).map((feature) => ({ feature, scope_type: 'club', scope_id: '*', enabled: true })), failed: switches.unread,
+  }),
+  athleteFacts: async (id: string) => ({ id, groupId: null, role: 'runner', isAcademy: false }),
+}));
 const notified: unknown[] = [];
 vi.mock('@/lib/notifications/staff', () => ({ academyManagerIds: async () => [], notifyStaff: async (x: unknown) => { notified.push(x); return { recipients: 1, sent: 1 }; } }));
 vi.mock('@/lib/encryption', () => ({ decrypt: () => ({ access_token: 'strava-at', expires_at: 9e9 }) }));
@@ -140,7 +151,7 @@ const me = () => db.tables.athletes.find((r) => r.id === ME)!;
 beforeEach(() => {
   db = createMemoryDb({ schema: SCHEMA });
   wire();
-  rpcCalls = []; rpcMissing = false; flagOn = true;
+  rpcCalls = []; rpcMissing = false; flagOn = true; switches = { on: [], unread: false };
   storageFail = null; authDeleteFails = false; softRemoveFails = false;
   notified.length = 0; fetches.length = 0; invalidated.length = 0; walked.length = 0; garminClientsFor.length = 0;
   caller = { athleteId: ME, email: 'strava_42@strava.madregot.local', isStaff: false, isSuperUser: false, role: 'runner', roles: ['runner'] };
@@ -494,6 +505,103 @@ describe('POST /api/account/delete — youth data', () => {
     (db.client as any).from = from;
     expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
     expect(db.tables.u21_registrations.map((r) => r.id)).toEqual(['u2']);
+  });
+
+  // `self_delete_proven_address`
+  describe('only at a proven address', () => {
+    const signedIn = (way: string, email = 'dana@example.test', who = ME) => db.tables.sign_in_sessions.push({ session_id: `s${db.tables.sign_in_sessions.length}`, athlete_id: who, auth_email_hash: signInAddressHash(email), way });
+    const left = () => db.tables.u21_registrations.map((r) => r.id);
+    const looked = () => {
+      const from = db.client.from.bind(db.client); const asked: string[] = [];
+      (db.client as any).from = (t: string) => { asked.push(t); return from(t); };
+      return asked;
+    };
+    beforeEach(() => { vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); switches.on = ['self_delete_proven_address']; seedYouth(); });
+    afterEach(() => vi.unstubAllEnvs());
+
+    it.each(['email_code', 'join_code'])('a sign-in by %s at the address proves it: the form goes as before', async (way) => {
+      signedIn(way, 'Dana@Example.test');
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(left()).toEqual(['u2']);
+    });
+
+    it.each<[string, () => void]>([
+      ['no sign-in is recorded', () => {}],
+      ['only sign-ins that prove no address', () => { for (const w of ['strava', 'apple', 'remembered_browser', 'approved_request', 'staff_password', 'not_recorded']) signedIn(w); }],
+      ['the code was for another address', () => signedIn('email_code', 'dana.old@example.test')],
+      ['the code was typed by another member', () => signedIn('email_code', 'dana@example.test', OTHER)],
+      ['the server has no key', () => { signedIn('email_code'); vi.stubEnv('ENCRYPTION_KEY', ''); }],
+    ])('%s: no form is looked for or erased, and the account is deleted', async (_why, given) => {
+      given();
+      const asked = looked();
+      expect(await post({ confirm: CONFIRM_WORD })).toMatchObject({ status: 200, body: { deleted: true } });
+      expect(asked).not.toContain('u21_registrations');
+      expect(left()).toEqual(['u1', 'u2']);
+      expect(me().status).toBe('removed');
+      expect(db.tables.youth_health.map((r) => r.athlete_id)).toEqual([OTHER]);   // what has the member's own id goes, as before
+    });
+
+    it.each(['an error', 'a throw'])('the sign-ins were not read (%s): the same', async (how) => {
+      signedIn('email_code');
+      const from = db.client.from.bind(db.client);
+      let bad = true;
+      (db.client as any).from = (t: string) => {
+        if (t !== 'sign_in_sessions' || !bad) return from(t);
+        bad = false;
+        if (how === 'a throw') throw new Error('offline');
+        return { select: () => ({ eq: () => ({ in: () => ({ in: async () => ({ data: null, error: { code: '57014', message: 'timeout' } }) }) }) }) };
+      };
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(left()).toEqual(['u1', 'u2']);
+    });
+
+    it('the switch was not read: narrower, never wider', async () => {
+      switches = { on: [], unread: true };
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(left()).toEqual(['u1', 'u2']);
+    });
+
+    it('a proven address does not make a doubtful form theirs', async () => {
+      signedIn('email_code');
+      Object.assign(me(), { birth_date: '1975-01-01' });
+      db.tables.u21_registrations[0].birth_date = '2008-03-01';
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(left()).toEqual(['u1', 'u2']);
+    });
+
+    it('of two addresses only the proven one is looked at', async () => {
+      signedIn('email_code');
+      caller!.email = 'typed@example.test';
+      db.tables.u21_registrations.push({ id: 'u9', email: 'typed@example.test' });
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(left()).toEqual(['u2', 'u9']);
+    });
+
+    it('off: as before, with no proof', async () => {
+      switches.on = [];
+      expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
+      expect(left()).toEqual(['u2']);
+    });
+  });
+
+  // `self_delete_form_note`: a line that came only sometimes would say whether there is a form.
+  it.each<[string, () => void]>([
+    ['a form was erased', () => {}],
+    ['a form was kept', () => { me().birth_date = '1975-01-01'; db.tables.u21_registrations[0].birth_date = '2008-03-01'; }],
+    ['there was none', () => { db.tables.u21_registrations = []; }],
+    ['none was looked for', () => { switches.on.push('self_delete_proven_address'); }],
+  ])('the line about a separate form is the same when %s, and on a second call', async (_why, given) => {
+    switches.on = ['self_delete_form_note']; seedYouth(); given();
+    const first = await post({ confirm: CONFIRM_WORD });
+    expect(first.body).toEqual({ deleted: true, stravaDeauthorized: true, signedOut: true, formNote: FORM_NOTE });
+    expectIosContract('account.delete', first.body);
+    expect((await post({ confirm: CONFIRM_WORD })).body).toMatchObject({ alreadyDeleted: true, formNote: FORM_NOTE });
+  });
+  it('no line when the switch was not read, or on a refusal', async () => {
+    switches = { on: [], unread: true };
+    expect((await post({ confirm: CONFIRM_WORD })).body).not.toHaveProperty('formNote');
+    switches = { on: ['self_delete_form_note'], unread: false };
+    expect((await post({ confirm: 'no' })).body).not.toHaveProperty('formNote');
   });
 
   it('an adult with no youth rows is still deleted', async () => {

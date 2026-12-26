@@ -139,6 +139,9 @@ async function pickMainActivity(acts: Act[], dateStr: string, athleteId: string)
   return bestCluster.reduce((a, b) => ((b.distance ?? 0) > (a.distance ?? 0) ? b : a));
 }
 
+/** What the grade gets when the job's time (`until`) is over: the run is taken, so its push goes, with the grade if it is quick. */
+const GRADE_AT_LEAST_MS = 2_000;
+
 /**
  * The plan-vs-execution grade to put in the push, or null.
  *
@@ -155,8 +158,9 @@ async function pickMainActivity(acts: Act[], dateStr: string, athleteId: string)
  */
 async function gradeForPush(
   activityId: string,
+  until = Infinity,
 ): Promise<{ score: number; direction: string } | null> {
-  try { return await withTimeout(readGrade(activityId), MATCH_FIRST_MS, 'grade for the question'); } catch (err) {
+  try { return await withTimeout(readGrade(activityId), Math.min(MATCH_FIRST_MS, Math.max(GRADE_AT_LEAST_MS, until - Date.now())), 'grade for the question'); } catch (err) {
     // Without a grade the question still goes, and the sync goes on.
     noteSwallowed('post-workout.grade', err);
     return null;
@@ -198,10 +202,13 @@ async function readGrade(activityId: string): Promise<{ score: number; direction
  * `dateStr` should be the LOCAL date-part of the activity that triggered this
  * check (start_time is already stored as the provider's own local wall-clock
  * — see CLAUDE.md — so no timezone conversion is needed here).
+ *
+ * `until`: after it no new question is begun, for a job with one limit for everybody (lib/feedback/quality-hour-tick.ts).
  */
-export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string; now?: Date }): Promise<void> {
+export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string; now?: Date; until?: number }): Promise<void> {
   try {
     const supabase = createServerClient();
+    const until = opts.until ?? Infinity;
     // A caller may hand over a whole timestamp ("2026-07-12 06:01:40" or with a T);
     // the ledger and the day query both need the bare day.
     const dateStr = opts.dateStr.slice(0, 10);
@@ -235,6 +242,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     let question: string | null = null;
     const byMark = pain === false ? false : await featureKnown('feedback_quality_hour', opts.athleteId, supabase);
     if (byMark === null) { noteSwallowed('post-workout.by-mark', new Error('feedback_quality_hour was not read')); return; } // the old rule would ask about any run
+    if (Date.now() >= until) return; // the run waits as it did
     if (ledgerError) {
       // Not known whether they were asked today: not asked now, rather than twice. A run of `feedback_quality_hour` waits for the
       // job, five minutes later; any other is asked about by the next sync that stores a run of that day.
@@ -250,7 +258,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     }
     if (byMark) {
       // Only a workout the coach marked, from 07:30. Whatever it answers is already written: the run is taken before the push.
-      const run = await qualityRunToAsk(supabase, { athleteId: opts.athleteId, dateStr, runs: [main, ...(acts as Act[]).filter((a) => a !== main)], now: opts.now });
+      const run = await qualityRunToAsk(supabase, { athleteId: opts.athleteId, dateStr, runs: [main, ...(acts as Act[]).filter((a) => a !== main)], now: opts.now, until });
       if (!run) return;
       main = run;
       question = await customQuestion(supabase, opts.athleteId);
@@ -261,7 +269,9 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
       });
       if (!decision?.push) return;
     }
-    const execution = await gradeForPush(main.id);
+    const execution = await gradeForPush(main.id, until);
+    // Without the question no run was taken: only the ledger says that they were told, and it is written after the push.
+    if (!asks && Date.now() >= until) return;
 
     await notifyAthlete({
       athleteId: opts.athleteId,

@@ -88,9 +88,9 @@ const keysOf = (run: Run) => feedbackKeysOf(run).map(String);
 
 /**
  * Writes the run's row, or takes the one that waits, which then goes by the number the run has now. False: somebody else
- * has it, or it was already decided, under either number.
+ * has it, or it was already decided, under either number. After `until` it takes nothing and throws.
  */
-async function take(db: Db, athleteId: string, run: Run, row: Record<string, unknown>): Promise<boolean> {
+async function take(db: Db, athleteId: string, run: Run, row: Record<string, unknown>, until = Infinity): Promise<boolean> {
   const activityId = String(run.garmin_activity_id);
   for (let turn = 0; turn < 2; turn++) {
     const { data, error } = await db.from('feedback_prompts').select('id, activity_id, held, answered_at').eq('athlete_id', athleteId).in('activity_id', keysOf(run));
@@ -98,6 +98,7 @@ async function take(db: Db, athleteId: string, run: Run, row: Record<string, unk
     const had = (data || []) as Array<{ id: string; activity_id: string; held: string | null; answered_at: string | null }>;
     if (had.some((r) => r.held !== WAITS || r.answered_at)) return false;
     if (had.length && row.held === WAITS) return false;
+    if (Date.now() >= until) throw new Error('no time left to ask');
     const mine = had.find((r) => r.activity_id === activityId) ?? had[0];
     if (mine) {
       const { data: taken, error: updateError } = await db.from('feedback_prompts').update({ ...row, activity_id: activityId })
@@ -132,12 +133,13 @@ async function closeWaiting(db: Db, athleteId: string, runs: Run[]): Promise<voi
 
 /**
  * The run to ask about now, already taken: the caller only sends. Null: nobody is asked now. `runs`: the day's
- * recordings, the likeliest first.
+ * recordings, the likeliest first. `until`: the job's time (./quality-hour-tick.ts); a run not taken by then waits.
  */
 export async function qualityRunToAsk<T extends Run>(
-  db: Db, o: { athleteId: string; dateStr: string; runs: T[]; now?: Date },
+  db: Db, o: { athleteId: string; dateStr: string; runs: T[]; now?: Date; until?: number },
 ): Promise<T | null> {
   const now = o.now ?? new Date();
+  const until = o.until ?? Infinity;
   const today = israelToday(now);
   const runs = o.runs.filter((r) => isRunType(r.activity_type)).slice(0, MAX_RUNS);
   // A run of long ago (an import) is not this morning's.
@@ -152,7 +154,7 @@ export async function qualityRunToAsk<T extends Run>(
     const run = await withTimeout((async (): Promise<T | null> => {
       for (const r of runs) if (!besides.has(r.id) && await isMarkedRun(db, o.athleteId, r.id, o.dateStr)) return r;
       return null;
-    })(), MATCH_FIRST_MS, 'match for the question');
+    })(), Math.max(0, Math.min(MATCH_FIRST_MS, until - Date.now())), 'match for the question');
     if (!run || await answered(db, o.athleteId, run)) { await closeWaiting(db, o.athleteId, o.runs); return null; }
 
     const [{ data: a, error }, history] = await Promise.all([
@@ -170,7 +172,7 @@ export async function qualityRunToAsk<T extends Run>(
     );
     const mine = await take(db, o.athleteId, run, {
       planned_kind: ASKED_AS, mode: decision.mode, pushed: decision.push, pushed_on: decision.push ? today : null, held: decision.held ?? null,
-    });
+    }, until);
     await closeWaiting(db, o.athleteId, o.runs).catch((err) => noteSwallowed('feedback.quality-hour.rest', err));
     return mine && decision.push ? run : null;
   } catch (err) {

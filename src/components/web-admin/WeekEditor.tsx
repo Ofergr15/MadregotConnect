@@ -10,12 +10,13 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useFeature } from '@/lib/features/use-feature';
 import { getDisplayWeekStart, formatPlanWeekRange } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr, cn, israelToday } from '@/lib/utils';
-import { Spinner } from '@/components/ui';
+import { ConfirmSheet, Spinner } from '@/components/ui';
 import { Button } from '@/components/ui/button';
 import { PlanVerifyCard } from '@/app/(app)/dashboard/plan/new/PlanVerifyCard';
 import {
   DAY_HE, STEP_TYPES, emptyRow, parsePastedRows, rowProblems, rowsToWorkouts, unreadCells, workoutsToRows, type PlanRow, type StepType,
 } from '@/lib/web-admin/plan-table';
+import { useLeaveWarning } from '@/lib/plans/leave-warning';
 import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
 import { oldPlannerFor } from '@/lib/web-admin/planner-door';
 import { HOUR_PASSED } from '@/lib/publish/passed-hour';
@@ -119,6 +120,8 @@ export function WeekEditor() {
   const lastSave = useRef<WeekState | null>(null);
   /** The rows of a week that was taken down: the server then has neither a draft nor a published week to give back. */
   const takenDown = useRef<{ rows: PlanRow[]; original: ParsedWorkout[] } | null>(null);
+  /** Closing the tab, another page of the site or another week: asked first while something here is not saved. */
+  const leaving = useLeaveWarning(dirty && !!data, (href) => router.push(href));
   const now = useRef({ open: base + qs, quiet: true, save: '' });
   now.current = { open: base + qs, quiet: !dirty && !reading && !busy, save: saveOf(data) };
 
@@ -240,14 +243,26 @@ export function WeekEditor() {
     return r.json as unknown as WeekState;
   };
 
-  /** 409 draft_changed: said, the table left as it is, and the week that stands now is kept for "anyway". Not read = "anyway" reads it. */
+  /** 409 draft_changed: said, the table left as it is, and the week that stands now is kept for "anyway". Not read = said, and "anyway" reads it first (`standing`). */
   const refused = async (what: 'save' | 'copy' | Publish, again = false) => {
     setReview(null);
     setConflict(what);
     setMsg(again ? { kind: 'err', text: t('conflict.again') } : null);
     theirs.current = null;
     const r = await call(`${base}${qs}`).catch(() => null);
-    if (r?.ok && now.current.open === base + qs) theirs.current = r.json as unknown as WeekState;
+    if (now.current.open !== base + qs) return;
+    if (r?.ok) theirs.current = r.json as unknown as WeekState;
+    else setMsg({ kind: 'err', text: t('source.weekNotRead') });
+  };
+
+  /** What "anyway" goes over: the week as it was read at the refusal. Not read then = it is read now and nothing is written: the next tap does. */
+  const standing = async (): Promise<WeekState | null> => {
+    if (theirs.current) return theirs.current;
+    const fresh = await stored();
+    if (!fresh) return null;
+    theirs.current = fresh;
+    setMsg({ kind: 'err', text: t('conflict.readNow') });
+    return null;
   };
 
   /** One click, one PUT: a refused save is never sent again by itself. `anyway`: over what was saved since, after it was said. */
@@ -263,7 +278,7 @@ export function WeekEditor() {
       // Kept here and not in `data`: when this save fails, the next one is still checked against what the table was made on.
       let seen = data;
       if (anyway || notStored.current) {
-        const fresh = (anyway && theirs.current) || await stored();
+        const fresh = anyway ? await standing() : await stored();
         if (!fresh) return false;
         if (!anyway && saveOf(fresh) !== saveOf(data) && !window.confirm(t('source.changedSave'))) return false;
         seen = fresh;
@@ -321,7 +336,7 @@ export function WeekEditor() {
     const more = sinceNow();
     setBusy('copy');
     try {
-      const seen = anyway ? theirs.current ?? await stored() : data;
+      const seen = anyway ? await standing() : data;
       if (anyway && !seen) return;
       const r = await call(`${base}/copy-last${qs}`, { method: 'POST', body: JSON.stringify({ draftVersion: madeOn(seen), publishedId: madeBeside(seen) }) });
       if (now.current.open !== base + qs) return;
@@ -415,7 +430,7 @@ export function WeekEditor() {
       const more = late?.more ?? sinceNow();
       // The body the native builder sends: mode only; notify / push / overwriteWatch take the
       // server defaults (lib/plan-builder/server.ts defaultOpts) so both doors publish alike.
-      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode, ...(mode === 'scheduled' ? { now: false } : {}), ...(atHour ? { announce: 'hour' } : {}), ...(seen ? { draftVersion: madeOn(seen) } : {}) }) });
+      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode, ...(mode === 'scheduled' ? { now: false } : {}), ...(atHour ? { announce: 'hour' } : {}), ...(seen ? { draftVersion: madeOn(seen), publishedId: madeBeside(seen) } : {}) }) });
       if (now.current.open !== base + qs) return;
       if (r.status === 409 && r.json?.code === 'draft_changed') { await refused(mode); return; }
       if (r.json?.code === HOUR_PASSED.code) {
@@ -444,12 +459,11 @@ export function WeekEditor() {
     } finally { setBusy(null); }
   };
 
-  const goWeek = (delta: number) => {
-    if (dirty && !window.confirm(t('unsaved'))) return;
+  const goWeek = (delta: number) => leaving.guard(() => {
     const p = new URLSearchParams(sp.toString());
     p.set('week', addDaysToDateStr(week, delta * 7));
     router.push(`${ADMIN_BASE}/workouts?${p.toString()}`);
-  };
+  });
 
   const status = useMemo(() => {
     if (!data) return '';
@@ -469,14 +483,16 @@ export function WeekEditor() {
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-brand">{t('title')}</h1>
         {athleteId && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('trainee')}</span>}
-        {replacesOld && <Link href={oldPlannerFor(week)} onClick={(e) => { if (dirty && !window.confirm(t('unsaved'))) e.preventDefault(); }}
-          className="inline-flex min-h-11 items-center text-sm text-ink-700 underline">{t('oldEditor')}</Link>}
+        {replacesOld && <Link href={oldPlannerFor(week)} className="inline-flex min-h-11 items-center text-sm text-ink-700 underline">{t('oldEditor')}</Link>}
         <div className="ms-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => goWeek(-1)}>{t('prev')}</Button>
           <span className="min-w-36 text-center font-bold text-ink-900">{t('range', { range: `\u2066${formatPlanWeekRange(week)}\u2069` })}</span>
           <Button variant="secondary" size="sm" onClick={() => goWeek(1)}>{t('next')}</Button>
         </div>
       </header>
+      <ConfirmSheet open={!!leaving.asking} onOpenChange={(open) => { if (!open) leaving.stay(); }}
+        title={t('leaveTitle')} description={t('leaveText')} confirmLabel={t('leaveYes')} cancelLabel={t('leaveNo')}
+        onConfirm={() => { const go = leaving.asking?.leave; leaving.stay(); go?.(); }} />
 
       {loadErr ? (
         <div className="mt-6 flex items-center gap-4 rounded-card bg-card p-6">

@@ -7,6 +7,7 @@ import { moderationUnmigrated, unmigratedResponse } from '@/lib/moderation/block
 import {
   LIST_PAGE_DEFAULT, LIST_PAGE_MAX, STATUS_AFTER, auditModeration, cursorOf, hideTarget, isHideable, parseAction, parseCursor,
 } from '@/lib/moderation/actions';
+import { withoutMyReporters } from '@/lib/moderation/reporter';
 import { restoreIfAutoHidden } from '@/lib/moderation/auto-hide';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -28,7 +29,7 @@ const COLS = 'id, reporter_athlete_id, target_type, target_id, author_athlete_id
  *      (task 223, lib/moderation/auto-hide.ts) restores it: outcome 'restored'.
  */
 export async function GET(request: Request) {
-  const { denied } = await requireStaffCaller(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const q = new URL(request.url).searchParams;
   const status = q.get('status') || 'open';
@@ -46,7 +47,7 @@ export async function GET(request: Request) {
     if (moderationUnmigrated(error)) return unmigratedResponse();
     if (error) return NextResponse.json(internalErrorBody(), { status: 500 });
     const rows = (data || []) as Array<{ id: string; target_type: string; target_id: string; created_at: string }>;
-    const page = rows.slice(0, limit);
+    const page = await withoutMyReporters(db, caller, rows.slice(0, limit));
 
     // How many reports each target on this page has — one read for the page, not one per row.
     const targets = [...new Set(page.map((r) => r.target_id))];

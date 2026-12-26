@@ -4,6 +4,7 @@ import { resolveVerifiedCaller, requireStaffCaller } from '@/lib/auth/self-or-st
 import { notifyStaff } from '@/lib/notifications/staff';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { moderationUnmigrated, unmigratedResponse, validateReport, UUID_RE } from '@/lib/moderation/blocks';
+import { withoutMyReporters } from '@/lib/moderation/reporter';
 import { maybeAutoHide } from '@/lib/moderation/auto-hide';
 
 export const dynamic = 'force-dynamic';
@@ -16,7 +17,7 @@ export const dynamic = 'force-dynamic';
  * PATCH { id, status: 'actioned'|'dismissed' } → { ok: true }              (staff)
  *
  * The reporter comes from the JWT, never the body. The reported author is never
- * notified (staff: see notTheAuthor) and nothing here returns the reporter to anyone but staff. For a feed
+ * notified (staff: see notTheAuthor) and nothing here returns the reporter to anyone but staff, and not to the one a report is about. For a feed
  * item or comment the author is read from the row; for targets that live outside
  * our DB (Stream chat / academy thread messages, Drive photos) the body's authorId
  * is kept as a hint with author_verified = false.
@@ -167,7 +168,7 @@ export async function POST(request: Request) {
 const LIST_COLUMNS = 'id, reporter_athlete_id, target_type, target_id, author_athlete_id, reason, note, status, created_at, handled_at';
 
 export async function GET(request: Request) {
-  const { denied } = await requireStaffCaller(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const status = new URL(request.url).searchParams.get('status') || 'open';
   if (!['open', 'actioned', 'dismissed'].includes(status)) return NextResponse.json({ error: 'invalid status', code: 'bad_request' }, { status: 400 });
@@ -178,7 +179,8 @@ export async function GET(request: Request) {
   if (error && isMissingColumn(error, 'author_verified')) ({ data, error } = await list(LIST_COLUMNS));   // pre-220
   if (moderationUnmigrated(error)) return unmigratedResponse();
   if (error) return NextResponse.json({ error: 'Internal error', code: 'internal' }, { status: 500 });
-  return NextResponse.json({ reports: data || [] });
+  const reports = (data || []) as unknown as Array<{ target_type: string; target_id: string }>;
+  return NextResponse.json({ reports: await withoutMyReporters(db, caller, reports) });
 }
 
 export async function PATCH(request: Request) {

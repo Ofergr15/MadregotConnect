@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { claimDraft, defaultOpts, draftFor, publishVersion } from '@/lib/plan-builder/server';
+import { claimDraft, defaultOpts, draftFor, publishVersion, publishedFor } from '@/lib/plan-builder/server';
 import { DRAFT_CHANGED, DraftChanged } from '@/lib/plan-builder/draft-version';
 import { WEEK_BUSY, WeekBusy, WeekChanged, weekChangedBody } from '@/lib/plans/week-guard';
 import { defaultPublishAt } from '@/lib/plan-builder/schedule';
@@ -26,6 +26,8 @@ export const dynamic = 'force-dynamic';
  * the week before nor this one. In GET weeks/:week they are in `push.athletes` as `failed` / `newer_version`, and "send again" sends to them.
  * `draftVersion`: the `draft.draftVersion` the coach was looking at (GET / PUT weeks/:week, copy-last).
  * Sent and no longer the draft → 409 { error, code: 'draft_changed' }, nothing published or scheduled.
+ * `publishedId`: the `published.id` the page read, or 'none'. Another week is out by now, beside the same draft → the same 409: it would
+ * be replaced by somebody who did not see it. A week taken down since is not another one. Absent → not looked at, as before.
  * Absent → whatever draft stands is published, as before. A new hour for a week published meanwhile: the same 409.
  * A trainee's week: a day the draft did not touch goes out as it is now, also when somebody else changed it since the draft
  * was begun. A day both changed → 422 { error, code: 'week_changed', days, trainees }: nothing goes out, it is a draft, and
@@ -52,6 +54,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
     const draftVersion: string | null = b.draftVersion == null ? null : String(b.draftVersion);
     if (!draft && draftVersion !== null) throw new DraftChanged();
     if (!draft) return NextResponse.json({ error: 'no draft to publish' }, { status: 409 });
+    if (typeof b.publishedId === 'string' && b.publishedId) {
+      const out = await publishedFor(db, week, who);
+      if (out && out.id !== b.publishedId) throw new DraftChanged();
+    }
     const neither = b.mode == null && b.announce == null && b.publishAt == null && await planTellOn(db);
     const opts = defaultOpts(neither ? { ...b, announce: 'hour' } : b);
     const mode = b.mode ?? (neither ? 'now' : DEFAULT_PUBLISH_MODE);

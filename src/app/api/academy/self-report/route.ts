@@ -4,7 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { parseSelfReport, type SelfReport } from '@/lib/academy/self-report';
 import { isCalendarDate } from '@/lib/calendar-date';
-import { showsWorkoutsApart } from '@/lib/plans/day-sessions';
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { clubSwitchOn } from '@/lib/features/club-switch';
 import { saveReport } from '@/lib/academy/self-report-server';
 
@@ -52,7 +52,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'read failed' }, { status: 500 });
     }
     // `perRun`: every day asked for keeps a report for each run. Absent: one report is the day's.
-    const perRun = showsWorkoutsApart(from) && await clubSwitchOn('academy_report_per_run', supabase);
+    const perRun = tellsWorkoutsApart(from) && await clubSwitchOn('academy_report_per_run', supabase);
     return NextResponse.json({ reports: ((data ?? []) as ReportRow[]).map(toReport), ...(perRun ? { perRun: true as const } : {}) });
   } catch {
     return NextResponse.json({ error: 'self-report failed' }, { status: 500 });
@@ -87,7 +87,7 @@ function toReport(r: ReportRow): SelfReport {
  * POST /api/academy/self-report — the trainee's RPE / effort / pain for one workout.
  * SELF ONLY: identity is the verified caller; staff cannot write a trainee's report and
  * any athleteId in the body is ignored. 503 migration_pending before 188.
- * One report a day. On a day whose two workouts are told apart, one for each run (switch
+ * One report a day. On a day whose two workouts are told apart (SECOND_WORKOUT_FROM; not one that is only shown), one for each run (switch
  * academy_report_per_run). While it is off, or the table still keeps one a day, a report about another run is refused
  * (409 other_run_reported) and the first one stays.
  */
@@ -108,7 +108,7 @@ export async function POST(request: Request) {
       pain: r.pain, pain_area: r.painArea, pain_level: r.painLevel, note: r.note, read_at: null,
     };
     const { error, otherRun } = await saveReport(supabase, row,
-      !showsWorkoutsApart(r.workoutDate) ? 'day' : await clubSwitchOn('academy_report_per_run', supabase) ? 'run' : 'first');
+      !tellsWorkoutsApart(r.workoutDate) ? 'day' : await clubSwitchOn('academy_report_per_run', supabase) ? 'run' : 'first');
     if (otherRun) return NextResponse.json({ error: 'other_run_reported', code: 'other_run_reported' }, { status: 409 });
     if (error) {
       if (isMissingColumn(error) || /relation .* does not exist|academy_trainee_reports/.test(error.message || '')) {

@@ -22,9 +22,9 @@ const day = (offset: number) => {
 };
 
 // Null as shipped; the last block turns it on.
-const start = vi.hoisted(() => ({ from: null as string | null }));
+const start = vi.hoisted(() => ({ from: null as string | null, shown: null as string | null }));
 vi.mock('@/lib/plans/second-workout-from', () => ({
-  get SECOND_WORKOUT_FROM() { return start.from; }, SECOND_WORKOUT_SET_ON: null, SECOND_WORKOUT_SHOWN_FROM: null, SECOND_WORKOUT_SHOWN_SET_ON: null,
+  get SECOND_WORKOUT_FROM() { return start.from; }, SECOND_WORKOUT_SET_ON: null, get SECOND_WORKOUT_SHOWN_FROM() { return start.shown; }, SECOND_WORKOUT_SHOWN_SET_ON: null,
 }));
 const notifyAthlete = vi.fn(async (_opts: any) => {});
 let subscriptions = 1;
@@ -556,10 +556,20 @@ describe('two workouts on one day (plans/second-workout-from.ts)', () => {
   };
   const [FIRST, SECOND] = ['day-2-part-1-main', 'day-2-part-2-evening'];
   const both = [{ ...FIVE_BY_ONE, partKind: 'main' }, evening()];
-  afterEach(() => { start.from = null; });
+  afterEach(() => { start.from = null; start.shown = null; });
 
   it('start day null: word for word what a day with only the main one says', async () => {
     expect(await said(both, [SECOND])).toEqual(await said([both[0]], [SECOND]));
+  });
+  it('only shown: word for word as with no start day; counted as well: as counted alone', async () => {
+    const neither = await said(both, [FIRST, SECOND]);
+    start.shown = WEEK;
+    expect(await said(both, [FIRST, SECOND])).toEqual(neither);
+    start.from = WEEK;
+    const pair = await said(both, [FIRST, SECOND]);
+    start.shown = null;
+    expect(await said(both, [FIRST, SECOND])).toEqual(pair);
+    expect(pair).not.toEqual(neither);
   });
   it('one reminder names both, with the km of both', async () => {
     start.from = WEEK;

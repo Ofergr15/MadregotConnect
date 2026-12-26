@@ -4,7 +4,7 @@ import { joinLinkV2 } from '@/lib/install/flag';
 import { openInAppHref } from '@/lib/open-in-app';
 import { renderEmail, renderSetupProgress, renderJourney, renderSteps, renderScanOnPhone, renderTip, renderNextUp, esc, type SetupProgressRow } from './template';
 import { gapNames } from '@/lib/notifications/copy';
-import { memberGroupName, memberPackName, resolveGroup } from '@/lib/utils';
+import { memberPackName, resolveGroup } from '@/lib/utils';
 import { sendEmail, type SendResult } from './send';
 import { dayKey } from './day-key';
 import { renderAcademyFormReceived } from './academy-form-received';
@@ -37,13 +37,6 @@ const ADMIN_EMAIL = process.env.ADMIN_EMAIL || 'madregot.club@gmail.com';
 
 /** The first word of a roster name, or '' — the mails greet by first name. */
 const firstName = (name?: string | null) => (name || '').trim().split(/\s+/)[0] || '';
-
-/**
- * The group as a member reads it, in Hebrew: "קבוצה 2", not the roster's "Group 2"
- * (groupDisplayName is the app's canonical — English — label). A squad the club has
- * named something else ("SUB 2:30" maps to its number; anything unknown) keeps its name.
- */
-export { memberGroupName };
 
 /** "שובצתם לדבוקה 2." for a numbered pack, the club's own name after a colon for another, '' for none. */
 function placedLine(name?: string | null): string {

@@ -62,7 +62,7 @@ export const PLACES: Place[] = [
   { label: 'חדר בקרה', sub: 'מה קורה עכשיו', href: '/dashboard/control-room', also: 'בקרה control', who: 'staff', icon: '🎛️' },
   { label: 'בניית התוכנית ופרסום', sub: 'תוכנית שבועית לשעון', href: '/dashboard/plan/new', also: 'תוכנית מתכנן plan garmin', who: 'staff', icon: '🧭' },
   { label: 'אימון מחר', sub: 'הטקסט של מחר · וואטסאפ', href: '/dashboard/day-session', also: 'מחר וואטסאפ day session', who: 'staff', icon: '📆' },
-  { label: 'דבוקות', sub: 'הקבוצות והקצבים', href: '/dashboard/groups', also: 'קבוצה דבוקה pace groups', who: 'staff', icon: '🧩' },
+  { label: 'דבוקות', sub: 'הדבוקות והקצבים', href: '/dashboard/groups', also: 'קבוצה דבוקה pace groups', who: 'staff', icon: '🧩' },
   ...MANAGE_GROUPS.flatMap((g) => g.items.map((i): Place => ({
     label: i.label, sub: `${g.title}${i.sub ? ` · ${i.sub}` : ''}`, href: i.href, also: i.also, who: 'admin', icon: '⚙️', setting: true, feature: i.feature,
   }))),

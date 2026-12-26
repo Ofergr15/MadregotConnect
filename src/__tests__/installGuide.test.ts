@@ -130,10 +130,11 @@ describe('the approval message', () => {
     const { joinLinkV2, approvalWhatsAppText } = await import('@/lib/install/flag');
     expect(joinLinkV2('https://www.madregot.app', 'abc12345', true)).toBe('https://www.madregot.app/join/abc12345');
     expect(joinLinkV2('https://www.madregot.app', 'abc12345', false)).toBe('https://www.madregot.app/join/abc12345');
-    const text = approvalWhatsAppText('https://x/join/t?onb=v2', 'דבוקה 2');
+    const text = approvalWhatsAppText('https://x/join/t?onb=v2', 'Group 2');
     expect(text).toContain('https://x/join/t?onb=v2');
-    // memberGroupName gives the canonical member-facing name: "דבוקה 2" is group 2 (native#313).
-    expect(text).toContain('קבוצה 2');
+    // The pack by the name the app and the mails give it.
+    expect(text).toContain('דבוקה 2');
+    expect(text).not.toContain('קבוצה');
     expect(approvalWhatsAppText('https://x/join/t', 'Sprinters')).toContain('Sprinters');
   });
 

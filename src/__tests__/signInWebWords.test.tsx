@@ -53,6 +53,18 @@ describe.each([['the sheet', () => <EmailCodeSheet open onOpenChange={() => {}} 
     expect(said()).toContain(WAITING);
   });
 
+  it('one sentence for every address when the server says so, and the usual words when it does not', async () => {
+    const one = 'רשומה אצלנו, קוד בדרך. אם לא מגיע כלום, אפשר לכתוב לצוות.';
+    await show(ui()); await toCode();
+    expect(said()).not.toContain(one);
+    cleanup();
+    answers.send = { status: 200, body: { ok: true, neutral: true } };
+    await show(ui()); await toCode();
+    expect(said()).toContain(`אם הכתובת dana@example.test ${one}`);
+    expect(said()).not.toMatch(/שלחנו קוד|כתובת אחרת/);
+    expect(joinLinks()).toEqual(['/register']);
+  });
+
   it.each([
     [{ error: 'wrong-code', left: 4 }, 'הקוד לא נכון. נשארו עוד 4 ניסיונות.'],
     [{ error: 'wrong-code', left: 1 }, 'הקוד לא נכון. נשאר ניסיון אחד.'],

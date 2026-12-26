@@ -6,17 +6,31 @@ import { PUSH_AT } from '@/lib/quality-session/model';
 import { israelWallToUtc } from '@/lib/stories/instances';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
+import { withTimeout } from '@/lib/with-timeout';
 import { QUIET_FROM_HOUR } from './prompt-rules';
 import { WAITS } from './quality-hour';
 
-/** How many runners are worked on at once, and for how long new ones are started. The rest are next, five minutes later. */
+/**
+ * How many runners are worked on at once, and for how long from the start of the job a runner is begun and a run is taken.
+ * The rest are next, five minutes later. The time after it is for the pushes of runs already taken, and then the tick goes
+ * on, whatever still hangs: what is left behind takes nothing any more, so nobody is asked twice.
+ */
 const AT_ONCE = 5;
-const START_FOR_MS = 15_000;
+const TAKE_FOR_MS = 15_000;
+const JOB_MS = 20_000;
+const EVERY_MS = 5 * 60_000;
 /** The last time the job asks is just before QUIET_FROM_HOUR; a run that began to wait after it is the next morning's too. */
 const LAST_ROUND = `${QUIET_FROM_HOUR - 1}:50`;
 
-/** From 07:30: the runners whose run waits for its question (./quality-hour.ts). Returns how many were gone over. */
-export async function askWaitingRuns(db: ReturnType<typeof createServerClient>, now: Date): Promise<number> {
+/**
+ * From 07:30: the runners whose run waits for its question (./quality-hour.ts). Returns how many were gone over. Throws when
+ * its time is over and something still hangs.
+ */
+export function askWaitingRuns(db: ReturnType<typeof createServerClient>, now: Date): Promise<number> {
+  return withTimeout(goOver(db, now, Date.now() + TAKE_FOR_MS), JOB_MS, 'the questions that wait');
+}
+
+async function goOver(db: ReturnType<typeof createServerClient>, now: Date, until: number): Promise<number> {
   const { hour, minute } = israelNow(now);
   if (hour * 60 + minute < PUSH_AT || hour >= QUIET_FROM_HOUR) return 0;
   const on = await featureOnForAnyone('feedback_quality_hour', db);
@@ -36,13 +50,15 @@ export async function askWaitingRuns(db: ReturnType<typeof createServerClient>, 
     if (runsError) throw runsError;
     for (const r of (runs || []) as Array<{ athlete_id: string; start_time: string }>) days.set(r.athlete_id, (days.get(r.athlete_id) ?? new Set()).add(r.start_time.slice(0, 10)));
   }
-  const ids = [...days.keys()];
-  const until = Date.now() + START_FOR_MS;
+  // Each time from another place in the line: a few that hang every time do not keep the rest from their turn.
+  const line = waiting.filter((id) => days.has(id));
+  const first = line.length ? (Math.floor(now.getTime() / EVERY_MS) * AT_ONCE) % line.length : 0;
+  const ids = [...line.slice(first), ...line.slice(0, first)];
   let next = 0;
   await Promise.all(Array.from({ length: Math.min(AT_ONCE, ids.length) }, async () => {
     while (next < ids.length && Date.now() < until) {
       const athleteId = ids[next++];
-      for (const dateStr of [...days.get(athleteId)!].sort().reverse()) await notifyMainWorkoutFeedback({ athleteId, dateStr, now });
+      for (const dateStr of [...days.get(athleteId)!].sort().reverse()) if (Date.now() < until) await notifyMainWorkoutFeedback({ athleteId, dateStr, now, until });
     }
   }));
   return next;

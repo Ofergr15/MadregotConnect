@@ -18,13 +18,19 @@ const WAIT_MS = 3000;
  * answered without it. The same when it is not read within `waitMs`.
  */
 export async function lastPartsOf(db: Db, week: string, versions: VersionRow[], who: Who, rowId: string | null, waitMs = WAIT_MS): Promise<Record<string, number> | null> {
+  const top = await usedPartsOf(db, versions, who, rowId, waitMs);
+  return top?.size ? Object.fromEntries([...top].sort(([a], [b]) => a - b).map(([day, part]) => [addDaysToDateStr(week, day), part])) : null;
+}
+
+/** The same by day of the week (0 = Sunday). Empty = nothing was ever used; null = not read, or not in time. */
+export async function usedPartsOf(db: Db, versions: VersionRow[], who: Who, rowId: string | null, waitMs = WAIT_MS): Promise<Map<number, number> | null> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<null>((done) => { timer = setTimeout(() => { console.warn('[plan-builder] last parts not read in time'); done(null); }, waitMs); });
-  try { return await Promise.race([readLastParts(db, week, versions, who, rowId), late]); } finally { clearTimeout(timer); }
+  try { return await Promise.race([readUsedParts(db, versions, who, rowId), late]); } finally { clearTimeout(timer); }
 }
 
 /** Never throws. */
-async function readLastParts(db: Db, week: string, versions: VersionRow[], who: Who, rowId: string | null): Promise<Record<string, number> | null> {
+async function readUsedParts(db: Db, versions: VersionRow[], who: Who, rowId: string | null): Promise<Map<number, number> | null> {
   try {
     const top = new Map<number, number>();
     const note = (day: number, part: number) => { if (day >= 0 && day <= 6 && part > (top.get(day) ?? 0)) top.set(day, part); };
@@ -46,7 +52,7 @@ async function readLastParts(db: Db, week: string, versions: VersionRow[], who: 
       const [sent, ran] = await Promise.all([read('workout_deliveries', 'plan_id'), read('activity_plan_matches', 'weekly_plan_id')]);
       for (const r of [...sent, ...ran]) noteKey(r.workout_key);
     }
-    return top.size ? Object.fromEntries([...top].sort(([a], [b]) => a - b).map(([day, part]) => [addDaysToDateStr(week, day), part])) : null;
+    return top;
   } catch (e) {
     console.warn('[plan-builder] last parts not read', e instanceof Error ? e.message : e);
     return null;

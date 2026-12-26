@@ -8,12 +8,13 @@ import {
 } from '@/lib/feedback/submit-guard';
 import { createServerClient } from '@/lib/supabase/server';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
-import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { requireStaff, requireStaffCaller, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
 import { filedContentReportCopy, problemReportCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { TECH_EMAIL, notifyTechProblemReport } from '@/lib/email';
 import { contentReportOf, isAddressOf, reportedAthleteId } from '@/lib/feedback/content-report';
+import { feedbackWithoutMyReporters } from '@/lib/moderation/reporter';
 import { shouldNotifyReporter, type ResolutionStatus } from '@/lib/feedback-resolution';
 import { notifyReportResolved } from '@/lib/feedback-notify';
 import { internalErrorBody } from '@/lib/api-error';
@@ -259,7 +260,7 @@ export async function GET(request: Request) {
       return NextResponse.json({ feedback: data || [] });
     }
 
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
@@ -317,7 +318,8 @@ export async function GET(request: Request) {
       ...row,
       has_image: withImage.has(row.id as string),
     }));
-    return NextResponse.json({ feedback });
+    // A content report about the caller comes without who filed it.
+    return NextResponse.json({ feedback: await feedbackWithoutMyReporters(supabase, caller, feedback) });
   } catch (error: any) {
     console.error('Feedback fetch error:', error);
     return NextResponse.json(internalErrorBody('Internal error'), { status: 500 });

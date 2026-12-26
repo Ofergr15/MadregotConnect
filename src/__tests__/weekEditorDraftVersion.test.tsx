@@ -7,7 +7,8 @@ import he from '../../messages/he.json';
 /** The week table says which draft its save was made on, and a refused save (409 draft_changed) keeps what was typed and asks. Synthetic data. */
 
 let search = 'week=2026-12-20';
-vi.mock('next/navigation', () => ({ useRouter: () => ({ push: vi.fn(), replace: vi.fn() }), useSearchParams: () => new URLSearchParams(search) }));
+const push = vi.fn();
+vi.mock('next/navigation', () => ({ useRouter: () => ({ push, replace: vi.fn() }), useSearchParams: () => new URLSearchParams(search) }));
 vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({}) }));
 vi.mock('@/lib/api', () => ({ apiHeaders: async () => ({}), useApi: () => ({ data: undefined, mutate: async () => {} }) }));
 vi.mock('@/app/(app)/dashboard/plan/new/PlanVerifyCard', () => ({ PlanVerifyCard: () => null }));
@@ -34,7 +35,7 @@ let out: Draft | null;
 const standing = (...names: string[]) => { n += 1; draft = { id: 'd1', version: 1, state: 'draft', publish_at: null, draftVersion: `d1.${n}`, body: { workouts: names.map(run) } }; };
 
 beforeEach(() => {
-  resetFeatureCache(); n = 0; draft = null; agree = true; getFails = false; before = null; puts = []; published = 0; out = null; posts = []; onGet = null; features = {}; hourOver = false; onLate = null; search = 'week=2026-12-20';
+  resetFeatureCache(); push.mockReset(); n = 0; draft = null; agree = true; getFails = false; before = null; puts = []; published = 0; out = null; posts = []; onGet = null; features = {}; hourOver = false; onLate = null; search = 'week=2026-12-20';
   window.confirm = vi.fn(() => agree);
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/features/me') return Response.json({ features });
@@ -47,6 +48,7 @@ beforeEach(() => {
       posts.push(asked);
       before?.();
       if (asked.draftVersion !== undefined && asked.draftVersion !== (draft?.draftVersion ?? 'none')) return Response.json({ error: 'server words', code: 'draft_changed' }, { status: 409 });
+      if (url.endsWith('/publish') && out && asked.publishedId !== undefined && asked.publishedId !== out.id) return Response.json({ error: 'server words', code: 'draft_changed' }, { status: 409 });
       if (url.endsWith('/copy-last')) { standing('last week'); return Response.json({ draft }); }
       if (asked.mode === 'scheduled' && hourOver) { onLate?.(); return Response.json({ code: 'schedule_passed', error: 'x', publishAt: '2026-12-20T05:00:00Z' }, { status: 409 }); }
       if (asked.mode === 'scheduled') { published += 1; draft = { ...draft!, state: 'scheduled' }; return Response.json({ scheduled: true, publishAt: '2026-12-26T18:00:00Z' }); }
@@ -232,7 +234,7 @@ describe('publish says which draft it was looking at', () => {
     standing('first');
     await open();
     await click(w.publishNow);
-    expect([posts, published]).toEqual([[{ mode: 'now', draftVersion: 'd1.1' }], 1]);
+    expect([posts, published]).toEqual([[{ mode: 'now', draftVersion: 'd1.1', publishedId: 'none' }], 1]);
   });
   it('with something typed: the save it just made', async () => {
     standing('first');
@@ -261,7 +263,7 @@ describe('publish says which draft it was looking at', () => {
     const before = asked();
     await click(w.conflict.publishThis);
     expect(asked() - before).toBe(mode === 'now' ? 1 : 0); // the usual question, with how many it reaches
-    expect([published, posts[1]]).toEqual([1, { mode, ...(mode === 'scheduled' ? { now: false } : {}), draftVersion: 'd1.2' }]);
+    expect([published, posts[1]]).toEqual([1, { mode, ...(mode === 'scheduled' ? { now: false } : {}), draftVersion: 'd1.2', publishedId: 'none' }]);
     expect(screen.queryByRole('alert')).toBeNull();
   });
   it('"not now", or a change in the table: nothing goes out and the question is gone', async () => {
@@ -352,8 +354,8 @@ describe('typed while an answer is awaited: it stays, as not saved', () => {
     getFails = false; typeInGet('mine, more');
     await click(w.conflict.keep);
     kept('mine, more');
-    expect(stands()).toEqual(['mine']);
-    await click(w.save);
+    expect([stands(), puts.length]).toEqual([['theirs'], 1]); // read, and nothing is written on this tap
+    await click(w.conflict.keep);
     expect([stands(), screen.queryByRole('alert')]).toEqual([['mine, more'], null]);
   });
   it.each([['now', w.publishNow], ['scheduled', w.publishScheduled]])('in the read after a publish (%s)', async (_n, button) => {
@@ -434,7 +436,7 @@ describe('to be scheduled, and its hour is over', () => {
   };
   it('a yes: one save, and that save goes out now', async () => {
     await late();
-    expect([sent(), posts]).toEqual([['d1.1'], [{ mode: 'scheduled', now: false, draftVersion: 'd1.2' }, { mode: 'now', draftVersion: 'd1.2' }]]);
+    expect([sent(), posts]).toEqual([['d1.1'], [{ mode: 'scheduled', now: false, draftVersion: 'd1.2', publishedId: 'none' }, { mode: 'now', draftVersion: 'd1.2', publishedId: 'none' }]]);
     expect([published, out?.body.workouts[0].name, puts.length]).toEqual([1, 'mine', 1]);
   });
   it('typed while the first was answered: it stays, not saved, and does not go out', async () => {
@@ -506,4 +508,78 @@ it.each([['publish', w.publishNow], ['take down', w.takeDown]])('another week op
   await settle();
   expect(names()).toEqual(['next week']);
   for (const said of [w.publishedOk, w.takenDown, w.takenDownRows]) expect(screen.queryByText(said)).toBeNull();
+});
+
+describe('the week could not be read at the refusal', () => {
+  it.each([['save', w.save, w.conflict.keep, 'mine'], ['copy', w.copyLast, w.conflict.copyAnyway, 'last week']])('%s: said; "anyway" reads it first, and only the next tap writes, on what was read', async (_n: string, button: string, anyway: string, written: string) => {
+    standing('first');
+    await open();
+    type('mine'); standing('theirs'); getFails = true;
+    await click(button);
+    expect(screen.getByText(w.source.weekNotRead)).toBeTruthy();
+    getFails = false; standing('a third');
+    await click(anyway);
+    expect([stands(), names()]).toEqual([['a third'], ['mine']]);
+    expect(screen.getByText(w.conflict.readNow)).toBeTruthy();
+    standing('a fourth'); // saved after it was read: refused again
+    await click(anyway);
+    expect(stands()).toEqual(['a fourth']);
+    await click(anyway);
+    expect(stands()).toEqual([written]);
+  });
+});
+
+it('a newer week is out beside the same draft: a publish stops, shows, and goes out only after a yes', async () => {
+  const published1: Draft = { id: 'p1', version: 1, state: 'published', publish_at: null, body: { workouts: [run('out')] } };
+  standing('mine'); out = published1;
+  await open();
+  out = { ...published1, id: 'p2', body: { workouts: [run('newer')] } };
+  await click(w.publishNow);
+  expect(published).toBe(0);
+  expect(screen.getByRole('alert').textContent).toContain(w.conflict.textPublish);
+  await click(w.conflict.publishAnyway);
+  await click(w.conflict.publishThis);
+  expect([published, posts.map((p) => p.publishedId)]).toEqual([1, ['p1', 'p2']]);
+});
+
+describe('leaving with something not saved', () => {
+  const closes = (): boolean => { const e = new Event('beforeunload', { cancelable: true }); window.dispatchEvent(e); return !e.defaultPrevented; };
+  it('closing the tab is asked about while something is not saved, and only then', async () => {
+    standing('first');
+    await open();
+    expect(closes()).toBe(true);
+    type('mine');
+    expect(closes()).toBe(false);
+    await click(w.save);
+    expect(closes()).toBe(true);
+  });
+  it.each([['staying keeps it', w.leaveNo, 0], ['leaving goes', w.leaveYes, 1]])('another week: asked; %s', async (_n: string, choice: string, goes: number) => {
+    standing('first');
+    await open();
+    type('mine');
+    await click(w.next);
+    expect(push).not.toHaveBeenCalled();
+    await screen.findByText(w.leaveText); // the sheet is loaded when it is first opened
+    await click(choice);
+    expect(push).toHaveBeenCalledTimes(goes);
+    if (goes) expect(push).toHaveBeenCalledWith(expect.stringContaining('week=2026-12-27'));
+    expect(names()).toEqual(['mine']);
+  });
+  it('a link to another page: asked once, and it goes there after a yes', async () => {
+    features = { web_plan_table: true };
+    standing('first');
+    await open();
+    type('mine');
+    fireEvent.click(screen.getByText(w.oldEditor));
+    await screen.findByText(w.leaveText);
+    expect([push.mock.calls.length, (window.confirm as ReturnType<typeof vi.fn>).mock.calls.length]).toEqual([0, 0]);
+    await click(w.leaveYes);
+    expect(push.mock.calls).toEqual([[expect.stringContaining('/dashboard/plan/new')]]);
+  });
+  it('nothing typed: another week opens at once', async () => {
+    standing('first');
+    await open();
+    await click(w.next);
+    expect(push).toHaveBeenCalledTimes(1);
+  });
 });

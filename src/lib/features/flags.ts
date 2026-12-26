@@ -1096,6 +1096,19 @@ export const FEATURES = {
   /** Row 112: the answer that ends a removed person's session carries one line that says so (lib/auth/ended-line.ts). Resolved for
    *  that person; admin-only. Off = the same answer without it. */
   removed_reason_line: { label: 'כניסה: שורה שמסבירה למי שהוסרו למה יצאו מהחשבון', defaultEnabled: false },
+  /** R177: sign-in with a typed address: one answer for an address the club has and for one it does not have, before anything is looked
+   *  up, and one answer for every code that is not right (lib/auth/neutral-answer.ts, api/auth/email-code). The website then says "if
+   *  nothing comes, write to the staff". Only the club-wide row counts; admin-only. While it is on nobody is told that they asked for too
+   *  many codes, that a mail was not sent, or how many tries are left. Off = as before. */
+  signin_neutral_answer: { label: 'כניסה עם מייל: אותה תשובה לכל כתובת (לכל המועדון)', defaultEnabled: false },
+  /** R95: a member's own account deletion looks for an under-21 form only at an address of theirs that was proven by a mailed code
+   *  (lib/account/proven-address.ts). Asked for that member; admin-only. The proof is a recorded sign-in, so it finds something only for
+   *  people `signin_ledger` is on for. It only narrows what is erased. Off = at the address of the row and of the session, as before. */
+  self_delete_proven_address: { label: 'מחיקת חשבון: טופס נפרד מחפשים רק לפי כתובת מייל שאומתה', defaultEnabled: false },
+  /** R94: one line after an account was deleted: a form that was filled in separately may have stayed, and the staff can be asked to
+   *  remove it (lib/account/form-note.ts; the website: DeleteFormNote.tsx). The same for everybody, so it never says whether there is
+   *  one. Asked for that member; admin-only. Off = no line, as before. */
+  self_delete_form_note: { label: 'מחיקת חשבון: שורה על טופס שמולא בנפרד', defaultEnabled: false },
   /** B17: when two rows of one person are joined, the Apple sign-in goes to the row that stays (lib/auth/merge-apple.ts). Asked for that
    *  member; admin-only. Needs a database function that is run by hand; until then such a merge waits. Off = the merge as before. */
   merge_moves_apple: { label: 'חיבור שני חשבונות: הכניסה עם Apple עוברת לחשבון שנשאר', defaultEnabled: false },
@@ -1774,13 +1787,14 @@ export interface ToggleTarget {
  * `native_inquiries_card` shows a phone number to people on the list who did not get it before.
  * `member_change_messages`, `native_event_cancel`, `routed_alerts_all_roles` and `pack_request_declined_push` send messages to people: the owner opens them.
  * `native_watch_try_own` puts a workout on a watch: the owner opens it.
- * `signin_ledger`, `staff_old_browser_refused`, `staff_new_device_step`, `signin_any_case`, `removed_reason_line`, `member_set_email` and `merge_moves_apple` are about how people sign in.
+ * `signin_ledger`, `staff_old_browser_refused`, `staff_new_device_step`, `signin_any_case`, `removed_reason_line`, `member_set_email`, `merge_moves_apple` and `signin_neutral_answer` are about how people sign in.
+ * `self_delete_proven_address` and `self_delete_form_note` are about what is erased for good: the owner opens them.
  * `delete_sent_refused` is one rule for the whole club, not a coach's per runner.
  * `photo_folder_closes` changes permissions in the club's Drive: the owner opens it.
  */
-export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_cancelled_off', 'watch_send_after_approval', 'watch_ran_by_content', 'watch_second_workout', 'native_second_workout_app', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email', 'merge_moves_apple'];
+export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_cancelled_off', 'watch_send_after_approval', 'watch_ran_by_content', 'watch_second_workout', 'native_second_workout_app', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email', 'merge_moves_apple', 'self_delete_proven_address', 'self_delete_form_note', 'signin_neutral_answer'];
 /** Read by the server alone: /api/features/me names them only to whoever may manage switches. */
-export const SERVER_READ_FEATURES: readonly FeatureKey[] = ['signin_ledger', 'staff_old_browser_refused', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'merge_moves_apple'];
+export const SERVER_READ_FEATURES: readonly FeatureKey[] = ['signin_ledger', 'staff_old_browser_refused', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'merge_moves_apple', 'self_delete_proven_address', 'signin_neutral_answer'];
 export function isAdminOnlyFeature(feature: string | undefined): boolean {
   return typeof feature === 'string' && (feature.startsWith('native_mgmt_') || (ADMIN_ONLY_FEATURES as readonly string[]).includes(feature));
 }

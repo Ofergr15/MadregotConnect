@@ -444,6 +444,7 @@ export default function SettingsPage() {
   const t = useTranslations('settings');
   const tNav = useTranslations('nav');
   const tFailed = useTranslations('manageMembersSheets');
+  const tPeople = useTranslations('accessPeople');
   const tc = useTranslations('common');
 
   // null = the Settings landing (iOS-style list); a value = a detail screen
@@ -1031,7 +1032,7 @@ export default function SettingsPage() {
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.message || data.error || 'Failed to update user role');
+        throw new Error(data.code === 'last_admin' ? tPeople('errLastAdmin') : data.message || data.error || 'Failed to update user role');
       }
 
       await fetchUsers();

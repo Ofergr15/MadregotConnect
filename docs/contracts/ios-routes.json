@@ -7031,6 +7031,18 @@
               "null"
             ]
           },
+          "formNote": {
+            "type": "object",
+            "required": ["he", "en"],
+            "properties": {
+              "he": {
+                "type": "string"
+              },
+              "en": {
+                "type": "string"
+              }
+            }
+          },
           "signedOut": {
             "type": "boolean"
           }
@@ -7443,6 +7455,9 @@
         ],
         "properties": {
           "ok": {
+            "type": "boolean"
+          },
+          "neutral": {
             "type": "boolean"
           }
         }

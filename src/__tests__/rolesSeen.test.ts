@@ -14,6 +14,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   resolveVerifiedCaller: async () => ({ denied: null, caller: { email: 'boss@x', isSuperUser: true, canApprove: true, isStaff: true, athleteId: 'boss', role: 'admin', roles: ['admin'] } }),
 }));
 const push = vi.hoisted(() => vi.fn(async () => ({})));
+vi.mock('@/lib/api', async (orig) => ({ ...(await orig<object>()), apiHeaders: async () => ({}) }));
 vi.mock('@/lib/push', async (orig) => ({ ...(await orig<object>()), notifyAthlete: push }));
 vi.mock('@/lib/notifications/staff', async (orig) => ({ ...(await orig<object>()), academyManagerIds: async () => ['boss'] }));
 
@@ -29,7 +30,7 @@ beforeEach(() => {
   vi.stubEnv('STREAM_API_KEY', '');
   push.mockClear(); onQuery = () => {};
   db = createMemoryDb({ fail: (q) => { onQuery(q as never); return null; }, schema: {
-    athletes: ['id', 'coach_id', 'name', 'status', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id'],
+    athletes: ['id', 'coach_id', 'name', 'status', 'approved', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
     academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason'],
   } });
@@ -73,10 +74,22 @@ describe('the last admin', () => {
     Object.assign(person(), { role: 'admin' });
     expect(await save({ roles: ['coach'], academy: false })).toMatchObject({ status: 400, body: { code: 'last_admin' } });
     expect(person()).toMatchObject({ role: 'admin', extra_roles: [] });
-    Object.assign(db.tables.athletes.find((a) => a.id === T1)!, { role: 'coach', extra_roles: ['admin'] });
+    Object.assign(db.tables.athletes.find((a) => a.id === T1)!, { role: 'coach', extra_roles: ['admin'], status: 'paused' });
+    expect(await save({ roles: ['coach'], academy: false })).toMatchObject({ status: 400, body: { code: 'last_admin' } });
+    expect(person()).toMatchObject({ role: 'admin', extra_roles: [] });
+    Object.assign(db.tables.athletes.find((a) => a.id === T1)!, { status: 'active' });
     expect((await save({ roles: ['coach', 'academy_coach'] })).status).toBe(200);
     expect(person().role).not.toBe('admin');
   });
+});
+
+it('the web says why the last admin stays', async () => {
+  const { saveFlags } = await import('@/components/access/PeopleTab');
+  vi.stubGlobal('fetch', async () => new Response(JSON.stringify({ error: 'The last admin cannot be removed.', code: 'last_admin' }), { status: 400 }));
+  const f = { roles: [], academy: false, storyEditor: false, coreRunner: false, clubManager: false };
+  const said = await saveFlags(K, f, ((key: string) => key) as never, { ...f, roles: ['admin'] });
+  vi.unstubAllGlobals();
+  expect(said).toBe('errLastAdmin');
 });
 
 describe('saved as always', () => {

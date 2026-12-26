@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**562 enablement keys**: 150 server-gated, 11 read only by web UI, 0 read only on the native branch, **401 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**565 enablement keys**: 151 server-gated, 12 read only by web UI, 0 read only on the native branch, **402 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -498,6 +498,9 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `staff_new_device_step` | כניסה: טלפון חדש של הצוות מחכה לאישור | off |  admin-only | `lib/auth/phone-step.ts` | — | — | — | server-gated |
 | `signin_any_case` | כניסה: אותיות גדולות או קטנות במייל לא משנות | off |  admin-only | — | — | `app/api/athletes/connect/route.ts`, `app/api/auth/email-code/route.ts` +3 | — | catalog-only |
 | `removed_reason_line` | כניסה: שורה שמסבירה למי שהוסרו למה יצאו מהחשבון | off |  admin-only | — | — | `lib/auth/ended-line.ts` | — | catalog-only |
+| `signin_neutral_answer` | כניסה עם מייל: אותה תשובה לכל כתובת (לכל המועדון) | off |  admin-only | `lib/auth/neutral-answer.ts` | — | `app/api/auth/email-code/route.ts`, `app/welcome/page.tsx` +1 | — | server-gated |
+| `self_delete_proven_address` | מחיקת חשבון: טופס נפרד מחפשים רק לפי כתובת מייל שאומתה | off |  admin-only | — | — | `lib/account/proven-address.ts`, `lib/account/self-delete.ts` | — | catalog-only |
+| `self_delete_form_note` | מחיקת חשבון: שורה על טופס שמולא בנפרד | off |  admin-only | — | `components/profile/DeleteFormNote.tsx` | `app/api/account/delete/route.ts`, `lib/account/form-note.ts` | — | web-read |
 | `merge_moves_apple` | חיבור שני חשבונות: הכניסה עם Apple עוברת לחשבון שנשאר | off |  admin-only | — | — | `app/api/admin/registrations/link/route.ts`, `lib/auth/merge-apple.ts` +1 | — | catalog-only |
 | `member_set_email` | הגדרות: הוספת כתובת מייל עם קוד, למי שנכנסו עם Strava | off |  admin-only | — | — | `app/api/me/data-sources/disconnect/route.ts`, `app/api/me/email/route.ts` +3 | — | catalog-only |
 | `watch_club_after_academy` | שליחה לשעון Garmin אחרי עזיבת האקדמיה: אימון המועדון במקום הקודם (לחשבון אחד בלבד) | off |  admin-only | `lib/watch/left-academy.ts` | — | — | — | server-gated |

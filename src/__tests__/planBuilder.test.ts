@@ -49,7 +49,7 @@ describe('diff + scoped notice', () => {
     expect(c[0].groups).toEqual([3]);
     expect(affectedGroups(c)).toEqual([3]);
     expect(affectedGroups(c, 'everyone')).toEqual([1, 2, 3]);
-    expect(changeMessage(c)).toContain('יום ג׳ — אינטרוולים: עודכן (קצב קבוצה 3)');
+    expect(changeMessage(c)).toContain('יום ג׳ — אינטרוולים: עודכן (קצב דבוקה 3)');
   });
   it('a structural change, added and removed days reach everyone', () => {
     expect(diffPlans(plan([step()]), plan([step({ durationValue: 2000 })]))[0].groups).toEqual([1, 2, 3]);

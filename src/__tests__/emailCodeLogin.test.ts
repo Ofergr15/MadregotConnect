@@ -23,7 +23,7 @@ describe('sign in with a code by email', () => {
     // A stranger and a removed member get the same { ok } (the removed one is told why
     // by mail — gap 6, see emailCodeClosedAccount.test.ts).
     const noMember = r.slice(r.indexOf('if (!member) {'), r.indexOf('const since', r.indexOf('return NextResponse.json({ ok: true });')));
-    expect(noMember).toMatch(/return NextResponse\.json\(\{ ok: true \}\);\n      \}\n/);
+    expect(noMember).toMatch(/return NextResponse\.json\(\{ ok: true \}\);\n +\}\n/);
     expect(noMember).not.toMatch(/status: 4\d\d/);
     expect(r).toMatch(/data\.approved !== true \|\| data\.status === 'removed'/);
   });

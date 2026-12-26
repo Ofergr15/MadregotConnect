@@ -168,6 +168,36 @@ describe('publish with draftVersion', () => {
   });
 });
 
+describe('publish with publishedId: the week that was out when the page was read', () => {
+  const beside = (name: string, version: number): string => {
+    const id = uid();
+    rows().push({ id, week_start: W, athlete_id: null, plan_id: null, version, state: 'published', body: body(name), source: null, published_at: '2026-12-24T10:00:00Z' });
+    return id;
+  };
+  it('a newer week is out beside the same draft: 409, nothing goes out and nothing changes', async () => {
+    beside('old', 1);
+    const mine = await save('avi', 'Mine');
+    rows().find((r) => r.state === 'published')!.state = 'superseded';
+    const newer = beside('Newer', 3);
+    const before = JSON.stringify(rows());
+    for (const mode of ['now', 'scheduled']) {
+      for (const publishedId of ['none', 'another']) expect(await tap('avi', { mode, draftVersion: mine.draftVersion, publishedId })).toMatchObject({ status: 409, body: { code: 'draft_changed' } });
+    }
+    nothingWent();
+    expect(JSON.stringify(rows())).toBe(before);
+    expect((await tap('avi', { draftVersion: mine.draftVersion, publishedId: newer })).status).toBe(200); // seen by now
+  });
+  it('the week it read was taken down since: that is not a newer one', async () => {
+    const mine = await save('avi', 'Mine');
+    expect((await tap('avi', { draftVersion: mine.draftVersion, publishedId: 'gone' })).status).toBe(200);
+  });
+  it.each([[{}], [{ publishedId: null }], [{ publishedId: '' }]])('not sent (%j): as before', async (more: Record<string, unknown>) => {
+    const mine = await save('avi', 'Mine');
+    beside('Newer', 3);
+    expect((await tap('avi', { draftVersion: mine.draftVersion, ...more })).status).toBe(200);
+  });
+});
+
 describe('without draftVersion (released apps, the web)', () => {
   it('publishes whatever draft stands, as before', async () => {
     await save('avi', 'A');

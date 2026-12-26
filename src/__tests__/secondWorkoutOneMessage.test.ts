@@ -7,9 +7,9 @@ import { COACH_ID } from '@/lib/constants';
  * after a run is about, whose names the packs' and the shares' lines carry, and the report that must not write over
  * another run's. Each also with the start day null: exactly as before.
  */
-const start = vi.hoisted(() => ({ from: null as string | null }));
+const start = vi.hoisted(() => ({ from: null as string | null, shown: null as string | null }));
 vi.mock('@/lib/plans/second-workout-from', () => ({
-  get SECOND_WORKOUT_FROM() { return start.from; }, SECOND_WORKOUT_SET_ON: null, SECOND_WORKOUT_SHOWN_FROM: null, SECOND_WORKOUT_SHOWN_SET_ON: null,
+  get SECOND_WORKOUT_FROM() { return start.from; }, SECOND_WORKOUT_SET_ON: null, get SECOND_WORKOUT_SHOWN_FROM() { return start.shown; }, SECOND_WORKOUT_SHOWN_SET_ON: null,
 }));
 let mem: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
@@ -30,7 +30,7 @@ const { plannedKindForDate } = await import('@/lib/feedback/prompts-server');
 const { planDays } = await import('@/lib/packs/leader-status');
 const { packSession } = await import('@/lib/packs/server');
 const { loadSummaries } = await import('@/lib/workout-shares/server');
-const { POST } = await import('@/app/api/academy/self-report/route');
+const { GET, POST } = await import('@/app/api/academy/self-report/route');
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const [MORNING, EVENING] = ['aaaaaaaa-0000-4000-8000-000000000001', 'aaaaaaaa-0000-4000-8000-000000000002'];
@@ -51,6 +51,7 @@ const match = (activity: string, key: string) => mem.tables.activity_plan_matche
 
 beforeEach(() => {
   start.from = null;
+  start.shown = null;
   notifyAthlete.mockClear();
   mem = createMemoryDb({
     unique: { academy_trainee_reports: [['athlete_id', 'workout_date']] },
@@ -154,5 +155,37 @@ describe('the trainee\'s report', () => {
     mem.tables.athlete_activities.shift();
     expect(await report(EVENING, 5)).toEqual([200, { ok: true }]);
     expect(kept()).toEqual([[EVENING, 5, false]]);
+  });
+});
+
+/** Each pair of the two start days: only SECOND_WORKOUT_FROM changes what is said and what is saved. */
+describe.each([
+  ['neither', null, null, false], ['only shown', null, WEEK, false], ['only counted', WEEK, null, true], ['both', WEEK, WEEK, true],
+  ['shown, counted from a later week', '2027-01-17', WEEK, false], ['counted, shown from a later week', WEEK, '2027-01-17', true],
+] as const)('the two start days: %s', (_name, from, shown, apart) => {
+  beforeEach(() => { start.from = from; start.shown = shown; });
+
+  it('the titles in the pack and in a share', async () => {
+    plan(null, TWO);
+    const title = apart ? 'Intervals + Easy evening' : 'Intervals';
+    expect(planDays(WEEK, TWO as never)[2].title).toBe(title);
+    expect((await packSession(mem.client as never, TUE, 'g', { strict: true }))?.title).toBe(title);
+    const share = { id: 's1', from_athlete: ME, plan_week_start: WEEK, plan_day: 2, activity_id: null };
+    expect((await loadSummaries(mem.client as never, [share as never])).get('s1')?.title).toBe(title);
+  });
+
+  it('the question after a run', async () => {
+    plan(ME, TWO); run(MORNING, '06:00', 10, 1); run(EVENING, '19:00', 12, 2); match(MORNING, 'day-2-part-1-main');
+    await notifyMainWorkoutFeedback({ athleteId: ME, dateStr: TUE });
+    expect(new URL(notifyAthlete.mock.calls[0][0].url, 'https://x.test').searchParams.get('run')).toBe(apart ? MORNING : EVENING);
+  });
+
+  it('a second report on the day, and whether each run has its own', async () => {
+    run(MORNING, '06:00', 10, 1); run(EVENING, '19:00', 6, 2);
+    const save = (activityId: string) => POST(new Request('http://x', { method: 'POST', body: JSON.stringify({ workoutDate: TUE, activityId, rpe: 5 }) }));
+    expect((await save(MORNING)).status).toBe(200);
+    expect((await save(EVENING)).status).toBe(apart ? 409 : 200);
+    expect(mem.tables.academy_trainee_reports.map((r) => r.activity_id)).toEqual([apart ? MORNING : EVENING]);
+    expect(await (await GET(new Request(`http://x?from=${WEEK}&to=2027-01-16`))).json()).not.toHaveProperty('perRun'); // its switch is off
   });
 });

@@ -140,7 +140,9 @@ the whole address and erases only the forms that are surely this person's (`src/
 the birth date on the account is another one; of several children, the same full name and birth date while the others differ in both;
 and never when another account has the same address in other capitals. When it cannot be told, an admin delete stops with 409 and deletes
 nothing, and a self-delete goes on, leaves the form and tells the staff (its id is in the log line). A form that arrives after the check
-stays. "Reject and remove" of an academy applicant is `DELETE /api/athletes`, so it erases their form too, also one waiting for review.
+stays. While `self_delete_proven_address` is on (off by default), a self-delete looks for a form only at an address of theirs that was
+proven by a mailed code (`src/lib/account/proven-address.ts`); with none, or when that is not known, it looks for no form and tells
+nobody about one. "Reject and remove" of an academy applicant is `DELETE /api/athletes`, so it erases their form too, also one waiting for review.
 
 A login another row still signs in with is never deleted (`src/lib/admin/logins.ts`).
 
