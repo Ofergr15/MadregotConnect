@@ -10,6 +10,7 @@ import { isClosedRow } from '@/lib/auth/closed-row';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, HELD_KINDS, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
+import { SHOE_ALERT_KIND, shoesHiddenFor } from '@/lib/notifications/shoe-alerts';
 import { DEFERRED_SOURCE_PREFIX, quietHoldOn } from '@/lib/notifications/quiet-deferred';
 import { pushNeutralTextOn } from '@/lib/notifications/neutral-push';
 export { QUIET_DEFERRED_KIND };
@@ -282,7 +283,7 @@ export function matchesAudience(
 export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academy_feedback', 'group_chat_message', 'group_chat_mention'];
 
 /**
- * Does this row count toward the app-icon badge for this athlete? Four rules,
+ * Does this row count toward the app-icon badge for this athlete? Five rules,
  * in one place because the badge and the inbox history must agree — they
  * didn't, and every way they disagreed made the badge too high:
  *
@@ -294,8 +295,10 @@ export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academ
  *     deliberately never delivered.
  *  4. A message that lives in a Stream channel is counted by Stream instead —
  *     see STREAM_OWNED_KINDS.
+ *  5. A shoe alert doesn't count while the shoes are hidden for them: the site's lists leave it out
+ *     (withoutShoeAlerts). App 46.25 still lists it, and there the icon counts one less than the list.
  *
- * Pure, so all four rules are testable without a DB.
+ * Pure, so all five rules are testable without a DB.
  */
 export function countsTowardBadge(
   notif: { kind: string; url?: string | null; audience_type: string; audience_id: string | null; last_sent_at: string },
@@ -303,8 +306,10 @@ export function countsTowardBadge(
   athleteId: string,
   since: string,
   prefs?: Record<string, boolean> | null,
+  shoesHidden = false,
 ): boolean {
   if (isLedgerRow(notif.url)) return false;
+  if (shoesHidden && notif.kind === SHOE_ALERT_KIND) return false;
   if (STREAM_OWNED_KINDS.includes(notif.kind)) return false;
   if (!matchesAudience(notif, athlete, athleteId, since)) return false;
   // Staffness comes off the athlete row the caller already loaded for the
@@ -458,6 +463,12 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
     .eq('status', 'sent')
     .gt('last_sent_at', earliestSince);
 
+  // The shoes switch is read only when one of them has an unread shoe alert, once for all of them.
+  const shoeRows = ((recentNotifs || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
+    .filter((n) => n.kind === SHOE_ALERT_KIND);
+  const shoesHidden = await shoesHiddenFor(shoeRows.length === 0 ? [] : [...athleteById.values()]
+    .filter((a) => shoeRows.some((n) => countsTowardBadge(n, a, a.id, readCutoff(a), prefsById.get(a.id)))));
+
   for (const id of athleteIds) {
     const a = athleteById.get(id);
     if (!a) { counts[id] = 1; continue; }
@@ -465,7 +476,7 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
     const prefs = prefsById.get(id);
     let count = 0;
     for (const n of (recentNotifs || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>) {
-      if (countsTowardBadge(n, a, id, since, prefs)) count++;
+      if (countsTowardBadge(n, a, id, since, prefs, shoesHidden.has(id))) count++;
     }
     // +1 for the notification being delivered right now (send path). Only
     // reached for subscriptions that survived filterByCategory, so this
@@ -518,9 +529,11 @@ export async function unreadCountForAthlete(athleteId: string): Promise<number> 
     .gt('last_sent_at', since)
     .or(orClause);
   const prefs = prefsMap.get(athleteId);
-  const rowCount = ((rows || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
-    .filter((n) => countsTowardBadge(n, a, athleteId, since, prefs))
-    .length;
+  const counted = ((rows || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
+    .filter((n) => countsTowardBadge(n, a, athleteId, since, prefs));
+  // Read only when there is a shoe alert to leave out.
+  const shoesHidden = counted.some((n) => n.kind === SHOE_ALERT_KIND) && (await shoesHiddenFor([{ ...a, id: athleteId }])).has(athleteId);
+  const rowCount = shoesHidden ? counted.filter((n) => n.kind !== SHOE_ALERT_KIND).length : counted.length;
   // Plus the chat. This is the foreground self-heal path, so it is also the thing
   // that CLEARS the badge after the athlete reads a thread: Stream's count drops the
   // moment they open it, and the badge follows on the next heal.

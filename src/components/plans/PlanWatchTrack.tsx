@@ -32,6 +32,16 @@ const isUnconfirmed = (x: PlanRunner, d: number) => x.days[d] === 'waiting' && !
 const noConfirmation = (x: PlanRunner) => x.state === 'waiting' && x.days.every((c, d) => c !== 'waiting' || isUnconfirmed(x, d));
 const onTheWay = (x: PlanRunner) => x.state === 'sending' || (x.state === 'waiting' && !noConfirmation(x));
 
+/** Every day of the week that can be told of is on the watch. */
+const isFull = (x: PlanRunner) => x.state === 'ok' && x.total > 0 && x.ok === x.total && !x.passedFailed?.length && !x.missing?.length;
+/** Nothing of theirs is open, and something is there. */
+const arrived = (x: PlanRunner) => x.state === 'ok' && x.ok > 0;
+/** Of the days sent, those that were lost and those never sent: how many are on the watch. */
+const dayCount = (x: PlanRunner) => ({
+  ok: x.ok - (x.missing ?? []).filter((d) => x.days[d] === 'ok').length,
+  all: x.total + (x.passedFailed?.length ?? 0) + (x.missing ?? []).filter((d) => x.days[d] === 'none').length,
+});
+
 type Filter = 'all' | 'ok' | 'failed' | 'way';
 
 export function usePlanWatch(planId: string | null, weekStart: string, pushing: boolean) {
@@ -60,17 +70,17 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
   const DAY = t.raw('dayLetters') as string[];
   const [filter, setFilter] = useState<Filter>('all');
   const r = data.runners;
-  const full = r.filter((x) => x.state === 'ok' && x.total > 0 && x.ok === x.total).length;
+  const full = r.filter(isFull).length;
   const failed = r.filter((x) => x.state === 'failed');
   // Nothing was sent to them yet (they joined after the send). Part of the club, so part of the total.
   const notSent = data.notSent ?? [];
   const total = r.length + notSent.length;
   const again = [...failed, ...notSent].map((x) => x.athleteId);
   const way = r.filter(onTheWay).length;
-  const sessionsOk = r.reduce((a, x) => a + x.ok, 0);
-  const sessionsAll = r.reduce((a, x) => a + x.total, 0);
+  const sessionsOk = r.reduce((a, x) => a + dayCount(x).ok, 0);
+  const sessionsAll = r.reduce((a, x) => a + dayCount(x).all, 0);
   const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
-  const rows = r.filter((x) => filter === 'all' || (filter === 'ok' ? x.state === 'ok' : filter === 'failed' ? x.state === 'failed' : onTheWay(x)));
+  const rows = r.filter((x) => filter === 'all' || (filter === 'ok' ? arrived(x) : filter === 'failed' ? x.state === 'failed' : onTheWay(x)));
 
   return (
     <div className="space-y-3" dir="rtl">
@@ -87,7 +97,7 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
       </div>
 
       <div className="flex gap-1.5 overflow-x-auto" role="tablist">
-        {([['all', t('filterAll'), r.length], ['ok', t('filterOk'), r.filter((x) => x.state === 'ok').length], ['failed', t('filterFailed'), failed.length], ['way', t('filterWay'), way]] as const).map(([f, label, count]) => (
+        {([['all', t('filterAll'), r.length], ['ok', t('filterOk'), r.filter(arrived).length], ['failed', t('filterFailed'), failed.length], ['way', t('filterWay'), way]] as const).map(([f, label, count]) => (
           <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
             className={cn('inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-bold', filter === f ? 'bg-ink-900 text-white' : 'bg-page text-ink-500')}>
             {label}<span className="text-xs opacity-75"><bdi dir="ltr">{count}</bdi></span>
@@ -109,8 +119,10 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
               </span>
               {x.state === 'failed' && <small className="mt-1 block text-xs text-[#E5383B]">{x.error === EARLIER_ACCOUNT ? t('earlierAccount') : reasonText(x.error)}</small>}
             </span>
-            {x.state === 'ok' && x.total > 0
+            {isFull(x)
               ? <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', TAG.ok.cls)}>✓ <bdi dir="ltr">{x.ok}/{x.total}</bdi></span>
+              : x.state === 'ok'
+              ? <span className="whitespace-nowrap rounded-lg bg-card px-2 py-1 text-xs font-bold text-ink-500"><bdi dir="ltr">{dayCount(x).ok}/{dayCount(x).all}</bdi></span>
               : noConfirmation(x)
               ? <span className="whitespace-nowrap rounded-lg bg-card px-2 py-1 text-xs font-bold text-ink-500">{t('unconfirmed')}</span>
               : <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', TAG[x.state].cls)}>{TAG[x.state].text ? t(TAG[x.state].text!) : '✓'}</span>}

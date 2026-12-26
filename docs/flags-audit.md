@@ -573,7 +573,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_back_online_reads` | קריאה חוזרת כשהחיבור חוזר: מסך שלא נטען נקרא שוב מעצמו (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_academy_connect_card` | אקדמיה: כרטיס חיבור שעון בבית האקדמיה (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_help_no_strava_line` | עזרה ואודות: בלי שורת Strava בתחתית (אפליקציה) | on |  | — | — | — | — | catalog-only |
-| `native_shoes_hidden` | נעליים: מוסתרות באפליקציה ובאתר, בלי התראת החלפה | on |  | `lib/shoes.ts` | — | `lib/features/use-shoes-shown.ts` | — | server-gated |
+| `native_shoes_hidden` | נעליים: מוסתרות באפליקציה ובאתר, בלי התראת החלפה | on |  | `lib/notifications/shoe-alerts.ts`, `lib/shoes.ts` | — | `lib/features/use-shoes-shown.ts` | — | server-gated |
 | `native_own_track` | פרופיל: המסלול שלי מתחת לשם (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_pack_one_door` | הדבוקות שלי: שליחת אימון לדבוקה מהדף "לשלוח אימון" (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_gordon_start` | ריצות המועדון מתחילות במדרגות גורדון, אם המאמן לא כתב מקום אחר (אפליקציה) | on |  | — | — | — | — | catalog-only |

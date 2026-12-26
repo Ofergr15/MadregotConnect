@@ -100,6 +100,26 @@ describe('the coach', () => {
     expect(onRetry).toHaveBeenCalledWith(['bad', 'new']);
   });
 
+  it('a lost day that is over, and a day never sent: not a full week, no check mark, nothing more to press', () => {
+    const page = (o: Record<string, unknown>) => {
+      const runner = { athleteId: 'a', name: 'A', pack: 0 as const, days: ['failed', 'ok', 'ok', 'none', 'none', 'none', 'none'] as never, state: 'ok' as const, error: null, ok: 2, total: 2, at: null, ...o };
+      const { container } = show('en', <PlanWatchTrack data={{ planDays: [0, 1, 2, 3], delivered: true, given: true, noWatch: [], notSent: [], runners: [runner] }} pushing={false} busy={false} onRetry={vi.fn()} />);
+      const out = { text: container.textContent ?? '', buttons: container.querySelectorAll('button').length };
+      cleanup();
+      return out;
+    };
+    const full = page({});
+    expect(full.text).toContain('✓ 2/2');
+    expect(full.text).toContain('Full week for 1 of 1');
+    for (const [o, count] of [[{ passedFailed: [0] }, '2/3'], [{ missing: [3] }, '2/3'], [{ missing: [2] }, '1/2'], [{ passedFailed: [0], ok: 0, total: 0 }, '0/1']] as const) {
+      const p = page(o);
+      expect(p.text).toContain(count);
+      expect(p.text).not.toMatch(/✓ \d/);
+      expect(p.text).toContain('Full week for 0 of 1');
+      expect(p.buttons).toBe(full.buttons);
+    }
+  });
+
   it('an Apple day that passed is named from today in Israel; today itself is not', async () => {
     const id = w.plan(null, [2, 3], 'מועדון');
     w.runner('watch');
