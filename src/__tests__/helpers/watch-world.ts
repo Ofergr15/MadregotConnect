@@ -33,6 +33,7 @@ export class FakeGarminClient {
   async scheduleWorkout(id: string, date: string) { garmin.account.get(id)!.date = date; }
   async deleteWorkout(id: string) { garmin.account.delete(id); }
   async workoutExists(id: string) { return garmin.account.has(id); }
+  async workoutsInMonthOf(date: string): Promise<Array<{ workoutId: string; date: string | null }>> { return [...garmin.account].filter(([, x]) => x.date.startsWith(date.slice(0, 7))).map(([workoutId, x]) => ({ workoutId, date: x.date })); }
   async verifyWorkoutOnAccount(id: string) { if (!garmin.account.has(id)) throw new Error('not on account'); }
 }
 

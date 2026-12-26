@@ -17,7 +17,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, KIND_CATEGORY, isKindMuted, isLedgerRow, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -1433,7 +1433,8 @@ export async function notifyAthlete(opts: NotifyAthleteOptions, neutral?: boolea
         ...shown,
         url: opts.url,
         tag: opts.tag,
-        category: opts.category,
+        // B27: a caller that names no category gets the kind's own, so a kind on the map can't go out past its switch.
+        category: opts.category ?? KIND_CATEGORY[opts.kind],
         ...(opts.orCategory ? { orCategory: opts.orCategory } : {}),
         ...(opts.icon ? { icon: opts.icon } : {}),
         ...(opts.holdOverQuiet ? { holdOverQuiet: opts.holdOverQuiet } : {}),

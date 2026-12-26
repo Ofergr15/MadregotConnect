@@ -55,12 +55,12 @@ export const LOOP_KINDS = {
 export function testInviteCopy(locale: NotificationLocale, p: { coach?: string | null }): PushCopy {
   const who = first(p.coach);
   return locale === 'he'
-    ? { title: '🎯 הוזמנת לטסט', body: `${who ? `${who} מזמין אותך לטסט. ` : ''}לחיצה פותחת את ההזמנה לבחירת מועד.` }
+    ? { title: '🎯 הוזמנת לטסט', body: `${who ? `ההזמנה מ־${who}. ` : ''}לחיצה פותחת את ההזמנה לבחירת מועד.` }
     : { title: '🎯 You are invited to a test', body: `${who ? `${who} invited you. ` : ''}Tap to pick a time.` };
 }
 
 export function testConfirmedCopy(locale: NotificationLocale, p: { trainee?: string | null; slot?: string | null }): PushCopy {
-  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
   const slot = (p.slot || '').trim();
   return locale === 'he'
     ? { title: `🎯 מועד לטסט אושר · ${who}`, body: slot ? `${slot}. לחיצה פותחת את הטסטים.` : 'לחיצה פותחת את הטסטים.' }
@@ -68,7 +68,7 @@ export function testConfirmedCopy(locale: NotificationLocale, p: { trainee?: str
 }
 
 export function testOtherTimeCopy(locale: NotificationLocale, p: { trainee?: string | null; note?: string | null }): PushCopy {
-  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
   const note = (p.note || '').trim().slice(0, 120);
   return locale === 'he'
     ? { title: `🎯 בקשה לזמן אחר לטסט · ${who}`, body: note ? `״${note}״ · לחיצה פותחת את הטסטים.` : 'אף אחד מהזמנים לא מסתדר. לחיצה פותחת את הטסטים.' }
@@ -76,7 +76,7 @@ export function testOtherTimeCopy(locale: NotificationLocale, p: { trainee?: str
 }
 
 export function testSubmittedCopy(locale: NotificationLocale, p: { trainee?: string | null }): PushCopy {
-  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
   return locale === 'he'
     ? { title: `🎯 תוצאת טסט חדשה · ${who}`, body: 'מחכה לאישור שלך. לחיצה פותחת את הטסטים.' }
     : { title: `🎯 ${who} sent a test result`, body: 'Waiting for your approval. Tap to open the tests.' };
@@ -95,7 +95,7 @@ export function testApprovedCopy(locale: NotificationLocale, p: { prices: boolea
   if (locale === 'he') {
     return {
       title: '🎯 הטסט שלך אושר',
-      body: `${p.prices ? 'הקצבים באימונים חדשים ייקבעו לפיו, אלא אם המאמן קבע אחרים.' : 'התוצאה נשמרה, והקצבים שלך לא משתנים בעקבותיה.'} לחיצה פותחת את הטסטים.`,
+      body: `${p.prices ? 'הקצבים באימונים חדשים ייקבעו לפיו, אלא אם נקבעו לך אחרים.' : 'התוצאה נשמרה, והקצבים שלך לא משתנים בעקבותיה.'} לחיצה פותחת את הטסטים.`,
     };
   }
   return {
@@ -107,7 +107,7 @@ export function testApprovedCopy(locale: NotificationLocale, p: { prices: boolea
 /** Says what happened and what is open now. Never why: that is the coach's to say. */
 export function testRejectedCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: '🎯 עדכון לגבי הטסט שלך', body: 'התוצאה לא נשמרה. אפשר לשלוח תוצאה שוב או לדבר עם המאמן.' }
+    ? { title: '🎯 עדכון לגבי הטסט שלך', body: 'התוצאה לא נשמרה. אפשר לשלוח תוצאה שוב או לדבר עם צוות האימון.' }
     : { title: '🎯 An update about your test', body: 'The result was not saved. You can send a result again or talk to your coach.' };
 }
 
@@ -115,12 +115,12 @@ export function testRejectedCopy(locale: NotificationLocale): PushCopy {
 export function goalChangedCopy(locale: NotificationLocale, p: { race: string | null; detail: string }): PushCopy {
   const now = [p.race, p.detail].filter(Boolean).join(' · ');
   return locale === 'he'
-    ? { title: '🎯 המטרה שלך עודכנה', body: `${now ? `${now}. ` : ''}לכל שאלה אפשר לפנות למאמן.` }
+    ? { title: '🎯 המטרה שלך עודכנה', body: `${now ? `${now}. ` : ''}לכל שאלה אפשר לפנות לצוות האימון.` }
     : { title: '🎯 Your goal was updated', body: `${now ? `${now}. ` : ''}Ask your coach with any question.` };
 }
 
 export function goalResultCopy(locale: NotificationLocale, p: { trainee: string | null; race: string | null; time: string }): PushCopy {
-  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
   const race = (p.race || '').trim();
   return locale === 'he'
     ? { title: `🏁 תוצאת מרוץ · ${who}`, body: `${race ? `${race} · ` : ''}${p.time}` }
@@ -151,19 +151,19 @@ export function planSavedCopy(locale: NotificationLocale, p: { days: number; fai
 
 export function paceUpdateCopy(locale: NotificationLocale, p: { faster: boolean | null }): PushCopy {
   return locale === 'he'
-    ? { title: '⚡ הקצבים שלך עודכנו', body: `${p.faster === true ? 'המאמן העלה לך קצב. ' : p.faster === false ? 'המאמן הוריד לך קצב. ' : ''}האימונים הבאים כבר בקצבים החדשים.` }
+    ? { title: '⚡ הקצבים שלך עודכנו', body: `${p.faster === true ? 'הקצב שלך עלה. ' : p.faster === false ? 'הקצב שלך ירד. ' : ''}האימונים הבאים כבר בקצבים החדשים.` }
     : { title: '⚡ Your paces were updated', body: `${p.faster === true ? 'Your coach sped you up. ' : p.faster === false ? 'Your coach eased your paces. ' : ''}Your next sessions already use them.` };
 }
 
 export function missedWeekCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: '📋 התוכנית שלך עודכנה', body: 'המאמן סידר מחדש את האימונים הבאים. לחיצה פותחת את הלוח.' }
+    ? { title: '📋 התוכנית שלך עודכנה', body: 'האימונים הבאים סודרו מחדש. לחיצה פותחת את הלוח.' }
     : { title: '📋 Your plan was updated', body: 'Your coach rearranged your next sessions. Tap to open your board.' };
 }
 
 export function removedCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: '🎓 סיימת את האקדמיה', body: 'החשבון שלך במועדון נשאר כמו שהוא. לכל שאלה אפשר לפנות למאמן.' }
+    ? { title: '🎓 סיימת את האקדמיה', body: 'החשבון שלך במועדון נשאר כמו שהוא. לכל שאלה אפשר לפנות לצוות האימון.' }
     : { title: '🎓 Your academy membership ended', body: 'Your club account stays as it is. Ask your coach with any question.' };
 }
 

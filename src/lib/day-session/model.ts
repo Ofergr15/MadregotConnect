@@ -92,7 +92,7 @@ export function latePushCopy(n: Pick<LateNotice, 'minutes' | 'note'>, s: { start
     return { title: `Coach is running ${n.minutes} min late`, body: n.note || `Today's session starts ${n.minutes} minutes later${at}.` };
   }
   const at = s.startTime ? ` (במקום ${s.startTime})` : '';
-  return { title: `המאמן מאחר ב־${n.minutes} דק׳`, body: n.note || `האימון היום מתחיל ${n.minutes} דקות מאוחר יותר${at}.` };
+  return { title: `איחור של ${n.minutes} דק׳ באימון היום`, body: n.note || `האימון היום מתחיל ${n.minutes} דקות מאוחר יותר${at}.` };
 }
 
 export interface DaySession {

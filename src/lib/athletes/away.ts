@@ -45,6 +45,9 @@ export function breakOf(reason: unknown): Break | null {
 
 interface AwayRow { availability?: unknown; availability_since?: string | null; academy_pause_reason?: unknown }
 
+/** `availability_since` of somebody whose break ended by itself: the day after its last one. */
+const backAt = (until: string) => `${addDaysToDateStr(until, 1)}T12:00:00Z`;
+
 /**
  * The row as it is on `today` (Israel's date): before the first day of a break and after the last one the runner is
  * active. After it, `availability_since` is the day they came back, so what they missed is no streak (`backOn`).
@@ -55,8 +58,22 @@ export function settled<T extends AwayRow>(row: T, today: string): Omit<T, 'avai
   const b = availability === 'paused' ? breakOf(row.academy_pause_reason) : null;
   if (!b) return { ...row, availability, break: null };
   if (today < b.from) return { ...row, availability: 'active', availability_since: b.back ?? null, break: b };
-  if (b.until && today > b.until) return { ...row, availability: 'active', availability_since: `${addDaysToDateStr(b.until, 1)}T12:00:00Z`, break: null };
+  if (b.until && today > b.until) return { ...row, availability: 'active', availability_since: backAt(b.until), break: null };
   return { ...row, availability, break: b };
+}
+
+/** Days somebody is known to have been away: both inside it. No `from`: since when is not known. No `until`: still. */
+export interface AwayDays { from: string | null; until: string | null }
+
+/**
+ * The last time away that the row still tells of, out of a row as `settled` gives it. A break that ended by itself is still written
+ * there; one that was ended by hand, or an injury that was cleared, is not: then `availability_since` says only since when they are back.
+ */
+export function knownAway(row: AwayRow & { break?: Break | null }, dayOf: (iso: string) => string): AwayDays | null {
+  if (row.break) return { from: row.break.from, until: row.break.until };
+  if (normalizeAvailability(row.availability) !== 'active') return { from: row.availability_since ? dayOf(row.availability_since) : null, until: null };
+  const b = breakOf(row.academy_pause_reason);
+  return b?.until && row.availability_since === backAt(b.until) ? { from: b.from, until: b.until } : null;
 }
 
 /** The days of a break, for every staff screen that shows who is out. Nothing without one. */

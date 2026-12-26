@@ -48,8 +48,8 @@ export async function GET(request: Request) {
     const db = createServerClient();
     const story = await loadWeekStory(db, athleteId, today, hour, at ? new Date(`${today}T20:59:00Z`) : new Date());
     if (!story) return NextResponse.json({ story });
-    // Last week's days too: the cards print this week against it.
-    const shareHidden = await readShareHidden(db, athleteId, { from: addDays(story.window.weekStart, -7), to: story.window.weekEnd });
+    // Last week's days too: the cards print this week against it. And the day after: the records are read into it.
+    const shareHidden = await readShareHidden(db, athleteId, { from: addDays(story.window.weekStart, -7), to: addDays(story.window.weekEnd, 1) });
     return NextResponse.json({ story: { ...story, shareHidden } });
   } catch (err) {
     console.error('week-story read failed:', err);
@@ -68,7 +68,8 @@ async function shareHidden(athleteId: string, from: string | null, to: string | 
   if (!from || !to || !isCalendarDate(from) || !isCalendarDate(to)) return NextResponse.json({ error: 'from and to must be YYYY-MM-DD' }, { status: 400 });
   const db = createServerClient();
   const [hidden, line] = await Promise.all([
-    readShareHidden(db, athleteId, { from, to }),
+    // The day after too, as the story's own list.
+    readShareHidden(db, athleteId, { from, to: addDays(to, 1) }),
     // Not read: no line, never the whole one.
     weekPictureLine(db, athleteId, run).catch(() => ({ routeCut: true })),
   ]);

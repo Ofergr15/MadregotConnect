@@ -77,6 +77,20 @@ export const COPY_MATCH_FROM = '2026-12-27';
 /** `start_time`: only its day is read. */
 export interface RunOfDay { id: string; athlete_id: string; start_time: string }
 
+/** Everything these runners recorded from the first of these days to the last, to look for copies in. Throws when it could not be read. */
+export async function recordingsAround(supabase: SupabaseServer, runs: RunOfDay[]): Promise<TwinCandidate[]> {
+  if (!runs.length) return [];
+  const days = runs.map((r) => activityLocalDateStr(r.start_time)).sort();
+  // Two recordings of one run may start on both sides of midnight.
+  const edge = (day: string, clock: string, ms: number) => new Date(Date.parse(`${day}T${clock}Z`) + ms).toISOString();
+  const quarter = 15 * 60_000;
+  return fetchAllRows<TwinCandidate>((from, to) => supabase.from('athlete_activities')
+    .select('id, athlete_id, start_time, distance, duration, source').or(RUNS_ONLY_OR)
+    .in('athlete_id', [...new Set(runs.map((r) => r.athlete_id))])
+    .gte('start_time', edge(days[0], '00:00:00', -quarter)).lte('start_time', edge(days[days.length - 1], '23:59:59', quarter))
+    .order('id').range(from, to).returns<TwinCandidate[]>());
+}
+
 /**
  * The dropped copies of each of these runs, for the runs that are the kept recording. One read for all of them, and none
  * when they are all from before the first day. Not read: none, and the runs are graded alone, as before.
@@ -85,16 +99,8 @@ export async function droppedCopiesOf(supabase: SupabaseServer, runs: RunOfDay[]
   const out = new Map<string, string[]>();
   const asked = runs.filter((r) => activityLocalDateStr(r.start_time) >= COPY_MATCH_FROM);
   if (!asked.length) return out;
-  const days = asked.map((r) => activityLocalDateStr(r.start_time)).sort();
-  // Two recordings of one run may start on both sides of midnight.
-  const edge = (day: string, clock: string, ms: number) => new Date(Date.parse(`${day}T${clock}Z`) + ms).toISOString();
-  const quarter = 15 * 60_000;
   try {
-    const rows = await fetchAllRows<TwinCandidate>((from, to) => supabase.from('athlete_activities')
-      .select('id, athlete_id, start_time, distance, duration, source').or(RUNS_ONLY_OR)
-      .in('athlete_id', [...new Set(asked.map((r) => r.athlete_id))])
-      .gte('start_time', edge(days[0], '00:00:00', -quarter)).lte('start_time', edge(days[days.length - 1], '23:59:59', quarter))
-      .order('id').range(from, to).returns<TwinCandidate[]>());
+    const rows = await recordingsAround(supabase, asked);
     const ids = new Set(asked.map((r) => r.id));
     for (const [copy, kept] of keptCopies(rows)) if (ids.has(kept)) out.set(kept, [...(out.get(kept) ?? []), copy]);
     return out;

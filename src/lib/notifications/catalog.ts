@@ -16,9 +16,9 @@ import type { MomentKind } from '@/lib/academy/week-moments';
  * sent from cron jobs and sync routes with no request and no React, and the web
  * bundle has no use for staff-only push copy.
  *
- * The Hebrew is the text the club receives today, byte for byte (see
- * catalog.test.ts), with one listed exception: the podium over-budget push
- * said "עליו/ה", a gender slash, and now names the runner instead.
+ * The Hebrew is pinned by notificationsCatalog.test.ts. It addresses nobody in the
+ * masculine (B30, pushHebrewNeutral.test.ts); only `core.welcome.female*` is gendered,
+ * and only for somebody whose gender is known.
  *
  * Choosing the language: callers pass the recipient's NotificationLocale
  * (athletes.notification_prefs.language, resolved by notifyAthlete /
@@ -126,7 +126,7 @@ export const PUSH_CATALOG = {
   'academy.moment.summary': { he: '{coach}: סיכום השבוע', en: '{coach}: the week in review' },
   'academy.readNudge.moment.title': { he: '{coach}: עוד לא קראת', en: "{coach}: you haven't read this yet" },
   'academy.readNudge.moment.body': {
-    he: 'יש הודעה מהמאמן לשבוע הזה. לוקח דקה.',
+    he: 'יש הודעה לשבוע הזה. לוקח דקה.',
     en: "There's a message from your coach for this week. It takes a minute.",
   },
   'academy.readNudge.pack.title': { he: '{coach}: התוכנית לשבוע כבר כאן', en: "{coach}: this week's plan is here" },
@@ -138,11 +138,11 @@ export const PUSH_CATALOG = {
   'champions.pending.many': { he: '{count} תוצאות מחכות לאישור שלך', en: '{count} results are waiting for your approval' },
   'quality.title': { he: '📸 {workout} של הבוקר', en: "📸 This morning's {workout}" },
   'quality.workout': { he: 'אימון האיכות', en: 'quality session' },
-  'quality.body': { he: 'לבחור רץ מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
+  'quality.body': { he: 'לבחור ריצה מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
   'qualitySummary.title': { he: 'סיכום האימון של {day}', en: 'Workout summary: {day}' },
   'qualitySummary.ran': { he: 'רצו {ran} מתוך {planned}.', en: '{ran} of {planned} ran.' },
   'qualitySummary.answered': { he: 'עד עכשיו ענו {n}.', en: '{n} answered so far.' },
-  'quality.bodyDone': { he: '{count} כבר סיימו. לבחור רץ מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
+  'quality.bodyDone': { he: '{count} כבר סיימו. לבחור ריצה מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
 
   // ── Photos ───────────────────────────────────────────────────────────────
   'photos.import.title': { he: '📸 תמונות חדשות עלו!', en: '📸 New photos are up!' },
@@ -171,7 +171,7 @@ export const PUSH_CATALOG = {
   // ── Week setup, to the admins (lib/week-setup/server.ts tellWeekAdmins) ──
   'week.planUploaded.title': { he: '📋 התכנית לשבוע {date} עלתה', en: '📋 The plan for the week of {date} is up' },
   'week.planUploaded.body': {
-    he: 'העלה: {name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
+    he: 'הועלתה על ידי {name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
     en: 'Uploaded by {name} · You can carry on with the week setup: nutrition, quality days, notifications and polls',
   },
   'week.done.title': { he: '{name}: {what} לשבוע מוכנים ✅', en: '{name}: {what} ready for the week ✅' },
@@ -188,7 +188,7 @@ export const PUSH_CATALOG = {
   'week.section.message': { he: 'ההודעה', en: 'the message' },
 
   // ── Content drafts (access/publish-gate.ts, admin/content/drafts) ────────
-  'draft.request.title': { he: '📝 {name} מבקש לפרסם', en: '📝 {name} wants to publish' },
+  'draft.request.title': { he: '📝 בקשה לפרסום: {name}', en: '📝 {name} wants to publish' },
   'draft.request.body': { he: 'בתוכן — מחכה לאישורך', en: 'In Content, waiting for your approval' },
   'draft.someone': { he: 'מישהו', en: 'Someone' },
   'draft.approved.title': { he: '✅ אושר ופורסם', en: '✅ Approved and published' },
@@ -202,8 +202,8 @@ export const PUSH_CATALOG = {
   // ── Core runners (lib/core-runner-add.ts) ────────────────────────────────
   'core.welcome.female': { he: '🌟 ברוכה הבאה לגרעין!', en: '🌟 Welcome to the core runners!' },
   'core.welcome.femaleNamed': { he: '🌟 ברוכה הבאה לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
-  'core.welcome.other': { he: '🌟 ברוך הבא לגרעין!', en: '🌟 Welcome to the core runners!' },
-  'core.welcome.otherNamed': { he: '🌟 ברוך הבא לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
+  'core.welcome.other': { he: '🌟 כיף שהצטרפת לגרעין!', en: '🌟 Welcome to the core runners!' },
+  'core.welcome.otherNamed': { he: '🌟 כיף שהצטרפת לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
   'core.welcome.body': { he: '{count} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד', en: '{count} perks are waiting for you: shoes, physio, LIFT and more' },
 
   // ── Q-016: Hebrew pieces a bilingual push still got from its call site ───

@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**532 enablement keys**: 129 server-gated, 11 read only by web UI, 0 read only on the native branch, **392 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**538 enablement keys**: 132 server-gated, 11 read only by web UI, 0 read only on the native branch, **395 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -135,7 +135,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `profile_badges` | כרטיס תגים בפרופיל | off |  | — | — | — | — | catalog-only |
 | `calendar` | לוח המועדון | off |  | — | — | `app/(app)/dashboard/calendar/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +8 | — | catalog-only |
 | `native_mgmt_attendance` | נוכחות באימונים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
-| `academy_coach` | לשונית מאמן אקדמיה (אפליקציה) | off |  | — | — | `app/(app)/dashboard/academy/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +46 | — | catalog-only |
+| `academy_coach` | לשונית מאמן אקדמיה (אפליקציה) | off |  | — | — | `app/(app)/dashboard/academy/page.tsx`, `app/(app)/dashboard/coach-tools/page.tsx` +47 | — | catalog-only |
 | `academy_trainee` | בית מתאמן אקדמיה (אפליקציה) | off |  | — | — | `lib/packs/leader-status.ts` | — | catalog-only |
 | `native_mgmt_entry_queue` | תור כניסה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_onboarding_funnel` | משפך הצטרפות (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
@@ -215,6 +215,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_resend_workout` | שליחה חוזרת לשעון (אפליקציה) | off |  | `app/api/me/watch/resend/route.ts` | — | — | — | server-gated |
 | `run_detail_v2` | פרטי ריצה — עיצוב חדש (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_onboarding_setup` | הצטרפות — צ׳קליסט הגדרה (אפליקציה) | off | yes | — | — | — | — | catalog-only |
+| `native_first_guide` | הצטרפות: סיור קצר אחרי האישור, ונפתח שוב ממסך העזרה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `strength_training` | אימוני כוח | off |  | `app/api/activities/strength/route.ts`, `app/api/activities/strength/week/route.ts`, `lib/academy/strength-rows-server.ts` +3 | — | `lib/activities/kinds.ts` | — | server-gated |
 | `photos_drive_v2` | תמונות מ-Drive v2: סטטוס, קישור לאימון, בלי כפילויות | off |  | `app/api/admin/photos-status/route.ts`, `app/api/photos/browse/route.ts`, `app/api/photos/session/route.ts` +2 | — | — | — | server-gated |
 | `native_self_group_change` | שינוי דבוקה עצמי (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -561,6 +562,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_plan_range` | תכנון: יום שנכתב כטווח נמדד לפי שני הקצוות (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_send_anyone` | תכנון: שליחת אימון לכל מי שבוחרים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_coach_week` | ניהול: תמונת השבוע של המאמן (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_coach_month` | ניהול: סיכום חודשי למאמן (אפליקציה) | off |  | `app/api/coach/month-summary/route.ts` | — | — | — | server-gated |
+| `runner_month_story` | סיפור החודש של הרץ: הנתונים בלבד, עדיין בלי מסך | off |  | `app/api/month-story/route.ts` | — | — | — | server-gated |
 | `native_academy_move_staff` | אקדמיה: העברה לאקדמיה והוצאה ממנה לכל הצוות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_watch_older_version` | תכנון: אימון שנשלח בגרסה קודמת, זה נאמר (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_academy_coach_bulk` | אקדמיה: הוספת מאמן לכמה מתאמנים יחד (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -595,11 +598,14 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_pro_four_tabs` | הלשונית המקצועית: ארבע לשוניות משנה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_one_group` | ניהול: ניהול מקצועי מציג קבוצה אחת בכל פעם (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_feed_filter_simple` | הפיד: בחירה אחת מתוך שלוש: כל המועדון, הדבוקה שלי, מועדפים (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_feed_levels_staff` | הפיד: סינון לפי רמה באקדמיה, לצוות בלבד (אפליקציה) | off |  | `lib/academy/feed-levels.ts` | — | — | — | server-gated |
+| `native_runner_card_week_row` | ניהול: התוכנית של השבוע גם בכרטיס הרץ של מתאמן אקדמיה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_mgmt_club_management` | ניהול: מסך ההרשמות של ניהול מועדון, בלי מספרים קטנים (אפליקציה) | off |  admin-only | `lib/admin/club-management-server.ts` | — | `app/api/admin/club-management/route.ts` | — | server-gated |
 | `native_mgmt_access_map` | ניהול: מפת ההרשאות, מה רואים ומי עם מי (אפליקציה) | off |  admin-only | `app/api/admin/access/map/route.ts`, `lib/access/access-map.ts` | — | — | — | server-gated |
 | `native_photo_link` | תוכן: קישור לתמונות מהאימון, לכרטיס בפיד (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_look_six` | מראה: שש נקודות, כותרות, שיאים, רשימת הרצים, אקדמיה וריצה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_profile_one_page` | פרופיל: עמוד אחד לפי השרטוט (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_training_log` | פרופיל: יומן אימונים לפי שבועות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_u21_soon_hidden` | לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `inquiries_access` | פניות: מי רואה את הרשימה (לפי אדם בלבד) | off |  admin-only | `lib/admin/inquiries-access.ts` | — | `app/api/admin/leads/contact/route.ts`, `app/api/admin/leads/route.ts` +2 | — | server-gated |
 | `photo_folder_closes` | תיקיות התמונות: מ-15:00 למחרת הקישור לצפייה בלבד (כל המועדון; לפני שמדליקים: לבדוק את הקישור של תיקיית האב) | off |  admin-only | `lib/quality-session/folder-close.ts` | — | `app/api/cron/tick/route.ts`, `lib/week-setup/server.ts` | — | server-gated |

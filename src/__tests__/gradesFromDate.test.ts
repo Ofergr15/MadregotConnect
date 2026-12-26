@@ -18,6 +18,8 @@ const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<s
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 
+vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: ME, role: 'runner', roles: ['runner'], isStaff: false, isSuperUser: false } }), mayActFor: () => true }));
+
 const PACK = uid(), RUNNERS = [uid(), uid(), uid(), uid()], ME = RUNNERS[0];
 const WEEK = '2026-12-13', SAT = '2026-12-19', SUN = '2026-12-20';
 const OLD = uid(), NEW = uid(), RUN = uid();
@@ -150,6 +152,149 @@ describe("row 90: Saturday's 20 km done on Sunday, from the watch", () => {
     await match(); expect(await lastTwo()).toEqual([0, 25]);
     start(SUN); await match();
     expect(await lastTwo()).toEqual([25, 0]);
+  });
+
+  describe('the run arrived twice: from the watch, and a copy a minute later', () => {
+    const COPY = uid();
+    const twice = (km = 20) => { run(RUN, `${SUN}T06:00`, km, { garmin_workout_id: 'g-sat' }); run(COPY, `${SUN}T06:01`, km, { source: 'strava' }); };
+    const row = (activity_id: string, weekly_plan_id: string, workout_key: string, match_method: string, o: object = {}) => db.tables.activity_plan_matches.push({ id: uid(), activity_id, athlete_id: ME, weekly_plan_id, workout_key, group_number: 1, match_method, score: 100, ...o });
+    /** The run page's answer. */
+    const page = async (id: string) => {
+      const res = await (await import('@/app/api/academy/segments/route')).GET(new Request(`https://x.test/api/academy/segments?activityId=${id}&bands=1&verdict=1`, { headers: { authorization: 'Bearer test' } }));
+      expect(res.status).toBe(200);
+      return res.json();
+    };
+    /** This week's workout of `name`, in the feed and on the run page. */
+    const gradedAs = async (name: string, plannedKm: number, ...ids: string[]) => {
+      const now = db.tables.weekly_plans.find((p) => p.id === NEW)!, names: Record<number, string> = { 0: 'א', 3: 'ד', 6: 'ז' };
+      for (const w of (now.parsed_workouts as { workouts: Array<{ dayOfWeek: number; name: string }> }).workouts) w.name = names[w.dayOfWeek];
+      for (const id of ids) {
+        expect((await feed([id])).get(id)).toMatchObject({ plannedKm });
+        expect((await page(id)).workoutName).toBe(name);
+      }
+    };
+    /** Last week had a Sunday workout too, 5 km: what a Saturday run must never be graded by. */
+    const gradedAsSaturday = async (...ids: string[]) => {
+      const old = db.tables.weekly_plans.find((p) => p.id === OLD)!, both = normalizeParsedWorkouts({ workouts: [{ ...work(0, 5), name: 'ראשון' }, { ...work(6, 20), name: 'שבת' }] }) as unknown as { workouts: Array<{ workoutKey: string }> };
+      const before = old.parsed_workouts; old.parsed_workouts = both;
+      expect(both.workouts[1].workoutKey).toBe((before as typeof both).workouts[0].workoutKey);
+      for (const id of ids) {
+        expect((await feed([id])).get(id)).toMatchObject({ plannedKm: 20, score: 100 });
+        const answer = await page(id);
+        expect(answer.workoutName).toBe('שבת');
+        expect(answer.verdict).toMatchObject({ score: 100 });
+      }
+      old.parsed_workouts = before;
+    };
+    const isSaturdays = async (tied: string) => {
+      expect(ties()).toEqual([[tied, 'old', keyOf(OLD), 'garmin_workout']]);
+      expect(await grid()).toEqual([[[SAT, RUN]], [[SUN, null], ['2026-12-26', null]]]);
+      expect([await report(WEEK), await report(SUN)]).toEqual([[[SAT, RUN]], [[SUN, null], ['2026-12-26', null]]]);
+      expect([await roster(WEEK), await roster(SUN)]).toEqual([1, 0]);
+      expect([(await pack(WEEK)).sessionsDone, (await pack(SUN)).sessionsDone]).toEqual([1, 0]);
+      await gradedAsSaturday(RUN, COPY);
+    };
+    const computed = async (id: string) => (await (await import('@/lib/plans/match-athlete-activities')).findComputedActivityMatch(db.client, id, ME));
+
+    it("one tie, Saturday's, and the copy is not this week's run; again and again", async () => {
+      start(SUN); twice(); await match(); await isSaturdays(RUN);
+      await match(); await isSaturdays(RUN);
+      for (const id of [RUN, COPY]) expect(await computed(id)).toMatchObject({ weeklyPlanId: OLD, workoutKey: keyOf(OLD) });
+    });
+    it('only the copy names the workout, and it was here first: it keeps the row and what the runner said', async () => {
+      start(SUN);
+      run(COPY, `${SUN}T06:01`, 20, { source: 'strava', garmin_workout_id: 'g-sat' });
+      await match(); const row = db.tables.activity_plan_matches[0]; row.ran_lane = 2; const id = row.id;
+      run(RUN, `${SUN}T06:00`, 20);
+      await match(); await match();
+      await isSaturdays(COPY);
+      expect(db.tables.activity_plan_matches[0]).toMatchObject({ id, ran_lane: 2 });
+    });
+    it("the kept one was this week's before the rule: its row moves, with what the runner said", async () => {
+      run(RUN, `${SUN}T06:00`, 11); run(COPY, `${SUN}T06:01`, 11, { source: 'strava', garmin_workout_id: 'g-sat' });
+      await match(); expect(ties().map((t) => t[1])).toEqual(['new']);
+      const row = db.tables.activity_plan_matches[0]; expect(row.activity_id).toBeTruthy(); row.ran_lane = 2; const id = row.id;
+      start(SUN); await match();
+      expect(ties()).toEqual([[row.activity_id, 'old', keyOf(OLD), 'garmin_workout']]);
+      expect(db.tables.activity_plan_matches[0]).toMatchObject({ id, ran_lane: 2 });
+    });
+    it("a person said the kept one is not of the plan: the copy does not make it Saturday's", async () => {
+      start(SUN); run(RUN, `${SUN}T06:00`, 20); run(COPY, `${SUN}T06:01`, 20, { source: 'strava', garmin_workout_id: 'g-sat' });
+      db.tables.activity_plan_matches.push({ id: uid(), activity_id: RUN, athlete_id: ME, weekly_plan_id: NEW, workout_key: `none:${RUN}`, group_number: 1, match_method: 'manual', score: 100 });
+      await match();
+      expect(ties().filter(([, week]) => week === 'old')).toEqual([]);
+      db.tables.activity_plan_matches.push({ id: uid(), activity_id: COPY, athlete_id: ME, weekly_plan_id: OLD, workout_key: keyOf(OLD), group_number: 1, match_method: 'garmin_workout', score: 100 });
+      const { lateGrades } = await import('@/lib/plan-execution/day-late');
+      const late = async () => [...await lateGrades(db.client, SUN, [RUN, COPY].map((id) => ({ id, athlete_id: ME, start_time: `${SUN}T06:00:00Z` })))];
+      // Its own week, by what the person said: the copy's old tie is not used for either.
+      const byHand = async (id: string) => {
+        expect(await late()).toMatchObject([RUN, COPY].map((x) => [x, { week: SUN, on: id, match: { workoutKey: `none:${id}` } }]));
+        await gradedAs('א', 10, RUN, COPY);
+      };
+      await byHand(RUN);
+      // The same when it was said of the copy, and the kept one has the watch's tie.
+      db.tables.activity_plan_matches.length = 0;
+      row(COPY, NEW, `none:${COPY}`, 'manual'); row(RUN, OLD, keyOf(OLD), 'garmin_workout');
+      await byHand(COPY);
+      expect(await grid()).toEqual([[[SAT, null]], [[SUN, RUN], ['2026-12-26', null]]]);
+    });
+    it.each([[0, 1], [1, 0]])("matched by hand on number %i, and the other still has the watch's tie to last Saturday: both are graded by hand's workout", async (hand, watch) => {
+      start(SUN); twice(); const ids = [RUN, COPY];
+      const next = db.tables.weekly_plans.find((p) => p.id === NEW)!;
+      next.parsed_workouts = normalizeParsedWorkouts({ workouts: [{ ...work(0, 10), name: 'א' }, { ...work(3, 15), name: 'ד' }, { ...work(6, 25), name: 'ז' }] });
+      row(ids[hand], NEW, keyOf(NEW, 1), 'manual'); row(ids[watch], OLD, keyOf(OLD), 'garmin_workout', { ran_lane: 2 });
+      await gradedAs('ד', 15, ...ids);
+      const { lateGrades } = await import('@/lib/plan-execution/day-late');
+      const got = await lateGrades(db.client, SUN, ids.map((id) => ({ id, athlete_id: ME, start_time: `${SUN}T06:00:00Z` })));
+      for (const id of ids) expect(got.get(id)).toMatchObject({ week: SUN, on: ids[hand], match: { workoutKey: keyOf(NEW, 1), ranLane: 2 } });
+      // By hand to last Saturday itself: that week's workout, not the coming Saturday's.
+      db.tables.activity_plan_matches.length = 0;
+      row(ids[hand], OLD, keyOf(OLD), 'manual'); row(ids[watch], OLD, keyOf(OLD), 'garmin_workout');
+      await gradedAsSaturday(...ids);
+    });
+    it('three recordings: matched by hand on the third, the tie on the second, nothing on the kept one', async () => {
+      start(SUN); twice(); const third = uid(); run(third, `${SUN}T06:02`, 20, { source: 'manual' });
+      row(third, NEW, keyOf(NEW), 'manual'); row(COPY, OLD, keyOf(OLD), 'garmin_workout');
+      await gradedAs('א', 10, RUN, COPY, third);
+    });
+    it('the pack the runner said on a third recording counts for each of them', async () => {
+      start(SUN); twice(); const third = uid(); run(third, `${SUN}T06:02`, 20, { source: 'manual' });
+      row(COPY, OLD, keyOf(OLD), 'garmin_workout'); row(third, NEW, keyOf(NEW), 'auto', { ran_lane: 3 });
+      const { lateGrades } = await import('@/lib/plan-execution/day-late');
+      for (const id of [RUN, COPY, third]) expect((await lateGrades(db.client, SUN, [{ id, athlete_id: ME, start_time: `${SUN}T06:00:00Z` }])).get(id)).toMatchObject({ week: WEEK, on: COPY, match: { ranLane: 3 } });
+    });
+    it("the kept one's row still says this week, and the copy's says Saturday: graded as Saturday's", async () => {
+      start(SUN); twice();
+      row(RUN, NEW, keyOf(NEW), 'auto'); row(COPY, OLD, keyOf(OLD), 'garmin_workout');
+      await gradedAsSaturday(RUN, COPY);
+      expect(await grid()).toEqual([[[SAT, RUN]], [[SUN, null], ['2026-12-26', null]]]);
+      expect(await roster(WEEK)).toBe(1);
+    });
+    it.each([0, 1, 2])('three recordings, the tie on number %i: each of them is graded as Saturday\'s', async (at) => {
+      start(SUN); twice(); const third = uid(); run(third, `${SUN}T06:02`, 20, { source: 'manual' });
+      const three = [RUN, COPY, third];
+      three.forEach((id, i) => (i === at ? row(id, OLD, keyOf(OLD), 'garmin_workout') : i === (at + 1) % 3 ? row(id, NEW, keyOf(NEW), 'auto') : 0));
+      await gradedAsSaturday(...three);
+      await match(); expect(ties()).toHaveLength(1);
+      await gradedAsSaturday(...three);
+    });
+    it.each([[0, 1], [1, 0]])('both have a row, and what the runner said is on number %i: it is kept', async (said, other) => {
+      start(SUN); twice(); const ids = [RUN, COPY];
+      row(ids[said], NEW, keyOf(NEW), 'auto', { ran_lane: 2 }); row(ids[other], OLD, keyOf(OLD), 'garmin_workout');
+      await match(); await match();
+      expect(ties()).toEqual([[ids[said], 'old', keyOf(OLD), 'garmin_workout']]);
+      expect(db.tables.activity_plan_matches[0].ran_lane).toBe(2);
+    });
+    it('two real runs on Sunday stay two', async () => {
+      start(SUN); twice(); const evening = uid(); run(evening, `${SUN}T18:00`, 10); await match();
+      expect(ties()).toEqual([[RUN, 'old', keyOf(OLD), 'garmin_workout'], [evening, 'new', keyOf(NEW), 'auto']].sort());
+      expect(await grid()).toEqual([[[SAT, RUN]], [[SUN, evening], ['2026-12-26', null]]]);
+    });
+    it.each<[string, string | null, boolean]>([['no first day', null, true], ['the switch is off', SUN, false]])('%s: every grade and every tie is the same text', async (_n, day, enabled) => {
+      twice(); await match(); const before = JSON.stringify([ties(), await all()]);
+      start(day, enabled); await match();
+      expect(JSON.stringify([ties(), await all()])).toBe(before);
+    });
   });
 
   it.each<[string, () => void]>([

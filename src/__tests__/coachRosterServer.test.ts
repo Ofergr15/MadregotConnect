@@ -73,11 +73,20 @@ describe('readAthletes / readLists — the migration-186 fallbacks', () => {
     expect(out.rows[0]).toMatchObject({ id: A, availability: 'injured', groups: { name: 'Group 1' } });
   });
 
+  it('availability that was not read is told apart from columns that are not there; the list is still there', async () => {
+    mem = createMemoryDb({ schema: SCHEMA, fail: (q) => (q.columns?.includes('availability') ? { code: '57014', message: 'down' } : null) });
+    mem.tables.athletes.push(athlete(A));
+    const out = await readAthletes(mem.client);
+    expect(out).toMatchObject({ availability: false, availabilityError: { code: '57014' } });
+    expect(out.rows).toHaveLength(1);
+  });
+
   it('without the availability columns everyone is read, flagged unavailable', async () => {
     mem = createMemoryDb({ schema: { ...SCHEMA, athletes: SCHEMA.athletes.filter((c) => !c.startsWith('availability')) } });
     mem.tables.athletes.push({ id: A, coach_id: COACH_ID, name: 'x', status: 'active' }, { id: B, coach_id: COACH_ID, name: 'y', status: 'left' });
     const out = await readAthletes(mem.client);
     expect(out.availability).toBe(false);
+    expect(out).not.toHaveProperty('availabilityError');
     expect(out.rows.map((r) => r.id)).toEqual([A]);
   });
 

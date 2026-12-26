@@ -284,6 +284,7 @@ export const NATIVE_API_PATHS = [
   "api/coach/athlete/:param/notes/:param",
   "api/coach/compliance-grid",
   "api/coach/message",
+  "api/coach/month-summary",
   "api/coach/packs/overview",
   "api/coach/pulse",
   "api/coach/quiet",

@@ -13,10 +13,10 @@
  * Nothing here decides a colour or a flag; the callers do (pure, tested).
  */
 
-import type { Break } from '@/lib/athletes/away';
+import { knownAway, type AwayDays, type Break } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { activityLocalDateStr, addDaysToDateStr, memberPackName, resolveGroup } from '@/lib/utils';
+import { activityLocalDateStr, addDaysToDateStr, israelToday, memberPackName, resolveGroup } from '@/lib/utils';
 import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-late';
 import { joinWeek, piecesSince } from '@/lib/plan-execution/pieces';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WeekAdherence } from '@/lib/academy/adherence';
@@ -59,9 +59,15 @@ export interface GradedRunner {
   squad: number | null;
   pack: string | null;
   groupId: string | null;
+  /** An academy trainee: a list for the club's coaches does not name them where the app does not. */
+  academy?: boolean;
   availability: Availability;
   /** A break with days, on or ahead. Its kind is for whoever may know it (lib/athletes/away): a list shows only the days. */
   break?: Break | null;
+  /** The day `availability` last changed (Israel); absent = never. */
+  availabilitySince?: string;
+  /** The last time away that is still written. */
+  away?: AwayDays;
   joined: string | null;
   weeks: GradedWeek[];
   /** Every run in the span (twins removed), by the runner's local date. `start` = the stored start_time. */
@@ -105,6 +111,8 @@ export interface GradedWeeksOptions {
    * who has no club week that week (plans/club-week.ts) is not graded against it, here as in the grids.
    */
   strict?: boolean;
+  /** The caller says something of a person by who is on a break: availability that was not read is an error, never "active". */
+  needsAvailability?: boolean;
 }
 
 /**
@@ -118,7 +126,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   const spanTo = addDaysToDateStr(weeks[weeks.length - 1], 6);
   const runsTo = opts.runsTo < spanTo ? opts.runsTo : spanTo;
 
-  const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, packs, since, lateSince] = await Promise.all([
+  const [{ rows: athleteRows, availability: availabilityAvailable, availabilityError }, groupsRes, sharedRes, settings, packs, since, lateSince] = await Promise.all([
     readAthletes(db, opts.runsTo),
     db.from('groups').select('id, name'),
     withStatuses(db
@@ -133,6 +141,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
     piecesSince(db),
     dayLateSince(db),
   ]);
+  if (opts.needsAvailability && availabilityError) throw availabilityError;
   const athletes = inScope(athleteRows.filter(isRosterMember), scope, (a) => a.id)
     .filter((a) => !opts.groupId || a.group_id === opts.groupId);
   const ids = athletes.map((a) => a.id);
@@ -235,6 +244,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
     const rg = groupName ? resolveGroup(groupName) : null;
     const squad = rg && rg.index >= 0 ? rg.index + 1 : null;
     const joined = joinedOn(a);
+    const away = availabilityAvailable ? knownAway(a, (iso) => israelToday(new Date(iso))) : null;
     const runs = actsByAthlete.get(a.id) || [];
     const graded = weeks.map((week) => {
       const own = indivByKey.get(`${a.id}|${week}`);
@@ -257,8 +267,11 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       squad,
       pack: groupName ? memberPackName(groupName) : null,
       groupId: a.group_id ?? null,
+      ...(a.is_academy ? { academy: true } : {}),
       availability: availabilityAvailable ? normalizeAvailability(a.availability) : 'active',
       break: a.break ?? null,
+      ...(a.availability_since ? { availabilitySince: israelToday(new Date(a.availability_since)) } : {}),
+      ...(away ? { away } : {}),
       joined,
       weeks: graded,
       runs,

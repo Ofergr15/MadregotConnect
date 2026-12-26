@@ -41,9 +41,13 @@ export const FAVORITES_SQUAD = 'favorites';
  */
 export const MINE_SQUAD = 'mine';
 
+/** One academy level: `band:<academy_bands.id>`, or `band:none`. Who may ask is the route's question (lib/academy/feed-levels.ts). */
+export const BAND_SQUAD_PREFIX = 'band:';
+
 export type SquadSelector =
   | { kind: 'group'; groupId: string }
   | { kind: 'academy' }
+  | { kind: 'band'; bandId: string }
   | { kind: 'favorites' }
   | { kind: 'mine' };
 
@@ -77,5 +81,9 @@ export function parseSquadParam(raw: string | null | undefined): SquadSelector |
   if (value === ACADEMY_SQUAD) return { kind: 'academy' };
   if (value === FAVORITES_SQUAD) return { kind: 'favorites' };
   if (value === MINE_SQUAD) return { kind: 'mine' };
+  if (value.startsWith(BAND_SQUAD_PREFIX)) {
+    const bandId = value.slice(BAND_SQUAD_PREFIX.length);
+    return bandId === 'none' || UUID_RE.test(bandId) ? { kind: 'band', bandId } : null;
+  }
   return UUID_RE.test(value) ? { kind: 'group', groupId: value } : null;
 }

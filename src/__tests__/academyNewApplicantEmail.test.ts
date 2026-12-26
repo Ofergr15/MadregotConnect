@@ -91,7 +91,7 @@ describe('helpers', () => {
 describe('the staff push', () => {
   it('adds a line naming the likely club member', () => {
     const copy = academyApplicantCopy('he', { name: 'אבי ברק', likelyMember: 'Avi Barak' });
-    expect(copy.body).toBe('אבי ברק\nייתכן שזה Avi Barak מהמועדון');
+    expect(copy.body).toBe('אבי ברק\nאולי כבר במועדון: Avi Barak');
     expect(academyApplicantCopy('he', { name: 'אבי ברק' }).body).toBe('אבי ברק');
   });
 });

@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-25 (661 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-25 (663 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -404,6 +404,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/coach/lists/[id]` | DELETE,PUT | requireStaffCaller | verified |
 | `/api/coach/lists` | GET,POST | requireStaff, requireStaffCaller | verified |
 | `/api/coach/message` | POST | notifyAthlete, requireStaffCaller | verified |
+| `/api/coach/month-summary` | GET | requireStaffCaller | verified |
 | `/api/coach/packs/overview` | GET,POST | requireStaff, requireStaffCaller | verified |
 | `/api/coach/pulse` | GET | requireStaffCaller | verified |
 | `/api/coach/quiet` | GET | requireStaff | verified |
@@ -531,6 +532,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/moderation/block` | DELETE,GET,POST | resolveVerifiedCaller | verified |
 | `/api/moderation/report` | GET,PATCH,POST | notifyStaff, requireStaffCaller, resolveVerifiedCaller | verified |
 | `/api/moderation/reports` | GET,POST | requireStaffCaller | verified |
+| `/api/month-story` | GET | resolveVerifiedCaller | verified |
 | `/api/my-watch` | GET,POST | providerFor, pushOwnWeek, requireAthlete | verified |
 | `/api/native/auth/refresh` | POST | - | allowlisted |
 | `/api/native/storage/program-plans/[folder]/[file]` | GET | - | allowlisted |

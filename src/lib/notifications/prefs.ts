@@ -303,15 +303,60 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which
   // staff also get under `management`, so that one stays unmapped).
   plan_published: 'program',
+  // B27: kinds that were sent with no category, so no switch stopped them. notifyAthlete (lib/push.ts) reads the category
+  // from here when its caller names none. Nobody who never touched the switch gets anything different.
+  // To the trainee, from or about their own coach:
+  academy_week_moment: 'coach',
+  academy_read_nudge: 'coach',
+  academy_move_in_nudge: 'coach',
+  academy_coach_assigned: 'coach',
+  academy_coach_added: 'coach',
+  // To whoever coaches or manages. Under `management`, not `coach`: the club's own account gets `management` only, and it
+  // can be on these lists (a manager, a super user), so `coach` would silence it without being asked.
+  academy_trainee_assigned: 'management',
+  academy_trainee_removed: 'management',
+  academy_coach_role_removed: 'management',
+  academy_questions_answered: 'management',
+  academy_goal_set: 'management',
+  // To those who share the quality session or publish content; not all are staff, so the app has a row of its own for them.
+  quality_session: 'management',
+  session_folder: 'management',
+  content_draft: 'management',
+};
+
+/**
+ * B27: the kinds no switch governs, each with its reason. Everything else a person can be sent has a row in KIND_CATEGORY,
+ * a category at its send site, or a switch of its own (OWN_SWITCH_KINDS); notificationEveryKindHasASwitch.test.ts checks it.
+ */
+export const ALWAYS_SENT_KINDS: Readonly<Record<string, 'approval' | 'account' | 'answer' | 'safety' | 'tool'>> = {
+  approval: 'approval',            // "you're in": what a new member waits for
+  academy_joined: 'approval',      // the same, for the academy
+  'account-linked': 'account',     // a sign-in was joined to their account
+  role_granted: 'account',         // what they may do in the app changed
+  story_editor: 'account',         // the same, for sharing the quality session
+  pack_moved: 'account',           // their pack changed, or the answer to their own request to change it
+  entry_nudge: 'account',          // approved and could not get in, or the account is not set up; sent by hand, to one person
+  setup_snapshot: 'account',       // what is missing in a new account; once in its life
+  payment_reminder: 'account',     // their own payment; by hand, once a month at most
+  review_resolved: 'answer',       // the answer to a report they sent
+  push_health: 'safety',           // to the owner: notifications do not arrive
+  patrick: 'tool',                 // to the owner, from the owner's own tool
+  push_test: 'tool',               // the "send me a test" button: a muted test would answer the wrong question
+  move_check: 'tool',              // the owner's server check
+};
+
+/** Kinds with a switch outside the categories, and where it is saved. */
+export const OWN_SWITCH_KINDS: Readonly<Record<string, string>> = {
+  pack_join: 'notification_prefs.packJoins',
+  birthday_year: 'story_prefs',
+  annual_story: 'story_prefs',
 };
 
 /**
  * True when this kind belongs to a category the athlete explicitly muted.
  *
- * Deliberately absent from KIND_CATEGORY, and so never muted: `approval` (a
- * one-time "you're in" that no toggle governs) and `review_resolved` (a direct
- * answer to a message this person sent us). Both send their push without a
- * category too, so badge and push agree. An unrecognised kind also counts — a
+ * Deliberately absent from KIND_CATEGORY, and so never muted: ALWAYS_SENT_KINDS.
+ * They send their push without a category too, so badge and push agree. An unrecognised kind also counts — a
  * kind added later should show up in the badge as an off-by-one, not disappear
  * from it silently.
  *

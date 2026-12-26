@@ -11,6 +11,7 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
 import { packListFilter, parseSquadParam } from '@/lib/feed/squad-filter';
+import { athletesInLevel, mayFilterByLevel } from '@/lib/academy/feed-levels';
 import { internalErrorBody } from '@/lib/api-error';
 import { oncePerMessage, visibleToViewer } from '@/lib/feed/audience';
 import { withRanTogether } from '@/lib/feed/group-runs';
@@ -26,7 +27,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const MAX_EXTRA_FEED_READS = 2;
 
 /**
- * GET /api/feed?cursor=<occurredAt>,<id>&limit=20&types=announcement,post&squad=<groupId|academy|favorites|mine>
+ * GET /api/feed?cursor=<occurredAt>,<id>&limit=20&types=announcement,post&squad=<groupId|academy|band:id|favorites|mine>
  *
  * The club feed: runs and member posts interleaved, newest first.
  *
@@ -113,6 +114,12 @@ async function handleGET(request: Request) {
         : { data: [], error: null };
       if (favoritesError) throw favoritesError;
       squadAuthorIds = (favorites || []).map((f: { favorite_athlete_id: string }) => f.favorite_athlete_id);
+      if (squadAuthorIds.length === 0) return NextResponse.json({ items: [], nextCursor: null });
+    } else if (squad?.kind === 'band') {
+      // R5: one academy level, for staff while the switch is on. Anybody else is refused, never handed the whole club under
+      // a level's name. Only the authors are picked here: every visibility rule below runs as on any page.
+      if (!(await mayFilterByLevel(supabase, auth.user))) return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
+      squadAuthorIds = await athletesInLevel(supabase, squad.bandId);
       if (squadAuthorIds.length === 0) return NextResponse.json({ items: [], nextCursor: null });
     } else if (squad) {
       const scope = supabase.from('athletes').select('id');

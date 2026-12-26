@@ -94,7 +94,8 @@ export const FEATURES = {
    *  Club coaches and managers only, checked on the server; decided for the caller. Off = 404. */
   quality_summary_page: { label: 'אתר: סיכום אימונים חשובים לצוות', defaultEnabled: false },
   /** Items 159-161: at 08:00, the morning after a day with a marked workout, one push saying how many ran and
-   *  answered, to the club's coaches and managers (lib/quality-session/morning-summary.ts). Decided for each RECEIVER; off = nothing is sent. */
+   *  answered, to the club's coaches and managers (lib/quality-session/morning-summary.ts). Decided for each RECEIVER, and only
+   *  for whom `quality_summary_page` is on too, the page it opens; off = nothing is sent. */
   quality_morning_summary: { label: 'סיכום אימון חשוב לצוות, בבוקר שאחרי ב-8:00', defaultEnabled: false },
   /** Native app: staff get the coach shell (CoachTabView) instead of the runner tabs. iOS build 15+. */
   native_coach: { label: 'מסכי מאמן באפליקציה', defaultEnabled: false },
@@ -290,6 +291,9 @@ export const FEATURES = {
   run_detail_v2: { label: 'פרטי ריצה — עיצוב חדש (אפליקציה)', defaultEnabled: false },
   /** b22 native onboarding after approval: welcome, setup checklist, resume card, paused / viewer gates (ios Onboarding). */
   native_onboarding_setup: { label: 'הצטרפות — צ׳קליסט הגדרה (אפליקציה)', defaultEnabled: false },
+  /** A few short cards after an approval, each opening a screen the app already has (W5). Shown once on the phone where the approval
+   *  landed, and only when that was after this went on; anybody can open it from the help screen. Opens no data. Off = nothing. */
+  native_first_guide: { label: 'הצטרפות: סיור קצר אחרי האישור, ונפתח שוב ממסך העזרה (אפליקציה)', defaultEnabled: false },
   /** אימוני כוח: קליטה מ-Garmin/Strava, כרטיס פיד, פירוט סטים, "בוצע" (review-2026-11-20/strength/plan.md). */
   strength_training: { label: 'אימוני כוח', defaultEnabled: false },
   /** Drive photos v2 (night queue #101): mirror status for staff, each folder tied to its day's session,
@@ -1241,6 +1245,11 @@ export const FEATURES = {
   native_send_anyone: { label: 'תכנון: שליחת אימון לכל מי שבוחרים (אפליקציה)', defaultEnabled: false },
   /** the coach's week overview on the staff home (app v69); off in the app too, until the owner picks a design. */
   native_coach_week: { label: 'ניהול: תמונת השבוע של המאמן (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (W1): GET /api/coach/month-summary, the month of a pack, of the club's runners or of a coach's own trainees in numbers
+   *  and rule-based insights, and the app's screen for it. Resolved for the CALLER; off = 404 and no door. */
+  native_coach_month: { label: 'ניהול: סיכום חודשי למאמן (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (W2): GET /api/month-story, the runner's own month as data for a story. No screen reads it yet: its drawing comes first. */
+  runner_month_story: { label: 'סיפור החודש של הרץ: הנתונים בלבד, עדיין בלי מסך', defaultEnabled: false },
   /** the app offers a move into or out of the academy to every staff member, not the managers only; off until the owner answers. */
   native_academy_move_staff: { label: 'אקדמיה: העברה לאקדמיה והוצאה ממנה לכל הצוות (אפליקציה)', defaultEnabled: false },
   /** what was sent for a day is an earlier version than the published one (app v152, server S95); off until a week was sent after S95. */
@@ -1335,6 +1344,13 @@ export const FEATURES = {
   /** The feed's filter is one choice of three: the whole club, my pack, favorites (item 173, app c2/v317-feed-filter). Each part only narrows
    *  the feed this account reads today. OFF until the owner decides, as in the app. */
   native_feed_filter_simple: { label: 'הפיד: בחירה אחת מתוך שלוש: כל המועדון, הדבוקה שלי, מועדפים (אפליקציה)', defaultEnabled: false },
+  /** R5: the feed narrowed to one academy level ("רמה N"), for STAFF only (lib/academy/feed-levels.ts): GET /api/groups `academyBands` and
+   *  GET /api/feed?squad=band:<id>. Resolved for the CALLER; a trainee gets nothing from it even when it is on for them. Off = no level is
+   *  listed and that filter is refused. In the app a level stands beside the three choices of native_feed_filter_simple too. */
+  native_feed_levels_staff: { label: 'הפיד: סינון לפי רמה באקדמיה, לצוות בלבד (אפליקציה)', defaultEnabled: false },
+  /** T-Tmy1jjfia: "התוכנית של השבוע" on the staff's runner card of an academy trainee, to the week page that ניהול › אקדמיה opens. The page
+   *  keeps its own check (own trainees, or a manager). Off = the card as before. */
+  native_runner_card_week_row: { label: 'ניהול: התוכנית של השבוע גם בכרטיס הרץ של מתאמן אקדמיה (אפליקציה)', defaultEnabled: false },
   /** 'ניהול מועדון', the screen of registrations (madregot-club-management-25-12): GET /api/admin/club-management and …/people, and the app's
    *  screen. Decided for the CALLER, admins only; what is inside still follows 'פניות' and who approves. Off = 404, and ניהול as before. */
   native_mgmt_club_management: { label: 'ניהול: מסך ההרשמות של ניהול מועדון, בלי מספרים קטנים (אפליקציה)', defaultEnabled: false },
@@ -1347,6 +1363,8 @@ export const FEATURES = {
   native_look_six: { label: 'מראה: שש נקודות, כותרות, שיאים, רשימת הרצים, אקדמיה וריצה (אפליקציה)', defaultEnabled: false },
   /** Item 156: the profile as one page, as drawn on 25.12. In the app it changes nothing without `profile_v5`. Off = the profile of before. */
   native_profile_one_page: { label: 'פרופיל: עמוד אחד לפי השרטוט (אפליקציה)', defaultEnabled: false },
+  /** W3: the runs tab of the own profile as a log by weeks. In the app it changes nothing without `profile_v5`. Off = the month view alone. */
+  native_training_log: { label: 'פרופיל: יומן אימונים לפי שבועות (אפליקציה)', defaultEnabled: false },
   /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
   native_u21_soon_hidden: { label: 'לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה)', defaultEnabled: false },
   /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.

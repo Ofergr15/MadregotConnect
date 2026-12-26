@@ -451,7 +451,7 @@ describe('a removed person fills in the academy form again: it reaches staff, no
     const { academyApplicantCopy } = await import('@/lib/notifications/copy');
     const { renderAcademyNewApplicant } = await import('@/lib/email/academy-new-applicant');
     const p = { name: 'Dana Back', email: 'dana@example.test', href: 'https://x' };
-    expect(academyApplicantCopy('he', { ...p, removedBefore: true }).body).toContain('הוסר מהמועדון');
+    expect(academyApplicantCopy('he', { ...p, removedBefore: true }).body).toContain('החברות במועדון הוסרה בעבר');
     expect(academyApplicantCopy('he', p).body).not.toContain('הוסר');
     expect(renderAcademyNewApplicant({ ...p, removedBefore: true })).toContain('הוסר מהמועדון');
     expect(renderAcademyNewApplicant(p)).not.toContain('הוסר');

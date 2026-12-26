@@ -27,7 +27,7 @@ import { buildVerdict } from '@/lib/plan-execution/verdict';
 import { stepLaps } from '@/lib/plan-execution/resolve';
 import { blocksOnMain, lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '@/lib/plan-execution/pieces';
 import { isSatellite, type RunRow } from '@/lib/plan-execution/satellite';
-import { dayLateSince, lateRuns } from '@/lib/plan-execution/day-late';
+import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
 import { mainPartsOf, mainPartsSince } from '@/lib/plan-execution/main-parts';
 import { gradePlanBlocks, traceFromLaps, traceFromStream } from '@/lib/academy/execution';
@@ -166,8 +166,8 @@ async function handleGET(request: Request) {
 
     const supabase = createServerClient();
     // Saturday's workout done on Sunday is of the week before (plan-execution/day-late.ts).
-    const late = byActivity ? await lateRuns(supabase, await dayLateSince(supabase), [{ id: byActivity, start_time: `${date}T12:00:00Z` }]) : null;
-    const weekStart = (byActivity ? late?.get(byActivity) : null) ?? planWeekStartOf(date);
+    const saturday = byActivity ? (await lateGrades(supabase, await dayLateSince(supabase), [{ id: byActivity, athlete_id: athleteId, start_time: `${date}T12:00:00Z` }])).get(byActivity) : undefined;
+    const weekStart = saturday?.week ?? planWeekStartOf(date);
     const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
     // The tolerances aren't needed until the grading below, so they load alongside
     // the lane and the plan instead of in front of them (lab 2026-10-17: one
@@ -249,7 +249,7 @@ async function handleGET(request: Request) {
     const pushedLane = laneOn(athleteId, weekStart) as Lane;
     // Nor is a stored match that could not be read "no match": the run would be graded against another workout.
     const storedMatch = await matchRead;
-    const runMatch = storedMatch ?? await copyMatchRead;
+    const runMatch = saturday?.match ?? storedMatch ?? await copyMatchRead;
     // Until the run itself is read, the lane is the runner's say-so, else the lane this
     // run was already graded on (227) — which is what keeps a bands-only chart (a
     // teammate's view) on the same lane as the owner's verdict (Q27-3) — else their pack.
@@ -482,7 +482,7 @@ async function handleGET(request: Request) {
     const trace = (pieces ? traceFromLaps(lapsTogether(laps, pieces)) : null) ?? traceFromStream(stored?.series) ?? traceFromLaps(laps);
     const laneSource = lane === ranLane.lane ? ranLane.source : 'assigned';
     // Saved for the feed ring and the bands-only chart to read back (227, one verdict).
-    if (!caller.viewingAsBy) await saveResolvedLane(supabase, activity.id, { lane, source: laneSource }, byActivity === activity.id ? storedMatch : null);
+    if (!caller.viewingAsBy) await saveResolvedLane(supabase, activity.id, { lane, source: laneSource }, byActivity === activity.id && (!saturday || saturday.on === activity.id) ? storedMatch : null);
 
     // 4) Flatten + match + grade.
     const flat = flattenPlannedSteps(planned);

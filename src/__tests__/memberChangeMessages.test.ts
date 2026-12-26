@@ -71,7 +71,7 @@ describe('a test result that was not kept (E-05)', () => {
     turn(true);
     expect(await (await reject()).json()).toEqual({ testId: 'x', status: 'rejected' });
     expect(sent()).toEqual([expect.objectContaining({ athleteId: 't', kind: 'academy_test_rejected', actorAthleteId: 'c1', category: KIND_CATEGORY.academy_test_rejected })]);
-    expect(sent()[0].copy('he')).toEqual({ title: '🎯 עדכון לגבי הטסט שלך', body: 'התוצאה לא נשמרה. אפשר לשלוח תוצאה שוב או לדבר עם המאמן.' });
+    expect(sent()[0].copy('he')).toEqual({ title: '🎯 עדכון לגבי הטסט שלך', body: 'התוצאה לא נשמרה. אפשר לשלוח תוצאה שוב או לדבר עם צוות האימון.' });
     expect(texts()).not.toMatch(/נדחה|נדחתה|שגוי|טעות|reject|wrong/i);
   });
 
@@ -99,7 +99,7 @@ describe('a goal somebody else changed (E-08)', () => {
     turn(true);
     await save();
     expect(sent()).toEqual([expect.objectContaining({ athleteId: 't', kind: 'academy_goal_changed', actorAthleteId: 'c1', category: KIND_CATEGORY.academy_goal_changed })]);
-    expect(sent()[0].copy('he')).toEqual({ title: '🎯 המטרה שלך עודכנה', body: 'Spring Race · 42.2 · 5.3 · יעד 3:20:00. לכל שאלה אפשר לפנות למאמן.' });
+    expect(sent()[0].copy('he')).toEqual({ title: '🎯 המטרה שלך עודכנה', body: 'Spring Race · 42.2 · 5.3 · יעד 3:20:00. לכל שאלה אפשר לפנות לצוות האימון.' });
   });
 
   it.each(YOUNG)('on, and the trainee is %s: saved, no message', async (_n, young) => {
@@ -141,7 +141,7 @@ describe('out of a pack, into no other (A-05)', () => {
     turn(true);
     await leave();
     expect(sent()).toEqual([expect.objectContaining({ athleteId: 't', kind: 'pack_moved', actorAthleteId: 'c1', tag: 'pack-moved' })]);
-    expect(sent()[0].copy('he')).toEqual({ title: '👟 השיוך שלך לדבוקה עודכן', body: 'כרגע אין לך דבוקה קבועה. האימונים שכבר בשעון נשארים. לכל שאלה אפשר לפנות למאמן.' });
+    expect(sent()[0].copy('he')).toEqual({ title: '👟 השיוך שלך לדבוקה עודכן', body: 'כרגע אין לך דבוקה קבועה. האימונים שכבר בשעון נשארים. לכל שאלה אפשר לפנות לצוות האימון.' });
   });
 
   it.each(YOUNG)('on, and the runner is %s: no message', async (_n, young) => {
@@ -157,13 +157,13 @@ describe('out of a pack, into no other (A-05)', () => {
     vi.spyOn(console, 'error').mockImplementation(() => {});
     await leave({ skipWatch: false });
     expect(sent()).toHaveLength(1);
-    expect(sent()[0].copy('he').body).toBe('כרגע אין לך דבוקה קבועה. לכל שאלה אפשר לפנות למאמן.');
+    expect(sent()[0].copy('he').body).toBe('כרגע אין לך דבוקה קבועה. לכל שאלה אפשר לפנות לצוות האימון.');
     expect(sent()[0].copy('en').body).toBe('You have no fixed pack right now. Ask your coach with any question.');
   });
 
   it('never says that the workouts stay when some were sent again', async () => {
     const { packLeftCopy } = await import('@/lib/notifications/copy');
-    expect(packLeftCopy('he', { resent: true }).body).toBe('כרגע אין לך דבוקה קבועה. חלק מהאימונים בשעון עודכנו. לכל שאלה אפשר לפנות למאמן.');
+    expect(packLeftCopy('he', { resent: true }).body).toBe('כרגע אין לך דבוקה קבועה. חלק מהאימונים בשעון עודכנו. לכל שאלה אפשר לפנות לצוות האימון.');
     expect(packLeftCopy('en', { resent: true }).body).not.toContain('stay');
   });
 

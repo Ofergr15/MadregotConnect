@@ -190,8 +190,12 @@ interface FeedbackRow { athlete_id: string; pain: boolean | null; pain_detail: s
 interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }
 interface LapRow { id: string; laps: unknown; executed_workout?: unknown }
 
-/** The athletes, with availability as it is today (lib/athletes/away) when migration 186 is in; without it, everyone is active. */
-export async function readAthletes(db: Db, today = israelToday()): Promise<{ rows: AthleteRow[]; availability: boolean }> {
+/**
+ * The athletes, with availability as it is today (lib/athletes/away) when migration 186 is in; without it, everyone is active.
+ * `availabilityError`: it is there and was not read, so "active" is not known of anybody. Whoever says something about a person by
+ * it must not go on; a list that only leaves the mark out goes on as before.
+ */
+export async function readAthletes(db: Db, today = israelToday()): Promise<{ rows: AthleteRow[]; availability: boolean; availabilityError?: unknown }> {
   const read = (more: string) => db
     .from('athletes')
     .select(`${ATHLETE_COLS}, availability, availability_set_by, availability_since${more}`)
@@ -204,7 +208,7 @@ export async function readAthletes(db: Db, today = israelToday()): Promise<{ row
   }
   const plain = await db.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('status', 'active');
   if (plain.error) throw plain.error;
-  return { rows: (plain.data || []) as unknown as AthleteRow[], availability: false };
+  return { rows: (plain.data || []) as unknown as AthleteRow[], availability: false, ...(isMissingColumn(withAvail.error) ? {} : { availabilityError: withAvail.error }) };
 }
 
 /** Lists and memberships; `null` when migration 186 isn't applied. */
@@ -370,7 +374,7 @@ export async function computeRoster(
   for (const [k, byKey] of attribution) attribution.set(k, matchesOfKept(byKey, copies));
   const runs = actRows.filter((r) => !copies.has(r.id));
   // Saturday's workout done on Sunday (plan-execution/day-late.ts), with the Sunday after the last week for its grade only.
-  const late = await lateRuns(db, lateSince, runs, copies);
+  const late = await lateRuns(db, lateSince, actRows, copies);
   const lateAfter = new Map<string, ActualActivity[]>();
   const actsByAthlete = new Map<string, ActualActivity[]>();
   const rawRowById = new Map<string, ActivityRow>();

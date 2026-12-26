@@ -1299,7 +1299,10 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
       if (state === 'backoff') retry = nextRetryAt(attempts);
       // Until it is sent, whatever stopped it this time: the next press or tick must know not to put a second copy beside the first.
       if (opts.down?.has(a.id) && state !== 'sent' && state !== 'skipped') code = GARMIN_DOWN;
-      await db.from('plan_push_status').upsert({ athlete_id: a.id, version_id: v.id, state, error_code: code, error: state === 'backoff' && since ? withSince(error, since) : error, attempts, retry_at: retry, updated_at: new Date().toISOString() }, { onConflict: 'athlete_id,version_id' });
+      // Written once more when it is refused: a line that stays "pending" is sent again by the clock, and this one was.
+      const line = { athlete_id: a.id, version_id: v.id, state, error_code: code, error: state === 'backoff' && since ? withSince(error, since) : error, attempts, retry_at: retry, updated_at: new Date().toISOString() };
+      const { error: unsaid } = await twice(() => db.from('plan_push_status').upsert(line, { onConflict: 'athlete_id,version_id' }));
+      if (unsaid) console.error('[plan-builder] a send is not on record', v.id, unsaid.message);
     }
   };
   await Promise.all([work(), work(), work()]);

@@ -35,7 +35,9 @@ beforeEach(() => {
 describe('the morning reminder setting', () => {
   it('GET: the effective setting — off until switched on while TRAINEE_V2_FOR_ALL is off', async () => {
     const res = await GET(new Request(`http://x/api/athletes/notification-prefs?athleteId=${ME}`));
-    expect((await res.json()).morningReminder).toEqual({ enabled: false, time: '06:00' });
+    const body = await res.json();
+    expect(body.morningReminder).toEqual({ enabled: false, time: '06:00' });
+    expect(body).not.toHaveProperty('editorSwitch');   // B27: a plain runner is sent none of those pushes
   });
 
   it('PATCH: switches it on and merges, keeping every other key', async () => {

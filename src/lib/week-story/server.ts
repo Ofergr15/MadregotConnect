@@ -170,19 +170,32 @@ function wallFor(w: StoryWindow, now: Date): number {
   return Math.min(wall, sat);
 }
 
+/**
+ * What one "new record" notification says: which distance, its time, and the run. The month's story reads them too (lib/month-story).
+ * The time is in the title (newRecordCopy); the body has only how much faster it was, which is never read as the time. Two records in
+ * one run have no time in the title: null.
+ */
+export function recordOf(r: { url: string | null; title_he: string | null }): (StoryRecord & { bucket: string; activityId: string | null }) | null {
+  const p = parseRecordUrl(r.url);
+  if (!p) return null;
+  const m = /(\d+:\d{2}(?::\d{2})?)/.exec(r.title_he || '');
+  return {
+    bucket: p.bucket, activityId: p.activityId, label: BUCKET_LABEL[p.bucket] ?? p.bucket,
+    seconds: m ? m[1].split(':').map(Number).reduce((s, x) => s * 60 + x, 0) : null,
+  };
+}
+
 async function recordsIn(db: Db, athleteId: string, w: StoryWindow): Promise<StoryRecord[]> {
-  const { data } = await db.from('scheduled_notifications').select('url, body_he, last_sent_at')
+  const { data } = await db.from('scheduled_notifications').select('url, title_he, last_sent_at')
     .eq('audience_id', athleteId).eq('kind', 'record')
     .gte('last_sent_at', `${w.weekStart}T00:00:00`).lt('last_sent_at', `${addDays(w.weekEnd, 1)}T06:00:00`);
   const seen = new Set<string>();
   const out: StoryRecord[] = [];
-  for (const r of (data || []) as Array<{ url: string | null; body_he: string | null }>) {
-    const p = parseRecordUrl(r.url);
+  for (const r of (data || []) as Array<{ url: string | null; title_he: string | null }>) {
+    const p = recordOf(r);
     if (!p || seen.has(p.bucket)) continue;
     seen.add(p.bucket);
-    const m = /(\d+:\d{2}(?::\d{2})?)/.exec(r.body_he || '');
-    const seconds = m ? m[1].split(':').map(Number).reduce((s, x) => s * 60 + x, 0) : null;
-    out.push({ label: BUCKET_LABEL[p.bucket] ?? p.bucket, seconds });
+    out.push({ label: p.label, seconds: p.seconds });
   }
   return out;
 }

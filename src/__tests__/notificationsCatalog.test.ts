@@ -138,7 +138,7 @@ describe('top-20 kinds: Hebrew is unchanged, English is picked for an English re
   });
 
   it('8 academy_read_nudge', () => {
-    expect(nudgeCopy('יעל כהן', 'moment')).toEqual({ title: 'יעל: עוד לא קראת', body: 'יש הודעה מהמאמן לשבוע הזה. לוקח דקה.' });
+    expect(nudgeCopy('יעל כהן', 'moment')).toEqual({ title: 'יעל: עוד לא קראת', body: 'יש הודעה לשבוע הזה. לוקח דקה.' });
     expect(nudgeCopy(null, 'pack')).toEqual({ title: 'המאמן: התוכנית לשבוע כבר כאן', body: 'כדאי להציץ לפני האימון הבא.' });
     expect(nudgeCopy('Yael', 'moment', 'en').title).toBe("Yael: you haven't read this yet");
     expect(academyReadNudgeCopy('en', { coachName: null, context: 'pack' }).title).toBe("Your coach: this week's plan is here");
@@ -153,7 +153,7 @@ describe('top-20 kinds: Hebrew is unchanged, English is picked for an English re
   it('10 quality_session', () => {
     const legacy = (name: string | null, n: number) => ({
       title: `📸 ${name || 'אימון האיכות'} של הבוקר`,
-      body: n ? `${n} כבר סיימו. לבחור רץ מכל דבוקה ולשתף.` : 'לבחור רץ מכל דבוקה ולשתף.',
+      body: n ? `${n} כבר סיימו. לבחור ריצה מכל דבוקה ולשתף.` : 'לבחור ריצה מכל דבוקה ולשתף.',
     });
     for (const [name, n] of [['אינטרוולים', 7], [null, 0]] as const) expect(qualitySessionCopy('he', { workout: name, finished: n })).toEqual(legacy(name, n));
     expect(qualitySessionCopy('en', { workout: null, finished: 3 })).toEqual({ title: "📸 This morning's quality session", body: '3 have finished. Pick a runner from each pack and share.' });
@@ -182,7 +182,7 @@ describe('top-20 kinds: Hebrew is unchanged, English is picked for an English re
     const w = '2026-12-20';
     expect(weekPlanUploadedCopy('he', { week: w, name: 'אופיר' })).toEqual({
       title: `📋 התכנית לשבוע ${Number(w.slice(8, 10))}.${Number(w.slice(5, 7))} עלתה`,
-      body: 'העלה: אופיר · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
+      body: 'הועלתה על ידי אופיר · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
     });
     expect(weekPlanUploadedCopy('en', { week: '2026-01-04', name: 'Ofir' }).title).toBe('📋 The plan for the week of 4.1 is up');
   });
@@ -239,7 +239,7 @@ describe('top-20 kinds: Hebrew is unchanged, English is picked for an English re
   });
 
   it('18 content_draft (request and answer)', () => {
-    const legacyReq = (byName: string | null, title: string | null) => ({ title: `📝 ${byName ?? 'מישהו'} מבקש לפרסם`, body: title || 'בתוכן — מחכה לאישורך' });
+    const legacyReq = (byName: string | null, title: string | null) => ({ title: `📝 בקשה לפרסום: ${byName ?? 'מישהו'}`, body: title || 'בתוכן — מחכה לאישורך' });
     for (const [n, t] of [['רון', 'סקר'], [null, null], ['', '']] as const) expect(draftRequestCopy('he', { name: n, title: t })).toEqual(legacyReq(n, t));
     const legacyAns = (approve: boolean, title: string | null) => ({
       title: approve ? '✅ אושר ופורסם' : 'לא אושר הפעם',
@@ -259,7 +259,7 @@ describe('top-20 kinds: Hebrew is unchanged, English is picked for an English re
     const legacy = (name: string | null, gender: string | null, perks: number) => {
       const first = (name || '').trim().split(/\s+/)[0];
       const she = gender === 'female';
-      return { title: `🌟 ${she ? 'ברוכה הבאה' : 'ברוך הבא'} לגרעין${first ? `, ${first}` : ''}!`, body: `${perks} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד` };
+      return { title: `🌟 ${she ? 'ברוכה הבאה' : 'כיף שהצטרפת'} לגרעין${first ? `, ${first}` : ''}!`, body: `${perks} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד` };
     };
     for (const [n, g] of [['Dana Cohen', 'female'], [null, 'male'], ['רון', null], ['', 'female']] as const) {
       expect(welcomeCopy(n, g, 4)).toEqual(legacy(n, g, 4));

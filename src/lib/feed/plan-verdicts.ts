@@ -9,7 +9,7 @@ import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { pickPlanned, resolveRanLane, retargetToLane } from '@/lib/plan-execution/ran-lane';
 import { readCopyMatches, readRunMatches, saveResolvedLane, type RunMatch } from '@/lib/plan-execution/run-match';
 import { buildVerdict, toExecutionSummary, type ExecutionSummary } from '@/lib/plan-execution/verdict';
-import { dayLateSince, lateRuns } from '@/lib/plan-execution/day-late';
+import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
 import { mainPartsOf, mainPartsSince } from '@/lib/plan-execution/main-parts';
 import { lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '@/lib/plan-execution/pieces';
@@ -369,9 +369,8 @@ export async function loadFeedPlanVerdicts(
   try {
     const athleteIds = [...new Set(runs.map(r => r.athlete_id))];
     // Saturday's workout done on Sunday is graded by the week before (plan-execution/day-late.ts).
-    const ofDropped = dropped.map(([id, kept]) => ({ id, start_time: runs.find(r => r.id === kept)!.start_time }));
-    const late = await lateRuns(supabase, await dayLateSince(supabase), [...runs, ...ofDropped], copies);
-    const weekOf = (r: VerdictActivityRow) => late.get(r.id) ?? planWeekStartOf(activityLocalDateStr(r.start_time));
+    const late = await lateGrades(supabase, await dayLateSince(supabase), runs);
+    const weekOf = (r: VerdictActivityRow) => late.get(r.id)?.week ?? planWeekStartOf(activityLocalDateStr(r.start_time));
     const weeks = [...new Set(runs.map(weekOf))];
 
     // Lanes, individual plans, shared plans, the tolerance settings and the watch's
@@ -467,7 +466,8 @@ export async function loadFeedPlanVerdicts(
       const cacheKey = indiv ? `i:${row.athlete_id}:${weekStart}` : `s:${weekStart}`;
       const dayOfWeek = new Date(`${date}T12:00:00Z`).getUTCDay();
       const own = runMatches.own.get(row.id);
-      const match = own ?? runMatches.copied.get(row.id);
+      const saturday = late.get(row.id);
+      const match = saturday?.match ?? own ?? runMatches.copied.get(row.id);
       const plannedFor = (l: Lane) => pickPlanned(workoutsFor(parsed, cacheKey, l), dayOfWeek, match?.workoutKey);
       const laps = normalizeStoredLaps(row.laps);
       const workout = executed.get(row.id);
@@ -487,7 +487,7 @@ export async function loadFeedPlanVerdicts(
       });
       const lane = plannedFor(ran.lane) ? ran.lane : assigned;
       const laneSource = lane === ran.lane ? ran.source : 'assigned';
-      laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, own)); // the lane is written on a run's own match only
+      laneWrites.push(saveResolvedLane(supabase, row.id, { lane, source: laneSource }, saturday && saturday.on !== row.id ? null : own)); // the lane is written on a run's own match only
       const planned = plannedFor(lane);
       if (!planned) continue;
       const tolerances = tolerancesFor(row.athlete_id);

@@ -193,7 +193,7 @@ export const GROUP_VERB: Record<NotificationLocale, Record<string, string>> = {
 // be the single Hebrew row in an English inbox.
 function othersPhrase(locale: NotificationLocale, who: string, others: number): string {
   if (locale === 'he') {
-    return `${who} ו${others === 1 ? 'עוד אחד' : `${others} אחרים`}`;
+    return `${who} ועוד ${others}`;
   }
   return `${who} and ${others === 1 ? '1 other' : `${others} others`}`;
 }

@@ -1,4 +1,5 @@
 import { dayLateSince, isSaturdayKey, WATCH_METHODS } from '@/lib/plan-execution/day-late';
+import { keptCopies } from '@/lib/academy/twins';
 import { forMatching, piecesSince, type PieceRun } from '@/lib/plan-execution/pieces';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { GroupedWeeklyPlans, ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
@@ -261,12 +262,13 @@ async function dropClubWeeksNotTheirs(
   return noClub;
 }
 
-interface LateMatch { activityId: string; workoutKey: string; matchMethod: 'garmin_workout' | 'apple_workout'; evidence: unknown; deliveryId?: string }
+interface LateMatch { activityId: string; workoutKey: string; matchMethod: 'garmin_workout' | 'apple_workout'; evidence: unknown; deliveryId?: string; /** The other recordings of the same run (academy/twins.ts): Saturday's too, with no row of their own. */ copies: string[] }
 
 /**
  * Saturday's workout of this plan, done the day after (row 90, plan-execution/day-late.ts): a run started from it on the
  * watch, where nothing in its own week was it. `taken`: the workouts that have a run. A tie saved before stands also when
- * the delivery it was read from is gone; one a person made is never touched.
+ * the delivery it was read from is gone; one a person made, on any recording of the run, is never touched.
+ * A run that arrived twice is one run: it is tied once, on the recording whose row has what the runner said, else on one that has a row, else on the kept one.
  */
 async function saturdayRunOnSunday(
   supabase: SupabaseServer, athleteId: string, plan: { id: string; week_start_date: string }, workouts: ParsedWorkout[],
@@ -275,27 +277,38 @@ async function saturdayRunOnSunday(
   const sunday = dateForPlanDay(plan.week_start_date, 7);
   if (!since || sunday < since) return null;
   const free = new Set(workouts.flatMap((w) => (w.workoutKey && isSaturdayKey(w.workoutKey) && !taken.has(w.workoutKey) ? [w.workoutKey] : [])));
-  const runs = free.size ? activities.filter((a) => activityLocalDateStr(a.start_time) === sunday && (a.garmin_workout_id || a.provider_plan_id)) : [];
+  const recorded = free.size ? activities.filter((a) => activityLocalDateStr(a.start_time) === sunday) : [];
+  const runs = recorded.filter((a) => a.garmin_workout_id || a.provider_plan_id);
   if (!runs.length) return null;
-  const { data, error } = await supabase.from('activity_plan_matches')
-    .select('activity_id, weekly_plan_id, workout_key, match_method, evidence').in('activity_id', runs.map((r) => r.id));
+  const kept = keptCopies(recorded.map((a) => ({ ...a, athlete_id: athleteId })));
+  const keptOf = (id: string) => kept.get(id) ?? id;
+  const read = (columns: string) => supabase.from('activity_plan_matches').select(columns).in('activity_id', recorded.map((r) => r.id));
+  let { data, error } = await read('activity_id, weekly_plan_id, workout_key, match_method, evidence, ran_lane');
+  if (error && isMissingColumn(error, 'ran_lane')) ({ data, error } = await read('activity_id, weekly_plan_id, workout_key, match_method, evidence'));
   if (error && !isMissingMatchesTable(error)) throw error;
-  const stored = new Map(((data || []) as Array<{ activity_id: string; weekly_plan_id: string; workout_key: string; match_method: string; evidence: unknown }>).map((m) => [m.activity_id, m]));
-  const open = runs.filter((r) => stored.get(r.id)?.match_method !== 'manual');
+  const stored = new Map(((data || []) as unknown as Array<{ activity_id: string; weekly_plan_id: string; workout_key: string; match_method: string; evidence: unknown; ran_lane?: number | null }>).map((m) => [m.activity_id, m]));
+  const byHand = new Set([...stored.values()].filter((m) => m.match_method === 'manual').map((m) => keptOf(m.activity_id)));
+  const open = runs.filter((r) => !byHand.has(keptOf(r.id)));
+  const tied = (id: string): Pick<LateMatch, 'activityId' | 'copies'> => {
+    const same = recorded.map((r) => r.id).filter((x) => keptOf(x) === keptOf(id));
+    const list = [keptOf(id), ...same];
+    const activityId = list.find((x) => stored.get(x)?.ran_lane != null) ?? list.find((x) => stored.has(x)) ?? keptOf(id);
+    return { activityId, copies: same.filter((x) => x !== activityId) };
+  };
   const garmin = pairByGarminWorkoutId(open, await loadDeliveries(supabase, plan.id, athleteId)).find((m) => free.has(m.workoutKey));
   if (garmin) {
-    return { activityId: garmin.activityId, workoutKey: garmin.workoutKey, matchMethod: 'garmin_workout', deliveryId: garmin.deliveryId,
+    return { ...tied(garmin.activityId), workoutKey: garmin.workoutKey, matchMethod: 'garmin_workout', deliveryId: garmin.deliveryId,
       evidence: { reason: 'garmin_workout_id', garminWorkoutId: garmin.garminWorkoutId, deliveryId: garmin.deliveryId } };
   }
   const apple = pairByProviderPlanId(open, await loadAppleDeliveries(supabase, plan.id, athleteId, open)).find((m) => free.has(m.workoutKey));
   if (apple) {
-    return { activityId: apple.activityId, workoutKey: apple.workoutKey, matchMethod: 'apple_workout', deliveryId: apple.deliveryId,
+    return { ...tied(apple.activityId), workoutKey: apple.workoutKey, matchMethod: 'apple_workout', deliveryId: apple.deliveryId,
       evidence: { reason: 'provider_plan_id', providerPlanId: apple.providerPlanId, deliveryId: apple.deliveryId } };
   }
-  for (const r of open) {
-    const m = stored.get(r.id);
+  for (const r of recorded) {
+    const m = byHand.has(keptOf(r.id)) ? undefined : stored.get(r.id);
     if (m?.weekly_plan_id === plan.id && free.has(m.workout_key) && WATCH_METHODS.includes(m.match_method)) {
-      return { activityId: r.id, workoutKey: m.workout_key, matchMethod: m.match_method as LateMatch['matchMethod'], evidence: m.evidence };
+      return { ...tied(r.id), workoutKey: m.workout_key, matchMethod: m.match_method as LateMatch['matchMethod'], evidence: m.evidence };
     }
   }
   return null;
@@ -344,7 +357,7 @@ export async function findComputedActivityMatch(
   const since = await piecesSince(supabase);
   const lateSince = await dayLateSince(supabase);
   const [activities, laneOn] = await Promise.all([
-    loadActivities(supabase, athleteId, !!since),
+    loadActivities(supabase, athleteId, !!since || !!lateSince),
     loadPackLanes(supabase, [athleteId]),
   ]);
   // The pack the runner was in on the day of THIS run (migration 145), not today's.
@@ -418,7 +431,7 @@ export async function findComputedActivityMatch(
     const hit = matches.find((match) => match.activityId === activityId);
     if (!hit && target && activityLocalDateStr(target.start_time) === dateForPlanDay(plan.week_start_date, 7)) {
       const late = await saturdayRunOnSunday(supabase, athleteId, plan, groupPlan.workouts, activities, new Set([...heldKeys, ...matches.map((match) => match.workoutKey)]), lateSince);
-      const workout = late?.activityId === activityId ? groupPlan.workouts.find((candidate: ParsedWorkout) => candidate.workoutKey === late.workoutKey) : undefined;
+      const workout = late && (late.activityId === activityId || late.copies.includes(activityId)) ? groupPlan.workouts.find((candidate: ParsedWorkout) => candidate.workoutKey === late.workoutKey) : undefined;
       if (late && workout) return { weeklyPlanId: plan.id, workoutKey: late.workoutKey, groupNumber, score: 100, matchMethod: late.matchMethod, workout };
     }
     if (!hit) continue;
@@ -545,7 +558,7 @@ export async function matchAthleteActivities(
   const since = await piecesSince(supabase);
   const lateSince = await dayLateSince(supabase);
   const [activities, laneOn] = await Promise.all([
-    loadActivities(supabase, athleteId, !!since),
+    loadActivities(supabase, athleteId, !!since || !!lateSince),
     loadPackLanes(supabase, [athleteId]),
   ]);
   const startById = new Map(activities.map((activity) => [activity.id, activity.start_time]));
@@ -756,6 +769,7 @@ export async function matchAthleteActivities(
       }
       planOfRun.set(late.activityId, plan.id);
       takenLate.add(late.activityId);
+      for (const id of late.copies) { planOfRun.set(id, plan.id); takenLate.add(id); }
     }
     const { fresh: insertRows, refused } = await updatePairings(supabase, athleteId, plan.id, rows);
     if (!rows.length) continue;

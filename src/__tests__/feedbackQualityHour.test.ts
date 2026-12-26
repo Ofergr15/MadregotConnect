@@ -60,7 +60,7 @@ beforeEach(() => {
     feedback_prompts: ['id', 'athlete_id', 'activity_id', 'planned_kind', 'mode', 'pushed', 'pushed_on', 'held', 'answered_at', 'dismissed_at', 'created_at'],
     workout_feedback: ['id', 'athlete_id', 'garmin_activity_id'],
     scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
-  }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']] } });
+  }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']] }, maxRows: 1000 });
   db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null, is_youth: false, birth_date: '1990-01-01' });
   db.week(WEEK, 'pushed', PLAN());
   for (const m of ['warn', 'error'] as const) vi.spyOn(console, m).mockClear().mockImplementation(() => {});
@@ -336,6 +336,14 @@ describe('feedback_pain not read', () => {
     answers.shift(); answers.push({ data: null, error: { code: '57014' } });
     expect(await featureKnown('feedback_quality_hour', ME, client as never)).toBeNull();
   });
+});
+
+it('more than a thousand wait: the last of them is asked too', async () => {
+  for (let i = 0; i < 1000; i++) db.tables.feedback_prompts.push({ id: `a${String(i).padStart(4, '0')}`, athlete_id: `gone${i}`, activity_id: `g${i}`, held: 'quality_hour', answered_at: null, created_at: at(TUE, '06:00').toISOString() });
+  ran(TUE, '05:30', 10);
+  db.tables.feedback_prompts.push({ id: 'z', athlete_id: ME, activity_id: '1', held: 'quality_hour', answered_at: null, created_at: at(TUE, '06:50').toISOString() });
+  expect(await tick(TUE, '07:30')).toBe(1);
+  expect(asked()).toEqual(['r1']);
 });
 
 describe('the switch off', () => {
