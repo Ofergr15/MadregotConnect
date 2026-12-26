@@ -4,7 +4,8 @@ import { vercelCronGate } from '@/lib/race-live/vercel-cron-gate';
 import { cronPaused } from '@/lib/cron-pause';
 import { internalErrorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
-import { withOutboundRun } from '@/lib/outbound/gateway';
+import { isAuthorizedCron } from '@/lib/cron/auth';
+import { monitorCron } from '@/lib/sentry/cron';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -19,8 +20,7 @@ export const maxDuration = 60;
 //        exactly as before R12, so turning the Vercel cron on or off never changes the manual path.
 async function run(request: NextRequest) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+  if (!isAuthorizedCron(request)) {
     return NextResponse.json({ error: 'Unauthorized', code: 'unauthenticated' }, { status: 401 });
   }
   try {
@@ -37,7 +37,8 @@ async function run(request: NextRequest) {
     return NextResponse.json(internalErrorBody('tick failed'), { status: 500 });
   }
 }
-// One outbound-gateway run per tick: LiveTrack (Garmin) reads counted, one summary line at the end.
-const counted = (request: NextRequest) => withOutboundRun('cron-race-live', () => run(request));
-export const POST = counted;
-export const GET = counted;
+// monitorCron makes each tick one outbound-gateway run (LiveTrack reads counted, one summary line
+// at the end) and one Sentry Crons check-in.
+const monitored = monitorCron('/api/cron/race-live', (request) => run(request as NextRequest));
+export const POST = monitored;
+export const GET = monitored;

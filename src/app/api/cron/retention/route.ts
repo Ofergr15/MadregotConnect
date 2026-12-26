@@ -5,6 +5,8 @@ import { cronPaused } from '@/lib/cron-pause';
 import { sweepDeletedLeftovers } from '@/lib/account/leftovers';
 import { eraseJoinAnswers } from '@/lib/join-flow/erase';
 import { runRetention, retentionModeFromEnv, type RetentionDb } from '@/lib/retention/run';
+import { isAuthorizedCron } from '@/lib/cron/auth';
+import { monitorCron } from '@/lib/sentry/cron';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -17,8 +19,7 @@ export const maxDuration = 60;
 // switch, DELETED_LEFTOVERS_PURGE=on, for the same reason: until then it only counts.
 async function run(request: NextRequest) {
   if (await cronPaused()) return NextResponse.json({ paused: true });
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get('authorization') !== `Bearer ${secret}`) {
+  if (!isAuthorizedCron(request)) {
     return apiError(401, 'Unauthorized');
   }
   const db = createServerClient();
@@ -31,5 +32,5 @@ async function run(request: NextRequest) {
   console.log(`[retention] sign-up birth dates: erased=${joiners.erased} failed=${joiners.failed.length}`);
   return NextResponse.json({ ...report, leftovers, joiners });
 }
-export const POST = run;
-export const GET = run;
+export const POST = monitorCron('/api/cron/retention', (request) => run(request as NextRequest));
+export const GET = monitorCron('/api/cron/retention', (request) => run(request as NextRequest));
