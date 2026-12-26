@@ -1,7 +1,9 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { isAdminCaller } from '@/lib/auth/require-admin';
+import { NOT_DELETION } from '@/lib/account/request-line';
 import { COACH_ID } from '@/lib/constants';
 import { getPlanWeekStart, israelDateAnchor, israelToday, toISODate, weekStartOn } from '@/lib/utils';
 import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
@@ -52,8 +54,10 @@ export async function GET(request: Request) {
   try {
     const denied = await requireStaff(request);
     if (denied) return denied;
+    const seesAll = isAdminCaller((await resolveVerifiedCaller(request)).caller);
 
     const supabase = createServerClient();
+    const freshReports = supabase.from('feedback').select('id', { count: 'exact', head: true }).or('status.is.null,status.eq.new');
 
     // The plan week the club is currently training to, and the one after it —
     // "is next week published yet" is the single most time-sensitive thing on
@@ -96,7 +100,8 @@ export async function GET(request: Request) {
       // Every report in production is still `status = 'new'`, and rows written
       // before the status column existed carry NULL — which is the same thing
       // and would silently drop out of an `.eq('new')`.
-      supabase.from('feedback').select('id', { count: 'exact', head: true }).or('status.is.null,status.eq.new'),
+      // A request to delete an account is counted for the admins only, as in the list it opens.
+      seesAll ? freshReports : freshReports.or(NOT_DELETION),
 
       // Migration 078. Signed up but never finished setting the app up — the
       // people whose app is half-configured and who will quietly not use it.

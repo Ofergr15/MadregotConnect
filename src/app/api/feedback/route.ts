@@ -18,6 +18,8 @@ import { feedbackWithoutMyReporters } from '@/lib/moderation/reporter';
 import { shouldNotifyReporter, type ResolutionStatus } from '@/lib/feedback-resolution';
 import { notifyReportResolved } from '@/lib/feedback-notify';
 import { internalErrorBody } from '@/lib/api-error';
+import { NOT_DELETION, isDeletionLine } from '@/lib/account/request-line';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -262,6 +264,8 @@ export async function GET(request: Request) {
 
     const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
+    // A request to delete an account is for the admins; other staff get the list, and its counts, without it.
+    const seesAll = isAdminCaller(caller);
 
     const supabase = createServerClient();
 
@@ -271,9 +275,13 @@ export async function GET(request: Request) {
     // when the list still inlined every screenshot and so ran to megabytes — the
     // list is small now, but a count is still the right request for a count.)
     if (new URL(request.url).searchParams.get('count') === '1') {
+      const counted = () => {
+        const all = supabase.from('feedback').select('id', { count: 'exact', head: true });
+        return seesAll ? all : all.or(NOT_DELETION);
+      };
       const [total, fresh] = await Promise.all([
-        supabase.from('feedback').select('id', { count: 'exact', head: true }),
-        supabase.from('feedback').select('id', { count: 'exact', head: true }).or('status.is.null,status.eq.new'),
+        counted(),
+        counted().or('status.is.null,status.eq.new'),
       ]);
       if (total.error) throw total.error;
       return NextResponse.json({ total: total.count ?? 0, new: fresh.count ?? 0 });
@@ -285,10 +293,11 @@ export async function GET(request: Request) {
     if (imageId) {
       const { data, error } = await supabase
         .from('feedback')
-        .select('image_url')
+        .select('image_url, category')
         .eq('id', imageId)
         .maybeSingle();
       if (error) throw error;
+      if (!seesAll && isDeletionLine(data)) return NextResponse.json({ image_url: null });
       return NextResponse.json({ image_url: data?.image_url ?? null });
     }
 
@@ -299,7 +308,8 @@ export async function GET(request: Request) {
       .limit(100), STAFF_LIST_COLUMNS);
 
     if (error) throw error;
-    const rows = (data || []) as unknown as Array<{ id: string; image_url?: string | null } & Record<string, unknown>>;
+    const rows = ((data || []) as unknown as Array<{ id: string; image_url?: string | null; category?: unknown; context?: unknown } & Record<string, unknown>>)
+      .filter((r) => seesAll || !isDeletionLine(r));
 
     // Which of them carry a screenshot, as ids: reading the column itself would pull every
     // base64 image out of the database only to turn it into a boolean. (`neq ''` drops NULL too.)
@@ -424,9 +434,9 @@ export async function PATCH(request: Request) {
     // changed" — see shouldNotifyReporter for why the difference matters.
     const { data: before } = await supabase
       .from('feedback')
-      .select('athlete_id, status, message, ticket_no')
+      .select('athlete_id, status, message, ticket_no, category, context')
       .eq('id', id)
-      .maybeSingle<{ athlete_id: string | null; status: ResolutionStatus; message: string | null; ticket_no: number | null }>();
+      .maybeSingle<{ athlete_id: string | null; status: ResolutionStatus; message: string | null; ticket_no: number | null; category: string | null; context: unknown }>();
 
     const { error } = await supabase
       .from('feedback')
@@ -492,6 +502,8 @@ export async function PATCH(request: Request) {
           athlete_id: before.athlete_id,
           message: before.message,
           ticket_no: before.ticket_no,
+          category: before.category,
+          context: before.context,
           // Straight off this request, not re-read: the version the coach typed in
           // the same save is the one that fixed it.
           fixed_in_version: lifecycleSaved ? (body.fixed_in_version ?? null) : null,

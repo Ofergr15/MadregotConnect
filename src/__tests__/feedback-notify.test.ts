@@ -106,6 +106,14 @@ beforeEach(() => {
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe('notifyReportResolved', () => {
+  it.each([{ category: 'account' }, { context: { kind: 'delete-account' } }])('a request to delete the account (%o): nobody is told, by either path', async (mark) => {
+    const { db, ledger } = fakeDb({ feedback: [{ id: 'r1', athlete_id: 'a1', message: 'x', status: 'done', resolved_at: hoursAgo(1), ...mark }] });
+    expect(await notifyReportResolved(db, report(mark))).toBe('not-a-report');
+    expect(await reconcileResolvedReports(db, NOW)).toMatchObject({ available: true, considered: 0, sent: 0 });
+    expect(notifyAthlete).not.toHaveBeenCalled();
+    expect(ledger).toHaveLength(0);
+  });
+
   it('notifies the reporter and records one ledger row', async () => {
     const { db, ledger } = fakeDb();
     expect(await notifyReportResolved(db, report())).toBe('sent');
@@ -218,7 +226,7 @@ describe('reconcileResolvedReports', () => {
     const { db, feedbackSelects } = fakeDb({ feedback: [closed('r1')], missing: ['fixed_in_version'] });
     expect((await reconcileResolvedReports(db, NOW)).ids).toEqual(['r1']);
     expect(feedbackSelects).toHaveLength(2);
-    expect(feedbackSelects[1]).toBe('id, athlete_id, message');
+    expect(feedbackSelects[1]).toBe('id, athlete_id, message, category');
   });
 
   it('reports unavailable when resolved_at itself is missing', async () => {

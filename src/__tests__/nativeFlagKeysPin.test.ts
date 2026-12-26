@@ -348,6 +348,7 @@ const NATIVE_KEYS = [
   'native_send_anyone',
   'native_coach_week',
   'native_coach_month',
+  'native_coach_week_summary',
   'native_month_story',
   'native_academy_move_staff',
   'native_watch_older_version',

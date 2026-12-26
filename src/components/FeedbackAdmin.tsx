@@ -122,6 +122,10 @@ const categoryConfig = {
   general: { labelKey: 'general', icon: MessageCircle, color: 'text-teal-600', bg: 'bg-teal-500/15', border: 'border-teal-500/30' },
 } as const;
 
+/** The table takes any category (a deletion request is `account`): one this screen has no chip for is a general one. */
+const knownCategory = (c: string | null | undefined): FeedbackCategory =>
+  (c && Object.prototype.hasOwnProperty.call(categoryConfig, c) ? (c as FeedbackCategory) : 'general');
+
 const priorityConfig = {
   low: { label: 'Low', bg: 'bg-page', text: 'text-ink-500', border: 'border-ink-300/30' },
   medium: { label: 'Medium', bg: 'bg-band-2/15', text: 'text-band-2-ink', border: 'border-band-2/30' },
@@ -278,7 +282,7 @@ export function FeedbackAdmin() {
   const needle = query.trim().toLowerCase();
   const ticket = ticketQuery(query);
   const matches = (item: FeedbackItem) => {
-    if (filterCategory !== 'all' && (item.category || 'general') !== filterCategory) return false;
+    if (filterCategory !== 'all' && knownCategory(item.category) !== filterCategory) return false;
     if (!needle) return feedbackView(item) === view;
     // "84" or "#84" is the number someone sent over WhatsApp — the exact row,
     // not every report that happens to contain the digits.
@@ -387,7 +391,7 @@ export function FeedbackAdmin() {
                 otherwise Hebrew screen. */}
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 mb-4">
               {(() => {
-                const category = selected.category || 'general';
+                const category = knownCategory(selected.category);
                 const catConfig = categoryConfig[category];
                 const CatIcon = catConfig.icon;
                 return (
@@ -968,7 +972,7 @@ export function FeedbackAdmin() {
             return (
               <InsetSection key={status} header={`${statusLabel(status)} (${rows.length})`}>
                 {rows.map(({ primary: item, duplicates, reporterCount }) => {
-                  const catCfg = categoryConfig[item.category || 'general'];
+                  const catCfg = categoryConfig[knownCategory(item.category)];
                   const CatIcon = catCfg.icon;
                   const priCfg = priorityConfig[queuePriority(item.priority)];
                   const date = new Date(item.created_at);
@@ -1008,7 +1012,7 @@ export function FeedbackAdmin() {
                         </span>
                         <span className={cn('flex min-w-0 items-center gap-1 text-3xs font-semibold px-1.5 py-0.5 rounded border', catCfg.bg, catCfg.border, catCfg.color)}>
                           <CatIcon className="w-2.5 h-2.5 shrink-0" />
-                          <span className="truncate">{catLabel(item.category || 'general')}</span>
+                          <span className="truncate">{catLabel(knownCategory(item.category))}</span>
                         </span>
                         <span className={cn('shrink-0 text-3xs font-semibold px-1.5 py-0.5 rounded border', priCfg.bg, priCfg.border, priCfg.text)}>
                           {t(queuePriority(item.priority))}

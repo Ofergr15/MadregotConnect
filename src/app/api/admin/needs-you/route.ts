@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { NOT_DELETION } from '@/lib/account/request-line';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
@@ -25,12 +27,13 @@ export async function GET(request: Request) {
 }
 
 async function needsYou(request: Request) {
-  const { denied } = await requireStaffCaller(request);
+  const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
   const db = createServerClient();
+  const fresh = db.from('feedback').select('id', { count: 'exact', head: true }).eq('status', 'new');
   const [reqs, reports] = await Promise.all([
     db.from('signup_requests').select('id, created_at, athlete_id').eq('status', 'pending').neq('source', 'club-backfill').order('created_at'),
-    db.from('feedback').select('id', { count: 'exact', head: true }).eq('status', 'new'),
+    isAdminCaller(caller) ? fresh : fresh.or(NOT_DELETION), // as in the list they open
   ]);
   const rows = (reqs.data ?? []) as Array<{ id: string; created_at: string; athlete_id: string | null }>;
   // A request whose person is already approved is bookkeeping, not somebody waiting.

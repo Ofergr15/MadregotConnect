@@ -7,6 +7,7 @@ import type { ParsedWorkout } from '@/lib/ai/types';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { COACH_ID } from '@/lib/constants';
 import { loadFeatures } from '@/lib/features/use-feature';
+import { PLAN_FILE_TYPES, PlanFileError, askPlanReader, planFileBody, planFileProblem, reportPlanFile, type PlanFileFailure } from '@/lib/plans/plan-file';
 import { withPresetMarks } from '@/lib/plans/preset-marks';
 import { oldPlannerFor } from '@/lib/web-admin/planner-door';
 import { Button } from '@/components/ui/button';
@@ -14,16 +15,8 @@ import { Button } from '@/components/ui/button';
 // What the old planner had and the table did not (switch `web_plan_table`): the club's week read from a file. The routes are the
 // old page's own. Nothing is saved here: what was read fills the table, and the coach saves it as a draft.
 
-const FILES = ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'];
-/** The platform takes a body of 4.5 MB, and a file grows by a third on its way. */
-const MAX_BYTES = 3_300_000;
-
-const base64 = (file: File) => new Promise<string>((resolve, reject) => {
-  const r = new FileReader();
-  r.onload = () => resolve(String(r.result).split(',')[1] ?? '');
-  r.onerror = () => reject(r.error);
-  r.readAsDataURL(file);
-});
+/** The reading routes give up after 270 s. Nothing came by then: nothing will. */
+const WAIT_MS = 290_000;
 
 /** A read week starts with the "important" marks it calls for, as in the old planner. `before` keeps the coach's own. */
 async function marked(workouts: ParsedWorkout[], before: ParsedWorkout[]): Promise<ParsedWorkout[]> {
@@ -45,42 +38,43 @@ interface Props {
 
 export function WeekSource({ week, disabled, ask, onReading, onRead, onFail }: Props) {
   const t = useTranslations('webAdmin.week.source');
+  const tFile = useTranslations('planner.file');
   const [reading, setReading] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
   const run = useRef<AbortController | null>(null);
   // Another week, or away from the page: what comes of this reading is not for the table that is shown by then.
   useEffect(() => () => run.current?.abort(), [week]);
 
-  const why = (status: number, code?: string) => {
-    if (code === 'no_program') return t('noProgram');
-    if (code === 'empty_parse') return t('empty');
-    if (code === 'insufficient_credits') return t('credits');
-    return status === 504 ? t('slow') : status === 413 ? t('tooLarge') : t('failed');
+  const fail = (why: PlanFileFailure, file: File | null, status?: number) => {
+    reportPlanFile('week-table', why, file, status);
+    onFail(why === 'noProgram' ? t('noProgram') : tFile(why));
   };
 
   const read = async (file: File | null) => {
-    if (file && !FILES.includes(file.type)) return onFail(t('badType'));
-    if (file && file.size > MAX_BYTES) return onFail(t('tooLarge'));
+    const wrong = file && planFileProblem(file);
+    if (wrong) return fail(wrong, file);
     const mine = new AbortController();
     run.current = mine;
     setReading(true);
     onReading(true);
+    let late = false, timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const before = await ask();
       if (!before || mine.signal.aborted) return;
-      const body = file ? { image: await base64(file), imageMediaType: file.type } : { week_start_date: week };
-      const res = await fetch(file ? '/api/parse-workout' : '/api/plans/sync-from-program', {
+      const body = file ? { ...await planFileBody(file), week_start_date: week } : { week_start_date: week };
+      timer = setTimeout(() => { late = true; mine.abort(); }, WAIT_MS);
+      const plan = await askPlanReader(file ? '/api/parse-workout' : '/api/plans/sync-from-program', {
         method: 'POST', headers: await bearerHeaders(true), body: JSON.stringify(body), signal: mine.signal,
       });
-      const json = await res.json().catch(() => null) as { workouts?: ParsedWorkout[]; code?: string } | null;
+      clearTimeout(timer);
       if (mine.signal.aborted) return;
-      if (!res.ok || !Array.isArray(json?.workouts)) return onFail(why(res.status, json?.code));
-      if (!json.workouts.length) return onFail(t('empty'));
-      const workouts = await marked(json.workouts, before);
+      const workouts = await marked(plan.workouts, before);
       if (!mine.signal.aborted) onRead(workouts, file);
-    } catch {
-      if (!mine.signal.aborted) onFail(t('failed'));
+    } catch (e) {
+      if (late) fail('slow', file);
+      else if (!mine.signal.aborted) fail(e instanceof PlanFileError ? e.why : 'failed', file, e instanceof PlanFileError ? e.status : undefined);
     } finally {
+      clearTimeout(timer);
       if (run.current === mine) { run.current = null; setReading(false); onReading(false); }
     }
   };
@@ -97,7 +91,7 @@ export function WeekSource({ week, disabled, ask, onReading, onRead, onFail }: P
     <div className="mt-3 flex flex-wrap items-center gap-2">
       <Button variant="secondary" size="sm" disabled={disabled} onClick={() => void read(null)}>{t('program')}</Button>
       <Button variant="secondary" size="sm" disabled={disabled} onClick={() => picker.current?.click()}>{t('file')}</Button>
-      <input ref={picker} type="file" hidden accept={FILES.join(',')} aria-label={t('file')}
+      <input ref={picker} type="file" hidden accept={PLAN_FILE_TYPES.join(',')} aria-label={t('file')}
         onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void read(f); }} />
     </div>
   );

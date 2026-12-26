@@ -24,6 +24,8 @@ import { PersonalInfo } from '@/components/PersonalInfo';
 import { ShoeManager } from '@/components/ShoeManager';
 import { MapPrefsRow } from '@/components/MapPrefsRow';
 import { signOutEverywhere } from '@/lib/auth/sign-out';
+import { askDelete, type AskDelete } from '@/lib/account/ask-delete';
+import { DeleteAccountText } from '@/components/profile/DeleteAccountText';
 import { AthleteProfileBody } from '@/components/profile/AthleteProfileBody';
 import { FeedAvatar } from '@/components/FeedAvatar';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
@@ -185,7 +187,7 @@ function ProfileContent() {
   const photoInputRef = useRef<HTMLInputElement>(null);
   // The deletion-request sheet (see requestDeletion).
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
-  const [deleteState, setDeleteState] = useState<'idle' | 'sending' | 'sent' | 'error'>('idle');
+  const [deleteState, setDeleteState] = useState<'idle' | 'sending' | AskDelete>('idle');
   const [currentGroupId, setCurrentGroupId] = useState('');
   const [selectedGroupId, setSelectedGroupId] = useState('');
   // Club-global and read-only here, so it's derived straight from the cache
@@ -694,38 +696,18 @@ function ProfileContent() {
 
   // Deleting an account is a request to the club, not a button that deletes: a
   // runner's history is the coach's record too, and there is no undo (Ofer's
-  // default, 2026-10-17). It lands in the bug panel staff already work from.
+  // default, 2026-10-17). The same request the app files (lib/account/ask-delete).
   const requestDeletion = async () => {
     setDeleteState('sending');
-    try {
-      const res = await fetch('/api/feedback', {
-        method: 'POST',
-        headers: await apiHeaders(true),
-        body: JSON.stringify({ message: `בקשה למחיקת חשבון — ${athleteName}`, category: 'account', priority: 'high', context: { kind: 'delete-account', athleteId } }),
-      });
-      setDeleteState(res.ok ? 'sent' : 'error');
-    } catch {
-      setDeleteState('error');
-    }
+    setDeleteState(await askDelete(await apiHeaders(true).catch(() => ({})), athleteId));
   };
 
   return (
     <div className="max-w-lg mx-auto space-y-5 pb-8">
       <Sheet open={showDeleteSheet} onOpenChange={(o) => { setShowDeleteSheet(o); if (!o) setDeleteState('idle'); }} title={t('deleteAccount')}>
         <div className="space-y-3 px-1 pb-2">
-          <p className="text-sm leading-relaxed text-ink-500">{deleteState === 'sent' ? t('deleteSent') : t('deleteBody')}</p>
-          {deleteState === 'sent' && <DeleteFormNote />}
-          {deleteState === 'error' && <p className="text-sm text-accent-red">{t('deleteFailed')}</p>}
-          {deleteState !== 'sent' && (
-            <button
-              type="button"
-              disabled={deleteState === 'sending'}
-              onClick={requestDeletion}
-              className="min-h-[52px] w-full rounded-2xl bg-accent-red text-base font-extrabold text-white disabled:opacity-60"
-            >
-              {t('deleteSend')}
-            </button>
-          )}
+          <DeleteAccountText state={deleteState} onSend={requestDeletion} />
+          {typeof deleteState !== 'string' && deleteState.state !== 'error' && <DeleteFormNote />}
         </div>
       </Sheet>
 

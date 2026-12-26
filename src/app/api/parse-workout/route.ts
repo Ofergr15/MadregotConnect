@@ -5,6 +5,10 @@ import { lineReader } from '@/lib/academy/one-line-reader';
 import { authError, requireSession } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { unreadableFile } from '@/lib/ai/media-type';
+import { isCalendarDate } from '@/lib/calendar-date';
+import { readWeekFreed } from '@/lib/plan-builder/server';
+import { planWeekStartOf } from '@/lib/utils';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 
 // Image/PDF plans go through Opus 4.8 vision + adaptive thinking, which can take
 // 60–180s on a dense Hebrew table (and up to 2x if the one-shot JSON retry fires).
@@ -17,6 +21,8 @@ export const maxDuration = 300;
 // spends real Anthropic credits on a long Opus vision run — unauthenticated, it
 // was a way for anyone to burn the club's API budget (and the route helpfully
 // reports when that budget runs out).
+// `week_start_date` (optional): the club's week it is read for. A workout then takes no part number that the week already used
+// for another one (lib/plan-builder/copied-parts). Without it the numbers are as they were read.
 export async function POST(req: NextRequest) {
   try {
     const auth = await requireSession(req);
@@ -25,8 +31,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
 
-    const body = await req.json();
-    const { text, image, imageMediaType } = body;
+    // A body that was cut on its way. The built-in message quotes it, so it is neither logged nor sent back.
+    const body = await req.json().catch(() => null);
+    if (!body || typeof body !== 'object') {
+      reportRouteError('parse-workout', new Error('The request body is not JSON'), undefined, 400);
+      return NextResponse.json({ error: 'The request was not complete', code: 'bad_body' }, { status: 400 });
+    }
+    const { text, image, imageMediaType, week_start_date: week } = body;
 
     if (!text && !image) {
       return NextResponse.json(
@@ -44,7 +55,8 @@ export async function POST(req: NextRequest) {
     const reader = image ? LIVE_READER : await lineReader(createServerClient);
     const result = await (reader === LIVE_READER ? parseWorkoutPlan(input) : parseWorkoutPlan(input, undefined, reader));
 
-    return NextResponse.json(result);
+    const known = typeof week === 'string' && isCalendarDate(week) && planWeekStartOf(week) === week;
+    return NextResponse.json(known ? (await readWeekFreed(createServerClient(), week, result)).plan : result);
   } catch (error: any) {
     console.error('Parse workout error:', error);
 
@@ -53,7 +65,9 @@ export async function POST(req: NextRequest) {
 
     // A type nobody can read, or too big: the coach picks another file.
     const file = unreadableFile(error);
-    if (file) return NextResponse.json({ error: file.message, code: file.code }, { status: file.status });
+    if (file) return NextResponse.json({ error: file.message, code: file.code, why: file.why }, { status: file.status });
+
+    if (!(error instanceof EmptyParseError)) reportRouteError('parse-workout', error, { upstream: status ?? null, code: error?.code ?? null }, status ?? 500);
 
     // Read succeeded mechanically but found no workouts — not a server fault,
     // and the one failure the coach can actually act on.
@@ -103,7 +117,7 @@ export async function POST(req: NextRequest) {
     }
 
     return NextResponse.json(
-      { error: rawMessage || 'Failed to parse workout' },
+      { error: rawMessage || 'Failed to parse workout', code: 'parse_failed' },
       { status: 500 }
     );
   }

@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**565 enablement keys**: 151 server-gated, 12 read only by web UI, 0 read only on the native branch, **402 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**568 enablement keys**: 154 server-gated, 12 read only by web UI, 0 read only on the native branch, **402 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -574,6 +574,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_send_anyone` | תכנון: שליחת אימון לכל מי שבוחרים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_coach_week` | ניהול: תמונת השבוע של המאמן (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_coach_month` | ניהול: סיכום חודשי למאמן (אפליקציה) | off |  | `app/api/coach/month-summary/route.ts` | — | — | — | server-gated |
+| `native_coach_week_summary` | ניהול: סיכום שבועי למאמן (אפליקציה) | off |  | `app/api/coach/month-summary/route.ts` | — | — | — | server-gated |
 | `runner_month_story` | סיפור החודש של הרץ: הנתונים בלבד, עדיין בלי מסך | off |  | `app/api/month-story/route.ts` | — | — | — | server-gated |
 | `own_load_sleep` | פרופיל: עומס ושינה, הנתונים של כל אחד על עצמו | off |  | `app/api/load-sleep/route.ts` | — | — | — | server-gated |
 | `native_own_load_sleep` | פרופיל: כרטיס עומס ושינה (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -654,6 +655,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `athlete_score_no_warmup` | תוכנית מול ביצוע: החימום והשחרור לא נספרים כחזרות בציון, בריצות חדשות (כל המועדון) | off |  | `lib/plan-execution/score-rules.ts` | — | `lib/plan-execution/grade-dates.ts` | — | server-gated |
 | `one_line_reader_new` | אימון במשפט אחד: הקריאה החדשה, רק אחרי שהגרסה של האפליקציה שקוראת אותו דבר אצל כולם (כל המועדון) | off |  | `lib/academy/one-line-reader.ts` | — | `lib/academy/reader-new/index.ts`, `lib/academy/reader-new/quick-words.ts` | — | server-gated |
 | `question_after_match` | שאלת "איך היה" אחרי ריצה: קודם ההתאמה לתוכנית, ואז השאלה | off |  | `lib/plans/match-then-ask.ts` | — | `app/api/garmin/sync-activities/route.ts`, `app/api/strava/sync-activities/route.ts` +1 | — | server-gated |
+| `member_lifecycle` | עזיבות: סיבה, ביטול עד 7 ימים ורשימת העוזבים (לצוות) | off |  | `lib/lifecycle/reasons.ts` | — | — | — | server-gated |
+| `self_delete_everything` | מחיקת חשבון מהאפליקציה: נמחק גם כל השאר (כל המועדון) | off |  | `app/api/account/delete/route.ts` | — | `components/profile/DeleteAccountText.tsx`, `lib/account/apple-link.ts` +4 | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

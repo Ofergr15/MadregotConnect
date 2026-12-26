@@ -27,6 +27,9 @@ served without any SELECT policy; private buckets use `createSignedUrl()` (servi
 | `api/admin/badges/icon` | badge-icons | upload, getPublicUrl | service role |
 | `api/admin/notifications/image` | notification-images | upload, getPublicUrl | service role |
 | `lib/account/self-delete.ts` | avatars, feed-media | list, remove (the caller's own objects, on self-delete) | service role (passed in) |
+| `lib/account/self-erase/pictures.ts`, `lib/account/self-erase/steps.ts` (behind `self_delete_everything`) | run-gpx, run-chat, gallery-uploads | list (run-chat also the names of its folders), remove (`<own id>/`, `<own run id>/`, `<own photo id>@<size>.webp`) | service role (passed in) |
+| `lib/account/chat-erase.ts` (behind `self_delete_everything` and `SELF_DELETE_CHATS`) | group-chat-media (private) | remove (the photos of a member's own messages that nobody else shows) | service role (passed in) |
+| `lib/photos/erase-faces.ts` (behind `self_delete_everything`) | reference-faces (private), face-crops | list, remove (one member's selfie and crops) | service role (passed in) |
 | `lib/account/stored-ids.ts` | feed-media | remove (the birthday-story photos of a person who is deleted; one that somebody else's story also names stays) | service role (passed in) |
 | `api/admin/perks/image` | perk-images | upload, getPublicUrl | service role |
 | `api/admin/store/products/image` | store-products | upload, getPublicUrl | service role |

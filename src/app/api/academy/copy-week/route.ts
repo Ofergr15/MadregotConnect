@@ -17,6 +17,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { apiError } from '@/lib/api-error';
 import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
+import { partsFreed } from '@/lib/plan-builder/server';
 import { changedDays, weekVersionOf } from '@/lib/plan-builder/week-version';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
@@ -49,6 +50,8 @@ type Target = { week: ParsedWorkout[]; /** The week it was built from; absent = 
  * `seen`, the `weekVersion` the coach's screen had: a day the copy replaces that holds something else by now stops this
  * week (`changed`), also where the copy has nothing for it. Without it nothing is compared, as before.
  *
+ * A copied workout takes no part number that this trainee's week already used for another one (lib/plan-builder/copied-parts).
+ *
  * Throws when what they have cannot be read: saving without it would erase those days, or call them unchanged.
  */
 async function targetWeek(
@@ -57,7 +60,8 @@ async function targetWeek(
   fresh: ParsedWorkout[],
 ): Promise<Target> {
   const { athleteId, weekStart, thresholdSec, open, seen } = target;
-  if (open.size === 7 && seen === undefined) return { week: fresh };
+  const free = async (workouts: ParsedWorkout[]) => (await partsFreed(supabase, weekStart, { workouts }, athleteId))?.workouts ?? workouts;
+  if (open.size === 7 && seen === undefined) return { week: await free(fresh) };
   const ahead = fresh.filter(w => open.has(w.dayOfWeek));
   if (!ahead.length) return { stop: 'no-days-left' };
   const own = (await loadTraineeWeeks(supabase, [athleteId], weekStart, { orThrow: true, skipTakenBack: true }))[athleteId];
@@ -67,14 +71,14 @@ async function targetWeek(
     const changed = changedDays(seen, now, ahead, open);
     if (changed.length) return { changed, weekVersion: weekVersionOf(now) };
   }
-  if (open.size === 7) return { week: fresh, from: own?.workouts ?? [], hadWeek };
+  if (open.size === 7) return { week: await free(fresh), from: own?.workouts ?? [], hadWeek };
   const had = own?.planId
     ? own.workouts
     : (await noClubWeekIds(supabase, [athleteId])).has(athleteId)
       ? []
       : target.club ?? await loadSeniorSeed(supabase, athleteId, weekStart, thresholdSec, { orThrow: true, clearPacks: true });
   const passed = had.filter(w => !open.has(w.dayOfWeek));
-  return { week: [...passed, ...ahead].sort((a, b) => a.dayOfWeek - b.dayOfWeek), from: own?.planId ? own.workouts : passed, hadWeek };
+  return { week: [...passed, ...await free(ahead)].sort((a, b) => a.dayOfWeek - b.dayOfWeek), from: own?.planId ? own.workouts : passed, hadWeek };
 }
 
 /** One week's answer. `days`: dates (what the watch still has), or with `week_changed` the days somebody else changed, 0 = Sunday. */

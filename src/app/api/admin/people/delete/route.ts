@@ -5,6 +5,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { isProtectedEmail } from '@/lib/constants';
 import { athleteDeleteBlock, deleteTargetRefusal } from '@/lib/admin/delete-guard';
 import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
+import { endLeaveOnRecord } from '@/lib/lifecycle/events';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
   if (refusal) return NextResponse.json({ error: refusal.code }, { status: 400 });
 
   if (b.mode === 'soft') {
+    try { await endLeaveOnRecord(db, row.id, caller.athleteId); } catch { return NextResponse.json({ error: 'not removed, try again' }, { status: 500 }); }
     const r = await softRemove(db, row.id, caller.athleteId);
     if (r.ok) console.log(`[people/delete] ${caller.email} soft-removed ${row.id} (${row.name})`);
     return r.ok ? NextResponse.json({ ok: true, mode: 'soft' }) : NextResponse.json({ error: r.error, code: r.code }, { status: 500 });

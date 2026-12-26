@@ -53,6 +53,9 @@ const missing = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e
 
 export interface PurgeReport { removed: Record<string, number>; failed: string[]; authUsers: number }
 
+/** What leaving writes on the row, besides the date: out, and no more data pulled. Also a leave with a reason (lib/lifecycle). */
+export const SOFT_REMOVED = { status: 'removed', garmin_auth: null, strava_auth: null } as const;
+
 /**
  * Soft: out of the club and no more data pulled. Whoever they coach is released first, or nothing changes.
  * `evenUnread`: only for a member deleting their own account. Their login is gone and the row is anonymous
@@ -64,7 +67,7 @@ export async function softRemove(db: SupabaseClient, athleteId: string, actorId:
   if (wasError && !missing(wasError) && !evenUnread) return { ok: false, error: wasError.message };
   const stop = await releaseBeforeLeaving(db, { id: athleteId }, actorId);
   if (stop) return { ok: false, ...stop };
-  const patch = { status: 'removed', garmin_auth: null, strava_auth: null };
+  const patch = SOFT_REMOVED;
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
   // Somebody already out keeps the first date: a second removal does not move the month they left.
   const dated = was?.status === 'removed' && !!was.removed_at;

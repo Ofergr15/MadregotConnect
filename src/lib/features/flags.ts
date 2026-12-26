@@ -1290,6 +1290,9 @@ export const FEATURES = {
   /** 26.12 (W1): GET /api/coach/month-summary, the month of a pack, of the club's runners or of a coach's own trainees in numbers
    *  and rule-based insights, and the app's screen for it. Resolved for the CALLER; off = 404 and no door. */
   native_coach_month: { label: 'ניהול: סיכום חודשי למאמן (אפליקציה)', defaultEnabled: false },
+  /** 26.12 (R160): the same page for one week (Sunday to Saturday), GET /api/coach/month-summary?week=, and the week/month choice at its
+   *  top in the app. Works without the month too. Resolved for the CALLER; off = 404 for a week and no choice. Sends nothing. */
+  native_coach_week_summary: { label: 'ניהול: סיכום שבועי למאמן (אפליקציה)', defaultEnabled: false },
   /** 26.12 (W2): GET /api/month-story, the runner's own month as data for a story. No screen reads it yet: its drawing comes first. */
   runner_month_story: { label: 'סיפור החודש של הרץ: הנתונים בלבד, עדיין בלי מסך', defaultEnabled: false },
   /** R168: GET /api/load-sleep, the caller's own last seven days against their usual, longest run and sleep. Off = 404. */
@@ -1520,6 +1523,14 @@ export const FEATURES = {
   /** X3: after a sync, the new run is matched to the plan first and "איך היה" is asked after it (lib/plans/match-then-ask), so the
    *  question and its grade go by the workout the run was matched to. Nobody more is asked, and never twice. Off = asked first, as before. */
   question_after_match: { label: 'שאלת "איך היה" אחרי ריצה: קודם ההתאמה לתוכנית, ואז השאלה', defaultEnabled: false },
+  /** Why a member left, cancelling it within 7 days, and the list of who left (lib/lifecycle; docs/contracts/member-lifecycle.md). Staff
+   *  only, and the reason only for admins and, about academy members, the academy manager. Needs the table member_lifecycle_events first:
+   *  without it nothing is recorded (503). Off = 404, and every other route answers and writes as before. */
+  member_lifecycle: { label: 'עזיבות: סיבה, ביטול עד 7 ימים ורשימת העוזבים (לצוות)', defaultEnabled: false },
+  /** A member who deletes their own account takes everything along: the places of the runs, health and free text, the copies of the
+   *  name, the pictures (lib/account/self-erase). The numbers of the runs stay with no name. Never for a deletion by staff. Club scope:
+   *  a row for one person goes with the person. Off = as before. */
+  self_delete_everything: { label: 'מחיקת חשבון מהאפליקציה: נמחק גם כל השאר (כל המועדון)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;

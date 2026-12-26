@@ -9,6 +9,7 @@ import { MISSED_OPTIONS, activeAdjust, copyWeek, type MissedOption } from '@/lib
 import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, writeWeek,
 } from '@/lib/academy/coach-tools-server';
+import { partsFreed } from '@/lib/plan-builder/server';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -31,6 +32,8 @@ const NO_DAYS_LEFT = { error: 'nothing-to-build', reason: 'no-days-left', detail
  *   planned  nothing changes — recorded, so the suggestion goes away
  *   repeat   next week = the missed week again, at the trainee's paces today
  *   talk     nothing changes; the client opens the thread
+ *
+ * A workout of the missed week takes no part number that next week already used for another one (lib/plan-builder/copied-parts).
  *
  * Next week taken from the club's goes by the packs' marathon goals: packs that are not clear answer 400
  * (pace-groups-unclear) before anything is written.
@@ -107,8 +110,9 @@ export async function POST(request: Request) {
         sameTrainee: true,
         mode: option === 'light' ? 'light' : 'same',
       }), priced.basis);
+      const next = base === missedWorkouts ? (await partsFreed(supabase, targetWeek, { workouts: built }, athleteId))?.workouts ?? built : built;
       // The days already past keep what they had; every open day is the new version.
-      changed = [...targetWorkouts.filter(w => !open.has(w.dayOfWeek)), ...built].sort((a, b2) => a.dayOfWeek - b2.dayOfWeek);
+      changed = [...targetWorkouts.filter(w => !open.has(w.dayOfWeek)), ...next].sort((a, b2) => a.dayOfWeek - b2.dayOfWeek);
     }
 
     let result: Awaited<ReturnType<typeof writeWeek>> | null = null;

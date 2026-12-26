@@ -121,6 +121,10 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `academy_characterizations` (injuries in free text, weekly km, best time, race) | deleted | **kept: delete it by hand** | deleted (cascade) | **kept with the card** | kept |
 | `u21_registrations` (the under-21 form: health answers, a parent's name and phone), found by the address | deleted | **kept: delete it by hand** | deleted, before the person | deleted, before the login | kept |
 | `youth_health`, `youth_guardian_consent`, `youth_messages` | deleted | **kept: delete them by hand** | deleted | deleted (cascade) | kept |
+| `apple_sub` (Sign in with Apple) on `athletes` and `signup_requests` | with `self_delete_everything` on: blanked, so the person can join again (not when staff had removed them before); otherwise **kept**. Apple is not told | **kept** | deleted with the row | same, a request's **kept** | kept: a removed member stays "account closed" |
+| face template at Amazon, selfie (`reference-faces`), crops (`face-crops`) | with `self_delete_everything` on: deleted, before their rows; otherwise **kept** and only the rows go | **kept** | **kept** | **kept** | kept |
+| chat messages, and the name and picture at Stream | with `self_delete_everything` on **and** `SELF_DELETE_CHATS=on`: the words become "הודעה נמחקה" and the person leaves every chat, and their chat tokens stop; otherwise **kept** | **kept** | **kept** | **kept** | kept |
+| `pack_leaders` | with `self_delete_everything` on: their own rows deleted; otherwise **kept** | **kept** | deleted (cascade) | deleted (cascade) | kept |
 | `signup_requests` (email, name, phone, notify_email, `intake`: the answers) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
 | `feedback`, `store_orders.contact_phone` | blanked | nightly | deleted | deleted (cascade) | kept |
 | `benchmark_results.athlete_name` | blanked | nightly | deleted | **kept** | kept |
@@ -130,6 +134,23 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `login_codes`, `login_handoffs` | deleted | expire, 7-day rule | same | same | same |
 | Supabase login | deleted | **stays: delete it by hand** | deleted | deleted | kept |
 | `email_log.recipients` | **kept up to 365 days, bounces and complaints for good** | same | deleted if it has the `athlete_id` | same as self-delete | kept |
+
+With `self_delete_everything` on (off today), a self-delete also takes the rest, before the login goes (`src/lib/account/self-erase/`).
+A step that fails, or 30 seconds that are over, stops the deletion with the login alive, and asking again carries on.
+Chats (`run_meetup_messages`, `ai_coach_messages`, the words on `workout_shares`) are not in this list: they go only with `SELF_DELETE_CHATS=on`, see above.
+
+| what | after a self-delete with the switch on |
+|---|---|
+| where a run was: the points, its start and end, the place, its title, the GPX file (`run-gpx`, `run-chat`), `race_positions`, the live link | erased; the numbers of the run stay, with no name |
+| pain reports, workout feedback and trainee reports with their conversations, wellness, coach notes, goals, answers to surveys, events and the season | deleted |
+| free text on rows that stay: `feedback` (and its picture; the line about the deletion request itself stays, without the name), store orders, group changes, test requests, stories, their posts | blanked |
+| messages: the ones they got; the ones others got of them or about them | text blanked; name replaced, text blanked. One that waits to be sent is cancelled, also a pain notice held for a coach's morning; one to a whole group loses only the name, where it stands as whole words |
+| `email_log` rows tied to them by id, `push_deliveries.title`, `race_results.runner_name` | blanked. A mail known only by its address keeps the rule above |
+| `app_settings`: `content_drafts`, `content_drafts_returned`, `access_log`, `week_log` | the name next to their id becomes "חשבון שנמחק"; the entry stays. A list that is not readable stays as it is, and the log says so |
+| photos they uploaded to the gallery, the boards of their run chats, their tags on club photos | deleted |
+
+Stays also then: personal plans, tests and race results as numbers, run meetups they hosted, what they wrote in somebody else's
+conversation, club posts about them, and a name inside free text that somebody else wrote.
 
 `view_as_log` (migration 465: which admin viewed whose account, and when) holds ids and times only. The rows about a member go with their
 `athletes` row (cascade); after a self-delete they point at the blanked row. The viewer's id stays when the viewer is deleted. An admin

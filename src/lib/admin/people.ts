@@ -55,6 +55,10 @@ export interface Person {
   extraRoles?: string[];
   /** A test account (athletes.is_test_account). Only in an admin's answer; absent = not known. */
   isTestAccount?: boolean;
+  /** How long they are with us (lib/lifecycle/tenure). Only with member_lifecycle on; absent = not told. */
+  tenureMonths?: number;
+  tenureSince?: string;
+  tenureBasis?: string;
 }
 
 function daysBetween(from: string, to: string): number {

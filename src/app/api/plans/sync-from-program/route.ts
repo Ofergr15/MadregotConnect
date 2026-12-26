@@ -4,6 +4,9 @@ import { EmptyParseError, ParseTimeoutError, parseWorkoutPlan } from '@/lib/ai/p
 import * as fs from 'fs';
 import * as path from 'path';
 import { authError, requireSession } from '@/lib/auth-session';
+import { readWeekFreed } from '@/lib/plan-builder/server';
+import { unreadableFile } from '@/lib/ai/media-type';
+import { reportRouteError } from '@/lib/sentry/report-route-error';
 
 // Parsing the program PDF runs Opus 4.8 vision + adaptive thinking (30–180s).
 // Same reasoning as /api/parse-workout — give it room so the function isn't
@@ -18,7 +21,8 @@ export const maxDuration = 300;
  * for the given week (program_weeks.training_pdf_url), fetches it, parses it with
  * the vision model, and returns the parsed plan in the same shape the planner's
  * /api/parse-workout returns. It does NOT write to weekly_plans — the client owns
- * the save (so it can confirm before overwriting an existing plan).
+ * the save (so it can confirm before overwriting an existing plan). A workout takes no part number that the week already
+ * used for another one (lib/plan-builder/copied-parts), and then the answer says `partsFree: true`, as copy-last does.
  */
 export async function POST(req: NextRequest) {
   try {
@@ -92,11 +96,16 @@ export async function POST(req: NextRequest) {
       imageMediaType: 'application/pdf',
     });
 
-    return NextResponse.json({ ...parsed, dateRange: programWeek.date_range ?? null });
+    const { plan, partsFree } = await readWeekFreed(supabase, week_start_date, parsed);
+    return NextResponse.json({ ...plan, dateRange: programWeek.date_range ?? null, ...(partsFree ? { partsFree } : {}) });
   } catch (error: any) {
     console.error('Sync-from-program error:', error);
 
     const rawMessage: string = error?.message || '';
+
+    const file = unreadableFile(error);
+    if (file) return NextResponse.json({ error: file.message, code: file.code, why: file.why }, { status: file.status });
+    if (!(error instanceof EmptyParseError)) reportRouteError('plans/sync-from-program', error, { upstream: error?.status ?? null }, error?.status ?? 500);
 
     // Same as /api/parse-workout: a structurally valid but empty read is a
     // 422 the coach can act on, not a 500.
@@ -126,8 +135,12 @@ export async function POST(req: NextRequest) {
       );
     }
 
+    if (error?.status === 429 || error?.status === 529) {
+      return NextResponse.json({ error: 'The AI service is busy right now. Please wait a moment and try again.', code: 'rate_limited' }, { status: 503 });
+    }
+
     return NextResponse.json(
-      { error: rawMessage || 'Failed to sync from program' },
+      { error: rawMessage || 'Failed to sync from program', code: 'parse_failed' },
       { status: 500 }
     );
   }

@@ -10,6 +10,8 @@ import {
   type IdentityRow,
 } from '@/lib/auth/athlete-identity';
 import { movesAppleFor } from '@/lib/auth/merge-apple';
+import { lifecycleOn } from '@/lib/lifecycle/events';
+import { isOldJoin } from '@/lib/lifecycle/extras';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -40,6 +42,7 @@ export async function GET(request: Request) {
 
     const status = new URL(request.url).searchParams.get('status') || 'pending';
     const supabase = createServerClient();
+    const asksOld = lifecycleOn(supabase, auth.user.athleteId);
 
     let query = supabase
       .from('signup_requests')
@@ -230,6 +233,7 @@ export async function GET(request: Request) {
       for (const g of groups || []) names.set(g.id, groupDisplayName(g.name));
     }
 
+    const marksOld = await asksOld;
     const requests = (rows || []).map(r => {
       const athlete = (r.athlete_id ? byId.get(r.athlete_id) : null) || byEmail.get(String(r.email).toLowerCase()) || null;
       return {
@@ -267,6 +271,7 @@ export async function GET(request: Request) {
         // An empty array used to be indistinguishable from "not a Strava sign-in".
         unplaced: candidates.has(r.id),
         matchCandidates: candidates.get(r.id) || [],
+        ...(marksOld ? { olderThan60Days: r.status === 'pending' && isOldJoin(r.created_at) } : {}),
       };
     });
 

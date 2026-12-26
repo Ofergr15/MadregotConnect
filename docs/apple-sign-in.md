@@ -16,6 +16,9 @@ must also offer Sign in with Apple. Shipped default **OFF** behind the club-wide
      approved athlete row with exactly that email → `apple_sub` is stored on it, sign in;
    - else `403 { error: 'not-linked' }`. No account is ever created here; joining stays /register → approval.
    - A removed / disconnected / unapproved member → `403 { error: 'account-closed' }`.
+   - With `self_delete_everything` on, somebody who **deleted** their own account in the app is nobody here any more: the deletion blanks
+     `apple_sub` (`src/lib/account/apple-link.ts`), so the answer is `not-linked` and they can ask to join again. Apple itself is not told:
+     revoking needs a key of the club.
 5. The session is minted by `mintMemberSession` — the same path as the 6-digit email code — so the app stores
    it exactly as it stores an email-code session.
 

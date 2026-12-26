@@ -14,6 +14,8 @@ import {
   aiCoachAvatarUrl,
   humanCoachAvatarUrl,
 } from '@/lib/stream/server';
+import { tokenIssuedAt } from '@/lib/account/chat-erase';
+import { selfDeleteErasesChats } from '@/lib/account/chat-switch';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -69,7 +71,8 @@ export async function POST(request: Request) {
       ...(image ? { image } : {}),
     });
 
-    const token = stream.createToken(userId);
+    // With a time on it, so that deleting the account can take it back. Without that lock: as it was.
+    const token = selfDeleteErasesChats() ? stream.createToken(userId, undefined, tokenIssuedAt()) : stream.createToken(userId);
 
     return NextResponse.json({
       apiKey: process.env.STREAM_API_KEY!,

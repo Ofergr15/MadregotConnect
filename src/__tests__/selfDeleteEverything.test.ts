@@ -1,0 +1,494 @@
+// `self_delete_everything`: what a member's own deletion takes along. The real code, an in-memory database with the real
+// columns, and a stand-in for the storage. Two people side by side: whatever goes for one, the other's stays as it was.
+// FIXTURE only.
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import schemaFile from '@/lib/supabase/expected-schema.json';
+import { createMemoryDb, type QueryLog } from './helpers/memory-db';
+import { selfDeleteAccount, type SelfRow } from '@/lib/account/self-delete';
+import { eraseEverything, erasePlacesAgain } from '@/lib/account/self-erase';
+import { nameAsWords } from '@/lib/account/self-erase/names';
+import { COACH_ID } from '@/lib/constants';
+
+const ME = '11111111-1111-4111-8111-11111111111a';
+const OTHER = '22222222-2222-4222-8222-22222222222b';
+const RUN = { [ME]: 'aaaaaaaa-0000-4000-8000-000000000001', [OTHER]: 'bbbbbbbb-0000-4000-8000-000000000001' } as Record<string, string>;
+const TABLES = (schemaFile as unknown as { tables: Record<string, { columns: string[] | Record<string, unknown> }> }).tables;
+const SCHEMA: Record<string, string[]> = Object.fromEntries(Object.entries(TABLES).map(([t, v]) => [t, Array.isArray(v.columns) ? v.columns : Object.keys(v.columns)]));
+
+let db: ReturnType<typeof createMemoryDb>;
+let fail: (q: QueryLog) => boolean;
+let files: Record<string, string[]>;
+let storageDown: string | null;
+let users: Array<{ id: string; email: string }>;
+type Row = Record<string, any>;
+const t = () => db.tables;
+const c = () => db.client as never;
+const row = (id = ME) => t().athletes.find((a) => a.id === id)!;
+const selfDelete = (opts: object = { everything: true }) => selfDeleteAccount(c(), { ...row() } as SelfRow, null, opts);
+
+/** One person's things. Built the same way for both, so every table and bucket has a row of each. */
+type Seed = (id: string, put: (table: string, ...rows: Row[]) => void, file: (bucket: string, ...paths: string[]) => void) => void;
+const seeds: Seed[] = [];
+
+/** All that is not ME's, as text. */
+let others = '';
+const mine = (r: Row) => JSON.stringify(r).includes(ME) || JSON.stringify(r).includes(RUN[ME]) || JSON.stringify(r).includes('"of":"me"');
+const myFile = (p: string) => p.includes(ME) || p.includes(RUN[ME]) || p.includes(PHOTO[ME]);
+const theRest = () => JSON.stringify([Object.entries(t()).map(([k, rows]) => [k, rows.filter((r) => !mine(r))]), Object.entries(files).map(([k, f]) => [k, f.filter((p) => !myFile(p))])]);
+
+function build(schema = SCHEMA) {
+  fail = () => false; storageDown = null;
+  db = createMemoryDb({ schema, fail: (q) => (fail(q) ? { code: '57014', message: 'db timeout' } : null) });
+  files = { 'run-gpx': [], 'run-chat': [], 'gallery-uploads': [], avatars: [], 'feed-media': [], 'reference-faces': [], 'face-crops': [] };
+  users = [{ id: 'u-me', email: 'dana@example.test' }, { id: 'u-other', email: 'gil@example.test' }];
+  const client = db.client as any;
+  client.rpc = async (_f: string, a: { target: string }) => {
+    Object.assign(row(a.target), { name: 'חבר/ה לשעבר', strava_auth: null, garmin_auth: null, email: `deleted+${a.target}@invalid`, phone: null });
+    return { error: null };
+  };
+  client.auth = { admin: {
+    listUsers: async () => ({ data: { users }, error: null }),
+    deleteUser: async (id: string) => { users = users.filter((u) => u.id !== id); return { error: null }; },
+  } };
+  client.storage = { from: (bucket: string) => ({
+    list: async (prefix: string, o: { search?: string } = {}) => {
+      if (storageDown === bucket) return { data: null, error: { message: 'storage down' } };
+      if (!files[bucket]) return { data: null, error: { message: 'Bucket not found' } };
+      const names = files[bucket].filter((p) => (prefix ? p.startsWith(`${prefix}/`) : true)).map((p) => (prefix ? p.slice(prefix.length + 1) : p));
+      const top = [...new Set(names.map((n) => n.split('/')[0]))].filter((n) => !o.search || n.includes(o.search));
+      return { data: top.map((name) => ({ name, id: names.includes(name) ? `f-${name}` : null })), error: null };
+    },
+    remove: async (paths: string[]) => { files[bucket] = files[bucket].filter((p) => !paths.includes(p)); return { data: paths, error: null }; },
+  }) };
+  const put = (table: string, ...rows: Row[]) => {
+    if (!t()[table]) return;
+    for (const r of rows) for (const k of Object.keys(r)) if (k !== 'of' && !SCHEMA[table].includes(k)) throw new Error(`the test writes ${table}.${k}, which does not exist`);
+    t()[table].push(...rows);
+  };
+  put('athletes',
+    { id: ME, name: 'Dana Levi', email: 'dana@example.test', role: 'runner', status: 'active', approved: true, coach_id: COACH_ID },
+    { id: OTHER, name: 'Gil Levi', email: 'gil@example.test', role: 'runner', status: 'active', approved: true, coach_id: COACH_ID });
+  for (const id of [ME, OTHER]) for (const seed of seeds) seed(id, put, (bucket, ...paths) => { files[bucket].push(...paths); });
+  others = theRest();
+}
+
+/** Everything of `table` that is ME's. */
+const of = (table: string) => t()[table].filter(mine);
+
+beforeEach(() => {
+  vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+  vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {});
+  build();
+});
+
+seeds.push((id, put, file) => {
+  put('athlete_activities', {
+    id: RUN[id], athlete_id: id, activity_name: 'Haifa Running', distance: 10_000, duration: 3000, average_pace: 300, start_time: '2026-12-01T06:00:00',
+    start_lat: 32.1, start_lng: 34.9, end_lat: 32.2, end_lng: 34.8, location_name: 'Haifa', gps_points: [[1, 2]], has_polyline: true, route_preview: [[1, 2]], route_preview_hd: [[1, 2]],
+    strava_gpx_url: `storage:run-gpx/${id}/7.gpx`, strava_streams: { time: 9, has_latlng: true }, laps: [{ distance: 1000 }],
+  });
+  put('race_positions', { event_id: 'ev', athlete_id: id, lat: 1, lon: 2, distance_m: 5, elapsed_sec: 6 });
+  put('race_entries', { event_id: 'ev', athlete_id: id, bib: '7', goal_sec: 9000, livetrack_url: 'https://live.example.test/x', livetrack_state: 'active' });
+  file('run-gpx', `${id}/7.gpx`, `${id}/8.gpx`);
+  file('run-chat', `${id}/7.gpx`);
+});
+
+describe('1. where they ran', () => {
+  it('goes, and the numbers of the run stay', async () => {
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect(of('athlete_activities')).toEqual([{
+      id: RUN[ME], athlete_id: ME, activity_name: 'ריצה', distance: 10_000, duration: 3000, average_pace: 300, start_time: '2026-12-01T06:00:00', laps: [{ distance: 1000 }],
+      start_lat: null, start_lng: null, end_lat: null, end_lng: null, location_name: null, gps_points: null, has_polyline: false, route_preview: null, route_preview_hd: null,
+      strava_gpx_url: null, strava_streams: null,
+    }]);
+    expect(of('race_positions')).toEqual([]);
+    expect(of('race_entries')).toEqual([{ event_id: 'ev', athlete_id: ME, bib: '7', goal_sec: 9000, livetrack_url: null, livetrack_state: null }]);
+    expect([...files['run-gpx'], ...files['run-chat']].filter((p) => p.startsWith(ME))).toEqual([]);
+    expect(theRest()).toBe(others);
+  });
+
+  it('a run that arrived after the first pass is emptied too', async () => {
+    const rpc = (db.client as any).rpc;
+    (db.client as any).rpc = async (...a: unknown[]) => { t().athlete_activities.push({ id: 'aaaaaaaa-0000-4000-8000-000000000009', athlete_id: ME, activity_name: 'Late', start_lat: 1 }); files['run-gpx'].push(`${ME}/9.gpx`); return rpc(...a); };
+    expect((await selfDelete()).ok).toBe(true);
+    expect(of('athlete_activities').map((r) => r.start_lat)).toEqual([null, null]);
+    expect(files['run-gpx']).toEqual([`${OTHER}/7.gpx`, `${OTHER}/8.gpx`]);
+  });
+
+  it('a path on their run that is somebody else\'s is not followed', async () => {
+    of('athlete_activities')[0].strava_gpx_url = `storage:run-gpx/${OTHER}/7.gpx`;
+    expect((await selfDelete()).ok).toBe(true);
+    expect(files['run-gpx']).toContain(`${OTHER}/7.gpx`);
+  });
+
+  it('more runs than one answer holds', async () => {
+    for (let i = 0; i < 1203; i++) t().athlete_activities.push({ id: `r${i}`, athlete_id: ME, start_lat: 1, activity_name: 'x' });
+    expect((await selfDelete()).ok).toBe(true);
+    expect(t().athlete_activities.filter((r) => r.athlete_id === ME && r.start_lat !== null)).toEqual([]);
+  });
+});
+
+const HEALTH_CHILDREN = ['pain_report_messages', 'pain_report_followups', 'pain_checkins', 'workout_feedback_messages'];
+const HEALTH_ROWS = ['academy_trainee_reports', 'academy_workout_feedback', 'athlete_wellness', 'athlete_coach_notes', 'academy_goals', 'academy_online_goals',
+  'season_answers', 'survey_responses', 'event_answers'];
+/** Behind a lock of their own (SELF_DELETE_CHATS, accountDeleteChats.test.ts). */
+const CHATS = ['ai_coach_messages', 'run_meetup_messages', 'workout_shares'];
+seeds.push((id, put) => {
+  const k = id === ME ? 'me' : 'other';
+  const of = id === ME ? { of: 'me' } : {};
+  put('pain_reports', { id: `pain-${k}`, athlete_id: id }, { id: `pain2-${k}`, athlete_id: id });
+  for (const child of HEALTH_CHILDREN.slice(0, 3)) put(child, { id: `${child}-${k}`, report_id: `pain-${k}`, ...of });
+  put('workout_feedback', { id: `fb-${k}`, athlete_id: id });
+  put('workout_feedback_messages', { id: `fbm-${k}`, feedback_id: `fb-${k}`, body: 'my knee', ...of });
+  for (const table of HEALTH_ROWS) put(table, { athlete_id: id, ...(SCHEMA[table].includes('id') ? { id: `${table}-${k}` } : {}) });
+  put('ai_coach_messages', { id: `ai-${k}`, athlete_id: id, role: 'user', content: 'my knee' });
+  put('run_meetup_messages', { id: `rm-${k}`, athlete_id: id, body: 'at six', kind: 'user' });
+  put('feedback', { id: `f-${k}`, athlete_id: id, athlete_name: k, message: 'it hurts', image_url: 'data:image/png;base64,AA', context: '/x', group_name: 'g' });
+  put('group_change_requests', { id: `g-${k}`, athlete_id: id, note: 'because' });
+  put('workout_shares', { id: `w-${k}`, from_athlete: id, message: 'look' });
+  put('store_orders', { id: `o-${k}`, athlete_id: id, notes: 'ring twice' });
+  put('academy_test_invitations', { id: `ti-${k}`, athlete_id: id, requested_note: 'please' });
+  put('story_instances', { id: `s-${k}`, athlete_id: id, custom_text: 'mine' });
+  put('feed_items', { id: `p-${k}`, author_athlete_id: id, body: 'words', media: [{ url: 'x' }], payload: { a: 1 }, deleted_at: null },
+    { id: `p2-${k}`, author_athlete_id: id, body: 'old words', deleted_at: '2026-01-01T00:00:00Z' });
+});
+
+describe('2. pain, health and what they wrote', () => {
+  it('goes, with the conversation about it', async () => {
+    for (const table of [...HEALTH_CHILDREN, ...HEALTH_ROWS]) expect(of(table).length, table).toBeGreaterThan(0);
+    Object.assign(row(), { academy_pause_reason: 'a broken foot', availability: 'injured', availability_since: '2026-12-01' });
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    for (const table of ['pain_reports', 'workout_feedback', ...HEALTH_CHILDREN, ...HEALTH_ROWS]) expect(of(table), table).toEqual([]);
+    expect(of('feedback')[0]).toMatchObject({ message: '', image_url: null, context: null, group_name: null });
+    expect(of('group_change_requests')[0].note).toBeNull();
+    expect(of('store_orders')[0].notes).toBeNull();
+    expect(of('academy_test_invitations')[0].requested_note).toBeNull();
+    expect(of('story_instances')[0].custom_text).toBeNull();
+    expect(row()).toMatchObject({ academy_pause_reason: null, availability: 'active', availability_since: null });
+    for (const p of of('feed_items')) expect(p).toMatchObject({ body: null, media: null, payload: null });
+    expect(of('feed_items').map((p) => p.deleted_at === '2026-01-01T00:00:00Z')).toEqual([false, true]);
+    expect(theRest()).toBe(others);
+  });
+
+  it('the chats stay with their own lock closed', async () => {
+    const before = JSON.stringify(CHATS.map(of));
+    expect((await selfDelete()).ok).toBe(true);
+    expect(JSON.stringify(CHATS.map(of))).toBe(before);
+    expect(CHATS.map((x) => of(x).length)).toEqual([1, 1, 1]);
+  });
+
+  it('the line about their request to delete the account stays, without a name in it; what they wrote goes', async () => {
+    const line = (id: string, more: Row) => ({ id, athlete_id: ME, category: 'account', context: { kind: 'delete-account', athleteId: ME }, message: 'בקשה למחיקת חשבון', ...more });
+    t().feedback.push(line('l1', {}), line('l2', { message: 'בקשה למחיקת חשבון — Dana Levi' }), line('l3', { context: null, message: 'בקשה למחיקת חשבון כי כואב לי' }), line('l4', { message: 'my knee' }));
+    t().feedback.push({ ...line('l5', { message: 'בקשה למחיקת חשבון — Gil Levi' }), athlete_id: OTHER, context: { kind: 'delete-account', athleteId: OTHER } });
+    const was = JSON.stringify(t().feedback.find((r) => r.id === 'l5'));
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    const f = (id: string) => t().feedback.find((r) => r.id === id)!;
+    for (const id of ['l1', 'l2']) expect(f(id), id).toMatchObject({ message: 'בקשה למחיקת חשבון', context: { kind: 'delete-account' }, category: 'account' });
+    for (const id of ['l3', 'l4', 'f-me']) expect(f(id), id).toMatchObject({ message: '', context: null });
+    expect(JSON.stringify(f('l5'))).toBe(was);
+  });
+
+  it('a message that could not go keeps its report, so the next try finds it', async () => {
+    fail = (q) => q.table === 'pain_report_messages' && q.op === 'delete';
+    expect((await selfDelete()).failed).toEqual(['pain_report_messages: db timeout']);
+    expect(of('pain_reports')).toHaveLength(2);
+    expect(users).toHaveLength(2);
+    fail = () => false;
+    expect((await selfDelete()).ok).toBe(true);
+    expect([...of('pain_reports'), ...of('pain_report_messages')]).toEqual([]);
+    expect(theRest()).toBe(others);
+  });
+});
+
+const third = '33333333-3333-4333-8333-33333333333c';
+const note = (id: string, more: Row) => ({ id, audience_type: 'athlete', audience_id: OTHER, status: 'sent', kind: 'x', url: '/dashboard', title_he: 'Dana Levi', body_he: 'said', title_en: 'Dana Levi', body_en: 'said', ...more });
+seeds.push((id, put) => {
+  const k = id === ME ? 'me' : 'other';
+  const to = id === ME ? OTHER : third;
+  put('scheduled_notifications',
+    note(`to-${k}`, { audience_id: id }), note(`to-wait-${k}`, { audience_id: id, status: 'scheduled' }), note(`ledger-${k}`, { audience_id: id, url: `#ledger:x:${id}`, title_he: 'ledger' }),
+    note(`by-${k}`, { audience_id: to, actor_athlete_id: id }), note(`about-${k}`, { audience_id: to, object_id: id }),
+    note(`about-wait-${k}`, { audience_id: to, status: 'scheduled', url: `/dashboard/settings?athlete=${id}` }),
+    note(`all-${k}`, { audience_type: 'all', audience_id: null, actor_athlete_id: id, status: 'scheduled', body_he: 'Dana Levi: 18:00, the park' }));
+  put('push_deliveries', { id: `pd-${k}`, athlete_id: id, title: 'Dana Levi', kind: 'x' });
+  put('race_results', { id: `rr-${k}`, athlete_id: id, runner_name: 'Dana Levi', seconds: 3000, race_name: 'Haifa 10' });
+  put('signup_requests', { id: `sr-${k}`, athlete_id: id, email: `${k}@example.test` });
+  put('academy_candidates', { id: `ac-${k}`, athlete_id: id, name: k });
+  const mail = { recipients: [`${k}@example.test`], subject: 'Dana', error_message: 'no such box', template: 'x', status: 'sent' };
+  const tag = id === ME ? { of: 'me' } : {};
+  put('email_log', { id: `m1-${k}`, athlete_id: id, ...mail }, { id: `m2-${k}`, athlete_id: null, signup_request_id: `sr-${k}`, ...mail, ...tag }, { id: `m3-${k}`, athlete_id: null, candidate_id: `ac-${k}`, ...mail, ...tag });
+  put('athlete_merge_discarded', { id: `md-${k}`, real_id: id, duplicate_id: `dup-${k}`, table_name: 'x', row_data: { a: 1 } });
+});
+
+describe('3. their name in what stays', () => {
+  const n = (id: string) => t().scheduled_notifications.find((r) => r.id === id)!;
+  it('messages: what they got is empty, what others got of them has no name, what waits about them is cancelled', async () => {
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect(n('to-me')).toMatchObject({ title_he: '', body_he: '', title_en: null, body_en: null, status: 'sent' });
+    expect(n('to-wait-me')).toMatchObject({ title_he: '', status: 'cancelled' });
+    expect(n('ledger-me')).toMatchObject({ title_he: 'ledger', status: 'sent' });
+    for (const id of ['by-me', 'about-me']) expect(n(id), id).toMatchObject({ title_he: 'חשבון שנמחק', body_he: '', title_en: 'Deleted account', body_en: '', status: 'sent' });
+    expect(n('about-wait-me')).toMatchObject({ title_he: 'חשבון שנמחק', body_he: '', status: 'cancelled' });
+    expect(n('all-me')).toMatchObject({ title_he: 'חשבון שנמחק', body_he: 'חשבון שנמחק: 18:00, the park', body_en: 'said', status: 'scheduled' });
+    expect(theRest()).toBe(others);
+  });
+
+  it('the logs keep the fact, the race keeps the time', async () => {
+    expect((await selfDelete()).ok).toBe(true);
+    expect(of('email_log')).toHaveLength(3);
+    for (const m of of('email_log')) expect(m).toMatchObject({ recipients: [], subject: '', error_message: null, template: 'x', status: 'sent' });
+    expect(of('push_deliveries')[0]).toMatchObject({ title: null, kind: 'x' });
+    expect(of('race_results')[0]).toMatchObject({ runner_name: null, seconds: 3000, race_name: 'Haifa 10' });
+    expect(of('athlete_merge_discarded')).toEqual([]);
+    expect(theRest()).toBe(others);
+  });
+
+  const lists = () => ({
+    content_drafts: [{ id: 'd1', byId: ME, byName: 'Dana Levi', text: 'a' }, { id: 'd2', byId: OTHER, byName: 'Dana Levi', text: 'b' }],
+    content_drafts_returned: [{ mark: 'm', byId: ME, byName: 'Dana Levi' }],
+    access_log: [{ by: ME, byName: 'Dana Levi', athleteId: OTHER, name: 'Gil Levi' }, { by: OTHER, byName: 'Gil Levi', athleteId: ME, name: 'Dana Levi' }],
+    week_log: { '2026-12-20': [{ by: ME, name: 'Dana Levi' }, { by: OTHER, name: 'Gil Levi' }] },
+  });
+  const setting = (key: string) => JSON.parse(t().app_settings.find((r) => r.key === key)!.value);
+  const store = (v: Record<string, unknown>) => { for (const [key, value] of Object.entries(v)) t().app_settings.push({ key, value: JSON.stringify(value), updated_at: '2026-12-01T00:00:00.000Z' }); };
+
+  it('drafts and the logs in the settings: the name goes only where the id is theirs', async () => {
+    const was = lists();
+    store(was);
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    const gone = 'חשבון שנמחק';
+    expect(setting('content_drafts')).toEqual([{ ...was.content_drafts[0], byName: gone }, was.content_drafts[1]]);
+    expect(setting('content_drafts_returned')[0].byName).toBe(gone);
+    expect(setting('access_log')).toEqual([{ ...was.access_log[0], byName: gone }, { ...was.access_log[1], name: gone }]);
+    expect(setting('week_log')).toEqual({ '2026-12-20': [{ by: ME, name: gone }, { by: OTHER, name: 'Gil Levi' }] });
+  });
+
+  it('an entry that somebody adds meanwhile is not lost', async () => {
+    store(lists());
+    let once = true;
+    fail = (q) => {
+      if (once && q.table === 'app_settings' && q.op === 'update' && q.filters.join().includes('content_drafts,')) {
+        once = false;
+        const r = t().app_settings.find((x) => x.key === 'content_drafts')!;
+        Object.assign(r, { value: JSON.stringify([...JSON.parse(r.value), { id: 'd3', byId: OTHER, byName: 'Gil Levi' }]), updated_at: '2026-12-02T00:00:00.000Z' });
+      }
+      return false;
+    };
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect(once).toBe(false);
+    expect(setting('content_drafts').map((d: Row) => [d.id, d.byName])).toEqual([['d1', 'חשבון שנמחק'], ['d2', 'Dana Levi'], ['d3', 'Gil Levi']]);
+  });
+
+  it.each([['access_log', 'not json'], ['content_drafts', '7']])('a broken list (%s) keeps nobody from leaving: it stays as it is, and the log says so, without what is in it', async (key, value) => {
+    store(lists());
+    t().app_settings.find((r) => r.key === key)!.value = value;
+    vi.mocked(console.error).mockClear();
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect(t().app_settings.find((r) => r.key === key)!.value).toBe(value);
+    expect(setting('week_log')['2026-12-20'][0].name).toBe('חשבון שנמחק');
+    const said = vi.mocked(console.error).mock.calls.map((x) => x.join(' ')).filter((x) => x.includes('left as it was'));
+    expect(said).toEqual([expect.stringContaining(`app_settings ${key} (not readable)`)]);
+    expect(said[0]).not.toContain(value);
+  });
+
+  it.each(['select', 'update'])('a list whose %s fails still stops it', async (op) => {
+    store(lists());
+    fail = (q) => q.table === 'app_settings' && q.op === op && q.filters.join().includes('access_log');
+    expect((await selfDelete()).failed).toEqual(['app_settings access_log: db timeout']);
+    expect(users).toHaveLength(2);
+    fail = () => false;
+    expect((await selfDelete()).ok).toBe(true);
+  });
+
+  it('a pain notice held for the morning is cancelled: theirs, to one coach. Not a group one, another kind, or somebody else\'s', async () => {
+    const held = (id: string, more: Row = {}) => note(id, { audience_id: third, kind: 'quiet_deferred', created_by: 'quiet:pain_report', status: 'scheduled', actor_athlete_id: ME, url: '/coach/pain/1', ...more });
+    t().scheduled_notifications.push(held('h1'), held('h2', { created_by: 'quiet:feedback_alert', url: null }), held('h3', { created_by: 'quiet:pain_no_checkin' }),
+      held('welcome', { created_by: 'quiet:pack_welcome' }), held('group', { audience_type: 'group', audience_id: 'g1' }), held('gil', { actor_athlete_id: OTHER }));
+    const gil = JSON.stringify(n('gil'));
+    expect((await selfDelete()).ok).toBe(true);
+    for (const id of ['h1', 'h2', 'h3']) expect(n(id), id).toMatchObject({ status: 'cancelled', title_he: 'חשבון שנמחק', body_he: '' });
+    expect(['welcome', 'group'].map((id) => n(id).status)).toEqual(['scheduled', 'scheduled']);
+    expect(JSON.stringify(n('gil'))).toBe(gil);
+  });
+
+  it('a message with no address to open is emptied too', async () => {
+    t().scheduled_notifications.push(note('bare', { audience_id: ME, url: null }));
+    expect((await selfDelete()).ok).toBe(true);
+    expect(n('bare')).toMatchObject({ title_he: '', body_he: '' });
+  });
+
+  it.each([
+    ['רון', 'שרון ורון, רון: אהרון. רון', 'שרון ורון, *: אהרון. *'], ['Dan', 'Dana, Dan and Dan-El; Jordan', 'Dana, * and *-El; Jordan'],
+    ['דנה לוי', 'דנה לוי! (דנה לוי) דנה לויה', '*! (*) דנה לויה'], ['A. (B) $&-c', 'x A. (B) $&-c y', 'x * y'],
+  ])('the name %s goes only as whole words', (name, text, want) => { expect(text.replace(nameAsWords(name), '*')).toBe(want); });
+});
+
+const PHOTO = { [ME]: 'cccccccc-0000-4000-8000-000000000001', [OTHER]: 'dddddddd-0000-4000-8000-000000000001' } as Record<string, string>;
+seeds.push((id, put, file) => {
+  const k = id === ME ? 'me' : 'other';
+  put('gallery_photos', { id: PHOTO[id], uploaded_by: id, album_key: 'x', path_640: `${PHOTO[id]}@640.webp`, path_1080: `${PHOTO[id]}@1080.webp` });
+  file('gallery-uploads', `${PHOTO[id]}@640.webp`, `${PHOTO[id]}@1080.webp`);
+  put('photo_tags', { id: `tag-${k}`, athlete_id: id, tagged_by: third, photo_id: 'club-1' });
+  put('run_chats', { id: `rc-${k}`, activity_id: RUN[id], athlete_id: id, clipboard_image_url: 'https://x.test/a.png' });
+  file('run-chat', `${RUN[id]}/clipboard.png`, `${RUN[id]}/laps-1.png`);
+});
+
+describe('4. the pictures that are left', () => {
+  it('go: what they uploaded, their boards, their tags', async () => {
+    files['run-chat'].push('weekly-plans/p1/easy.png');
+    others = theRest();
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect([...of('gallery_photos'), ...of('photo_tags')]).toEqual([]);
+    expect(files['gallery-uploads']).toEqual([`${PHOTO[OTHER]}@640.webp`, `${PHOTO[OTHER]}@1080.webp`]);
+    expect(files['run-chat'].sort()).toEqual([`${OTHER}/7.gpx`, `${RUN[OTHER]}/clipboard.png`, `${RUN[OTHER]}/laps-1.png`, 'weekly-plans/p1/easy.png'].sort());
+    expect(of('run_chats')[0].clipboard_image_url).toBeNull();
+    expect(theRest()).toBe(others);
+  });
+
+  it('a row of theirs that points at somebody else\'s file or run takes neither', async () => {
+    of('gallery_photos')[0].path_640 = `${PHOTO[OTHER]}@640.webp`;
+    t().run_chats.push({ id: 'rc-odd', athlete_id: ME, activity_id: RUN[OTHER] });
+    expect((await selfDelete()).ok).toBe(true);
+    expect(files['gallery-uploads']).toEqual([`${PHOTO[OTHER]}@640.webp`, `${PHOTO[OTHER]}@1080.webp`]);
+    expect(files['run-chat']).toContain(`${RUN[OTHER]}/clipboard.png`);
+  });
+
+  it('a file that could not go keeps its row, so the next try finds it', async () => {
+    const from = (db.client as any).storage.from;
+    let down = true;
+    (db.client as any).storage.from = (b: string) => (b === 'gallery-uploads' && down ? { ...from(b), remove: async () => ({ data: null, error: { message: 'storage down' } }) } : from(b));
+    expect((await selfDelete()).failed).toEqual(['storage gallery-uploads: storage down']);
+    expect(of('gallery_photos')).toHaveLength(1);
+    down = false;
+    expect((await selfDelete()).ok).toBe(true);
+    expect(files['gallery-uploads']).toHaveLength(2);
+    expect(theRest()).toBe(others);
+  });
+});
+
+describe('the time', () => {
+  const runUpdates = () => db.log.filter((q) => q.table === 'athlete_activities' && q.op === 'update').map((q) => q.filters.find((f) => f.startsWith('id=in'))!.split(',').length);
+  const manyRuns = (n: number) => { for (let i = 0; i < n; i++) t().athlete_activities.push({ id: `r${String(i).padStart(5, '0')}`, athlete_id: ME, start_lat: 1, activity_name: 'x', has_polyline: false }); };
+
+  it('only runs that still hold something are written: not again after the login, and not on another try', async () => {
+    manyRuns(250);
+    t().athlete_activities.push({ id: 'clean', athlete_id: ME, activity_name: 'ריצה', has_polyline: false, start_lat: null }, { id: 'line', athlete_id: ME, activity_name: 'ריצה', has_polyline: true });
+    expect((await selfDelete()).ok).toBe(true);
+    expect(runUpdates()).toEqual([100, 100, 52]);   // the seeded run, 250, and 'line'
+    db.log.length = 0;
+    expect(await erasePlacesAgain(c(), ME)).toEqual([]);
+    expect(runUpdates()).toEqual([]);
+    expect(theRest()).toBe(others);
+  });
+
+  it('out of time in the middle: it stops with the login alive, what was done stays done, and the tries finish', async () => {
+    manyRuns(1000);
+    let skew = 0; const real = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew);
+    const left: number[] = [];
+    fail = (q) => { if (q.table === 'athlete_activities' && q.op === 'update') skew += 7_000; return false; };
+    try {
+      for (let i = 0; i < 6 && users.length === 2; i++) {
+        const r = await selfDelete();
+        left.push(t().athlete_activities.filter((x) => x.athlete_id === ME && x.start_lat !== null).length);
+        if (users.length === 2) { expect(r).toMatchObject({ ok: false, failed: ['everything: out of time'], youthFormsKept: [] }); expect(row().name).toBe('Dana Levi'); }
+        expect(theRest()).toBe(others);
+      }
+    } finally { clock.mockRestore(); }
+    expect(left.length).toBeGreaterThan(1);
+    expect(left).toEqual([...left].sort((a, b) => b - a)); expect(new Set(left).size).toBe(left.length);
+    expect(left.at(-1)).toBe(0);
+    expect(row().status).toBe('removed');
+  });
+
+  it('everything done, but late: the login is not touched in this request', async () => {
+    let skew = 0; const real = Date.now.bind(Date);
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => real() + skew);
+    fail = (q) => { if (q.table === 'photo_tags' && !skew) skew = 31_000; return false; };
+    try {
+      const r = await selfDelete();
+      expect(r.ok).toBe(false); expect(r.failed).toEqual(['time: too late to go on, the next try has less to do']);
+      expect(users).toHaveLength(2); expect(row()).toMatchObject({ name: 'Dana Levi', status: 'active' });
+      expect((await selfDelete()).ok).toBe(true);
+    } finally { clock.mockRestore(); }
+    expect(users.map((u) => u.id)).toEqual(['u-other']);
+  });
+
+  it('many run chats: a folder that is already empty is not asked for again, and nobody else\'s is', async () => {
+    const id = (i: number) => `eeeeeeee-0000-4000-8000-${String(i).padStart(12, '0')}`;
+    for (let i = 0; i < 40; i++) {
+      t().athlete_activities.push({ id: id(i), athlete_id: ME, activity_name: 'ריצה', has_polyline: false });
+      t().run_chats.push({ id: `rc${i}`, activity_id: id(i), athlete_id: ME });
+      if (i < 3) files['run-chat'].push(`${id(i)}/laps.png`);
+    }
+    const asked: string[] = []; const from = (db.client as any).storage.from;
+    (db.client as any).storage.from = (b: string) => { const s = from(b); return { ...s, list: (p: string, o: object) => { if (b === 'run-chat') asked.push(p); return s.list(p, o); } }; };
+    expect((await selfDelete()).ok).toBe(true);
+    expect(new Set(asked)).toEqual(new Set([ME, '', RUN[ME], id(0), id(1), id(2)]));
+    expect(files['run-chat'].filter((p) => p.startsWith('eeee'))).toEqual([]);
+    expect(files['run-chat']).toContain(`${RUN[OTHER]}/clipboard.png`);
+  });
+});
+
+describe('safety', () => {
+  it.each(['', undefined, null, 'x', '%', `${ME}%`, ME.slice(0, 35)])('without a whole id (%s) nothing is asked for and nothing is deleted', async (id) => {
+    const before = JSON.stringify([t(), files]);
+    const asked = db.log.length;
+    expect(await eraseEverything(c(), id as never)).toEqual(['everything: not a person\'s id']);
+    expect(db.log.length).toBe(asked);
+    expect(JSON.stringify([t(), files])).toBe(before);
+  });
+
+  it('every write names this person or a row that was found by this person', async () => {
+    await eraseEverything(c(), ME);
+    const writes = db.log.filter((q) => q.op !== 'select' && q.table !== 'app_settings');
+    expect(writes.length).toBeGreaterThan(30);
+    for (const q of writes) {
+      const asked = `${q.table} ${q.filters.join(' ')}`;
+      if (HEALTH_CHILDREN.includes(q.table)) expect(asked).toMatch(/ (report_id=in\.\(pain-me,pain2-me\)|feedback_id=in\.\(fb-me\))$/);
+      else if (q.table === 'email_log' && !asked.includes(ME)) expect(asked).toMatch(/ (signup_request_id=in\.\(sr-me\)|candidate_id=in\.\(ac-me\)) athlete_id=is\.null$/);
+      else expect(asked).toContain(ME);
+    }
+  });
+
+  it('switched off: none of it is touched', async () => {
+    const { athletes: _a, ...before } = JSON.parse(JSON.stringify(t())) as Record<string, Row[]>;
+    const were = JSON.stringify(files);
+    expect((await selfDelete({})).ok).toBe(true);
+    expect(JSON.stringify(files)).toBe(were);
+    const today = ['athletes', 'signup_requests', 'academy_candidates', 'feedback', 'feed_items'];
+    for (const table of Object.keys(before).filter((x) => before[x].length && !today.includes(x))) expect(t()[table], table).toEqual(before[table]);
+    expect(of('feedback')[0]).toMatchObject({ message: 'it hurts', image_url: 'data:image/png;base64,AA' });
+    expect(of('feed_items')[0].body).toBe('words');
+  });
+
+  it('the storage is down: it stops with the login alive, and asking again finishes', async () => {
+    storageDown = 'run-gpx';
+    const r = await selfDelete();
+    expect(r.ok).toBe(false);
+    expect(r.failed).toEqual(['storage run-gpx: storage down']);
+    expect(users).toHaveLength(2);
+    expect(row().name).toBe('Dana Levi');
+    expect(theRest()).toBe(others);
+    storageDown = null;
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect(users.map((u) => u.id)).toEqual(['u-other']);
+    expect(theRest()).toBe(others);
+  });
+
+  it('a failure on the way back in is reported and stops nothing', async () => {
+    fail = (q) => q.table === 'race_positions';
+    const r = await selfDelete({ everything: true, resume: true });
+    expect(r).toMatchObject({ ok: false, failed: ['race_positions: db timeout'] });
+    expect(row().status).toBe('removed');
+  });
+
+  it('works on a database without the newer tables, columns and buckets', async () => {
+    const { race_positions: _p, race_entries: _e, ...rest } = SCHEMA;
+    build({ ...rest, athlete_activities: SCHEMA.athlete_activities.filter((x) => x !== 'route_preview_hd' && x !== 'strava_streams') });
+    delete files['run-chat'];
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect(of('athlete_activities')[0]).toMatchObject({ start_lat: null, location_name: null, gps_points: null });
+  });
+});

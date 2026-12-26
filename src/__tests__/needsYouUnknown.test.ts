@@ -3,9 +3,10 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
 let failing: string | null = null;
+let caller: { role?: string } = {};
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller: {} }) }));
+vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ denied: null, caller }), resolveVerifiedCaller: async () => ({ denied: null, caller }) }));
 const { GET } = await import('@/app/api/admin/needs-you/route');
 const ask = async () => {
   const res = await GET(new Request('http://x/api/admin/needs-you'));
@@ -13,10 +14,10 @@ const ask = async () => {
 };
 
 beforeEach(() => {
-  failing = null;
+  failing = null; caller = {};
   vi.spyOn(console, 'error').mockImplementation(() => {});
   db = createMemoryDb({
-    schema: { signup_requests: ['id', 'created_at', 'athlete_id', 'status', 'source'], feedback: ['id', 'status'], athletes: ['id', 'approved'] },
+    schema: { signup_requests: ['id', 'created_at', 'athlete_id', 'status', 'source'], feedback: ['id', 'status', 'category'], athletes: ['id', 'approved'] },
     fail: (q) => (q.table === failing ? { message: 'timeout' } : null),
   });
   const created_at = new Date(Date.now() - 3 * 86_400_000 - 60_000).toISOString();
@@ -26,6 +27,15 @@ beforeEach(() => {
 });
 
 describe('GET /api/admin/needs-you', () => {
+  it('a request to delete an account is counted for an admin only', async () => {
+    db.tables.feedback.push({ id: 'f2', status: 'new', category: 'account' });
+    expect((await ask()).body.reports).toBe(1);
+    caller = { role: 'coach' };
+    expect((await ask()).body.reports).toBe(1);
+    caller = { role: 'admin' };
+    expect((await ask()).body.reports).toBe(2);
+  });
+
   it('all read: the counts, and no mark', async () => {
     expect(await ask()).toEqual({ status: 200, body: { join: 1, joinOldestDays: 3, reports: 1 } });
   });

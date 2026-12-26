@@ -1,6 +1,7 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { notifyAthlete } from '@/lib/push';
 import { reviewResolvedCopy } from '@/lib/notifications/copy';
+import { isDeletionLine } from '@/lib/account/request-line';
 import { firedTags } from '@/lib/cron/tick-batch';
 
 /**
@@ -78,9 +79,12 @@ export interface ResolvedReportRow {
   fixed_in_version?: string | null;
   /** Migration 120. Absent on the narrow retry; the title then just doesn't number it. */
   ticket_no?: number | null;
+  /** What tells a request to delete the account from a report: its author is never told "your report was handled". */
+  category?: string | null;
+  context?: unknown;
 }
 
-export type ResolvedNotifyResult = 'sent' | 'already' | 'no-reporter';
+export type ResolvedNotifyResult = 'sent' | 'already' | 'no-reporter' | 'not-a-report';
 
 /**
  * Tell one report's author it was closed, at most once ever.
@@ -96,6 +100,7 @@ export async function notifyReportResolved(
   // Pre-session reports and staff-filed ones have no author; there is nobody to
   // notify, and that is not an error.
   if (!report.athlete_id) return 'no-reporter';
+  if (isDeletionLine(report)) return 'not-a-report';
 
   const tag = reviewResolvedLedgerTag(report.id);
   const { count, error: ledgerError } = await supabase
@@ -163,9 +168,9 @@ export async function reconcileResolvedReports(
   // Migration 116 adds `fixed_in_version`. Asking for a column that isn't there is
   // a 42703 on the whole query, so the narrow select is retried — losing the
   // version from the push is a downgrade, losing the push is a regression.
-  let { data, error } = await pass('id, athlete_id, message, fixed_in_version, ticket_no');
+  let { data, error } = await pass('id, athlete_id, message, category, fixed_in_version, ticket_no, context');
   if (error && (error as { code?: string }).code === '42703') {
-    ({ data, error } = await pass('id, athlete_id, message'));
+    ({ data, error } = await pass('id, athlete_id, message, category'));
   }
 
   // Migration 105 not applied yet: "we could not look" is not "there was nothing
@@ -174,7 +179,7 @@ export async function reconcileResolvedReports(
 
   // `as unknown` first: the select list is a runtime string here (the narrow retry),
   // so supabase-js can no longer infer a row type and widens it to its error shape.
-  const rows = (data || []) as unknown as ResolvedReportRow[];
+  const rows = ((data || []) as unknown as ResolvedReportRow[]).filter((r) => !isDeletionLine(r));
   const ids: string[] = [];
   const told = await firedTags(supabase, rows.map((r) => reviewResolvedLedgerTag(r.id)), REVIEW_RESOLVED_KIND);
   for (const row of rows) {

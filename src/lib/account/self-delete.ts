@@ -4,9 +4,16 @@ import { isProtectedEmail } from '@/lib/constants';
 import { decrypt } from '@/lib/encryption';
 import { getValidStravaToken } from '@/lib/strava/enrich';
 import { stravaOAuthFetch } from '@/lib/outbound/strava-gateway';
+import { forgetOwnAppleLink } from '@/lib/account/apple-link';
+import { closeChats, eraseChatMessages, type ChatEraseReport } from '@/lib/account/chat-erase';
+import { selfDeleteErasesChats } from '@/lib/account/chat-switch';
 import { claimOwnRequests, eraseIdentityCopies, eraseSignInTraces } from '@/lib/account/leftovers';
+import { eraseEverything, erasePlacesAgain } from '@/lib/account/self-erase';
+import { OUT_OF_TIME } from '@/lib/account/self-erase/steps';
 import { DELETED_EMAIL, eraseYouthData, youthFormsToErase } from '@/lib/account/youth-data';
 import { provenAddresses } from '@/lib/account/proven-address';
+import { eraseFaces } from '@/lib/photos/erase-faces';
+import { getStreamServerClient } from '@/lib/stream/server';
 import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
@@ -45,7 +52,26 @@ import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admi
  *  5b. eraseMemberContent: activity_streams traces, comment text, avatar + feed uploads.
  *  0. (first, see below) The Supabase auth user(s) deleted — the session's address, the row's, the Strava one —
  *     so the refresh token dies and the next sign-in creates nobody.
+ * With `everything` (the switch `self_delete_everything`, read by the route; off = exactly the list above) also:
+ *  00a. eraseFaces (lib/photos/erase-faces): the face templates at Amazon, the selfie and crops, then the rows. Before the answers
+ *     (01), so before anything the member needs to try again. Fails → stop: the login works, and trying again carries on.
+ *     It looks again at the very end, for a face saved meanwhile; step 4 is not done, it would lose the template ids.
+ *  00b. eraseChatMessages (lib/account/chat-erase): their words in every chat become "הודעה נמחקה", their name and picture at
+ *     Stream go, and they are taken out of every chat. Only with SELF_DELETE_CHATS=on as well (lib/account/chat-switch).
+ *     Out of time, or Stream is down → stop, as with the faces. A message refused for good never stops it: `chatsLeft`, for
+ *     the staff (lib/account/chat-staff).
+ *  03. (after 02) Their own pack leader rows go: the leaders of a pack are put in its chat whatever their status. Fails → stop.
+ *  04. eraseEverything (lib/account/self-erase): places of the runs, health and free text, copies of the name, pictures. It needs
+ *     the name that is still on the row. Not the chats: those are 00b's, behind its own lock. Fails → stop.
+ *  05. A look at the clock before Strava, and one right before the login goes. Too late → stop with the login alive: every try has
+ *     less left to do.
+ *  2b. The Apple ID comes off their row and their join requests (lib/account/apple-link). Apple itself is not told.
+ *     Not when the staff had removed them before: that stays as it was.
+ *  3a. closeChats, with the same two locks as 00b: chat tokens, name and membership at Stream once more, now that nobody can
+ *     put them back. What fails is in `chatsLeft`.
+ *  4a. The places once more (erasePlacesAgain): a run can arrive before the watch and Strava are cut off.
  * Garmin has no deregistration call in this codebase; its credential is erased (2 + 3).
+ * With `everything`, a step that fails after the login: the request stays open and the staff are told (the route).
  * Any failed step → ok:false (the route answers 500); a retry resumes after the anonymise step.
  */
 
@@ -59,6 +85,8 @@ export interface SelfRow {
   is_super_user: boolean | null;
   strava_athlete_id: number | null;
   strava_auth: string | null;
+  /** As it was when the request came in. */
+  status?: string | null;
 }
 
 export const CONFIRM_WORD = 'DELETE';
@@ -109,9 +137,15 @@ export interface SelfDeleteResult {
   authUsers: number;
   /** Garmin plan pushes that were waiting to retry, now closed. */
   garminRetriesCancelled?: number;
+  /** Chat messages that held their words, per chat, how many were erased, and how many chats they were taken out of. */
+  chats?: Pick<ChatEraseReport, 'found' | 'erased' | 'leftChats'>;
+  /** What a chat refuses to erase, by id. The staff are told (the route). */
+  chatsLeft?: string[];
   /** The audit row in account_deletion_requests: an existing request closed, or a new one. */
   audit?: 'request_closed' | 'inserted' | 'failed';
   failed: string[];
+  /** With `everything`: the row has no name and the login is gone, so what is in `failed` is for the staff. */
+  loginGone?: true;
   /** Under-21 forms on their address that stayed: not surely theirs. Staff look at them. */
   youthFormsKept?: string[];
   youthFormsErased?: number;
@@ -230,6 +264,32 @@ export async function pendingRequestIds(db: SupabaseClient, athleteId: string): 
   return error ? [] : ((data ?? []) as Array<{ id: string }>).map((r) => r.id);
 }
 
+export const SELF_DELETE_BLOCKED_REASON = 'self-service: stopped at the face data, to be finished (api/account/delete)';
+/** It stopped (or, on a resume, ended) with the face data still there. */
+export const facesLeft = (r: Pick<SelfDeleteResult, 'failed'>): boolean => r.failed.some((f) => f.startsWith('faces: '));
+
+const AFTER_LOGIN = 'faces: after the login: ';
+/** Only the second look failed: the login is gone and they are out of the club, so they cannot finish it themselves. */
+export const facesLeftAfterLogin = (r: Pick<SelfDeleteResult, 'failed'>): boolean => r.failed.some((f) => f.startsWith(AFTER_LOGIN));
+
+const PLACES_AGAIN = 'places after the login: ';
+/** The login is gone and a later step failed: nobody can finish it from the app. Only known with `everything`. */
+export const leftAfterLogin = (r: SelfDeleteResult): boolean => !!r.loginGone && r.failed.length > 0;
+/** Everything was done, and only the time for the second look at the places was over. For the member the account is deleted. */
+export const onlyPlacesLate = (r: SelfDeleteResult): boolean => leftAfterLogin(r) && r.failed.every((f) => f === `${PLACES_AGAIN}${OUT_OF_TIME}`);
+export const SELF_DELETE_UNFINISHED_REASON = 'self-service: a last step did not finish, to be finished (api/account/delete)';
+
+/** The deletion could not be finished now: one open request says so, until it is. false = it could not be written. */
+export async function keepRequestOpen(db: SupabaseClient, athleteId: string, reason = SELF_DELETE_BLOCKED_REASON): Promise<boolean> {
+  try {
+    if ((await pendingRequestIds(db, athleteId)).length) return true;
+    const { error } = await db.from('account_deletion_requests').insert({ athlete_id: athleteId, reason, status: 'pending' });
+    return !error || error.code === '23505'; // one pending per member (193): somebody just wrote it
+  } catch {
+    return false;
+  }
+}
+
 /**
  * Step 8: write the deletion to the deletion ledger. `requestIds` = the requests that were pending
  * before anonymise closed them: they get `handled_by` = the member; with none, a new `done` row is
@@ -270,7 +330,22 @@ export async function eraseCharacterization(db: SupabaseClient, athleteId: strin
   return error && !missing(error) ? `academy_characterizations: ${error.message}` : null;
 }
 
-export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean; provenOnly?: boolean } = {}): Promise<SelfDeleteResult> {
+/** The packs they lead. Their own rows only; who leads a pack with them stays. */
+export async function dropPackLeader(db: SupabaseClient, athleteId: string): Promise<string | null> {
+  const { error } = await db.from('pack_leaders').delete().eq('athlete_id', athleteId);
+  return error && !missing(error) ? `pack_leaders: ${error.message}` : null;
+}
+
+/** With `everything`: the time for what is at other companies, before the login goes; and no call for a face starts after the second. */
+const OUTSIDE_MS = 20_000;
+const SECOND_LOOK_MS = 52_000;
+/** The second look at the places ends before that of the faces, so that a slow one leaves the faces their time. */
+const PLACES_AGAIN_MS = 44_000;
+/** With `everything`: the login goes before this or not in this request, so that the 60 s limit never falls between it and the anonymise. */
+const LOGIN_BY_MS = 30_000;
+const TOO_LATE = 'time: too late to go on, the next try has less to do';
+
+export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessionEmail: string | null, opts: { resume?: boolean; everything?: boolean; provenOnly?: boolean } = {}): Promise<SelfDeleteResult> {
   const failed: string[] = [];
   const startedAt = new Date().toISOString();
   // Staff are refused before this, but somebody who used to coach may still have trainees. While nothing has changed, so
@@ -281,16 +356,39 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   // Not on a resume: this already succeeded, and a request with the same address may by now be a new one.
   const claimError = opts.resume ? null : await claimOwnRequests(db, row.id, [sessionEmail, row.email]);
   if (claimError) return { ok: false, error: claimError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [claimError] };
+  const from = Date.now();
+  const faces = opts.everything ? (await eraseFaces(db, row.id, { until: from + OUTSIDE_MS })).failed.map((f) => `faces: ${f}`) : [];
+  if (faces.length && !opts.resume) return { ok: false, error: faces.join('; '), stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: faces };
+  failed.push(...faces); // on a resume the login is gone: reported, and the rest goes on
+  // The faces were first: the chats get what is left of the time. A retry finds the faces gone, and has all of it.
+  const budgetMs = Math.max(0, OUTSIDE_MS - (Date.now() - from));
+  const chats = opts.everything && selfDeleteErasesChats() ? await eraseChatMessages(db, getStreamServerClient, row.id, { write: true, budgetMs }) : null;
+  const chatsFailed = (chats?.failed ?? []).map((f) => `chats: ${f}`);
+  const chatPart: Pick<SelfDeleteResult, 'chats' | 'chatsLeft'> = chats ? { chats: { found: chats.found, erased: chats.erased, leftChats: chats.leftChats }, chatsLeft: chats.left } : {};
+  if (chatsFailed.length && !opts.resume) return { ok: false, error: chatsFailed.join('; '), stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: chatsFailed };
+  failed.push(...chatsFailed);
   const answersError = await eraseCharacterization(db, row.id) && await eraseCharacterization(db, row.id); // asked again once
-  if (answersError && !opts.resume) return { ok: false, error: answersError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: [answersError] };
+  if (answersError && !opts.resume) return { ok: false, error: answersError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: [answersError] };
   if (answersError) failed.push(answersError); // a resume has more to finish
   // On a resume this was done, and the row no longer has the birth date to tell whose a form is.
   const lookAt = async () => (opts.provenOnly ? provenAddresses(db, row.id, [sessionEmail, row.email]) : [sessionEmail, row.email]);
   const forms = opts.resume ? { forms: [], kept: [], error: undefined } : await youthFormsToErase(db, row.id, await lookAt());
   const youth = forms.error ? { failed: [forms.error], erased: 0 } : await eraseYouthData(db, row.id, forms.forms);
-  if (youth.failed.length && !opts.resume) return { ok: false, error: youth.failed.join('; '), stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, failed: youth.failed };
+  if (youth.failed.length && !opts.resume) return { ok: false, error: youth.failed.join('; '), stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: youth.failed, ...(opts.everything ? { youthFormsKept: forms.kept, youthFormsErased: youth.erased } : {}) };
   failed.push(...youth.failed);
+  const leaderError = opts.everything ? await dropPackLeader(db, row.id) && await dropPackLeader(db, row.id) : null; // asked again once
+  if (leaderError && !opts.resume) return { ok: false, error: leaderError, stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: [leaderError], youthFormsKept: forms.kept, youthFormsErased: youth.erased };
+  if (leaderError) failed.push(leaderError);
+  const rest = opts.everything ? await eraseEverything(db, row.id, from + LOGIN_BY_MS) : [];
+  if (rest.length && !opts.resume) return { ok: false, error: rest.join('; '), stravaDeauthorized: null, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: rest, youthFormsKept: forms.kept, youthFormsErased: youth.erased };
+  failed.push(...rest);
+  const tooLate = (stravaDeauthorized: boolean | null): SelfDeleteResult | null => (opts.everything && !opts.resume && Date.now() - from > LOGIN_BY_MS
+    ? { ok: false, error: TOO_LATE, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, ...chatPart, failed: [TOO_LATE], youthFormsKept: forms.kept, youthFormsErased: youth.erased } : null);
+  const late = tooLate(null); // before Strava: an account that stays keeps its connection
+  if (late) return late;
   const stravaDeauthorized = opts.resume ? null : await deauthorizeStrava(db, row);
+  const slow = tooLate(stravaDeauthorized); // Strava has no time limit of its own
+  if (slow) return slow;
 
   // Logins go FIRST, while row.email is still the real address: anonymise rewrites it, and a retry
   // after that could only find the session's address. A failure here stops before anything else changes.
@@ -298,23 +396,30 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   // member can always delete themselves; staff are refused before this, so a `coaches` row is not a reason.
   const own = await ownLogins(db, row, { coachRowGoes: true, also: [sessionEmail] });
   const auth = own.error ? { deleted: 0, error: own.error } : await deleteAuthUsersByEmail(db, own.emails);
-  if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, failed: [`auth: ${auth.error}`], youthFormsKept: forms.kept, youthFormsErased: youth.erased };
+  if (auth.error) return { ok: false, error: `auth: ${auth.error}`, stravaDeauthorized, devicesRevoked: 0, authUsers: auth.deleted, ...chatPart, failed: [`auth: ${auth.error}`], youthFormsKept: forms.kept, youthFormsErased: youth.erased };
 
   if (!opts.resume) {
     const { error: rpcError } = await db.rpc('anonymise_athlete', { target: row.id, admin_id: null });
-    if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, failed, youthFormsKept: forms.kept, youthFormsErased: youth.erased };
+    if (rpcError) return { ok: false, error: `anonymise: ${rpcError.message}`, stravaDeauthorized, devicesRevoked: 0, authUsers: 0, ...chatPart, failed, youthFormsKept: forms.kept, youthFormsErased: youth.erased };
   }
 
   // Right after the anonymise, before anything that asks whether they still have a join request waiting.
   const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email], [stravaLoginEmail(row.strava_athlete_id)]))];
   if (leftovers.length) console.error(`[account/delete] ${row.id}: copies left for the nightly job:`, leftovers.join('; '));
 
+  // The nightly job does not know this one, so a failure here is a failed deletion.
+  if (opts.everything) failed.push(...(await forgetOwnAppleLink(db, row.id, row.status)));
+
   const soft = await softRemove(db, row.id, row.id, { evenUnread: true });
   if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
 
-  failed.push(...(await eraseMemberContent(db, row.id)));
+  if (chats) chatPart.chatsLeft = await closeChats(db, getStreamServerClient, row.id, chats.left);
 
-  for (const table of ['athlete_faces', 'detected_faces']) {
+  failed.push(...(await eraseMemberContent(db, row.id)));
+  if (opts.everything && !opts.resume) failed.push(...(await erasePlacesAgain(db, row.id, from + PLACES_AGAIN_MS)).map((f) => `${PLACES_AGAIN}${f}`));
+
+  // Not with `everything`: these rows are the only record of the templates at Amazon (eraseFaces).
+  for (const table of opts.everything ? [] : ['athlete_faces', 'detected_faces']) {
     const { error } = await db.from(table).delete().eq('athlete_id', row.id);
     if (error && !missing(error)) failed.push(`${table}: ${error.message}`);
   }
@@ -331,9 +436,14 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
 
   const garminRetriesCancelled = await stopGarminSync(db, row.id, failed);
 
-  const audit = await auditSelfDelete(db, row.id, requestIds, startedAt);
+  // Again: a face saved while all this ran (a selfie on its way, a photo being processed) goes too.
+  const lateFaces = opts.everything && !faces.length ? (await eraseFaces(db, row.id, { until: from + SECOND_LOOK_MS })).failed.map((f) => `${AFTER_LOGIN}${f}`) : [];
+  failed.push(...lateFaces);
+
+  // Not `done` while something of theirs is still here: the request stays open (keepRequestOpen).
+  const audit = opts.everything && failed.length ? undefined : await auditSelfDelete(db, row.id, requestIds, startedAt);
   if (audit === 'failed') failed.push('audit');
 
   const ok = failed.length === 0;
-  return { ok, ...(ok ? {} : { error: failed.join('; ') }), stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, garminRetriesCancelled, audit, failed, youthFormsKept: forms.kept, youthFormsErased: youth.erased };
+  return { ok, ...(ok ? {} : { error: failed.join('; ') }), ...(opts.everything ? { loginGone: true as const } : {}), stravaDeauthorized, devicesRevoked, authUsers: auth.deleted, garminRetriesCancelled, ...chatPart, audit, failed, youthFormsKept: forms.kept, youthFormsErased: youth.erased };
 }

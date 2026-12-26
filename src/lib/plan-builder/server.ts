@@ -571,14 +571,27 @@ export async function copyLastWeek(db: Db, week: string, by: string, who: Who = 
   const draft = await saveDraft(db, week, free ?? copied, by, who, undefined, true, over, out);
   return { ...draft, ...(who ? { copiedFrom: own ? 'own' as const : 'club' as const } : {}), ...(free ? { partsFree: true as const } : {}) };
 }
-/** The copied week with no number that this week used for another workout. Null = none was used, or that is not known: it goes as it came. */
-async function partsFreed(db: Db, week: string, copied: ParsedWeeklyPlan, who: Who): Promise<ParsedWeeklyPlan | null> {
+/**
+ * A week that was copied, or read from a file, with no number that `week` used for another workout: the club's (`who` null) or
+ * that trainee's alone. Null = none was used, or that is not known: it goes as it came. `read`: this very week, read again from its
+ * file or text (./copied-parts `reading`). Never throws.
+ */
+export async function partsFreed(db: Db, week: string, copied: ParsedWeeklyPlan, who: Who, read = false): Promise<ParsedWeeklyPlan | null> {
   try {
     const [vs, row] = await Promise.all([versionsFor(db, week, who), who ? traineeRowOf(db, week, who) : null]);
     const used = await usedPartsOf(db, vs, who, row?.id ?? null);
     // A trainee's row can hold a day that was sent with no version of its own (daysNow).
-    return used?.size ? freeCopiedParts(copied, [row?.parsed_workouts, ...vs.filter((v) => v.state === 'published' || v.published_at).map((v) => v.body)].filter(Boolean), used) : null;
+    return used?.size ? freeCopiedParts(copied, [row?.parsed_workouts, ...vs.filter((v) => v.state === 'published' || v.published_at).map((v) => v.body)].filter(Boolean), used, read ? { marks: draftOf(vs)?.body } : undefined) : null;
   } catch (e) { noteSwallowed('plan-builder.copiedParts', e); return null; }
+}
+/**
+ * The club's week as it was read from a file or a text, with the keys of its numbers. No number was used = the very same object.
+ * `partsFree`: as copyLastWeek's, there only when the week had used numbers and they were seen to.
+ */
+export async function readWeekFreed<T extends ParsedWeeklyPlan>(db: Db, week: string, read: T): Promise<{ plan: T; partsFree?: true }> {
+  const free = await partsFreed(db, week, read, null, true);
+  if (!free) return { plan: read };
+  return { plan: free === read ? read : normalizeParsedWorkouts({ ...read, workouts: free.workouts }), partsFree: true };
 }
 
 /**
