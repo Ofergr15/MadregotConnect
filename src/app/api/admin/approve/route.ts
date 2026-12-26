@@ -10,7 +10,7 @@ import { academyLeftAddress } from '@/lib/onboarding/academy-left-address';
 import { isSynthetic } from '@/lib/onboarding/join-reminder';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
-import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { syncApprovedJoiner, type SyncResult } from '@/lib/onboarding/approval-sync';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 
 export const dynamic = 'force-dynamic';
@@ -149,6 +149,8 @@ export async function POST(req: NextRequest) {
     });
     await recordOnbEvent({ step: 'approved', athleteId, meta: { by: updates.approved_by ?? null } });
 
+    // When the mail is this route's own (`noEmail` above), the answer says how that one went. Until it did, it has not gone.
+    let own: Pick<SyncResult, 'emailed' | 'emailReason'> | null = isAcademyPending || signedIn ? { emailed: false, emailReason: 'failed' } : null;
     // Email and push are independent channels for the same event — send
     // concurrently rather than one after the other. Each is isolated in its
     // own try/catch so a failure in one can't block or skip the other.
@@ -163,18 +165,22 @@ export async function POST(req: NextRequest) {
             const to = standIn ? await academyLeftAddress(supabase, athleteId) : athlete.email;
             // Signed in already, so no join link: the mail that opens the app.
             mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId }))?.ok;
+            // No address here can also mean that an acceptance mail went before: no reason is given.
+            own = { emailed: mailed, emailReason: mailed || !to ? null : 'failed' };
           } else if (signedIn) {
             // Already signed in: the "you're in, open the app" mail. Somebody who
             // has not signed in got the link mail from the sync above instead.
             mailed = !!(await notifyUserApproved({ name: athlete.name, email: athlete.email }))?.ok;
+            let nowhere = !athlete.email;
             // A Strava member's address is synthetic, so the mail above is skipped;
             // the address they left on the waiting screen is the one that reaches
             // them (POST /api/onboarding/notify-email, migration 140).
             if (isSynthetic(athlete.email)) {
-              const { data: reqRow } = await supabase.from('signup_requests').select('notify_email')
+              const { data: reqRow, error: reqError } = await supabase.from('signup_requests').select('notify_email')
                 .eq('athlete_id', athleteId).not('notify_email', 'is', null)
                 .order('created_at', { ascending: false }).limit(1).maybeSingle();
               const to = (reqRow as { notify_email?: string | null } | null)?.notify_email;
+              nowhere = !to && !reqError;
               if (to) {
                 const { data: g } = athlete.group_id
                   ? await supabase.from('groups').select('name').eq('id', athlete.group_id).maybeSingle()
@@ -182,6 +188,7 @@ export async function POST(req: NextRequest) {
                 mailed = !!(await notifyUserApproved({ name: athlete.name, email: to, groupName: (g as { name?: string } | null)?.name ?? null, via: 'strava' }))?.ok;
               }
             }
+            own = { emailed: mailed, emailReason: mailed ? null : nowhere ? 'no-address' : 'failed' };
           }
           if (approverEmail) {
             await notifyAdminUserApproved({ email: approverEmail }, { name: athlete.name, email: athlete.email }, mailed);
@@ -216,7 +223,7 @@ export async function POST(req: NextRequest) {
       released,
       maintenance: maintenanceOn,
       athlete: { id: athlete.id, email: athlete.email, approved: true },
-      sync,
+      sync: own ? { ...sync, ...own } : sync,
     });
   } catch (error) {
     console.error('Failed to approve user:', error);

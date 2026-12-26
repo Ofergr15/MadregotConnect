@@ -17,7 +17,8 @@ import { inOwnHook } from '@/lib/sentry/own-hook';
  *  3. **A call that hangs.** With no timeout a stuck call holds the function until Vercel
  *     kills it at maxDuration, and the route's own error handling never runs. Database
  *     reads and writes (`/rest/v1/`) now give up after a timeout, and the call returns an
- *     ordinary `{ error }` the route already knows how to handle.
+ *     ordinary `{ error }` the route already knows how to handle. After that timeout the call is not
+ *     repeated (`asFinal`).
  *
  * What is reported: table name, HTTP status, PostgREST error code, and which of the three
  * it was. Never a row, a filter value or a URL query (those can carry ids and emails).
@@ -121,6 +122,18 @@ function isTimeout(e: unknown): boolean {
   return name === 'TimeoutError';
 }
 
+/**
+ * Our own timeout, as the Supabase client has to see it. Its library repeats a read whose fetch failed three more times (1, 2
+ * and 4 s apart) and stops only for the name AbortError or this code, so a read given 30 s held its caller for 127 s, longer than
+ * a cron lives. The name and the message stay: they say it timed out, and the code never reaches the caller of `from()`.
+ * A dropped connection, a 503 and a caller's own signal are not this, and go on as they were.
+ * DB_REPEAT_AFTER_TIMEOUT=1 on the server brings the repeats back.
+ */
+function asFinal(e: unknown): unknown {
+  if (process.env.DB_REPEAT_AFTER_TIMEOUT === '1') return e;
+  return Object.assign(new Error((e as Error).message), { name: 'TimeoutError', code: 'ABORT_ERR' });
+}
+
 export interface ObserveOptions {
   /** Per-call timeout for `/rest/v1/` requests. 0 = none (used for Data Cache reads, see server.ts). */
   timeoutMs: number;
@@ -142,9 +155,11 @@ export function observedFetch(inner: typeof fetch, opts: ObserveOptions): typeof
     const method = (init?.method ?? (input instanceof Request ? input.method : 'GET')).toUpperCase();
 
     let callInit = init;
+    let timeout: AbortSignal | undefined;
+    let signal: AbortSignal | undefined;
     if (opts.timeoutMs > 0) {
-      const timeout = AbortSignal.timeout(opts.timeoutMs);
-      const signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
+      timeout = AbortSignal.timeout(opts.timeoutMs);
+      signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
       callInit = { ...init, signal };
     }
 
@@ -153,7 +168,8 @@ export function observedFetch(inner: typeof fetch, opts: ObserveOptions): typeof
       res = await inner(input, callInit);
     } catch (e) {
       if (isTimeout(e)) emit({ kind: 'db_timeout', table, method });
-      throw e;
+      // Ours, and not a time limit the caller gave: the signal carries the reason of whichever came first.
+      throw isTimeout(e) && timeout?.aborted && signal?.reason === timeout.reason ? asFinal(e) : e;
     }
 
     try {

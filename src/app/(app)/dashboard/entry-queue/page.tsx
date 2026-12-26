@@ -165,6 +165,8 @@ export default function EntryQueuePage() {
   // What the last "let in" did: both doors, or only the approval because the club
   // was already open. Two different facts, and the admin has to be able to tell.
   const [letInResult, setLetInResult] = useState<Record<string, 'released' | 'approved' | 'failed' | null>>({});
+  // Let in, but the mail that says so did not go: whoever approved is the only one who can tell them.
+  const [letInMailFailed, setLetInMailFailed] = useState<Record<string, boolean>>({});
   // Ending a membership asks twice. Not a browser confirm(): this is a phone, the
   // buttons are 44px apart, and the second tap has to be a different-looking button
   // in a different place — not the same spot the first tap was in.
@@ -254,6 +256,9 @@ export default function EntryQueuePage() {
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
+        // 'signed-in' is not a failure: no mail was needed.
+        const reason = body.sync?.emailReason;
+        setLetInMailFailed((prev) => ({ ...prev, [member.id]: reason === 'failed' || reason === 'no-address' }));
         setLetInResult((prev) => ({ ...prev, [member.id]: body.released ? 'released' : 'approved' }));
         mutate();
         mutateMaintenance();
@@ -1207,9 +1212,9 @@ export default function EntryQueuePage() {
                       ? <Lock className="h-3 w-3" />
                       : letInResult[m.id] === 'released' ? <Unlock className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
                     {letInResult[m.id] === 'released'
-                      ? t('resultReleased')
+                      ? t(letInMailFailed[m.id] ? 'resultReleasedMailFailed' : 'resultReleased')
                       : letInResult[m.id] === 'approved'
-                        ? t('resultApproved')
+                        ? t(letInMailFailed[m.id] ? 'resultApprovedMailFailed' : 'resultApproved')
                         : t('resultFailed')}
                   </p>
                 )}

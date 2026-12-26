@@ -5702,6 +5702,8 @@
     "reminderFailed": "השליחה נכשלה",
     "resultReleased": "אושר והוסר מחסימת התחזוקה — יכול להיכנס",
     "resultApproved": "אושר. התחזוקה כבויה, אין ממה לשחרר",
+    "resultReleasedMailFailed": "אושר והוסר מחסימת התחזוקה — אבל המייל לא נשלח. כדאי לעדכן בוואטסאפ.",
+    "resultApprovedMailFailed": "אושר — אבל המייל לא נשלח. כדאי לעדכן בוואטסאפ.",
     "resultFailed": "הפעולה נכשלה",
     "maintenanceOn": "מצב תחזוקה פעיל",
     "maintenanceBlockedCount": "{count} חברי מועדון חסומים כרגע",

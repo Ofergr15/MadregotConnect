@@ -53,14 +53,20 @@ const missing = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e
 
 export interface PurgeReport { removed: Record<string, number>; failed: string[]; authUsers: number }
 
-/** Soft: out of the club and no more data pulled. Whoever they coach is released first, or nothing changes. */
-export async function softRemove(db: SupabaseClient, athleteId: string, actorId: string | null = null): Promise<{ ok: boolean; error?: string; code?: 'trainees_not_released' }> {
+/**
+ * Soft: out of the club and no more data pulled. Whoever they coach is released first, or nothing changes.
+ * `evenUnread`: only for a member deleting their own account. Their login is gone and the row is anonymous
+ * by then, so stopping would leave them half removed; a date that could not be read becomes today's.
+ */
+export async function softRemove(db: SupabaseClient, athleteId: string, actorId: string | null = null, { evenUnread = false }: { evenUnread?: boolean } = {}): Promise<{ ok: boolean; error?: string; code?: 'trainees_not_released' }> {
+  // Read before anything changes: a date that was not read would be written over.
+  const { data: was, error: wasError } = await db.from('athletes').select('status, removed_at').eq('id', athleteId).maybeSingle();
+  if (wasError && !missing(wasError) && !evenUnread) return { ok: false, error: wasError.message };
   const stop = await releaseBeforeLeaving(db, { id: athleteId }, actorId);
   if (stop) return { ok: false, ...stop };
   const patch = { status: 'removed', garmin_auth: null, strava_auth: null };
   // removed_at (migration 209) dates the leave for the club's numbers; before it is pasted, without it.
   // Somebody already out keeps the first date: a second removal does not move the month they left.
-  const { data: was } = await db.from('athletes').select('status, removed_at').eq('id', athleteId).maybeSingle();
   const dated = was?.status === 'removed' && !!was.removed_at;
   let { error } = await db.from('athletes').update(dated ? patch : { ...patch, removed_at: new Date().toISOString() }).eq('id', athleteId);
   if (missing(error)) ({ error } = await db.from('athletes').update(patch).eq('id', athleteId));

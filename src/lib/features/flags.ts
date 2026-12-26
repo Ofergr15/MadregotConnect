@@ -132,6 +132,10 @@ export const FEATURES = {
   /** S5 14.12 (owner rule "no AI for youth"): POST /api/run-chat/[chatId]/ai refuses a model turn (403 `youth_no_ai`) on a
    *  youth's run chat or for a youth caller, staff included. Club scope; a failed flag read counts as on (fails closed). */
   youth_no_ai: { label: 'נוער: בלי מאמן AI בצ׳אט הריצה', defaultEnabled: false },
+  /** The assistant in the run chat: POST /api/run-chat/[chatId]/ai (403 `run_chat_ai_off` when off, or when the switch
+   *  could not be read), and on the web the @aicoach button, its name in the "@" list and the call itself. Per caller, by
+   *  the normal rows; `youth_no_ai` still applies on top. Everything else in the run chat works the same either way. */
+  run_chat_ai: { label: 'צ׳אט ריצה: מאמן AI (אתר ואפליקציה)', defaultEnabled: false },
   /** b23 GW1: the redesigned signed-out gateway in the native app (Ofer approved v4.1, 24.11). Public: read signed out. */
   gateway_v4: { label: 'מסך כניסה חדש (v4)', defaultEnabled: false },
   /** r17: the native "יש גרסה חדשה" gate — blocking screen below minAppVersion, dismissible banner below softAppVersion
@@ -433,6 +437,9 @@ export const FEATURES = {
   /** מדרגות במספרים, runners by age: four groups with a count, by the age on 1 January, instead of the list of ages, and none
    *  of them when one has fewer than four people. Club scope only (the answer is the same for everyone who sees the screen); off = the list, as before. */
   club_numbers_age_groups: { label: 'מדרגות במספרים: גילאים בקבוצות בלבד', defaultEnabled: false },
+  /** A run that arrived from both Garmin and Strava counts once in מדרגות במספרים and in the km of the club's week
+   *  (lib/club/runs-once.ts), by the rule the other screens have. Numbers people have seen go down. Club scope only; off = as before. */
+  club_runs_once: { label: 'מספרי המועדון: ריצה שהגיעה גם מגרמין וגם מסטרבה נספרת פעם אחת (כל המועדון)', defaultEnabled: false },
   native_mgmt_users: { label: 'משתמשים (אפליקציה)', defaultEnabled: false },
   /** Native ניהול › דבוקות ורצים (round 16): pack cards with plan completion, the "שקטים 3+ ימים" list, a runner
    *  row → the athlete page. Reads GET /api/coach/roster only (requireStaff). */

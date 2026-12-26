@@ -1017,11 +1017,13 @@ async function run(request: Request) {
   // reply, so the admin's home never waits on the year's runs. Never fails the tick.
   after(async () => {
     try {
-      const { ageGroupsSwitch, readSnapshot, writeSnapshot } = await import('@/lib/club-numbers/access');
-      const snap = await readSnapshot(supabase);
+      const { ageGroupsSwitch, readSnapshot, snapshotKey, writeSnapshot } = await import('@/lib/club-numbers/access');
+      const runsOnce = await (await import('@/lib/club/runs-once')).runsOnceOn(supabase);
+      const key = snapshotKey(null, runsOnce);
+      const snap = await readSnapshot(supabase, key);
       if (!snap || Date.now() - snap.at > 10 * 60_000) {
         const { loadClubNumbers } = await import('@/lib/club-numbers/server');
-        await writeSnapshot(supabase, await loadClubNumbers(supabase, undefined, undefined, (await ageGroupsSwitch(supabase)) === 'on'));
+        await writeSnapshot(supabase, await loadClubNumbers(supabase, undefined, undefined, (await ageGroupsSwitch(supabase)) === 'on', runsOnce), key);
       }
     } catch (err) { cron.fail('club numbers refresh', err); } // after the reply: logged, not in the summary
   });

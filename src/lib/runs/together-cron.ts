@@ -4,7 +4,7 @@ import { chatExpired, inSoonWindow, matchGroupActivities } from './together';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { readIn } from '@/lib/cron/tick-batch';
-import { swallow } from '@/lib/errors/swallowed';
+import { noteSwallowed, swallow } from '@/lib/errors/swallowed';
 /**
  * The three Run-together jobs on cron/tick (every 5 min). Each is idempotent:
  *  - T−60 push (stamped soon_notified_at, so a re-run tick doesn't double-send)
@@ -19,11 +19,13 @@ export async function sendSoonReminders(db: Db, now: { date: string; minute: num
   const due = ((data || []) as MeetupRow[]).filter((m) => inSoonWindow({ date: m.date, startTime: m.start_time }, now));
   let told = 0;
   for (const m of due) {
+    // Who is going, before the stamp: not read, the reminder is still to be sent, and the next tick asks again.
+    const { data: reqs, error: reqsError } = await db.from('run_meetup_requests').select('athlete_id').eq('meetup_id', m.id).eq('status', 'accepted');
+    if (reqsError) { noteSwallowed('runs.together-cron.going', reqsError); continue; }
     // Stamp first: a slow push must not let the next tick send again.
     const { data: claimed } = await db.from('run_meetups').update({ soon_notified_at: new Date().toISOString() })
       .eq('id', m.id).is('soon_notified_at', null).select('id');
     if (!claimed?.length) continue;
-    const { data: reqs } = await db.from('run_meetup_requests').select('athlete_id').eq('meetup_id', m.id).eq('status', 'accepted');
     const going = [...new Set([m.host_athlete_id, ...((reqs || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id)])];
     if (going.length < 2) continue;
     await Promise.all(going.map((athleteId) => notifyAthlete({

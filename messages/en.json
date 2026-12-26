@@ -5702,6 +5702,8 @@
     "reminderFailed": "Sending failed",
     "resultReleased": "Approved and released from maintenance — they can get in",
     "resultApproved": "Approved. Maintenance is off, nothing to release",
+    "resultReleasedMailFailed": "Approved and released from maintenance — but the email was not sent. Let them know on WhatsApp.",
+    "resultApprovedMailFailed": "Approved — but the email was not sent. Let them know on WhatsApp.",
     "resultFailed": "That failed",
     "maintenanceOn": "Maintenance mode is on",
     "maintenanceBlockedCount": "{count} club members are blocked right now",

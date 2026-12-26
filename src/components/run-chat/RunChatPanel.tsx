@@ -22,6 +22,8 @@ import {
 } from '@/lib/stream/client';
 import { messageMentionsAi } from '@/lib/run-chat/ai-mention';
 import { claimAiTurn, releaseAiTurn } from '@/lib/run-chat/ai-lock';
+import { mentionListSetup } from '@/lib/run-chat/mention-list';
+import { useFeature } from '@/lib/features/use-feature';
 import { orderSeedMessagesFirst } from '@/lib/run-chat/seed-order';
 import { AI_USER_ID } from '@/lib/stream/constants';
 import { formatActivityDateWith } from '@/lib/utils';
@@ -106,6 +108,8 @@ function ChatPanel({
 }: ChatPanelProps) {
   const t = useTranslations('runChat');
   const [aiLoading, setAiLoading] = useState(false);
+  // Off (also while it loads): no button, not in the "@" list, and a typed @aicoach is a plain message.
+  const aiOn = useFeature('run_chat_ai');
   const matchedWorkout = (chat.planned_workout as {
     structured?: { name?: string; partIndex?: number; partCount?: number };
   } | null)?.structured;
@@ -137,7 +141,11 @@ function ChatPanel({
   );
 
   useEffect(() => {
-    if (!enableAiTrigger) return;
+    client.setMessageComposerSetupFunction(mentionListSetup(aiOn));
+  }, [client, aiOn]);
+
+  useEffect(() => {
+    if (!enableAiTrigger || !aiOn) return;
     const handler = channel.on('message.new', (event) => {
       const message = event.message;
       if (!message || message.user?.id === AI_USER_ID) return;
@@ -149,7 +157,7 @@ function ChatPanel({
       void triggerAi(message.id);
     });
     return () => handler.unsubscribe();
-  }, [channel, enableAiTrigger, triggerAi]);
+  }, [channel, enableAiTrigger, aiOn, triggerAi]);
 
   return (
     <div className="run-chat-panel flex h-full flex-col bg-page text-ink-700" dir="rtl" lang="he">
@@ -223,7 +231,7 @@ function ChatPanel({
                         </div>
                         <div className="run-chat-mention-rail flex shrink-0 items-center gap-2">
                           {coach && <CoachMentionButton channel={channel} coach={coach} />}
-                          <AiMentionButton channel={channel} />
+                          {aiOn && <AiMentionButton channel={channel} />}
                         </div>
                       </div>
                     </div>

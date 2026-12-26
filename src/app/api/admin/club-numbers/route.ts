@@ -5,6 +5,7 @@ import { loadClubMonthly, loadClubNumbers } from '@/lib/club-numbers/server';
 import { parseWindow } from '@/lib/club-numbers/monthly';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { hasAgeCounts, withAgeGroups, withoutAgeCounts } from '@/lib/club-numbers/ages';
+import { runsOnceOn } from '@/lib/club/runs-once';
 import { FRESH_MS, ageGroupsSwitch, clubManagers, isClubAdmin, mayViewNumbers, mayViewPartnerOrders, readSnapshot, snapshotIsCurrent, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
 
 export const dynamic = 'force-dynamic';
@@ -28,10 +29,14 @@ export async function GET(request: Request) {
   // Task 81: the weekly figures follow the activity week (Mon–Sun) when the flag is on for the
   // caller (set it at club scope so every manager sees the same anchor). It is
   // read per caller; its own snapshot key, so flipping the flag never serves the other anchor's numbers.
-  const monday = !window && (await isFeatureEnabled('club_numbers_activity_week', caller.athleteId).catch(() => false));
-  const key = monday ? `${snapshotKey(window)}:monday` : snapshotKey(window);
+  // `club_runs_once`: a run that came from Garmin and from Strava counts once; its own snapshot keys too.
+  const [monday, runsOnce] = await Promise.all([
+    !window && isFeatureEnabled('club_numbers_activity_week', caller.athleteId).catch(() => false),
+    runsOnceOn(supabase),
+  ]);
+  const key = monday ? `${snapshotKey(window, runsOnce)}:monday` : snapshotKey(window, runsOnce);
   const [allowed, snap, groups] = await Promise.all([mayViewNumbers(supabase, caller), readSnapshot(supabase, key), window ? 'off' as const : ageGroupsSwitch(supabase)]);
-  const load = (s: ReturnType<typeof createServerClient>) => (window ? loadClubMonthly(s, window) : loadClubNumbers(s, undefined, monday ? 'monday' : 'sunday', groups === 'on'));
+  const load = (s: ReturnType<typeof createServerClient>) => (window ? loadClubMonthly(s, window, undefined, runsOnce) : loadClubNumbers(s, undefined, monday ? 'monday' : 'sunday', groups === 'on', runsOnce));
   if (!allowed) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   const admin = isClubAdmin(caller);
   // `partners` gates the "שותפויות" tab with the partner-orders route's own rule (ROLE-AUDIT S12).

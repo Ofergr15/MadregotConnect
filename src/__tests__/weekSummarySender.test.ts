@@ -13,7 +13,9 @@ const SCHEMA = {
   app_settings: ['key', 'value', 'updated_at'],
   scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
 };
-let db = createMemoryDb({ schema: SCHEMA });
+let broken = '';
+const newDb = () => createMemoryDb({ schema: SCHEMA, fail: (q) => (q.op === 'select' && q.table === broken ? { message: 'TimeoutError: The operation was aborted due to timeout' } : null) });
+let db = newDb();
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), COACH_ID: 'club' }));
 let flagRows: Array<{ feature: string; scope_type: string; scope_id: string; enabled: boolean }> = [];
@@ -36,7 +38,7 @@ const SAT_0955 = new Date('2026-12-12T07:55:00Z');
 const SUN_1905 = new Date('2026-12-13T17:05:00Z');
 
 beforeEach(() => {
-  db = createMemoryDb({ schema: SCHEMA });
+  broken = ''; db = newDb();
   sent.length = 0;
   categories.length = 0;
   flagRows = [{ feature: 'native_week_summary', scope_type: 'athlete', scope_id: A, enabled: true },
@@ -74,6 +76,20 @@ describe('runWeekSummaryPushes', () => {
     const again = await runWeekSummaryPushes(db.client as never, new Date('2026-12-12T12:00:00Z'));
     expect(again.outcomes.map((o) => o.result)).toEqual(['already']);
     expect(sent.length).toBe(1);
+  });
+
+  it('who already got it was not read: it throws and nobody is told; the next tick tells only who was not', async () => {
+    db.tables.app_settings.push({ key: 'week_summary_push', value: 'on' });
+    await runWeekSummaryPushes(db.client as never, SAT_1005);
+    db.tables.athletes.find((a) => a.id === C)!.status = 'active';
+    flagRows.push({ feature: 'native_week_summary', scope_type: 'athlete', scope_id: C, enabled: true });
+    broken = 'scheduled_notifications';
+    await expect(runWeekSummaryPushes(db.client as never, SAT_1005)).rejects.toMatchObject({ message: expect.stringContaining('TimeoutError') });
+    expect(sent.map((s) => s.athleteId)).toEqual([A]);
+    broken = '';
+    await runWeekSummaryPushes(db.client as never, SAT_1005);
+    await runWeekSummaryPushes(db.client as never, SAT_1005);
+    expect(sent.map((s) => s.athleteId)).toEqual([A, C]);
   });
 
   it('live: the Mon–Sun runner on Sunday at their own 19:00', async () => {

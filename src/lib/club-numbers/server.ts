@@ -4,6 +4,7 @@ import { israelToday } from '@/lib/utils';
 import { isCoreRunner } from '@/lib/core-runner';
 import { addMonths, computeMonthlySeries, monthsOf, type MAthlete, type NumbersWindow } from './monthly';
 import { computeMonthlyExtra, type XAthlete } from './monthly-extra';
+import { twinIds, type TwinCandidate } from '@/lib/academy/twins';
 import { newestMarks } from '@/lib/attendance/newest-mark';
 import { ranTogetherOn } from '@/lib/attendance/real-server';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
@@ -15,8 +16,15 @@ type Db = ReturnType<typeof createServerClient>;
 
 const nextMonth = (iso: string) => { const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7)); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
 
+/** Without the second recording of a run, when `club_runs_once` is on. After all the months are in: a run can be on both sides of midnight. */
+const once = <T extends TwinCandidate & { activity_type: string }>(rows: T[], on: boolean): T[] => {
+  if (!on) return rows;
+  const second = twinIds(rows.filter((r) => RUN_TYPES.has(r.activity_type) && (r.distance ?? 0) > 0));
+  return rows.filter((r) => !second.has(r.id));
+};
+
 /** Every table "מדרגות במספרים" reads, in one round of queries. A table that is not there yet reads as empty. */
-export async function loadClubNumbers(supabase: Db, today = israelToday(), weekStartsOn: 'sunday' | 'monday' = 'sunday', ageGroups = false) {
+export async function loadClubNumbers(supabase: Db, today = israelToday(), weekStartsOn: 'sunday' | 'monday' = 'sunday', ageGroups = false, runsOnce = false) {
   const safe = async <T,>(p: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> => { try { const r = await p; return r.error ? [] : (r.data ?? []); } catch { return []; } };
   const [ath, groups, bands, cands, events, tests, chars, plans, settings] = await Promise.all([
     safe(supabase.from('athletes').select('id, name, status, role, is_super_user, is_academy, academy_band_id, academy_joined_on, group_id, created_at, first_seen_at, last_seen_at, approved, garmin_auth:has_garmin, strava_auth:has_strava, birth_date, gender, is_core_runner')),
@@ -33,7 +41,7 @@ export async function loadClubNumbers(supabase: Db, today = israelToday(), weekS
   ]);
   // One window per month, all at once: eight pages read one after the other took ~8 s, most of
   // a serverless function's budget, before anything was computed.
-  type RunRow = { athlete_id: string; start_time: string; distance: number | null; duration: number | null; moving_duration: number | null; activity_type: string };
+  type RunRow = { id: string; athlete_id: string; start_time: string; distance: number | null; duration: number | null; moving_duration: number | null; activity_type: string; source: string | null };
   const from = runsFrom(today, launchDateOf((ath as Array<{ name: string | null; role: string | null; created_at: string }>)
     .map((a) => ({ name: a.name || '—', role: a.role ?? null, createdAt: a.created_at })), today));
   const windows: Array<[string, string]> = [];
@@ -41,9 +49,10 @@ export async function loadClubNumbers(supabase: Db, today = israelToday(), weekS
     const next = nextMonth(m);
     windows.push([m, next]); m = next;
   }
-  const runs = (await Promise.all(windows.map(([a0, b0]) => fetchAllRows<RunRow>((a, b) =>
-    supabase.from('athlete_activities').select('id, athlete_id, start_time, distance, duration, moving_duration, activity_type')
+  const recorded = (await Promise.all(windows.map(([a0, b0]) => fetchAllRows<RunRow>((a, b) =>
+    supabase.from('athlete_activities').select('id, athlete_id, start_time, distance, duration, moving_duration, activity_type, source')
       .gte('start_time', `${a0}T00:00:00`).lt('start_time', `${b0}T00:00:00`).order('id').range(a, b))))).flat();
+  const runs = once(recorded, runsOnce);
 
   // "עוד לא התחילו" means no run ever, not "none since `from`": whoever is active and has none in the window is looked up
   // before it. A failed lookup names nobody: a member must not read as never synced because a query failed.
@@ -87,7 +96,7 @@ export async function loadClubNumbers(supabase: Db, today = israelToday(), weekS
 // ── monthly series (?window=) ───────────────────────────────────────────────────────
 
 /** Every row the monthly series reads, paged past PostgREST's 1000-row cap. */
-export async function loadClubMonthly(supabase: Db, window: NumbersWindow, today = israelToday()) {
+export async function loadClubMonthly(supabase: Db, window: NumbersWindow, today = israelToday(), runsOnce = false) {
   // removed_at is migration 209, pasted by hand: until it is there, read without it.
   const base = 'id, name, role, status, created_at';
   type ARow = { id: string; name: string | null; role: string | null; status: string | null; created_at: string; removed_at?: string | null };
@@ -100,11 +109,12 @@ export async function loadClubMonthly(supabase: Db, window: NumbersWindow, today
   const from = `${months[0]}-01`;
   const end = `${addMonths(months.at(-1)!, 1)}-01`;
 
-  type RunRow = { athlete_id: string; start_time: string; distance: number | null; duration: number | null; moving_duration: number | null; activity_type: string };
+  type RunRow = { id: string; athlete_id: string; start_time: string; distance: number | null; duration: number | null; moving_duration: number | null; activity_type: string; source: string | null };
   const types = [...RUN_TYPES];
-  const runs = (await Promise.all(months.map((m) => fetchAllRows<RunRow>((a, b) =>
-    supabase.from('athlete_activities').select('id, athlete_id, start_time, distance, duration, moving_duration, activity_type')
+  const recorded = (await Promise.all(months.map((m) => fetchAllRows<RunRow>((a, b) =>
+    supabase.from('athlete_activities').select('id, athlete_id, start_time, distance, duration, moving_duration, activity_type, source')
       .in('activity_type', types).gte('start_time', `${m}-01T00:00:00`).lt('start_time', `${addMonths(m, 1)}-01T00:00:00`).order('id').range(a, b))))).flat();
+  const runs = once(recorded, runsOnce);
 
   type Ev = { athlete_id: string; created_at: string };
   const events = async (table: string, extra?: (q: any) => any): Promise<Ev[]> => {

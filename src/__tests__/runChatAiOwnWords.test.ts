@@ -30,6 +30,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => ({ ids: new Set(), failed: false }) }));
+vi.mock('@/lib/features/server', async (orig) => ({ ...(await orig<object>()), isFeatureEnabled: async () => true }));
 vi.mock('@/lib/youth/flag-guard', () => ({ youthGuardOn: async () => false }));
 vi.mock('@/lib/run-chat/ai-complete', () => ({ completeCoachTurn: async (t: unknown) => { h.turns.push(t); return 'the new answer'; } }));
 vi.mock('@/lib/stream/server', () => ({

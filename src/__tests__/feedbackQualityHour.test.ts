@@ -98,6 +98,29 @@ describe('when', () => {
     await synced(TUE, '09:00');
     expect(words()).toContain('איך היה?');
   });
+  it('whether they were asked was not read: nobody is asked, the run waits, and the next round asks once', async () => {
+    const run = ran(TUE, '05:30', 10);
+    db.fails('scheduled_notifications');
+    await synced(TUE, '09:00');
+    await tick(TUE, '09:05');
+    expect(asked()).toEqual([]);
+    expect(prompts()).toEqual([['1', null, 'none', false, 'quality_hour']]);
+    db.fails(null);
+    await tick(TUE, '09:10');
+    await tick(TUE, '09:15');
+    expect(asked()).toEqual([run]);
+  });
+  it('the old rule (no feedback_quality_hour): not read, not asked; the next sync of the day asks once', async () => {
+    h.on = new Set();
+    ran(TUE, '05:30', 10);
+    db.fails('scheduled_notifications');
+    await synced(TUE, '09:00');
+    expect(h.told).not.toHaveBeenCalled();
+    db.fails(null);
+    await synced(TUE, '09:30');
+    await synced(TUE, '09:40');
+    expect(h.told).toHaveBeenCalledTimes(1);
+  });
   it('two runs of the job together, and a sync beside them: still one push', async () => {
     ran(TUE, '05:30', 10);
     await synced(TUE, '06:50');

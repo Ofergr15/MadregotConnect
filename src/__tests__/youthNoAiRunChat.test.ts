@@ -32,6 +32,7 @@ vi.mock('@/lib/supabase/server', () => ({
   }),
 }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => h.youth }));
+vi.mock('@/lib/features/server', async (orig) => ({ ...(await orig<object>()), isFeatureEnabled: async () => true }));
 vi.mock('@/lib/youth/flag-guard', () => ({ youthGuardOn: async () => h.flag }));
 vi.mock('@/lib/run-chat/ai-lock', () => ({ claimAiTurn: h.claim, releaseAiTurn: vi.fn() }));
 vi.mock('@/lib/run-chat/ai-complete', () => ({ completeCoachTurn: h.model }));

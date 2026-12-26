@@ -305,7 +305,7 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email], [stravaLoginEmail(row.strava_athlete_id)]))];
   if (leftovers.length) console.error(`[account/delete] ${row.id}: copies left for the nightly job:`, leftovers.join('; '));
 
-  const soft = await softRemove(db, row.id, row.id);
+  const soft = await softRemove(db, row.id, row.id, { evenUnread: true });
   if (!soft.ok) failed.push(`softRemove: ${soft.error}`);
 
   failed.push(...(await eraseMemberContent(db, row.id)));

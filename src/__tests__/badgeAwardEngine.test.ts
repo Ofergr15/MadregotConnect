@@ -84,6 +84,20 @@ describe('checkAndAwardBadges', () => {
     expect(pushes).toEqual([]);
   });
 
+  it('whether they are new was not read: the badge is kept, with no post and no push, and it is not told later either', async () => {
+    const from = db.client.from.bind(db.client);
+    const client = db.client as { from: unknown };
+    client.from = (t: string) => from(t === 'athletes' ? 'not_readable' : t);
+    badge('cumulative_distance', { km: 1 }, 'k1');
+    run('2026-11-02', 5);
+    expect((await engine.checkAndAwardBadges(A)).awarded).toHaveLength(1);
+    client.from = from;
+    expect((await engine.checkAndAwardBadges(A)).awarded).toEqual([]);
+    expect(db.tables.athlete_badges).toHaveLength(1);
+    expect(db.tables.feed_items).toEqual([]);
+    expect(pushes).toEqual([]);
+  });
+
   it('pr_bucket: awards on a qualifying 5K, not for an unknown bucket', async () => {
     badge('pr_bucket', { bucket: '5k' }, 'first5k');
     badge('pr_bucket', { bucket: 'nope' }, 'bogus');

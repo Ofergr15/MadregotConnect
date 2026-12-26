@@ -88,8 +88,10 @@ export async function runWeekSummaryPushes(db: Db, now: Date = new Date()): Prom
 
   // One read for the whole batch: which of these already went out.
   const tags = due.map((d) => ledgerUrl(ledgerTag(d.athleteId, d.w)));
-  const { data: ledger } = await db.from('scheduled_notifications').select('url')
+  const { data: ledger, error: ledgerError } = await db.from('scheduled_notifications').select('url')
     .eq('kind', LEDGER_KIND).eq('status', 'sent').in('url', tags);
+  // Not read is not "nobody got it": everybody due would be told again. The next tick asks again, to the end of the day.
+  if (ledgerError) throw ledgerError;
   const done = new Set((ledger || []).map((r) => String((r as { url: string }).url)));
   const locales = await localesForAthletes(due.map((d) => d.athleteId)).catch(() => new Map());
 

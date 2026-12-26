@@ -188,7 +188,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     const dateStr = opts.dateStr.slice(0, 10);
     const tag = `postWorkoutPrompt:${opts.athleteId}:${dateStr}`;
 
-    const { count } = await supabase
+    const { count, error: ledgerError } = await supabase
       .from('scheduled_notifications')
       .select('id', { count: 'exact', head: true })
       .eq('kind', 'post_workout_prompt_ledger')
@@ -216,6 +216,13 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     let question: string | null = null;
     const byMark = pain === false ? false : await featureKnown('feedback_quality_hour', opts.athleteId, supabase);
     if (byMark === null) { noteSwallowed('post-workout.by-mark', new Error('feedback_quality_hour was not read')); return; } // the old rule would ask about any run
+    if (ledgerError) {
+      // Not known whether they were asked today: not asked now, rather than twice. A run of `feedback_quality_hour` waits for the
+      // job, five minutes later; any other is asked about by the next sync that stores a run of that day.
+      noteSwallowed('post-workout.ledger', ledgerError);
+      if (byMark) await waitForQuestion(supabase, opts.athleteId, main);
+      return;
+    }
     if (byMark && !asks) {
       // Not known whether they are asked. The push without a question would also use up the day: the run waits for the job.
       noteSwallowed('post-workout.by-mark', new Error('feedback_pain was not read'));

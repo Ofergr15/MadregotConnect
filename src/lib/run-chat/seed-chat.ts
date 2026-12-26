@@ -28,7 +28,6 @@ import { getStravaActivityUrl, type StravaLap } from '@/lib/strava/client';
 import { activitySummary, type RunActivity } from './run-analysis';
 import { gpxHref } from '@/lib/strava/gpx-store';
 import {
-  downsampleRoute,
   RUN_ATTACHMENT_VERSION,
   type StravaRunAttachment,
 } from './attachments';
@@ -500,7 +499,7 @@ async function ensureHistoricalRunAttachments(
 
   const { data: rows } = await supabase
     .from('athlete_activities')
-    .select('id, athlete_id, activity_name, distance, duration, average_pace, average_hr, laps, gps_points')
+    .select('id, athlete_id, activity_name, distance, duration, average_pace, average_hr, laps')
     .in('id', [...activityIds]);
   // Y5: no route on a U21 youth's run card (no map for anyone). Fails closed.
   const youth = await youthAthleteIds(supabase as never);
@@ -550,7 +549,7 @@ async function ensureHistoricalRunAttachments(
       }
 
       const stored = attachment.route_points as unknown[] | undefined;
-      const routePoints = noRoute(row) ? (stored?.length ? [] : stored) : stored || downsampleRoute(row.gps_points, 16);
+      const routePoints = noRoute(row) && stored?.length ? [] : stored;
       const refreshLaps = needsLapsArtifact(attachment, row);
       const lapsImageUrl = refreshLaps ? await lapsArtifactFor(id, row) : attachment.laps_image_url;
       if (routePoints === attachment.route_points && !refreshLaps) {
@@ -568,10 +567,8 @@ async function ensureHistoricalRunAttachments(
 
     if (changed && message.id) {
       try {
-        await channel.getClient().updateMessage(
-          { id: message.id, text: message.text || '', attachments },
-          AI_USER_ID,
-        );
+        // Partial: only the attachments. A full update drops every field it does not send (`asked_by`, a pin, a quote).
+        await channel.getClient().partialUpdateMessage(message.id, { set: { attachments: attachments as never } }, AI_USER_ID);
       } catch (error) {
         console.warn('Could not backfill historical run attachments', message.id, error);
       }

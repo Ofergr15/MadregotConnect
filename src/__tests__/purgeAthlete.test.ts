@@ -37,6 +37,21 @@ describe('soft removal: the date they left', () => {
   it('stays the first one when they are removed again', async () => { expect(await remove({ status: 'removed', removed_at: FIRST })).toBe(FIRST); });
   it('is written when they were out with no date', async () => { expect(await remove({ status: 'removed', removed_at: null })).toBe(NOW); });
   it('is new for somebody who came back and left again', async () => { expect(await remove({ status: 'active', removed_at: FIRST })).toBe(NOW); });
+  it('not read: nothing changes and it is said; pressed again, the first date stays', async () => {
+    let fails = true;
+    const id = uid();
+    const db = createMemoryDb({ schema: { athletes: COLS, push_subscriptions: ['id', 'athlete_id'] }, fail: (q) => (fails && q.table === 'athletes' && q.columns?.includes('removed_at') ? { message: 'TimeoutError: x' } : null) });
+    db.tables.athletes.push({ id, status: 'removed', removed_at: FIRST });
+    db.tables.push_subscriptions.push({ id: uid(), athlete_id: id });
+    const before = JSON.stringify(db.tables);
+    const go = () => softRemove(db.client as unknown as SupabaseClient, id);
+    expect(await go()).toEqual({ ok: false, error: 'TimeoutError: x' });
+    expect(JSON.stringify(db.tables)).toBe(before);
+    expect(db.log.filter((q) => q.op !== 'select')).toEqual([]);
+    fails = false;
+    expect(await go()).toEqual({ ok: true });
+    expect(db.tables.athletes[0].removed_at).toBe(FIRST);
+  });
   it('before migration 209 the removal still happens', async () => { expect(await remove({ status: 'active' }, COLS.filter((c) => c !== 'removed_at'))).toBeUndefined(); });
 });
 

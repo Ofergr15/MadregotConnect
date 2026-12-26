@@ -195,7 +195,7 @@ describe('GET /api/club/summary: names by role', () => {
  * default. Off, said or not, the answer does not change. A new one is added here on purpose.
  */
 describe('GET /api/club/summary: flag off', () => {
-  const COUNTING = ['pack_count_one_rule'];
+  const COUNTING = ['club_runs_once', 'pack_count_one_rule'];
   it('answers the same with every club flag switched off, and asks only how to count', async () => {
     const before = await (await get()).json();
     tables[ENABLEMENTS_TABLE] =['native_club_updates', 'native_club_today', 'native_club_leaderboards', ...COUNTING]

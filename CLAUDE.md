@@ -962,6 +962,8 @@ like an academy-only trainee — their own `weekly_plans` rows (academy or not) 
 day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
 target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
 Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
+**The run chat's assistant** (flag `run_chat_ai`, **default off**, resolved per caller; a failed read counts as off): `POST /api/run-chat/[chatId]/ai` answers 403
+`run_chat_ai_off` right after `canAccessChat`, and the web shows no AI button or "@" suggestion. Pinned by `src/__tests__/runChatAssistantSwitch.test.ts`.
 **No AI for youth** (owner rule 14.12, a narrowing; flag `youth_no_ai`, club scope, **default off**; a failed flag read counts as on): `POST /api/run-chat/[chatId]/ai` refuses a model turn (403
 `youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
 claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).

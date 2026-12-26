@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**540 enablement keys**: 139 server-gated, 11 read only by web UI, 0 read only on the native branch, **390 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**542 enablement keys**: 141 server-gated, 11 read only by web UI, 0 read only on the native branch, **390 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -127,6 +127,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `youth_no_weather_point` | נוער: בלי שליחת נקודת ההתחלה לשירות מזג האוויר | off |  | `app/api/activities/analysis/route.ts`, `lib/youth/no-weather-point.ts` | — | — | — | server-gated |
 | `youth_u21` | U21: אפליקציית הנוער (מעטפת נוער) | off |  | `app/api/youth/messages/route.ts`, `app/api/youth/registrations/[id]/approve/route.ts`, `app/api/youth/registrations/[id]/hold/route.ts` +4 | — | `lib/youth/messages-server.ts` | — | server-gated |
 | `youth_no_ai` | נוער: בלי מאמן AI בצ׳אט הריצה | off |  | `app/api/run-chat/[chatId]/ai/route.ts`, `lib/youth/no-ai.ts` | — | `lib/ai-coach/service.ts` | — | server-gated |
+| `run_chat_ai` | צ׳אט ריצה: מאמן AI (אתר ואפליקציה) | off |  | `app/api/run-chat/[chatId]/ai/route.ts` | `components/run-chat/RunChatPanel.tsx` | — | — | server-gated |
 | `gateway_v4` | מסך כניסה חדש (v4) | off | yes | — | — | — | — | catalog-only |
 | `native_update_gate` | מסך "יש גרסה חדשה" (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `apple_signin` | כניסה עם Apple (אפליקציה) | off | yes | `lib/auth/apple-signin.ts` | — | `app/api/auth/apple/route.ts` | — | server-gated |
@@ -277,6 +278,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `event_rsvp_reminder` | תזכורת הרשמה לאירוע (צוות) | off |  | `app/api/events/[id]/rsvp-reminder/route.ts` | — | `lib/events/rsvp-reminder.ts` | — | server-gated |
 | `club_numbers_activity_week` | מדרגות במספרים: שבוע שני–ראשון | off |  | `app/api/admin/club-numbers/route.ts`, `lib/club-numbers/compute.ts` | — | — | — | server-gated |
 | `club_numbers_age_groups` | מדרגות במספרים: גילאים בקבוצות בלבד | off |  | `lib/club-numbers/access.ts`, `lib/club-numbers/use-club-numbers.ts` | — | `app/api/admin/club-numbers/route.ts`, `components/club-numbers/ClubNumbers.tsx` +1 | — | server-gated |
+| `club_runs_once` | מספרי המועדון: ריצה שהגיעה גם מגרמין וגם מסטרבה נספרת פעם אחת (כל המועדון) | off |  | `lib/club/runs-once.ts` | — | `app/api/admin/club-numbers/route.ts`, `lib/club/summary.ts` +2 | — | server-gated |
 | `native_mgmt_users` | משתמשים (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_pack_board` | דבוקות ורצים: מי בכל דבוקה ומי שקט (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_messages` | הודעות ועדכוני מועדון לצוות (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
