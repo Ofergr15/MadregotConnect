@@ -468,7 +468,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 
 | route | methods | gate | flags | purpose |
 |---|---|---|---|---|
-| `/api/day-session/late` | DELETE,GET,POST | requireStaff, requireStaffCaller | dyn | b23 "coach is late" on a day session (migration 213). |
+| `/api/day-session/late` | DELETE,GET,POST | requireStaff, requireStaffCaller | dyn | b23 "coach is late" on a day session (migration 204). |
 | `/api/day-session/remove` | GET,POST |  | dyn 60s |  |
 | `/api/day-session` | DELETE,GET,PUT |  | dyn |  |
 | `/api/day-session/watch` | GET,POST |  | dyn 300s | One send queues at most this many runners. |

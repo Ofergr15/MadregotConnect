@@ -1,3 +1,4 @@
+-- 180_merge_same_clock_twins.sql (was 141; renumbered 2026-12-25 so every migration number is unique, see docs/migrations.md). Its notices still say 141.
 DO $$
 DECLARE n_pairs int; n_survivors int; n_likes int; n_comments int; n_gone int;
 BEGIN

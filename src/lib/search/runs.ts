@@ -27,7 +27,7 @@ export function workoutQuery(q: string): string {
 }
 
 /**
- * Runs whose workout ("10 × 1600", athlete_activities.workout_title, migration 165) or name
+ * Runs whose workout ("10 × 1600", athlete_activities.workout_title, migration 182) or name
  * answers the query, the last 120 days: mine first, then the club's. What the feed shows,
  * no more — active members only, not the ones waiting to be let in — and a run that came
  * from Strava only to its owner (Strava's terms: a member's data to that member).

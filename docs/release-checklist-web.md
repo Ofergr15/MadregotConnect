@@ -4,7 +4,9 @@ One release a day, at 20:00 Israel time (`RELEASE_HOUR`, unset = 20). Nothing re
 production without the owner's approval: he approves a commit in **/dashboard/whats-new**,
 that pins the exact `main` SHA (`release_approvals`, migration 122), and
 `.github/workflows/daily-release.yml` moves the `production` branch to that SHA — never to
-whatever `main` has become since. Vercel deploys `production`. Then `prod-smoke.yml` runs.
+whatever `main` has become since. Vercel deploys `production`. Then `prod-smoke.yml` runs. It also runs
+after every other successful Production deploy (its `deployment_status` trigger), for example a package
+pushed straight to `production`.
 
 Sources this checklist summarises: `src/lib/release-notes.ts`, `daily-release.yml`,
 `prod-smoke.yml`, `scripts/smoke-prod.mjs`, `docs/runbook.md` ("A migration is missing"),
