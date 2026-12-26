@@ -13,7 +13,7 @@
  *   GOOGLE_DRIVE_FOLDER_ID               (the root folder)
  */
 
-import { google } from 'googleapis';
+import { google } from './api';
 
 const ROOT_FOLDER_ID = process.env.GOOGLE_DRIVE_FOLDER_ID!;
 
