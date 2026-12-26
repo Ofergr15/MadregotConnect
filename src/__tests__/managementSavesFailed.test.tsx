@@ -40,10 +40,12 @@ afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 const alerts = () => Array.from(document.querySelectorAll('[role="alert"]')).map((e) => e.textContent);
 const button = (text: string) => Array.from(document.querySelectorAll('button')).find((b) => b.textContent?.includes(text));
-async function press(node: React.ReactElement, find: () => Element | null | undefined) {
+async function press(node: React.ReactElement, find: () => Element | null | undefined, yes?: () => Element | null | undefined) {
   await act(async () => { render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>); });
   expect(find()).toBeTruthy();
   await act(async () => { fireEvent.click(find()!); });
+  // The sheet's code is fetched the first time it opens.
+  if (yes) { await vi.waitFor(() => expect(yes()).toBeTruthy()); expect(h.writes).toBe(0); await act(async () => { fireEvent.click(yes()!); }); }
   await vi.waitFor(() => expect(h.writes).toBe(1));
 }
 
@@ -57,7 +59,8 @@ describe.each(['refuse', 'throw', 'ok'] as const)('the server: %s', (write) => {
   it('the maintenance switch', async () => { await press(<MaintenanceRow />, () => document.querySelector('[role="switch"]')); await said(SAVE); });
   it('how long a birthday stays', async () => { await press(<CelebrationsPage />, () => document.querySelectorAll('[role="tab"]')[2]); await said(SAVE); });
   it('taking the photos off the feed: "removed" only when they were', async () => {
-    await press(<SessionPhotos date="2026-12-22" />, () => button(he.sessionPhotos.remove));
+    await press(<SessionPhotos date="2026-12-22" />, () => button(he.sessionPhotos.remove),
+      () => Array.from(document.querySelectorAll('[role="dialog"] button')).find((b) => b.textContent === he.sessionPhotos.remove));
     await said(he.notificationRouting.actionFailed);
     expect(document.body.textContent?.includes(he.sessionPhotos.removed)).toBe(write === 'ok');
   });

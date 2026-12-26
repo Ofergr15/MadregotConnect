@@ -1,5 +1,9 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { keptCopies, type TwinCandidate } from '@/lib/academy/twins';
+import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { activityLocalDateStr } from '@/lib/utils';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -60,6 +64,52 @@ export async function readRunMatches(supabase: SupabaseServer, activityIds: stri
     if (res.error) return out;
     for (const row of (res.data || []) as unknown as Row[]) out.set(row.activity_id!, toMatch(row));
     return out;
+  }
+  return out;
+}
+
+/**
+ * A run saved twice, and the match is on the copy the grids drop (academy/twins.ts): there it counts for the recording that
+ * is kept, so it does here too. For runs from this day on: a grade somebody already saw on an older run stays as it was.
+ */
+export const COPY_MATCH_FROM = '2026-12-27';
+
+/** `start_time`: only its day is read. */
+export interface RunOfDay { id: string; athlete_id: string; start_time: string }
+
+/**
+ * The dropped copies of each of these runs, for the runs that are the kept recording. One read for all of them, and none
+ * when they are all from before the first day. Not read: none, and the runs are graded alone, as before.
+ */
+export async function droppedCopiesOf(supabase: SupabaseServer, runs: RunOfDay[]): Promise<Map<string, string[]>> {
+  const out = new Map<string, string[]>();
+  const asked = runs.filter((r) => activityLocalDateStr(r.start_time) >= COPY_MATCH_FROM);
+  if (!asked.length) return out;
+  const days = asked.map((r) => activityLocalDateStr(r.start_time)).sort();
+  // Two recordings of one run may start on both sides of midnight.
+  const edge = (day: string, clock: string, ms: number) => new Date(Date.parse(`${day}T${clock}Z`) + ms).toISOString();
+  const quarter = 15 * 60_000;
+  try {
+    const rows = await fetchAllRows<TwinCandidate>((from, to) => supabase.from('athlete_activities')
+      .select('id, athlete_id, start_time, distance, duration, source').or(RUNS_ONLY_OR)
+      .in('athlete_id', [...new Set(asked.map((r) => r.athlete_id))])
+      .gte('start_time', edge(days[0], '00:00:00', -quarter)).lte('start_time', edge(days[days.length - 1], '23:59:59', quarter))
+      .order('id').range(from, to).returns<TwinCandidate[]>());
+    const ids = new Set(asked.map((r) => r.id));
+    for (const [copy, kept] of keptCopies(rows)) if (ids.has(kept)) out.set(kept, [...(out.get(kept) ?? []), copy]);
+    return out;
+  } catch { return new Map(); }
+}
+
+/** The match each of these runs has through its dropped copy. Ask only for runs with no match of their own: that one stands. */
+export async function readCopyMatches(supabase: SupabaseServer, runs: RunOfDay[]): Promise<Map<string, RunMatch>> {
+  const out = new Map<string, RunMatch>();
+  const copies = await droppedCopiesOf(supabase, runs);
+  // Not read: none, and the runs are graded alone, as before.
+  const matches = await readRunMatches(supabase, [...copies.values()].flat()).catch(() => new Map<string, RunMatch>());
+  for (const [kept, ids] of copies) {
+    const id = ids.find((x) => matches.has(x));
+    if (id) out.set(kept, matches.get(id)!);
   }
   return out;
 }

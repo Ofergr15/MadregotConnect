@@ -142,6 +142,8 @@ function ChatPanel({
       const message = event.message;
       if (!message || message.user?.id === AI_USER_ID) return;
       if (!messageMentionsAi(message)) return;
+      // Whoever wrote the question asks it, not every open screen that sees it.
+      if (message.user?.id !== channel.getClient().userID) return;
       // Stream often emits the local echo and the server confirm as two
       // message.new events. The lock is per chat, so the second is a no-op.
       void triggerAi(message.id);

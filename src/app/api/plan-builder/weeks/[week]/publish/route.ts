@@ -13,10 +13,12 @@ export const dynamic = 'force-dynamic';
 
 /**
  * POST { mode?: 'now'|'scheduled', publishAt?: ISO, notify?, push?, overwriteWatch?, message?, draftVersion? }
- * → { scheduled: true, publishAt } | { published: true, planId, scope, notified, pushed, garmin, stillWaiting?, weekVersion? }
+ * → { scheduled: true, publishAt } | { published: true, planId, scope, notified, pushed, garmin, stillWaiting?, waitingNotSent?, weekVersion? }
  * `weekVersion` (a trainee's week): the week as it went out, which may hold days the draft did not.
  * `garmin`: how many of the people it is for have a Garmin linked. `pushed: 0` beside it = published, and sent to no watch.
  * `stillWaiting` (only when there are any): how many were waiting for another try to their watch and get this week by itself. Not in `pushed`.
+ * `waitingNotSent` (only when there are any, with `push: false`): how many were waiting for another try to their watch and get neither
+ * the week before nor this one. In GET weeks/:week they are in `push.athletes` as `failed` / `newer_version`, and "send again" sends to them.
  * `draftVersion`: the `draft.draftVersion` the coach was looking at (GET / PUT weeks/:week, copy-last).
  * Sent and no longer the draft → 409 { error, code: 'draft_changed' }, nothing published or scheduled.
  * Absent → whatever draft stands is published, as before. A new hour for a week published meanwhile: the same 409.
@@ -52,12 +54,19 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
       const publishAt = b.publishAt || defaultPublishAt(week);
       if (Date.parse(publishAt) > Date.now()) {
         const scheduled = { state: 'scheduled' as const, publish_at: publishAt, publish_opts: opts };
-        if (draftVersion !== null) await claimDraft(db, draft, draftVersion, scheduled);
+        // The week keeps who timed it, for the case that somebody else's change stops it (lib/plan-builder/timed-stopped.ts).
+        const source = { ...draft.source, timedBy: me, timedFor: new Date(publishAt).toISOString() };
+        if (draftVersion !== null) await claimDraft(db, draft, draftVersion, { ...scheduled, source });
         else {
           // Only while it is still a draft: the clock may have taken it since, and the runners may see it by now.
           const { data, error } = await db.from('weekly_plan_versions').update(scheduled).eq('id', draft.id).in('state', ['draft', 'scheduled']).select('id');
           if (error) throw error;
           if (!data?.length) throw new DraftChanged();
+          // By itself, and only on the save that was read: another save's own mark (`rev`) must not be written over.
+          const mark = db.from('weekly_plan_versions').update({ source }).eq('id', draft.id).eq('state', 'scheduled');
+          const rev = draft.source?.rev;
+          const { error: unmarked } = await (rev ? mark.eq('source->>rev', rev) : mark.is('source->>rev', null));
+          if (unmarked) console.error('[plan-builder] who timed the week was not kept', draft.id, unmarked.code ?? '');
         }
         return NextResponse.json({ scheduled: true, publishAt });
       }

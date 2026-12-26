@@ -11,6 +11,8 @@ import { CLUB, WEEK_BUSY, changedSince, clubChangedBody, clubDaysChanged, clubWe
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { COACH_ID } from '@/lib/constants';
+import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
+import { planDelivered } from '@/lib/watch/delivered';
 import { recordLegacyPlanWrite } from '@/lib/plan-builder/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { carryMark } from '@/lib/plans/carry-mark';
@@ -35,6 +37,8 @@ const badRequest = (error: string) => NextResponse.json({ error, code: 'bad_requ
  * A trainee's week that is up (pushed or partial) and is saved with status 'draft' keeps its status; the answer says which.
  * The club's week with status 'draft' (or ifWeekExists: 'refuseSent'): one that was sent already stays, 409 { code: 'week_sent', plan }.
  * 409 code 'week_busy': one of these weeks is being saved at this moment, nothing saved.
+ * quiet: true (the club's week) = the admins get no "plan uploaded" message: a week imported from its file. The week's log has it.
+ * `timedCancelled: true` beside the club's plan: as in PUT.
  */
 export async function POST(req: NextRequest) {
   const auth = await requireSession(req);
@@ -45,7 +49,7 @@ export async function POST(req: NextRequest) {
 
   try {
     const body = await req.json();
-    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id, weekVersion, trainees, ifWeekExists } = body;
+    const { coach_id, week_start_date, original_input, parsed_workouts, status = 'draft', athlete_id, weekVersion, trainees, ifWeekExists, quiet } = body;
 
     // Refused rather than ignored: a save that asked for the check never goes out without it.
     if (weekVersion !== undefined && (typeof weekVersion !== 'string' || !athlete_id)) return badRequest('weekVersion must be a text, with athlete_id');
@@ -104,7 +108,7 @@ export async function POST(req: NextRequest) {
 
     // The coach save (normalize → check-then-update/insert → cache → version → workout library)
     // lives in lib/plans/save-week.ts so item 12's coach approve takes the same path.
-    const { data, error, existed, sent } = await saveWeekPlanRow(supabase, {
+    const { data, error, existed, sent, timedCancelled } = await saveWeekPlanRow(supabase, {
       weekStart: String(week_start_date),
       parsed: parsed_workouts,
       status: checked.status,
@@ -133,11 +137,11 @@ export async function POST(req: NextRequest) {
       const isAdmin = auth.user.isSuperUser || auth.user.role === 'admin' || !!auth.user.roles?.includes('admin');
       after(async () => {
         await logWeek(supabase, String(week_start_date), who, 'workouts', 'plan_uploaded', existed ? 'עודכנה' : undefined);
-        if (!isAdmin) await tellWeekAdmins(supabase, String(week_start_date), who.athleteId,
+        if (!isAdmin && quiet !== true) await tellWeekAdmins(supabase, String(week_start_date), who.athleteId,
           (locale) => weekPlanUploadedCopy(locale, { week: String(week_start_date), name: who.name }));
       });
     }
-    return NextResponse.json({ plan: athlete_id || !data ? data : withClubVersion(data) }, { status: 201 });
+    return NextResponse.json({ plan: athlete_id || !data ? data : withClubVersion(data), ...(!athlete_id && timedCancelled ? { timedCancelled } : {}) }, { status: 201 });
   } catch (error: any) {
     console.error('Create plan error:', error);
     return NextResponse.json(
@@ -264,6 +268,8 @@ export async function GET(req: NextRequest) {
 /**
  * DELETE /api/plans - Delete a plan
  * Body: { plan_id }
+ * What goes with it (ON DELETE CASCADE): the record of what was sent to watches (workout_deliveries) and the runs matched to its
+ * workouts (activity_plan_matches). With `delete_sent_refused` on, a week that is on a watch is refused: 409 `week-sent`.
  */
 export async function DELETE(req: NextRequest) {
   const auth = await requireSession(req);
@@ -298,6 +304,12 @@ export async function DELETE(req: NextRequest) {
       return NextResponse.json({ error: 'Not your trainee' }, { status: 403 });
     }
 
+    if (await sentDeleteRefused(supabase)) {
+      const delivered = await planDelivered(supabase, plan_id);
+      if (delivered === null) return NextResponse.json(DELETE_REFUSED.weekUnread, { status: 503 });
+      if (delivered) return NextResponse.json(DELETE_REFUSED.week, { status: 409 });
+    }
+
     const { error } = await supabase
       .from('weekly_plans')
       .delete()
@@ -327,6 +339,8 @@ export async function DELETE(req: NextRequest) {
  * Body: { plan_id, status?, parsed_workouts?, weekVersion? } (weekVersion: with parsed_workouts, as in POST)
  * The club's week takes one too: GET, POST and PUT answer it with the week, and a day somebody else changed since →
  * 409 { error, code: 'week_changed', days, weekVersion }, nothing saved. Without it the week is replaced, as before.
+ * `timedCancelled: true` beside the club's plan: a version of the week was timed for later in the plan builder, and this
+ * save cancelled that. It stays a draft there until it is timed or published again.
  */
 export async function PUT(req: NextRequest) {
   const auth = await requireSession(req);
@@ -436,12 +450,12 @@ export async function PUT(req: NextRequest) {
     revalidateWeeklyPlans();
     // Option C (2026-11-22): a sent save is also recorded as a plan-builder version.
     const row = data as any;
-    if (row) await recordLegacyPlanWrite(supabase, { weekStart: String(row.week_start_date), athleteId: row.athlete_id ?? null, parsed: row.parsed_workouts, status: row.status, planId: String(row.id), by: auth.user.athleteId ?? null, kind: 'pwa' });
+    const timedCancelled = !!row && await recordLegacyPlanWrite(supabase, { weekStart: String(row.week_start_date), athleteId: row.athlete_id ?? null, parsed: row.parsed_workouts, status: row.status, planId: String(row.id), by: auth.user.athleteId ?? null, kind: 'pwa' });
     // T122 (flag workout_library): an edit's workouts into the library too.
     if (row && updates.parsed_workouts) {
       await saveWorkoutsToLibrary(supabase, { planId: String(row.id), parsed: row.parsed_workouts, by: auth.user.athleteId ?? null, personal: !!row.athlete_id });
     }
-    if (row && !owner) return NextResponse.json({ plan: withClubVersion(row) });
+    if (row && !owner) return NextResponse.json({ plan: withClubVersion(row), ...(timedCancelled ? { timedCancelled } : {}) });
     return NextResponse.json({ plan: row && weekVersion !== undefined ? { ...row, weekVersion: storedWeekVersion(row.parsed_workouts) } : data });
   } catch (error: any) {
     console.error('Update plan error:', error);

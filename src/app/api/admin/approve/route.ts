@@ -11,8 +11,11 @@ import { isSynthetic } from '@/lib/onboarding/join-reminder';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
+import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 
 export const dynamic = 'force-dynamic';
+// The workouts that waited for the approval go to the watch after the answer (lib/watch/after-approval.ts).
+export const maxDuration = 300;
 
 export async function POST(req: NextRequest) {
   try {
@@ -131,6 +134,8 @@ export async function POST(req: NextRequest) {
     if (!flipped || flipped.length === 0) {
       return NextResponse.json({ message: 'Already approved', approved: true, released, maintenance: maintenanceOn, sync: null });
     }
+    // This request let them in: what the club sent while they waited.
+    sendWaitingAfterApproval(athleteId);
 
     // Close every request that is this person — by athlete_id, or the form they
     // filled in by address — and, for someone who has not signed in yet, mail the

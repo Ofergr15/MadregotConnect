@@ -1,6 +1,8 @@
 import { NextResponse } from 'next/server';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { intakeLines } from '@/lib/join/intake';
+import { joinFlowOn } from '@/lib/join-flow/http';
+import { leftAddresses, staffJoiner } from '@/lib/join-flow/joiner';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -76,6 +78,8 @@ async function readOrphanRequests(
   supabase: ReturnType<typeof createServerClient>,
   // A promise, so this read runs alongside the roster instead of after it.
   athleteEmailsP: Promise<Set<string>>,
+  /** For whoever may approve, and only while the new form is on: the birth date and the parent's phone. */
+  withJoiners: boolean,
 ): Promise<PendingSignupRequest[]> {
   const WITH_SOURCE = 'id, email, source, created_at, group_id, athlete_id';
   const read = async () => {
@@ -102,6 +106,8 @@ async function readOrphanRequests(
   // The sign-up's answers (158) with it: who the person is, before the approver decides.
   const fullNames = new Map<string, string>();
   const intakes = new Map<string, string[]>();
+  const joiners = new Map<string, ReturnType<typeof staffJoiner>>();
+  const joinFlow = withJoiners && orphans.length > 0 && await joinFlowOn(supabase as never);
   if (orphans.length) {
     const ids = orphans.map((r) => r.id as string);
     const withIntake = await supabase.from('signup_requests').select('id, full_name, intake').in('id', ids);
@@ -112,6 +118,7 @@ async function readOrphanRequests(
       if (n.full_name?.trim()) fullNames.set(n.id, n.full_name.trim());
       const lines = intakeLines(n.intake);
       if (lines.length) intakes.set(n.id, lines);
+      if (joinFlow) joiners.set(n.id, staffJoiner(n.intake, orphans.find((r) => r.id === n.id)?.email as string | undefined));
     }
   }
   return orphans
@@ -123,6 +130,7 @@ async function readOrphanRequests(
       groupId: (r.group_id as string) || null,
       fullName: fullNames.get(r.id as string) || null,
       intake: intakes.get(r.id as string) || [],
+      ...(joinFlow ? { joiner: joiners.get(r.id as string) ?? null } : {}),
     }));
 }
 
@@ -221,7 +229,7 @@ export async function GET(request: Request) {
       // The login evidence. Null = we couldn't look; see readAuthFacts.
       readAuthFacts(supabase),
       // The applicants who have no athlete row yet — see the note at the response.
-      readOrphanRequests(supabase, emailsP),
+      readOrphanRequests(supabase, emailsP, caller.canApprove === true),
     ]);
     // Removed before they were ever let in: only for whoever can put them back (behind a switch). Not known = not shown.
     const early = (a: Record<string, unknown>) => a.approved === false && isRemoved(a as { status?: string | null });
@@ -230,6 +238,7 @@ export async function GET(request: Request) {
     const athletes = everybody.filter((a) => !early(a) || view(a.id as string) !== 'gone');
     const groupName = new Map((groups || []).map((g: { id: string; name: string }) => [g.id, g.name]));
     const pushed = new Set(subs.map((s) => s.athlete_id));
+    const strava = leftAddresses(left as Array<{ notify_email: string }> | null);
     const notifyEmails = new Map<string, string>();
     for (const r of (left || []) as Array<{ athlete_id: string; notify_email: string }>) notifyEmails.set(r.athlete_id, r.notify_email);
 
@@ -349,7 +358,7 @@ export async function GET(request: Request) {
       // For the group picker on an orphan's card: approving one writes a דבוקה, and
       // the names have to come from somewhere the browser is allowed to read.
       groups: (groups || []).map((g: { id: string; name: string }) => ({ id: g.id, name: g.name })),
-      orphanRequests: decides ? orphanRequests : orphanRequests.map((r) => {
+      orphanRequests: decides ? orphanRequests.map((r) => (r.joiner ? { ...r, joiner: { ...r.joiner, stravaWaiting: strava.has(r.email.trim().toLowerCase()) } } : r)) : orphanRequests.map((r) => {
         const seen = seesWaiting({ email: r.email });
         return { ...r, ...(seen && seesContacts ? {} : { email: '', intake: [] }), fullName: seen ? r.fullName : null };
       }),

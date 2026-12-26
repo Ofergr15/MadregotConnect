@@ -4,7 +4,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadClubMonthly, loadClubNumbers } from '@/lib/club-numbers/server';
 import { parseWindow } from '@/lib/club-numbers/monthly';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { FRESH_MS, clubManagers, isClubAdmin, mayViewNumbers, mayViewPartnerOrders, readSnapshot, snapshotIsCurrent, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
+import { hasAgeCounts, withAgeGroups, withoutAgeCounts } from '@/lib/club-numbers/ages';
+import { FRESH_MS, ageGroupsSwitch, clubManagers, isClubAdmin, mayViewNumbers, mayViewPartnerOrders, readSnapshot, snapshotIsCurrent, snapshotKey, writeSnapshot } from '@/lib/club-numbers/access';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -14,6 +15,8 @@ export const maxDuration = 60;
 // reply (lib/club-numbers/access). One kept in an earlier month, and `?fresh=1`, recompute before answering.
 // `?window=3m|12m|ytd|all` answers the monthly series instead (lib/club-numbers/monthly), same
 // gate, its own snapshot per window.
+// `club_numbers_age_groups` on: `insights.ageGroups` [{ group, count }], count null = not shown (lib/club-numbers/ages). The
+// kept copy then also has the four counts, which are never in an answer; one from before the switch is worked out again.
 export async function GET(request: Request) {
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
@@ -27,21 +30,22 @@ export async function GET(request: Request) {
   // read per caller; its own snapshot key, so flipping the flag never serves the other anchor's numbers.
   const monday = !window && (await isFeatureEnabled('club_numbers_activity_week', caller.athleteId).catch(() => false));
   const key = monday ? `${snapshotKey(window)}:monday` : snapshotKey(window);
-  const load = (s: ReturnType<typeof createServerClient>) => (window ? loadClubMonthly(s, window) : loadClubNumbers(s, undefined, monday ? 'monday' : 'sunday'));
-  const [allowed, snap] = await Promise.all([mayViewNumbers(supabase, caller), readSnapshot(supabase, key)]);
+  const [allowed, snap, groups] = await Promise.all([mayViewNumbers(supabase, caller), readSnapshot(supabase, key), window ? 'off' as const : ageGroupsSwitch(supabase)]);
+  const load = (s: ReturnType<typeof createServerClient>) => (window ? loadClubMonthly(s, window) : loadClubNumbers(s, undefined, monday ? 'monday' : 'sunday', groups === 'on'));
   if (!allowed) return NextResponse.json({ error: 'Not allowed' }, { status: 403 });
   const admin = isClubAdmin(caller);
   // `partners` gates the "שותפויות" tab with the partner-orders route's own rule (ROLE-AUDIT S12).
   const access = { admin, partners: admin && mayViewPartnerOrders(caller), managers: admin ? await clubManagers(supabase) : [] };
   const fresh = params.get('fresh') === '1';
+  const out = (body: object) => (groups === 'off' ? withoutAgeCounts(body) : withAgeGroups(body));
   try {
-    if (snap && !fresh && snapshotIsCurrent(snap)) {
+    if (snap && !fresh && snapshotIsCurrent(snap) && (groups !== 'on' || hasAgeCounts(snap.body))) {
       if (Date.now() - snap.at > FRESH_MS) after(async () => { try { await writeSnapshot(supabase, await load(supabase), key); } catch (e) { console.error('[club-numbers] refresh failed:', e); } });
-      return NextResponse.json({ ...(snap.body as object), access, asOf: new Date(snap.at).toISOString() });
+      return NextResponse.json({ ...out(snap.body as object), access, asOf: new Date(snap.at).toISOString() });
     }
     const body = await load(supabase);
     await writeSnapshot(supabase, body, key);
-    return NextResponse.json({ ...body, access, asOf: new Date().toISOString() });
+    return NextResponse.json({ ...out(body), access, asOf: new Date().toISOString() });
   } catch (error) {
     console.error('[club-numbers] load failed:', error);
     return NextResponse.json({ error: 'Failed to load' }, { status: 500 });

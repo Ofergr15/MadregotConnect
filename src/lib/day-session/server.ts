@@ -9,6 +9,8 @@ import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { DAY_SESSION_FOR_ALL } from './flag';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import { whoOfTheseSees } from './who-sees';
 import { defaultPushCopy, fromRow, latePushCopy, type DaySession, type LateNotice } from './model';
 
 // The day session's reads and writes (migration 150). Every function answers
@@ -129,34 +131,52 @@ export async function deleteDaySession(date: string): Promise<boolean | null> {
   return (data || []).length > 0;
 }
 
-/** The push's claim: true only for the one call that set notified_at. */
+/** The push's claim: true only for the one call that set notified_at. A failed write throws: it is not "somebody else sent it",
+ *  and it may have been saved all the same, so it is cleared (this call's own time only): publishing again really sends. */
 export async function claimNotify(id: string): Promise<boolean> {
   const db = createServerClient();
+  const at = new Date().toISOString();
   const { data, error } = await db.from('day_sessions')
-    .update({ notified_at: new Date().toISOString() })
+    .update({ notified_at: at })
     .eq('id', id)
     .is('notified_at', null)
     .not('published_at', 'is', null)
     .select('id');
-  if (error) return false;
+  if (error) {
+    for (let i = 0; i < 2; i++) { // twice: a time that stays would stop the push for good
+      try {
+        const undo = await db.from('day_sessions').update({ notified_at: null }).eq('id', id).eq('notified_at', at);
+        if (!undo.error) break;
+      } catch { /* once more */ }
+    }
+    throw error;
+  }
   return (data || []).length > 0;
 }
 
 /**
  * Who hears about it. Flag off: the super user who published it, nobody else — the card is
  * his alone, so a push to the club would point everybody at a card they cannot see. Flag
- * on: every active member of the club (not the club's own account).
+ * on: every active member of the club (not the club's own account) who can see the session of `date` (./who-sees).
+ * Throws when who can see it was not read.
  */
-export async function daySessionRecipients(callerAthleteId: string | null, forAll = DAY_SESSION_FOR_ALL): Promise<string[]> {
+export async function daySessionRecipients(callerAthleteId: string | null, date: string, forAll = DAY_SESSION_FOR_ALL): Promise<string[]> {
   if (!forAll) return callerAthleteId ? [callerAthleteId] : [];
   const db = createServerClient();
-  const { data, error } = await db.from('athletes').select('id')
+  // Not read is not "nobody in the club": it throws.
+  const members = await fetchAllRows<{ id: string }>((from, to) => db.from('athletes').select('id')
     .eq('coach_id', COACH_ID)
     .eq('status', 'active')
-    .or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`);
-  // Not read is not "nobody in the club".
-  if (error) throw error;
-  return ((data || []) as Array<{ id: string }>).map((a) => a.id);
+    .or(`role.is.null,role.neq.${CLUB_ACCOUNT_ROLE}`)
+    .order('id').range(from, to));
+  return whoOfTheseSees(db, members.map((a) => a.id), date);
+}
+
+type Devices = Awaited<ReturnType<typeof subscriptionsForAthletes>>;
+
+/** Their devices, read before the push is claimed: not read throws, while the push can still be tried again. */
+export async function daySessionDevices(recipients: string[]): Promise<Devices> {
+  return subscriptionsForAthletes(recipients, { orThrow: true });
 }
 
 /** The coach's text when he wrote one, else the default (lib/day-session/model.ts). */
@@ -171,11 +191,11 @@ export function daySessionCopy(
 }
 
 /** The push + the inbox row, through the club's usual fan-out. Returns devices reached. */
-export async function sendDaySessionPush(s: DaySession, recipients: string[], now: Date = new Date(), own?: { title: string | null; body: string | null }): Promise<number> {
+export async function sendDaySessionPush(s: DaySession, recipients: string[], now: Date = new Date(), own?: { title: string | null; body: string | null }, devices?: Devices): Promise<number> {
   if (!recipients.length) return 0;
   const today = israelToday(now);
   const url = '/feed';
-  const subs = await subscriptionsForAthletes(recipients);
+  const subs = devices ?? await subscriptionsForAthletes(recipients);
   const push = (locale: NotificationLocale) => ({
     ...daySessionCopy(locale, s, today, own),
     url,

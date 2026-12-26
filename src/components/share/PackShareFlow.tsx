@@ -10,6 +10,8 @@ import { fetchFeedItemByActivity } from '@/lib/feed-client';
 import { withoutHeartRate, type FeedItem } from '@/lib/feed/project';
 import { renderShareCard, shareCard } from '@/lib/feed/share-image';
 import { WORKOUT_CARD_TEXT } from '@/lib/share/card-text';
+import { maskShareItem } from '@/lib/share/mask';
+import { useSendBlocked } from '@/lib/share/send-blocked';
 import { shareFilename } from '@/lib/share/sheet-model';
 import { fitLook, loadLook, lookFits, lookRenderOptions, saveLook, type WorkoutLook } from '@/lib/share/workout-look';
 import { contrastMode } from '@/lib/color/contrast';
@@ -38,9 +40,9 @@ const ltr = (c: ReactNode) => <bdi dir="ltr">{c}</bdi>;
 async function loadItem(id: string, title: string): Promise<FeedItem> {
   const { item } = await fetchFeedItemByActivity(id);
   if (!item?.activity) throw new Error('no activity');
-  // As the single share does: the runner's own card, heart rate out, titled as the pack.
+  // As the single share does: the runner's own card, heart rate and what they hid out, titled as the pack.
   const bare = withoutHeartRate(item);
-  return { ...bare, activity: { ...bare.activity!, activityName: title } };
+  return maskShareItem({ ...bare, activity: { ...bare.activity!, activityName: title } });
 }
 
 type Photos = { mode: 'same'; file: File } | { mode: 'each'; files: Record<number, File | null> } | null;
@@ -52,6 +54,7 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
   onShared?: (pack: number) => void;
 }) {
   const t = useTranslations('packShareFlow');
+  const blocked = useSendBlocked(onClose);
   const [packs, setPacks] = useState(given);
   // T-17: the WCAG check on the look's colours, staff only (this flow): on = a failing colour is
   // warned about and "להחיל" stays enabled (owner 15.12: warn, never block). Default off.
@@ -156,7 +159,7 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
     } finally { setBusy(false); }
   };
 
-  if (!mounted) return null;
+  if (!mounted || blocked) return null;
 
   // Step 1: the editor on pack 1.
   if (!look) {

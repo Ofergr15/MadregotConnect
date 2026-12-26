@@ -181,6 +181,8 @@ export interface PendingSignupRequest {
   fullName?: string | null;
   /** The unified sign-up's answers (signup_requests.intake, 158), as lines (lib/join/intake intakeLines). */
   intake?: string[];
+  /** The new form's private answers (lib/join-flow/joiner). Only for a caller who may approve; absent otherwise. */
+  joiner?: { birthDate: string | null; guardianPhone: string | null; minor: boolean; addressProven: boolean; birthDateChanged: boolean; replaced: boolean; stravaWaiting: boolean } | null;
 }
 
 /** The count per stage, in STAGE_ORDER — what the bar at the top is drawn from. */

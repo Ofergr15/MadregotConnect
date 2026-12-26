@@ -218,7 +218,7 @@ describe('removed between the read and the write: the removal stands', () => {
   it('sign-in resolve', async () => { is({ status: 'disconnected' }); expect((await resolveRole()).body).toMatchObject({ removed: true }); stays(); });
   it('email code / Apple / approval poll', async () => {
     const { mintMemberSession } = await import('@/lib/auth/member-session');
-    await mintMemberSession(db.client as never, { id: ME, email: 'dana@example.test', name: 'Dana Back', status: 'invited' });
+    await mintMemberSession(db.client as never, { id: ME, email: 'dana@example.test', name: 'Dana Back', status: 'invited' }, { way: 'email_code' });
     stays();
   });
 });

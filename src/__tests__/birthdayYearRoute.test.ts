@@ -23,6 +23,8 @@ vi.mock('@/lib/birthday-year/server', async () => ({
 }));
 const access = vi.fn();
 vi.mock('@/lib/stories/access', () => ({ defaultAccessDeps: () => ({}), storyAccess: (...a: unknown[]) => access(...a) }));
+const hides = vi.fn(async (..._a: unknown[]) => ['pace']);
+vi.mock('@/lib/share/mask-server', () => ({ readYearShareHidden: (...a: unknown[]) => hides(...a) }));
 
 const { GET } = await import('@/app/api/birthday-year/route');
 const get = (q = '') => GET(new Request(`http://x/api/birthday-year${q}`));
@@ -62,6 +64,23 @@ describe('GET /api/birthday-year', () => {
     expect(access.mock.calls[0][1]).toMatchObject({ isAdmin: true, forcePreview: true });
     access.mockResolvedValue({ allowed: false, reason: 'off' });
     expect((await (await get('?athleteId=shalev&preview=1')).json()).story).toBeNull();
+  });
+
+  it('what is left off a shared picture: listed for the person and for an admin, and not for a teammate', async () => {
+    access.mockResolvedValue(open());
+    caller.mockResolvedValue(runner);
+    expect((await (await get()).json()).story.shareHidden).toEqual(['pace']);
+    expect((await (await get('?athleteId=me')).json()).story.shareHidden).toEqual(['pace']);
+    caller.mockResolvedValue(admin);
+    expect((await (await get('?athleteId=shalev')).json()).story.shareHidden).toEqual(['pace']);
+    hides.mockClear();
+    for (const who of [runner, { denied: null, caller: { ...runner.caller, role: 'coach', roles: ['coach'], isStaff: true } }]) {
+      caller.mockResolvedValue(who);
+      const { story } = await (await get('?athleteId=shalev')).json();
+      expect(story).toMatchObject({ athleteId: 'shalev' });
+      expect(story).not.toHaveProperty('shareHidden');
+    }
+    expect(hides).not.toHaveBeenCalled();
   });
 
   it('published:true opens nothing; published:false hides it from members, not from the admin preview', async () => {

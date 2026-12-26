@@ -96,6 +96,8 @@ export interface WeekStory {
   layout: StoryLayout;
   theme: Theme;
   mine: { workout: WorkoutPick | null; theme: Theme | null; name: string | null };
+  /** What this person hides, for the pictures (lib/share/mask.ts); the route adds it. Absent = not known. */
+  shareHidden?: string[];
 }
 
 const runCols = 'id, activity_name, activity_type, start_time, distance, duration';
@@ -370,8 +372,10 @@ async function readClubWeek(db: Db, w: StoryWindow): Promise<StoryClub> {
     .gte('start_time', `${w.weekStart}T00:00:00`).lt('start_time', `${addDays(w.weekEnd, 1)}T00:00:00`)
     .order('start_time').order('id').range(a, b)) : [];
   const runs = filterQualifyingRuns(acts);
-  const { count: records } = await db.from('scheduled_notifications').select('id', { count: 'exact', head: true })
+  const { count: records, error: recordsError } = await db.from('scheduled_notifications').select('id', { count: 'exact', head: true })
     .eq('kind', 'record').gte('last_sent_at', `${w.weekStart}T00:00:00`).lt('last_sent_at', `${addDays(w.weekEnd, 1)}T06:00:00`);
+  // Nor is it a week with no records: the club's post would lose its line of them.
+  if (recordsError) throw new Error(`club records read failed: ${recordsError.message}`);
   return {
     km: Math.round(runs.reduce((s, r) => s + r.distance, 0) / 1000),
     runners: new Set(runs.map((r) => r.athlete_id)).size,

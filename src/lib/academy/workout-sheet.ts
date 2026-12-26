@@ -140,7 +140,7 @@ export function buildWorkoutSheet(input: {
     plannedMinM: row.distance.plannedMin,
     plannedMaxM: row.distance.plannedMax,
     ...(row.distance.written ? { written: true as const } : {}),
-    verdict: row.completed
+    verdict: row.completed && !row.noDistance && !row.byMinutes
       ? amountVerdict(row.distance.actual, row.distance.plannedMin, row.distance.plannedMax, tolerances.distance, !!row.distance.written)
       : null,
   };
@@ -172,7 +172,7 @@ export function buildWorkoutSheet(input: {
       actualSec: row.duration.actual,
       plannedSec: row.duration.planned,
       estimated: row.duration.estimated,
-      verdict: row.completed
+      verdict: row.completed && !row.noDistance
         ? amountVerdict(row.duration.actual, row.duration.planned, (row.duration.written && row.duration.plannedMax) || row.duration.planned, tolerances.duration, !!row.duration.written)
         : null,
     }

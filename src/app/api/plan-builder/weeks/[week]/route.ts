@@ -27,6 +27,8 @@ type P = { params: Promise<{ week: string }> };
  * `mayDeleteDraft: true` while the trainee has a stored draft that DELETE ./draft would take; PUT and copy-last say it too.
  * Switch `saturday_plan_push`: `announceAt` = when the message about the published week goes out by itself (ISO), null = none
  * waits. Not there = the switch is off, or it could not be read: the page does not know.
+ * Switch `week_watches_all_packs`: `noWatchHasWeek: true` = the club's week is up and was not sent to the watches, so a publish
+ * with them goes to every pack (whoever sent it to their own watch is not sent it again). Not there = only the packs that changed.
  */
 export async function GET(req: NextRequest, { params }: P) {
   const { denied, me, caller, who } = await gate(req);

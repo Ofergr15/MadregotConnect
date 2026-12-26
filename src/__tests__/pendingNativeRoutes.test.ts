@@ -137,7 +137,6 @@ const UNRESOLVED: readonly string[] = [
   'api/ai-summaries/:param',
   'api/ai-summaries/latest',
   'api/athletes/:param/pack-easy-pace',
-  'api/athletes/:param/pack-rank',
   'api/auth/email-link/redeem',
   'api/client-metrics',
   'api/pro/white-papers',

@@ -1,9 +1,9 @@
 import { NextResponse } from 'next/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { israelNow, israelToday, addDaysToDateStr } from '@/lib/utils';
-import { isOnFeed, mayEditDaySession, maySeeDaySession, notifyOnce, readInput, resolveWorkout, type DaySession } from '@/lib/day-session/model';
+import { isOnFeed, mayEditDaySession, maySeeDaySession, notifyOnce, readInput, resolveWorkout, shouldNotify, type DaySession } from '@/lib/day-session/model';
 import {
-  claimNotify, daySessionRecipients, deleteDaySession, readDaySession, readFromToday, readUpcoming, saveDaySession, sendDaySessionPush,
+  claimNotify, daySessionDevices, daySessionRecipients, deleteDaySession, readDaySession, readFromToday, readUpcoming, saveDaySession, sendDaySessionPush,
 } from '@/lib/day-session/server';
 import { watchHolders } from '@/lib/day-session/watch';
 import { bodyRev } from '@/lib/plan-builder/draft-version';
@@ -22,7 +22,9 @@ export const dynamic = 'force-dynamic';
 //                           or not, and how many runners each one is on the watch of (a date
 //                           with no number: it could not be read)
 // PUT { date, startTime, place, quickText, steps?, title?, description?, nutrition, publish, notify }
-//                        -> { session, notified } save the date's row; publish pushes once
+//                        -> { session, notified } save the date's row; publish pushes once, to who can see it
+//   { notNotified: 'not_read' | 'not_marked' } published, and nobody was told: who can see it, or their devices, could
+//                        not be read (after a second try), or the push could not be marked as sent. Publishing again tries again.
 //   { updatedAt }        the session the form was opened on (null: that date had none). When the
 //                        stored one is another by now: 409 { code: 'session_changed', session },
 //                        nothing written. Left out: saved as it is.
@@ -131,16 +133,32 @@ export async function PUT(request: Request) {
 
     // Best-effort: the session is saved whatever the push does.
     let notified = false;
-    try {
-      const r = await notifyOnce(saved, {
-        claim: () => claimNotify(saved.id),
-        send: async () => sendDaySessionPush(saved, await daySessionRecipients(me), new Date(), { title: input.pushTitle, body: input.pushBody }),
+    let untold = null as 'not_read' | 'not_marked' | null; // set in the callbacks below
+    if (shouldNotify(saved)) {
+      // Who can see it, and their devices, before the push is claimed: not read, nobody is told, and publishing again tries again.
+      const read = async () => {
+        const people = await daySessionRecipients(me, input.date);
+        return { people, devices: people.length ? await daySessionDevices(people) : [] };
+      };
+      const to = await read().catch(() => read()).catch((err: unknown) => {
+        console.error('[day-session] who can see it was not read, nobody was told:', err);
+        untold = 'not_read';
+        return null;
       });
-      notified = r.sent;
-    } catch (err) {
-      console.error('[day-session] push failed:', err);
+      if (to?.people.length) {
+        const claim = () => claimNotify(saved.id).catch((err: unknown) => { untold = 'not_marked'; throw err; });
+        try {
+          const r = await notifyOnce(saved, {
+            claim,
+            send: () => sendDaySessionPush(saved, to.people, new Date(), { title: input.pushTitle, body: input.pushBody }, to.devices),
+          });
+          notified = r.sent;
+        } catch (err) {
+          console.error('[day-session] push failed:', err);
+        }
+      }
     }
-    return NextResponse.json({ session: saved, notified, unknown, noLength, looks, ask });
+    return NextResponse.json({ session: saved, notified, ...(untold ? { notNotified: untold } : {}), unknown, noLength, looks, ask });
   } catch (err) {
     console.error('[day-session] PUT failed:', err);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });

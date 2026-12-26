@@ -86,13 +86,11 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     // `likedItemIds: new Set()` here is what report 65b76956 was: a hollow heart on
     // a run the viewer had already liked, and a naked like COUNT where the feed
     // shows faces and names. See lib/feed/context.ts.
-    const projected = projectFeedItem(
-      data,
-      await loadFeedContext(supabase, [data], {
-        athleteId: auth.user.athleteId,
-        isStaff: auth.user.isStaff,
-      }),
-    );
+    const ctx = await loadFeedContext(supabase, [data], {
+      athleteId: auth.user.athleteId,
+      isStaff: auth.user.isStaff,
+    });
+    const projected = projectFeedItem(data, ctx);
     // Strength (flag strength_training): the same rule as the list — not there for a viewer without it.
     const [item] = await strengthForFeed(supabase, [projected], auth.user.athleteId ?? null);
     if (!item) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
@@ -106,7 +104,8 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         .map(p => ({ lat: p.lat, lng: p.lng }));
       // The trimmed preview already went through the projection; the full track
       // gets the same start/finish rule for a viewer who isn't the runner or staff.
-      const shown = routeForViewer(full, { athleteId: auth.user.athleteId, isStaff: auth.user.isStaff, isSuperUser: auth.user.isSuperUser }, item.activity.athleteId);
+      const shown = routeForViewer(full, { athleteId: auth.user.athleteId, isStaff: auth.user.isStaff, isSuperUser: auth.user.isSuperUser }, item.activity.athleteId,
+        ctx.youth, ctx.routeAreas ? ctx.routeAreas.of(item.activity.id) : null);
       if (shown && shown.length > item.activity.routePreview.length) item.activity.routeFull = shown;
     }
 

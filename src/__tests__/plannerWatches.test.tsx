@@ -85,7 +85,7 @@ beforeEach(() => {
     return answer(404, {});
   });
 });
-afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 
 const settle = () => act(async () => { for (let i = 0; i < 20; i += 1) await new Promise((ok) => setTimeout(ok, 0)); });
 const body = () => document.body.textContent!;
@@ -514,12 +514,17 @@ describe('the file read again over a week', () => {
     expect(puts.map((p) => [names(p), p.status])).toEqual([[['edited'], undefined]]);
   });
 
-  it('a week this page did not know of, published meanwhile: it is shown, and it is said that nothing was saved', async () => {
+  // On a Saturday the page opens on next week with the form open, and the same button is in it, under another name.
+  it.each([
+    ['a weekday', '2026-12-23T10:00:00Z', t.syncFromProgram],
+    ['a Saturday', '2026-12-26T10:00:00Z', t.parseProgramAutomatically],
+  ])('a week this page did not know of, published meanwhile: it is shown, and it is said that nothing was saved (%s)', async (_day, now, sync) => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date(now) });
     unknown = true;
     render(<NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem"><Page /></NextIntlClientProvider>);
-    await waitFor(() => expect(buttons(t.syncFromProgram).length).toBeGreaterThan(0), { timeout: 20_000 });
+    await waitFor(() => expect(buttons(sync).length).toBeGreaterThan(0), { timeout: 20_000 });
     await settle();
-    await press(t.syncFromProgram);
+    await press(sync);
     await waitFor(() => expect(body()).toContain(t.errors.weekSentMeanwhile), { timeout: 20_000 });
     expect(week()).toBe('theirs 1');
     expect([posts, puts.length]).toEqual([1, 0]);

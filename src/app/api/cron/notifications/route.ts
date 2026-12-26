@@ -7,7 +7,8 @@ import { sendNotification } from '@/lib/notifications/send';
 import { unifiedSendersOn } from '@/lib/notifications/unified-flag';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import { QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
-import { deferredCategory, deferredStillEligible } from '@/lib/notifications/quiet-deferred';
+import { neutralHeldCopy, pushNeutralTextOn } from '@/lib/notifications/neutral-push';
+import { deferredCategory, deferredStillEligible, mayTryAgain } from '@/lib/notifications/quiet-deferred';
 import { pickBilingual, SURVEY_REMIND_BODY } from '@/lib/notifications/copy';
 import { publishAnnouncement } from '@/lib/feed/announce';
 import { ACADEMY_REMINDER_KINDS } from '@/lib/academy/testReminders';
@@ -96,14 +97,17 @@ async function run(request: Request) {
         const one = n.audience_id ? await subscriptionsForAthletes([n.audience_id], { orThrow: true }) : [];
         // A pain alert stays management; a held plan / training reminder keeps its own category (SC-2).
         const category = deferredCategory(n);
+        const text = { title: n.title_he, body: n.body_he };
+        const held = await pushNeutralTextOn(supabase) ? neutralHeldCopy(n.created_by, text) : text;
+        const or = elig.orCategory ? { orCategory: elig.orCategory } : {};
         // The one sender exempt from quiet hours: it IS the delivery the window held back.
         const { sent } = unified
           ? await sendNotification(QUIET_DEFERRED_KIND, { devices: one }, {
-            push: () => ({ title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred' }),
+            push: () => ({ ...held, url: n.url ?? undefined, category, kind: 'quiet_deferred', ...or }),
             transport: 'single',
             quietHours: 'exempt',
           })
-          : await legacyPush.detailed(one, { title: n.title_he, body: n.body_he, url: n.url ?? undefined, category, kind: 'quiet_deferred', deferred: true });
+          : await legacyPush.detailed(one, { ...held, url: n.url ?? undefined, category, kind: 'quiet_deferred', deferred: true, ...or });
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
         results.push({ id: n.id, sent });
         continue;
@@ -154,7 +158,7 @@ async function run(request: Request) {
       // send is not retried: a missed push is better than the same one twice.
       console.error('[cron/notifications] failed for', n.id, (e as Error).message);
       // Unless who to send to was not read: then nobody got it, and the claim is given back for the next run.
-      if (claimed && isPeopleNotRead(e)) await giveBack(supabase, n, claimed, nowIso);
+      if (claimed && isPeopleNotRead(e) && mayTryAgain(n, Date.now())) await giveBack(supabase, n, claimed, nowIso);
     }
   }
 

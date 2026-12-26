@@ -58,6 +58,7 @@
     "src/lib/publish/model.ts": 3,
     "src/lib/race-live/core.ts": 4,
     "src/lib/race-live/viewer.ts": 1,
+    "src/lib/search/name-words.ts": 1,
     "src/lib/stories/area.ts": 1,
     "src/lib/stream/client.ts": 10,
     "src/lib/testing/flows.ts": 3,

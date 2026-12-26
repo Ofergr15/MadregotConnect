@@ -10,7 +10,7 @@ import { WATCH_TABLES } from '@/lib/watch/schema';
 import { dropHistoryCursor } from '@/lib/garmin/history-schedule';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
-import { deleteAuthUsersByEmail, softRemove } from '@/lib/admin/purge-athlete';
+import { deleteAuthUsersByEmail, softRemove, stravaLoginEmail } from '@/lib/admin/purge-athlete';
 
 /**
  * A member deletes their own account, in the app, at once (App Store guideline 5.1.1(v)).
@@ -302,7 +302,7 @@ export async function selfDeleteAccount(db: SupabaseClient, row: SelfRow, sessio
   }
 
   // Right after the anonymise, before anything that asks whether they still have a join request waiting.
-  const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email]))];
+  const leftovers = [...(await eraseIdentityCopies(db, row.id)).failed, ...(await eraseSignInTraces(db, [sessionEmail, row.email], [stravaLoginEmail(row.strava_athlete_id)]))];
   if (leftovers.length) console.error(`[account/delete] ${row.id}: copies left for the nightly job:`, leftovers.join('; '));
 
   const soft = await softRemove(db, row.id, row.id);

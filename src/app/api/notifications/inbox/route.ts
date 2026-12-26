@@ -149,6 +149,64 @@ function mergeClubPosts(mine: ClubPost[] | null, since: string, items: RawItem[]
   return [...items, ...clubPostItems(mine, since, pushed)].sort((x, y) => (y.sentAt || '').localeCompare(x.sentAt || ''));
 }
 
+type SentRow = Record<string, any>;
+interface SentAnswer { data: SentRow[] | null; error: { code?: string } | null }
+/** One audience a sent row can be addressed to; `id` for a group's or one athlete's. */
+type Audience = { type: 'all' | 'academy' } | { type: 'group' | 'athlete'; id: string };
+
+const SENT_COLUMNS = 'id, kind, title_he, body_he, url, last_sent_at, audience_type';
+
+/**
+ * The newest INBOX_WINDOW sent rows of ONE audience.
+ *
+ * It used to be one read for all of them, with an `or` across the audiences. No index can serve that
+ * in order: for someone with few rows of their own the database walked the whole table back in time
+ * looking for 150 matches, which is why the inbox was slow for a few people and fast for the rest.
+ * Asked one audience at a time each read is a plain lookup, and the newest 150 of the union are
+ * always among the newest 150 of each part (newestSent), so the answer is the same.
+ *
+ * Ledger rows (idempotency sentinels, url LIKE '#ledger:%') must be excluded HERE, before the limit,
+ * not just in the JS filter below: an active athlete gathers more of them than a page holds, and they
+ * used to hide every real notification behind them.
+ * 150, not 50: the page folds each day's "X finished a run" into one row (lib/notifications/history
+ * foldRuns), and at ~30 of those a day a 50-row window was under two days of history (2026-10-11).
+ */
+async function readSent(supabase: ReturnType<typeof createServerClient>, to: Audience): Promise<SentAnswer> {
+  const read = (columns: string) => {
+    let q = supabase
+      .from('scheduled_notifications')
+      .select(columns)
+      .eq('status', 'sent')
+      .eq('audience_type', to.type);
+    if ('id' in to) q = q.eq('audience_id', to.id);
+    return q
+      .not('url', 'like', '#ledger:%')
+      .order('last_sent_at', { ascending: false })
+      .limit(INBOX_WINDOW)
+      .returns<SentRow[]>();
+  };
+  let { data, error } = await read(`${SENT_COLUMNS}, actor_athlete_id, actor:actor_athlete_id ( name, avatar_url )`);
+  // actor_athlete_id not migrated yet — degrade to the pre-071 shape.
+  if (error?.code === '42703' || error?.code === 'PGRST200') ({ data, error } = await read(SENT_COLUMNS));
+  return { data, error };
+}
+
+/** The audiences' reads as the one list they were: newest first (a row with no time first, as Postgres orders it), one window. */
+function newestSent(parts: Array<SentRow[] | null>): SentRow[] {
+  const seen = new Set<unknown>();
+  const rows = parts.flatMap((p) => p || []).filter((r) => !seen.has(r.id) && !!seen.add(r.id));
+  const at = (r: SentRow) => (r.last_sent_at ? Date.parse(r.last_sent_at) : Infinity);
+  return rows
+    .sort((x, y) => {
+      const a = at(x), b = at(y);
+      if (a !== b) return b > a ? 1 : -1;
+      // Same millisecond: the text still holds the microseconds.
+      const s = String(x.last_sent_at ?? ''), t = String(y.last_sent_at ?? '');
+      return s === t ? 0 : t > s ? 1 : -1;
+    })
+    .slice(0, INBOX_WINDOW);
+}
+
 // GET /api/notifications/inbox?athleteId=… → { items[], unread }
 // The athlete's notification history: sent notifications targeting them (all /
 // their group / them), newest first, each flagged read/unread against
@@ -190,6 +248,25 @@ export async function GET(request: Request) {
     // where it was.
     const visRead = callerVisibility(supabase, caller);
     visRead.catch(() => {});
+    // notif_read_sync's state depends on the athlete alone too. Never rejects.
+    const readStateRead = readStateIfOn(supabase, athleteId);
+    // Sent rows, one read per audience (readSent). Everyone's and the athlete's own need nothing from
+    // the athlete row, and neither does the group while it is the one the session names: they go out
+    // beside it. Only what the athlete row names is ever used.
+    const sentReads = new Map<string, Promise<SentAnswer>>();
+    const sentTo = (to: Audience): Promise<SentAnswer> => {
+      const key = 'id' in to ? `${to.type}:${to.id}` : to.type;
+      let read = sentReads.get(key);
+      if (!read) {
+        read = readSent(supabase, to);
+        read.catch(() => {});
+        sentReads.set(key, read);
+      }
+      return read;
+    };
+    const always: Audience[] = [{ type: 'all' }, { type: 'athlete', id: athleteId }];
+    always.forEach(sentTo);
+    if (caller.athleteId === athleteId && caller.groupId) sentTo({ type: 'group', id: caller.groupId });
 
     // `role` for the mute rule below — see countsTowardBadge in push.ts. notifications_seen_at
     // is migration 213; before it is pasted, the select without it (old cutoff).
@@ -208,55 +285,25 @@ export async function GET(request: Request) {
     if (athleteError) throw athleteError;
     if (!a) return NextResponse.json({ items: [], unread: 0 });
 
-    const orClause = [
-      'audience_type.eq.all',
-      a.group_id ? `and(audience_type.eq.group,audience_id.eq.${a.group_id})` : null,
-      a.is_academy ? 'audience_type.eq.academy' : null,
-      `and(audience_type.eq.athlete,audience_id.eq.${athleteId})`,
-    ].filter(Boolean).join(',');
-
-    // Ledger rows (idempotency sentinels, url LIKE '#ledger:%') must be
-    // excluded HERE, before .limit(50) — not just in the JS filter below.
-    // An active athlete can accumulate more than 50 ledger rows over time
-    // (post-workout-prompt dedup, RSVP-reminder dedup, etc.), which used to
-    // consume the entire page and hide every real notification behind them.
-    // 150, not 50: the page folds each day's "X finished a run" into one row
-    // (lib/notifications/history foldRuns), and at ~30 of those a day a 50-row
-    // window was under two days of history (Eyal, 2026-10-11).
-    let { data, error } = await supabase
-      .from('scheduled_notifications')
-      .select('id, kind, title_he, body_he, url, last_sent_at, audience_type, actor_athlete_id, actor:actor_athlete_id ( name, avatar_url )')
-      .eq('status', 'sent')
-      .or(orClause)
-      .not('url', 'like', '#ledger:%')
-      .order('last_sent_at', { ascending: false })
-      .limit(INBOX_WINDOW)
-      .returns<Record<string, any>[]>();
-    if (error?.code === '42703' || error?.code === 'PGRST200') {
-      // actor_athlete_id not migrated yet — degrade to the pre-071 shape.
-      ({ data, error } = await supabase
-        .from('scheduled_notifications')
-        .select('id, kind, title_he, body_he, url, last_sent_at, audience_type')
-        .eq('status', 'sent')
-        .or(orClause)
-        .not('url', 'like', '#ledger:%')
-        .order('last_sent_at', { ascending: false })
-        .limit(INBOX_WINDOW)
-        .returns<Record<string, any>[]>());
-    }
-    if (error) throw error;
+    const audiences: Audience[] = [...always];
+    if (a.group_id) audiences.push({ type: 'group', id: String(a.group_id) });
+    if (a.is_academy) audiences.push({ type: 'academy' });
+    const sent = await Promise.all(audiences.map(sentTo));
+    const failed = sent.find((r) => r.error);
+    if (failed) throw failed.error;
+    let data = newestSent(sent.map((r) => r.data));
 
     // App Review (01.12): a test-account caller's inbox is its own one-to-one rows only, from no
     // actor or one in its demo group. Club-wide/group/academy broadcasts and club posts name real
     // members ("X finished a run", a birthday), so they stay out.
     const vis = await visRead;
     if (vis.scope) {
-      data = (data || []).filter((r: Record<string, unknown>) => r.audience_type === 'athlete' && (!r.actor_athlete_id || vis.sees(String(r.actor_athlete_id))));
+      data = data.filter((r) => r.audience_type === 'athlete' && (!r.actor_athlete_id || vis.sees(String(r.actor_athlete_id))));
     }
 
     const since = readCutoff(a);
     const rawItems = clearMutedUnread(
-      (data || [])
+      data
         // Drop internal idempotency-ledger rows (not real member messages).
         .filter((r: any) => !String(r.url || '').startsWith('#ledger:') && !isPlaceholderRow(r))
         .map((r: any) => shapeInboxItem(r, since, { isStaff: isStaffRole(a.role), isAcademy: !!a.is_academy })),
@@ -275,7 +322,7 @@ export async function GET(request: Request) {
 
     // notif_read_sync (owner 13.12 F3, off = no read, the answer as before): "mark all as read" from any
     // device — each inbox's last-seen (migration 417) turns the rows it covers read. Only unread → read.
-    const readState = await readStateIfOn(supabase, athleteId);
+    const readState = await readStateRead;
     if (readState) items = applyReadState(items, readState);
 
     return NextResponse.json({ items, unread: items.filter((i) => i.unread).length, ...(readState ? { unreadByInbox: unreadCounts(items) } : {}) });

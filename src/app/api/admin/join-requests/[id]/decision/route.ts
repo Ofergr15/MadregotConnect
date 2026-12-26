@@ -2,21 +2,26 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
+import { isRejectReason } from '@/lib/signup-decisions';
 import { cleanReason, suggestGroup, type GroupSuggestion } from '@/lib/join/suggest-group';
 import { POST as decideRegistration } from '@/app/api/admin/registrations/approve/route';
 import { loadPackGoals } from '../../load';
 
 export const dynamic = 'force-dynamic';
+// An approval sends what waited to the watch after the answer (registrations/approve).
+export const maxDuration = 300;
 
 /**
  * POST /api/admin/join-requests/{id}/decision
- * Body: { action: 'approve' | 'reject', reason?: string, groupId?: string, acceptSuggestion?: boolean }
+ * Body: { action: 'approve' | 'reject', reason?: string, reasonCode?: RejectReason, groupId?: string, acceptSuggestion?: boolean }
  *
  * The decision itself is NOT reimplemented here: it goes through
  * /api/admin/registrations/approve, the one path that creates the athlete row and sends the
  * link, so the two can never disagree on what approval means. What this adds (task 186):
  *
- *  - a reason: REQUIRED to reject, optional to approve, ≤280 chars, staff-only;
+ *  - a reason: REQUIRED to reject (words, or `reasonCode`), optional to approve, ≤280 chars, staff-only;
+ *    `reasonCode` goes on to approve and decides whether the person is mailed. Words alone
+ *    are kept in the audit row, where the mail job reads them (lib/onboarding/declined-mail);
  *  - the pace suggestion: `acceptSuggestion: true` with no `groupId` approves into the pack
  *    the applicant's best time points at. Never implied — without it the approver's group
  *    (or the one the applicant picked) is used, and no group is still a 400 from approve;
@@ -35,7 +40,9 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!body || typeof body !== 'object') return NextResponse.json({ error: 'invalid body', code: 'bad_request' }, { status: 400 });
   const action = body.action;
   if (action !== 'approve' && action !== 'reject') return NextResponse.json({ error: 'action must be approve or reject', code: 'bad_request' }, { status: 400 });
-  const reason = cleanReason(body.reason);
+  const given = action === 'reject' ? body.reasonCode ?? null : null;
+  if (given !== null && !isRejectReason(given)) return NextResponse.json({ error: 'bad-reason', code: 'bad-reason' }, { status: 400 });
+  const reason = cleanReason(body.reason) ?? given;
   if (action === 'reject' && !reason) return NextResponse.json({ error: 'reason-required', code: 'bad_request' }, { status: 400 });
   if (body.groupId != null && typeof body.groupId !== 'string') return NextResponse.json({ error: 'groupId must be a string', code: 'bad_request' }, { status: 400 });
 
@@ -61,7 +68,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const forwarded = new Request(new URL('/api/admin/registrations/approve', request.url), {
       method: 'POST',
       headers: request.headers,
-      body: JSON.stringify({ id, action, ...(groupId ? { groupId } : {}) }),
+      body: JSON.stringify({ id, action, ...(groupId ? { groupId } : {}), ...(given ? { reasonCode: given } : {}) }),
     });
     const res = await decideRegistration(forwarded);
     const out = (await res.json().catch(() => ({}))) as Record<string, unknown>;

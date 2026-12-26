@@ -1331,7 +1331,10 @@ function LibraryPicker({
   onClose: () => void;
 }) {
   const t = useTranslations('academyPlanComposer');
+  /** The library is one for all coaches, and a deleted workout is gone: asked first. */
+  const [removing, setRemoving] = useState<LibraryWorkout | null>(null);
   return (
+    <>
     <Sheet
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
@@ -1357,7 +1360,7 @@ function LibraryPicker({
                   {(item.workout.steps || []).map(s => stepSummary(s, t)).join(' · ')}
                 </div>
               </button>
-              <button onClick={() => onDelete(item.id)} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 shrink-0" title={t('libraryRemove')} aria-label={t('libraryRemove')}>
+              <button onClick={() => setRemoving(item)} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 shrink-0" title={t('libraryRemove')} aria-label={t('libraryRemove')}>
                 <Trash2 className="h-4 w-4" />
               </button>
             </div>
@@ -1365,6 +1368,16 @@ function LibraryPicker({
         )}
       </div>
     </Sheet>
+    <ConfirmSheet
+      open={!!removing}
+      onOpenChange={(o) => { if (!o) setRemoving(null); }}
+      title={removing ? t('libraryRemoveTitle', { name: removing.name }) : ''}
+      description={t('libraryRemoveAsk')}
+      confirmLabel={t('libraryRemoveYes')}
+      cancelLabel={t('askCancel')}
+      onConfirm={() => { if (removing) onDelete(removing.id); }}
+    />
+    </>
   );
 }
 

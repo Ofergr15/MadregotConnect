@@ -233,6 +233,8 @@ describe('GET /api/feed — item shape', () => {
     const body = await (await get()).json();
     expect(body.items[0].activity.planVerdict).toEqual(verdict);
     expectIosContract('feed', body);
+    verdicts = new Map([['act-1', { ...verdict, status: 'ungraded', score: null, direction: 'unknown', blockPaceSec: null, targetPaceSec: null, noPaceTargets: true }]]);
+    expectIosContract('feed', await (await get()).json());
     // Null is a valid answer for both (a timed session, an unclassifiable one).
     verdicts = new Map([['act-1', { ...verdict, plannedKm: null, plannedType: null }]]);
     expectIosContract('feed', await (await get()).json());

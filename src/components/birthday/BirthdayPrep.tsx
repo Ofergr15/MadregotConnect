@@ -151,7 +151,7 @@ export function BirthdayPrep({ row, onSaved }: { row: PrepRow; onSaved?: () => v
             <button type="button" onClick={() => void play()} className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-2xl bg-[#F0F0F4] text-[15px] font-extrabold text-ink-900"><Play className="h-4 w-4" />{t('playStory')}</button>
           </div>
         </div>
-      {preview && <YearStory story={preview} onClose={() => setPreview(null)} />}
+      {preview && <YearStory preview story={preview} onClose={() => setPreview(null)} />}
     </div>
   );
 }

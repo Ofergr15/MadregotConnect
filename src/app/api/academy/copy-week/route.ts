@@ -10,6 +10,7 @@ import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, weekAlreadyThere, weekCounts, writeWeek, type WeekWriteResult,
 } from '@/lib/academy/coach-tools-server';
 import { notifyPlanSaved } from '@/lib/academy/loop-notify';
+import { alertAcademyWatchFailed } from '@/lib/academy/watch-failed-alert';
 import type { CopyWeekResponse } from '@/lib/academy/coach-tools-payload';
 import { markBandPriced, resolveThreshold, type PaceBasis } from '@/lib/academy/day-send';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -291,7 +292,7 @@ export async function POST(request: Request) {
             const there = await weekAlreadyThere(supabase, week);
             if (there) asBefore.add(`${id}|${weekStart}`);
             res = there ? { athleteId: id, weekStart, status: there }
-              : await writeWeek(supabase, { ...week, enteredBy: caller.athleteId ?? null }, { cleanDayOnce: true });
+              : await writeWeek(supabase, { ...week, enteredBy: caller.athleteId ?? null }, { cleanDayOnce: true, onWatchFailed: () => { watchFailed += 1; } });
             // Changed between the check above and the write: the same answer.
             if (res.changed) res = weekChanged(id, weekStart, res.changed);
           } catch (error) {
@@ -304,12 +305,15 @@ export async function POST(request: Request) {
       }
       return out;
     };
+    let watchFailed = 0;
     const rows = new Map<string, Row[]>();
     const queue = [...recipients];
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
       for (let id = queue.shift(); id; id = queue.shift()) rows.set(id, await copyTo(id));
     }));
     const results = [...recipients.flatMap(id => rows.get(id) ?? []), ...over.flatMap(id => leftOut(id, 'too-many'))];
+    // One alert for the whole copy, as day-plan does: not one for each trainee and week.
+    await alertAcademyWatchFailed({ about: sourceWeek, failed: watchFailed, total: watchFailed + results.filter(r => r.status === 'sent' && !asBefore.has(`${r.athleteId}|${r.weekStart}`)).length });
     // Nothing was written for anybody.
     if (results.length && results.every(r => r.code === WEEK_CHANGED.code)) {
       return NextResponse.json({ error: WEEK_CHANGED.detail, code: WEEK_CHANGED.code, weeks, results }, { status: 409 });

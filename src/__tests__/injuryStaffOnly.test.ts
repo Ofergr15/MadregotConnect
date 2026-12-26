@@ -289,9 +289,9 @@ describe('GET: what is marked now', () => {
   it('nothing, an injury and who marked it, a break and one ahead', async () => {
     expect(await get()).toEqual({ status: 200, body: { availability: 'active', setBy: null } });
     injured();
-    expect((await get()).body).toEqual({ availability: 'injured', setBy: 'coach', injurySetByStaff: true });
+    expect((await get()).body).toEqual({ availability: 'injured', setBy: 'coach', injurySetByStaff: true, injurySince: '2026-12-10' });
     injured('self');
-    expect((await get()).body).toEqual({ availability: 'injured', setBy: 'self', injurySetByStaff: false });
+    expect((await get()).body).toEqual({ availability: 'injured', setBy: 'self', injurySetByStaff: false, injurySince: '2026-12-10' });
     Object.assign(row(), { availability: 'active', availability_set_by: null });
     await put({ availability: 'paused', availabilityFrom: '2026-12-27', availabilityUntil: '2026-12-28', breakType: 'mild_illness' });
     const b = { availabilityFrom: '2026-12-27', availabilityUntil: '2026-12-28', breakType: 'mild_illness' };

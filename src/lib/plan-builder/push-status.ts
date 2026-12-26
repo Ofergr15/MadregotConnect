@@ -28,6 +28,15 @@ export function reasonCode(state: string, code: string | null): string | null {
   return state === 'reconnect' && code === GARMIN_DOWN ? 'auth_expired' : code;
 }
 
+/**
+ * When the send that the clock tries again began, kept at the end of the line's `error` (no column of its own). Only with
+ * `watch_new_before_old`: a copy recorded since then is this send's own work, and is not done again (lib/garmin/push-week.ts).
+ */
+const SINCE = / ?\[since (\S+)\]$/;
+export const withSince = (error: string | null, since: string) => `${error ?? ''} [since ${since}]`.trim();
+export const sinceOf = (error: string | null | undefined): string | null => SINCE.exec(error ?? '')?.[1] ?? null;
+export const withoutSince = (error: string | null): string | null => (error && SINCE.test(error) ? error.replace(SINCE, '') || null : error);
+
 export function nextRetryAt(attempts: number, now = Date.now()): string {
   const sec = Math.min(PUSH_BACKOFF_MAX_SEC, PUSH_BACKOFF_BASE_SEC * 2 ** Math.max(0, attempts - 1));
   return new Date(now + sec * 1000).toISOString();

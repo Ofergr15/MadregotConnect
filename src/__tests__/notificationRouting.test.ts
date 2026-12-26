@@ -445,7 +445,8 @@ describe('routing — injected db, empty reads and the kind catalogue', () => {
         : { data: [{ id: 'coach-1' }], error: null },
     );
     await expect(recipientsForKind('store_order', db)).resolves.toEqual(['coach-1']);
-    expect(seen.map((q) => q.table)).toEqual(['notification_routing', 'athletes']);
+    // The switch of F-13 first, on the same client.
+    expect(seen.map((q) => q.table)).toEqual(['feature_enablements', 'notification_routing', 'athletes']);
     expect(calls).toHaveLength(0);
   });
 

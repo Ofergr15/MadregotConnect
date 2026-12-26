@@ -6,13 +6,15 @@ import { useEffect, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import Link from 'next/link';
 import { Eye, GraduationCap, Pencil, ShieldCheck, Users } from 'lucide-react';
-import { apiHeaders, useApi } from '@/lib/api';
+import { apiHeaders } from '@/lib/api';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { cn } from '@/lib/utils';
 import { EmptyState, SkeletonList } from '@/components/ui';
+import { MIN_IN_GROUP, type AgeCount } from '@/lib/club-numbers/ages';
+import { useClubNumbers } from '@/lib/club-numbers/use-club-numbers';
 import { ACADEMY_PACK, CLUB_PACKS, ENTRY_STEPS, teamDaysBusier, type ClubNumbers } from '@/lib/club-numbers/compute';
 
-type Data = ClubNumbers & { access: { admin: boolean; partners?: boolean; managers: string[] } };
+type Data = ClubNumbers & { insights: { ageGroups?: AgeCount[] }; access: { admin: boolean; partners?: boolean; managers: string[] } };
 import { Columns, CountColumns, Legend, Spark, WeekColumns, WeekLines, dm } from './charts';
 import { Partners } from './Partners';
 
@@ -113,7 +115,7 @@ export function ClubNumbers() {
     const t = new URLSearchParams(window.location.search).get('tab');
     if (t && TABS.some((k) => k === t)) setTab(t as Tab);
   }, []);
-  const { data, error, isLoading, mutate } = useApi<Data>('/api/admin/club-numbers');
+  const { data, error, isLoading, mutate } = useClubNumbers<Data>();
   const go = (t: Tab) => { setTab(t); window.history.replaceState(null, '', `?tab=${t}`); window.scrollTo({ top: 0 }); };
 
   return (
@@ -640,9 +642,26 @@ function Insights({ d }: { d: Data }) {
       </Card>
       <Sub>{tn('whoRuns')}</Sub>
       <Card>
+        {s.ageGroups ? <AgeGroups groups={s.ageGroups} women={s.gender} /> : <>
         <Columns values={ab} labels={['20–29', '30–34', '35–39', '40+']} hi={[ab.indexOf(Math.max(...ab))]} showValues={[0, 1, 2, 3]} height={90} format={(v) => String(v)} />
         {ages.length > 0 && <Insight tone="y">{tn.rich('ageLine', { median: ages[ages.length >> 1], min: ages[0], max: ages.at(-1) ?? 0, num })} {tn.rich('womenLine', { n: s.gender.female, known: s.gender.known, num })}</Insight>}
+        </>}
       </Card>
+    </>
+  );
+}
+
+/** `club_numbers_age_groups`: the four groups, or one line that says why they are not shown. */
+function AgeGroups({ groups, women }: { groups: AgeCount[]; women: { female: number; known: number } }) {
+  const tn = useTranslations('clubNumbers');
+  const counts = groups.flatMap((g) => g.count ?? []);
+  const label = (g: AgeCount['group']) => (g === 'under30' ? tn('ageUpTo29') : g === '40plus' ? '40+' : g.replace('-', '–'));
+  return (
+    <>
+      {counts.length === groups.length
+        ? <Columns values={counts} labels={groups.map((g) => label(g.group))} hi={[counts.indexOf(Math.max(...counts))]} showValues={[0, 1, 2, 3]} height={90} format={(v) => String(v)} />
+        : <p className="text-[12px] leading-snug text-ink-500">{tn('ageAllHidden', { min: MIN_IN_GROUP })}</p>}
+      {women.known > 0 && <Insight tone="y">{tn.rich('womenLine', { n: women.female, known: women.known, num })}</Insight>}
     </>
   );
 }

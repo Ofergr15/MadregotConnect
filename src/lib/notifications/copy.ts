@@ -642,6 +642,13 @@ export function newEventCopy(
       };
 }
 
+/** R6-07, to whoever is registered or waiting: the event is off. The same words to both. */
+export function eventCancelledCopy(locale: NotificationLocale, p: { name: string; date: string }): PushCopy {
+  return locale === 'he'
+    ? { title: `בוטל: ${p.name}`, body: `האירוע של ${shortDate('he', p.date)} לא יתקיים. אין צורך לבטל את ההרשמה.` }
+    : { title: `Cancelled: ${p.name}`, body: `The event on ${shortDate('en', p.date)} will not take place. There is no need to cancel your registration.` };
+}
+
 export function eventTomorrowCopy(
   locale: NotificationLocale,
   p: { name: string; timeLabel: string; location: string | null },
@@ -1375,6 +1382,16 @@ export function problemReportCopy(
       };
 }
 
+const CONTENT_REASON_HE = new Map([['offensive', 'פוגעני'], ['harassment', 'הטרדה'], ['spam', 'ספאם'], ['privacy', 'פרטיות'], ['other', 'אחר']]);
+
+/** A content report filed through /api/feedback: the words of /api/moderation/report. Names nobody and quotes nothing. */
+export function filedContentReportCopy(locale: NotificationLocale, reason: string | null): PushCopy {
+  const he = CONTENT_REASON_HE.get(reason ?? '');
+  return locale === 'he'
+    ? { title: 'דיווח על תוכן', body: `דווח תוכן${he ? ` (${he})` : ''} — לבדוק תוך 24 שעות.` }
+    : { title: 'Content reported', body: `Something was reported${he ? ` (${reason})` : ''}. Review within 24 hours.` };
+}
+
 /**
  * One alert for a whole failed batch, not one per athlete — a Garmin outage
  * fails every delivery in the run, and 20 identical pushes say nothing that the
@@ -1547,6 +1564,20 @@ export function approvalRequestCopy(
     : { title: `🏃 ${d}: quality session${name ? ` · ${name}` : ''}`, body: `Tomorrow at ${hh} the regular push goes out to the runners. Tap to change and approve` };
 }
 
+/** To the staff: a push of this week was not sent, because what was chosen for it could not be read all day. `day` = the team day it was about; null = the weekly story. */
+export function pushNotSentCopy(locale: NotificationLocale, p: { day: number | null }): PushCopy {
+  if (locale === 'he') {
+    return {
+      title: p.day === null ? '⚠️ ההתראה על סיכום השבוע לא נשלחה' : `⚠️ התראה לקראת יום ${dayName(locale, p.day)} לא נשלחה`,
+      body: 'לא הצלחנו לקרוא מה נקבע לה השבוע, ולכן היא לא יצאה לאף אחד. אפשר לשלוח הודעה במקומה',
+    };
+  }
+  return {
+    title: p.day === null ? "⚠️ The weekly story push wasn't sent" : `⚠️ A push ahead of ${dayName(locale, p.day)} wasn't sent`,
+    body: "We couldn't read what was chosen for it this week, so it went to nobody. You can send a message instead",
+  };
+}
+
 export function surveyNudgeCopy(locale: NotificationLocale, p: { day: number }): PushCopy {
   return locale === 'he'
     ? {
@@ -1661,6 +1692,13 @@ export function askCoachUnhandledStaffCopy(locale: NotificationLocale, p: { name
     : { title: `⏳ ${names.length} trainee questions are waiting for an answer`, body: waitingNames(locale, names) };
 }
 
+/** Row 40: planned runs missed in a row, to the trainee's own academy coach, once a day. A count, never a name. */
+export function missedStreakCopy(locale: NotificationLocale, p: { threshold: number; added: number }): PushCopy {
+  return locale === 'he'
+    ? { title: 'אימונים ברצף שלא בוצעו', body: `${p.threshold} או יותר ברצף · מתאמנים שנוספו היום: ${p.added}` }
+    : { title: 'Planned workouts missed in a row', body: `${p.threshold} or more in a row · New today: ${p.added}` };
+}
+
 /**
  * T119: a trainee in the leader's pack asked their coach something. To a pack leader, who is
  * a runner: the name only, never the text (it can be about pain — lib/packs/leader-safe.ts).
@@ -1718,6 +1756,25 @@ export function packMovedCopy(
           ? "This week's remaining workouts were updated on your watch for your new pack."
           : p.personal ? 'The workouts on your watch stay as they are.' : 'The workouts on your watch stay as they are — they carry every pack\'s pace.',
       };
+}
+
+/** A request to change pack got a "no" (A-04). Not why: that is for the coach to say. */
+export function packRequestDeclinedCopy(locale: NotificationLocale): PushCopy {
+  return locale === 'he'
+    ? { title: '👟 הבקשה לעבור דבוקה לא אושרה', body: 'הדבוקה שלך נשארת כמו שהיא. לכל שאלה אפשר לפנות למאמן.' }
+    : { title: '👟 Your request to change pack was not approved', body: 'Your pack stays as it is. Ask your coach with any question.' };
+}
+
+/** A coach took this member out of their pack, to no other (A-05). What stays, and who to ask; not why.
+ *  `resent`: with no pack the watch follows the middle one, so some days were sent again and "stay" is not true. null = not
+ *  known what is on the watch: nothing is said of it. */
+export function packLeftCopy(locale: NotificationLocale, p: { resent: boolean | null }): PushCopy {
+  const watch = p.resent === null ? '' : locale === 'he'
+    ? (p.resent ? 'חלק מהאימונים בשעון עודכנו. ' : 'האימונים שכבר בשעון נשארים. ')
+    : (p.resent ? 'Some workouts on your watch were updated. ' : 'The workouts already on your watch stay. ');
+  return locale === 'he'
+    ? { title: '👟 השיוך שלך לדבוקה עודכן', body: `כרגע אין לך דבוקה קבועה. ${watch}לכל שאלה אפשר לפנות למאמן.` }
+    : { title: '👟 Your pack was updated', body: `You have no fixed pack right now. ${watch}Ask your coach with any question.` };
 }
 
 /**
@@ -1881,15 +1938,15 @@ export function meetupSoonCopy(locale: NotificationLocale, p: { startTime: strin
 }
 
 // ── Pain reports (lib/feedback/pain.ts) ─────────────────────────────────────
-// To the runner's own coaches only. Names the runner and the area — never sent to
-// a group or club channel.
+// To the runner's own coaches only, never to a group or club channel. A push shows on a lock screen and stays in
+// the history: who, and that there is something to open. Never where it hurts, how much, or what was written.
 export function painReportCopy(
   locale: NotificationLocale,
-  p: { athleteName: string; area: string; severity: number; severe: boolean },
+  p: { athleteName: string; severe: boolean },
 ): PushCopy {
   return locale === 'he'
-    ? { title: p.severe ? '🩹 דיווח כאב — חמור' : '🩹 דיווח כאב', body: `${p.athleteName}: ${p.area}, ${p.severity}/10` }
-    : { title: p.severe ? '🩹 Pain report — severe' : '🩹 Pain report', body: `${p.athleteName}: ${p.area}, ${p.severity}/10` };
+    ? { title: p.severe ? '🩹 דיווח כאב — חמור' : '🩹 דיווח כאב', body: `${p.athleteName} · לחיצה פותחת את הדיווח` }
+    : { title: p.severe ? '🩹 Pain report — severe' : '🩹 Pain report', body: `${p.athleteName} · tap to open the report` };
 }
 
 /**
@@ -1902,23 +1959,22 @@ export function neutralReportCopy(locale: NotificationLocale): PushCopy {
     : { title: 'Madregot', body: 'There is a new report. Open the app to read it.' };
 }
 
-export function painFollowupCopy(locale: NotificationLocale, p: { area: string }): PushCopy {
+export function painFollowupCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: 'איך ה' + p.area + ' היום?', body: 'לחיצה לעדכון — שנייה אחת' }
-    : { title: `How is the ${p.area} today?`, body: 'Tap to update — one second' };
+    ? { title: 'איך ההרגשה היום?', body: 'לחיצה לעדכון — שנייה אחת' }
+    : { title: 'How are you feeling today?', body: 'Tap to update — one second' };
 }
 
-export function painNoCheckinCopy(locale: NotificationLocale, p: { athleteName: string; area: string }): PushCopy {
+export function painNoCheckinCopy(locale: NotificationLocale, p: { athleteName: string }): PushCopy {
   return locale === 'he'
-    ? { title: 'דיווח כאב בלי עדכון', body: `${p.athleteName} · אין עדכון על ה${p.area} כבר שבועיים — כדאי לבדוק` }
-    : { title: 'Pain report, no update', body: `${p.athleteName} hasn't updated the ${p.area} report in two weeks` };
+    ? { title: 'דיווח כאב בלי עדכון', body: `${p.athleteName} · אין עדכון על הדיווח כבר שבועיים — כדאי לבדוק` }
+    : { title: 'Pain report, no update', body: `${p.athleteName} hasn't updated their report in two weeks` };
 }
 
-export function painReplyCopy(locale: NotificationLocale, p: { coachName: string; text: string }): PushCopy {
-  const body = p.text.length > 160 ? `${p.text.slice(0, 157)}…` : p.text;
+export function painReplyCopy(locale: NotificationLocale, p: { coachName: string }): PushCopy {
   return locale === 'he'
-    ? { title: `תשובה על הדיווח מ־${p.coachName}`, body }
-    : { title: `${p.coachName} replied to your report`, body };
+    ? { title: `תשובה על הדיווח מ־${p.coachName}`, body: 'לחיצה פותחת את התשובה' }
+    : { title: `${p.coachName} replied to your report`, body: 'Tap to read the reply' };
 }
 
 /** Group chat (b26): "<name> · <group>" over the message, like a group chat banner everywhere else. */

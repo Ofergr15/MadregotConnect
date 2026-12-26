@@ -7,6 +7,7 @@ import {
   type ProjectedPlace, type RequestStatus, type Visibility,
 } from './together';
 import { swallow } from '@/lib/errors/swallowed';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
 
 // The reads behind "לרוץ ביחד" shared by /api/runs/meetups and /api/runs/meetups/:id
 // (a route file may export only its handlers).
@@ -206,18 +207,22 @@ export async function planBlockFor(db: Db, planId: string | null, planDay: numbe
 
 /**
  * The evening before (20:00, api/cron/tick): everyone going on tomorrow's open runs
- * hears when and where. Returns how many were told.
+ * hears when and where. Returns how many were told. A failed read throws before anybody is.
+ * `claim`: asked once, right before the first push; false = nobody is told by this run (null).
  */
-export async function sendMeetupReminders(db: Db, tomorrow: string): Promise<number> {
+export async function sendMeetupReminders(db: Db, tomorrow: string, claim?: () => Promise<boolean>): Promise<number | null> {
   const { notifyAthlete } = await import('@/lib/push');
   const { meetupReminderCopy } = await import('@/lib/notifications/copy');
-  const { data: rows } = await db.from('run_meetups').select('*').eq('date', tomorrow).eq('status', 'open');
+  const { data: rows, error } = await db.from('run_meetups').select('*').eq('date', tomorrow).eq('status', 'open');
+  if (error && !isMissingTable(error)) throw error;
   const meetups = (rows || []) as MeetupRow[];
   if (!meetups.length) return 0;
-  const [{ data: reqs }, people] = await Promise.all([
+  const [{ data: reqs, error: reqsError }, people] = await Promise.all([
     db.from('run_meetup_requests').select('meetup_id, athlete_id, status').in('meetup_id', meetups.map((m) => m.id)).eq('status', 'accepted'),
     roster(db),
   ]);
+  if (reqsError) throw reqsError;
+  if (claim && !(await claim())) return null;
   let told = 0;
   for (const m of meetups) {
     const joined = ((reqs || []) as Array<{ meetup_id: string; athlete_id: string }>).filter((r) => r.meetup_id === m.id).map((r) => r.athlete_id);

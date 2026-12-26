@@ -312,6 +312,9 @@
     "lap": "Lap",
     "libraryEmpty": "The library is empty. Building a workout saves it here for reuse.",
     "libraryRemove": "Remove from library",
+    "libraryRemoveAsk": "The workout is deleted from the library for all coaches. This cannot be undone.",
+    "libraryRemoveTitle": "Delete \"{name}\"?",
+    "libraryRemoveYes": "Delete from library",
     "libraryTitle": "Workout library · {day}",
     "limitation": "Limitation:",
     "metersUnit": "{m} m",
@@ -503,6 +506,9 @@
     "notesOptional": "Notes (optional)",
     "pendingTitle": "Awaiting approval ({count})",
     "reject": "Reject",
+    "rejectAsk": "The time {time} is deleted and won't appear on the board. This cannot be undone.",
+    "rejectAskNote": "The time {time} and the note with it are deleted and won't appear on the board. This cannot be undone.",
+    "rejectTitle": "Reject {name}'s result?",
     "save": "Save",
     "saveFailed": "Saving failed",
     "test": "Test",
@@ -1517,7 +1523,7 @@
     "noPlan": "No plan for this week",
     "uploadDescription": "Upload a training plan image or paste text to create one for {group}.",
     "createPlan": "Create Plan",
-    "importFromProgram": "Import from Program PDFs",
+    "importFromProgram": "Import this week's program file",
     "pasteYourPlan": "Paste your training plan from the coach...",
     "pastePlanLabel": "Plan text",
     "dropImage": "Drop an image or PDF here, or click to browse",
@@ -1540,6 +1546,7 @@
     "partial": "partial",
     "saveChanges": "Save Changes",
     "readRunnersAgain": "Try again",
+    "timedCancelled": "The week was saved, and its scheduled publish was cancelled. What was scheduled stays a draft. To send it out, schedule or publish it again.",
     "textNotSaved": "The new text is not saved. Runners still see the previous week.",
     "replaceSentPlan": "The week of {group} is already published. The new text will show only here, and runners keep the week they have until you save or publish.",
     "leaveTextTitle": "The new text is not saved",
@@ -1549,7 +1556,10 @@
     "pushToAthletes": "Send to Garmin watches",
     "pushToAthletesShort": "Send to watches",
     "removePlan": "Remove Plan",
-    "removeConfirm": "Are you sure you want to remove the plan for {group}? This cannot be undone.",
+    "removeConfirm": "Delete the plan for {group}? Everything written in it is deleted. If the week was ever published, the links between runs and workouts go too, including the ones fixed by hand. This cannot be undone.",
+    "removeConfirmSent": "The week of {group} was already sent to watches. The plan disappears from the app for everyone. The record of what was sent goes too, and so do the links between runs and workouts, including the ones fixed by hand. Workouts already on watches stay there. This cannot be undone.",
+    "removeConfirmPublished": "The week of {group} is already published. The plan disappears for everyone who sees it, and the links between runs and workouts go too, including the ones fixed by hand. This cannot be undone.",
+    "removeConfirmUnknown": "It is not known whether the week of {group} was sent to watches. If it was, the workouts stay on the watches and the record of what was sent is deleted. The links between runs and workouts go too. This cannot be undone.",
     "allAthletes": "All Athletes",
     "allAthletesShort": "All",
     "byGroup": "By Group",
@@ -1569,8 +1579,6 @@
     "openArrow": "Open ↗",
     "parseProgramAutomatically": "Parse this program automatically",
     "readyToParse": "Ready to parse",
-    "noPlansImported": "No plans imported",
-    "importFailed": "Import failed",
     "edit": "Edit",
     "done": "Done",
     "sync": "Sync",
@@ -1690,6 +1698,8 @@
       "packStepsDiffer": "Not saved. This workout is different for {packs, select, 2 {Pack 2} 3 {Pack 3} other {Pack 2 and Pack 3}} than for Pack 1, and one list can''t hold them all. Change each pack''s workout in the clipboard review studio.",
       "failedToSaveDraft": "Failed to save draft",
       "failedToDeletePlan": "Failed to delete plan",
+      "weekSent": "The week was already sent to watches, so it can't be deleted.",
+      "weekSentUnread": "We couldn't check whether the week was sent to watches, so nothing was deleted. You can try again.",
       "noGarminSelected": "No athletes with Garmin connected selected",
       "failedToPushWorkouts": "Failed to push workouts",
       "weekNotSaved": "The last change was not saved, so nothing was sent to the watches. Save the week and send again.",
@@ -1700,7 +1710,9 @@
       "onlyPickedDays": "The chosen days were sent to those whose send failed. The whole week, for those who never got it: {reason}",
       "pushFailed": "Push failed",
       "retryFailedErr": "Retry failed",
-      "pushContinuesOnServer": "The phone lost the connection, but the send carries on at the server. Check the plan's history in a minute."
+      "pushContinuesOnServer": "The phone lost the connection, but the send carries on at the server. Check the plan's history in a minute.",
+      "noProgramFile": "No program file was uploaded for {week} yet. Upload it on the Program page, or create the week from a photo or text.",
+      "importWeekNotRead": "We couldn't check whether a plan is already saved for this week, so nothing was saved. Try again."
     },
     "selectWorkoutTitle": "Select matched workout",
     "restDay": "Rest",
@@ -1710,7 +1722,10 @@
     "stepsCount": "{count} steps",
     "resendWarning": "{athletes} runners already got this workout (last at {time}), and the session is in about {hours} hours. Sending again deletes the earlier version on Garmin: whoever already synced will have to sync again, and whoever doesn't will run without it. The \"updated, sync again\" notification has been turned on.",
     "onWatches": "On watches",
-    "watchSendMore": "Send to more people"
+    "watchSendMore": "Send to more people",
+    "replaceDraftTitle": "Replace the draft?",
+    "replaceDraftAsk": "Someone else saved a draft for {group}, and it is shown here. Replace it with the new plan?",
+    "replaceDraftYes": "Replace the draft"
   },
   "publishReview": {
     "editMissing": "Pack {n} does not have this workout, so there are no steps to edit here.",
@@ -2248,6 +2263,8 @@
     "delete": "Delete",
     "deleteBadge": "Delete Badge",
     "deleteBadgeDesc": "This badge will be permanently removed. This cannot be undone.",
+    "deleteChallengeBadgeDesc": "This is a challenge's badge. The challenge is deleted too, with its goal and dates. This cannot be undone.",
+    "badgeHasChallenge": "This badge belongs to a challenge, so it can't be deleted on its own. Deleting the challenge deletes the badge too.",
     "deleteError": "Failed to delete badge",
     "noBadges": "No badges yet",
     "active": "Active",
@@ -2488,12 +2505,15 @@
     "pendingResults": "Results awaiting approval",
     "pendingTests": {
       "approve": "Approve",
+      "cancel": "Cancel",
       "distance": "<num>{value}</num> m",
       "explain": "The trainee entered this number themselves. Until you approve it, the test stays off the chart, doesn't update their threshold pace and doesn't clear the overdue test alert.",
       "heartRate": "HR <num>{value}</num>",
       "implausible": "This pace doesn't look plausible — the distance was probably entered in km instead of metres. Worth asking before you approve.",
       "perKm": "/km",
       "reject": "Reject",
+      "rejectAsk": "The test that was entered is deleted and stays off the chart. This cannot be undone.",
+      "rejectTitle": "Reject {name}'s test from {date}?",
       "title": "{count, plural, one {One test awaiting approval} other {<num>{count}</num> tests awaiting approval}}",
       "updateFailed": "We couldn't update the test",
       "updating": "Updating…"
@@ -3238,6 +3258,7 @@
       "errPhone": "Mobile number",
       "errPickPack": "Pick a pack",
       "errSignupFailed": "Sign-up failed, please try again",
+      "errTooManyTries": "Too many attempts. You can try again in a few minutes.",
       "errTime": "Your time — e.g. 1:18:40",
       "estimatedMarathon": "(estimated marathon <ltr>{time}</ltr>)",
       "eyebrow": "Joining Madregot",
@@ -3992,7 +4013,8 @@
       "save": "Save changes",
       "delete": "Delete event",
       "deleting": "Deleting…",
-      "deleteConfirm": "Delete “{name}”? Registrations for it are deleted too, and this cannot be undone.",
+      "deleteConfirm": "Delete “{name}”?\n\nIts registrations and waiting list, questionnaire answers, pace groups, page content and sponsors are deleted for good.\n\nIf race results or live tracking data were saved for this event, they are deleted for good too.\n\nThis cannot be undone.",
+      "deleteConfirmRace": "Delete “{name}”?\n\nAll race results, including times entered by staff, bib numbers and goals, and all live tracking data are deleted for good.\n\nIts registrations and waiting list, questionnaire answers, pace groups, page content and sponsors are deleted too.\n\nThis cannot be undone.",
       "mapLinkCurrent": "Pin on file: {lat}, {lng}. Leave empty to keep it, or paste a new link to move it."
     },
     "publishEvent": {
@@ -4013,6 +4035,7 @@
     },
     "statusDraft": "Draft",
     "statusScheduled": "Scheduled",
+    "statusCancelled": "Cancelled",
     "pendingUpdate": "Pending update"
   },
   "eventDetail": {
@@ -4048,9 +4071,11 @@
     "actionError": "Something went wrong, please try again",
     "rsvpEventOver": "This event is over",
     "rsvpClosed": "Registration for this event has closed",
+    "rsvpCancelled": "This event was cancelled",
     "faqTitle": "FAQ",
     "statusDraft": "Draft",
     "statusScheduled": "Scheduled",
+    "statusCancelled": "Cancelled",
     "pendingUpdate": "Pending update",
     "raceDayStatus": "Race-day status (staff)"
   },
@@ -4389,6 +4414,10 @@
     "content": "Content",
     "dayName": "{day}",
     "delete": "Delete",
+    "deleteAskCancelled": "\"{title}\" is deleted from the list. This cannot be undone.",
+    "deleteAskRecurring": "\"{title}\" is deleted, and its next sends are cancelled too. This cannot be undone.",
+    "deleteAskScheduled": "\"{title}\" is deleted and will not be sent. This cannot be undone.",
+    "deleteAskSent": "\"{title}\" also disappears from the inbox of everyone who received it. This cannot be undone.",
     "deleteTitle": "Delete the notification?",
     "empty": "No notifications yet",
     "errAudience": "Choose an audience",
@@ -5695,6 +5724,7 @@
     "orphanApproved": "Approved — the link was emailed",
     "orphanReject": "Turn down",
     "orphanRejected": "Request turned down",
+    "orphanStravaWaiting": "Somebody who signed in with Strava and is waiting for approval left this address. Check whether this is the same request twice.",
     "group_removed": "Removed",
     "empty_removed": "Nobody has been removed",
     "removedIntro": "Removed from the club. Their runs, PRs and whole history are kept — putting them back is one tap.",
@@ -5922,6 +5952,8 @@
     "action": "Share",
     "preview": "Card preview",
     "renderError": "Could not build the card",
+    "checkingHidden": "One moment, getting the card ready",
+    "hiddenUnknown": "We could not check what is hidden, so the times are not in the picture.",
     "shareError": "Sharing failed",
     "saved": "Card saved to your photos",
     "savedSticker": "Image saved. Open Instagram and add it to your story as a sticker from your photo library",
@@ -7027,6 +7059,7 @@
       "higherFaster": "Higher = faster.",
       "hrFlatFaster": "The heart rate stayed the same, a sign the sessions are too easy for them.",
       "hrFlatSlower": "The heart rate did not rise: this is their comfortable pace right now, and the plan is too fast.",
+      "hrRoseSlower": "The heart rate rose and the pace is slower than planned: the plan is too fast right now.",
       "hrMissing": "No heart-rate data for these sessions, so heart rate was not checked or counted here.",
       "today": "Today",
       "proposed": "Proposed",
@@ -8035,6 +8068,7 @@
       "onWatch": "⌚ Sent to Garmin",
       "notOnWatch": "Not on your watch yet",
       "advice": {
+        "inNotifications": "There is a note about the workout, in Notifications.",
         "rhrBitHigh": "Your HR is a bit high this morning. It is fine to ease off.",
         "rhrBitHighReps": "Your HR is a bit high this morning. If the reps feel heavy, it is fine to stop at <m>{n}</m>.",
         "rhrHigh": "Your HR is high this morning. Ease off today.",
@@ -8735,7 +8769,9 @@
     "qualityOff": "Not a quality session: no RSVP",
     "whoGets": "Who gets it on the watch",
     "willGet": "Will get it on the watch: {n} (Garmin connected only)",
-    "notifyEveryone": "To every club member, when it is published",
+    "notifyEveryone": "To everyone who can see the session, when it is published",
+    "notMarked": "The notification was not sent. You can publish again.",
+    "notNotified": "The session is published, but the notification was not sent: we couldn't check who can see it. Publish again to try.",
     "pushPreview": "How the notification will look",
     "now": "now",
     "pushTitleLabel": "Notification title",
@@ -9050,7 +9086,7 @@
     "namesShown": "Names shown",
     "namesShownSub": "Everybody sees who chose what",
     "namesHiddenSub": "Runners see only how many chose; staff see names",
-    "publishedJoined": "Published — the push goes out with \"Coming tomorrow?\" at {time}",
+    "publishedJoined": "Published — the push goes out with \"Coming tomorrow?\" at {time}, or on its own up to an hour later",
     "choseLikeYou": "Chose like you: {names}",
     "phonePreviewLabel": "Phone preview",
     "phonePreviewLive": "Updates as you type"
@@ -9220,6 +9256,8 @@
     "qualityGuessed": "From the plan — not picked",
     "folderOpensAt": "Opens at 20:00 the evening before",
     "folderOpenNow": "Open now",
+    "folderClosed": "The folder's link is now for viewing only.",
+    "folderOpenAgain": "Open for uploads again",
     "folderMade": "Made",
     "folderSkipped": "No folder",
     "openDrive": "Open in Drive",
@@ -9831,7 +9869,50 @@
     "top": "Most frequent",
     "new": "New",
     "lastSeen": "Last seen {when}",
-    "empty": "No errors in the last week."
+    "empty": "No errors in the last week.",
+    "stravaSilent": "No Strava notification has arrived in the last 24 hours. Strava runs come in only through the scheduled checks, late.",
+    "stravaCheck": {
+      "button": "Check Strava notifications",
+      "busy": "Checking…",
+      "cases": {
+        "noSubscription": {
+          "what": "Strava has no notification subscription, so nothing is sent to us.",
+          "next": "Only after approval: create one, change STRAVA_WEBHOOK_SUBSCRIPTION_ID in Production to the new id and redeploy."
+        },
+        "otherAddress": {
+          "what": "The Strava subscription sends notifications to another address, not to this site.",
+          "next": "Only after approval: replace it, change STRAVA_WEBHOOK_SUBSCRIPTION_ID in Production to the new id and redeploy."
+        },
+        "settingMissing": {
+          "what": "The Strava subscription is right, but its id is not set on our side, so every notification is refused.",
+          "next": "Only after approval: set STRAVA_WEBHOOK_SUBSCRIPTION_ID in Production to the existing subscription's id and redeploy. Don't create a new one."
+        },
+        "settingMismatch": {
+          "what": "The Strava subscription is right, but our setting holds another subscription's id, so every notification is refused.",
+          "next": "Only after approval: correct STRAVA_WEBHOOK_SUBSCRIPTION_ID in Production to the existing subscription's id and redeploy. Don't create a new one."
+        },
+        "silent": {
+          "what": "Everything is set correctly, but no notification has arrived in the last 24 hours.",
+          "next": "Save a test run in Strava and look for strava/webhook in the Vercel log. If it says refused, send development only the reason."
+        },
+        "ok": {
+          "what": "Everything is set correctly, and notifications arrived in the last 24 hours.",
+          "next": "Nothing to do."
+        },
+        "nobody": {
+          "what": "Everything is set correctly. No member is connected to Strava right now, so no notifications are expected.",
+          "next": "Nothing to do."
+        },
+        "unknown": {
+          "what": "Everything is set correctly, but we couldn't check whether notifications arrived.",
+          "next": "Try again in a few minutes."
+        },
+        "failed": {
+          "what": "We couldn't check the subscription with Strava.",
+          "next": "Try again in 15 minutes. If it happens again, contact development."
+        }
+      }
+    }
   },
   "academyReportPreview": {
     "back": "Back",
@@ -10256,6 +10337,20 @@
     "records": "records",
     "marathons": "marathon-length runs 🏁"
   },
+  "rejectRequest": {
+    "title": "Turn down this request?",
+    "body": "No account will be created for {who}. They can send a new request.",
+    "reason": "Reason, optional",
+    "duplicate": "Duplicate request",
+    "spam": "Spam",
+    "not_in_club": "Not a club member",
+    "wrong_details": "Wrong details",
+    "other": "Other",
+    "mailOn": "No email is sent for a duplicate or spam. In every other case a short email is sent after about ten minutes.",
+    "mailOff": "No email will be sent.",
+    "confirm": "Turn down the request",
+    "cancel": "Cancel"
+  },
   "registrationsQueue": {
     "actions": "Actions",
     "alertConnectedHint": "Strava is missing, and there is no way into the app without it.",
@@ -10324,9 +10419,6 @@
     "refresh": "Refresh",
     "registeredOn": "Signed up {date}",
     "reject": "Reject the registration",
-    "rejectBody": "{email} will not get any email, and no account will be created. They can sign up again.",
-    "rejectConfirm": "Reject",
-    "rejectTitle": "Reject this registration?",
     "resend": "Re-send the email",
     "resendMailFailed": "{failure} The link itself works — you can copy it and send it on WhatsApp.",
     "resent": "The email was re-sent to {email}.",
@@ -10448,7 +10540,11 @@
     "again": "Publish again",
     "busy": "It is still being published. Check again in a few minutes.",
     "publish": "Publish",
-    "notNow": "Not now"
+    "notNow": "Don't publish",
+    "rejectTitle": "Don't publish this draft?",
+    "rejectAsk": "\"{title}\" will be deleted. Whoever wrote it is notified, but the full text is not kept. This cannot be undone.",
+    "rejectAskMaybeOut": "\"{title}\" leaves the list and is deleted. If it was already published, it stays published. This cannot be undone.",
+    "cancel": "Cancel"
   },
   "updateMenu": {
     "title": "The update",
@@ -10661,7 +10757,10 @@
     "pulled": "Pulled {n} photos.",
     "pulledSome": "Pulled {n} of {found} photos. You can remove and replace them.",
     "remove": "Remove from the feed",
+    "removeAsk": "The card leaves the feed for everyone. This cannot be undone.",
+    "removeCancel": "Cancel",
     "removePhoto": "Remove photo",
+    "removeTitle": "Remove the session photos from the feed?",
     "removed": "The card was removed from the feed",
     "title": "📸 Photos from the session",
     "update": "Update in the feed",
@@ -10792,7 +10891,10 @@
     "state_unpaid": "No payment recorded",
     "summary": "<num>{trainees}</num> trainees · collected {collected} of {expected}",
     "tablesMissing": "The payments tables have not been set up in the database yet.",
+    "unmarkAsk": "The recorded amount and date are deleted. Marking it again records today's fee.",
+    "unmarkCancel": "Go back",
     "unmarkPaid": "Undo mark",
+    "unmarkTitle": "Undo the payment mark for {name}?",
     "vat": "VAT"
   },
   "academyImportFlow": {
@@ -11599,7 +11701,9 @@
     "addFailed": "We couldn't add them. Try again.",
     "added": "✓ Added",
     "adding": "Adding…",
+    "ageAllHidden": "Ages are not shown: some of the groups have fewer than {min} runners.",
     "ageLine": "Median age <num>{median}</num>, from <num>{min}</num> to <num>{max}</num>.",
+    "ageUpTo29": "Up to 29",
     "allIn": "Everyone's in",
     "allOpened": "Everyone signed in during the last month.",
     "approve": "Approve",
@@ -12290,6 +12394,15 @@
     "recentTitle": "Recent orders",
     "silentSub": "Don't send a report to the email",
     "wellness": "Wellness"
+  },
+  "podiumAdmin": {
+    "deleteRound": "Delete the round? {count, plural, =0 {It has no orders} one {One order is deleted} other {# orders are deleted}}. This cannot be undone.",
+    "deleteSentRound": "Delete the round? {count, plural, =0 {It has no orders} one {One order is deleted} other {# orders are deleted}}. The record of what arrived and what was handed out goes too. This cannot be undone.",
+    "deleteOrder": "Delete {name}'s order? The choices are deleted and no message is sent. This cannot be undone.",
+    "deleteDeliveredOrder": "Delete {name}'s order? The choices and the hand-out mark are deleted and no message is sent. This cannot be undone.",
+    "deleteGroupOrder": "Delete the group order \"{name}\"? Everything chosen in it is deleted. This cannot be undone.",
+    "deleteDeliveredGroupOrder": "Delete the group order \"{name}\"? Everything chosen in it and the hand-out mark are deleted. This cannot be undone.",
+    "deleteYes": "Yes, delete"
   },
   "podiumReceive": {
     "allArrived": "Everything arrived ✓",
@@ -13110,9 +13223,9 @@
     "sendFailed": "We couldn't send the code. Try again in a minute.",
     "badAddress": "That address doesn't look valid",
     "generic": "Something went wrong, try again",
-    "wrongCodeLeft": "Wrong code. {left} attempts left.",
-    "wrongCode": "Wrong code. Request a new one.",
-    "expired": "The code has expired. Request a new one.",
+    "wrongCodeLeft": "Wrong code. {left, plural, one {1 attempt left.} other {# attempts left.}}",
+    "wrongCode": "The code is wrong or has expired. Try again, or request a new code. Check that the email address is right.",
+    "expired": "The code is wrong or has expired. Try again, or request a new code. Check that the email address is right.",
     "title": "Sign in with email",
     "close": "Close",
     "intro": "Enter the email you joined Madregot with and we'll send it a 6-digit code.",
@@ -13123,6 +13236,8 @@
     "stravaHint": "Joined through Strava and don't remember your email? Use the orange button.",
     "sentTo": "If <bdi>{email}</bdi> is registered with us, a code is on its way. Check your spam folder too.",
     "notArrived": "Not here after a minute? Maybe you registered with another address — try it.",
+    "waitingApproval": "No code? If your sign-up is still waiting for approval, a code is sent only after it is approved.",
+    "toJoin": "Not a member yet? Ask to join",
     "whatsapp": "Message us on WhatsApp",
     "checking": "Checking…",
     "signIn": "Sign in",
@@ -13550,8 +13665,35 @@
       "pushRetry": "Resend to those who didn't get it",
       "noAthleteRow": "This account has no runner profile, so it can't save a plan.",
       "migrationPending": "The plan builder isn't available on this server yet.",
-      "trainee": "A trainee's personal week"
-    }
+      "trainee": "A trainee's personal week",
+      "oldEditor": "Previous editor",
+      "takeDown": "Take the week down",
+      "takeDownConfirm": "Take the week down? Runners won't see it until it is published again. Workouts already sent to watches stay there.",
+      "takenDown": "The week is down. It is kept, and you can publish it again.",
+      "oldDraft": "The previous editor holds a draft for this week that is not shown here.",
+      "oldDraftOpen": "Open it there",
+      "source": {
+        "program": "Import the week's program file",
+        "file": "Read a PDF or photo",
+        "reading": "Reading the file. This can take up to 3 minutes.",
+        "stop": "Stop",
+        "confirm": "The rows in the table will be replaced by what is read from the file. What is saved stays as it is until you save a draft. Continue?",
+        "read": "{count} workouts were read. Look them over, then save a draft.",
+        "noProgram": "No program file was uploaded for this week yet. You can choose a file from the computer.",
+        "empty": "No workouts were found in the file.",
+        "tooLarge": "The file is too large. The limit is 3 MB.",
+        "badType": "A PDF, or a JPEG, PNG or WebP photo, can be read.",
+        "credits": "Automatic reading isn't available right now. You can paste from a sheet.",
+        "slow": "The reading took too long and was stopped. Try again.",
+        "failed": "The file was not read. Try again.",
+        "changed": "Someone else saved this week since it was opened here.",
+        "changedSave": "Someone else saved this week since it was opened here. Save what is in the table in its place?",
+        "confirmTimed": "This week is scheduled to publish {at}. The schedule is cancelled when the draft is saved, and has to be set again.",
+        "weekNotRead": "We couldn't check what is saved for this week now, so nothing was done. Try again."
+      },
+      "takenDownRows": "The week is down. Its rows stay in the table and are not saved yet: save them as a draft, or publish again."
+    },
+    "back": "Back to the site"
   },
   "clubUpdatesPage": {
     "title": "Club updates",

@@ -9,6 +9,8 @@
  *  - `coach_message` — a coach writing to this one runner directly always breaks through.
  *  - DEFERRED_KINDS (a pain report to staff) — not dropped: re-sent at the end of THAT
  *    staff member's own window (`quiet_deferred` row in scheduled_notifications).
+ *  - a `feedback_alert` about a pain, while the club flag pain_alert_management is on — held the same way. Only its
+ *    sender knows that it is about a pain, so the sender says so (`holdOverQuiet` in lib/push.ts).
  *  - HELD_KINDS (SC-2: a member's own plan_ready / training_before), while the club flag
  *    notif_quiet_hold is on — held the same way, to the end of the member's window.
  *  - MORNING_KINDS (a pack leader's welcome) — held the same way, always.
@@ -77,10 +79,11 @@ export function msUntilQuietEnds(q: QuietHours, ms: number): number {
 
 export type QuietDecision = 'send' | 'drop' | 'defer';
 
-export function quietDecision(kind: string | undefined, q: QuietHours, ms: number, opts?: { hold?: boolean }): QuietDecision {
+export function quietDecision(kind: string | undefined, q: QuietHours, ms: number, opts?: { hold?: boolean; morning?: boolean }): QuietDecision {
   if (!inQuietWindow(q, israelMinuteOfDay(ms))) return 'send';
   if (kind && BREAKS_THROUGH_KINDS.includes(kind)) return 'send';
   if (kind && (DEFERRED_KINDS.includes(kind) || MORNING_KINDS.includes(kind))) return 'defer';
+  if (opts?.morning) return 'defer';
   if (opts?.hold && kind && HELD_KINDS.includes(kind)) return 'defer';
   return 'drop';
 }

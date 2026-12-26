@@ -13,7 +13,7 @@ import {
 // The GET /api/admin/onboarding-funnel answer — every member who joined through the real
 // process (not the 2026-09-06 club backfill), as a timeline + the funnel
 // (lib/onboarding/funnel.ts). Super user / approvers only: names and journeys.
-const COHORT_SINCE = '2026-09-07T00:00:00Z';
+export const COHORT_SINCE = '2026-09-07T00:00:00Z';
 
 type Req = { id: string; email: string; full_name: string | null; status: string; source: string | null; created_at: string; approved_at: string | null; athlete_id: string | null; notify_email?: string | null; group_id?: string | null };
 

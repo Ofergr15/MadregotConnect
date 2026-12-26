@@ -131,7 +131,11 @@ interface MetricDef {
 }
 
 const fk = (r: PackRun) => fastestKm(r.laps);
-const packPace = (rs: PackRun[]) => rs.reduce((a, r) => a + r.dur, 0) / (rs.reduce((a, r) => a + r.dist, 0) / 1000);
+// Over the runs that have a time: one that hides it (lib/share/mask.ts) would only stretch the distance.
+const packPace = (all: PackRun[]) => {
+  const rs = all.filter(r => r.dur > 0);
+  return rs.reduce((a, r) => a + r.dur, 0) / (rs.reduce((a, r) => a + r.dist, 0) / 1000);
+};
 
 // "לק״מ", never "/ק״מ": a slash next to Hebrew gets flipped by the bidi algorithm.
 export const METRICS: Record<MetricKey, MetricDef> = {
@@ -142,7 +146,7 @@ export const METRICS: Record<MetricKey, MetricDef> = {
   count: { title: 'רצו היום', unit: 'רצים', desc: 'כמה רצים בדבוקה.', agg: rs => String(rs.length) },
   runDist: { title: 'מרחק', unit: 'ק״מ', desc: 'המרחק של הריצה שהמסלול שלה מוצג.', fval: r => fmtKm(r.dist) },
   runPace: { title: 'קצב ממוצע', unit: 'לק״מ', desc: 'הקצב הממוצע של הריצה שהמסלול שלה מוצג.', fval: r => fmtPace(r.pace) },
-  runTime: { title: 'זמן', unit: '', desc: 'משך הריצה שהמסלול שלה מוצג.', fval: r => fmtDur(r.dur) },
+  runTime: { title: 'זמן', unit: '', desc: 'משך הריצה שהמסלול שלה מוצג.', fval: r => (r.dur > 0 ? fmtDur(r.dur) : '–') },
 };
 /** The options each layout offers, in picker order. */
 export const METRIC_ORDER: Record<Layout, MetricKey[]> = {

@@ -19,6 +19,7 @@ the counts in the logs (or call the route with the cron bearer), then switch it 
 | `race_positions` | `at` | 2 days | — | — |
 | `login_codes` | `expires_at` | 7 days | — | — |
 | `login_handoffs` | `expires_at` | 7 days | — | — |
+| `sign_in_sessions` | `created_at` | 90 days | not an approved phone still in use | those phones; and everything, until `SIGN_IN_RECORDS_PURGE` is `on` too |
 
 ## Why these windows
 
@@ -36,13 +37,31 @@ the counts in the logs (or call the route with the cron bearer), then switch it 
   `poll_to`, but only for races whose config is still `active`. This is the backstop: location
   data never outlives two days, whatever happened to the race config.
 - **Login codes and handoffs, 7 days after expiry.** One-time secrets; a week of history for support.
+- **Recorded sign-ins, 90 days: a proposal, OFF until the owner decides.** Which way and when somebody signed in, and on what
+  kind of device; no address, only a keyed hash of it. It has its own switch: it deletes only when `RETENTION_PURGE` **and**
+  `SIGN_IN_RECORDS_PURGE` are exactly `on` in Vercel, and until then it only counts (`sign_in_sessions=…(counted)`). The table
+  is empty while the flag `signin_ledger` is off. Its requests for approval (`sign_in_phone_requests`) go with the row, so those of an approved phone still in use stay as long as it does; no job deletes them. Decide again before anything asks these rows whether a session is known.
+
+## The new sign-up's private answers
+
+`src/lib/join-flow/erase.ts`, numbers in `JOIN_RETENTION` (`policy.ts`). It runs with the nightly pass and **always writes**:
+these answers exist only since the flag `native_join_flow`, and this is the promise they were given under. The numbers are
+a proposal until the owner decides. `src/__tests__/joinFlow.test.ts` pins it.
+
+- The birth date and the parent's phone leave a declined request 30 days after the "no", and a request nobody answered 90
+  days after it was sent. The request itself stays, as before.
+- A member who deletes their account takes them along at once (the table below); after a deletion by staff they leave at the next nightly pass.
+- After an approval they stay with the request until then: **how long is an open owner decision.** They are never copied to `athletes`.
+- Rows of `onboarding_events` that only count codes (`join_code_*`, keyed hashes) are deleted after 2 days.
+- A code mailed to an address the club does not know is in `email_log` without the address. `login_codes` keeps such an
+  address until 7 days after the code expires (the rule above, once `RETENTION_PURGE` is on).
 
 ## What is not purged (on purpose)
 
 - **Group chat (`run_meetup_messages`).** No chat retention was approved (see `cron/tick`:
   "No automatic chat purge"). `purgeExpiredChats` exists and stays unscheduled.
 - **Activities, plans, feed items, attendance, PRs.** That is the club's history, not logs.
-- **`onboarding_events`, `academy_candidate_events`.** Funnel analytics, small, owner-read.
+- **`onboarding_events`, `academy_candidate_events`.** Funnel analytics, small, owner-read. (All but the `join_code_*` rows, above.)
 - **`cron_runs`** (open PR #236): not on main yet. When it lands, add a rule (suggested 30 days).
 - `cron_tick_locks` already cleans itself (2 days, in `cron/tick`).
 
@@ -103,6 +122,7 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `benchmark_results.athlete_name` | blanked | nightly | deleted | **kept** | kept |
 | `athlete_claims` | deleted | nightly | deleted (cascade) | deleted (cascade) | kept |
 | `athlete_merge_log.duplicate_name` | blanked | nightly | kept | kept | kept |
+| `sign_in_sessions` (times, a kind of device, a hash of the address) | deleted | nightly | deleted | deleted (cascade; with no member row, by the hash) | kept |
 | `login_codes`, `login_handoffs` | deleted | expire, 7-day rule | same | same | same |
 | Supabase login | deleted | **stays: delete it by hand** | deleted | deleted | kept |
 | `email_log.recipients` | **kept up to 365 days, bounces and complaints for good** | same | deleted if it has the `athlete_id` | same as self-delete | kept |

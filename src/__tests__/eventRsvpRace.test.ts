@@ -11,7 +11,7 @@ vi.mock('@/lib/auth-session', () => ({
   requireAthlete: async () => ({ ok: true, user: { athleteId: callers.shift()!, isStaff: false } }),
   authError: () => new Response(null, { status: 401 }),
 }));
-vi.mock('@/lib/events/lifecycle', () => ({ isVisibleTo: () => true }));
+vi.mock('@/lib/events/lifecycle', async (orig) => ({ ...(await orig<object>()), isVisibleTo: () => true }));
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const reg = await import('@/app/api/events/[id]/register/route');

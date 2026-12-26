@@ -36,6 +36,7 @@ import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
 import { isClosedRow } from '@/lib/auth/closed-row';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
@@ -394,7 +395,7 @@ export async function GET(request: Request) {
           // The approver already said yes; this is the athlete finishing up. The
           // `approved !== false` guard mirrors /api/athletes/connect exactly: an
           // explicitly unapproved row must not let itself in through this door.
-          ...(invited.approved !== false ? { status: 'active' } : {}),
+          ...(invited.approved !== false && !(await keepsPause(admin, invited.status)) ? { status: 'active' } : {}),
           onboarding_status: 'strava_authed',
         })
         .eq('id', invited.id)
@@ -419,7 +420,7 @@ export async function GET(request: Request) {
         athlete_id: invited.id,
         // Strava's spelling first, for the same reason the row above just took it.
         name: invitedRosterName || invited.name || name,
-      });
+      }, { way: 'strava_join', headers: request.headers });
       if (joinAuth.error || !joinAuth.session) {
         console.error(`[auth-debug:${debugId}] callback:invite_session_failed`, joinAuth.error);
         // The Strava link itself succeeded, so don't imply the whole thing failed.
@@ -798,7 +799,7 @@ export async function GET(request: Request) {
       strava_athlete_id: stravaId,
       athlete_id: athleteId,
       name,
-    });
+    }, { way: 'strava', headers: request.headers });
     console.info(`[auth-debug:${debugId}] callback:session_created`, {
       hasSession: !!authResult.session,
       authUserId: authResult.user?.id || null,

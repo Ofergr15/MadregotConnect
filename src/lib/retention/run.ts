@@ -25,6 +25,8 @@ export interface RuleReport {
   cutoff: string;
   /** Rows due (dry-run) or rows deleted (purge). null when the read failed. */
   rows: number | null;
+  /** The rule waits for its own switch: counted, not deleted, in a purge. */
+  waits?: true;
   /** Set when the table doesn't exist yet (unapplied migration) or the call failed. */
   error?: string;
 }
@@ -55,7 +57,7 @@ function apply(q: Query, steps: FilterStep[]): Query {
  */
 export async function runRetention(
   db: RetentionDb,
-  opts: { mode?: RetentionMode; nowMs?: number; rules?: readonly RetentionRule[] } = {},
+  opts: { mode?: RetentionMode; nowMs?: number; rules?: readonly RetentionRule[]; env?: Record<string, string | undefined> } = {},
 ): Promise<RetentionReport> {
   const mode = opts.mode ?? 'dry-run';
   const nowMs = opts.nowMs ?? Date.now();
@@ -64,17 +66,18 @@ export async function runRetention(
   for (const rule of rules) {
     const steps = filtersFor(rule, nowMs);
     const base = db.from(rule.table);
-    const q = mode === 'purge' ? base.delete({ count: 'exact' }) : base.select('*', { count: 'exact', head: true });
+    const waits = mode === 'purge' && !!rule.ownSwitch && (opts.env ?? process.env)[rule.ownSwitch] !== 'on';
+    const q = mode === 'purge' && !waits ? base.delete({ count: 'exact' }) : base.select('*', { count: 'exact', head: true });
     try {
       const { count, error } = await apply(q, steps);
       out.push(error
         ? { id: rule.id, table: rule.table, cutoff: cutoffFor(rule, nowMs), rows: null, error: error.code === '42P01' ? 'table missing' : error.message }
-        : { id: rule.id, table: rule.table, cutoff: cutoffFor(rule, nowMs), rows: count ?? 0 });
+        : { id: rule.id, table: rule.table, cutoff: cutoffFor(rule, nowMs), rows: count ?? 0, ...(waits ? { waits } : {}) });
     } catch (err) {
       out.push({ id: rule.id, table: rule.table, cutoff: cutoffFor(rule, nowMs), rows: null, error: (err as Error)?.message || 'failed' });
     }
   }
-  return { mode, at: new Date(nowMs).toISOString(), rules: out, total: out.reduce((n, r) => n + (r.rows ?? 0), 0) };
+  return { mode, at: new Date(nowMs).toISOString(), rules: out, total: out.reduce((n, r) => n + (r.waits ? 0 : r.rows ?? 0), 0) };
 }
 
 /** Purge only when the env says so, exactly. Anything else — unset, "true", "ON " — is a dry run. */

@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { apiHeaders } from '@/lib/api';
@@ -9,9 +9,13 @@ import { NumberRuns } from '@/components/trainee/ui';
 import { SizedImg } from '@/components/SizedImg';
 import type { WeekStory as Story } from '@/lib/week-story/server';
 import { fmtDuration, fmtPace, highlightOf, qualityVerdict, weekLabel, type Highlight, type WeekNumbers } from '@/lib/week-story/model';
+import { useViewAsReadOnly } from '@/lib/view-as-person';
 import { EXPORT_H, EXPORT_W, captureCard, captureSlide, shareImages } from '@/components/birthday/capture';
 import { SLIDE_MS, blobImage, canRecordVideo, recordStory, reportVideoFail, shareVideo, videoLength } from '@/components/birthday/video';
 import { CHIP_KEYS, DEFAULT_SUMMARY, HEADING_MAX, LINE_MAX, NAME_MAX, NAME_TOKEN, STAT_KEYS, TILE_COLORS, TILE_MAX, TILE_MIN, addTile, chipText, fillHeading, removeTile, setTile, shownCells, shownCollage, statValue, streakOf, tileColor, tileSpan, type ChipKey, type Delta, type StatKey, type StoryCopy, type StoryFacts, type TileColor } from '@/lib/week-story/card';
+import { maskWeekStory, shareHiddenSet, type ShareHidden } from '@/lib/share/mask';
+import { useFreshHidden } from '@/lib/share/fresh-hidden';
+import { addDaysToDateStr } from '@/lib/utils';
 import { academyBoardUrl } from '@/lib/academy/deep-links';
 import { THEME_KEYS, hexToHsl, hslToHex, isCustom, partShown, slideShown, themeAccent, themeStops, toggleSlide, togglePart, FIXED_SLIDES, cleanLayout, type StoryLayout, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
 import '@/components/birthday/year-story.css';
@@ -49,10 +53,19 @@ interface Slide { key: string; dur: number; node: () => React.ReactNode }
  */
 // Not offered on the summary card (Ofer 10-24): single-run facts and comparisons.
 const SUMMARY_HIDDEN = new Set<StatKey>(['rank', 'load', 'set', 'rep', 'moment', 'club', 'vs']);
+/** Not offered on either card: the body's two go on a picture only by the runner's own tap (lib/share/mask.ts), and the place in the pack on none. */
+const OFF_CARDS = new Set<StatKey>(['sleep', 'rhr', 'rank']);
 
-export function WeekStory({ story, onClose, editable = false, own = true }: { story: Story; onClose: () => void; editable?: boolean; own?: boolean }) {
+export function WeekStory({ story: given, onClose, editable = false, own = true }: { story: Story; onClose: () => void; editable?: boolean; own?: boolean }) {
   const router = useRouter();
   const tw = useTranslations('weekStory');
+  const viewing = useViewAsReadOnly(); // somebody else's story is watched, never sent
+  // Every slide is a picture to send, so the story is played as it may be shared. It may open from a
+  // saved copy, with the list of that time: a send first waits for the list as it is now (`masked`).
+  const [fresh, setFresh] = useState<ShareHidden | null>(null);
+  const story = useMemo(() => maskWeekStory(given, fresh ?? shareHiddenSet(given.shareHidden)), [given, fresh]);
+  const askHidden = useFreshHidden(viewing ? null
+    : `/api/week-story?mode=share&from=${addDaysToDateStr(given.window.weekStart, -7)}&to=${given.window.weekEnd}&athleteId=${encodeURIComponent(given.athleteId)}`);
   const s = story.numbers;
   const label = weekLabel(story.window);
   const hl = highlightOf(s, story.biggestInWeeks);
@@ -134,17 +147,17 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
 
   // What the cards can say this week (card.ts): every value from the story itself.
   const facts = useMemo<StoryFacts>(() => {
-    const q = story.quality, lg = story.long, p = story.pack;
+    const q = story.quality, lg = story.long;
     return {
       km: s.km, seconds: s.seconds, runs: s.runs, planShare: s.planShare, daysActive: s.dayKm.filter((k) => k > 0).length,
       lastWeekKm: s.lastWeekKm, streak: streakOf(story.weeksKm ?? []),
       long: lg ? { km: lg.km, fastest: lg.kms.length ? Math.min(...lg.kms.map((k) => k.p)) : null } : null,
       set: q && q.reps.length ? q.label : null, fastestRep: q && q.reps.length ? Math.min(...q.reps) : null,
-      rank: p && !hidePack ? { rank: p.rank, of: p.of } : null, clubKm: story.club?.km ?? null,
+      rank: null, clubKm: story.club?.km ?? null,
       record: s.records[0]?.label ?? null, quality: q && qualityVerdict(q.vs, tw).ok ? qualityVerdict(q.vs, tw).text : null,
       now: story.more?.now ?? null, last: story.more?.last ?? null,
     };
-  }, [story, s, hidePack, tw]);
+  }, [story, s, tw]);
 
   const togglePack = useCallback(async () => {
     const next = !hidePack;
@@ -190,7 +203,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
             </div>
           );
         })}</div>)}
-        {P('km', 'line', <p className="lead rise d3">{tw.rich('runsHours', { runs: s.runs, hours: fmtDuration(s.seconds), bdi })}{fmtPace(s.seconds, s.km) && <> · {tw.rich('paceLine', { pace: fmtPace(s.seconds, s.km)!, ltr })}</>}</p>)}
+        {P('km', 'line', <p className="lead rise d3">{s.seconds > 0 ? tw.rich('runsHours', { runs: s.runs, hours: fmtDuration(s.seconds), bdi }) : <NumberRuns text={tw('openRuns', { n: s.runs })} />}{s.seconds > 0 && fmtPace(s.seconds, s.km) && <> · {tw.rich('paceLine', { pace: fmtPace(s.seconds, s.km)!, ltr })}</>}</p>)}
       </div></>) });
 
     if (s.planShare != null) {
@@ -245,7 +258,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
           {P('workout', 'verdict', <span className="wk-pill rise d3">{qualityVerdict(q.vs, tw).ok ? '✓ ' : ''}{qualityVerdict(q.vs, tw).text}</span>)}
         </div>
         {swap}</>) });
-    } else if (workout === 'long' && lg) {
+    } else if (workout === 'long' && lg && lg.kms.length) {
       const lo = Math.min(...lg.kms.map((k) => k.lo)), hi = Math.max(...lg.kms.map((k) => k.hi));
       out.push({ key: 'workout', dur: 5500, node: () => (<>
         <div className="bg plain" />
@@ -335,22 +348,22 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
     const collageShown = editing || slideShown(layout, 'collage');
     const acts = (
       <div className="acts rise d2">
-        {canVideo && <button type="button" className="v" onClick={() => void videoRef.current()} disabled={!!video}>{tw('videoForStory')}</button>}
-        <button type="button" className="p" onClick={() => void shareOneRef.current()} disabled={busy}>{busy ? tw('preparing') : clear ? tw('shareImageClear') : tw('shareImage')}</button>
+        {!viewing && canVideo && <button type="button" className="v" onClick={() => void videoRef.current()} disabled={!!video}>{tw('videoForStory')}</button>}
+        {!viewing && <button type="button" className="p" onClick={() => void shareOneRef.current()} disabled={busy}>{busy ? tw('preparing') : clear ? tw('shareImageClear') : tw('shareImage')}</button>}
         {p && hidePack && <button type="button" onClick={() => void togglePack()}>{tw('restorePack')}</button>}
       </div>
     );
     const summaryActs = (
       <div className="acts rise d2">
-        {!collageShown && canVideo && <button type="button" className="v" onClick={() => void videoRef.current()} disabled={!!video}>{tw('videoForStory')}</button>}
-        <div className="wk-share-row">
+        {!viewing && !collageShown && canVideo && <button type="button" className="v" onClick={() => void videoRef.current()} disabled={!!video}>{tw('videoForStory')}</button>}
+        {!viewing && <div className="wk-share-row">
           <button type="button" className="p" onClick={() => void shareCardRef.current()} disabled={busy}>{busy ? tw('preparing') : clear ? tw('shareCardClear') : tw('shareCard')}</button>
           {/* The colour (or transparent) right where you save it, not only behind 🎨 (Ofer 10-25). */}
           <button type="button" className="wk-bg-go" onClick={() => setSheet('bg')} aria-label={tw('cardColor')}>
             <i className="dot" style={clear ? undefined : themeVars(theme)} data-clear={clear || undefined} /> {clear ? tw('transparent') : tw('color')}
           </button>
-        </div>
-        {!collageShown && <button type="button" onClick={() => void shareOneRef.current()} disabled={busy}>{clear ? tw('shareImageClear') : tw('shareImage')}</button>}
+        </div>}
+        {!viewing && !collageShown && <button type="button" onClick={() => void shareOneRef.current()} disabled={busy}>{clear ? tw('shareImageClear') : tw('shareImage')}</button>}
         {!collageShown && p && hidePack && <button type="button" onClick={() => void togglePack()}>{tw('restorePack')}</button>}
       </div>
     );
@@ -415,7 +428,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
     // Hidden slides are gone for the reader; in edit mode they stay, dimmed, to bring back.
     return editing ? out : out.filter((x) => slideShown(layout, x.key));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [story, s, label, hl, hidePack, togglePack, busy, canVideo, video, onClose, router, layout, editing, workout, sheet, own, clear, cardName, facts, tw]);
+  }, [story, s, label, hl, hidePack, togglePack, busy, canVideo, video, onClose, router, layout, editing, workout, sheet, own, clear, cardName, facts, tw, viewing]);
 
   const [at, setAt] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -444,10 +457,24 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
   }, [exporting]);
 
   const base = `madregot-week-${story.window.weekEnd}`;
+  const slidesNow = useRef(slides);
+  slidesNow.current = slides;
+  /** Before any picture is drawn: the list as it is now, on the whole story. Resolves with the slides left, once they are on screen. */
+  const masked = async (): Promise<Slide[]> => {
+    const now = await askHidden();
+    flushSync(() => setFresh(now));
+    await new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+    return slidesNow.current;
+  };
   shareOneRef.current = async () => {
+    if (viewing) return;
+    const key = slides[at].key;
     setBusy(true); setNotice(null);
     try {
-      const r = await shareImages([await captureSlide(await renderStill(at), { transparent: clear })], `${base}-${slides[at].key}`);
+      // The slide itself may be one of the things that are hidden now.
+      const i = (await masked()).findIndex((x) => x.key === key);
+      if (i < 0) throw new Error('slide hidden');
+      const r = await shareImages([await captureSlide(await renderStill(i), { transparent: clear })], `${base}-${key}`);
       if (r === 'downloaded') { setNotice(tw('savedImage')); setTimeout(() => setNotice(null), 2600); }
     } catch {
       setNotice(tw('failImage'));
@@ -457,10 +484,12 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
   };
   // Only the card: the live summary's rectangle, cropped, 3× — a sticker on transparency or on the theme.
   shareCardRef.current = async () => {
-    const card = document.querySelector<HTMLElement>('.ys.wk .sl.show .wk-poster');
-    if (!card) return;
+    if (viewing) return;
     setBusy(true); setNotice(null);
     try {
+      await masked();
+      const card = document.querySelector<HTMLElement>('.ys.wk .sl.show .wk-poster');
+      if (!card) throw new Error('no card');
       const r = await shareImages([await captureCard(card, { transparent: clear, bg: themeStops(theme) })], `${base}-card`);
       if (r === 'downloaded') { setNotice(tw('cardSaved')); setTimeout(() => setNotice(null), 2600); }
     } catch {
@@ -468,6 +497,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
     } finally { setBusy(false); }
   };
   videoRef.current = async () => {
+    if (viewing) return;
     const ac = new AbortController();
     videoAbort.current = ac;
     setNotice(null); setVideoFile(null); setStills(null);
@@ -475,10 +505,12 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
     const shots: Blob[] = [];
     const pictures: HTMLImageElement[] = [];
     let phase = 'capture';
+    let count = slides.length;
     try {
-      for (let i = 0; i < slides.length; i++) {
+      count = (await masked()).length;
+      for (let i = 0; i < count; i++) {
         if (ac.signal.aborted) return;
-        setVideo({ phase: 'prep', p: i / slides.length, slide: i + 1 });
+        setVideo({ phase: 'prep', p: i / count, slide: i + 1 });
         shots.push(await captureSlide(await renderStill(i)));
       }
       setExporting(null);
@@ -496,7 +528,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
       if ((err as Error).name === 'AbortError') return;
       reportVideoFail('week', phase, err);
       // The pictures made so far are the story still: offered instead of an error.
-      if (shots.length === slides.length) setStills(shots);
+      if (shots.length === count) setStills(shots);
       else setNotice(tw('videoUnsupported'));
     } finally {
       pictures.forEach((im) => URL.revokeObjectURL(im.src));
@@ -644,7 +676,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
         const cur: StatKey = menu.kind === 'hero' ? sum.hero : menu.kind === 'cell' ? sum.cells[menu.i] : layout.collage.tiles[menu.i].stat;
         return (
           <Sheet title={menu.kind === 'tile' ? tw('theSquare') : tw('changeStat')} onClose={() => setMenu(null)}>
-            <div className="wk-menu">{STAT_KEYS.filter((k) => menu.kind === 'tile' || !SUMMARY_HIDDEN.has(k)).map((k) => {
+            <div className="wk-menu">{STAT_KEYS.filter((k) => !OFF_CARDS.has(k)).filter((k) => menu.kind === 'tile' || !SUMMARY_HIDDEN.has(k)).map((k) => {
               const v = statValue(k, facts, tw);
               return <button key={k} type="button" className={k === cur ? 'on' : ''} disabled={!v} onClick={() => pickStat(k)}><b>{tw(`stat_${k}`)}</b><span>{v ? <><bdi>{v.value}</bdi>{v.unit ? <> {v.unit}</> : null}</> : tw('noneThisWeek')}</span></button>;
             })}</div>
@@ -670,7 +702,7 @@ export function WeekStory({ story, onClose, editable = false, own = true }: { st
         <button type="button" className="tap r" aria-label={tw('prev')} onClick={() => go(-1)} />
       </>}
       {at === slides.length - 1 && <button type="button" className="tap r back" aria-label={tw('prev')} onClick={() => go(-1)} />}
-      {!editing && at < slides.length - 1 && (
+      {!viewing && !editing && at < slides.length - 1 && (
         <button type="button" className="ys-share" onClick={() => void shareOneRef.current()} disabled={busy}>
           {busy ? tw('preparing') : <><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>{tw('shareToStory')}</>}
         </button>

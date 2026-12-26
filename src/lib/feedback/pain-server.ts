@@ -11,6 +11,7 @@ import { PAIN_AREA_HE, isSevere, resolvePainRecipients, staffMaySeePain, type Pa
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { swallowAs } from '@/lib/errors/swallowed';
 import { nameOr } from '@/lib/notifications/catalog';
+import { neutralPainReportCopy } from '@/lib/notifications/neutral-push';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -134,7 +135,6 @@ export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'a
       db.from('athletes').select('name, avatar_url').eq('id', row.athlete_id).maybeSingle(),
     ]);
     if (unread.length) console.error(`[pain] report ${row.id}: somebody may not be told, not read: ${unread.join(', ')}`);
-    const area = PAIN_AREA_HE[row.area as PainArea] ?? row.area;
     const neutral = await neutralPainWords(db, ids, row.athlete_id);
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id,
@@ -145,7 +145,8 @@ export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'a
       actorAthleteId: row.athlete_id,
       ...(neutral.has(id) ? { hideActor: true } : {}),
       icon: neutral.has(id) ? undefined : athlete?.avatar_url?.trim() || undefined,
-      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painReportCopy(locale, { athleteName: nameOr(locale, athlete?.name, 'fallback.clubMember'), area, severity: row.severity, severe: isSevere(row) }),
+      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painReportCopy(locale, { athleteName: nameOr(locale, athlete?.name, 'fallback.clubMember'), severe: isSevere(row) }),
+      pushCopy: neutral.has(id) ? undefined : (locale) => neutralPainReportCopy(locale, { name: nameOr(locale, athlete?.name, 'fallback.clubMember') }),
     }).catch(swallowAs('feedback.pain.notify', null))));
     return ids.length;
   } catch (err) {

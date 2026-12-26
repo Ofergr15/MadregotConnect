@@ -50,6 +50,18 @@ export type SquadSelector =
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
+ * A pack's list: what its members wrote or ran, and the messages that were sent to it (payload.audienceGroupId, lib/feed/audience.ts):
+ * those have no author, so a list by author alone left them out. This decides only what is ASKED for; who may see a row stays with
+ * the feed's own checks, the same for every list.
+ *
+ * A PostgREST `or`: `groupId` is a uuid by parseSquadParam, the author ids come from the database.
+ */
+export function packListFilter(groupId: string, memberIds: readonly string[]): string {
+  const sent = `payload->>audienceGroupId.eq.${groupId}`;
+  return memberIds.length > 0 ? `author_athlete_id.in.(${memberIds.join(',')}),${sent}` : sent;
+}
+
+/**
  * `?squad=` → what to filter by, or null for "no filter".
  *
  * Anything that is not `academy` or a well-formed uuid is null, i.e. the FULL

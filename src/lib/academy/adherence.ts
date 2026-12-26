@@ -31,6 +31,8 @@ export interface AdherenceTolerances {
    * grades HR exactly as a new one does.
    */
   hrBpm?: number;
+  /** The club's switch `run_no_distance_half_time` (settings-server): how a run with no distance is read, see `readNoKm`. */
+  noKmByTime?: true;
 }
 
 /**
@@ -127,6 +129,8 @@ export interface ActualActivity {
   /** Average HR of the run, bpm. Read only where something needs it (the pace suggestion). */
   averageHr?: number | null;
   activityType?: string;
+  /** The workout was recorded in this many pieces, and the figures are of all of them (plan-execution/pieces.ts). */
+  pieces?: number;
 }
 
 export interface WorkoutAdherence {
@@ -135,6 +139,16 @@ export interface WorkoutAdherence {
   completed: boolean;
   planned: PlannedWorkout;
   actual: ActualActivity | null;
+  /**
+   * Only with `noKmByTime`. A session in km, run with no distance (a treadmill) for at least half of its time. It was done, and
+   * how much of it nobody measured: nothing of it is graded, no screen gives it a percent and no average counts it
+   * (`averageScore`). `distance.actual` stays the 0 that was recorded.
+   */
+  noDistance?: true;
+  /** Only with `noKmByTime`. The same run of a session that its minutes carry: judged by its minutes alone. */
+  byMinutes?: true;
+  /** With `byMinutes`: some of its steps are in metres, which no lap of this run can show. */
+  metreSteps?: true;
   distance: { status: MetricStatus; plannedMin: number; plannedMax: number; actual: number | null; pct: number | null; /** See PlannedWorkout.distanceWritten. */ written?: true; /** With `written`: the share of the range (plan-range `shareOfRange`); `pct` is against its middle. */ rangePct?: number };
   // `estimated` = the plan never stated a time, so `planned` is this engine's own
   // guess and `status` is forced to 'unknown' rather than graded.
@@ -150,7 +164,7 @@ export interface WorkoutAdherence {
     comparedMax: number | null;
     actual: number | null;
   };
-  // 0..1 — fraction of computable metrics that were on target (0 if missed).
+  // 0..1 — fraction of computable metrics that were on target (0 if missed). 1 with `noDistance`: averages leave it out.
   score: number;
 }
 
@@ -159,7 +173,7 @@ export interface WeekAdherence {
   plannedCount: number;
   completedCount: number;
   completionRate: number; // 0..1
-  avgScore: number; // 0..1 across planned workouts
+  avgScore: number | null; // 0..1 across planned workouts (`averageScore`); null = all of them were run with no distance
   workouts: WorkoutAdherence[];
   /** The week's runs no session claimed (a run on a rest day, a second run): shown on their own. */
   unmatched?: ActualActivity[];
@@ -361,6 +375,54 @@ function writtenRangeInTime(steps: WorkoutStep[], sec: number, minM: number, max
   return { min: Math.round(sec * Math.min(1, minM / metres)), max: Math.round(sec * Math.max(1, maxM / metres)) };
 }
 
+/** What a run with no distance is read by. */
+interface NoKmFacts {
+  /** Asked for in kilometres: the coach wrote them, or the steps in metres take at least as long as the steps in minutes. */
+  inKm: boolean;
+  metreSteps: boolean;
+  /** Only when the time is our estimate and the written minutes are most of it ("40 min + 4×100 m", no pace): those minutes. */
+  writtenSec: number | null;
+  /** The time it asks for at the least: the written minutes, else our estimate for its (lower) kilometres. */
+  leastSec: number;
+}
+
+/** Beside the planned workout and not in it: the answers send that object as it is. */
+const noKmFacts = new WeakMap<PlannedWorkout, NoKmFacts>();
+
+function noKmFactsOf(workout: ParsedWorkout, planned: PlannedWorkout): NoKmFacts {
+  let minutes = 0, metres = 0, stepM = 0;
+  for (const s of flattenSteps(workout.steps)) {
+    stepM += computeStepDistance(s).min;
+    if (!s.durationValue) continue;
+    if (s.durationType === 'time') minutes += s.durationValue;
+    else if (s.durationType === 'distance') metres += computeStepDuration(s).sec;
+  }
+  const inKm = !!planned.distanceWritten || !!planned.distanceFromCoach || (metres > 0 && metres >= minutes);
+  const writtenSec = planned.durationEstimated && minutes * 2 > planned.durationSec ? minutes : null;
+  // The steps may hold only part of the km the coach wrote, or the top of the range: their time is for their own km.
+  const atStepPace = planned.durationSec > 0 && stepM * 2 >= planned.distanceMin;
+  const kmSec = atStepPace && stepM > 0
+    ? planned.durationSec * (planned.distanceMin / stepM)
+    : (planned.distanceMin / 1000) * ((ASSUMED_PACE.running.min + ASSUMED_PACE.running.max) / 2);
+  return { inKm, metreSteps: metres > 0, writtenSec, leastSec: inKm ? kmSec : writtenSec ?? planned.durationSec };
+}
+
+/**
+ * With `noKmByTime`: how a run with 0 km of a session that has km is read. Null = read the usual way, 0% of its km, and that is also
+ * the answer for one shorter than half of the session's time. A distance that is null, or has not arrived yet, reaches here as 0
+ * too (`Number(r.distance) || 0` in every reader). Nothing of this is stored: once the distance is there, the run is graded by it.
+ */
+function readNoKm(planned: PlannedWorkout, actual: ActualActivity | null, tol: AdherenceTolerances): { by: 'nothing' | 'minutes'; facts: NoKmFacts; ranSec: number } | null {
+  const facts = tol.noKmByTime ? noKmFacts.get(planned) : undefined;
+  if (!facts || !actual || actual.distance > 0 || !(planned.distanceMax > 0)) return null;
+  // With no distance some watches call none of the time moving.
+  const ranSec = actual.movingDuration || actual.duration || 0;
+  if (!(facts.leastSec > 0) || ranSec * 2 < facts.leastSec) return null;
+  // By its minutes when they carry the session and are written. With mostly open steps it has neither measure.
+  const by = !facts.inKm && (!planned.durationEstimated || facts.writtenSec != null) ? 'minutes' : 'nothing';
+  return { by, facts, ranSec };
+}
+
 export function buildPlannedWorkout(workout: ParsedWorkout, date: string): PlannedWorkout {
   // Prefer coach-provided explicit distances (km) when present.
   let distanceMin = 0;
@@ -393,7 +455,7 @@ export function buildPlannedWorkout(workout: ParsedWorkout, date: string): Plann
   const band = computePaceBand(workout.steps);
   const gradedBand = computeGradedPaceBand(workout.steps);
 
-  return {
+  const planned: PlannedWorkout = {
     date,
     name: workout.name,
     workoutKey: workout.workoutKey,
@@ -413,6 +475,8 @@ export function buildPlannedWorkout(workout: ParsedWorkout, date: string): Plann
     gradedPaceMin: gradedBand.min,
     gradedPaceMax: gradedBand.max,
   };
+  noKmFacts.set(planned, noKmFactsOf(workout, planned));
+  return planned;
 }
 
 // ── Assessment ──────────────────────────────────────────────────────────────
@@ -443,14 +507,20 @@ export function assessWorkout(
   tol: AdherenceTolerances = DEFAULT_TOLERANCES
 ): WorkoutAdherence {
   const completed = actual != null;
+  const noKm = readNoKm(planned, actual, tol);
+  const noDistance = noKm?.by === 'nothing', byMinutes = noKm?.by === 'minutes';
+  // The minutes that were written, up to those with our guess of the rest (strides, open recoveries).
+  const minutes = byMinutes && planned.durationEstimated ? { min: noKm!.facts.writtenSec!, max: planned.durationMaxSec ?? planned.durationSec } : null;
 
-  const distStatus = planned.distanceWritten && actual?.distance != null
+  const distStatus: MetricStatus = noKm ? 'unknown' : planned.distanceWritten && actual?.distance != null
     ? againstRange(actual.distance, planned.distanceMin, planned.distanceMax)
     : assessRange(actual?.distance ?? null, planned.distanceMin, planned.distanceMax, tol.distance);
-  const actualDuration = actual ? (actual.movingDuration ?? actual.duration) : null;
+  const actualDuration = noKm ? noKm.ranSec : actual ? (actual.movingDuration ?? actual.duration) : null;
   const timeWritten = !planned.durationEstimated && !!planned.durationMaxSec;
   // Only grade time the coach actually prescribed — see PlannedWorkout.durationEstimated.
-  const durStatus: MetricStatus = planned.durationEstimated
+  const durStatus: MetricStatus = minutes
+    ? assessRange(actualDuration, minutes.min, minutes.max, tol.duration)
+    : noDistance || planned.durationEstimated
     ? 'unknown'
     : timeWritten && actualDuration != null
       ? againstRange(actualDuration, planned.durationSec, planned.durationMaxSec!)
@@ -461,7 +531,7 @@ export function assessWorkout(
   // a structured session stays 'unknown' here and is graded per segment instead.
   const comparedMin = planned.gradedPaceMin;
   const comparedMax = planned.gradedPaceMax;
-  const paceStatus = assessPace(actual?.averagePace ?? null, comparedMin, comparedMax, tol.paceSec);
+  const paceStatus = noDistance ? 'unknown' : assessPace(actual?.averagePace ?? null, comparedMin, comparedMax, tol.paceSec);
 
   // Score = fraction of computable metrics that landed on target. Missed = 0.
   let scored = 0;
@@ -473,10 +543,10 @@ export function assessWorkout(
   }
   const score = completed ? (scored ? onTarget / scored : 1) : 0;
 
-  const distPct = actual && planned.distanceMax > 0
+  const distPct = actual && !noKm && planned.distanceMax > 0
     ? actual.distance / ((planned.distanceMin + planned.distanceMax) / 2)
     : null;
-  const durPct = actualDuration && planned.durationSec > 0
+  const durPct = actualDuration && !noDistance && planned.durationSec > 0
     ? actualDuration / ((planned.durationSec + (planned.durationMaxSec ?? planned.durationSec)) / 2)
     : null;
 
@@ -486,8 +556,10 @@ export function assessWorkout(
     completed,
     planned,
     actual,
-    distance: { status: distStatus, plannedMin: planned.distanceMin, plannedMax: planned.distanceMax, actual: actual?.distance ?? null, pct: distPct, ...(planned.distanceWritten ? { written: true as const, ...(actual?.distance != null ? { rangePct: shareOfRange(actual.distance, planned.distanceMin, planned.distanceMax) } : {}) } : {}) },
-    duration: { status: durStatus, planned: planned.durationSec, ...(planned.durationMaxSec ? { plannedMax: planned.durationMaxSec } : {}), actual: actualDuration, pct: durPct, estimated: planned.durationEstimated, ...(timeWritten ? { written: true as const } : {}), ...(planned.gradedDuration ? { graded: planned.gradedDuration } : {}) },
+    ...(noDistance ? { noDistance: true as const } : {}),
+    ...(byMinutes ? { byMinutes: true as const, ...(noKm!.facts.metreSteps ? { metreSteps: true as const } : {}) } : {}),
+    distance: { status: distStatus, plannedMin: planned.distanceMin, plannedMax: planned.distanceMax, actual: actual?.distance ?? null, pct: distPct, ...(planned.distanceWritten ? { written: true as const, ...(actual?.distance != null && !noKm ? { rangePct: shareOfRange(actual.distance, planned.distanceMin, planned.distanceMax) } : {}) } : {}) },
+    duration: { status: durStatus, planned: planned.durationSec, ...(planned.durationMaxSec ? { plannedMax: planned.durationMaxSec } : {}), actual: actualDuration, pct: durPct, estimated: planned.durationEstimated, ...(timeWritten ? { written: true as const } : {}), ...(minutes ? { graded: minutes } : planned.gradedDuration ? { graded: planned.gradedDuration } : {}) },
     pace: {
       status: paceStatus,
       plannedMin: planned.paceMin ?? null,
@@ -510,6 +582,12 @@ function pickActivityForDay(planned: PlannedWorkout, sameDay: ActualActivity[]):
     return [...sameDay].sort((a, b) => Math.abs(a.distance - target) - Math.abs(b.distance - target))[0];
   }
   return [...sameDay].sort((a, b) => b.distance - a.distance)[0];
+}
+
+/** The mean score of these sessions. One with `noDistance` has none: it is not in it, and with nothing left it is null. */
+export function averageScore(sessions: Array<Pick<WorkoutAdherence, 'score' | 'noDistance'>>): number | null {
+  const graded = sessions.filter((w) => !w.noDistance);
+  return graded.length ? graded.reduce((sum, w) => sum + w.score, 0) / graded.length : null;
 }
 
 /**
@@ -572,7 +650,7 @@ export function assessWeek(
   const prescribed = workouts.filter(w => !w.planned.optional);
   const plannedCount = prescribed.length;
   const completedCount = prescribed.filter(w => w.completed).length;
-  const avgScore = plannedCount ? prescribed.reduce((acc, w) => acc + w.score, 0) / plannedCount : 0;
+  const avgScore = plannedCount ? averageScore(prescribed) : 0;
 
   return {
     plannedCount,

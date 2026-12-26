@@ -41,7 +41,7 @@ export function GET() {
 
 type Db = ReturnType<typeof createServerClient>;
 
-function depsFor(supabase: Db): ReviewerDeps {
+function depsFor(supabase: Db, headers: Headers): ReviewerDeps {
   return {
     async countFailures(email, sinceIso, ip) {
       let q = supabase.from('login_codes').select('id', { count: 'exact', head: true }).eq('email', email).gte('created_at', sinceIso);
@@ -98,7 +98,7 @@ function depsFor(supabase: Db): ReviewerDeps {
       return rows.length === 1 ? rows[0] : null;
     },
     async mint(row) {
-      return mintMemberSession(supabase, row);
+      return mintMemberSession(supabase, row, { way: 'reviewer', headers });
     },
     audit(line) {
       console.info('[auth/reviewer]', JSON.stringify(line));
@@ -119,7 +119,7 @@ export async function POST(request: Request) {
     const result = await reviewerSignIn(
       config,
       { email: body.email, password: body.password, ip: clientIp(request.headers) },
-      depsFor(createServerClient()),
+      depsFor(createServerClient(), request.headers),
     );
     return json(result.body, result.status);
   } catch (err) {

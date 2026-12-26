@@ -2,6 +2,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { DELETED_PROOF_COLUMNS, hasDeletedAddress, isProvenDeleted, type DeletedProofRow } from '@/lib/account/deleted-proof';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseStoredIds } from '@/lib/account/stored-ids';
+import { eraseSignInsAt } from '@/lib/auth/sign-in-erase';
 import { rowsAtAddress } from '@/lib/db/exact-address';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -136,15 +137,24 @@ export async function eraseIdentityCopies(db: SupabaseClient, athleteId: string,
     if (error && !missingTable(error)) report.failed.push(`athlete_claims: ${error.message}`);
     else report.found += ((data ?? []) as unknown[]).length;
   }
+  // The record of sign-ins (lib/auth/sign-in-record): times and a kind of device, nothing the club counts.
+  {
+    const { data, error } = await twice(() => (write
+      ? db.from('sign_in_sessions').delete().eq('athlete_id', athleteId).select('session_id')
+      : db.from('sign_in_sessions').select('session_id').eq('athlete_id', athleteId)));
+    if (error && !missingTable(error)) report.failed.push(`sign_in_sessions: ${error.message}`);
+    else report.found += ((data ?? []) as unknown[]).length;
+  }
   const stored = await eraseStoredIds(db, athleteId, { write });
   report.found += stored.found;
   report.failed.push(...stored.failed);
   return report;
 }
 
-/** One-time sign-in codes and handoffs sent to the member's own address. They also expire on their own. */
-export async function eraseSignInTraces(db: SupabaseClient, emails: Array<string | null | undefined>): Promise<string[]> {
-  const failed: string[] = [];
+/** One-time sign-in codes and handoffs sent to the member's own address (they also expire on their own), and the sign-ins
+ *  recorded at it, or at `logins`, with no member. */
+export async function eraseSignInTraces(db: SupabaseClient, emails: Array<string | null | undefined>, logins: Array<string | null> = []): Promise<string[]> {
+  const failed: string[] = await eraseSignInsAt(db, [...realAddresses(emails), ...logins]);
   for (const email of realAddresses(emails)) {
     for (const [table, column, key] of [['login_codes', 'email', 'id'], ['login_handoffs', 'auth_email', 'challenge']] as const) {
       const found = await twice(() => rowsAtAddress(db.from(table).select(`${key}, ${column}`), column, email));

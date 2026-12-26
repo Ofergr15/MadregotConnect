@@ -32,7 +32,7 @@ vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
 
 import { NextResponse } from 'next/server';
 import { workAsyncStorage } from 'next/dist/server/app-render/work-async-storage.external';
-import { installCapture5xx } from '@/lib/sentry/capture-5xx';
+import { answerMark, installCapture5xx } from '@/lib/sentry/capture-5xx';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
 import { authError } from '@/lib/auth-session';
 import { json as deviceJson } from '@/lib/watch/http';
@@ -71,12 +71,24 @@ describe('a 5xx a route answers itself', () => {
     expect(call().ctx.fingerprint).toBeUndefined();
   });
 
-  it('captures a 5xx nothing logged, grouped by route and status', () => {
+  it('captures a 5xx nothing logged, grouped by route, status and a hash of its fixed text', () => {
     const res = inRoute('/api/plans/[id]', () => NextResponse.json({ error: 'Failed to load' }, { status: 502 }));
     expect(res.status).toBe(502);
-    expect(call().err.message).toBe('502 from plans/[id]: Failed to load');
+    expect(call().err.message).toBe(`502 from plans/[id] #${answerMark({ error: 'Failed to load' })}`);
     expect(call().ctx.tags).toEqual({ route: 'plans/[id]', status: '502' });
     expect(call().ctx.fingerprint.slice(0, 3)).toEqual(['api-5xx', 'plans/[id]', '502']);
+  });
+
+  it('two different unlogged failures of one route are two issues; the same one with other values is one', () => {
+    const fail = (error?: string) => inRoute('/api/a', () => NextResponse.json(error ? { error } : {}, { status: 500 }));
+    ['Failed to load', 'Failed to save', 'Failed to load', 'Run 12 is gone', 'Run 345 is gone'].forEach(fail);
+    fail();
+    const groups = captureException.mock.calls.map((c) => JSON.stringify(c[1].fingerprint));
+    expect(groups[0]).not.toBe(groups[1]);
+    expect(groups[2]).toBe(groups[0]);
+    expect(groups[4]).toBe(groups[3]);
+    expect(new Set(groups).size).toBe(4);
+    expect(call(5).err.message).toBe('500 from a');
   });
 
   it('reports 501 and 503 as warnings, and nothing below 500', () => {
@@ -147,6 +159,22 @@ describe('what leaves', () => {
     expect(err.stack).toBeUndefined();
     const sent = `${err.message} ${JSON.stringify(ctx)}`;
     for (const secret of ['hunter2', 'a@b.com', 'דני', '7d1f6a52']) expect(sent).not.toContain(secret);
+  });
+});
+
+describe('the answer itself', () => {
+  it('no part of the body leaves, whether or not an error was logged', () => {
+    const body = { error: 'WORDS-ERROR', details: 'WORDS-DETAILS', code: 'WORDS-CODE', items: [{ name: 'WORDS-NAME' }] };
+    inRoute('/api/a', () => NextResponse.json(body, { status: 500 }));
+    inRoute('/api/b', () => { console.error('b failed', new Error('db down')); return NextResponse.json(body, { status: 500 }); });
+    expect(captureException).toHaveBeenCalledTimes(2);
+    for (const i of [0, 1]) expect(`${call(i).err.message} ${JSON.stringify(call(i).ctx)}`).not.toContain('WORDS');
+    // What tells two answers apart is a short one-way mark of the `error` text, and nothing else of the body.
+    expect(answerMark(body)).toMatch(/^[0-9a-f]{10}$/);
+    expect(answerMark({ error: body.error })).toBe(answerMark(body));
+    expect(call(0).err.message).toBe(`500 from a #${answerMark(body)}`);
+    expect(call(0).ctx.fingerprint).toEqual(['api-5xx', 'a', '500', '', answerMark(body)]);
+    expect(Object.keys(call(0).ctx).sort()).toEqual(['fingerprint', 'level', 'tags']);
   });
 });
 

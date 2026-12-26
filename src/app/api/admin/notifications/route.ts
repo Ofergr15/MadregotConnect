@@ -5,13 +5,15 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isStaffRole } from '@/lib/constants';
 import { CATEGORIES, mergeWithDefaults, isKindMuted, type SavedPrefs } from '@/lib/notifications/prefs';
 import {
-  ROUTABLE_ROLES,
+  alertsByEveryRole,
+  rolesOffered,
   ROUTED_KINDS,
   ROUTED_KIND_KEYS,
   routingMatrix,
   type RoutableRole,
 } from '@/lib/notifications/routing';
-import { hasRole } from '@/lib/auth/roles';
+import { openToNewMessage } from '@/lib/notifications/new-message';
+import { hasRole, heldRoles } from '@/lib/auth/roles';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -58,6 +60,7 @@ interface AthleteRow {
   name: string | null;
   email: string | null;
   role: string | null;
+  extra_roles?: string[] | null;
   notification_prefs?: SavedPrefs | null;
 }
 
@@ -67,9 +70,12 @@ export async function GET(request: Request) {
     if (denied) return denied;
 
     const supabase = createServerClient();
+    // F-13: with its switch on, a person is listed under every role they hold, as a send finds them.
+    const everyRole = await alertsByEveryRole(supabase);
+    const offered = rolesOffered(everyRole);
     const [matrix, athletesResult, subs] = await Promise.all([
-      routingMatrix(),
-      supabase.from('athletes').select('id, name, email, role, notification_prefs').order('name'),
+      routingMatrix(supabase, undefined, everyRole),
+      supabase.from('athletes').select(`id, name, email, role, ${everyRole ? 'extra_roles, ' : ''}notification_prefs`).order('name'),
       // One row per registered device. Counted rather than listed: the endpoint
       // itself is a credential and must never leave the server.
       // Paged: past 1000 devices the cut ones would read as "0 מכשירים" for real people.
@@ -84,22 +90,23 @@ export async function GET(request: Request) {
       devices.set(s.athlete_id, (devices.get(s.athlete_id) ?? 0) + 1);
     }
 
-    const athletes = (athletesResult.data || []) as AthleteRow[];
+    const athletes = (athletesResult.data || []) as unknown as AthleteRow[];
     const byRole = new Map<string, AthleteRow[]>();
+    const newly = everyRole ? await openToNewMessage(supabase, athletes.filter((a) => a.extra_roles?.length).map((a) => a.id)) : null;
     for (const a of athletes) {
-      const role = a.role || 'runner';
-      const bucket = byRole.get(role);
-      if (bucket) bucket.push(a);
-      else byRole.set(role, [a]);
+      for (const role of heldRoles(a.role, newly?.has(a.id) ? a.extra_roles : null)) {
+        const bucket = byRole.get(role);
+        if (bucket) bucket.push(a);
+        else byRole.set(role, [a]);
+      }
     }
 
     const kinds = ROUTED_KINDS.map((k) => {
       const row = matrix?.[k.kind] ?? {};
       const roles = Object.fromEntries(
-        ROUTABLE_ROLES.map((r) => [r, row[r] === true]),
+        offered.map((r) => [r, row[r] === true]),
       ) as Record<RoutableRole, boolean>;
-      const recipients = ROUTABLE_ROLES.filter((r) => roles[r])
-        .flatMap((r) => byRole.get(r) || [])
+      const recipients = [...new Set(offered.filter((r) => roles[r]).flatMap((r) => byRole.get(r) || []))]
         .map((a) => ({
           id: a.id,
           name: a.name || a.email || '',
@@ -119,7 +126,7 @@ export async function GET(request: Request) {
       // The kinds above are still listed and still correct: an unrouted kind goes
       // to the admins, which is what the fallback does.
       migrated: matrix !== null,
-      roles: ROUTABLE_ROLES.map((r) => ({ role: r, people: (byRole.get(r) || []).length })),
+      roles: offered.map((r) => ({ role: r, people: (byRole.get(r) || []).length })),
       kinds,
       categories: CATEGORIES,
       people: athletes.map((a) => {
@@ -159,7 +166,7 @@ export async function PUT(request: Request) {
     // no screen shows and nobody would find again.
     if (
       !body.kind || !ROUTED_KIND_KEYS.has(body.kind)
-      || !body.role || !(ROUTABLE_ROLES as readonly string[]).includes(body.role)
+      || !body.role || !(rolesOffered(await alertsByEveryRole()) as readonly string[]).includes(body.role)
       || typeof body.enabled !== 'boolean'
     ) {
       return NextResponse.json({ error: 'kind, role and enabled are required' }, { status: 400 });

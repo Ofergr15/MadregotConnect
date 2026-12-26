@@ -39,7 +39,7 @@ export async function inviteTokenSpent(supabase: SupabaseClient, athleteId: stri
     .select('status, created_at, first_seen_at, last_seen_at')
     .eq('id', athleteId)
     .maybeSingle();
-  if (error || !data) throw new Error(`invite token: member unreadable (${error?.code ?? 'no row'})`);
+  if (error || !data) throw Object.assign(new Error(`invite token: member unreadable (${error?.code ?? 'no row'})`), { code: error?.code });
   const row = data as SeenRow;
   if (row.status === 'removed' || row.status === 'disconnected') return true;
   if (row.last_seen_at) return true;
@@ -53,7 +53,7 @@ export async function inviteTokenSpent(supabase: SupabaseClient, athleteId: stri
     .limit(1);
   if (eventsError) {
     if (isMissingTable(eventsError)) return false;
-    throw new Error(`invite token: sign-ins unreadable (${eventsError.code})`);
+    throw Object.assign(new Error(`invite token: sign-ins unreadable (${eventsError.code})`), { code: eventsError.code });
   }
   return (signIns ?? []).length > 0;
 }
@@ -92,7 +92,7 @@ export async function addressCarriesPowers(supabase: SupabaseClient, email: stri
   const { data, error } = await supabase.from('coaches').select('id').eq('email', address).limit(1);
   if (error) {
     if (isMissingTable(error)) return false;
-    throw new Error(`address: coaches unreadable (${error.code})`);
+    throw Object.assign(new Error(`address: coaches unreadable (${error.code})`), { code: error.code });
   }
   return (data ?? []).length > 0;
 }

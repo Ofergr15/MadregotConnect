@@ -1,4 +1,5 @@
 import { routeForViewer } from '@/lib/privacy/route-trim';
+import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -10,6 +11,7 @@ import { defaultAccessDeps, storyAccess } from '@/lib/stories/access';
 import { recentBirthday } from '@/lib/stories/schedule';
 import { COACH_ID } from '@/lib/constants';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
+import { readYearShareHidden } from '@/lib/share/mask-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,11 +51,16 @@ export async function GET(request: Request) {
     // Start/finish privacy zone (lib/privacy/route-trim.ts): a teammate opening someone's
     // birthday story gets the run of the year minus its first/last 200 m.
     if (story.stats?.moment?.route) {
-      const shown = routeForViewer(story.stats.moment.route, { athleteId: caller.athleteId, isStaff: caller.isStaff, isSuperUser: caller.isSuperUser }, athleteId, await youthAthleteIds(supabase));
+      const viewer = { athleteId: caller.athleteId, isStaff: caller.isStaff, isSuperUser: caller.isSuperUser };
+      const runId = story.stats.moment.activityId;
+      const [youth, areas] = await Promise.all([youthAthleteIds(supabase), loadRouteAreas(supabase, viewer, [{ id: runId, athleteId }])]);
+      const shown = routeForViewer(story.stats.moment.route, viewer, athleteId, youth, areas.of(runId));
       story.stats.moment = shown ? { ...story.stats.moment, route: shown } : null;
     }
     const headline = access.instance?.custom_text?.headline || null;
-    return NextResponse.json({ story, preview: access.preview, tester: access.tester, headline, viewingAs: !!caller.viewingAsBy });
+    // The list is for the runner's own share sheet, and for an admin's. Without it the page leaves all of it off a picture.
+    const forShare = isAdmin || caller.athleteId === athleteId ? { shareHidden: await readYearShareHidden(supabase, athleteId, story.stats) } : {};
+    return NextResponse.json({ story: { ...story, ...forShare }, preview: access.preview, tester: access.tester, headline, viewingAs: !!caller.viewingAsBy });
   } catch (err) {
     console.error('birthday-year read failed:', err);
     return NextResponse.json({ error: 'Failed to read the year' }, { status: 500 });

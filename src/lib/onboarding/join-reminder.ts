@@ -12,6 +12,7 @@
 import { groupDisplayName } from '@/lib/utils';
 import { notifyJoinReminder } from '@/lib/email';
 import { firedTags } from '@/lib/cron/tick-batch';
+import type { TickLedger } from '@/lib/cron/tick-ledger';
 import type { createServerClient } from '@/lib/supabase/server';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -28,7 +29,7 @@ export function isSynthetic(email: string | null | undefined): boolean {
 export async function runJoinReminders(
   supabase: Db,
   now: Date,
-  ledger: { already: (tag: string) => Promise<boolean>; markFired: (tag: string, n: number) => Promise<void> },
+  ledger: Pick<TickLedger, 'already' | 'sendOnce'>,
 ): Promise<number> {
   const { data: requests, error } = await supabase
     .from('signup_requests')
@@ -55,21 +56,21 @@ export async function runJoinReminders(
     if ((a.status !== 'invited' && a.status !== 'active') || a.last_seen_at || !a.invite_token || isSynthetic(a.email)) continue;
     const first = `joinReminder:${a.id}`;
     let tag = first;
-    if (fired.has(first) || await ledger.already(first)) {
+    const firstWent = fired.has(first) || await ledger.already(first);
+    if (firstWent === null) continue; // not known which of the two is due: the next run asks again
+    if (firstWent) {
       // The first went out: the second is due from day 5, once.
       if (now.getTime() - (approvedAt.get(a.id) ?? now.getTime()) < REMIND_AGAIN_MS) continue;
       tag = `joinReminder2:${a.id}`;
       if (fired.has(tag)) continue;
-      if (await ledger.already(tag)) continue;
+      if ((await ledger.already(tag)) !== false) continue;
     }
     let groupName: string | null = null;
     if (a.group_id) {
       const { data: g } = await supabase.from('groups').select('name').eq('id', a.group_id).maybeSingle();
       groupName = g?.name ? groupDisplayName(g.name) : null;
     }
-    const mail = await notifyJoinReminder({ email: a.email as string, token: a.invite_token as string, groupName, athleteId: a.id });
-    await ledger.markFired(tag, mail.ok ? 1 : 0);
-    if (mail.ok) sent++;
+    if (await ledger.sendOnce(tag, async () => ((await notifyJoinReminder({ email: a.email as string, token: a.invite_token as string, groupName, athleteId: a.id })).ok ? 1 : 0))) sent++;
   }
   return sent;
 }

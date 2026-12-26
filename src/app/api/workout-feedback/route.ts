@@ -73,6 +73,25 @@ const runNamed = (activityId: string | number) => (typeof activityId === 'string
   ? { column: 'id', value: activityId, number: null }
   : { column: 'garmin_activity_id', value: Number(activityId), number: Number(activityId) });
 
+/**
+ * The Strava id a number below zero stands for. When Garmin completes a Strava run the row keeps its id and
+ * its strava_activity_id, and only this number changes: a link sent before that still has to find the run.
+ */
+const stravaIdOf = (number: number | null) => (number != null && number < 0 ? -number : null);
+
+/**
+ * The number this Garmin run had while only Strava had it, or null. Asked only when nothing is saved under
+ * the number it has now: an answer given before Garmin completed the run stays under the old one.
+ */
+async function numberBeforeGarmin(supabase: SupabaseServer, athleteId: string, runId: string, number: number | null): Promise<number | null> {
+  if (number == null || number <= 0) return null;
+  const { data, error } = await supabase.from('athlete_activities').select('strava_activity_id')
+    .eq('athlete_id', athleteId).eq('id', runId).maybeSingle();
+  if (error && !isMissingColumn(error)) throw error;
+  const stravaId = Number((data as { strava_activity_id?: number | null } | null)?.strava_activity_id);
+  return stravaId > 0 ? -stravaId : null;
+}
+
 interface ThreadMessage {
   id: string;
   body: string;
@@ -386,51 +405,62 @@ export async function GET(request: Request) {
     }
 
     const named = runNamed(activityId);
-    const { data: run, error: runError } = await supabase
+    const readRun = (column: string, value: string | number) => supabase
       .from('athlete_activities')
       // `id` (the internal uuid) so the form can ask /api/plan-execution for this
       // run's grade — everything the athlete sees here is keyed by the GARMIN id,
       // which that endpoint doesn't know.
       .select('id, garmin_activity_id, activity_name, activity_type, distance, start_time, perceived_rpe, perceived_feel')
       .eq('athlete_id', athleteId)
-      .eq(named.column, named.value)
+      .eq(column, value)
       .maybeSingle();
+    let { data: run, error: runError } = await readRun(named.column, named.value);
+    const stravaId = stravaIdOf(named.number);
+    if (!run && !runError && stravaId) ({ data: run, error: runError } = await readRun('strava_activity_id', stravaId));
     // Named by its row id, the saved answer is found only through this read: an empty form would hide it.
     if (runError && named.number == null) {
       console.error('workout-feedback: reading the run failed', runError);
       return NextResponse.json({ error: 'could not read the run, try again' }, { status: 500 });
     }
     const { garmin_activity_id: runNumber = null, ...activity } = run ?? {};
-    const answerKey = named.number ?? runNumber;
+    const answerKey = runNumber ?? named.number;
 
-    let existing: Record<string, unknown> | null = null;
-    let givenAt: string | null = null; // not read (the older select below): only the staff rule says yes
-    if (answerKey != null) {
+    // The answer under one number, and when it was given. No time (the older select below): only the staff rule says yes.
+    const readAnswer = async (key: number): Promise<{ row: Record<string, unknown> | null; at: string | null }> => {
       const withReply = await supabase
         .from('workout_feedback')
         .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment, coach_reply, coach_reply_at, coach_reply_by, reply_seen_at, created_at')
         .eq('athlete_id', athleteId)
-        .eq('garmin_activity_id', answerKey)
+        .eq('garmin_activity_id', key)
         .maybeSingle();
       if (withReply.data) {
         // The coach's name, never the address the row is signed with.
         const { coach_reply_by, created_at, ...row } = withReply.data as Record<string, unknown>;
-        givenAt = (created_at as string | null) ?? null;
-        existing = { ...row, coach_reply_name: await coachReplyName(supabase, { coach_reply: row.coach_reply, coach_reply_by }) };
-      } else if (withReply.error) {
-        // Not read is not "nothing saved": the form would open empty, and saving it would replace the answer.
-        if (!isMissingColumn(withReply.error)) throw withReply.error;
-        // Without the reply columns, so a pre-migration DB still returns the athlete's own feedback.
-        const retry = await supabase
-          .from('workout_feedback')
-          .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment')
-          .eq('athlete_id', athleteId)
-          .eq('garmin_activity_id', answerKey)
-          .maybeSingle();
-        if (retry.error) throw retry.error;
-        existing = (retry.data as Record<string, unknown>) || null;
+        return {
+          row: { ...row, coach_reply_name: await coachReplyName(supabase, { coach_reply: row.coach_reply, coach_reply_by }) },
+          at: (created_at as string | null) ?? null,
+        };
       }
+      if (!withReply.error) return { row: null, at: null };
+      // Not read is not "nothing saved": the form would open empty, and saving it would replace the answer.
+      if (!isMissingColumn(withReply.error)) throw withReply.error;
+      // Without the reply columns, so a pre-migration DB still returns the athlete's own feedback.
+      const retry = await supabase
+        .from('workout_feedback')
+        .select('id, difficulty, feel, pain, pain_detail, wants_feedback, comment')
+        .eq('athlete_id', athleteId)
+        .eq('garmin_activity_id', key)
+        .maybeSingle();
+      if (retry.error) throw retry.error;
+      return { row: (retry.data as Record<string, unknown>) || null, at: null };
+    };
+    let answered = answerKey != null ? await readAnswer(answerKey) : { row: null, at: null };
+    if (!answered.row && run) {
+      const older = await numberBeforeGarmin(supabase, athleteId, run.id, answerKey);
+      if (older != null) answered = await readAnswer(older);
     }
+    let existing = answered.row;
+    const givenAt = answered.at;
     // The same pain scope as the list, for staff reading one answer.
     if (existing && !(await painAnswerEyes(supabase, readCaller, [athleteId]))(athleteId, givenAt)) {
       const hadPain = existing.pain === true;
@@ -476,6 +506,7 @@ export async function POST(request: Request) {
     const supabase = createServerClient();
     const named = activityId ? runNamed(activityId) : null;
     let garminActivityId = named?.number ?? null;
+    let runId: string | null = null;
     if (garminActivityId != null && !Number.isSafeInteger(garminActivityId)) {
       return NextResponse.json({ error: 'activityId invalid' }, { status: 400 });
     }
@@ -483,14 +514,21 @@ export async function POST(request: Request) {
     // …and the run has to be theirs: otherwise a trainee files a feel (or a pain alert to
     // their own coach) about another trainee's activity, under their own name.
     if (named) {
-      const { data: owned, error: ownErr } = await supabase
+      const readOwned = (column: string, value: string | number) => supabase
         .from('athlete_activities')
         .select('id, garmin_activity_id')
         .eq('athlete_id', athleteId)
-        .eq(named.column, named.value)
+        .eq(column, value)
         .limit(1);
+      let { data: owned, error: ownErr } = await readOwned(named.column, named.value);
+      const stravaId = stravaIdOf(named.number);
+      if (!ownErr && !owned?.length && stravaId) {
+        ({ data: owned, error: ownErr } = await readOwned('strava_activity_id', stravaId));
+        if (isMissingColumn(ownErr)) ownErr = null;
+      }
       if (ownErr) throw ownErr;
-      garminActivityId ??= owned?.[0]?.garmin_activity_id ?? null;
+      garminActivityId = owned?.[0]?.garmin_activity_id ?? garminActivityId;
+      runId = owned?.[0]?.id ?? null;
       if (!owned?.length || garminActivityId == null) return NextResponse.json({ error: 'activity not found' }, { status: 404 });
     }
 
@@ -498,13 +536,23 @@ export async function POST(request: Request) {
     // each flag below fires only when it turns on.
     type Before = { pain?: boolean | null; difficulty?: number | null; wants_feedback?: boolean | null; feel?: number | null; pain_detail?: string | null; comment?: string | null };
     let before: Before | null = null;
+    /** Every number a question about this run may be waiting under. */
+    let askedUnder = [garminActivityId];
     if (garminActivityId != null) {
-      const { data: prev, error: prevErr } = await supabase
+      const readSaved = (number: number) => supabase
         .from('workout_feedback')
         .select('pain, difficulty, wants_feedback, feel, pain_detail, comment')
         .eq('athlete_id', athleteId)
-        .eq('garmin_activity_id', garminActivityId)
+        .eq('garmin_activity_id', number)
         .maybeSingle();
+      let { data: prev, error: prevErr } = await readSaved(garminActivityId);
+      const older = !prev && !prevErr && runId ? await numberBeforeGarmin(supabase, athleteId, runId, garminActivityId) : null;
+      if (older != null) {
+        askedUnder = [garminActivityId, older];
+        ({ data: prev, error: prevErr } = await readSaved(older));
+        // That answer goes on as the one answer of this run: its alerts are known by its number.
+        if (prev) garminActivityId = older;
+      }
       // Night queue #63: a failed read used to read as "nothing saved before", so the upsert below
       // nulled every field this request did not carry and re-fired the pain alert. Refuse instead —
       // the client keeps its answer and retries. (A missing column is the pre-migration DB: as before.)
@@ -568,8 +616,10 @@ export async function POST(request: Request) {
     if (error) throw error;
     // The prompt this answers (feedback_prompts, 191) — cards in פיד and השבוע clear together.
     try {
-      await supabase.from('feedback_prompts').update({ answered_at: new Date().toISOString() })
-        .eq('athlete_id', athleteId).eq('activity_id', String(garminActivityId)).is('answered_at', null);
+      for (const number of askedUnder) {
+        await supabase.from('feedback_prompts').update({ answered_at: new Date().toISOString() })
+          .eq('athlete_id', athleteId).eq('activity_id', String(number)).is('answered_at', null);
+      }
     } catch { /* table missing pre-191 */ }
 
     // Team alert (PRD §1): high difficulty (>=9), reported pain, or an explicit

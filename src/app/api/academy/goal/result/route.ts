@@ -5,6 +5,9 @@ import { mayCoach } from '@/lib/academy/pairing-server';
 import { GOALS_TABLE, loadGoal } from '@/lib/academy/goal-server';
 import { loadGoalCharacterization } from '@/lib/academy/me-reads';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { goalTimeText } from '@/lib/academy/goal';
+import { notifyGoalResult } from '@/lib/academy/loop-notify';
+import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 
 export const dynamic = 'force-dynamic';
@@ -62,6 +65,11 @@ export async function POST(request: Request) {
         return unread ? NextResponse.json(RACE_NOT_READ, { status: 500 }) : NextResponse.json(RACE_CHANGED, { status: 409 });
       }
     }
+    // R23-01: the trainee's own time reaches their coaches. The time stored before, so the same one again is not news.
+    const tell = caller.athleteId === athleteId && await changeMessagesOn(athleteId, supabase);
+    const before = tell
+      ? (await supabase.from(GOALS_TABLE).select('target_race, result_sec').eq('athlete_id', athleteId).maybeSingle()).data
+      : null;
     let update = supabase
       .from(GOALS_TABLE)
       .update({ result_sec: resultSec, result_activity_id: activityId, result_at: new Date().toISOString(), updated_by: caller.athleteId })
@@ -73,6 +81,9 @@ export async function POST(request: Request) {
     if (error) throw error;
     if (!data && read) return NextResponse.json(RACE_CHANGED, { status: 409 });
     if (!data) return NextResponse.json({ error: 'No goal to record a result for' }, { status: 404 });
+    if (before && before.result_sec !== resultSec) {
+      await notifyGoalResult(supabase, { athleteId, race: before.target_race ?? null, time: goalTimeText(resultSec) });
+    }
     return NextResponse.json({ athleteId, resultSec, activityId });
   } catch (err) {
     console.error('POST /api/academy/goal/result error:', err);

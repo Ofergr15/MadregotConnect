@@ -1,5 +1,7 @@
 import { readWorkout } from '@/lib/run-analysis/workout';
 import { satelliteIds } from './satellite';
+import { droppedCopiesOf } from './run-match';
+import { lapsTogether, loadPieces, piecesSince, together, togetherFacts, type Pieces } from './pieces';
 /**
  * Plan vs. Execution — turning rows into verdicts.
  *
@@ -209,6 +211,8 @@ function verdictFor(
   workout: ParsedWorkout | null,
   tolerances: AdherenceTolerances,
   stored: Lap[],
+  /** The workout was recorded in pieces and `row` is its main part: graded with the figures of all of them. */
+  pieces: Pieces | null = null,
 ): ExecutionVerdict {
   let laps = stored;
   if (!workout) {
@@ -221,17 +225,17 @@ function verdictFor(
     });
   }
 
-  const actual = toActual(row);
+  const actual = { ...toActual(row), ...(pieces ? together(pieces) : {}) };
   const planned = buildPlannedWorkout(workout, actual.date);
   const adherence = assessWorkout(planned, actual, tolerances);
   // The watch's laps read by the steps actually run (run-analysis/workout readWorkout):
   // one lap per step, and the main part a stuck open step swallowed handed back to the
   // steps it skipped. Raw 1 km auto-laps scored a 14 + 7 + 7 at 52% (Ofer 10-23) — no
   // lap the size of any block, so most of the session counted as not found.
-  laps = stepLaps(row, laps);
+  laps = lapsTogether(stepLaps(row, laps), pieces);
   const segments = segmentReportFor(workout, laps, tolerances.paceSec);
 
-  return buildVerdict({
+  const verdict = buildVerdict({
     activityId: row.id,
     athleteId: row.athlete_id,
     adherence,
@@ -240,6 +244,7 @@ function verdictFor(
     tolerances,
     workoutName: workout.name,
   });
+  return { ...verdict, ...togetherFacts(pieces) };
 }
 
 /**
@@ -276,6 +281,21 @@ export async function resolveExecutionSummaries(
     if (!isMissingMatchesTable(matchResult.error)) throw matchResult.error;
   } else {
     matches = matchResult.data || [];
+    // A run with no match of its own may have it on its dropped copy (run-match.ts): two reads for all of them.
+    const has = new Set(matches.map((match) => match.activity_id));
+    const copies = await droppedCopiesOf(supabase, activities.filter((row) => !has.has(row.id)));
+    if (copies.size) {
+      const { data, error } = await supabase
+        .from('activity_plan_matches')
+        .select('activity_id, weekly_plan_id, workout_key, group_number, match_method')
+        .in('activity_id', [...copies.values()].flat());
+      // Not read: graded by what is known, as before the copies were asked.
+      const onCopy = new Map((error ? [] : data || []).map((match) => [match.activity_id as string, match]));
+      for (const [kept, ids] of copies) {
+        const match = ids.map((id) => onCopy.get(id)).find(Boolean);
+        if (match) matches.push({ ...match, activity_id: kept });
+      }
+    }
   }
 
   const planIds = [...new Set(matches.map((match) => match.weekly_plan_id))];
@@ -295,7 +315,16 @@ export async function resolveExecutionSummaries(
     matches = matches.filter((match) => theirs(athleteOf.get(match.activity_id) ?? '', planOf.get(match.weekly_plan_id), match.match_method));
   }
 
-  return summariesFromRows(activities, matches, plansById, tolerances);
+  const piecesFor = await loadPieces(supabase, activities, await piecesSince(supabase));
+  return summariesFromRows(activities, matches, plansById, tolerances, piecesFor);
+}
+
+/** The pieces of the workout this run is graded against, when it was run on its own day. */
+function piecesOn(row: ActivityRow, workout: ParsedWorkout | null, plan: ParsedWorkout[], piecesFor: Awaited<ReturnType<typeof loadPieces>>): Pieces | null {
+  if (!workout) return null;
+  const day = new Date(`${activityLocalDateStr(row.start_time)}T12:00:00Z`).getUTCDay();
+  const found = piecesFor(row, plan.filter((w) => w.dayOfWeek === day));
+  return found?.workout.workoutKey === workout.workoutKey ? found : null;
 }
 
 /** A stored plan match, as `activity_plan_matches` holds it. */
@@ -311,6 +340,7 @@ export function summariesFromRows(
   matches: StoredPlanMatch[],
   plansById: Map<string, unknown>,
   tolerances: TolerancesArg,
+  piecesFor: Awaited<ReturnType<typeof loadPieces>> = () => null,
 ): ExecutionSummary[] {
   const matchByActivity = new Map(matches.map((match) => [match.activity_id, match]));
   // One plan is shared by everyone in a lane, so the flatten-and-normalize pass
@@ -328,11 +358,9 @@ export function summariesFromRows(
 
   return activities.map((row) => {
     const match = matchByActivity.get(row.id);
-    const workout = match
-      ? workoutsFor(match.weekly_plan_id, match.group_number)
-        .find((candidate) => candidate.workoutKey === match.workout_key) ?? null
-      : null;
-    return toExecutionSummary(verdictFor(row, workout, tolerancesOf(tolerances, row.athlete_id), normalizeStoredLaps(row.laps)));
+    const workouts = match ? workoutsFor(match.weekly_plan_id, match.group_number) : [];
+    const workout = workouts.find((candidate) => candidate.workoutKey === match?.workout_key) ?? null;
+    return toExecutionSummary(verdictFor(row, workout, tolerancesOf(tolerances, row.athlete_id), normalizeStoredLaps(row.laps), piecesOn(row, workout, workouts, piecesFor)));
   });
 }
 
@@ -363,8 +391,14 @@ export async function resolveExecutionVerdict(
   const tolerances = tolerancesOf(tolerancesArg, row.athlete_id);
   // A warm-up or cool-down saved on its own (satellite.ts) is not graded against the session.
   if ((await satelliteIds(supabase, [row])).has(row.id)) return verdictFor(row, null, tolerances, []);
-  const matched = await ensureMatchedWorkout(supabase, row.id, row.athlete_id, opts);
+  const matched = await ensureMatchedWorkout(supabase, row.id, row.athlete_id, { ...opts, copies: true });
   const workout = matched?.workout ?? null;
   const laps = workout ? await ensureLaps(supabase, row, workout, !!opts.readOnly) : [];
-  return verdictFor(row, workout, tolerances, laps);
+  const since = workout ? await piecesSince(supabase) : null;
+  let pieces: Pieces | null = null;
+  if (matched && since && activityLocalDateStr(row.start_time) >= since) {
+    const { data: plan } = await supabase.from('weekly_plans').select('parsed_workouts').eq('id', matched.weeklyPlanId).maybeSingle();
+    pieces = piecesOn(row, workout, workoutPlanForGroup(plan?.parsed_workouts, matched.groupNumber)?.workouts ?? [], await loadPieces(supabase, [row], since));
+  }
+  return verdictFor(row, workout, tolerances, laps, pieces);
 }

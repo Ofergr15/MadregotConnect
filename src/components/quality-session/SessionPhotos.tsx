@@ -8,7 +8,7 @@ import { MAX_SESSION_PHOTOS, cleanPhotosLink } from '@/lib/quality-session/photo
 import { parseAlbumLink } from '@/lib/quality-session/album-import';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
-import { LoadError, SaveFailed } from '@/components/ui';
+import { ConfirmSheet, LoadError, SaveFailed } from '@/components/ui';
 
 // "📸 תמונות מהאימון" at the bottom of the quality-session screen (#106, mockup
 // ~/.cache/madregot/feed-photos-106/mockup-v2.html): paste the link to the
@@ -23,7 +23,7 @@ interface Card { id: string; link: string; media: FeedMedia[] }
 
 export function SessionPhotos({ date }: { date: string }) {
   const t = useTranslations('sessionPhotos');
-  const { data, error, mutate } = useApi<{ card: Card | null; folder?: string | null }>(`/api/quality-session/photos?date=${date}`);
+  const { data, error, mutate } = useApi<{ card: Card | null; folder?: string | null; notify?: { open: boolean } }>(`/api/quality-session/photos?date=${date}`);
   const card = data?.card ?? null;
   const [link, setLink] = useState('');
   const [media, setMedia] = useState<FeedMedia[]>([]);
@@ -32,6 +32,8 @@ export function SessionPhotos({ date }: { date: string }) {
   const [pulled, setPulled] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
   const [removeFailed, setRemoveFailed] = useState(false);
+  /** Removing takes the published card out of everybody's feed, so it is asked first. */
+  const [removing, setRemoving] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
 
   // What is already published is the starting point for an edit.
@@ -208,7 +210,7 @@ export function SessionPhotos({ date }: { date: string }) {
       </div>
       <input ref={fileRef} type="file" accept="image/*,image/heic,image/heif" multiple hidden onChange={(e) => pickFiles(e.target.files)} />
 
-      {!card && (
+      {!card && data?.notify?.open !== false && (
         <label className="mt-3 flex min-h-[44px] items-center justify-between gap-3 text-sm text-ink-700">
           <span>{t('notify')}</span>
           <input type="checkbox" checked={notify} onChange={(e) => setNotify(e.target.checked)} className="h-5 w-5 accent-brand-600" />
@@ -224,12 +226,21 @@ export function SessionPhotos({ date }: { date: string }) {
         {busy === 'publish' ? t('publishing') : card ? t('update') : t('publish')}
       </button>
       {card && (
-        <button type="button" disabled={busy !== null} onClick={remove} className="mt-2 block min-h-[40px] w-full !text-center text-sm font-bold !text-ink-400">
+        <button type="button" disabled={busy !== null} onClick={() => setRemoving(true)} className="mt-2 block min-h-[40px] w-full !text-center text-sm font-bold !text-ink-400">
           {t('remove')}
         </button>
       )}
       {removeFailed && <SaveFailed action className="mt-2 text-center" />}
       {msg && <p className="mt-2 text-center text-sm font-semibold text-ink-700">{msg}</p>}
+      <ConfirmSheet
+        open={removing}
+        onOpenChange={setRemoving}
+        title={t('removeTitle')}
+        description={t('removeAsk')}
+        confirmLabel={t('remove')}
+        cancelLabel={t('removeCancel')}
+        onConfirm={() => { void remove(); }}
+      />
     </section>
   );
 }

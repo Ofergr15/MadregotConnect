@@ -302,7 +302,9 @@ describe('Q-016 call-site fallbacks and plan_lock_release', () => {
     expect(feedbackReason('he', 'pain')).toBe(legacy(true, false));
     expect(feedbackReason('he', 'hard')).toBe(legacy(false, true));
     expect(feedbackReason('he', 'ask')).toBe(legacy(false, false));
-    for (const r of ['pain', 'hard', 'ask'] as const) expect(feedbackReason('en', r)).not.toMatch(HEBREW);
+    for (const r of ['pain', 'report', 'hard', 'ask'] as const) expect(feedbackReason('en', r)).not.toMatch(HEBREW);
+    // A pain whose push opens the answer: the text does not name it.
+    for (const l of ['he', 'en']) expect(feedbackReason(l, 'report')).not.toMatch(/כאב|pain/i);
   });
 
   it('event_tomorrow time label', () => {

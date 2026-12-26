@@ -1,7 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
+import { createPortal, flushSync } from 'react-dom';
 import { useTranslations } from 'next-intl';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import type { BirthdayStory, PhotoSlot } from '@/lib/birthday-year/server';
@@ -11,6 +11,9 @@ import {
 import { EXPORT_H, EXPORT_W, captureSlide, shareImages } from './capture';
 import { SLIDE_MS, blobImage, canRecordVideo, recordStory, reportVideoFail, shareVideo, videoLength } from './video';
 import { storyVariant } from '@/lib/birthday-year/variant';
+import { sharePictureRoute, shareHiddenSet, yearSlideShareable, type ShareHidden } from '@/lib/share/mask';
+import { useFreshHidden } from '@/lib/share/fresh-hidden';
+import { useViewAsReadOnly } from '@/lib/view-as-person';
 import './year-story.css';
 
 // "השנה שלך" — the birthday story (mockup ~/.cache/madregot/birthday-year/mockup-v4.html).
@@ -73,13 +76,15 @@ function routePath(pts: Array<{ lat: number; lng: number }>, w: number, h: numbe
   return { d: 'M' + xy.map(([x, y]) => `${x.toFixed(1)} ${y.toFixed(1)}`).join(' L'), end: xy[xy.length - 1] };
 }
 
-interface Slide { key: string; dur: number; node: (live: boolean) => React.ReactNode }
+/** `still`: the copy that becomes a picture, which leaves out what the person hid (lib/share/mask.ts). */
+interface Slide { key: string; dur: number; node: (live: boolean, still?: boolean) => React.ReactNode }
 
 /**
  * `annual`: the same slides over January to December (the Dec 31 story). It has its own
  * opener and says nothing about a birthday; without it this is the birthday story.
+ * `preview`: the admin's look from the prep screen, outside the story's window.
  */
-export function YearStory({ story, onClose, annual = false }: { story: BirthdayStory; onClose: () => void; annual?: boolean }) {
+export function YearStory({ story, onClose, annual = false, preview = false }: { story: BirthdayStory; onClose: () => void; annual?: boolean; preview?: boolean }) {
   const { stats: s, config, name } = story;
   // Spoken to the birthday person when it is theirs, and about them to everybody else
   // (Ofer, 2026-10-18: "השיאים של שליו" when I open it, "השיאים שלך" when he does).
@@ -108,6 +113,18 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
   }, [config.photos, variant]);
   const own = (slot: PhotoSlot) => config.photos?.[slot] || null;
   const hasMine = Object.values(config.photos || {}).some(Boolean);
+  // The person whose year it is decides what leaves the club, whoever sends it. Viewing as somebody never sends.
+  // The story may play from a saved copy, with the list of that time: a send first waits for the list as it is now.
+  const [fresh, setFresh] = useState<ShareHidden | null>(null);
+  const hidden = useMemo(() => fresh ?? shareHiddenSet(story.shareHidden), [fresh, story.shareHidden]);
+  const viewingAs = useViewAsReadOnly();
+  const askHidden = useFreshHidden(viewingAs ? null
+    : annual ? '/api/stories/annual' : `/api/birthday-year?athleteId=${encodeURIComponent(story.athleteId)}${preview ? '&preview=1' : ''}`);
+  const freshHidden = async (): Promise<ShareHidden> => {
+    const now = await askHidden();
+    flushSync(() => setFresh(now));
+    return now;
+  };
 
   // Sharing: a still copy of a slide is rendered off screen and captured (capture.ts).
   const [exporting, setExporting] = useState<number | null>(null);
@@ -193,16 +210,18 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
     }
     const m = s.moment;
     if (m) {
-      const r = routePath(m.route, 300, 220);
-      out.push({ key: 'moment', dur: 6500, node: () => (<>
+      const drawn = routePath(m.route, 300, 220);
+      const cut = sharePictureRoute(m.route);
+      const sent = cut && routePath(cut, 300, 220);
+      out.push({ key: 'moment', dur: 6500, node: (_live, still) => { const r = still ? sent : drawn; return (<>
         <Bg src={photo('moment')} kind={hasMine ? 'photo' : 'duo'} pos="70% 25%" />
         <div className="c end">
           <p className="eyebrow-s rise">{tx('momentEyebrow')}</p>
           <h2 className="rise d1">{config.momentTitle || bestLabel(tx, m.key)}</h2>
           <div className="hero rise d1"><b dir="ltr">{clock(m.seconds)}</b></div>
           <div className="bline rise d2"><span><bdi>{dmy(m.date)}</bdi></span><span>{tx.rich('perKm', { pace: pace(m.seconds, m.km), bdi })}</span><span>{tx.rich('kmValue', { km: m.km, bdi })}</span></div>
-          <svg className="broute rise d2" viewBox="0 0 300 220"><path className="rt" d={r.d} fill="none" stroke="#FF5315" strokeWidth={3.5} strokeLinejoin="round" strokeLinecap="round" /><circle cx={r.end[0]} cy={r.end[1]} r="5" fill="#fff" /></svg>
-        </div></>) });
+          {r && <svg className="broute rise d2" viewBox="0 0 300 220"><path className="rt" d={r.d} fill="none" stroke="#FF5315" strokeWidth={3.5} strokeLinejoin="round" strokeLinecap="round" /><circle cx={r.end[0]} cy={r.end[1]} r="5" fill="#fff" /></svg>}
+        </div></>); } });
     }
     if (s.bests.length) {
       out.push({ key: 'prs', dur: 6000, node: () => (<>
@@ -271,13 +290,14 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
       ['🌳', <bdi key="out">{s.outdoor}</bdi>, tx('tileOutdoor')],
       ...(s.treadmill ? [['🏠', <bdi key="tm">{s.treadmill}</bdi>, tx('tileTreadmill')] as [string, React.ReactNode, string]] : []),
     ];
-    out.push({ key: 'more', dur: 10000, node: () => (<>
+    out.push({ key: 'more', dur: 10000, node: (_live, still) => (<>
       <Bg kind="plain" />
       <div className="c"><p className="k rise">{say('more', [tx('more_0'), tx('more_1', { who, name }), tx('more_2', { who, name })])}</p><div className="tiles">
-        {tiles.slice(0, 8).map(([icon, value, label], i) => (
+        {/* The year's hours beside its kilometres are the average pace: not on a picture when pace is hidden. */}
+        {(still && hidden.has('pace') ? tiles.slice(1) : tiles).slice(0, 8).map(([icon, value, label], i) => (
           <div key={i} className={`tl2 rise d${Math.min(4, Math.floor(i / 2) + 1)}`}><span>{icon}</span><b>{value}</b><small>{label}</small></div>
         ))}
-        {s.calories > 0 && <div className="tl2 wide rise d4"><span>🍕</span><div><b>{tx.rich('calories', { n: n(s.calories), bdi })}</b><small>{tx('pizzas', { n: n(Math.round(s.calories / PIZZA_KCAL)) })}</small></div></div>}
+        {s.calories > 0 && !(still && hidden.has('calories')) && <div className="tl2 wide rise d4"><span>🍕</span><div><b>{tx.rich('calories', { n: n(s.calories), bdi })}</b><small>{tx('pizzas', { n: n(Math.round(s.calories / PIZZA_KCAL)) })}</small></div></div>}
       </div></div></>) });
     // This person's order: their strongest numbers first (lib/birthday-year/variant).
     const head = out.filter((x) => x.key === 'intro' || x.key === 'thanks');
@@ -285,9 +305,13 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
     const tail = out.filter((x) => x.key === 'more');
     out.length = 0;
     out.push(...head, ...mid, ...tail);
-    out.push({ key: 'summary', dur: 20000, node: () => <Poster story={story} wish={annual ? tx('annualWish', { year: calendarYear }) : tx('posterWish')} photo={photo('poster')} onShareThis={() => void shareOneRef.current()} onShareAll={() => void shareAll()} busy={busy} busyAll={busyAll} onVideo={canVideo ? () => void videoRef.current() : undefined} busyVideo={!!video} /> });
+    out.push({ key: 'summary', dur: 20000, node: (_live, still) => <Poster story={story} times={!(still && hidden.has('pace'))} canShare={!viewingAs} wish={annual ? tx('annualWish', { year: calendarYear }) : tx('posterWish')} photo={photo('poster')} onShareThis={() => void shareOneRef.current()} onShareAll={() => void shareAll()} busy={busy} busyAll={busyAll} onVideo={canVideo ? () => void videoRef.current() : undefined} busyVideo={!!video} /> });
     return out;
-  }, [story, s, config, name, photo, busy, busyAll, canVideo, video, mine, who, she, variant, tx, annual]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [story, s, config, name, photo, busy, busyAll, canVideo, video, mine, who, she, variant, tx, annual, hidden, viewingAs]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const mayShare = (i: number, now = hidden) => !viewingAs && !!slides[i] && yearSlideShareable(slides[i].key, now);
+  /** The slides that may go out, by their place in the row. */
+  const outgoing = (now = hidden) => slides.map((_, i) => i).filter((i) => mayShare(i, now));
 
   const [at, setAt] = useState(0);
   const [mounted, setMounted] = useState(false);
@@ -310,8 +334,10 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
     if (r !== 'cancelled') setTimeout(() => setNotice(null), 2600);
   };
   const shareOne = async () => {
+    if (!mayShare(at)) return;
     setBusy(true); setNotice(null);
     try {
+      if (!mayShare(at, await freshHidden())) throw new Error('slide hidden');
       const node = await renderStill(at);
       const blob = await captureSlide(node);
       told(await shareImages([blob], `madregot-${story.birthday}-${slides[at].key}`));
@@ -326,7 +352,7 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
     setBusyAll(true); setNotice(null);
     try {
       const blobs: Blob[] = [];
-      for (let i = 0; i < slides.length; i++) blobs.push(await captureSlide(await renderStill(i)));
+      for (const i of outgoing(await freshHidden())) blobs.push(await captureSlide(await renderStill(i)));
       told(await shareImages(blobs, `madregot-${story.birthday}`), true);
     } catch {
       setNotice(tx('failImages'));
@@ -342,9 +368,10 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
     const pictures: HTMLImageElement[] = [];
     let phase = 'capture';
     try {
-      for (let i = 0; i < slides.length; i++) {
+      const going = outgoing(await freshHidden());
+      for (const [k, i] of going.entries()) {
         if (ac.signal.aborted) return;
-        setVideo({ phase: 'prep', p: i / slides.length, slide: i + 1 });
+        setVideo({ phase: 'prep', p: k / going.length, slide: k + 1 });
         pictures.push(await blobImage(await captureSlide(await renderStill(i))));
       }
       setExporting(null);
@@ -422,7 +449,7 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
         <button type="button" className="tap r" aria-label={tx('prev')} onClick={() => go(-1)} />
       </>}
       {at === slides.length - 1 && <button type="button" className="tap r back" aria-label={tx('prev')} onClick={() => go(-1)} />}
-      {at < slides.length - 1 && (
+      {at < slides.length - 1 && mayShare(at) && (
         <button type="button" className="ys-share" onClick={() => void shareOne()} disabled={busy}>
           {busy ? tx('preparing') : <><svg viewBox="0 0 24 24" aria-hidden><path d="M12 3v12M7 8l5-5 5 5M5 13v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6" /></svg>{tx('shareToStory')}</>}
         </button>
@@ -433,7 +460,7 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
           {video ? (<>
             <b>{tx('videoMaking')}</b>
             <div className="bar"><i style={{ width: `${Math.round((video.phase === 'prep' ? video.p * 0.25 : 0.25 + video.p * 0.75) * 100)}%` }} /></div>
-            <small>{video.phase === 'prep' ? tx('prepSlides') : tx.rich('slideOf', { n: video.slide, total: slides.length, bdi })}<br />{tx('keepOpen')}</small>
+            <small>{video.phase === 'prep' ? tx('prepSlides') : tx.rich('slideOf', { n: video.slide, total: outgoing().length, bdi })}<br />{tx('keepOpen')}</small>
             <button type="button" className="ghost" onClick={() => videoAbort.current?.abort()}>{tx('cancel')}</button>
           </>) : (<>
             <b>{tx('videoReady')}</b>
@@ -452,7 +479,7 @@ export function YearStory({ story, onClose, annual = false }: { story: BirthdayS
               <img src="/images/wordmark-white.png" alt="" />
             </div>
           )}
-          <section className={`sl show s-${slides[exporting].key}`}>{slides[exporting].node(false)}</section>
+          <section className={`sl show s-${slides[exporting].key}`}>{slides[exporting].node(false, true)}</section>
         </div>
       )}
     </div>,
@@ -501,8 +528,8 @@ function MonthGrid({ story, ranLabel, offLabel }: { story: BirthdayStory; ranLab
   );
 }
 
-function Poster({ story, wish, photo, onShareThis, onShareAll, busy, busyAll, onVideo, busyVideo }: {
-  story: BirthdayStory; /** The line at the foot of the poster. */ wish: string; photo: string | null; onShareThis: () => void; onShareAll: () => void; busy: boolean; busyAll: boolean;
+function Poster({ story, times, canShare, wish, photo, onShareThis, onShareAll, busy, busyAll, onVideo, busyVideo }: {
+  story: BirthdayStory; /** Its race times and total hours too, or without them. */ times: boolean; /** The share buttons. */ canShare: boolean; /** The line at the foot of the poster. */ wish: string; photo: string | null; onShareThis: () => void; onShareAll: () => void; busy: boolean; busyAll: boolean;
   /** The whole story as one video — absent where the browser cannot record one. */
   onVideo?: () => void; busyVideo: boolean;
 }) {
@@ -514,10 +541,10 @@ function Poster({ story, wish, photo, onShareThis, onShareAll, busy, busyAll, on
   const grid: Array<[string, string, boolean?]> = [
     [n(s.runs), tx('posterRuns')], [n(s.runDates.length), tx('posterDays')],
     ...(s.streak && s.streak.days >= 3 ? [[String(s.streak.days), tx('streakUnit')] as [string, string]] : []),
-    ...(fm ? [[clock(sec(fm)), tx('best_fm'), true] as [string, string, boolean]] : []),
-    ...(hm ? [[clock(sec(hm)), tx('best_hm'), true] as [string, string, boolean]] : []),
+    ...(times && fm ? [[clock(sec(fm)), tx('best_fm'), true] as [string, string, boolean]] : []),
+    ...(times && hm ? [[clock(sec(hm)), tx('best_hm'), true] as [string, string, boolean]] : []),
     ...(s.longest ? [[String(s.longest.km), tx('posterLongest')] as [string, string]] : []),
-    [n(s.hours), tx('posterHours')],
+    ...(times ? [[n(s.hours), tx('posterHours')] as [string, string]] : []),
   ].slice(0, 6) as Array<[string, string, boolean?]>;
   return (<>
     <div className="bg plain deep" />
@@ -533,10 +560,10 @@ function Poster({ story, wish, photo, onShareThis, onShareAll, busy, busyAll, on
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <div className="pft"><img src="/images/wordmark-white.png" alt="" /><span>{wish}</span></div>
     </div>
-    <div className="acts rise d2">
+    {canShare && <div className="acts rise d2">
       {onVideo && <button type="button" className="v" onClick={onVideo} disabled={busyVideo}>{tx('videoForStory')}</button>}
       <button type="button" className="p" onClick={onShareThis} disabled={busy}>{busy ? tx('preparing') : tx('shareThisImage')}</button>
       <button type="button" onClick={onShareAll} disabled={busyAll}>{busyAll ? tx('preparingAll') : tx('saveAll')}</button>
-    </div></div>
+    </div>}</div>
   </>);
 }

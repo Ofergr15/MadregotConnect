@@ -4,7 +4,10 @@ import { mintMemberSession } from '@/lib/auth/member-session';
 import { devFixedCodeFor } from '@/lib/auth/dev-login';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
 import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hashCode, newCode, normaliseCode } from '@/lib/auth/email-code';
+import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
+import { checkCode } from '@/lib/join-flow/codes';
+import { joinFlowOnWithin } from '@/lib/join-flow/http';
 import { isLikelyEmail, normaliseEmail } from '@/lib/signup';
 import { notifyAccountClosed, notifyLoginCode } from '@/lib/email';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
@@ -26,19 +29,25 @@ export const dynamic = 'force-dynamic';
 
 type Db = ReturnType<typeof createServerClient>;
 
+/** The row at exactly this address; else the only one that has it in other letters (`signin_any_case`, lib/auth/email-row). */
+async function rowFor(supabase: Db, email: string) {
+  const read = () => supabase.from('athletes').select('id, email, name, group_id, status, approved, role, is_academy');
+  const { data, error } = await read().eq('email', email).maybeSingle();
+  if (data || error) return data;
+  // Not read = not found, as the read above has always been.
+  const other = await memberInOtherLetters(supabase, email).catch(() => null);
+  return other && other !== 'many' ? (await read().eq('id', other.id).maybeSingle()).data : null;
+}
+
 async function memberFor(supabase: Db, email: string) {
-  const { data } = await supabase
-    .from('athletes')
-    .select('id, email, name, group_id, status, approved, role, is_academy')
-    .eq('email', email)
-    .maybeSingle();
+  const data = await rowFor(supabase, email);
   if (!data || data.approved !== true || data.status === 'removed' || data.status === 'disconnected') return null;
   return data;
 }
 
 /** An approved row whose access was taken away (gap 6). Never signs in. */
 async function closedMemberFor(supabase: Db, email: string) {
-  const { data } = await supabase.from('athletes').select('id, name, status, approved').eq('email', email).maybeSingle();
+  const data = await rowFor(supabase, email);
   if (!data || data.approved !== true) return null;
   return data.status === 'removed' || data.status === 'disconnected' ? data : null;
 }
@@ -145,6 +154,8 @@ export async function POST(request: Request) {
     if (body?.action === 'verify') {
       const code = normaliseCode(body?.code);
       if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
+      // Read next to the code, not before it, and given up on after a moment: then it is as if off.
+      const joinFlow = joinFlowOnWithin(supabase as never, 300);
       const { data: row } = await supabase
         .from('login_codes')
         .select('id, code_hash, expires_at, attempts')
@@ -155,37 +166,46 @@ export async function POST(request: Request) {
       if (!row || Date.parse(row.expires_at) < Date.now() || row.attempts >= MAX_ATTEMPTS) {
         return NextResponse.json({ error: 'expired' }, { status: 401 });
       }
-      // Claim the attempt BEFORE comparing the code, atomically: the UPDATE matches only
-      // while `attempts` still holds the value read above. Read-then-write let N parallel
-      // guesses all pass the gate on the same count and try N codes against a limit of
-      // MAX_ATTEMPTS. A correct code also spends a slot; the row is deleted on success.
-      const { data: claimed } = await supabase
-        .from('login_codes')
-        .update({ attempts: row.attempts + 1 })
-        .eq('id', row.id)
-        .eq('attempts', row.attempts)
-        .lt('attempts', MAX_ATTEMPTS)
-        .select('id');
-      if (!claimed || claimed.length === 0) {
-        return NextResponse.json({ error: 'too-many' }, { status: 429 });
-      }
-      // A resend does not void the earlier mail. Members tap "send" again while the first
-      // mail is still on its way (or the PWA and the app each send one), then type the
-      // code from the mail that arrived first — which is not always the newest row. Only
-      // checking the newest told them a code we had just mailed was wrong. Every live
-      // code for the address counts; the attempt slot claimed above (on the newest row)
-      // still bounds the guesses, and the send window caps live codes at MAX_SENDS.
-      let matched = codeMatches(email, code, row.code_hash);
-      if (!matched) {
-        const { data: siblings } = await supabase
+      // While the new sign-up flow is on, more codes of one address can live at once: a wrong try is charged to
+      // all of them, with one total over both routes (lib/join-flow/codes). Off: as it always was.
+      let matched: boolean;
+      if (await joinFlow) {
+        const checked = await checkCode(supabase as never, email, code);
+        if (checked === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
+        matched = checked === 'right';
+      } else {
+        // Claim the attempt BEFORE comparing the code, atomically: the UPDATE matches only
+        // while `attempts` still holds the value read above. Read-then-write let N parallel
+        // guesses all pass the gate on the same count and try N codes against a limit of
+        // MAX_ATTEMPTS. A correct code also spends a slot; the row is deleted on success.
+        const { data: claimed } = await supabase
           .from('login_codes')
-          .select('id, code_hash, expires_at, attempts')
-          .eq('email', email)
-          .gt('expires_at', new Date().toISOString())
+          .update({ attempts: row.attempts + 1 })
+          .eq('id', row.id)
+          .eq('attempts', row.attempts)
           .lt('attempts', MAX_ATTEMPTS)
-          .order('created_at', { ascending: false })
-          .limit(MAX_SENDS + 1);
-        matched = (siblings ?? []).some((s: { id: string; code_hash: string }) => s.id !== row.id && codeMatches(email, code, s.code_hash));
+          .select('id');
+        if (!claimed || claimed.length === 0) {
+          return NextResponse.json({ error: 'too-many' }, { status: 429 });
+        }
+        // A resend does not void the earlier mail. Members tap "send" again while the first
+        // mail is still on its way (or the PWA and the app each send one), then type the
+        // code from the mail that arrived first — which is not always the newest row. Only
+        // checking the newest told them a code we had just mailed was wrong. Every live
+        // code for the address counts; the attempt slot claimed above (on the newest row)
+        // still bounds the guesses, and the send window caps live codes at MAX_SENDS.
+        matched = codeMatches(email, code, row.code_hash);
+        if (!matched) {
+          const { data: siblings } = await supabase
+            .from('login_codes')
+            .select('id, code_hash, expires_at, attempts')
+            .eq('email', email)
+            .gt('expires_at', new Date().toISOString())
+            .lt('attempts', MAX_ATTEMPTS)
+            .order('created_at', { ascending: false })
+            .limit(MAX_SENDS + 1);
+          matched = (siblings ?? []).some((s: { id: string; code_hash: string }) => s.id !== row.id && codeMatches(email, code, s.code_hash));
+        }
       }
       if (!matched) {
         return NextResponse.json({ error: 'wrong-code', left: Math.max(0, MAX_ATTEMPTS - row.attempts - 1) }, { status: 401 });
@@ -194,7 +214,7 @@ export async function POST(request: Request) {
       if (!member) return NextResponse.json({ error: 'expired' }, { status: 401 });
       // One use: every code for this address goes.
       await supabase.from('login_codes').delete().eq('email', email);
-      const minted = await mintMemberSession(supabase, { ...member, email });
+      const minted = await mintMemberSession(supabase, { ...member, email }, { way: 'email_code', headers: request.headers });
       if (!minted.ok) {
         console.error('[email-code] session mint failed:', minted.error);
         return NextResponse.json({ error: 'failed' }, { status: 500 });

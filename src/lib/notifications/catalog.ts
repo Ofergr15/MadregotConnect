@@ -112,6 +112,12 @@ export const PUSH_CATALOG = {
   'plan.parsed.ready': { he: 'מוכנה לבדיקה', en: 'Ready for review' },
   'plan.parseFailed.title': { he: 'התוכנית לא נקראה', en: "The plan wasn't read" },
   'plan.parseFailed.body': { he: 'הקריאה לא הצליחה. אפשר להעלות שוב.', en: 'The reading failed. You can upload it again.' },
+  // Names no trainee: it is read on a locked phone.
+  'plan.timedStopped.title': { he: 'שבוע שתוזמן לא פורסם', en: 'A scheduled week was not published' },
+  'plan.timedStopped.body': {
+    he: 'השבוע של {date} נשאר טיוטה, כי נשמר בו בינתיים שינוי אחר. כדאי לפתוח אותו, לבדוק את הימים ולפרסם שוב.',
+    en: 'The week of {date} stays a draft, because another change to it was saved meanwhile. Open it, check the days and publish again.',
+  },
 
   // ── Academy coach → trainees (week-moments-server.ts, read-nudge.ts) ─────
   'academy.coach': { he: 'המאמן', en: 'Your coach' },
@@ -205,8 +211,28 @@ export const PUSH_CATALOG = {
   'fallback.coach': { he: 'המאמן', en: 'Your coach' },
   'fallback.someone': { he: 'מישהו', en: 'Someone' },
   'feedback.reason.pain': { he: 'דיווח על כאב', en: 'Pain report' },
+  // The same pain, for a push that opens the runner's answer itself: a locked phone does not say what it is about.
+  'feedback.reason.report': { he: 'דיווח חדש, לחיצה פותחת אותו', en: 'New report, tap to open' },
   'feedback.reason.hard': { he: 'קושי גבוה מאוד', en: 'Very hard effort' },
   'feedback.reason.ask': { he: 'בקשת משוב', en: 'Asked for feedback' },
+  // What a locked phone shows instead, while push_neutral_text is on (lib/notifications/neutral-push.ts).
+  'neutral.inInbox': { he: 'הפרטים במסך ההתראות', en: 'The details are in Notifications' },
+  'neutral.about': { he: '{name} · הפרטים במסך ההתראות', en: '{name} · details in Notifications' },
+  'neutral.feedback.title': { he: '⚠️ משוב אימון', en: '⚠️ Session feedback' },
+  'neutral.feedback.body': { he: '{name}: דיווח חדש, הפרטים במסך ההתראות', en: '{name}: new report, details in Notifications' },
+  'neutral.availability.title': { he: 'עדכון זמינות', en: 'Availability' },
+  'neutral.store.title': { he: '🛒 הזמנה חדשה בחנות', en: '🛒 New store order' },
+  'neutral.store.someone': { he: 'מישהו מהמועדון', en: 'An athlete' },
+  'neutral.store.body': { he: '{name} · פריטים: {items} · הפרטים במסך ההתראות', en: '{name} · items: {items} · details in Notifications' },
+  'neutral.payment.title': { he: 'הודעה מהאקדמיה', en: 'A message from the academy' },
+  'neutral.report.title': { he: '📋 דיווח חדש', en: '📋 New report' },
+  'neutral.report.body': { he: '{name} · לחיצה פותחת את הדיווח', en: '{name} · tap to open the report' },
+  'neutral.noCheckin.title': { he: '📋 דיווח בלי עדכון', en: '📋 Report with no update' },
+  'neutral.noCheckin.body': { he: '{name} · אין עדכון כבר שבועיים, כדאי לבדוק', en: '{name} · no update in two weeks, worth a look' },
+  'neutral.podium.round': { he: 'אפשר להזמין עד {until}. הפרטים במסך ההתראות', en: 'Orders are open until {until}. The details are in Notifications' },
+  'neutral.podium.locked': { he: 'הזמנות: {orders} · פריטים: {items} · הפרטים במסך ההתראות', en: 'Orders: {orders} · items: {items} · details in Notifications' },
+  'neutral.podium.approval': { he: '🛒 הזמנת פודיום מחכה לאישור', en: '🛒 A Podium order needs approval' },
+  'neutral.podium.answer': { he: '🛒 יש תשובה על ההזמנה שלך מפודיום', en: '🛒 There is an answer about your Podium order' },
   'event.atTime': { he: ' בשעה {time}', en: ' at {time}' },
 
   // ── Weekly plan edit lock (lib/plan-builder/server.ts requestRelease) ─────
@@ -359,6 +385,11 @@ export function planParseFailedCopy(locale: unknown): PushCopy {
   return { title: msg(locale, 'plan.parseFailed.title'), body: msg(locale, 'plan.parseFailed.body') };
 }
 
+/** plan_timed_stopped — to the coach who timed it. `week` is the YYYY-MM-DD Sunday. */
+export function planTimedStoppedCopy(locale: unknown, p: { week: string }): PushCopy {
+  return { title: msg(locale, 'plan.timedStopped.title'), body: msg(locale, 'plan.timedStopped.body', { date: p.week.split('-').reverse().slice(0, 2).join('.') }) };
+}
+
 const MOMENT_KEY: Record<MomentKind, CatalogKey> = {
   plan: 'academy.moment.plan', prep_tue: 'academy.moment.prep', prep_fri: 'academy.moment.prep', summary: 'academy.moment.summary',
 };
@@ -485,7 +516,7 @@ export function coreWelcomeCopy(locale: unknown, p: { name: string | null | unde
 export const nameOr = (locale: unknown, name: string | null | undefined, fallback: 'fallback.clubMember' | 'fallback.coach' | 'fallback.someone') =>
   String(name || '').trim() || msg(locale, fallback);
 
-export type FeedbackAlertReason = 'pain' | 'hard' | 'ask';
+export type FeedbackAlertReason = 'pain' | 'report' | 'hard' | 'ask';
 /** feedback_alert — the trigger that fired it, in the recipient's language. */
 export function feedbackReason(locale: unknown, reason: FeedbackAlertReason): string {
   return msg(locale, `feedback.reason.${reason}`);

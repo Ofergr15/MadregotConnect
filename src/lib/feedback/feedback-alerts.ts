@@ -2,12 +2,15 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { neutralPainWords } from '@/lib/feedback/pain-relations';
+import { painAlertManagementOn, staffPushIsEnough } from '@/lib/feedback/pain-alert-management';
 import { staffWhoMaySeePain } from '@/lib/feedback/pain-server';
 import { painAlertTold, releasePainAlert, restObjectId, settlePainAlert, type PainAlertClaim, type PainTo } from '@/lib/feedback/pain-alert-ledger';
 import { feedbackReason, nameOr, type FeedbackAlertReason } from '@/lib/notifications/catalog';
 import { feedbackAlertCopy, neutralReportCopy } from '@/lib/notifications/copy';
+import { neutralFeedbackCopy } from '@/lib/notifications/neutral-push';
 import { dedupKey } from '@/lib/notifications/dedup';
 import { feedbackRecipients } from '@/lib/notifications/feedback-recipients';
+import type { NotificationLocale } from '@/lib/notifications/locale';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { notifyAthlete } from '@/lib/push';
 
@@ -70,7 +73,11 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
     // address, on no email allowlist) was never told at all. notifyStaff
     // resolves by flag and role too, and writes the inbox row.
     const heads = await headCoachIds(supabase, () => { missed = true; });
-    // The two lists keep their own keys: a person on both hears it from both, as before.
+    // S21 (pain-alert-management.ts); off = as before.
+    const managed = await painAlertManagementOn(supabase);
+    // A pain is held over the receiver's quiet hours; the runner's id goes along, for the check when it is sent.
+    const night = managed && painNew ? { holdOverQuiet: athleteId } : {};
+    // The two lists keep their own keys: a person on both hears it from both, unless `managed`.
     const staffKey = claim?.objectId ?? null;
     const coachKey = claim ? `${claim.objectId}:coach` : null;
     // Its own key: having heard "very hard" must not keep the pain from somebody.
@@ -80,6 +87,17 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
     const saidBefore = (id: string) => !painNew && heard(restKey, id);
     const heard = (object: string | null, id: string) => told.has(dedupKey('feedback_alert', object, id) ?? '');
     const listUrl = await feedbackListUrl(supabase, athleteId, garminActivityId);
+    // S20: behind push_neutral_text (neutral-push.ts) a locked phone does not say "pain"; the inbox row does. Where the tap
+    // opens the answer, the push says so. The conversation with a trainee does not show the pain, and a link with no answer
+    // in it opens a list: those say where the details are.
+    const phoneSays = (why: FeedbackAlertReason, url: string) => (why !== 'pain' ? {} : {
+      pushCopy: (locale: NotificationLocale) => {
+        const name = nameOr(locale, rowName, 'fallback.clubMember');
+        return url.includes('?feedback=') ? feedbackAlertCopy(locale, { athleteName: name, reason: feedbackReason(locale, 'report') }) : neutralFeedbackCopy(locale, { name });
+      },
+    });
+    // `managed`: whose phone the staff list could not try, their devices not read.
+    const notTried = new Set<string>();
     const tellStaff = (why: FeedbackAlertReason, narrow?: (ids: string[]) => Promise<string[]>, objectId?: string | null, neutral = false) => notifyStaff({
       kind: 'feedback_alert',
       // The workout-feedback triage list, not /dashboard/review (the bug-report form) —
@@ -92,28 +110,37 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
       icon: neutral ? undefined : athlete?.avatar_url?.trim() || undefined,
       copy: (locale) => neutral ? neutralReportCopy(locale)
         : feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, why) }),
+      ...(neutral ? {} : phoneSays(why, listUrl)),
       // The club's head coach is a `runner` by role, so the role routing never reached
       // him: all 16 alerts of 09-07..10-19 went to the club account alone (Ofer, 10-19).
       extraRecipientIds: heads,
       ...(narrow ? { narrow } : {}),
       ...(objectId ? { objectId } : {}),
+      ...(why === 'pain' ? night : {}),
+      ...(managed ? { onDevicesNotRead: (ids: string[]) => ids.forEach((id) => notTried.add(id)) } : {}),
     });
+    // Whom the staff list told this very alert. A send that may have failed told nobody, and neither did one that could not
+    // read a person's devices: hearing twice is better than never.
+    const first = new Set<string>();
+    const tellFirst = async (why: FeedbackAlertReason, narrow: (ids: string[]) => Promise<string[]>, neutral = false) => {
+      let ids: string[] = [];
+      const r = await tellStaff(why, async (all) => (ids = await narrow(all)), staffKey, neutral);
+      if (r?.failed) missed = true;
+      else for (const id of ids) if (!notTried.has(id)) first.add(id);
+    };
     // "Pain", with a name on it, only to those of them who may see this runner's pain. The
     // others still hear the rest of the same save: a very hard run, or a request for an answer.
     if (painNew) {
       const mayHear = (ids: string[]) => staffWhoMaySeePain(supabase, ids, athleteId, () => { missed = true; });
       // Who reads this pain by relation only hears that there is a report: no name and no "pain" on a lock screen (pain-relations.ts).
       let neutral = new Set<string>();
-      const staff = await tellStaff('pain', async (ids) => {
-        const hearing = (await mayHear(ids)).filter((id) => !heard(staffKey, id));
+      await tellFirst('pain', async (ids) => {
+        // `managed`: nor whom an earlier try told from the coaches' list.
+        const hearing = (await mayHear(ids)).filter((id) => !heard(staffKey, id) && !(managed && heard(coachKey, id)));
         neutral = await neutralPainWords(supabase, hearing, athleteId);
         return hearing.filter((id) => !neutral.has(id));
-      }, staffKey);
-      if (staff?.failed) missed = true;
-      if (neutral.size) {
-        const quiet = await tellStaff('pain', async (ids) => ids.filter((id) => neutral.has(id)), staffKey, true);
-        if (quiet?.failed) missed = true;
-      }
+      });
+      if (neutral.size) await tellFirst('pain', async (ids) => ids.filter((id) => neutral.has(id)), true);
       if (hardNew || askNew) {
         const others = await tellStaff(hardNew ? 'hard' : 'ask', async (ids) => {
           const hearing = new Set(await mayHear(ids));
@@ -122,9 +149,9 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
         if (restKey && others?.failed) missed = true;
       }
     } else if (claim) {
-      const staff = await tellStaff(reason, async (ids) => ids.filter((id) => !heard(staffKey, id) && !saidBefore(id)), staffKey);
-      if (staff?.failed) missed = true;
-    } else await tellStaff(reason);
+      await tellFirst(reason, async (ids) => ids.filter((id) => !heard(staffKey, id) && !saidBefore(id)));
+    } else if (managed) await tellFirst(reason, async (ids) => ids);
+    else await tellStaff(reason);
     // The runner's own coach hears it too — every flag, not only pain (2026-10-19):
     // the routed list above reached the operator account alone, so the club's coach
     // never saw a single alert or reply request. An academy trainee's coaches and the
@@ -134,20 +161,26 @@ export async function sendFeedbackAlerts(supabase: Db, a: {
       const to = await feedbackRecipients(supabase, athleteId);
       if (painNew) painTo = to.to;
       if (to.incomplete) missed = true;
-      const telling = to.ids.filter((id) => !heard(coachKey, id) && !saidBefore(id));
+      // `managed`: who heard it from the staff list does not hear it again, unless only this one passes their mutes.
+      const both = managed ? to.ids.filter((id) => first.has(id) || heard(staffKey, id)) : [];
+      const once = await staffPushIsEnough(supabase, both);
+      const telling = to.ids.filter((id) => !heard(coachKey, id) && !saidBefore(id) && !once.has(id));
       const neutral = painNew ? await neutralPainWords(supabase, telling, athleteId) : new Set<string>();
+      const coachUrl = to.academy ? academyThreadUrl({ recipientIsStaff: true, traineeId: athleteId }) : listUrl;
       const results = await Promise.all(telling.map(coachId => notifyAthlete({
         athleteId: coachId,
         kind: 'feedback_alert',
-        url: to.academy ? academyThreadUrl({ recipientIsStaff: true, traineeId: athleteId }) : listUrl,
+        url: coachUrl,
         tag: `feedback-alert-${athleteId}`,
-        category: 'coach',
+        ...(managed && painNew ? { category: 'management' as const, orCategory: 'coach' as const } : { category: 'coach' as const }),
         actorAthleteId: athleteId,
+        ...night,
         ...(neutral.has(coachId) ? { hideActor: true } : {}),
         icon: neutral.has(coachId) ? undefined : athlete?.avatar_url?.trim() || undefined,
         ...(coachKey ? { objectId: coachKey, dedupKey: dedupKey('feedback_alert', coachKey, coachId) } : {}),
         copy: (locale) => neutral.has(coachId) ? neutralReportCopy(locale)
           : feedbackAlertCopy(locale, { athleteName: nameOr(locale, rowName, 'fallback.clubMember'), reason: feedbackReason(locale, reason) }),
+        ...(neutral.has(coachId) ? {} : phoneSays(reason, coachUrl)),
       }).catch(() => ({ lost: true }))));
       if (results.some((r) => r?.lost)) missed = true;
     } catch { missed = true; /* best-effort */ }

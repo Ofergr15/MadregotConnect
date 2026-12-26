@@ -21,6 +21,10 @@ export interface SessionPhotosPayload {
   link: string;
   /** Who published it; they and staff may change it. */
   byAthleteId: string | null;
+  /** When the day was announced; null: it was not. Missing: a card from before the mark (dayAnnounced). */
+  announcedAt?: string | null;
+  /** Made from a pasted link: "לכל התמונות" in the app opens that link, not the club's album. */
+  fromLink?: true;
 }
 
 /**

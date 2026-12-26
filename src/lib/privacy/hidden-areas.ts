@@ -1,0 +1,219 @@
+/**
+ * The areas left out of a runner's line for other members (switch `route_area_cut`, club scope, default off).
+ *
+ * An area is a circle around a place where the runner's runs start or end: the last 90 days, plus this run's own start and
+ * end. Its centre is moved by an amount that depends on ROUTE_AREA_KEY, the same for every run and every screen. Anything
+ * else that draws members' lines must use this file, so that all of them leave out the same areas.
+ *
+ * - ROUTE_AREA_KEY missing or shorter than 32 characters: off, said once in the log. No read is made. Once in use, do not
+ *   change it: the areas would move.
+ * - Switch not read: the last answer this process had, else on.
+ * - Areas not read: null, and the line is not sent.
+ * - The runner and staff are never looked up (seesFullRoute).
+ */
+import { createHmac } from 'crypto';
+import type { SupabaseClient } from '@supabase/supabase-js';
+import { resolveClubScope } from '@/lib/features/flags';
+import { readClubEnablementRows } from '@/lib/features/server';
+import { fetchAllRows } from '@/lib/supabase/paginate';
+import type { Circle, HiddenHere } from './area-cut';
+import { haversineM, seesFullRoute, type LatLng } from './route-trim';
+
+export const AREA_R_M = 420;
+export const AREA_SHIFT_M = 200;
+/** A place this near a group's middle belongs to the group. */
+const GROUP_M = 100;
+const HISTORY_DAYS = 90;
+/** Runners per read: 90 days of six busy runners is about one page of 1,000 rows. */
+const RUNNERS_PER_READ = 6;
+const HISTORY_TTL_MS = 60 * 60_000;
+const SWITCH_TTL_MS = 60_000;
+const KEY_MIN = 32;
+const KM_PER_DEG = 111.32;
+
+export interface RouteAreas { of(runId: string): HiddenHere }
+export const AREAS_OFF: RouteAreas = { of: () => 'off' };
+
+export interface AreaRun {
+  id: string;
+  athleteId: string | null | undefined;
+  /** The whole recorded line, when the caller has it: its two ends are then not read again. */
+  points?: unknown;
+}
+
+let saidMissing = false;
+let switchCache: { on: boolean; at: number } | null = null;
+const history = new Map<string, { places: LatLng[]; at: number }>();
+
+/** Tests only. */
+export function clearHiddenAreas(): void {
+  saidMissing = false;
+  switchCache = null;
+  history.clear();
+}
+
+function areaKey(): string | null {
+  const key = (process.env.ROUTE_AREA_KEY || '').trim();
+  if (key.length >= KEY_MIN) return key;
+  if (!saidMissing) {
+    saidMissing = true;
+    console.warn(`route_area_cut is off: ROUTE_AREA_KEY is missing or shorter than ${KEY_MIN} characters`);
+  }
+  return null;
+}
+
+/** The switch, together with the setting it needs. */
+export async function areaCutOn(db: SupabaseClient): Promise<boolean> {
+  if (!areaKey()) return false;
+  if (switchCache && Date.now() - switchCache.at < SWITCH_TTL_MS) return switchCache.on;
+  const { rows, failed } = await readClubEnablementRows(['route_area_cut'], db);
+  if (failed) return switchCache?.on ?? true;
+  const on = resolveClubScope('route_area_cut', rows ?? []);
+  switchCache = { on, at: Date.now() };
+  return on;
+}
+
+/** The areas for each run on a screen. Never throws. */
+export async function loadRouteAreas(
+  db: SupabaseClient,
+  viewer: { athleteId: string | null; isStaff: boolean; isSuperUser?: boolean },
+  runs: AreaRun[],
+): Promise<RouteAreas> {
+  const others = runs.filter((r) => !seesFullRoute(viewer, r.athleteId));
+  if (!others.length) return AREAS_OFF;
+  const key = areaKey();
+  if (!key || !(await areaCutOn(db))) return AREAS_OFF;
+  const [places, ends] = await Promise.all([
+    placesOf(db, [...new Set(others.map((r) => r.athleteId).filter((id): id is string => !!id))]),
+    endsOf(db, others),
+  ]);
+  const byRun = new Map<string, Circle[] | null>();
+  for (const r of others) {
+    const known = r.athleteId ? places.get(r.athleteId) : undefined;
+    const own = ends.get(r.id);
+    byRun.set(r.id, r.athleteId && known && own ? circlesFor(key, r.athleteId, known, own) : null);
+  }
+  return { of: (id) => byRun.get(id) ?? null };
+}
+
+function circlesFor(key: string, athleteId: string, places: LatLng[], ends: LatLng[]): Circle[] {
+  const extra = groupPlaces(ends.filter((e) => !places.some((p) => haversineM(p, e) <= GROUP_M)));
+  return [...places, ...extra].map((p) => moved(key, athleteId, p));
+}
+
+/** The circle for one place. The same place gives the same circle; a small difference moves it by as little. */
+export function moved(key: string, athleteId: string, p: LatLng): Circle {
+  const row = Math.floor(p.lat * KM_PER_DEG);
+  const kmPerDegLng = KM_PER_DEG * Math.cos(((row + 0.5) / KM_PER_DEG) * (Math.PI / 180));
+  const col = Math.floor(p.lng * kmPerDegLng);
+  const h = createHmac('sha256', key).update(`${athleteId}:${row}:${col}`).digest();
+  const angle = (h.readUInt32BE(0) / 2 ** 32) * 2 * Math.PI;
+  const km = (AREA_SHIFT_M / 1000) * Math.sqrt(h.readUInt32BE(4) / 2 ** 32);
+  return { lat: p.lat + (km * Math.sin(angle)) / KM_PER_DEG, lng: p.lng + (km * Math.cos(angle)) / kmPerDegLng, r: AREA_R_M };
+}
+
+const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
+
+/** One place per group of nearby points: the point nearest the group's middle. Every point ends up within GROUP_M of a place. */
+export function groupPlaces(points: LatLng[]): LatLng[] {
+  let left = [...points].sort((a, b) => a.lat - b.lat || a.lng - b.lng);
+  const out: LatLng[] = [];
+  while (left.length) {
+    const near = left.filter((p) => haversineM(left[0], p) <= GROUP_M);
+    const middle = { lat: median(near.map((p) => p.lat)), lng: median(near.map((p) => p.lng)) };
+    const place = near.reduce((a, b) => (haversineM(b, middle) < haversineM(a, middle) ? b : a));
+    out.push(place);
+    left = left.filter((p) => haversineM(place, p) > GROUP_M);
+  }
+  return out;
+}
+
+function toPoint(lat: unknown, lng: unknown): LatLng | null {
+  if (lat == null || lng == null) return null;
+  const p = { lat: Number(lat), lng: Number(lng) };
+  if (!Number.isFinite(p.lat) || !Number.isFinite(p.lng) || (p.lat === 0 && p.lng === 0)) return null;
+  return p;
+}
+
+interface EndsRow { id: string; start_lat: unknown; start_lng: unknown; end_lat: unknown; end_lng: unknown }
+const endsOfRow = (r: EndsRow) => [toPoint(r.start_lat, r.start_lng), toPoint(r.end_lat, r.end_lng)];
+const both = (e: Array<LatLng | null>): e is LatLng[] => e.length === 2 && e.every((p) => p !== null);
+
+function endsOfLine(points: unknown): LatLng[] | null {
+  if (!Array.isArray(points)) return null;
+  const clean = (list: unknown[]) => {
+    for (const p of list) {
+      const at = toPoint((p as { lat?: unknown } | null)?.lat, (p as { lng?: unknown } | null)?.lng);
+      if (at) return at;
+    }
+    return null;
+  };
+  const ends = [clean(points), clean([...points].reverse())];
+  return both(ends) ? ends : null;
+}
+
+/** Each run's own start and end. A run whose ends are not known is left out. */
+async function endsOf(db: SupabaseClient, runs: AreaRun[]): Promise<Map<string, LatLng[]>> {
+  const out = new Map<string, LatLng[]>();
+  const ask: string[] = [];
+  for (const r of runs) {
+    const ends = endsOfLine(r.points);
+    if (ends) out.set(r.id, ends);
+    else ask.push(r.id);
+  }
+  if (!ask.length) return out;
+  try {
+    const { data, error } = await db.from('athlete_activities').select('id, start_lat, start_lng, end_lat, end_lng').in('id', ask);
+    if (error) throw error;
+    const bare: string[] = [];
+    for (const row of (data || []) as EndsRow[]) {
+      const ends = endsOfRow(row);
+      if (both(ends)) out.set(row.id, ends);
+      else bare.push(row.id);
+    }
+    if (!bare.length) return out;
+    // An older import without the two columns: the line itself says where it starts and ends.
+    const { data: lines, error: linesError } = await db.from('athlete_activities').select('id, gps_points').in('id', bare);
+    if (linesError) throw linesError;
+    for (const row of (lines || []) as Array<{ id: string; gps_points: unknown }>) {
+      const ends = endsOfLine(row.gps_points);
+      if (ends) out.set(row.id, ends);
+    }
+  } catch (err) {
+    console.error('hidden areas: the ends of a run were not read:', (err as { code?: string })?.code ?? 'error');
+  }
+  return out;
+}
+
+/** The usual places of each runner, kept for an hour. After a failed read the older answer stays; with none, the runner is left out. */
+async function placesOf(db: SupabaseClient, athleteIds: string[]): Promise<Map<string, LatLng[]>> {
+  const now = Date.now();
+  const ask = athleteIds.filter((id) => !(now - (history.get(id)?.at ?? -Infinity) < HISTORY_TTL_MS));
+  const since = new Date(now - HISTORY_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const groups: string[][] = [];
+  for (let i = 0; i < ask.length; i += RUNNERS_PER_READ) groups.push(ask.slice(i, i + RUNNERS_PER_READ));
+  await Promise.all(groups.map(async (ids) => {
+    try {
+      const rows = await fetchAllRows<EndsRow & { athlete_id: string }>((from, to) => db
+        .from('athlete_activities')
+        .select('id, athlete_id, start_lat, start_lng, end_lat, end_lng')
+        .in('athlete_id', ids)
+        .gte('start_time', `${since}T00:00:00`)
+        .order('id')
+        .range(from, to));
+      const points = new Map<string, LatLng[]>(ids.map((id) => [id, []]));
+      for (const row of rows) {
+        for (const p of endsOfRow(row)) if (p) points.get(row.athlete_id)?.push(p);
+      }
+      for (const [id, list] of points) history.set(id, { places: groupPlaces(list), at: now });
+    } catch (err) {
+      console.error('hidden areas: the usual places were not read:', (err as { code?: string })?.code ?? 'error');
+    }
+  }));
+  const out = new Map<string, LatLng[]>();
+  for (const id of athleteIds) {
+    const known = history.get(id);
+    if (known) out.set(id, known.places);
+  }
+  return out;
+}

@@ -1,6 +1,9 @@
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { createServerClient } from '@/lib/supabase/server';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
+import { openToNewMessage } from './new-message';
+import { resolveClubScope } from '@/lib/features/flags';
+import { readClubEnablementRows } from '@/lib/features/server';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // WHO RECEIVES EACH MANAGEMENT ALERT — as data, not as code.
@@ -46,7 +49,26 @@ const UNDEFINED_TABLE = '42P01';
 const UNDEFINED_COLUMN = '42703';
 
 export const ROUTABLE_ROLES = ['admin', 'coach', 'academy_coach'] as const;
-export type RoutableRole = (typeof ROUTABLE_ROLES)[number];
+/** With `routed_alerts_all_roles` on. The manager is only ever an extra role (lib/auth/roles.ts), so `role` alone never finds one. */
+export const ALL_ROUTABLE_ROLES = [...ROUTABLE_ROLES, 'academy_manager'] as const;
+export type RoutableRole = (typeof ALL_ROUTABLE_ROLES)[number];
+
+/**
+ * F-13, OFF until the owner turns it on for the club: an alert finds people by every role they hold, "academy manager"
+ * can be chosen, and an academy send that did not reach the watch raises `workout_delivery_failed` too. It brings
+ * alerts to people who get none today, never to somebody under 21 or waiting for approval (./new-message). Unread = off.
+ */
+export async function alertsByEveryRole(db?: Db): Promise<boolean> {
+  try {
+    const { rows } = await readClubEnablementRows(['routed_alerts_all_roles'], (db ?? createServerClient()) as never);
+    return resolveClubScope('routed_alerts_all_roles', rows ?? []);
+  } catch {
+    return false;
+  }
+}
+
+/** The roles the screen offers and a send looks at. */
+export const rolesOffered = (everyRole: boolean): readonly RoutableRole[] => (everyRole ? ALL_ROUTABLE_ROLES : ROUTABLE_ROLES);
 
 export interface RoutedKind {
   /** `scheduled_notifications.kind`, and the routing table's key. */
@@ -184,10 +206,6 @@ export const ROUTED_KIND_KEYS = new Set(ROUTED_KINDS.map((k) => k.kind));
 
 export type RoutingMatrix = Record<string, Partial<Record<RoutableRole, boolean>>>;
 
-function isRoutableRole(role: string): role is RoutableRole {
-  return (ROUTABLE_ROLES as readonly string[]).includes(role);
-}
-
 /**
  * The whole table, as `matrix[kind][role] = enabled`. `null` when the table isn't
  * there — the admin screen renders "run the migration" rather than an empty grid
@@ -195,7 +213,7 @@ function isRoutableRole(role: string): role is RoutableRole {
  */
 type Db = ReturnType<typeof createServerClient>;
 
-export async function routingMatrix(db?: Db, onFailedRead?: () => void): Promise<RoutingMatrix | null> {
+export async function routingMatrix(db?: Db, onFailedRead?: () => void, everyRole = false): Promise<RoutingMatrix | null> {
   try {
     const supabase = db ?? createServerClient();
     const { data, error } = await supabase.from('notification_routing').select('kind, role, enabled');
@@ -205,8 +223,9 @@ export async function routingMatrix(db?: Db, onFailedRead?: () => void): Promise
     }
     const matrix: RoutingMatrix = {};
     for (const row of (data || []) as Array<{ kind: string; role: string; enabled: boolean }>) {
-      if (!isRoutableRole(row.role)) continue; // a row somebody added by hand
-      (matrix[row.kind] ||= {})[row.role] = !!row.enabled;
+      const role = rolesOffered(everyRole).find((r) => r === row.role);
+      if (!role) continue; // a row somebody added by hand
+      (matrix[row.kind] ||= {})[role] = !!row.enabled;
     }
     return matrix;
   } catch (err) {
@@ -219,11 +238,12 @@ export async function routingMatrix(db?: Db, onFailedRead?: () => void): Promise
  * The roles configured to receive `kind`, or `null` when the kind has no rows at
  * all. An empty array means "configured to nobody" — see the header.
  */
-export async function rolesForKind(kind: string, db?: Db, onFailedRead?: () => void): Promise<RoutableRole[] | null> {
-  const matrix = await routingMatrix(db, onFailedRead);
+export async function rolesForKind(kind: string, db?: Db, onFailedRead?: () => void, known?: boolean): Promise<RoutableRole[] | null> {
+  const everyRole = known ?? (await alertsByEveryRole(db));
+  const matrix = await routingMatrix(db, onFailedRead, everyRole);
   const row = matrix?.[kind];
   if (!row || Object.keys(row).length === 0) return null;
-  return ROUTABLE_ROLES.filter((r) => row[r] === true);
+  return rolesOffered(everyRole).filter((r) => row[r] === true);
 }
 
 /**
@@ -239,7 +259,8 @@ export async function rolesForKind(kind: string, db?: Db, onFailedRead?: () => v
  */
 export async function recipientsForKind(kind: string, db?: Db, onFailedRead?: () => void): Promise<string[] | null> {
   try {
-    const roles = await rolesForKind(kind, db, onFailedRead);
+    const everyRole = await alertsByEveryRole(db);
+    const roles = await rolesForKind(kind, db, onFailedRead, everyRole);
     if (roles === null) return null;
     if (roles.length === 0) return [];
     const supabase = db ?? createServerClient();
@@ -249,6 +270,16 @@ export async function recipientsForKind(kind: string, db?: Db, onFailedRead?: ()
       return null; // couldn't resolve → let the caller's fallback answer
     }
     const ids = ((data || []) as Array<{ id: string }>).map((r) => r.id);
+    if (everyRole) {
+      // Failed (a database before migration 127): the main roles alone, as with the switch off.
+      const { data: extra, error: extraError } = await supabase.from('athletes').select('id').overlaps('extra_roles', roles);
+      if (extraError) {
+        console.error('[routing] extra roles not read, only main roles are told:', kind, extraError.code ?? '');
+        if (!isSchemaMissing(extraError)) onFailedRead?.();
+      }
+      const added = ((extra || []) as Array<{ id: string }>).map((r) => r.id).filter((id) => !ids.includes(id));
+      ids.push(...await openToNewMessage(supabase as never, added));
+    }
     // An admin alert reaches the owner's own account too (Ofer chose "both", 2026-10-20):
     // he runs with the club as role 'runner', so `role` alone never finds him. By his
     // address, not is_super_user — the operator account is a super user as well.

@@ -1,3 +1,4 @@
+import { fakeLedger } from './helpers/tick-ledger';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => { throw new Error('no default db in tests'); } }));
@@ -74,7 +75,7 @@ function deps(over: Partial<import('@/lib/stories/runners').RunnerDeps> = {}, ru
 }
 const ledger = () => {
   const tags = new Set<string>();
-  return { tags, already: async (t: string) => tags.has(t), markFired: async (t: string) => { tags.add(t); } };
+  return { tags, ...fakeLedger(tags) };
 };
 const COACH = (await import('@/lib/constants')).COACH_ID;
 const athlete = (id: string, birth_date: string | null, status = 'active') => ({ id, birth_date, status, coach_id: COACH });

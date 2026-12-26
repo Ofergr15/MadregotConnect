@@ -53,7 +53,7 @@ beforeEach(() => {
   n = 0; h.unread = false; h.painUnread = false; h.told.mockClear(); h.on = new Set(['feedback_pain', 'feedback_quality_hour']);
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(TUE, '06:50'));
   db = clubWeeksDb({
-    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track', 'is_youth'], feed_items: ['id', 'activity_id', 'deleted_at'],
+    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track', 'is_youth', 'birth_date'], feed_items: ['id', 'activity_id', 'deleted_at'],
     athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration', 'activity_name', 'garmin_workout_id', 'provider_plan_id', 'workout_title'],
     activity_plan_matches: ['id', 'activity_id', 'athlete_id', 'weekly_plan_id', 'workout_key', 'group_number', 'match_method', 'score', 'evidence', 'resolved_lane', 'lane_source'],
     workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'status', 'garmin_workout_id', 'provider', 'superseded_at', 'error_message', 'created_at', 'provider_plan_id', 'device_confirmed_at'],
@@ -61,7 +61,7 @@ beforeEach(() => {
     workout_feedback: ['id', 'athlete_id', 'garmin_activity_id'],
     scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']] } });
-  db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null, is_youth: false });
+  db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null, is_youth: false, birth_date: '1990-01-01' });
   db.week(WEEK, 'pushed', PLAN());
   for (const m of ['warn', 'error'] as const) vi.spyOn(console, m).mockClear().mockImplementation(() => {});
 });
@@ -89,7 +89,11 @@ describe('when', () => {
     forget(); db.tables.athletes[0].is_youth = true;
     await synced(TUE, '09:00');
     expect(words()).toContain('איך היה?');
-    db.tables.athletes[0].is_youth = false;
+    // No birth date: not known to be 21, so the same.
+    forget(); Object.assign(db.tables.athletes[0], { is_youth: false, birth_date: null });
+    await synced(TUE, '09:00');
+    expect(words()).toContain('איך היה?');
+    db.tables.athletes[0].birth_date = '1990-01-01';
     forget(); db.fails('app_settings');
     await synced(TUE, '09:00');
     expect(words()).toContain('איך היה?');

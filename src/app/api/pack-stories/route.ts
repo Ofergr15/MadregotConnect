@@ -7,6 +7,9 @@ import { buildSession, type ActivityRow, type AthleteRow, type AttendanceRow, ty
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { youthAthleteIds } from '@/lib/youth/world';
+import { maskPackRun, shareHiddenSet } from '@/lib/share/mask';
+import { readRunsHidden } from '@/lib/share/mask-server';
+
 export const dynamic = 'force-dynamic';
 
 
@@ -49,13 +52,15 @@ export async function GET(request: Request) {
     // U21 youth (migration 414): this screen is every runner's GPS route, so a youth run is not on it.
     const youth = await youthAthleteIds(supabase);
     if (youth.failed) throw new Error('youth read failed');
-    return NextResponse.json(buildSession(
+    const session = buildSession(
       date,
       ((acts.data || []) as ActivityRow[]).filter((a) => !youth.ids.has(String((a as { athlete_id?: unknown }).athlete_id))),
       (att.data || []) as AttendanceRow[],
       (aths.data || []) as AthleteRow[],
       (grps.data || []) as GroupRow[],
-    ));
+    );
+    const hidden = await readRunsHidden(supabase, session.runs.map((r) => r.id));
+    return NextResponse.json({ ...session, runs: session.runs.map((r) => maskPackRun(r, hidden.get(r.id) ?? shareHiddenSet([]))) });
   } catch (err) {
     console.error('[pack-stories] GET failed:', err);
     return NextResponse.json({ error: 'Failed to load the session' }, { status: 500 });

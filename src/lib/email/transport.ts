@@ -38,7 +38,7 @@ export interface TransportResult {
 
 export interface EmailTransport {
   name: 'resend' | 'dev-log';
-  send(m: { from: string; to: string[]; subject: string; html: string; replyTo?: string | null; idempotencyKey?: string }): Promise<TransportResult>;
+  send(m: { from: string; to: string[]; subject: string; html: string; text?: string; replyTo?: string | null; idempotencyKey?: string }): Promise<TransportResult>;
 }
 
 /** dev-log is only ever honoured on the dev project, and never on a production deployment. */
@@ -67,6 +67,7 @@ const resend: EmailTransport = {
         to: m.to,
         subject: m.subject,
         html: m.html,
+        ...(m.text ? { text: m.text } : {}),
         ...(m.replyTo ? { replyTo: m.replyTo } : {}),
       }, { idempotencyKey })), { idempotent: true, classify: classifyResendResult, onRetry: logRetry });
     } catch (e) {
@@ -83,7 +84,7 @@ const resend: EmailTransport = {
 const devLog: EmailTransport = {
   name: 'dev-log',
   async send(m) {
-    const text = m.html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+    const text = m.text ?? m.html.replace(/<style[\s\S]*?<\/style>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
     console.log(`[email:dev-log] to=${m.to.join(',')} subject=${m.subject}\n${text.slice(0, 1200)}`);
     return { ok: true, id: null };
   },

@@ -93,20 +93,6 @@ export function stageDue(gate: GateState, hour: number, stageHour: number, windo
   return hour === stageHour;
 }
 
-/** The tick runs every five minutes, so the run from :55 is the last one of its hour. */
-export const LAST_RUN_MINUTE = 55;
-
-/**
- * A day-before, evening-before or Saturday story push is due, and what the manager chose for it this week could not be READ (which is
- * not "nothing was chosen"). It waits for the next run; the last run it is due in sends the regular push.
- *
- * What the last run does is the owner's to decide: 'send_regular' is what a failed read always did, 'wait' here would
- * mean that nobody gets the push. This function is the only place that says so.
- */
-export function onUnreadChoice(minute: number): 'wait' | 'send_regular' {
-  return minute < LAST_RUN_MINUTE ? 'wait' : 'send_regular';
-}
-
 /** When the admin is asked: the evening two days before the team day (Sunday for Tuesday). */
 export const ASK_HOUR = 20;
 /** And reminded once, if still undecided. */

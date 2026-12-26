@@ -173,6 +173,8 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   badge: 'achievements',
   // Race-day live milestones (lib/race-live): a club runner started / passed halfway / finished.
   race_live: 'events',
+  // R6-07: an event they registered to is off (lib/events/cancelled.ts).
+  event_cancelled: 'events',
   // To the staff only: a runner's official chip time came in from the organizer (lib/race-live/official-results-server.ts).
   race_official_result: 'management',
   // SC-4: the runner's OWN official result, to that runner only. 'events' — where race_live sits (no 'races' category).
@@ -190,6 +192,9 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   // The academy's test loop and plan sends (academy/loop-notify.ts, launch BL8).
   academy_test_invite: 'coach',
   academy_test_approved: 'coach',
+  academy_test_rejected: 'coach',
+  academy_goal_changed: 'coach',
+  academy_goal_result: 'coach',
   academy_test_analysis: 'coach',
   academy_band_set: 'coach',
   academy_pace_update: 'coach',
@@ -213,6 +218,8 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   content_report: 'management',
   group_change_request: 'management',
   academy_applicant: 'management',
+  // To a trainee's own academy coach: planned runs missed in a row (academy/missed-streak-server.ts).
+  academy_missed_streak: 'management',
   // A trainee signed in with neither a coach nor a band (loop-notify notifyTraineeJoined).
   academy_band_missing_no_coach: 'management',
   problem_report: 'management',
@@ -289,6 +296,8 @@ export const KIND_CATEGORY: Record<string, Category | SplitCategory> = {
   plan_lock_release: 'management',
   plan_parse_done: 'management',
   plan_parse_failed: 'management',
+  // To the coach who timed a trainee's week that did not go out (lib/plan-builder/timed-stopped.ts).
+  plan_timed_stopped: 'management',
   week_setup_done: 'management',
   quality_summary: 'management',
   // A first publish to the members (plan-builder publishVersion; a change is `plan_changed`, which

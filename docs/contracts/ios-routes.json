@@ -639,6 +639,9 @@
                 "number",
                 "null"
               ]
+            },
+            "noPaceTargets": {
+              "type": "boolean"
             }
           }
         }

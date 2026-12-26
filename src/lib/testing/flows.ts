@@ -61,7 +61,7 @@ export const FLOWS: FlowDef[] = [
       {
         key: 'signed_in', title: 'נכנסים בפעם הראשונה', where: 'פרטי',
         do: ['ב־Gmail: לחיצה ארוכה על "להתחלה ←" ← העתקת קישור ← מדביקים בכרטיסייה הפרטית', '"ברוכים הבאים, Test 🎉" ← "הכול נכון, ממשיכים"', '"כניסה עם קוד במייל — בלי Strava"', '"שלחו לי קוד" ← מקלידים את 6 הספרות מהמייל ← "כניסה"'],
-        expect: 'מייל "XXXXXX הוא קוד הכניסה שלכם למדרגות"', look: `Gmail · ${SCREEN}`, shots: ['c07-join', 'c08-connect', 'c09-welcome', 'c10-code'],
+        expect: 'מייל "הקוד שלך הוא XXXXXX"', look: `Gmail · ${SCREEN}`, shots: ['c07-join', 'c08-connect', 'c09-welcome', 'c10-code'],
       },
       {
         key: 'setup_done', title: 'מסיימים את ההגדרה', where: 'פרטי',

@@ -1,4 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { CLUB_SCOPE_ID } from '@/lib/features/flags';
+import { clearHiddenAreas } from '@/lib/privacy/hidden-areas';
 
 /**
  * ROLE-AUDIT S2, by id: a run its author marked "רק אני" (feed_items.visibility = 'private')
@@ -33,6 +35,7 @@ const SERIES = { t: [0, 300, 600], d: [0, 1000, 2000], hr: [140, 150, 160] };
 
 let visibility: string = 'private';
 let feedReadFails = false;
+let areaCut = false;
 
 function answer(q: Q): { data: unknown; error: unknown } {
   const sel = String(q.ops.find(([m]) => m === 'select')?.[1] ?? '');
@@ -51,6 +54,9 @@ function answer(q: Q): { data: unknown; error: unknown } {
     if (sel.includes('author_athlete_id')) return { data: { id: FEED_ID, author_athlete_id: OWNER }, error: null };
     if (sel.includes('like_count')) return { data: { like_count: 0, comment_count: 0 }, error: null };
     return { data: [], error: null };
+  }
+  if (q.table === 'feature_enablements') {
+    return { data: areaCut ? [{ feature: 'route_area_cut', scope_type: 'club', scope_id: CLUB_SCOPE_ID, enabled: true }] : [], error: null };
   }
   if (q.table === 'activity_streams') {
     return { data: { activity_id: ACT_ID, series: SERIES, sample_count: 3, interval_sec: 1, metrics: ['hr'], laps: null }, error: null };
@@ -155,6 +161,24 @@ describe('S2 by id: a teammate gets 404 for a run marked "רק אני"', () => {
     expect((await getStream()).status).toBe(200);
     const runs = (await searchRuns(db as never, 'פרטית', caller)).runs;
     expect(runs.map((r) => [r.id, r.pace])).toEqual([[ACT_ID, null]]);
+  });
+  it('the same failed read with route_area_cut on: not there for a teammate, still there for the author', async () => {
+    vi.stubEnv('ROUTE_AREA_KEY', 'k'.repeat(40));
+    clearHiddenAreas();
+    areaCut = true;
+    feedReadFails = true;
+    for (const res of [await getDetails(), await getStream(), await getAnalysis()]) expect(res.status).toBe(404);
+    as({ athleteId: OWNER });
+    expect((await getDetails()).status).toBe(200);
+    as({ athleteId: MATE });
+    feedReadFails = false;
+    visibility = 'club';
+    expect((await getDetails()).status).toBe(200);
+    clearHiddenAreas();
+    areaCut = false;
+    feedReadFails = true;
+    expect((await getDetails()).status, 'switch off: as before').toBe(200);
+    vi.unstubAllEnvs();
   });
 });
 

@@ -4,6 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
 import { readPackHistory } from '@/lib/groups/pack-history';
 import { writePackMove } from '@/lib/groups/write-pack-move';
 
@@ -115,7 +116,7 @@ export async function POST(req: NextRequest) {
     // stats). Only block when approval is explicitly false — legacy rows with a
     // null 'approved' stay active for backward compatibility.
     const updates: Record<string, any> = {};
-    if (athlete.approved !== false) updates.status = 'active';
+    if (athlete.approved !== false && !(await keepsPause(supabase, athlete.status))) updates.status = 'active';
     if (groupId) updates.group_id = groupId;
     // The member's own week boundary, chosen on the same sign-up screen as the
     // pace group (migration 119). Written here rather than left to a later visit to
@@ -139,13 +140,11 @@ export async function POST(req: NextRequest) {
     } else {
       // The pack they are in already: not written, so a coach's move meanwhile stands, and so does a change for Saturday.
       if (ownChange) delete updates.group_id;
-      const { data, error: updateError } = await supabase
-        .from('athletes')
-        .update(updates)
-        .eq('id', athlete.id)
-        .or(NOT_REMOVED)
-        .select(COLUMNS)
-        .maybeSingle();
+      // Nothing to write (a kept pause, no pack and no week day): an empty update matches no row, and would
+      // read as "removed". The row is only read, with the same condition.
+      const { data, error: updateError } = Object.keys(updates).length
+        ? await supabase.from('athletes').update(updates).eq('id', athlete.id).or(NOT_REMOVED).select(COLUMNS).maybeSingle()
+        : await supabase.from('athletes').select(COLUMNS).eq('id', athlete.id).or(NOT_REMOVED).maybeSingle();
 
       if (updateError) {
         return NextResponse.json({ error: 'Failed to update' }, { status: 500 });

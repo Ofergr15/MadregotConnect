@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { ownLogins } from '@/lib/admin/logins';
+import { eraseSignInsAt } from '@/lib/auth/sign-in-erase';
 import { eraseStoredIds } from '@/lib/account/stored-ids';
 import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
@@ -42,7 +43,7 @@ export const SUBJECT_COLUMNS: Array<[table: string, column: string]> = [
   ['athlete_pack_history', 'athlete_id'],
   // Plumbing
   ['push_subscriptions', 'athlete_id'], ['email_log', 'athlete_id'], ['onboarding_events', 'athlete_id'],
-  ['client_events', 'athlete_id'], ['signup_requests', 'athlete_id'],
+  ['client_events', 'athlete_id'], ['signup_requests', 'athlete_id'], ['sign_in_sessions', 'athlete_id'],
 ];
 
 /** The club's posts ABOUT them (a birthday, a cheer, a celebration) — not authored by them. */
@@ -106,6 +107,7 @@ export async function purgeAthlete(db: SupabaseClient, a: { id: string; email: s
   const { deleted: authUsers, error: deleteError } = await deleteAuthUsersByEmail(db, own.emails);
   const authError = own.error ?? deleteError;
   if (authError) failed.push(`auth: ${authError}`);
+  failed.push(...(await eraseSignInsAt(db, [a.email, stravaLoginEmail(a.strava_athlete_id)])));
   return { ok: true, removed, failed, authUsers };
 }
 

@@ -13,7 +13,8 @@ vi.mock('@/lib/maintenance', () => ({ readMaintenance: async () => null, mainten
 const parsed = vi.fn();
 vi.mock('@/lib/ai/parser', async (orig) => ({ ...(await orig<any>()), parseWorkoutPlan: (...a: unknown[]) => parsed(...a) }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async () => ({ subscriptions: 0, delivered: 0 }) }));
-vi.mock('next/server', async (orig) => ({ ...(await orig<any>()), after: (fn: () => unknown) => { void fn(); } }));
+vi.mock('next/server', async (orig) => ({ ...(await orig<any>()), after: (fn: () => unknown) => { afterReply.push(fn); } }));
+const afterReply: Array<() => unknown> = [];
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: () => {
@@ -41,7 +42,7 @@ const publish = await import('@/app/api/plan-builder/weeks/[week]/publish/route'
 const unpublish = await import('@/app/api/plan-builder/weeks/[week]/unpublish/route');
 const config = await import('@/app/api/plan-builder/config/route');
 
-beforeEach(() => { parsed.mockReset(); parsed.mockResolvedValue({ workouts: [] }); });
+beforeEach(() => { afterReply.length = 0; parsed.mockReset(); parsed.mockResolvedValue({ workouts: [] }); });
 
 describe('plan-builder routes', () => {
   it('refuse anonymous and runner callers on every mutation, unpublish included', async () => {
@@ -62,6 +63,8 @@ describe('plan-builder routes', () => {
     const r = await jobs.POST(req('/p', { week: '2026-11-22', text: 'ראשון 10 ק"מ' }) as any);
     expect(r.status).toBe(202);
     expect(await r.json()).toEqual({ jobId: 'job1' });
+    expect(parsed).not.toHaveBeenCalled();
+    for (const job of afterReply.splice(0)) await job();
     expect(parsed).toHaveBeenCalledOnce();
   });
 

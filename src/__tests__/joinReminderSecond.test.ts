@@ -1,3 +1,4 @@
+import { fakeLedger } from './helpers/tick-ledger';
 import { describe, expect, it, vi } from 'vitest';
 
 vi.mock('@/lib/email', () => ({ notifyJoinReminder: vi.fn(async () => ({ ok: true })) }));
@@ -16,9 +17,7 @@ function db(approvedDaysAgo: number, now: Date) {
   };
   return { from: (t: string) => chain(t === 'signup_requests' ? req : ath) } as never;
 }
-function ledger(fired: string[]) {
-  return { already: async (t: string) => fired.includes(t), markFired: async (t: string) => { fired.push(t); } };
-}
+const ledger = (fired: string[]) => fakeLedger(fired);
 
 /** The approved member who never came in: day 2, then once more on day 5, then quiet. */
 describe('join reminders', () => {

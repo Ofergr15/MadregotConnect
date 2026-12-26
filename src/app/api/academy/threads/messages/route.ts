@@ -1,13 +1,14 @@
 import { NextResponse } from 'next/server';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
 import { createServerClient } from '@/lib/supabase/server';
-import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { academyChannelId, messagesForWorkout, seatFor, toThreadMessages, type StreamMessageLike } from '@/lib/academy/thread';
 import { notifyAthlete } from '@/lib/push';
 import { academyThreadMessageCopy, askCoachLeaderCopy } from '@/lib/notifications/copy';
 import { ASK_COACH_LEADER_KIND, askCoachRecipients } from '@/lib/academy/ask-coach';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds, ensureAcademyThread, isMissingThread } from '@/lib/academy/thread-server';
@@ -23,6 +24,13 @@ const TEXT_MAX = 2000;
 
 /** How much history the read-only transcript carries. */
 const HISTORY_LIMIT = 100;
+
+/** Somebody who left the academy reads their old conversation and doesn't write in it (switch `academy_left_read_only`).
+ * Staff still may, and an under-21 is not stopped, as before: nothing is decided for them. Not known who is = not stopped. */
+async function leftReadsOnly(db: ReturnType<typeof createServerClient>, caller: VerifiedCaller, trainee: { id: string; is_academy?: boolean | null }): Promise<boolean> {
+  if (caller.athleteId !== trainee.id || trainee.is_academy || isAcademyManager(caller)) return false;
+  return await clubSwitchOn('academy_left_read_only', db) && !(await isYouthNow(db, trainee.id));
+}
 
 
 /**
@@ -88,6 +96,7 @@ export async function GET(request: Request) {
       mentorIds: coachIds,
       viewerId: caller.athleteId ?? null,
       seat: seatFor(caller.athleteId, trainee.id, coachIds),
+      ...(await leftReadsOnly(supabase, caller, trainee) ? { canWrite: false } : {}),
       messages: workoutDate ? messagesForWorkout(messages, workoutDate) : messages,
       ...(degraded ? { degraded: true } : {}),
     });
@@ -147,6 +156,10 @@ export async function POST(request: Request) {
     const isMentor = coachIds.includes(caller.athleteId);
     if (!isManager && !isSelf && !isMentor) {
       return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    }
+
+    if (await leftReadsOnly(supabase, caller, trainee)) {
+      return NextResponse.json({ error: 'left the academy', code: 'left_academy' }, { status: 403 });
     }
 
     const stream = getStreamServerClient();

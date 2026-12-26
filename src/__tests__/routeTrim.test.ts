@@ -42,8 +42,8 @@ describe('who sees the whole trace', () => {
     expect(seesFullRoute({ athleteId: null, isStaff: false }, 'a')).toBe(false);
   });
   it('routeForViewer hands the owner the untouched array and a teammate the trimmed one', () => {
-    expect(routeForViewer(line, { athleteId: 'a', isStaff: false }, 'a')).toBe(line);
-    expect(routeForViewer(line, { athleteId: 'b', isStaff: false }, 'a')!.length).toBeLessThan(line.length);
+    expect(routeForViewer(line, { athleteId: 'a', isStaff: false }, 'a', undefined, 'off')).toBe(line);
+    expect(routeForViewer(line, { athleteId: 'b', isStaff: false }, 'a', undefined, 'off')!.length).toBeLessThan(line.length);
   });
 });
 

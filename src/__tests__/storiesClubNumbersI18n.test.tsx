@@ -141,7 +141,7 @@ const week = {
   quality: null, long: null, workouts: [], workout: null,
   pack: { name: 'Pack 2', rank: 2, of: 9, lastRank: 4, top: [{ name: 'Uri', km: 70, me: false, avatarUrl: null }, { name: 'Dana', km: 62.4, me: true, avatarUrl: null }] },
   club: { km: 1234, runners: 40, records: 3, marathons: 1 },
-  academy: null, hidePack: false, theme: 'blue', mine: { workout: null, theme: null, name: null },
+  academy: null, hidePack: false, shareHidden: [], theme: 'blue', mine: { workout: null, theme: null, name: null },
 } as unknown as Story;
 
 /** A week with everything in it: a quality set, a long run and the watch's body numbers. */
@@ -220,7 +220,9 @@ describe('WeekStory', () => {
     };
     click('.wk-edit-go');
     click('.s-collage .wk-tile');
-    sees(['Training load', 'Resting HR', 'Fastest rep', 'of 9', "of the club's km"]);
+    sees(['Training load', 'Fastest rep', "of the club's km"]);
+    // Sleep and the resting pulse are not the club's to put on a runner's card.
+    expect(document.querySelector('.wk-menu')?.textContent).not.toMatch(/Resting HR|sleep|of 9/i);
     click('.wk-sheet .ok');
     click('.s-summary .hl .wk-ed');
     sees(['The quality session', '⚡ 10 × 1 km 4″ faster than target', '🏃 Long run 20.4 km', '🔥 3 weeks in a row over 60 km']);
@@ -322,6 +324,24 @@ describe('ClubNumbers', () => {
     expect(text).toContain('Trainees in the academy');
     expect(text).toContain('Needs attention');
     expect(text).not.toMatch(HEBREW);
+  });
+
+  it.each(['he', 'en'] as const)('age groups: four with a number, or one line that says why not; without them the page is as before (%s)', async (locale) => {
+    const words = (locale === 'he' ? HE : EN).clubNumbers;
+    const whole = clubNumbers();
+    const as = (counts: Array<number | null>) => ({ ...whole, insights: { ...whole.insights, ages: [], ageGroups: (['under30', '30-34', '35-39', '40plus'] as const).map((group, i) => ({ group, count: counts[i] })) } });
+    const why = words.ageAllHidden.replace('{min}', '4');
+    const old = await walkClub(locale, whole);
+    expect(old).toContain('20–29');
+    expect(old).not.toContain(why);
+    cleanup();
+    const hidden = await walkClub(locale, as([null, null, null, null]));
+    expect(hidden).toContain(why);
+    expect(hidden).not.toContain('30–34');
+    cleanup();
+    const shown = await walkClub(locale, as([5, 14, 12, 9]));
+    expect(shown).toContain(`5${words.ageUpTo29}1430–341235–39940+`);
+    expect(shown).not.toContain(why);
   });
 
   // 1.1 and 2.1.2027: the year's first Sunday is 3.1, so no week of it counts yet.

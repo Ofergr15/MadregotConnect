@@ -3,11 +3,12 @@ import { israelNow, israelToday } from '@/lib/utils';
 import { notifyAthlete } from '@/lib/push';
 import { neutralReportCopy, painFollowupCopy, painNoCheckinCopy } from '@/lib/notifications/copy';
 import { isFeatureEnabled } from '@/lib/features/server';
-import { PAIN_AREA_HE, followupDue, pickOneFollowupPerRunner, type PainArea, type Trend } from './pain';
+import { followupDue, pickOneFollowupPerRunner, type Trend } from './pain';
 import { neutralPainWords } from './pain-relations';
 import { painRecipientIds } from './pain-server';
 import { swallowAs } from '@/lib/errors/swallowed';
 import { nameOr } from '@/lib/notifications/catalog';
+import { neutralNoCheckinCopy } from '@/lib/notifications/neutral-push';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type Db = SupabaseClient<any, any, any>;
@@ -51,10 +52,9 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
   let asked = 0;
   for (const r of pickOneFollowupPerRunner(ask)) {
     if (!(await isFeatureEnabled('feedback_pain', r.athleteId, db))) continue;
-    const area = PAIN_AREA_HE[r.area as PainArea] ?? r.area;
     await notifyAthlete({
       athleteId: r.athleteId, kind: 'pain_followup', url: `/me/pain/${r.id}/checkin`, tag: `pain-followup-${r.id}`,
-      category: 'workouts', copy: (locale) => painFollowupCopy(locale, { area }),
+      category: 'workouts', copy: painFollowupCopy,
     }).catch(swallowAs('feedback.followups', null));
     // Every due report of this runner is marked asked today, so a second one doesn't ask tomorrow instead.
     await db.from('pain_reports').update({ last_followup_on: today }).in('id', ask.filter((a) => a.athleteId === r.athleteId).map((a) => a.id));
@@ -71,12 +71,12 @@ export async function runPainFollowups(db: Db, now: Date = new Date()): Promise<
       painRecipientIds(db, r.athleteId),
       db.from('athletes').select('name').eq('id', r.athleteId).maybeSingle(),
     ]);
-    const area = PAIN_AREA_HE[r.area as PainArea] ?? r.area;
     const neutral = await neutralPainWords(db, ids, r.athleteId);
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id, kind: 'pain_no_checkin', url: `/coach/pain/${r.id}`, tag: `pain-nocheckin-${r.id}`,
       category: 'management', actorAthleteId: r.athleteId, ...(neutral.has(id) ? { hideActor: true } : {}),
-      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painNoCheckinCopy(locale, { athleteName: nameOr(locale, a?.name, 'fallback.clubMember'), area }),
+      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painNoCheckinCopy(locale, { athleteName: nameOr(locale, a?.name, 'fallback.clubMember') }),
+      pushCopy: neutral.has(id) ? undefined : (locale) => neutralNoCheckinCopy(locale, { name: nameOr(locale, a?.name, 'fallback.clubMember') }),
     }).catch(swallowAs('feedback.followups', null))));
     await db.from('pain_reports').update({ escalated_at: now.toISOString() }).eq('id', r.id);
     escalated++;

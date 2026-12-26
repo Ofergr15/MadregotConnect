@@ -104,10 +104,13 @@ export function breakAsked(body: Record<string, unknown> | null | undefined, tod
 
 /** The refusals, and what the pain report says when it left the injury mark out. Neutral: said to anybody. */
 export const INJURY_STAFF_ONLY = 'injury_staff_only';
+/** The same refusal to somebody on staff who may not (./injury-right). It does not say why: one of the reasons is an age. */
+export const INJURY_NOT_THEIRS = 'injury_not_theirs';
 export const INJURY_WORDS = {
   set: 'סימון פציעה נעשה על ידי הצוות. אפשר לדווח על כאב באפליקציה או לכתוב לצוות.',
   clear: 'סימון הפציעה יורד רק על ידי הצוות. כשאפשר לחזור לרוץ, כתבו לצוות והוא יעדכן.',
   break: 'יש סימון פציעה, והוא נשאר עד שהצוות מוריד אותו. על היעדרות אפשר לכתוב לצוות.',
+  notTheirs: 'רק הצוות המוסמך יכול לשנות סימון פציעה. שום דבר לא השתנה.',
   notMarked: 'הדיווח נשמר. סימון פציעה נעשה על ידי הצוות.',
   unreadOnly: 'לא הצלחנו לבדוק את המצב כרגע. כדאי לנסות שוב.',
   unread: 'לא הצלחנו לבדוק את המצב כרגע, ולכן שום דבר לא השתנה. כדאי לנסות שוב.',

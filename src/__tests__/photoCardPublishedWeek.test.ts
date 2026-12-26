@@ -5,7 +5,7 @@ import { createMemoryDb } from './helpers/memory-db';
 /** The workout's name on the photo card and in its notice comes from the PUBLISHED week. Drive, storage and pushes are stubbed. Synthetic data only. */
 let db: ReturnType<typeof createMemoryDb>;
 let down: string | null;
-const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { copy: (l: string) => unknown }) => ({ sent: 1 })) }));
+const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { copy: (l: string) => unknown }) => ({ subscriptions: 1, delivered: 1 })) }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/google-drive/writer', () => ({ driveWriter: () => null, ensureDayFolder: vi.fn() }));
 vi.mock('@/lib/photos/drive-browse', () => ({ THUMB: 480, folderPhotosNow: async () => [{ id: 'p1', w: 1, h: 1, at: null }], signedImageUrl: (id: string) => id }));
@@ -39,7 +39,7 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'created_at', 'parsed_workouts', 'status'],
       weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source', 'version', 'body'],
       workout_deliveries: ['plan_id'], activity_plan_matches: ['weekly_plan_id', 'workout_key'],
-      app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'coach_id', 'status', 'email'], events: ['name', 'date', 'kind'],
+      app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'coach_id', 'status', 'email'], workout_attendance: ['athlete_id', 'week_start_date', 'day_of_week', 'attending'], events: ['name', 'date', 'kind'],
       feed_items: ['id', 'type', 'author_athlete_id', 'body', 'media', 'payload', 'occurred_at', 'deleted_at'],
       scheduled_notifications: ['id', 'audience_type', 'audience_id', 'title', 'body', 'title_he', 'body_he', 'title_en', 'body_en', 'url', 'kind', 'category', 'status', 'enabled', 'last_sent_at', 'send_at', 'created_at', 'created_by', 'recurrence', 'next_run_at'],
     },
@@ -48,6 +48,7 @@ beforeEach(() => {
   });
   (db.client as unknown as { storage: unknown }).storage = { from: () => ({ list: async () => ({ data: [], error: null }) }) };
   db.tables.athletes.push({ id: 'm1', coach_id: COACH_ID, status: 'active' });
+  db.tables.workout_attendance.push({ athlete_id: 'm1', week_start_date: WEEK, day_of_week: 2, attending: true });
   db.tables.app_settings.push({ key: P.FOLDER_LEDGER_KEY, value: JSON.stringify({ [TUESDAY]: { folderId: 'f', link: 'l', name: 'Tuesday' } }) });
   vi.spyOn(console, 'warn').mockClear().mockImplementation(() => {});
 });

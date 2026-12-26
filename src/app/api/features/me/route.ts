@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { APP_DEFAULT_ON, defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature } from '@/lib/features/flags';
+import { APP_DEFAULT_ON, defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature, SERVER_READ_FEATURES } from '@/lib/features/flags';
 import { featureResolutions } from '@/lib/features/server';
 import { allowedScopeTypes } from '@/lib/features/flags';
 
@@ -43,6 +43,7 @@ export async function GET(request: Request) {
   const manage = caller.isStaff || caller.isSuperUser
     ? allowedScopeTypes({ athleteId: caller.athleteId, role: caller.role, roles: caller.roles, isSuperUser: caller.isSuperUser })
     : [];
+  if (!manage.length) for (const f of SERVER_READ_FEATURES) delete features[f];
   // Per caller with no Vary: any max-age lets iOS URLCache / a browser hand the previous
   // user's flags to the next one on a shared iPad (QA 24.11 Q24-1). Same as me/capabilities.
   const body = manage.length > 0 ? { features, manage, catalog: featureCatalog() } : { features, manage };

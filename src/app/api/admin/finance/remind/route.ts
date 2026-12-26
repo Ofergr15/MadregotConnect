@@ -5,6 +5,7 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { buildPaymentBoard, paymentReminderText, type PaymentRecord } from '@/lib/academy/payments';
 import { BILLING_COLUMNS, loadRoster, toBilling } from '@/lib/academy/payments-server';
 import { REMINDABLE, monthKey } from '@/lib/finance/summary';
+import { neutralPaymentCopy } from '@/lib/notifications/neutral-push';
 import { notifyAthlete } from '@/lib/push';
 
 export const dynamic = 'force-dynamic';
@@ -76,7 +77,7 @@ export async function POST(request: Request) {
     const text = paymentReminderText(row, monthHe);
     const result = await notifyAthlete({
       athleteId, kind: 'payment_reminder', actorAthleteId: caller.athleteId ?? null,
-      title: 'תזכורת תשלום · אקדמיה', body: text, url: '/dashboard/notifications', tag: `payment-reminder-${athleteId}-${month}`,
+      title: 'תזכורת תשלום · אקדמיה', body: text, pushCopy: neutralPaymentCopy, url: '/dashboard/notifications', tag: `payment-reminder-${athleteId}-${month}`,
     });
     return NextResponse.json({ ok: true, state: row.state, delivered: result.delivered, subscriptions: result.subscriptions });
   } catch (err) {

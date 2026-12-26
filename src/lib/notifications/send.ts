@@ -124,6 +124,8 @@ export interface ExactPayload {
   quietHours?: 'respect' | 'exempt';
   /** No devices → no transport call at all (the senders that checked `subs.length` first). */
   skipEmptyPush?: boolean;
+  /** Called right before the first device is sent to (sendPushDetailed). */
+  onStart?: () => void;
   /** Inbox rows written AFTER the push with its real per-athlete counts (persistNotifications(rows, byAthlete)).
    *  A function is called after the push, so reads it makes (the recipients' languages) keep their old order. */
   inbox?: { rows: readonly InboxRow[] | (() => Promise<readonly InboxRow[]> | readonly InboxRow[]) };
@@ -289,11 +291,12 @@ async function sendExact(
     : await d.resolveAudience(recipients.audience, recipients.id ?? null);
   const exempt = payload.quietHours === 'exempt';
   const build = (locale: NotificationLocale): PushPayload => (exempt ? { ...payload.push(locale), deferred: true } : payload.push(locale));
+  const started = payload.onStart ? [payload.onStart] as const : [] as const;
   let r: { sent: number; byAthlete: Record<string, number> } = { sent: 0, byAthlete: {} };
   if (!(payload.skipEmptyPush && devices.length === 0)) {
     r = payload.transport === 'single'
-      ? await d.sendPushDetailed(devices, build(DEFAULT_NOTIFICATION_LOCALE))
-      : await d.sendPushLocalized(devices, build);
+      ? await d.sendPushDetailed(devices, build(DEFAULT_NOTIFICATION_LOCALE), ...started)
+      : await d.sendPushLocalized(devices, build, ...started);
   }
   if (payload.inbox) {
     const rows = typeof payload.inbox.rows === 'function' ? await payload.inbox.rows() : payload.inbox.rows;

@@ -3,6 +3,7 @@ import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/
 import { notifyStaff } from '@/lib/notifications/staff';
 import { INTL_LOCALE, catalogLocale, podiumApprovalCopy, podiumDeliveredCopy, podiumLockedCopy, podiumOpenCopy, podiumReminderCopy, podiumUpdateCopy } from '@/lib/notifications/catalog';
 import type { NotificationLocale } from '@/lib/notifications/locale';
+import { neutralPodiumCopy } from '@/lib/notifications/neutral-push';
 import { REMIND_HOURS, itemCount, orderTotal, roundState, type PodiumProduct, type PodiumRound, budgetOf } from '@/lib/podium/model';
 import { audienceOf, loadOrders, loadProducts, toRound } from '@/lib/podium/server';
 
@@ -61,6 +62,7 @@ export async function runPodiumPushes(db: Db, now = new Date()): Promise<string[
       await notifyStaff({
         kind: 'podium_locked', url: PODIUM_ADMIN_URL, tag: `podium-lock-${round.id}`, category: 'management',
         copy: (locale) => podiumLockedCopy(locale, { round: round.title, orders: sent.length, items, total: shekel(total), over }),
+        pushCopy: (locale) => neutralPodiumCopy(locale, { kind: 'locked', round: round.title, orders: sent.length, items }),
       });
       fired.push(`podiumLocked → ${sent.length}`);
     }
@@ -80,6 +82,10 @@ export function openCopy(round: PodiumRound, r: { notify_title?: string | null; 
     body: r.notify_body?.trim() || def.body,
   };
 }
+
+/** The same push on a locked phone while push_neutral_text is on: no budget, and not the admin's own text, which may name one. */
+export const openPushCopy = (round: PodiumRound) => (locale: NotificationLocale) =>
+  neutralPodiumCopy(locale, { kind: 'round', round: round.title, until: when(round.locksAt, locale) });
 
 /**
  * Send "it's open" to the round's audience. By default only to whoever hasn't had it (the
@@ -102,6 +108,7 @@ export async function sendOpenPush(db: Db, round: PodiumRound, r: any, opts: { a
   await notifyAthletes(due.map((a): NotifyAthleteOptions => ({
     athleteId: a.id, kind: 'podium_round', url: PODIUM_URL, tag: `podium-open-${round.id}`, category: 'news',
     copy: (locale) => openCopy(round, r, locale),
+    pushCopy: openPushCopy(round),
   })));
   return due.length;
 }
@@ -114,6 +121,7 @@ export async function askApproval(opts: { round: PodiumRound; athleteId: string;
     copy: (locale) => podiumApprovalCopy(locale, {
       name: opts.name, total: shekel(opts.total), budget: shekel(opts.round.budget), diff: shekel(opts.total - opts.round.budget),
     }),
+    pushCopy: (locale) => neutralPodiumCopy(locale, { kind: 'approval', name: opts.name }),
   });
 }
 
@@ -125,6 +133,7 @@ export async function tellRunner(opts: { athleteId: string; kind: 'approved' | '
   await notifyAthlete({
     athleteId: opts.athleteId, kind: 'podium_update', url: PODIUM_URL, tag: `podium-${opts.kind}-${opts.round.id}`, category: 'news', actorAthleteId: opts.actorId,
     copy: (locale) => podiumUpdateCopy(locale, { kind: opts.kind, total: shekel(opts.total), budget: shekel(budget), over: over > 0 ? shekel(over) : null, actor: opts.actorName }),
+    pushCopy: (locale) => neutralPodiumCopy(locale, { kind: opts.kind, actor: opts.actorName }),
   });
 }
 
@@ -136,6 +145,7 @@ export async function tellDelivered(opts: { athleteId: string; round: PodiumRoun
   await notifyAthlete({
     athleteId: opts.athleteId, kind: 'podium_update', url: PODIUM_URL, tag: `podium-delivered-${opts.round.id}`, category: 'news', actorAthleteId: opts.actorId,
     copy: (locale) => podiumDeliveredCopy(locale, { got, ordered, missingValue: shekel(share.missingValue), owes: share.owes > 0 ? shekel(share.owes) : null }),
+    pushCopy: (locale) => neutralPodiumCopy(locale, { kind: 'delivered' }),
   });
 }
 

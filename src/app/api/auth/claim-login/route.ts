@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
 
-  const session = await createSyntheticSession(admin, claimed.auth_email);
+  const session = await createSyntheticSession(admin, claimed.auth_email, {}, { way: 'parked_login', headers: req.headers });
   if (session.error || !session.session) {
     // The row is already spent. Deliberate: a verifier that failed here must not
     // be retryable, or a bug in session minting becomes an unlimited retry
