@@ -11,8 +11,8 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import {
-  COURSE_LIST, GAME_H, PACKS, createRacePace, renderPortrait,
-  type CourseId, type PackId, type GameState, type RacePaceHandle, type StateInfo,
+  CHARACTERS, COURSE_LIST, GAME_H, PACKS, createRacePace, renderPortrait,
+  type CharacterId, type CourseId, type PackId, type GameState, type RacePaceHandle, type StateInfo,
 } from '@/lib/games/race-pace/engine';
 
 interface BoardRow { athleteId: string; name: string; avatarUrl: string | null; meters: number; me: boolean }
@@ -22,6 +22,8 @@ type Saved = 'unknown' | 'on' | 'not_set_up';
 const COURSE_KEY = 'race_pace_course';
 const MUTE_KEY = 'race_pace_muted';
 const PACK_KEY = 'race_pace_pack';
+const RUNNER_KEY = 'race_pace_runner';
+const readRunner = (): CharacterId => { const v = readLocal(RUNNER_KEY); return v === 'josel' || v === 'shalev' ? v : 'club'; };
 const PACK_IDS: PackId[] = [1, 2, 3];
 const readPack = (): PackId => { const v = Number(readLocal(PACK_KEY)); return v === 2 || v === 3 ? v : 1; };
 const paceText = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
@@ -39,6 +41,7 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
   const [course, setCourse] = useState<CourseId>(() => (readLocal(COURSE_KEY) === 'valencia' ? 'valencia' : 'yarkon'));
   const [muted, setMuted] = useState(() => readLocal(MUTE_KEY) === '1');
   const [pack, setPack] = useState<PackId>(readPack);
+  const [runner, setRunner] = useState<CharacterId>(readRunner);
   const [bests, setBests] = useState<Record<string, Bests>>({});
   const [saved, setSaved] = useState<Saved>('unknown');
   const [result, setResult] = useState<{ meters: number; isPb: boolean; gelsUsed: number } | null>(null);
@@ -94,6 +97,7 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
       touchTarget: frame,
       course: courseRef.current,
       pack: readPack(),
+      character: readRunner(),
       muted: readLocal(MUTE_KEY) === '1',
       reducedMotion: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
       onState: (s, i) => {
@@ -125,6 +129,11 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
     setCourse(c);
     writeLocal(COURSE_KEY, c);
     gameRef.current?.setCourse(c);
+  };
+  const pickRunner = (c: CharacterId) => {
+    setRunner(c);
+    writeLocal(RUNNER_KEY, c);
+    gameRef.current?.setCharacter(c);
   };
   const pickPack = (p: PackId) => {
     setPack(p);
@@ -166,11 +175,20 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
             <h1 className="text-[clamp(40px,12vw,58px)] font-bold leading-none text-white [text-shadow:3px_3px_0_#1f62d8,6px_6px_0_#0b1230]" dir="ltr">RACE PACE</h1>
             <p className="text-[15px] text-[#a9b6e6]">{t('tagline')}</p>
             <div className={cn(panel, 'flex items-end gap-3 px-3 py-2 max-[640px]:hidden [@media(max-height:680px)]:hidden')}>
-              <canvas ref={(el) => { if (el) renderPortrait(el, 'runner'); }} className="h-[140px] w-[90px] [image-rendering:pixelated]" aria-label={t('kitRunner')} />
+              <canvas key={runner} ref={(el) => { if (el) renderPortrait(el, 'runner', runner); }} className="h-[140px] w-[90px] [image-rendering:pixelated]" aria-label={t('kitRunner')} />
               <div>
                 <canvas ref={(el) => { if (el) renderPortrait(el, 'shoe'); }} className="h-[64px] w-[124px] [image-rendering:pixelated]" aria-label={t('kitShoe')} />
                 <small className="mt-1 block text-start text-[13px] text-[#a9b6e6]">{t('kit')}</small>
               </div>
+            </div>
+            <div className="grid w-full max-w-sm grid-cols-3 gap-2" role="group" aria-label={t('runner')}>
+              {CHARACTERS.map((c) => (
+                <button key={c.id} type="button" aria-pressed={c.id === runner} onClick={() => pickRunner(c.id)}
+                  className={cn(panel, 'flex min-h-11 items-center gap-1.5 p-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white', c.id === runner && 'border-[#ff8a1f] bg-[#1c2a66]')}>
+                  <canvas ref={(el) => { if (el) renderPortrait(el, 'runner', c.id); }} className="h-[40px] w-[26px] shrink-0 [image-rendering:pixelated]" aria-hidden="true" />
+                  <b className="text-[14px] leading-tight">{t(`runner_${c.id}`)}</b>
+                </button>
+              ))}
             </div>
             <div className="grid w-full max-w-sm grid-cols-2 gap-2" role="group" aria-label={t('course')}>
               {COURSE_LIST.map((c) => (

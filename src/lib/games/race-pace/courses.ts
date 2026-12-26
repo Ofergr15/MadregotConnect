@@ -28,6 +28,49 @@ export interface Zone {
   decoRight: DecoPick[];
 }
 
+/** A point on the real map, [latitude, longitude]: only for the little map in the corner. */
+export type LatLon = [number, number];
+
+/** One stretch of a course with a route: which zone it looks like, how long it is, where it runs on the map. */
+export interface Leg {
+  zone: string;
+  /** Metres. */
+  length: number;
+  /** Shown as the runner arrives; the zone's own label when left out. */
+  label?: string;
+  /** Running the other way: what was on the left is now on the right. */
+  reverse?: boolean;
+  path: LatLon[];
+}
+
+/** A fork in the road: the lane you are in when you pass the sign picks the way. */
+/** `loop`: the way comes back to the same fork; otherwise it ends at the start line and the course begins again. */
+export interface ForkWay { lane: -1 | 0 | 1; sign: string; legs: string[]; loop: boolean }
+
+/** What the little map draws besides the route. */
+export interface RouteMap {
+  /** The coastline, north to south, and which side of it the sea lies. */
+  coast: LatLon[];
+  seaSide: 'west' | 'east';
+  /** A river or a riverbed park, drawn as a line. */
+  water?: { path: LatLon[]; color: string };
+  /** Green areas: centre and radius in map pixels. */
+  parks?: Array<{ at: LatLon; r: number }>;
+  /** Legs for which the map zooms in on their own area. */
+  zoomLegs?: string[];
+}
+
+export interface Route {
+  /** Legs from the start line to the first fork, or the whole lap when there is no fork. */
+  start: string[];
+  map: RouteMap;
+  /** Shown on the line at the end of a lap without a fork. */
+  finish?: string;
+  legs: Record<string, Leg>;
+  /** Offered at the end of the start legs and again after every loop. Empty: the lap simply repeats. */
+  fork: ForkWay[];
+}
+
 export interface Course {
   id: CourseId;
   name: string;
@@ -36,18 +79,59 @@ export interface Course {
   length: number;
   zones: Zone[];
   signs: string[];
+  /** Stretches the day: 2 means the sun takes twice as many metres to set. */
+  dayScale?: number;
+  /** A course that branches. Without one the zones simply repeat every `length` metres. */
+  route?: Route;
 }
 
 const FANS: DecoPick = ['fan', 3, 2.2, 2.6];
 
 export const COURSES: Record<CourseId, Course> = {
   yarkon: {
-    // Laid out from the map: Gordon beach, north up the promenade to the port (about 1.7 km),
-    // along the Yarkon (about 0.6 km to the river, 2.7 km up it into the park) and on to Givat HaMofaim.
+    // The club's own route: Gordon beach, north up the promenade to the port, east along the Yarkon into the
+    // park, then the big or the small loop round Givat HaMofaim, or home. Half the real distances.
     id: 'yarkon',
     name: 'Park Hayarkon',
     nameHe: 'פארק הירקון',
-    length: 6000,
+    length: 4000,
+    route: {
+      start: ['beach', 'port', 'river', 'park'],
+      map: {
+        coast: [[32.1040, 34.7790], [32.1017, 34.7762], [32.1007, 34.7749], [32.0944, 34.7720], [32.0900, 34.7700], [32.0800, 34.7660]],
+        seaSide: 'west',
+        water: { path: [[32.1005, 34.7780], [32.0962, 34.7800], [32.0966, 34.7881], [32.0978, 34.7950], [32.1000, 34.8000], [32.1006, 34.8060]], color: '#4fa3d9' },
+        parks: [{ at: [32.1005, 34.8155], r: 7 }],
+        zoomLegs: ['park', 'small', 'big', 'homePark'],
+      },
+      // Shapes traced from the club's own runs there (Strava): the coast up to the port, the river's south bank,
+      // and the park's two loops as they are run. Lengths are the real ones at half scale.
+      legs: {
+        beach: { zone: 'beach', length: 805, path: [[32.0827, 34.7674], [32.09, 34.77], [32.0918, 34.7709], [32.0944, 34.772], [32.0963, 34.7731]] },
+        port: { zone: 'port', length: 775, path: [[32.0963, 34.7731], [32.0966, 34.7737], [32.1007, 34.7749], [32.1017, 34.7762], [32.1012, 34.7769], [32.1002, 34.7776], [32.0983, 34.777], [32.0971, 34.7773], [32.0961, 34.7781], [32.0955, 34.7794]] },
+        river: { zone: 'river', length: 995, path: [[32.0955, 34.7794], [32.0961, 34.7832], [32.0958, 34.7838], [32.0961, 34.7853], [32.0964, 34.7881], [32.0973, 34.7931], [32.0976, 34.7937], [32.0982, 34.7968], [32.0996, 34.7995]] },
+        park: { zone: 'park', length: 540, path: [[32.0996, 34.7995], [32.1002, 34.7992], [32.1004, 34.7995], [32.1005, 34.8005], [32.1002, 34.8019], [32.1001, 34.8056], [32.0999, 34.8065], [32.1001, 34.807], [32.1009, 34.8076], [32.1003, 34.809]] },
+        // the two loops start and end at the same junction: the small loop takes the northern lobe,
+        // the big loop runs the whole way round Givat HaMofaim
+        small: {
+          zone: 'park', length: 1315, label: 'SMALL LOOP',
+          path: [[32.1003, 34.8089], [32.1007, 34.8094], [32.1009, 34.8099], [32.1007, 34.8108], [32.1008, 34.8114], [32.1006, 34.8121], [32.101, 34.8131], [32.1014, 34.8137], [32.1018, 34.814], [32.1031, 34.8144], [32.1035, 34.8148], [32.1038, 34.8148], [32.1045, 34.8154], [32.1047, 34.8158], [32.1044, 34.8163], [32.1038, 34.8167], [32.1035, 34.818], [32.1029, 34.819], [32.1025, 34.8194], [32.1016, 34.8191], [32.1014, 34.8187], [32.1009, 34.8187], [32.1008, 34.8186], [32.1005, 34.8176], [32.1003, 34.8168], [32.1003, 34.8155], [32.1005, 34.8149], [32.1015, 34.814], [32.101, 34.8132], [32.1006, 34.8123], [32.1007, 34.8115], [32.1006, 34.8108], [32.1009, 34.81], [32.1007, 34.8096], [32.1003, 34.8089]],
+        },
+        big: {
+          zone: 'hill', length: 1975, label: 'BIG LOOP',
+          path: [[32.1003, 34.809], [32.1009, 34.81], [32.1007, 34.8108], [32.1006, 34.8122], [32.1011, 34.8133], [32.1018, 34.814], [32.104, 34.815], [32.1045, 34.8154], [32.1048, 34.8161], [32.1041, 34.8178], [32.1032, 34.8206], [32.1029, 34.8211], [32.1025, 34.8214], [32.1019, 34.8215], [32.1014, 34.821], [32.1009, 34.8209], [32.0994, 34.8221], [32.0975, 34.8207], [32.0964, 34.8197], [32.0965, 34.8193], [32.0976, 34.819], [32.0979, 34.8187], [32.0981, 34.8182], [32.0985, 34.8158], [32.0982, 34.8151], [32.097, 34.8145], [32.0964, 34.8139], [32.0962, 34.8134], [32.0962, 34.8126], [32.0966, 34.8098], [32.097, 34.8094], [32.0981, 34.809], [32.099, 34.8092], [32.1003, 34.809]],
+        },
+        homePark: { zone: 'park', length: 540, label: 'HOME', reverse: true, path: [[32.1003, 34.809], [32.1009, 34.8076], [32.1001, 34.807], [32.0999, 34.8065], [32.1001, 34.8056], [32.1002, 34.8019], [32.1005, 34.8005], [32.1004, 34.7995], [32.1002, 34.7992], [32.0996, 34.7995]] },
+        homeRiver: { zone: 'river', length: 995, reverse: true, path: [[32.0996, 34.7995], [32.0982, 34.7968], [32.0976, 34.7937], [32.0973, 34.7931], [32.0964, 34.7881], [32.0961, 34.7853], [32.0958, 34.7838], [32.0961, 34.7832], [32.0955, 34.7794]] },
+        homePort: { zone: 'port', length: 775, reverse: true, path: [[32.0955, 34.7794], [32.0961, 34.7781], [32.0971, 34.7773], [32.0983, 34.777], [32.1002, 34.7776], [32.1012, 34.7769], [32.1017, 34.7762], [32.1007, 34.7749], [32.0966, 34.7737], [32.0963, 34.7731]] },
+        homeBeach: { zone: 'beach', length: 805, label: 'GORDON BEACH', reverse: true, path: [[32.0963, 34.7731], [32.0944, 34.772], [32.0918, 34.7709], [32.09, 34.77], [32.0827, 34.7674]] },
+      },
+      fork: [
+        { lane: -1, sign: 'SMALL LOOP', legs: ['small'], loop: true },
+        { lane: 0, sign: 'BIG LOOP', legs: ['big'], loop: true },
+        { lane: 1, sign: 'HOME', legs: ['homePark', 'homeRiver', 'homePort', 'homeBeach'], loop: false },
+      ],
+    },
     signs: ['YALLA', 'GO!', 'PB!', 'RUN'],
     zones: [
       {
@@ -56,46 +140,108 @@ export const COURSES: Record<CourseId, Course> = {
         decoRight: [['palm', 3, 2.2, 2.5], ['bench', 1.5, 2.15, 2.3], ['bike', 1.5, 2.2, 2.4], ['lamp', 1.5, 2.12, 2.15], FANS],
       },
       {
-        id: 'port', label: 'TEL AVIV PORT', from: 1700, left: 'sea', right: 'plaza', surface: 'planks', walk: 'planks', skyline: 'port',
+        id: 'port', label: 'TEL AVIV PORT', from: 805, left: 'sea', right: 'plaza', surface: 'planks', walk: 'planks', skyline: 'port',
         decoLeft: [['bollard', 3, 2.1, 2.15], ['mast', 2, 3.6, 5.5], ['lamp', 1, 2.12, 2.15]],
         decoRight: [['hangar', 2.5, 3.1, 3.4], ['palm', 1, 2.2, 2.4], ['bike', 1, 2.2, 2.4], ['lamp', 1.5, 2.12, 2.15], FANS],
       },
       {
-        id: 'river', label: 'YARKON RIVER', from: 2300, left: 'river', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'river',
+        id: 'river', label: 'YARKON RIVER', from: 1580, left: 'river', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'river',
         decoLeft: [['eucalyptus', 3, 2.2, 2.5], ['bridge', 0.8, 2.9, 3.0], ['rowboat', 1.5, 3.2, 4.2], ['duck', 1, 3.0, 4.4], ['reeds', 2, 2.2, 2.4]],
         decoRight: [['eucalyptus', 3, 2.3, 3.2], ['tree', 2, 2.4, 3.4], ['bench', 1, 2.15, 2.3], ['bike', 0.8, 2.2, 2.4], FANS],
       },
       {
-        id: 'park', label: 'YARKON PARK', from: 3700, left: 'lake', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'park',
+        id: 'park', label: 'YARKON PARK', from: 2575, left: 'lake', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'park',
         decoLeft: [['pedalo', 2, 3.0, 4.6], ['eucalyptus', 2, 2.2, 2.4], ['reeds', 1.5, 2.2, 2.4], ['duck', 1, 3.0, 4.4], ['smallloop', 0.5, 2.15, 2.2]],
         decoRight: [['tree', 3, 2.3, 3.4], ['picnic', 2, 2.5, 3.6], ['eucalyptus', 1.5, 2.6, 3.6], ['bush', 1.5, 2.2, 2.8], ['smallloop', 0.5, 2.15, 2.2], FANS],
       },
       {
-        id: 'hill', label: 'GIVAT HAMOFAIM', from: 5000, left: 'grass', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'hill',
+        id: 'hill', label: 'GIVAT HAMOFAIM', from: 3115, left: 'grass', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'hill',
         decoLeft: [['tree', 2.5, 2.4, 3.6], ['eucalyptus', 2, 2.3, 3.2], ['picnic', 1.5, 2.6, 3.6], ['bigloop', 0.6, 2.15, 2.2], ['bush', 1, 2.2, 2.8]],
         decoRight: [['speakers', 0.7, 3.0, 3.4], ['tree', 2, 2.4, 3.6], ['picnic', 1.5, 2.6, 3.6], ['bigloop', 0.6, 2.15, 2.2], FANS],
       },
     ],
   },
   valencia: {
+    // The Valencia Marathon course in its real order, at one fifth of its length: 42.195 km becomes 8.44 km.
+    // Start on the Montolivet bridge by the City of Arts, out to Cabanyal by the sea, round Benimaclet and
+    // Pla del Real, back down Blasco Ibanez, the Av. del Port, the Turia riverbed and the Albereda, through the
+    // old town to Bioparc, and home by Navarro Reverter to the blue carpet over the water.
     id: 'valencia',
     name: 'Valencia',
     nameHe: 'ולנסיה',
-    length: 6000,
+    length: 8440,
+    dayScale: 1.7, // the finish on the blue carpet comes at sunset
     signs: ['VAMOS', 'ANIMO', 'GO!', 'PB!'],
+    route: {
+      start: ['start', 'cabanyal', 'benimaclet', 'blasco', 'port', 'turia', 'oldtown', 'bioparc', 'reverter', 'finish'],
+      finish: 'FINISH',
+      map: {
+        coast: [[39.4950, -0.3240], [39.4693, -0.3255], [39.4560, -0.3230], [39.4450, -0.3200]],
+        seaSide: 'east',
+        water: { path: [[39.4780, -0.4040], [39.4790, -0.3880], [39.4793, -0.3760], [39.4730, -0.3640], [39.4644, -0.3585], [39.4567, -0.3538], [39.4500, -0.3450]], color: '#4f9a4c' },
+      },
+      legs: {
+        start: { zone: 'start', length: 500, path: [[39.4567, -0.3538], [39.4579, -0.3545], [39.4610, -0.3440]] },
+        cabanyal: { zone: 'cabanyal', length: 1240, path: [[39.4610, -0.3440], [39.4750, -0.3420], [39.4693, -0.3255]] },
+        benimaclet: { zone: 'benimaclet', length: 1320, path: [[39.4693, -0.3255], [39.4800, -0.3350], [39.4872, -0.3548], [39.4790, -0.3640]] },
+        blasco: { zone: 'blasco', length: 940, path: [[39.4790, -0.3640], [39.4750, -0.3510], [39.4720, -0.3330]] },
+        port: { zone: 'avport', length: 840, path: [[39.4720, -0.3330], [39.4641, -0.3465], [39.4644, -0.3585]] },
+        turia: { zone: 'turia', length: 960, path: [[39.4644, -0.3585], [39.4700, -0.3650], [39.4765, -0.3720]] },
+        oldtown: { zone: 'oldtown', length: 400, path: [[39.4765, -0.3720], [39.4793, -0.3760], [39.4745, -0.3780]] },
+        bioparc: { zone: 'bioparc', length: 1500, path: [[39.4745, -0.3780], [39.4780, -0.4076], [39.4720, -0.3900]] },
+        reverter: { zone: 'reverter', length: 660, path: [[39.4720, -0.3900], [39.4699, -0.3647], [39.4600, -0.3560]] },
+        finish: { zone: 'arts', length: 80, path: [[39.4600, -0.3560], [39.4567, -0.3538]] },
+      },
+      fork: [],
+    },
     zones: [
       {
-        id: 'city', label: 'OLD TOWN', from: 0, left: 'plaza', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'oldcity',
-        decoLeft: [['building', 4, 2.9, 2.95], ['orange', 2, 2.2, 2.3], ['lamp', 1, 2.12, 2.15], FANS],
-        decoRight: [['building', 4, 2.9, 2.95], ['orange', 2, 2.2, 2.3], ['lamp', 1, 2.12, 2.15], FANS],
+        id: 'start', label: 'CITY OF ARTS', from: 0, left: 'pool', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'arts',
+        decoLeft: [['ribs', 1, 3.4, 3.6], ['palm', 2, 2.2, 2.5], FANS],
+        decoRight: [['palm', 2, 2.2, 2.5], ['lamp', 1, 2.12, 2.15], FANS],
       },
       {
-        id: 'turia', label: 'TURIA GARDENS', from: 1800, left: 'grass', right: 'grass', surface: 'path', walk: 'stone', skyline: 'turia',
+        id: 'cabanyal', label: 'CABANYAL', from: 500, left: 'plaza', right: 'sand', surface: 'asphalt', walk: 'stone', skyline: 'cabanyal',
+        decoLeft: [['tiledhouse', 4, 2.75, 2.8], ['palm', 1.5, 2.2, 2.3], ['lamp', 1, 2.12, 2.15], FANS],
+        decoRight: [['umbrella', 2, 2.5, 3.2], ['palm', 2, 2.2, 2.4], ['lifeguard', 0.7, 2.8, 3.0], FANS],
+      },
+      {
+        id: 'benimaclet', label: 'BENIMACLET', from: 1740, left: 'plaza', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'modern',
+        decoLeft: [['building', 3, 2.9, 2.95], ['orange', 2, 2.2, 2.3], ['lamp', 1, 2.12, 2.15], FANS],
+        decoRight: [['building', 3, 2.9, 2.95], ['tree', 1.5, 2.3, 2.6], ['lamp', 1, 2.12, 2.15], FANS],
+      },
+      {
+        id: 'blasco', label: 'BLASCO IBANEZ', from: 3060, left: 'grass', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'modern',
+        decoLeft: [['palm', 3, 2.2, 2.4], ['tree', 2, 2.5, 3.0], FANS],
+        decoRight: [['building', 3, 2.9, 2.95], ['orange', 1.5, 2.2, 2.3], ['lamp', 1, 2.12, 2.15], FANS],
+      },
+      {
+        id: 'avport', label: 'AV. DEL PORT', from: 4000, left: 'plaza', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'modern',
+        decoLeft: [['building', 4, 2.9, 2.95], ['lamp', 1, 2.12, 2.15], FANS],
+        decoRight: [['building', 4, 2.9, 2.95], ['orange', 1.5, 2.2, 2.3], FANS],
+      },
+      {
+        id: 'turia', label: 'TURIA GARDENS', from: 4840, left: 'grass', right: 'grass', surface: 'path', walk: 'stone', skyline: 'turia',
         decoLeft: [['palm', 2, 2.2, 3.4], ['pine', 2, 2.5, 3.6], ['bush', 1, 2.2, 2.8], ['orange', 1, 2.2, 2.6], FANS],
         decoRight: [['palm', 2, 2.2, 3.4], ['pine', 2, 2.5, 3.6], ['bush', 1, 2.2, 2.8], FANS],
       },
       {
-        id: 'arts', label: 'CITY OF ARTS', from: 3600, left: 'pool', right: 'pool', surface: 'carpet', walk: 'rail', skyline: 'arts',
+        id: 'oldtown', label: 'CIUTAT VELLA', from: 5800, left: 'plaza', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'oldcity',
+        decoLeft: [['serranos', 1, 3.2, 3.3], ['building', 3, 2.9, 2.95], ['lamp', 1, 2.12, 2.15], FANS],
+        decoRight: [['building', 4, 2.9, 2.95], ['orange', 2, 2.2, 2.3], FANS],
+      },
+      {
+        id: 'bioparc', label: 'BIOPARC', from: 6200, left: 'grass', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'turia',
+        decoLeft: [['giraffe', 1.5, 3.0, 3.6], ['tree', 2, 2.4, 3.2], ['palm', 1, 2.2, 2.4], FANS],
+        decoRight: [['tree', 2, 2.4, 3.2], ['pine', 1.5, 2.6, 3.4], ['bush', 1, 2.2, 2.8], FANS],
+      },
+      {
+        id: 'reverter', label: 'NAVARRO REVERTER', from: 7700, left: 'plaza', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'modern',
+        decoLeft: [['building', 4, 2.9, 2.95], ['palm', 1, 2.2, 2.3], FANS],
+        decoRight: [['building', 4, 2.9, 2.95], ['orange', 1.5, 2.2, 2.3], FANS],
+      },
+      {
+        id: 'arts', label: 'FINISH', from: 8360, left: 'pool', right: 'pool', surface: 'carpet', walk: 'rail', skyline: 'arts',
         decoLeft: [['ribs', 2, 3.4, 3.6], ['shell', 1, 5.5, 6.5], ['fan', 1.5, 2.15, 2.25]],
         decoRight: [['ribs', 2, 3.4, 3.6], ['shell', 1, 5.5, 6.5], ['fan', 1.5, 2.15, 2.25]],
       },
@@ -104,6 +250,11 @@ export const COURSES: Record<CourseId, Course> = {
 };
 
 export const COURSE_LIST: Course[] = [COURSES.yarkon, COURSES.valencia];
+
+/** The same zone seen running the other way: left and right swap. */
+export function mirrorZone(z: Zone): Zone {
+  return { ...z, left: z.right, right: z.left, decoLeft: z.decoRight, decoRight: z.decoLeft };
+}
 
 export function zoneAt(course: Course, meters: number): Zone {
   const m = ((meters % course.length) + course.length) % course.length;
@@ -288,6 +439,29 @@ const ART: Record<string, () => HTMLCanvasElement> = {
     }
     for (let x = 20; x < 140; x += 10) p.r(x, 50, 6, 30, '#9fd8ee');
   }),
+  tiledhouse: () => sprite(80, 110, (p) => {
+    // a Cabanyal house: two floors, a tiled front, iron balconies
+    const c = '#3f8fd0'; // Valencian blue tiles
+    p.r(0, 10, 80, 100, '#f2ead8'); p.r(0, 0, 80, 12, '#d9cdb4');
+    for (let y = 14; y < 104; y += 6) for (let x = 2; x < 78; x += 6) p.r(x, y, 4, 4, ((x + y) / 6) % 2 ? c : '#ffffff');
+    for (const x of [10, 46]) { p.r(x, 22, 22, 28, '#5a3a24'); p.r(x + 2, 24, 18, 24, '#86b3d6'); p.r(x - 2, 50, 26, 3, '#2a2b35'); for (let i = 0; i < 26; i += 4) p.r(x - 2 + i, 44, 1, 6, '#2a2b35'); }
+    p.r(28, 70, 24, 40, '#5a3a24'); p.r(30, 72, 20, 2, '#86b3d6');
+    p.r(0, 0, 80, 3, '#ffffff');
+  }),
+  serranos: () => sprite(150, 130, (p) => {
+    // the Torres de Serranos gate: two towers and the arch between them
+    for (const x of [0, 96]) { p.r(x, 10, 54, 120, '#d9c39a'); p.r(x, 10, 4, 120, '#ead9b7'); p.r(x + 48, 10, 6, 120, '#b9a27a'); for (let i = 0; i < 54; i += 9) p.r(x + i, 2, 6, 10, '#d9c39a'); }
+    p.r(54, 30, 42, 100, '#cbb48a'); p.r(54, 30, 42, 6, '#b9a27a');
+    for (let y = 0; y < 40; y++) { const w = Math.round(Math.sqrt(1 - (y / 40) ** 2) * 16); p.r(75 - w, 130 - 40 + (40 - y) - 1, w * 2, 1, '#3a2e22'); }
+    for (const x of [16, 112]) { p.r(x, 40, 8, 14, '#5a4a36'); p.r(x + 16, 70, 8, 14, '#5a4a36'); }
+  }),
+  giraffe: () => sprite(60, 110, (p) => {
+    // a giraffe looking over the Bioparc fence
+    p.r(10, 40, 14, 60, '#e8b04a'); for (const [x, y] of [[12, 46], [16, 60], [12, 76], [18, 88]]) p.r(x, y, 5, 5, '#a86a2a');
+    p.r(6, 22, 22, 18, '#e8b04a'); p.r(4, 28, 6, 4, '#c98f3a'); p.r(10, 16, 3, 7, '#a86a2a'); p.r(20, 16, 3, 7, '#a86a2a'); p.p(22, 28, '#1b1f36');
+    p.r(0, 96, 60, 14, '#6b4a2a'); for (let x = 0; x < 60; x += 8) p.r(x, 84, 3, 26, '#7a5236'); p.r(0, 88, 60, 2, '#7a5236');
+    p.r(30, 60, 30, 36, '#3f8f45'); p.r(34, 54, 22, 10, '#4fa857');
+  }),
   bridge: () => sprite(150, 60, (p) => {
     // one of the park's white footbridges, arching over the river
     for (let x = 0; x < 150; x++) {
@@ -422,6 +596,18 @@ const SKYLINES: Record<string, SkylinePainter> = {
     for (const x of [82, 136]) b.r(x, SKY_H - 34, 2, 12, '#2a2e3d');
     l.r(86, SKY_H - 25, 48, 2, '#ffd66b');
     for (let x2 = -70; x2 < 360; x2 += 15) { const h = 8 + Math.floor(r() * 10); if (x2 > 60 && x2 < 150) continue; b.r(x2, SKY_H - h, 16, h, '#3f7f4a'); b.r(x2 + 3, SKY_H - h - 2, 10, 3, '#5a9c5f'); }
+  },
+  cabanyal: (b, l, r) => {
+    // low tiled houses, palms, the port cranes far off
+    for (const x of [230, 262, 290]) { b.r(x, SKY_H - 70, 3, 70, '#c95f3a'); b.r(x - 18, SKY_H - 70, 30, 3, '#c95f3a'); b.r(x - 18, SKY_H - 67, 2, 10, '#c95f3a'); }
+    let x = -70;
+    while (x < 210) { const w = 16 + Math.floor(r() * 12); const h = 16 + Math.floor(r() * 18); const c = ['#f2ead8', '#e8c547', '#9fc4e6', '#f4d1c0'][Math.floor(r() * 4)]; b.r(x, SKY_H - h, w, h, c); b.r(x, SKY_H - h, w, 2, '#c9b38f'); windowsGrid(b, l, r, x, SKY_H - h, w, h, '#7a8fa8', 5); x += w; }
+    b.r(200, SKY_H - 3, 160, 3, '#2a7fc8'); // the sea opens on the right
+  },
+  modern: (b, l, r) => {
+    let x = -70;
+    while (x < 360) { const w = 18 + Math.floor(r() * 16); const h = 30 + Math.floor(r() * 46); const c = ['#e9e2d2', '#d8d2c6', '#f0e6cf', '#cfd6df'][Math.floor(r() * 4)]; b.r(x, SKY_H - h, w, h, c); b.r(x + w - 3, SKY_H - h, 3, h, '#b9b1a1'); windowsGrid(b, l, r, x, SKY_H - h, w - 3, h, '#8e98a8', 4); x += w + 2; }
+    for (let x2 = -70; x2 < 360; x2 += 22) { b.r(x2 + 9, SKY_H - 22, 2, 22, '#7a5236'); b.r(x2 + 2, SKY_H - 26, 16, 6, '#3f8f45'); }
   },
   oldcity: (b, l, r) => {
     let x = -70;

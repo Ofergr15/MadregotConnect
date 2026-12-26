@@ -19,6 +19,7 @@ vi.mock('@/lib/games/race-pace/engine', () => ({
   GAME_H: 512,
   COURSE_LIST: [{ id: 'yarkon' }, { id: 'valencia' }],
   PACKS: { 1: { topPace: 210 }, 2: { topPace: 220 }, 3: { topPace: 225 } },
+  CHARACTERS: [{ id: 'club' }, { id: 'josel' }, { id: 'shalev' }],
   renderPortrait: () => {},
   createRacePace: (o: { onState: (s: string, i: Record<string, number>) => void }) => {
     h.onState = o.onState;
@@ -26,7 +27,7 @@ vi.mock('@/lib/games/race-pace/engine', () => ({
     return {
       start: rec('start'), revive: rec('revive'), giveUp: rec('giveUp'), finish: rec('finish'), reset: rec('reset'),
       pause: rec('pause'), resume: rec('resume'), act: rec('act'), setBests: () => {}, setMuted: rec('setMuted'),
-      setCourse: rec('setCourse'), setPack: rec('setPack'), resize: () => {}, state: () => 'ready', destroy: rec('destroy'),
+      setCourse: rec('setCourse'), setPack: rec('setPack'), setCharacter: rec('setCharacter'), resize: () => {}, state: () => 'ready', destroy: rec('destroy'),
     };
   },
 }));
@@ -54,6 +55,15 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Race Pace screen', () => {
+  it('offers three runners, Josel and Shalev among them, and remembers the pick', async () => {
+    const { getAllByRole } = wrap(<RacePaceGame />);
+    const josel = getAllByRole('button').find((b) => b.textContent === 'Josel')!;
+    await act(async () => { fireEvent.click(josel); });
+    expect(josel.getAttribute('aria-pressed')).toBe('true');
+    expect(h.calls).toContain('setCharacter:"josel"');
+    expect(localStorage.getItem('race_pace_runner')).toBe('josel');
+  });
+
   it('offers the three packs with their top pace, and remembers the pick', async () => {
     const { getByText, getAllByRole } = wrap(<RacePaceGame />);
     expect(getByText('עד 3:30 לק"מ')).toBeTruthy();

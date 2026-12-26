@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { buildBoard, checkRun, MAX_GAME_SPEED } from '@/lib/games/race-pace/scores';
 import { COURSES, zoneAt } from '@/lib/games/race-pace/courses';
-import { paceFor } from '@/lib/games/race-pace/engine';
+import { CHARACTERS, CLUB_KIT, kitFor, paceFor } from '@/lib/games/race-pace/engine';
 import en from '../../messages/en.json';
 import he from '../../messages/he.json';
 
@@ -104,10 +104,32 @@ describe('buildBoard', () => {
 describe('courses', () => {
   it('Park Hayarkon follows the real route: beach, port, river, park, Givat HaMofaim, then repeats', () => {
     const c = COURSES.yarkon;
-    expect([0, 2000, 3000, 4500, 5500].map((m) => zoneAt(c, m).id)).toEqual(['beach', 'port', 'river', 'park', 'hill']);
+    expect([0, 1000, 2000, 3000, 3500].map((m) => zoneAt(c, m).id)).toEqual(['beach', 'port', 'river', 'park', 'hill']);
+    // the start legs line up with the zones, and both loops come in at their real length at half scale
+    const r = c.route!;
+    let from = 0;
+    for (const id of r.start) { expect(zoneAt(c, from + 1).id).toBe(r.legs[id].zone); from += r.legs[id].length; }
+    expect([r.legs.small.length, r.legs.big.length]).toEqual([1315, 1975]);
     expect(zoneAt(c, c.length + 10).id).toBe('beach');
-    expect(zoneAt(c, 5500).label).toBe('GIVAT HAMOFAIM');
-    for (const course of Object.values(COURSES)) for (const z of course.zones) expect(z.label).toMatch(/^[A-Z ]+$/);
+    expect(zoneAt(c, 3500).label).toBe('GIVAT HAMOFAIM');
+    for (const course of Object.values(COURSES)) for (const z of course.zones) expect(z.label).toMatch(/^[A-Z .]+$/);
+    // the fork after the park: small loop left, big loop in the middle, home on the right
+    const ways = c.route!.fork;
+    expect(ways.map((w) => [w.lane, w.sign, w.loop])).toEqual([[-1, 'SMALL LOOP', true], [0, 'BIG LOOP', true], [1, 'HOME', false]]);
+    const home = ways[2].legs.map((id) => c.route!.legs[id]);
+    expect(home.every((l) => l.reverse)).toBe(true);
+    expect(home.at(-1)!.path.at(-1)).toEqual(c.route!.legs.beach.path[0]); // home ends at Gordon beach
+    for (const w of ways.filter((x) => x.loop)) {
+      const p = c.route!.legs[w.legs[0]].path;
+      expect(p[0]).toEqual(p.at(-1)); // a loop ends where it began
+    }
+  });
+
+  it('the runner to pick: the club runner by default, Josel with his sunglasses, Shalev', () => {
+    expect(CHARACTERS.map((c) => c.id)).toEqual(['club', 'josel', 'shalev']);
+    expect(kitFor(undefined)).toBe(CLUB_KIT);
+    expect(kitFor('josel').glasses).toBeTruthy();
+    expect(kitFor('shalev').glasses).toBeUndefined();
   });
 
   it('a pack changes the pace you see, never the game: 3:30, 3:40 and 3:45 at top speed', () => {
@@ -116,7 +138,13 @@ describe('courses', () => {
     expect(paceFor(40, 1)).toBe(210); // never quicker than the pack's pace
   });
   it('Valencia goes old town, Turia, City of Arts', () => {
-    expect([0, 2000, 4000].map((m) => zoneAt(COURSES.valencia, m).id)).toEqual(['city', 'turia', 'arts']);
+    expect([0, 1000, 2000, 3500, 4500, 5000, 6000, 7000, 8000, 8400].map((m) => zoneAt(COURSES.valencia, m).id))
+      .toEqual(['start', 'cabanyal', 'benimaclet', 'blasco', 'avport', 'turia', 'oldtown', 'bioparc', 'reverter', 'arts']);
+    // the marathon at one fifth of its length, every leg in order
+    const r = COURSES.valencia.route!;
+    expect(r.start.reduce((a, id) => a + r.legs[id].length, 0)).toBe(Math.round(42195 / 5) + 1);
+    let from = 0;
+    for (const id of r.start) { expect(zoneAt(COURSES.valencia, from + 1).id).toBe(r.legs[id].zone); from += r.legs[id].length; }
   });
 });
 

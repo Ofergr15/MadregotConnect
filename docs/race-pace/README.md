@@ -2,10 +2,26 @@
 
 Rendered from the engine in `src/lib/games/race-pace` (no edits), at 288×512 game pixels scaled up.
 
-- `courses.png`: Park Hayarkon in its real order (Gordon beach, Tel Aviv port, along the Yarkon river, the park and its lake, Givat HaMofaim with the big and small loop signs) and Valencia (old town, Turia gardens, City of Arts). One course lap runs from morning to sunset.
-- `kit.png`: the runner from the front, the club singlet and the shoe; and the eight-frame stride, jump, slide and fall from behind.
-- `gameplay.mp4`: 28 s of play (a test autopilot steers; not part of the app).
+- `courses.png`: both courses, zone by zone.
+- `fork.png`: Park Hayarkon at the fork (small loop, big loop, home), on each way, and the corner map.
+- `valencia.png`: the Valencia Marathon route in order, start to the blue-carpet finish.
+- `runners.png`, `runners-ingame.png`: the three runners to pick (club runner, Josel, Shalev), front and back.
+- `kit.png`: the club singlet and the shoe; the stride, jump, slide and fall.
+- `gameplay.mp4`, `givat-hamofaim.mp4`: play (a test autopilot steers; not part of the app).
 
-The route follows the real order and rough distances of the places; every scene is drawn in code. No map imagery or tiles are used.
+## Courses
 
-Packs: the start screen asks for the player's pack. Pack 1 reaches 3:30/km at top speed, pack 2 3:40 and pack 3 3:45. Only the readout changes: the game runs at the same speed for every pack, so the meters on the board compare fairly.
+**Park Hayarkon** runs the club's own route at half its real distances: Gordon beach, north to the port, east
+along the Yarkon into the park, then a fork. The lane you are in under the sign picks the way: left the small
+loop, middle the big loop round Givat HaMofaim, right home (back to Gordon beach, sea on the right). A loop
+brings you back to the same fork. The coast, river bank and both loops are traced from the club's runs there
+(GPS route shape only); every scene is drawn in code. No map imagery or tiles are used.
+
+**Valencia** follows the Valencia Marathon in order at one fifth of its length (8.44 km for 42.195 km):
+City of Arts start, Cabanyal, Benimaclet, Blasco Ibañez, Av. del Port, the Turia, Ciutat Vella (Serranos),
+Bioparc, Navarro Reverter and the blue carpet finish at sunset. Then the lap repeats.
+
+## Choices on the start screen
+
+- **Runner**: the club runner, Josel or Shalev, two club runners drawn from a club photo.
+- **Pack**: 1, 2 or 3 reach 3:30, 3:40 or 3:45/km on the readout at top speed. The game is the same for all.

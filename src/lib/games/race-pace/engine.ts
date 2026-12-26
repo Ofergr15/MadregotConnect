@@ -11,7 +11,7 @@
  */
 
 import { RGB, hex, css, mix, textWidth, drawText, drawLabel, Painter, sprite, BAYER4 } from './pixels';
-import { COURSES, CourseId, Course, DecoPick, zoneAt, buildCourseArt, CourseArt, GROUND, SURFACE, WALK, SKY_H, SKY_W, SKY_X, Ground } from './courses';
+import { COURSES, CourseId, Course, DecoPick, zoneAt, mirrorZone, Zone, Leg, LatLon, ForkWay, buildCourseArt, CourseArt, GROUND, SURFACE, WALK, SKY_H, SKY_W, SKY_X, Ground } from './courses';
 export { COURSES, COURSE_LIST } from './courses';
 export type { CourseId, Course } from './courses';
 
@@ -52,10 +52,12 @@ export interface RacePaceOptions {
   course?: CourseId;
   /** The club pack the player runs with. It changes only the pace readout, never how hard the game is. */
   pack?: PackId;
+  /** Which runner the player runs as. */
+  character?: CharacterId;
   /** No screen shake. */
   reducedMotion?: boolean;
   /** For tests and screenshots: start further along, or never crash. */
-  debug?: { startAt?: number; noCrash?: boolean; gels?: number };
+  debug?: { startAt?: number; noCrash?: boolean; gels?: number; way?: -1 | 0 | 1 };
 }
 
 export interface RacePaceHandle {
@@ -78,6 +80,7 @@ export interface RacePaceHandle {
   /** Change course. Only between runs. */
   setCourse(id: CourseId): void;
   setPack(id: PackId): void;
+  setCharacter(id: CharacterId): void;
   state(): GameState;
   destroy(): void;
 }
@@ -160,6 +163,14 @@ export interface Kit {
   skin: string; skinDark: string; hair: string; hairLight: string;
   shorts: string; shortsLight: string; band: string | null;
   upper: string; upperDark: string; midsole: string; midsoleDark: string;
+  /** Extras for a club member's own look. */
+  tee?: boolean; // short sleeves rather than a singlet
+  cap?: string; capDark?: string; // worn backwards
+  glasses?: string; lens?: string;
+  beard?: string;
+  sock?: string; sockDark?: string; sockHigh?: boolean; sockStripe?: string | null; sockStar?: string;
+  shortsLong?: boolean;
+  watch?: string;
 }
 
 export const CLUB_KIT: Kit = {
@@ -174,6 +185,31 @@ const OTHER_KITS: Kit[] = [
   { ...CLUB_KIT, jersey: '#f0b429', jerseyDark: '#c98f12', jerseyLight: '#ffd060', jerseyText: null, skin: '#a8714f', skinDark: '#87573b', hair: '#121010', hairLight: '#2c2622', band: '#d9423a', midsole: '#38c6a8', midsoleDark: '#22977f' },
   { ...CLUB_KIT, jersey: '#7c4dd6', jerseyDark: '#5c35a8', jerseyLight: '#9d74ee', jerseyText: null, skin: '#f0c19c', skinDark: '#d39d77', hair: '#c88a3a', hairLight: '#e0a95a', band: null, midsole: '#ff5fa2', midsoleDark: '#d8407f' },
 ];
+
+/** Runners a player can pick. Josel and Shalev are drawn after two of the club's own runners. */
+export type CharacterId = 'club' | 'josel' | 'shalev';
+const JOSEL: Kit = {
+  ...CLUB_KIT, jersey: '#e9dfc6', jerseyDark: '#c9bd9f', jerseyLight: '#f7f0dc', jerseyText: null, tee: true,
+  skin: '#d9a07a', skinDark: '#b77f5a', hair: '#2a1e17', hairLight: '#43322a', band: null,
+  cap: '#4a4d57', capDark: '#33363f', glasses: '#f4f4f6', lens: '#2f3a4c', beard: '#24190f',
+  shorts: '#1d1f27', shortsLight: '#30333f', shortsLong: true,
+  sock: '#f4f5fa', sockDark: '#d3d6e0', sockHigh: true, sockStripe: null, sockStar: '#1d1f27',
+  upper: '#3f9fb4', upperDark: '#2c7c8f', midsole: '#2f8aa0', midsoleDark: '#1f6b7d', watch: '#2a2b35',
+};
+const SHALEV: Kit = {
+  ...CLUB_KIT, jersey: '#f6f6f3', jerseyDark: '#d6d8dc', jerseyLight: '#ffffff', jerseyText: null, tee: true,
+  skin: '#dca37d', skinDark: '#bb825c', hair: '#3a2a20', hairLight: '#5c4332', band: null,
+  cap: '#33353b', capDark: '#22242a', beard: '#b0805f', // light stubble
+  shorts: '#5f6670', shortsLight: '#767e8a',
+  sock: '#20253f', sockDark: '#151a30', sockStripe: null,
+  upper: '#7cc8e2', upperDark: '#58a9c6', midsole: '#e9f6fb', midsoleDark: '#b9d9e6', watch: '#1b1d24',
+};
+export const CHARACTERS: Array<{ id: CharacterId; name: string; kit: Kit }> = [
+  { id: 'club', name: 'Club runner', kit: CLUB_KIT },
+  { id: 'josel', name: 'Josel', kit: JOSEL },
+  { id: 'shalev', name: 'Shalev', kit: SHALEV },
+];
+export const kitFor = (id: CharacterId | undefined) => (CHARACTERS.find((c) => c.id === id) ?? CHARACTERS[0]).kit;
 
 const RW = 48; // runner sprite size, at the runner's depth
 const RH = 76;
@@ -199,8 +235,9 @@ function paintRunner(p: Painter, pose: Pose, k: Kit) {
   // the body rides highest just after push-off and lowest at mid-stance
   const by = run >= 0 ? (Math.abs(Math.cos(ph)) > 0.7 ? 1 : 0) : pose === 'jump' ? -2 : 0;
   const sway = run >= 0 ? Math.round(Math.sin(ph) * 0.8) : 0;
-  const SOCK = '#f4f5fa';
-  const SOCK_D = '#cfd3e0';
+  const SOCK = k.sock ?? '#f4f5fa';
+  const SOCK_D = k.sockDark ?? '#cfd3e0';
+  const sockH = k.sockHigh ? 7 : 3;
   const SOLE = '#2a2b35';
 
   const shoe = (x: number, y: number, up: boolean) => {
@@ -235,9 +272,11 @@ function paintRunner(p: Painter, pose: Pose, k: Kit) {
       p.r(x + (side < 0 ? -1 : 7), top + Math.round(h * 0.45), 1, Math.round(h * 0.3), k.skin);
       p.r(x + 1, top + Math.round(h * 0.38), 4, 1, k.skinDark); // back of the knee
     }
-    p.r(x, bottom - 3, 7, 3, SOCK);
-    p.r(x, bottom - 2, 7, 1, k.jersey); // sock stripe
-    p.r(x + 5, bottom - 3, 2, 3, SOCK_D);
+    const sh = Math.min(sockH, Math.max(2, h - 2));
+    p.r(x, bottom - sh, 7, sh, SOCK);
+    if (k.sockStripe !== null) p.r(x, bottom - 2, 7, 1, k.sockStripe ?? k.jersey); // sock stripe
+    if (k.sockStar && sh >= 5) { p.p(x + 3, bottom - sh + 1, k.sockStar); p.r(x + 2, bottom - sh + 2, 3, 1, k.sockStar); p.p(x + 3, bottom - sh + 3, k.sockStar); }
+    p.r(x + 5, bottom - sh, 2, sh, SOCK_D);
     shoe(x - 1, bottom, lift >= 6);
   };
   // the planted leg is drawn last so it sits in front
@@ -251,6 +290,7 @@ function paintRunner(p: Painter, pose: Pose, k: Kit) {
   p.r(24 + sway, sy + 4, 1, 6, '#0f1428');
   p.r(12 + sway, sy + 9, 2, 1, '#0f1428'); p.r(35 + sway, sy + 9, 2, 1, '#0f1428'); // side splits
   p.r(17 + sway, sy + 3, 4, 1, k.shortsLight); // the gel pocket
+  if (k.shortsLong) { p.r(13 + sway, sy + 9, 10, 6, k.shorts); p.r(26 + sway, sy + 9, 10, 6, k.shorts); p.r(13 + sway, sy + 9, 2, 6, k.shortsLight); } // tight shorts to the knee
 
   // arms: upper arm, elbow, forearm, hand. A forward arm is bent and short; a back arm hangs longer.
   const arm = (x: number, s: number, out: -1 | 1) => {
@@ -289,8 +329,14 @@ function paintRunner(p: Painter, pose: Pose, k: Kit) {
   if (k.jerseyText) {
     p.t(k.jerseyText, tx + 17 - textWidth(k.jerseyText) / 2, tY + 6, '#ffffff');
     p.r(tx + 6, tY + 12, 22, 1, k.jerseyLight); // a white-blue trim line under the name
-  } else p.r(tx + 6, tY + 7, 22, 2, k.jerseyLight); // stripe on the other clubs' kit
+  } else if (!k.tee) p.r(tx + 6, tY + 7, 22, 2, k.jerseyLight); // stripe on the other clubs' kit
 
+  if (k.tee && pose !== 'fall' && pose !== 'jump') {
+    // short sleeves over the shoulders instead of the singlet's armholes
+    p.r(tx - 3, tY + 1, 6, 8, k.jersey); p.r(tx - 3, tY + 1, 2, 8, k.jerseyLight);
+    p.r(tx + 31, tY + 1, 6, 8, k.jersey); p.r(tx + 35, tY + 1, 2, 8, k.jerseyDark);
+  }
+  if (k.watch && pose !== 'fall' && pose !== 'jump') p.r(41 + sway, 23 + by + 15, 4, 2, k.watch);
   // neck and head
   const hx = 18 + sway;
   p.r(hx + 3, 17 + by, 6, 5, k.skinDark);
@@ -305,6 +351,14 @@ function paintRunner(p: Painter, pose: Pose, k: Kit) {
   p.r(hx - 2, 11 + by, 1, 4, k.skin); // ears
   p.p(hx - 2, 12 + by, k.skinDark);
   p.r(hx + 13, 11 + by, 1, 4, k.skinDark);
+  if (k.beard) { p.r(hx - 1, 15 + by, 2, 3, k.beard); p.r(hx + 11, 15 + by, 2, 3, k.beard); } // jaw, seen from behind
+  if (k.glasses) { p.r(hx - 2, 10 + by, 3, 1, k.glasses); p.r(hx + 11, 10 + by, 3, 1, k.glasses); } // the arms over the ears
+  if (k.cap) {
+    // a cap worn backwards: the crown, then the brim pointing at the camera
+    p.r(hx - 1, 4 + by, 14, 6, k.cap); p.r(hx, 3 + by, 12, 1, k.cap); p.r(hx, 4 + by, 4, 2, k.capDark ?? k.cap);
+    p.r(hx + 1, 9 + by, 10, 3, k.capDark ?? k.cap); p.r(hx + 2, 12 + by, 8, 1, k.capDark ?? k.cap);
+    p.r(hx + 4, 8 + by, 4, 1, '#d7dbe6'); // the strap's buckle
+  }
   if (k.band) { p.r(hx - 1, 9 + by, 14, 2, k.band); p.r(hx + 9, 9 + by, 4, 2, '#d7dbe6'); p.r(hx + 10, 11 + by, 2, 3 + (run >= 0 ? run % 2 : 0), k.band); }
 }
 
@@ -343,29 +397,40 @@ export function paintRunnerFront(p: Painter, k: Kit = CLUB_KIT) {
     p.r(x - 1, 74, 12, 1, k.midsoleDark);
     p.r(x - 1, 75, 12, 1, '#2a2b35');
   }
-  // legs
+  // legs and socks
   p.r(15, 50, 7, 14, k.skin); p.r(27, 50, 7, 14, k.skin);
   p.r(15, 50, 2, 14, k.skinDark);
-  p.r(15, 63, 7, 3, '#f2f2f2'); p.r(27, 63, 7, 3, '#f2f2f2');
+  const sock = k.sock ?? '#f2f2f2';
+  const sh = k.sockHigh ? 8 : 3;
+  p.r(15, 66 - sh, 7, sh, sock); p.r(27, 66 - sh, 7, sh, sock);
+  if (k.sockStar) for (const x of [18, 30]) { p.p(x, 60, k.sockStar); p.r(x - 1, 61, 3, 1, k.sockStar); p.p(x, 62, k.sockStar); }
   // shorts
   p.r(12, 42, 25, 10, k.shorts); p.r(12, 42, 25, 2, k.shortsLight); p.r(24, 47, 1, 5, '#0f1428');
+  if (k.shortsLong) { p.r(13, 52, 10, 5, k.shorts); p.r(26, 52, 10, 5, k.shorts); }
   // arms
   p.r(3, 23, 4, 20, k.skin); p.r(3, 43, 4, 3, k.skinDark);
   p.r(41, 23, 4, 20, k.skinDark); p.r(41, 43, 4, 3, k.skinDark);
-  // singlet
+  if (k.watch) p.r(3, 38, 4, 2, k.watch);
+  // top
   p.r(7, 22, 34, 18, k.jersey); p.r(8, 21, 32, 1, k.jersey); p.r(9, 40, 30, 3, k.jersey);
   p.r(7, 22, 2, 18, k.jerseyLight); p.r(37, 22, 4, 18, k.jerseyDark);
-  p.r(19, 21, 10, 3, k.skin); p.r(21, 24, 6, 1, k.skin); // v-neck
+  if (k.tee) { p.r(2, 21, 7, 8, k.jersey); p.r(39, 21, 7, 8, k.jerseyDark); p.r(20, 21, 8, 2, k.skin); p.r(31, 26, 3, 3, '#2a2b35'); } // sleeves, a round neck, a small logo
+  else { p.r(19, 21, 10, 3, k.skin); p.r(21, 24, 6, 1, k.skin); } // v-neck
   if (k.jerseyText) p.t(k.jerseyText, 24 - textWidth(k.jerseyText) / 2, 28, '#ffffff');
   // head
   p.r(21, 18, 6, 4, k.skinDark);
   p.r(18, 6, 12, 13, k.skin);
   p.r(17, 8, 14, 9, k.skin);
   p.r(18, 4, 12, 4, k.hair); p.r(17, 6, 2, 5, k.hair); p.r(29, 6, 2, 5, k.hair);
+  if (k.cap) { p.r(17, 3, 14, 5, k.cap); p.r(18, 2, 12, 1, k.cap); p.r(17, 7, 14, 1, k.capDark ?? k.cap); }
   if (k.band) p.r(17, 8, 14, 2, k.band);
-  p.r(20, 12, 2, 2, '#1b1f36'); p.r(26, 12, 2, 2, '#1b1f36'); // eyes
-  p.r(22, 16, 4, 1, k.skinDark); // smile
-  p.r(21, 15, 1, 1, k.skinDark); p.r(26, 15, 1, 1, k.skinDark);
+  if (k.beard) { p.r(17, 13, 2, 5, k.beard); p.r(29, 13, 2, 5, k.beard); p.r(18, 16, 12, 3, k.beard); p.r(21, 15, 6, 1, k.beard); }
+  if (k.glasses) {
+    // white wraparound sunglasses
+    p.r(17, 10, 14, 4, k.glasses); p.r(18, 11, 5, 2, k.lens ?? '#2f3a4c'); p.r(25, 11, 5, 2, k.lens ?? '#2f3a4c');
+  } else { p.r(20, 12, 2, 2, '#1b1f36'); p.r(26, 12, 2, 2, '#1b1f36'); } // eyes
+  if (k.beard) { p.r(22, 17, 4, 1, '#f2e6dc'); } // a smile through the beard
+  else { p.r(22, 16, 4, 1, k.skinDark); p.r(21, 15, 1, 1, k.skinDark); p.r(26, 15, 1, 1, k.skinDark); }
 }
 
 /** Side view of the shoe, for the kit card. Chunky rocker midsole, wordmark on the midsole. */
@@ -480,9 +545,16 @@ type ObType = 'hurdle' | 'table' | 'banner' | 'porta' | 'runner';
 interface Obstacle { kind: 'ob'; type: ObType; lane: number; z: number; v: number; kit: number; hit: boolean }
 interface Gel { kind: 'gel'; lane: number; z: number; high: boolean; taken: boolean }
 interface Deco { kind: 'deco'; side: -1 | 1; z: number; img: HTMLCanvasElement; off: number; lamp: boolean }
-interface Arch { kind: 'arch'; z: number; km: number }
+interface Arch { kind: 'arch'; z: number; km: number; label?: string }
 interface Mark { kind: 'mark'; z: number; label: 'PB' | 'CLUB' }
-type Thing = Obstacle | Gel | Deco | Arch | Mark;
+interface Fork { kind: 'fork'; z: number }
+type Thing = Obstacle | Gel | Deco | Arch | Mark | Fork;
+
+/** A stretch of a branching course, laid out in world metres as the runner goes. */
+interface Seg { from: number; to: number; zone: Zone; label: string; leg: Leg | null; line: string }
+/** Metres of plain park after a fork, before the way you picked begins. */
+const JUNCTION = 60;
+const WAY_COLOR: Record<string, string> = { 'SMALL LOOP': '#2aa879', 'BIG LOOP': '#ff8a1f', HOME: '#3aa0ff' };
 
 /** How far each thing reaches along the road, in world units, for collisions. */
 const DEPTH: Record<ObType, number> = { hurdle: 0.25, table: 0.45, banner: 0.25, porta: 0.7, runner: 0.4 };
@@ -536,7 +608,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     for (const pose of ALL_POSES) out[pose] = sprite(RW, RH, (p) => paintRunner(p, pose, k));
     return out;
   };
-  const hero = runnerSprites(CLUB_KIT);
+  let hero = runnerSprites(kitFor(opts.character));
   const others = OTHER_KITS.map(runnerSprites);
   const obImg: Record<Exclude<ObType, 'runner'>, HTMLCanvasElement> = { hurdle: OB.hurdle(), table: OB.table(), banner: OB.banner(), porta: OB.porta() };
   const gelImg = OB.gel();
@@ -544,17 +616,18 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   let pack: PackId = PACKS[opts.pack ?? 1] ? (opts.pack ?? 1) : 1;
   let art: CourseArt = buildCourseArt(course);
   const archCache = new Map<number, HTMLCanvasElement>();
-  const archImg = (km: number) => {
-    let img = archCache.get(km);
+  const archImg = (km: number, named?: string) => {
+    const key = named ? -1000 - named.length : km;
+    let img = archCache.get(key);
     if (!img) {
-      const label = km === 0 ? 'START' : `KM ${km}`;
+      const label = named ?? (km === 0 ? 'START' : `KM ${km}`);
       img = sprite(320, 120, (p) => {
         for (const x of [0, 296]) { p.r(x, 0, 24, 120, '#1f62d8'); p.r(x, 0, 6, 120, '#4a86f0'); p.r(x + 18, 0, 6, 120, '#1548a6'); }
         p.r(24, 6, 272, 34, '#ffffff'); p.r(24, 36, 272, 4, '#c5cedd');
         p.t(label, 160 - textWidth(label, 4) / 2, 13, '#1f62d8', 4);
         for (let x = 30; x < 290; x += 24) { p.r(x, 40, 12, 6, '#ff6b2c'); p.r(x + 12, 40, 12, 6, '#f0b429'); }
       });
-      archCache.set(km, img);
+      archCache.set(key, img);
     }
     return img;
   };
@@ -603,11 +676,87 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   const info = (): StateInfo => ({ meters: Math.floor(dist), gels, reviveSecondsLeft: Math.ceil(reviveLeft), gelsUsed, durationMs: Math.round(runTime * 1000) });
   const setState = (s: GameState) => { state = s; opts.onState?.(s, info()); };
 
+  // ---- the route, for a course that branches (Park Hayarkon) ----
+  let segs: Seg[] = [];
+  let routeEnd = 0;
+  let forkAt = -1;
+  let way = '';
+  const zoneById = (id: string) => course.zones.find((z) => z.id === id) ?? course.zones[0];
+  function pushLegs(ids: string[], color: string) {
+    const r = course.route!;
+    for (const id of ids) {
+      const leg = r.legs[id];
+      const z0 = zoneById(leg.zone);
+      const zone = leg.reverse ? mirrorZone(z0) : z0;
+      segs.push({ from: routeEnd, to: routeEnd + leg.length, zone, label: leg.label ?? zone.label, leg, line: color });
+      routeEnd += leg.length;
+    }
+  }
+  function pushFork() {
+    forkAt = routeEnd;
+    things.push({ kind: 'fork', z: forkAt });
+    const last = segs[segs.length - 1];
+    segs.push({ from: routeEnd, to: routeEnd + JUNCTION, zone: last.zone, label: '', leg: null, line: '#3aa0ff' });
+    routeEnd += JUNCTION;
+  }
+  function buildRoute() {
+    segs = []; routeEnd = 0; forkAt = -1; way = '';
+    if (!course.route) return;
+    pushLegs(course.route.start, '#3aa0ff');
+    if (course.route.fork.length) pushFork();
+  }
+  /** A course without a fork runs lap after lap: the finish line, then the start again. */
+  function extendLaps() {
+    const r = course.route;
+    if (!r || r.fork.length) return;
+    while (routeEnd - dist < ZMAX + 300) {
+      things.push({ kind: 'arch', z: routeEnd, km: 0, label: r.finish });
+      pushLegs(r.start, '#3aa0ff');
+    }
+  }
+  /** Take the way the runner's lane points to, and lay it out after the junction. */
+  function takeFork(choice: ForkWay, quiet = false) {
+    const r = course.route!;
+    forkAt = -1;
+    way = choice.sign;
+    pushLegs(choice.legs, WAY_COLOR[choice.sign] ?? '#3aa0ff');
+    if (choice.loop) pushFork();
+    else {
+      things.push({ kind: 'arch', z: routeEnd, km: 0 }); // home: the start line again
+      pushLegs(r.start, '#3aa0ff');
+      pushFork();
+    }
+    if (!quiet) { flash = choice.sign === 'HOME' ? 'HOME!' : `${choice.sign}!`; flashT = 1.6; sfx.km(); }
+  }
+  function forkWayFor(l: number) {
+    const ways = course.route!.fork;
+    return ways.find((w) => w.lane === l) ?? ways[0];
+  }
+  function segAt(m: number): Seg | null {
+    if (!segs.length) return null;
+    for (let i = segs.length - 1; i >= 0; i--) if (segs[i].from <= m) return m < segs[i].to || i === segs.length - 1 ? segs[i] : segs[i + 1] ?? segs[i];
+    return segs[0];
+  }
+  /** What the ground looks like at world metre m. */
+  function zoneHere(m: number): Zone {
+    const sg = segAt(m);
+    return sg ? sg.zone : zoneAt(course, m);
+  }
+  /** Where the stretch that holds metre m began. */
+  function zoneStart(m: number): number {
+    const sg = segAt(m);
+    if (sg) return sg.from;
+    const len = course.length;
+    const z = zoneAt(course, m);
+    return m - ((((m % len) + len) % len) - z.from);
+  }
+
   function resetWorld() {
     dist = 0; speed = 0; lane = 0; laneX = 0; laneFrom = 0; laneT = 1; jumpT = -1; slideT = -1;
     gels = 0; gelsUsed = 0; things = []; nextRow = 40; nextDeco = 0; nextGelAt = 180 + rnd() * 120;
     invuln = 0; crashT = 0; reviveLeft = 0; shake = 0; runTime = 0; lastKm = 0; flash = ''; flashT = 0; place = ''; placeT = 0; placeId = '';
     passedPb = false; passedClub = false; particles.length = 0;
+    buildRoute();
     if (course.id === 'yarkon') {
       // the club's start: the Gordon beach stairs down to the sand
       things.push({ kind: 'deco', side: -1, z: 1.5, img: art.deco.gordon, off: 2.25, lamp: false });
@@ -633,7 +782,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   }
 
   function spawnDeco(z: number) {
-    const zone = zoneAt(course, z);
+    const zone = zoneHere(z);
     for (const side of [-1, 1] as const) {
       const [key, , o0, o1] = pickDeco(side < 0 ? zone.decoLeft : zone.decoRight);
       const img = key === 'fan' ? art.fans[Math.floor(rnd() * art.fans.length)] : art.deco[key];
@@ -645,6 +794,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
 
 
   function spawnRow(z: number) {
+    if (forkAt >= 0 && Math.abs(z - forkAt) < 16) return; // a clear run at the fork, so the choice is free
     const m = z;
     const hard = Math.min(1, m / 3500);
     // a slower runner ahead keeps their lane: work out where each will be when we reach this row
@@ -766,8 +916,12 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     if (placeT > 0) placeT -= dt;
     if (state === 'running') {
       // name the real place as the runner arrives in it
-      const z = zoneAt(course, dist + 6);
-      if (z.id !== placeId) { if (placeId || dist < 30) { place = z.label; placeT = 2.4; } placeId = z.id; }
+      const sg = segAt(dist + 6);
+      const z = zoneHere(dist + 6);
+      const key = sg ? String(sg.from) : z.id;
+      const label = sg ? sg.label : z.label;
+      if (key !== placeId) { if (label && (placeId || dist < 30)) { place = label; placeT = 2.4; } placeId = key; }
+      if (forkAt >= 0 && forkAt - dist < 70 && forkAt - dist > 60 && !(placeT > 0)) { place = 'PICK YOUR WAY'; placeT = 2.4; }
     }
     if (shake > 0) shake -= dt;
     for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.life -= dt; }
@@ -805,6 +959,8 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     if (slideT >= 0) { slideT += dt; if (slideT >= SLIDE_T) slideT = -1; }
 
     const km = Math.floor(dist / 1000);
+    if (forkAt >= 0 && dist >= forkAt) takeFork(forkWayFor(opts.debug?.way ?? lane));
+    extendLaps();
     if (km > lastKm) { lastKm = km; flash = `KM ${km}!`; flashT = 1.6; sfx.km(); confetti(); }
     if (personalBest && !passedPb && dist > personalBest) { passedPb = true; flash = 'NEW PB!'; flashT = 1.8; sfx.km(); confetti(); }
     else if (clubBest && !passedClub && dist > clubBest) { passedClub = true; flash = 'CLUB BEST!'; flashT = 2; sfx.km(); confetti(); }
@@ -935,7 +1091,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       ctx.globalAlpha = 1;
     }
     // sun / moon, sinking through the evening, with a dithered halo
-    const m = dist % DAY_LEN;
+    const m = (dist / (course.dayScale ?? 1)) % DAY_LEN;
     const sunY = 40 + Math.min(1, m / 6000) * 120 - (m > 10000 ? (m - 10000) / 2000 * 120 : 0);
     const sunX = Math.round(CX + 70 + pan * 0.4);
     const r = 13;
@@ -977,9 +1133,9 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     ctx.globalAlpha = 1;
     // what stands on the horizon follows the course, fading from one zone to the next
     const ahead = dist + 25;
-    const now = zoneAt(course, ahead);
-    const before = zoneAt(course, ahead - 160);
-    const into = ahead < 160 ? 1 : Math.min(1, Math.max(0, (((ahead % course.length) + course.length) % course.length - now.from) / 160));
+    const now = zoneHere(ahead);
+    const before = zoneHere(ahead - 160);
+    const into = ahead < 160 ? 1 : Math.min(1, Math.max(0, (ahead - zoneStart(ahead)) / 160));
     drawHills(pal, pan);
     if (before.skyline !== now.skyline && into < 1) paintSkyline(before.skyline, pal, 1, pan);
     paintSkyline(now.skyline, pal, before.skyline !== now.skyline ? into : 1, pan);
@@ -1098,7 +1254,8 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       const s = (y + 0.5 - HORIZON) / CAMH;
       const z = F / s - D;
       const wz = z + dist;
-      const zone = zoneAt(course, wz);
+      const zone = zoneHere(wz);
+      const race = segs.length ? (segAt(wz)?.line ?? '#3aa0ff') : '#3aa0ff';
       const roadHalf = 1.55 * s;
       const walk = 0.5 * s;
       const edge = roadHalf + walk;
@@ -1167,8 +1324,8 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
         ctx.fillRect(Math.round(CX + 0.5 * s - lw / 2), y, lw, 1);
       }
       if (zone.surface === 'asphalt' || zone.surface === 'path') {
-        // the painted line that marks a race course
-        ctx.fillStyle = '#3aa0ff';
+        // the painted line that marks the way: blue for the course, the loop's own colour on a loop
+        ctx.fillStyle = race;
         ctx.fillRect(Math.round(CX + 0.18 * s), y, Math.max(1, Math.round(0.035 * s)), 1);
       }
     }
@@ -1213,11 +1370,37 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   }
 
   function drawArch(t: Arch, rel: number) {
-    const img = archImg(t.km);
+    const img = archImg(t.km, t.label);
     const s = scaleAt(rel) / L0;
     const w = Math.round(img.width * s);
     const h = Math.round(img.height * s);
     ctx.drawImage(img, Math.round(CX - w / 2), Math.round(yAt(rel) - h), w, h);
+  }
+
+  /** The sign over the road at a fork: one panel above each lane. */
+  let forkImg: HTMLCanvasElement | null = null;
+  function drawFork(rel: number) {
+    if (!course.route) return;
+    if (!forkImg) {
+      const ways = course.route.fork;
+      forkImg = sprite(320, 130, (p) => {
+        for (const x of [0, 296]) { p.r(x, 0, 24, 130, '#4a5168'); p.r(x, 0, 6, 130, '#6b7390'); p.r(x + 18, 0, 6, 130, '#353b50'); }
+        p.r(24, 4, 272, 6, '#4a5168');
+        for (const w of ways) {
+          const cx = 160 + w.lane * L0;
+          const col = WAY_COLOR[w.sign] ?? '#1f62d8';
+          p.r(cx - 38, 10, 76, 46, col); p.r(cx - 38, 10, 76, 3, '#ffffff');
+          const words = w.sign.split(' ');
+          words.forEach((wd, i) => p.t(wd, cx - textWidth(wd, 2) / 2, 18 + i * 13 - (words.length === 1 ? -6 : 0), '#ffffff', 2));
+          // an arrow down to the lane
+          p.r(cx - 3, 58, 6, 10, col); p.r(cx - 9, 66, 18, 3, col); p.r(cx - 6, 69, 12, 3, col); p.r(cx - 3, 72, 6, 3, col);
+        }
+      });
+    }
+    const s = scaleAt(rel) / L0;
+    const w = Math.round(forkImg.width * s);
+    const h = Math.round(forkImg.height * s);
+    ctx.drawImage(forkImg, Math.round(CX - w / 2), Math.round(yAt(rel) - h), w, h);
   }
 
   function runnerPose(): Pose {
@@ -1246,6 +1429,109 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     ctx.drawImage(img, x, y);
   }
 
+  /* ---- the little map in the corner, for a course with a route ---- */
+  const MAP_W = 72;
+  const MAP_H = 48;
+  /** Two maps: the whole route, and the park close up so the two loops read. */
+  let mapImg: Record<string, HTMLCanvasElement> | null = null;
+  let mapProj: ((p: LatLon) => [number, number]) | null = null;
+  const projs: Record<string, (p: LatLon) => [number, number]> = {};
+  function mapProjection(pts: LatLon[]) {
+    const lat0 = Math.min(...pts.map((p) => p[0])); const lat1 = Math.max(...pts.map((p) => p[0]));
+    const lon0 = Math.min(...pts.map((p) => p[1])); const lon1 = Math.max(...pts.map((p) => p[1]));
+    const kx = Math.cos((lat0 * Math.PI) / 180);
+    const sc = Math.min((MAP_W - 8) / ((lon1 - lon0) * kx), (MAP_H - 8) / (lat1 - lat0));
+    const ox = (MAP_W - (lon1 - lon0) * kx * sc) / 2;
+    const oy = (MAP_H - (lat1 - lat0) * sc) / 2;
+    return (p: LatLon): [number, number] => [ox + (p[1] - lon0) * kx * sc, MAP_H - oy - (p[0] - lat0) * sc];
+  }
+  function drawPath(c: CanvasRenderingContext2D, path: LatLon[], color: string) {
+    c.fillStyle = color;
+    for (let i = 1; i < path.length; i++) {
+      const [x0, y0] = mapProj!(path[i - 1]); const [x1, y1] = mapProj!(path[i]);
+      const n = Math.max(1, Math.ceil(Math.hypot(x1 - x0, y1 - y0) * 2));
+      for (let k = 0; k <= n; k++) c.fillRect(Math.round(x0 + ((x1 - x0) * k) / n), Math.round(y0 + ((y1 - y0) * k) / n), 1, 1);
+    }
+  }
+  function buildMap(mode: 'all' | 'zoom') {
+    const r = course.route!;
+    const mp = r.map;
+    const zoomIds = mp.zoomLegs ?? [];
+    // the close-up fits the loops themselves; the overview fits the whole route
+    const loopPts = r.fork.filter((w) => w.loop).flatMap((w) => w.legs.flatMap((id) => r.legs[id].path));
+    const pts = mode === 'all' || !zoomIds.length ? Object.values(r.legs).flatMap((l) => l.path) : loopPts.length ? loopPts : zoomIds.flatMap((id) => r.legs[id].path);
+    mapProj = mapProjection(pts);
+    projs[mode] = mapProj;
+    const c = document.createElement('canvas');
+    c.width = MAP_W; c.height = MAP_H;
+    const m = c.getContext('2d')!;
+    m.fillStyle = 'rgba(14,20,48,0.78)'; m.fillRect(0, 0, MAP_W, MAP_H);
+    // the sea, on its side of the coastline
+    const coast = mp.coast.map(mapProj);
+    m.fillStyle = '#2f6fb8';
+    for (let y = 0; y < MAP_H; y++) {
+      let x = y < coast[0][1] ? coast[0][0] : coast[coast.length - 1][0];
+      for (let i = 1; i < coast.length; i++) {
+        const [xa, ya] = coast[i - 1]; const [xb, yb] = coast[i];
+        if ((y - ya) * (y - yb) <= 0 && ya !== yb) x = xa + ((y - ya) / (yb - ya)) * (xb - xa);
+      }
+      if (mp.seaSide === 'west') m.fillRect(0, y, Math.max(0, Math.round(x) - 1), 1);
+      else m.fillRect(Math.round(x) + 1, y, MAP_W, 1);
+    }
+    m.fillStyle = '#2f6b3c';
+    for (const pk of mp.parks ?? []) {
+      const [px, py] = mapProj(pk.at);
+      const rr = mode === 'zoom' ? pk.r * 3 : pk.r;
+      for (let dy = -rr; dy <= rr; dy++) { const w = Math.round(Math.sqrt(rr * rr - dy * dy) * 2.4); m.fillRect(Math.round(px - w), Math.round(py + dy), w * 2, 1); }
+    }
+    if (mp.water) drawPath(m, mp.water.path, mp.water.color);
+    for (const id of r.start) drawPath(m, r.legs[id].path, '#e6e9f5');
+    // the bigger loop first, so the smaller one stays visible where they share a path
+    const loopWays = r.fork.filter((w) => w.loop).sort((a, b) => b.legs.reduce((n, id) => n + r.legs[id].length, 0) - a.legs.reduce((n, id) => n + r.legs[id].length, 0));
+    for (const w of loopWays) for (const id of w.legs) drawPath(m, r.legs[id].path, WAY_COLOR[w.sign] ?? '#ffffff');
+    if (mode === 'zoom') {
+      const loops = r.fork.filter((w) => w.loop);
+      loops.forEach((w, i) => drawText(m, w.sign.split(' ')[0], i ? MAP_W - textWidth(w.sign.split(' ')[0]) - 2 : 2, i ? 2 : MAP_H - 7, WAY_COLOR[w.sign] ?? '#ffffff'));
+    }
+    return c;
+  }
+  /** Where along a leg's map path the runner is, 0..1. */
+  function pointOn(path: LatLon[], f: number): LatLon {
+    const lens = path.slice(1).map((p, i) => Math.hypot(p[0] - path[i][0], p[1] - path[i][1]));
+    let want = Math.max(0, Math.min(1, f)) * lens.reduce((a, b) => a + b, 0);
+    for (let i = 0; i < lens.length; i++) {
+      if (want <= lens[i] || i === lens.length - 1) { const t = lens[i] ? Math.min(1, want / lens[i]) : 0; return [path[i][0] + (path[i + 1][0] - path[i][0]) * t, path[i][1] + (path[i + 1][1] - path[i][1]) * t]; }
+      want -= lens[i];
+    }
+    return path[path.length - 1];
+  }
+  function drawMap() {
+    if (!course.route) return;
+    if (!mapImg) mapImg = { all: buildMap('all'), zoom: buildMap('zoom') };
+    const sg = segAt(dist);
+    const r = course.route;
+    const zoomIds = r.map.zoomLegs ?? [];
+    const near = zoomIds.length > 0 && (sg?.leg ? zoomIds.some((id) => r.legs[id] === sg.leg) : forkAt >= 0 || !!way);
+    const mode = near ? 'zoom' : 'all';
+    mapProj = projs[mode];
+    const x0 = W - MAP_W - 6;
+    const y0 = 30;
+    ctx.drawImage(mapImg[mode], x0, y0);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(x0 - 1, y0 - 1, MAP_W + 2, 1); ctx.fillRect(x0 - 1, y0 + MAP_H, MAP_W + 2, 1);
+    ctx.fillRect(x0 - 1, y0, 1, MAP_H); ctx.fillRect(x0 + MAP_W, y0, 1, MAP_H);
+    let here: LatLon = course.route.legs[course.route.start[0]].path[0];
+    if (sg?.leg) here = pointOn(sg.leg.path, (dist - sg.from) / (sg.to - sg.from));
+    else if (sg) { const prev = segs[segs.indexOf(sg) - 1]; if (prev?.leg) here = prev.leg.path[prev.leg.path.length - 1]; }
+    const [hx, hy] = mapProj!(here);
+    const blink = Math.floor(animT * 4) % 2;
+    ctx.fillStyle = blink ? '#ffffff' : '#fff16b';
+    ctx.fillRect(Math.round(x0 + hx) - 1, Math.round(y0 + hy) - 1, 3, 3);
+    ctx.fillStyle = '#1b1f36';
+    ctx.fillRect(Math.round(x0 + hx), Math.round(y0 + hy), 1, 1);
+    if (way && sg?.leg && WAY_COLOR[sg.label]) drawLabel(ctx, sg.label, x0, y0 + MAP_H + 4, WAY_COLOR[sg.label], 1);
+  }
+
   function drawHud() {
     const m = Math.floor(dist);
     const txt = `${m}M`;
@@ -1262,12 +1548,13 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       ctx.drawImage(gelImg, x - 6, 8, 11, 16);
       ctx.globalAlpha = 1;
     }
+    drawMap();
     if (placeT > 0 && place && !(flashT > 0)) {
       ctx.globalAlpha = Math.min(1, placeT * 2, (2.4 - placeT) * 4);
       const pw = textWidth(place, 2) + 14;
       ctx.fillStyle = 'rgba(20,26,51,0.55)';
-      ctx.fillRect(Math.round(CX - pw / 2), 74, pw, 18);
-      drawLabel(ctx, place, CX - textWidth(place, 2) / 2, 78, '#ffffff', 2);
+      ctx.fillRect(Math.round(CX - pw / 2), 100, pw, 18);
+      drawLabel(ctx, place, CX - textWidth(place, 2) / 2, 104, '#ffffff', 2);
       ctx.globalAlpha = 1;
     }
     if (flashT > 0 && flash) {
@@ -1278,7 +1565,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   }
 
   function render() {
-    const pal = paletteAt(dist);
+    const pal = paletteAt(dist / (course.dayScale ?? 1));
     ctx.save();
     if (shake > 0) ctx.translate(Math.round((rnd() - 0.5) * 6), Math.round((rnd() - 0.5) * 6));
     drawSky(pal);
@@ -1292,6 +1579,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       if (rel < -D + 0.6) continue;
       if (t.kind === 'deco') blit(t.img, t.side * t.off, rel);
       else if (t.kind === 'arch') drawArch(t, rel);
+      else if (t.kind === 'fork') drawFork(rel);
       else if (t.kind === 'mark') drawMark(t, rel);
       else if (t.kind === 'gel') {
         if (t.taken) continue;
@@ -1398,7 +1686,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     sfx.unlock();
     rnd = mulberry32((opts.seed ?? Date.now()) + Math.floor(Math.random() * 1e6));
     resetWorld();
-    if (opts.debug?.startAt) { dist = opts.debug.startAt; nextRow = dist + 26; nextDeco = dist; things = []; lastKm = Math.floor(dist / 1000); passedPb = !!personalBest && dist > personalBest; passedClub = !!clubBest && dist > clubBest; while (nextDeco < dist + ZMAX + 10) nextDeco = spawnDeco(nextDeco); addMarks(); }
+    if (opts.debug?.startAt) { dist = opts.debug.startAt; nextRow = dist + 26; nextDeco = dist; things = []; buildRoute(); while (forkAt >= 0 && forkAt < dist) takeFork(forkWayFor(opts.debug.way ?? 0), true); extendLaps(); things = things.filter((t) => t.z > dist); lastKm = Math.floor(dist / 1000); passedPb = !!personalBest && dist > personalBest; passedClub = !!clubBest && dist > clubBest; while (nextDeco < dist + ZMAX + 10) nextDeco = spawnDeco(nextDeco); addMarks(); }
     if (opts.debug?.gels) gels = Math.min(MAX_GELS, opts.debug.gels);
     speed = 8;
     setState('running');
@@ -1434,10 +1722,13 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       ctx.imageSmoothingEnabled = false;
     },
     setPack(id) { if (PACKS[id]) pack = id; },
+    setCharacter(id) { if (CHARACTERS.some((c) => c.id === id)) hero = runnerSprites(kitFor(id)); },
     setCourse(id) {
       if (state === 'running' || state === 'revive' || !COURSES[id] || id === course.id) return;
       course = COURSES[id];
       art = buildCourseArt(course);
+      forkImg = null;
+      mapImg = null;
       resetWorld();
       if (state !== 'ready') setState('ready');
     },
@@ -1457,7 +1748,8 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
 }
 
 /** Draw a painted sprite (front view, shoe) into a canvas the host owns, for menus. */
-export function renderPortrait(canvas: HTMLCanvasElement, what: 'runner' | 'shoe', kit: Kit = CLUB_KIT) {
+export function renderPortrait(canvas: HTMLCanvasElement, what: 'runner' | 'shoe', kit: Kit | CharacterId = CLUB_KIT) {
+  if (typeof kit === 'string') kit = kitFor(kit);
   const img = what === 'runner' ? sprite(RW, RH, (p) => paintRunnerFront(p, kit)) : sprite(42, 21, (p) => paintShoeSide(p, kit));
   canvas.width = img.width;
   canvas.height = img.height;
