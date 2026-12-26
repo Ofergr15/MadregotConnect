@@ -27,6 +27,8 @@ export interface YearMoment {
   km: number;
   seconds: number;
   route: Array<{ lat: number; lng: number }>;
+  /** `route` is a shared picture's, already cut on the server (lib/share/picture-route.ts). Empty = no line. */
+  routeCut?: true;
 }
 
 export interface YearStats {

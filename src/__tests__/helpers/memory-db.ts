@@ -24,6 +24,8 @@ export interface MemoryDbOptions {
   maxRows?: number;
   /** A query that fails: return its error (nothing is read or written), or null to let it run. */
   fail?: (q: QueryLog & { payload: Row | Row[] | null }) => { code?: string; message: string } | null | undefined;
+  /** A query that takes time: it runs (or fails) when this settles. A promise that never settles is a database that hangs. */
+  wait?: (q: QueryLog & { payload: Row | Row[] | null }) => Promise<unknown> | null | undefined;
 }
 
 export interface QueryLog {
@@ -244,7 +246,8 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     maybeSingle() { this.mode = 'maybe'; return this; }
 
     then<T1 = any, T2 = never>(ok?: ((v: any) => T1 | PromiseLike<T1>) | null, bad?: ((e: any) => T2 | PromiseLike<T2>) | null) {
-      return Promise.resolve().then(() => this.run()).then(ok, bad);
+      return Promise.resolve(opts.wait?.({ table: this.table, op: this.op, columns: this.columns, filters: this.filterLog, payload: this.payload }))
+        .then(() => this.run()).then(ok, bad);
     }
 
     private run(): { data: any; error: any; count?: number } {

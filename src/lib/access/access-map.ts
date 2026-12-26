@@ -14,7 +14,7 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
 import type { FeatureKey } from '@/lib/features/flags';
 import { featureKnown, featureOnForAnyone, readEnablementRows } from '@/lib/features/server';
 import { leadsPack, PAIN_ANSWERS_FEATURE, painAnswersOpenSince } from '@/lib/feedback/pain-relations';
-import { ROUTED_KINDS, routingMatrix, type RoutingMatrix } from '@/lib/notifications/routing';
+import { alertsByEveryRole, ROUTED_KINDS, routingMatrix, type RoutingMatrix } from '@/lib/notifications/routing';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { ageOn, U21_MAX_AGE } from '@/lib/u21/intake';
 import { isMissingTable, selectKnownColumns } from '@/lib/supabase/schema-drift';
@@ -147,15 +147,18 @@ function contentScope(f: Facts, grants: Grants): Scope | 'some' {
   return publishes.some(Boolean) || f.row.is_story_editor === true || Object.values(g).some((l) => l >= 1) ? 'some' : 'none';
 }
 
-/** The alerts sent to this person (lib/notifications/routing), with the four kinds whose senders have a rule of their own. */
-export function alertsOf(f: Pick<Facts, 'row' | 'roles' | 'isSuper' | 'isOwner' | 'approver' | 'manager' | 'coaches'>, matrix: RoutingMatrix | null, approverRouted: boolean): number {
+/**
+ * The alerts sent to this person (lib/notifications/routing), with the four kinds whose senders have a rule of their own.
+ * `everyRole` (`routed_alerts_all_roles`): a kind that is set also finds them by a role beside the main one.
+ */
+export function alertsOf(f: Pick<Facts, 'row' | 'roles' | 'isSuper' | 'isOwner' | 'approver' | 'manager' | 'coaches'>, matrix: RoutingMatrix | null, approverRouted: boolean, everyRole = false): number {
   const manages = f.manager || f.isSuper;
   return ROUTED_KINDS.filter(({ kind }) => {
     const set = matrix?.[kind];
     const known = !!set && Object.keys(set).length > 0;
     const to = (role: string) => (known ? (set as Record<string, boolean>)[role] === true : role === 'admin');
     const nobody = known && !Object.values(set!).some(Boolean);
-    const routed = to(f.row.role || 'runner') || (f.isOwner && to('admin'));
+    const routed = to(f.row.role || 'runner') || (f.isOwner && to('admin')) || (everyRole && known && heldRoles(f.row.role, f.row.extra_roles).some(to));
     if (kind === 'pain_report') {
       if (nobody) return false;
       return manages || ((f.roles.includes('coach') || f.coaches === true) && (!known || f.roles.some(to)));
@@ -193,9 +196,11 @@ export async function buildAccessMap(db: Db): Promise<AccessMap> {
     }),
     part('alerts', async () => {
       let failed = false;
-      const matrix = await routingMatrix(db, () => { failed = true; });
+      const onFailedRead = () => { failed = true; };
+      const everyRole = await alertsByEveryRole(db, onFailedRead);
+      const matrix = await routingMatrix(db, onFailedRead, everyRole);
       if (failed) throw new Error('routing not read');
-      return { matrix };
+      return { matrix, everyRole };
     }),
     part('coaches', () => coachIdsByTrainee(db, undefined, open, { orThrow: true })),
     part('groups', async () => {
@@ -249,8 +254,10 @@ export async function buildAccessMap(db: Db): Promise<AccessMap> {
     || !!grants?.[f.row.id]?.podium?.forOthers || (!!grants && contentScope(f, grants) !== 'none');
 
   const to = routing?.matrix?.signup_request;
+  const everyRole = routing?.everyRole === true;
   const approverRouted = facts.some((f) => f.approver && f.row.status === 'active'
-    && ((to && Object.keys(to).length ? (to as Record<string, boolean>)[f.row.role || 'runner'] === true : f.row.role === 'admin') || f.isOwner));
+    && ((to && Object.keys(to).length ? (everyRole ? heldRoles(f.row.role, f.row.extra_roles) : [f.row.role || 'runner']).some((r) => (to as Record<string, boolean>)[r] === true)
+      : f.row.role === 'admin') || f.isOwner));
   const rank = (f: Facts) => (f.roles.length ? RANK.indexOf(f.roles[0]) : RANK.length);
   const people = facts.filter((f) => f.staff || f.roles.length > 0 || given(f)).sort((a, b) => rank(a) - rank(b) || byName(a, b)).map((f): MapPerson => ({
     id: f.row.id, name: f.name, roles: f.roles,
@@ -262,7 +269,7 @@ export async function buildAccessMap(db: Db): Promise<AccessMap> {
     // All staff read and correct the orders (/api/admin/podium); the grant opens ordering for others.
     podium: f.staff || f.admin || (grants && grants[f.row.id]?.podium?.forOthers === true),
     // Who coaches whom is part of two of the kinds. An alert is sent to a member's row, and staff with none get no alert.
-    alerts: !f.member ? 0 : routing && f.coaches !== null ? alertsOf(f, routing.matrix, approverRouted) : null,
+    alerts: !f.member ? 0 : routing && f.coaches !== null ? alertsOf(f, routing.matrix, approverRouted, everyRole) : null,
   }));
 
   const track = (r: Row): MapTrack => { const t = chosenTrack(r.academy_track); return t === 'online' ? 'online' : t ? 'packs' : null; };

@@ -17,6 +17,7 @@ const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<s
 let db: ReturnType<typeof createMemoryDb>;
 let failTable: string | null = null;
 let failOp: string | null = null; // null: every operation on it
+let failRead: ((q: { table: string; columns?: string; filters: string[] }) => boolean) | null = null;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const pushes: Array<{ athleteId: string; url: string; title: string; body: string; category?: string }> = [];
 type Result = { subscriptions: number; delivered: number | null; lost?: true; unsure?: true };
@@ -67,11 +68,11 @@ beforeAll(() => { vi.useFakeTimers({ toFake: ['Date'], now: NOW }); });
 afterAll(() => { vi.useRealTimers(); });
 beforeEach(() => {
   clearYouthCache();
-  failTable = null; failOp = null;
+  failTable = null; failOp = null; failRead = null;
   answers.clear();
   pushes.length = 0;
   vi.spyOn(console, 'error').mockImplementation(() => {});
-  db = createMemoryDb({ schema: SCHEMA, unique: { scheduled_notifications: [['id']] }, fail: (q) => (q.table === failTable && (!failOp || q.op === failOp) ? { code: '57014', message: 'timeout' } : null) });
+  db = createMemoryDb({ schema: SCHEMA, unique: { scheduled_notifications: [['id']] }, fail: (q) => (failRead?.(q) || (q.table === failTable && (!failOp || q.op === failOp)) ? { code: '57014', message: 'timeout' } : null) });
   staff(COACH, 'academy_coach'); staff(OTHER_COACH, 'academy_coach'); staff(MANAGER, 'academy_manager'); staff(LEFT, 'runner');
   trainee(NOA, 'Noa', COACH); trainee(EYAL, 'Eyal', OTHER_COACH); trainee(GIL, 'Gil', null);
   for (const id of [NOA, EYAL, GIL]) plan(id, [run(0), run(2), run(3)]);
@@ -237,6 +238,38 @@ describe('the ledger', () => {
     expect(written()).toEqual([]);
     failTable = null;
     expect(await push(LATER)).toBe(2);
+  });
+});
+
+describe('the switch of one coach', () => {
+  /** "Is anybody on" is answered; who COACH is, which their own switch hangs on, is not. */
+  const unread = () => { failRead = (q) => q.table === 'athletes' && !!q.columns?.startsWith('id, group_id, role') && q.filters.join(' ').includes(COACH); };
+  beforeEach(() => { setting({ on: true, count: 3 }); flag(true); });
+
+  it('not read: the day is not finished, the other coach is told, and this one hears once at the next run', async () => {
+    unread();
+    expect(await push()).toBe(1);
+    expect(pushes.map((p) => p.athleteId)).toEqual([OTHER_COACH]);
+    expect(written()).toEqual([streakRow(OTHER_COACH, EYAL)]);
+    failRead = null;
+    expect(await push(LATER)).toBe(1);
+    expect(await push(LAST)).toBe(0);
+    expect(pushes.map((p) => p.athleteId)).toEqual([OTHER_COACH, COACH]);
+    expect(written()).toContain(DAY_ROW);
+  });
+
+  it('not read for the whole hour: not asked after it, and nobody hears twice', async () => {
+    unread();
+    await push(); await push(LATER); await push(LAST);
+    failRead = null;
+    expect(await push(new Date('2026-12-24T11:00:00+02:00'))).toBe(0);
+    expect(pushes.map((p) => p.athleteId)).toEqual([OTHER_COACH]);
+  });
+
+  it('read, and off for them: the day is finished', async () => {
+    flag(false, 'athlete', COACH);
+    expect(await push()).toBe(1);
+    expect(written()).toEqual([DAY_ROW, streakRow(OTHER_COACH, EYAL)].sort());
   });
 });
 

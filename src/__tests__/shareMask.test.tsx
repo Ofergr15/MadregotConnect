@@ -40,7 +40,7 @@ vi.mock('@/lib/view-as-person', () => ({ useViewAsReadOnly: () => api.viewing, a
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => {}, replace: () => {} }), useSearchParams: () => new URLSearchParams(), usePathname: () => '/' }));
 const packRun = vi.hoisted(() => ({ item: null as unknown }));
 vi.mock('@/lib/feed-client', async (orig) => ({ ...(await orig<Record<string, unknown>>()), fetchFeedItemByActivity: async () => ({ item: packRun.item }) }));
-vi.mock('@/lib/features/use-feature', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useFeature: () => false }));
+vi.mock('@/lib/features/use-feature', async (orig) => ({ ...(await orig<Record<string, unknown>>()), useFeature: () => false, useFeatureKnown: () => false }));
 const full = vi.hoisted(() => ({ item: null as unknown }));
 vi.mock('@/lib/share/full-route', () => ({ useFullRoute: (item: unknown) => full.item ?? item }));
 const editor = vi.hoisted(() => ({ week: [] as unknown[], run: [] as unknown[] }));

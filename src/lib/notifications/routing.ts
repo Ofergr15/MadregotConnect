@@ -56,13 +56,16 @@ export type RoutableRole = (typeof ALL_ROUTABLE_ROLES)[number];
 /**
  * F-13, OFF until the owner turns it on for the club: an alert finds people by every role they hold, "academy manager"
  * can be chosen, and an academy send that did not reach the watch raises `workout_delivery_failed` too. It brings
- * alerts to people who get none today, never to somebody under 21 or waiting for approval (./new-message). Unread = off.
+ * alerts to people who get none today, never to somebody under 21 or waiting for approval (./new-message). Unread = off,
+ * and `onFailedRead` is told.
  */
-export async function alertsByEveryRole(db?: Db): Promise<boolean> {
+export async function alertsByEveryRole(db?: Db, onFailedRead?: () => void): Promise<boolean> {
   try {
-    const { rows } = await readClubEnablementRows(['routed_alerts_all_roles'], (db ?? createServerClient()) as never);
+    const { rows, failed } = await readClubEnablementRows(['routed_alerts_all_roles'], (db ?? createServerClient()) as never);
+    if (failed) onFailedRead?.();
     return resolveClubScope('routed_alerts_all_roles', rows ?? []);
   } catch {
+    onFailedRead?.();
     return false;
   }
 }

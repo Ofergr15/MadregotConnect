@@ -443,7 +443,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/cron/academy-report` | GET,POST | cron | dyn 60s | Weekly academy compliance report to the coach. |
 | `/api/cron/badges` | GET,POST | cron | dyn 300s | Night queue #60: athletes evaluated at once. |
 | `/api/cron/detect` | GET,POST | cron | dyn 60s | The nightly detector pass — see lib/bugs/detectors.ts for what it looks for and, more importantly, for the four rules that keep it from b… |
-| `/api/cron/notifications` | GET,POST |  | dyn 60s | Notification Center scanner. |
+| `/api/cron/notifications` | GET,POST |  | dyn 60s | A held row is claimed, then it is read whether it is still to be sent, and a read that failed gives the row back. |
 | `/api/cron/partner-orders` | GET,POST | cron | dyn 120s | Daily read of the club's mailbox for partner order emails — see lib/partner-orders/sync.ts. |
 | `/api/cron/photos-mirror` | GET | cron | dyn 300s | GET /api/cron/photos-mirror — copies the next batch of club photos from Drive into our storage (lib/photos/mirror.ts). |
 | `/api/cron/race-live` | GET,POST | cron | dyn 60s |  |

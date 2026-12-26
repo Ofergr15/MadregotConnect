@@ -9,7 +9,7 @@ import { settled } from '@/lib/athletes/away';
 import { readAway } from '@/lib/athletes/away-server';
 import { heldRoles, STAFF_HOLDING_ROLES } from '@/lib/auth/roles';
 import { backOn } from '@/lib/coach/attention';
-import { featureOnForAnyone, isFeatureEnabled } from '@/lib/features/server';
+import { featureKnown, featureOnForAnyone } from '@/lib/features/server';
 import type { TickLedger } from '@/lib/cron/tick-ledger';
 import { missedStreakCopy } from '@/lib/notifications/copy';
 import { notifyAthlete } from '@/lib/push';
@@ -234,7 +234,10 @@ async function tellCoaches(db: Db, today: string, threshold: number, ledger: Led
     if (toldToday.has(coachId)) continue; // by an earlier run of this hour
     const fresh = due.filter((p) => p.athleteId !== coachId && coachesOf(coaches, p.athleteId).includes(coachId)
       && !alreadyTold(told.get(`${coachId}:${p.athleteId}`), p));
-    if (!fresh.length || !(await isFeatureEnabled(MISSED_STREAK_FEATURE, coachId, db))) continue;
+    if (!fresh.length) continue;
+    const on = await featureKnown(MISSED_STREAK_FEATURE, coachId, db);
+    if (on === null) again = true; // not read is not "off": the next run of the hour asks again
+    if (!on) continue;
     // Written before the push: one that was not written is not in the message, and is asked again tomorrow.
     const added: typeof fresh = [];
     const tags: string[] = [];

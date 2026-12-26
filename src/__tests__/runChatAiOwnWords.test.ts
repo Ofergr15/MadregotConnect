@@ -145,6 +145,44 @@ describe('run-chat AI: only the words of whoever asks', () => {
   });
 });
 
+describe('run-chat AI: a question asked in a thread', () => {
+  const HERE = { parent_id: 'm1', cid: 'messaging:act-1' };
+  it('is what the model answers: last, and the asker\'s words only', async () => {
+    h.replies = [say('r0', 'coach-1', 'coach reply in the thread', HERE), say('r1', 'runner-1', 'in a thread @aicoach', HERE)];
+    await ask('r1');
+    expect(turn().messages.at(-1)).toEqual({ role: 'user', content: '[הרץ]: and my second one @aicoach\n[הרץ]: in a thread @aicoach' });
+    expect(words()).not.toMatch(/coach reply|coach private|coach question/);
+  });
+
+  it('the name of a tagged member is taken out of it too', async () => {
+    h.replies = [say('r1', 'runner-1', '@Someone in a thread', { ...HERE, mentioned_users: [{ id: 'coach-2', name: 'Someone' }] })];
+    await ask('r1');
+    expect(words()).toContain('@member in a thread');
+    expect(words()).not.toContain('Someone');
+  });
+
+  it.each([
+    ['of another chat', { cid: 'messaging:act-2' }], ['of another kind of chat', { cid: 'team:act-1' }], ['that does not say of which chat', { cid: undefined }],
+    ['that was deleted', { deleted_at: '2026-12-01T00:00:00Z' }], ['marked as deleted', { type: 'deleted' }],
+  ])('a message %s: none of its words', async (_n, over) => {
+    h.replies = [say('r1', 'runner-1', 'words from elsewhere', { ...HERE, ...over })];
+    await ask('r1');
+    expect(h.turns).toHaveLength(1);
+    expect(JSON.stringify(turn())).not.toContain('words from elsewhere');
+  });
+
+  it("somebody else's question in the thread: no turn", async () => {
+    h.replies = [say('r1', 'coach-1', 'coach asks in the thread', HERE)];
+    await ask('r1');
+    expect(h.turns).toHaveLength(0);
+  });
+
+  it('a question that is in the chat itself is there once', async () => {
+    await ask('m7');
+    expect(words().split('and my second one')).toHaveLength(2);
+  });
+});
+
 describe('run-chat AI: only the run data of whoever asks', () => {
   it('the runner: all the run tools, as before', async () => {
     await ask('m7');

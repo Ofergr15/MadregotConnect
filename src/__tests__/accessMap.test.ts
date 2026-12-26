@@ -325,6 +325,60 @@ describe('alerts', () => {
   });
 });
 
+describe("alerts by every role (`routed_alerts_all_roles`): the map says what the senders do", () => {
+  const set = () => db.tables.notification_routing.push(
+    { kind: 'problem_report', role: 'academy_coach', enabled: true }, { kind: 'sync_stalled', role: 'academy_manager', enabled: true },
+    { kind: 'signup_request', role: 'academy_coach', enabled: true },
+  );
+  const counts = (m: AccessMap) => Object.fromEntries(m.people.map((p) => [p.id, p.alerts]));
+  const sent = async (kind: string) => {
+    const { recipientsForKind } = await import('@/lib/notifications/routing');
+    return (await recipientsForKind(kind, db.client as never)) ?? [];
+  };
+
+  it('on: a role beside the main one counts, and so does the manager; each as the sender finds them', async () => {
+    set();
+    const off = counts(await map());
+    expect(await sent('problem_report')).not.toContain(ids.both);
+    row('routed_alerts_all_roles', 'club', '*');
+    const on = counts(await map());
+    expect(await sent('problem_report')).toEqual(expect.arrayContaining([ids.academyCoach, ids.both]));
+    expect(await sent('sync_stalled')).toEqual([ids.manager]);
+    expect(on[ids.both]! - off[ids.both]!).toBe(2); // a problem report and a request to join
+    expect(on[ids.manager]! - off[ids.manager]!).toBe(1);
+    expect(on[ids.academyCoach]).toBe(off[ids.academyCoach]); // by the main role, already
+    expect(on[ids.coach]).toBe(off[ids.coach]);
+    // Set to a manager alone it is not "not set" any more, so not the admins.
+    expect(on[ids.admin]! - off[ids.admin]!).toBe(-1);
+  });
+
+  it('a kind that is not set stays with the admins', async () => {
+    const off = counts(await map());
+    row('routed_alerts_all_roles', 'club', '*');
+    expect(counts(await map())).toEqual(off);
+  });
+
+  it('a request to join goes to who approves, also when that is by a role beside the main one', async () => {
+    set(); row('routed_alerts_all_roles', 'club', '*');
+    const before = counts(await map());
+    db.tables.athletes.find((a) => a.id === ids.both)!.is_approver = true;
+    const after = counts(await map());
+    expect([after[ids.both], after[ids.academyCoach]! - before[ids.academyCoach]!]).toEqual([before[ids.both], -1]);
+  });
+
+  it.each([['off', false, 'club', '*'], ['on for one person only', true, 'athlete', 'both']])('%s: nothing changes', async (_n, enabled, scope, id) => {
+    set();
+    const off = counts(await map());
+    row('routed_alerts_all_roles', scope as string, id === 'both' ? ids.both : (id as string), enabled as boolean);
+    expect(counts(await map())).toEqual(off);
+  });
+
+  it('the switch not read: the column is not known', async () => {
+    brokenFeature = 'routed_alerts_all_roles';
+    expect(new Set(Object.values(counts(await map())))).toEqual(new Set([null]));
+  });
+});
+
 describe('not read is never "nobody"', () => {
   it.each<[string, (m: AccessMap) => unknown[]]>([
     ['notification_routing', (m: AccessMap) => m.people.map((p) => p.alerts)],

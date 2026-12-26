@@ -93,7 +93,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `personal_race_workout` | אימון אישי לשעון (מרוץ) | off |  | `app/api/staff/personal-workout/route.ts` | `app/(app)/dashboard/coach-tools/page.tsx`, `app/(app)/dashboard/personal-workout/page.tsx`, `components/feed/NextSessionCard.tsx` | — | — | server-gated |
 | `records_tab` | לשונית שיאים | off |  | `lib/records/club-record-card-server.ts`, `lib/records/gate.ts` | — | `app/api/records/champions/route.ts`, `app/api/records/weekly/route.ts` | — | server-gated |
 | `coach_week_km` | צוות: ק״מ מתוכנן מול ק״מ בפועל לכל רץ | on |  | `app/api/coach/week-km/route.ts` | — | — | — | server-gated |
-| `routed_alerts_all_roles` | התראות צוות: לפי כל התפקידים, וגם שליחות אקדמיה שנכשלו | off |  admin-only | `lib/notifications/routing.ts` | — | `lib/academy/watch-failed-alert.ts` | — | server-gated |
+| `routed_alerts_all_roles` | התראות צוות: לפי כל התפקידים, וגם שליחות אקדמיה שנכשלו | off |  admin-only | `lib/notifications/routing.ts` | — | `lib/academy/watch-failed-alert.ts`, `lib/access/access-map.ts` | — | server-gated |
 | `personal_record_feed` | כרטיס שיא אישי בפיד | off |  | `lib/prs/new-record-alert.ts` | — | — | — | server-gated |
 | `week_health` | השבוע — עיצוב בריאות | off |  | — | — | — | — | catalog-only |
 | `race_live` | מעקב חי במרוץ | off |  | `app/api/race-live/[eventId]/link/route.ts`, `app/api/race-live/[eventId]/results/route.ts`, `app/api/race-live/[eventId]/route.ts` +1 | — | `lib/dev-seed/review-demo.ts` | — | server-gated |
@@ -618,7 +618,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `pace_slower_when_hr_rose` | הצעת קצב למאמנים: מציעים להאט גם כשהדופק עלה (כל המועדון) | off |  | — | — | `lib/academy/coach-tools-build.ts`, `lib/academy/coach-tools.ts` | — | catalog-only |
 | `pack_count_one_rule` | מספר הרצים בדבוקה: אותו כלל בכל המסכים, חברי מועדון פעילים בלבד (כל המועדון) | off |  | — | — | `lib/packs/counted.ts` | — | catalog-only |
 | `week_watches_all_packs` | שבוע שפורסם בלי שעונים: כשמוסיפים את השעונים הוא נשלח לכל הדבוקות (כל המועדון) | off |  | — | — | `app/api/plan-builder/weeks/[week]/route.ts`, `lib/plan-builder/server.ts` | — | catalog-only |
-| `route_area_cut` | מפת הריצה: בלי אזורי ההתחלה והסיום אצל שאר המועדון | off |  | `lib/privacy/hidden-areas.ts` | — | `lib/feed/private-run.ts` | — | server-gated |
+| `route_area_cut` | מפת הריצה: בלי אזורי ההתחלה והסיום אצל שאר המועדון | off |  | `lib/privacy/hidden-areas.ts`, `lib/share/full-route.ts` | `app/(app)/dashboard/pack-stories/page.tsx`, `components/birthday/YearStory.tsx`, `components/share/PackShareFlow.tsx` +1 | `app/api/feed/items/[id]/route.ts`, `app/api/week-story/route.ts` +3 | — | server-gated |
 | `athlete_saturday_run_on_sunday` | תוכנית מול ביצוע: אימון של שבת שבוצע ביום ראשון מהשעון נספר לשבת (כל המועדון) | off |  | `lib/plan-execution/day-late.ts` | — | `lib/plan-execution/grade-dates.ts` | — | server-gated |
 | `athlete_score_all_main_parts` | תוכנית מול ביצוע: הציון לפי כל החלקים המרכזיים באימון, בריצות חדשות (כל המועדון) | off |  | `lib/plan-execution/main-parts.ts` | — | `lib/plan-execution/grade-dates.ts` | — | server-gated |
 

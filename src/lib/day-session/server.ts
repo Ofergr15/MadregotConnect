@@ -131,8 +131,15 @@ export async function deleteDaySession(date: string): Promise<boolean | null> {
   return (data || []).length > 0;
 }
 
+/** The waits before each try to clear a mark that may have been saved: about two seconds in all. A database that hangs costs
+ *  CLEAR_TIMEOUT_MS a try, and no try starts later than CLEAR_WITHIN_MS after the first: the publish waits 20 seconds for it at most. */
+const CLEAR_AFTER_MS = [0, 200, 600, 1_200];
+const CLEAR_TIMEOUT_MS = 5_000;
+const CLEAR_WITHIN_MS = 15_000;
+
 /** The push's claim: true only for the one call that set notified_at. A failed write throws: it is not "somebody else sent it",
- *  and it may have been saved all the same, so it is cleared (this call's own time only): publishing again really sends. */
+ *  and it may have been saved all the same, so it is cleared (this call's own time only): publishing again really sends. A database that is away for longer than
+ *  the tries above can still keep the mark: nothing in the row tells "marked" from "sent", so it is never sent again on a guess. */
 export async function claimNotify(id: string): Promise<boolean> {
   const db = createServerClient();
   const at = new Date().toISOString();
@@ -143,12 +150,22 @@ export async function claimNotify(id: string): Promise<boolean> {
     .not('published_at', 'is', null)
     .select('id');
   if (error) {
-    for (let i = 0; i < 2; i++) { // twice: a time that stays would stop the push for good
+    const quick = createServerClient({ timeoutMs: CLEAR_TIMEOUT_MS });
+    const start = Date.now();
+    let cleared = false;
+    let answered = false; // the last try was answered: there was no such mark to clear
+    for (const wait of CLEAR_AFTER_MS) { // more than once: a time that stays would stop the push for good
+      if (wait) await new Promise((done) => setTimeout(done, wait));
+      if (Date.now() - start > CLEAR_WITHIN_MS) break;
+      answered = false;
       try {
-        const undo = await db.from('day_sessions').update({ notified_at: null }).eq('id', id).eq('notified_at', at);
-        if (!undo.error) break;
+        const undo = await quick.from('day_sessions').update({ notified_at: null }).eq('id', id).eq('notified_at', at).select('id');
+        // No row: the mark was not saved, or not yet. Only a row that came back is a mark that was cleared.
+        if (!undo.error && undo.data?.length) { cleared = true; break; }
+        answered = !undo.error;
       } catch { /* once more */ }
     }
+    if (!cleared) console.error(`[day-session] ${id}: the mark ${at} ${answered ? 'was not found: never saved, or cleared by a try whose answer was lost; if it is saved later it stays' : 'may have stayed'} with nobody told`);
     throw error;
   }
   return (data || []).length > 0;

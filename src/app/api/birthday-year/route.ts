@@ -1,4 +1,4 @@
-import { routeForViewer } from '@/lib/privacy/route-trim';
+import { routeForViewer, seesFullRoute } from '@/lib/privacy/route-trim';
 import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
@@ -12,6 +12,7 @@ import { recentBirthday } from '@/lib/stories/schedule';
 import { COACH_ID } from '@/lib/constants';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { readYearShareHidden } from '@/lib/share/mask-server';
+import { pictureMoment } from '@/lib/share/picture-route';
 
 export const dynamic = 'force-dynamic';
 
@@ -55,7 +56,10 @@ export async function GET(request: Request) {
       const runId = story.stats.moment.activityId;
       const [youth, areas] = await Promise.all([youthAthleteIds(supabase), loadRouteAreas(supabase, viewer, [{ id: runId, athleteId }])]);
       const shown = routeForViewer(story.stats.moment.route, viewer, athleteId, youth, areas.of(runId));
-      story.stats.moment = shown ? { ...story.stats.moment, route: shown } : null;
+      const moment = shown ? { ...story.stats.moment, route: shown } : null;
+      // The runner and staff share its slides as pictures: with the switch on, the line is the picture's (lib/share/picture-route.ts).
+      // A copy: the year's numbers are kept in memory (lib/birthday-year/server.ts), and one reader's line must not become the next one's.
+      story.stats = { ...story.stats, moment: moment && seesFullRoute(viewer, athleteId) ? await pictureMoment(supabase, athleteId, moment) : moment };
     }
     const headline = access.instance?.custom_text?.headline || null;
     // The list is for the runner's own share sheet, and for an admin's. Without it the page leaves all of it off a picture.

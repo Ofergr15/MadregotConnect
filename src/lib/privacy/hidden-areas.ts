@@ -10,6 +10,8 @@
  * - Switch not read: the last answer this process had, else on.
  * - Areas not read: null, and the line is not sent.
  * - The runner and staff are never looked up (seesFullRoute).
+ * - A shared picture leaves the club, so it is cut whoever makes it, by the areas of the runner whose run it is
+ *   (loadPictureAreas): there a missing setting or an unread area is no line at all.
  */
 import { createHmac } from 'crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -64,7 +66,10 @@ function areaKey(): string | null {
 
 /** The switch, together with the setting it needs. */
 export async function areaCutOn(db: SupabaseClient): Promise<boolean> {
-  if (!areaKey()) return false;
+  return areaKey() ? switchOn(db) : false;
+}
+
+async function switchOn(db: SupabaseClient): Promise<boolean> {
   if (switchCache && Date.now() - switchCache.at < SWITCH_TTL_MS) return switchCache.on;
   const { rows, failed } = await readClubEnablementRows(['route_area_cut'], db);
   if (failed) return switchCache?.on ?? true;
@@ -83,12 +88,26 @@ export async function loadRouteAreas(
   if (!others.length) return AREAS_OFF;
   const key = areaKey();
   if (!key || !(await areaCutOn(db))) return AREAS_OFF;
+  return areasOf(db, key, others);
+}
+
+/**
+ * The areas for each run on a picture that is shared, by the runner's own areas, whoever asks. null = the switch is off.
+ * The usual places are read now, not taken from the hour's copy: a place added since is left out too. Never throws.
+ */
+export async function loadPictureAreas(db: SupabaseClient, runs: AreaRun[]): Promise<RouteAreas | null> {
+  if (!(await switchOn(db))) return null;
+  const key = areaKey();
+  return key ? areasOf(db, key, runs, true) : { of: () => null };
+}
+
+async function areasOf(db: SupabaseClient, key: string, runs: AreaRun[], fresh = false): Promise<RouteAreas> {
   const [places, ends] = await Promise.all([
-    placesOf(db, [...new Set(others.map((r) => r.athleteId).filter((id): id is string => !!id))]),
-    endsOf(db, others),
+    placesOf(db, [...new Set(runs.map((r) => r.athleteId).filter((id): id is string => !!id))], fresh),
+    endsOf(db, runs),
   ]);
   const byRun = new Map<string, Circle[] | null>();
-  for (const r of others) {
+  for (const r of runs) {
     const known = r.athleteId ? places.get(r.athleteId) : undefined;
     const own = ends.get(r.id);
     byRun.set(r.id, r.athleteId && known && own ? circlesFor(key, r.athleteId, known, own) : null);
@@ -185,11 +204,15 @@ async function endsOf(db: SupabaseClient, runs: AreaRun[]): Promise<Map<string, 
   return out;
 }
 
-/** The usual places of each runner, kept for an hour. After a failed read the older answer stays; with none, the runner is left out. */
-async function placesOf(db: SupabaseClient, athleteIds: string[]): Promise<Map<string, LatLng[]>> {
+/**
+ * The usual places of each runner, kept for an hour. After a failed read the older answer stays; with none, the runner is left out.
+ * `fresh`: read now, and a runner whose read failed is left out.
+ */
+async function placesOf(db: SupabaseClient, athleteIds: string[], fresh = false): Promise<Map<string, LatLng[]>> {
   const now = Date.now();
-  const ask = athleteIds.filter((id) => !(now - (history.get(id)?.at ?? -Infinity) < HISTORY_TTL_MS));
+  const ask = athleteIds.filter((id) => fresh || !(now - (history.get(id)?.at ?? -Infinity) < HISTORY_TTL_MS));
   const since = new Date(now - HISTORY_DAYS * 86_400_000).toISOString().slice(0, 10);
+  const read = new Set<string>();
   const groups: string[][] = [];
   for (let i = 0; i < ask.length; i += RUNNERS_PER_READ) groups.push(ask.slice(i, i + RUNNERS_PER_READ));
   await Promise.all(groups.map(async (ids) => {
@@ -205,7 +228,10 @@ async function placesOf(db: SupabaseClient, athleteIds: string[]): Promise<Map<s
       for (const row of rows) {
         for (const p of endsOfRow(row)) if (p) points.get(row.athlete_id)?.push(p);
       }
-      for (const [id, list] of points) history.set(id, { places: groupPlaces(list), at: now });
+      for (const [id, list] of points) {
+        history.set(id, { places: groupPlaces(list), at: now });
+        read.add(id);
+      }
     } catch (err) {
       console.error('hidden areas: the usual places were not read:', (err as { code?: string })?.code ?? 'error');
     }
@@ -213,7 +239,7 @@ async function placesOf(db: SupabaseClient, athleteIds: string[]): Promise<Map<s
   const out = new Map<string, LatLng[]>();
   for (const id of athleteIds) {
     const known = history.get(id);
-    if (known) out.set(id, known.places);
+    if (known && (!fresh || read.has(id))) out.set(id, known.places);
   }
   return out;
 }

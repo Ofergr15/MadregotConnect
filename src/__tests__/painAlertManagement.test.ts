@@ -291,11 +291,16 @@ describe('on: at night', () => {
       await morning();
       expect(buzz()[CLUB_COACH]).toBe(1);
     });
-    it('the bound is only for this alert: every other row is given back as before', () => {
+    it('the bound is for every held row: any other row is given back as before', () => {
       const late = Date.parse('2026-12-25T05:00:00Z');
       const n = { next_run_at: '2026-12-24T05:00:00Z' };
       expect(mayTryAgain({ ...n, kind: 'quiet_deferred', created_by: 'quiet:feedback_alert' }, late)).toBe(false);
-      expect(mayTryAgain({ ...n, kind: 'quiet_deferred', created_by: 'quiet:pain_report' }, late)).toBe(true);
+      expect(mayTryAgain({ ...n, kind: 'quiet_deferred', created_by: 'quiet:pain_report' }, late)).toBe(false);
+      expect(mayTryAgain({ ...n, kind: 'quiet_deferred', created_by: 'quiet:pain_no_checkin' }, late)).toBe(false);
+      for (const created_by of ['quiet:plan_ready', 'quiet:training_before', 'quiet:pack_welcome', null]) {
+        expect(mayTryAgain({ ...n, kind: 'quiet_deferred', created_by }, late)).toBe(false);
+        expect(mayTryAgain({ ...n, kind: 'quiet_deferred', created_by }, Date.parse('2026-12-24T05:59:59Z'))).toBe(true);
+      }
       expect(mayTryAgain({ ...n, kind: 'custom', created_by: null }, late)).toBe(true);
     });
   });

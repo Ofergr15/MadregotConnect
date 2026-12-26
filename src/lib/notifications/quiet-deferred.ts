@@ -1,9 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { isFeatureEnabled } from '@/lib/features/server';
 import { painAlertManagementRead } from '@/lib/feedback/pain-alert-management';
 import { painRecipientIds, staffWhoMaySeePain } from '@/lib/feedback/pain-server';
 import { feedbackRecipients } from '@/lib/notifications/feedback-recipients';
-import { readEnablementRows } from '@/lib/features/server';
+import { featureKnown, readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { KIND_CATEGORY } from '@/lib/notifications/prefs';
 import { PeopleNotRead } from '@/lib/notifications/people-not-read';
@@ -56,19 +55,20 @@ export function deferredCategory(n: DeferredRow): NotificationCategory {
 
 export interface DeferredRow { created_by?: string | null; actor_athlete_id?: string | null; audience_id?: string | null }
 
-/** How long after the quiet hours ended a held pain in a run's answer is tried again, when who gets it could not be read. */
-export const HELD_PAIN_TRY_MS = 60 * 60_000;
+/** How long after the quiet hours ended a held row is tried again, when who gets it could not be read. */
+export const HELD_TRY_MS = 60 * 60_000;
 
 /**
- * May the row be given back after PeopleNotRead? A held pain in a run's answer: for an hour from its own time, one try a
- * minute at most, and then it is let go (its inbox row was written at night). Every other row: as before.
+ * May the row be given back after PeopleNotRead? A held one, of any kind: for an hour from its own time, one try a minute at
+ * most, and then it is let go (its inbox row was written at night), so a training reminder does not come after the training.
+ * Every other row: as before.
  */
 export function mayTryAgain(n: DeferredRow & { kind?: string | null; next_run_at?: string | null }, nowMs: number): boolean {
-  if (n.kind !== QUIET_DEFERRED_KIND || sourceKind(n) !== FEEDBACK_PAIN_KIND) return true;
-  return nowMs < Date.parse(String(n.next_run_at)) + HELD_PAIN_TRY_MS;
+  if (n.kind !== QUIET_DEFERRED_KIND) return true;
+  return nowMs < Date.parse(String(n.next_run_at)) + HELD_TRY_MS;
 }
 
-/** Throws PeopleNotRead for a pain in a run's answer when it could not be read whether they still get it: nothing was sent. */
+/** Throws PeopleNotRead for a pain alert when it could not be read whether they still get it: nothing was sent. */
 export async function deferredStillEligible(db: Db, n: DeferredRow): Promise<{ ok: boolean; reason?: string; /** Dropped only for who muted this category too. */ orCategory?: NotificationCategory }> {
   const kind = sourceKind(n);
   // SC-2: a member's own held reminder — to that member, while the hold is still on.
@@ -110,12 +110,18 @@ export async function deferredStillEligible(db: Db, n: DeferredRow): Promise<{ o
   }
   if (!kind || !PAIN_KINDS.has(kind)) return { ok: false, reason: 'no_source_context' };
   if (!n.actor_athlete_id || !n.audience_id) return { ok: false, reason: 'no_source_context' };
+  let unread = false;
+  let ids: string[];
   try {
-    if (!(await isFeatureEnabled('feedback_pain', n.actor_athlete_id, db))) return { ok: false, reason: 'feature_off' };
-    const { ids } = await painRecipientIds(db, n.actor_athlete_id);
-    if (!ids.includes(n.audience_id)) return { ok: false, reason: 'not_a_recipient_now' };
-    return { ok: true };
-  } catch {
-    return { ok: false, reason: 'check_failed' };
+    const on = await featureKnown('feedback_pain', n.actor_athlete_id, db);
+    if (on === false) return { ok: false, reason: 'feature_off' };
+    if (on === null) throw new Error('the switch was not read');
+    ({ ids } = await painRecipientIds(db, n.actor_athlete_id, { onUnread: () => { unread = true; } }));
+  } catch (err) {
+    throw new PeopleNotRead('who may hear of it', err);
   }
+  if (ids.includes(n.audience_id)) return { ok: true };
+  // Missing from a list that was not all read is not "no longer theirs".
+  if (unread) throw new PeopleNotRead('who may hear of it');
+  return { ok: false, reason: 'not_a_recipient_now' };
 }

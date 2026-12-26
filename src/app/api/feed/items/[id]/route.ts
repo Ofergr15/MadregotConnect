@@ -1,4 +1,5 @@
 import { routeForViewer } from '@/lib/privacy/route-trim';
+import { loadPictureLine } from '@/lib/share/picture-route';
 import { z } from 'zod';
 import { parseJsonBody } from '@/lib/api/parse-body';
 import { strengthForFeed } from '@/lib/activities/strength-feed';
@@ -6,7 +7,7 @@ import { NextResponse } from 'next/server';
 import { errorBody } from '@/lib/api-error';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireAthlete, requireSession, authError } from '@/lib/auth-session';
-import { FEED_SELECT, projectFeedItem } from '@/lib/feed/project';
+import { FEED_SELECT, projectFeedItem, toRoute } from '@/lib/feed/project';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { isTestCaller } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
@@ -22,6 +23,14 @@ const withVisibility = <T extends object>(item: T, row: unknown, viewerId: strin
   const r = row as { author_athlete_id?: string | null; visibility?: string };
   return viewerId && r.author_athlete_id === viewerId ? { ...item, visibility: r.visibility } : item;
 };
+
+/** The run's whole stored track. */
+async function readTrack(supabase: ReturnType<typeof createServerClient>, activityId: string): Promise<Array<{ lat: number; lng: number }>> {
+  const { data: gps } = await supabase.from('athlete_activities').select('gps_points').eq('id', activityId).maybeSingle();
+  const pts = Array.isArray(gps?.gps_points) ? (gps.gps_points as Array<{ lat?: unknown; lng?: unknown }>) : [];
+  return pts.filter((p): p is { lat: number; lng: number } => typeof p?.lat === 'number' && typeof p?.lng === 'number')
+    .map(p => ({ lat: p.lat, lng: p.lng }));
+}
 
 const ItemPatchBody = z.looseObject({ body: z.string().nullish() });
 
@@ -49,6 +58,10 @@ const MAX_TAG_LENGTH = 24;
  * activity-sync editor only has the freshly-synced activity's id (its
  * feed_item is auto-created by the trg_feed_item_for_activity trigger,
  * migration 047) and needs this to find that row.
+ *
+ * `?route=full` (the share card's track) and `?for=picture` ask for a picture that is shared. With the switch
+ * `route_area_cut` on, both carry the lines cut for a picture (lib/share/picture-route.ts), also to the runner
+ * and staff, marked `routeCut`. Off: `?for=picture` changes nothing.
  *
  * Read access matches every other feed route: any authenticated member may
  * read (requireSession), since the feed is club-wide.
@@ -95,16 +108,30 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const [item] = await strengthForFeed(supabase, [projected], auth.user.athleteId ?? null);
     if (!item) return NextResponse.json({ error: 'Feed item not found' }, { status: 404 });
 
+    const act = item.activity;
+    const full = searchParams.get('route') === 'full';
+    if (act && (full || searchParams.get('for') === 'picture')) {
+      // By the areas of the runner, whoever asks. No line for this viewer stays no line.
+      const line = await loadPictureLine(supabase, [{ id: act.id, athleteId: act.athleteId }]);
+      if (line) {
+        const row = (data as unknown as { athlete_activities?: { route_preview_hd?: unknown; route_preview?: unknown } | null }).athlete_activities;
+        const preview = act.routePreview?.length ? line(act.id, toRoute(row?.route_preview_hd) ?? toRoute(row?.route_preview)) : null;
+        const track = full && preview ? line(act.id, await readTrack(supabase, act.id)) : null;
+        const activity = {
+          ...act, routePreview: preview, hasRoute: !!preview, routeCut: true as const,
+          ...(track && preview && track.length > preview.length ? { routeFull: track } : {}),
+        };
+        return NextResponse.json({ item: withVisibility({ ...item, activity }, data, auth.user.athleteId) }, { headers: { 'Cache-Control': 'private, no-store' } });
+      }
+    }
+
     // The share card's track (see FeedActivity.routeFull). Only when the route
     // survived the item's own masking: a hidden map stays hidden here too.
     if (searchParams.get('route') === 'full' && item.activity?.routePreview?.length) {
-      const { data: gps } = await supabase.from('athlete_activities').select('gps_points').eq('id', item.activity.id).maybeSingle();
-      const pts = Array.isArray(gps?.gps_points) ? (gps.gps_points as Array<{ lat?: unknown; lng?: unknown }>) : [];
-      const full = pts.filter((p): p is { lat: number; lng: number } => typeof p?.lat === 'number' && typeof p?.lng === 'number')
-        .map(p => ({ lat: p.lat, lng: p.lng }));
+      const track = await readTrack(supabase, item.activity.id);
       // The trimmed preview already went through the projection; the full track
       // gets the same start/finish rule for a viewer who isn't the runner or staff.
-      const shown = routeForViewer(full, { athleteId: auth.user.athleteId, isStaff: auth.user.isStaff, isSuperUser: auth.user.isSuperUser }, item.activity.athleteId,
+      const shown = routeForViewer(track, { athleteId: auth.user.athleteId, isStaff: auth.user.isStaff, isSuperUser: auth.user.isSuperUser }, item.activity.athleteId,
         ctx.youth, ctx.routeAreas ? ctx.routeAreas.of(item.activity.id) : null);
       if (shown && shown.length > item.activity.routePreview.length) item.activity.routeFull = shown;
     }

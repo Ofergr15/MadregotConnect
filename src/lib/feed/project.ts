@@ -70,6 +70,8 @@ export interface FeedActivity {
    * draws from this when it is there, the feed never carries it.
    */
   routeFull?: Array<{ lat: number; lng: number }> | null;
+  /** The lines here are a shared picture's, already cut on the server (lib/share/picture-route.ts): none = the picture has none. */
+  routeCut?: true;
   hasRoute: boolean;
   /**
    * Average pace per kilometre, seconds/km, for the thumbnail's pace heat map.

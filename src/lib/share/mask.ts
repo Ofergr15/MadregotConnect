@@ -45,13 +45,16 @@ export function maskWeekReport<T extends Last7Report | null | undefined>(report:
  * The week story as it is played and shared: every slide of it is a picture to send. Sleep and the
  * resting pulse are never on it: its cards are the club's layout, and those two go on a picture only
  * when the runner taps them (the week card's editor, lib/reports/week-story.ts).
+ *
+ * `line`: the long run's line as the server cuts it now (lib/share/fresh-hidden.ts), null = none; absent = not asked, or not cut.
  */
-export function maskWeekStory(story: WeekStory, hidden: ShareHidden): WeekStory {
+export function maskWeekStory(story: WeekStory, hidden: ShareHidden, line?: LatLng[] | null): WeekStory {
   const pace = hidden.has('pace'), hr = hidden.has('heart_rate');
   type More = NonNullable<WeekStory['more']>['now'];
   const more = (m: More): More => ({ ...m, sleep: null, rhr: null, ...(hr ? { hr: null } : {}), ...(pace ? { seconds: 0 } : {}) });
   const long = story.long;
-  const route = long?.route ? sharePictureRoute(long.route.map(([lat, lng]) => ({ lat, lng }))) : null;
+  const own = long?.route?.map(([lat, lng]) => ({ lat, lng }));
+  const route = line !== undefined ? line : long?.routeCut ? own : sharePictureRoute(own);
   return {
     ...story,
     ...(story.more ? { more: { now: more(story.more.now), last: story.more.last && more(story.more.last) } } : {}),
@@ -88,10 +91,22 @@ export function yearSlideShareable(key: string, hidden: ShareHidden): boolean {
   return !(hidden.has('pace') && PACE_SLIDES.includes(key));
 }
 
-/** A route for a picture: without its first and last 200 m, or none when nothing is left of it. */
+/** A lost fix (0,0) is not a place on the way: counted as one, it would stand in for the real start. */
+export function realPoints<P extends LatLng>(points: P[] | null | undefined): P[] | undefined {
+  return points?.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && (p.lat || p.lng));
+}
+
+/**
+ * A route for a picture: without its first and last 200 m, or none when nothing is left of it. With the switch
+ * `route_area_cut` on, the server sends the line already cut (`routeCut`, lib/share/picture-route.ts) and this is not used.
+ */
 export function sharePictureRoute<P extends LatLng>(points: P[] | null | undefined): P[] | null {
-  // A lost fix (0,0) is not a place on the way: counted as one, it would stand in for the real start.
-  return trimRouteEnds(points?.filter((p) => p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && (p.lat || p.lng)));
+  return trimRouteEnds(realPoints(points));
+}
+
+/** The run for a picture without any line. Everything else on it stays. */
+export function withoutLine(item: FeedItem): FeedItem {
+  return item.activity ? { ...item, activity: { ...item.activity, routePreview: null, routeFull: null, hasRoute: false, routeCut: true } } : item;
 }
 
 /**
@@ -103,6 +118,8 @@ export function maskShareItem(given: FeedItem): FeedItem {
     ? { ...given, activity: { ...given.activity, duration: 0, movingDuration: null } }
     : given;
   const act = item.activity;
+  // Cut on the server, by the runner's areas as well.
+  if (act?.routeCut) return item;
   if (!act || (!act.routePreview && !act.routeFull)) return item;
   return { ...item, activity: { ...act, routePreview: sharePictureRoute(act.routePreview), routeFull: sharePictureRoute(act.routeFull) } };
 }

@@ -3,7 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { israelNow, israelToday } from '@/lib/utils';
-import { loadWeekStory, loadWeekSummary } from '@/lib/week-story/server';
+import { loadWeekStory, loadWeekSummary, weekPictureLine } from '@/lib/week-story/server';
 import { lastClosedWindow, summaryWindow } from '@/lib/week-story/summary';
 import { storyWindow } from '@/lib/week-story/model';
 import { storyGate } from '@/lib/stories/gate';
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
   const q = new URL(request.url).searchParams;
   const athleteId = (admin && q.get('athleteId')) || caller.athleteId;
   if (!athleteId) return NextResponse.json({ story: null });
-  if (q.get('mode') === 'share') return shareHidden(athleteId, q.get('from'), q.get('to'));
+  if (q.get('mode') === 'share') return shareHidden(athleteId, q.get('from'), q.get('to'), q.get('run'));
   if (q.get('mode') === 'summary') return summary(athleteId, admin, q.get('at'), caller.athleteId === athleteId ? caller.athleteId : null);
   let at = admin ? q.get('at') : null;
   // Testers see it any time (Ofer 10-24: "we said we'd open it to him so he can look"): outside
@@ -58,14 +58,21 @@ export async function GET(request: Request) {
 }
 
 /**
- * GET /api/week-story?mode=share&from=YYYY-MM-DD&to=YYYY-MM-DD[&athleteId=]  → { hidden: string[] }
+ * GET /api/week-story?mode=share&from=YYYY-MM-DD&to=YYYY-MM-DD[&athleteId=][&run=]  → { hidden: string[] }
  *
  * What the caller's own shared picture of those days leaves out (lib/share/mask.ts). The admin may
- * ask about anybody, as for the story itself, which carries the same list.
+ * ask about anybody, as for the story itself, which carries the same list. With the switch `route_area_cut` on, also
+ * `routeCut: true` and `route`, the line of the long run `run` as a picture may draw it now; no `route` = none.
  */
-async function shareHidden(athleteId: string, from: string | null, to: string | null) {
+async function shareHidden(athleteId: string, from: string | null, to: string | null, run: string | null) {
   if (!from || !to || !isCalendarDate(from) || !isCalendarDate(to)) return NextResponse.json({ error: 'from and to must be YYYY-MM-DD' }, { status: 400 });
-  return NextResponse.json({ hidden: await readShareHidden(createServerClient(), athleteId, { from, to }) });
+  const db = createServerClient();
+  const [hidden, line] = await Promise.all([
+    readShareHidden(db, athleteId, { from, to }),
+    // Not read: no line, never the whole one.
+    weekPictureLine(db, athleteId, run).catch(() => ({ routeCut: true })),
+  ]);
+  return NextResponse.json({ hidden, ...line });
 }
 
 /**

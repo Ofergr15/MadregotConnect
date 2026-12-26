@@ -76,6 +76,8 @@ export function buildSession(
   attendance: AttendanceRow[],
   athletes: AthleteRow[],
   groups: GroupRow[],
+  /** The run's line for a picture: cut by the runner's areas when the switch is on (lib/share/picture-route.ts). */
+  line: (r: ActivityRow) => Array<{ lat: number; lng: number }> | null = (r) => sharePictureRoute(r.gps_points),
 ): PackSession {
   const ath = new Map(athletes.map(a => [a.id, a]));
   const packOf = packPlacer(attendance, athletes, groups);
@@ -98,7 +100,7 @@ export function buildSession(
         .filter(l => l.distance > 0)
         .map(l => [Math.round(l.distance), Math.round(l.duration)] as [number, number]),
       // Drawn on a picture that is sent, so without its start and finish (lib/share/mask.ts).
-      route: normaliseRoute(sharePictureRoute(r.gps_points)),
+      route: normaliseRoute(line(r)),
     });
   }
 

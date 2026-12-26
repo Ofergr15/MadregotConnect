@@ -1407,7 +1407,9 @@ export const FEATURES = {
    *  not only to the packs that changed (lib/plan-builder/server.ts firstWatchSend). Messages stay as they are. Club scope. */
   week_watches_all_packs: { label: 'שבוע שפורסם בלי שעונים: כשמוסיפים את השעונים הוא נשלח לכל הדבוקות (כל המועדון)', defaultEnabled: false },
   /** The line of a run as other members get it leaves out the areas where the runner's runs start and end (lib/privacy/hidden-areas.ts):
-   *  feed, feed item, run page, birthday story. Needs the server setting ROUTE_AREA_KEY; without it, off whatever this says.
+   *  feed, feed item, run page, birthday story. A shared picture has it whoever makes it, by the runner's own areas
+   *  (lib/share/picture-route.ts): run card, week, year and birthday stories, pack stories. Needs the server setting ROUTE_AREA_KEY; without it, off for the maps whatever this says, and no line
+   *  at all on a shared picture.
    *  When it goes on, raise FEED_SHAPE (lib/feed/feed-cache.ts) in the same release: it drops the pages browsers saved before.
    *  Club scope: only the club row counts. */
   route_area_cut: { label: 'מפת הריצה: בלי אזורי ההתחלה והסיום אצל שאר המועדון', defaultEnabled: false },

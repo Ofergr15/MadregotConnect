@@ -13,8 +13,9 @@ import { useViewAsReadOnly } from '@/lib/view-as-person';
 import { EXPORT_H, EXPORT_W, captureCard, captureSlide, shareImages } from '@/components/birthday/capture';
 import { SLIDE_MS, blobImage, canRecordVideo, recordStory, reportVideoFail, shareVideo, videoLength } from '@/components/birthday/video';
 import { CHIP_KEYS, DEFAULT_SUMMARY, HEADING_MAX, LINE_MAX, NAME_MAX, NAME_TOKEN, STAT_KEYS, TILE_COLORS, TILE_MAX, TILE_MIN, addTile, chipText, fillHeading, removeTile, setTile, shownCells, shownCollage, statValue, streakOf, tileColor, tileSpan, type ChipKey, type Delta, type StatKey, type StoryCopy, type StoryFacts, type TileColor } from '@/lib/week-story/card';
-import { maskWeekStory, shareHiddenSet, type ShareHidden } from '@/lib/share/mask';
-import { useFreshHidden } from '@/lib/share/fresh-hidden';
+import { maskWeekStory, shareHiddenSet } from '@/lib/share/mask';
+import { useFreshHidden, type FreshHidden } from '@/lib/share/fresh-hidden';
+import { useFeatureKnown } from '@/lib/features/use-feature';
 import { addDaysToDateStr } from '@/lib/utils';
 import { academyBoardUrl } from '@/lib/academy/deep-links';
 import { THEME_KEYS, hexToHsl, hslToHex, isCustom, partShown, slideShown, themeAccent, themeStops, toggleSlide, togglePart, FIXED_SLIDES, cleanLayout, type StoryLayout, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
@@ -62,10 +63,16 @@ export function WeekStory({ story: given, onClose, editable = false, own = true 
   const viewing = useViewAsReadOnly(); // somebody else's story is watched, never sent
   // Every slide is a picture to send, so the story is played as it may be shared. It may open from a
   // saved copy, with the list of that time: a send first waits for the list as it is now (`masked`).
-  const [fresh, setFresh] = useState<ShareHidden | null>(null);
-  const story = useMemo(() => maskWeekStory(given, fresh ?? shareHiddenSet(given.shareHidden)), [given, fresh]);
+  const [fresh, setFresh] = useState<FreshHidden | null>(null);
+  // A line the server cuts is asked again with the list. When that fails, or it comes uncut with the switch on, there is
+  // none; a switch that was not read is not "off".
+  const cut = given.long?.routeCut;
+  const areaCut = useFeatureKnown('route_area_cut');
+  const noLine = fresh?.failed ? !!cut || areaCut !== false : !!fresh && areaCut === true && fresh.line === undefined;
+  const line = noLine ? null : fresh?.line;
+  const story = useMemo(() => maskWeekStory(given, fresh?.hidden ?? shareHiddenSet(given.shareHidden), line), [given, fresh, line]);
   const askHidden = useFreshHidden(viewing ? null
-    : `/api/week-story?mode=share&from=${addDaysToDateStr(given.window.weekStart, -7)}&to=${given.window.weekEnd}&athleteId=${encodeURIComponent(given.athleteId)}`);
+    : `/api/week-story?mode=share&from=${addDaysToDateStr(given.window.weekStart, -7)}&to=${given.window.weekEnd}&athleteId=${encodeURIComponent(given.athleteId)}${cut ? `&run=${encodeURIComponent(cut.run)}` : ''}`);
   const s = story.numbers;
   const label = weekLabel(story.window);
   const hl = highlightOf(s, story.biggestInWeeks);

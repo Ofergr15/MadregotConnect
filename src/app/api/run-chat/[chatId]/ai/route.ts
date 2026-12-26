@@ -80,6 +80,9 @@ type ClaudeMsg = { role: 'user' | 'assistant'; content: string };
 
 type ChatMessage = {
   id?: string;
+  cid?: string;
+  type?: string;
+  deleted_at?: string | null;
   text?: string | null;
   user_id?: string;
   user?: { id?: string } | null;
@@ -224,10 +227,15 @@ export async function POST(
     // Whoever wrote the question asks it. Before the claim, which remembers the message for good: another member's screen
     // that saw it go by must not use up the turn of the person who asked.
     let question: ChatMessage | undefined;
+    let inThread = false;
     if (messageId) {
       question = streamMessages.find((m) => m.id === messageId);
       // A reply in a thread is not in the list above.
-      if (!question) question = await stream.getMessage(messageId).then((r) => r.message, () => undefined);
+      if (!question) {
+        question = await stream.getMessage(messageId).then((r) => r.message as ChatMessage, () => undefined);
+        // Its words are read only when it is of this very chat: the id came from the phone.
+        inThread = question?.cid === `${CHANNEL_TYPE}:${chId}` && question.type !== 'deleted' && !question.deleted_at;
+      }
       if (question && senderOf(question) !== askerId) {
         return NextResponse.json({ ok: true, deduped: true });
       }
@@ -240,7 +248,8 @@ export async function POST(
     if (hasInProgressCoachTurn(streamMessages)) {
       return NextResponse.json({ ok: true, deduped: true });
     }
-    const messages = buildClaudeMessages(streamMessages, askerId, chat.athlete_id);
+    // Last, as it is what they ask now. The rest of the thread is not read; only the asker's own words pass below.
+    const messages = buildClaudeMessages(inThread && question ? [...streamMessages, question] : streamMessages, askerId, chat.athlete_id);
     const ownRun = Boolean(user.athleteId) && user.athleteId === chat.athlete_id;
     // Y5: a U21 youth's route (GPX, points) never goes to the model or into an attachment. Fails closed.
     const noGps = gpsWithheld(await youthAthleteIds(supabase as never), { athleteId: chat.athlete_id, isStaff: false }, chat.athlete_id);

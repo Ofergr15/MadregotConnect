@@ -12,7 +12,7 @@ import en from '../../messages/en.json';
 
 const h = vi.hoisted(() => ({ photo: null as File | null, fits: true, fail: false }));
 
-vi.mock('@/lib/features/use-feature', () => ({ useFeature: () => false }));
+vi.mock('@/lib/features/use-feature', () => ({ useFeature: () => false, useFeatureKnown: () => false }));
 vi.mock('@/lib/feed-client', () => ({
   fetchFeedItemByActivity: async (id: string) => {
     if (h.fail) throw new Error('gone');

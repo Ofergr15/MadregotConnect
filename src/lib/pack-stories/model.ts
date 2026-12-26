@@ -32,6 +32,8 @@ export interface PackSession {
   date: string;   // YYYY-MM-DD
   label: string;  // "אימון שלישי · 22.9"
   runs: PackRun[];
+  /** The runs' lines are cut by the runners' areas (switch route_area_cut, lib/share/picture-route.ts). */
+  routeCut?: true;
 }
 
 export type Layout = 'chart' | 'summary';

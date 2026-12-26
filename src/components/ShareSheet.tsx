@@ -137,7 +137,8 @@ export function ShareSheet({ subject: given, onClose, onShared }: {
   }, [given, item, report, previous]);
   if (subject.kind === 'week' && !weekStory?.allowed) return null;
   if (blocked) return null;
-  if (subject.kind === 'week' && !hiddenRead) return <WeekCardWaiting onClose={onClose} />;
+  if (subject.kind === 'week' && !hiddenRead) return <CardWaiting title={t('titleWeek')} onClose={onClose} />;
+  if (subject.kind === 'workout' && fullItem === undefined) return <CardWaiting title={t('titleWorkout')} onClose={onClose} />;
   const note = subject.kind === 'week' && read?.failed ? t('hiddenUnknown') : null;
   if (subject.kind === 'workout' && editor) return <WorkoutShareEditor item={subject.item} onClose={onClose} onShared={onShared} />;
   if (subject.kind === 'week' && editor) {
@@ -155,8 +156,8 @@ export function ShareSheet({ subject: given, onClose, onShared }: {
   return <ClassicShareSheet subject={subject} onClose={onClose} onShared={onShared} note={note} />;
 }
 
-/** While the week card waits for what is hidden: a small sheet that can be closed. */
-function WeekCardWaiting({ onClose }: { onClose: () => void }) {
+/** While a card waits for what is hidden, or for its line: a small sheet that can be closed. */
+function CardWaiting({ title, onClose }: { title: string; onClose: () => void }) {
   const t = useTranslations('shareSheet');
   const tc = useTranslations('common');
   const rtl = useLocale() !== 'en';
@@ -170,10 +171,10 @@ function WeekCardWaiting({ onClose }: { onClose: () => void }) {
   if (typeof document === 'undefined') return null;
   return createPortal(
     <div className="fixed inset-0 z-[310] flex items-end bg-black/40" dir={rtl ? 'rtl' : 'ltr'} onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={t('titleWeek')} onClick={(e) => e.stopPropagation()}
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
         className="w-full rounded-t-3xl bg-card px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-3 text-ink-900">
         <div className="flex items-center justify-between">
-          <h2 className="text-base font-extrabold">{t('titleWeek')}</h2>
+          <h2 className="text-base font-extrabold">{title}</h2>
           <button type="button" onClick={onClose} aria-label={tc('close')} className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-ink-400">
             <X className="h-5 w-5" />
           </button>

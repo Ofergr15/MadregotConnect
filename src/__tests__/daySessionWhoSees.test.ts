@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
 import { createMemoryDb } from './helpers/memory-db';
 
@@ -7,7 +7,9 @@ import { createMemoryDb } from './helpers/memory-db';
 const DATE = '2026-12-23', WEEK = '2026-12-20'; // a Wednesday
 let down: string | null = null;
 let mem: ReturnType<typeof createMemoryDb>;
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: (o?: { timeoutMs?: number }) => { limit = o?.timeoutMs ?? 30_000; return mem.client; } }));
+/** The timeout of the client made last. */
+let limit = 0;
 const subs = vi.hoisted(() => vi.fn(async (..._a: unknown[]) => []));
 vi.mock('@/lib/push', () => ({ localesForAthletes: vi.fn(), subscriptionsForAthletes: subs }));
 const youth = vi.hoisted(() => ({ ids: new Set<string>(), failed: false }));
@@ -91,11 +93,25 @@ describe('who hears about a one-day session', () => {
     expect(await told()).toEqual(['coach', 'runner']);
   });
 
+  /** claimNotify on a fake clock: [what it answered or threw, how long it took]. */
+  const claim = async (): Promise<[unknown, number]> => {
+    vi.useFakeTimers();
+    const start = Date.now();
+    let took = 0;
+    const done = claimNotify('s').then((v) => v as unknown, (e: { code?: string }) => e.code).finally(() => { took = Date.now() - start; });
+    await vi.advanceTimersByTimeAsync(300_000);
+    const r = await done;
+    vi.useRealTimers();
+    return [r, took];
+  };
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
   it('marking it as sent: a failed write throws, a row already marked is false', async () => {
     let broken = true;
     mem = createMemoryDb({ schema: { day_sessions: ['id', 'notified_at', 'published_at'] }, fail: (q) => (broken && q.op === 'update' ? { code: '57014', message: 'timeout' } : null) });
     mem.tables.day_sessions.push({ id: 's', notified_at: null, published_at: 'x' });
-    await expect(claimNotify('s')).rejects.toMatchObject({ code: '57014' });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await claim())[0]).toBe('57014');
     broken = false;
     expect([await claimNotify('s'), await claimNotify('s')]).toEqual([true, false]);
   });
@@ -109,9 +125,88 @@ describe('who hears about a one-day session', () => {
       return { code: '57014', message: 'timeout' };
     } });
     mem.tables.day_sessions.push({ id: 's', notified_at: null, published_at: 'x' });
-    await expect(claimNotify('s')).rejects.toMatchObject({ code: '57014' });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    expect((await claim())[0]).toBe('57014');
     expect(mem.tables.day_sessions[0].notified_at).toBe(other);
     expect(await claimNotify('s')).toBe(!other);
+  });
+
+  describe('the mark was saved, and the clears fail too', () => {
+    /** The first `n` writes answer with an error; the first of them is saved all the same. */
+    const failing = (n: number) => {
+      let writes = 0;
+      mem = createMemoryDb({ schema: { day_sessions: ['id', 'notified_at', 'published_at'] }, fail: (q) => {
+        if (q.op !== 'update' || ++writes > n) return null;
+        if (writes === 1) mem.tables.day_sessions[0].notified_at = (q.payload as { notified_at: string }).notified_at;
+        return { code: '57014', message: 'timeout' };
+      } });
+      mem.tables.day_sessions.push({ id: 's', notified_at: null, published_at: 'x' });
+      return () => writes;
+    };
+    const said = () => vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    it('for a moment: it is cleared, and publishing again is the one that sends', async () => {
+      const log = said();
+      failing(4); // two clears were not enough
+      expect(await claim()).toEqual(['57014', 2000]);
+      expect(mem.tables.day_sessions[0].notified_at).toBeNull();
+      expect(log).not.toHaveBeenCalled();
+      expect([await claimNotify('s'), await claimNotify('s')]).toEqual([true, false]);
+    });
+
+    it('for longer: it stops after four and says so; the mark stays, and nobody is sent to on a guess', async () => {
+      const log = said();
+      const writes = failing(99);
+      expect((await claim())[0]).toBe('57014');
+      expect(writes()).toBe(5);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('may have stayed'));
+      expect(mem.tables.day_sessions[0].notified_at).not.toBeNull();
+    });
+
+    it('a database that hangs: five seconds a try, and the publish is not held for minutes', async () => {
+      const log = said();
+      mem = createMemoryDb({
+        schema: { day_sessions: ['id', 'notified_at', 'published_at'] }, fail: () => ({ code: '57014', message: 'timeout' }),
+        wait: () => new Promise((done) => setTimeout(done, limit)),
+      });
+      mem.tables.day_sessions.push({ id: 's', notified_at: null, published_at: 'x' });
+      const [code, took] = await claim();
+      expect(code).toBe('57014');
+      expect(took - 30_000).toBeGreaterThan(5_000); // the first write has the usual timeout
+      expect(took - 30_000).toBeLessThanOrEqual(20_000);
+      expect(log).toHaveBeenCalledTimes(1);
+    });
+
+    /** The first write answers with an error and is saved `late` ms after it. */
+    const savedLate = (late: number) => {
+      let first = true;
+      mem = createMemoryDb({ schema: { day_sessions: ['id', 'notified_at', 'published_at'] }, fail: (q) => {
+        if (q.op !== 'update' || !first) return null;
+        first = false;
+        const { notified_at } = q.payload as { notified_at: string };
+        setTimeout(() => { mem.tables.day_sessions[0].notified_at = notified_at; }, late);
+        return { code: '57014', message: 'timeout' };
+      } });
+      mem.tables.day_sessions.push({ id: 's', notified_at: null, published_at: 'x' });
+    };
+
+    it('saved a moment after the error: a clear that found nothing is not the end, and the next one clears it', async () => {
+      const log = said();
+      savedLate(500);
+      expect(await claim()).toEqual(['57014', 800]);
+      expect(mem.tables.day_sessions[0].notified_at).toBeNull();
+      expect(log).not.toHaveBeenCalled();
+      expect(await claimNotify('s')).toBe(true);
+    });
+
+    it('never found: said, not taken for cleared; saved after that, it stays and is not sent', async () => {
+      const log = said();
+      savedLate(10_000);
+      expect(await claim()).toEqual(['57014', 2000]);
+      expect(log).toHaveBeenCalledWith(expect.stringContaining('was not found'));
+      expect(mem.tables.day_sessions[0].notified_at).not.toBeNull();
+      expect(await claimNotify('s')).toBe(false);
+    });
   });
 
   it('the devices are asked with "throw when not read"', async () => {
