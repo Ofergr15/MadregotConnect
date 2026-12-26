@@ -15,6 +15,8 @@ import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { approvalWhatsAppText } from '@/lib/install/flag';
 import { mailNotSentKey, requestMail, type MailNotSentKey, type RequestMail } from '@/lib/onboarding/approve-mail';
+import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { RejectRequestSheet, reasonField } from '@/components/admin/RejectRequestSheet';
@@ -152,6 +154,7 @@ export default function EntryQueuePage() {
     emailed: number;
     unreachable: number;
     failed: number;
+    already?: number;
   } | null>(null);
   // A /register applicant has no דבוקה until somebody picks one, and approving
   // without one is a 400 from the API — so the choice lives on their card.
@@ -169,6 +172,8 @@ export default function EntryQueuePage() {
   // What the last "let in" did: both doors, or only the approval because the club
   // was already open. Two different facts, and the admin has to be able to tell.
   const [letInResult, setLetInResult] = useState<Record<string, 'released' | 'approved' | 'failed' | null>>({});
+  // Refused with a reason.
+  const [letInRefused, setLetInRefused] = useState<Record<string, ApproveRefusal | null>>({});
   // Let in, but the mail that says so did not go: whoever approved is the only one who can tell them.
   const [letInMailFailed, setLetInMailFailed] = useState<Record<string, MailNotSentKey | null>>({});
   // Ending a membership asks twice. Not a browser confirm(): this is a phone, the
@@ -252,6 +257,7 @@ export default function EntryQueuePage() {
   const letIn = async (member: EntryQueueMember) => {
     setBusyId(member.id);
     setLetInResult((prev) => ({ ...prev, [member.id]: null }));
+    setLetInRefused((prev) => ({ ...prev, [member.id]: null }));
     try {
       const res = await fetch('/api/admin/approve', {
         method: 'POST',
@@ -265,6 +271,7 @@ export default function EntryQueuePage() {
         mutate();
         mutateMaintenance();
       } else {
+        setLetInRefused((prev) => ({ ...prev, [member.id]: approveRefusal(res.status, body) }));
         setLetInResult((prev) => ({ ...prev, [member.id]: 'failed' }));
       }
     } catch {
@@ -333,6 +340,7 @@ export default function EntryQueuePage() {
           emailed: body.emailed || 0,
           unreachable: body.unreachable || 0,
           failed: body.failed || 0,
+          already: body.alreadyToday?.length || 0,
         });
         setNudged((prev) => ({ ...prev, ...(body.results || {}) }));
       } else {
@@ -733,6 +741,7 @@ export default function EntryQueuePage() {
           {bulkResult && (
             <p className="mt-2.5 text-xs font-semibold text-ink-500" dir="rtl">
               {t('bulkResult', bulkResult)}
+              {!!bulkResult.already && ` · ${t('bulkAlready', { count: bulkResult.already })}`}
             </p>
           )}
         </Card>
@@ -1225,7 +1234,7 @@ export default function EntryQueuePage() {
                       ? t(letInMailFailed[m.id] ?? 'resultReleased')
                       : letInResult[m.id] === 'approved'
                         ? t(letInMailFailed[m.id] ?? 'resultApproved')
-                        : t('resultFailed')}
+                        : letInRefused[m.id] ? <ApproveRefused refusal={letInRefused[m.id]!} /> : t('resultFailed')}
                   </p>
                 )}
               </Card>

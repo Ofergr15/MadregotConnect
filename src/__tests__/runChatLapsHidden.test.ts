@@ -22,6 +22,7 @@ vi.mock('@/lib/strava/enrich', () => ({ enrichActivityRowFromStrava: vi.fn(async
 
 const ROW = {
   id: ACT, athlete_id: OWNER, strava_activity_id: 1, activity_name: 'Tempo', start_time: '2026-11-19T06:00:00+00:00',
+  distance: 10000, duration: 3000, average_pace: 300, average_hr: 150,
   laps: [
     { lap_index: 1, name: 'Lap 1', distance: 1000, moving_time: 240, elapsed_time: 245, average_speed: 4.17, max_speed: 4.6, average_heartrate: 160, max_heartrate: 171 },
     { lap_index: 2, name: 'Lap 2', distance: 1000, moving_time: 236, elapsed_time: 236, average_speed: 4.24, average_heartrate: 165, max_heartrate: 175 },
@@ -107,5 +108,14 @@ describe('run-chat/laps — hidden pace and heart rate', () => {
     expect(body.hrHidden).toBe(true);
     expect(body.laps[0].average_speed).toBeNull();
     expect(body.laps[0].average_heartrate).toBeNull();
+  });
+
+  it.each([
+    ['a teammate, both hidden', 'teammate', ['pace', 'heart_rate'], { pace: null, average_hr: null }],
+    ['a teammate, one hidden', 'teammate', ['heart_rate'], { pace: '5:00/km', average_hr: null }],
+    ['the runner', OWNER, ['pace', 'heart_rate'], { pace: '5:00/km', average_hr: 150 }],
+  ] as const)('the two figures of the run: %s', async (_n, id, fields, run) => {
+    as(id); hide(...fields);
+    expect((await laps()).body.run).toEqual(run);
   });
 });

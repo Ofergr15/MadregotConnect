@@ -106,7 +106,7 @@ export const FLOWS: FlowDef[] = [
         look: SCREEN, shots: ['f3-01-academy', 'f3-02-add', 'f3-05-filled'],
       },
       { key: 'form_mail', title: 'מייל הטופס נשלח', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'נושא: "🎓 Test, האקדמיה עוברת לאפליקציה — נשאר רק למלא פרטים"', look: `Gmail · ${SCREEN}`, shots: ['e-academy_existing_form'] },
-      { key: 'form_filled', title: 'ממלאים את הטופס', where: 'פרטי', do: ['הקישור מהמייל ← "כמה פרטים, ואתה באפליקציה" (השם, המייל והטלפון כבר ממולאים)', '"בריא לחלוטין" ← "אינסטגרם" ← "לשלוח"'], expect: 'מסך "תודה, Test! 🙌"', look: 'בכרטיסייה הפרטית', shots: ['f3-10-form', 'f3-11-filled', 'f3-12-sent'] },
+      { key: 'form_filled', title: 'ממלאים את הטופס', where: 'פרטי', do: ['הקישור מהמייל ← "כמה פרטים וסיימנו" (השם, המייל והטלפון כבר ממולאים)', '"בריא לחלוטין" ← "אינסטגרם" ← "לשלוח"'], expect: 'מסך "תודה, Test! 🙌"', look: 'בכרטיסייה הפרטית', shots: ['f3-10-form', 'f3-11-filled', 'f3-12-sent'] },
       { key: 'accepted', title: 'מאשרים', where: 'האפליקציה שלך', do: ['התראה "📋 Test Movein מילא/ה את הטופס" ← הכרטיס', 'או: אקדמיה ← "אנשים" ← "מועמדים" ← Test Movein', '"לקבל לאקדמיה" ← Sahar Azar ← "קבלה ושליחה"'], look: SCREEN, shots: ['f3-20-card', 'f3-21-accept'] },
       { key: 'install_mail', title: 'מייל "הכל מוכן" נשלח', where: 'אוטומטי', do: ['מחכים כמה שניות'], expect: 'נושא: "✅ Test, הכל מוכן — ככה נכנסים לאפליקציה" · כפתור "להתחלה ←"', look: `Gmail · ${SCREEN}`, shots: ['e-academy_move_in'] },
       { key: 'coach_setup', title: 'המאמן קיבל "טופס התאמה"', where: 'אוטומטי', do: ['נבדק לבד (התראה לסהר)'], look: SCREEN },

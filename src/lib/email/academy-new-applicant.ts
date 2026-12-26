@@ -29,6 +29,8 @@ export interface NewApplicant {
   /** The roster name of the club member this probably is: a guess by name, for a runner
    *  whose account carries a Strava placeholder address the email could never match. */
   likelyMember?: string | null;
+  /** The address on their card, when the form came with another one. */
+  cardEmail?: string | null;
   /** Where the button goes — the in-app link to this applicant's card. */
   href: string;
 }
@@ -125,6 +127,7 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
   if (city) rows.push(['עיר', esc(city)]);
   if (heard) rows.push(['איך שמעו עלינו', esc(heard)]);
   rows.push(['מייל', esc(p.email), true]);
+  if (str(p.cardEmail)) rows.push(['מייל אחר בכרטיס', esc(str(p.cardEmail)), true]);
   const facts = rows.map(([k, v, ltr], i) => fact(k, v, i === 0, ltr)).join('');
 
   const background = history

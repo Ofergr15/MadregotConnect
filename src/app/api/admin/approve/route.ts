@@ -10,7 +10,12 @@ import { academyLeftAddress } from '@/lib/onboarding/academy-left-address';
 import { isSynthetic } from '@/lib/onboarding/join-reminder';
 import { approvalCopy } from '@/lib/notifications/copy';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
+import { canAdmitToAcademy } from '@/lib/academy/pairing-server';
+import { addressesDiffer, emailChangedResponse, emailInUseResponse, emailMismatchResponse, managerAcceptsResponse, sameAddress } from '@/lib/academy/accept-address';
+import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { syncApprovedJoiner, type SyncResult } from '@/lib/onboarding/approval-sync';
+import { NOT_APPROVED } from '@/lib/auth/account-inactive';
 import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 
 export const dynamic = 'force-dynamic';
@@ -23,7 +28,8 @@ export async function POST(req: NextRequest) {
     if (!auth.ok) return authError(auth);
 
     const supabase = createServerClient();
-    const { athleteId } = await req.json();
+    // `confirmedEmail`: which address is right, when an academy card and its account hold two.
+    const { athleteId, confirmedEmail } = await req.json();
 
     if (!athleteId) {
       return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
@@ -77,8 +83,29 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: 'group_required', message: 'Pick a pack before approving.' }, { status: 400 });
     }
 
-    // Let them through the maintenance window too, BEFORE the approval bookkeeping
-    // and regardless of whether there is any approving left to do.
+    // A waiting academy account: the card and the account can hold two addresses, and the accept lets in one
+    // (lib/academy/accept-address). Which one is right is for whoever may accept to the academy, here as on the card.
+    const mayAdmit = canAdmitToAcademy(auth.user);
+    let card: { id: string; email: string | null } | null = null;
+    let newEmail: string | null = null;
+    let forCard: string | null = null;
+    if (!athlete.approved && athlete.is_academy) {
+      const read = await supabase.from('academy_candidates').select('id, email').eq('athlete_id', athlete.id).maybeSingle();
+      if (read.error) throw read.error;
+      card = read.data as { id: string; email: string | null } | null;
+      const chosen = mayAdmit ? sameAddress(confirmedEmail) : '';
+      const [onCard, onAccount] = [sameAddress(card?.email), sameAddress(athlete.email)];
+      if (addressesDiffer(onCard, onAccount)) {
+        if (!mayAdmit) return managerAcceptsResponse();
+        if (chosen === onCard) newEmail = chosen;
+        else if (chosen === onAccount) forCard = chosen;
+        else return emailMismatchResponse(onCard, onAccount);
+      } else if (chosen && chosen !== onCard && chosen !== onAccount) return emailChangedResponse();
+      if (newEmail && (await addressCarriesPowers(supabase, newEmail) || await rowGivesMore(supabase, athlete.id, auth.user))) return privilegedEmailResponse();
+    }
+
+    // Let them through the maintenance window too, whether or not there is any approving left to do, and only
+    // once they are approved: an address whose write was refused is not let through.
     //
     // Approving somebody during a window used to change nothing they could feel:
     // they went from "not approved" to "approved and still blocked", the same
@@ -87,17 +114,20 @@ export async function POST(req: NextRequest) {
     // this is the normal case. `released` goes back so the panel can say so.
     let released = false;
     let maintenanceOn = false;
-    try {
-      const outcome = await releaseFromMaintenance({ id: athlete.id, email: athlete.email });
-      released = outcome.released;
-      maintenanceOn = outcome.on;
-    } catch (releaseErr) {
-      // Never fails the approval: the row change is the durable half and the
-      // allowlist can be edited from the roster. Reported, so it isn't silent.
-      console.error('Failed to release from maintenance:', releaseErr);
-    }
+    const release = async (email: string | null) => {
+      try {
+        const outcome = await releaseFromMaintenance({ id: athlete.id, email });
+        released = outcome.released;
+        maintenanceOn = outcome.on;
+      } catch (releaseErr) {
+        // Never fails the approval: the row change is the durable half and the
+        // allowlist can be edited from the roster. Reported, so it isn't silent.
+        console.error('Failed to release from maintenance:', releaseErr);
+      }
+    };
 
     if (athlete.approved) {
+      await release(athlete.email);
       // Not an error, and now not a no-op either — this is the path a
       // blocked-but-already-approved member takes out of the queue, and the one
       // that heals an approval another door left half done: a request still open,
@@ -119,20 +149,38 @@ export async function POST(req: NextRequest) {
     const isAcademyPending = athlete.is_academy && !athlete.garmin_auth;
     const token = athlete.invite_token || randomBytes(16).toString('hex');
     if (isAcademyPending) updates.invite_token = token;
+    if (newEmail) updates.email = newEmail;
 
     // Conditional on `approved = false`, so of two approvers tapping at once only
     // the request whose write flips the row goes on to mail and push; the other
-    // finds the row already approved and answers like a replay (B30).
-    const { data: flipped, error: updateError } = await writeDated(updates, (values) => supabase
-      .from('athletes')
-      .update(values)
-      .eq('id', athleteId)
-      .or('approved.is.null,approved.eq.false')
-      .select('id'));
+    // finds the row already approved and answers like a replay (B30). And only while the account still holds
+    // the address read above: a form sent at the same moment may be changing it.
+    const { data: flipped, error: updateError } = await writeDated(updates, (values) => {
+      const write = supabase.from('athletes').update(values).eq('id', athleteId);
+      return (athlete.email ? write.eq('email', athlete.email) : write).or(NOT_APPROVED).select('id');
+    });
 
-    if (updateError) throw updateError;
+    if (updateError) {
+      if (newEmail && (updateError as { code?: string }).code === '23505') return emailInUseResponse();
+      throw updateError;
+    }
     if (!flipped || flipped.length === 0) {
+      const { data: now, error: nowError } = await supabase.from('athletes').select('approved, email').eq('id', athleteId).maybeSingle();
+      if (nowError) throw nowError;
+      const seen = now as { approved: boolean | null; email: string | null } | null;
+      if (!seen) return NextResponse.json({ error: 'User not found' }, { status: 404 });
+      if (!seen.approved) {
+        if (!addressesDiffer(card?.email, seen.email)) return emailChangedResponse();
+        return mayAdmit ? emailMismatchResponse(card?.email, seen.email) : managerAcceptsResponse();
+      }
+      await release(seen.email);
       return NextResponse.json({ message: 'Already approved', approved: true, released, maintenance: maintenanceOn, sync: null });
+    }
+    if (newEmail) athlete.email = newEmail;
+    await release(athlete.email);
+    if (card && forCard) {
+      const { error: cardError } = await supabase.from('academy_candidates').update({ email: forCard }).eq('id', card.id);
+      if (cardError) console.error('Approve: the chosen address is not on the card:', card.id, cardError.message);
     }
     // This request let them in: what the club sent while they waited.
     sendWaitingAfterApproval(athleteId);

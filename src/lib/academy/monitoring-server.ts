@@ -13,7 +13,7 @@ import { feedbackKeysOf } from './board-server';
 import { addDaysToDateStr } from '@/lib/utils';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import {
-  dayPain, dayRpe, indexDays,
+  dayPain, dayRpe, indexDays, runReport,
   type DayPain, type DayRpe, type PainReportRow, type RunFeedback, type TraineeReportRow,
 } from './monitoring';
 
@@ -35,8 +35,10 @@ export async function monitoredTrainees(supabase: Db, caller: VerifiedCaller, id
 export interface WeekMonitoring {
   /** Some of it could not be read. */
   missing: boolean;
-  /** A day's RPE and pain, given the runs (athlete_activities ids) that belong to the row. */
-  forDay(date: string, activityIds: string[]): { rpe: DayRpe | null; pain: DayPain | null };
+  /** A day's RPE and pain, given the runs (athlete_activities ids) that belong to the row, and those of the day's other rows (`forOther`). */
+  forDay(date: string, activityIds: string[], otherRows?: string[]): { rpe: DayRpe | null; pain: DayPain | null };
+  /** For the row of a day's other workout: the report about its own run, when the day has two. Else nothing. */
+  forOther(date: string, activityIds: string[]): { rpe: DayRpe | null; pain: DayPain | null } | null;
 }
 
 export async function loadWeekMonitoring(
@@ -56,7 +58,7 @@ export async function loadWeekMonitoring(
   const [reportsRes, painRes, actsRes] = await Promise.all([
     supabase
       .from('academy_trainee_reports')
-      .select('workout_date, rpe, pain, pain_area, pain_level')
+      .select('workout_date, activity_id, rpe, pain, pain_area, pain_level')
       .eq('athlete_id', athleteId)
       .gte('workout_date', weekStart)
       .lte('workout_date', weekEnd),
@@ -94,10 +96,11 @@ export async function loadWeekMonitoring(
   const index = indexDays(rowsOf<TraineeReportRow>(reportsRes), rowsOf<PainReportRow>(painRes).filter(p => !!p.created_at));
   return {
     missing,
-    forDay(date, activityIds) {
+    forDay(date, activityIds, otherRows = []) {
       if (date < weekStart || date > weekEnd) return { rpe: null, pain: null };
       const runs = activityIds.map(id => fbByActivity.get(id));
-      return { rpe: dayRpe(index, date, runs), pain: dayPain(index, date, runs) };
+      return { rpe: dayRpe(index, date, runs, activityIds, otherRows), pain: dayPain(index, date, runs, activityIds, otherRows) };
     },
+    forOther: (date, activityIds) => runReport(index, date, activityIds),
   };
 }

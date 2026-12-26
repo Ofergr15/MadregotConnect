@@ -28,6 +28,8 @@ export type StravaRunAttachment = {
   chat_url: string;
   gpx_url?: string | null;
   laps_image_url?: string | null;
+  /** What this card leaves out (lib/run-chat/card-stats). Not there = a card from before 2026-12-26. */
+  hidden?: Array<'pace' | 'heart_rate'>;
   route_points?: RoutePoint[];
 };
 

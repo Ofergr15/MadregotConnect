@@ -3,7 +3,6 @@
 import { useState } from 'react';
 import {
   ChevronDown,
-  Download,
   Heart,
   Mountain,
 } from 'lucide-react';
@@ -22,9 +21,9 @@ import {
   TooltipTrigger,
 } from '@/components/ui/tooltip';
 import type { StravaRunAttachment } from '@/lib/run-chat/attachments';
-import { LapsTable } from './LapsTable';
+import { LapsTable, type RunStats } from './LapsTable';
 import { RunChatImage } from './RunChatImage';
-import { gpxHref } from '@/lib/strava/gpx-store';
+import { GpxButton } from './GpxButton';
 
 function durationText(seconds: number): string {
   const hours = Math.floor(seconds / 3600);
@@ -61,8 +60,12 @@ export function StravaRunCard({ attachment }: { attachment: StravaRunAttachment 
   const t = useTranslations('runChat');
   const locale = useLocale();
   const [expanded, setExpanded] = useState(false);
+  // What the card leaves out for everybody, as this viewer may see it.
+  const [mine, setMine] = useState<RunStats | null>(null);
   const { run } = attachment;
   if (!run) return null;
+  const pace = run.pace ?? mine?.pace;
+  const averageHr = run.average_hr || mine?.average_hr;
   const distanceKm = Number.isFinite(run.distance_km) ? run.distance_km : 0;
   const lapsImage = attachment.laps_image_url ? (
     <RunChatImage
@@ -129,19 +132,7 @@ export function StravaRunCard({ attachment }: { attachment: StravaRunAttachment 
             </CardTitle>
 
             <div className="flex shrink-0 items-center gap-2">
-              {attachment.gpx_url && (
-                <Tooltip>
-                  <TooltipTrigger asChild>
-                    <Button asChild variant="ghost" size="icon-sm" className="h-7 w-7 text-slate-400 hover:bg-white/5 hover:text-white">
-                      {/* Through the gated route: a card posted before 2026-10-21 still holds the bucket's old public link. */}
-                      <a href={gpxHref(attachment.run.id)} download="activity.gpx" aria-label="GPX">
-                        <Download className="h-4 w-4" />
-                      </a>
-                    </Button>
-                  </TooltipTrigger>
-                  <TooltipContent>GPX</TooltipContent>
-                </Tooltip>
-              )}
+              {attachment.gpx_url && <GpxButton activityId={run.id} />}
 
               <Tooltip>
                 <TooltipTrigger asChild>
@@ -179,7 +170,7 @@ export function StravaRunCard({ attachment }: { attachment: StravaRunAttachment 
                 </div>
                 <div className="border-x border-[#294057]/70 text-center">
                   <strong className="block text-sm font-bold text-slate-50">
-                    {run.pace?.replace('/km', '') || '—'} {t('perKm')}
+                    {pace?.replace('/km', '') || '—'} {t('perKm')}
                   </strong>
                   <span className="mt-1 block text-3xs text-slate-400">{t('averagePace')}</span>
                 </div>
@@ -194,7 +185,7 @@ export function StravaRunCard({ attachment }: { attachment: StravaRunAttachment 
               {(run.id || attachment.laps_image_url) && (
                 <div className="mt-3 w-full">
                   {run.id ? (
-                    <LapsTable activityId={run.id} fallback={lapsImage} />
+                    <LapsTable activityId={run.id} fallback={lapsImage} onRun={attachment.hidden?.length ? setMine : undefined} />
                   ) : (
                     lapsImage
                   )}
@@ -205,12 +196,12 @@ export function StravaRunCard({ attachment }: { attachment: StravaRunAttachment 
           <CollapsibleContent>
             <div className="mx-5 space-y-3 border-t border-[#294057]/70 px-1 py-5 text-sm text-slate-400">
               <p>{date}</p>
-              {(run.average_hr || run.elevation_gain_m != null) && (
+              {(averageHr || run.elevation_gain_m != null) && (
                 <div className="flex flex-wrap gap-4">
-                  {run.average_hr && (
+                  {!!averageHr && (
                     <span className="flex items-center gap-1.5">
                       <Heart className="h-4 w-4 text-rose-400" />
-                      {Math.round(run.average_hr)} bpm
+                      {Math.round(averageHr)} bpm
                     </span>
                   )}
                   {run.elevation_gain_m != null && (

@@ -29,6 +29,8 @@ vi.mock('@/components/content/use-hub', () => ({ useContentLevels: () => ({ leve
 vi.mock('@/components/FeedCard', () => ({ FeedCard: () => <article /> }));
 vi.mock('next/navigation', () => ({ useRouter: () => ({ push: () => undefined }), usePathname: () => '/', useSearchParams: () => new URLSearchParams() }));
 import RunPage from '@/app/(app)/dashboard/run-together/[id]/page';
+import { HOUR_PASSED, HOUR_PASSED_UNSURE } from '@/lib/publish/passed-hour';
+import { localField } from '@/lib/publish/returned';
 import PublishPage from '@/app/(app)/dashboard/content/publish/page';
 
 beforeEach(() => {
@@ -124,5 +126,55 @@ describe('a message to the feed and the circle', () => {
   ])('%s', async (_name, feed, circle, words) => {
     await publish(feed, circle);
     expect(said()).toBe(words);
+  });
+
+  const later = async (ms: number, place: 'feed' | 'both') => {
+    await show(<PublishPage />);
+    await act(async () => { fireEvent.change(document.querySelector('textarea')!, { target: { value: 'Synthetic message' } }); });
+    if (place === 'both') await press(w.placeBoth);
+    await press(w.later);
+    await act(async () => { fireEvent.change(document.querySelector('input[type="datetime-local"]')!, { target: { value: localField(ms) } }); });
+    await press(w.cta_message);
+    await vi.waitFor(() => expect(said()).toBeTruthy());
+  };
+  it.each(['feed', 'both'] as const)('an hour that has passed (%s): said, and nothing is sent, not to the circle either', async (place) => {
+    await later(Date.now() - 3_600_000, place);
+    expect(said()).toBe(HOUR_PASSED.error);
+    expect(h.sent).toEqual([]);
+  });
+  it('a try with no answer, tapped again once the hour is too close: the server is asked, and its words are said', async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    h.answers = { [FEED]: 0 };
+    await later(now + 3_600_000, 'feed');
+    expect(said()).toBe(w.noAnswer);
+    now += 3_600_000;
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ code: HOUR_PASSED.code, error: 'not clear if it waits' }, { status: 409 })));
+    await press(w.cta_message);
+    await vi.waitFor(() => expect(said()).toBe('not clear if it waits'));
+    vi.stubGlobal('fetch', vi.fn(async () => Response.json({ scheduled: true, sent: 0 })));
+    await press(w.cta_message);
+    await vi.waitFor(() => expect(said()).toBe(w.published));
+    clock.mockRestore();
+  });
+  it('feed and circle, no answer about both, and the hour is too close by the second tap: not "nothing was sent"', async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, 'now').mockImplementation(() => now);
+    h.answers = { [FEED]: 0, [CIRCLE]: 0 };
+    await later(now + 3_600_000, 'both');
+    expect(said()).toBe(w.noAnswer);
+    const before = h.sent.length;
+    now += 3_600_000;
+    await press(w.cta_message);
+    await vi.waitFor(() => expect(said()).toBe(HOUR_PASSED_UNSURE.error));
+    expect(h.sent).toHaveLength(before);
+    clock.mockRestore();
+  });
+  it('the server says it passed: its reason, with what is up already', async () => {
+    h.answers = { [CIRCLE]: 200 };
+    const plain = globalThis.fetch;
+    vi.stubGlobal('fetch', vi.fn((url: string, init?: RequestInit) => (url === FEED ? Promise.resolve(Response.json({ ...HOUR_PASSED }, { status: 409 })) : plain(url, init))));
+    await later(Date.now() + 3_600_000, 'both');
+    expect(said()).toBe(`${w.circleUp} ${w.feedMissed} ${HOUR_PASSED.error}`);
   });
 });

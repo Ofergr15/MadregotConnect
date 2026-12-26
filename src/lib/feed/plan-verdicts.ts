@@ -8,11 +8,11 @@ import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { loadAttendedLanes, loadPackLanes } from '@/lib/groups/pack-history';
 import { pickPlanned, resolveRanLane, retargetToLane } from '@/lib/plan-execution/ran-lane';
 import { readCopyMatches, readRunMatches, saveResolvedLane, type RunMatch } from '@/lib/plan-execution/run-match';
-import { buildVerdict, toExecutionSummary, type ExecutionSummary } from '@/lib/plan-execution/verdict';
+import { toExecutionSummary, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
 import { mainPartsOf } from '@/lib/plan-execution/main-parts';
-import { askedPace, scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
+import { scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
 import { lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '@/lib/plan-execution/pieces';
 import { satelliteIds } from '@/lib/plan-execution/satellite';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
@@ -538,8 +538,7 @@ export async function loadFeedPlanVerdicts(
       const allLaps = lapsTogether(ranLaps, pieces);
       const rules = rulesOn(date);
       const efforts = effortReportFor(planned, allLaps, tolerances.paceSec, rules.workOnly);
-      const askedOf = askedPace(graded.pace, planned, rules);
-      const { pace, paceScope } = ranLaps !== laps ? { pace: askedOf, paceScope: null } : resolveDominantPace(askedOf, watched, blocks);
+      const { pace, paceScope } = ranLaps !== laps ? { pace: graded.pace, paceScope: null } : resolveDominantPace(graded.pace, watched, blocks);
 
       const verdict = scoreRun({
         activityId: row.id,
@@ -564,7 +563,7 @@ export async function loadFeedPlanVerdicts(
         wholeRunPace: pieces ? Number(row.average_pace) || null : graded.pace.actual,
         matchedLane: lane,
         laneSource,
-      }, { planned, rules, watched, blocks });
+      }, { planned, rules, laps: allLaps, watched, blocks });
       // Only a real score earns a place on the card. `ungraded` (reps unread) and
       // `unplanned` (no workout that day) are both honest answers, but a ring
       // reading "—" on a scrolling feed is noise; the run's own detail explains

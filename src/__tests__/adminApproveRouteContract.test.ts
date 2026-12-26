@@ -10,6 +10,7 @@ const schema: Record<string, string[]> = {
   signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email', 'created_at'],
   email_log: ['id', 'template', 'athlete_id', 'status', 'error_code', 'created_at'],
   groups: ['id', 'name'],
+  academy_candidates: ['id', 'email', 'athlete_id'],
 };
 const db = createMemoryDb({ schema });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));

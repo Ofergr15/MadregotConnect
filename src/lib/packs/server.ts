@@ -8,6 +8,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import { newestMarks, coachDays, packDay, type NewestMarks } from '@/lib/attendance/newest-mark';
 import { addDaysToDateStr, israelToday, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import { loadPackLane, packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
+import { bothNames } from '@/lib/plans/day-names';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
@@ -94,9 +95,10 @@ export async function packSession(db: Db, date: string, packId: string, opts: { 
   const plan = plans?.[0];
   if (!plan) return null;
   const dow = Math.round((Date.parse(`${date}T00:00:00Z`) - Date.parse(`${weekStart}T00:00:00Z`)) / 86_400_000);
-  const w = (await packWorkouts(db, plan.parsed_workouts, packId))?.find((x) => x.dayOfWeek === dow);
+  const ofDay = (await packWorkouts(db, plan.parsed_workouts, packId))?.filter((x) => x.dayOfWeek === dow) ?? [];
+  const w = ofDay[0];
   if (!w) return null;
-  return { date, title: w.workoutName || w.name || '', place: null, time: null, startMin: null, paceText: null };
+  return { date, title: bothNames(ofDay, date) ?? (w.workoutName || w.name || ''), place: null, time: null, startMin: null, paceText: null };
 }
 
 /**

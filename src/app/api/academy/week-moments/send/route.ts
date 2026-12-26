@@ -5,6 +5,7 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { planWeekStartOf } from '@/lib/utils';
 import { isMomentKind } from '@/lib/academy/week-moments';
 import { cancelScheduled, sendMoment, MomentsNotMigrated } from '@/lib/academy/week-moments-server';
+import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 
 export const dynamic = 'force-dynamic';
 // Shorter than the two minutes after which the tick goes on with a send that was cut (finishCutSends).
@@ -15,6 +16,8 @@ export const maxDuration = 60;
  * send: a scheduled one goes out from the tick only because this was pressed (doc p.1: nothing on its own).
  * WHO: the author (JWT). 409 when there is nothing saved yet, or it was already sent; 422 (no_trainees) when the
  * coach has nobody to send it to: it is not marked as sent. `waiting` = some could not be reached; the tick goes on.
+ * `at` that has passed, or is under a minute away: 422 `schedule_passed`, with the reason in `message` (today's app shows it, and
+ * its hour sheet has "now"). Now = no `at`. The hour the message already waits for is answered as set: the tick sends it.
  * `at` that is not a time (null too) is 400: read as "now" it would go to everybody. To take a time back: DELETE.
  */
 export async function POST(request: Request) {
@@ -30,11 +33,11 @@ export async function POST(request: Request) {
     if (!isMomentKind(b.kind)) return NextResponse.json({ error: 'kind is required' }, { status: 400 });
     const weekStart = planWeekStartOf(typeof b.weekStart === 'string' ? b.weekStart : null);
     const db = createServerClient();
-    const { data: m, error } = await db.from('academy_week_moments').select('id, sent_at')
+    const { data: m, error } = await db.from('academy_week_moments').select('id, sent_at, scheduled_at')
       .eq('week_start', weekStart).eq('kind', b.kind).eq('author_id', caller.athleteId).maybeSingle();
     if (error && /does not exist|schema cache/i.test(error.message || '')) return NextResponse.json({ error: 'migration 212 not applied', code: 'migration_pending' }, { status: 503 });
     if (error) throw error;
-    const row = m as { id: string; sent_at: string | null } | null;
+    const row = m as { id: string; sent_at: string | null; scheduled_at: string | null } | null;
     if (!row) return NextResponse.json({ error: 'save it first', code: 'not_saved' }, { status: 409 });
     if (row.sent_at) return NextResponse.json({ error: 'already sent', code: 'sent' }, { status: 409 });
     const now = new Date();
@@ -47,6 +50,11 @@ export async function POST(request: Request) {
       if (notSaved) throw notSaved;
       if (!set?.length) return NextResponse.json({ error: 'already sent', code: 'sent' }, { status: 409 }); // it went out meanwhile
       return NextResponse.json({ scheduledAt: at.toISOString() });
+    }
+    if (at) {
+      // The same request again, its first answer lost.
+      if (row.scheduled_at && Date.parse(row.scheduled_at) === at.getTime()) return NextResponse.json({ scheduledAt: at.toISOString() });
+      return NextResponse.json({ error: HOUR_PASSED.error, code: HOUR_PASSED.code, message: HOUR_PASSED.error }, { status: 422 });
     }
     const r = await sendMoment(db, row.id, now.toISOString());
     if (r.already) return NextResponse.json({ error: 'already sent', code: 'sent' }, { status: 409 });

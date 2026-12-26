@@ -9,7 +9,7 @@ import {
   workoutDistanceEstimate,
 } from './step-estimate';
 import { classifyWorkout } from './session-summary';
-import { sessionKind } from './session-label';
+import { placeInDay, sessionKind } from './session-label';
 import { lanePaceFromNotes } from '@/lib/ai/splitGroups';
 
 /**
@@ -465,7 +465,7 @@ export function buildWeekSessions(workouts: ParsedWorkout[]): WeekSession[] {
       name: w.description || w.name,
       type: classifyWorkout(w, { easyBand: opts.easyBand }),
       kind,
-      partIndex: w.partIndex ?? 1,
+      partIndex: placeInDay(w, dayParts),
       partCount: w.partCount ?? dayParts.length,
       // Not `!!w.optional`: weeks published before normalization moved onto the
       // write path carry no flag at all, and say it in the name instead ("ערב

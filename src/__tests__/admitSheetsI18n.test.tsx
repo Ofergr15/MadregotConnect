@@ -106,6 +106,35 @@ describe('AdmitSheets copy', () => {
     expect(html()).toContain('קבלה ושליחה · 2 מאמנים');
   });
 
+  it.each(['from the preview', 'from a refused accept'])('two addresses, known %s: one is chosen before the accept, and is sent with it', async (from) => {
+    const pair = { cardEmail: 'own@example.test', accountEmail: 'other@example.test' };
+    const sent: Record<string, unknown>[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_u: string, init: RequestInit) => {
+      const b = JSON.parse(String(init.body)); sent.push(b);
+      if (b.preview) return new Response(JSON.stringify({ html: '<p>mail</p>', to: b.confirmedEmail ?? pair.cardEmail, ...(from === 'from the preview' ? { emailChoice: pair } : {}) }));
+      return b.confirmedEmail ? new Response(JSON.stringify({ coachName: 'Dana', email: { ok: true } }))
+        : new Response(JSON.stringify({ code: 'email_mismatch', error: 'x', ...pair }), { status: 409 });
+    }));
+    await mount('he', accept());
+    if (from === 'from a refused accept') await act(async () => { fireEvent.click(button('קבלה ושליחה')); });
+    for (const s of ['המייל בכרטיס שונה מהמייל בחשבון. מה הכתובת הנכונה?', pair.cardEmail, pair.accountEmail]) expect(html()).toContain(s);
+    expect((button('קבלה ושליחה') as HTMLButtonElement).disabled).toBe(true);
+    await act(async () => { fireEvent.click(document.querySelectorAll('input[type=radio]')[1]); });
+    await act(async () => { fireEvent.click(button('קבלה ושליחה')); });
+    expect(sent.at(-1)).toMatchObject({ action: 'accept', confirmedEmail: pair.accountEmail });
+    expect(html()).toContain('הקבלה לאקדמיה נרשמה · בליווי Dana');
+  });
+
+  it.each([['he', 'קבלה ושליחה', he], ['en', 'Accept and send', en]] as const)('an address that cannot be used is said in words (%s)', async (locale, press, words) => {
+    vi.stubGlobal('fetch', vi.fn(async (_url: string, init: RequestInit) => (JSON.parse(String(init.body)).preview
+      ? new Response(JSON.stringify({ html: '<p>mail</p>', to: 'a@example.test' }))
+      : new Response(JSON.stringify({ error: 'email-not-allowed', message: 'x' }), { status: 409 }))));
+    await mount(locale, accept());
+    await act(async () => { fireEvent.click(button(press)); });
+    expect(html()).toContain(words.admitSheets.emailNotAllowed);
+    expect(html()).not.toContain('email-not-allowed');
+  });
+
   it('reads the unlinked card in Hebrew', async () => {
     await mount('he', accept({ linked: false }));
     expect(html()).toContain('לכרטיס עוד אין חשבון באפליקציה. מי שממלא את הטופס מקבל חשבון לבד; אחרת — חברו אותו בשורה ״חשבון באפליקציה״ בכרטיס.');

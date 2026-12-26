@@ -7,16 +7,12 @@ import type { AcademyWeekReport } from './report';
 // lib/utils, not ./report: the preview PAGE imports this file, and ./report pulls server-only code.
 import { addDaysToDateStr as addDaysStr, planWeekStartOf as sundayOf } from '@/lib/utils';
 
-/** The email's rows, one per trainee. */
+/** The email's rows, one per trainee: every workout counted, as weekly-report.ts `mailParams` counts them. */
 export function reportRows(report: Pick<AcademyWeekReport, 'athletes'>): AcademyReportRow[] {
-  return report.athletes.map((a) => ({
-    name: a.name,
-    completedCount: a.week.completedCount,
-    plannedCount: a.week.plannedCount,
-    completionRate: a.week.completionRate,
-    avgScore: a.week.avgScore,
-    ...(a.noPlan ? { noPlan: true as const } : {}),
-  }));
+  return report.athletes.map((a) => {
+    const { completedCount, plannedCount, completionRate, avgScore } = a.week.all ?? a.week;
+    return { name: a.name, completedCount, plannedCount, completionRate, avgScore, ...(a.noPlan ? { noPlan: true as const } : {}) };
+  });
 }
 
 /** Why a week's report would not go out. The strings are the cron's JSON `reason`, unchanged. */

@@ -12,6 +12,7 @@ import { canAccessChat } from '@/lib/run-chat/access';
 import type { StravaLap } from '@/lib/strava/client';
 import { enrichActivityRowFromStrava } from '@/lib/strava/enrich';
 import { mayActFor } from '@/lib/auth/self-or-staff';
+import { formatPace, paceSeconds } from '@/lib/run-chat/run-analysis';
 import { readHiddenStats } from '@/lib/activities/hidden-stats';
 
 export const dynamic = 'force-dynamic';
@@ -26,7 +27,7 @@ export async function GET(request: NextRequest) {
 
   try {
     const supabase = createServerClient();
-    const select = 'id, athlete_id, laps, strava_activity_id, activity_name, start_time';
+    const select = 'id, athlete_id, laps, strava_activity_id, activity_name, start_time, distance, duration, average_pace, average_hr';
     const [{ data: initial }, { data: chat }] = await Promise.all([
       supabase.from('athlete_activities').select(select).eq('id', activityId).maybeSingle(),
       supabase
@@ -76,6 +77,11 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({
       paceHidden,
       hrHidden,
+      // The run's own two figures, for a card that was written without them (lib/run-chat/card-stats).
+      run: {
+        pace: paceHidden ? null : formatPace(activity.average_pace || paceSeconds(activity.distance ?? 0, activity.duration ?? 0)),
+        average_hr: hrHidden ? null : activity.average_hr ?? null,
+      },
       laps: laps.map((lap, index) => ({
         lap_index: lap.lap_index ?? index + 1,
         name: lap.name,

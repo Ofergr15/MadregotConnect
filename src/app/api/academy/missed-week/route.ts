@@ -144,6 +144,8 @@ export async function POST(request: Request) {
       status: result?.status ?? 'unchanged',
       workouts: changed?.length ?? null,
       openThread: option === 'talk',
+      // Days left as they are on the watch (lib/watch/old-stays).
+      ...(result?.oldStays ? { oldStays: true, code: result.code, message: result.message, days: result.days, unclearDays: result.unclearDays } : {}),
     });
   } catch (error) {
     // Thrown while the club's week was read, before the first write.

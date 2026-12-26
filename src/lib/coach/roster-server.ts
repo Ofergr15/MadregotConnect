@@ -26,6 +26,7 @@ import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-lat
 import { joinWeek, lapsTogether, piecesSince, type Pieces } from '@/lib/plan-execution/pieces';
 import { assessWeek, averageScore, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { otherRows, secondWorkouts } from '@/lib/academy/same-day';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { loadShownPacks } from '@/lib/academy/book-server';
@@ -404,7 +405,7 @@ export async function computeRoster(
 
   // Pass 1: grade every athlete's three plan weeks; collect the quality sessions
   // whose block pace needs the laps.
-  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek>; noGrade: boolean; pieces: Map<string, Pieces> };
+  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek>; others: WorkoutAdherence[]; noGrade: boolean; pieces: Map<string, Pieces> };
   const gradedByAthlete = new Map<string, Graded[]>();
   const qualityNeeds: Array<{ athleteId: string; raw: ParsedWorkout; w: WorkoutAdherence; lane: Lane; pieces: Pieces | null }> = [];
   // The club's week as the runner's watch had it, by the pack they were in that day.
@@ -418,15 +419,18 @@ export async function computeRoster(
       // The club's week only where it is theirs; with none, no workouts.
       const plan = own ?? (noClub(a.id, week) ? undefined : sharedByWeek.get(week));
       const { workouts, noGrade } = own ? { workouts: extractWorkouts(own.parsed_workouts, laneOn(week)), noGrade: false } : clubWeek(plan?.parsed_workouts, a, week);
-      const { planned: all, rawByDate } = plannedForWeek(workouts, week);
-      // A member's sessions before they joined are not theirs to miss.
       const end = addDaysToDateStr(week, 6);
-      const planned = plannedSince(joined, end, all, acts);
-      const ties = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
+      const matched = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
       // A workout recorded in pieces is one run here (plan-execution/pieces.ts).
-      const { acts: inWeek, pieces } = joinWeek(late.size ? runsOfWeek([...acts, ...(lateAfter.get(a.id) || [])], week, late) : acts.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: ties });
-      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), ties);
-      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh, noGrade, pieces };
+      const { acts: inWeek, pieces } = joinWeek(late.size ? runsOfWeek([...acts, ...(lateAfter.get(a.id) || [])], week, late) : acts.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: matched });
+      const second = secondWorkouts(workouts, week, { own: !!own, runs: inWeek, stored: matched });
+      const { planned: all, rawByDate } = plannedForWeek(workouts, week, { second });
+      // A member's sessions before they joined are not theirs to miss.
+      const planned = plannedSince(joined, end, all, acts);
+      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), second?.placed ?? matched);
+      // The day's other workouts (academy/same-day.ts): in the counts, the score and the km, behind the day's own row.
+      const others = otherRows(second, matched, adh, inWeek, tolerancesFor(a.id)).filter((x) => !x.row.notJudged).map((x) => x.row);
+      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh, others, noGrade, pieces };
     });
     gradedByAthlete.set(a.id, weeks);
     for (const g of weeks.slice(-BAND_WEEKS)) {
@@ -477,7 +481,7 @@ export async function computeRoster(
     const isNew = isNewMember(a.created_at, today);
     const listIds = listMembers.get(a.id) || [];
 
-    const prescribed = cur.adh.workouts.filter((w) => !w.planned.optional);
+    const prescribed = [...cur.adh.workouts, ...cur.others].filter((w) => !w.planned.optional);
     const strip: StripDay[] = Array.from({ length: 7 }, (_, dow) => {
       const date = addDaysToDateStr(planWeek, dow);
       const w = prescribed.find((x) => x.date === date) ?? null;
@@ -568,7 +572,7 @@ export async function computeRoster(
       pain,
       weekExec,
       accuracy: allWeeks.map((g) => {
-        const closed = g.adh.workouts.filter((w) => !w.planned.optional && (w.date < today || (w.date === today && w.completed)));
+        const closed = [...g.adh.workouts, ...g.others].filter((w) => !w.planned.optional && (w.date < today || (w.date === today && w.completed)));
         const before = !!joined && addDaysToDateStr(g.week, 6) < joined;
         return {
           week: g.week,

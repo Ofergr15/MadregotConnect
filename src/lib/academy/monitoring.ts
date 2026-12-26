@@ -7,7 +7,7 @@
  *
  * RPE has two stores, and the per-day self-report WINS (the spec's default for its open
  * question 1):
- *   1. `academy_trainee_reports.rpe` (migration 188), one row per (trainee, Israel day): the
+ *   1. `academy_trainee_reports.rpe` (migration 188), one row per (trainee, Israel day), or one per run on a day with two: the
  *      trainee's own academy answer about the day. It is deliberate, editable, and the one the
  *      academy screens ask for.
  *   2. `workout_feedback.difficulty` (migration 030), 1–10 per run: the post-run questionnaire,
@@ -57,6 +57,8 @@ export interface DayPain {
 export interface TraineeReportRow {
   athlete_id?: string;
   workout_date: string;
+  /** The run it is about. Read where a day's reports are given to its runs. */
+  activity_id?: string | null;
   rpe: number | null;
   pain: boolean | null;
   pain_area: string | null;
@@ -119,14 +121,18 @@ export function maxDifficulty(feedback: Array<Pick<RunFeedback, 'difficulty'> | 
 }
 
 export interface DayIndex {
-  reportBy: Map<string, TraineeReportRow>;
+  /** A day's reports: one, or one for each of its runs. */
+  reportBy: Map<string, TraineeReportRow[]>;
   painBy: Map<string, DayPainReport[]>;
 }
 
 /** Index one trainee's self-reports by day and their pain reports by the day they were opened. */
 export function indexDays(reports: TraineeReportRow[], painReports: PainReportRow[]): DayIndex {
-  const reportBy = new Map<string, TraineeReportRow>();
-  for (const r of reports) reportBy.set(String(r.workout_date).slice(0, 10), r);
+  const reportBy = new Map<string, TraineeReportRow[]>();
+  for (const r of [...reports].sort((a, b) => String(a.activity_id ?? '').localeCompare(String(b.activity_id ?? '')))) {
+    const day = String(r.workout_date).slice(0, 10);
+    reportBy.set(day, [...(reportBy.get(day) ?? []), r]);
+  }
   const painBy = new Map<string, DayPainReport[]>();
   for (const p of [...painReports].sort((a, b) => a.created_at.localeCompare(b.created_at))) {
     if (p.status === 'withdrawn') continue;
@@ -138,14 +144,49 @@ export function indexDays(reports: TraineeReportRow[], painReports: PainReportRo
   return { reportBy, painBy };
 }
 
-/** A day's RPE: its self-report, else the hardest of its runs' questionnaires. */
-export function dayRpe(index: DayIndex, date: string, runs: Array<RunFeedback | undefined>): DayRpe | null {
-  return mergeRpe(index.reportBy.get(date)?.rpe, maxDifficulty(runs));
+/** The hardest of these reports. */
+const hardest = (reports: TraineeReportRow[]) => maxDifficulty(reports.map((r) => ({ difficulty: r.rpe })));
+/** The report with the worst pain; one that gave no level comes after those that did. */
+const worstPain = (reports: TraineeReportRow[]) => reports.filter((r) => r.pain)
+  .reduce<TraineeReportRow | undefined>((worst, r) => (worst && (rpeScore(worst.pain_level) ?? 0) >= (rpeScore(r.pain_level) ?? 0) ? worst : r), undefined);
+const aboutRun = (reports: TraineeReportRow[], activityIds: string[]) => reports.filter((r) => !!r.activity_id && activityIds.includes(String(r.activity_id)));
+
+/** The day's reports without those another row of the day tells. One report is always the day's. */
+const ofThisRow = (reports: TraineeReportRow[], own: string[], otherRows: string[]) => {
+  if (reports.length < 2) return reports;
+  const theirs = new Set(aboutRun(reports, otherRows.filter((id) => !own.includes(id))));
+  return reports.filter((r) => !theirs.has(r));
+};
+
+/**
+ * A day's RPE: its self-report, else the hardest of its runs' questionnaires. With two reports: the one about this
+ * row's run (`activityIds`), else the hardest of those that are not on another row of the day (`otherRows`, its runs).
+ */
+export function dayRpe(index: DayIndex, date: string, runs: Array<RunFeedback | undefined>, activityIds: string[] = [], otherRows: string[] = []): DayRpe | null {
+  const reports = index.reportBy.get(date) ?? [];
+  const own = aboutRun(reports, activityIds);
+  const rest = ofThisRow(reports, activityIds, otherRows);
+  return mergeRpe(hardest(own.length ? own : rest), maxDifficulty(runs));
 }
 
-/** A day's pain, or null when nothing was said or opened. */
-export function dayPain(index: DayIndex, date: string, runs: Array<RunFeedback | undefined>): DayPain | null {
-  const report = index.reportBy.get(date);
+/**
+ * What was reported about one more run of a day that has two reports, for that run's own row; null on any other day,
+ * whose one report stays on the day's row.
+ */
+export function runReport(index: DayIndex, date: string, activityIds: string[]): { rpe: DayRpe | null; pain: DayPain | null } | null {
+  const reports = index.reportBy.get(date) ?? [];
+  const own = reports.length > 1 ? aboutRun(reports, activityIds) : [];
+  if (!own.length) return null;
+  const pain = worstPain(own);
+  return { rpe: mergeRpe(hardest(own), null), pain: pain ? { reported: true, level: rpeScore(pain.pain_level), area: pain.pain_area?.trim() || null, reports: [] } : null };
+}
+
+/**
+ * A day's pain, or null when nothing was said or opened. Another row's report (`otherRows`, its runs) is told there; of
+ * the others, which no row of their own shows, the worst is told here.
+ */
+export function dayPain(index: DayIndex, date: string, runs: Array<RunFeedback | undefined>, activityIds: string[] = [], otherRows: string[] = []): DayPain | null {
+  const report = worstPain(ofThisRow(index.reportBy.get(date) ?? [], activityIds, otherRows));
   const run = runs.find(f => f?.pain);
   const reports = index.painBy.get(date) ?? [];
   const reported = !!report?.pain || !!run;
@@ -169,7 +210,7 @@ const addDays = (date: string, n: number) => {
 /**
  * "RPE > 8 twice in 7 days": the days of the window (today and the six before) whose merged
  * RPE is above RPE_HIGH_ABOVE. Questionnaire answers count on the Israel day they were given
- * (workout_feedback has no run date of its own); a day with a self-report is that report alone.
+ * (workout_feedback has no run date of its own); a day with a self-report is that report alone, and with two the harder one.
  */
 export function rpeHighReason(input: {
   today: string;
@@ -178,10 +219,10 @@ export function rpeHighReason(input: {
 }): Extract<MonitoringReason, { kind: 'rpeHigh' }> | null {
   const from = addDays(input.today, -(MONITORING_WINDOW_DAYS - 1));
   const inWindow = (d: string) => d >= from && d <= input.today;
-  const reportBy = new Map<string, unknown>();
+  const reportBy = new Map<string, TraineeReportRow[]>();
   for (const r of input.reports) {
     const d = String(r.workout_date).slice(0, 10);
-    if (inWindow(d)) reportBy.set(d, r.rpe);
+    if (inWindow(d)) reportBy.set(d, [...(reportBy.get(d) ?? []), r]);
   }
   const feedbackBy = new Map<string, Array<{ difficulty: number | null }>>();
   for (const f of input.feedback) {
@@ -192,7 +233,7 @@ export function rpeHighReason(input: {
   const days = [...new Set([...reportBy.keys(), ...feedbackBy.keys()])].sort();
   const high: Array<{ date: string; value: number }> = [];
   for (const d of days) {
-    const rpe = mergeRpe(reportBy.get(d), maxDifficulty(feedbackBy.get(d) ?? []));
+    const rpe = mergeRpe(hardest(reportBy.get(d) ?? []), maxDifficulty(feedbackBy.get(d) ?? []));
     if (rpe && rpe.value > RPE_HIGH_ABOVE) high.push({ date: d, value: rpe.value });
   }
   if (high.length < RPE_HIGH_DAYS) return null;

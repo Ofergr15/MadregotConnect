@@ -404,8 +404,8 @@ export async function setCardEmail(supabase: Db, cardId: string, raw: string): P
  * `to` is for the caller's own check and is never part of an HTTP answer.
  */
 export async function acceptImported(supabase: Db, cardId: string): Promise<{ accepted: boolean; mailed?: boolean; to?: string | null; reason?: string }> {
-  const { data } = await supabase.from('academy_candidates').select('id, source, intake, accepted_at, athlete_id').eq('id', cardId).maybeSingle();
-  const card = data as { source: string | null; intake: Record<string, any> | null; accepted_at: string | null; athlete_id: string | null } | null;
+  const { data } = await supabase.from('academy_candidates').select('id, email, source, intake, accepted_at, athlete_id').eq('id', cardId).maybeSingle();
+  const card = data as { email?: string | null; source: string | null; intake: Record<string, any> | null; accepted_at: string | null; athlete_id: string | null } | null;
   if (!card || card.source !== 'existing' || !isImportedIntake(card.intake)) return { accepted: false, reason: 'not_imported' };
   if (card.accepted_at) return { accepted: false, reason: 'already' };
   const by = (card.intake!._import as Record<string, any>).invitedBy as { athleteId?: string | null; email?: string | null } | undefined;
@@ -416,7 +416,7 @@ export async function acceptImported(supabase: Db, cardId: string): Promise<{ ac
     role: 'academy_manager', roles: ['academy_manager'], isCoreRunner: false,
   };
   let to: string | null = null;
-  const res = await acceptAction(cardId, caller, {}, { selfService: true, mailTo: (address) => { to = address; } });
+  const res = await acceptAction(cardId, caller, {}, { selfService: true, expectedEmail: card.email ?? null, mailTo: (address) => { to = address; } });
   if (!res.ok) return { accepted: false, reason: `accept_${res.status}` };
   const said = (await res.json().catch(() => null)) as { email?: { ok?: boolean } | null } | null;
   return { accepted: true, mailed: said?.email?.ok === true, to };

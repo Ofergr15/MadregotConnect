@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
-import { sessionKind } from '@/lib/plans/session-label';
+import { placeInDay, sessionKind } from '@/lib/plans/session-label';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 
 // The matcher-hint stamper. `activity-matcher.ts` rejects a keyless workout
@@ -444,5 +444,18 @@ describe('normalizeParsedWorkouts — whichever shape the blob is', () => {
     const blob = { group1: { workouts: [workout({ dayOfWeek: 1 }), workout({ dayOfWeek: 1 })] } };
     expect(normalizeParsedWorkouts(normalizeParsedWorkouts(blob)))
       .toEqual(normalizeParsedWorkouts(blob));
+  });
+});
+
+describe('placeInDay', () => {
+  const on = (dayOfWeek: number, partIndex?: number, partCount = 2) => ({ dayOfWeek, name: 'x', steps: [], partIndex, partCount }) as never;
+  it('is the place in the day, not the number in the key', () => {
+    const week = [on(2, 1), on(2, 3), on(3, 2), on(3, 5), on(4, 1, 1)];
+    expect(week.map((w) => placeInDay(w, week))).toEqual([1, 2, 1, 2, 1]);
+  });
+  it('with only the workout itself, it is never more than the day has', () => {
+    expect([on(2, 3), on(2, 1), on(2)].map((w) => placeInDay(w))).toEqual([2, 1, 1]);
+    // A list without the rest of its day does not say its place.
+    expect(placeInDay(on(2, 3), [on(2, 3)])).toBe(2);
   });
 });

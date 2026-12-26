@@ -15,3 +15,14 @@ export function sessionKind(workout: ParsedWorkout): 'morning' | 'evening' | 'pa
   if (workout.partKind === 'evening') return 'evening';
   return 'part';
 }
+
+/**
+ * Which one of its day a workout is, for a label (1 = the first). Not `partIndex`: that number is part of the workout's key, and
+ * a day of two can have the parts 1 and 3. `all`: the week or the day it is in; without it, never more than the day has.
+ */
+export function placeInDay(workout: ParsedWorkout, all?: readonly ParsedWorkout[]): number {
+  const part = workout.partIndex ?? 1;
+  const day = (all ?? []).filter((w) => w.dayOfWeek === workout.dayOfWeek);
+  if (day.length >= (workout.partCount ?? 1) && day.some((w) => (w.partIndex ?? 1) === part)) return 1 + day.filter((w) => (w.partIndex ?? 1) < part).length;
+  return Math.min(part, workout.partCount ?? part);
+}

@@ -257,11 +257,12 @@ describe('the funnel accept writes the whole set', () => {
   it('the address of the mail goes to the caller that asks for it, and never into the answer', async () => {
     db.academy_candidates[0].email = 'card@example.com';
     const asked: Array<string | null> = [];
-    const res = await acceptAction('card1', manager as never, { coachIds: ['guy'] }, { mailTo: (to) => asked.push(to) });
+    const res = await acceptAction('card1', manager as never, { coachIds: ['guy'], confirmedEmail: 'card@example.com' }, { mailTo: (to) => asked.push(to) });
     expect(res.status).toBe(200);
     expect(asked).toEqual(['card@example.com']);
     expect(mails[0].email).toBe('card@example.com');
     expect(await res.text()).not.toContain('card@example.com');
+    expect(athlete('tal').email).toBe('card@example.com');
   });
 
   it('a move-in paired at invite: accept with no coach named takes the paired coach and tells them once, with the setup form', async () => {

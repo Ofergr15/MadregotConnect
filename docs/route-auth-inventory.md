@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-26 (664 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-26 (667 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -226,6 +226,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/admin/club-stories` | DELETE,POST | publishGate, requireContentStaff, sendPushLocalized | verified |
 | `/api/admin/club-updates` | GET,PUT | clubUpdatesCaller | verified |
 | `/api/admin/club-week/cleanup` | POST | requireStaffCaller (+ admin role) | verified |
+| `/api/admin/content/drafts/mine` | GET,POST | requireSession | verified |
 | `/api/admin/content/drafts` | GET,POST | gate, notifyAthlete, requireSession | verified |
 | `/api/admin/content/post` | GET | requireContentLevel | verified |
 | `/api/admin/content/surveys/[id]` | GET,POST | notifySurveyNonResponders, requireApprover, requireContentLevel, staff | verified |
@@ -512,6 +513,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/health` | GET | - | allowlisted |
 | `/api/join/groups` | GET | - | allowlisted |
 | `/api/join/phone-link` | POST | - | allowlisted |
+| `/api/load-sleep` | GET | resolveVerifiedCaller | verified |
 | `/api/maintenance` | GET,PUT | requireSession | verified |
 | `/api/me/capabilities` | GET | publishGate, requireSession | verified |
 | `/api/me/data-source` | PUT | requireAthlete | verified |
@@ -620,6 +622,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/plan-builder/config` | GET | staff | verified |
 | `/api/plan-builder/parse-jobs/[id]` | DELETE,GET | staff | verified |
 | `/api/plan-builder/parse-jobs` | GET,POST | runParseJob, staff | verified |
+| `/api/plan-builder/weeks/[week]/begin` | POST | gate | verified |
 | `/api/plan-builder/weeks/[week]/copy-last` | POST | gate | verified |
 | `/api/plan-builder/weeks/[week]/draft` | DELETE | gate | verified |
 | `/api/plan-builder/weeks/[week]/lock` | DELETE,POST | gate | verified |

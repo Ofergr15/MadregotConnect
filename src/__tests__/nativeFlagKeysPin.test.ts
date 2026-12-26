@@ -176,6 +176,7 @@ const NATIVE_KEYS = [
   'native_offline_launch',
   'native_onboarding_setup',
   'native_first_guide',
+  'native_own_load_sleep',
   'native_pack_chat',
   'native_pack_home',
   'native_pack_page',
@@ -347,6 +348,7 @@ const NATIVE_KEYS = [
   'native_send_anyone',
   'native_coach_week',
   'native_coach_month',
+  'native_month_story',
   'native_academy_move_staff',
   'native_watch_older_version',
   'native_academy_coach_bulk',
@@ -388,11 +390,20 @@ const NATIVE_KEYS = [
   'native_week_text',
   'native_photo_link',
   'native_look_six',
+  'native_second_workout_app',
   'native_profile_one_page',
   'native_training_log',
   'native_run_kind_from_plan',
+  'native_week_builder_save',
+  'native_library_author_filter',
+  'native_send_from_book',
+  'native_pack_send_one_page',
+  'native_draft_version',
   'native_join_flow',
   'native_trainee_take_back',
+  'native_draft_returned',
+  'native_plan_same_reading',
+  'native_plan_file_week',
 ] as const;
 
 /** Owner 22.12: staff screens the app shows by default; the row is their kill switch. Everything else defaults off.
@@ -472,6 +483,7 @@ const DEFAULT_ON: readonly string[] = [
   'native_daily_summary_row',
   'native_plan_step_card',
   'native_plan_from_book',
+  'native_draft_version',
 ];
 
 describe('native_* feature keys', () => {

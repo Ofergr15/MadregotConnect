@@ -78,7 +78,8 @@ export interface WorldList { world: World; total: number; steps: StepList[] }
 export interface InProgressBoard { total: number; lists: WorldList[] }
 
 /** Today's reminders, as read from the logs (in-progress-server.ts). */
-export interface RemindedToday { athletes: ReadonlySet<string>; requests: ReadonlySet<string> }
+/** `byMail`: those of `athletes` whose reminder today was a mail, not a push. */
+export interface RemindedToday { athletes: ReadonlySet<string>; requests: ReadonlySet<string>; byMail?: ReadonlySet<string> }
 export const NOBODY_REMINDED: RemindedToday = { athletes: new Set(), requests: new Set() };
 
 export function wasRemindedToday(p: Pick<JourneyPerson, 'athleteId' | 'requestId'>, r: RemindedToday): boolean {

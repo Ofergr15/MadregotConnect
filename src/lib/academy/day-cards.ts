@@ -8,6 +8,8 @@ import type { ShownPacks } from './book-server';
 import { workoutWithoutPackPaces } from './pack-pace';
 import { DISPLAY_REFERENCE, forNoTest, planPaceBasis } from './plan-basis';
 import { extractWorkouts } from './report';
+import type { SecondWorkouts } from './same-day';
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { mainWorkoutOf, todayCard, type TodayCard } from './trainee-today';
 
 /**
@@ -27,7 +29,7 @@ export interface DayCardsInput {
   dates: string[];
   athleteId: string;
   groupId: string | null;
-  planRows: Array<{ week_start_date: string; parsed_workouts: unknown; athlete_id: string | null; created_at?: string }>;
+  planRows: Array<{ id?: string | null; week_start_date: string; parsed_workouts: unknown; athlete_id: string | null; created_at?: string }>;
   /** The club's packs by goal (book-server loadShownPacks): whose version of the week, and what its paces were written for. */
   packs: ShownPacks;
   /** Usable tests, oldest first (loadTestsFor). */
@@ -36,6 +38,10 @@ export interface DayCardsInput {
   onWatch: Set<string>;
   /** A run is already in on this date. */
   doneOn: (date: string) => boolean;
+  /** The days of a week with two workouts, and whose each run is (same-day.ts). Absent: one workout a day, as the reminder says it. */
+  second?: (weekStart: string, plan: { id: string | null; own: boolean; workouts: ParsedWorkout[] }) => SecondWorkouts | null;
+  /** Whether this very workout is on the watch, asked for a day's other workouts. */
+  keyOnWatch?: (date: string, workoutKey: string | undefined) => boolean;
 }
 
 export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCard>; planWeeks: Record<string, boolean> } {
@@ -45,7 +51,7 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
   const weekStarts = [...new Set(input.dates.map(d => planWeekStartOf(d)))];
 
   const planWeeks: Record<string, boolean> = {};
-  const byWeek = new Map<string, { workouts: ParsedWorkout[]; referenceSec: number; drawAtSec: number; scale: number; noPace: boolean }>();
+  const byWeek = new Map<string, { workouts: ParsedWorkout[]; referenceSec: number; drawAtSec: number; scale: number; noPace: boolean; second: SecondWorkouts | null }>();
   for (const weekStart of weekStarts) {
     const plan = pickPlan(input.planRows.filter(p => String(p.week_start_date).slice(0, 10) === weekStart && !isManualPlan(p)), athleteId);
     const stored = plan ? extractWorkouts(plan.parsed_workouts as never, lane) : [];
@@ -66,6 +72,7 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
     byWeek.set(weekStart, {
       workouts: noPace ? workouts.map(workoutWithoutPackPaces) : workouts,
       referenceSec: basis.referenceSec, drawAtSec: basis.drawAtSec, scale: basis.scale, noPace,
+      second: input.second?.(weekStart, { id: plan.id ?? null, own: !!plan.athlete_id, workouts }) ?? null,
     });
   }
 
@@ -74,23 +81,35 @@ export function dayCards(input: DayCardsInput): { cards: Record<string, TodayCar
     const week = byWeek.get(planWeekStartOf(date));
     if (!week) continue;
     const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
-    const workout = mainWorkoutOf(week.workouts.filter(w => w.dayOfWeek === dow));
+    const sessions = week.second?.days.get(date);
+    // The week's row of that day: the second workout, when only it was run.
+    const workout = (sessions && week.second?.rowOf.get(dow)) || mainWorkoutOf(week.workouts.filter(w => w.dayOfWeek === dow));
     if (!workout) continue;
     const T = thresholdOn(date, tests)?.thresholdSec ?? null;
     // Priced in the trainee's paces, over the same legs (a repeat's last jog is between the
     // reps, as the card's bar draws it), so "כ־51 דק׳" and "⚡ 62" count the same session.
-    const steps = restateSteps(workout.steps, week.scale);
     const opts = restateOptions(planEstimateOptions(week.workouts), week.scale);
-    cards[date] = todayCard(workout, {
+    const cardOf = (w: ParsedWorkout, onWatch: boolean, done: boolean) => todayCard(w, {
       date,
       referenceSec: week.referenceSec,
       drawAtSec: week.drawAtSec,
-      onWatch: input.onWatch.has(date),
-      expectedLoad: T && !week.noPace ? plannedLoad(steps, T, opts) : null,
-      done: input.doneOn(date),
+      onWatch,
+      expectedLoad: T && !week.noPace ? plannedLoad(restateSteps(w.steps, week.scale), T, opts) : null,
+      done,
       // No test: the steps are the plan's shape at a lane's paces, not the trainee's.
       ownPace: newest != null && !week.noPace,
     });
+    // Two workouts: each is done by its own run, not by any run of the day.
+    const doneBy = (parts: ParsedWorkout[]) => input.doneOn(date) && parts.some(w => !!w.workoutKey && !!week.second?.placed.get(w.workoutKey)?.length);
+    const others = (sessions ?? []).filter(parts => !parts.includes(workout));
+    cards[date] = {
+      ...cardOf(workout, input.onWatch.has(date), sessions && tellsWorkoutsApart(date) ? doneBy(sessions.find(parts => parts.includes(workout)) ?? [workout]) : input.doneOn(date)),
+      ...(others.length ? { sameDay: others.map(parts => {
+        // The key the week's list opens it by.
+        const w = week.second!.others.find(o => o.date === date && parts.includes(o.raw))?.raw ?? mainWorkoutOf(parts) ?? parts[0];
+        return { ...cardOf(w, !!input.keyOnWatch?.(date, w.workoutKey), doneBy(parts)), workoutKey: w.workoutKey, ...(w.optional ? { optional: true as const } : {}) };
+      }) } : {}),
+    };
   }
   return { cards, planWeeks };
 }

@@ -16,19 +16,19 @@ vi.mock('@/lib/academy/hub-server', () => ({ readHub: (o: any) => readHub(o) }))
 let isAcademy = true;
 /** Only an approved, active trainee takes a coach's seat (isRosterTrainee). */
 const seated = { is_academy: true, approved: true, status: 'active' };
-const upserts: any[] = [];
+const saved: any[] = [];
 vi.mock('@/lib/academy/trainee-coaches', () => ({
   coachIdsByTrainee: async () => new Map([['t1', ['c1']], ['t2', ['c1']]]),
   traineeIdsOfCoach: async () => ['t1'],
 }));
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
-    from: () => {
+    from: (table: string) => {
       const q: any = {
         select: () => q, eq: () => q, in: () => q,
-        upsert: async (r: any) => { upserts.push(r); return { error: null }; },
+        insert: async (r: any) => { saved.push(r); return { error: null }; },
         maybeSingle: async () => ({ data: { is_academy: isAcademy }, error: null }),
-        then: (ok: any) => Promise.resolve({ data: [{ id: 't1', ...seated }, { id: 't2', ...seated }, { id: 'c1', role: 'academy_coach' }], error: null }).then(ok),
+        then: (ok: any) => Promise.resolve({ data: table === 'academy_trainee_reports' ? [] : [{ id: 't1', ...seated }, { id: 't2', ...seated }, { id: 'c1', role: 'academy_coach' }], error: null }).then(ok),
       };
       return q;
     },
@@ -51,7 +51,7 @@ const hub = await import('@/app/api/academy/hub/route');
 const selfReport = await import('@/app/api/academy/self-report/route');
 const zones = await import('@/app/api/academy/benchmark-zones/route');
 
-beforeEach(() => { readHub.mockClear(); upserts.length = 0; isAcademy = true; });
+beforeEach(() => { readHub.mockClear(); saved.length = 0; isAcademy = true; });
 
 describe('GET /api/academy/hub', () => {
   it('a trainee asking for manager gets trainee', async () => {
@@ -82,7 +82,7 @@ describe('POST /api/academy/self-report', () => {
     user = trainee;
     const r = await selfReport.POST(req('/api/academy/self-report', { athleteId: 't2', workoutDate: '2026-11-18', rpe: 7 }));
     expect(r.status).toBe(200);
-    expect(upserts[0].athlete_id).toBe('t1');
+    expect(saved[0].athlete_id).toBe('t1');
   });
   it('refuses a non-academy caller and bad input', async () => {
     user = trainee;

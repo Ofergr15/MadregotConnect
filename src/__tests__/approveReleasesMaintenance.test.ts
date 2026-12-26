@@ -52,6 +52,8 @@ vi.mock('@/lib/supabase/server', () => ({
       if (table === 'signup_requests') {
         return { update: () => ({ eq: () => ({ eq: async () => ({ error: null }) }) }) };
       }
+      // Nobody here has an academy card.
+      if (table === 'academy_candidates') return { select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: null, error: null }) }) }) };
       return {
         select: () => ({ eq: () => ({ single: async () => ({ data: athlete, error: athlete ? null : { code: 'X' } }) }) }),
         // The approve write is conditional (eq id, then or approved null/false,
@@ -59,10 +61,13 @@ vi.mock('@/lib/supabase/server', () => ({
         update: (values: Record<string, unknown>) => ({
           eq: () => {
             const done = () => { updated = values; return { error: null, data: [{ id: 'x' }] }; };
-            return {
+            const write = {
               then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) => Promise.resolve(done()).then(res, rej),
+              // Only while the account holds the address that was read.
+              eq: () => write,
               or: () => ({ select: async () => done() }),
             };
+            return write;
           },
         }),
       };

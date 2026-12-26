@@ -29,6 +29,18 @@ describe('what a send says beside "sent"', () => {
     show('en', <WatchNotes results={[{ oldStays: true, days: ['2026-12-24'] }]} />);
     expect(text()).toBe('An earlier workout may still be on the watch: 24.12. You can send the week again.');
   });
+  it('a day where nothing went, and a day where one of the workouts did not, each in its own words', () => {
+    const r = { oldStays: true, code: 'ran-unclear', days: ['2026-12-24', '2026-12-25'], unclearDays: ['2026-12-24'] };
+    show('he', <WatchNotes results={[r]} />);
+    expect([...document.querySelectorAll('li')].map((l) => l.textContent!.replace(/[\u2066\u2069]/g, ''))).toEqual([
+      'אחד מאימוני היום לא נשלח, כי כבר בוצע אימון ביום הזה: 25.12', expect.stringMatching(/השעון לא עודכן.*: 24\.12$/)]);
+    cleanup();
+    show('en', <WatchNotes results={[{ ...r, days: ['2026-12-25'], unclearDays: [] }]} />);
+    expect(text()).toBe("One of the day's workouts was not sent, because a workout was already done that day: 25.12");
+    cleanup();
+    show('he', <WatchNotes results={[{ ...r, unclearDays: undefined }]} />);
+    expect(text()).toMatch(/השעון לא עודכן.*24\.12, 25\.12$/);
+  });
   it('two runners of one name, with the same line: both are shown, each under its own key', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
     const one = { athleteName: 'א', takenOff: { days: ['2026-12-24'] } };

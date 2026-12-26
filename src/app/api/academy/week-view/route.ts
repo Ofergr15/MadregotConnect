@@ -35,6 +35,7 @@ export async function GET(request: Request) {
       weekStart: weekStartParam,
       onlyAthleteId: athleteId,
       keepDetail: true, // server-side only; the view drops it
+      showSecond: true,
     });
     const mine = report.athletes.find((a) => a.athleteId === athleteId);
     const body = toTraineeWeekView(

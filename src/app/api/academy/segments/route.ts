@@ -23,14 +23,13 @@ import {
   findPlannedEfforts,
   isContinuousPlan,
 } from '@/lib/academy/segments';
-import { buildVerdict } from '@/lib/plan-execution/verdict';
 import { stepLaps } from '@/lib/plan-execution/resolve';
 import { blocksOnMain, lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '@/lib/plan-execution/pieces';
 import { isSatellite, type RunRow } from '@/lib/plan-execution/satellite';
 import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
 import { mainPartsOf } from '@/lib/plan-execution/main-parts';
-import { askedPace, scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
+import { scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
 import { gradePlanBlocks, traceFromLaps, traceFromStream } from '@/lib/academy/execution';
 import { gradeWatchSteps } from '@/lib/academy/watch-steps';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
@@ -567,8 +566,7 @@ async function handleGET(request: Request) {
       // both, and `verdict.paceScope` names the stretch this row describes.
       // Read by its steps (ranLaps): the reps already grade every block, as /api/plan-execution
       // does — a "dominant" pace from the raw laps compared the 14 + 7 + 7 with a stride's 3:30.
-      const asked = askedPace(graded.pace, planned, rules);
-      const { pace, paceScope } = ranLaps !== laps ? { pace: asked, paceScope: null } : resolveDominantPace(asked, watched, blocks);
+      const { pace, paceScope } = ranLaps !== laps ? { pace: graded.pace, paceScope: null } : resolveDominantPace(graded.pace, watched, blocks);
 
       return NextResponse.json({
         ...bandsPayload,
@@ -585,7 +583,7 @@ async function handleGET(request: Request) {
           wholeRunPace: pieces ? Number(activity.average_pace) || null : graded.pace.actual,
           matchedLane,
           laneSource,
-        }, { planned, rules, watched, blocks }),
+        }, { planned, rules, laps: allLaps, watched, blocks }),
         // The distance graded is of all the pieces, not of this recording.
         ...togetherFacts(pieces),
         // Beside the verdict, not inside it: the verdict is the one scored answer

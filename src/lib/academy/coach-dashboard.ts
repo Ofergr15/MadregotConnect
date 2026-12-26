@@ -59,14 +59,17 @@ function summarise(weekStart: string, a: AthleteAdherence | undefined, today: st
   if (!a) {
     return { week: { weekStart, plannedCount: 0, completedCount: 0, completionRate: null, qualityPlanned: 0, qualityMissed: 0 }, flags: [] };
   }
-  const quality = a.week.workouts.filter((w) => w.quality && isPrescribed(w));
+  // With the days' other workouts (same-day.ts), but for one nobody can judge. All here is counts and missed flags, so
+  // the route does not ask for the ones that are only shown.
+  const { plannedCount, completedCount } = a.week.all ?? a.week;
+  const quality = [...a.week.workouts, ...(a.week.sameDay ?? []).filter((w) => !w.notJudged)].filter((w) => w.quality && isPrescribed(w));
   const missed = quality.filter((w) => isMissed(w, today));
   return {
     week: {
       weekStart,
-      plannedCount: a.week.plannedCount,
-      completedCount: a.week.completedCount,
-      completionRate: a.week.plannedCount > 0 ? a.week.completedCount / a.week.plannedCount : null,
+      plannedCount,
+      completedCount,
+      completionRate: plannedCount > 0 ? completedCount / plannedCount : null,
       qualityPlanned: quality.length,
       qualityMissed: missed.length,
     },

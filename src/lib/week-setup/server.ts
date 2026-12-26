@@ -292,11 +292,11 @@ export { qualityOf };
  * False: it was not kept, for the one action that is nothing but its line (week-setup/skip).
  */
 export async function logWeek(supabase: Db, weekStart: string, who: { athleteId: string | null; name: string } | null,
-  step: Step, action: LogAction, detail?: string): Promise<boolean> {
+  step: Step, action: LogAction, detail?: string, more: Pick<LogEntry, 'nothingNew'> = {}): Promise<boolean> {
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return false;
     const store = await readSetting<LogStore>(supabase, LOG_KEY, {});
-    const e: LogEntry = { at: new Date().toISOString(), by: who?.athleteId ?? null, name: who?.name?.trim() || 'מדרגות', step, action, ...(detail ? { detail: detail.slice(0, 120) } : {}) };
+    const e: LogEntry = { at: new Date().toISOString(), by: who?.athleteId ?? null, name: who?.name?.trim() || 'מדרגות', step, action, ...(detail ? { detail: detail.slice(0, 120) } : {}), ...(more.nothingNew ? { nothingNew: more.nothingNew } : {}) };
     await writeSetting(supabase, LOG_KEY, withEntry(store, weekStart, e, israelToday()));
     return true;
   } catch (err) {

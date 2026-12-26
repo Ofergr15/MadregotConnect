@@ -9,7 +9,7 @@ vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
 const pushes: Array<{ days: number[]; planId: string | null }> = [];
 /** What goes wrong in a test. */
-const fail: { push?: boolean; save?: string; readPlans?: boolean; readVersions?: boolean; duringPush?: () => void } = {};
+const fail: { push?: boolean; save?: string; readPlans?: boolean; readVersions?: boolean; unclear?: string; partly?: boolean; duringPush?: () => void } = {};
 vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null }) => {
     pushes.push({ days: args.plannedWorkouts.map(w => w.dayOfWeek), planId: args.planId });
@@ -19,6 +19,7 @@ vi.mock('@/lib/garmin/push-week', () => ({
       for (const d of db.workout_deliveries) if (d.plan_id === args.planId) d.status = 'failed';
       return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'garmin' };
     }
+    if (fail.unclear) return { athleteId: args.athlete.id, athleteName: '', status: 'success', ranUnclear: [fail.unclear], ...(fail.partly ? { sentDates: [fail.unclear] } : {}) };
     return { athleteId: args.athlete.id, athleteName: '', status: 'success' };
   },
 }));
@@ -293,6 +294,29 @@ describe('POST /api/academy/pace-update that does not get to the end', () => {
     tools.gone = false;
   });
   afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+  it('a day left as it is on the watch is said, and is not counted as sent', async () => {
+    fail.unclear = '2026-10-11';
+    const said = '11.10: כבר בוצע אימון ביום הזה';
+    const done = await ask();
+    expect(done).toMatchObject({ status: 200, body: { ok: true, sent: 0, oldStays: true, code: 'ran-unclear', days: ['2026-10-11'], message: expect.stringContaining(said) } });
+  });
+
+  it('a day where another workout went is sent, and is said', async () => {
+    fail.unclear = '2026-10-11'; fail.partly = true;
+    try {
+      const { body } = await ask();
+      expect(body).toMatchObject({ ok: true, oldStays: true, code: 'ran-unclear', days: ['2026-10-11'], unclearDays: [], message: expect.stringContaining('אחד מאימוני היום לא נשלח') });
+      expect(body.sent).toBeGreaterThan(0);
+    } finally { fail.partly = false; }
+  });
+
+  it('the same beside a week that was not saved: in the words', async () => {
+    fail.unclear = '2026-10-11'; fail.save = 'p2';
+    const { status, body } = await ask();
+    expect([status, body.sent]).toEqual([422, 0]);
+    expect(body.message).toMatch(/שבוע אחד.*11\.10: כבר בוצע אימון/);
+  });
 
   it('a week that could not be saved is said, and the same button finishes it', async () => {
     fail.save = 'p2';

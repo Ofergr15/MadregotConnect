@@ -32,6 +32,7 @@ import {
   AI_USER_ID,
 } from '@/lib/stream/server';
 import { getStravaActivityUrl } from '@/lib/strava/client';
+import { CARD_STATS, cardHidden, withoutHidden } from '@/lib/run-chat/card-stats';
 import { ensureLapsArtifact } from '@/lib/run-chat/run-artifacts';
 import { gpxHref, readGpx } from '@/lib/strava/gpx-store';
 import {
@@ -613,8 +614,9 @@ export async function POST(
       const summary = relatedRuns.get(id);
       if (!summary) continue;
       const row = rowsById.get(id);
+      const hidden = (await cardHidden(supabase, id)) ?? [...CARD_STATS];
       let lapsImageUrl: string | null = null;
-      if (row) {
+      if (row && !hidden.length) {
         try {
           lapsImageUrl = await ensureLapsArtifact(supabase, row);
         } catch (error) {
@@ -624,7 +626,8 @@ export async function POST(
       runAttachments.push({
         type: 'strava_run',
         version: RUN_ATTACHMENT_VERSION,
-        run: summary,
+        run: withoutHidden(summary, hidden),
+        hidden,
         strava_url: summary.strava_activity_id
           ? getStravaActivityUrl(summary.strava_activity_id)
           : null,

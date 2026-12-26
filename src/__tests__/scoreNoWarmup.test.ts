@@ -26,7 +26,7 @@ const step = (type: string, km: number, sec?: number, sec2 = sec): Step => ({ ty
 const times = (n: number, ...inner: Step[]): Step => ({ type: 'interval', durationType: 'open', targetType: 'no_target', repeatCount: n, repeatSteps: inner.map((s, i) => ({ order: i + 1, ...s })) });
 const lap = (km: number, sec: number) => ({ distance: km * 1000, duration: Math.round(km * sec), averagePace: sec });
 const each = (n: number, sec: number) => Array.from({ length: n }, () => lap(1, sec));
-interface Case { km: number; steps: Step[]; laps: ReturnType<typeof lap>[]; watch?: object }
+interface Case { km: number; steps: Step[]; laps: Array<ReturnType<typeof lap> & { wktStepIndex?: number; intensityType?: string }>; watch?: object }
 
 const switches = { asked: 0, down: false };
 const on = (...keys: string[]) => { for (const feature of keys) db.tables.feature_enablements.push({ feature, scope_type: 'club', scope_id: '*', enabled: true, set_at: '2026-12-01T00:00:00Z' }); };
@@ -93,6 +93,10 @@ const watchSteps = (km: number) => ({ name: 'x', createdAt: null, steps: [{ step
 const OWNERS: Case = { km: 20, steps: [step('warmup', 2, 330), step('active', 15, 265), step('cooldown', 3)], laps: watchLaps(278), watch: watchSteps(15) };
 /** Such a run with no workout on the watch, and less than half of the main part. */
 const PLAIN: Case = { km: 20, steps: [step('warmup', 2, 330), step('active', 17, 265), step('cooldown', 1)], laps: [lap(2, 330), ...each(8, 278)] };
+const OTHER_WATCH = { name: 'y', createdAt: null, steps: [
+  ...watchSteps(2).steps, { stepIndex: 2, intensity: 'RECOVERY', durationType: 'DISTANCE', distanceM: 400 },
+  { stepIndex: 3, intensity: null, durationType: 'REPEAT_UNTIL_STEPS_CMPLT', repeatFrom: 1, iterations: 3 },
+] };
 const CASES: Record<string, Case> = {
   'from the watch: 20 km (2 warm-up, 15 at pace, 3 free), 10 run, the pace 3 s over the limit': OWNERS,
   'by laps: 20 km (2 warm-up, 17 at pace, 1 free), 10 run, the pace 3 s over the limit': PLAIN,
@@ -109,6 +113,11 @@ const CASES: Record<string, Case> = {
     ...TEN_OF_20, laps: watchLaps(265), watch: watchSteps(18),
   },
   'by laps: the same 20 km, only 2.5 of the 17 run': { ...PLAIN, laps: [...each(4, 265).map((l, i) => (i < 2 ? lap(1, 330) : l)), lap(0.5, 265)] },
+  'a warm-up with a pace, the work with none, 5 of 12 run and no warm-up found': { km: 12, steps: [step('warmup', 2, 330), step('active', 10)], laps: each(5, 300) },
+  'the watch ran another workout (2 easy, 3 x 2 km), 9 of the planned 20 run': {
+    ...PLAIN, watch: OTHER_WATCH,
+    laps: [{ ...lap(2, 330), wktStepIndex: 0, intensityType: 'WARMUP' }, ...Array.from({ length: 3 }, () => [{ ...lap(2, 278), wktStepIndex: 1, intensityType: 'ACTIVE' }, { ...lap(0.4, 420), wktStepIndex: 2, intensityType: 'RECOVERY' }]).flat()],
+  },
   'by laps: the same 20 km, only the warm-up run': { ...PLAIN, laps: [lap(1, 330), lap(1, 330)] },
   'an easy 10 km, no parts': { km: 10, steps: [step('active', 10, 320, 340)], laps: each(9, 330) },
 };
@@ -129,7 +138,9 @@ const TABLE: Array<[string, number | null, number | null, number | null]> = [
   ['warm-up with a pace, the work with none', 100, 100, 100],
   ['6 x 1000, a warm-up with no pace', 100, 100, 100],
   ['from the watch: 20 km (2 warm-up, 18 at pace), 10 run', 85, 84, 49],
-  ['by laps: the same 20 km, only 2.5 of the 17 run', null, null, 50],
+  ['by laps: the same 20 km, only 2.5 of the 17 run', null, null, null],
+  ['a warm-up with a pace, the work with none, 5 of 12 run and no warm-up found', null, null, null],
+  ['the watch ran another workout (2 easy, 3 x 2 km), 9 of the planned 20 run', 74, 74, 52],
   ['by laps: the same 20 km, only the warm-up run', null, null, null],
   ['an easy 10 km, no parts', 100, 100, 100],
 ];

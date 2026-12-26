@@ -7,13 +7,18 @@ import { defaultPublishAt } from '@/lib/plan-builder/schedule';
 import { planTellOn } from '@/lib/plan-builder/week-told';
 import { DEFAULT_PUBLISH_MODE, NOW_SEND_BUDGET_SEC } from '@/lib/plan-builder/constants';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
+import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 
 export const maxDuration = 300; // a "now" publish pushes the whole club to Garmin
 export const dynamic = 'force-dynamic';
 
 /**
- * POST { mode?: 'now'|'scheduled', publishAt?: ISO, notify?, push?, overwriteWatch?, message?, draftVersion? }
+ * POST { mode?: 'now'|'scheduled', publishAt?: ISO, now?: boolean, notify?, push?, overwriteWatch?, message?, draftVersion? }
  * → { scheduled: true, publishAt } | { published: true, planId, scope, notified, pushed, garmin, stillWaiting?, waitingNotSent?, weekVersion? }
+ * `scheduled` for an hour that has passed (`publishAt`, or the usual hour when none is sent): `now: false` → 409 { error, code:
+ * 'schedule_passed', publishAt }, the draft stays as it is; `now: true` = published at once. No `now` = published at once too, as
+ * before: app 46.25 shows "publish now" for such an hour with its publish guard off, and has no field to say it. That path can be
+ * closed once every app on phones sends `now`. A `publishAt` that is not a time is refused without `now: true`: no app sends one.
  * `weekVersion` (a trainee's week): the week as it went out, which may hold days the draft did not.
  * `garmin`: how many of the people it is for have a Garmin linked. `pushed: 0` beside it = published, and sent to no watch.
  * `stillWaiting` (only when there are any): how many were waiting for another try to their watch and get this week by itself. Not in `pushed`.
@@ -69,6 +74,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
           if (unmarked) console.error('[plan-builder] who timed the week was not kept', draft.id, unmarked.code ?? '');
         }
         return NextResponse.json({ scheduled: true, publishAt });
+      }
+      const unread = Number.isNaN(Date.parse(publishAt));
+      if (b.now !== true && (unread || b.now !== undefined)) {
+        return NextResponse.json({ error: HOUR_PASSED.error, code: HOUR_PASSED.code, ...(unread ? {} : { publishAt }) }, { status: 409 });
       }
     }
     return NextResponse.json({ published: true, ...(await publishVersion(db, draft, opts, me, draftVersion, until)) });

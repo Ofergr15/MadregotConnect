@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import { Timer, Route, Sunrise, Moon } from 'lucide-react';
 import { workoutDistanceMeters } from '@/lib/workout-distance';
 import { workoutDurationSec, stepDurationSec, formatDurationShort } from '@/lib/workout-duration';
-import { sessionKind } from '@/lib/plans/session-label';
+import { placeInDay, sessionKind } from '@/lib/plans/session-label';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { splitRepeatSteps } from '@/lib/plans/repeat-block';
 import {
@@ -250,6 +250,8 @@ function ProfileBar({ steps }: { steps: WorkoutStep[] }) {
 
 interface WorkoutPreviewProps {
   workout: ParsedWorkout;
+  /** The week or the day it is in, for its place in a day of two. */
+  all?: readonly ParsedWorkout[];
   compact?: boolean;
   /** Merged onto the card's own classes — e.g. to strip top rounding/border when a day-header sits directly above it. */
   className?: string;
@@ -262,7 +264,7 @@ interface WorkoutPreviewProps {
  * exactly when a bare workout name ("ריצה קלה") stops being enough to tell you
  * which of the day's two runs you are looking at.
  */
-function SessionBadge({ workout, compact }: { workout: ParsedWorkout; compact?: boolean }) {
+function SessionBadge({ workout, all, compact }: { workout: ParsedWorkout; all?: readonly ParsedWorkout[]; compact?: boolean }) {
   const tp = useTranslations('planner');
   const kind = sessionKind(workout);
   if (!kind) return null;
@@ -270,7 +272,7 @@ function SessionBadge({ workout, compact }: { workout: ParsedWorkout; compact?: 
   const label =
     kind === 'morning' ? tp('sessionMorning')
     : kind === 'evening' ? tp('sessionEvening')
-    : tp('partLabel', { index: workout.partIndex ?? 1, count: workout.partCount ?? 1 });
+    : tp('partLabel', { index: placeInDay(workout, all), count: workout.partCount ?? 1 });
 
   return (
     <div className={cn('flex items-center gap-1.5 flex-wrap', compact ? 'mb-1' : 'mb-1')}>
@@ -287,7 +289,7 @@ function SessionBadge({ workout, compact }: { workout: ParsedWorkout; compact?: 
   );
 }
 
-export function WorkoutPreview({ workout, compact = false, className }: WorkoutPreviewProps) {
+export function WorkoutPreview({ workout, all, compact = false, className }: WorkoutPreviewProps) {
   const tc = useTranslations('common');
   const tp = useTranslations('planner');
   const steps = workout.steps;
@@ -313,7 +315,7 @@ export function WorkoutPreview({ workout, compact = false, className }: WorkoutP
         className
       )}>
         <div className="px-3 py-2.5">
-          <SessionBadge workout={workout} compact />
+          <SessionBadge workout={workout} all={all} compact />
           <p className="text-[11px] font-semibold text-ink-700 truncate">{workout.name}</p>
           <div className="flex items-center gap-2 mt-1.5">
             {totalDist > 0 && (
@@ -354,7 +356,7 @@ export function WorkoutPreview({ workout, compact = false, className }: WorkoutP
     )}>
       {/* Header */}
       <div className="px-3 pt-3 pb-1.5">
-        <SessionBadge workout={workout} />
+        <SessionBadge workout={workout} all={all} />
         <h3 className="font-semibold text-[12px] text-ink-700 leading-snug truncate">{workout.name}</h3>
         {workout.description && (
           <p className="text-2xs text-ink-400 mt-0.5 truncate">{workout.description}</p>

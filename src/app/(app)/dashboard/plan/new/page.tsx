@@ -43,6 +43,7 @@ import { WeekView } from '@/components/WeekView';
 import { QualityDayChip, QualityDaysCard, useQualityDays } from './QualityDays';
 import { ImportantWorkouts, keepMark } from './ImportantWorkouts';
 import { withPresetMarks } from '@/lib/plans/preset-marks';
+import { placeInDay } from '@/lib/plans/session-label';
 import { loadFeatures, useFeatureState } from '@/lib/features/use-feature';
 import { PlanVerifyCard } from './PlanVerifyCard';
 import { PlanNamesCard } from './PlanNamesCard';
@@ -2480,7 +2481,7 @@ export default function WeeklyPlannerPage() {
                                   if (!matchedWorkout) return match.workout_key;
                                   return `${DAY_LABELS[matchedWorkout.dayOfWeek]} · ${
                                     matchedWorkout.partCount && matchedWorkout.partCount > 1
-                                      ? `${t('partLabel', { index: matchedWorkout.partIndex ?? 0, count: matchedWorkout.partCount })} · `
+                                      ? `${t('partLabel', { index: placeInDay(matchedWorkout, matchReview?.workouts), count: matchedWorkout.partCount })} · `
                                       : ''
                                   }${matchedWorkout.name}`;
                                 })()
@@ -2524,7 +2525,7 @@ export default function WeeklyPlannerPage() {
                   key={workout.workoutKey}
                   label={`${DAY_LABELS[workout.dayOfWeek]}${
                     workout.partCount && workout.partCount > 1
-                      ? ` · ${t('partLabel', { index: workout.partIndex ?? 0, count: workout.partCount })}`
+                      ? ` · ${t('partLabel', { index: placeInDay(workout, matchReview?.workouts), count: workout.partCount })}`
                       : ''
                   } · ${workout.name}`}
                   onClick={() => { setMatchPickerActivityId(null); void setManualMatch(activity.id, workout.workoutKey ?? null); }}
@@ -2711,7 +2712,7 @@ export default function WeeklyPlannerPage() {
                             <span className="min-w-0 flex-1 text-2xs text-ink-700 leading-5" dir="auto">
                               {w.name?.trim() || t('unnamedWorkout')}
                               {(w.partCount ?? 1) > 1 && (
-                                <span className="text-ink-400"> · {w.partIndex ?? 1}/{w.partCount}</span>
+                                <span className="text-ink-400"> · {placeInDay(w as ParsedWorkout, pushSource as ParsedWorkout[])}/{w.partCount}</span>
                               )}
                             </span>
                           </li>
@@ -2724,7 +2725,7 @@ export default function WeeklyPlannerPage() {
                     <WatchPreview
                       sessions={sessionsToSend as ParsedWorkout[]}
                       grouped={groupedPlans}
-                      dayLabel={(w) => `${DAY_LABELS[w.dayOfWeek]}${(w.partCount ?? 1) > 1 ? ` · ${w.partIndex ?? 1}/${w.partCount}` : ''}`}
+                      dayLabel={(w) => `${DAY_LABELS[w.dayOfWeek]}${(w.partCount ?? 1) > 1 ? ` · ${placeInDay(w, pushSource as ParsedWorkout[])}/${w.partCount}` : ''}`}
                       onEdit={parsedPlan ? (w) => {
                         const idx = pushSource.indexOf(w);
                         if (idx >= 0 && parsedPlan.workouts[idx]) setPreviewEditIdx(idx);

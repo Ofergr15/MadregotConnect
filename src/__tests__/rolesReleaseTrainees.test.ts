@@ -45,6 +45,8 @@ beforeEach(() => {
     { id: K, coach_id: COACH_ID, name: 'Coach', status: 'active', role: 'coach', extra_roles: ['academy_coach'], is_academy: false, is_core_runner: false, is_story_editor: false, academy_coach_id: null },
     { id: T1, coach_id: COACH_ID, name: 'Dana', status: 'active', role: 'runner', extra_roles: [], is_academy: true, academy_coach_id: K },
     { id: T2, coach_id: COACH_ID, name: 'Omer', status: 'active', role: 'runner', extra_roles: [], is_academy: true, academy_coach_id: NEW },
+    // The admin who saves: the last admin is never taken off.
+    { id: 'boss', coach_id: COACH_ID, name: 'Boss', status: 'active', role: 'admin', extra_roles: [], is_academy: false, academy_coach_id: null },
   );
   db.tables.academy_trainee_coaches.push({ athlete_id: T1, coach_id: K }, { athlete_id: T2, coach_id: NEW }, { athlete_id: T2, coach_id: K });
 });

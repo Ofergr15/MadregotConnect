@@ -13,6 +13,7 @@ import { planDayKey } from '@/lib/plans/workout-parsing';
 import type { createServerClient } from '@/lib/supabase/server';
 import { lastStartedDay } from '@/lib/watch/local-day';
 import { ranDeliveries, wasRun } from '@/lib/watch/ran';
+import { isHeld, ranSessions } from '@/lib/watch/ran-sessions';
 import { PREVIEW_KEY, sessionsAsSent, type PackProfiles, type PreviewCopy } from '@/lib/watch/send-preview';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -66,8 +67,11 @@ export async function ownWeekPreview(db: Db, pair: AcademyPair, weekStart: strin
     ranDeliveries(db, runner.id, weekStart, lastStartedDay()),
     deliveredRaceDays(db, runner.id, weekStart, plan?.id ?? null),
   ]);
-  const left = normalizeWorkoutParts({ workouts: saved }).workouts.filter((w) => {
+  const planned = normalizeWorkoutParts({ workouts: saved }).workouts;
+  const byContent = await ranSessions({ db, athleteId: runner.id, planId: plan?.id ?? null, workouts: planned, dateOf: (d) => planDayKey(weekStart, d), ran, paceProfile: runner.groups?.pace_profile ?? {} });
+  const left = planned.filter((w) => {
     const date = planDayKey(weekStart, w.dayOfWeek);
+    if (byContent) return !raceDays.has(date) && !isHeld(byContent, w, date);
     return !raceDays.has(date) && !wasRun(ran, plan?.id ?? null, date, w.workoutKey);
   });
   const sessions = sessionsAsSent(left, weekStart, { profile: runner.groups?.pace_profile ?? {}, paceTarget, note: true });

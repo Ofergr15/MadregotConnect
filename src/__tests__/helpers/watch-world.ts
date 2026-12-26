@@ -50,6 +50,7 @@ export function watchWorld() {
         // What an approval writes and asks.
         'approved_at', 'approved_by', 'invite_token', 'first_seen_at', 'removed_at', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'birth_date'],
       signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at'],
+      academy_candidates: ['id', 'email', 'athlete_id'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
       weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'published_by', 'publish_at', 'publish_opts', 'created_by', 'created_at', 'source', 'version', 'body'],

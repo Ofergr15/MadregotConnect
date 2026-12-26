@@ -37,4 +37,14 @@ describe('unsentDays', () => {
   it('nothing to send: nothing is unsent', () => {
     expect(run({}, [])).toEqual({ unsentDays: [], uncheckedDays: [] });
   });
+
+  it.each<[string, Array<string | null> | undefined, string[]]>([
+    ['one of two has a record', ['a'], ['2026-12-24']],
+    ['both have', ['a', 'b'], []],
+    ['both have, under other keys', ['x', 'y'], []],
+    ['a record of the whole day', [null], []],
+    ['keys not asked for', undefined, []],
+  ])('two workouts on one day, %s', (_n, keys, unsent) => {
+    expect(run({ recorded: new Set(['2026-12-24']), ...(keys ? { keysOn: new Map([['2026-12-24', new Set(keys)]]) } : {}) }, [4, 4]).unsentDays).toEqual(unsent);
+  });
 });

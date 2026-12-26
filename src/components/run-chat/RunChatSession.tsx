@@ -5,6 +5,8 @@ import { createContext, useContext, type ReactNode } from 'react';
 interface RunChatSession {
   chatId: string;
   supabaseToken: string;
+  /** The signed-in member is the runner whose run this is. */
+  ownRun: boolean;
 }
 
 const RunChatSessionContext = createContext<RunChatSession | null>(null);
@@ -13,10 +15,11 @@ const RunChatSessionContext = createContext<RunChatSession | null>(null);
 export function RunChatSessionProvider({
   chatId,
   supabaseToken,
+  ownRun,
   children,
 }: RunChatSession & { children: ReactNode }) {
   return (
-    <RunChatSessionContext.Provider value={{ chatId, supabaseToken }}>
+    <RunChatSessionContext.Provider value={{ chatId, supabaseToken, ownRun }}>
       {children}
     </RunChatSessionContext.Provider>
   );

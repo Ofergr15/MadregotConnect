@@ -273,13 +273,13 @@ export function monthDays(input: {
 
 /**
  * The line under the grid, counted from the grid itself, so it can only say what the
- * grid shows (the km are the month's, with the runs that were not planned): "9 מתוך 10 אימונים · 127 ק״מ · 7 לפי התוכנית, 2 קצת שונה, 1 לא בוצע".
+ * grid shows (`others`: the days' other workouts that are counted, each one more; the km are the month's, with the runs that were not planned): "9 מתוך 10 אימונים · 127 ק״מ · 7 לפי התוכנית, 2 קצת שונה, 1 לא בוצע".
  */
-export function monthSummary(days: MonthDay[]): MonthSummary {
+export function monthSummary(days: MonthDay[], others: Array<Pick<MonthOther, 'color'>> = []): MonthSummary {
   const out: MonthSummary = { done: 0, planned: 0, km: 0, onPlan: 0, bitOff: 0, farOff: 0, missed: 0 };
   let km = 0;
-  for (const d of days) {
-    km += d.km;
+  for (const d of days) km += d.km;
+  for (const d of [...days, ...others]) {
     if (!d.color || d.color === 'grey') continue;
     out.planned += 1;
     if (d.color === 'red') { out.missed += 1; continue; }
@@ -292,11 +292,14 @@ export function monthSummary(days: MonthDay[]): MonthSummary {
   return out;
 }
 
+/** A day's other workout in the month. `notJudged`: the day's run may have been both, so it is neither done nor missed. */
+export interface MonthOther { date: string; name: string; color: ComplianceColor; optional?: true; notJudged?: true }
+
 /** GET /api/academy/month's answer. */
 export interface MonthBoardPayload {
   month: string;
   today: string;
-  days: Array<Pick<MonthDay, 'date' | 'color' | 'race' | 'today'>>;
+  days: Array<Pick<MonthDay, 'date' | 'color' | 'race' | 'today'> & { /** The day's other workouts; the day's own colour stays its row's. */ sameDay?: Array<Omit<MonthOther, 'date'>> }>;
   summary: MonthSummary;
 }
 

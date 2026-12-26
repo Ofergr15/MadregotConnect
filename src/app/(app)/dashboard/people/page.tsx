@@ -6,6 +6,8 @@ import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
 import { mailNotSentKey, reminderWent, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
+import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Search, Smartphone, Watch, Footprints, Bell, CheckCircle2, CalendarDays, UserRound, Plus, Route, Layers, Wrench, PauseCircle, UserMinus, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
@@ -257,6 +259,8 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
   const [did, setDid] = useState<'approve' | 'remind' | null>(null);
   // Beside a plain failure: the mail after an approval, or a reminder, that did not go.
   const [mailFailed, setMailFailed] = useState<MailNotSentKey | 'reminderFailed' | null>(null);
+  // An approval refused with a reason.
+  const [refused, setRefused] = useState<ApproveRefusal | null>(null);
   // Brought back only to wait for an approval: said here, because the account section leaves the card with the new list.
   // Until that list is in it is the row they were brought back from, and once they are approved it is no longer so.
   const tq = useTranslations('entryQueue');
@@ -270,11 +274,13 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
     setSent('busy');
     setDid(null);
     setMailFailed(null);
+    setRefused(null);
     try {
       const res = await fetch(action === 'approve' ? '/api/admin/approve' : '/api/admin/entry-queue/nudge', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
       const out = res.ok ? await res.json().catch(() => null) : null;
       if (res.ok && action === 'remind' && !reminderWent(out)) { setMailFailed('reminderFailed'); setSent('fail'); return; }
       if (res.ok) { setDid(action); setMailFailed(mailNotSentKey(out)); }
+      else if (action === 'approve') setRefused(approveRefusal(res.status, await res.json().catch(() => null)));
       setSent(res.ok ? 'ok' : 'fail');
       if (res.ok) onDone();
     } catch { setSent('fail'); }
@@ -334,7 +340,7 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
           </button>
         )}
       </div>
-      {(sent === 'fail' || mailFailed) && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{mailFailed ? tq(mailFailed) : t('actFailed')}</p>}
+      {(sent === 'fail' || mailFailed) && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{mailFailed ? tq(mailFailed) : refused ? <ApproveRefused refusal={refused} /> : t('actFailed')}</p>}
 
       {/* Managing the account — what the old roster (ספורטאים) held (2026-10-20). */}
       {backFrom && (backFrom === p || !p.approved) && (

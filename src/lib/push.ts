@@ -554,7 +554,7 @@ export async function sendPushToSubscriptions(subs: SubRow[], payload: PushPaylo
 }
 
 /** No status (a timeout, a broken line) or a server error: the push service may have taken it. 503 = it did not (lib/http/retry). */
-const noClearAnswer = (status: number | undefined) => !status || (status >= 500 && status !== 503);
+export const noClearAnswer = (status: number | undefined) => !status || (status >= 500 && status !== 503);
 
 /**
  * Send a push payload and report, per athlete, how many of their devices it

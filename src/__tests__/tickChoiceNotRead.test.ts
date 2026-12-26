@@ -415,12 +415,12 @@ it('eveningBefore: whoever answered while its people were not read is not asked'
   expect(sends('eveningBefore')).toEqual([['a2', 'a3']]);
 }, 30_000);
 
-it('the staff message is true for both reasons, and no longer than it was', async () => {
+it('the staff message is true for every reason: it names none', async () => {
   const { pushNotSentCopy } = await import('@/lib/notifications/copy');
   const he = pushNotSentCopy('he', { day: 2 }).body;
   const en = pushNotSentCopy('en', { day: 2 }).body;
-  expect(he).toBe('לא הצלחנו לקרוא את הנתונים שלה, ולכן היא לא יצאה לאף אחד. אפשר לשלוח הודעה במקומה');
-  expect(en).toBe("We couldn't read what it needed, so it went to nobody. You can send a message instead");
+  expect(he).toBe('היא לא יצאה לאף אחד. אפשר לשלוח הודעה במקומה');
+  expect(en).toBe('It went to nobody. You can send a message instead');
   expect(pushNotSentCopy('he', { day: null }).body).toBe(he);
 });
 

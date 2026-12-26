@@ -3,9 +3,13 @@ import { clubWeeksDb } from './helpers/club-weeks';
 
 /** Item 159, `feedback_quality_hour`. A memory database and a recorder in place of the push: nothing is sent. Synthetic data only. */
 let db: ReturnType<typeof clubWeeksDb>;
-const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { athleteId: string; url: string }) => {}), on: new Set<string>(), unread: false, painUnread: false }));
+const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { athleteId: string; url: string }) => {}), on: new Set<string>(), unread: false, painUnread: false, stuck: false, stuckCalls: 0 }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.told }));
+vi.mock('@/lib/plans/matched-workout', async (orig) => {
+  const real = await orig<typeof import('@/lib/plans/matched-workout')>();
+  return { ...real, ensureMatchedWorkout: (...a: Parameters<typeof real.ensureMatchedWorkout>) => (h.stuck ? (h.stuckCalls++, new Promise<never>(() => {})) : real.ensureMatchedWorkout(...a)) };
+});
 vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: async () => null }));
 vi.mock('@/lib/features/server', () => ({
   isFeatureEnabled: async (k: string) => h.on.has(k), featureKnown: async (k: string) => ((k === 'feedback_pain' ? h.painUnread : h.unread) ? null : h.on.has(k)), featureOnForAnyone: async (k: string) => (h.unread ? null : h.on.has(k)),
@@ -391,4 +395,21 @@ describe('the switch off', () => {
     expect(prompts()).toEqual([]);
     expect(h.told).toHaveBeenCalledTimes(1); // the push without a question, as for everybody
   });
+});
+
+it('a match that never comes: nobody is asked, the run waits, and the next time asks once', async () => {
+  const run = ran(TUE, '08:30', 10);
+  h.stuck = true;
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const asking = synced(TUE, '09:00');
+    await vi.waitFor(() => expect(h.stuckCalls).toBe(1));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await asking;
+    expect(asked()).toEqual([]);
+    expect(prompts()).toEqual([['1', null, 'none', false, 'quality_hour']]);
+  } finally { h.stuck = false; vi.useFakeTimers({ toFake: ['Date'] }); }
+  expect(await tick(TUE, '09:05')).toBe(1);
+  expect(asked()).toEqual([run]);
+  expect(await tick(TUE, '09:10')).toBe(0);
 });

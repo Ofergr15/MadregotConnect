@@ -142,7 +142,7 @@ describe('sent, then edited and saved as a draft', () => {
   it('never sent: the trainee does not see it (the control)', async () => {
     await edit(await save({ parsed_workouts: week('Draft') }));
     expect(await trainee()).toBeNull();
-  });
+  }, 20_000); // the first one also loads every route
 
   it('boards published: the version is recorded, and the edited week is still there', async () => {
     const id = await save({ parsed_workouts: week('Sent') });

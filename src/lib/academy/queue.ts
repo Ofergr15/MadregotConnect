@@ -46,6 +46,10 @@ export interface QueueWorkout {
   reviewed: boolean;
   /** A missed session, and somebody on the staff wrote to them after its day (`QueueOptions.staffWroteOn`): no longer asked for. */
   messaged?: true;
+  /** On a day's other workout: which one it is. Absent on the day's own row. */
+  workoutKey?: string;
+  /** The day's other workouts (report.ts `sameDay`), each with its own run. One review covers the day. */
+  sameDay?: Array<QueueWorkout & { notJudged?: true }>;
 }
 
 export interface QueueRow {
@@ -63,6 +67,8 @@ export interface QueueRow {
   /** The sort key, exposed so a reader (and a test) can see why one row beat another. */
   urgency: number;
   workouts: QueueWorkout[];
+  /** The counts over every workout, when a day has two; the ones above keep one a date. */
+  all?: { plannedCount: number; completedCount: number; missedCount: number; notJudgedCount: number };
   /** No week written for them, and the club's is not theirs (report.ts `noPlan`): nothing was answered here. */
   noPlan?: true;
 }
@@ -197,8 +203,10 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
     // (the Garmin or Strava copy it left out) stands for the runs of its day.
     const flaggedIds = new Set((opts.flagged ?? []).filter(f => f.athleteId === a.athleteId).flatMap(f =>
       (runs.some(r => r.id === f.activityId) ? [f.activityId] : runs.filter(r => r.date === f.date).map(r => r.id))));
+    const extra = a.week.sameDay ?? [];
+    const everyRow = [...a.week.workouts, ...extra];
     const wroteOn = opts.staffWroteOn?.get(a.athleteId);
-    const workouts: QueueWorkout[] = a.week.workouts.map(w => ({
+    const toQueue = (w: WorkoutAdherenceRow): QueueWorkout => ({
       date: w.date,
       name: w.name,
       completed: w.completed,
@@ -208,9 +216,13 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
       // would file it as "ran it perfectly".
       deviationSec: w.completed ? paceDeviationSec(w) : null,
       score: w.execution?.score ?? null,
-      reviewed: isReviewed(a.athleteId, w, a.week.workouts, reviewedKeys),
+      reviewed: isReviewed(a.athleteId, w, everyRow, reviewedKeys),
       ...(wroteOn && !w.completed && isPast(w.date) && wroteOn > w.date ? { messaged: true as const } : {}),
-    }));
+    });
+    const workouts: QueueWorkout[] = a.week.workouts.map(w => {
+      const sameDay = extra.filter(x => x.date === w.date).map(x => ({ ...toQueue(x), workoutKey: x.planned.workoutKey, ...(x.notJudged ? { notJudged: true as const } : {}) }));
+      return { ...toQueue(w), ...(sameDay.length ? { sameDay } : {}) };
+    });
     // A run no session claimed is not the coach's to answer, unless it reports pain or asks for a word (with no plan, every run is one).
     for (const r of unmatched) {
       if (!flaggedIds.has(r.id)) continue;
@@ -231,13 +243,24 @@ export function buildQueue(report: AcademyWeekReport, reviewedKeys: Set<string>,
       workouts,
       headline: null as QueueWorkout | null,
     };
-    const ranked = rank(base);
+    // Another workout of the day that was missed is a reason too, and is the one named. One nobody can judge is not.
+    const missedToo = extra.filter(w => !w.completed && !w.notJudged && !w.planned.optional && isPast(w.date))
+      .map(w => ({ ...toQueue(w), workoutKey: w.planned.workoutKey })).filter(w => !w.reviewed && !w.messaged);
+    const missedCount = base.missedCount + missedToo.length;
+    const all = a.week.all && {
+      plannedCount: a.week.all.plannedCount,
+      completedCount: a.week.all.completedCount,
+      missedCount,
+      notJudgedCount: a.week.all.notJudgedCount,
+    };
+    const seen = [...workouts, ...missedToo];
+    const ranked = rank({ ...base, missedCount });
     const waiting = workouts.filter(w => w.completed && !w.reviewed && w.activityId != null && flaggedIds.has(w.activityId));
     // Above every band, reason unchanged (it is what the card says).
     const urgency = waiting.length ? ranked.urgency + 1e7 : ranked.urgency;
     const reason = ranked.reason;
-    const headline = waiting.sort((x, y) => y.date.localeCompare(x.date))[0] ?? pickHeadline(workouts, reason);
-    return { ...base, urgency, reason, headline, ...(a.noPlan ? { noPlan: true as const } : {}) };
+    const headline = waiting.sort((x, y) => y.date.localeCompare(x.date))[0] ?? pickHeadline(seen, reason);
+    return { ...base, urgency, reason, headline, ...(all ? { all } : {}), ...(a.noPlan ? { noPlan: true as const } : {}) };
   });
 
   // Name as the tiebreak, not insertion order: the roster comes back in whatever

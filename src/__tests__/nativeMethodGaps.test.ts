@@ -196,7 +196,7 @@ describe('GET /api/academy/self-report', () => {
   const ME = uid();
   const OTHER = uid();
   const get = (q: string) => import('@/app/api/academy/self-report/route').then(({ GET }) => GET(new Request(`http://x/api/academy/self-report${q}`)));
-  const cols = ['athlete_id', 'workout_date', 'activity_id', 'rpe', 'effort', 'pain', 'pain_area', 'pain_level', 'note', 'read_at'];
+  const cols = ['athlete_id', 'workout_date', 'activity_id', 'rpe', 'effort', 'pain', 'pain_area', 'pain_level', 'note', 'read_at', 'created_at'];
 
   beforeEach(() => {
     db = createMemoryDb({ schema: { academy_trainee_reports: cols } });

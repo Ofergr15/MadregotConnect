@@ -7,14 +7,14 @@ import { resetAiLockForTests } from '@/lib/run-chat/ai-lock';
 type Row = Record<string, any>;
 const h = vi.hoisted(() => ({
   rows: [] as any[], messages: [] as any[], sent: [] as any[], updated: [] as any[], selects: [] as string[],
-  youth: { ids: new Set<string>(), failed: false }, turn: async (_tools: any[]) => {}, gpx: '',
+  youth: { ids: new Set<string>(), failed: false }, turn: async (_tools: any[]) => {}, gpx: '', feed: [] as any[], feedDown: false, options: [] as any[],
 }));
 
 const db = {
   from: (table: string) => {
     let rows: Row[] = table === 'run_chats'
       ? [{ id: 'chat-1', activity_id: 'now', athlete_id: 'runner-1', coach_id: null, planned_text: 'plan', planned_workout: null }]
-      : h.rows;
+      : table === 'feed_items' ? h.feed : h.rows;
     const b: Row = {};
     for (const k of ['or', 'order', 'limit', 'gte', 'lte', 'update']) b[k] = () => b;
     b.select = (c: string) => { if (table === 'athlete_activities') h.selects.push(c); return b; };
@@ -22,18 +22,19 @@ const db = {
     b.neq = (k: string, v: unknown) => { rows = rows.filter((r) => r[k] !== v); return b; };
     b.in = (k: string, v: unknown[]) => { rows = rows.filter((r) => v.includes(r[k])); return b; };
     b.maybeSingle = async () => ({ data: rows[0] ?? null, error: null });
-    b.then = (ok: (v: unknown) => unknown) => Promise.resolve({ data: rows, error: null }).then(ok);
+    b.then = (ok: (v: unknown) => unknown) => Promise.resolve(table === 'feed_items' && h.feedDown ? { data: null, error: { message: 'down' } } : { data: rows, error: null }).then(ok);
     return b;
   },
 };
 const channel = {
   watch: async () => {}, sendEvent: async () => {},
-  query: async () => ({ messages: h.messages }),
+  // The newest ones, as Stream does.
+  query: async (q: Row) => ({ messages: h.messages.slice(-(q?.messages?.limit ?? 100)) }),
   sendMessage: async (m: Row) => { h.sent.push(structuredClone(m)); return { message: { id: 'trace' } }; },
   // As Stream does: a full update leaves only what was sent, a partial one changes only what was set.
   getClient: () => ({
-    updateMessage: async (m: Row) => { h.updated.push(structuredClone(m)); },
-    partialUpdateMessage: async (id: string, { set }: { set: Row }) => { h.updated.push(structuredClone({ ...h.messages.find((m) => m.id === id), ...set })); },
+    updateMessage: async (m: Row, _by: string, o: unknown) => { h.options.push(o); h.updated.push(structuredClone(m)); },
+    partialUpdateMessage: async (id: string, { set }: { set: Row }, _by: string, o: unknown) => { h.options.push(o); h.updated.push(structuredClone({ ...h.messages.find((m) => m.id === id), ...set })); },
   }),
 };
 
@@ -71,6 +72,7 @@ beforeEach(() => {
   h.sent.length = 0; h.updated.length = 0; h.selects.length = 0;
   h.youth = { ids: new Set(), failed: false };
   h.turn = async () => {};
+  h.feed = []; h.feedDown = false; h.options.length = 0;
   h.gpx = `<gpx><trkpt lat="11.1" lon="22.2"/></gpx>${'x'.repeat(3000)}`;
   logged = '';
   for (const k of ['log', 'warn', 'error'] as const) vi.spyOn(console, k).mockImplementation((...a: unknown[]) => { logged += `${a.map(String).join(' ')}\n`; });
@@ -160,5 +162,171 @@ describe('Run chat: smaller run cards, opening a chat again', () => {
     h.youth = youth;
     const [m] = await open(card({ route_points: POINTS.slice(0, 3) }));
     expect(m.attachments[0].route_points).toEqual([]);
+  });
+});
+
+describe('Run chat: run cards, what they leave out', () => {
+  const PACE = /5:00\/km|"pace_s_per_km":300/;
+  const HR = /"(average|max)_hr":1/;
+  const hide = (id: string, ...hiddenFields: string[]) => { h.feed.push({ activity_id: id, payload: { hiddenFields } }); };
+  const open = async (messages: Row[] = []) => {
+    h.messages = messages;
+    const { ensureChatSeeded } = await import('@/lib/run-chat/seed-chat');
+    const url = 'https://img.test/plan.png';
+    const plan = { title: 'the plan', prompt: 'plan', segments: [] };
+    await ensureChatSeeded({
+      supabase: db as never, channel: channel as never, weeklyPlanText: 'plan', structuredWorkout: plan, publishedImageUrl: url,
+      chat: { id: 'chat-1', activity_id: 'now', athlete_id: 'runner-1', coach_id: null, stream_channel_id: 's', planned_text: 'plan', planned_workout: plan, clipboard_image_url: url },
+    });
+  };
+  const actuals = () => [...h.sent, ...h.updated].filter((m) => m.run_chat_seed === 'actuals');
+  const seeded = (m: Row): Row => ({ ...m, id: 'seed', user: { id: 'aicoach' } });
+  const CASES = [
+    ['nothing', [], true, true], ['pace', ['pace'], false, true], ['heart rate', ['heart_rate'], true, false], ['both', ['pace', 'heart_rate'], false, false],
+  ] as const;
+
+  beforeEach(() => { h.rows = [run('now', { laps: LAPS, max_hr: 170 }), run('old', { laps: LAPS, max_hr: 170 })]; });
+
+  it.each(CASES)('the first card: %s', async (_n, fields, pace, hr) => {
+    hide('now', ...fields);
+    await open();
+    const [{ attachments: [card] }] = actuals();
+    expect(PACE.test(JSON.stringify(card))).toBe(pace);
+    expect(HR.test(JSON.stringify(card))).toBe(hr);
+    expect(card).toMatchObject({ hidden: fields, laps_image_url: fields.length ? null : 'https://img.test/laps.png', run: { distance_km: 10, duration_s: 3000, lap_count: 2 } });
+  });
+
+  it.each(CASES)('a card with an answer: %s', async (_n, fields, pace, hr) => {
+    hide('old', ...fields);
+    h.turn = async (tools) => { await tools.find((t) => t.name === 'get_recent_runs').run({}); };
+    await ask();
+    const [card] = h.sent.find((m) => m.text === 'the answer')!.attachments;
+    expect(PACE.test(JSON.stringify(card))).toBe(pace);
+    expect(HR.test(JSON.stringify(card))).toBe(hr);
+    expect(card).toMatchObject({ hidden: fields, laps_image_url: fields.length ? null : 'https://img.test/laps.png' });
+  });
+
+  it('not read: both are left out', async () => {
+    h.feedDown = true;
+    await open();
+    expect(JSON.stringify(actuals())).not.toMatch(PACE);
+    expect(JSON.stringify(actuals())).not.toMatch(HR);
+  });
+
+  it('opened again: written once, and again only when the choice changes', async () => {
+    hide('now', 'pace');
+    await open();
+    const first = seeded(actuals()[0]);
+    h.sent.length = 0;
+    await open([first]);
+    expect(actuals()).toEqual([]);
+    h.feed = []; hide('now', 'pace', 'heart_rate');
+    await open([first]);
+    expect(JSON.stringify(actuals())).not.toMatch(HR);
+    h.updated.length = 0; h.feed = [];
+    await open([first]);
+    expect(actuals()[0].attachments[0]).toMatchObject({ hidden: [], run: { pace: '5:00/km', average_hr: 150 } });
+  });
+
+  describe('a first card from before', () => {
+    const before = async (over: Row = {}) => {
+      await open();
+      const { hidden: _h, ...old } = actuals()[0].attachments[0];
+      // The version is in the picture's name.
+      const { LAPS_CLIPBOARD_VERSION } = await import('@/lib/run-chat/strava-laps-clipboard');
+      old.laps_image_url = `https://img.test/laps-${LAPS_CLIPBOARD_VERSION}-2.png`;
+      const message = seeded({ ...actuals()[0], attachments: [{ ...old, ...over }] });
+      h.sent.length = 0; h.updated.length = 0; h.options.length = 0;
+      return message;
+    };
+
+    it('nothing hidden: as it is', async () => {
+      await open([await before()]);
+      expect(actuals()).toEqual([]);
+    });
+    it('hidden now: written once, in place, with no notification', async () => {
+      const old = await before();
+      hide('now', 'pace', 'heart_rate');
+      await open([old]);
+      expect(h.sent.filter((m) => m.run_chat_seed === 'actuals')).toEqual([]);
+      expect(actuals()).toHaveLength(1);
+      expect(actuals()[0]).toMatchObject({ id: 'seed', attachments: [{ hidden: ['pace', 'heart_rate'], laps_image_url: null }] });
+      expect(JSON.stringify(actuals())).not.toMatch(PACE);
+      expect(JSON.stringify(actuals())).not.toMatch(HR);
+      expect(h.options.at(-1)).toEqual({ skip_push: true });
+      const next = seeded(actuals()[0]);
+      h.updated.length = 0;
+      await open([next]);
+      expect(actuals()).toEqual([]);
+    });
+    it('not read: as it is, even with later laps, and so is one from now', async () => {
+      const old = await before({ run: { id: 'now', lap_count: 0, pace: '5:00/km' } });
+      h.feedDown = true;
+      await open([old]);
+      await open([{ ...old, attachments: [{ ...old.attachments[0], hidden: [] }] }]);
+      expect(actuals()).toEqual([]);
+    });
+    it('far back in a long chat: found, and no second one', async () => {
+      const old = await before();
+      hide('now', 'pace');
+      await open([old, ...Array.from({ length: 60 }, (_, i) => ({ id: `m${i}`, text: 'hi', user: { id: 'runner-1' } }))]);
+      expect(h.sent.filter((m) => m.run_chat_seed === 'actuals')).toEqual([]);
+      expect(actuals().map((m) => m.id)).toEqual(['seed']);
+    });
+  });
+
+  describe('another run\'s card, opening the chat again', () => {
+    const card = (over: Row = {}): Row => ({ type: 'strava_run', version: 1, run: { id: 'old', lap_count: 2, pace: '5:00/km', pace_s_per_km: 300, average_hr: 150 }, laps_image_url: 'https://img.test/x.png', ...over });
+    const again = async (attachment: Row) => {
+      await open([{ id: 'old-answer', text: 'an answer', user: { id: 'aicoach' }, attachments: [attachment] }]);
+      return h.updated.filter((m) => m.id === 'old-answer');
+    };
+
+    const { hidden: _none, ...plain } = card({ hidden: undefined });
+    const settled = async () => {
+      const { LAPS_CLIPBOARD_VERSION } = await import('@/lib/run-chat/strava-laps-clipboard');
+      return { ...plain, laps_image_url: `https://img.test/old/laps-${LAPS_CLIPBOARD_VERSION}-2.png` };
+    };
+    it('from before, nothing hidden: as it is', async () => {
+      expect(await again(await settled())).toEqual([]);
+    });
+    it('from before, hidden now: left out once, with no notification', async () => {
+      hide('old', 'pace', 'heart_rate');
+      const [m] = await again(await settled());
+      expect(m.attachments[0]).toMatchObject({ hidden: ['pace', 'heart_rate'], laps_image_url: null, run: { id: 'old', pace: null, pace_s_per_km: null, average_hr: null, lap_count: 2 } });
+      expect(h.options.at(-1)).toEqual({ skip_push: true });
+      h.updated.length = 0;
+      expect(await again(m.attachments[0])).toEqual([]);
+    });
+    it('from before, not read: as it is, even with later laps', async () => {
+      h.feedDown = true;
+      expect(await again(await settled())).toEqual([]);
+      expect(await again({ ...(await settled()), run: { id: 'old', lap_count: 0, pace: '5:00/km' } })).toEqual([]);
+    });
+    it('the same picture beside it goes too, and other photos stay', async () => {
+      hide('old', 'pace');
+      const photo = { type: 'image', image_url: 'https://img.test/other.png' };
+      await open([{ id: 'old-answer', text: 'an answer', user: { id: 'aicoach' }, attachments: [await settled(), { type: 'image', image_url: 'https://img.test/old/laps-v1-2.png' }, photo] }]);
+      expect(h.updated.find((m) => m.id === 'old-answer')!.attachments).toEqual([expect.objectContaining({ hidden: ['pace'] }), photo]);
+    });
+    it('shown again and then hidden again: the picture goes each time', async () => {
+      hide('old', 'pace');
+      const [m] = await again({ ...(await settled()), hidden: ['pace'], run: { id: 'old', lap_count: 2, pace: null } });
+      expect(m.attachments[0]).toMatchObject({ hidden: ['pace'], laps_image_url: null });
+    });
+    it('from now, hidden since: left out', async () => {
+      hide('old', 'pace');
+      const [m] = await again(card({ hidden: [] }));
+      expect(m.attachments[0]).toMatchObject({ hidden: ['pace'], laps_image_url: null, run: { pace: null, pace_s_per_km: null, average_hr: 150, lap_count: 2 } });
+    });
+    it('from now, hidden from the start: no picture comes later', async () => {
+      hide('old', 'pace');
+      expect(await again(card({ hidden: ['pace'], laps_image_url: null }))).toEqual([]);
+    });
+    it('laps that came later: no picture either', async () => {
+      hide('old', 'heart_rate');
+      const [m] = await again(card({ run: { id: 'old', lap_count: 0, pace: '5:00/km', average_hr: 150 }, laps_image_url: null }));
+      expect(m.attachments[0]).toMatchObject({ hidden: ['heart_rate'], laps_image_url: null, run: { pace: '5:00/km', average_hr: null, lap_count: 2 } });
+    });
   });
 });

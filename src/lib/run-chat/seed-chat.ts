@@ -26,9 +26,11 @@ import {
 import { AI_USER_ID } from '@/lib/stream/server';
 import { getStravaActivityUrl, type StravaLap } from '@/lib/strava/client';
 import { activitySummary, type RunActivity } from './run-analysis';
+import { CARD_STATS, cardHidden, withoutHidden, type CardStat } from './card-stats';
 import { gpxHref } from '@/lib/strava/gpx-store';
 import {
   RUN_ATTACHMENT_VERSION,
+  type RunSummaryPayload,
   type StravaRunAttachment,
 } from './attachments';
 
@@ -397,6 +399,7 @@ async function publishActualsMessage(
         run_chat_seed: 'actuals',
       } as unknown as Parameters<typeof client.updateMessage>[0],
       AI_USER_ID,
+      { skip_push: true },
     );
   };
 
@@ -416,6 +419,9 @@ async function publishActualsMessage(
   }
 }
 
+/** The most Stream gives in one read. */
+const MAX_MESSAGES = 300;
+
 async function ensureActualsSeedMessage(
   supabase: SupabaseClient,
   channel: StreamChannel,
@@ -424,8 +430,13 @@ async function ensureActualsSeedMessage(
   const activity = await loadSeedActivity(supabase, chat.activity_id);
   if (!activity) return;
 
-  const { messages } = await channel.query({ messages: { limit: 40 } });
-  const existing = messages.find(isActualsSeedMessage);
+  const [{ messages }, read] = await Promise.all([channel.query({ messages: { limit: 40 } }), cardHidden(supabase, activity.id)]);
+  let existing = messages.find(isActualsSeedMessage);
+  // A long chat: the card is further back.
+  if (!existing && messages.length >= 40) existing = (await channel.query({ messages: { limit: MAX_MESSAGES } })).messages.find(isActualsSeedMessage);
+  // What is hidden was not read: a card that is there stays as it is, until it is.
+  if (existing && !read) return;
+  const hidden = read ?? [...CARD_STATS];
   if (existing) {
     const existingAttachments = (existing.attachments || []) as unknown as Array<
       Record<string, unknown>
@@ -440,7 +451,10 @@ async function ensureActualsSeedMessage(
         // Laps can land after the card was posted (Strava enrichment runs on
         // the next sync) — a stale lap count means the card must be rebuilt.
         Number((attachment.run as Record<string, unknown> | undefined)?.lap_count || 0) === lapCount &&
-        (!lapCount ||
+        // The runner changed what is hidden since: rebuilt. An older card does not say, so it left nothing out.
+        (Array.isArray(attachment.hidden) ? attachment.hidden.join() : '') === hidden.join() &&
+        // No picture when something is hidden.
+        (!lapCount || (hidden.length > 0 && !attachment.laps_image_url) ||
           String(attachment.laps_image_url || '').includes(`laps-${LAPS_CLIPBOARD_VERSION}`)),
     );
     const hasDuplicateImage = existingAttachments.some(
@@ -449,8 +463,9 @@ async function ensureActualsSeedMessage(
     if (current && !hasDuplicateImage) return;
   }
 
+  // The picture shows both figures, for everybody: with one of them hidden there is none, and the table is drawn per viewer.
   let lapsUrl: string | null = null;
-  try {
+  if (!hidden.length) try {
     lapsUrl = await ensureLapsArtifact(supabase, {
       ...activity,
       laps: (activity.laps || []) as StravaLap[],
@@ -466,11 +481,12 @@ async function ensureActualsSeedMessage(
   const attachment: StravaRunAttachment = {
     type: 'strava_run',
     version: RUN_ATTACHMENT_VERSION,
-    run: activitySummary(activity),
+    run: withoutHidden(activitySummary(activity), hidden),
     strava_url: stravaUrl,
     chat_url: `/dashboard/run-chat/${activity.id}`,
     gpx_url: activity.strava_gpx_url ? gpxHref(activity.id) : null,
     laps_image_url: lapsUrl,
+    hidden,
   };
   // The run card renders the laps image itself; a separate image attachment
   // would show the same PNG twice.
@@ -484,7 +500,7 @@ async function ensureHistoricalRunAttachments(
   channel: StreamChannel,
   currentActivityId: string,
 ) {
-  const { messages } = await channel.query({ messages: { limit: 100 } });
+  const { messages } = await channel.query({ messages: { limit: MAX_MESSAGES } });
   const activityIds = new Set<string>();
 
   for (const message of messages) {
@@ -505,13 +521,17 @@ async function ensureHistoricalRunAttachments(
   const youth = await youthAthleteIds(supabase as never);
   const noRoute = (row: { athlete_id?: string | null }) => youth.failed || (!!row.athlete_id && youth.ids.has(String(row.athlete_id)));
   const rowsById = new Map((rows || []).map((row) => [row.id, row]));
+  const hiddenById = new Map(await Promise.all([...rowsById.keys()].map(async (id) => [id, await cardHidden(supabase, id)] as [string, CardStat[] | null])));
   const rowLapCount = (row: { laps: unknown }) => (Array.isArray(row.laps) ? row.laps.length : 0);
 
   const needsLapsArtifact = (attachment: Record<string, unknown>, row: { laps: unknown }) => {
     const run = attachment.run as Record<string, unknown> | undefined;
+    const hidden = hiddenById.get(String(run?.id));
+    if (!hidden) return false; // not read: another time
     const storedCount = Number(run?.lap_count || 0);
     const actualCount = rowLapCount(row);
     if (storedCount !== actualCount) return true;
+    if (hidden.length) return false;
     return actualCount > 0 &&
       !String(attachment.laps_image_url || '').includes(`laps-${LAPS_CLIPBOARD_VERSION}`);
   };
@@ -534,6 +554,7 @@ async function ensureHistoricalRunAttachments(
 
   for (const message of messages) {
     let changed = false;
+    const noPicture = new Set<string>();
     const attachments: Array<Record<string, unknown>> = [];
     for (const attachment of (message.attachments || []) as unknown as Array<Record<string, unknown>>) {
       if (attachment.type !== 'strava_run') {
@@ -551,8 +572,15 @@ async function ensureHistoricalRunAttachments(
       const stored = attachment.route_points as unknown[] | undefined;
       const routePoints = noRoute(row) && stored?.length ? [] : stored;
       const refreshLaps = needsLapsArtifact(attachment, row);
-      const lapsImageUrl = refreshLaps ? await lapsArtifactFor(id, row) : attachment.laps_image_url;
-      if (routePoints === attachment.route_points && !refreshLaps) {
+      // Written again once when something is hidden now that the card still has, or when it has a picture. An older card does
+      // not say what it leaves out: nothing.
+      const hidden = hiddenById.get(id) ?? [];
+      const said = (attachment.hidden ?? []) as CardStat[];
+      const nowHidden = hidden.some((k) => !said.includes(k)) || (hidden.length > 0 && !!attachment.laps_image_url);
+      const leaveOut = refreshLaps || nowHidden ? hidden : [];
+      if (leaveOut.length) noPicture.add(id);
+      const lapsImageUrl = leaveOut.length ? null : refreshLaps ? await lapsArtifactFor(id, row) : attachment.laps_image_url;
+      if (routePoints === attachment.route_points && !refreshLaps && !nowHidden) {
         attachments.push(attachment);
         continue;
       }
@@ -561,14 +589,18 @@ async function ensureHistoricalRunAttachments(
         ...attachment,
         route_points: routePoints,
         laps_image_url: lapsImageUrl,
-        run: { ...(run || {}), lap_count: rowLapCount(row) },
+        run: { ...withoutHidden((run || {}) as Partial<RunSummaryPayload>, leaveOut), lap_count: rowLapCount(row) },
+        ...(leaveOut.length ? { hidden: CARD_STATS.filter((k) => said.includes(k) || leaveOut.includes(k)) } : {}),
       });
     }
+
+    // The same picture beside its card, as a photo of its own.
+    const kept = attachments.filter((a) => a.type !== 'image' || ![...noPicture].some((id) => `${a.image_url || ''} ${a.asset_url || ''} ${a.thumb_url || ''}`.includes(`/${id}/laps-`)));
 
     if (changed && message.id) {
       try {
         // Partial: only the attachments. A full update drops every field it does not send (`asked_by`, a pin, a quote).
-        await channel.getClient().partialUpdateMessage(message.id, { set: { attachments: attachments as never } }, AI_USER_ID);
+        await channel.getClient().partialUpdateMessage(message.id, { set: { attachments: kept as never } }, AI_USER_ID, { skip_push: true });
       } catch (error) {
         console.warn('Could not backfill historical run attachments', message.id, error);
       }

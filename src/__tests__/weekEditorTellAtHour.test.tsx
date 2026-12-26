@@ -19,13 +19,15 @@ let answer: object;
 let published: object | null;
 let sent: unknown[];
 let asked: string[];
+/** The hour the server says is over, for a scheduled publish. */
+let passed: string | null;
 beforeEach(() => {
-  resetFeatureCache(); sent = []; asked = []; answer = {}; published = null;
+  resetFeatureCache(); sent = []; asked = []; answer = {}; published = null; passed = null;
   features = Response.json({ features: { saturday_plan_push: true } });
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-17T15:20:00Z') }); // 17:20 in Israel
   vi.stubGlobal('fetch', vi.fn(async (url: string, init?: RequestInit) => {
     if (url === '/api/features/me') return features ?? new Response('', { status: 500 });
-    if (url.includes('/publish')) { sent.push(JSON.parse(String(init?.body))); return Response.json({ published: true, ...answer }); }
+    if (url.includes('/publish')) { const b = JSON.parse(String(init?.body)) as { mode: string }; sent.push(b); if (passed && b.mode === 'scheduled') return Response.json({ code: 'schedule_passed', error: 'x', publishAt: passed }, { status: 409 }); return Response.json({ published: true, ...answer }); }
     return Response.json({ week: '2026-12-20', published, draft: { id: 'v', version: 1, state: 'draft', publish_at: null, body: { workouts: [] } }, push: null, audience: { runners: 12, garmin: 7, academy: 3 } });
   }));
   window.confirm = (text?: string) => { asked.push(String(text)); return true; };
@@ -79,7 +81,20 @@ describe('the switch is on', () => {
     answer = { scheduled: true, publishAt: '2026-12-19T16:00:00.000Z' };
     await open();
     expect(await publish(w.publishScheduled)).toContain('מתוזמן לפרסום');
-    expect(sent).toEqual([{ mode: 'scheduled' }]);
+    expect(sent).toEqual([{ mode: 'scheduled', now: false }]);
+    expect(asked).toEqual([]);
+  });
+  it.each([true, false])('the usual hour is over: it says so and asks, and only a yes (%s) publishes', async (yes) => {
+    passed = '2026-12-16T18:00:00.000Z';
+    window.confirm = (text?: string) => { asked.push(String(text)); return yes; };
+    await open();
+    fireEvent.click(screen.getByRole('button', { name: w.publishScheduled }));
+    await waitFor(() => expect(asked).toHaveLength(1));
+    expect(asked[0]).toContain('כבר עבר');
+    expect(asked[0]).toContain('לפרסם את השבוע?');
+    const said = (await screen.findByRole('status')).textContent;
+    expect(sent).toEqual([{ mode: 'scheduled', now: false }, ...(yes ? [{ mode: 'now', announce: 'hour' }] : [])]);
+    if (yes) expect(said).toBe(w.publishedOk); else expect(said).toContain('לא פורסם');
   });
 });
 

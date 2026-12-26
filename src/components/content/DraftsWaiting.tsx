@@ -5,7 +5,9 @@ import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content/hub';
 import type { Draft } from '@/lib/access/drafts';
+import { HOUR_PASSED, sendHour } from '@/lib/publish/passed-hour';
 import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
+import { useFeature } from '@/lib/features/use-feature';
 import { ConfirmSheet } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
@@ -19,29 +21,47 @@ export function useDrafts() {
   return useApi<{ drafts: Draft[] }>('/api/admin/content/drafts', { refreshInterval: 60_000, shouldRetryOnError: false });
 }
 
-const when = (iso: string) => {
+export const draftWhen = (iso: string) => {
   const d = new Date(iso);
   return `${d.getDate()}.${d.getMonth() + 1} ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 };
+
+/** The hour a message was written for: null = none, it goes out on approval. */
+function chosenHour(d: Draft): { when: string; passed: boolean } | null {
+  const at = d.path === '/api/admin/publish/message' ? sendHour(d.body) : null;
+  if (!at) return null;
+  const raw = String((d.body as { scheduleAt?: unknown }).scheduleAt);
+  return { when: Number.isNaN(Date.parse(raw)) ? '—' : draftWhen(raw), passed: at === 'passed' };
+}
 
 export function DraftsWaiting() {
   const t = useTranslations('draftsWaiting');
   const { data, mutate } = useDrafts();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
-  /** Turning a draft down deletes it: the server keeps no copy, and the writer is told only its title. */
+  /**
+   * Turning a draft down deletes it: the server keeps no copy, and the writer is told only its title. With
+   * `native_draft_returned` it goes back to its writer, with the reason if one is written here.
+   */
   const [refusing, setRefusing] = useState<Draft | null>(null);
+  const [reason, setReason] = useState('');
+  /** Its hour has passed: it goes out now only if the approver says so here. */
+  const [late, setLate] = useState<Draft | null>(null);
+  const returns = useFeature('native_draft_returned');
+  const goesBack = (d: Draft | null) => returns && !!d?.byId && !d.publishing;
   const drafts = data?.drafts ?? [];
   if (!drafts.length) return msg ? <p role="status" className="rounded-[14px] bg-card px-3 py-2.5 text-13 font-bold text-ink-700">{msg}</p> : null;
 
-  const act = async (d: Draft, action: 'approve' | 'reject') => {
+  const act = async (d: Draft, action: 'approve' | 'reject', now = false) => {
     setBusy(d.id); setMsg(null);
     try {
-      const res = await fetch('/api/admin/content/drafts', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ id: d.id, action, ...(action === 'approve' && d.publishing ? { again: true } : {}) }) });
-      const out = (await res.json().catch(() => null)) as { error?: string; code?: string; result?: { notice?: string } | null } | null;
+      const res = await fetch('/api/admin/content/drafts', { method: 'POST', headers: await apiHeaders(true), body: JSON.stringify({ id: d.id, action, ...(action === 'approve' && d.publishing ? { again: true } : {}), ...(action === 'approve' ? { now } : {}), ...(action === 'reject' && goesBack(d) && reason.trim() ? { reason: reason.trim() } : {}) }) });
+      const out = (await res.json().catch(() => null)) as { error?: string; code?: string; unsure?: boolean; returned?: boolean; result?: { notice?: string } | null } | null;
+      // Not by this browser's clock, or it passed on the way: asked now.
+      if (out?.code === HOUR_PASSED.code && !out.unsure) { setLate(d); await mutate(); return; }
       const notice = out?.result?.notice ? ` ${out.result.notice}` : '';
-      setMsg(res.ok ? (action === 'approve' ? t('published', { name: d.byName ?? '' }) + notice : t('rejected'))
-        : out?.code === PEOPLE_NEED_PUSH.code && out.error ? out.error
+      setMsg(res.ok ? (action === 'approve' ? t('published', { name: d.byName ?? '' }) + notice : t(out?.returned ? 'returned' : 'rejected'))
+        : (out?.code === PEOPLE_NEED_PUSH.code || out?.unsure) && out.error ? out.error
           : out?.code === 'publish-unclear' ? t('unclear') : out?.code === 'publishing' ? t('busy') : t('failed'));
       await mutate();
     } catch { setMsg(t('failed')); } finally { setBusy(null); }
@@ -53,29 +73,45 @@ export function DraftsWaiting() {
       {msg && <p role="status" className="mx-3.5 mb-2 rounded-[10px] bg-page px-3 py-2 text-13 font-bold text-ink-700">{msg}</p>}
       {drafts.map((d) => {
         const m = CONTENT_TYPES[d.kind as ContentType];
+        const hour = chosenHour(d);
         return (
           <div key={d.id} className="mx-2.5 mb-2.5 rounded-[13px] px-3 py-2.5" style={{ background: m?.wash ?? '#f2f2f7' }}>
-            <span className="block text-[11px] font-extrabold" style={{ color: m?.ink }}>{m?.label ?? d.kind} · {d.byName ?? '—'} · {when(d.at)}</span>
+            <span className="block text-[11px] font-extrabold" style={{ color: m?.ink }}>{m?.label ?? d.kind} · {d.byName ?? '—'} · {draftWhen(d.at)}</span>
             <span dir="auto" className="mt-0.5 block text-[14px] font-semibold leading-snug text-ink-900">{d.title || '—'}</span>
+            {hour && <span className="mt-1 block text-[12px] font-bold leading-snug text-ink-700">{t(hour.passed ? 'hourPassed' : 'hour', { when: hour.when })}</span>}
             {d.publishing && <span className="mt-1 block text-[12px] font-bold leading-snug text-ink-700">{t('unclear')}</span>}
             <span className="mt-2 flex gap-2">
-              <button type="button" disabled={busy === d.id} onClick={() => void act(d, 'approve')}
+              <button type="button" disabled={busy === d.id} onClick={() => { if (chosenHour(d)?.passed) setLate(d); else void act(d, 'approve'); }}
                 className="min-h-[36px] rounded-full px-4 text-[13px] font-bold text-white disabled:opacity-50" style={{ background: m?.color ?? '#1525FF' }}>{busy === d.id ? '…' : d.publishing ? t('again') : t('publish')}</button>
-              <button type="button" disabled={busy === d.id} onClick={() => setRefusing(d)}
+              <button type="button" disabled={busy === d.id} onClick={() => { setReason(''); setRefusing(d); }}
                 className="min-h-[36px] rounded-full bg-white px-4 text-[13px] font-bold text-ink-500 disabled:opacity-50">{t('notNow')}</button>
             </span>
           </div>
         );
       })}
       <ConfirmSheet
+        open={!!late}
+        onOpenChange={(o) => { if (!o) setLate(null); }}
+        title={t('nowTitle')}
+        description={late ? [late.publishing ? t('unclear') : null, t('nowAsk', { title: late.title || '—', when: chosenHour(late)?.when ?? '—' })].filter(Boolean).join(' ') : undefined}
+        confirmLabel={t('nowYes')}
+        cancelLabel={t('cancel')}
+        onConfirm={() => { if (late) void act(late, 'approve', true); }}
+      />
+      <ConfirmSheet
         open={!!refusing}
         onOpenChange={(o) => { if (!o) setRefusing(null); }}
         title={t('rejectTitle')}
-        description={refusing ? t(refusing.publishing ? 'rejectAskMaybeOut' : 'rejectAsk', { title: refusing.title || '—' }) : undefined}
+        description={refusing ? t(refusing.publishing ? 'rejectAskMaybeOut' : goesBack(refusing) ? 'returnAsk' : 'rejectAsk', { title: refusing.title || '—' }) : undefined}
         confirmLabel={t('notNow')}
         cancelLabel={t('cancel')}
         onConfirm={() => { if (refusing) void act(refusing, 'reject'); }}
-      />
+      >
+        {goesBack(refusing) && (
+          <textarea value={reason} onChange={(e) => setReason(e.target.value)} rows={3} maxLength={300} dir="auto" aria-label={t('reason')} placeholder={t('reason')}
+            className="mb-4 w-full resize-none rounded-[14px] bg-page px-4 py-3 text-[16px] leading-relaxed text-ink-900 outline-none placeholder:text-ink-400" />
+        )}
+      </ConfirmSheet>
     </section>
   );
 }

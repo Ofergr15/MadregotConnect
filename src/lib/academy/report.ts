@@ -33,7 +33,7 @@ import { normalizeStoredLaps, type StoredLap } from '@/lib/garmin/laps';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
 import { OLD_SCORE, scoredPace, scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
 import { pickPlanned } from '@/lib/plan-execution/ran-lane';
-import { buildVerdict, toExecutionSummary, type ExecutionSummary, type ExecutionVerdict } from '@/lib/plan-execution/verdict';
+import { toExecutionSummary, type ExecutionSummary, type ExecutionVerdict } from '@/lib/plan-execution/verdict';
 import type { EffortReport, Lap } from './segments';
 import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-late';
 import { joinWeek, lapsTogether, piecesSince, type Pieces } from '@/lib/plan-execution/pieces';
@@ -41,6 +41,7 @@ import { workPaceOf } from './work-pace';
 import { laneWorkouts, lanesDiffer, type Lane } from './group-lane';
 import { loadThresholdSources } from './book-server';
 import { isQualityWorkout } from '@/lib/plans/session-summary';
+import { otherRows, secondWorkouts, weekOfAll, type AllWorkouts, type SecondWorkouts } from './same-day';
 
 /** One planned workout, plus its accuracy verdict when the caller asked for one. */
 export interface WorkoutAdherenceRow extends WorkoutAdherence {
@@ -67,6 +68,8 @@ export interface WorkoutAdherenceRow extends WorkoutAdherence {
    * read off the raw planned workout. Absent unless `withQuality` was set.
    */
   quality?: boolean;
+  /** On a `sameDay` row not done: the day's runs do not say so for certain, so it is neither done nor missed. */
+  notJudged?: true;
   /**
    * SERVER-ONLY. What the plan-vs-actual sheet is built from: the raw planned
    * workout, the stored laps and the full verdict (per-rep paces included). Set
@@ -94,6 +97,12 @@ export interface AcademyWeek extends Omit<WeekAdherence, 'workouts'> {
   avgAccuracy?: number | null;
   /** How many of `completedCount` carried a gradeable accuracy score. */
   gradedCount?: number;
+  /**
+   * The other workouts of the days that have more than one: `workouts` and the counts above keep one row a
+   * date, which the phones key by. Absent when there are none. `all`: the week's counts with them.
+   */
+  sameDay?: WorkoutAdherenceRow[];
+  all?: AllWorkouts;
 }
 
 export interface AthleteAdherence {
@@ -206,6 +215,8 @@ export async function computeAcademyWeekAdherence(opts: {
   runFigures?: boolean;
   /** Only the workouts this says yes to are planned at all: asked before one is picked for each day (missed-streak.ts). */
   only?: (w: ParsedWorkout) => boolean;
+  /** Also `sameDay` of the days that are only shown (same-day.ts). It is in no count, so whoever counts does not ask. */
+  showSecond?: boolean;
 }): Promise<AcademyWeekReport> {
   if (opts.keepDetail) opts = { ...opts, withExecution: true };
   const weekStart = sundayOf(opts.weekStart);
@@ -347,7 +358,6 @@ export async function computeAcademyWeekAdherence(opts: {
   // needs and not enough for accuracy: the per-rep verdicts are read off the
   // STEPS, so throwing the raw workout away here is what used to make a rep-level
   // score impossible anywhere but the athlete's own run page.
-  const toPlanned = (workouts: ParsedWorkout[]) => plannedForWeek(workouts, weekStart, { runFigures: opts.runFigures });
 
   // A list of trainees counts nobody's days before they joined the academy. One trainee's own board shows
   // those days and excuses them (week-board), so a read of one keeps them.
@@ -361,6 +371,8 @@ export async function computeAcademyWeekAdherence(opts: {
   const workoutsOf = new Map<string, ParsedWorkout[]>();
   const noPlan = new Set<string>();
   const otherByAthlete = new Map<string, ParsedWorkout>();
+  const ownWeek = new Set<string>();
+  const secondByAthlete = new Map<string, SecondWorkouts | null>();
   const planIdByAthlete = new Map<string, string>();
   const weekByAthlete = new Map<string, unknown>();
   const ownPlanOf = (a: any) => individualPlans.find(p => p.athlete_id === a.id && !isManualPlan(p));
@@ -375,13 +387,8 @@ export async function computeAcademyWeekAdherence(opts: {
     const inPlan = sinceJoining(a, extractWorkouts(plan?.parsed_workouts, hasPackVersions(plan?.parsed_workouts) ? groupNumberOf(a) : undefined));
     const stored = opts.only ? inPlan.filter(opts.only) : inPlan;
     const theirs = plan && !own && packPaces.has(a.id) ? laneWorkouts({ workouts: stored }, groupNumberOf(a) as Lane) : stored;
-    const { planned, rawByDate } = toPlanned(theirs);
-    plannedByAthlete.set(a.id, planned);
-    rawByAthlete.set(a.id, rawByDate);
     workoutsOf.set(a.id, theirs);
-    const { other } = opts;
-    const named = other && theirs.find((w) => w.workoutKey === other.workoutKey && addDaysStr(weekStart, w.dayOfWeek) === other.date);
-    if (named && rawByDate.get(other.date) !== named) otherByAthlete.set(a.id, named);
+    if (own) ownWeek.add(a.id);
   }
 
   // Which activity was attributed to which workout — the SAME attribution the
@@ -389,12 +396,13 @@ export async function computeAcademyWeekAdherence(opts: {
   // by date. Absent (unmigrated table, or an athlete not yet re-synced) it simply
   // stays empty and assessWeek falls back to matching by day.
   const attributionByAthlete = new Map<string, Map<string, string[]>>();
+  const shown = { startOf: new Map<string, number>(), sure: new Set<string>() };
   const planIds = Array.from(new Set(planIdByAthlete.values()));
   if (planIds.length) {
-    type MatchRow = { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string };
+    type MatchRow = { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string; match_method?: string | null };
     const matches = await fetchAllRows<MatchRow>((from, to) => supabase
       .from('activity_plan_matches')
-      .select('athlete_id, weekly_plan_id, workout_key, activity_id')
+      .select('athlete_id, weekly_plan_id, workout_key, activity_id, match_method')
       .in('athlete_id', athleteIds)
       .in('weekly_plan_id', planIds)
       .order('id')
@@ -405,6 +413,7 @@ export async function computeAcademyWeekAdherence(opts: {
     for (const row of matches) {
       // Ignore a match against a plan this athlete isn't actually graded on.
       if (planIdByAthlete.get(row.athlete_id) !== row.weekly_plan_id) continue;
+      if (row.match_method && row.match_method !== 'auto') shown.sure.add(row.activity_id);
       const forAthlete = attributionByAthlete.get(row.athlete_id) || new Map<string, string[]>();
       const ids = forAthlete.get(row.workout_key) || [];
       ids.push(row.activity_id);
@@ -427,6 +436,7 @@ export async function computeAcademyWeekAdherence(opts: {
   for (const r of runRows) {
     rowById.set(r.id, r);
     if (opts.withExecution) lapsByActivity.set(r.id, normalizeStoredLaps(r.laps));
+    shown.startOf.set(r.id, Date.parse(r.start_time));
     const arr = actualByAthlete.get(r.athlete_id) || [];
     arr.push({
       id: r.id,
@@ -441,22 +451,48 @@ export async function computeAcademyWeekAdherence(opts: {
     actualByAthlete.set(r.athlete_id, arr);
   }
 
-  // 4) Assess each athlete.
-  const tolerancesFor = await tolerancesForRead;
   // A workout recorded in pieces is one run here (plan-execution/pieces.ts), by the main part's id.
   const piecesByRun = new Map<string, Pieces>();
-  const result: AthleteAdherence[] = athletes.map(a => {
+  const joinedOf = new Map<string, ActualActivity[]>();
+  // The rows wait for the matches and the runs: on a day with two workouts they say which one is its row.
+  for (const a of athletes) {
+    const theirs = workoutsOf.get(a.id) || [];
     const joined = joinWeek(actualByAthlete.get(a.id) || [], {
-      since, rows: since ? runRows.filter(r => r.athlete_id === a.id) : [], workouts: workoutsOf.get(a.id) || [], attribution: attributionByAthlete.get(a.id),
+      since, rows: since ? runRows.filter(r => r.athlete_id === a.id) : [], workouts: theirs, attribution: attributionByAthlete.get(a.id),
     });
     for (const [id, p] of joined.pieces) piecesByRun.set(id, p);
+    joinedOf.set(a.id, joined.acts);
+    const second = secondWorkouts(theirs, weekStart, { own: ownWeek.has(a.id), runs: joined.acts, stored: attributionByAthlete.get(a.id), ...(opts.showSecond ? { shown } : {}) });
+    secondByAthlete.set(a.id, second);
+    const { planned, rawByDate } = plannedForWeek(theirs, weekStart, { runFigures: opts.runFigures, second });
+    plannedByAthlete.set(a.id, planned);
+    rawByAthlete.set(a.id, rawByDate);
+    const { other } = opts;
+    const named = other && theirs.find((w) => w.workoutKey === other.workoutKey && addDaysStr(weekStart, w.dayOfWeek) === other.date);
+    if (named && rawByDate.get(other.date) !== named) otherByAthlete.set(a.id, named);
+  }
+
+  // 4) Assess each athlete.
+  const tolerancesFor = await tolerancesForRead;
+  const result: AthleteAdherence[] = athletes.map(a => {
+    const runs = joinedOf.get(a.id) || [];
     const week = assessWeek(
       plannedByAthlete.get(a.id) || [],
-      joined.acts,
+      runs,
       tolerancesFor(a.id),
-      attributionByAthlete.get(a.id),
+      secondByAthlete.get(a.id)?.placed ?? attributionByAthlete.get(a.id),
     );
-    const graded: AcademyWeek = opts.withExecution ? withAccuracy(week, a.id) : week;
+    const extra = otherRows(secondByAthlete.get(a.id) ?? null, attributionByAthlete.get(a.id), week, runs, tolerancesFor(a.id));
+    const sameDay: WorkoutAdherenceRow[] = extra.map(({ raw, row }) => ({
+      ...(opts.withExecution ? withAccuracy({ ...week, workouts: [row] }, a.id, raw).workouts[0] : row),
+      ...(opts.withQuality ? { quality: isQualityWorkout(raw) } : {}),
+    }));
+    const counted = extra.filter((e) => !e.onlyShown);
+    const graded: AcademyWeek = {
+      ...(opts.withExecution ? withAccuracy(week, a.id) : week),
+      ...(extra.length ? { sameDay } : {}),
+      ...(counted.length ? { all: weekOfAll([...week.workouts, ...counted.map((e) => e.row)]) } : {}),
+    };
     const none = { ...(noPlan.has(a.id) ? { noPlan: true as const } : {}), ...otherOf(a.id, week) };
     if (!opts.withQuality) return { athleteId: a.id, name: a.name, week: graded, ...none };
     const rawByDate = rawByAthlete.get(a.id);
@@ -533,7 +569,7 @@ export async function computeAcademyWeekAdherence(opts: {
         tolerances,
         workoutName: w.name,
         ...scope,
-      }, { planned: raw, rules, ...parts });
+      }, { planned: raw, rules, laps, ...parts });
       return {
         ...w,
         execution: toExecutionSummary(verdict),
@@ -612,8 +648,11 @@ function packNumberOn(packs: PacksRead, history: HistoryRead, groupId: string | 
  * needs and not enough for accuracy: the per-rep verdicts are read off the STEPS,
  * so throwing the raw workout away here is what used to make a rep-level score
  * impossible anywhere but the athlete's own run page.
+ *
+ * One workout a day, its first; `second` (same-day.ts): the day's row where it is not the first. A day it tells
+ * apart has every workout beside the row, so `runFigures` picks no other row there.
  */
-export function plannedForWeek(workouts: ParsedWorkout[], weekStart: string, opts: { runFigures?: boolean } = {}): {
+export function plannedForWeek(workouts: ParsedWorkout[], weekStart: string, opts: { runFigures?: boolean; second?: Pick<SecondWorkouts, 'rowOf' | 'days'> | null } = {}): {
   planned: PlannedWorkout[];
   rawByDate: Map<string, ParsedWorkout>;
 } {
@@ -623,7 +662,9 @@ export function plannedForWeek(workouts: ParsedWorkout[], weekStart: string, opt
   for (const first of workouts) {
     if (seen.has(first.dayOfWeek)) continue;
     seen.add(first.dayOfWeek);
-    const w = opts.runFigures ? runOfDay(first, workouts.filter((x) => x.dayOfWeek === first.dayOfWeek)) : first;
+    const apart = opts.second?.days.has(addDaysStr(weekStart, first.dayOfWeek));
+    const w = opts.second?.rowOf.get(first.dayOfWeek)
+      ?? (opts.runFigures && !apart ? runOfDay(first, workouts.filter((x) => x.dayOfWeek === first.dayOfWeek)) : first);
     // The same key WorkoutAdherence.date carries (it is planned.date verbatim).
     const date = addDaysStr(weekStart, w.dayOfWeek);
     planned.push(buildPlannedWorkout(w, date));
@@ -644,6 +685,8 @@ export interface AthleteWeekHistory {
   plannedMaxM?: number;
   /** Every activity in the plan week (Sun–Sat), metres. */
   ranM: number;
+  /** The same over every workout, when a day of the week has two. The ones above keep one a date. */
+  all?: { plannedCount: number; completedCount: number; plannedM: number };
 }
 
 /**
@@ -783,11 +826,17 @@ export async function computeAthleteWeekHistory(opts: {
     const plan = planOf.get(weekStart);
     const stored = extractWorkouts(plan?.parsed_workouts, hasPackVersions(plan?.parsed_workouts) ? groupNumberOn(weekStart) : undefined);
     const own = ownWeeks.has(weekStart);
-    const { planned } = plannedForWeek(packPaces && !own && !hasPackVersions(plan?.parsed_workouts) && lanesDiffer({ workouts: stored }) ? laneWorkouts({ workouts: stored }, groupNumberOn(weekStart) as Lane) : stored, weekStart);
+    const theirs = packPaces && !own && !hasPackVersions(plan?.parsed_workouts) && lanesDiffer({ workouts: stored }) ? laneWorkouts({ workouts: stored }, groupNumberOn(weekStart) as Lane) : stored;
     const acts = actsByWeek.get(weekStart) || [];
+    const graded = late.size ? runsOfWeek(allActs, weekStart, late) : acts;
+    const matched = plan?.id ? attribution.get(plan.id) : undefined;
+    const second = secondWorkouts(theirs, weekStart, { own, runs: graded, stored: matched });
+    const { planned } = plannedForWeek(theirs, weekStart, { second });
     const ends = plannedEndsMetres(planned);
     // The km stay in the week they were run; only the workout is Saturday's.
-    const week = assessWeek(planned, late.size ? runsOfWeek(allActs, weekStart, late) : acts, tolerances, plan?.id ? attribution.get(plan.id) : undefined);
+    const week = assessWeek(planned, graded, tolerances, second?.placed ?? matched);
+    const others = otherRows(second, matched, week, graded, tolerances).map((x) => x.row);
+    const all = others.length ? weekOfAll([...week.workouts, ...others]) : null;
     return {
       weekStart,
       plannedCount: week.plannedCount,
@@ -796,6 +845,14 @@ export async function computeAthleteWeekHistory(opts: {
       plannedMinM: ends.min,
       plannedMaxM: ends.max,
       ranM: Math.round(acts.reduce((sum, a) => sum + a.distance, 0)),
+      ...(all ? {
+        all: {
+          plannedCount: all.plannedCount,
+          completedCount: all.completedCount,
+          // As the week counts them: not an optional one, not one we can't judge.
+          plannedM: plannedMidpointMetres([...planned, ...others.filter((w) => !w.planned.optional && !w.notJudged).map((w) => w.planned)]),
+        },
+      } : {}),
     };
   });
 }

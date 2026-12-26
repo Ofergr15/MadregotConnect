@@ -1,3 +1,4 @@
+import { nothingNew } from '@/lib/watch/old-stays';
 import { addDays } from './model';
 
 /**
@@ -24,9 +25,11 @@ export interface RunnerResult {
   run?: string; of?: string;
   /** They got the week, and a day sent again since did not reach them: `ok` comes back with that day. */
   had?: true;
+  /** With `ok`: the send went through and put no workout on the watch (lib/watch/old-stays). Not there on a line written before it was kept. */
+  nothingNew?: true;
 }
 /** One day of the week, as last sent to one runner without the rest of it. */
-export interface DayResult { ok: boolean; error?: string; at: string; run: string; of?: string }
+export interface DayResult { ok: boolean; error?: string; at: string; run: string; of?: string; nothingNew?: true }
 export interface WeekWatchResults {
   at: string; by: string; runners: Record<string, RunnerResult>;
   /** athlete → day → its last send, since the last send of the whole week to them. */
@@ -40,7 +43,7 @@ export interface WeekWatchResults {
 export type WatchResultsStore = Record<string, WeekWatchResults>;
 export const WATCH_RESULTS_KEY = 'week_watch_results';
 
-export interface PushOutcome { athleteId: string; athleteName?: string; status: 'success' | 'failed' | string; error?: string; off?: string[] }
+export interface PushOutcome { athleteId: string; athleteName?: string; status: 'success' | 'failed' | string; error?: string; off?: string[]; workoutIds?: string[] }
 
 /** The week's record after a send: `partial` = a resend to some runners (theirs updated), else replaced. */
 export function withResults(store: WatchResultsStore | null | undefined, weekStart: string, outcomes: PushOutcome[],
@@ -49,8 +52,10 @@ export function withResults(store: WatchResultsStore | null | undefined, weekSta
   const next: WatchResultsStore = {};
   for (const [w, r] of Object.entries(store || {})) if (w >= cutoff) next[w] = r;
   const runners: Record<string, RunnerResult> = opts.partial ? { ...(next[weekStart]?.runners || {}) } : {};
+  // Two sends to one runner in one request: a workout in either is a workout.
+  const got = new Set(outcomes.filter((o) => o.status === 'success' && !nothingNew(o)).map((o) => o.athleteId));
   for (const o of outcomes) {
-    runners[o.athleteId] = { name: o.athleteName || runners[o.athleteId]?.name || '', ok: o.status === 'success', ...(o.status === 'success' || !o.error ? {} : { error: String(o.error).slice(0, 140) }), at: opts.now };
+    runners[o.athleteId] = { name: o.athleteName || runners[o.athleteId]?.name || '', ok: o.status === 'success', ...(o.status === 'success' || !o.error ? {} : { error: String(o.error).slice(0, 140) }), at: opts.now, ...(nothingNew(o) && !got.has(o.athleteId) ? { nothingNew: true as const } : {}) };
   }
   const was = next[weekStart];
   // Replaced: whoever only ever got some days stays known as that. Of the others' days, only what was left out (`offAfter`).
@@ -72,8 +77,11 @@ export function withoutDays(days: WeekWatchResults['days'], ids: string[]): Week
 /** Who has the week, after what is known of their days. A runner who did not have it stays so, with their own reason. */
 export function lineWithDays(line: RunnerResult, days: Record<string, DayResult> | undefined, notYet: string): RunnerResult {
   if (!line.ok && !line.had) return line;
-  const { had: _had, error: _error, ...rest } = line;
-  const missing = Object.values(days || {}).find((d) => !d.ok);
+  const { had: _had, error: _error, nothingNew: none, ...known } = line;
+  const all = Object.values(days || {});
+  const missing = all.find((d) => !d.ok);
+  // A day sent since that had a workout in it: something of the week was sent to them.
+  const rest = { ...known, ...(none && !all.some((d) => d.ok && !d.nothingNew) ? { nothingNew: none } : {}) };
   return missing ? { ...rest, ok: false, had: true, error: missing.error ?? notYet } : { ...rest, ok: true };
 }
 
@@ -124,6 +132,17 @@ export function choseNot(r: WeekWatchResults | undefined, athleteId: string, day
  */
 export const leftOutOfDay = (r: WeekWatchResults | undefined, athleteId: string, dayOfWeek: number | string) => offKeys(r, athleteId).some((k) => ofDay(k, dayOfWeek));
 
+/**
+ * A send counted in people, not in answers: one request may hold two sends to one runner. They got it when both went, and
+ * `nothingNew` is whoever got it with no workout in either.
+ */
+export function countPeople(outcomes: PushOutcome[]): { ok: number; total: number; nothingNew: number } {
+  const of = new Map<string, PushOutcome[]>();
+  for (const o of outcomes) of.set(o.athleteId, [...(of.get(o.athleteId) ?? []), o]);
+  const got = [...of.values()].filter((all) => all.every((o) => o.status === 'success'));
+  return { ok: got.length, total: of.size, nothingNew: got.filter((all) => all.every(nothingNew)).length };
+}
+
 /** The plan's status after a send of some days that reached somebody. Such a send never makes a week 'pushed' that was not,
  *  and with nobody's line it is not known that everybody has it. */
 export function statusAfterDays(r: WeekWatchResults): 'pushed' | 'partial' {
@@ -132,11 +151,12 @@ export function statusAfterDays(r: WeekWatchResults): 'pushed' | 'partial' {
   return r.wasPushed && all ? 'pushed' : 'partial';
 }
 
-/** How many have it, of how many, and who doesn't. */
-export function summarize(r: WeekWatchResults | null | undefined): { ok: number; total: number; failed: Array<{ id: string; name: string; error?: string; waiting?: true }> } {
+/** How many have it, of how many, and who doesn't. `nothingNew`: of those who have it, whose send put no workout on the watch; not there when there is nobody. */
+export function summarize(r: WeekWatchResults | null | undefined): { ok: number; total: number; failed: Array<{ id: string; name: string; error?: string; waiting?: true }>; nothingNew?: number } {
   const list = Object.entries(r?.runners || {});
   const failed = list.filter(([, x]) => !x.ok).map(([id, x]) => ({ id, name: x.name, ...(x.error ? { error: x.error } : {}), ...(x.waiting ? { waiting: true as const } : {}) }));
-  return { ok: list.length - failed.length, total: list.length, failed };
+  const none = list.filter(([, x]) => x.ok && x.nothingNew).length;
+  return { ok: list.length - failed.length, total: list.length, failed, ...(none ? { nothingNew: none } : {}) };
 }
 
 /**

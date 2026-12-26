@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     // This week is the board; the two beside it only add to it, so either may be missing and is then named.
     const missing: CoachTodayPart[] = [];
     const lost = (part: CoachTodayPart, err: unknown) => { console.error(`coach-today: ${part} not read:`, err); missing.push(part); };
-    const beside = (part: CoachTodayPart, weekStart: string) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids })
+    const beside = (part: CoachTodayPart, weekStart: string) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids, showSecond: true })
       .catch((err: unknown) => { lost(part, err); return null; });
     /** A list that only adds to the board: [] when it is not there yet, [] and named when the read failed. */
     const listOf = <T>(part: CoachTodayPart, res: { data: unknown; error: unknown }): T[] => {
@@ -74,7 +74,7 @@ export async function GET(request: Request) {
 
     const [current, previous, upcoming, feedback, people, monitoring, awayRows, missed] = await Promise.all([
       // Execution only where the board prints a score: this week (today's ring).
-      computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true }),
+      computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true, showSecond: true }),
       beside('lastWeek', lastWeek),
       nextWeek ? beside('nextWeek', nextWeek) : Promise.resolve(null),
       supabase

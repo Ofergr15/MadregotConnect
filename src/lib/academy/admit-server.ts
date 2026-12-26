@@ -24,6 +24,9 @@ import { academyThreadUrl, academySetupUrl } from './deep-links';
 import { applyAcademyMembership } from './membership-server';
 import { removedAccountRefusal } from './removed-account';
 import { canTakeTrainees } from '@/lib/academy/coaches';
+import { addressCarriesPowers, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { rowGivesMore } from '@/lib/auth/row-powers';
+import { addressesDiffer, emailChangedResponse, emailInUseResponse, emailMismatchResponse, sameAddress } from './accept-address';
 
 /**
  * The funnel's two outward actions: send somebody the form, and let them in.
@@ -102,7 +105,9 @@ export async function inviteAction(id: string, caller: VerifiedCaller, body: any
 }
 
 /**
- *   { action: 'accept', coachIds?: string[], coachId?, preview?: boolean }
+ *   { action: 'accept', coachIds?: string[], coachId?, preview?: boolean, confirmedEmail?: string }
+ *
+ * `confirmedEmail`: which address is right, when the card's and the account's differ (accept-address). Without it: 409.
  *
  * Needs the athlete row: the form writes one for every applicant, and a card that
  * came some other way is linked first (the card's link row). Then, in order:
@@ -144,9 +149,10 @@ export function acceptCoachIds(
 
 /**
  * `selfService`: the trainee's own form is running this accept (acceptImported), not a person on
- * staff. It lets in whoever staff chose, but never somebody staff removed since.
+ * staff. It lets in whoever staff chose, but never somebody staff removed since, and only while the
+ * account holds `expectedEmail`, the card's address.
  */
-export async function acceptAction(id: string, caller: VerifiedCaller, body: any, opts: { selfService?: boolean; mailTo?: (address: string | null) => void } = {}): Promise<Response> {
+export async function acceptAction(id: string, caller: VerifiedCaller, body: any, opts: { selfService?: boolean; expectedEmail?: string | null; mailTo?: (address: string | null) => void } = {}): Promise<Response> {
   const { card } = await readCard(id);
   if (!card) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!card.athlete_id) {
@@ -206,13 +212,31 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
   // Somebody already approved (a club member) has an account to open, not one to set up.
   const needsJoin = !athlete.approved;
   const token = needsJoin ? athlete.invite_token || randomBytes(16).toString('hex') : null;
-  const to = card.email || athlete.email;
+  let to = card.email || athlete.email;
+  // The chosen address, when it is not the account's own.
+  let newEmail: string | null = null;
+  let choice: { cardEmail: string; accountEmail: string } | null = null;
+  if (opts.selfService) {
+    const want = sameAddress(opts.expectedEmail) || sameAddress(card.email);
+    if (want && [athlete.email, card.email || want].some((e) => sameAddress(e) !== want)) return emailMismatchResponse(card.email, athlete.email);
+  } else if (needsJoin) {
+    const chosen = sameAddress(body?.confirmedEmail);
+    const known = [sameAddress(card.email), sameAddress(athlete.email)];
+    if (addressesDiffer(card.email, athlete.email)) {
+      choice = { cardEmail: known[0], accountEmail: known[1] };
+      if (known.includes(chosen)) to = chosen;
+      else if (!body?.preview) return emailMismatchResponse(card.email, athlete.email);
+      if (chosen === known[0]) newEmail = chosen;
+    } else if (chosen && !known.includes(chosen)) return emailChangedResponse();
+    // An address is put on somebody's account: never one that carries staff powers, nor on an account that gives more than the caller has.
+    if (newEmail && !body?.preview && (await addressCarriesPowers(supabase, newEmail) || await rowGivesMore(supabase, athlete.id, caller))) return privilegedEmailResponse();
+  }
 
   if (body?.preview) {
     const built = card.source === 'existing' && token
       ? academyMoveInEmail({ name: card.name || athlete.name, token })
       : academyAcceptedEmail({ name: card.name || athlete.name, token: token || null, coachName, coachCount: coaches.length });
-    return NextResponse.json({ to, ...built });
+    return NextResponse.json({ to, ...(choice ? { emailChoice: choice } : {}), ...built });
   }
 
   // Several coaches need 135. Refused before anything is written, so nobody is
@@ -262,13 +286,6 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     if (error) console.error('Accept: not accepted, and the card still says it was:', id, error.message);
   };
 
-  let released = false;
-  try {
-    released = (await releaseFromMaintenance({ id: athlete.id, email: athlete.email })).released;
-  } catch (err) {
-    console.error('Accept: failed to release from maintenance:', err);
-  }
-
   const updates: Record<string, unknown> = { is_academy: true };
   if (needsJoin) {
     Object.assign(updates, {
@@ -278,20 +295,46 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
       status: 'active',
       ...BACK_IN,
       invite_token: token,
+      ...(newEmail ? { email: newEmail } : {}),
     });
   }
+  // Only while the account still holds the address read above: a form sent at the same moment may be changing it.
+  const guarded = opts.selfService || needsJoin;
   const { data: written, error: updateError } = await writeDated<{ data: unknown; error: { message?: string } | null }>(updates, (values) => {
-    const write = supabase.from('athletes').update(values).eq('id', athlete.id);
-    return opts.selfService ? write.or(NOT_REMOVED).select('id') : write;
-  });
+    let write = supabase.from('athletes').update(values).eq('id', athlete.id);
+    if (guarded && athlete.email) write = write.eq('email', athlete.email);
+    if (opts.selfService) write = write.or(NOT_REMOVED);
+    return guarded ? write.select('id') : write;
+    // One that throws hands the claim back too.
+  }).catch((err: unknown) => ({ data: null, error: { message: err instanceof Error ? err.message : 'threw' } }));
   if (!updateError && opts.selfService && wroteNothing(written)) {
     await unclaim();
     return accountNotActiveResponse();
   }
+  if (!updateError && guarded && wroteNothing(written)) {
+    await unclaim();
+    const { data: now } = await supabase.from('athletes').select('email').eq('id', athlete.id).maybeSingle();
+    const email = (now as { email?: string | null } | null)?.email;
+    return addressesDiffer(card.email, email) ? emailMismatchResponse(card.email, email) : emailChangedResponse();
+  }
   if (updateError) {
     console.error('Accept: athlete update failed:', updateError);
     await unclaim();
+    if (newEmail && (updateError as { code?: string }).code === '23505') return emailInUseResponse();
     return NextResponse.json({ error: 'Failed to accept' }, { status: 500 });
+  }
+
+  // After the write: an address that was refused is not let through.
+  let released = false;
+  try {
+    released = (await releaseFromMaintenance({ id: athlete.id, email: newEmail || athlete.email })).released;
+  } catch (err) {
+    console.error('Accept: failed to release from maintenance:', err);
+  }
+
+  if (choice && to !== choice.cardEmail) {
+    const { error: cardError } = await supabase.from('academy_candidates').update({ email: to }).eq('id', id);
+    if (cardError) console.error('Accept: the chosen address is not on the card:', id, cardError.message);
   }
 
   // What the academy form already said — birth date, height, weight, gender, the sizes —

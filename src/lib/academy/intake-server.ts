@@ -4,6 +4,9 @@ import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { isInviteFresh, looksLikeToken, sourceFromParam } from './intake';
 import { importPrefill, isImportedIntake, mergeIntake } from './sheet-import';
 
+/** The step row that says staff were told of another address (register/route). Not a stage of the funnel. */
+export const ADDRESS_NOTICE = 'address_notice';
+
 /**
  * The public form's side of the funnel: whoever submits it gets a card, and that
  * card has `form` stamped.
@@ -35,6 +38,8 @@ export async function recordFormCandidate(
     /** The form's answers. Kept on the card too, because an existing member's own row is
      *  not the form's to write, and without this their answers lived only in one email. */
     intake?: Record<string, unknown> | null;
+    /** `athleteId` was named by this card's link: no other card is linked to it. */
+    onlyCard?: string | null;
   },
 ): Promise<string | null> {
   try {
@@ -105,7 +110,7 @@ export async function recordFormCandidate(
       if (card.archived_at) { patch.archived_at = null; patch.archived_reason = null; }
       const { error } = await supabase.from('academy_candidates').update(patch).eq('id', card.id);
       if (error) console.error('academy form: card update failed:', error.message);
-      if (!card.athlete_id && p.athleteId) {
+      if (!card.athlete_id && p.athleteId && (!p.onlyCard || p.onlyCard === card.id)) {
         // Separate write: the partial unique index refuses it when this athlete already
         // has another card, and that refusal must not also lose the phone above.
         const link = () => supabase.from('academy_candidates').update({ athlete_id: p.athleteId }).eq('id', card!.id);

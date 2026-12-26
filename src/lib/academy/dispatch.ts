@@ -94,6 +94,9 @@ export interface DeliveryRow {
   garmin_workout_id?: string | null;
   device_confirmed_at?: string | null;
   created_at?: string | null;
+  workout_key?: string | null;
+  /** Its name on the watch, when asked for. */
+  workout_name?: string | null;
 }
 
 export interface DispatchAthlete {
@@ -112,6 +115,10 @@ export interface DispatchRow {
   name: string;
   /** The date the workout was scheduled for. */
   date: string;
+  /** The workout of the day this row is of, on a day of two (`DispatchInput.split`). Not there = the whole day. */
+  workoutKey?: string;
+  /** With `workoutKey`: the name it went to the watch under. */
+  workoutName?: string;
   state: DispatchState;
   /** When we pushed it, when the row records that. */
   sentAt: string | null;
@@ -230,6 +237,11 @@ export interface DispatchInput {
    * them, which is what a coach browsing a past week wants.
    */
   expected?: Map<string, string[]>;
+  /**
+   * By `slotKey`, the keys of a day with more than one workout: such a day has a row for each workout that was sent. A day with a
+   * record of no key, or of a key that is not the week's any more, stays one row, as a day that is not here.
+   */
+  split?: ReadonlyMap<string, ReadonlySet<string>>;
   /** Anything on or after this date is still in the future. `YYYY-MM-DD`. */
   today: string;
 }
@@ -278,9 +290,13 @@ export function buildDispatchReport({
   deliveries,
   activityDays,
   expected,
+  split,
   today,
 }: DispatchInput): DispatchReport {
   const byId = new Map(athletes.map(a => [a.id, a]));
+
+  const whole = new Set(deliveries.filter((d) => !d.workout_key || !split?.get(slotKey(d.athlete_id, d.workout_date))?.has(d.workout_key))
+    .map((d) => slotKey(d.athlete_id, d.workout_date)));
 
   // Best row per slot, and the earliest send we saw for it. `created_at` comes
   // from the winning row where it has one, but a re-push's success is not when the
@@ -290,7 +306,8 @@ export function buildDispatchReport({
   const firstSentAt = new Map<string, string>();
   for (const row of deliveries) {
     if (!byId.has(row.athlete_id) || !row.workout_date) continue;
-    const key = slotKey(row.athlete_id, row.workout_date);
+    const day = slotKey(row.athlete_id, row.workout_date);
+    const key = whole.has(day) ? day : `${day}:${row.workout_key}`;
 
     const existing = best.get(key);
     if (!existing || rank(row) > rank(existing)) best.set(key, row);
@@ -313,7 +330,7 @@ export function buildDispatchReport({
   for (const key of slots) {
     const separator = key.indexOf(':');
     const athleteId = key.slice(0, separator);
-    const date = key.slice(separator + 1);
+    const [date, workoutKey] = key.slice(separator + 1).split(':');
     const athlete = byId.get(athleteId);
     if (!athlete) continue;
 
@@ -323,6 +340,7 @@ export function buildDispatchReport({
       athleteId,
       name: athlete.name,
       date,
+      ...(workoutKey ? { workoutKey, ...(row?.workout_name ? { workoutName: row.workout_name } : {}) } : {}),
       state,
       sentAt: firstSentAt.get(key) ?? row?.created_at ?? null,
       confirmedAt: row?.device_confirmed_at ?? null,

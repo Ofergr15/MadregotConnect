@@ -12,7 +12,7 @@ import { israelToday } from '@/lib/utils';
  */
 const SCHEMA = {
   athletes: ['id', 'coach_id', 'name', 'email', 'avatar_url', 'phone', 'gender', 'group_id', 'is_academy', 'created_at', 'status', 'approved', 'role', 'extra_roles', 'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'academy_joined_on', 'garmin_auth', 'strava_auth'],
-  academy_trainee_reports: ['athlete_id', 'workout_date', 'rpe', 'pain', 'pain_area', 'pain_level', 'read_at'],
+  academy_trainee_reports: ['athlete_id', 'workout_date', 'activity_id', 'rpe', 'pain', 'pain_area', 'pain_level', 'read_at'],
   pain_reports: ['id', 'athlete_id', 'created_at', 'area', 'side', 'severity', 'effect', 'status', 'seen_at'],
   workout_feedback: ['athlete_id', 'garmin_activity_id', 'created_at', 'feel', 'difficulty', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply'],
   pack_leaders: ['pack_id', 'athlete_id'],

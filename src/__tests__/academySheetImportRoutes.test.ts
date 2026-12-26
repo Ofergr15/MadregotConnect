@@ -324,6 +324,74 @@ describe('the trainee confirms — and that is the approval', () => {
     // The holder of the card's own link still hears it.
     expect(await send('in1@example.com', '1.2.4.4', { inviteToken: 'c'.repeat(32) })).toEqual([200, JSON.stringify({ success: true, alreadyIn: true })]);
   });
+  describe('a link older than its 30 days', () => {
+    const OLD = 'e'.repeat(32), DAY = 86_400_000;
+    let ip = 0;
+    const send = (email: string, more: object = {}) => register.POST(new Request('http://x/api/academy/register', { method: 'POST', headers: { 'x-forwarded-for': `1.2.5.${++ip}` },
+      body: JSON.stringify({ name: 'Plain Person', email, phone: '0541112222', intake: { firstName: 'Plain', medicalHistory: 'בריא לחלוטין' }, ...more }) })).then(async (r) => [r.status, await r.json()]);
+    /** Card A, whose link it is, and card B: both from the academy's file, both invited by a manager. */
+    const two = (days: number, archived = false) => {
+      const by = { _import: { invitedBy: { athleteId: MANAGER, email: 'manager@example.com' } } };
+      const A = uid(), B = uid(), rowA = uid();
+      db.tables.athletes.push({ id: rowA, coach_id: COACH_ID, name: 'A', email: 'card-a@example.com', approved: false, status: 'invited', onboarding_status: 'academy_pending', is_academy: true, invite_token: null, academy_intake: null });
+      const base = { source: 'existing', accepted_at: null, archived_reason: null, phone: null };
+      db.tables.academy_candidates.push(
+        { ...base, id: A, name: 'A', email: 'card-a@example.com', athlete_id: rowA, invite_token: OLD, invited_at: new Date(Date.now() - days * DAY).toISOString(), archived_at: archived ? new Date().toISOString() : null, intake: by },
+        { ...base, id: B, name: 'B', email: 'card-b@example.com', athlete_id: null, invite_token: 'f'.repeat(32), invited_at: new Date().toISOString(), archived_at: null, intake: by },
+      );
+      return { A, B, card: (id: string) => db.tables.academy_candidates.find((c) => c.id === id)! };
+    };
+    const rowOf = (email: string) => db.tables.athletes.filter((x) => x.email === email);
+    const nobodyIn = () => {
+      expect(accept).not.toHaveBeenCalled();
+      expect(db.tables.academy_candidates.filter((c) => c.accepted_at && [OLD, 'f'.repeat(32)].includes(c.invite_token as string))).toEqual([]);
+      expect(db.tables.athletes.filter((x) => x.onboarding_status === 'academy_pending' && x.approved)).toEqual([]);
+    };
+    it.each([false, true])('of card A, with the address of card B, sent twice (A archived: %s): the same as with no link, and A is as it was', async (archived) => {
+      const strip = (x: Record<string, unknown>) => { const { athlete_id, updated_at: _u, id: _i, created_at: _c, invite_token: _t, invited_at: _v, ...rest } = x; return { ...rest, linked: !!athlete_id }; };
+      const typed = two(40, archived);
+      await send('card-b@example.com'); await send('card-b@example.com');
+      const ordinary = [strip(typed.card(typed.B)), rowOf('card-b@example.com').map(strip)];
+      db.tables.athletes = db.tables.athletes.filter((x) => !['card-a@example.com', 'card-b@example.com'].includes(x.email as string));
+      db.tables.academy_candidates = db.tables.academy_candidates.filter((c) => ![typed.A, typed.B].includes(c.id as string));
+
+      const { A, B, card } = two(40, archived);
+      const before = JSON.stringify([card(A), rowOf('card-a@example.com')]);
+      for (let i = 0; i < 2; i++) {
+        expect(await send('card-b@example.com', { inviteToken: OLD })).toEqual([200, { success: true }]);
+        expect(JSON.stringify([card(A), rowOf('card-a@example.com')])).toBe(before);
+        expect(card(B).athlete_id).toBe(rowOf('card-b@example.com')[0].id);
+        nobodyIn();
+      }
+      expect([strip(card(B)), rowOf('card-b@example.com').map(strip)]).toEqual(ordinary);
+    });
+    it.each([false, true])('with an address nobody has (A archived: %s): A is as it was, nobody is let in', async (archived) => {
+      const { A, card } = two(40, archived);
+      const before = JSON.stringify([card(A), rowOf('card-a@example.com')]);
+      for (let i = 0; i < 2; i++) expect(await send('unused@example.com', { inviteToken: OLD })).toEqual([200, { success: true }]);
+      expect(JSON.stringify([card(A), rowOf('card-a@example.com')])).toBe(before);
+      expect(rowOf('unused@example.com')).toHaveLength(1);
+      nobodyIn();
+    });
+    it('with the address of its own card: its own card is accepted, as before', async () => {
+      const { A } = two(40);
+      expect((await send('card-a@example.com', { inviteToken: OLD }))[1]).toMatchObject({ success: true, letIn: true });
+      expect(accept.mock.calls.map((c) => c[0])).toEqual([A]);
+    });
+    it('a link in its 30 days, with another address, sent twice: saved and not let in, and card B is as it was; then its own address is let in', async () => {
+      const { A, B, card } = two(3);
+      const before = JSON.stringify(card(B));
+      for (let i = 0; i < 2; i++) {
+        expect(await send('card-b@example.com', { inviteToken: OLD })).toEqual([200, { success: true, letIn: false }]);
+        nobodyIn();
+        expect(card(A)).toMatchObject({ email: 'card-a@example.com', phone: '0541112222' });
+        expect(JSON.stringify(card(B))).toBe(before);
+      }
+      expect(mail.admin).toHaveBeenCalled();
+      expect((await send('card-a@example.com', { inviteToken: OLD }))[1]).toMatchObject({ success: true, letIn: true });
+      expect(accept.mock.calls.map((c) => c[0])).toEqual([A]);
+    });
+  });
   it('an ordinary move-in card is not auto-accepted', async () => {
     const athleteId = uid();
     db.tables.athletes.push({ id: athleteId, coach_id: COACH_ID, name: 'x', email: 'plain@example.com', approved: false, status: 'invited', onboarding_status: 'academy_pending', is_academy: true, invite_token: 'a'.repeat(32), academy_intake: null });

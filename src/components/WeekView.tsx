@@ -334,6 +334,7 @@ export function WeekView({ workouts, editable = false, onWorkoutChange, dayBadge
                         >
                           <WorkoutPreview
                             workout={workout}
+                            all={dayWorkouts}
                             className={cn(
                               'hover:ring-1 hover:ring-brand-600/50',
                               // Only the first card is welded to the day header.

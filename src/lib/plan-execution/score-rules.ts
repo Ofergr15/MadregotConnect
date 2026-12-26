@@ -1,8 +1,8 @@
 import type { ParsedWorkout } from '@/lib/ai/types';
-import type { WorkoutAdherence } from '@/lib/academy/adherence';
+import { DEFAULT_TOLERANCES, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { gradePlanBlocks, traceFromLaps, type BlockReport } from '@/lib/academy/execution';
 import type { Lane } from '@/lib/academy/group-lane';
-import { flattenPlannedSteps, isRestType, isSideType, type Lap } from '@/lib/academy/segments';
+import { findPlannedEfforts, flattenPlannedSteps, isRestType, isSideType, matchLapsToSteps, type Lap } from '@/lib/academy/segments';
 import { dominantWatchStep, gradeWatchSteps, type WatchStepReport } from '@/lib/academy/watch-steps';
 import { resolveClubScope, type FeatureKey } from '@/lib/features/flags';
 import { readEnablementRows } from '@/lib/features/server';
@@ -46,7 +46,7 @@ export async function scoreRules(db: ReturnType<typeof createServerClient>): Pro
  * Row 180: where only the warm-up or the cool-down has a pace (the work is by heart rate, or free), no pace was asked of
  * the work. Without this the session would wait for a pace that nobody checks, and have no score at all.
  */
-export function askedPace(pace: WorkoutAdherence['pace'], planned: ParsedWorkout, rules: ScoreRules): WorkoutAdherence['pace'] {
+function askedPace(pace: WorkoutAdherence['pace'], planned: ParsedWorkout, rules: ScoreRules): WorkoutAdherence['pace'] {
   if (!rules.workOnly || pace.plannedMin == null) return pace;
   const work = flattenPlannedSteps(planned).filter((s) => !isRestType(s.type) && !isSideType(s.type));
   if (!work.length || work.some((s) => !!s.paceMin)) return pace;
@@ -73,13 +73,14 @@ export function scoredPace(a: {
 }): { pace: WorkoutAdherence['pace']; scope?: Pick<VerdictInput, 'paceScope' | 'wholeRunPace' | 'mainParts'>; watched?: WatchStepReport | null; blocks?: BlockReport | null } {
   const flat = flattenPlannedSteps(a.planned);
   if (!a.rules.workOnly || flat.filter((s) => !isRestType(s.type)).length < 2) return { pace: a.pace };
-  const pace = askedPace(a.pace, a.planned, a.rules);
-  if (a.ranLaps !== a.laps) return { pace };
   const onWatch = retargetToLane((a.executed ?? null) as ExecutedWorkout | null, a.lane, a.plannedFor);
   const watched = onWatch ? gradeWatchSteps(onWatch, a.laps, a.lane, a.paceSec) : null;
   const trace = watched && dominantWatchStep(watched) ? null : (a.pieces ? traceFromLaps(lapsTogether(a.laps, a.pieces)) : null) ?? traceFromLaps(a.laps);
   const blocks = trace ? gradePlanBlocks(flat, trace, a.paceSec) : null;
-  const main = resolveDominantPace(pace, watched, blocks);
+  // Read by its steps: the repetitions are the answer and the pace row stays the whole run's, as in the feed. What the watch and
+  // the laps say goes along all the same, for a run cut short (`scoreRun`).
+  if (a.ranLaps !== a.laps) return { pace: a.pace, watched, blocks, scope: { paceScope: null, wholeRunPace: a.pace.actual } };
+  const main = resolveDominantPace(a.pace, watched, blocks);
   return {
     pace: main.pace, watched, blocks,
     scope: { paceScope: main.paceScope, wholeRunPace: a.pace.actual, ...(a.rules.mainParts ? { mainParts: mainPartsOf(watched, blocks) } : {}) },
@@ -87,14 +88,23 @@ export function scoredPace(a: {
 }
 
 /**
- * `buildVerdict`, and what row 180 owes a run cut short. 10 km of "2 easy + 17 at pace + 1" had a score only because its
- * warm-up was found; without it no whole part is left to check, and the run would go from 77 to no score. The pace of the
- * part it ended in is then the pace, and the distance and the time say how much is missing. Only for such a plan: one
- * whose warm-up has no pace has no score for this run today either.
+ * `buildVerdict` under row 180. Only a run that has a score without this rule may have one with it, so what the old rule says
+ * is asked first, of the same laps. Two such runs would lose theirs, for their warm-up was all that was found:
+ *  - the work has no pace (`askedPace`): it is scored without one;
+ *  - the run was cut short, and no whole part is left to check: 10 km of "2 easy + 17 at pace + 1" would go from 77 to no
+ *    score. The pace of the part it ended in is the pace, and the distance and the time say how much is missing.
  */
-export function scoreRun(input: VerdictInput, a: { planned: ParsedWorkout; rules: ScoreRules; watched?: WatchStepReport | null; blocks?: BlockReport | null }): ExecutionVerdict {
+export function scoreRun(input: VerdictInput, a: { planned: ParsedWorkout; rules: ScoreRules; /** The laps the repetitions were read from. */ laps: Lap[]; watched?: WatchStepReport | null; blocks?: BlockReport | null }): ExecutionVerdict {
   const verdict = buildVerdict(input);
-  if (!a.rules.workOnly || verdict.status !== 'ungraded' || !input.adherence || !flattenPlannedSteps(a.planned).some((s) => isSideType(s.type) && s.graded)) return verdict;
-  const { pace, paceScope } = resolveDominantPace(input.adherence.pace, a.watched ?? null, a.blocks ?? null, true);
-  return paceScope ? buildVerdict({ ...input, adherence: { ...input.adherence, pace }, paceScope }) : verdict;
+  const flat = flattenPlannedSteps(a.planned);
+  if (!a.rules.workOnly || !input.adherence || !flat.some((s) => isSideType(s.type) && s.graded)) return verdict;
+  const paceSec = (input.tolerances ?? DEFAULT_TOLERANCES).paceSec;
+  const before = buildVerdict({ ...input, ...(a.laps.length ? { segments: matchLapsToSteps(flat, a.laps, paceSec), efforts: findPlannedEfforts(flat, a.laps, paceSec) } : {}) });
+  if (before.status !== 'graded') return verdict;
+  const { adherence } = input;
+  const asked = input.paceScope ? adherence.pace : askedPace(adherence.pace, a.planned, a.rules);
+  if (asked !== adherence.pace) return buildVerdict({ ...input, adherence: { ...adherence, pace: asked } });
+  if (verdict.status !== 'ungraded') return verdict;
+  const { pace, paceScope } = resolveDominantPace(adherence.pace, a.watched ?? null, a.blocks ?? null, true);
+  return paceScope ? buildVerdict({ ...input, adherence: { ...adherence, pace }, paceScope }) : verdict;
 }

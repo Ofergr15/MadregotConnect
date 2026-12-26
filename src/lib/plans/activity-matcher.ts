@@ -64,10 +64,17 @@ function workoutKind(workout: ParsedWorkout): 'quality' | 'easy' | 'other' {
   } catch { return 'other'; }
 }
 
+/** Which one of its day a workout is (1 = the first). */
+function placeOf(workout: ParsedWorkout, week?: readonly ParsedWorkout[]): number {
+  const part = workout.partIndex || 1;
+  return week ? 1 + week.filter((w) => w.dayOfWeek === workout.dayOfWeek && (w.partIndex || 1) < part).length : part;
+}
+
 function pairScore(
   activity: MatchableActivity,
   workout: ParsedWorkout,
   activityOrder: number,
+  place: number,
 ): ActivityPartMatch | null {
   if (!workout.workoutKey) return null;
   // Linear, not circular: the caller has already narrowed the activities to this
@@ -101,7 +108,7 @@ function pairScore(
   // easy — find the run that fits the plan"). The order within the day decides only when
   // the distance can't: with a distance on both sides it is a tiebreak, else the old weight.
   const partIndex = workout.partIndex || 1;
-  const orderGap = Math.abs(activityOrder - partIndex);
+  const orderGap = Math.abs(activityOrder - place);
   // Same 15 for the run in the session's place, as before; being the day's 2nd or 3rd run
   // costs 2 a step when the distance speaks, 8 when it doesn't.
   score += difference != null ? Math.max(0, 15 - orderGap * 2) : Math.max(0, 15 - orderGap * 8);
@@ -148,13 +155,14 @@ function pairScore(
  * morning's 10 × 1600, took Monday's optional evening session one day back and was
  * judged as having missed it. Extra runs meet only that day's extra sessions; with none,
  * they stay off the plan.
- * Existing manual matches should be removed from both input arrays by the caller.
+ * Existing manual matches should be removed from both input arrays by the caller. `week`: every workout of the plan, those too:
+ * a session's place in its day is told by them, for a day can hold the parts 1 and 3. Without it the part number is its place.
  */
 export function matchActivityParts(
   activities: MatchableActivity[],
   workouts: ParsedWorkout[],
   minimumScore = 45,
-  opts: { doneDays?: Iterable<number> } = {},
+  opts: { doneDays?: Iterable<number>; week?: readonly ParsedWorkout[] } = {},
 ): ActivityPartMatch[] {
   const orderedActivities = [...activities].sort((a, b) =>
     a.start_time.localeCompare(b.start_time),
@@ -170,7 +178,7 @@ export function matchActivityParts(
   }
   const pairs = orderedActivities.flatMap((activity) =>
     orderedWorkouts
-      .map((workout) => pairScore(activity, workout, orderWithinDay.get(activity.id) || 1))
+      .map((workout) => pairScore(activity, workout, orderWithinDay.get(activity.id) || 1, placeOf(workout, opts.week)))
       .filter((pair): pair is ActivityPartMatch => Boolean(pair)),
   );
   pairs.sort((a, b) => b.score - a.score);

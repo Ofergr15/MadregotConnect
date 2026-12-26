@@ -171,7 +171,7 @@ describe('a failed read', () => {
     ['the plan', 'id, week_start_date, parsed_workouts, status, athlete_id, created_at'],
     ['the watch', 'workout_date, status, plan_id, workout_key'],
     ['the invitation', 'id, athlete_id, protocol, proposed_slots, confirmed_slot, status'],
-    ['the runs', 'id, start_time, distance, activity_type, average_hr'],
+    ['the runs', 'id, start_time, distance, duration, moving_duration, activity_type, average_hr, source'],
   ])('%s: an error, not an empty day', async (_name, columns) => {
     let asked = 0;
     const db1 = failingReads(db.client, (_t, calls) => {

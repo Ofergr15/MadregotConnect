@@ -5,6 +5,8 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import { mailNotSentKey, mailWent, reminderWent, requestMail, type RequestMail } from '@/lib/onboarding/approve-mail';
+import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from './ApproveRefused';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn } from '@/lib/utils';
@@ -236,12 +238,15 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
   const [approved, setApproved] = useState<RequestMail | null>(null);
   // The link again, or a reminder, that its answer does not say went.
   const [notReached, setNotReached] = useState(false);
+  // An approval refused with a reason.
+  const [refused, setRefused] = useState<ApproveRefusal | null>(null);
   const initials = p.name.split(/\s+/).map((n) => n[0]).join('').toUpperCase().slice(0, 2);
 
   const post = async (url: string, body: Record<string, string>) => {
     setResult('busy');
     setApproved(null);
     setNotReached(false);
+    setRefused(null);
     try {
       const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
       const byRequest = url === '/api/admin/registrations/approve';
@@ -252,7 +257,7 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
         if (byRequest) setApproved(requestMail(out));
         else if (url === '/api/admin/approve') setApproved({ notSent: mailNotSentKey(out), went: mailWent(out), linkSent: mailWent(out) });
         else if (!reminderWent(out)) { setNotReached(true); setResult('fail'); return; }
-      }
+      } else if (url === '/api/admin/approve') setRefused(approveRefusal(res.status, await res.json().catch(() => null)));
       setResult(res.ok ? 'ok' : 'fail');
     } catch { setResult('fail'); }
   };
@@ -325,7 +330,7 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
         )}
         {result === 'ok' && approved?.notSent && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{tq(approved.notSent)}</p>}
         {result === 'ok' && (!approved || approved.linkSent) && <p className="mt-1 text-2xs font-bold text-accent-900">✓ {t('j.actDone')}</p>}
-        {result === 'fail' && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{t(notReached ? 'ip.failed' : 'j.actFailed')}</p>}
+        {result === 'fail' && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{refused ? <ApproveRefused refusal={refused} /> : t(notReached ? 'ip.failed' : 'j.actFailed')}</p>}
       </div>
       {/* Under the text on a phone, beside it on a computer. */}
       {action && <div className="basis-full ps-12 sm:basis-auto sm:ps-0">{action}</div>}

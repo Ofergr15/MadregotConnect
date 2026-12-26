@@ -18,6 +18,8 @@ import { audienceTargets, postedText, readAudience, splitMessage } from '@/lib/p
 import { hasMigration161, packPostIds, pinPost, postWithText, publishClubPost } from '@/lib/publish/server';
 import { packFeedAudienceOn } from '@/lib/feed/audience';
 import { NOT_PINNED, PEOPLE_NEED_PUSH, peopleNeedPush, reachAnswer } from '@/lib/publish/reach';
+import { HOUR_PASSED, HOUR_PASSED_UNSURE, SAVED_UNSURE, sendHour } from '@/lib/publish/passed-hour';
+import { waitingAlready } from '@/lib/publish/waiting-already';
 import { MIGRATION_161, pinUntil, readPinChoice } from '@/lib/publish/pin';
 
 export const dynamic = 'force-dynamic';
@@ -31,6 +33,10 @@ export const dynamic = 'force-dynamic';
 // one feed post publishAnnouncement leaves (it folds the same text into one post). Without
 // the push: the feed post alone, now. To named people that post would be the whole club's, so
 // without the push it is refused (400 `people_need_push`) and nothing is published.
+// A `scheduleAt` that has passed, or is under a minute away: 409 `schedule_passed`, nothing is sent or kept (lib/publish/passed-hour).
+// This very message is on that hour already, from an earlier try whose answer was lost (lib/publish/waiting-already): answered as
+// that one, whether the hour is ahead or has passed. Not known: 409 with `unsure: true`, `schedule_passed` or, with the hour ahead,
+// `earlier_try_unsure`; nothing is added.
 // To several packs or people: a try that fails part-way answers 500 with how many got it (`reached`, `notReached`), and the
 // same message sent again within ten minutes skips them (lib/publish/earlier-try).
 // To everyone: the same message again within ten minutes is not sent, and the answer is the first one's `sent` with a `notice`.
@@ -38,7 +44,8 @@ export const dynamic = 'force-dynamic';
 export async function POST(request: Request) {
   // Approvers as before; a messages publisher too; "באישור" keeps it as a draft (lib/access/publish-gate).
   const g = await publishGate(request, 'messages', '/api/admin/publish/message', (u) => !!u.canApprove,
-    (body) => (peopleNeedPush(body) ? NextResponse.json(PEOPLE_NEED_PUSH, { status: 400 }) : null));
+    (body) => (peopleNeedPush(body) ? NextResponse.json(PEOPLE_NEED_PUSH, { status: 400 })
+      : sendHour(body) === 'passed' ? NextResponse.json(HOUR_PASSED, { status: 409 }) : null));
   if (g.denied) return g.denied;
   const email = g.user.email ?? '';
   const b = (await request.json().catch(() => null)) as Record<string, unknown> | null;
@@ -48,20 +55,29 @@ export async function POST(request: Request) {
   if (!audience) return NextResponse.json({ error: 'bad audience' }, { status: 400 });
   if (peopleNeedPush(b)) return NextResponse.json(PEOPLE_NEED_PUSH, { status: 400 });
   const imageUrl = typeof b?.imageUrl === 'string' && /^https:\/\//.test(b.imageUrl) ? b.imageUrl : null;
-  const scheduleAt = typeof b?.scheduleAt === 'string' && !Number.isNaN(Date.parse(b.scheduleAt)) && Date.parse(b.scheduleAt) > Date.now() + 60000
-    ? new Date(b.scheduleAt).toISOString() : null;
+  const scheduleAt = sendHour(b);
   const db = createServerClient();
+  // "נעוץ בראש הפיד" (161). Not for a scheduled message: its post does not exist yet, and the answer says so.
+  const askedPin = pinUntil(readPinChoice(b?.pin), new Date(), { date: typeof b?.pinDate === 'string' ? b.pinDate : null });
+  const targets = audienceTargets(audience);
+  // On its hour from an earlier try. Without the push nothing is ever put on an hour.
+  const onHour = scheduleAt && b?.push !== false ? await waitingAlready(db, { email, text, imageUrl, targets, scheduleAt: b?.scheduleAt }) : new Set<string>();
+  if (onHour && onHour.size === targets.length && targets.length) {
+    const reach = reachAnswer(targets[0]?.audience_type, audience.mode === 'groups' && (await packFeedAudienceOn(db)));
+    const waits = askedPin && reach.visibleTo !== 'none' ? NOT_PINNED.waits : null;
+    const notice = [reach.notice, waits].filter(Boolean).join(' ');
+    return NextResponse.json({ notifications: targets.length, sent: 0, scheduled: true, ...reach, ...(waits ? { pinned: false } : {}), ...(notice ? { notice } : {}) });
+  }
+  if (scheduleAt === 'passed') return NextResponse.json(onHour && !onHour.size ? HOUR_PASSED : HOUR_PASSED_UNSURE, { status: 409 });
+  if (!onHour) return NextResponse.json(SAVED_UNSURE, { status: 409 });
+  const pin = scheduleAt ? null : askedPin;
   // In the week's log: a Saturday's message is the coming week's; a scheduled one, its day's week (lib/week-setup, 10-24).
   const logMessage = () => logWeek(db, scheduleAt ? weekOfAction(israelParts(scheduleAt).date) : weekOfAction(israelToday()),
     { athleteId: g.user.athleteId ?? null, name: g.user.name ?? '' }, 'message', 'message_sent', text.split('\n')[0].slice(0, 60));
-  // "נעוץ בראש הפיד" (161). Not for a scheduled message: its post does not exist yet, and the answer says so.
-  const askedPin = pinUntil(readPinChoice(b?.pin), new Date(), { date: typeof b?.pinDate === 'string' ? b.pinDate : null });
-  const pin = scheduleAt ? null : askedPin;
   // The rows this request inserted that are still 'scheduled'. If the request fails, they go:
   // the coach sees "the publish failed" and retries, and a left-over 'scheduled' row would be
   // sent by cron/notifications a minute later too, so members got the push twice (14.12 report).
   const pending = new Set<string>();
-  const targets = audienceTargets(audience);
   const sender = g.user.athleteId ?? email;
   const key = messageKey({ mode: audience.mode, text, imageUrl });
   const club = audience.mode === 'all';
@@ -93,7 +109,7 @@ export async function POST(request: Request) {
       });
     }
     const { title, body } = splitMessage(text);
-    let sent = 0; let rows = 0; let waiting = false;
+    let sent = 0; let rows = onHour.size; let waiting = false;
     /** The audiences it went out to now. That their post is up is not known: publishAnnouncement hides its own errors. */
     const went: string[] = [];
     let idOf = new Map<string, string>();
@@ -109,7 +125,7 @@ export async function POST(request: Request) {
     }
     for (const t of targets) {
       const to = targetKey(t);
-      if (prior.got.has(to)) continue;
+      if (prior.got.has(to) || onHour.has(to)) continue; // a part of the packs may be on the hour already: only the rest is added
       const row = {
         kind: 'custom', title_he: title, body_he: body, url: '/feed', image_url: imageUrl,
         audience_type: t.audience_type, audience_id: t.audience_id,

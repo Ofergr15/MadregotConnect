@@ -19,11 +19,14 @@ import { coachIdsByTrainee, coachesTrainee } from '@/lib/academy/trainee-coaches
 import { isRosterTrainee } from '@/lib/academy/report';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
+import { isFeatureEnabled } from '@/lib/features/server';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { personalDates } from '@/lib/plans/personal-week';
+import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
+import { watchName } from '@/lib/garmin/converter';
 import { notPackSend } from '@/lib/watch/pack-row';
 export const dynamic = 'force-dynamic';
 
@@ -158,7 +161,10 @@ export async function GET(request: Request) {
       .then((data) => ({ data, error: null as unknown }), (error: unknown) => ({ data: null, error }));
 
     let deliveryRows: unknown[] | null = null;
-    const confirmed = await week(`${DELIVERY}, workout_key, device_confirmed_at`);
+    /** `watch_second_workout`: of two workouts on a day, one with no record is seen as well. Not read = by day, as before. */
+    const second = !!caller.athleteId && await isFeatureEnabled('watch_second_workout', caller.athleteId, supabase).catch(() => false);
+    // With it, the name each workout went to the watch under.
+    const confirmed = await week(`${DELIVERY}, workout_key, device_confirmed_at${second ? ', workout_name:workout_data->>workoutName' : ''}`);
     if (isMissingColumn(confirmed.error, 'device_confirmed_at')) {
       const withoutConfirmation = await week(DELIVERY);
       if (withoutConfirmation.error) {
@@ -227,7 +233,7 @@ export async function GET(request: Request) {
     // Which days of the own week have a delivery. The club's workout on a day is not the own week's, so a
     // delivery of a plan that is nobody's (athlete_id null) does not count. Any other delivery does.
     const today = israelToday();
-    const deliveries = (deliveryRows || []) as Array<DeliveryRow & { plan_id?: string | null }>;
+    const deliveries = (deliveryRows || []) as Array<DeliveryRow & { plan_id?: string | null; workout_key?: string | null }>;
     const otherPlanIds = [...new Set(deliveries.flatMap(d => (d.plan_id && ownWeeks.has(d.athlete_id) && !ownPlanIds.has(d.plan_id) ? [d.plan_id] : [])))];
     const otherPlans = otherPlanIds.length
       ? await supabase.from('weekly_plans').select('id, athlete_id').in('id', otherPlanIds)
@@ -236,11 +242,17 @@ export async function GET(request: Request) {
       ((otherPlans.data || []) as Array<{ id: string; athlete_id: string | null }>).filter(p => !p.athlete_id).map(p => p.id),
     );
     const recorded = new Map<string, Set<string>>();
+    const keysOn = new Map<string, Map<string, Set<string | null>>>();
     /** Has a delivery whose plan was not read: nothing is said of this trainee's days. */
     const undecided = new Set<string>();
     for (const d of deliveries) {
       if (otherPlans.error && d.plan_id && !ownPlanIds.has(d.plan_id)) undecided.add(d.athlete_id);
-      if (!d.plan_id || !clubPlanIds.has(d.plan_id)) addDay(recorded, d.athlete_id, String(d.workout_date).slice(0, 10));
+      if (d.plan_id && clubPlanIds.has(d.plan_id)) continue;
+      const day = String(d.workout_date).slice(0, 10);
+      addDay(recorded, d.athlete_id, day);
+      const theirs = keysOn.get(d.athlete_id) ?? new Map<string, Set<string | null>>();
+      // A one-day session, or a row from before there were keys, is the whole day's.
+      keysOn.set(d.athlete_id, theirs.set(day, (theirs.get(day) ?? new Set<string | null>()).add(d.plan_id ? d.workout_key ?? null : null)));
     }
     const daysOf = (athleteId: string) => {
       const own = ownWeeks.get(athleteId);
@@ -248,7 +260,7 @@ export async function GET(request: Request) {
       const none = new Set<string>();
       return unsentDays({
         weekStart, today, sendable: own?.sendable ?? [], savedOn: own?.savedOn ?? null,
-        recorded: recorded.get(athleteId) ?? none, held: held.get(athleteId) ?? none,
+        recorded: recorded.get(athleteId) ?? none, held: held.get(athleteId) ?? none, ...(second ? { keysOn: keysOn.get(athleteId) } : {}),
       });
     };
     const roster: RosterWithUnsent[] = athletes.map(a => ({
@@ -261,9 +273,25 @@ export async function GET(request: Request) {
       ...daysOf(a.id),
     }));
 
+    const split = new Map<string, Set<string>>();
+    const names = new Map<string, string>();
+    if (second) {
+      for (const [athleteId, own] of ownWeeks) {
+        // The keys the send itself gives them.
+        const keyed = normalizeParsedWorkouts({ workouts: own.sendable }).workouts;
+        for (const w of keyed) {
+          if (!w.workoutKey || keyed.filter((x) => x.dayOfWeek === w.dayOfWeek).length < 2) continue;
+          const slot = slotKey(athleteId, addDaysToDateStr(weekStart, w.dayOfWeek));
+          addDay(split, slot, w.workoutKey);
+          names.set(`${slot}:${w.workoutKey}`, watchName(w));
+        }
+      }
+    }
     const report = buildDispatchReport({
       athletes,
-      deliveries,
+      // A send that failed early may have no name on record: then the one the week has now.
+      deliveries: second ? deliveries.map(d => ({ ...d, workout_name: d.workout_name || names.get(`${slotKey(d.athlete_id, d.workout_date)}:${d.workout_key}`) })) : deliveries,
+      split,
       activityDays,
       today,
     });

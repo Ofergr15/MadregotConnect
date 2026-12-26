@@ -17,7 +17,7 @@ const SCHEMA = {
   onboarding_events: ['id', 'step', 'athlete_id'],
   groups: ['id', 'name', 'coach_id'],
   signup_requests: ['id', 'status', 'created_at', 'status_secret_hash', 'status_grant_used_at', 'notify_opt_in_at', 'athlete_id', 'group_id', 'approved_by', 'approved_at'],
-  academy_candidates: ['id', 'source', 'intake', 'invite_token', 'athlete_id', 'accepted_at'],
+  academy_candidates: ['id', 'email', 'invited_at', 'source', 'intake', 'invite_token', 'athlete_id', 'accepted_at'],
 };
 let db = createMemoryDb({ schema: SCHEMA });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -110,7 +110,7 @@ describe('the academy form', () => {
     const r = await academyRoute(new Request('https://x.test/a', { method: 'POST', headers: { 'x-forwarded-for': `10.7.0.${++ip}` }, body: JSON.stringify({ name: 'Noa Barak', email: 'noa@example.test', ...body }) }));
     return { status: r.status, json: await r.json() };
   };
-  const card = () => db.tables.academy_candidates.push({ id: 'card-1', source: 'new', intake: null, invite_token: CARD_TOKEN, athlete_id: ID, accepted_at: APPROVED });
+  const card = () => db.tables.academy_candidates.push({ id: 'card-1', email: null, invited_at: new Date().toISOString(), source: 'new', intake: null, invite_token: CARD_TOKEN, athlete_id: ID, accepted_at: APPROVED });
 
   it("a signed-in accepted trainee: `alreadyIn` only for the card's link, not for a typed address", async () => {
     person({ onboarding_status: 'academy_pending', is_academy: true, last_seen_at: APPROVED });

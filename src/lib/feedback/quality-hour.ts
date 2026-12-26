@@ -4,6 +4,7 @@ import { isOnlineTrainee } from '@/lib/academy/online';
 import { isRunType } from '@/lib/activities/sport';
 import { normalizeAvailability } from '@/lib/coach/attention';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { MATCH_FIRST_MS } from '@/lib/plans/match-then-ask';
 import { ensureMatchedWorkout } from '@/lib/plans/matched-workout';
 import { publishedForRunner } from '@/lib/plans/published-week';
 import { satelliteIds } from '@/lib/plan-execution/satellite';
@@ -14,6 +15,7 @@ import { PUSH_AT } from '@/lib/quality-session/model';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import { movedSessions } from '@/lib/watch/moved-sessions';
+import { withTimeout } from '@/lib/with-timeout';
 import { feedbackKeysOf } from './keys';
 import { promptHistory } from './prompts-server';
 import { shouldAskFeedback } from './prompt-rules';
@@ -146,10 +148,11 @@ export async function qualityRunToAsk<T extends Run>(
     if (hour * 60 + minute < PUSH_AT) { await waitForQuestion(db, o.athleteId, runs[0]); return null; }
 
     const besides = await satelliteIds(db, runs.map((r) => ({ ...r, athlete_id: o.athleteId })));
-    let run: T | null = null;
-    for (const r of runs) {
-      if (!besides.has(r.id) && await isMarkedRun(db, o.athleteId, r.id, o.dateStr)) { run = r; break; }
-    }
+    // All of them within one limit. Not known by then: nothing is taken yet, and the run waits (below).
+    const run = await withTimeout((async (): Promise<T | null> => {
+      for (const r of runs) if (!besides.has(r.id) && await isMarkedRun(db, o.athleteId, r.id, o.dateStr)) return r;
+      return null;
+    })(), MATCH_FIRST_MS, 'match for the question');
     if (!run || await answered(db, o.athleteId, run)) { await closeWaiting(db, o.athleteId, o.runs); return null; }
 
     const [{ data: a, error }, history] = await Promise.all([

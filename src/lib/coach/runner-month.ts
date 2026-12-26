@@ -94,6 +94,11 @@ export function dayRuns(date: string, workouts: WorkoutAdherence[], runs: Graded
     .map((r) => ({ id: r.id, km: r.distance > 0 ? round1(r.distance / 1000) : null }));
 }
 
+/** Every prescribed session of these days: a day's second workout too, but for one that could not be judged. */
+const plannedCells = (cells: GridCell[]): GridCell[] => cells
+  .flatMap((c) => [c, ...(c.sameDay ?? []).filter((x) => !x.notJudged)])
+  .filter((c) => c.kind === 'planned' && !c.optional);
+
 /** The weeks as rows of cells, with their totals. Pure. */
 export function monthWeeks(
   month: string,
@@ -113,7 +118,7 @@ export function monthWeeks(
       const c = byDate.get(date)!;
       return { ...c, runs: runsOf(date), inMonth: date.startsWith(month), today: date === today };
     });
-    const planned = days.filter((d) => d.kind === 'planned' && !d.optional);
+    const planned = plannedCells(days);
     const meters = runs.filter((r) => r.date >= week && r.date <= end && r.distance > 0).reduce((t, r) => t + r.distance, 0);
     return {
       week,
@@ -145,7 +150,7 @@ export async function computeRunnerMonth(
 
   const days: string[] = [];
   for (const w of weeks) for (let i = 0; i < 7; i++) days.push(addDaysToDateStr(w, i));
-  const workouts = r.weeks.flatMap((g) => g.adh.workouts);
+  const workouts = r.weeks.flatMap((g) => [...g.adh.workouts, ...(g.others ?? [])]);
   const runs = r.runs.filter((x) => isRunType(x.activityType));
   const { cells, ungraded } = runnerCells(days, today, r.weeks, runs);
   const rows = monthWeeks(month, today, weeks, cells, runs, (date) => dayRuns(date, workouts, runs), ungraded);
@@ -157,7 +162,7 @@ export async function computeRunnerMonth(
     today,
     weeks: rows,
     summary: pastCounts(inMonth, today),
-    plannedKm: round1(inMonth.filter((c) => c.kind === 'planned' && !c.optional).reduce((t, c) => t + (c.plannedKm ?? 0), 0)),
+    plannedKm: round1(plannedCells(inMonth).reduce((t, c) => t + (c.plannedKm ?? 0), 0)),
     doneKm: round1(monthRuns.reduce((t, x) => t + x.distance, 0) / 1000),
   };
 }

@@ -68,19 +68,35 @@ export async function loadStrengthDays(
 /**
  * The week's strength verdicts by planned date, over ALL the week's strength rows (one session closes
  * one day at most, so a single day is judged with its week). No strength row = no read at all.
+ * `others`: the days' other workouts (same-day.ts). A logged session no row has closes one of them; `of` is that
+ * workout's own verdict, in the shape `strengthRowFields` reads.
  */
-export async function strengthVerdictsByDate(
+export async function weekStrength<T extends StrengthRowLike>(
+  supabase: ReturnType<typeof createServerClient>,
+  athleteId: string,
+  weekStart: string,
+  rows: StrengthRowLike[],
+  others: T[],
+  callerId: string | null | undefined,
+): Promise<{ byDate: Map<string, StrengthVerdict>; of: (w: T) => Map<string, StrengthVerdict> }> {
+  const dates = rows.filter(isStrengthRow).map((w) => w.date);
+  const second = others.filter(isStrengthRow).sort((a, b) => a.date.localeCompare(b.date));
+  if (!dates.length && !second.length) return { byDate: new Map(), of: () => new Map() };
+  const sessions = await loadStrengthDays(supabase, athleteId, weekStart, callerId);
+  const byDate = new Map(strengthVerdicts(dates, sessions).map((v) => [v.plannedDate, v]));
+  const taken = new Set([...byDate.values()].map((v) => v.activityId));
+  const verdicts = strengthVerdicts(second.map((w) => w.date), sessions.filter((s) => !taken.has(s.activityId)));
+  return { byDate, of: (w) => { const i = second.indexOf(w); return i < 0 ? new Map() : new Map([[w.date, verdicts[i]]]); } };
+}
+
+/** Its rows alone, for a caller with no other workouts to answer for. */
+export const strengthVerdictsByDate = async (
   supabase: ReturnType<typeof createServerClient>,
   athleteId: string,
   weekStart: string,
   rows: StrengthRowLike[],
   callerId: string | null | undefined,
-): Promise<Map<string, StrengthVerdict>> {
-  const dates = rows.filter(isStrengthRow).map((w) => w.date);
-  if (!dates.length) return new Map();
-  const sessions = await loadStrengthDays(supabase, athleteId, weekStart, callerId);
-  return new Map(strengthVerdicts(dates, sessions).map((v) => [v.plannedDate, v]));
-}
+): Promise<Map<string, StrengthVerdict>> => (await weekStrength(supabase, athleteId, weekStart, rows, [], callerId)).byDate;
 
 /** A row's optional fields: kind always when known; the session id + length only on a done strength row. */
 export function strengthRowFields(w: StrengthRowLike, byDate: Map<string, StrengthVerdict>): StrengthRowFields {

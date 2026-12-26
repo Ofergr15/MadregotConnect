@@ -778,6 +778,8 @@ export async function notifyAdminNewAcademyRegistration(user: {
   existingTrainee?: boolean;
   /** Staff took this person out of the club before; the row is still removed. */
   removedBefore?: boolean;
+  /** The address on their card, when the form came with another one. */
+  cardEmail?: string | null;
 }): Promise<SendResult> {
   // The academy board, not the approvals list: an academy applicant is let in
   // from the academy after the calls, never by the generic approve button.

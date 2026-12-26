@@ -6,9 +6,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { notifyAdminNewAcademyRegistration, notifyAcademyFormReceived } from '@/lib/email';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { TimeoutError, withTimeout } from '@/lib/with-timeout';
 import { formNameProblem, normalizeDisplayName } from '@/lib/names/latin';
-import { clientIp, createRateLimiter, isBotSubmit, looksLikeToken, phoneProblem } from '@/lib/academy/intake';
-import { invitePrefill, recordFormCandidate } from '@/lib/academy/intake-server';
+import { clientIp, createRateLimiter, isBotSubmit, isInviteFresh, looksLikeToken, phoneProblem } from '@/lib/academy/intake';
+import { ADDRESS_NOTICE, invitePrefill, recordFormCandidate } from '@/lib/academy/intake-server';
 import { academyManagerIds, notifyStaff } from '@/lib/notifications/staff';
 import { academyApplicantCopy } from '@/lib/notifications/copy';
 import { likelyClubMember } from '@/lib/academy/link-server';
@@ -16,7 +17,7 @@ import { mayRegister } from '@/lib/academy/registration';
 import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
-import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
+import { NOT_APPROVED, NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
 import { isImportedIntake, mergeIntake } from '@/lib/academy/sheet-import';
 import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
@@ -25,8 +26,22 @@ export const dynamic = 'force-dynamic';
 
 /** Mails and pushes go once the answer is out. Outside a request (a script, a test) they are waited for. */
 async function afterAnswer(job: () => Promise<unknown>): Promise<void> {
-  const run = async () => { try { await job(); } catch (err) { console.error('Academy register: notices failed:', err); } };
+  const run = async () => { await alone('notices', job); };
   try { after(run); } catch { await run(); }
+}
+
+/** Longer than a send's own limit with its retries (lib/http/timeout, lib/http/retry), so this ends only what really hangs. */
+const NOTICE_MS = 45_000;
+const LOOKUP_MS = 10_000;
+
+/** One that fails is logged, and the others still go. null = it failed, or it did not end in `ms`: then it is not known whether
+ *  it went, so it is neither sent again nor called not sent. */
+async function alone<T>(what: string, job: () => Promise<T>, ms?: number): Promise<T | null> {
+  try { return await (ms ? withTimeout(job(), ms, what) : job()); } catch (err) {
+    if (err instanceof TimeoutError) console.error(`Academy register: ${what}: no answer in ${ms} ms, not known whether it went`);
+    else console.error(`Academy register: ${what} failed:`, err);
+    return null;
+  }
 }
 
 
@@ -86,6 +101,17 @@ export async function claimFormMail(supabase: SupabaseClient, candidateId: strin
     console.error('Academy register: mail claim threw:', err);
   }
   return !(await receivedRecently(supabase, candidateId, now));
+}
+
+/**
+ * Staff are told once per card that the form came with another address than the card's, also inside
+ * the ten minutes above. The unique (candidate_id, stage) lets one request win; readers of the steps
+ * pass over a stage they do not know.
+ */
+async function claimAddressNotice(supabase: SupabaseClient, candidateId: string): Promise<boolean> {
+  const { error } = await supabase.from('academy_candidate_events').insert({ candidate_id: candidateId, stage: ADDRESS_NOTICE, recorded_by: 'academy-form' });
+  if (error && error.code !== '23505') console.error('Academy register: address notice not claimed:', error.message);
+  return !error;
 }
 
 /**
@@ -162,22 +188,31 @@ export async function POST(request: Request) {
     let imported = false;
     // Their row was named by the card's own link, not by the address typed here.
     let byCard = false;
+    // The card that link names. A link past its 30 days names one only with an address already on it.
     let linkCardId: string | null = null;
+    // That card's own address: null = it has none, undefined = not known.
+    let linkEmail: string | null | undefined;
     if (looksLikeToken(inviteToken)) {
-      let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('id, athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
+      let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('id, email, invited_at, athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
       // Before migration 128 (no intake column): the card still names the row.
       if (cardError && isMissingColumn(cardError)) {
-        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('id, athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
+        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('id, email, invited_at, athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
       }
       // Not read is not "no such card", nor "nobody yet" below: the form would open a second account.
       if (cardError && !isMissingTable(cardError)) throw cardError;
-      const c = card as { id?: string; athlete_id?: string | null; source?: string | null; intake?: unknown } | null;
-      imported = c?.source === 'existing' && isImportedIntake(c?.intake);
-      const cardAthlete = c?.athlete_id;
-      if (cardAthlete) {
-        const { data, error } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', cardAthlete).maybeSingle();
+      const c = card as { id?: string; email?: string | null; invited_at?: string | null; athlete_id?: string | null; source?: string | null; intake?: unknown } | null;
+      let own: Existing | null = null;
+      if (c?.athlete_id) {
+        const { data, error } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', c.athlete_id).maybeSingle();
         if (error && !isMissingColumn(error)) throw error;
-        if (data) { existing = data as Existing; byCard = true; linkCardId = c?.id ?? null; }
+        own = (data as Existing | null) ?? null;
+      }
+      const known = [own?.email, c?.email].some((e) => (e || '').toLowerCase().trim() === normEmail);
+      if (c && (known || isInviteFresh(c.invited_at))) {
+        imported = c.source === 'existing' && isImportedIntake(c.intake);
+        linkCardId = c.id ?? null;
+        linkEmail = typeof c.email === 'string' ? c.email.toLowerCase().trim() || null : c.email;
+        if (own) { existing = own; byCard = true; }
       }
     }
     if (!existing) {
@@ -228,7 +263,7 @@ export async function POST(request: Request) {
     let alreadyIn = false;
     const afterSave = async (athleteId: string | null, existingMember: boolean, readLikelyMember?: () => Promise<string | null>) => {
       const candidateId = await recordFormCandidate(supabase as unknown as SupabaseClient, {
-        name: fullName, email: normEmail, phone: phoneValue, inviteToken, src, athleteId, intake: intakeObj,
+        name: fullName, email: normEmail, phone: phoneValue, inviteToken, src, athleteId, intake: intakeObj, onlyCard: byCard ? linkCardId : null,
       });
       // An existing trainee's details form (their card was opened as 'existing'): the manager
       // must read it as that, not as a new applicant (Ofer, 2026-10-19).
@@ -247,7 +282,9 @@ export async function POST(request: Request) {
       }
       // Chosen by staff from the academy's file: confirming the details lets them in — the
       // install mail and the coach's heads-up go from the accept; no "waiting for approval".
-      if (imported && candidateId && !returning) {
+      // Only on the card the link names: an old link is not followed to its card (recordFormCandidate), and the form may be on another.
+      // And only with the card's own address, not the row's (an earlier send may have changed that): another one is for staff to decide.
+      if (imported && candidateId && candidateId === linkCardId && !returning && (linkEmail === null || linkEmail === normEmail)) {
         const r: Awaited<ReturnType<typeof acceptImported>> = await acceptImported(supabase, candidateId).catch((err: unknown) => {
           console.error('Academy register: import accept failed:', err);
           return { accepted: false };
@@ -259,26 +296,39 @@ export async function POST(request: Request) {
           return;
         }
       }
+      const cardEmail = candidateId && candidateId === linkCardId && linkEmail && linkEmail !== normEmail ? linkEmail : null;
       await afterAnswer(async () => {
-        if (candidateId && !(await claimFormMail(supabase as unknown as SupabaseClient, candidateId))) return;
-        const likelyMember = (await readLikelyMember?.()) ?? null;
-        // A QA test account (migration 201) gets its own receipt below but emails no admin.
-        if (!(await isTestAccount(supabase, athleteId))) await notifyAdminNewAcademyRegistration({
-          name: fullName, email: normEmail, phone, existingMember, candidateId,
-          intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning,
-        });
-        await notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee });
-        // The push is the way into the app: on an iPhone the email's button can only
-        // open Safari, but a tapped notification opens the installed app on the card.
-        await notifyStaff({
-          kind: 'academy_applicant',
-          url: `/dashboard/academy?tab=funnel${candidateId ? `&candidate=${encodeURIComponent(candidateId)}` : ''}`,
-          tag: `academy-applicant-${normEmail}`,
-          category: 'management',
-          actorAthleteId: athleteId,
-          extraRecipientIds: await academyManagerIds(),
-          copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning }),
-        });
+        const first = !candidateId || await claimFormMail(supabase as unknown as SupabaseClient, candidateId);
+        const tellAddress = !!cardEmail && !!candidateId && !!(await alone('address notice', () => claimAddressNotice(supabase as unknown as SupabaseClient, candidateId)));
+        if (!first && !tellAddress) return;
+        // Side by side, each with its own limit: one that hangs holds up none of the others.
+        const lookup = alone('member lookup', async () => (await readLikelyMember?.()) ?? null, LOOKUP_MS);
+        await Promise.all([
+          // A QA test account (migration 201) gets its own receipt below but emails no admin.
+          alone('staff mail', async () => {
+            const likelyMember = await lookup;
+            if (!(await isTestAccount(supabase, athleteId))) await notifyAdminNewAcademyRegistration({
+              name: fullName, email: normEmail, phone, existingMember, candidateId,
+              intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning,
+              ...(cardEmail ? { cardEmail } : {}),
+            });
+          }, NOTICE_MS),
+          first && alone('receipt mail', async () => notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee }), NOTICE_MS),
+          // The push is the way into the app: on an iPhone the email's button can only
+          // open Safari, but a tapped notification opens the installed app on the card.
+          first && alone('staff push', async () => {
+            const likelyMember = await lookup;
+            return notifyStaff({
+              kind: 'academy_applicant',
+              url: `/dashboard/academy?tab=funnel${candidateId ? `&candidate=${encodeURIComponent(candidateId)}` : ''}`,
+              tag: `academy-applicant-${normEmail}`,
+              category: 'management',
+              actorAthleteId: athleteId,
+              extraRecipientIds: await academyManagerIds(),
+              copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning }),
+            });
+          }, NOTICE_MS),
+        ]);
       });
     };
 
@@ -299,14 +349,29 @@ export async function POST(request: Request) {
     // Accepted already (approved), not yet signed in: the form is sent again — from the
     // email's link, a reminder, a second tab. Idempotent: the details refresh, nothing else.
     // It used to reset the row to approved:false / invited, undoing the manager's accept.
-    if (existing?.approved) {
+    const refreshAccepted = async (row: Existing) => {
       const details: Record<string, unknown> = { name: fullName, phone: phoneValue };
-      if (intakeObj) details.academy_intake = mergeIntake(existing.academy_intake, intakeObj);
+      if (intakeObj) details.academy_intake = mergeIntake(row.academy_intake, intakeObj);
       if (imported) Object.assign(details, importProfileColumns(intakeObj));
-      const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id).or(NOT_REMOVED);
+      const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', row.id).or(NOT_REMOVED);
       if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
-      return NextResponse.json({ success: true, ...importedAnswer() });
-    }
+      if (byCard && linkCardId) {
+        const { data: own, error: ownError } = await supabase.from('academy_candidates').select('accepted_at').eq('id', linkCardId).maybeSingle();
+        if (ownError) console.error('Academy register: card not read:', ownError.message);
+        if ((own as { accepted_at?: string | null } | null)?.accepted_at) { alreadyIn = true; if (imported) letIn = true; }
+      }
+      return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}) });
+    };
+    if (existing?.approved) return refreshAccepted(existing);
+    // The waiting row changed since it was read, and nothing was written: let in meanwhile, or removed.
+    const changedSince = async (row: Existing) => {
+      const { data: now, error: nowError } = await supabase.from('athletes').select(ATHLETE_COLS).eq('id', row.id).maybeSingle();
+      if (nowError) throw nowError;
+      const seen = now as Existing | null;
+      if (seen?.approved && seen.status !== 'removed') return refreshAccepted(seen);
+      returning = true;
+      return leaveRowAlone(row);
+    };
 
     // A waiting row that gives staff rights keeps its address: a code to another one would open it.
     if (existing && normEmail !== (existing.email || '').toLowerCase().trim() && await rowGivesMore(supabase as unknown as SupabaseClient, existing.id, null)) return privilegedEmailResponse();
@@ -333,11 +398,8 @@ export async function POST(request: Request) {
     let athleteId: string | null = existing?.id ?? null;
     if (existing) {
       let written: unknown;
-      ({ data: written, error } = await supabase.from('athletes').update(row).eq('id', existing.id).or(NOT_REMOVED).select('id'));
-      if (!error && wroteNothing(written)) {
-        returning = true; // removed since the read
-        return leaveRowAlone(existing);
-      }
+      ({ data: written, error } = await supabase.from('athletes').update(row).eq('id', existing.id).or(NOT_REMOVED).or(NOT_APPROVED).select('id'));
+      if (!error && wroteNothing(written)) return changedSince(existing);
     } else {
       let inserted;
       ({ data: inserted, error } = await supabase.from('athletes').insert(row).select('id').single());
@@ -346,8 +408,11 @@ export async function POST(request: Request) {
     // If some columns don't exist yet (unmigrated), retry with the minimal set.
     if (error) {
       const minimal = { coach_id: COACH_ID, name: fullName, email: normEmail, status: 'invited', invite_token: token };
-      if (existing) ({ error } = await supabase.from('athletes').update(minimal).eq('id', existing.id).or(NOT_REMOVED));
-      else {
+      if (existing) {
+        let written: unknown;
+        ({ data: written, error } = await supabase.from('athletes').update(minimal).eq('id', existing.id).or(NOT_REMOVED).or(NOT_APPROVED).select('id'));
+        if (!error && wroteNothing(written)) return changedSince(existing);
+      } else {
         let inserted;
         ({ data: inserted, error } = await supabase.from('athletes').insert(minimal).select('id').single());
         if (inserted) athleteId = inserted.id;

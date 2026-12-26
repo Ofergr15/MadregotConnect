@@ -23,6 +23,7 @@ const PRIVATE = { 'Cache-Control': 'private, no-store' };
  *
  * 200 → { summary: MeWeekSummary | null, window, me: { name, group }, settings: { effective, mine, club, customised }, unsupported }
  *   summary null = no run that week. A null number = no data → the client hides the row.
+ *   In "view as" the sleep and resting HR fields are null, as in a week with no such data: the client hides the rows.
  * 404 when the flag is off for the caller.
  */
 export async function GET(request: Request) {
@@ -48,7 +49,11 @@ export async function GET(request: Request) {
     const range = (rangeRaw as WeekRange | null) ?? settings.effective.range;
     const w = startRaw ? windowFrom(range, startRaw) : windowContaining(range, israelToday());
     if (!w) return NextResponse.json(errorBody(400, 'weekStart is not the first day of that range'), { status: 400, headers: PRIVATE });
-    const [summary, me] = await Promise.all([loadMeSummary(db, caller.athleteId, w), readMe(db, caller.athleteId)]);
+    const [own, me] = await Promise.all([loadMeSummary(db, caller.athleteId, w), readMe(db, caller.athleteId)]);
+    // "View as": the caller's id is the viewed person's, and their sleep and resting HR are for nobody but them.
+    const summary = own && caller.viewingAsBy
+      ? { ...own, sleepHours: null, sleepMinutes: null, sleepNights: null, restingHr: null, lastWeek: { ...own.lastWeek, restingHr: null } }
+      : own;
     return NextResponse.json({ summary, window: w, me, settings, unsupported: UNSUPPORTED_FIELDS }, { headers: PRIVATE });
   } catch (err) {
     console.error('[week-summary] read failed:', err);

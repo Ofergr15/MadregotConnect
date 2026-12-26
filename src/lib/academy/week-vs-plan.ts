@@ -19,6 +19,7 @@
 // ═════════════════════════════════════════════════════════════════════════════
 
 import type { WorkoutAdherenceRow } from './report';
+import type { AllWorkouts } from './same-day';
 
 export type EngineAnswer<T> = { answered: true; value: T } | { answered: false; reason: string };
 
@@ -37,13 +38,23 @@ export interface WeekVsPlanRow {
   watch: EngineAnswer<{ direction: string; deviationSec: number | null; label: string; truncated: boolean }>;
   /** The one combined verdict the run shows (score + direction), unchanged. */
   overall: { score: number | null; direction: string; status: string } | null;
+  /** The day's other workouts (same-day.ts), each by its own run. */
+  sameDay?: OtherVsPlanRow[];
 }
+/** `notJudged`: the day's run may have been both workouts, so this one is neither done nor missed. */
+export type OtherVsPlanRow = Omit<WeekVsPlanRow, 'sameDay'> & { workoutKey?: string; notJudged?: true };
+
+export const otherVsPlanRow = (w: WorkoutAdherenceRow): OtherVsPlanRow => ({ ...toWeekVsPlanRow(w), workoutKey: w.planned.workoutKey, ...(w.notJudged ? { notJudged: true as const } : {}) });
+export type GradedWeek = { plannedCount: number; completedCount: number; workouts: WorkoutAdherenceRow[]; sameDay?: WorkoutAdherenceRow[]; all?: AllWorkouts };
+export const allCounts = (week: Pick<GradedWeek, 'all'>) => (week.all ? { all: { plannedCount: week.all.plannedCount, completedCount: week.all.completedCount } } : {});
 
 export interface WeekVsPlan {
   athleteId: string;
   weekStart: string;
   plannedCount: number;
   completedCount: number;
+  /** The counts over every workout, when a day of the week has two. */
+  all?: { plannedCount: number; completedCount: number };
   rows: WeekVsPlanRow[];
 }
 
@@ -80,12 +91,16 @@ export function toWeekVsPlanRow(w: WorkoutAdherenceRow): WeekVsPlanRow {
   };
 }
 
-export function toWeekVsPlan(athleteId: string, weekStart: string, week: { plannedCount: number; completedCount: number; workouts: WorkoutAdherenceRow[] }): WeekVsPlan {
+export function toWeekVsPlan(athleteId: string, weekStart: string, week: GradedWeek): WeekVsPlan {
   return {
     athleteId,
     weekStart,
     plannedCount: week.plannedCount,
     completedCount: week.completedCount,
-    rows: week.workouts.map(toWeekVsPlanRow),
+    ...allCounts(week),
+    rows: week.workouts.map((w) => {
+      const sameDay = (week.sameDay ?? []).filter((o) => o.date === w.date).map(otherVsPlanRow);
+      return { ...toWeekVsPlanRow(w), ...(sameDay.length ? { sameDay } : {}) };
+    }),
   };
 }

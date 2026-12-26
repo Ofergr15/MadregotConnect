@@ -39,7 +39,7 @@ POST /api/admin/publish/message
 ```
 
 `audience.mode`: `all | groups | people`. Only `groups` makes pack posts. `scheduleAt` (ISO,
-≥ 1 min ahead), `imageUrl` (https), `pinDate` as before; `pin` ∈ evening, day, 3d, week, date, close.
+more than 1 min ahead; one that has passed or is closer: 409 `schedule_passed`, nothing is sent), `imageUrl` (https), `pinDate` as before; `pin` ∈ evening, day, 3d, week, date, close.
 
 ## Response 200 (unchanged)
 

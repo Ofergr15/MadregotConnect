@@ -75,7 +75,7 @@ const post = async (payload: Record<string, unknown> = {}) => (await POST(new Re
   body: JSON.stringify({ name: 'Ofir Hayun', email: 'ofir@example.com', ...payload }),
 }))).json();
 
-const IMPORTED = { id: 'cand-1', source: 'existing', intake: { _import: { invitedBy: { athleteId: 'mgr' } } }, athlete_id: 'a-1' };
+const IMPORTED = { invited_at: new Date().toISOString(), id: 'cand-1', email: 'ofir@example.com', source: 'existing', intake: { _import: { invitedBy: { athleteId: 'mgr' } } }, athlete_id: 'a-1' };
 
 beforeEach(() => {
   athlete = null; card = { source: 'new' }; mailLog = []; mailWent = null; mailTo = 'ofir@example.com'; later.run = null;
@@ -151,6 +151,21 @@ describe('academy register idempotency', () => {
     expect(JSON.stringify(answer)).not.toContain('@');
   });
 
+  it.each([
+    ['its own, written another way', ' Ofir@Example.com ', 1],
+    ['none', null, 1],
+    ['another one', 'card@example.com', 0],
+    ['not known', undefined, 0],
+  ])('the address on an imported card is %s: let in, or left to staff', async (_n, email, times) => {
+    athlete = { id: 'a-1', approved: false, onboarding_status: 'academy_pending' };
+    card = { ...IMPORTED, email, accepted_at: null };
+    const said = times ? { success: true, letIn: true, mailed: false } : { success: true, letIn: false };
+    expect(await post({ inviteToken: 'a'.repeat(32) })).toEqual(said);
+    expect(accept).toHaveBeenCalledTimes(times);
+    expect(notify).toHaveBeenCalledTimes(1 - times);
+    if (!times) expect(notify.mock.calls[0][0].cardEmail).toBe(email);
+  });
+
   it('a link of one card and the address of another: nothing is said of the other card', async () => {
     athlete = { id: 'a-1', approved: true, onboarding_status: 'active' };
     card = { ...IMPORTED, id: 'cand-2', source: 'new', accepted_at: '2026-11-18T18:06:50Z' }; // the link's; the form was kept on cand-1
@@ -164,6 +179,28 @@ describe('academy register idempotency', () => {
     expect([notify, received, staffPush].map((m) => m.mock.calls.length)).toEqual([0, 0, 0]);
     for (const job of kept) await job();
     expect([notify, received, staffPush].map((m) => m.mock.calls.length)).toEqual([1, 1, 1]);
+  });
+
+  it.each([['staff mail', 0], ['receipt mail', 1], ['staff push', 2]])('the %s fails: the other two still go, and so does the answer', async (_n, at) => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    [notify, received, staffPush][at].mockImplementationOnce(() => { throw new Error('down'); });
+    expect(await post()).toEqual({ success: true });
+    expect([notify, received, staffPush].map((m) => m.mock.calls.length)).toEqual([1, 1, 1]);
+    vi.restoreAllMocks();
+  });
+
+  it('accepted and not signed in yet: the own link hears it, a typed address the ordinary answer', async () => {
+    athlete = { id: 'a-1', approved: true, onboarding_status: 'academy_pending' };
+    const link = { inviteToken: 'a'.repeat(32) };
+    card = { id: 'cand-1', invited_at: new Date().toISOString(), source: 'new', athlete_id: 'a-1', accepted_at: '2026-11-18T18:06:50Z' };
+    expect(await post(link)).toEqual({ success: true, alreadyIn: true });
+    expect(await post()).toEqual({ success: true });
+    card = { ...IMPORTED, accepted_at: '2026-11-18T18:06:50Z' };
+    expect(await post(link)).toEqual({ success: true, letIn: true, mailed: false, alreadyIn: true });
+    expect(await post()).toEqual({ success: true });
+    card = { id: 'cand-1', invited_at: new Date().toISOString(), source: 'new', athlete_id: 'a-1', accepted_at: null }; // approved, and the card is not accepted
+    expect(await post(link)).toEqual({ success: true });
+    for (const m of [notify, received, staffPush, accept]) expect(m).not.toHaveBeenCalled();
   });
 
   it('a typed address alone: one answer for a new, a waiting and a member address, with no word of a mail', async () => {

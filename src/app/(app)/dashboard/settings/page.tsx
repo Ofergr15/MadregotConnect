@@ -31,6 +31,8 @@ import { useAthleteId } from '@/lib/use-athlete-id';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useTranslations } from 'next-intl';
 import { mailNotSentKey, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
+import { approveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Sheet, ConfirmSheet, SegmentedControl, EmptyState, LoadingBlock, BackNav } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
@@ -487,7 +489,7 @@ export default function SettingsPage() {
   const [canGrantAdminHere, setCanGrantAdminHere] = useState(false);
   const [updatingUsers, setUpdatingUsers] = useState<Set<string>>(new Set());
   const [savedUsers, setSavedUsers] = useState<Set<string>>(new Set());
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<React.ReactNode>(null);
   const [pendingChange, setPendingChange] = useState<{ user: User; newRole: Role } | null>(null);
   const { ask: askCore, sheet: coreSheet } = useCoreConfirm();
   const [pendingDelete, setPendingDelete] = useState<User | null>(null);
@@ -908,6 +910,8 @@ export default function SettingsPage() {
       });
       if (!response.ok) {
         const data = await response.json().catch(() => ({}));
+        const refused = approveRefusal(response.status, data);
+        if (refused) { setError(<ApproveRefused refusal={refused} />); return; }
         throw new Error(data.error === 'group_required' ? t('pickPackFirst') : data.error || data.message || 'Failed to approve');
       }
       const result = await response.json().catch(() => ({}));

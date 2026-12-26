@@ -56,6 +56,12 @@ describe('renderAcademyNewApplicant', () => {
     expect(renderAcademyNewApplicant(applicant)).not.toContain('ייתכן שזה');
   });
 
+  it('shows the address on the card when the form came with another one', () => {
+    const html = renderAcademyNewApplicant({ ...applicant, cardEmail: 'card@example.com' });
+    for (const s of ['מייל אחר בכרטיס', 'card@example.com', applicant.email]) expect(html).toContain(s);
+    expect(renderAcademyNewApplicant(applicant)).not.toContain('מייל אחר בכרטיס');
+  });
+
   it('escapes what the public form typed', () => {
     const h = renderAcademyNewApplicant({ ...applicant, name: '<b>x', intake: { ...intake, runningHistory: '<script>' } });
     expect(h).not.toContain('<b>x');

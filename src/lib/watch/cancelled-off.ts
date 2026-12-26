@@ -4,6 +4,7 @@ import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { onEarlierAccount } from '@/lib/garmin/earlier-account';
 import { isWhatWasSent } from '@/lib/garmin/watch-text';
 import { noteSwallowed } from '@/lib/errors/swallowed';
+import { isFeatureEnabled } from '@/lib/features/server';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { packCopies, packWeekForWatch, planKeys } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
@@ -35,7 +36,8 @@ import { homeOf } from './session-day';
  *   · no send beside it: it holds all seven days of the week in the send lock, and with no lease it does nothing;
  *   · the week: stored, sent (never a draft: a week taken back keeps its workouts), not by hand, the newest one, and with a workout in it;
  *   · the workout: a confirmed delivery row of ours, of this plan and this runner, after today, whose session is in no pack's copy of
- *     the week any more, on its own day, with nothing planned there now. Its Garmin id is on no other row. What the runner or
+ *     the week any more, on its own day, with nothing planned there now (or, with `watch_second_workout` on for this runner, with
+ *     only workouts that are other than it, each of them on the watch as the week says). Its Garmin id is on no other row. What the runner or
  *     somebody else made, a one-day session, a pack's library workout and another plan's have no such row;
  *   · not run: no mark on the row, no activity from it, no run tied to that session of that week;
  *   · not a race: no race of theirs or of the club's calendar on that day, and no day written by hand;
@@ -137,10 +139,17 @@ async function find(o: AfterCoachSend): Promise<Found | null> {
     .map((r) => ({ ...r, workout_date: String(r.workout_date).slice(0, 10) }))
     .filter((r): r is Row & { garmin_workout_id: string } => r.status === 'success' && !!r.garmin_workout_id && !!r.workout_key && !onEarlierAccount(r));
   const fresh = new Set(o.sent);
+  // The club's week carries no pace alarms and no note of the coach's, as in the send itself.
+  const mine = !!plan.athlete_id;
+  const holds = (s: Session, data: unknown) => isWhatWasSent((text) => convertToGarminWorkout(s, paceProfile, { paceTarget: mine && o.paceTarget, text, note: mine }), data, sameOnWatch);
+  // One of two: the day still has a workout. The one that is left may have another key now, so the old row must be none of the
+  // day's by its words too; and that each that is left is there, by its own key, is `ready` below.
+  const second = await isFeatureEnabled('watch_second_workout', athleteId, db);
+  const taken = (r: Row) => planned.has(r.workout_date) && !(second && !sessions.some((s) => s.date === r.workout_date && holds(s, r.workout_data)));
   const old = all.filter((r) => {
     const day = homeOf(r.workout_key);
     return day !== null && planDayKey(week, day) === r.workout_date && r.workout_date > now && r.workout_date <= end
-      && !keys.has(r.workout_key!) && !planned.has(r.workout_date) && !hands.has(r.workout_date) && !r.device_confirmed_at && !fresh.has(r.garmin_workout_id);
+      && !keys.has(r.workout_key!) && !taken(r) && !hands.has(r.workout_date) && !r.device_confirmed_at && !fresh.has(r.garmin_workout_id);
   });
   if (!old.length) return null;
 
@@ -155,9 +164,6 @@ async function find(o: AfterCoachSend): Promise<Found | null> {
   const rows = old.filter((r) => holders.filter((h) => h.garmin_workout_id === r.garmin_workout_id).length === 1 && !ran(r) && !races.has(r.workout_date));
   if (!rows.length) return null;
 
-  // The club's week carries no pace alarms and no note of the coach's, as in the send itself.
-  const mine = !!plan.athlete_id;
-  const holds = (s: Session, data: unknown) => isWhatWasSent((text) => convertToGarminWorkout(s, paceProfile, { paceTarget: mine && o.paceTarget, text, note: mine }), data, sameOnWatch);
   const here: Found['here'] = [];
   const over: Session[] = [];
   // Every workout of this send is on record, and in the stored week. If not, the week is not the one that was sent.

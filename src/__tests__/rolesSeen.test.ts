@@ -68,6 +68,17 @@ describe('the roles changed since the admin saw them', () => {
   });
 });
 
+describe('the last admin', () => {
+  it('stays one, and is taken off once there is another', async () => {
+    Object.assign(person(), { role: 'admin' });
+    expect(await save({ roles: ['coach'], academy: false })).toMatchObject({ status: 400, body: { code: 'last_admin' } });
+    expect(person()).toMatchObject({ role: 'admin', extra_roles: [] });
+    Object.assign(db.tables.athletes.find((a) => a.id === T1)!, { role: 'coach', extra_roles: ['admin'] });
+    expect((await save({ roles: ['coach', 'academy_coach'] })).status).toBe(200);
+    expect(person().role).not.toBe('admin');
+  });
+});
+
 describe('saved as always', () => {
   it('when they are what was seen, in any order', async () => {
     Object.assign(person(), { role: 'coach', extra_roles: ['academy_coach'] });

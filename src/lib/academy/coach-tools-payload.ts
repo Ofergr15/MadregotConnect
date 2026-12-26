@@ -115,8 +115,13 @@ export interface PaceUpdateResponse {
   /** Weeks that did not get the update, or whose watch did not. Only with `error: 'unfinished'`. */
   failed?: number;
   error?: string;
-  /** The error in words, for the coach. */
+  /** The error in words, for the coach. With `oldStays`: what the watch was left with. */
   message?: string;
+  /** Days left as they are on the watch (lib/watch/old-stays). */
+  oldStays?: true;
+  code?: string;
+  days?: string[];
+  unclearDays?: string[];
 }
 
 export interface CopyWeekCandidate {

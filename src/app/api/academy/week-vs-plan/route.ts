@@ -31,6 +31,7 @@ export async function GET(request: Request) {
       weekStart: searchParams.get('weekStart'),
       onlyAthleteId: athleteId,
       keepDetail: true, // server-side only; toWeekVsPlan drops it
+      showSecond: true,
     });
     const mine = report.athletes.find((a) => a.athleteId === athleteId);
     const body = mine

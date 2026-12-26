@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { nudgeOne } from '@/lib/admin/entry-nudge';
+import { remindedMembers } from '@/lib/onboarding/in-progress-server';
 
 export const dynamic = 'force-dynamic';
 
@@ -29,6 +30,10 @@ export const dynamic = 'force-dynamic';
 // Approver-gated rather than merely staff-gated. It is an unsolicited notification
 // to a named person, and the same people who may let somebody in are the people who
 // may prod them.
+//
+// Once a day (Israel day), the same rule and the same logs as POST /api/admin/joiners/remind. Somebody already
+// reminded today is not reminded again, and that is not an error: the answer says how today's reminder went
+// (`reachable` / `emailed`, which every app version already shows) and adds `alreadyToday: true`.
 // ═════════════════════════════════════════════════════════════════════════════
 
 // A bulk call is the same reminder N times, so it is capped: the club is 28 people
@@ -58,7 +63,10 @@ export async function POST(request: Request) {
 
       const supabase = createServerClient();
       const results: Record<string, 'sent' | 'emailed' | 'unreachable' | 'failed'> = {};
+      const already = await remindedMembers(supabase, ids);
       for (const id of ids) {
+        const how = already.get(id);
+        if (how) { results[id] = how === 'mail' ? 'emailed' : 'sent'; continue; }
         try {
           const one = await nudgeOne(supabase, caller, id);
           // Four outcomes, not three, because "sent 18" would hide which channel
@@ -75,7 +83,8 @@ export async function POST(request: Request) {
           results[id] = 'failed';
         }
       }
-      const tally = (value: string) => Object.values(results).filter((r) => r === value).length;
+      // What this call did: somebody reminded earlier today is in `alreadyToday`, not in the counts.
+      const tally = (value: string) => Object.entries(results).filter(([id, r]) => r === value && !already.has(id)).length;
       return NextResponse.json({
         ok: true,
         results,
@@ -83,12 +92,16 @@ export async function POST(request: Request) {
         emailed: tally('emailed'),
         unreachable: tally('unreachable'),
         failed: tally('failed'),
+        ...(already.size ? { alreadyToday: [...already.keys()] } : {}),
       });
     }
 
     if (!athleteId) return NextResponse.json({ error: 'athleteId is required' }, { status: 400 });
 
-    const one = await nudgeOne(createServerClient(), caller, athleteId);
+    const db = createServerClient();
+    const how = (await remindedMembers(db, [athleteId])).get(athleteId);
+    if (how) return NextResponse.json({ ok: true, alreadyToday: true, reachable: how === 'push', emailed: how === 'mail', gaps: [] });
+    const one = await nudgeOne(db, caller, athleteId);
     if (!one.found) return NextResponse.json({ error: 'User not found' }, { status: 404 });
 
     return NextResponse.json({ ok: true, reachable: one.reachable, emailed: one.emailed, gaps: one.gaps });

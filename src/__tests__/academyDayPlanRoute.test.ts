@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { BAND_PACE_NOTE, bandThresholdSec, decideRecipients, hasWorkoutOn, mergeDay, withBandNote } from '@/lib/academy/day-send';
@@ -141,6 +141,11 @@ const alerted = vi.fn();
 vi.mock('@/lib/academy/watch-failed-alert', () => ({ alertAcademyWatchFailed: async (p: { failed: number }) => { if (p.failed) alerted(p); } }));
 let busy = false;
 let raceDay = false;
+let unclear = false;
+/** The last workout of the day is taken for one that was already run. */
+let heldLast = false;
+let onRecord: Row[] = [];
+let recordError: { code: string } | null = null;
 let raceDayOf: string | null = null;
 const raceDate = '2026-10-13';
 /** Runs while a workout is being sent. */
@@ -155,8 +160,10 @@ vi.mock('@/lib/garmin/push-week', () => ({
     pushes.push({ athleteId: args.athlete.id, workouts: args.plannedWorkouts, planId: args.planId, paceTarget: args.paceTarget, notify: args.notify });
     duringPush();
     if (busy) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'send-running: x', busy: true };
+    if (unclear) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: [], nothingSent: true, behind: true, ranUnclear: [raceDate] };
     if (raceDay) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: [], nothingSent: true };
     if (fails) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'garmin' };
+    if (heldLast) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: ['1'], sentDates: [raceDate], ranUnclear: [raceDate], heldKeys: [args.plannedWorkouts[args.plannedWorkouts.length - 1].workoutKey] };
     return { athleteId: args.athlete.id, athleteName: '', status: 'success' };
   },
 }));
@@ -166,6 +173,9 @@ const tables: { decisions: { data: Row[] | null; error: unknown }; tests: Row[] 
 const writes: Array<{ table: string; op: string; row: Row; id?: unknown }> = [];
 const tokens: Row[] = [];
 let tokensError: { code: string } | null = null;
+let switches: Row[] = [];
+/** The stored row as the write itself reads it. */
+let rowNow: Row[] = [];
 function query(table: string) {
   let op = 'select';
   let row: Row = {};
@@ -178,10 +188,10 @@ function query(table: string) {
       writes.push({ table, op, row, id });
       return { data: { id: op === 'insert' ? `new-${writes.length}` : id }, error: null };
     },
-    maybeSingle: async () => ({ data: table === 'academy_workout_library' ? { use_count: 3 } : null, error: null }),
+    maybeSingle: async () => ({ data: table === 'academy_workout_library' ? { use_count: 3 } : table === 'athletes' && switches.length ? { id: 'coach', role: 'coach' } : null, error: null }),
     then: (ok: (v: unknown) => unknown) => {
       if (op !== 'select') writes.push({ table, op, row, id });
-      const answer = table === 'athletes' && op === 'select' ? { data: tokensError ? null : tokens, error: tokensError }
+      const answer = table === 'workout_deliveries' && op === 'select' ? { data: recordError ? null : onRecord, error: recordError } : table === 'feature_enablements' ? { data: switches, error: null } : table === 'weekly_plans' && op === 'select' ? { data: rowNow, error: null } : table === 'athletes' && op === 'select' ? { data: tokensError ? null : tokens, error: tokensError }
         // The coach tools' reads (migration 141 and the tests it is keyed to).
         : table === 'academy_coach_decisions' ? tables.decisions
           : table === 'academy_tests' && op === 'select' ? { data: tables.tests, error: null }
@@ -600,6 +610,19 @@ describe('POST /api/academy/day-plan', () => {
     expect(write.row.parsed_workouts.workouts[0].name).toBe('x');
   });
 
+  it('the answer names what the day had: both of two workouts, also before the send, and nothing for a free day', async () => {
+    const of = (name: string, dayOfWeek = 2) => ({ ...state.weeks.alon.workouts[0], name, dayOfWeek });
+    state.weeks.alon.workouts = [of('am'), of('pm'), of('other', 4)];
+    const ask = async (over: object = {}) => (await post({ date: '2026-10-13', recipients: ['alon', 'shahar'], workout: { name: 'x', steps: toLibrarySteps(model) }, ...over })).json();
+    expect((await ask({ dryRun: true })).replaces).toEqual([{ athleteId: 'alon', names: ['am', 'pm'] }]);
+    expect(writes).toEqual([]);
+    const { results } = await ask();
+    expect(results.find((r: any) => r.athleteId === 'alon')).toMatchObject({ status: 'saved', replaced: ['am', 'pm'] });
+    expect(results.find((r: any) => r.athleteId === 'shahar')).not.toHaveProperty('replaced');
+    // What is replaced is as it was: the whole day, and nothing else of the week.
+    expect(writes.find((x) => x.id === 'plan-a')!.row.parsed_workouts.workouts.map((x: ParsedWorkout) => x.name)).toEqual(['x', 'other']);
+  });
+
   // ── `expected`: what the app believes is on the first recipient's day ──
   describe('expected', () => {
     const send = (expected: unknown, recipients = ['alon']) => post({
@@ -928,6 +951,149 @@ describe('POST /api/academy/day-plan', () => {
         expect(res.status).toBe(400);
         expect(await res.json()).toEqual({ error: 'Steps must be relative to threshold, not absolute paces' });
       }
+    });
+  });
+
+  describe('a second workout beside the one that is there', () => {
+    const steps = [{ order: 1, type: 'active', durationType: 'distance', durationValue: 8000, targetType: 'no_target' }] as ParsedWorkout['steps'];
+    const has = (...names: string[]) => { state.weeks.shahar = { planId: 'plan-s', workouts: names.map((name, i) => ({ dayOfWeek: 2, name, steps, ...(names.length > 1 ? { partIndex: i + 1 } : {}) })) }; };
+    const send = (extra: object = {}) => post({ date: '2026-10-13', recipients: ['shahar'], mode: 'add', workout: { name: 'second', steps: toLibrarySteps(model) }, ...extra });
+    const get = async () => (await GET(new Request('http://x/api/academy/day-plan?athleteId=shahar&date=2026-10-13'))).json();
+    const saved = () => (writes.find((w) => w.table === 'weekly_plans')!.row.parsed_workouts.workouts as ParsedWorkout[]).filter((w) => w.dayOfWeek === 2);
+    beforeEach(() => { switches = [{ feature: 'watch_second_workout', scope_type: 'athlete', scope_id: 'coach', enabled: true }]; has('first'); });
+    afterEach(() => { switches = []; rowNow = []; });
+
+    it('both are saved and sent; the first keeps its key, and nothing was replaced', async () => {
+      const before = (normalizeParsedWorkouts({ workouts: state.weeks.shahar.workouts }).workouts as ParsedWorkout[])[0].workoutKey;
+      const { results } = await (await send()).json();
+      expect(results[0]).toMatchObject({ status: 'sent' });
+      expect(results[0].replaced ?? []).toEqual([]);
+      expect(saved().map((w) => w.name)).toEqual(['first', 'second']);
+      expect(saved()[0].workoutKey).toBe(before);
+      expect(new Set(saved().map((w) => w.workoutKey)).size).toBe(2);
+      expect(pushes).toHaveLength(1);
+      expect(pushes[0].workouts.map((w) => w.name)).toEqual(['first', 'second']);
+      // The next read of the stored week says the same keys.
+      expect((normalizeParsedWorkouts({ workouts: saved() }).workouts as ParsedWorkout[]).map((w) => w.workoutKey)).toEqual(saved().map((w) => w.workoutKey));
+    });
+
+    it('a place that was already used on the day is not used again', async () => {
+      onRecord = [{ workout_key: 'day-2-part-2-main' }, { workout_key: 'day-4-part-5-main' }, { workout_key: null }];
+      try {
+        expect((await (await send()).json()).results[0]).toMatchObject({ status: 'sent' });
+        expect(saved().map((w) => w.partIndex)).toEqual([1, 3]);
+      } finally { onRecord = []; }
+    });
+
+    it('it is not known which places were used: nothing is saved or sent', async () => {
+      vi.spyOn(console, 'error').mockImplementation(() => {});
+      recordError = { code: '57014' };
+      try {
+        const res = await send();
+        expect([res.status, (await res.json()).code]).toEqual([500, 'save-failed']);
+        expect([writes, pushes]).toEqual([[], []]);
+        // A send that replaces the day does not ask.
+        expect((await send({ mode: undefined })).status).toBe(200);
+      } finally { recordError = null; vi.restoreAllMocks(); }
+    });
+
+    it('the new one was taken for one that was run: saved, not on the watch, never sent', async () => {
+      heldLast = true;
+      try {
+        expect((await (await send()).json()).results[0]).toMatchObject({ status: 'saved', reason: 'nothing-to-send', detail: expect.stringContaining('אחד מאימוני היום לא נשלח'), days: [raceDate], unclearDays: [] });
+        expect((await (await send({ mode: undefined })).json()).results[0]).toMatchObject({ status: 'sent', days: [raceDate], unclearDays: [] });
+      } finally { heldLast = false; }
+    });
+
+    it('the trial takes it, writes nothing, and says nothing is replaced', async () => {
+      const res = await send({ dryRun: true, expected: ['first'] });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.dryRun).toBe(true);
+      expect(body).not.toHaveProperty('replaces');
+      expect([writes, pushes]).toEqual([[], []]);
+    });
+
+    it('the day is not what the coach saw: refused, with nothing saved or sent', async () => {
+      const { existingVersions } = await get();
+      expect((await send({ expected: ['first'], expectedVersions: existingVersions })).status).toBe(200);
+      writes.length = 0; pushes.length = 0;
+      has('changed');
+      for (const seen of [{ expected: ['first'] }, { expectedVersions: existingVersions }, { expected: [] }]) {
+        const res = await send(seen);
+        expect([res.status, (await res.json()).code]).toEqual([409, 'day-changed']);
+      }
+      expect([writes, pushes]).toEqual([[], []]);
+    });
+
+    it('the day was saved between the read and the write: refused as well', async () => {
+      const stored = (name: string) => [{ id: 'plan-s', athlete_id: 'shahar', status: 'pushed', parsed_workouts: { workouts: [{ dayOfWeek: 2, name, steps }] } }];
+      rowNow = stored('changed');
+      const res = await send({ expected: ['first'] });
+      expect([res.status, (await res.json()).code]).toEqual([409, 'day-changed']);
+      expect([writes, pushes]).toEqual([[], []]);
+      rowNow = stored('first');
+      expect((await send({ expected: ['first'] })).status).toBe(200);
+      expect(saved().map((w) => w.name)).toEqual(['first', 'second']);
+    });
+
+    it('a free day gets a day of one', async () => {
+      state.weeks.shahar = { planId: 'plan-s', workouts: [{ dayOfWeek: 2, name: 'rest', steps: [] }] };
+      expect((await send()).status).toBe(200);
+      expect(saved().map((w) => w.name)).toEqual(['second']);
+    });
+
+    it('with no field the day is replaced, as before, and the answer says so', async () => {
+      const { results } = await (await send({ mode: undefined })).json();
+      expect(results[0].replaced).toEqual(['first']);
+      expect(saved().map((w) => w.name)).toEqual(['second']);
+    });
+
+    it.each<[string, () => void, object, number, string]>([
+      ['the switch is off', () => { switches = []; }, {}, 409, 'add-off'],
+      ['the day has two', () => has('first', 'other'), {}, 409, 'day-full'],
+      ['another word', () => {}, { mode: 'beside' }, 400, 'bad-mode'],
+    ])('%s: refused, the trial too, with nothing saved or sent', async (_n, set, extra, status, code) => {
+      set();
+      for (const dryRun of [false, true]) {
+        const res = await send({ ...extra, dryRun });
+        expect([res.status, (await res.json()).code]).toEqual([status, code]);
+      }
+      expect([writes, pushes]).toEqual([[], []]);
+    });
+
+    it('the day is left as it is on the watch: saved, and the answer names the day', async () => {
+      unclear = true;
+      try {
+        const { results } = await (await send({ mode: undefined })).json();
+        expect(results[0]).toMatchObject({ status: 'saved', oldStays: true, code: 'ran-unclear', days: [raceDate], detail: expect.stringContaining('13.10') });
+        expect(results[0]).not.toHaveProperty('kept');
+      } finally { unclear = false; }
+    });
+
+    it('the same workout saved again is not one that was replaced', async () => {
+      await send({ mode: undefined });
+      const now = saved();
+      state.weeks.shahar = { planId: 'plan-s', workouts: [...now, { dayOfWeek: 2, name: 'other', steps }] };
+      const { results } = await (await send({ mode: undefined })).json();
+      expect(results[0].replaced).toEqual(['other']);
+    });
+
+    it('somebody else in the list who has a workout is left alone', async () => {
+      const { results } = await (await send({ recipients: ['shahar', 'alon'] })).json();
+      expect(results.find((r: { athleteId: string }) => r.athleteId === 'alon')).toMatchObject({ status: 'skipped', reason: 'has-workout' });
+      expect(writes.some((w) => w.id === 'plan-a')).toBe(false);
+    });
+
+    it('GET offers it on a day of one only, and only with the switch', async () => {
+      expect((await get()).takesAdd).toBe(true);
+      has('first', 'other');
+      expect(await get()).not.toHaveProperty('takesAdd');
+      has();
+      expect(await get()).not.toHaveProperty('takesAdd');
+      has('first');
+      switches = [];
+      expect(await get()).not.toHaveProperty('takesAdd');
     });
   });
 });

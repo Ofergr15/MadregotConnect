@@ -16,7 +16,8 @@
 
 import type { ActualActivity } from './adherence';
 import type { WorkoutAdherenceRow } from './report';
-import { toWeekVsPlanRow, type WeekVsPlanRow } from './week-vs-plan';
+import { allCounts, otherVsPlanRow, toWeekVsPlanRow, type GradedWeek, type OtherVsPlanRow, type WeekVsPlanRow } from './week-vs-plan';
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { addDaysToDateStr } from '@/lib/utils';
 
 export type HeadlineEngine = 'watch' | 'pace' | 'reps' | 'distance';
@@ -26,13 +27,14 @@ export type Headline =
   | { engine: 'reps'; needed: number; attempted: number; found: number }
   | { engine: 'distance'; status: string; pct: number | null };
 
-export interface WeekViewSession extends WeekVsPlanRow {
+interface SessionFields {
   optional: boolean;
   plannedM: { min: number; max: number };
   ranM: number | null;
   /** Watch-first pick of the four answers; null when no engine answered (not run, ungraded…). */
   headline: Headline | null;
 }
+export type WeekViewSession = Omit<WeekVsPlanRow, 'sameDay'> & SessionFields;
 
 export interface WeekViewDay {
   date: string;
@@ -41,8 +43,10 @@ export interface WeekViewDay {
   isToday: boolean;
   sessions: WeekViewSession[];
   /** Runs that day no session claimed (rest-day run, a second run): shown, never scored. */
-  otherRuns: { id: string; distanceM: number; durationSec: number }[];
-  /** Prescribed sessions only (an optional one is not "planned"). */
+  otherRuns: { id: string; distanceM: number; durationSec: number; /** It is the run of one of `sameDay`. */ sameDay?: true }[];
+  /** The day's other workouts (same-day.ts), each by its own run; `sessions` keeps one a day. */
+  sameDay?: (OtherVsPlanRow & SessionFields)[];
+  /** Prescribed sessions only (an optional one is not "planned"), with `sameDay` on a day that counts them: `ranM` holds their runs. */
   plannedM: { min: number; max: number };
   ranM: number;
 }
@@ -52,6 +56,8 @@ export interface TraineeWeekView {
   weekStart: string;
   plannedCount: number;
   completedCount: number;
+  /** The counts over every workout, when a day of the week has two. */
+  all?: { plannedCount: number; completedCount: number };
   days: WeekViewDay[];
 }
 
@@ -63,8 +69,7 @@ export function pickHeadline(r: WeekVsPlanRow): Headline | null {
   return null;
 }
 
-function toSession(w: WorkoutAdherenceRow): WeekViewSession {
-  const row = toWeekVsPlanRow(w);
+function toSession<T extends OtherVsPlanRow>(w: WorkoutAdherenceRow, row: T): T & SessionFields {
   return {
     ...row,
     optional: !!w.planned?.optional,
@@ -77,23 +82,25 @@ function toSession(w: WorkoutAdherenceRow): WeekViewSession {
 export function toTraineeWeekView(
   athleteId: string,
   weekStart: string,
-  week: { plannedCount: number; completedCount: number; workouts: WorkoutAdherenceRow[]; unmatched?: ActualActivity[] },
+  week: GradedWeek & { unmatched?: ActualActivity[] },
   today: string,
 ): TraineeWeekView {
   const days: WeekViewDay[] = [];
   for (let i = 0; i < 7; i++) {
     const date = addDaysToDateStr(weekStart, i);
-    const sessions = week.workouts.filter((w) => w.date === date).map(toSession);
+    const sessions = week.workouts.filter((w) => w.date === date).map((w) => toSession(w, toWeekVsPlanRow(w)));
+    const sameDay = (week.sameDay ?? []).filter((w) => w.date === date).map((w) => toSession(w, otherVsPlanRow(w)));
     const otherRuns = (week.unmatched ?? [])
       .filter((a) => a.date === date)
-      .map((a) => ({ id: a.id, distanceM: a.distance, durationSec: a.duration }));
-    const prescribed = sessions.filter((s) => !s.optional);
+      .map((a) => ({ id: a.id, distanceM: a.distance, durationSec: a.duration, ...(sameDay.some((s) => s.activityId === a.id) ? { sameDay: true as const } : {}) }));
+    const prescribed = [...sessions, ...(tellsWorkoutsApart(date) ? sameDay : [])].filter((s) => !s.optional);
     days.push({
       date,
       dayOfWeek: i,
       isToday: date === today,
       sessions,
       otherRuns,
+      ...(sameDay.length ? { sameDay } : {}),
       plannedM: {
         min: prescribed.reduce((t, s) => t + (s.plannedM.min || 0), 0),
         max: prescribed.reduce((t, s) => t + (s.plannedM.max || 0), 0),
@@ -101,5 +108,5 @@ export function toTraineeWeekView(
       ranM: sessions.reduce((t, s) => t + (s.ranM || 0), 0) + otherRuns.reduce((t, r) => t + (r.distanceM || 0), 0),
     });
   }
-  return { athleteId, weekStart, plannedCount: week.plannedCount, completedCount: week.completedCount, days };
+  return { athleteId, weekStart, plannedCount: week.plannedCount, completedCount: week.completedCount, ...allCounts(week), days };
 }

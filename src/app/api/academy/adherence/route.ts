@@ -31,6 +31,7 @@ export async function GET(request: Request) {
       // The compliance table leads with accuracy, so it needs the verdicts. Only
       // the compact summary crosses the wire — laps stay on this side.
       withExecution: true,
+      showSecond: true,
     });
     return NextResponse.json(visible ? { ...report, athletes: report.athletes.filter(a => visible.has(a.athleteId)) } : report);
   } catch (error: any) {

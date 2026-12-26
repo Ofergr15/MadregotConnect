@@ -257,7 +257,7 @@ function verdictFor(
     tolerances,
     workoutName: workout.name,
     ...scope,
-  }, { planned: workout, rules, ...parts });
+  }, { planned: workout, rules, laps, ...parts });
   return { ...verdict, ...togetherFacts(pieces) };
 }
 

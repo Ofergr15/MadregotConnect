@@ -514,7 +514,7 @@ describe('the other ways to put an identity on somebody else\'s row', () => {
   it('the academy form by the card\'s link: no other address on a waiting row with a staff role', async () => {
     const CARD = 'ef'.repeat(16);
     waiting({ approved: false, onboarding_status: 'academy_pending', role: 'academy_user', extra_roles: ['academy_manager'] });
-    db.tables.academy_candidates.push({ id: 'card', name: 'Target Person', email: 'target@example.test', source: 'existing', invite_token: CARD, athlete_id: ID(7), archived_at: null, accepted_at: null, intake: null });
+    db.tables.academy_candidates.push({ id: 'card', name: 'Target Person', email: 'target@example.test', source: 'existing', invite_token: CARD, invited_at: new Date().toISOString(), athlete_id: ID(7), archived_at: null, accepted_at: null, intake: null });
     const form = async (email: string, ip: string) => (await (await import('@/app/api/academy/register/route')).POST(new Request('https://x.test/api/academy/register', {
       method: 'POST', headers: { 'x-forwarded-for': ip }, body: JSON.stringify({ name: 'Target Person', email, phone: '0500000000', inviteToken: CARD }),
     }))).status;

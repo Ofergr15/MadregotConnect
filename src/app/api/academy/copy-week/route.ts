@@ -77,8 +77,10 @@ async function targetWeek(
   return { week: [...passed, ...ahead].sort((a, b) => a.dayOfWeek - b.dayOfWeek), from: own?.planId ? own.workouts : passed, hadWeek };
 }
 
+/** One week's answer. `days`: dates (what the watch still has), or with `week_changed` the days somebody else changed, 0 = Sunday. */
+type WeekAnswer = Omit<WeekWriteResult, 'code' | 'days'> & { code?: string; days?: number[] | string[] };
 /** A week that was not written: nothing stored, nothing sent. */
-const notWritten = (athleteId: string, weekStart: string, detail: string): WeekWriteResult => ({ athleteId, weekStart, status: 'failed', stage: 'save', detail });
+const notWritten = (athleteId: string, weekStart: string, detail: string): WeekAnswer => ({ athleteId, weekStart, status: 'failed', stage: 'save', detail });
 /** The same, because somebody else changed `days` (0 = Sunday) since the coach's screen read the week. */
 const WEEK_CHANGED = { code: 'week_changed', detail: 'The week changed since it was read' } as const;
 const weekChanged = (athleteId: string, weekStart: string, days: number[]) => ({ ...notWritten(athleteId, weekStart, WEEK_CHANGED.detail), code: WEEK_CHANGED.code, days });
@@ -244,7 +246,7 @@ export async function POST(request: Request) {
     const priced = (id: string) => resolveThreshold(basis[id]?.thresholdSec, byId.get(id)?.bandThresholdSec, basis[id]?.source);
     /** How many workouts of a week are new to the trainee: what they are told about. */
     const newDays = new Map<string, number>();
-    type Row = WeekWriteResult & { name: string; paced: boolean; paceBasis?: PaceBasis; reason?: 'too-many' | 'not-active'; code?: 'week_changed'; days?: number[] };
+    type Row = WeekAnswer & { name: string; paced: boolean; paceBasis?: PaceBasis; reason?: 'too-many' | 'not-active' };
     // Nothing is written for this person: a row for each week like all the others, by name. Stage 'save' is what the
     // phones read as "not saved".
     const leftOut = (id: string, reason: 'too-many' | 'not-active'): Row[] =>
@@ -283,7 +285,7 @@ export async function POST(request: Request) {
           console.error('copy-week: the week it goes into could not be read:', error);
           into = { stop: whyNotRead(error) };
         }
-        let res: WeekWriteResult & { code?: 'week_changed'; days?: number[] };
+        let res: WeekAnswer;
         if ('stop' in into) res = notWritten(id, weekStart, into.stop);
         else if ('changed' in into) res = weekChanged(id, weekStart, into.changed);
         else {

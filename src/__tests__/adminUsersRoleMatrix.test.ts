@@ -4,7 +4,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { NextResponse } from 'next/server';
 import { createMemoryDb } from './helpers/memory-db';
 
-const db = createMemoryDb({ schema: { athletes: ['id', 'email', 'role'] } });
+let unread = false;
+const db = createMemoryDb({ fail: (q) => (unread && q.op === 'select' && /status/.test(q.columns ?? '') ? { message: 'timeout' } : null), schema: { athletes: ['id', 'email', 'role', 'extra_roles', 'status'] } });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<typeof import('@/lib/constants')>()), canGrantAdmin: (e?: string | null) => e === 'granter@example.test' }));
 let caller: any = null;
@@ -83,6 +84,23 @@ describe('PUT /api/admin/users role matrix', () => {
       expect(roleOf('admin2@example.test')).toBe('admin');
     }
     expect(await put('admin2@example.test', 'admin')).toBe(200);
+  });
+  it('the last admin is not removed by anybody; one who left the club does not count, one beside another role does', async () => {
+    caller = who('runner', true, 'granter@example.test', true);
+    db.tables.athletes.push({ id: '4', email: 'left@example.test', role: 'admin', status: 'removed' });
+    expect(await put('admin2@example.test', 'runner')).toBe(400);
+    expect(roleOf('admin2@example.test')).toBe('admin');
+    db.tables.athletes.push({ id: '5', email: 'both@example.test', role: 'coach', extra_roles: ['admin'], status: 'active' });
+    expect(await put('admin2@example.test', 'runner')).toBe(200);
+  });
+  it('whether there is another admin can not be read: nothing changes', async () => {
+    caller = who('admin', true, 'granter@example.test');
+    unread = true;
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      expect(await put('admin2@example.test', 'runner')).toBe(500);
+      expect(roleOf('admin2@example.test')).toBe('admin');
+    } finally { unread = false; quiet.mockRestore(); }
   });
   it('the granter address can grant and remove admin', async () => {
     caller = who('admin', true, 'granter@example.test');

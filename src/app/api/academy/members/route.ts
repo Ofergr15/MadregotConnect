@@ -382,6 +382,8 @@ export async function GET(request: Request) {
         lastSeenAt: a.last_seen_at || null,
         ...away.get(a.id),
         completedCount: completed,
+        // With the days' second workouts, when the week has any (same-day.ts): the same counts as the trainee's week.
+        ...(adh?.all ? { all: { plannedCount: adh.all.plannedCount, completedCount: adh.all.completedCount } } : {}),
         completionRate,
         attention: deriveAttention({
           approved,

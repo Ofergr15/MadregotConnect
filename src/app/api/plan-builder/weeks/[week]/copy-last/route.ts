@@ -1,14 +1,18 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { copyLastWeek } from '@/lib/plan-builder/server';
-import { mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
+import { DRAFT_NOT_SAVED, DraftChanged, mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
 
 export const dynamic = 'force-dynamic';
 
+const text = (v: unknown) => (typeof v === 'string' && v ? v : undefined);
+
 /**
- * POST → { draft } copied from last week's published plan (paces per COPY_LAST_WEEK_PACE_SHIFT_SEC). 404 if none.
+ * POST { draftVersion?, publishedId? } → { draft } copied from last week's published plan (paces per COPY_LAST_WEEK_PACE_SHIFT_SEC). 404 if none.
  * With `athleteId` also `copiedFrom`: 'own' = the trainee's own last week, 'club' = they had none, so it is the club's.
+ * `draftVersion`, `publishedId`: what the page read, as in PUT weeks/:week. Another one stands by now → 409 { error, code: 'draft_changed' },
+ * nothing copied. Not sent, or no body = copied over whatever draft stands, as before.
  */
 export async function POST(req: NextRequest, { params }: { params: Promise<{ week: string }> }) {
   const { denied, me, who } = await gate(req);
@@ -17,9 +21,13 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
   const bad = badWeek(week);
   if (bad) return bad;
   try {
-    const copied = await copyLastWeek(createServerClient(), week, me, who);
+    const b = await req.json().catch(() => null);
+    const copied = await copyLastWeek(createServerClient(), week, me, who, text(b?.draftVersion), text(b?.publishedId));
     if (!copied) return NextResponse.json({ error: 'no published plan last week' }, { status: 404 });
     const { copiedFrom, ...draft } = copied;
     return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(copiedFrom ? { copiedFrom } : {}) });
-  } catch (e) { return fail(e, 'copy last week failed'); }
+  } catch (e) {
+    if (e instanceof DraftChanged) return NextResponse.json(DRAFT_NOT_SAVED, { status: 409 });
+    return fail(e, 'copy last week failed');
+  }
 }

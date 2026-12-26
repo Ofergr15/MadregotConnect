@@ -574,7 +574,7 @@ export function assessWorkout(
 
 // Pick the single activity on a date that best represents the planned workout:
 // prefer the one closest to planned distance; if no planned distance, the longest.
-function pickActivityForDay(planned: PlannedWorkout, sameDay: ActualActivity[]): ActualActivity | null {
+export function pickActivityForDay(planned: PlannedWorkout, sameDay: ActualActivity[]): ActualActivity | null {
   if (!sameDay.length) return null;
   if (sameDay.length === 1) return sameDay[0];
   const target = (planned.distanceMin + planned.distanceMax) / 2;

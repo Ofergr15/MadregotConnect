@@ -195,7 +195,7 @@ function ChatPanel({
             {matchedWorkout?.name
               ? ` · ${t('planLabel', { name: matchedWorkout.name })}${
                   matchedWorkout.partCount && matchedWorkout.partCount > 1
-                    ? ` (${matchedWorkout.partIndex}/${matchedWorkout.partCount})`
+                    ? ` (${Math.min(matchedWorkout.partIndex ?? 1, matchedWorkout.partCount)}/${matchedWorkout.partCount})`
                     : ''
                 }`
               : ''}
@@ -205,7 +205,7 @@ function ChatPanel({
       </div>
 
       <div className="run-chat-shell flex min-h-0 flex-1 flex-col">
-        <RunChatSessionProvider chatId={chat.id} supabaseToken={supabaseToken}>
+        <RunChatSessionProvider chatId={chat.id} supabaseToken={supabaseToken} ownRun={client.userID === chat.athlete_id}>
           <PlanEditPromptProvider
             chatId={chat.id}
             supabaseToken={supabaseToken}

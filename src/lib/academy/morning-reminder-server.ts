@@ -17,6 +17,7 @@ import { readPackHistory } from '@/lib/groups/pack-history';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { loadShownPacks } from './book-server';
 import { dayCards } from './day-cards';
+import { secondWorkouts } from './same-day';
 import { isRunType, shiftDate } from './load';
 import { hasActivityLoadsTable, loadDailyRows, loadTestsFor, readAll } from './load-server';
 import { normalRange, rhrVerdict, sleepVerdict, RANGE_DAYS, type WellnessNight } from './normal-range';
@@ -65,6 +66,7 @@ export function renderReminder(lines: ReminderLines, locale: NotificationLocale)
   return reminderCopy(lines, (key, params) => t.markup(key as any, {
     ...params,
     ...(typeof params.title === 'string' ? { title: isolateNumbers(params.title) } : {}),
+    ...(typeof params.second === 'string' ? { second: isolateNumbers(params.second) } : {}),
     m: (c: string) => isolateLtr(c),
   } as any));
 }
@@ -219,9 +221,9 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
         if (!notTheirs && !split.given.some(own)) { skip('unread'); continue; }
         const noClub = !person.groupId || !!notTheirs?.(person.id, week);
         if (weeksNotRead(split, person.id, () => !noClub).has(week)) { skip('unread'); continue; }
-        const onWatch = new Set(deliveries
-          .filter(d => d.athlete_id === person.id && d.status === 'success')
-          .map(d => String(d.workout_date).slice(0, 10)));
+        const sentToWatch = deliveries.filter(d => d.athlete_id === person.id && d.status === 'success');
+        const onWatch = new Set(sentToWatch.map(d => String(d.workout_date).slice(0, 10)));
+        const keysOnWatch = new Set(sentToWatch.filter(d => String(d.workout_date).slice(0, 10) === person.target).map(d => String(d.workout_key)));
         const ranToday = acts.some(a => a.athlete_id === person.id && isRunType(a.activity_type) && ranBefore(a.start_time, today, nowMin));
         const tests = testsBy[person.id] || [];
         const { cards, planWeeks } = dayCards({
@@ -233,8 +235,14 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           tests,
           onWatch,
           doneOn: () => false,
+          // Nobody who ran is reminded, so there are no runs to tell apart: only which workouts the day has.
+          second: (weekStart, plan) => secondWorkouts(plan.workouts, weekStart, { own: plan.own, runs: [], shown: { startOf: new Map(), sure: new Set() } }),
+          keyOnWatch: (_date, key) => !!key && keysOnWatch.has(key),
         });
-        const card = cards[person.target] ?? null;
+        const found = cards[person.target] ?? null;
+        // With two workouts the first is on the watch by its own send, not by the other's.
+        const otherKeys = new Set(found?.sameDay?.map(w => w.workoutKey));
+        const card = found?.sameDay ? { ...found, onWatch: [...keysOnWatch].some(k => !otherKeys.has(k)) } : found;
         const hasPlan = !!planWeeks[week];
         const url = reminderLedgerUrl(person.id, person.target);
 

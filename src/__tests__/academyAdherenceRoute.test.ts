@@ -47,7 +47,7 @@ describe('GET /api/academy/adherence', () => {
   it('one athlete: computes only that athlete, with verdicts, and no row filtering', async () => {
     const res = await get('athleteId=t1&weekStart=2026-12-13');
     expect(res.status).toBe(200);
-    expect(compute).toHaveBeenCalledWith({ weekStart: '2026-12-13', onlyAthleteId: 't1', withExecution: true });
+    expect(compute).toHaveBeenCalledWith({ weekStart: '2026-12-13', onlyAthleteId: 't1', withExecution: true, showSecond: true });
     expect(visibleTraineeIds).not.toHaveBeenCalled();
     expect((await res.json()).athletes).toHaveLength(3);
   });

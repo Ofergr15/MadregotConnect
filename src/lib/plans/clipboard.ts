@@ -4,6 +4,7 @@ import type {
   WorkoutSegment,
   WorkoutSegmentKind,
 } from '@/lib/run-chat/mock-workout';
+import { placeInDay } from '@/lib/plans/session-label';
 import { getWorkoutKm } from '@/lib/plans/workout-parsing';
 import { isEstimate, type EstimateOptions } from '@/lib/plans/step-estimate';
 
@@ -105,7 +106,7 @@ function stepToSegment(step: WorkoutStep): WorkoutSegment {
 export function workoutToClipboardText(workout: ParsedWorkout): string {
   const part =
     workout.partCount && workout.partCount > 1
-      ? `חלק ${workout.partIndex || 1} מתוך ${workout.partCount}`
+      ? `חלק ${placeInDay(workout)} מתוך ${workout.partCount}`
       : null;
   const lines = [
     `📋 ${workout.name}`,

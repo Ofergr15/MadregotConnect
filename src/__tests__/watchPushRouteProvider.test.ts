@@ -71,7 +71,8 @@ describe('coach push by provider', () => {
     // (the sheet's "notify athletes" switch), which is on unless the body says off.
     // `from` only names the sender in the difference log (lib/watch/plan-diff): the send itself does not use it.
     // `cancelled` does nothing without `watch_cancelled_off` (lib/watch/cancelled-off).
-    expect(Object.keys(h.garmin[0]).sort()).toEqual(['athlete', 'cancelled', 'cleanDayOnce', 'from', 'notify', 'paceTarget', 'planId', 'plannedWorkouts', 'pushCopy', 'removedKeys', 'supabase', 'weekStartDate']);
+    // `sayHeld` only adds to the answer: the send itself is the same (watchRanSecondWorkout).
+    expect(Object.keys(h.garmin[0]).sort()).toEqual(['athlete', 'cancelled', 'cleanDayOnce', 'from', 'notify', 'paceTarget', 'planId', 'plannedWorkouts', 'pushCopy', 'removedKeys', 'sayHeld', 'supabase', 'weekStartDate']);
     expect(h.garmin.every((a: any) => a.notify === true)).toBe(true);
   });
 

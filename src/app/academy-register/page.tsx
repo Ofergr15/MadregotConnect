@@ -146,7 +146,7 @@ function importSteps(fields: Record<string, string>): typeof FULL_STEPS {
 }
 
 const EXISTING_STEPS: typeof FULL_STEPS = [
-  { title: 'כמה פרטים, ואתה באפליקציה', name: 'פרטים', sub: 'עמוד אחד · חצי דקה',
+  { title: 'כמה פרטים וסיימנו', name: 'פרטים', sub: 'עמוד אחד · חצי דקה',
     keys: ['firstName', 'lastName', 'email', 'phone', 'medicalHistory', 'medicalDetails', 'hearAbout', 'hearAboutOther'] },
 ];
 

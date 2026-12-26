@@ -28,6 +28,7 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   lte(c: string, v: string) { this.filters.push(r => String(r[c]) <= v); return this; }
   lt(c: string, v: string) { this.filters.push(r => String(r[c]) < v); return this; }
   order(c: string, o?: { ascending?: boolean }) { if (o?.ascending === false) this.desc = c; return this; }
+  async maybeSingle() { return { data: (db[this.table] || []).find(r => this.filters.every(f => f(r))) ?? null, error: null }; }
   range() { return this; }   // a page: every fixture fits in the first one
   then<R1 = { data: unknown; error: unknown }, R2 = never>(
     ok?: ((v: { data: unknown; error: unknown }) => R1 | PromiseLike<R1>) | null,
@@ -184,5 +185,29 @@ describe('days of the own week that never left', () => {
     expect(await t1()).toMatchObject({ unsentDays: [], uncheckedDays: [] });
     unread = 'weekly_plans';
     expect(await t1()).toMatchObject({ unsentDays: null });
+  });
+
+  it('a day of two: with the switch, a row for each workout, and the day of the one that never left', async () => {
+    as({});
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T09:00:00Z') });
+    try {
+      const run = (dayOfWeek: number, partIndex: number) => ({ dayOfWeek, partIndex, partKind: 'main', name: 'x', steps: [{ type: 'run' }] });
+      db.weekly_plans = [{ id: 'p1', athlete_id: 't1', week_start_date: WEEK, created_at: '2026-10-02', parsed_workouts: { workouts: [run(1, 1), run(1, 2), run(2, 1), run(2, 2)] } }];
+      const sent = (day: number, part: number, status: string) => ({ athlete_id: 't1', plan_id: 'p1', workout_date: `2026-10-0${4 + day}`, workout_key: `day-${day}-part-${part}-main`, status, created_at: '2026-10-04T08:00:00Z' });
+      db.workout_deliveries = [sent(1, 1, 'success'), sent(1, 2, 'failed'), sent(2, 1, 'success')];
+      const seen = async () => { const b = await (await get()).json(); return [b.rows.map((r: Row) => [r.date, r.workoutKey, r.state]), b.roster[0].unsentDays]; };
+      expect(await seen()).toEqual([[['2026-10-05', undefined, 'on_account'], ['2026-10-06', undefined, 'on_account']], []]);
+      db.athletes.push({ id: 'coach-1', role: 'coach', coach_id: 'other' });
+      db.feature_enablements = [{ feature: 'watch_second_workout', scope_type: 'athlete', scope_id: 'coach-1', enabled: true }];
+      expect(await seen()).toEqual([[['2026-10-05', 'day-1-part-2-main', 'send_failed'], ['2026-10-05', 'day-1-part-1-main', 'on_account'], ['2026-10-06', 'day-2-part-1-main', 'on_account']], ['2026-10-06']]);
+      // Each by the name it was sent under; one with none on record, by the name in the week. Not on a day that is one row.
+      Object.assign(db.workout_deliveries[0], { workout_name: 'sent as' });
+      const named = async () => (await (await get()).json()).rows.map((r: Row) => [r.workoutKey, r.workoutName]);
+      expect(await named()).toEqual([['day-1-part-2-main', 'x'], ['day-1-part-1-main', 'sent as'], ['day-2-part-1-main', 'x']]);
+      // A record of a key the week does not have: that day is one row again.
+      db.workout_deliveries[0].workout_key = 'day-1-part-1-single';
+      expect((await seen())[0][0]).toEqual(['2026-10-05', undefined, 'on_account']);
+      expect((await named())[0]).toEqual([undefined, undefined]);
+    } finally { vi.useRealTimers(); delete db.feature_enablements; }
   });
 });

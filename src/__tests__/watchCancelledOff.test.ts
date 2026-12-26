@@ -485,7 +485,7 @@ describe("the plan builder's own send", () => {
     week([1], 'mon');
     g.calendar = 'down';
     await publish();
-    expect(await line()).toMatchObject({ state: 'sent', oldStays: true, code: 'old-not-removed-rest', days: [THU, FRI] });
+    expect(await line()).toMatchObject({ state: 'sent', oldStays: true, code: 'old-not-removed-rest', days: [THU, FRI], nothingNew: true });
   });
 
   it('one went and one stayed: both are said, each with its own day', async () => {
@@ -500,6 +500,33 @@ describe("the plan builder's own send", () => {
     week([1], 'mon');
     await publish();
     expect(await line()).toMatchObject({ state: 'sent', errorCode: null, takenOff: { days: [THU, FRI], messageEn: 'Cancelled workouts were taken off Garmin Connect: 24.12, 25.12' } });
+    // Counted as sent, as before, and said beside it.
+    expect(await line()).toMatchObject({ nothingNew: true });
+    expect(await pushSummary(w.client as never, 'v')).toMatchObject({ sent: 1, nothingNew: 1 });
+  });
+
+  it('something new went: nothing is said of it, on the line or in the count', async () => {
+    await publish();
+    expect(await line()).toMatchObject({ state: 'sent', takenOff: { days: [THU] } });
+    expect(await line()).not.toHaveProperty('nothingNew');
+    expect(await pushSummary(w.client as never, 'v')).not.toHaveProperty('nothingNew');
+  });
+
+  it('a week of rest alone: "sent", and that nothing new was', async () => {
+    turn();
+    calls.length = 0;
+    const rest = { ...w.workout(3, 'rest'), workoutType: 'rest', steps: [] };
+    await pushToAthletes(w.client as never, { id: 'v', plan_id: plan, week_start: WEEK, athlete_id: 'a', state: 'published', published_at: '2026-12-23T09:00:00Z', body: { workouts: [rest] } } as never, [w.tables.athletes[0]], undefined, {});
+    expect(await line()).toMatchObject({ state: 'sent', errorCode: null, nothingNew: true });
+    expect(await line()).not.toHaveProperty('oldStays');
+  });
+
+  it('lines written before it was kept: only the one that said so says it', async () => {
+    await publish();
+    const said = async (error: string | null, error_code: string | null = null) => { Object.assign(w.tables.plan_push_status[0], { error, error_code }); return line(); };
+    expect(await said(null)).not.toHaveProperty('nothingNew');
+    expect(await said(`taken off: ${THU}`)).not.toHaveProperty('nothingNew');
+    expect(await said(`still on Garmin: ${FRI} (nothing new); taken off: ${THU}`, 'old_not_removed')).toMatchObject({ nothingNew: true, code: 'old-not-removed-rest', days: [FRI], takenOff: { days: [THU] } });
   });
 
   it("the clock's retry deletes nothing that was cancelled", async () => {
@@ -510,5 +537,56 @@ describe("the plan builder's own send", () => {
     expect(deleted()).not.toContain(id);
     expect(events()).toEqual([]);
     expect(await line()).toMatchObject({ state: 'sent', oldStays: true, days: [THU] });
+  });
+});
+
+describe('one of two on a day, with `watch_second_workout`', () => {
+  const S = 'watch_second_workout';
+  const part = (name: string, partIndex: number, metres: number) => ({ ...w.workout(4, name), partIndex, partKind: 'main', steps: [{ ...w.workout(4, name).steps[0], durationValue: metres }] });
+  const keyed = (list: object[]) => list.map((x, i) => ({ ...x, partIndex: i + 1, workoutKey: `day-4-part-${i + 1}-main` }));
+  const THIS = 'day-4-part-1-main', OTHER = 'day-4-part-2-main';
+  /** The stored week becomes Wednesday and these on Thursday. The coach sends `days` of it. */
+  const goes = (list: object[], days = [3], o: object = {}) => {
+    const stored = [w.workout(3, 'own'), ...keyed(list)];
+    planRow().parsed_workouts = { workouts: stored };
+    return send([], { plannedWorkouts: stored.filter((x) => days.includes((x as { dayOfWeek: number }).dayOfWeek)), ...o });
+  };
+  const rowOf = (key: string) => w.tables.workout_deliveries.find((r) => r.workout_key === key)!;
+  const held = () => w.tables.workout_deliveries.filter((r) => r.workout_date === THU && garmin.account.has(r.garmin_workout_id as string)).map((r) => r.workout_key).sort();
+  let one: object, two: object;
+  beforeEach(async () => {
+    garmin.account.clear();
+    w.tables.workout_deliveries = [] as never;
+    one = part('one', 1, 5000); two = part('two', 2, 9000);
+    await goes([one, two], [3, 4], { cancelled: undefined });
+    for (const r of w.tables.workout_deliveries) r.created_at = '2026-12-23T09:00:00Z';
+    expect(held()).toEqual([THIS, OTHER]);
+    turn(row('athlete', 'a'), row('athlete', 'a', true, S));
+  });
+
+  it('the second was cancelled, and another day is sent: it goes, and the first is not touched', async () => {
+    const first = rowOf(THIS).garmin_workout_id as string;
+    expect((await goes([one])).cancelledOff).toEqual([THU]);
+    expect(held()).toEqual([THIS]);
+    expect(garmin.account.has(first)).toBe(true);
+    expect(onAccount()).toEqual([`${WED} own`, `${THU} one`]);
+  });
+
+  it.each<[string, () => void]>([
+    ['the switch is off', () => turn(row('athlete', 'a'))],
+    ['`watch_cancelled_off` is off', () => turn(row('athlete', 'a', true, S))],
+    ['it was run', () => { rowOf(OTHER).device_confirmed_at = '2026-12-23T09:30:00Z'; }],
+    ['it was put there a moment ago', () => { rowOf(OTHER).created_at = '2026-12-23T09:59:50Z'; }],
+    ['the one that is left is not on the watch', () => { rowOf(THIS).status = 'failed'; }],
+    ['the one that is left has changed since', () => { one = part('one', 1, 7000); }],
+  ])('%s: it stays', async (_n, set) => {
+    set();
+    await goes([one]);
+    expect(garmin.account.has(rowOf(OTHER).garmin_workout_id as string)).toBe(true);
+  });
+
+  it('the first was cancelled, so the second has its place in the week: neither goes', async () => {
+    await goes([two]);
+    expect(held()).toEqual([THIS, OTHER]);
   });
 });
