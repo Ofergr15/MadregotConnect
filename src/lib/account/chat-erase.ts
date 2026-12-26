@@ -89,7 +89,6 @@ export interface ChatEraseReport {
 
 const missingTable = (e: { code?: string } | null) => !!e && (e.code === '42P01' || e.code === 'PGRST205');
 const missingColumn = (e: { code?: string } | null) => !!e && (e.code === '42703' || e.code === 'PGRST204');
-const message = (e: unknown) => (e as { message?: string } | null)?.message || 'failed';
 const statusOf = (e: unknown): number | null => {
   const x = e as { status?: unknown; statusCode?: unknown; response?: { status?: unknown } } | null;
   const n = Number(x?.status ?? x?.response?.status ?? x?.statusCode);
@@ -105,8 +104,7 @@ function lasting(e: unknown): boolean {
 const busy = (e: unknown) => [401, 429].includes(statusOf(e) ?? 0);
 /** For the lists: a number, never what the service wrote. */
 const why = (e: unknown) => (statusOf(e) ? `status ${statusOf(e)}` : 'no answer');
-/** What the service wrote goes to the server log only. */
-const note = (athleteId: string, where: string, e: unknown) => console.error(`[chat-erase] ${athleteId} ${where}: ${why(e)}, ${message(e)}`);
+const note = (athleteId: string, where: string, e: unknown) => console.error(`[chat-erase] ${athleteId} ${where}: ${why(e)}${codeOf(e).code ? `, ${codeOf(e).code}` : ''}`);
 const some = (ids: string[]) => `${ids.slice(0, 20).join(', ')}${ids.length > 20 ? ', …' : ''}`;
 const codeOf = (e: unknown) => ({ code: (e as { code?: string } | null)?.code });
 
@@ -363,8 +361,8 @@ class StreamEraser {
     const files = uploadsOf(m.attachments).filter((f) => !this.uploadsGone.has(f.path));
     if (!files.length) return;
     const stays = (f: { path: string; ids: string[] }, because: string) => {
-      // The blank message no longer says where the file is, so the log does.
-      console.error(`[chat-erase] ${this.athleteId} file left at Stream: ${f.path} of message ${m.id} (${because})`);
+      // The blank message no longer says which file it was, so the log does: by its id, and by its place only when it has none.
+      console.error(`[chat-erase] ${this.athleteId} file left at Stream: ${f.ids[0] ?? f.path} of message ${m.id} (${because})`);
       this.photosLeft.add(`file ${f.ids[0] ?? 'without an id'} of message ${m.id} (${because})`);
     };
     let others: Set<string> | null = null;

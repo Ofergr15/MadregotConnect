@@ -469,7 +469,7 @@ describe('eraseChatMessages', () => {
     expect(msgs[0]).toMatchObject({ text: ERASED_MESSAGE, type: 'deleted' });
   });
 
-  it('what Stream or the database wrote is only in the log, never in the lists', async () => {
+  it('what Stream or the database wrote is nowhere, not in the lists and not in the log; the status is', async () => {
     const secret = 'raw text from the service';
     const boom = (status: number) => async () => { throw Object.assign(new Error(secret), { status }); };
     for (const status of [403, 500, 429]) {
@@ -478,7 +478,8 @@ describe('eraseChatMessages', () => {
       stream = fakeStream(); stream.search = boom(status) as never;
       expect(JSON.stringify(await erase())).not.toContain(secret);
     }
-    expect(errors.mock.calls.join()).toContain(secret);
+    expect(errors.mock.calls.join()).not.toContain(secret);
+    expect(errors.mock.calls.join()).toContain('status 403');
   });
 
   describe('a club with more than 500 chats', () => {
