@@ -11,8 +11,8 @@ import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import {
-  COURSE_LIST, GAME_H, createRacePace, renderPortrait,
-  type CourseId, type GameState, type RacePaceHandle, type StateInfo,
+  COURSE_LIST, GAME_H, PACKS, createRacePace, renderPortrait,
+  type CourseId, type PackId, type GameState, type RacePaceHandle, type StateInfo,
 } from '@/lib/games/race-pace/engine';
 
 interface BoardRow { athleteId: string; name: string; avatarUrl: string | null; meters: number; me: boolean }
@@ -21,6 +21,10 @@ type Saved = 'unknown' | 'on' | 'not_set_up';
 
 const COURSE_KEY = 'race_pace_course';
 const MUTE_KEY = 'race_pace_muted';
+const PACK_KEY = 'race_pace_pack';
+const PACK_IDS: PackId[] = [1, 2, 3];
+const readPack = (): PackId => { const v = Number(readLocal(PACK_KEY)); return v === 2 || v === 3 ? v : 1; };
+const paceText = (sec: number) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
 const readLocal = (k: string) => { try { return localStorage.getItem(k); } catch { return null; } };
 const writeLocal = (k: string, v: string) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
 
@@ -34,6 +38,7 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
   const [info, setInfo] = useState<StateInfo | null>(null);
   const [course, setCourse] = useState<CourseId>(() => (readLocal(COURSE_KEY) === 'valencia' ? 'valencia' : 'yarkon'));
   const [muted, setMuted] = useState(() => readLocal(MUTE_KEY) === '1');
+  const [pack, setPack] = useState<PackId>(readPack);
   const [bests, setBests] = useState<Record<string, Bests>>({});
   const [saved, setSaved] = useState<Saved>('unknown');
   const [result, setResult] = useState<{ meters: number; isPb: boolean; gelsUsed: number } | null>(null);
@@ -88,6 +93,7 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
       canvas,
       touchTarget: frame,
       course: courseRef.current,
+      pack: readPack(),
       muted: readLocal(MUTE_KEY) === '1',
       reducedMotion: !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches,
       onState: (s, i) => {
@@ -119,6 +125,11 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
     setCourse(c);
     writeLocal(COURSE_KEY, c);
     gameRef.current?.setCourse(c);
+  };
+  const pickPack = (p: PackId) => {
+    setPack(p);
+    writeLocal(PACK_KEY, String(p));
+    gameRef.current?.setPack(p);
   };
   const toggleSound = () => {
     const m = !muted;
@@ -169,6 +180,18 @@ export function RacePaceGame({ fontClass }: { fontClass?: string }) {
                   <span className="mt-0.5 block text-[13px] leading-tight text-[#a9b6e6]">{t(`course_${c.id}_sub`)}</span>
                 </button>
               ))}
+            </div>
+            <div className="w-full max-w-sm">
+              <div className="grid grid-cols-3 gap-2" role="group" aria-label={t('pack')}>
+                {PACK_IDS.map((p) => (
+                  <button key={p} type="button" aria-pressed={p === pack} onClick={() => pickPack(p)}
+                    className={cn(panel, 'min-h-11 p-1.5 focus-visible:outline focus-visible:outline-2 focus-visible:outline-white', p === pack && 'border-[#ff8a1f] bg-[#1c2a66]')}>
+                    <b className="block text-[15px]">{t('packOption', { n: p })}</b>
+                    <span className="block text-[12px] text-[#a9b6e6]">{t('packTop', { pace: paceText(PACKS[p].topPace) })}</span>
+                  </button>
+                ))}
+              </div>
+              <p className="m-0 mt-1 text-[12px] text-[#a9b6e6]">{t('packNote')}</p>
             </div>
             <div className="grid w-full max-w-sm grid-cols-2 gap-2">
               <div className="rounded-lg bg-[#0f1840] px-3 py-1.5 text-start"><span className="block text-[13px] text-[#a9b6e6]">{t('yourBest')}</span><b className="text-lg" dir="ltr">{myBest ? fmt(myBest) : t('noRunYet')}</b></div>

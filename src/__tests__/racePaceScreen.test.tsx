@@ -18,6 +18,7 @@ const h = vi.hoisted(() => ({
 vi.mock('@/lib/games/race-pace/engine', () => ({
   GAME_H: 512,
   COURSE_LIST: [{ id: 'yarkon' }, { id: 'valencia' }],
+  PACKS: { 1: { topPace: 210 }, 2: { topPace: 220 }, 3: { topPace: 225 } },
   renderPortrait: () => {},
   createRacePace: (o: { onState: (s: string, i: Record<string, number>) => void }) => {
     h.onState = o.onState;
@@ -25,7 +26,7 @@ vi.mock('@/lib/games/race-pace/engine', () => ({
     return {
       start: rec('start'), revive: rec('revive'), giveUp: rec('giveUp'), finish: rec('finish'), reset: rec('reset'),
       pause: rec('pause'), resume: rec('resume'), act: rec('act'), setBests: () => {}, setMuted: rec('setMuted'),
-      setCourse: rec('setCourse'), resize: () => {}, state: () => 'ready', destroy: rec('destroy'),
+      setCourse: rec('setCourse'), setPack: rec('setPack'), resize: () => {}, state: () => 'ready', destroy: rec('destroy'),
     };
   },
 }));
@@ -53,6 +54,17 @@ beforeEach(() => {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('Race Pace screen', () => {
+  it('offers the three packs with their top pace, and remembers the pick', async () => {
+    const { getByText, getAllByRole } = wrap(<RacePaceGame />);
+    expect(getByText('עד 3:30 לק"מ')).toBeTruthy();
+    expect(getByText('עד 3:45 לק"מ')).toBeTruthy();
+    const pack3 = getAllByRole('button').find((b) => b.textContent?.includes('דבוקה 3'))!;
+    await act(async () => { fireEvent.click(pack3); });
+    expect(pack3.getAttribute('aria-pressed')).toBe('true');
+    expect(h.calls).toContain('setPack:3');
+    expect(localStorage.getItem('race_pace_pack')).toBe('3');
+  });
+
   it('opens on the start screen with both courses, my best and the club best, and no axe issues', async () => {
     const { container, getByText, findByText } = wrap(<RacePaceGame />);
     expect(getByText(he.racePace.course_yarkon)).toBeTruthy();

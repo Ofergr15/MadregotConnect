@@ -13748,7 +13748,7 @@
     "kitShoe": "The runner's Hoka shoe",
     "course": "Course",
     "course_yarkon": "Park Hayarkon",
-    "course_yarkon_sub": "From the Gordon beach stairs, past the port, into the park",
+    "course_yarkon_sub": "Gordon beach, the port, along the river to Givat HaMofaim",
     "course_valencia": "Valencia",
     "course_valencia_sub": "The old town, the Turia gardens, the blue finish",
     "yourBest": "Your best",
@@ -13778,6 +13778,10 @@
     "menu": "Menu",
     "offTitle": "The game isn't available",
     "offBody": "Race Pace isn't switched on for your account yet.",
-    "homeCard": "The club's running game: how far can you go?"
+    "homeCard": "The club's running game: how far can you go?",
+    "pack": "Your pack",
+    "packOption": "Pack {n}",
+    "packTop": "up to {pace}/km",
+    "packNote": "Every pack plays the same game. Only the pace you see changes."
   }
 }

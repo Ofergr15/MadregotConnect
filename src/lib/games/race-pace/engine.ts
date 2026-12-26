@@ -10,8 +10,8 @@
  * up with nearest-neighbour by the host's CSS (`image-rendering: pixelated`).
  */
 
-import { RGB, hex, css, mix, textWidth, drawText, drawLabel, Painter, sprite } from './pixels';
-import { COURSES, CourseId, Course, DecoPick, zoneAt, buildCourseArt, CourseArt, GROUND, SURFACE, WALK, SKY_H, SKY_W, Ground } from './courses';
+import { RGB, hex, css, mix, textWidth, drawText, drawLabel, Painter, sprite, BAYER4 } from './pixels';
+import { COURSES, CourseId, Course, DecoPick, zoneAt, buildCourseArt, CourseArt, GROUND, SURFACE, WALK, SKY_H, SKY_W, SKY_X, Ground } from './courses';
 export { COURSES, COURSE_LIST } from './courses';
 export type { CourseId, Course } from './courses';
 
@@ -50,6 +50,8 @@ export interface RacePaceOptions {
   reviveSeconds?: number;
   seed?: number;
   course?: CourseId;
+  /** The club pack the player runs with. It changes only the pace readout, never how hard the game is. */
+  pack?: PackId;
   /** No screen shake. */
   reducedMotion?: boolean;
   /** For tests and screenshots: start further along, or never crash. */
@@ -75,6 +77,7 @@ export interface RacePaceHandle {
   resize(width: number): void;
   /** Change course. Only between runs. */
   setCourse(id: CourseId): void;
+  setPack(id: PackId): void;
   state(): GameState;
   destroy(): void;
 }
@@ -82,6 +85,19 @@ export interface RacePaceHandle {
 /* ------------------------------------------------------------------ */
 /* Projection                                                          */
 /* ------------------------------------------------------------------ */
+
+/**
+ * The club's three packs. Each one reaches its own pace at top speed, but the game runs
+ * at the same speed for all of them: a pack changes the readout, so no pack has it easier.
+ */
+export type PackId = 1 | 2 | 3;
+export const PACKS: Record<PackId, { topPace: number }> = { 1: { topPace: 210 }, 2: { topPace: 220 }, 3: { topPace: 225 } };
+const START_PACE = 300;
+/** The pace shown for a game speed, in seconds per km, for one pack. */
+export function paceFor(speed: number, pack: PackId = 1) {
+  const f = Math.max(0, Math.min(1, (speed - 11) / 13));
+  return Math.round(START_PACE - f * (START_PACE - PACKS[pack].topPace));
+}
 
 const HORIZON = 190;
 /** Pixels between lane centres at the runner's depth. */
@@ -111,17 +127,17 @@ const P = (o: Record<string, string | number>): Palette => {
   return out as unknown as Palette;
 };
 
-/** Time of day moves with the distance: a long run goes into the evening. */
+/** Time of day moves with the distance: a long run goes into the evening and the night. */
 const DAY_KEYS: Array<[number, Palette]> = [
   [0, P({ sky0: '#3f8fe0', sky1: '#79bdf2', sky2: '#c6e8fb', sun: '#fff6c9', city: '#8fb3d6', cityHi: '#a9c7e3', grass0: '#5cb85a', grass1: '#52ab50', walk0: '#d6d1c6', walk1: '#ccc6ba', road0: '#5a5f6e', road1: '#555a68', line: '#f4f1e6', tint: '#ffffff', dark: 0, windows: 0, stars: 0 })],
-  [1800, P({ sky0: '#3d7fd0', sky1: '#8fbde8', sky2: '#f6d9a8', sun: '#ffe08a', city: '#9aa7c4', cityHi: '#b6bdd2', grass0: '#6ab352', grass1: '#5fa64a', walk0: '#dccdb4', walk1: '#d1c1a8', road0: '#5f5d68', road1: '#595762', line: '#f6efdc', tint: '#fff3dc', dark: 0.04, windows: 0, stars: 0 })],
-  [3000, P({ sky0: '#3b3f8f', sky1: '#d0628a', sky2: '#ffb36b', sun: '#ffcf6b', city: '#6a5284', cityHi: '#83659a', grass0: '#5e9150', grass1: '#558648', walk0: '#c9a99a', walk1: '#bd9e90', road0: '#544c62', road1: '#4f475c', line: '#f3dcc8', tint: '#ffd0b0', dark: 0.12, windows: 0.4, stars: 0 })],
-  [4200, P({ sky0: '#0c1233', sky1: '#1c2a5c', sky2: '#3b3f78', sun: '#e8ecff', city: '#232a52', cityHi: '#2c3463', grass0: '#2c4c3f', grass1: '#284538', walk0: '#5c6076', walk1: '#565a70', road0: '#31354a', road1: '#2e3246', line: '#c9cfe6', tint: '#7d8fd6', dark: 0.36, windows: 1, stars: 1 })],
-  [5400, P({ sky0: '#0c1233', sky1: '#1c2a5c', sky2: '#3b3f78', sun: '#e8ecff', city: '#232a52', cityHi: '#2c3463', grass0: '#2c4c3f', grass1: '#284538', walk0: '#5c6076', walk1: '#565a70', road0: '#31354a', road1: '#2e3246', line: '#c9cfe6', tint: '#7d8fd6', dark: 0.36, windows: 1, stars: 1 })],
-  [6400, P({ sky0: '#4a5aa8', sky1: '#e48aa0', sky2: '#ffd2a0', sun: '#fff0b8', city: '#7d7aa3', cityHi: '#9692b8', grass0: '#5aa35a', grass1: '#509650', walk0: '#d2c6c0', walk1: '#c7bbb5', road0: '#585868', road1: '#535363', line: '#f4ece4', tint: '#ffe4d8', dark: 0.08, windows: 0.2, stars: 0 })],
-  [7200, P({ sky0: '#3f8fe0', sky1: '#79bdf2', sky2: '#c6e8fb', sun: '#fff6c9', city: '#8fb3d6', cityHi: '#a9c7e3', grass0: '#5cb85a', grass1: '#52ab50', walk0: '#d6d1c6', walk1: '#ccc6ba', road0: '#5a5f6e', road1: '#555a68', line: '#f4f1e6', tint: '#ffffff', dark: 0, windows: 0, stars: 0 })],
+  [3000, P({ sky0: '#3d7fd0', sky1: '#8fbde8', sky2: '#f6d9a8', sun: '#ffe08a', city: '#9aa7c4', cityHi: '#b6bdd2', grass0: '#6ab352', grass1: '#5fa64a', walk0: '#dccdb4', walk1: '#d1c1a8', road0: '#5f5d68', road1: '#595762', line: '#f6efdc', tint: '#fff3dc', dark: 0.04, windows: 0, stars: 0 })],
+  [5000, P({ sky0: '#3b3f8f', sky1: '#d0628a', sky2: '#ffb36b', sun: '#ffcf6b', city: '#6a5284', cityHi: '#83659a', grass0: '#5e9150', grass1: '#558648', walk0: '#c9a99a', walk1: '#bd9e90', road0: '#544c62', road1: '#4f475c', line: '#f3dcc8', tint: '#ffd0b0', dark: 0.12, windows: 0.4, stars: 0 })],
+  [7000, P({ sky0: '#0c1233', sky1: '#1c2a5c', sky2: '#3b3f78', sun: '#e8ecff', city: '#232a52', cityHi: '#2c3463', grass0: '#2c4c3f', grass1: '#284538', walk0: '#5c6076', walk1: '#565a70', road0: '#31354a', road1: '#2e3246', line: '#c9cfe6', tint: '#7d8fd6', dark: 0.36, windows: 1, stars: 1 })],
+  [9000, P({ sky0: '#0c1233', sky1: '#1c2a5c', sky2: '#3b3f78', sun: '#e8ecff', city: '#232a52', cityHi: '#2c3463', grass0: '#2c4c3f', grass1: '#284538', walk0: '#5c6076', walk1: '#565a70', road0: '#31354a', road1: '#2e3246', line: '#c9cfe6', tint: '#7d8fd6', dark: 0.36, windows: 1, stars: 1 })],
+  [10700, P({ sky0: '#4a5aa8', sky1: '#e48aa0', sky2: '#ffd2a0', sun: '#fff0b8', city: '#7d7aa3', cityHi: '#9692b8', grass0: '#5aa35a', grass1: '#509650', walk0: '#d2c6c0', walk1: '#c7bbb5', road0: '#585868', road1: '#535363', line: '#f4ece4', tint: '#ffe4d8', dark: 0.08, windows: 0.2, stars: 0 })],
+  [12000, P({ sky0: '#3f8fe0', sky1: '#79bdf2', sky2: '#c6e8fb', sun: '#fff6c9', city: '#8fb3d6', cityHi: '#a9c7e3', grass0: '#5cb85a', grass1: '#52ab50', walk0: '#d6d1c6', walk1: '#ccc6ba', road0: '#5a5f6e', road1: '#555a68', line: '#f4f1e6', tint: '#ffffff', dark: 0, windows: 0, stars: 0 })],
 ];
-const DAY_LEN = 7200;
+const DAY_LEN = 12000; // one course lap is a day: morning on the beach, sunset on the hill
 
 function paletteAt(meters: number): Palette {
   const m = meters % DAY_LEN;
@@ -162,86 +178,134 @@ const OTHER_KITS: Kit[] = [
 const RW = 48; // runner sprite size, at the runner's depth
 const RH = 76;
 
-type Pose = 'run0' | 'run1' | 'run2' | 'run3' | 'jump' | 'slide' | 'fall';
+type RunPose = 'run0' | 'run1' | 'run2' | 'run3' | 'run4' | 'run5' | 'run6' | 'run7';
+type Pose = RunPose | 'jump' | 'slide' | 'fall';
+/** Eight frames make one full stride: left foot up at 2, right foot up at 6. */
+const RUN_POSES: RunPose[] = ['run0', 'run1', 'run2', 'run3', 'run4', 'run5', 'run6', 'run7'];
+const ALL_POSES: Pose[] = [...RUN_POSES, 'jump', 'slide', 'fall'];
 
-/** The runner, seen from behind. Feet on the bottom row. */
+/** The runner, seen from behind. Feet on the bottom row. Light comes from the top left. */
 function paintRunner(p: Painter, pose: Pose, k: Kit) {
   if (pose === 'slide') return paintSlide(p, k);
   const run = pose.startsWith('run') ? Number(pose[3]) : -1;
-  const lifts: Record<number, [number, number]> = { 0: [0, 10], 1: [4, 4], 2: [10, 0], 3: [4, 4] };
-  const [liftL, liftR] = run >= 0 ? lifts[run] : pose === 'jump' ? [9, 9] : [3, 12];
-  const bob = run === 1 || run === 3 ? 1 : 0;
-  const by = bob + (pose === 'jump' ? -2 : 0);
+  const ph = run >= 0 ? (run / 8) * Math.PI * 2 : 0;
+  // how high each foot is off the road, and how far each arm has swung back (+) or forward (-)
+  let liftL: number, liftR: number, swing: number;
+  if (run >= 0) {
+    liftL = Math.round(Math.max(0, Math.sin(ph)) * 12);
+    liftR = Math.round(Math.max(0, -Math.sin(ph)) * 12);
+    swing = Math.sin(ph); // left arm forward while the left foot is up
+  } else if (pose === 'jump') { liftL = 10; liftR = 7; swing = 0; } else { liftL = 3; liftR = 12; swing = 0; }
+  // the body rides highest just after push-off and lowest at mid-stance
+  const by = run >= 0 ? (Math.abs(Math.cos(ph)) > 0.7 ? 1 : 0) : pose === 'jump' ? -2 : 0;
+  const sway = run >= 0 ? Math.round(Math.sin(ph) * 0.8) : 0;
+  const SOCK = '#f4f5fa';
+  const SOCK_D = '#cfd3e0';
+  const SOLE = '#2a2b35';
 
-  // legs
-  const leg = (x: number, lift: number) => {
-    const top = 50 + by;
-    const bottom = 67 - lift;
-    p.r(x, top, 7, bottom - top, k.skin);
-    p.r(x + 5, top, 2, bottom - top, k.skinDark);
-    p.r(x, bottom - 2, 7, 2, '#f2f2f2'); // sock
-    shoe(x - 1, bottom, lift >= 6);
-  };
-  const shoe = (x: number, y: number, soleUp: boolean) => {
-    if (soleUp) {
-      // lifted foot: the camera sees the thick sole and its rocker
+  const shoe = (x: number, y: number, up: boolean) => {
+    if (up) {
+      // a lifted foot shows the camera its thick sole, rocker and outsole lugs
       p.r(x, y, 9, 2, k.upper);
-      p.r(x, y + 2, 9, 4, k.midsole);
-      p.r(x, y + 5, 9, 1, k.midsoleDark);
-      p.r(x + 1, y + 3, 7, 2, '#2a2b35');
-      p.p(x + 2, y + 3, '#3d3f4c'); p.p(x + 5, y + 4, '#3d3f4c');
+      p.r(x + 6, y, 3, 2, k.upperDark);
+      p.r(x - 1, y + 2, 11, 4, k.midsole);
+      p.r(x - 1, y + 2, 11, 1, k.jersey); // heel counter, club blue
+      p.r(x + 7, y + 3, 3, 3, k.midsoleDark);
+      p.r(x, y + 4, 9, 2, SOLE);
+      p.p(x + 2, y + 4, '#454857'); p.p(x + 5, y + 5, '#454857'); p.p(x + 7, y + 4, '#454857');
     } else {
       p.r(x, y, 9, 3, k.upper);
       p.r(x + 6, y, 3, 3, k.upperDark);
+      p.r(x + 3, y, 3, 2, k.jersey); // heel tab
       p.r(x - 1, y + 3, 11, 4, k.midsole); // max-cushion midsole, wider than the upper
-      p.r(x - 1, y + 6, 11, 1, k.midsoleDark);
-      p.r(x + 3, y + 1, 3, 1, k.jersey); // heel tab
-      p.r(x - 1, y + 7, 11, 1, '#2a2b35');
+      p.r(x - 1, y + 3, 11, 1, '#ffb066');
+      p.r(x + 7, y + 4, 3, 2, k.midsoleDark);
+      p.r(x + 1, y + 4, 2, 1, '#ffffff'); // the swoosh-free logo dash on the heel
+      p.r(x - 1, y + 7, 11, 1, SOLE);
     }
   };
-  leg(15, liftL);
-  leg(27, liftR);
-
-  // shorts
-  p.r(12, 42 + by, 25, 10, k.shorts);
-  p.r(12, 42 + by, 25, 2, k.shortsLight);
-  p.r(24, 48 + by, 1, 4, '#0f1428');
-
-  // arms: the forward arm is bent and hides its hand
-  const arm = (x: number, up: boolean, outward: number) => {
-    const y = 23 + by;
-    const len = up ? 12 : 20;
-    p.r(x + outward, y, 4, len, k.skin);
-    p.r(x + outward + 3, y, 1, len, k.skinDark);
-    if (!up) p.r(x + outward, y + len, 4, 3, k.skinDark);
+  const leg = (x: number, lift: number, side: -1 | 1) => {
+    const top = 50 + by;
+    const bottom = 67 - lift;
+    const h = bottom - top;
+    // thigh, then the calf, which bulges a pixel as the knee folds
+    p.r(x, top, 7, h, k.skin);
+    p.r(x + 5, top, 2, h, k.skinDark);
+    if (h > 10) {
+      p.r(x + (side < 0 ? -1 : 7), top + Math.round(h * 0.45), 1, Math.round(h * 0.3), k.skin);
+      p.r(x + 1, top + Math.round(h * 0.38), 4, 1, k.skinDark); // back of the knee
+    }
+    p.r(x, bottom - 3, 7, 3, SOCK);
+    p.r(x, bottom - 2, 7, 1, k.jersey); // sock stripe
+    p.r(x + 5, bottom - 3, 2, 3, SOCK_D);
+    shoe(x - 1, bottom, lift >= 6);
   };
-  const armsUp = pose === 'jump' || pose === 'fall';
-  const leftUp = armsUp || run === 0 || run === 1;
-  const rightUp = armsUp || run === 2 || run === 3;
-  arm(3, leftUp, pose === 'fall' ? -2 : 0);
-  arm(41, rightUp, pose === 'fall' ? 2 : 0);
+  // the planted leg is drawn last so it sits in front
+  if (liftL >= liftR) { leg(15, liftL, -1); leg(27, liftR, 1); } else { leg(27, liftR, 1); leg(15, liftL, -1); }
 
-  // singlet
+  // shorts: split hems, waistband, a crease down the middle
+  const sy = 42 + by;
+  p.r(12 + sway, sy, 25, 10, k.shorts);
+  p.r(12 + sway, sy, 25, 2, k.shortsLight);
+  p.r(12 + sway, sy + 2, 3, 8, k.shortsLight);
+  p.r(24 + sway, sy + 4, 1, 6, '#0f1428');
+  p.r(12 + sway, sy + 9, 2, 1, '#0f1428'); p.r(35 + sway, sy + 9, 2, 1, '#0f1428'); // side splits
+  p.r(17 + sway, sy + 3, 4, 1, k.shortsLight); // the gel pocket
+
+  // arms: upper arm, elbow, forearm, hand. A forward arm is bent and short; a back arm hangs longer.
+  const arm = (x: number, s: number, out: -1 | 1) => {
+    const y = 23 + by;
+    if (pose === 'fall') { p.r(x + out * 3, y - 6, 4, 18, k.skin); p.r(x + out * 3, y - 9, 4, 3, k.skinDark); return; }
+    if (pose === 'jump') { p.r(x + out * 2, y - 2, 4, 9, k.skin); p.r(x + out * 4, y - 6, 4, 5, k.skin); p.r(x + out * 4, y - 9, 4, 3, k.skinDark); return; }
+    const back = s > 0; // swung back: the hand drops below the hip
+    const upper = 9;
+    const fore = back ? Math.round(6 + s * 7) : Math.round(6 + s * 3);
+    p.r(x, y, 4, upper, k.skin);
+    p.r(x + 3, y, 1, upper, k.skinDark);
+    const ex = x + (back ? 0 : out); // a bent elbow points out
+    p.r(ex, y + upper, 4, Math.max(2, fore), back ? k.skin : k.skinDark);
+    p.r(ex + 3, y + upper, 1, Math.max(2, fore), k.skinDark);
+    const hy = y + upper + Math.max(2, fore);
+    p.r(ex, hy, 4, 3, k.skinDark);
+    p.p(ex + (out < 0 ? 0 : 3), hy + 1, k.skin);
+  };
+  arm(3 + sway, swing * -1, -1);
+  arm(41 + sway, swing, 1);
+
+  // singlet: armholes, side seams, a fold at the small of the back
   const tY = 21 + by;
-  p.r(7, tY + 1, 34, 18, k.jersey);
-  p.r(8, tY, 32, 1, k.jersey);
-  p.r(9, tY + 19, 30, 3, k.jersey);
-  p.r(7, tY + 1, 2, 18, k.jerseyLight);
-  p.r(37, tY + 1, 4, 18, k.jerseyDark);
-  p.r(9, tY + 21, 30, 1, k.jerseyDark);
-  p.r(20, tY, 8, 2, k.jerseyDark); // back neckline
-  if (k.jerseyText) p.t(k.jerseyText, 24 - textWidth(k.jerseyText) / 2, tY + 6, '#ffffff');
-  else p.r(13, tY + 7, 22, 2, k.jerseyLight); // stripe on the other clubs' kit
+  const tx = 7 + sway;
+  p.r(tx, tY + 1, 34, 18, k.jersey);
+  p.r(tx + 1, tY, 32, 1, k.jersey);
+  p.r(tx + 2, tY + 19, 30, 3, k.jersey);
+  p.r(tx, tY + 1, 2, 18, k.jerseyLight);
+  p.r(tx + 2, tY + 1, 1, 6, k.jerseyLight);
+  p.r(tx + 30, tY + 1, 4, 18, k.jerseyDark);
+  p.r(tx + 2, tY + 21, 30, 1, k.jerseyDark);
+  p.r(tx + 13, tY, 8, 2, k.jerseyDark); // back neckline
+  p.r(tx + 3, tY + 15, 7, 1, k.jerseyDark); // folds where the singlet tucks in
+  p.r(tx + 24, tY + 16, 6, 1, k.jerseyDark);
+  p.r(tx - 1, tY + 1, 2, 4, k.skin); p.r(tx + 33, tY + 1, 2, 4, k.skinDark); // shoulders through the armholes
+  if (k.jerseyText) {
+    p.t(k.jerseyText, tx + 17 - textWidth(k.jerseyText) / 2, tY + 6, '#ffffff');
+    p.r(tx + 6, tY + 12, 22, 1, k.jerseyLight); // a white-blue trim line under the name
+  } else p.r(tx + 6, tY + 7, 22, 2, k.jerseyLight); // stripe on the other clubs' kit
 
   // neck and head
-  p.r(21, 18 + by, 6, 4, k.skinDark);
-  p.r(18, 5 + by, 12, 14, k.hair);
-  p.r(17, 7 + by, 14, 10, k.hair);
-  p.r(19, 5 + by, 5, 2, k.hairLight);
-  p.r(18, 7 + by, 2, 4, k.hairLight);
-  p.r(16, 11 + by, 1, 4, k.skin); // ears
-  p.r(31, 11 + by, 1, 4, k.skinDark);
-  if (k.band) p.r(17, 9 + by, 14, 2, k.band);
+  const hx = 18 + sway;
+  p.r(hx + 3, 17 + by, 6, 5, k.skinDark);
+  p.r(hx + 3, 17 + by, 2, 5, k.skin);
+  p.r(hx, 5 + by, 12, 14, k.hair);
+  p.r(hx - 1, 7 + by, 14, 10, k.hair);
+  p.r(hx + 1, 5 + by, 5, 2, k.hairLight);
+  p.r(hx, 7 + by, 2, 5, k.hairLight);
+  p.r(hx + 3, 8 + by, 1, 4, k.hairLight); // strands catching the light
+  p.r(hx + 7, 7 + by, 1, 3, k.hairLight);
+  p.r(hx + 9, 13 + by, 3, 4, '#1a120d'); // shadow under the crown
+  p.r(hx - 2, 11 + by, 1, 4, k.skin); // ears
+  p.p(hx - 2, 12 + by, k.skinDark);
+  p.r(hx + 13, 11 + by, 1, 4, k.skinDark);
+  if (k.band) { p.r(hx - 1, 9 + by, 14, 2, k.band); p.r(hx + 9, 9 + by, 4, 2, '#d7dbe6'); p.r(hx + 10, 11 + by, 2, 3 + (run >= 0 ? run % 2 : 0), k.band); }
 }
 
 function paintSlide(p: Painter, k: Kit) {
@@ -358,11 +422,14 @@ const OB = {
     p.r(38, 58, 3, 8, '#dfe3ec');
   }),
   gel: () => sprite(16, 24, (p) => {
+    // an energy gel sachet: crimped top with a tear notch, glossy pouch, the club's lightning mark
     p.r(1, 0, 14, 4, '#dfe3ec'); for (let x = 1; x < 15; x += 2) p.p(x, 3, '#aab1c2');
+    p.r(11, 0, 2, 2, '#aab1c2');
     p.r(0, 4, 16, 18, '#9bee3b'); p.r(0, 4, 3, 18, '#c4ff72'); p.r(12, 4, 4, 18, '#6cc21f');
+    p.r(3, 5, 2, 9, '#e6ffc2'); // gloss
     p.r(2, 22, 12, 2, '#6cc21f');
-    p.t('GEL', 8 - textWidth('GEL') / 2, 8, '#1b3a12');
-    p.r(5, 15, 6, 2, '#1b3a12'); p.r(7, 14, 2, 4, '#1b3a12');
+    p.t('GEL', 8 - textWidth('GEL') / 2, 7, '#1b3a12');
+    p.r(8, 13, 3, 2, '#1b3a12'); p.r(6, 15, 4, 2, '#1b3a12'); p.r(5, 17, 3, 2, '#1b3a12'); // a bolt
   }),
 };
 
@@ -428,6 +495,15 @@ const SLIDE_T = 0.62;
 const LANE_T = 0.13;
 const MAX_GELS = 3;
 
+/** A stable 0..1 value for an integer, for world-fixed texture. */
+function hash(n: number) {
+  let x = Math.imul(n ^ 0x9e3779b9, 0x85ebca6b);
+  x ^= x >>> 13;
+  x = Math.imul(x, 0xc2b2ae35);
+  x ^= x >>> 16;
+  return (x >>> 0) / 4294967296;
+}
+
 function mulberry32(seed: number) {
   let a = seed >>> 0;
   return () => {
@@ -457,7 +533,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   // sprite sheets
   const runnerSprites = (k: Kit) => {
     const out = {} as Record<Pose, HTMLCanvasElement>;
-    for (const pose of ['run0', 'run1', 'run2', 'run3', 'jump', 'slide', 'fall'] as Pose[]) out[pose] = sprite(RW, RH, (p) => paintRunner(p, pose, k));
+    for (const pose of ALL_POSES) out[pose] = sprite(RW, RH, (p) => paintRunner(p, pose, k));
     return out;
   };
   const hero = runnerSprites(CLUB_KIT);
@@ -465,6 +541,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   const obImg: Record<Exclude<ObType, 'runner'>, HTMLCanvasElement> = { hurdle: OB.hurdle(), table: OB.table(), banner: OB.banner(), porta: OB.porta() };
   const gelImg = OB.gel();
   let course: Course = COURSES[opts.course ?? 'yarkon'] ?? COURSES.yarkon;
+  let pack: PackId = PACKS[opts.pack ?? 1] ? (opts.pack ?? 1) : 1;
   let art: CourseArt = buildCourseArt(course);
   const archCache = new Map<number, HTMLCanvasElement>();
   const archImg = (km: number) => {
@@ -482,8 +559,11 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     return img;
   };
 
-  const clouds = Array.from({ length: 5 }, (_, i) => ({ x: i * 70 + 10, y: 30 + (i * 37) % 70, w: 26 + (i * 13) % 20 }));
-  const stars = Array.from({ length: 40 }, (_, i) => ({ x: (i * 73) % 420, y: (i * 41) % (HORIZON - 40), tw: i % 3 }));
+  const clouds = [
+    ...Array.from({ length: 4 }, (_, i) => ({ x: i * 97 + 30, y: 92 + (i * 23) % 40, w: 22 + (i * 7) % 12, far: true })),
+    ...Array.from({ length: 4 }, (_, i) => ({ x: i * 110 + 10, y: 26 + (i * 37) % 52, w: 40 + (i * 13) % 24, far: false })),
+  ];
+  const stars = Array.from({ length: 60 }, (_, i) => ({ x: (i * 73) % SKY_W, y: (i * 41) % (HORIZON - 40), tw: i % 3 }));
 
   // state
   let state: GameState = 'ready';
@@ -507,8 +587,12 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   let shake = 0;
   let runTime = 0;
   let animT = 0;
+  let lastStep = -1;
   let lastKm = 0;
   let flash = '';
+  let place = '';
+  let placeT = 0;
+  let placeId = '';
   let flashT = 0;
   let personalBest = opts.personalBest ?? null;
   let clubBest = opts.clubBest ?? null;
@@ -522,7 +606,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
   function resetWorld() {
     dist = 0; speed = 0; lane = 0; laneX = 0; laneFrom = 0; laneT = 1; jumpT = -1; slideT = -1;
     gels = 0; gelsUsed = 0; things = []; nextRow = 40; nextDeco = 0; nextGelAt = 180 + rnd() * 120;
-    invuln = 0; crashT = 0; reviveLeft = 0; shake = 0; runTime = 0; lastKm = 0; flash = ''; flashT = 0;
+    invuln = 0; crashT = 0; reviveLeft = 0; shake = 0; runTime = 0; lastKm = 0; flash = ''; flashT = 0; place = ''; placeT = 0; placeId = '';
     passedPb = false; passedClub = false; particles.length = 0;
     if (course.id === 'yarkon') {
       // the club's start: the Gordon beach stairs down to the sand
@@ -556,7 +640,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       if (!img) continue;
       things.push({ kind: 'deco', side, z: z + rnd() * 2, img, off: o0 + rnd() * (o1 - o0), lamp: key === 'lamp' });
     }
-    return z + (zone.id === 'city' ? 2.4 : 3.2) + rnd() * 2.6;
+    return z + (zone.id === 'city' ? 2.2 : 2.6) + rnd() * 2.2;
   }
 
 
@@ -669,7 +753,22 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
 
   function update(dt: number) {
     animT += dt;
+    if (state === 'running' && jumpT < 0 && slideT < 0 && !opts.reducedMotion) {
+      // a little puff each time a foot lands
+      const f = Math.floor(animT * (12 + speed * 0.7)) % 8;
+      if ((f === 0 || f === 4) && f !== lastStep) {
+        const fx = xAt(laneX, 0) + (f === 0 ? 6 : -6);
+        for (let i = 0; i < 3; i++) particles.push({ x: fx + (rnd() - 0.5) * 8, y: RUNNER_Y - 1, vx: (rnd() - 0.5) * 30, vy: -20 - rnd() * 30, life: 0.25, c: '#ece6da' });
+      }
+      lastStep = f;
+    }
     if (flashT > 0) flashT -= dt;
+    if (placeT > 0) placeT -= dt;
+    if (state === 'running') {
+      // name the real place as the runner arrives in it
+      const z = zoneAt(course, dist + 6);
+      if (z.id !== placeId) { if (placeId || dist < 30) { place = z.label; placeT = 2.4; } placeId = z.id; }
+    }
     if (shake > 0) shake -= dt;
     for (const p of particles) { p.x += p.vx * dt; p.y += p.vy * dt; p.vy += 420 * dt; p.life -= dt; }
     for (let i = particles.length - 1; i >= 0; i--) if (particles[i].life <= 0) particles.splice(i, 1);
@@ -772,53 +871,148 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
 
   /* ---- drawing ---- */
 
-  function drawSky(pal: Palette) {
-    const bands = 9;
-    for (let i = 0; i < bands; i++) {
-      const t = i / (bands - 1);
-      const c = t < 0.5 ? mix(pal.sky0, pal.sky1, t * 2) : mix(pal.sky1, pal.sky2, (t - 0.5) * 2);
-      ctx.fillStyle = css(c);
-      const y0 = Math.floor((i / bands) * HORIZON);
-      ctx.fillRect(0, y0, W, Math.ceil(HORIZON / bands) + 1);
+  // the sky gradient is dithered once per palette step and reused between frames
+  const skyCanvas = document.createElement('canvas');
+  skyCanvas.width = SKY_W;
+  skyCanvas.height = HORIZON;
+  const skyCanvasCtx = skyCanvas.getContext('2d')!;
+  let skyKey = '';
+  function paintSkyGradient(pal: Palette) {
+    const key = [pal.sky0, pal.sky1, pal.sky2].map((c) => c.map((v) => v | 0).join(',')).join('|');
+    if (key === skyKey) return;
+    skyKey = key;
+    const img = skyCanvasCtx.createImageData(SKY_W, HORIZON);
+    const d = img.data;
+    const STEPS = 14;
+    const at = (t: number) => (t < 0.55 ? mix(pal.sky0, pal.sky1, t / 0.55) : mix(pal.sky1, pal.sky2, (t - 0.55) / 0.45));
+    for (let y = 0; y < HORIZON; y++) {
+      const t = (y / (HORIZON - 1)) ** 0.9 * STEPS;
+      const lo = Math.floor(t);
+      const f = t - lo;
+      const c0 = at(lo / STEPS);
+      const c1 = at(Math.min(STEPS, lo + 1) / STEPS);
+      for (let x = 0; x < SKY_W; x++) {
+        const c = f > BAYER4[(y & 3) * 4 + (x & 3)] ? c1 : c0;
+        const i = (y * SKY_W + x) * 4;
+        d[i] = c[0]; d[i + 1] = c[1]; d[i + 2] = c[2]; d[i + 3] = 255;
+      }
     }
+    skyCanvasCtx.putImageData(img, 0, 0);
+  }
+
+  /** A puffy cloud: lit from above, shaded underneath, built from round lobes. */
+  function cloud(x: number, y: number, w: number, top: string, shade: string, rim: string) {
+    const lobes: Array<[number, number, number]> = [[0.2, 0.55, 0.22], [0.42, 0.3, 0.3], [0.66, 0.42, 0.24], [0.85, 0.62, 0.16]];
+    const h = Math.round(w * 0.34);
+    for (let row = 0; row < h; row++) {
+      let x0 = Infinity; let x1 = -Infinity;
+      for (const [cx, cy, r] of lobes) {
+        const dy = (row / h - cy) / (r * 1.2);
+        if (Math.abs(dy) > 1) continue;
+        const half = Math.sqrt(1 - dy * dy) * r * w;
+        x0 = Math.min(x0, cx * w - half); x1 = Math.max(x1, cx * w + half);
+      }
+      if (row / h > 0.62) { x0 = Math.max(x0, w * 0.06); x1 = Math.min(x1, w * 0.97); } // a flat base
+      if (x1 <= x0) continue;
+      ctx.fillStyle = row < 2 ? rim : row / h > 0.66 ? shade : top;
+      ctx.fillRect(Math.round(x + x0), y + row, Math.round(x1 - x0), 1);
+    }
+  }
+
+  function drawSky(pal: Palette) {
+    paintSkyGradient(pal);
+    const pan = -laneX * 3; // the far sky barely moves when you change lanes
+    ctx.drawImage(skyCanvas, Math.round(CX - SKY_W / 2 + pan * 0.3), 0);
     if (pal.stars > 0.05) {
       ctx.globalAlpha = pal.stars;
-      for (const s of stars) { ctx.fillStyle = (Math.floor(animT * 2) + s.tw) % 3 ? '#ffffff' : '#9fb0ff'; ctx.fillRect(s.x, s.y, 1, 1); }
-      ctx.globalAlpha = 1;
-    }
-    // sun / moon, sinking through the evening
-    const m = dist % DAY_LEN;
-    const sunY = 40 + Math.min(1, m / 3600) * 120 - (m > 6000 ? (m - 6000) / 1200 * 120 : 0);
-    const sunX = Math.round(CX + 70);
-    const r = 13;
-    ctx.fillStyle = css(pal.sun);
-    for (let dy = -r; dy <= r; dy++) {
-      const w = Math.round(Math.sqrt(r * r - dy * dy));
-      ctx.fillRect(sunX - w, Math.round(sunY + dy), w * 2, 1);
-    }
-    if (pal.dark < 0.2) {
-      ctx.globalAlpha = 0.35;
-      ctx.fillStyle = '#ffffff';
-      for (const c of clouds) {
-        const x = Math.round(((c.x - animT * 3) % (W + 60) + W + 60) % (W + 60) - 30);
-        ctx.fillRect(x, c.y, c.w, 5); ctx.fillRect(x + 5, c.y - 4, c.w - 12, 4); ctx.fillRect(x + 10, c.y - 7, 8, 3);
+      for (const s of stars) {
+        const tw = (Math.floor(animT * 2) + s.tw) % 3;
+        ctx.fillStyle = tw ? '#ffffff' : '#9fb0ff';
+        const sx = Math.round(s.x - SKY_X + pan * 0.3);
+        ctx.fillRect(sx, s.y, 1, 1);
+        if (s.tw === 0 && tw === 1) { ctx.globalAlpha = pal.stars * 0.5; ctx.fillRect(sx - 1, s.y, 3, 1); ctx.fillRect(sx, s.y - 1, 1, 3); ctx.globalAlpha = pal.stars; }
       }
       ctx.globalAlpha = 1;
     }
+    // sun / moon, sinking through the evening, with a dithered halo
+    const m = dist % DAY_LEN;
+    const sunY = 40 + Math.min(1, m / 6000) * 120 - (m > 10000 ? (m - 10000) / 2000 * 120 : 0);
+    const sunX = Math.round(CX + 70 + pan * 0.4);
+    const r = 13;
+    const night = pal.stars > 0.5;
+    const disc = (rad: number, color: string, alpha: number) => {
+      ctx.globalAlpha = alpha;
+      ctx.fillStyle = color;
+      for (let dy = -rad; dy <= rad; dy++) {
+        const w = Math.round(Math.sqrt(rad * rad - dy * dy));
+        ctx.fillRect(sunX - w, Math.round(sunY + dy), w * 2, 1);
+      }
+      ctx.globalAlpha = 1;
+    };
+    const glow = css(mix(pal.sun, pal.sky2, 0.35));
+    disc(r + 14, glow, night ? 0.06 : 0.12 + pal.dark * 0.4);
+    disc(r + 6, glow, night ? 0.12 : 0.22);
+    disc(r, css(pal.sun), 1);
+    if (night) {
+      // craters on the moon
+      ctx.fillStyle = css(mix(pal.sun, pal.sky1, 0.25));
+      ctx.fillRect(sunX - 6, Math.round(sunY - 4), 4, 3); ctx.fillRect(sunX + 3, Math.round(sunY + 2), 3, 3); ctx.fillRect(sunX - 2, Math.round(sunY + 6), 2, 2);
+    } else {
+      ctx.fillStyle = css(mix(pal.sun, [255, 255, 255], 0.6));
+      ctx.fillRect(sunX - 7, Math.round(sunY - 8), 5, 2); ctx.fillRect(sunX - 9, Math.round(sunY - 6), 2, 4); // a highlight
+    }
+    // two layers of clouds drift at different speeds
+    const top = css(mix([255, 255, 255], pal.sun, 0.18 + pal.dark));
+    const shade = css(mix(mix([255, 255, 255], pal.sky1, 0.45), [40, 40, 80], pal.dark));
+    const rim = css(mix([255, 255, 255], pal.sun, 0.05));
+    ctx.globalAlpha = night ? 0.22 : 0.92;
+    for (const c of clouds) {
+      const speedX = c.far ? 1.5 : 4;
+      const span = W + c.w * 2;
+      const x = ((c.x - animT * speedX + pan * (c.far ? 0.5 : 1)) % span + span) % span - c.w;
+      if (c.far) ctx.globalAlpha = night ? 0.15 : 0.55;
+      else ctx.globalAlpha = night ? 0.22 : 0.92;
+      cloud(Math.round(x), c.y, c.w, top, shade, rim);
+    }
+    ctx.globalAlpha = 1;
     // what stands on the horizon follows the course, fading from one zone to the next
     const ahead = dist + 25;
     const now = zoneAt(course, ahead);
     const before = zoneAt(course, ahead - 160);
     const into = ahead < 160 ? 1 : Math.min(1, Math.max(0, (((ahead % course.length) + course.length) % course.length - now.from) / 160));
-    if (before.skyline !== now.skyline && into < 1) paintSkyline(before.skyline, pal, 1);
-    paintSkyline(now.skyline, pal, before.skyline !== now.skyline ? into : 1);
+    drawHills(pal, pan);
+    if (before.skyline !== now.skyline && into < 1) paintSkyline(before.skyline, pal, 1, pan);
+    paintSkyline(now.skyline, pal, before.skyline !== now.skyline ? into : 1, pan);
+  }
+
+  /** Low hills far behind the skyline, the farthest layer of the parallax. */
+  const hillLine = Array.from({ length: SKY_W + 40 }, (_, x) => Math.round(10 + Math.sin(x * 0.021) * 6 + Math.sin(x * 0.057 + 1.3) * 3 + Math.sin(x * 0.11) * 1.5));
+  function drawHills(pal: Palette, pan: number) {
+    const ox = Math.round(CX - SKY_W / 2 + pan * 0.5) - 20;
+    ctx.fillStyle = css(mix(mix(pal.city, pal.sky2, 0.55), pal.grass0, 0.25));
+    for (let i = 0; i < hillLine.length; i++) {
+      const x = ox + i;
+      if (x < 0 || x >= W) continue;
+      ctx.fillRect(x, HORIZON - 6 - hillLine[i], 1, hillLine[i] + 6);
+    }
+  }
+
+  /** Haze where the ground meets the sky: far things fade into the air. */
+  function drawHaze(pal: Palette) {
+    const c = css(pal.sky2);
+    ctx.fillStyle = c;
+    for (let i = 0; i < 26; i++) {
+      ctx.globalAlpha = 0.5 * (1 - i / 26) ** 1.6;
+      ctx.fillRect(0, HORIZON - 4 + i, W, 1);
+    }
+    ctx.globalAlpha = 1;
   }
 
   const skyTmp = document.createElement('canvas');
   skyTmp.width = SKY_W;
   skyTmp.height = SKY_H;
   const skyCtx = skyTmp.getContext('2d')!;
-  function paintSkyline(key: string, pal: Palette, alpha: number) {
+  function paintSkyline(key: string, pal: Palette, alpha: number, pan = 0) {
     const sk = art.skylines[key];
     if (!sk || alpha <= 0) return;
     skyCtx.globalCompositeOperation = 'source-over';
@@ -833,12 +1027,13 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     skyCtx.fillRect(0, 0, SKY_W, SKY_H);
     skyCtx.globalAlpha = 1;
     ctx.globalAlpha = alpha;
-    ctx.drawImage(skyTmp, Math.round(CX - SKY_W / 2), HORIZON - SKY_H);
-    if (pal.windows > 0.05) { ctx.globalAlpha = alpha * pal.windows; ctx.drawImage(sk.lights, Math.round(CX - SKY_W / 2), HORIZON - SKY_H); }
+    const sx = Math.round(CX - SKY_W / 2 + Math.max(-(SKY_W - W) / 2, Math.min((SKY_W - W) / 2, pan)));
+    ctx.drawImage(skyTmp, sx, HORIZON - SKY_H);
+    if (pal.windows > 0.05) { ctx.globalAlpha = alpha * pal.windows; ctx.drawImage(sk.lights, sx, HORIZON - SKY_H); }
     ctx.globalAlpha = 1;
   }
 
-  const WAVE: Record<string, string> = { sea: '#7cc4f2', river: '#6fb8c2', pool: '#a3e6f8' };
+  const WAVE: Record<string, string> = { sea: '#7cc4f2', river: '#6fb8c2', lake: '#79b6d2', pool: '#a3e6f8' };
   function span(side: -1 | 1, from: number, to: number, y: number, color: string) {
     const a = side < 0 ? CX - to : CX + from;
     const b = side < 0 ? CX - from : CX + to;
@@ -848,7 +1043,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     ctx.fillStyle = color;
     ctx.fillRect(x0, y, x1 - x0, 1);
   }
-  function water(kind: 'sea' | 'river' | 'pool', wz: number, side: number) {
+  function water(kind: 'sea' | 'river' | 'lake' | 'pool', wz: number, side: number) {
     const ripple = ((wz * 0.5 + animT * (kind === 'pool' ? 0.3 : 0.7) + side * 0.4) % 2.6 + 2.6) % 2.6 < 0.3;
     if (ripple) return WAVE[kind];
     return GROUND[kind][Math.floor(wz / 7) % 2];
@@ -867,7 +1062,35 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       span(sd, edge + 0.82 * s, edge + 2.7 * s, y, water('river', wz, sd));
       span(sd, edge + 2.7 * s, edge + 2.82 * s, y, GROUND.bank);
       span(sd, edge + 2.82 * s, far, y, alt(GROUND.grass, 6));
+    } else if (g === 'lake') {
+      // the park's lake: a strip of lawn, a stone edge, then open water to the far shore
+      span(sd, edge, edge + 0.6 * s, y, alt(GROUND.grass, 6));
+      span(sd, edge + 0.6 * s, edge + 0.7 * s, y, '#cfc7b6');
+      span(sd, edge + 0.7 * s, far, y, water('lake', wz, sd));
     } else if (g === 'pool') span(sd, edge, far, y, water('pool', wz, sd));
+  }
+
+  // lighter and darker versions of the ground colours, for texture
+  const toneCache = new Map<string, string>();
+  const tone = (c: string, amt: number) => {
+    const key = c + amt;
+    let v = toneCache.get(key);
+    if (!v) { v = css(amt > 0 ? mix(hex(c), [255, 255, 255], amt) : mix(hex(c), [10, 14, 34], -amt)); toneCache.set(key, v); }
+    return v;
+  };
+  /** Speckles fixed to the world: a row of the ground always shows the same grit, so it scrolls with you. */
+  function grit(wz: number, s: number, y: number, from: number, to: number, side: -1 | 1, base: string, n: number, salt: number) {
+    if (s < 3) return;
+    const row = Math.floor(wz * 9);
+    const size = Math.max(1, Math.round(0.035 * s));
+    for (let i = 0; i < n; i++) {
+      const h = hash(row * 31 + i * 7 + salt);
+      const u = from + (to - from) * hash(row * 17 + i * 13 + salt * 3);
+      const x = side < 0 ? CX - u * s : CX + u * s;
+      if (x < -4 || x > W + 4) continue;
+      ctx.fillStyle = h < 0.5 ? tone(base, 0.1) : tone(base, -0.12);
+      ctx.fillRect(Math.round(x), y, size, 1);
+    }
   }
 
   function drawGround() {
@@ -881,10 +1104,33 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       const edge = roadHalf + walk;
       side(zone.left, -1, y, s, wz, edge);
       side(zone.right, 1, y, s, wz, edge);
+      // texture on the land beside the road
+      for (const sd of [-1, 1] as const) {
+        const g = sd < 0 ? zone.left : zone.right;
+        if (g === 'grass' || g === 'sand' || g === 'plaza') grit(wz, s, y, 2.05, 6, sd, GROUND[g][0], g === 'plaza' ? 3 : 5, sd < 0 ? 11 : 29);
+        else if (g === 'sea' || g === 'river' || g === 'lake' || g === 'pool') {
+          // glints on the water
+          const row = Math.floor(wz * 5 + animT * 2);
+          if (s > 2 && hash(row * 3 + sd) < 0.35) {
+            const u = 3 + hash(row * 7 + sd) * 4;
+            ctx.fillStyle = '#ffffff';
+            ctx.globalAlpha = 0.7;
+            ctx.fillRect(Math.round(CX + sd * u * s), y, Math.max(1, Math.round(0.12 * s)), 1);
+            ctx.globalAlpha = 1;
+          }
+        }
+      }
       const wc = WALK[zone.walk];
       const seam = zone.walk === 'planks' ? (wz / 0.7) % 1 < 0.18 : (wz / 2) % 1 < 0.1;
       ctx.fillStyle = seam ? wc[1] : wc[0];
       ctx.fillRect(Math.round(CX - edge), y, Math.round(2 * edge), 1);
+      // the pavement's outer kerb and a little grit
+      ctx.fillStyle = tone(wc[0], -0.18);
+      const kerb = Math.max(1, Math.round(0.05 * s));
+      ctx.fillRect(Math.round(CX - edge), y, kerb, 1);
+      ctx.fillRect(Math.round(CX + edge - kerb), y, kerb, 1);
+      grit(wz, s, y, 1.65, 2.0, -1, wc[0], 1, 5);
+      grit(wz, s, y, 1.65, 2.0, 1, wc[0], 1, 6);
       const curb = Math.max(1, Math.round(0.09 * s));
       if (zone.walk === 'rail') ctx.fillStyle = '#9aa6b8';
       else ctx.fillStyle = Math.floor(wz / 1.5) % 2 ? '#ffffff' : '#1f62d8';
@@ -897,6 +1143,23 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       ctx.fillStyle = road;
       ctx.fillRect(Math.round(CX - roadHalf), y, Math.round(2 * roadHalf), 1);
       if (zone.surface === 'tiles' && (wz / 1.2) % 1 < 0.06) { ctx.fillStyle = '#a98a7c'; ctx.fillRect(Math.round(CX - roadHalf), y, Math.round(2 * roadHalf), 1); }
+      if (zone.surface === 'tiles') {
+        // the promenade's tile joints run along the road too
+        ctx.fillStyle = '#a98a7c';
+        for (const u of [-1.03, 0, 1.03]) ctx.fillRect(Math.round(CX + u * s), y, 1, 1);
+      }
+      if (zone.surface === 'asphalt' || zone.surface === 'path' || zone.surface === 'carpet') {
+        // worn, darker strips where feet land in each lane
+        ctx.fillStyle = tone(road, -0.07);
+        const ww = Math.round(0.36 * s);
+        for (const u of [-1, 0, 1]) ctx.fillRect(Math.round(CX + u * s - ww / 2), y, ww, 1);
+      }
+      // a soft shadow along both kerbs
+      ctx.fillStyle = tone(road, -0.16);
+      const ao = Math.max(1, Math.round(0.06 * s));
+      ctx.fillRect(Math.round(CX - roadHalf), y, ao, 1);
+      ctx.fillRect(Math.round(CX + roadHalf - ao), y, ao, 1);
+      if (zone.surface !== 'planks') grit(wz, s, y, 0, 1.5, (Math.floor(wz * 9) & 1 ? 1 : -1) as -1 | 1, road, 3, 41);
       if (wz % 6 < 3) {
         const lw = Math.max(1, Math.round(0.05 * s));
         ctx.fillStyle = line;
@@ -961,9 +1224,9 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     if (crashT > 0 || state === 'revive' || state === 'over') return 'fall';
     if (slideT >= 0) return 'slide';
     if (jumpT >= 0) return 'jump';
-    if (state === 'ready') return (['run1', 'run3'] as Pose[])[Math.floor(animT * 3) % 2];
-    const rate = 6 + speed * 0.35;
-    return (['run0', 'run1', 'run2', 'run3'] as Pose[])[Math.floor(animT * rate) % 4];
+    if (state === 'ready') return (['run0', 'run4'] as Pose[])[Math.floor(animT * 3) % 2];
+    const rate = 12 + speed * 0.7;
+    return RUN_POSES[Math.floor(animT * rate) % 8];
   }
 
   function drawRunner() {
@@ -972,10 +1235,13 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     const h = jumpHeight();
     const x = Math.round(xAt(laneX, 0) - img.width / 2);
     const y = Math.round(RUNNER_Y - img.height + 1 - h);
-    // shadow shrinks while airborne
-    const sw = 30 - h * 0.25;
-    ctx.fillStyle = 'rgba(16,20,40,0.28)';
-    ctx.fillRect(Math.round(xAt(laneX, 0) - sw / 2), RUNNER_Y - 2, Math.round(sw), 4);
+    // a soft oval shadow that shrinks while airborne
+    const sw = 32 - h * 0.25;
+    const sx = xAt(laneX, 0);
+    ctx.fillStyle = 'rgba(16,20,40,0.3)';
+    ctx.fillRect(Math.round(sx - sw / 2 + 3), RUNNER_Y - 3, Math.round(sw - 6), 1);
+    ctx.fillRect(Math.round(sx - sw / 2), RUNNER_Y - 2, Math.round(sw), 3);
+    ctx.fillRect(Math.round(sx - sw / 2 + 3), RUNNER_Y + 1, Math.round(sw - 6), 1);
     if (invuln > 0 && Math.floor(invuln * 12) % 2) return;
     ctx.drawImage(img, x, y);
   }
@@ -985,8 +1251,8 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
     const txt = `${m}M`;
     drawLabel(ctx, txt, 10, 10, '#ffffff', 3);
     // the game's speed, read out as a running pace
-    const pace = Math.round(300 - Math.max(0, Math.min(1, (speed - 11) / 13)) * 130);
-    drawLabel(ctx, `${Math.floor(pace / 60)}:${String(pace % 60).padStart(2, '0')} /KM`, 10, 30, '#ffffff', 1);
+    const pace = paceFor(speed, pack);
+    drawLabel(ctx, `${Math.floor(pace / 60)}:${String(pace % 60).padStart(2, '0')} /KM  PACK ${pack}`, 10, 30, '#ffffff', 1);
     if (personalBest) drawLabel(ctx, `PB ${Math.floor(personalBest)}M`, 10, 39, '#c8d4ff', 1);
     if (clubBest) drawLabel(ctx, `CLUB ${Math.floor(clubBest)}M`, 10, 47, '#ffd98a', 1);
     // gels carried
@@ -994,6 +1260,14 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       const x = W - 12 - (MAX_GELS - 1 - i) * 13;
       ctx.globalAlpha = i < gels ? 1 : 0.28;
       ctx.drawImage(gelImg, x - 6, 8, 11, 16);
+      ctx.globalAlpha = 1;
+    }
+    if (placeT > 0 && place && !(flashT > 0)) {
+      ctx.globalAlpha = Math.min(1, placeT * 2, (2.4 - placeT) * 4);
+      const pw = textWidth(place, 2) + 14;
+      ctx.fillStyle = 'rgba(20,26,51,0.55)';
+      ctx.fillRect(Math.round(CX - pw / 2), 74, pw, 18);
+      drawLabel(ctx, place, CX - textWidth(place, 2) / 2, 78, '#ffffff', 2);
       ctx.globalAlpha = 1;
     }
     if (flashT > 0 && flash) {
@@ -1023,6 +1297,23 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
         if (t.taken) continue;
         const bobY = Math.sin(animT * 6 + t.z) * 3;
         shadow(t.lane, rel, 14, 0.2);
+        // a soft green glow, so a gel reads from far down the road
+        {
+          const s = scaleAt(rel) / L0;
+          const gx = xAt(t.lane, rel);
+          const gy = yAt(rel) - ((t.high ? 34 : 8) + bobY + 12) * s;
+          const fade = Math.min(1, Math.max(0, (ZMAX - rel) / 8));
+          ctx.fillStyle = '#c4ff72';
+          for (const [rad, a] of [[20, 0.12], [13, 0.18]] as const) {
+            ctx.globalAlpha = a * fade * (0.8 + 0.2 * Math.sin(animT * 8 + t.z));
+            const rr = rad * s;
+            for (let dy = -rr; dy <= rr; dy += Math.max(1, s)) {
+              const w = Math.sqrt(Math.max(0, rr * rr - dy * dy));
+              ctx.fillRect(Math.round(gx - w), Math.round(gy + dy), Math.round(w * 2), Math.max(1, Math.round(s)));
+            }
+          }
+          ctx.globalAlpha = 1;
+        }
         blit(gelImg, t.lane, rel, (t.high ? 34 : 8) + bobY);
         if (Math.floor(animT * 4 + t.z) % 4 === 0) {
           const s = scaleAt(rel) / L0;
@@ -1032,7 +1323,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       } else if (t.kind === 'ob') {
         if (t.type === 'runner') {
           const set = others[t.kit];
-          const pose = (['run0', 'run1', 'run2', 'run3'] as Pose[])[Math.floor(animT * 9 + t.kit) % 4];
+          const pose = RUN_POSES[Math.floor(animT * 18 + t.kit * 3) % 8];
           shadow(t.lane, rel, 30);
           blit(set[pose], t.lane, rel);
         } else {
@@ -1042,8 +1333,28 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       }
     }
     if (!runnerDrawn) drawRunner();
+    drawHaze(pal);
 
-    for (const p of particles) { ctx.fillStyle = p.c; ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2); }
+    for (const p of particles) {
+      ctx.globalAlpha = Math.min(1, p.life * 4);
+      ctx.fillStyle = p.c;
+      ctx.fillRect(Math.round(p.x), Math.round(p.y), 2, 2);
+    }
+    ctx.globalAlpha = 1;
+    // wind streaks at the sides once the pace is quick
+    const quick = Math.max(0, Math.min(1, (speed - 15) / 9));
+    if (quick > 0 && state === 'running' && !opts.reducedMotion) {
+      ctx.fillStyle = '#ffffff';
+      for (let i = 0; i < 6; i++) {
+        const k = hash(i * 977 + Math.floor(animT * 7));
+        if (k > 0.5 + quick * 0.3) continue;
+        const x = i < 3 ? 6 + hash(i * 31) * 40 : W - 46 + hash(i * 31) * 40;
+        const y = HORIZON + 60 + ((animT * 700 + i * 83) % (GAME_H - HORIZON - 60));
+        ctx.globalAlpha = 0.25 * quick;
+        ctx.fillRect(Math.round(x), Math.round(y), 1, 10 + Math.round(quick * 14));
+      }
+      ctx.globalAlpha = 1;
+    }
 
     if (pal.dark > 0.01) {
       ctx.globalCompositeOperation = 'multiply';
@@ -1122,6 +1433,7 @@ export function createRacePace(opts: RacePaceOptions): RacePaceHandle {
       W = w; CX = W / 2; canvas.width = W;
       ctx.imageSmoothingEnabled = false;
     },
+    setPack(id) { if (PACKS[id]) pack = id; },
     setCourse(id) {
       if (state === 'running' || state === 'revive' || !COURSES[id] || id === course.id) return;
       course = COURSES[id];
@@ -1158,6 +1470,6 @@ export function renderPortrait(canvas: HTMLCanvasElement, what: 'runner' | 'shoe
 /** Every pose of a kit's runner, from behind. Used by the start screen and by tests. */
 export function runnerPoses(kit: Kit = CLUB_KIT): Record<string, HTMLCanvasElement> {
   const out: Record<string, HTMLCanvasElement> = {};
-  for (const pose of ['run0', 'run1', 'run2', 'run3', 'jump', 'slide', 'fall'] as Pose[]) out[pose] = sprite(RW, RH, (p) => paintRunner(p, pose, kit));
+  for (const pose of ALL_POSES) out[pose] = sprite(RW, RH, (p) => paintRunner(p, pose, kit));
   return out;
 }

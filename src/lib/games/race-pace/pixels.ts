@@ -73,7 +73,33 @@ export function newCanvas(w: number, h: number): HTMLCanvasElement {
   return c;
 }
 
-/** Paint a sprite, then give it a dark 1px outline: the look that keeps small pixel art readable. */
+/** 4x4 ordered-dither thresholds, 0..1: blends two colours without banding. */
+export const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map((v) => (v + 0.5) / 16);
+
+/**
+ * Light the shape from the top left: pixels on an upper or left edge are lifted,
+ * pixels on a lower or right edge sink. Inner detail is left alone.
+ */
+export function rimLight(d: Uint8ClampedArray, W: number, H: number, light = 0.18, dark = 0.22) {
+  const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] > 128;
+  const lift: number[] = [];
+  const sink: number[] = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    if (!solid(x, y)) continue;
+    const lt = !solid(x - 1, y) || !solid(x, y - 1);
+    const rb = !solid(x + 1, y) || !solid(x, y + 1);
+    if (lt && !rb) lift.push(y * W + x);
+    else if (rb && !lt) sink.push(y * W + x);
+  }
+  for (const i of lift) for (let c = 0; c < 3; c++) d[i * 4 + c] += (255 - d[i * 4 + c]) * light;
+  for (const i of sink) { d[i * 4] *= 1 - dark; d[i * 4 + 1] *= 1 - dark; d[i * 4 + 2] *= 1 - dark * 0.7; }
+}
+
+/**
+ * Paint a sprite, light its edges, then give it a 1px outline. The outline is
+ * "selective": a dark line tinted by the colour it borders, which reads cleaner
+ * than one flat ink colour.
+ */
 export function sprite(w: number, h: number, paint: (p: Painter) => void, outline: string | null = '#1b1f36'): HTMLCanvasElement {
   const pad = outline ? 1 : 0;
   const c = newCanvas(w + pad * 2, h + pad * 2);
@@ -94,13 +120,21 @@ export function sprite(w: number, h: number, paint: (p: Painter) => void, outlin
     const H = c.height;
     const solid = (x: number, y: number) => x >= 0 && y >= 0 && x < W && y < H && d[(y * W + x) * 4 + 3] > 128;
     const [or, og, ob] = hex(outline);
-    const marks: number[] = [];
+    const marks: Array<[number, number]> = [];
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      if (!solid(x, y) && (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1))) marks.push(y * W + x);
+      if (solid(x, y)) continue;
+      // the neighbour whose colour tints this outline pixel
+      const n = solid(x, y + 1) ? (y + 1) * W + x : solid(x, y - 1) ? (y - 1) * W + x : solid(x - 1, y) ? y * W + x - 1 : solid(x + 1, y) ? y * W + x + 1 : -1;
+      if (n >= 0) marks.push([y * W + x, n]);
     }
-    for (const i of marks) { d[i * 4] = or; d[i * 4 + 1] = og; d[i * 4 + 2] = ob; d[i * 4 + 3] = 255; }
+    rimLight(d, W, H);
+    for (const [i, n] of marks) {
+      d[i * 4] = or + (d[n * 4] - or) * 0.28;
+      d[i * 4 + 1] = og + (d[n * 4 + 1] - og) * 0.28;
+      d[i * 4 + 2] = ob + (d[n * 4 + 2] - ob) * 0.28;
+      d[i * 4 + 3] = 255;
+    }
     ctx.putImageData(img, 0, 0);
   }
   return c;
 }
-

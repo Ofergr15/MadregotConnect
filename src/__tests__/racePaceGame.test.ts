@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { buildBoard, checkRun, MAX_GAME_SPEED } from '@/lib/games/race-pace/scores';
 import { COURSES, zoneAt } from '@/lib/games/race-pace/courses';
+import { paceFor } from '@/lib/games/race-pace/engine';
 import en from '../../messages/en.json';
 import he from '../../messages/he.json';
 
@@ -101,12 +102,18 @@ describe('buildBoard', () => {
 });
 
 describe('courses', () => {
-  it('Park Hayarkon starts on the beach, passes the port and ends in the park, then repeats', () => {
+  it('Park Hayarkon follows the real route: beach, port, river, park, Givat HaMofaim, then repeats', () => {
     const c = COURSES.yarkon;
-    expect(zoneAt(c, 0).id).toBe('beach');
-    expect(zoneAt(c, 1500).id).toBe('port');
-    expect(zoneAt(c, 3000).id).toBe('park');
+    expect([0, 2000, 3000, 4500, 5500].map((m) => zoneAt(c, m).id)).toEqual(['beach', 'port', 'river', 'park', 'hill']);
     expect(zoneAt(c, c.length + 10).id).toBe('beach');
+    expect(zoneAt(c, 5500).label).toBe('GIVAT HAMOFAIM');
+    for (const course of Object.values(COURSES)) for (const z of course.zones) expect(z.label).toMatch(/^[A-Z ]+$/);
+  });
+
+  it('a pack changes the pace you see, never the game: 3:30, 3:40 and 3:45 at top speed', () => {
+    expect([1, 2, 3].map((p) => paceFor(24, p as 1 | 2 | 3))).toEqual([210, 220, 225]);
+    expect([1, 2, 3].map((p) => paceFor(11, p as 1 | 2 | 3))).toEqual([300, 300, 300]);
+    expect(paceFor(40, 1)).toBe(210); // never quicker than the pack's pace
   });
   it('Valencia goes old town, Turia, City of Arts', () => {
     expect([0, 2000, 4000].map((m) => zoneAt(COURSES.valencia, m).id)).toEqual(['city', 'turia', 'arts']);

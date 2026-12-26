@@ -7,7 +7,7 @@
 import { sprite, textWidth, newCanvas, Painter } from './pixels';
 
 export type CourseId = 'yarkon' | 'valencia';
-export type Ground = 'grass' | 'sand' | 'sea' | 'river' | 'pool' | 'plaza';
+export type Ground = 'grass' | 'sand' | 'sea' | 'river' | 'lake' | 'pool' | 'plaza';
 export type Surface = 'tiles' | 'planks' | 'asphalt' | 'path' | 'carpet';
 export type Walk = 'stone' | 'planks' | 'rail';
 
@@ -16,6 +16,8 @@ export type DecoPick = [string, number, number, number];
 
 export interface Zone {
   id: string;
+  /** The real place, shown as the runner arrives. */
+  label: string;
   from: number;
   left: Ground;
   right: Ground;
@@ -40,26 +42,38 @@ const FANS: DecoPick = ['fan', 3, 2.2, 2.6];
 
 export const COURSES: Record<CourseId, Course> = {
   yarkon: {
+    // Laid out from the map: Gordon beach, north up the promenade to the port (about 1.7 km),
+    // along the Yarkon (about 0.6 km to the river, 2.7 km up it into the park) and on to Givat HaMofaim.
     id: 'yarkon',
     name: 'Park Hayarkon',
     nameHe: 'פארק הירקון',
-    length: 5400,
+    length: 6000,
     signs: ['YALLA', 'GO!', 'PB!', 'RUN'],
     zones: [
       {
-        id: 'beach', from: 0, left: 'sea', right: 'plaza', surface: 'tiles', walk: 'stone', skyline: 'hotels',
+        id: 'beach', label: 'GORDON BEACH', from: 0, left: 'sea', right: 'plaza', surface: 'tiles', walk: 'stone', skyline: 'hotels',
         decoLeft: [['umbrella', 3, 2.4, 3.1], ['lifeguard', 1, 2.7, 3.0], ['palm', 2, 2.15, 2.3], ['sailboat', 1.2, 4.5, 7.5], ['lamp', 1, 2.12, 2.15]],
         decoRight: [['palm', 3, 2.2, 2.5], ['bench', 1.5, 2.15, 2.3], ['bike', 1.5, 2.2, 2.4], ['lamp', 1.5, 2.12, 2.15], FANS],
       },
       {
-        id: 'port', from: 1000, left: 'sea', right: 'plaza', surface: 'planks', walk: 'planks', skyline: 'port',
+        id: 'port', label: 'TEL AVIV PORT', from: 1700, left: 'sea', right: 'plaza', surface: 'planks', walk: 'planks', skyline: 'port',
         decoLeft: [['bollard', 3, 2.1, 2.15], ['mast', 2, 3.6, 5.5], ['lamp', 1, 2.12, 2.15]],
         decoRight: [['hangar', 2.5, 3.1, 3.4], ['palm', 1, 2.2, 2.4], ['bike', 1, 2.2, 2.4], ['lamp', 1.5, 2.12, 2.15], FANS],
       },
       {
-        id: 'park', from: 2000, left: 'river', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'park',
-        decoLeft: [['eucalyptus', 3, 2.2, 2.5], ['rowboat', 1.5, 3.2, 4.2], ['duck', 1, 3.0, 4.4], ['bush', 1, 2.15, 2.4]],
-        decoRight: [['tree', 3, 2.3, 3.2], ['eucalyptus', 2, 2.4, 3.4], ['bench', 1, 2.15, 2.3], ['bush', 1.5, 2.2, 2.8], ['bike', 0.8, 2.2, 2.4], FANS],
+        id: 'river', label: 'YARKON RIVER', from: 2300, left: 'river', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'river',
+        decoLeft: [['eucalyptus', 3, 2.2, 2.5], ['bridge', 0.8, 2.9, 3.0], ['rowboat', 1.5, 3.2, 4.2], ['duck', 1, 3.0, 4.4], ['reeds', 2, 2.2, 2.4]],
+        decoRight: [['eucalyptus', 3, 2.3, 3.2], ['tree', 2, 2.4, 3.4], ['bench', 1, 2.15, 2.3], ['bike', 0.8, 2.2, 2.4], FANS],
+      },
+      {
+        id: 'park', label: 'YARKON PARK', from: 3700, left: 'lake', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'park',
+        decoLeft: [['pedalo', 2, 3.0, 4.6], ['eucalyptus', 2, 2.2, 2.4], ['reeds', 1.5, 2.2, 2.4], ['duck', 1, 3.0, 4.4], ['smallloop', 0.5, 2.15, 2.2]],
+        decoRight: [['tree', 3, 2.3, 3.4], ['picnic', 2, 2.5, 3.6], ['eucalyptus', 1.5, 2.6, 3.6], ['bush', 1.5, 2.2, 2.8], ['smallloop', 0.5, 2.15, 2.2], FANS],
+      },
+      {
+        id: 'hill', label: 'GIVAT HAMOFAIM', from: 5000, left: 'grass', right: 'grass', surface: 'asphalt', walk: 'stone', skyline: 'hill',
+        decoLeft: [['tree', 2.5, 2.4, 3.6], ['eucalyptus', 2, 2.3, 3.2], ['picnic', 1.5, 2.6, 3.6], ['bigloop', 0.6, 2.15, 2.2], ['bush', 1, 2.2, 2.8]],
+        decoRight: [['speakers', 0.7, 3.0, 3.4], ['tree', 2, 2.4, 3.6], ['picnic', 1.5, 2.6, 3.6], ['bigloop', 0.6, 2.15, 2.2], FANS],
       },
     ],
   },
@@ -71,17 +85,17 @@ export const COURSES: Record<CourseId, Course> = {
     signs: ['VAMOS', 'ANIMO', 'GO!', 'PB!'],
     zones: [
       {
-        id: 'city', from: 0, left: 'plaza', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'oldcity',
+        id: 'city', label: 'OLD TOWN', from: 0, left: 'plaza', right: 'plaza', surface: 'asphalt', walk: 'stone', skyline: 'oldcity',
         decoLeft: [['building', 4, 2.9, 2.95], ['orange', 2, 2.2, 2.3], ['lamp', 1, 2.12, 2.15], FANS],
         decoRight: [['building', 4, 2.9, 2.95], ['orange', 2, 2.2, 2.3], ['lamp', 1, 2.12, 2.15], FANS],
       },
       {
-        id: 'turia', from: 1800, left: 'grass', right: 'grass', surface: 'path', walk: 'stone', skyline: 'turia',
+        id: 'turia', label: 'TURIA GARDENS', from: 1800, left: 'grass', right: 'grass', surface: 'path', walk: 'stone', skyline: 'turia',
         decoLeft: [['palm', 2, 2.2, 3.4], ['pine', 2, 2.5, 3.6], ['bush', 1, 2.2, 2.8], ['orange', 1, 2.2, 2.6], FANS],
         decoRight: [['palm', 2, 2.2, 3.4], ['pine', 2, 2.5, 3.6], ['bush', 1, 2.2, 2.8], FANS],
       },
       {
-        id: 'arts', from: 3600, left: 'pool', right: 'pool', surface: 'carpet', walk: 'rail', skyline: 'arts',
+        id: 'arts', label: 'CITY OF ARTS', from: 3600, left: 'pool', right: 'pool', surface: 'carpet', walk: 'rail', skyline: 'arts',
         decoLeft: [['ribs', 2, 3.4, 3.6], ['shell', 1, 5.5, 6.5], ['fan', 1.5, 2.15, 2.25]],
         decoRight: [['ribs', 2, 3.4, 3.6], ['shell', 1, 5.5, 6.5], ['fan', 1.5, 2.15, 2.25]],
       },
@@ -105,6 +119,7 @@ export const GROUND = {
   plaza: ['#d9cdb8', '#cfc2ad'],
   sea: ['#2f8fd8', '#3a9ee6'],
   river: ['#3d8f9c', '#459aa6'],
+  lake: ['#3f86a8', '#4790b2'],
   pool: ['#4fc3e8', '#5ccdee'],
   foam: '#eaf7ff',
   bank: '#7a6544',
@@ -128,6 +143,14 @@ export const WALK: Record<Walk, [string, string]> = {
 /* ------------------------------------------------------------------ */
 /* Sprites                                                             */
 /* ------------------------------------------------------------------ */
+
+/** A wooden trail sign for one of the park's running loops. */
+function loopSign(p: Painter, label: string, color: string) {
+  p.r(25, 20, 6, 50, '#7a5236'); p.r(25, 20, 2, 50, '#9b6b3f');
+  p.r(0, 0, 56, 22, color); p.r(0, 0, 56, 2, '#ffffff');
+  p.t(label, 28 - textWidth(label) / 2, 6, '#ffffff');
+  p.r(20, 14, 16, 2, '#ffffff'); p.r(34, 12, 2, 6, '#ffffff'); p.r(36, 13, 1, 4, '#ffffff'); // an arrow
+}
 
 function fan(shirt: string, skin: string, hair: string, sign: string | null, armsUp: boolean) {
   return sprite(30, 52, (p) => {
@@ -265,6 +288,40 @@ const ART: Record<string, () => HTMLCanvasElement> = {
     }
     for (let x = 20; x < 140; x += 10) p.r(x, 50, 6, 30, '#9fd8ee');
   }),
+  bridge: () => sprite(150, 60, (p) => {
+    // one of the park's white footbridges, arching over the river
+    for (let x = 0; x < 150; x++) {
+      const y = Math.round(18 - Math.sin((x / 150) * Math.PI) * 16);
+      p.r(x, y, 1, 7, '#f4f1ea'); p.r(x, y + 5, 1, 2, '#c9c2b4');
+      if (x % 10 === 0) p.r(x, y - 10, 2, 10, '#e6e2da');
+      p.r(x, y - 11, 1, 2, '#ffffff');
+    }
+    for (const x of [30, 120]) { p.r(x - 3, 22, 7, 38, '#d8d2c6'); p.r(x - 3, 22, 2, 38, '#efeae0'); }
+  }),
+  reeds: () => sprite(34, 30, (p) => {
+    for (let i = 0; i < 9; i++) { const x = 2 + i * 3.4; const h = 16 + ((i * 7) % 12); p.r(Math.round(x), 30 - h, 2, h, i % 2 ? '#6d8f3a' : '#89a94a'); if (i % 3 === 0) p.r(Math.round(x), 30 - h - 4, 2, 5, '#7a5236'); }
+  }),
+  pedalo: () => sprite(44, 30, (p) => {
+    // a swan pedal boat on the lake
+    p.r(4, 16, 36, 10, '#ffffff'); p.r(8, 26, 28, 3, '#d6dbe6'); p.r(4, 16, 36, 2, '#ffffff');
+    p.r(34, 2, 5, 16, '#ffffff'); p.r(36, 0, 6, 5, '#ffffff'); p.r(41, 2, 3, 2, '#ff8a1f'); p.p(38, 2, '#1b1f36');
+    p.r(12, 8, 8, 9, '#1f62d8'); p.r(14, 3, 5, 5, '#e2a57c'); p.r(22, 9, 8, 8, '#d9423a'); p.r(24, 4, 5, 5, '#a8714f');
+  }),
+  picnic: () => sprite(56, 26, (p) => {
+    // a blanket on the lawn, a basket and someone sitting
+    for (let y = 0; y < 8; y++) for (let x = 0; x < 48; x += 6) p.r(x + y, 16 + y, 6, 1, ((x / 6 + y) & 1) ? '#ffffff' : '#d9423a');
+    p.r(30, 10, 12, 8, '#a8794e'); p.r(30, 10, 12, 2, '#c9965f'); p.r(33, 6, 6, 4, '#7a5236');
+    p.r(8, 4, 10, 13, '#38c6a8'); p.r(10, 0, 6, 5, '#e2a57c'); p.r(10, 0, 6, 2, '#3a2a20');
+  }),
+  smallloop: () => sprite(56, 70, (p) => loopSign(p, 'SMALL LOOP', '#2aa879')),
+  bigloop: () => sprite(56, 70, (p) => loopSign(p, 'BIG LOOP', '#1f62d8')),
+  speakers: () => sprite(70, 120, (p) => {
+    // a concert speaker tower at the foot of the hill
+    p.r(30, 30, 10, 90, '#3a3f52'); p.r(30, 30, 3, 90, '#555b72');
+    p.r(10, 0, 50, 34, '#2a2e3d'); p.r(10, 0, 50, 3, '#454b62');
+    for (const x of [16, 38]) { p.r(x, 8, 16, 16, '#1b1f2a'); p.r(x + 5, 13, 6, 6, '#555b72'); }
+    p.r(18, 26, 34, 4, '#ff6b2c');
+  }),
   stairs: () => sprite(120, 70, (p) => {
     // broad stone steps going down to the sand, with a rail
     for (let i = 0; i < 7; i++) {
@@ -338,6 +395,33 @@ const SKYLINES: Record<string, SkylinePainter> = {
     tower(150, 18, 78, 0); tower(172, 18, 72, 1); tower(194, 18, 66, 2);
     for (let x = 60; x < 280; x += 30 + Math.floor(r() * 20)) { const h = 20 + Math.floor(r() * 30); b.r(x, SKY_H - 22 - h, 12, h, '#d4d8e2'); windowsGrid(b, l, r, x, SKY_H - 22 - h, 12, h, '#b3bccb', 4); }
     for (let x = -70; x < 360; x += 14) { const h = 14 + Math.floor(r() * 12); b.r(x, SKY_H - h, 20, h, '#3f7f4a'); b.r(x + 3, SKY_H - h - 3, 14, 4, '#3f7f4a'); b.r(x + 4, SKY_H - h - 2, 6, 2, '#5a9c5f'); }
+  },
+  river: (b, l, r) => {
+    // the Reading power station's two striped chimneys stand where the river meets the sea
+    for (const [x, h] of [[40, 96], [62, 88]] as const) {
+      b.r(x, SKY_H - h, 9, h, '#e6e2da');
+      for (let y = SKY_H - h; y < SKY_H - h + 30; y += 10) b.r(x, y, 9, 5, '#d9423a');
+      l.r(x + 3, SKY_H - h + 2, 3, 2, '#ff5a4f');
+    }
+    b.r(24, SKY_H - 34, 70, 34, '#cfd2d9'); windowsGrid(b, l, r, 24, SKY_H - 34, 70, 34, '#a9aeb9', 6);
+    let x = 120;
+    while (x < 330) { const w = 14 + Math.floor(r() * 10); const h = 24 + Math.floor(r() * 40); b.r(x, SKY_H - 20 - h, w, h, '#d9d6e2'); windowsGrid(b, l, r, x, SKY_H - 20 - h, w, h, '#b7b4c4', 5); x += w + 8; }
+    for (let x2 = -70; x2 < 360; x2 += 13) { const h = 12 + Math.floor(r() * 14); b.r(x2, SKY_H - h, 18, h, '#447f4c'); b.r(x2 + 3, SKY_H - h - 3, 12, 4, '#447f4c'); b.r(x2 + 4, SKY_H - h - 2, 5, 2, '#62a066'); }
+  },
+  hill: (b, l, r) => {
+    // Givat HaMofaim: a broad grass hill with a stage at its foot, towers far behind
+    for (let x = 150; x < 340; x += 26 + Math.floor(r() * 12)) { const h = 30 + Math.floor(r() * 40); b.r(x, SKY_H - 30 - h, 14, h, '#d4d8e2'); windowsGrid(b, l, r, x, SKY_H - 30 - h, 14, h, '#b3bccb', 4); }
+    for (let x = -70; x < 360; x++) {
+      const t = (x - 110) / 150;
+      const h = Math.round(Math.max(0, 1 - t * t) * 58) + 6;
+      b.r(x, SKY_H - h, 1, h, '#5aa556');
+      b.r(x, SKY_H - h, 1, 2, '#7cc46a');
+      if (h > 20 && (x * 7) % 23 === 0) b.r(x, SKY_H - h + 6, 1, h - 10, '#4f9a4c'); // terraces of the slope
+    }
+    b.r(80, SKY_H - 22, 60, 16, '#ffffff'); b.r(80, SKY_H - 26, 60, 4, '#2a2e3d'); b.r(84, SKY_H - 18, 52, 10, '#3a3f52');
+    for (const x of [82, 136]) b.r(x, SKY_H - 34, 2, 12, '#2a2e3d');
+    l.r(86, SKY_H - 25, 48, 2, '#ffd66b');
+    for (let x2 = -70; x2 < 360; x2 += 15) { const h = 8 + Math.floor(r() * 10); if (x2 > 60 && x2 < 150) continue; b.r(x2, SKY_H - h, 16, h, '#3f7f4a'); b.r(x2 + 3, SKY_H - h - 2, 10, 3, '#5a9c5f'); }
   },
   oldcity: (b, l, r) => {
     let x = -70;
