@@ -38,6 +38,7 @@ import { GarminReauthBanner } from '@/components/GarminReauthBanner';
 import { WeekSummaryCard } from '@/components/feed/WeekSummaryCard';
 import { QualitySessionRow } from '@/components/feed/QualitySessionRow';
 import { NextSessionCard } from '@/components/feed/NextSessionCard';
+import { CoachLateBanner } from '@/components/day-session/CoachLateBanner';
 import { WeekWatchCard } from '@/components/feed/WeekWatchCard';
 import { QuietBoundary } from '@/components/QuietBoundary';
 import { PackStrip } from '@/components/feed/PackStrip';
@@ -671,6 +672,10 @@ export default function FeedPage() {
           (lib/day-session/week-merge.ts), so it is that card, like every session. */}
       {/* Club-plan cards: an academy-only trainee (no club group) has no club week (QA 11-18). */}
       {!isAcademyOnly && <>
+      {/* "the session starts later" (coach_late): today's notice from the coach, until the new start. */}
+      <QuietBoundary resetKey={weeklyForCards}>
+        <CoachLateBanner />
+      </QuietBoundary>
       <div className="mb-4 empty:mb-0">
         <QuietBoundary resetKey={weeklyForCards}>
           <NextSessionCard />

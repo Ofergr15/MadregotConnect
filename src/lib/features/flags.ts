@@ -347,7 +347,9 @@ export const FEATURES = {
   /** v28 native: משתמשים וקבוצות — access groups: a group is people + a set of screens. Staff family (CoachMgmtFlag). */
   native_mgmt_access_groups: { label: 'משתמשים וקבוצות (אפליקציה)', defaultEnabled: false },
   feed_banner: { label: 'באנר עליון בפיד: ציון איכות, שיאים (אפליקציה)', defaultEnabled: false },
-  /** Native "אני מאחר": the coach shifts today's session start; runners coming get a push + banner. */
+  /** Native "אני מאחר": the coach shifts today's session start; runners coming get a push + banner.
+   *  Web too (WEB-GAPS #5, 21.12): the coach's control on today's box in /dashboard/day-session (staff, POST/DELETE
+   *  /api/day-session/late) and the runners' banner on the feed (GET …/late). One flag, so both apps turn on together. */
   coach_late: { label: 'מאמן מאחר: הזזת שעת האימון (אפליקציה)', defaultEnabled: false },
   /** Native per-runner data check for staff (watch/sync/data health + one fix action). */
   data_check: { label: 'בדיקת נתונים לרץ (אפליקציה)', defaultEnabled: false },

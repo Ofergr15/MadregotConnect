@@ -8794,6 +8794,27 @@
     "watchSendMore": "⌚ לשלוח לעוד אנשים",
     "foodForThis": "תזונה לאימון הזה"
   },
+  "coachLate": {
+    "open": "הודעת איחור",
+    "howLate": "כמה זמן האיחור?",
+    "chip": "<b>{n}</b> דק׳",
+    "chipLabel": "{n} דקות",
+    "preview": "האימון יתחיל ב־<b>{to}</b> במקום <b>{from}</b>",
+    "noteLabel": "הערה",
+    "notePlaceholder": "הערה (לא חובה)",
+    "next": "המשך",
+    "back": "חזרה",
+    "cancel": "ביטול",
+    "confirm": "לשלוח לכל הרשומים לאימון: מתחיל ב־<b>{time}</b>?",
+    "send": "לשלוח",
+    "sending": "בשליחה…",
+    "sent": "איחור של <b>{minutes}</b> דקות · מתחיל ב־<b>{time}</b>",
+    "recipients": "{n, plural, =0 {עדיין אין רשומים} other {הודעה נשלחה ל־<b>{n}</b>}}",
+    "arrived": "הגעתי",
+    "update": "עדכון הזמן",
+    "failed": "לא הצליח. אפשר לנסות שוב.",
+    "banner": "האימון של היום מתעכב ב־<b>{minutes}</b> דקות · מתחיל ב־<b>{time}</b>"
+  },
   "runChatWorkoutCard": {
     "distanceKm": "{km}ק\"מ",
     "distanceM": "{m}מ",
