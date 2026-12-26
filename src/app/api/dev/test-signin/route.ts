@@ -43,7 +43,7 @@ function adminClient() {
 }
 
 async function magicLink(admin: ReturnType<typeof adminClient>, email: string, origin: string) {
-  const result = await createSyntheticSession(admin, email);
+  const result = await createSyntheticSession(admin, email, {}, { way: 'dev' });
   if (result.error || !result.session) return { error: result.error || 'Session creation failed' };
   const fragment = new URLSearchParams({
     access_token: result.session.access_token,

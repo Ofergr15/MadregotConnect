@@ -145,8 +145,11 @@ export function hrVerdict(sessions: PaceSession[]): HrVerdict {
   return mean(newer) - mean(older) >= HR_RISE_BPM ? 'rose' : 'flat';
 }
 
-/** One kind's verdict over a trainee's sessions (any order, any kinds). */
-export function checkKind(all: PaceSession[], kind: PaceKind): KindCheck {
+/**
+ * One kind's verdict over a trainee's sessions (any order, any kinds). `slowerWhenRose` (switch `pace_slower_when_hr_rose`):
+ * a heart rate that rose is a reason against going faster only, so slowing down is still suggested.
+ */
+export function checkKind(all: PaceSession[], kind: PaceKind, slowerWhenRose = false): KindCheck {
   const sessions = all
     .filter(s => s.kind === kind && s.plannedSec > 0 && s.actualSec > 0)
     .sort((a, b) => a.date.localeCompare(b.date))
@@ -158,7 +161,7 @@ export function checkKind(all: PaceSession[], kind: PaceKind): KindCheck {
   const direction = faster * 2 > sessions.length ? 'faster' : slower * 2 > sessions.length ? 'slower' : null;
   if (!direction) return { kind, qualifies: false, reason: 'mixed' };
   const hr = hrVerdict(sessions);
-  if (hr === 'rose') return { kind, qualifies: false, reason: 'hr-rose', hr };
+  if (hr === 'rose' && !(slowerWhenRose && direction === 'slower')) return { kind, qualifies: false, reason: 'hr-rose', hr };
   const deltaSec = Math.round(median(deltas));
   // The median can sit inside the floor when the moved ones are a bare majority; the
   // change is then at least the floor, in the moved direction.
@@ -212,12 +215,13 @@ export function detectPaceSuggestion(input: {
   sessions: PaceSession[];
   /** Zone paces from the threshold, for kinds with no session to read "today" off. */
   fallbackCurrent?: Partial<Record<PaceKind, number>>;
+  slowerWhenRose?: boolean;
 }): PaceSuggestion | null {
   if (!input.basisTestDate) return null;
   const since = [input.basisTestDate, input.since].filter((d): d is string => !!d).sort().pop()!;
   const sessions = input.sessions.filter(s => s.date >= since);
   const kinds = PACE_KINDS
-    .map(k => checkKind(sessions, k))
+    .map(k => checkKind(sessions, k, input.slowerWhenRose))
     .filter((c): c is Extract<KindCheck, { qualifies: true }> => c.qualifies)
     .map(c => c.evidence);
   if (!kinds.length) return null;

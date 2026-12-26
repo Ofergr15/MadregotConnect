@@ -65,8 +65,8 @@ describe('AcademyPayments copy', () => {
     expect(text).toContain('Dana — הקישור נשלח לפני 9 ימים ולא הוקמה הוראת קבע.');
     expect(text).toContain('מתאמן פעיל שמקבל ליווי בחינם.');
     expect(text).toContain('קישור ללא מענה');
-    expect(text).toContain('דבוקה 2 · מלווה: Avi');
-    expect(text).toContain('ללא דבוקה');
+    expect(text).toContain('רמה 2 · מלווה: Avi');
+    expect(text).toContain('ללא רמה');
     expect(text).toContain('הכסף עצמו נשאר ב-GO');
     expect(text).toContain('תשלום למלווים · ספטמבר');
     expect(text).toContain('לא הוגדר');
@@ -80,7 +80,7 @@ describe('AcademyPayments copy', () => {
     expect(text).toContain('September 2026');
     expect(text).toContain('2 trainees · collected ₪400 of ₪800');
     expect(text).toContain('Link unanswered');
-    expect(text).toContain('Pack 2 · Mentor: Avi');
+    expect(text).toContain('Level 2 · Mentor: Avi');
     expect(text).toContain('Not set');
     expect(container.querySelector('button')?.getAttribute('aria-label')).toBe('Previous month');
     expect(text).not.toMatch(/[\u05d0-\u05ea]/);

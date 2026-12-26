@@ -29,6 +29,7 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  * with `hr` — the targets are the athlete's plan.
  */
 import { routeForViewer, seesFullRoute } from '@/lib/privacy/route-trim';
+import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
 import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { qualityNames } from '@/lib/activities/quality-name';
 import { repTarget, type RepTarget } from '@/lib/activities/rep-target';
@@ -167,6 +168,8 @@ async function handleGET(request: Request) {
       : null;
     const laneRead = wantsSteps ? groupNumberForAthlete(supabase, r.athlete_id) : null;
     const hiddenRead = !mayActFor(caller, r.athlete_id) ? readHiddenStats(supabase, r.id) : null;
+    // The areas left out of another member's line (switch route_area_cut). Never throws; nothing is read for the runner or staff.
+    const areasRead = loadRouteAreas(supabase, caller, [{ id: r.id, athleteId: r.athlete_id, points: r.gps_points }]);
     // Started early but maybe never awaited (no segments → no lane): mark them handled so a
     // failure that nobody asks about can't surface as an unhandled rejection. An await still throws.
     for (const p of [streamRead, ewRead, laneRead, hiddenRead]) p?.catch(() => {});
@@ -268,6 +271,9 @@ async function handleGET(request: Request) {
       if (packOf) repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, packOf(String(r.start_time)));
     } catch { /* no target: the chart draws without one */ }
 
+    const hiddenAreas = (await areasRead).of(r.id);
+    const shownRoute = noGps ? null : routeForViewer(gps_points || [], caller, r.athlete_id, undefined, hiddenAreas);
+
     // The reps' target is the pace this runner's pack was asked for: with pace hidden it is
     // withheld from a teammate like the pace itself, and `paceHidden` says so explicitly so a
     // client never has to infer the mask from a missing average (the runner and staff: never).
@@ -276,9 +282,9 @@ async function handleGET(request: Request) {
       repTarget: paceHidden ? null : repTargetOut,
       ...(paceHidden ? { paceHidden: true } : {}),
       // Start/finish privacy zone: a teammate never receives the first/last 200 m.
-      gpsPoints: noGps ? [] : routeForViewer(gps_points || [], caller, r.athlete_id) ?? [],
+      gpsPoints: shownRoute ?? [],
       splits,
-      hasPolyline: noGps ? false : !!r.has_polyline,
+      hasPolyline: noGps || (hiddenAreas !== 'off' && !shownRoute) ? false : !!r.has_polyline,
       source: r.source || 'strava',
       activity: noGps ? stripGps(activity) : activity,
       ...(hrTrace ? { hrTrace } : {}),

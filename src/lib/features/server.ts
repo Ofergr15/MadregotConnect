@@ -125,11 +125,13 @@ export async function featureResolution(feature: FeatureKey, athleteId: string, 
 /**
  * Many features for one athlete in one parallel batch (all enablement rows, in two reads when the list is long, + the athlete).
  * Same answers as calling featureResolution per key — resolveFeature only reads its own feature's rows.
+ * `onUnread`: the switches or the athlete were not read, so every "off" here is a fallback and not an answer.
  */
 export async function featureResolutions(
-  features: readonly FeatureKey[], athleteId: string, db: Db = createServerClient(),
+  features: readonly FeatureKey[], athleteId: string, db: Db = createServerClient(), onUnread?: () => void,
 ): Promise<Record<string, Resolution>> {
-  const [rows, facts] = await Promise.all([enablementRowsFor(features, db), athleteFacts(athleteId, db)]);
+  const [{ rows, failed }, facts] = await Promise.all([readEnablementRows(features, db), athleteFacts(athleteId, db)]);
+  if (failed || !facts) onUnread?.();
   const out: Record<string, Resolution> = {};
   for (const f of features) out[f] = rows && facts ? resolveFeature(f, rows, facts) : { enabled: false, source: null };
   return out;

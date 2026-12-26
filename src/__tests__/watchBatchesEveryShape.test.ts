@@ -80,6 +80,7 @@ beforeEach(() => {
       app_settings: ['key', 'value', 'updated_at'],
       activity_plan_matches: ['id', 'activity_id', 'athlete_id', 'weekly_plan_id', 'workout_key'],
       athlete_activities: ['id', 'athlete_id', 'garmin_workout_id'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
     },
   });
   const group = (id: string, goal: string, at: string) => ({ id, coach_id: COACH_ID, name: id, pace_profile: { marathonGoal: goal }, created_at: at });
@@ -499,6 +500,87 @@ describe('left out for a runner on purpose stays out, whatever changes after', (
     expect(res.status).toBe(409);
     expect((await res.json()).error).toContain('ולסמן שוב מה לא לשלוח');
     expect(g.calls).toBe(calls);
+  });
+
+  /** `watch_send_preview` for the coach who sends. */
+  const turnOn = () => {
+    db.tables.athletes.push({ id: 'coach', name: 'coach', coach_id: COACH_ID, garmin_auth: null, has_garmin: false, is_academy: false, status: 'active', group_id: null, role: 'coach', approved: true, extra_roles: null, is_super_user: false });
+    db.tables.feature_enablements.push({ feature: 'watch_send_preview', scope_type: 'athlete', scope_id: 'coach', enabled: true });
+  };
+  /** "Update the watches" after a day was taken out: its sessions come off, with nothing sent beside them. */
+  const takeOff = (ids: string[], removedKeys: Array<string | undefined>) => post({ batches: [{ workouts: [], athleteIds: ids, removedKeys }], wholeWeek: false, resend: true });
+
+  it('the switch is off: a day taken out for everybody is kept under its own key, as it was before', async () => {
+    club(FLAT);
+    await sendWeek([P1, P2, P3]);
+    const thu = week1().filter((w) => w.dayOfWeek === 4).map((w) => w.workoutKey);
+    save(SUN, TUE);
+    expect((await takeOff([P1, P2, P3], thu)).status).toBe(200);
+    expect(on(P1, 4)).toEqual([]);
+    for (const days of [record().days[P1], record().days[P2], record().days[P3]]) {
+      expect(Object.keys(days)).toContain(thu[0]);
+      expect(Object.keys(days)).not.toContain('4');
+    }
+    save(SUN, TUE, THU);
+    expect(await told()).toEqual([]);
+  });
+
+  it('without the evening for one runner, then the whole day taken out and put back: still theirs to be without', async () => {
+    turnOn();
+    club({ workouts: [SUN, TUE, TUE_PM, THU] });
+    const [am, pm] = week1().filter((w) => w.dayOfWeek === 2).map((w) => w.workoutKey);
+    await without([pm]);
+    expect(on(P1, 2)).toEqual(['שלישי']);
+    save(SUN, THU);
+    expect((await takeOff([P1], [am])).status).toBe(200);
+    expect((await takeOff([P2, P3], [am, pm])).status).toBe(200);
+    expect([on(P1, 2), on(P2, 2)]).toEqual([[], []]);
+    save(SUN, TUE, TUE_PM, THU);
+    expect(await told()).toEqual([[2, [P2, P3].sort()], [2, [P2, P3].sort()]]); // the morning and the evening
+    await updateAll();
+    expect(on(P1, 2)).toEqual([]);
+    expect(on(P2, 2)).toHaveLength(2);
+  });
+
+  it('a day that became a rest, and then has a workout again: it reaches them', async () => {
+    turnOn();
+    club(FLAT);
+    await sendWeek([P1, P2, P3]);
+    const thu = week1().filter((w) => w.dayOfWeek === 4).map((w) => w.workoutKey);
+    save(SUN, TUE, { dayOfWeek: 4, name: 'מנוחה', steps: [] });
+    expect((await takeOff([P1, P2, P3], thu)).status).toBe(200);
+    expect(on(P1, 4)).toEqual([]);
+    save(SUN, TUE, THU2);
+    expect(await told()).toEqual([[4, [P1, P2, P3].sort()]]);
+    expect((await updateAll()).status).toBe(200);
+    expect(on(P1, 4)).toHaveLength(1);
+    expect(await told()).toEqual([]);
+  });
+
+  it('a day taken out of the week for everybody and put back is on their watch again: that was never a choice about one runner', async () => {
+    turnOn();
+    club(FLAT);
+    await sendWeek([P1, P2, P3]);
+    const thu = week1().filter((w) => w.dayOfWeek === 4).map((w) => w.workoutKey);
+    save(SUN, TUE);
+    expect((await planWatchChanges(PLAN, undefined, undefined, { detail: true })).removed).toMatchObject([{ key: thu[0], dayOfWeek: 4 }]);
+    expect((await post({ batches: [{ workouts: [], athleteIds: [P1, P2, P3], removedKeys: thu }], wholeWeek: false, resend: true })).status).toBe(200);
+    expect(on(P1, 4)).toEqual([]);
+    save(SUN, TUE, THU);
+    expect(await told()).toEqual([[4, [P1, P2, P3].sort()]]);
+    expect((await updateAll()).status).toBe(200);
+    expect(on(P1, 4)).toHaveLength(1);
+    expect(await told()).toEqual([]);
+  });
+
+  it('the last workouts of a week come off the watches too, with nothing to send beside them', async () => {
+    club(FLAT);
+    await sendWeek([P1]);
+    const all = week1().map((w) => w.workoutKey);
+    save();
+    expect((await prepare([P1])).status).toBe(409);
+    expect((await post({ batches: [{ workouts: [], athleteIds: [P1], removedKeys: all }], wholeWeek: false, resend: true })).status).toBe(200);
+    expect(watchOf(P1)).toEqual([]);
   });
 
   it('the planner still holds their week and says again what they are to be without: the day goes, as said', async () => {

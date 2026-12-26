@@ -166,6 +166,8 @@ export async function loadClubWeek(supabase: Supabase, weekStart: string, opts: 
 export interface TraineeWeek {
   planId: string | null;
   workouts: ParsedWorkout[];
+  /** With `withByHand`: the weeks staff wrote for them by hand (a race), newest first. They are never `workouts`. */
+  byHand?: Array<{ parsed_workouts?: unknown }>;
 }
 
 /**
@@ -179,7 +181,7 @@ export async function loadTraineeWeeks(
   supabase: Supabase,
   athleteIds: string[],
   weekStart: string,
-  opts: { orThrow?: boolean; skipTakenBack?: boolean } = {},
+  opts: { orThrow?: boolean; skipTakenBack?: boolean; withByHand?: boolean } = {},
 ): Promise<Record<string, TraineeWeek>> {
   const out: Record<string, TraineeWeek> = Object.fromEntries(athleteIds.map(id => [id, { planId: null, workouts: [] }]));
   if (!athleteIds.length) return out;
@@ -199,9 +201,10 @@ export async function loadTraineeWeeks(
   }
   for (const row of data as any[]) {
     const current = out[row.athlete_id];
+    if (current && opts.withByHand && isManualPlan(row)) (current.byHand ??= []).push(row);
     if (!current || current.planId || isManualPlan(row) || back.has(row.id)) continue;
     const workouts = (row.parsed_workouts as { workouts?: ParsedWorkout[] } | null)?.workouts;
-    out[row.athlete_id] = { planId: String(row.id), workouts: Array.isArray(workouts) ? workouts : [] };
+    Object.assign(current, { planId: String(row.id), workouts: Array.isArray(workouts) ? workouts : [] });
   }
   return out;
 }

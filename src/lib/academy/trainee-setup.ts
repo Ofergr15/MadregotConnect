@@ -30,5 +30,5 @@ export function setupMissing(p: {
 }
 
 export const MISSING_LABEL: Record<SetupMissing, string> = {
-  coachingType: 'סוג הליווי', band: 'דבוקה', baseline: 'בסיס קצב', goal: 'מטרה', days: 'ימי אימון',
+  coachingType: 'סוג הליווי', band: 'רמה', baseline: 'בסיס קצב', goal: 'מטרה', days: 'ימי אימון',
 };

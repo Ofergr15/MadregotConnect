@@ -7,6 +7,7 @@ import { purgeAthlete } from '@/lib/admin/purge-athlete';
 import { joinToldKey, welcomeKey } from '@/lib/packs/welcome-server';
 import { connectFailureKey } from '@/lib/data-sources/connect-failure';
 import { nudgeKey } from '@/lib/data-sources/no-source-nudge';
+import { closedKey } from '@/lib/academy/ask-coach-unhandled';
 import { COACH_ID } from '@/lib/constants';
 
 /** Rows kept under a person's id in tables with no athlete_id: theirs go, and nobody else's does. */
@@ -45,13 +46,14 @@ function seed(schema = SCHEMA) {
 function fill() {
   setting(welcomeKey(PACK, ME), welcome(NEAR)); setting(welcomeKey(PACK2, ME), welcome(NEAR2, 'sending'));
   setting(joinToldKey(NEAR, PACK, ME)); setting(joinToldKey(ME, PACK, NEAR));
-  setting(`birthday_year:${ME}:2026-05-01`, '{}'); setting(nudgeKey(ME)); setting(connectFailureKey('garmin', ME)); setting(connectFailureKey('strava', ME));
+  setting(`birthday_year:${ME}:2026-05-01`, '{}'); setting(nudgeKey(ME)); setting(connectFailureKey('garmin', ME)); setting(connectFailureKey('strava', ME)); setting(closedKey(ME));
+  setting(`watch_try:${ME}`, JSON.stringify({ v: 1, ids: ['g1'] }));
   const stay = [
     [welcomeKey(PACK, NEAR), welcome(NEAR2)], [welcomeKey(PACK, NEAR2), welcome(NEAR)], [welcomeKey(ME, NEAR), welcome(NEAR)],
     [welcomeKey(PACK, `${ME}0`), welcome(NEAR)], [`${welcomeKey(PACK, ME)}:x`, AT],
     [joinToldKey(NEAR, PACK, NEAR2), AT], [joinToldKey(`${ME}0`, PACK, NEAR), AT], [joinToldKey(NEAR, ME, NEAR2), AT], [`xpackjoin:${ME}:${PACK}:${NEAR}`, AT],
-    [`birthday_year:${NEAR}:2026-05-01`, '{}'], [`birthday_year:${ME}0:2026-05-01`, '{}'], ['birthday_year_send', 'on'], [nudgeKey(NEAR2), AT], [connectFailureKey('garmin', NEAR), AT],
-    ['maintenance_mode', 'off'], ['route_hd_testers', JSON.stringify([ME, NEAR])],
+    [`birthday_year:${NEAR}:2026-05-01`, '{}'], [`birthday_year:${ME}0:2026-05-01`, '{}'], ['birthday_year_send', 'on'], [nudgeKey(NEAR2), AT], [connectFailureKey('garmin', NEAR), AT], [closedKey(NEAR), AT], [closedKey(`${ME}0`), AT],
+    ['maintenance_mode', 'off'], [`watch_try:${NEAR}`, '{}'], [`watch_try:${ME}0`, '{}'], ['event_cancelled:e2', JSON.stringify({ at: AT, by: NEAR, people: 1, notTold: 0 })], ['route_hd_testers', JSON.stringify([ME, NEAR])],
     ['quality_summary_answers:2026-12-22', JSON.stringify({ g1: { answered: 6, effort: 7, pain: 1 } })],
     ['feedback_question', JSON.stringify({ v: 1, all: { q: 'x' }, by: NEAR, at: AT })],
   ] as const;
@@ -71,7 +73,7 @@ describe('eraseStoredIds', () => {
     const stay = fill();
     const others = db.tables.app_settings.filter((r) => stay.includes(String(r.key))).map((r) => ({ ...r }));
     const r = await eraseStoredIds(c(), ME);
-    expect(r).toEqual({ found: 11, removed: { app_settings: 8, 'scheduled_notifications (plan_told)': 2, feature_enablements: 1 }, failed: [] });
+    expect(r).toEqual({ found: 13, removed: { app_settings: 10, 'scheduled_notifications (plan_told)': 2, feature_enablements: 1 }, failed: [] });
     expect(keys()).toEqual(stay);
     expect(db.tables.app_settings).toEqual(others);
     expect(ids('scheduled_notifications')).toEqual(['t3', 't4', 't5']);
@@ -95,6 +97,12 @@ describe('eraseStoredIds', () => {
     expect(valueOf('feedback_question')).toEqual({ v: 1, all: { q: 'how was it' }, by: null, at: AT });
   });
 
+  it('an event they cancelled stays cancelled, without their id', async () => {
+    setting('event_cancelled:e1', JSON.stringify({ at: AT, by: ME, people: 4, notTold: 1 }));
+    await eraseStoredIds(c(), ME);
+    expect(valueOf('event_cancelled:e1')).toEqual({ at: AT, by: null, people: 4, notTold: 1 });
+  });
+
   it('a save made between the read and the write is not overwritten', async () => {
     const key = welcomeKey(PACK, NEAR);
     setting(key, welcome(ME));
@@ -110,7 +118,7 @@ describe('eraseStoredIds', () => {
   });
 
   it.each([
-    ['app_settings', 'packwelcome:%:'], ['app_settings', 'packjoin:%'], ['app_settings', 'birthday_year'], ['app_settings', 'connectnudge'], ['app_settings', 'connectfail'], ['app_settings', 'value='], ['app_settings', 'feedback_question'],
+    ['app_settings', 'packwelcome:%:'], ['app_settings', 'packjoin:%'], ['app_settings', 'birthday_year'], ['app_settings', 'connectnudge'], ['app_settings', 'connectfail'], ['app_settings', 'value='], ['app_settings', 'feedback_question'], ['app_settings', 'watch_try'], ['app_settings', 'askclosed'], ['app_settings', 'event_cancelled'],
     ['scheduled_notifications', ''], ['feature_enablements', ''],
   ])('one read that fails (%s %s) = nothing at all is deleted, and it says so', async (table, filter) => {
     fill();
@@ -144,10 +152,10 @@ describe('eraseStoredIds', () => {
   it('counting changes nothing; more than one request of keys all go', async () => {
     fill();
     const before = snapshot();
-    expect(await eraseStoredIds(c(), ME, { write: false })).toMatchObject({ found: 11, removed: {} });
+    expect(await eraseStoredIds(c(), ME, { write: false })).toMatchObject({ found: 13, removed: {} });
     expect(snapshot()).toBe(before);
     for (let i = 0; i < 95; i++) setting(joinToldKey(ME, PACK, `${NEAR}${i}`));
-    expect((await eraseStoredIds(c(), ME)).removed.app_settings).toBe(103);
+    expect((await eraseStoredIds(c(), ME)).removed.app_settings).toBe(105);
   });
 
   it.each(['', '%', '11111111', `${ME}%`])('"%s" is no person\'s id: nothing is read or deleted', async (id) => {
@@ -235,9 +243,9 @@ describe('every door that deletes a person', () => {
 
   it('the member\'s own deletion and the nightly job (eraseIdentityCopies); counting only when not writing', async () => {
     const stay = fill();
-    expect((await eraseIdentityCopies(c(), ME, { write: false })).found).toBe(11);
+    expect((await eraseIdentityCopies(c(), ME, { write: false })).found).toBe(13);
     expect(keys()).not.toEqual(stay);
-    expect(await eraseIdentityCopies(c(), ME)).toEqual({ found: 11, failed: [] });
+    expect(await eraseIdentityCopies(c(), ME)).toEqual({ found: 13, failed: [] });
     expect(keys()).toEqual(stay);
   });
 
@@ -246,7 +254,7 @@ describe('every door that deletes a person', () => {
     (db.client as unknown as { auth: unknown }).auth = { admin: { listUsers: async () => ({ data: { users: [] }, error: null }) } };
     const r = await purgeAthlete(c(), { id: ME, email: null, strava_athlete_id: null });
     expect(r.ok).toBe(true);
-    expect(r.removed).toMatchObject({ app_settings: 8, feature_enablements: 1 });
+    expect(r.removed).toMatchObject({ app_settings: 10, feature_enablements: 1 });
     expect(keys()).toEqual(stay);
     expect(db.tables.athletes).toEqual([]);
   });

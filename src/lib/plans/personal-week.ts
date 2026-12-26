@@ -102,6 +102,24 @@ export function weekByHand(stored: unknown, club: { rows: unknown[]; published: 
 }
 
 /**
+ * The race (or other one-off workout) that staff wrote for a runner on one day, from their rows written by hand of that
+ * week, newest first. `club` = the club's week as stored. A row that does not name its days: a workout with this screen's
+ * own key is theirs, one that is the club's is not, and any other could be either. That is `raceUnknown`, never "no race".
+ */
+export function raceOn(rows: Array<{ parsed_workouts?: unknown }>, day: number, club: unknown): { race: { name: string } | null; raceUnknown?: true } {
+  let unknown = false;
+  for (const { parsed_workouts: blob } of rows) {
+    const named = validDays((blob as Blob | null)?.personalDays);
+    const there = dayOf(blob, day);
+    const first = there.find((w) => w.steps?.length);
+    if (!first || (named.length && !named.includes(day))) continue;
+    if (named.length || there.some(hasOwnKey)) return { race: { name: first.name || '' } };
+    if (!isDeepStrictEqual(there, dayOf(club, day))) unknown = true;
+  }
+  return { race: null, ...(unknown ? { raceUnknown: true as const } : {}) };
+}
+
+/**
  * The runner's own days in a week made by hand, but for `except`. A week that does not name them (written before
  * 2026-12-24, or by the SQL): a day that is the club's as it is now (`clubs`: published or a draft) is not theirs, one with this screen's own key is;
  * any other day could be either, so it throws.

@@ -104,6 +104,29 @@ describe('collectStatus', () => {
   });
 });
 
+describe('Strava notifications', () => {
+  const run = async (events: number | null, connected: number | null, last: string | null = null) => {
+    const { db, calls } = fakeDb((c) => {
+      const broken = { error: { message: 'relation does not exist', code: '42P01' } };
+      if (c.table === 'strava_webhook_events') return events === null ? broken : c.head ? { count: events, error: null } : { data: last ? [{ received_at: last }] : [], error: null };
+      if (c.table === 'athletes' && c.ops.some((o) => o[1] === 'strava_auth')) return connected === null ? broken : { count: connected, error: null };
+      return { count: 0, data: [], error: null };
+    });
+    return { s: (await collectStatus(db, NOW)).stravaNotifications, calls };
+  };
+  it('members connected and nothing for 24 h → silent', async () => {
+    const { s, calls } = await run(0, 14, iso(70));
+    expect(s).toEqual({ state: 'silent', events24h: 0, lastEventAt: iso(70) });
+    expect(has(calls.find((c) => c.table === 'strava_webhook_events' && c.head)!, 'gte', 'received_at', iso(24))).toBe(true);
+  });
+  it('one arrived → ok; nobody connected → ok; a count that failed → unknown', async () => {
+    expect((await run(1, 14, iso(2))).s.state).toBe('ok');
+    expect((await run(0, 0)).s.state).toBe('ok');
+    expect((await run(null, 14)).s).toEqual({ state: 'unknown', events24h: null, lastEventAt: null });
+    expect((await run(0, null)).s.state).toBe('unknown');
+  });
+});
+
 describe('GET /api/admin/status', () => {
   beforeEach(() => vi.resetModules());
   async function load(denied: Response | null) {
@@ -121,6 +144,6 @@ describe('GET /api/admin/status', () => {
     const res = await GET(new Request('http://x/api/admin/status'));
     expect(res.status).toBe(200);
     expect(res.headers.get('cache-control')).toBe('private, no-store');
-    expect(Object.keys(await res.json()).sort()).toEqual(['checkedAt', 'crons', 'errors24h', 'providers', 'queues']);
+    expect(Object.keys(await res.json()).sort()).toEqual(['checkedAt', 'crons', 'errors24h', 'providers', 'queues', 'stravaNotifications']);
   });
 });

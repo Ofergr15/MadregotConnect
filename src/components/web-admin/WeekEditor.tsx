@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -10,17 +11,21 @@ import { getDisplayWeekStart, formatPlanWeekRange } from '@/lib/plans/workout-pa
 import { addDaysToDateStr, cn, israelToday } from '@/lib/utils';
 import { Spinner } from '@/components/ui';
 import { Button } from '@/components/ui/button';
+import { PlanVerifyCard } from '@/app/(app)/dashboard/plan/new/PlanVerifyCard';
 import {
   DAY_HE, STEP_TYPES, emptyRow, parsePastedRows, rowProblems, rowsToWorkouts, unreadCells, workoutsToRows, type PlanRow, type StepType,
 } from '@/lib/web-admin/plan-table';
+import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
+import { oldPlannerFor } from '@/lib/web-admin/planner-door';
 import { ADMIN_BASE } from './nav';
+import { OldDraftNote, WeekSource } from './WeekSource';
 
 // The workout-entry screen (מדרגות web step 1). Every call is an existing plan-builder route —
 // GET/PUT /api/plan-builder/weeks/{week}, .../lock, .../copy-last, .../publish, .../push — the same
 // versioned draft → publish → Garmin push path the native ניהול plan builder uses. Nothing new is
 // written here; the table only reshapes the week body (lib/web-admin/plan-table.ts).
 
-interface Version { id: string | null; version: number; state: string; publish_at: string | null; late?: boolean; body: { workouts: ParsedWorkout[] } }
+interface Version { id: string | null; version: number; state: string; publish_at: string | null; late?: boolean; draftVersion?: string | null; body: { workouts: ParsedWorkout[] } }
 interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number }
 interface WeekState {
   week: string;
@@ -36,6 +41,9 @@ interface WeekState {
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
 /** What the plan-builder routes answer: their own fields, plus the error shape (lib/plan-builder/route-helpers.ts). */
 type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string; announceAt?: string | null; notTold?: boolean };
+
+/** Which save of the week this is: another one means that somebody saved, timed or published it since. */
+const saveOf = (s: WeekState | null) => JSON.stringify([s?.draft?.draftVersion ?? s?.draft?.id ?? null, s?.draft?.state ?? null, s?.draft?.publish_at ?? null, s?.published?.id ?? null]);
 
 const WEEK_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isSunday = (w: string) => WEEK_RE.test(w) && new Date(`${w}T12:00:00Z`).getUTCDay() === 0;
@@ -71,12 +79,23 @@ export function WeekEditor() {
   const [dirty, setDirty] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [lockedBy, setLockedBy] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'save' | 'copy' | 'publish' | 'push' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'copy' | 'publish' | 'push' | 'down' | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
   const focused = useRef<number | null>(null);
   // Item 153: with nothing chosen the week goes up now and the runners are told at the next round hour. Off or not read = as before.
   const hourTell = useFeature('saturday_plan_push');
   const [tellNow, setTellNow] = useState(false);
+  // Question 86: the table in place of the old planner. The club's week only: a trainee's own was never in that page.
+  const replacesOld = useFeature('web_plan_table') && !athleteId;
+  const [reading, setReading] = useState(false);
+  /** The file the rows were read from, until they are saved: it becomes the week's PDF, as in the old planner. */
+  const readFrom = useRef<{ week: string; file: File } | null>(null);
+  /** The rows did not come from the stored draft (a file, or a week that was taken down): checked against it before they are saved. */
+  const notStored = useRef(false);
+  /** The rows of a week that was taken down: the server then has neither a draft nor a published week to give back. */
+  const takenDown = useRef<{ rows: PlanRow[]; original: ParsedWorkout[] } | null>(null);
+  const now = useRef({ base, quiet: true });
+  now.current = { base, quiet: !dirty && !reading && !busy };
 
   const errText = useCallback((r: { status: number; json: Json }) => {
     if (r.json?.code === 'no_athlete') return t('noAthleteRow');
@@ -88,10 +107,13 @@ export function WeekEditor() {
   const adopt = useCallback((s: WeekState) => {
     const body = s.draft?.body ?? s.published?.body ?? { workouts: [] };
     const ws = Array.isArray(body.workouts) ? body.workouts : [];
+    const kept = s.draft || s.published ? null : takenDown.current;
+    takenDown.current = kept;
     setData(s);
-    setOriginal(ws);
-    setRows(workoutsToRows(ws));
-    setDirty(false);
+    setOriginal(kept?.original ?? ws);
+    setRows(kept?.rows ?? workoutsToRows(ws));
+    setDirty(!!kept);
+    notStored.current = !!kept;
   }, []);
 
   const load = useCallback(async () => {
@@ -101,15 +123,22 @@ export function WeekEditor() {
     adopt(r.json as unknown as WeekState);
   }, [base, qs, adopt, errText]);
 
-  useEffect(() => { setData(null); setMsg(null); void load(); }, [load]);
+  useEffect(() => { setData(null); setMsg(null); readFrom.current = null; takenDown.current = null; void load(); }, [load]);
 
   // Soft edit lock: take it, heartbeat every 30 s, give it back on leave (plan-builder lock route).
   useEffect(() => {
     let alive = true;
+    let other = false;
     const take = async () => {
       const r = await call(`${base}/lock${qs}`, { method: 'POST' });
       if (!alive) return;
       setLockedBy(r.status === 409 ? (r.json?.lock?.editorName || t('someone')) : null);
+      // They finished: what they saved is loaded before anything is written here.
+      if (r.ok && other) {
+        if (now.current.quiet) void load();
+        else notStored.current = true;
+      }
+      other = r.status === 409 || (other && !r.ok); // a failed check is not "they left"
     };
     void take();
     const id = setInterval(take, 30_000);
@@ -118,9 +147,9 @@ export function WeekEditor() {
       clearInterval(id);
       void bearerHeaders(false).then((headers) => fetch(`${base}/lock${qs}`, { method: 'DELETE', headers, keepalive: true }).catch(() => {}));
     };
-  }, [base, qs, t]);
+  }, [base, qs, t, load]);
 
-  const readOnly = !!lockedBy;
+  const readOnly = !!lockedBy || reading;
   const edit = (next: PlanRow[]) => { setRows(next); setDirty(true); setMsg(null); };
   const setCell = (i: number, patch: Partial<PlanRow>) => edit(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const addRowAfter = (i: number) => {
@@ -159,13 +188,31 @@ export function WeekEditor() {
     return !cells.length;
   };
 
+  /** The week as the server has it now. Null = not read (the page says so), or another week is open by now. */
+  const stored = async (): Promise<WeekState | null> => {
+    const r = await call(`${base}${qs}`).catch(() => null);
+    if (now.current.base !== base) return null;
+    if (!r?.ok) { setMsg({ kind: 'err', text: t('source.weekNotRead') }); return null; }
+    return r.json as unknown as WeekState;
+  };
+
   const save = async (): Promise<boolean> => {
     if (!allRead()) return false;
     setBusy('save');
     try {
+      if (notStored.current) {
+        const fresh = await stored();
+        if (!fresh) return false;
+        if (saveOf(fresh) !== saveOf(data) && !window.confirm(t('source.changedSave'))) return false;
+        setData(fresh);
+      }
       const workouts = rowsToWorkouts(rows, original);
       const r = await call(`${base}${qs}`, { method: 'PUT', body: JSON.stringify({ body: { workouts } }) });
       if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return false; }
+      const from = readFrom.current;
+      readFrom.current = null;
+      takenDown.current = null;
+      if (from?.week === week && isPdf(from.file)) void storeWeekTrainingPdf(from.file, week);
       await load();
       setMsg({ kind: 'ok', text: t('saved') });
       return true;
@@ -179,7 +226,46 @@ export function WeekEditor() {
       const r = await call(`${base}/copy-last${qs}`, { method: 'POST' });
       if (r.status === 404) { setMsg({ kind: 'err', text: t('noLastWeek') }); return; }
       if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return; }
+      readFrom.current = null;
+      takenDown.current = null;
       await load();
+    } finally { setBusy(null); }
+  };
+
+  /** Before a file is read: the week is read again, and whatever it or the table holds is asked about. Null = nothing is read. */
+  const askBeforeRead = async (): Promise<ParsedWorkout[] | null> => {
+    const fresh = await stored();
+    if (!fresh) return null;
+    const changed = saveOf(fresh) !== saveOf(data);
+    if (changed && !dirty) adopt(fresh); // theirs is on the screen while it is asked about
+    const held = (fresh.draft ?? fresh.published)?.body?.workouts ?? [];
+    const timed = fresh.draft?.state === 'scheduled' && fresh.draft.publish_at && !fresh.draft.late ? t('source.confirmTimed', { at: ilTime(fresh.draft.publish_at) }) : '';
+    const words = [changed ? t('source.changed') : '', timed, rows.length || held.length || fresh.draft ? t('source.confirm') : ''].filter(Boolean).join('\n');
+    if (words && !window.confirm(words)) return null;
+    setData(fresh);
+    return dirty ? original : held;
+  };
+
+  /** What a file gave, in the table and nowhere else yet. */
+  const takeRead = (workouts: ParsedWorkout[], file: File | null) => {
+    readFrom.current = file && { week, file };
+    takenDown.current = null;
+    notStored.current = true;
+    setOriginal(workouts);
+    edit(workoutsToRows(workouts));
+    setMsg({ kind: 'ok', text: t('source.read', { count: workouts.length }) });
+  };
+
+  const takeDown = async () => {
+    if (!window.confirm(t('takeDownConfirm'))) return;
+    setBusy('down');
+    try {
+      const r = await call(`${base}/unpublish${qs}`, { method: 'POST' });
+      if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return; }
+      if (now.current.base !== base) return;
+      takenDown.current = { rows, original };
+      await load();
+      setMsg({ kind: 'ok', text: t(takenDown.current ? 'takenDownRows' : 'takenDown') });
     } finally { setBusy(null); }
   };
 
@@ -239,6 +325,8 @@ export function WeekEditor() {
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-brand">{t('title')}</h1>
         {athleteId && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('trainee')}</span>}
+        {replacesOld && <Link href={oldPlannerFor(week)} onClick={(e) => { if (dirty && !window.confirm(t('unsaved'))) e.preventDefault(); }}
+          className="inline-flex min-h-11 items-center text-sm text-ink-700 underline">{t('oldEditor')}</Link>}
         <div className="ms-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => goWeek(-1)}>{t('prev')}</Button>
           <span className="min-w-36 text-center font-bold text-ink-900">{t('range', { range: `\u2066${formatPlanWeekRange(week)}\u2069` })}</span>
@@ -260,6 +348,7 @@ export function WeekEditor() {
             {dirty && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('unsaved')}</span>}
             {lockedBy && <span className="rounded-pill bg-page px-3 py-1 text-xs text-ink-900">{t('lockedBy', { name: lockedBy })}</span>}
             <div className="ms-auto flex flex-wrap items-center gap-2">
+              {replacesOld && data.published && <Button variant="secondary" size="sm" disabled={readOnly || !!busy || dirty} onClick={() => void takeDown()}>{t('takeDown')}</Button>}
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy} onClick={() => void copyLast()}>{t('copyLast')}</Button>
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy || !dirty} onClick={() => void save()}>{busy === 'save' ? t('saving') : t('save')}</Button>
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('scheduled')}>{t('publishScheduled')}</Button>
@@ -275,6 +364,10 @@ export function WeekEditor() {
               </label>
             )}
           </div>
+
+          {replacesOld && <WeekSource week={week} disabled={readOnly || !!busy} ask={askBeforeRead}
+            onReading={(on) => { setReading(on); if (on) setMsg(null); }} onRead={takeRead} onFail={(text) => setMsg({ kind: 'err', text })} />}
+          {replacesOld && !data.draft && !data.published && !rows.length && <OldDraftNote week={week} />}
 
           {msg && (
             <p role="status" className={cn('mt-3 rounded-tile px-4 py-2 text-sm', msg.kind === 'ok' ? 'bg-card text-ink-900' : 'bg-card text-accent-red')}>{msg.text}</p>
@@ -348,6 +441,8 @@ export function WeekEditor() {
               <pre className="mt-2 whitespace-pre-wrap font-sans text-sm text-ink-700">{data.diff.message}</pre>
             </div>
           )}
+
+          {replacesOld && data.published && <div className="mt-4"><PlanVerifyCard week={week} enabled version={data.published.id ?? ''} /></div>}
 
           {data.push && (
             <div className="mt-4 flex flex-wrap items-center gap-4 rounded-card bg-card p-6">

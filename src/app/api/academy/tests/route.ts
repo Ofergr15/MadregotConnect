@@ -19,7 +19,8 @@ import {
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachIdsOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
 import { isRosterTrainee } from '@/lib/academy/report';
-import { notifyTestApproved, notifyTestSubmitted, testPrices } from '@/lib/academy/loop-notify';
+import { notifyTestApproved, notifyTestRejected, notifyTestSubmitted, testPrices } from '@/lib/academy/loop-notify';
+import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -697,6 +698,11 @@ export async function PATCH(request: Request) {
         .from('academy_tests').delete().eq('id', testId).eq('status', 'pending').select('id');
       if (error) return NextResponse.json({ error: 'Failed to reject the test' }, { status: 500 });
       if (!gone?.length) return alreadyDecided(testId, action, await decisionOnRecord(supabase, testId));
+      // E-05: "waiting for approval" used to turn back into "missing" without a word. Only when this call removed it.
+      const rejectedOf = String(target.athlete_id);
+      if (rejectedOf !== caller.athleteId && await changeMessagesOn(rejectedOf, supabase)) {
+        await notifyTestRejected({ athleteId: rejectedOf, actorId: caller.athleteId || null });
+      }
       return NextResponse.json({ testId, status: 'rejected' });
     }
 

@@ -8,6 +8,7 @@
  *   crons      last run / last failure / failures in 24 h per cron, from cron_runs; when that
  *              table isn't there yet, just the latest cron/tick heartbeat
  *   errors     last 24 h: client errors, server errors seen by clients, refused pushes, failed emails
+ *   stravaNotifications  did any Strava notification arrive in 24 h, while members are connected
  *   queues     overdue scheduled notifications, plan pushes pending/backing off/failed
  *
  * Every number is a COUNT (head:true) or one newest timestamp — no rows, names or error text
@@ -36,10 +37,13 @@ export interface StatusDb {
 }
 
 export interface ProviderStatus { lastSyncAt: string | null; connected: number | null; staleOver24h: number | null; credentialRefused: number | null }
+/** silent = members are connected and nothing arrived for 24 h; unknown = one of the two counts could not be read. */
+export interface StravaNotifications { state: 'ok' | 'silent' | 'unknown'; events24h: number | null; lastEventAt: string | null }
 export interface CronStatus { name: string; lastRunAt: string | null; lastOk: boolean | null; failuresLast24h: number }
 export interface StatusReport {
   checkedAt: string;
   providers: { garmin: ProviderStatus; strava: ProviderStatus };
+  stravaNotifications: StravaNotifications;
   crons: { source: 'cron_runs' | 'tick_heartbeat'; lastTickAt: string | null; runs: CronStatus[] };
   errors24h: { clientErrors: number | null; apiErrors: number | null; pushRefused: number | null; emailFailed: number | null };
   queues: { notificationsOverdue: number | null; planPushPending: number | null; planPushBackoff: number | null; planPushFailed: number | null };
@@ -108,12 +112,28 @@ async function crons(db: StatusDb, nowMs: number): Promise<StatusReport['crons']
   return { source: 'tick_heartbeat', lastTickAt, runs: [] };
 }
 
+/**
+ * Strava's own notifications (the webhook). When they stop nothing fails: runs just come in
+ * later, from the polls. Every accepted event leaves a row in strava_webhook_events for 7
+ * days, so an empty last day with members connected is the only sign there is.
+ */
+async function stravaNotifications(db: StatusDb, nowMs: number): Promise<StravaNotifications> {
+  const [events24h, connected, lastEventAt] = await Promise.all([
+    count(db.from('strava_webhook_events').select('event_key', head).gte('received_at', new Date(nowMs - WINDOW_MS).toISOString())),
+    count(db.from('athletes').select('id', head).eq('status', 'active').not('strava_auth', 'is', null)),
+    newest(db.from('strava_webhook_events').select('received_at'), 'received_at'),
+  ]);
+  const state = events24h === null || connected === null ? 'unknown' : connected > 0 && events24h === 0 ? 'silent' : 'ok';
+  return { state, events24h, lastEventAt };
+}
+
 export async function collectStatus(db: StatusDb, nowMs = Date.now()): Promise<StatusReport> {
   const since = new Date(nowMs - WINDOW_MS).toISOString();
   const now = new Date(nowMs).toISOString();
-  const [garmin, strava, cronStatus, clientErrors, apiErrors, pushRefused, emailFailed, notificationsOverdue, planPushPending, planPushBackoff, planPushFailed] = await Promise.all([
+  const [garmin, strava, notifications, cronStatus, clientErrors, apiErrors, pushRefused, emailFailed, notificationsOverdue, planPushPending, planPushBackoff, planPushFailed] = await Promise.all([
     provider(db, 'garmin', nowMs),
     provider(db, 'strava', nowMs),
+    stravaNotifications(db, nowMs),
     crons(db, nowMs),
     count(db.from('client_events').select('id', head).eq('kind', 'error').gte('created_at', since)),
     count(db.from('client_events').select('id', head).eq('kind', 'api_error').gte('created_at', since)),
@@ -129,6 +149,7 @@ export async function collectStatus(db: StatusDb, nowMs = Date.now()): Promise<S
   return {
     checkedAt: now,
     providers: { garmin, strava },
+    stravaNotifications: notifications,
     crons: cronStatus,
     errors24h: { clientErrors, apiErrors, pushRefused, emailFailed },
     queues: { notificationsOverdue, planPushPending, planPushBackoff, planPushFailed },

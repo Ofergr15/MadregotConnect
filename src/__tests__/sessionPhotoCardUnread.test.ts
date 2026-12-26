@@ -11,7 +11,7 @@ let db: ReturnType<typeof createMemoryDb>;
 /** Which reads of the card fail, counted from 1. */
 let failing: number[] = [];
 let reads = 0;
-const h = vi.hoisted(() => ({ told: vi.fn(async () => ({ sent: 1 })), pulled: vi.fn() }));
+const h = vi.hoisted(() => ({ told: vi.fn(async () => ({ subscriptions: 1, delivered: 1 })), pulled: vi.fn() }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/google-drive/writer', () => ({ driveWriter: () => ({}), ensureDayFolder: async (_d: unknown, date: string) => ({ id: `f-${date}`, link: `l-${date}` }) }));
 vi.mock('@/lib/photos/drive-browse', () => ({ THUMB: 480, folderPhotosNow: async () => ['p1', 'p2', 'p3'].map((id) => ({ id, w: 1, h: 1, at: null })), signedImageUrl: (id: string) => id }));
@@ -70,7 +70,7 @@ describe('the card could not be read', () => {
     expect(h.told).not.toHaveBeenCalled();
   });
 
-  it.each([1, 2])('the automatic check, read %i of 2 fails: nothing changes, and the next tick does it', async (n) => {
+  it.each([1, 2, 3])('the automatic check, read %i of 3 fails: nothing changes, and the next tick does it', async (n) => {
     failing = [n];
     expect(await P.runSessionPhotoFolders(s())).toEqual([]);
     expect(cards()).toHaveLength(1);

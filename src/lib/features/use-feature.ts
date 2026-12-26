@@ -10,10 +10,12 @@ import { apiHeaders } from '@/lib/api';
 import type { FeatureKey } from '@/lib/features/flags';
 
 let pending: Promise<Record<string, boolean>> | null = null;
+/** The same answer once it is in, so a screen opened later has it at its first drawing. */
+let answered: Record<string, boolean> | null = null;
 
 export function loadFeatures(): Promise<Record<string, boolean>> {
   if (!pending) {
-    pending = (async () => {
+    const mine = (async () => {
       try {
         const res = await fetch('/api/features/me', { headers: await apiHeaders(), cache: 'no-store' });
         if (!res.ok) return {};
@@ -24,6 +26,8 @@ export function loadFeatures(): Promise<Record<string, boolean>> {
         return {};
       }
     })();
+    pending = mine;
+    void mine.then((f) => { if (pending === mine) answered = f; });
   }
   return pending;
 }
@@ -31,6 +35,7 @@ export function loadFeatures(): Promise<Record<string, boolean>> {
 /** Test hook: forget the cached response. */
 export function resetFeatureCache(): void {
   pending = null;
+  answered = null;
 }
 
 export function useFeature(key: FeatureKey): boolean {
@@ -38,6 +43,20 @@ export function useFeature(key: FeatureKey): boolean {
   useEffect(() => {
     let alive = true;
     void loadFeatures().then((f) => { if (alive) setOn(f[key] === true); });
+    return () => { alive = false; };
+  }, [key]);
+  return on;
+}
+
+/**
+ * For a switch whose "off" must be an answer and not a guess: true or false only when the answer carried the key,
+ * null while it is loading and when it could not be read.
+ */
+export function useFeatureKnown(key: FeatureKey): boolean | null {
+  const [on, setOn] = useState<boolean | null>(() => answered?.[key] ?? null);
+  useEffect(() => {
+    let alive = true;
+    void loadFeatures().then((f) => { if (alive) setOn(f[key] ?? null); });
     return () => { alive = false; };
   }, [key]);
   return on;

@@ -72,6 +72,8 @@ function from(table: string) {
     update: (p: Row) => { patch = p; return b; },
     eq: (c: string, v: unknown) => { filters.push((r) => r[c] === v); return b; },
     is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return b; },
+    // Only `col.is.null` and `col.eq.value`, as lib/auth/apple-signup asks.
+    or: (expr: string) => { const parts = expr.split(',').map((p) => p.split('.')); filters.push((r) => parts.some(([c, op, v]) => (op === 'is' ? (r[c] ?? null) === null : r[c] === v))); return b; },
     order: () => b,
     limit: (n: number) => { lim = n; return b; },
     maybeSingle: () => { const r = run(); return Promise.resolve({ ...r, data: Array.isArray(r.data) ? r.data[0] ?? null : r.data }); },

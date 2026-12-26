@@ -101,8 +101,9 @@ export async function namedRowState(db: Db, athleteId: string): Promise<NamedRow
 
 export const ACCOUNT_INACTIVE_BODY = { error: 'Account is not active', code: 'account_inactive' } as const;
 
-export function accountInactiveResponse(): Response {
-  return Response.json(ACCOUNT_INACTIVE_BODY, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+/** `extra`: the one line of lib/auth/ended-line, when its switch is on. */
+export function accountInactiveResponse(extra: { message?: { he: string; en: string } } = {}): Response {
+  return Response.json({ ...ACCOUNT_INACTIVE_BODY, ...extra }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 /**

@@ -30,7 +30,7 @@ describe('grouped kudos (F-07)', () => {
     const out = aggregate([item({ id: '1' }), item({ id: '2', actorName: 'Tal' }), item({ id: '3', actorName: 'Dan' })], 'he');
     expect(out).toHaveLength(1);
     expect(out[0].id).toBe('1');
-    expect(out[0].title).toBe('Noa ו2 אחרים נתנו לך כיף על הריצה 👍');
+    expect(out[0].title).toBe('Noa ועוד 2 נתנו לך כיף על הריצה 👍');
   });
 
   it('a merged row carries the id of the one person its title names', () => {

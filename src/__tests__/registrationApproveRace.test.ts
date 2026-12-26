@@ -29,10 +29,11 @@ const approve = () => POST(new Request('https://example.test/api/admin/registrat
 
 const ATHLETE_COLS = ['id', 'coach_id', 'name', 'email', 'status', 'invite_token', 'approved', 'approved_at', 'approved_by', 'group_id', 'strava_auth'];
 
+let reasonCols = ['decision_reason', 'decision_note'];
 function seed(athleteCols = ATHLETE_COLS) {
   db = createMemoryDb({
     schema: {
-      signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'rejected_at', 'rejected_by'],
+      signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'rejected_at', 'rejected_by', ...reasonCols],
       groups: ['id', 'name', 'coach_id'],
       athletes: athleteCols,
     },
@@ -74,6 +75,22 @@ describe('registration approve race (Q-178)', () => {
     expect(db.tables.signup_requests[0].status).toBe('approved');
     seed();
     expect(await (await reject()).json()).toEqual({ ok: true, status: 'rejected' });
+  });
+
+  it('a decline keeps the reason it was given; none is an ordinary "no"; a made-up one is refused', async () => {
+    const reject = (more: object) => POST(new Request('https://example.test/', { method: 'POST', body: JSON.stringify({ id: 'req-1', action: 'reject', ...more }) }));
+    const row = () => db.tables.signup_requests[0];
+    const bad = await reject({ reasonCode: 'ugly' });
+    expect([bad.status, await bad.json()]).toEqual([400, expect.objectContaining({ code: 'bad-reason' })]);
+    expect(row().status).toBe('pending');
+    await reject({ reasonCode: 'duplicate' });
+    expect(row()).toMatchObject({ status: 'rejected', decision_reason: 'duplicate' });
+    seed(); await reject({});
+    expect(row().status).toBe('rejected');
+    expect(row().decision_reason ?? null).toBeNull();
+    reasonCols = []; seed(); // before migration 240 the decision still stands
+    expect(await (await reject({ reasonCode: 'spam' })).json()).toEqual({ ok: true, status: 'rejected' });
+    reasonCols = ['decision_reason', 'decision_note'];
   });
 
   it('a failed athlete write hands the request back to pending, unmailed', async () => {

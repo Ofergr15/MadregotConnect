@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const last = Math.min(52, Math.max(1, Number(new URL(request.url).searchParams.get('last')) || 8));
     const db = createServerClient();
     const members = await packMembers(db, id);
-    return NextResponse.json(forLeader({ sessions: await attendanceHistory(db, id, last, members.length) }));
+    return NextResponse.json(forLeader({ sessions: await attendanceHistory(db, id, last, members.length, members) }));
   } catch (err: any) {
     console.error('GET /api/packs/[id]/attendance/history error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });

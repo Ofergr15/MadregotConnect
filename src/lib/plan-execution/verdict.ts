@@ -33,6 +33,8 @@ import type {
 import { DEFAULT_TOLERANCES } from '@/lib/academy/adherence';
 import type { EffortReport, SegmentReport } from '@/lib/academy/segments';
 import { RANGE_SLACK } from '@/lib/plans/plan-range';
+import type { MainPart } from './main-parts';
+import type { TogetherFacts } from './pieces';
 
 /**
  * Which way the run missed — the headline.
@@ -186,7 +188,7 @@ export interface ExecutionEffortCounts {
   found: number;
 }
 
-export interface ExecutionVerdict {
+export interface ExecutionVerdict extends TogetherFacts {
   activityId: string;
   athleteId: string;
   /**
@@ -235,6 +237,8 @@ export interface ExecutionVerdict {
    * (summing to 1) and its 0..100 sub-score. Only on a graded verdict.
    */
   parts?: ExecutionScorePart[];
+  /** Set when the pace's share of the score is over several main parts (row 115): each one, in the plan's order. */
+  mainParts?: MainPart[];
 }
 
 /**
@@ -517,9 +521,30 @@ export interface VerdictInput {
   /** See `ExecutionVerdict.matchedLane`. */
   matchedLane?: 1 | 2 | 3;
   laneSource?: ExecutionVerdict['laneSource'];
+  /** Every main part whose pace was read (./main-parts.ts), for the pace's share of the score. Absent or null = the pace row alone. */
+  mainParts?: MainPart[] | null;
 }
 
-export function buildVerdict(input: VerdictInput): ExecutionVerdict {
+/**
+ * The pace metric's closeness over all the main parts, each by its length (row 115). The row's own words and numbers stay
+ * the longest part's. Returns how far off each part was, or none where there is one part or the pace has no score.
+ */
+function scoreMainParts(metrics: ExecutionMetric[], parts: MainPart[] | null | undefined, toleranceSec: number): number[] {
+  const pace = metrics.find((metric) => metric.key === 'pace');
+  if (!parts || parts.length < 2 || pace?.closeness == null) return [];
+  const off = parts.map((p) => paceDeviation(p.actual, p.plannedMin, p.plannedMax, toleranceSec) ?? 0);
+  const total = parts.reduce((sum, p) => sum + p.lengthM, 0);
+  pace.closeness = parts.reduce((sum, p, i) => sum + p.lengthM * closeness(Math.abs(off[i]), toleranceSec), 0) / total;
+  return off;
+}
+
+export function buildVerdict(given: VerdictInput): ExecutionVerdict {
+  // A session in km run with no distance (adherence `noDistance`): its laps have none either, so "0 of 6 reps" or a
+  // pace found elsewhere would be a percent of something nobody measured. Reps in metres inside a session judged by
+  // its minutes: the same.
+  const input: VerdictInput = given.adherence && (given.adherence.noDistance || (given.adherence.byMinutes && given.adherence.metreSteps))
+    ? { ...given, segments: null, efforts: null, paceScope: null, wholeRunPace: null, adherence: { ...given.adherence, pace: { ...given.adherence.pace, status: 'unknown' } } }
+    : given;
   const tolerances = input.tolerances ?? DEFAULT_TOLERANCES;
   const { activityId, athleteId, adherence } = input;
 
@@ -553,6 +578,7 @@ export function buildVerdict(input: VerdictInput): ExecutionVerdict {
   }
 
   const metrics = buildMetrics(adherence, tolerances);
+  const partDeviations = scoreMainParts(metrics, input.mainParts, tolerances.paceSec);
   const reps = buildReps(input.segments, tolerances.paceSec);
   const repCounts = countReps(reps);
 
@@ -661,7 +687,8 @@ export function buildVerdict(input: VerdictInput): ExecutionVerdict {
     ? repDeviations
     : effortDeviations.length
       ? effortDeviations
-      : paceMetric?.deviation != null ? [paceMetric.deviation] : [];
+      : partDeviations.length ? partDeviations
+        : paceMetric?.deviation != null ? [paceMetric.deviation] : [];
 
   let direction = directionFromDeviations(paceDeviations);
   const distanceMetric = metrics.find((metric) => metric.key === 'distance');
@@ -734,11 +761,12 @@ export function buildVerdict(input: VerdictInput): ExecutionVerdict {
     basis,
     ...(direction === 'incomplete' && efforts?.repeatPlan === false ? { partsNotReps: true } : {}),
     ...(parts ? { parts } : {}),
+    ...(partDeviations.length && input.mainParts ? { mainParts: input.mainParts } : {}),
   };
 }
 
 /** A feed ring needs four fields, not the whole report. */
-export interface ExecutionSummary {
+export interface ExecutionSummary extends TogetherFacts {
   activityId: string;
   status: ExecutionVerdict['status'];
   score: number | null;
@@ -767,6 +795,7 @@ export function toExecutionSummary(verdict: ExecutionVerdict): ExecutionSummary 
     workoutName: verdict.workoutName,
     ...(verdict.partsNotReps ? { partsNotReps: true } : {}),
     ...(verdict.matchedLane ? { matchedLane: verdict.matchedLane, laneSource: verdict.laneSource } : {}),
+    ...(verdict.togetherKm != null ? { togetherKm: verdict.togetherKm, togetherPieces: verdict.togetherPieces } : {}),
   };
 }
 

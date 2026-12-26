@@ -441,6 +441,8 @@ export const NATIVE_API_CALLS: ReadonlyArray<readonly [method: string, path: str
   ["POST", "api/me/data-sources/garmin/ticket", "DataSourcesService.swift:165"],
   ["GET", "api/me/data-sources/strava", "DataSourcesService.swift:178"],
   ["POST", "api/me/data-sources/sync", "DataSourcesService.swift:183"],
+  ["GET", "api/me/email", "OwnEmail.swift:155"],
+  ["POST", "api/me/email", "OwnEmail.swift:176"],
   ["GET", "api/me/plan-scores", "HistoryStore.swift:35"],
   ["GET", "api/me/story-prefs", "StoryPrefs.swift:77"],
   ["PUT", "api/me/story-prefs", "StoryPrefs.swift:88"],

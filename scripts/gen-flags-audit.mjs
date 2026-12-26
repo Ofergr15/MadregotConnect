@@ -46,7 +46,7 @@ const files = walk(SRC).filter((p) => p !== FLAGS);
 const texts = new Map(files.map((p) => [p, readFileSync(p, 'utf8')]));
 
 /** Server gate = a call that resolves the flag on the server. Client = a component/page reading /api/features/me. */
-const GATE_RE = /isFeatureEnabled|featureResolutions?|enablementRows(For)?|requireFeature|gateFeature|featureOn|resolveFeature|resolveClubScope/;
+const GATE_RE = /isFeatureEnabled|featureResolutions?|enablementRows(For)?|requireFeature|gateFeature|featureOn|resolveFeature|resolveClubScope|clubSwitchOn/;
 function readsOf(key) {
   const lit = new RegExp(`(['"\`])${key}\\1`);
   // Only a line that names the key AND talks about features counts as a read: 'events',

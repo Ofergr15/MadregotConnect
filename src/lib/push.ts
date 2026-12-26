@@ -10,13 +10,15 @@ import { isClosedRow } from '@/lib/auth/closed-row';
 import { isPendingActor } from '@/lib/auth/pending-athletes';
 import * as webpush from 'web-push';   // 4.x is ESM with named exports only (no default)
 import { msUntilQuietEnds, quietDecision, readQuietHours, HELD_KINDS, QUIET_DEFERRED_KIND } from '@/lib/notifications/quiet-hours';
+import { SHOE_ALERT_KIND, shoesHiddenFor } from '@/lib/notifications/shoe-alerts';
 import { DEFERRED_SOURCE_PREFIX, quietHoldOn } from '@/lib/notifications/quiet-deferred';
+import { pushNeutralTextOn } from '@/lib/notifications/neutral-push';
 export { QUIET_DEFERRED_KIND };
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID, isStaffRole } from '@/lib/constants';
 import { streamUnreadForAthlete, streamUnreadForAthletes } from './stream/unread';
 import { kudosScope, rsvpScope, signActionToken } from '@/lib/auth/action-token';
-import { CLUB_ACCOUNT_ROLE, isKindMuted, isLedgerRow, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
+import { CLUB_ACCOUNT_ROLE, KIND_CATEGORY, isKindMuted, isLedgerRow, isPushCategoryMuted, readTeammateRuns, TEAMMATE_RUNS_CATEGORY, type PushCategory } from '@/lib/notifications/prefs';
 import {
   DEFAULT_NOTIFICATION_LOCALE,
   localeFromPrefs,
@@ -100,6 +102,8 @@ export interface PushPayload {
   tag?: string;
   badge?: number; // app-icon badge count (iOS 16.4+ installed PWA). Defaults to 1.
   category?: NotificationCategory; // which pref governs this push (unset = always send)
+  /** S21: a second category this push also counts as. It is dropped only for whoever muted both. */
+  orCategory?: NotificationCategory;
   /**
    * Small square avatar/photo shown next to the notification (e.g. a coach's
    * profile photo), matching how Strava shows a relevant image per notification
@@ -137,6 +141,10 @@ export interface PushPayload {
   /** Who the push is about (a pain alert's runner). Kept on a quiet-hours deferral so the
    *  re-send can re-check eligibility (lib/notifications/quiet-deferred.ts). */
   actorAthleteId?: string | null;
+  /** S21: inside the receiver's quiet hours this one is held to their end, not dropped (a pain in `feedback_alert`,
+   *  lib/feedback/pain-alert-management.ts). Its value is the runner it is about, for the check at the re-send. Not
+   *  `actorAthleteId`: that one also asks whether the actor may notify anybody. */
+  holdOverQuiet?: string;
 }
 
 // The scope an action button on this payload is allowed to act within, or null
@@ -206,14 +214,18 @@ export function computeMutedAthleteIds(
  * has ever opened the notification settings, would keep receiving the social
  * firehose this change exists to quiet.
  */
-export async function filterByCategory<T extends { athlete_id: string }>(subs: T[], category?: NotificationCategory): Promise<T[]> {
+export async function filterByCategory<T extends { athlete_id: string }>(subs: T[], category?: NotificationCategory, orCategory?: NotificationCategory): Promise<T[]> {
   if (!category || subs.length === 0) return subs;
   try {
     const supabase = createServerClient();
     const ids = [...new Set(subs.map(s => s.athlete_id).filter(Boolean))];
     const { data, error } = await supabase.from('athletes').select('id, role, notification_prefs').in('id', ids);
     if (error) return subs; // column not migrated yet → everyone opted in
-    const muted = computeMutedAthleteIds((data || []) as Array<PrefsRow>, category);
+    let muted = computeMutedAthleteIds((data || []) as Array<PrefsRow>, category);
+    if (orCategory && muted.size > 0) {
+      const other = computeMutedAthleteIds((data || []) as Array<PrefsRow>, orCategory);
+      muted = new Set([...muted].filter((id) => other.has(id)));
+    }
     if (muted.size === 0) return subs;
     return subs.filter(s => !muted.has(s.athlete_id));
   } catch {
@@ -271,7 +283,7 @@ export function matchesAudience(
 export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academy_feedback', 'group_chat_message', 'group_chat_mention'];
 
 /**
- * Does this row count toward the app-icon badge for this athlete? Four rules,
+ * Does this row count toward the app-icon badge for this athlete? Five rules,
  * in one place because the badge and the inbox history must agree — they
  * didn't, and every way they disagreed made the badge too high:
  *
@@ -283,8 +295,10 @@ export const STREAM_OWNED_KINDS: readonly string[] = ['academy_message', 'academ
  *     deliberately never delivered.
  *  4. A message that lives in a Stream channel is counted by Stream instead —
  *     see STREAM_OWNED_KINDS.
+ *  5. A shoe alert doesn't count while the shoes are hidden for them: the site's lists leave it out
+ *     (withoutShoeAlerts). App 46.25 still lists it, and there the icon counts one less than the list.
  *
- * Pure, so all four rules are testable without a DB.
+ * Pure, so all five rules are testable without a DB.
  */
 export function countsTowardBadge(
   notif: { kind: string; url?: string | null; audience_type: string; audience_id: string | null; last_sent_at: string },
@@ -292,8 +306,10 @@ export function countsTowardBadge(
   athleteId: string,
   since: string,
   prefs?: Record<string, boolean> | null,
+  shoesHidden = false,
 ): boolean {
   if (isLedgerRow(notif.url)) return false;
+  if (shoesHidden && notif.kind === SHOE_ALERT_KIND) return false;
   if (STREAM_OWNED_KINDS.includes(notif.kind)) return false;
   if (!matchesAudience(notif, athlete, athleteId, since)) return false;
   // Staffness comes off the athlete row the caller already loaded for the
@@ -381,6 +397,7 @@ export async function notificationLocaleFor(athleteId: string): Promise<Notifica
 export async function sendPushLocalized(
   subs: SubRow[],
   build: (locale: NotificationLocale) => PushPayload,
+  onStart?: () => void,
 ): Promise<{ sent: number; byAthlete: Record<string, number> }> {
   if (subs.length === 0) return { sent: 0, byAthlete: {} };
   const locales = await localesForAthletes([...new Set(subs.map((s) => s.athlete_id).filter(Boolean))]);
@@ -400,7 +417,7 @@ export async function sendPushLocalized(
   // concurrently would double the burst of maintenance/category/badge queries
   // for no measurable win.
   for (const [locale, group] of groups) {
-    const result = await sendPushDetailed(group, build(locale));
+    const result = await sendPushDetailed(group, build(locale), onStart);
     sent += result.sent;
     for (const [athleteId, n] of Object.entries(result.byAthlete)) {
       byAthlete[athleteId] = (byAthlete[athleteId] || 0) + n;
@@ -446,6 +463,12 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
     .eq('status', 'sent')
     .gt('last_sent_at', earliestSince);
 
+  // The shoes switch is read only when one of them has an unread shoe alert, once for all of them.
+  const shoeRows = ((recentNotifs || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
+    .filter((n) => n.kind === SHOE_ALERT_KIND);
+  const shoesHidden = await shoesHiddenFor(shoeRows.length === 0 ? [] : [...athleteById.values()]
+    .filter((a) => shoeRows.some((n) => countsTowardBadge(n, a, a.id, readCutoff(a), prefsById.get(a.id)))));
+
   for (const id of athleteIds) {
     const a = athleteById.get(id);
     if (!a) { counts[id] = 1; continue; }
@@ -453,7 +476,7 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
     const prefs = prefsById.get(id);
     let count = 0;
     for (const n of (recentNotifs || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>) {
-      if (countsTowardBadge(n, a, id, since, prefs)) count++;
+      if (countsTowardBadge(n, a, id, since, prefs, shoesHidden.has(id))) count++;
     }
     // +1 for the notification being delivered right now (send path). Only
     // reached for subscriptions that survived filterByCategory, so this
@@ -506,9 +529,11 @@ export async function unreadCountForAthlete(athleteId: string): Promise<number> 
     .gt('last_sent_at', since)
     .or(orClause);
   const prefs = prefsMap.get(athleteId);
-  const rowCount = ((rows || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
-    .filter((n) => countsTowardBadge(n, a, athleteId, since, prefs))
-    .length;
+  const counted = ((rows || []) as Array<{ kind: string; url: string | null; audience_type: string; audience_id: string | null; last_sent_at: string }>)
+    .filter((n) => countsTowardBadge(n, a, athleteId, since, prefs));
+  // Read only when there is a shoe alert to leave out.
+  const shoesHidden = counted.some((n) => n.kind === SHOE_ALERT_KIND) && (await shoesHiddenFor([{ ...a, id: athleteId }])).has(athleteId);
+  const rowCount = shoesHidden ? counted.filter((n) => n.kind !== SHOE_ALERT_KIND).length : counted.length;
   // Plus the chat. This is the foreground self-heal path, so it is also the thing
   // that CLEARS the badge after the athlete reads a thread: Stream's count drops the
   // moment they open it, and the badge follows on the next heal.
@@ -547,6 +572,8 @@ const noClearAnswer = (status: number | undefined) => !status || (status >= 500 
 export async function sendPushDetailed(
   subs: SubRow[],
   payload: PushPayload,
+  /** Called right before the first device is sent to: a throw before it means nobody got anything. */
+  onStart?: () => void,
 ): Promise<{ sent: number; byAthlete: Record<string, number>; unsure?: string[] }> {
   const empty = { sent: 0, byAthlete: {} as Record<string, number> };
   if (subs.length === 0) return empty;
@@ -600,7 +627,7 @@ export async function sendPushDetailed(
   // Respect each athlete's per-category notification preference (default: on).
   const beforeCategory = subs.length;
   const wanted = subs;
-  subs = await filterByCategory(subs, payload.category);
+  subs = await filterByCategory(subs, payload.category, payload.orCategory);
   note(wanted.filter((x) => !subs.includes(x)), false, 'muted');
   if (subs.length === 0) {
     await recordDeliveries(deliveries);
@@ -624,7 +651,7 @@ export async function sendPushDetailed(
       for (const r of (qrows || []) as Array<{ id: string; notification_prefs: unknown }>) {
         const q = readQuietHours(r.notification_prefs);
         if (hold === null && quietDecision(quietKind, q, now) !== 'send') hold = await quietHoldOn(supabase);
-        const d = quietDecision(payload.kind ?? payload.quietKind, q, now, { hold: hold === true });
+        const d = quietDecision(payload.kind ?? payload.quietKind, q, now, { hold: hold === true, morning: !!payload.holdOverQuiet });
         if (d === 'send') continue;
         quietDrop.add(r.id);
         if (d === 'defer') {
@@ -635,6 +662,7 @@ export async function sendPushDetailed(
             // the runner it is about.
             created_by: `${DEFERRED_SOURCE_PREFIX}${quietKind ?? ''}`,
             actor_athlete_id: payload.actorAthleteId ?? null,
+            ...(payload.holdOverQuiet ? { actor_athlete_id: payload.holdOverQuiet } : {}),
             title_he: payload.title, body_he: payload.body,
             url: payload.url ?? null,
             audience_type: 'athlete', audience_id: r.id,
@@ -691,6 +719,7 @@ export async function sendPushDetailed(
   const unsure = new Set<string>();
   const scope = actionScopeFor(payload);
 
+  onStart?.();
   await Promise.all(
     subs.map(async (s) => {
       // Each athlete's devices get that athlete's own badge count + their own
@@ -704,6 +733,9 @@ export async function sendPushDetailed(
       const actionToken = scope ? signActionToken(s.athlete_id, scope) : null;
       const body = JSON.stringify({
         ...payload,
+        // The server's own, not the browser's (undefined = left out). Apple's payload names its fields one by one (lib/apns.ts).
+        holdOverQuiet: undefined,
+        orCategory: undefined,
         nid,
         badge,
         athleteId: s.athlete_id,
@@ -877,9 +909,11 @@ async function filterBlockedRecipients(subs: SubRow[]): Promise<SubRow[]> {
  *
  * `orThrow`, for a sender that marks what it sent: PeopleNotRead when a read failed and no device was found. With some
  * devices found it goes on with those, as always, because trying again would reach them twice.
+ * `onFailedRead`: told when a read failed, so somebody with no device here may have one.
  */
-export async function subscriptionsForAthletes(athleteIds: string[], opts: { orThrow?: boolean } = {}): Promise<SubRow[]> {
+export async function subscriptionsForAthletes(athleteIds: string[], opts: { orThrow?: boolean; onFailedRead?: () => void } = {}): Promise<SubRow[]> {
   const { devices, error } = await readPushDevices(athleteIds);
+  if (error) opts.onFailedRead?.();
   if (opts.orThrow && error && devices.length === 0) throw new PeopleNotRead('the devices', error);
   return devices;
 }
@@ -1307,7 +1341,13 @@ interface NotifyAthleteBase {
   url: string;
   tag?: string;
   category?: NotificationCategory;
+  /** Dropped only for whoever muted this one too (PushPayload.orCategory). */
+  orCategory?: NotificationCategory;
   icon?: string;
+  /** What the phone shows instead of `copy` while push_neutral_text is on; the inbox row keeps `copy` (neutral-push.ts). */
+  pushCopy?: (locale: NotificationLocale) => { title: string; body: string };
+  /** Hold this one over the receiver's quiet hours instead of dropping it: the id of the athlete it is about (quiet-deferred.ts asks again before it is sent). */
+  holdOverQuiet?: string;
   /** d0112: what this is about + its dedup key, written on the inbox row (migration 400). Set by sendNotification. */
   objectId?: string | null;
   dedupKey?: string | null;
@@ -1355,6 +1395,8 @@ export const NOTIFY_FANOUT_CONCURRENCY = 10;
 export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<PromiseSettledResult<NotifyResult>[]> {
   const need = [...new Set(list.filter((o) => o.copy && !o.locale).map((o) => o.athleteId))];
   const locales = need.length ? await localesForAthletes(need) : new Map<string, NotificationLocale>();
+  // One read of the switch for the whole fan-out.
+  const neutral = list.some((o) => o.pushCopy) && await pushNeutralTextOn();
   const withLocale = list.map((o) => (o.copy && !o.locale
     ? { ...o, locale: locales.get(o.athleteId) ?? DEFAULT_NOTIFICATION_LOCALE } : o));
   // A sliding pool, not waves of 10: one slow phone holds only its own slot.
@@ -1363,7 +1405,7 @@ export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<Prom
   const worker = async () => {
     while (next < withLocale.length) {
       const i = next++;
-      try { out[i] = { status: 'fulfilled', value: await notifyAthlete(withLocale[i]) }; }
+      try { out[i] = { status: 'fulfilled', value: await notifyAthlete(withLocale[i], neutral) }; }
       catch (reason) { out[i] = { status: 'rejected', reason }; }
     }
   };
@@ -1371,7 +1413,8 @@ export async function notifyAthletes(list: NotifyAthleteOptions[]): Promise<Prom
   return out;
 }
 
-export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyResult> {
+/** `neutral`: push_neutral_text, when the caller has read it already. */
+export async function notifyAthlete(opts: NotifyAthleteOptions, neutral?: boolean): Promise<NotifyResult> {
   // A QA test account (migration 201) acting on someone else notifies nobody: no push,
   // no inbox row. What it does to itself, and anything with no actor, is untouched.
   // A pending (not-yet-approved) actor, likewise (#481/#482 follow-up).
@@ -1381,6 +1424,9 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
   const { title, body } = opts.copy
     ? opts.copy(opts.locale ?? await notificationLocaleFor(opts.athleteId))
     : { title: opts.title, body: opts.body };
+  // The phone's own words, when they differ from the row's.
+  const shown = opts.pushCopy && (neutral ?? await pushNeutralTextOn())
+    ? opts.pushCopy(opts.locale ?? await notificationLocaleFor(opts.athleteId)) : { title, body };
 
   // Send BEFORE persisting: computeUnreadCounts (inside sendPushToSubscriptions)
   // counts already-'sent' rows since last_seen_at and adds +1 for "the one being
@@ -1397,18 +1443,20 @@ export async function notifyAthlete(opts: NotifyAthleteOptions): Promise<NotifyR
       ({ byAthlete, unsure } = await sendPushDetailed(subs, {
         kind: opts.kind,
         actorAthleteId: opts.actorAthleteId ?? null,
-        title,
-        body,
+        ...shown,
         url: opts.url,
         tag: opts.tag,
-        category: opts.category,
+        // B27: a caller that names no category gets the kind's own, so a kind on the map can't go out past its switch.
+        category: opts.category ?? KIND_CATEGORY[opts.kind],
+        ...(opts.orCategory ? { orCategory: opts.orCategory } : {}),
         ...(opts.icon ? { icon: opts.icon } : {}),
+        ...(opts.holdOverQuiet ? { holdOverQuiet: opts.holdOverQuiet } : {}),
       }));
     } else {
       // No subscription at all: the row below is inbox-only by definition, and
       // saying so beats recording a phantom delivery.
       byAthlete = {};
-      await recordDeliveries([{ nid: randomUUID(), athlete_id: opts.athleteId, subscription_id: null, kind: opts.kind ?? null, title: title.slice(0, 120), accepted: false, error: 'no-device' }]);
+      await recordDeliveries([{ nid: randomUUID(), athlete_id: opts.athleteId, subscription_id: null, kind: opts.kind ?? null, title: shown.title.slice(0, 120), accepted: false, error: 'no-device' }]);
     }
   } catch (err) { noteSwallowed('push.notifyAthlete', err); /* push is best-effort — leave byAthlete undefined (unknown) */ }
 

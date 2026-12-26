@@ -12,6 +12,7 @@ import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
 import { KEPT_BY_RACE, RACE_KEEPS_DAY, RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { classifyDeliveryFailure, shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { notifyAthlete } from '@/lib/push';
+import { alertAcademyWatchFailed } from '@/lib/academy/watch-failed-alert';
 import { watchDisconnectedCopy } from '@/lib/notifications/copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -94,6 +95,7 @@ export async function POST(request: Request) {
       weekStartDate: weekStart,
       planId: plan.id,
       paceTarget,
+      from: 'academy-resend',
       cleanDayOnce: true,
     });
 
@@ -103,6 +105,7 @@ export async function POST(request: Request) {
     if (result.behind) return NextResponse.json({ error: RACE_KEEPS_DAY, message: NOTHING_LEFT_TO_SEND.error }, { status: 409 });
     if (result.nothingSent) return NextResponse.json({ error: RACE_KEEPS_DAY, kept: KEPT_BY_RACE, message: RACE_KEEPS_DAY_MESSAGE }, { status: 409 });
     if (result.status === 'failed') {
+      await alertAcademyWatchFailed({ about: athleteId, failed: 1, total: 1 });
       // The same rule as push-workouts: tell the athlete only when it is theirs to fix,
       // under the same per-week tag, so a coach pressing this four times sends it once.
       if (shouldTellAthlete(result.error)) {

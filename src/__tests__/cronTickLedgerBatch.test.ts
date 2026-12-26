@@ -10,6 +10,7 @@ const push = vi.hoisted(() => vi.fn(async (o: { athleteId: string }) => ({ subsc
 vi.mock('@/lib/push', () => ({ notifyAthlete: push }));
 vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => [{ feature: 'ask_coach_unhandled', scope_type: 'club', scope_id: '*', enabled: true }],
+  readEnablementRows: async () => ({ rows: [], failed: false }), // `ask_coach_close` is off
 }));
 vi.mock('@/lib/academy/thread', async (orig) => ({
   ...(await orig<typeof import('@/lib/academy/thread')>()), academyChannelId: (id: string) => `academy-${id}`,
@@ -76,8 +77,10 @@ function ledgerOver(rows: Row[]) {
   return {
     asked, marked,
     already: async (tag: string) => { asked.push(tag); return rows.some((r) => r.url === `#ledger:${tag}`); },
-    markFired: async (tag: string) => { marked.push(tag); },
     claimFired: async (tag: string) => { marked.push(tag); return true; },
+    releaseFired: async () => {},
+    markFired: async () => {},
+    sendOnce: async (tag: string, send: (started: () => void) => Promise<number>) => { marked.push(tag); return send(() => {}); },
   };
 }
 

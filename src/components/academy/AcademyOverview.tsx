@@ -22,6 +22,7 @@ import {
 } from './types';
 import { usableAvatarUrl } from '@/lib/avatar-url';
 import { SizedImg } from '@/components/SizedImg';
+import { levelName } from '@/lib/academy/bands';
 
 // The manager's landing screen, in the order the questions get asked:
 //
@@ -291,7 +292,7 @@ function TraineeRow({ m, showCoach, onClick, reason, noCoach, noBand, kmUnit }: 
   const worst = ATTENTION_ORDER.find((x) => m.attention.includes(x));
   const sub = showCoach
     ? (memberCoachNames(m).filter(Boolean).length ? memberCoachNames(m).filter(Boolean).map((n) => n.split(' ')[0]).join(' · ') : noCoach)
-    : (m.band?.name ?? noBand);
+    : (levelName(m.band?.name) || noBand);
   return (
     <button onClick={onClick} className="flex h-[54px] w-full items-center gap-2.5 text-start active:bg-page/60">
       <Avatar member={m} />

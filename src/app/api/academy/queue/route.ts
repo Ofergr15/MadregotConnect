@@ -3,7 +3,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { visibleTraineeIds } from '@/lib/academy/pairing-server';
-import { computeAcademyWeekAdherence, sundayOf, addDaysStr } from '@/lib/academy/report';
+import { computeAcademyWeekAdherence, sundayOf, addDaysStr, type AcademyWeekReport } from '@/lib/academy/report';
+import { readLastWords } from '@/lib/academy/last-words-server';
+import { resolveClubScope } from '@/lib/features/flags';
+import { readClubEnablementRows } from '@/lib/features/server';
 import { isMissingFeedbackTable } from '@/lib/academy/feedback';
 import { buildQueue, reviewKey, type FlaggedRun } from '@/lib/academy/queue';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
@@ -64,13 +67,26 @@ export async function GET(request: Request) {
     const flagged = await flaggedSessions(supabase, report.athletes.map((a) => a.athleteId), weekStart, weekEnd)
       .catch((err: unknown) => { console.error('Academy queue: the reports on the runs were not read:', err); return null; });
     return NextResponse.json({
-      ...buildQueue(report, reviewed, { today: israelToday(), flagged: flagged ?? [] }), unmigrated,
+      ...buildQueue(report, reviewed, { today: israelToday(), flagged: flagged ?? [], staffWroteOn: await staffWroteOn(supabase, report) }), unmigrated,
       ...(flagged ? {} : { reportsUnread: true }),
     });
   } catch (error: any) {
     console.error('Academy queue error:', error);
     return NextResponse.json(internalErrorBody('Failed to build the queue'), { status: 500 });
   }
+}
+
+/**
+ * R9-06, `academy_queue_message_counts` (off = undefined, the chat is not read): the day each trainee who missed a session
+ * last heard from their staff in the thread. Lines the app wrote do not count. The chat not read = nobody is taken off.
+ */
+async function staffWroteOn(supabase: ReturnType<typeof createServerClient>, report: AcademyWeekReport): Promise<Map<string, string> | undefined> {
+  const { rows, failed } = await readClubEnablementRows(['academy_queue_message_counts'], supabase);
+  if (failed || !resolveClubScope('academy_queue_message_counts', rows ?? [])) return undefined;
+  const today = israelToday();
+  const missed = report.athletes.filter((a) => a.week.workouts.some((w) => !w.completed && w.date < today)).map((a) => a.athleteId);
+  const words = await readLastWords(missed);
+  return new Map([...words].flatMap(([id, w]) => (w.staffAt ? [[id, israelToday(new Date(w.staffAt))] as const] : [])));
 }
 
 /**

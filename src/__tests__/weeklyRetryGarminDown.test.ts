@@ -6,11 +6,12 @@ import { FakeGarminClient, NOW, WEEK, garmin, onAccount, watchWorld } from './he
 let w: ReturnType<typeof watchWorld>;
 /** The error of each Garmin call; null = it works. `took`: Garmin created it although it answered with an error. */
 const g = { create: null as string | null, took: false, schedule: null as string | null, del: null as string | null, stuck: [] as string[], exists: null as string | null, verify: null as string | null };
-const flag = vi.hoisted(() => ({ on: true, asked: 0 }));
+/** `newFirst`: watch_new_before_old. */
+const flag = vi.hoisted(() => ({ on: true, asked: 0, newFirst: false }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => w.client }));
 vi.mock('@/lib/features/server', async (orig) => ({
   ...(await orig<object>()),
-  isFeatureEnabled: async (f: string) => { if (f === 'plan_push_down_retry') flag.asked++; return f === 'plan_push_down_retry' && flag.on; },
+  isFeatureEnabled: async (f: string) => { if (f === 'plan_push_down_retry') flag.asked++; return (f === 'plan_push_down_retry' && flag.on) || (f === 'watch_new_before_old' && flag.newFirst); },
 }));
 vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class extends FakeGarminClient {
@@ -29,6 +30,7 @@ vi.mock('@/lib/garmin/client', () => ({
 vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: vi.fn() }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: false }) }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(), notifyAthletes: vi.fn() }));
+const { SEND_RUNNING_ERROR, withSendLock } = await import('@/lib/watch/send-lock');
 const { pushSummary, retryPush, runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
 
 const http = (status: number, body = '{}') => `ERROR: (${status}), x, ${body}`;
@@ -44,7 +46,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   w = watchWorld(); w.runner('a');
   Object.assign(g, { create: null, took: false, schedule: null, del: null, stuck: [], exists: null, verify: null });
-  Object.assign(flag, { on: true, asked: 0 });
+  Object.assign(flag, { on: true, asked: 0, newFirst: false });
   const plan_id = w.plan(null, [4, 5], 'x');
   w.tables.weekly_plan_versions.push({ id: 'v', plan_id, state: 'published', week_start: WEEK, athlete_id: null, version: 1, body: { workouts: [w.workout(4, 'x'), w.workout(5, 'x')] }, created_at: NOW.toISOString(), published_at: NOW.toISOString() });
 });
@@ -273,5 +275,136 @@ describe('a trainee\'s session that moved to another day', () => {
     expect(line()).toMatchObject({ state: 'sent' });
     expect(onAccount()).toHaveLength(1);
     expect(onAccount()[0]).toMatch(/^2026-12-25 .*אישי/);
+  });
+});
+
+// watch_new_before_old (watchNewBeforeOld.test.ts has the order itself): an earlier copy that can't be taken off keeps the line waiting.
+describe('the new one first, and who is tried again', () => {
+  const body = (name: string) => { w.tables.weekly_plan_versions[0]!.body = { workouts: [w.workout(4, name), w.workout(5, name)] }; };
+  beforeEach(async () => {
+    flag.newFirst = true;
+    await send();
+    expect(line()).toMatchObject({ state: 'sent' });
+    // The week changed, and Garmin was down when it was sent.
+    body('y'); g.create = http(503);
+    await send();
+    expect(line()).toMatchObject({ state: 'backoff', error_code: 'garmin_down' });
+    g.create = null;
+  });
+
+  it('a limited number of times, never as sent, with nothing beside it and no copies piling up; then a press finishes it', async () => {
+    flag.on = false; g.del = http(400);
+    let tries = 0;
+    while (line().state === 'backoff' && tries++ < 20) {
+      await tick();
+      expect(onAccount().filter((x) => x.startsWith('2026'))).toEqual(['2026-12-24 x', '2026-12-25 x']);
+      expect(garmin.account.size).toBeLessThanOrEqual(3);
+    }
+    expect(line()).toMatchObject({ state: 'failed', error_code: 'garmin_down', attempts: 7 });
+    g.del = null;
+    await send();
+    expect(line()).toMatchObject({ state: 'sent', error_code: null });
+    expect(onAccount()).toEqual(['2026-12-24 y', '2026-12-25 y']);
+  });
+  it('the day that is done is not done again', async () => {
+    const stuck = w.tables.workout_deliveries.find((r) => r.workout_date === '2026-12-25' && r.status === 'success')!.garmin_workout_id as string;
+    g.stuck = [stuck];
+    await tick();
+    expect(line()).toMatchObject({ state: 'backoff' });
+    const thursday = [...garmin.account.entries()].find(([, x]) => x.date === '2026-12-24')![0];
+    g.stuck = [];
+    await tick();
+    expect(line()).toMatchObject({ state: 'sent' });
+    expect(onAccount()).toEqual(['2026-12-24 y', '2026-12-25 y']);
+    expect(garmin.account.has(thursday)).toBe(true);
+  });
+  it('after "too many requests" the clock leaves the finished day; the coach\'s own press puts back what the runner took off the calendar', async () => {
+    await tick();
+    body('z');
+    const fri = vi.spyOn(FakeGarminClient.prototype, 'scheduleWorkout').mockImplementation(async (id: string, date: string) => {
+      if (date === '2026-12-25') throw new Error(http(429));
+      garmin.account.get(id)!.date = date;
+    });
+    await send();
+    expect(line()).toMatchObject({ state: 'backoff' });
+    const thursday = [...garmin.account.entries()].find(([, x]) => x.name === 'z' && x.date === '2026-12-24')![0];
+    fri.mockRestore();
+    await tick();
+    expect(line()).toMatchObject({ state: 'sent' });
+    expect(onAccount()).toEqual(['2026-12-24 z', '2026-12-25 z']);
+    expect(garmin.account.has(thursday)).toBe(true);
+    garmin.account.get(thursday)!.date = '';
+    await send();
+    expect(onAccount()).toEqual(['2026-12-24 z', '2026-12-25 z']);
+    expect(garmin.account.has(thursday)).toBe(false);
+  });
+});
+
+// The runner took Thursday off the calendar (it stays in the library), and the coach presses "send again". What stops the press
+// before Thursday must not let the clock take the copy in the library for a day that is done.
+describe('a press that stopped before it put a day back', () => {
+  const later = () => vi.setSystemTime(Date.now() + 60_000);
+  const week = ['2026-12-24 x', '2026-12-25 x'];
+  const idOn = (date: string) => [...garmin.account.entries()].find(([, x]) => x.date === date)![0];
+  beforeEach(async () => {
+    flag.newFirst = true;
+    await send();
+    expect(onAccount()).toEqual(week);
+    garmin.account.get(idOn('2026-12-24'))!.date = '';
+    later();
+  });
+  const back = async () => {
+    expect(line()).toMatchObject({ state: 'backoff' });
+    expect(onAccount()).toContain(' x');
+    await tick();
+    expect(line()).toMatchObject({ state: 'sent', error: null });
+    expect(onAccount()).toEqual(week);
+  };
+
+  it('a 429 on its first create', async () => {
+    g.create = http(429);
+    await send();
+    g.create = null;
+    await back();
+  });
+  it('another send is running, also after an older failure', async () => {
+    w.tables.workout_deliveries.push({ id: 'old', athlete_id: 'a', plan_id: w.tables.weekly_plan_versions[0]!.plan_id, workout_date: '2026-12-26', workout_key: null, workout_data: {}, garmin_workout_id: null, status: 'failed', error_message: http(429), created_at: NOW.toISOString() });
+    await withSendLock(db(), 'a', ['2026-12-24', '2026-12-25'], send);
+    expect(line()).toMatchObject({ error: SEND_RUNNING_ERROR });
+    await back();
+  });
+  it('what is on the watch could not be read', async () => {
+    const from = w.client.from.bind(w.client);
+    const spy = vi.spyOn(w.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t);
+      if (t === 'weekly_plans') q.select = (() => ({ eq: async () => ({ data: null, error: { message: 'x' } }) })) as never;
+      return q;
+    }) as never);
+    await send();
+    spy.mockRestore();
+    expect(line()).toMatchObject({ error_code: 'not_read' });
+    await back();
+  });
+  it('the press did Thursday and stopped at Friday: the clock leaves Thursday alone, however many tries and whatever stops them', async () => {
+    const stop = vi.spyOn(FakeGarminClient.prototype, 'scheduleWorkout').mockImplementation(async (id: string, date: string) => {
+      if (date === '2026-12-25') throw new Error(http(429));
+      garmin.account.get(id)!.date = date;
+    });
+    await send();
+    const thursday = idOn('2026-12-24');
+    await tick();
+    vi.setSystemTime(Date.parse(String(line().retry_at)) + 1000);
+    await withSendLock(db(), 'a', ['2026-12-24', '2026-12-25'], () => runScheduledPlanPublishes(db(), new Date()));
+    expect(line()).toMatchObject({ state: 'backoff', attempts: 4, error: expect.stringContaining(SEND_RUNNING_ERROR) });
+    expect((await pushSummary(db(), 'v')).athletes[0]).toMatchObject({ state: 'backoff', errorCode: 'send_running' });
+    stop.mockRestore();
+    await tick();
+    expect(line()).toMatchObject({ state: 'sent', error: null });
+    expect([idOn('2026-12-24'), onAccount()]).toEqual([thursday, week]);
+  });
+  it('switch off: nothing is added to the line', async () => {
+    flag.newFirst = false; g.create = http(429);
+    await send();
+    expect(line()).toMatchObject({ state: 'backoff', error: http(429) });
   });
 });

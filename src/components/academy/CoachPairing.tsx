@@ -8,7 +8,7 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { InsetRow, InsetSection, Spinner } from '@/components/ui';
 import {
   MAX_PACE_OFFSET_SEC, MIN_PACE_OFFSET_SEC, effectiveOffsetSec, fmtOffsetSec, offsetSource,
-  sortBands, bandMeaning, type AcademyBand,
+  sortBands, bandMeaning, type AcademyBand, levelName,
 } from '@/lib/academy/bands';
 import type { AcademyCoachSummary, AcademyMember } from './types';
 import { memberCoachIds, memberCoachNames } from '@/lib/academy/members';
@@ -156,7 +156,7 @@ export function CoachPairing({
                 key={b.id}
                 icon={Target}
                 iconBg={current ? 'bg-accent-600' : 'bg-ink-300'}
-                label={b.name}
+                label={levelName(b.name)}
                 // The goal in the academy's own words — the same sentence the
                 // trainee picked at registration, which is what makes a band
                 // number mean anything.
@@ -215,7 +215,7 @@ export function CoachPairing({
               <Layers className={cn('h-4 w-4 shrink-0', paceMode === 'band' ? 'text-brand-600' : 'text-ink-400')} />
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-semibold text-ink-700">
-                  {member.band ? t('followBand', { band: member.band.name }) : t('followBandNone')}
+                  {member.band ? t('followBand', { band: levelName(member.band.name) }) : t('followBandNone')}
                 </span>
                 <span className="block text-xs text-ink-400">
                   {!member.band
@@ -339,7 +339,7 @@ export function CoachPairing({
           iconBg={member.band ? 'bg-accent-600' : 'bg-ink-300'}
           label={t('goalBand')}
           sublabel={bandMeaning(member.band) || undefined}
-          value={member.band?.name || t('noBand')}
+          value={levelName(member.band?.name) || t('noBand')}
           valueMuted={!member.band}
           onClick={canAssign ? () => { setError(null); setMode('band'); } : undefined}
           trailing={canAssign ? <EditLabel>{tc('edit')}</EditLabel> : undefined}
@@ -355,7 +355,7 @@ export function CoachPairing({
           label={t('paceOffset')}
           sublabel={
             source === 'athlete' ? t('paceFromAthlete')
-              : source === 'band' ? t('paceFromBand', { band: member.band?.name || '' })
+              : source === 'band' ? t('paceFromBand', { band: levelName(member.band?.name) })
                 : t('paceUnsetDesc')
           }
           value={effective === null

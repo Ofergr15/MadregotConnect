@@ -9,12 +9,13 @@
 
 import { inviteUrl } from './intake';
 import { firedTags } from '@/lib/cron/tick-batch';
+import type { TickLedger } from '@/lib/cron/tick-ledger';
 import { isSynthetic, REMIND_AFTER_MS, REMIND_UNTIL_MS } from '@/lib/onboarding/join-reminder';
 import { notifyAcademyExistingForm, notifyAcademyAccepted, notifyAcademyMoveIn } from '@/lib/email';
 import type { createServerClient } from '@/lib/supabase/server';
 
 type Db = ReturnType<typeof createServerClient>;
-type Ledger = { already: (tag: string) => Promise<boolean>; markFired: (tag: string, n: number) => Promise<void> };
+type Ledger = Pick<TickLedger, 'already' | 'sendOnce'>;
 
 export async function runAcademyOnboardingReminders(supabase: Db, now: Date, ledger: Ledger): Promise<{ form: number; install: number }> {
   const from = new Date(now.getTime() - REMIND_UNTIL_MS).toISOString();
@@ -32,10 +33,10 @@ export async function runAcademyOnboardingReminders(supabase: Db, now: Date, led
   for (const c of (cards || []) as Array<{ id: string; name: string; email: string | null; athlete_id: string | null; invite_token: string | null; intake: unknown }>) {
     if (c.intake || !c.invite_token || isSynthetic(c.email)) continue;
     const tag = `academyFormReminder:${c.id}`;
-    if (formFired.has(tag) || await ledger.already(tag)) continue;
-    const mail = await notifyAcademyExistingForm({ email: c.email as string, name: c.name, url: inviteUrl(c.invite_token), candidateId: c.id, athleteId: c.athlete_id, reminder: true });
-    await ledger.markFired(tag, mail.ok ? 1 : 0);
-    if (mail.ok) form++;
+    if (formFired.has(tag) || (await ledger.already(tag)) !== false) continue;
+    const url = inviteUrl(c.invite_token);
+    const told = await ledger.sendOnce(tag, async () => ((await notifyAcademyExistingForm({ email: c.email as string, name: c.name, url, candidateId: c.id, athleteId: c.athlete_id, reminder: true })).ok ? 1 : 0));
+    if (told) form++;
   }
 
   // The install: accepted 2–14 days ago, and the app never opened for them.
@@ -54,13 +55,11 @@ export async function runAcademyOnboardingReminders(supabase: Db, now: Date, led
       const email = r.email || a?.email || null;
       if (!a || !a.is_academy || a.first_seen_at || !a.invite_token || isSynthetic(email)) continue;
       const tag = `academyInstallReminder:${a.id}`;
-      if (installFired.has(tag) || await ledger.already(tag)) continue;
+      if (installFired.has(tag) || (await ledger.already(tag)) !== false) continue;
       const name = r.name || a.name;
-      const mail = r.source === 'existing'
-        ? await notifyAcademyMoveIn({ email: email as string, name, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true })
-        : await notifyAcademyAccepted({ email: email as string, name, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true });
-      await ledger.markFired(tag, mail.ok ? 1 : 0);
-      if (mail.ok) install++;
+      const p = { email: email as string, name, token: a.invite_token, athleteId: a.id, candidateId: r.id, reminder: true };
+      const told = await ledger.sendOnce(tag, async () => ((r.source === 'existing' ? await notifyAcademyMoveIn(p) : await notifyAcademyAccepted(p)).ok ? 1 : 0));
+      if (told) install++;
     }
   }
   return { form, install };

@@ -6,6 +6,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { CONTENT_TYPES, type ContentType } from '@/lib/content/hub';
 import type { Draft } from '@/lib/access/drafts';
 import { PEOPLE_NEED_PUSH } from '@/lib/publish/reach';
+import { ConfirmSheet } from '@/components/ui';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "מחכה לאישורך" at the top of Content (mockups/access-hub.html, stage 2): what a
@@ -28,6 +29,8 @@ export function DraftsWaiting() {
   const { data, mutate } = useDrafts();
   const [busy, setBusy] = useState<string | null>(null);
   const [msg, setMsg] = useState<string | null>(null);
+  /** Turning a draft down deletes it: the server keeps no copy, and the writer is told only its title. */
+  const [refusing, setRefusing] = useState<Draft | null>(null);
   const drafts = data?.drafts ?? [];
   if (!drafts.length) return msg ? <p role="status" className="rounded-[14px] bg-card px-3 py-2.5 text-13 font-bold text-ink-700">{msg}</p> : null;
 
@@ -58,12 +61,21 @@ export function DraftsWaiting() {
             <span className="mt-2 flex gap-2">
               <button type="button" disabled={busy === d.id} onClick={() => void act(d, 'approve')}
                 className="min-h-[36px] rounded-full px-4 text-[13px] font-bold text-white disabled:opacity-50" style={{ background: m?.color ?? '#1525FF' }}>{busy === d.id ? '…' : d.publishing ? t('again') : t('publish')}</button>
-              <button type="button" disabled={busy === d.id} onClick={() => void act(d, 'reject')}
+              <button type="button" disabled={busy === d.id} onClick={() => setRefusing(d)}
                 className="min-h-[36px] rounded-full bg-white px-4 text-[13px] font-bold text-ink-500 disabled:opacity-50">{t('notNow')}</button>
             </span>
           </div>
         );
       })}
+      <ConfirmSheet
+        open={!!refusing}
+        onOpenChange={(o) => { if (!o) setRefusing(null); }}
+        title={t('rejectTitle')}
+        description={refusing ? t(refusing.publishing ? 'rejectAskMaybeOut' : 'rejectAsk', { title: refusing.title || '—' }) : undefined}
+        confirmLabel={t('notNow')}
+        cancelLabel={t('cancel')}
+        onConfirm={() => { if (refusing) void act(refusing, 'reject'); }}
+      />
     </section>
   );
 }

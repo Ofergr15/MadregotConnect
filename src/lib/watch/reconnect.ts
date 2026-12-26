@@ -6,6 +6,7 @@ import { startDaySessionSend } from '@/lib/day-session/watch';
 import { firstOpenDay } from './local-day';
 import { missingForAthletes } from './missing';
 import { pushOwnWeek } from './own-week';
+import { SEND_RUNNING } from './send-words';
 import { approvedForWatch } from './approved';
 
 // A runner reconnects Garmin → what was waiting for them goes to the watch by itself
@@ -74,6 +75,8 @@ async function sendWaitingOfWeek(athleteId: string, weekStart: string, today?: s
   }
   if (m.missing.some((d) => !dayDates.has(d))) {
     const r = await pushOwnWeek(athleteId, weekStart, { without: failed, today });
+    // The kind of it only: what Garmin wrote may name somebody.
+    if (r.status === SEND_RUNNING || r.status === 'failed') console.error('[watch/reconnect] the week did not go:', r.status === 'failed' ? 'refused or not read' : 'another send is running');
     if (r.status === 'ok') sent += m.missing.filter((d) => !dayDates.has(d) && !r.moved?.includes(d)).length;
   }
   return sent;

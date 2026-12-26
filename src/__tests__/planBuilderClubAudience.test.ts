@@ -28,6 +28,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: async () => ({ 
 const S = await import('@/lib/plan-builder/server');
 const { foldNotes, unifyPacks } = await import('@/lib/plan-builder/from-packs');
 const { draftVersionOf } = await import('@/lib/plan-builder/draft-version');
+const { clearYouthCache } = await import('@/lib/youth/world');
 const weekRoute = await import('@/app/api/plan-builder/weeks/[week]/route');
 
 const W = '2026-12-27', NEXT = '2027-01-03';
@@ -47,6 +48,7 @@ const P1 = 'p1', P2 = 'p2-also-trainee', P3 = 'p3', ACAD = 'academy-only', NOGRO
 beforeEach(() => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-25T10:00:00Z') }); });
 afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
+  clearYouthCache();
   sent.length = 0; told.length = 0;
   db = createMemoryDb({
     schema: {
@@ -54,8 +56,9 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
       plan_edit_locks: ['week_start', 'athlete_id', 'editor_id', 'editor_name', 'heartbeat_at'],
       plan_push_status: ['athlete_id', 'version_id', 'state', 'error_code', 'error', 'attempts', 'retry_at', 'updated_at'],
-      athletes: ['id', 'name', 'status', 'garmin_auth', 'has_garmin', 'is_academy', 'group_id', 'notification_prefs', 'is_test_account'],
+      athletes: ['id', 'name', 'status', 'garmin_auth', 'has_garmin', 'is_academy', 'group_id', 'notification_prefs', 'is_test_account', 'is_youth'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
+      feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled'], workout_deliveries: ['id', 'plan_id', 'athlete_id', 'status'],
     },
   });
   const g = (id: string, n: number, goal: string) => db.tables.groups.push({ id, coach_id: COACH_ID, name: `קבוצה ${n}`, pace_profile: { marathonGoal: goal }, created_at: `2026-01-0${n}` });
@@ -74,6 +77,93 @@ async function webPlanner(parsed: unknown, week = W) {
 }
 const paces = (body: unknown) => ([1, 2, 3] as const).map((n) => splitIntoGroups(body as never)[`group${n}`].workouts[0].steps[0].targetPaceMinPerKm);
 
+// Row 152 (switch `week_watches_all_packs`): a week that is up without the watches, and the watches are added.
+describe('the watches added to a week that is up', () => {
+  const THIRD = JSON.parse(JSON.stringify(FLAT).replace(/"group3Pace":\{"min":275,"max":275\}/, '"group3Pace":{"min":280,"max":280}'));
+  const go = async (body: unknown, o: Record<string, unknown>) => S.publishVersion(db.client, await S.saveDraft(db.client, W, body as never, 'coach'), S.defaultOpts(o), 'coach');
+  const setUp = (on: boolean) => {
+    db.tables.feature_enablements = on ? [{ feature: 'week_watches_all_packs', scope_type: 'club', scope_id: '*', enabled: true }] : [];
+    db.tables.workout_deliveries = [];
+  };
+  const add = async () => { sent.length = 0; told.length = 0; return go(THIRD, { push: true }); };
+  const got = () => sent.map((x) => x.who).sort();
+  const delivered = (who: string, status = 'success') => db.tables.workout_deliveries.push({ id: uid(), plan_id: club().id, athlete_id: who, status });
+  const state = async () => (await weekRoute.GET(new Request('http://x/w') as never, { params: Promise.resolve({ week: W }) })).json();
+
+  it('off: as it was, no watch gets it', async () => {
+    setUp(false); await go(FLAT, { push: false }); expect(sent).toEqual([]);
+    await add(); expect(got()).toEqual([]);
+  });
+
+  it('on: every pack gets it, and only the pack that changed is told', async () => {
+    setUp(true); await go(FLAT, { push: false });
+    const r = await add();
+    expect(got()).toEqual([P1, P2, P3].sort());
+    expect([...new Set(told)]).toEqual([P3]);
+    expect(r).toMatchObject({ pushed: 4, garmin: 3 });
+  });
+
+  it('on: the same week with only the watches added', async () => {
+    setUp(true); await go(FLAT, { push: false }); sent.length = 0;
+    await go(FLAT, { push: true });
+    expect(got()).toEqual([P1, P2, P3].sort());
+  });
+
+  it('on: a week the watches have already stays as it was, whichever door sent it', async () => {
+    setUp(true); await go(FLAT, { push: true }); await add(); expect(got()).toEqual([]);
+    db.tables.weekly_plan_versions.length = 0; db.tables.weekly_plans.length = 0; db.tables.plan_push_status.length = 0;
+    await go(FLAT, { push: false });
+    for (const who of [P1, P2, P3]) delivered(who);
+    expect(await state()).not.toHaveProperty('noWatchHasWeek');
+    await add(); expect(got()).toEqual([]);
+  });
+
+  it('on: one runner sent it to their own watch: everybody else still gets it, they do not get it twice', async () => {
+    setUp(true); await go(FLAT, { push: false });
+    delivered(P1); delivered(P2, 'failed');
+    expect(await state()).toMatchObject({ noWatchHasWeek: true });
+    await add(); expect(got()).toEqual([P2, P3].sort());
+  });
+
+  it("on: the pack that changed gets it also where a runner had it", async () => {
+    setUp(true); await go(FLAT, { push: false }); delivered(P3);
+    await add(); expect(got()).toEqual([P1, P2, P3].sort());
+  });
+
+  it('on: never an under-21, in a pack that changed or not', async () => {
+    setUp(true); await go(FLAT, { push: false });
+    for (const id of [P1, P3]) db.tables.athletes.find((a) => a.id === id)!.is_youth = true;
+    await add(); expect(got()).toEqual([P2]);
+  });
+
+  it('on: not known who is under 21: as it was', async () => {
+    setUp(true); await go(FLAT, { push: false });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const from = db.client.from.bind(db.client);
+    vi.spyOn(db.client, 'from').mockImplementation(((t: string) => {
+      const q = from(t) as never as Record<string, (...a: unknown[]) => unknown>;
+      const eq = q.eq.bind(q);
+      q.eq = (c, v) => { const r = eq(c, v); if (c === 'is_youth') Object.assign(r as object, { then: (ok: (x: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) }); return r; };
+      return q;
+    }) as never);
+    expect(await state()).not.toHaveProperty('noWatchHasWeek');
+    await add(); expect(got()).toEqual([]);
+    vi.restoreAllMocks();
+  });
+
+  it("the week's state: says so only with the switch, and only until the watches got it", async () => {
+    setUp(false); await go(FLAT, { push: false }); expect(await state()).not.toHaveProperty('noWatchHasWeek');
+    setUp(true); expect(await state()).toMatchObject({ noWatchHasWeek: true });
+    await add(); expect(await state()).not.toHaveProperty('noWatchHasWeek');
+  });
+
+  it('on: not known whether a watch has it: as it was', async () => {
+    setUp(true); await go(FLAT, { push: false });
+    delete (db.tables as Record<string, unknown>).workout_deliveries;
+    await add(); expect(got()).toEqual([]);
+  });
+});
+
 describe('who the club week reaches', () => {
   it('watches, push messages and counts are of pace groups 1–3 only', async () => {
     const r = await publish();
@@ -86,6 +176,16 @@ describe('who the club week reaches', () => {
   it('the confirm shows the same numbers', async () => {
     const { audience } = await (await weekRoute.GET(new Request('http://x/w') as never, { params: Promise.resolve({ week: W }) })).json();
     expect(audience).toEqual({ runners: 4, garmin: 3, academy: 1 });
+  });
+
+  it('counted = sent to: a break or an injury still gets the week, whoever is not active is in neither', async () => {
+    const more = (id: string, o: Record<string, unknown>) => db.tables.athletes.push({ id, name: id, status: 'active', garmin_auth: {}, is_academy: false, group_id: 'g1', notification_prefs: { plan_ready: true }, ...o });
+    more('injured', { availability: 'injured' }); more('on-a-break', { availability: 'paused' });
+    for (const status of ['removed', 'disconnected', 'paused', 'invited']) more(status, { status });
+    const counts = await S.audience(db.client);
+    const to = (await S.athletesForPush(db.client, null)) as Array<{ id: string; garmin_auth: unknown; is_academy: boolean }>;
+    expect(to.map((a) => a.id).sort()).toEqual([P1, P2, P3, NOWATCH, 'injured', 'on-a-break'].sort());
+    expect(counts).toEqual({ runners: to.length, garmin: to.filter((a) => a.garmin_auth).length, academy: to.filter((a) => a.is_academy).length });
   });
 
   it("each on their own pack's paces, and no pace alarms on the club's week, the trainee in a pack included", async () => {

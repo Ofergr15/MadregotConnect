@@ -16,6 +16,8 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { approvalWhatsAppText } from '@/lib/install/flag';
 import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
+import { RejectRequestSheet, reasonField } from '@/components/admin/RejectRequestSheet';
+import type { RejectReason } from '@/lib/signup-decisions';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { personMatches } from '@/lib/search/match';
 import {
@@ -152,6 +154,7 @@ export default function EntryQueuePage() {
   // A /register applicant has no דבוקה until somebody picks one, and approving
   // without one is a 400 from the API — so the choice lives on their card.
   const [orphanGroup, setOrphanGroup] = useState<Record<string, string>>({});
+  const [declining, setDeclining] = useState<PendingSignupRequest | null>(null);
   const [orphanResult, setOrphanResult] = useState<Record<string, 'approved' | 'rejected' | 'failed' | null>>({});
   // People approved on this visit, with their link: the card itself leaves the list
   // the moment it is approved, and "send it on WhatsApp" is the next thing to do.
@@ -342,7 +345,7 @@ export default function EntryQueuePage() {
    * possible from the same card — otherwise a spam signup sits in the queue forever
    * and the count at the top stops meaning anything.
    */
-  const decideOrphan = async (req: PendingSignupRequest, action: 'approve' | 'reject') => {
+  const decideOrphan = async (req: PendingSignupRequest, action: 'approve' | 'reject', reason: RejectReason | null = null) => {
     const groupId = orphanGroup[req.id] || req.groupId;
     if (action === 'approve' && !groupId) return;
     setBusyId(req.id);
@@ -351,7 +354,7 @@ export default function EntryQueuePage() {
       const res = await fetch('/api/admin/registrations/approve', {
         method: 'POST',
         headers: await bearerHeaders(),
-        body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId } : { id: req.id, action }),
+        body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId } : { id: req.id, action, ...reasonField(reason) }),
       });
       // Somebody else may have decided first: the answer is still ok, and names THEIR decision.
       const body = res.ok ? await res.json().catch(() => ({})) : {};
@@ -722,6 +725,11 @@ export default function EntryQueuePage() {
 
       {/* The /register applicants, ahead of the members: somebody outside the club
           is waiting on an answer, which outranks a member who hasn't finished. */}
+      <RejectRequestSheet
+        who={declining ? declining.fullName || declining.email : null}
+        onClose={() => setDeclining(null)}
+        onReject={(reason) => { if (declining) void decideOrphan(declining, 'reject', reason); }}
+      />
       {visibleOrphans.length > 0 && (
         <div className="space-y-3">
           {visibleOrphans.map((r) => {
@@ -741,6 +749,7 @@ export default function EntryQueuePage() {
                     <p className="text-xs text-ink-400 mt-0.5" dir="rtl">
                       {t('orphanLine', { date: dateOnly(r.createdAt) || '—' })}
                     </p>
+                    {r.joiner?.stravaWaiting && <p className="text-xs font-semibold text-ink-700 mt-1" dir="auto">{t('orphanStravaWaiting')}</p>}
                     {/* What they told the unified sign-up (lib/join/intake): best time, how they came, the academy. */}
                     {!!r.intake?.length && (
                       <div className="mt-1.5 flex flex-wrap gap-1" dir="rtl">
@@ -805,7 +814,7 @@ export default function EntryQueuePage() {
                       <UserCheck className="h-4 w-4" />
                       {busyId === r.id ? t('saving') : t('orphanApprove')}
                     </Button>
-                    <Button variant="ghost" onClick={() => decideOrphan(r, 'reject')} disabled={busyId === r.id}>
+                    <Button variant="ghost" onClick={() => setDeclining(r)} disabled={busyId === r.id}>
                       {t('orphanReject')}
                     </Button>
                   </div>

@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { storeOrderCopy } from '@/lib/notifications/copy';
+import { neutralStoreOrderCopy } from '@/lib/notifications/neutral-push';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { readJsonObject } from '@/lib/api/parse-body';
 
@@ -199,6 +200,7 @@ export async function POST(request: Request) {
       category: 'management',
       actorAthleteId: athleteId,
       copy: (locale) => storeOrderCopy(locale, { athleteName: athlete?.name, itemCount: lineItems.length, total }),
+      pushCopy: (locale) => neutralStoreOrderCopy(locale, { name: athlete?.name, items: lineItems.length }),
     });
 
     return NextResponse.json({ orderId: order.id, total, createdAt: order.created_at });

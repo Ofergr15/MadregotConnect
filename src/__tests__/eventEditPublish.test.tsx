@@ -155,3 +155,45 @@ describe('publishing', () => {
     expect(page).toContain('start={editing}');
   });
 });
+
+describe('deleting: the question says what goes', () => {
+  const ask = async (kind: 'race' | 'lecture', waits: 'race' | 'lecture' = kind) => {
+    read = () => json({ event: { ...waiting, kind: waits } });
+    const confirm = vi.fn((_text?: string) => false); vi.stubGlobal('confirm', confirm); window.confirm = confirm;
+    render(
+      <NextIntlClientProvider locale="he" messages={he} timeZone="Asia/Jerusalem">
+        <EventSheet open onClose={onClose} onSaved={onSaved} onDeleted={() => {}} event={{ ...live, kind }} />
+      </NextIntlClientProvider>,
+    );
+    await flush();
+    await press(e.delete);
+    expect(sent('DELETE')).toEqual([]);
+    return String(confirm.mock.calls[0][0]);
+  };
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const always = ['Talk', 'ההרשמות', 'רשימת ההמתנה', 'התשובות לשאלון', 'קבוצות הקצב', 'תוכן העמוד', 'הספונסרים', 'לצמיתות', 'אי אפשר לבטל'];
+  const ofRace = ['כל תוצאות המרוץ', 'זמנים שהצוות הזין', 'מספרי חזה ויעדים', 'נתוני המעקב החי'];
+  const ifAny = 'אם נשמרו לאירוע תוצאות מרוץ או נתוני מעקב חי, גם הם יימחקו לצמיתות.';
+
+  it('of a race: the results and the live data too', async () => {
+    const words = await ask('race');
+    for (const w of [...always, ...ofRace]) expect(words).toContain(w);
+    expect(words).not.toContain(ifAny);
+  });
+  it('of an event that becomes a race once published: the same', async () => {
+    expect(await ask('lecture', 'race')).toContain(ofRace[0]);
+  });
+  it('of a race whose kind was changed to another and saved: its results may still be there, and it says so', async () => {
+    const words = await ask('lecture');
+    expect(words).toContain(ifAny);
+    for (const w of always) expect(words).toContain(w);
+  });
+  it('of a race that becomes another kind once published: still a race', async () => {
+    expect(await ask('race', 'lecture')).toContain(ofRace[0]);
+  });
+  it('of another event: nothing said as if it were a race', async () => {
+    const words = await ask('lecture');
+    for (const w of always) expect(words).toContain(w);
+    for (const w of ofRace) expect(words).not.toContain(w);
+  });
+});

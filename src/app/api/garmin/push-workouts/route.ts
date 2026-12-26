@@ -22,6 +22,8 @@ import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { WATCH_RESULTS_KEY, leftOutOfDay, statusAfterDays, statusOf, summarize, withResults, type PushOutcome, type WatchResultsStore, type WeekWatchResults } from '@/lib/week-setup/watch-results';
 import { NOT_SENT_YET, SEND_FOR_MS, contentOf, daysAtTheEnd, openDaysSend, openWeekSend, type DaysFor, type PlanWas, type WeekSend } from '@/lib/week-setup/watch-send';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
+import { hasSteps } from '@/lib/plans/workout-parsing';
+import { previewOn } from '@/lib/watch/send-preview-server';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
 import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
@@ -276,6 +278,19 @@ export async function POST(req: NextRequest) {
         return apiError(503, 'לא נשלח לאף אחד: לא הצלחנו לקרוא את התוכנית. אפשר לנסות שוב.');
       }
     }
+    // A session of a day with nothing left on it is nobody's to be without: taken off their watch, and not kept as the
+    // coach's choice for them, or it would not reach them when it is put back. A day they are already without something of
+    // stays theirs to be without. Only with `watch_send_preview`: off = kept under its own key, as it was.
+    const cutsDays = resend === true && someDays && wholeRequest && clubWeek
+      && jobs.some((b) => Array.isArray(b.removedKeys) && b.removedKeys.length > 0) && await previewOn(auth.user.athleteId, supabase);
+    const weekNow = cutsDays ? packCopies(storedPlan) : null;
+    const lanes = cutsDays ? (await loadGroupSources()).filter((g) => !g.testOnly) : [];
+    const goneDay = (k: string, athleteId: string, groupId: string | null) => {
+      const day = cutsDays ? /^day-([0-6])-/.exec(k)?.[1] : undefined;
+      if (!day || leftOutOfDay(known, athleteId, day)) return undefined;
+      const mine = weekNow?.[paceGroupKeyFor(lanes, groupId)].workouts ?? []; // their own pack's week
+      return mine.some((w) => hasSteps(w) && String(w.dayOfWeek) === day) ? undefined : day;
+    };
     const dayStays = new Set<string>();
     const planned = jobs.flatMap((b) => {
       const sent = withGroupPaces(normalizeWorkoutParts({ workouts: b.workouts }).workouts, storedPlan);
@@ -367,6 +382,7 @@ export async function POST(req: NextRequest) {
           notify,
           pushCopy,
           deliveryKey: packKey,
+          from: 'push-workouts',
         })
         : await pushWeekToAthlete({
           supabase,
@@ -377,6 +393,7 @@ export async function POST(req: NextRequest) {
           paceTarget,
           notify,
           pushCopy,
+          from: 'push-workouts',
           cleanDayOnce: true,
           removedKeys,
           // The first copy goes only once the new one is there.
@@ -413,7 +430,7 @@ export async function POST(req: NextRequest) {
       const parts: Record<string, unknown[]> = {};
       for (const t of tasks.filter((x) => x.athlete.id === id)) {
         for (const w of t.plannedWorkouts) (parts[String(w.dayOfWeek)] ??= []).push(w);
-        for (const k of t.removedKeys) (parts[k] ??= []).push(null);
+        for (const k of t.removedKeys) (parts[goneDay(k, id, t.athlete.group_id) ?? k] ??= []).push(null);
       }
       return { id, name, days: Object.fromEntries(Object.entries(parts).map(([d, x]) => [d, contentOf([planId, x])])) };
     });

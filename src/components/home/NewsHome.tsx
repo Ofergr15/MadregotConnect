@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useApi } from '@/lib/api';
 import { WeekColumns, Spark } from '@/components/club-numbers/charts';
 import type { ClubNumbers } from '@/lib/club-numbers/compute';
+import { useClubNumbers } from '@/lib/club-numbers/use-club-numbers';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "מה חדש?" — the admin's first screen (2026-10-20; mockups/admin-ia.html, Ofer
@@ -49,7 +50,7 @@ export function NewsHome() {
   const t = useTranslations('newsHome');
   const { data: needs } = useApi<NeedsYou>('/api/admin/needs-you');
   const { data: att } = useApi<Attention>('/api/staff/attention');
-  const { data: nums } = useApi<ClubNumbers>('/api/admin/club-numbers');
+  const { data: nums } = useClubNumbers<ClubNumbers>();
   const [menu, setMenu] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
   useEffect(() => {

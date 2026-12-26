@@ -107,7 +107,7 @@ describe('one runner in a batch', () => {
   });
 
   it.each([
-    ['what was sent of this plan', /^id, garmin_workout_id, workout_date(, workout_key)?, status, error_message$/, null],
+    ['what was sent of this plan', /^id, garmin_workout_id, workout_date(, workout_key)?, status, error_message, created_at$/, null],
     ["the club's workout of the day", /^id, plan_id, workout_key, garmin_workout_id, workout_date, status, error_message$/, 'a'],
     ['a session taken out of the week', /^id, garmin_workout_id, status, error_message$/, null],
   ] as const)('%s not read: no second workout beside it', async (_n, cols, who) => {
@@ -141,7 +141,7 @@ describe('one runner in a batch', () => {
   it("their coach's week: what was sent before is read first, so the club's workout stays while it can't be", async () => {
     w.delivery('a', w.plan(null, [4], 'מועדון'), 4);
     const own = w.plan('a', [4], 'אישי');
-    fails('workout_deliveries', /^id, garmin_workout_id, workout_date(, workout_key)?, status, error_message$/);
+    fails('workout_deliveries', /^id, garmin_workout_id, workout_date(, workout_key)?, status, error_message, created_at$/);
     expect(await push('a', own, [4])).toMatchObject({ ...refused, notReadOnly: true });
     expect(onAccount()).toEqual([`${dateOf(4)} קודם`]);
   });

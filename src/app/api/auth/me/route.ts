@@ -5,6 +5,7 @@ import { authError, requireSession } from '@/lib/auth-session';
 import { membershipFor } from '@/lib/auth/membership';
 import { roleLevels } from '@/lib/access/grants';
 import { isClosedRow } from '@/lib/auth/closed-row';
+import { endedLine } from '@/lib/auth/ended-line';
 import { deriveSetup, type SetupProgress } from '@/lib/onboarding/native-setup';
 import { ownRequestStatus } from '@/lib/onboarding/own-request-status';
 import { NO_MEMBERSHIP_ERROR, accountInactiveResponse, isAccountGone, namedRowState, trustedSessionAthlete, verdictUnavailableResponse, wantsSessionGate } from '@/lib/auth/account-inactive';
@@ -42,6 +43,11 @@ async function handleGET(request: Request) {
           console.warn('[auth] session email no longer matches its athlete row', { athleteId: named });
         }
       }
+      // This phone waits for its approval (lib/auth/phone-step; nobody else is 'pending_approval' here). The app gets
+      // the 403 it knows; the web's shell needs an answer, and shows the same waiting page.
+      if (!gate && auth.status === 403 && auth.error === 'pending_approval') {
+        return NextResponse.json({ role: 'runner', roles: ['runner'], membership: 'pending', approved: false, isSuper: false, canApprove: false, isCoreRunner: false, qualitySession: false, isClubManager: false, contentLevels: null, appleLinked: false });
+      }
       // A verified account with no membership row is an answer, not a failure —
       // it's the 'viewer' this route already fell through to. Only a missing or
       // invalid token is a real 401.
@@ -54,7 +60,9 @@ async function handleGET(request: Request) {
     if (gate && !auth.user.viewingAsBy && auth.user.athleteId
       && isAccountGone({ status: auth.user.athleteStatus, email: auth.user.email, athleteEmail: auth.user.athleteEmail })) {
       const named = trustedSessionAthlete(request);
-      if (!named || named === auth.user.athleteId.toLowerCase()) return accountInactiveResponse();
+      // Removed by staff, not an account its owner deleted: the one line of lib/auth/ended-line.
+      const line = isAccountGone({ email: auth.user.email, athleteEmail: auth.user.athleteEmail }) ? {} : await endedLine(createServerClient, { athleteId: auth.user.athleteId });
+      if (!named || named === auth.user.athleteId.toLowerCase()) return accountInactiveResponse(line);
       const state = await namedRowState(createServerClient(), named);
       if (state === 'failed') return verdictUnavailableResponse();
       if (state === 'gone') return accountInactiveResponse();

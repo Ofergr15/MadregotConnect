@@ -33,6 +33,12 @@ const PUBLIC_ROUTES = new Map<string, string>([
   ['garmin/sso-callback/app', 'oauth-callback'],
   ['public/signup', 'public-form'],
   ['public/signup/status', 'public-form'],
+  // The new way in (lib/join-flow, flag native_join_flow): 404 while it is off.
+  ['public/join/code', 'public-form'],
+  ['public/join/verify', 'login'],
+  ['public/join/request', 'public-form'],
+  ['public/join/status', 'public-form'],
+  ['public/join/correct', 'public-form'],
   ['public/manifest', 'public'],
   ['public/groups', 'public'],
   ['public/qr', 'public'],

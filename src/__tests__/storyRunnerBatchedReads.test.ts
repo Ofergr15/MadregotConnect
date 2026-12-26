@@ -1,3 +1,4 @@
+import { fakeLedger } from './helpers/tick-ledger';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
@@ -89,7 +90,7 @@ async function run(tables: Record<string, Row[]>, opts: { pooled: boolean }) {
     ...(opts.pooled ? { locales: async (ids: string[]) => { localeReads.push(ids); return new Map(ids.map((id) => [id, id.endsWith('1') ? 'en' as const : 'he' as const])); } } : {}),
     notify: async (o: { athleteId: string; locale?: string; copy: (l: 'he' | 'en') => unknown }) => { sent.push({ athleteId: o.athleteId, locale: o.locale, he: o.copy('he'), en: o.copy('en') }); },
   };
-  const n = await runAnnualStoryPushes(db as never, AT, { already: async () => false, markFired: async () => {} }, d as never);
+  const n = await runAnnualStoryPushes(db as never, AT, fakeLedger(), d as never);
   const count = (t: string) => db.reads.filter((x) => x === t).length;
   return { n, sent, stories, localeReads, athletesReads: count('athletes'), exclusionReads: count('athlete_pr_exclusions') };
 }

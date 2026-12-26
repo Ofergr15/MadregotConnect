@@ -1,6 +1,7 @@
 import { maskClubRecordPayload } from '@/lib/records/club-record-card';
 import { countsFromHidden } from './visible-count';
-import { seesFullRoute, trimRouteEnds } from '@/lib/privacy/route-trim';
+import { routeForOthers, seesFullRoute } from '@/lib/privacy/route-trim';
+import type { RouteAreas } from '@/lib/privacy/hidden-areas';
 import { gpsWithheld, type YouthRead } from '@/lib/youth/world';
 import { birthdayBodyAsOf } from '@/lib/feed/birthday';
 import { israelToday } from '@/lib/utils';
@@ -69,6 +70,8 @@ export interface FeedActivity {
    * draws from this when it is there, the feed never carries it.
    */
   routeFull?: Array<{ lat: number; lng: number }> | null;
+  /** The lines here are a shared picture's, already cut on the server (lib/share/picture-route.ts): none = the picture has none. */
+  routeCut?: true;
   hasRoute: boolean;
   /**
    * Average pace per kilometre, seconds/km, for the thumbnail's pace heat map.
@@ -537,6 +540,11 @@ export interface ProjectContext {
    * before (loadFeedContext always reads it).
    */
   youth?: YouthRead;
+  /**
+   * The areas left out of other members' lines (lib/privacy/hidden-areas.ts). loadFeedContext always sets it; a
+   * context without it is for the author's own new post, which has no run.
+   */
+  routeAreas?: RouteAreas;
   /** Verified athlete id of the caller (null for staff without an athlete row). */
   viewerAthleteId: string | null;
   /** Verified staff flag — staff may delete anyone's item (moderation). */
@@ -613,7 +621,7 @@ export function projectFeedItem(value: unknown, ctx: ProjectContext): FeedItem {
     row.athlete_activities?.athlete_id,
   )
     ? (() => {
-      const trimmed = trimRouteEnds(projected.routePreview);
+      const trimmed = routeForOthers(projected.routePreview, ctx.routeAreas?.of(projected.id) ?? (ctx.routeAreas ? null : 'off'));
       return { ...projected, routePreview: trimmed, hasRoute: !!trimmed };
     })()
     : projected;

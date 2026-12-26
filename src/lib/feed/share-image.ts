@@ -806,7 +806,7 @@ interface Stat {
 export function secondaryStats(act: FeedActivity, i18n: ShareI18n): Stat[] {
   const out: Stat[] = [];
   if (act.averagePace) out.push({ value: formatPace(act.averagePace), label: i18n.pace });
-  out.push({ value: formatDuration(act.duration), label: i18n.time });
+  if (act.duration > 0) out.push({ value: formatDuration(act.duration), label: i18n.time });
   if (act.averageHr) out.push({ value: `${Math.round(act.averageHr)}`, label: i18n.hr });
   return out;
 }
@@ -1734,7 +1734,7 @@ function layoutMinimal({ ctx, font, act, logo, brand, shadow, shadowBlur, i18n }
   ctx.shadowColor = shadow;
   ctx.shadowBlur = shadowBlur;
   const pace = act.averagePace ? `${formatPace(act.averagePace)} ${i18n.perKm}` : null;
-  const line = [pace, formatDuration(act.duration)].filter(Boolean).join('   ·   ');
+  const line = [pace, act.duration > 0 && formatDuration(act.duration)].filter(Boolean).join('   ·   ');
   ctx.font = `600 48px ${font}`;
   ctx.fillStyle = '#ffffff';
   ctx.fillText(line, cx, heroBaseline + 220);

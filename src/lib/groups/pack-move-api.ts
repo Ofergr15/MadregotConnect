@@ -64,7 +64,7 @@ export interface MoveSummary {
   };
   /** A Saturday change the member had scheduled, which this move cancels. */
   cancelsPending: { groupId: string; name: string | null; from: string | null } | null;
-  /** A coach's move to a pack pushes "עברת לדבוקה N" to the runner; to no pack, nothing. */
+  /** A coach's move to a pack pushes "עברת לדבוקה N" to the runner; to no pack, only while `member_change_messages` is on (the route says). */
   notifiesRunner: boolean;
 }
 

@@ -6,7 +6,11 @@ import { claimOwnRequests, eraseIdentityCopies, FORMER_MEMBER, sweepDeletedLefto
 import { selfDeleteAccount, type SelfRow } from '@/lib/account/self-delete';
 import { ownLogins } from '@/lib/admin/logins';
 import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
+import { eraseSignInsAt, signInAddressHash } from '@/lib/auth/sign-in-erase';
 import { COACH_ID } from '@/lib/constants';
+
+vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+const hashOf = (email: string) => signInAddressHash(email)!;
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -22,7 +26,7 @@ const SCHEMA: Record<string, string[]> = {
   store_orders: ['id', 'athlete_id', 'contact_phone', 'status'],
   athlete_merge_log: ['id', 'real_id', 'duplicate_name'],
   athlete_claims: ['id', 'target_athlete_id', 'shell_athlete_id', 'sent_to'],
-  login_codes: ['id', 'email'], login_handoffs: ['challenge', 'auth_email'],
+  login_codes: ['id', 'email'], login_handoffs: ['challenge', 'auth_email'], sign_in_sessions: ['session_id', 'auth_email_hash', 'athlete_id'],
   email_log: ['id', 'athlete_id', 'recipients'],
   account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
   push_subscriptions: ['id', 'athlete_id'], coaches: ['id', 'email'], weekly_plans: ['id', 'coach_id', 'athlete_id'],
@@ -93,12 +97,16 @@ function seed(schema = SCHEMA) {
   put('athlete_merge_log', { id: 'm1', real_id: ME, duplicate_name: 'Dana Strava' });
   put('athlete_claims', { id: 'c1', target_athlete_id: ME, shell_athlete_id: 'x', sent_to: 'dana@example.test' }, { id: 'c2', target_athlete_id: OTHER, shell_athlete_id: 'y', sent_to: 'gil@example.test' });
   put('login_codes', { id: 'l1', email: 'dana@example.test' }, { id: 'l2', email: 'gil@example.test' });
+  // By the member, and by the address of a sign-in with no member row. s4: somebody else at the same address keeps theirs.
+  put('sign_in_sessions', { session_id: 's1', auth_email_hash: 'an address they had before', athlete_id: ME }, { session_id: 's2', auth_email_hash: hashOf('Dana@example.test '), athlete_id: null },
+    { session_id: 's3', auth_email_hash: hashOf('gil@example.test'), athlete_id: OTHER }, { session_id: 's4', auth_email_hash: hashOf('dana@example.test'), athlete_id: OTHER }, { session_id: 's5', auth_email_hash: hashOf('strava_42@strava.madregot.local'), athlete_id: null });
   put('email_log', { id: 'e1', athlete_id: ME, recipients: ['dana@example.test'] });
   users = [{ id: 'u-dana', email: 'dana@example.test' }, { id: 'u-strava', email: 'strava_42@strava.madregot.local' }, { id: 'u-gil', email: 'gil@example.test' }];
 }
 const othersOf = () => JSON.stringify([row(OTHER), t().signup_requests.slice(2), t().academy_candidates[1], t().store_orders[1], t().athlete_claims.filter((x) => x.id === 'c2'), t().login_codes.filter((x) => x.id === 'l2')]);
 
-beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {}); seed(); });
+// The key again each time: a test that clears the stubbed variables would leave the addresses unmatched.
+beforeEach(() => { vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); vi.restoreAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {}); seed(); });
 
 describe('self-delete', () => {
   it('takes the person out of every copy, keeps the rows the club counts, and nobody else is touched', async () => {
@@ -114,6 +122,7 @@ describe('self-delete', () => {
     expect(t().benchmark_results[0]).toMatchObject({ athlete_name: FORMER_MEMBER, time_seconds: 420 });
     expect(t().feedback[0]).toMatchObject({ athlete_email: null, message: 'bug' });
     expect(row()!.strava_athlete_id).toBeNull(); // unique: kept, it would lock its owner out of Strava on coming back
+    expect(t().sign_in_sessions.map((x) => x.session_id)).toEqual(['s3', 's4']);
     expect(logins()).toEqual(['u-gil']);           // …and it was read for the login before it went
     expect(mails).toEqual([{ id: 'e1', athlete_id: ME, recipients: ['dana@example.test'] }]); // retention is the owner's call
     expect(othersOf()).toBe(others); // the same phone, and a notify_email that is Dana's, on somebody else's rows
@@ -201,7 +210,7 @@ describe('self-delete', () => {
   });
 
   it('works on a database without the newer tables and columns', async () => {
-    const { academy_candidates: _a, athlete_claims: _c, store_orders: _s, ...rest } = SCHEMA;
+    const { academy_candidates: _a, athlete_claims: _c, store_orders: _s, sign_in_sessions: _i, ...rest } = SCHEMA;
     seed({ ...rest, signup_requests: SCHEMA.signup_requests.filter((x) => x !== 'notify_email') });
     t().signup_requests.forEach((r) => { delete (r as any).notify_email; });
     expect((await selfDelete()).ok).toBe(true);
@@ -215,10 +224,10 @@ describe('the nightly job', () => {
   it('counts by default and changes nothing; with write it cleans; then there is nothing left', async () => {
     const before = JSON.stringify(t());
     const dry = await sweepDeletedLeftovers(c(), { write: false });
-    expect(dry).toMatchObject({ mode: 'dry-run', accounts: 1, found: 9, failed: [] });
+    expect(dry).toMatchObject({ mode: 'dry-run', accounts: 1, found: 10, failed: [] });
     expect(JSON.stringify(t())).toBe(before);
     const others = othersOf();
-    expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(9);
+    expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(10);
     expect(othersOf()).toBe(others);
     expect(t().signup_requests.map((r) => r.intake ?? null)).toEqual([null, null, { goal: '5k' }, null]);
     expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(0);
@@ -279,11 +288,11 @@ describe('the nightly job', () => {
     vi.stubEnv('CRON_SECRET', 's');
     const { GET } = await import('@/app/api/cron/retention/route');
     const call = async () => (await GET(new Request('http://x', { headers: { authorization: 'Bearer s' } }) as never)).json();
-    expect((await call()).leftovers).toMatchObject({ mode: 'dry-run', found: 9 });
+    expect((await call()).leftovers).toMatchObject({ mode: 'dry-run', found: 10 });
     vi.stubEnv('DELETED_LEFTOVERS_PURGE', 'true');
     expect((await call()).leftovers.mode).toBe('dry-run');
     vi.stubEnv('DELETED_LEFTOVERS_PURGE', 'on');
-    expect((await call()).leftovers).toMatchObject({ mode: 'purge', found: 9 });
+    expect((await call()).leftovers).toMatchObject({ mode: 'purge', found: 10 });
     vi.unstubAllEnvs();
   });
 });
@@ -539,5 +548,30 @@ describe('POST /api/admin/people/delete refuses an admin by an extra role too', 
     expect((await post('soft'))[0]).toBe(200);
     expect((await post('full'))[0]).toBe(200);
     expect(row()).toBeUndefined();
+  });
+});
+
+describe('the sign-ins recorded at an address', () => {
+  const ids = () => t().sign_in_sessions.map((x) => x.session_id);
+  it('a full delete by an admin leaves none of theirs, and all of somebody else\'s', async () => {
+    expect((await purgeAthlete(c(), { id: ME, email: 'dana@example.test', strava_athlete_id: 42 })).failed.filter((f) => f.includes('sign_in'))).toEqual([]);
+    expect(ids()).toEqual(['s3', 's4']);
+  });
+  it('no table: nothing to erase', async () => {
+    const { sign_in_sessions: _i, ...rest } = SCHEMA; seed(rest);
+    expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual([]);
+  });
+  it('a failure is asked again once, then said', async () => {
+    failing('sign_in_sessions', 'delete', 1);
+    expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual([]);
+    failing('sign_in_sessions', 'delete');
+    expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual(['sign_in_sessions: db timeout']);
+  });
+  it('no key: nothing is erased by a guess, and rows that cannot be matched are said', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', '');
+    try {
+      expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual(['sign_in_sessions: no key']);
+      expect(ids()).toHaveLength(5);
+    } finally { vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); }
   });
 });

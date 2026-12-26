@@ -38,6 +38,7 @@ export function AcademyResults() {
   const [unread, setUnread] = useState(false);
   const [failed, setFailed] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null);
+  const [rejecting, setRejecting] = useState<Result | null>(null);
 
   const fetchResults = useCallback(async () => {
     setLoading(true);
@@ -153,7 +154,7 @@ export function AcademyResults() {
                 </div>
                 <span className="text-sm font-bold text-ink-700 tabular-nums">{formatTime(p.time_seconds)}</span>
                 <button onClick={() => moderate(p.id, 'approve')} className="p-2.5 rounded-lg text-accent-900 hover:bg-accent-600/15 min-h-[44px] min-w-[44px]" title={t('approve')}><Check className="h-4 w-4" /></button>
-                <button onClick={() => moderate(p.id, 'reject')} className="p-2.5 rounded-lg text-accent-red hover:bg-accent-red/15 min-h-[44px] min-w-[44px]" title={t('reject')}><X className="h-4 w-4" /></button>
+                <button onClick={() => setRejecting(p)} className="p-2.5 rounded-lg text-accent-red hover:bg-accent-red/15 min-h-[44px] min-w-[44px]" title={t('reject')}><X className="h-4 w-4" /></button>
               </div>
             ))}
           </div>
@@ -250,6 +251,17 @@ export function AcademyResults() {
         confirmLabel={t('delete')}
         cancelLabel={t('cancel')}
         onConfirm={() => { if (deleteTarget) remove(deleteTarget); }}
+      />
+
+      {/* A rejected submission is deleted, with the time and the note a member typed. */}
+      <ConfirmSheet
+        open={!!rejecting}
+        onOpenChange={(o) => !o && setRejecting(null)}
+        title={rejecting ? t('rejectTitle', { name: rejecting.athlete_name }) : ''}
+        description={rejecting ? t(rejecting.notes ? 'rejectAskNote' : 'rejectAsk', { time: formatTime(rejecting.time_seconds) }) : undefined}
+        confirmLabel={t('reject')}
+        cancelLabel={t('cancel')}
+        onConfirm={() => { if (rejecting) void moderate(rejecting.id, 'reject'); }}
       />
     </div>
   );

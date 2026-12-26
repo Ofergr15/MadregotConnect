@@ -8,9 +8,12 @@ import { normalizePlanStatus, PLAN_STATUS_VALUES } from '@/lib/plans/plan-status
 // with 22P02 and the route answered 500. Now: 'published' → 'pushed', anything else → 400, no write.
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-vi.mock('next/server', async (orig) => ({ ...(await orig<any>()), after: () => {} }));
+vi.mock('next/server', async (orig) => ({ ...(await orig<any>()), after: (job: () => Promise<void>) => { later.push(job); } }));
+/** What the route does after its reply: run only by the test that asks. */
+const later: Array<() => Promise<void>> = [];
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
-vi.mock('@/lib/week-setup/server', () => ({ logWeek: async () => {}, tellWeekAdmins: async () => {} }));
+vi.mock('@/lib/week-setup/server', () => ({ logWeek: async () => { said.push('log'); }, tellWeekAdmins: async () => { said.push('tell'); } }));
+const said: string[] = [];
 const recorded: Array<{ status: unknown }> = [];
 vi.mock('@/lib/plan-builder/server', () => ({ recordLegacyPlanWrite: async (_db: unknown, w: { status: unknown }) => { recorded.push(w); } }));
 vi.mock('@/lib/workouts/library', () => ({ saveWorkoutsToLibrary: async () => {} }));
@@ -27,6 +30,8 @@ const wk = { workouts: [{ dayOfWeek: 1, name: 'easy', steps: [] }] };
 
 beforeEach(() => {
   recorded.length = 0;
+  said.length = 0;
+  later.length = 0;
   db = createMemoryDb({
     schema: { weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'original_input', 'parsed_workouts', 'status', 'created_at'] },
     defaults: { weekly_plans: () => ({ id: uid(), athlete_id: null }) },
@@ -83,6 +88,15 @@ describe('POST /api/plans status', () => {
     expect(rows()).toEqual([]);
     expect(recorded).toEqual([]);
   });
+});
+
+it('a week imported from its file is logged and tells nobody; any other save tells the admins as before', async () => {
+  const told = async (b: Record<string, unknown>) => { await post(b); for (const job of later.splice(0)) await job(); };
+  await told({ quiet: true });
+  expect(said).toEqual(['log']);
+  await told({ week_start_date: '2026-11-01' });
+  await told({ week_start_date: '2026-11-08', quiet: 'yes' });
+  expect(said).toEqual(['log', 'log', 'tell', 'log', 'tell']);
 });
 
 describe('PUT /api/plans status', () => {

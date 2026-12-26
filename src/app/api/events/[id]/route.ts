@@ -10,6 +10,7 @@ import {
 import { callerIsStaff, loadBlocks, optionalCaller, replaceBlocks } from '@/lib/events/server';
 import { rebalanceWaitlist } from '@/lib/events/rsvp-server';
 import { withEventRsvpLock } from '@/lib/events/rsvp-lock';
+import { eventCancelled, withCancelled } from '@/lib/events/cancelled';
 import { withSchedule } from '@/lib/events/schedule';
 
 export const dynamic = 'force-dynamic';
@@ -68,7 +69,8 @@ export async function GET(
       event = { ...event, ...(p.fields ?? {}) };
       if (p.blocks) blocks = p.blocks;
     }
-    return NextResponse.json({ event: withSchedule(event), blocks });
+    const off = await eventCancelled(supabase, id).catch((e) => { console.error('event: cancelled or not was not read', e); return null; });
+    return NextResponse.json({ event: withCancelled(withSchedule(event), off), blocks });
   } catch (error) {
     console.error('Failed to fetch event:', error);
     return NextResponse.json({ error: 'Failed to fetch event' }, { status: 500 });

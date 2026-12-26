@@ -20,11 +20,22 @@ export async function GET(request: Request) {
   if (denied) return denied;
   try {
     const db = createServerClient();
+    const canManage = caller.isStaff || caller.isSuperUser;
+    // None of these needs another's answer, so they go out together. Each is still awaited, errors and
+    // all, where it always was; the no-op catch only keeps an early failure from being "unhandled".
+    const visRead = callerVisibility(db, caller);
+    visRead.catch(() => {});
+    const optOutRead = leaderboardOptOutIds(db);
+    optOutRead.catch(() => {});
+    const usedRead = canManage
+      ? Promise.resolve(db.from('race_results').select('activity_id').not('activity_id', 'is', null))
+      : null;
+    usedRead?.catch(() => {});
     const { ready, rows: allRows } = await readResults(db);
     // Test accounts (migration 201) stay off the boards for other members; staff keep them.
-    const hiddenTest = (await callerVisibility(db, caller)).hidden;
+    const hiddenTest = (await visRead).hidden;
     // Opted out of the boards (migration 195): off the champions too, except to themselves (task 213).
-    const optedOut = await leaderboardOptOutIds(db, [...new Set(allRows.map((r) => r.athleteId).filter((id) => !isExternalRunnerId(id)))]);
+    const optedOut = allRows.some((r) => !isExternalRunnerId(r.athleteId)) ? await optOutRead : new Set<string>();
     const rows = allRows.filter((r) => !hiddenTest.has(r.athleteId) && (!optedOut.has(r.athleteId) || r.athleteId === caller.athleteId));
     const today = israelToday();
     const boards: Record<string, ReturnType<typeof board>> = {};
@@ -32,11 +43,10 @@ export async function GET(request: Request) {
       for (const sex of ['men', 'women', 'all'] as ChampSex[])
         for (const scope of ['year', 'all'] as ChampScope[])
           boards[`${distance}:${sex}:${scope}`] = board(rows, { distance, sex, scope, today, viewerId: caller.athleteId });
-    const canManage = caller.isStaff || caller.isSuperUser;
     // Staff see how many race-day runs wait for them — every result goes through approval.
     let pending = 0;
-    if (canManage && ready) {
-      const { data: used } = await db.from('race_results').select('activity_id').not('activity_id', 'is', null);
+    if (usedRead && ready) {
+      const { data: used } = await usedRead;
       pending = (await readSuggestions(db, new Set(((used || []) as { activity_id: string }[]).map((r) => r.activity_id))).catch(() => [])).length;
     }
     return NextResponse.json({ ready, today, boards, canManage, pending });

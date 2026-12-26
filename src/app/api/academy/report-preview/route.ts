@@ -22,7 +22,7 @@ export async function GET(request: Request) {
     const weekStart = previewWeekStart(searchParams.get('weekStart'));
     const [settings, report] = await Promise.all([
       loadAcademySettings(),
-      computeAcademyWeekAdherence({ weekStart }),
+      computeAcademyWeekAdherence({ weekStart, runFigures: true }),
     ]);
     const rows = reportRows(report);
     const skip = reportSkip(rows);

@@ -10,8 +10,9 @@ import { hasSteps } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr, planWeekStartOf } from '@/lib/utils';
 import { personalDeliveryDays } from '@/lib/garmin/push-week';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
+import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { notifyAthlete } from '@/lib/push';
-import { packMovedCopy } from '@/lib/notifications/copy';
+import { packLeftCopy, packMovedCopy } from '@/lib/notifications/copy';
 import { laneOfName, recordPackChange } from './pack-history';
 import { notPackSend } from '@/lib/watch/pack-row';
 
@@ -198,6 +199,7 @@ export async function resendIfShapeChanged(
       planId: plan.id,
       // A club week never carries pace alarms (see /api/my-watch).
       paceTarget: false,
+      from: 'pack-move',
       // The move's own push below already tells them; one notification, not two.
       notify: false,
       cleanDayOnce: true,
@@ -246,7 +248,8 @@ export async function afterPackMove(
     await syncGroupChats(supabase as never, [p.fromGroupId, p.toGroupId]);
   } catch { /* best-effort: the next chat open re-syncs */ }
   const watch: WatchOutcome = p.skipWatch ? { sent: [], notUpdated: [], both: [] } : await resendIfShapeChanged(supabase, p);
-  if (p.by !== 'coach' || !p.toGroupId) return;
+  if (p.by !== 'coach') return;
+  if (!p.toGroupId) return tellLeftPack(supabase, p, watch.unread ? null : watch.sent.length > 0);
   // Their own week, this one or the next, has only their own paces in it: not "every pack's pace".
   const personal = watch.unread || !watch.sent.length && (await Promise.all([0, 7]
     .map((n) => personalDeliveryDays(supabase, p.athleteId, addDaysToDateStr(planWeekStartOf(p.fromDate), n))))).some((days) => [...days].some((d) => d >= p.fromDate));
@@ -262,6 +265,24 @@ export async function afterPackMove(
     });
   } catch (err) {
     console.error('pack-move: push failed', err);
+  }
+}
+
+/** Whether a member taken out of their pack, into no other, is told (A-05). Not somebody removed or whose access was revoked. */
+export async function hearsLeftPack(supabase: SupabaseServer, athleteId: string, status: unknown): Promise<boolean> {
+  return !['removed', 'inactive'].includes(String(status)) && changeMessagesOn(athleteId, supabase);
+}
+
+async function tellLeftPack(supabase: SupabaseServer, p: { athleteId: string; byAthleteId?: string | null }, resent: boolean | null): Promise<void> {
+  try {
+    const { data: member } = await supabase.from('athletes').select('status').eq('id', p.athleteId).maybeSingle();
+    if (!member || !(await hearsLeftPack(supabase, p.athleteId, member.status))) return;
+    await notifyAthlete({
+      athleteId: p.athleteId, kind: 'pack_moved', actorAthleteId: p.byAthleteId ?? null,
+      copy: (locale) => packLeftCopy(locale, { resent }), url: '/dashboard/profile?tab=group', tag: 'pack-moved',
+    });
+  } catch (err) {
+    console.error('pack-move: left-pack push failed', err);
   }
 }
 

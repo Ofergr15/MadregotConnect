@@ -54,6 +54,19 @@ export function packDays(plan: { parsed_workouts: unknown; athlete_id?: string |
   return { of: (key) => by[key], same: String(by.group1) === String(by.group2) && String(by.group2) === String(by.group3) };
 }
 
+export interface PlannedSession { day: number; key: string }
+
+/** Each pack's workouts by day (0 = Sunday) and key, from the copy its watch gets. As `packDays`, one list is the same for every pack. */
+export function packSessions(plan: { parsed_workouts: unknown; athlete_id?: string | null } | null | undefined): (key: PaceGroupKey) => PlannedSession[] {
+  const stored = plan?.parsed_workouts;
+  const oneList = !!plan?.athlete_id && Array.isArray((stored as { workouts?: unknown } | null)?.workouts);
+  const copies = oneList ? null : packCopies(stored);
+  const of = (list: ParsedWorkout[]) => list.filter(hasSteps).flatMap((w) => (w.workoutKey ? [{ day: w.dayOfWeek, key: w.workoutKey }] : []));
+  if (copies) return (key) => of(copies[key].workouts);
+  const all = of(normalizeWorkoutParts({ workouts: extractWorkouts(stored as Parameters<typeof extractWorkouts>[0]) }).workouts);
+  return () => all;
+}
+
 /** The keys of every session of a stored plan, of all its packs. A session keeps its key when it is moved for one runner. */
 export function planKeys(plan: { parsed_workouts: unknown; athlete_id?: string | null } | null | undefined): Set<string> {
   const stored = plan?.parsed_workouts;

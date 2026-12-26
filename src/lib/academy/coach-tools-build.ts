@@ -6,6 +6,7 @@
  */
 
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { loadTrainees, loadTraineeWeeks } from './book-server';
@@ -99,7 +100,7 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
     if (!missing.includes('weeks')) missing.push('weeks');
     return null;
   });
-  const [basisRead, decided, notesRead, nextWeeks, thisWeeks, open] = await Promise.all([
+  const [basisRead, decided, notesRead, nextWeeks, thisWeeks, open, slowerWhenRose] = await Promise.all([
     orWeeks('tests', loadTestBasis(supabase, ids, { orThrow: true })),
     orWeeks('decisions', loadDecisions(supabase, ids, { orThrow: true })),
     orMissing('notes', loadNotes(supabase, ids, new Date(now.getTime() - 14 * 86_400_000).toISOString())),
@@ -108,6 +109,7 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
     // Who trains this week decides whose empty next week is worth saying, so it is the same part.
     orMissing('nextWeek', loadTraineeWeeks(supabase, ids, thisWeek, { orThrow: true })),
     loadOpenPaceUpdates(supabase, ids, { now }),
+    clubSwitchOn('pace_slower_when_hr_rose', supabase as never),
   ]);
   const basis: Record<string, TestBasis | null> = basisRead ?? {};
   const thresholds = Object.fromEntries(ids.map(id => [id, basis[id]?.thresholdSec ?? null]));
@@ -137,6 +139,7 @@ export async function buildCoachTools(supabase: Db, athleteIds: string[], opts: 
       since: evidenceSince(active),
       sessions: evidence[id]?.paceSessions ?? [],
       fallbackCurrent: zoneCurrent(b.thresholdSec, active.adjust),
+      slowerWhenRose,
     });
     if (sug) found.push({ id, sug, testDate: b.testDate, zones: active.adjust.zones });
   }

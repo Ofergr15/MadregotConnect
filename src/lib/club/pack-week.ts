@@ -20,17 +20,21 @@
  * Exposure (CLAUDE.md): pack-level totals only, never a per-athlete value or a name, and
  * every number is null for a pack with fewer than PACK_MIN_MEMBERS members.
  */
+import { countedMembers } from '@/lib/packs/counted';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { COACH_ID } from '@/lib/constants';
+import { dayLateSince, lateRuns, runsOfWeek, type LateRuns } from '@/lib/plan-execution/day-late';
 import { assessWeek, plannedMidpointMetres, type ActualActivity } from '@/lib/academy/adherence';
 import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { isRunType } from '@/lib/academy/load';
+import { resolveClubScope } from '@/lib/features/flags';
+import { enablementRows } from '@/lib/features/server';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
 import { runnerWeekReader, type PackWeek } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { loadShownPacks } from '@/lib/academy/book-server';
-import { withoutTwins } from '@/lib/academy/twins';
+import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { publishedByWeek, type ClubWeekRow } from '@/lib/plans/published-week';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -49,6 +53,52 @@ export const PACK_TREND_WEEKS = 6;
 /** The plan lane a pack reads (Group N → N); an unrecognised pack reads lane 2, as in the club summary. */
 export function laneForPackIndex(index: number | null | undefined): number {
   return index != null && index >= 0 ? index + 1 : 2;
+}
+
+/** One runner's workouts of one week and the runs matched to them. */
+export type WorkoutTies = (athleteId: string, week: string) => Map<string, string[]> | undefined;
+
+/**
+ * Which run was which workout, for a workout done on another day of its week: without it that day has no run and counts as
+ * missed here only. Switch `athlete_moved_workout_in_packs`; off, or not read, the run of the day decides, as before.
+ * `late`: Saturday's workouts done on Sunday (plan-execution/day-late.ts), which count also with that switch off.
+ * `copies`: the recordings the caller dropped (academy/twins.ts); a match on one of them is the kept one's.
+ */
+export async function readWorkoutTies(db: Db, plans: Array<{ id: string; week_start_date: string }>, athleteIds: string[], copies: Map<string, string> = new Map(), late: LateRuns = new Map()): Promise<WorkoutTies> {
+  const none: WorkoutTies = () => undefined;
+  if (!plans.length || !athleteIds.length) return none;
+  try {
+    const flag = 'athlete_moved_workout_in_packs';
+    const moved = resolveClubScope(flag, (await enablementRows(flag, db)) ?? []);
+    if (!moved && !late.size) return none;
+    const weekOf = new Map(plans.map((p) => [p.id, p.week_start_date]));
+    const rows = await fetchAllRows<{ athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }>((a, b) => db
+      .from('activity_plan_matches').select('athlete_id, weekly_plan_id, workout_key, activity_id')
+      .in('athlete_id', athleteIds).in('weekly_plan_id', [...weekOf.keys()]).order('activity_id').range(a, b));
+    const ties = new Map<string, Map<string, string[]>>();
+    for (const r of rows) {
+      if (!moved && late.get(copies.get(r.activity_id) ?? r.activity_id) !== weekOf.get(r.weekly_plan_id)) continue;
+      const k = `${r.athlete_id}|${weekOf.get(r.weekly_plan_id)}`;
+      const of = ties.get(k) ?? new Map<string, string[]>();
+      of.set(r.workout_key, [...(of.get(r.workout_key) ?? []), r.activity_id]);
+      ties.set(k, of);
+    }
+    for (const [k, byKey] of ties) ties.set(k, matchesOfKept(byKey, copies));
+    return (athleteId, week) => ties.get(`${athleteId}|${week}`);
+  } catch (err) {
+    noteSwallowed('club.pack-week.ties', err);
+    return none;
+  }
+}
+
+/** The packs' late runs. Not read: as if there were none, as with the ties. */
+export async function lateOf(db: Db, rows: Array<{ id: string; start_time: string }>, copies?: Map<string, string>): Promise<LateRuns> {
+  try {
+    return await lateRuns(db, await dayLateSince(db), rows, copies);
+  } catch (err) {
+    noteSwallowed('club.pack-week.late', err);
+    return new Map();
+  }
 }
 
 export interface AthleteWeekTally {
@@ -76,13 +126,16 @@ export function tallyAthleteWeek(o: {
   today: string;
   joined: string | null;
   acts: ActualActivity[];
+  ties?: Map<string, string[]>;
+  /** Saturday's workouts done on Sunday (plan-execution/day-late.ts); `ties` has them. */
+  late?: LateRuns;
 }): AthleteWeekTally {
   const end = addDaysToDateStr(o.week, 6);
   const inWeek = o.acts.filter((x) => x.date >= o.week && x.date <= end);
   const theirs = plannedForWeek(o.workouts, o.week).planned.filter((p) => !o.joined || p.date >= o.joined);
   // Sessions before they joined aren't theirs to miss; today's and later aren't missed yet.
   const due = theirs.filter((p) => p.date < o.today);
-  const adh = due.length ? assessWeek(due, inWeek) : null;
+  const adh = due.length ? assessWeek(due, o.late?.size ? runsOfWeek(o.acts, o.week, o.late) : inWeek, undefined, o.ties) : null;
   const runs = inWeek.filter((a) => isRunType(a.activityType) && a.distance > 0);
   const ends = plannedEndsMetres(theirs.filter((p) => !p.optional));
   return {
@@ -142,6 +195,8 @@ export function buildPackWeekAggregate(o: {
   members: PackMemberRow[];
   planByWeek: Map<string, { parsed_workouts: unknown }>;
   actsBy: Map<string, ActualActivity[]>;
+  tiesOf?: WorkoutTies;
+  late?: LateRuns;
 }): PackWeekAggregate {
   const week = o.weeks[o.weeks.length - 1];
   const base = { packId: o.packId, week, members: o.members.length };
@@ -160,7 +215,7 @@ export function buildPackWeekAggregate(o: {
       t.noKmShare ||= noKmShare;
       const a = tallyAthleteWeek({
         workouts, week: w, today: o.today, joined: m.created_at ? String(m.created_at).slice(0, 10) : null,
-        acts: o.actsBy.get(m.id) || [],
+        acts: o.actsBy.get(m.id) || [], ties: o.tiesOf?.(m.id, w), late: o.late,
       });
       t.planned += a.plannedCount; t.done += a.completedCount;
       t.plannedM += a.plannedM; t.doneM += a.doneM;
@@ -203,8 +258,9 @@ export async function readPackMembers(db: Db, packId: string): Promise<PackMembe
   const res = await db.from('athletes').select('id, group_id, created_at, approved')
     .eq('coach_id', COACH_ID).eq('status', 'active').eq('group_id', packId);
   if (res.error) throw res.error;
+  const counted = await countedMembers(db).then((c) => c && new Set(c.map((m) => m.id)));
   return ((res.data || []) as Array<PackMemberRow & { approved: boolean | null }>)
-    .filter((a) => a.approved !== false)
+    .filter((a) => a.approved !== false && (!counted || counted.has(a.id)))
     .map((a) => ({ id: a.id, created_at: a.created_at }));
 }
 
@@ -240,6 +296,8 @@ export async function loadPackWeekAggregate(
   if (opts.drafts) for (const p of planRows) if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
 
   const actsBy = new Map<string, ActualActivity[]>();
+  let copies = new Map<string, string>();
+  let late: LateRuns = new Map();
   if (members.length >= PACK_MIN_MEMBERS) {
     const ids = members.map((m) => m.id);
     const rows = await fetchAllRows<ActRow>((a, b) => db.from('athlete_activities')
@@ -248,7 +306,10 @@ export async function loadPackWeekAggregate(
       .lte('start_time', `${addDaysToDateStr(week, 7)}T23:59:59Z`)
       .order('id').range(a, b));
     // A Garmin + Strava copy of one run is one run (same rule as the trainee km chart).
-    for (const r of withoutTwins(rows)) {
+    copies = keptCopies(rows);
+    late = await lateOf(db, rows, copies);
+    for (const r of rows) {
+      if (copies.has(r.id)) continue;
       const list = actsBy.get(r.athlete_id) || [];
       list.push({
         id: r.id, date: activityLocalDateStr(r.start_time), distance: Number(r.distance) || 0,
@@ -262,5 +323,6 @@ export async function loadPackWeekAggregate(
 
   // Who is counted is who is in the pack today; what each of them had to run is their pack's of that day.
   const read = runnerWeekReader(packs, await loadPackMoves(db, members.length >= PACK_MIN_MEMBERS ? members.map((m) => m.id) : []));
-  return buildPackWeekAggregate({ packId, lane, weekOf: (club, id, w) => read(club, { id, group_id: packId }, w), weeks, today, members, planByWeek, actsBy });
+  const tiesOf = await readWorkoutTies(db, planRows, members.length >= PACK_MIN_MEMBERS ? members.map((m) => m.id) : [], copies, late);
+  return buildPackWeekAggregate({ packId, lane, tiesOf, late, weekOf: (club, id, w) => read(club, { id, group_id: packId }, w), weeks, today, members, planByWeek, actsBy });
 }

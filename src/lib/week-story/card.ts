@@ -129,8 +129,8 @@ export function statValue(k: StatKey, f: StoryFacts, t: StoryCopy = noCopy): Sta
     case 'plan': return f.planShare != null ? { value: `${Math.round(f.planShare * 100)}%`, unit: '', label: t('stat_plan') } : null;
     case 'days': return { value: `${f.daysActive}/7`, unit: '', label: t('statLabel_days') };
     case 'pace': {
-      if (!(f.km > 0)) return null;
-      const p = f.seconds / f.km, lp = l && l.km > 0 ? l.seconds / l.km : null;
+      if (!(f.km > 0 && f.seconds > 0)) return null;
+      const p = f.seconds / f.km, lp = l && l.km > 0 && l.seconds > 0 ? l.seconds / l.km : null;
       return { value: pace(p), unit: '', label: t('stat_pace'), delta: deltaOf(p, lp, { pct: false, better: 'down', unit: '″' }) };
     }
     case 'hr': return n?.hr ? { value: String(n.hr), unit: '', label: t('stat_hr'), delta: deltaOf(n.hr, l?.hr, { pct: false, better: 'none', unit: '' }) } : null;

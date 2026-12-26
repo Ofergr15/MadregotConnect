@@ -3,6 +3,7 @@ import { OUTBOUND_TIMEOUT_MS } from '@/lib/http/timeout';
 import { GarminAuth, GarminWorkout, GarminActivity } from './types';
 import {
   assertWorkoutOnAccount,
+  readCalendarWorkouts,
   readCreatedWorkoutId,
   readGarminId,
   readScheduleConfirmation,
@@ -252,6 +253,16 @@ export class GarminClient {
       if (status === 404 || status === 410) return false;
       throw err;
     }
+  }
+
+  /**
+   * Which workouts are on which day of the runner's own calendar, in the month of `date`. It reads only, and throws when it
+   * was not read. Garmin counts the months of this address from 0.
+   */
+  async workoutsInMonthOf(date: string): Promise<Array<{ workoutId: string; date: string | null }>> {
+    await this.restoreSession();
+    const url = `${GC_API}/calendar-service/year/${Number(date.slice(0, 4))}/month/${Number(date.slice(5, 7)) - 1}`;
+    return readCalendarWorkouts(await this.call('calendar_month', url, () => this.http().get(url)));
   }
 
   async deleteWorkout(workoutId: string): Promise<void> {

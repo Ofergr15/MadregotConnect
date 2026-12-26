@@ -137,17 +137,26 @@ vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () 
 vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 
+const alerted = vi.fn();
+vi.mock('@/lib/academy/watch-failed-alert', () => ({ alertAcademyWatchFailed: async (p: { failed: number }) => { if (p.failed) alerted(p); } }));
 let busy = false;
 let raceDay = false;
+let raceDayOf: string | null = null;
+const raceDate = '2026-10-13';
 /** Runs while a workout is being sent. */
 let duringPush = () => {};
 const pushes: Array<{ athleteId: string; workouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean; notify?: boolean }> = [];
+let fails = false;
+let previewIsOn = false;
+vi.mock('@/lib/watch/send-preview-server', async (orig) => ({ ...(await orig<object>()), previewOn: async () => previewIsOn }));
 vi.mock('@/lib/garmin/push-week', () => ({
+  deliveredRaceDays: async (_db: unknown, id: string) => new Set(raceDayOf === id ? [raceDate] : []),
   pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean; notify?: boolean }) => {
     pushes.push({ athleteId: args.athlete.id, workouts: args.plannedWorkouts, planId: args.planId, paceTarget: args.paceTarget, notify: args.notify });
     duringPush();
     if (busy) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'send-running: x', busy: true };
     if (raceDay) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: [], nothingSent: true };
+    if (fails) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'garmin' };
     return { athleteId: args.athlete.id, athleteName: '', status: 'success' };
   },
 }));
@@ -202,6 +211,8 @@ describe('POST /api/academy/day-plan', () => {
     busy = false;
     raceDay = false;
     duringPush = () => {};
+    fails = false;
+    alerted.mockClear();
     tokens.length = 0;
     tokensError = null;
     access.mockImplementation(async () => ({ denied: null, caller: { athleteId: 'coach', isSuperUser: false }, pair: null }));
@@ -386,6 +397,24 @@ describe('POST /api/academy/day-plan', () => {
     expect(pushes).toEqual([]);
     expect(planSaved).not.toHaveBeenCalled();
     expect((await post({ date: '2026-10-13', recipients: ['shahar'], workout })).status).toBe(200);
+  });
+
+  it('a trial asked for the watch says what each watch would get, only with the switch on, and writes nothing', async () => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-12T09:00:00Z') });
+    try {
+      tokens.push(...['shahar', 'alon'].map((id) => ({ id, name: id, garmin_auth: { t: 1 }, is_academy: true, groups: null })), { id: 'yoav', name: 'yoav', garmin_auth: null, is_academy: true, groups: null });
+      const ask = async () => (await post({ date: '2026-10-13', recipients: ['shahar', 'alon', 'yoav'], dryRun: true, watchPreview: true, workout: { name: 'x', notes: 'הערה', steps: toLibrarySteps(model) } })).json();
+      expect((await ask()).watch).toBeUndefined();
+      previewIsOn = true;
+      const { watch } = await ask();
+      // No Garmin (yoav) = no watch to show; and only the day that is sent.
+      expect(watch.copies.map((c: { athleteId: string }) => c.athleteId)).not.toContain('yoav');
+      expect(watch.copies[0]).toMatchObject({ athleteId: 'shahar', sessions: [{ date: '2026-10-13', note: expect.stringContaining('הערה') }] });
+      expect(watch.copies[0].sessions[0].items.length).toBeGreaterThan(0);
+      raceDayOf = 'shahar';
+      expect((await ask()).watch.copies.map((c: { athleteId: string }) => c.athleteId)).not.toContain('shahar');
+      expect([writes, pushes]).toEqual([[], []]);
+    } finally { previewIsOn = false; raceDayOf = null; vi.useRealTimers(); }
   });
 
   it('a trial send is refused where the send is: packs unclear for a week filled from the club’s, or a week not read', async () => {
@@ -699,6 +728,14 @@ describe('POST /api/academy/day-plan', () => {
     const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
     expect((await res.json()).results[0]).toMatchObject({ athleteId: 'shahar', status: 'failed', reason: 'push-failed', detail: expect.stringContaining('בעוד כמה דקות') });
     expect(writes.some((w) => w.id === 'plan-s' && w.row.parsed_workouts)).toBe(true);
+    expect(alerted).not.toHaveBeenCalled(); // the other send answers for itself
+  });
+
+  it('the watch did not take it: one alert for the send (F-13)', async () => {
+    fails = true;
+    tokens.push({ id: 'alon', garmin_auth: { token: 'y' }, is_academy: true });
+    await post({ date: '2026-10-13', recipients: ['shahar', 'alon'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+    expect(alerted.mock.calls).toEqual([[{ about: '2026-10-11', failed: pushes.length, total: pushes.length }]]);
   });
 
   it('a race keeps the day on the watch: saved, never "sent", and the plan keeps the status of its save', async () => {

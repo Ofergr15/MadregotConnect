@@ -8,7 +8,7 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useApi } from '@/lib/api';
 import { ConfirmSheet, EmptyState, Sheet, SkeletonList, Spinner } from '@/components/ui';
 import { israelToday } from '@/lib/utils';
-import { sortBands } from '@/lib/academy/bands';
+import { sortBands, levelName } from '@/lib/academy/bands';
 import {
   daysBetween, groupByCoach, otherCoachNames, rowLine,
   type AcademyPeopleResponse, type LeftMember, type PendingApplicant,
@@ -135,7 +135,7 @@ export function AcademyMembers({
   const exitSelect = () => { setSelecting(false); setSelected(new Set()); };
 
   const bandChoices = useMemo(() => {
-    const out = sortBands(bands).filter((b) => (b.trainees ?? 0) > 0).map((b) => ({ id: b.id, name: b.name, count: b.trainees ?? 0 }));
+    const out = sortBands(bands).filter((b) => (b.trainees ?? 0) > 0).map((b) => ({ id: b.id, name: levelName(b.name), count: b.trainees ?? 0 }));
     const none = approved.filter((m) => !m.band).length;
     if (none) out.push({ id: '__none__', name: t('noBand'), count: none });
     return out;
@@ -444,7 +444,7 @@ function MemberRow({
       ) : memberCoachIds(m).length === 0 ? (
         <span className="shrink-0 rounded-md bg-band-3/15 px-1.5 py-0.5 text-[11px] font-extrabold text-band-3-ink">{t('noCoach')}</span>
       ) : m.band ? (
-        <span className="shrink-0 rounded-md bg-brand-600/10 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600">{m.band.name}</span>
+        <span className="shrink-0 rounded-md bg-brand-600/10 px-1.5 py-0.5 text-[11px] font-extrabold text-brand-600">{levelName(m.band.name)}</span>
       ) : (
         <span className="shrink-0 rounded-md bg-page px-1.5 py-0.5 text-[11px] font-extrabold text-ink-500">{t('noBand')}</span>
       )}

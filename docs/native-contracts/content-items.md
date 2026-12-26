@@ -24,7 +24,8 @@ table `content_items` (migration **407**, applied in prod 12.12).
 | `id`, `eventId`, `createdBy`, `createdAt` | response only | `eventId` set when the item is also on the club calendar |
 
 A **club-wide event or zoom** is also written to `events` (kind `social` / `zoom`, link in
-`website`) so the existing calendar shows it — no push is sent for it. Academy- and pack-only
+`website`) so the existing calendar shows it — no push is sent for it. The calendar row is saved first: if it
+fails, the answer is a 500 and no item is saved. Academy- and pack-only
 items stay out of the public calendar.
 
 ## GET `/api/content/items?audience=&kind=&limit=50`

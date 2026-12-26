@@ -4,6 +4,7 @@ import { israelToday } from '@/lib/utils';
 import { isCoreRunner } from '@/lib/core-runner';
 import { addMonths, computeMonthlySeries, monthsOf, type MAthlete, type NumbersWindow } from './monthly';
 import { computeMonthlyExtra, type XAthlete } from './monthly-extra';
+import { newestMarks } from '@/lib/attendance/newest-mark';
 import { ranTogetherOn } from '@/lib/attendance/real-server';
 import { loadPlanDays, planWorkoutLists } from '@/lib/quality-session/server';
 import { daysByMark } from '@/lib/quality-session/marked-days';
@@ -15,7 +16,7 @@ type Db = ReturnType<typeof createServerClient>;
 const nextMonth = (iso: string) => { const y = Number(iso.slice(0, 4)), m = Number(iso.slice(5, 7)); return m === 12 ? `${y + 1}-01-01` : `${y}-${String(m + 1).padStart(2, '0')}-01`; };
 
 /** Every table "מדרגות במספרים" reads, in one round of queries. A table that is not there yet reads as empty. */
-export async function loadClubNumbers(supabase: Db, today = israelToday(), weekStartsOn: 'sunday' | 'monday' = 'sunday') {
+export async function loadClubNumbers(supabase: Db, today = israelToday(), weekStartsOn: 'sunday' | 'monday' = 'sunday', ageGroups = false) {
   const safe = async <T,>(p: PromiseLike<{ data: T[] | null; error: unknown }>): Promise<T[]> => { try { const r = await p; return r.error ? [] : (r.data ?? []); } catch { return []; } };
   const [ath, groups, bands, cands, events, tests, chars, plans, settings] = await Promise.all([
     safe(supabase.from('athletes').select('id, name, status, role, is_super_user, is_academy, academy_band_id, academy_joined_on, group_id, created_at, first_seen_at, last_seen_at, approved, garmin_auth:has_garmin, strava_auth:has_strava, birth_date, gender, is_core_runner')),
@@ -79,6 +80,7 @@ export async function loadClubNumbers(supabase: Db, today = israelToday(), weekS
     teamDays,
     ranBefore,
     weekStartsOn,
+    ageGroups,
   });
 }
 
@@ -156,7 +158,7 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
   const ids = new Set(xa.map((a) => a.id));
 
   const weekFrom = addDays(from, -6);
-  const [hist, u21, rsvps, presence, races, plans, planDays] = await Promise.all([
+  const [hist, u21, rsvps, presence, races, plans, planDays, newest] = await Promise.all([
     all<{ athlete_id: string; group_id: string | null; from_date: string }>((a, b) => supabase.from('athlete_pack_history').select('id, athlete_id, group_id, from_date').order('id').range(a, b)),
     all<{ created_at: string }>((a, b) => supabase.from('u21_registrations').select('id, created_at').gte('created_at', from).lt('created_at', end).order('id').range(a, b)),
     all<{ athlete_id: string; week_start_date: string; day_of_week: number; attending: boolean }>((a, b) => supabase.from('workout_attendance').select('id, athlete_id, week_start_date, day_of_week, attending').gte('week_start_date', weekFrom).lt('week_start_date', end).order('id').range(a, b)),
@@ -164,6 +166,7 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
     all<{ athlete_id: string; distance: string; seconds: number; race_date: string }>((a, b) => supabase.from('race_results').select('id, athlete_id, distance, seconds, race_date').is('deleted_at', null).lt('race_date', end).order('id').range(a, b)),
     all<{ id: string; week_start_date: string; parsed_workouts: unknown; created_at: string }>((a, b) => supabase.from('weekly_plans').select('id, week_start_date, parsed_workouts, created_at').is('athlete_id', null).gte('week_start_date', from).lt('week_start_date', end).order('id').range(a, b)),
     loadPlanDays(supabase).catch(() => ({} as Record<string, number[]>)),
+    newestMarks(supabase, from, addDays(end, -1)),
   ]);
 
   // The latest group plan per week, as the plan screen reads it.
@@ -176,7 +179,11 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
   const weekOfPlan = new Map([...latest.values()].map((p) => [p.id, p.week_start_date]));
 
   const inRange = (d: string) => d >= from && d < end;
-  const marks = presence.filter((p) => ids.has(p.athlete_id)).map((p) => ({ athleteId: p.athlete_id, date: dateOf(p.week_start, p.day), present: p.present })).filter((p) => inRange(p.date));
+  const coachMarks = presence.filter((p) => ids.has(p.athlete_id)).map((p) => ({ athleteId: p.athlete_id, date: dateOf(p.week_start, p.day), present: p.present })).filter((p) => inRange(p.date));
+  // From the rule's first day on (lib/attendance/newest-mark) the newest mark by hand, a pack leader's too; earlier days stay as they are.
+  const marks = newest
+    ? [...coachMarks.filter((m) => m.date < newest.since), ...[...newest.days].flatMap(([date, d]) => [...d.hand].filter(([id]) => ids.has(id)).map(([athleteId, m]) => ({ athleteId, date, present: m.present })))]
+    : coachMarks;
   // Who else came on the days a coach marked. A day whose runs could not be read is left out: with its marks alone
   // it could say that almost nobody came.
   const cameOn = new Map<string, string[] | null>();
@@ -194,7 +201,7 @@ async function loadMonthlyExtra(supabase: Db, athletes: MAthlete[], months: stri
     u21: u21.map((u) => ({ createdAt: u.created_at })),
     rsvps: rsvps.filter((r) => ids.has(r.athlete_id)).map((r) => ({ athleteId: r.athlete_id, date: dateOf(r.week_start_date, r.day_of_week), attending: r.attending })).filter((r) => inRange(r.date)),
     presence: marks.filter((m) => cameOn.get(m.date)),
-    ranTogether: markedDays.flatMap((date) => (cameOn.get(date) ?? []).filter((id) => ids.has(id)).map((athleteId) => ({ athleteId, date }))),
+    ranTogether: markedDays.flatMap((date) => [...(cameOn.get(date) ?? []), ...(newest?.days.get(date)?.watch ?? [])].filter((id) => ids.has(id)).map((athleteId) => ({ athleteId, date }))),
     races: races.filter((r) => ids.has(r.athlete_id)).map((r) => ({ athleteId: r.athlete_id, distance: r.distance, seconds: r.seconds, date: r.race_date })),
     plans: await Promise.all([...latest.values()].map(async (p) => {
       const lists = planWorkoutLists(p.parsed_workouts);

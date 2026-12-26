@@ -460,7 +460,7 @@ export function shareExtras(subject: ShareSubject, frame: ShareLook): ShareExtra
     reason: !bands ? 'noSplits' : roomy ? undefined : 'needsNumbers',
     defaultOn: act.distance >= 3000,
   });
-  if (act.planVerdict) {
+  if (act.planVerdict && !act.planVerdict.noPaceTargets) {
     out.push({
       key: 'verdict',
       available: roomy,
@@ -505,7 +505,7 @@ export function extraOn(
 export function shareVerdict(subject: ShareSubject, lang: ShareCardLang): ShareVerdict | null {
   if (subject.kind !== 'workout') return null;
   const v = subject.item.activity?.planVerdict;
-  if (!v) return null;
+  if (!v || v.noPaceTargets) return null;
   return {
     text: VERDICT_TEXT[lang][v.direction],
     score: v.score,

@@ -18,7 +18,9 @@ export async function storedRow<T>(db: ReturnType<typeof createServerClient>, ke
   const { value: raw, updated_at } = data as { value?: string | null; updated_at?: string | null };
   const updatedAt = updated_at ?? null;
   if (!raw) return { value: undefined, updatedAt };
-  const v: unknown = JSON.parse(raw);
-  if (!ok(v)) throw new Error(`app_settings ${key}: not the expected shape`);
+  let v: unknown;
+  // The parser's own error is not passed on: it quotes the stored value.
+  try { v = JSON.parse(raw); } catch { throw Object.assign(new Error(`app_settings ${key}: not JSON`), { code: 'bad_json' }); }
+  if (!ok(v)) throw Object.assign(new Error(`app_settings ${key}: not the expected shape`), { code: 'bad_shape' });
   return { value: v, updatedAt };
 }

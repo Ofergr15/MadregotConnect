@@ -487,6 +487,12 @@ function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string |
           {made ? <Btn kind="sec" icon={ExternalLink} href={f!.link}>{t('openDrive')}</Btn>
             : !f?.skipped && <Btn kind="sec" icon={Folder} onClick={async () => close(await run(send('/api/social/folders', 'POST', { date: day.date, name: name.trim() || day.folderName, autoFeed, notifyEditors: tell, ...extra })))}>{t('folderOpenNow')}</Btn>}
         </div>
+        {made && f?.closed && (
+          <div className="mt-3.5 flex items-center justify-between gap-3">
+            <span className="text-13 leading-normal text-ink-500">{t('folderClosed')}</span>
+            <Btn kind="sec" icon={Folder} onClick={async () => close(await run(send('/api/social/folders', 'PATCH', { date: day.date, open: true })))}>{t('folderOpenAgain')}</Btn>
+          </div>
+        )}
         <div className="mt-3.5 flex justify-center">
           {f?.skipped
             ? <button type="button" className="min-h-[40px] text-[13.5px] font-bold text-brand-600" onClick={async () => close(await run(send('/api/social/folders', 'PATCH', { date: day.date, skipped: false })))}>{t('bringBack')}</button>

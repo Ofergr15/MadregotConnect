@@ -26,6 +26,8 @@ export interface RetentionRule {
   days: number;
   /** Extra conditions a row must ALSO meet to go. */
   extra: FilterStep[];
+  /** A rule that waits for its own decision: it deletes only when this env var is `on` too. Until then it only counts. */
+  ownSwitch?: string;
   /** One line: why this window, and what is kept. */
   why: string;
 }
@@ -103,7 +105,30 @@ export const RETENTION_RULES: readonly RetentionRule[] = [
     extra: [],
     why: 'One-time PWA sign-in handoffs; same as login codes.',
   },
+  {
+    id: 'sign_in_sessions',
+    table: 'sign_in_sessions',
+    column: 'created_at',
+    days: 90,
+    // An approved phone that was not ended stays: without its row it would wait again.
+    extra: [{ op: 'or', expr: 'approved_at.is.null,ended_at.not.is.null' }],
+    ownSwitch: 'SIGN_IN_RECORDS_PURGE',
+    why: 'Which way and when somebody signed in. 90 days is a proposal: the owner decides, so it has its own switch. Decide again before anything asks these rows whether a session is known.',
+  },
 ];
+
+/**
+ * The sign-up's private answers (lib/join-flow/erase). Not RETENTION_RULES: something is taken OUT of a row,
+ * and it always runs, because these answers exist only since this promise does. Days are a proposal: Ofer decides.
+ */
+export const JOIN_RETENTION = {
+  /** The birth date and the parent's phone, after a "no". */
+  declinedDays: 30,
+  /** The same, on a request nobody answered. */
+  unansweredDays: 90,
+  /** Rows that only count codes (keyed hashes). */
+  limitRowDays: 2,
+} as const;
 
 /** The cutoff instant for a rule: rows whose `column` is strictly before it are due. */
 export function cutoffFor(rule: RetentionRule, nowMs: number): string {

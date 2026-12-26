@@ -5,7 +5,8 @@
 // leader-safe.ts) — no activity column beyond start time and distance is ever selected.
 
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { addDaysToDateStr, planWeekStartOf, resolveGroup } from '@/lib/utils';
+import { newestMarks, coachDays, packDay, type NewestMarks } from '@/lib/attendance/newest-mark';
+import { addDaysToDateStr, israelToday, planWeekStartOf, resolveGroup } from '@/lib/utils';
 import { loadPackLane, packWorkouts, PackLaneUnknownError } from '@/lib/groups/pack-lane';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -14,6 +15,8 @@ import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { autoMarks, buildRows, parseTimeOfDay, type AttendanceRow, type StoredMark } from './attendance';
 
 type Db = SupabaseClient;
+/** Before any practice. */
+const EPOCH = '2000-01-01';
 
 export interface PackMember { athleteId: string; name: string; avatarUrl: string | null; lastSeenAt: string | null }
 export interface PackSession { date: string; title: string; place: string | null; time: string | null; startMin: number | null; paceText: string | null }
@@ -162,10 +165,13 @@ export async function daysSinceRun(db: Db, ids: string[], today: string): Promis
   return out;
 }
 
-/** The attendance rows for one pack session, auto-marked from the watch. `strict`: a failed read throws, for a caller that keeps the count. */
+/**
+ * The attendance rows for one pack session, auto-marked from the watch. `strict`: a failed read throws, for a caller that keeps the count.
+ * `newest`: the newest mark by hand instead of this pack's leader's only. Left out where the rows are to be stored.
+ */
 export async function attendanceRows(
   db: Db, packId: string, date: string, members: PackMember[], session: PackSession | null,
-  opts: { strict?: boolean } = {},
+  opts: { strict?: boolean; newest?: NewestMarks | null } = {},
 ): Promise<AttendanceRow[]> {
   const ids = members.map((m) => m.athleteId);
   const [{ data: stored, error: storedError }, { data: acts, error: actsError }] = await Promise.all([
@@ -178,11 +184,15 @@ export async function attendanceRows(
   if (opts.strict && (storedError || actsError)) throw storedError ?? actsError;
   const marks: StoredMark[] = ((stored || []) as Array<{ athlete_id: string; status: 'present' | 'absent'; source: 'watch' | 'leader'; watch_note: string | null }>)
     .map((s) => ({ athleteId: s.athlete_id, status: s.status, source: s.source, watchNote: s.watch_note }));
+  const hand = opts.newest?.days.get(date)?.hand;
+  const byHand: StoredMark[] = [...(hand ?? [])].map(([athleteId, m]) => ({
+    athleteId, status: m.present ? 'present' : 'absent', source: 'leader', watchNote: marks.find((s) => s.athleteId === athleteId)?.watchNote ?? null,
+  }));
   const auto = session
     ? autoMarks(date, session.startMin, ((acts || []) as Array<{ athlete_id: string; start_time: string; distance: number | null }>)
       .map((a) => ({ athleteId: a.athlete_id, startTime: a.start_time, distanceM: a.distance })))
     : new Map<string, string>();
-  return buildRows(members.map(({ athleteId, name, avatarUrl }) => ({ athleteId, name, avatarUrl })), marks, auto);
+  return buildRows(members.map(({ athleteId, name, avatarUrl }) => ({ athleteId, name, avatarUrl })), [...marks, ...byHand], auto); // the last one for a person counts
 }
 
 /**
@@ -195,31 +205,57 @@ export async function packRegister(
 ): Promise<{ session: PackSession | null; rows: AttendanceRow[]; watchMissing?: true; planRead?: false }> {
   let session: PackSession | null = null;
   let planRead = false;
+  const newest = await newestMarks(db, date, date);
   try {
     session = await packSession(db, date, packId, { strict: true });
     planRead = true;
-    return { session, rows: await attendanceRows(db, packId, date, members, session, { strict: true }) };
+    return { session, rows: await attendanceRows(db, packId, date, members, session, { strict: true, newest }) };
   } catch (err) {
-    const rows = await attendanceRows(db, packId, date, members, null, { strict: true });
+    const rows = await attendanceRows(db, packId, date, members, null, { strict: true, newest });
     console.error('[packs] register without the watch:', packId, date, err);
     return { session, rows, watchMissing: true, ...(planRead ? {} : { planRead: false }) };
   }
 }
 
-/** Last `n` sessions' counts, newest first, from stored rows. */
-export async function attendanceHistory(db: Db, packId: string, n: number, memberCount: number) {
+/**
+ * How many came on a day only the coach marked: with the watch, as the register shows it, or one correction would read as "one
+ * came". null = the pack had no practice that day. A failed read throws.
+ */
+export async function coachDayCount(db: Db, packId: string, date: string, members: PackMember[], newest: NewestMarks): Promise<number | null> {
+  const session = await savedPractice(db, date, packId);
+  if (!session) return null;
+  return (await attendanceRows(db, packId, date, members, session, { strict: true, newest })).filter((r) => r.status === 'present').length;
+}
+
+/** Last `n` sessions' counts, newest first, from stored rows. `members`: for the days the newest mark decides (lib/attendance/newest-mark). */
+export async function attendanceHistory(db: Db, packId: string, n: number, memberCount: number, members: PackMember[] = []) {
   // Paged: `.limit(2000)` was still cut at PostgREST's 1000 rows without a word, so with
   // a full pack the oldest sessions asked for came back short — fewer present than were,
   // or missing altogether. Newest first, id as the tiebreak so pages never overlap.
-  const rows = await fetchAllRows<{ session_date: string; status: string }>((from, to) => db.from('pack_attendance')
-    .select('session_date, status')
+  const rows = await fetchAllRows<{ session_date: string; status: string; athlete_id: string }>((from, to) => db.from('pack_attendance')
+    .select('session_date, status, athlete_id')
     .eq('pack_id', packId).order('session_date', { ascending: false }).order('id')
     .range(from, to));
   const byDate = new Map<string, number>();
   for (const r of rows) {
     byDate.set(r.session_date, (byDate.get(r.session_date) ?? 0) + (r.status === 'present' ? 1 : 0));
   }
-  return [...byDate.entries()].slice(0, n).map(([date, present]) => ({ date, present, total: memberCount }));
+  const stored = [...byDate.entries()].slice(0, n);
+  const newest = await newestMarks(db, stored.length === n ? stored[n - 1][0] : EPOCH, israelToday());
+  if (!newest) return stored.map(([date, present]) => ({ date, present, total: memberCount }));
+  const ids = new Set(members.map((m) => m.athleteId));
+  const isMember = (id: string) => ids.has(id);
+  const dates = [...new Set([...stored.map(([date]) => date), ...coachDays(newest, packId, isMember)])].sort().reverse().slice(0, n);
+  const days = await Promise.all(dates.map(async (date) => {
+    const old = byDate.get(date);
+    // A day of the coach's that was not read is left out: what is known of it could say that almost nobody came.
+    const present = old == null
+      ? await coachDayCount(db, packId, date, members, newest).catch((err) => { console.error('[packs] day not read:', packId, date, err); return null; })
+      : date < newest.since ? old
+        : packDay(newest.days.get(date), rows.filter((r) => r.session_date === date), packId, isMember).filter((r) => r.status === 'present').length;
+    return present == null ? [] : [{ date, present, total: memberCount }];
+  }));
+  return days.flat();
 }
 
 export function packChannelId(packId: string): string {

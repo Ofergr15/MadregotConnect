@@ -4,7 +4,8 @@
 //
 // Two anchors, on purpose (CLAUDE.md "Week starts"):
 //   - compliance is the PLAN week, Sunday → Saturday (`sundayOf`): the plan's own
-//     days, the same rows as the compliance table;
+//     days, the same rows as the compliance table, but a day with strength before a run
+//     is graded by the run (`runFigures`: there is no workout's name here to disagree with);
 //   - km is the ACTIVITY week inside it, Monday → Sunday
 //     (`activityWeekOfPlanWeek`), bucketed with `activityWeekStart` on the stored
 //     `start_time` string — the number the trainee's watch shows.
@@ -80,7 +81,7 @@ async function loadRuns(ids: string[], kmWeekStart: string, kmWeekEnd: string) {
 }
 
 export async function buildWeeklyReport(weekStart: string, opts: { onlyAthleteIds?: string[] | null } = {}): Promise<WeeklyReportData> {
-  const report = await computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: opts.onlyAthleteIds ?? null });
+  const report = await computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: opts.onlyAthleteIds ?? null, runFigures: true });
   const { kmWeekStart, kmWeekEnd } = kmWindowOf(report.weekStart);
   const km = sumRunKm(await loadRuns(report.athletes.map((a) => a.athleteId), kmWeekStart, kmWeekEnd), kmWeekStart);
   return {

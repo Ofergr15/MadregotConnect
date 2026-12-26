@@ -33,6 +33,7 @@ vi.mock('@/lib/supabase/server', () => ({
       const chain: Record<string, unknown> = {
         select: () => chain,
         eq: (col: string, val: unknown) => { filters.push([col, val]); return chain; },
+        or: () => chain,
         maybeSingle: () => Promise.resolve({ data: find(), error: null }),
         single: () => Promise.resolve({ data: find(), error: null }),
         insert: (row: Record<string, unknown>) => {

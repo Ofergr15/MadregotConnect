@@ -34,8 +34,10 @@ import { rightsNow, rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
 import { HANDOFF_TTL_MS, parseLoginState } from '@/lib/auth/login-handoff';
 import { releaseStravaFromDeleted } from '@/lib/account/release-strava';
+import { askStravaStays, whileSame, type StravaAsked } from '@/lib/account/email-added';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
 import { isClosedRow } from '@/lib/auth/closed-row';
 import { queuePendingStravaSignup } from '@/lib/signup-queue';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
@@ -394,7 +396,7 @@ export async function GET(request: Request) {
           // The approver already said yes; this is the athlete finishing up. The
           // `approved !== false` guard mirrors /api/athletes/connect exactly: an
           // explicitly unapproved row must not let itself in through this door.
-          ...(invited.approved !== false ? { status: 'active' } : {}),
+          ...(invited.approved !== false && !(await keepsPause(admin, invited.status)) ? { status: 'active' } : {}),
           onboarding_status: 'strava_authed',
         })
         .eq('id', invited.id)
@@ -419,7 +421,7 @@ export async function GET(request: Request) {
         athlete_id: invited.id,
         // Strava's spelling first, for the same reason the row above just took it.
         name: invitedRosterName || invited.name || name,
-      });
+      }, { way: 'strava_join', headers: request.headers });
       if (joinAuth.error || !joinAuth.session) {
         console.error(`[auth-debug:${debugId}] callback:invite_session_failed`, joinAuth.error);
         // The Strava link itself succeeded, so don't imply the whole thing failed.
@@ -466,10 +468,22 @@ export async function GET(request: Request) {
       // before the write rather than after.
       const { data: linkTarget } = await supabase
         .from('athletes')
-        .select('garmin_auth')
+        .select('garmin_auth, strava_athlete_id')
         .eq('id', linkAthleteId)
         .maybeSingle();
-      const link = () => supabase
+      // Another Strava account in place of the one on the row (lib/account/email-added). The same one again is no change.
+      const onRow = linkTarget ? linkTarget.strava_athlete_id : 'not read';
+      let asked: StravaAsked = { no: null };
+      const refused = async (no: NonNullable<StravaAsked['no']>) => {
+        await noteLinkFailure(linkAthleteId, 'save_failed');
+        if (fromApp) return NextResponse.redirect(`${NATIVE_STRAVA_RETURN}?result=error${no.status === 409 ? `&reason=${no.body.code}` : ''}`);
+        return NextResponse.redirect(new URL(`${linkBack}${linkBack.includes('?') ? '&' : '?'}strava=error&reason=${no.status === 409 ? no.body.code : 'link_unavailable'}`, origin));
+      };
+      if (onRow !== null && Number(onRow) !== Number(stravaId)) {
+        asked = await askStravaStays(supabase as never, linkAthleteId);
+        if (asked.no) return await refused(asked.no);
+      }
+      const link = () => whileSame(supabase
         .from('athletes')
         .update({
           // Kept inside the credential, so it goes when the connection goes (lib/strava/whose).
@@ -485,11 +499,16 @@ export async function GET(request: Request) {
           ...(linkTarget?.garmin_auth ? {} : { data_source: 'strava' }),
         })
         .eq('id', linkAthleteId)
-        .or(NOT_REMOVED)
+        .or(NOT_REMOVED), asked)
         .select('id');
       let { data: linked, error } = await link();
       // The unique Strava id is on another row. Only when that is a deleted member's row is it freed, once.
       if (error?.code === '23505' && (await releaseStravaFromDeleted(supabase, stravaId)) === 'released') ({ data: linked, error } = await link());
+      // The address changed since it was read: asked once more.
+      if (!error && asked.email !== undefined && wroteNothing(linked)) {
+        const { no } = await askStravaStays(supabase as never, linkAthleteId);
+        if (no) return await refused(no);
+      }
       // No row written: they were removed, and a removed member's row keeps no credential.
       if (error || wroteNothing(linked)) {
         console.error('Failed to save Strava auth:', error);
@@ -798,7 +817,7 @@ export async function GET(request: Request) {
       strava_athlete_id: stravaId,
       athlete_id: athleteId,
       name,
-    });
+    }, { way: 'strava', headers: request.headers });
     console.info(`[auth-debug:${debugId}] callback:session_created`, {
       hasSession: !!authResult.session,
       authUserId: authResult.user?.id || null,

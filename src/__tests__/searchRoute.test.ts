@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
- * GET /api/search (mockup search-mockup.html, 2026-10-19): a name is found by its own letters only
- * (Ofer, 24.12: Hebrew no longer finds the Latin roster name), photo albums are searched, the hidden store's products are not, and
+ * GET /api/search (mockup search-mockup.html, 2026-10-19): a name is found by its letters, and by
+ * the same name in the other script (question 23; the rule and its cases: searchNameRank.test.ts), photo albums are searched, the hidden store's products are not, and
  * `?start=1` gives the screen before typing — the pack, the next races, the newest albums.
  */
 
@@ -64,16 +64,17 @@ vi.mock('@/lib/photos/drive-browse', () => ({
 vi.mock('@/lib/photos/mirror', () => ({ mirroredUrls: async () => ({ thumb: {}, full: {}, lqip: {} }) }));
 
 const { GET } = await import('@/app/api/search/route');
+const { clearSearchRoster } = await import('@/lib/search/roster');
 const { clearYouthCache } = await import('@/lib/youth/world');
 const get = async (qs: string) => (await GET(new Request(`http://x/api/search?${qs}`))).json();
 
-beforeEach(() => { asked.length = 0; youth = []; tagged = []; tagsFail = false; isStaff = false; clearYouthCache(); });
+beforeEach(() => { asked.length = 0; youth = []; tagged = []; tagsFail = false; isStaff = false; clearYouthCache(); clearSearchRoster(); });
 
 describe('typing', () => {
-  it('"alon" finds Alon Lifshitz, and nobody else; "אלון" does not find the Latin name', async () => {
+  it('"alon" and "אלון" find Alon Lifshitz, and nobody else', async () => {
     const r = await get('q=alon');
     expect(r.members.map((m: { name: string }) => m.name)).toEqual(['Alon Lifshitz']);
-    expect((await get(`q=${encodeURIComponent('אלון')}`)).members).toEqual([]);
+    expect((await get(`q=${encodeURIComponent('אלון')}`)).members).toEqual(r.members);
   });
   it('a start comes before a name that contains the text, before the cut to 8; other spellings are not listed', async () => {
     const before = [...ROSTER];
