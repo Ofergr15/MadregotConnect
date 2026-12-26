@@ -3,6 +3,7 @@ import Anthropic from '@anthropic-ai/sdk';
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from './types';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import type { LineReader } from '@/lib/academy/line-reader';
 import { hasRunning, parseClubText, workoutTitle } from '@/lib/day-session/workout';
 import { israelNow } from '@/lib/utils';
 import { sdkMaxRetries } from '@/lib/http/retry';
@@ -388,7 +389,7 @@ const sayTime = (s: WorkoutStep): WorkoutStep => ({
  * a word nobody read, a set with no length or a doubtful reading is null, and the model reads the text. Nothing is added here:
  * no warm-up, cool-down or rest the coach did not write.
  */
-function parseWithRegex(text: string): ParsedWeeklyPlan | null {
+function parseWithRegex(text: string, reader?: LineReader): ParsedWeeklyPlan | null {
   try {
     // A heading over the days is fine; a workout there belongs to no day.
     if (/\d/.test(readDays(text).before.replace(/\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|(?:שבוע|week)\s*\d{1,2}/gi, ''))) return null;
@@ -397,7 +398,7 @@ function parseWithRegex(text: string): ParsedWeeklyPlan | null {
     for (const { day, content } of splitIntoDays(text)) {
       if (!content) return null;
       if (REST_DAY_RE.test(content)) { restDays.push(day); continue; }
-      const read = parseClubText(content);
+      const read = parseClubText(content, reader);
       if (!read.steps.length || !hasRunning(read.steps) || read.unknown.length || read.noLength.length || read.looks.length || read.ask) return null;
       workouts.push({ dayOfWeek: day, name: dayName(content, read.steps), steps: read.steps.map(sayTime) });
     }
@@ -414,7 +415,7 @@ export async function parseWorkoutPlan(input: {
   text?: string;
   imageBase64?: string;
   imageMediaType?: string;
-}, onDays?: (days: DaySoFar[]) => void): Promise<ParsedWeeklyPlan> {
+}, onDays?: (days: DaySoFar[]) => void, reader?: LineReader): Promise<ParsedWeeklyPlan> {
   // Images/PDFs always go to Claude (vision needed)
   if (input.imageBase64 && input.imageMediaType) {
     const mediaType = readableType(input.imageBase64);   // from the bytes, never the label
@@ -448,7 +449,7 @@ export async function parseWorkoutPlan(input: {
 
   // Text: try regex first (free), fall back to Claude Haiku if regex fails
   if (input.text?.trim()) {
-    const regexResult = parseWithRegex(input.text);
+    const regexResult = parseWithRegex(input.text, reader);
     if (regexResult) return regexResult;
 
     // Regex couldn't handle it — use Claude Haiku

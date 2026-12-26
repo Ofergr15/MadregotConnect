@@ -53,6 +53,10 @@ a proposal until the owner decides. `src/__tests__/joinFlow.test.ts` pins it.
 - A member who deletes their account takes them along at once (the table below); after a deletion by staff they leave at the next nightly pass.
 - After an approval they stay with the request until then: **how long is an open owner decision.** They are never copied to `athletes`.
 - Rows of `onboarding_events` that only count codes (`join_code_*`, keyed hashes) are deleted after 2 days.
+- A code that proves a new address of a member (`/api/me/email`) is in `login_codes` with the member's id and a keyed hash of the
+  address, and in `email_log` without either. The address itself is kept only once it is proven.
+  When it is saved, one row of `onboarding_events` (`email_added`) keeps who and when, without the address. The codes go with
+  the account when it is deleted.
 - A code mailed to an address the club does not know is in `email_log` without the address. `login_codes` keeps such an
   address until 7 days after the code expires (the rule above, once `RETENTION_PURGE` is on).
 

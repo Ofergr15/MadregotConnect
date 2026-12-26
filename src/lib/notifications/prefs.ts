@@ -332,6 +332,7 @@ export const ALWAYS_SENT_KINDS: Readonly<Record<string, 'approval' | 'account' |
   approval: 'approval',            // "you're in": what a new member waits for
   academy_joined: 'approval',      // the same, for the academy
   'account-linked': 'account',     // a sign-in was joined to their account
+  email_added: 'account',          // an address that can sign in was added to their account
   role_granted: 'account',         // what they may do in the app changed
   story_editor: 'account',         // the same, for sharing the quality session
   pack_moved: 'account',           // their pack changed, or the answer to their own request to change it

@@ -45,7 +45,8 @@ const packLabel = (t: T, p: string) => {
   if (p === ACADEMY_PACK) return t('academy');
   if (p === NO_PACK) return t('noPack');
   const m = /(\d+)$/.exec(p);
-  return m ? t('pack', { n: m[1] }) : p;
+  // 1-3 are the club's packs; from 4 up it is a trainee's academy level.
+  return m ? t(Number(m[1]) > 3 ? 'level' : 'pack', { n: m[1] }) : p;
 };
 /** `monthShort` in the reader's language (1 = January). */
 const mon = (t: T, m: number) => t(`monShort_${((m - 1 + 12) % 12) + 1}`);

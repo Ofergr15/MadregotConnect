@@ -325,7 +325,7 @@ export function WatchChoose({ roster, paces, session, busy, onSend }: {
 
 // ── Tracking ───────────────────────────────────────────────────────────────────────────
 
-export interface TrackRunner { athleteId: string; name: string; pack: 0 | 1 | 2; state: WatchState; error: string | null; at: string | null; reminder?: 'tonight' | string | null }
+export interface TrackRunner { athleteId: string; name: string; pack: 0 | 1 | 2; state: WatchState; error: string | null; at: string | null; reminder?: 'tonight' | string | null; unconfirmed?: true }
 export interface TrackAnswer { sentAt: string | null; runners: TrackRunner[]; noWatch: Array<{ athleteId: string; name: string; pack: 0 | 1 | 2 }> }
 
 const clock = (iso: string | null) => (iso
@@ -339,6 +339,8 @@ const STATE_TAG: Record<WatchState, string> = {
   sending: 'bg-brand-600/10 text-brand-600',
   queued: 'bg-[#EFEFF4] text-ink-500',
 };
+/** The day passed and the iPhone never confirmed: grey, neither on the way nor failed. */
+const isUnconfirmed = (r: TrackRunner) => r.state === 'waiting' && !!r.unconfirmed;
 
 type Filter = 'all' | 'ok' | 'failed' | 'way';
 
@@ -356,8 +358,11 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
   const [filter, setFilter] = useState<Filter>('all');
   const c = countsOf(data.runners);
   const way = c.onTheWay > 0;
+  // One day for all of them, so once it passed nobody is still waited for.
+  const unconfirmed = data.runners.filter(isUnconfirmed).length;
+  const waiting = c.waiting - unconfirmed;
   const failed = data.runners.filter((r) => r.state === 'failed');
-  const rows = data.runners.filter((r) => filter === 'all' || (filter === 'ok' ? r.state === 'ok' : filter === 'failed' ? r.state === 'failed' : r.state === 'queued' || r.state === 'sending' || r.state === 'waiting'));
+  const rows = data.runners.filter((r) => filter === 'all' || (filter === 'ok' ? r.state === 'ok' : filter === 'failed' ? r.state === 'failed' : r.state === 'queued' || r.state === 'sending' || (r.state === 'waiting' && !isUnconfirmed(r))));
   const pct = (n: number) => `${c.total ? (n / c.total) * 100 : 0}%`;
 
   return (
@@ -371,11 +376,12 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
           <div className="mt-2.5 flex h-2.5 overflow-hidden rounded-full bg-[#E7E7EE]" aria-hidden>
             <span style={{ width: pct(c.ok), background: '#12A150' }} />
             <span style={{ width: pct(c.failed), background: '#E5383B' }} />
-            <span style={{ width: pct(c.waiting), background: '#C27803' }} />
+            <span style={{ width: pct(waiting), background: '#C27803' }} />
+            <span style={{ width: pct(unconfirmed), background: '#8A8B96' }} />
           </div>
           {!way && (
             <div className="mt-3 grid grid-cols-4 gap-2 text-center">
-              {[[c.ok, t('stat_ok'), '#12A150'], [c.waiting, t('stat_waiting'), '#C27803'], [c.failed, t('stat_failed'), '#E5383B'], [data.noWatch.length, t('stat_noWatch'), '#8A8B96']].map(([n, label, col]) => (
+              {[[c.ok, t('stat_ok'), '#12A150'], unconfirmed && !waiting ? [unconfirmed, t('tag_unconfirmed'), '#8A8B96'] : [waiting, t('stat_waiting'), '#C27803'], [c.failed, t('stat_failed'), '#E5383B'], [data.noWatch.length, t('stat_noWatch'), '#8A8B96']].map(([n, label, col]) => (
                 <div key={label as string} className="rounded-2xl bg-page py-2">
                   <b className="block text-[22px] font-extrabold" style={{ color: col as string }}><bdi dir="ltr">{n}</bdi></b>
                   <small className="text-xs font-bold text-ink-500">{label}</small>
@@ -407,7 +413,7 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
         )}
 
         <div className="flex gap-1.5 overflow-x-auto" role="tablist">
-          {([['all', t('filter_all'), c.total], ['ok', t('filter_ok'), c.ok], ['failed', t('filter_failed'), c.failed], ['way', t('filter_way'), c.onTheWay + c.waiting]] as const).map(([f, label, n]) => (
+          {([['all', t('filter_all'), c.total], ['ok', t('filter_ok'), c.ok], ['failed', t('filter_failed'), c.failed], ['way', t('filter_way'), c.onTheWay + waiting]] as const).map(([f, label, n]) => (
             <button key={f} type="button" role="tab" aria-selected={filter === f} onClick={() => setFilter(f)}
               className={cn('inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full px-3 text-sm font-bold', filter === f ? 'bg-ink-900 text-white' : 'bg-white text-ink-500')}>
               {label}<span className="text-xs opacity-75"><bdi dir="ltr">{n}</bdi></span>
@@ -424,7 +430,7 @@ export function WatchTrack({ data, onResend, busy }: { data: TrackAnswer; onRese
                 <small className="block text-13 font-bold" style={{ color: GROUP_HEX[r.pack] }}>{t('pack', { n: r.pack + 1 })}</small>
               </span>
               {r.state === 'ok' && r.at && <span className="text-xs text-ink-400"><bdi dir="ltr">{clock(r.at)}</bdi></span>}
-              <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', STATE_TAG[r.state])}>{t(`tag_${r.state}`)}</span>
+              <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', isUnconfirmed(r) ? STATE_TAG.queued : STATE_TAG[r.state])}>{t(isUnconfirmed(r) ? 'tag_unconfirmed' : `tag_${r.state}`)}</span>
             </div>
           ))}
         </div>

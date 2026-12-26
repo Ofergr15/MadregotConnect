@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lineReader } from '@/lib/academy/one-line-reader';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { apiError } from '@/lib/api-error';
 import { authError, requireSession } from '@/lib/auth-session';
@@ -68,7 +69,7 @@ async function day(user: Parameters<typeof mayEditDaySession>[0], body: Record<s
   if (body.draft !== undefined) {
     const input = readInput(body.draft);
     if (typeof input === 'string') return apiError(400, input);
-    const { steps, title } = resolveWorkout(input);
+    const { steps, title } = resolveWorkout(input, input.steps ? undefined : await lineReader(() => db));
     if (!steps.length) return apiError(400, 'workout not understood');
     return answer(dayPreview({ date: input.date, title, steps, description: input.description }, await packProfiles(db)));
   }

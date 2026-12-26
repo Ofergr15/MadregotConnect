@@ -17,8 +17,14 @@ import { isMissingTable } from '@/lib/supabase/schema-drift';
  */
 
 export type SignInWay =
-  | 'email_code' | 'join_code' | 'approved_request' | 'strava' | 'strava_join' | 'parked_login' | 'apple'
+  | 'email_code' | 'join_code' | 'approved_request' | 'strava' | 'strava_join' | 'strava_parked' | 'parked_login' | 'apple'
   | 'staff_password' | 'remembered_browser' | 'reviewer' | 'dev';
+
+/** Signed in with Strava itself. `strava_parked` = the same for the app, which collects it right after. */
+const WITH_STRAVA: readonly string[] = ['strava', 'strava_parked'] satisfies SignInWay[];
+/** A parked login counts as that only while it is this new; it is then this much older than its row says. */
+export const PARKED_FRESH_MS = 2 * 60_000;
+export const FRESH_SIGN_IN_MS = 10 * 60_000;
 
 /** Said by every route that makes a session; the type asks for it, and signInRecord.test.ts lists the routes. */
 export interface SignInMade { way: SignInWay; headers?: Pick<Headers, 'get'> | null; athleteId?: string | null }
@@ -85,6 +91,29 @@ export function sessionIdOf(accessToken: string): string | null {
     const claims = JSON.parse(Buffer.from(accessToken.split('.')[1] ?? '', 'base64url').toString('utf8')) as { session_id?: unknown };
     return typeof claims.session_id === 'string' && UUID.test(claims.session_id) ? claims.session_id : null;
   } catch { return null; }
+}
+
+/**
+ * Did this very session begin with a Strava sign-in of this member in the last ten minutes? By its own row, written once when
+ * it was made: a renewal keeps the id and writes nothing. No row, another way = 'stale'. Sign-ins are not recorded for this
+ * member (`signin_ledger`, or no table) = 'unknown': signing in again would not help. Not read = throws.
+ * `accessToken` = the one the caller was just let in with.
+ */
+export async function freshWithStrava(db: SupabaseClient, accessToken: string, athleteId: string): Promise<'fresh' | 'stale' | 'unknown'> {
+  const { on, unread } = await switchedOn('signin_ledger', db, async () => athleteId);
+  if (unread) throw new Error('switch not read');
+  if (!on) return 'unknown';
+  const sessionId = sessionIdOf(accessToken);
+  if (!sessionId) return 'stale';
+  const { data, error } = await db.from(SIGN_IN_TABLE).select('way, created_at').eq('session_id', sessionId).eq('athlete_id', athleteId).is('ended_at', null).maybeSingle();
+  if (error) {
+    if (isMissingTable(error)) return 'unknown';
+    throw error;
+  }
+  const row = data as { way: string; created_at: string } | null;
+  if (!row || !WITH_STRAVA.includes(row.way)) return 'stale';
+  const most = FRESH_SIGN_IN_MS - (row.way === 'strava_parked' ? PARKED_FRESH_MS : 0);
+  return Date.now() - Date.parse(row.created_at) <= most ? 'fresh' : 'stale';   // a time that cannot be read is no
 }
 
 /** The app sends the system's own agent (`<app>/<build> CFNetwork/… Darwin/…`), which does not say iPhone or iPad. */

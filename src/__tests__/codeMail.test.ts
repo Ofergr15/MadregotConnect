@@ -32,6 +32,15 @@ it('the code is one run of digits, no link, and the only number', async () => {
   expect(words(m.html).replace('AFTER 2KM', '').match(/\d+/g)).toEqual(['123456', '123456']);
 });
 
+it('to save an address: the same plain code, not called a sign-in, and no name of whoever asked', async () => {
+  await notifyLoginCode({ email: 'noa@example.test', code: '123456', name: 'Noa Levi', toSave: true });
+  const [m] = h.sent;
+  expect(m.subject).toBe(LINE);
+  expect(m.text).toContain('לשמור את הכתובת הזאת בחשבון');
+  expect(m.text?.match(/\d+/g)).toEqual(['123456']);
+  expect(words(m.html)).not.toMatch(/Noa|כניסה לאפליקציה/);
+});
+
 it('the waiting digest has one key a day, and a preview has its own', async () => {
   vi.stubEnv('VERCEL_ENV', 'production');
   const p = { names: ['Dana'], count: 1, oldestDays: 3 };

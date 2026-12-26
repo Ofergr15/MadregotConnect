@@ -23,7 +23,7 @@ export const QUIET_DEFERRED_KIND = 'quiet_deferred';
 export interface QuietHours { enabled: boolean; from: string; to: string }
 
 export const QUIET_DEFAULT: QuietHours = { enabled: true, from: '22:00', to: '07:00' };
-export const BREAKS_THROUGH_KINDS: readonly string[] = ['coach_message'];
+export const BREAKS_THROUGH_KINDS: readonly string[] = ['coach_message', 'email_added'];
 export const DEFERRED_KINDS: readonly string[] = ['pain_report', 'pain_no_checkin'];
 /** Written to the inbox at once, pushed when the receiver's window ends: a pack leader's welcome, sent once and never again. */
 export const MORNING_KINDS: readonly string[] = ['pack_welcome'];

@@ -30,9 +30,10 @@ export type Standing =
 
 /**
  * An address this flow takes. PostgREST reads `*` in a pattern as "anything", and no real address needs it,
- * a space, a comma or a bracket; `.local` and `@invalid` are made up by this server.
+ * a space, a comma or a bracket; `.local` and `@invalid` are made up by this server. Plain letters only: a phone in Hebrew
+ * can add marks nobody sees.
  */
-export const plainAddress = (email: string) => isLikelyEmail(email) && email.length <= 254 && !/[\s,;<>"()*\\]|\.local$|@invalid$/.test(email);
+export const plainAddress = (email: string) => isLikelyEmail(email) && email.length <= 254 && /^[\x21-\x7e]+$/.test(email) && !/[\s,;<>"()*\\]|\.local$|@invalid$/.test(email);
 
 /** `ilike` finds candidates whatever their case; only the same address counts. */
 const sameAddress = (email: string) => (r: { email: string | null }) => (r.email ?? '').trim().toLowerCase() === email;

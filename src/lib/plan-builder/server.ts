@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { saveWorkoutsToLibrary } from '@/lib/workouts/library';
 import { parseWorkoutPlan, EmptyParseError, ParseTimeoutError } from '@/lib/ai/parser';
 import type { DaySoFar } from '@/lib/ai/finished-days';
+import { lineReader } from '@/lib/academy/one-line-reader';
 import { unreadableFile } from '@/lib/ai/media-type';
 import type { ParsedWeeklyPlan, ParsedWorkout } from '@/lib/ai/types';
 import { normalizeParsedWorkouts, normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
@@ -184,7 +185,8 @@ export async function runParseJob(db: Db, id: string, input: ParseInput, notifyI
   const early = await daysWhileReading(db, id, notifyId);
   const dropDays = async () => { if (early) await db.from('plan_parse_jobs').update(early.without).eq('id', id).eq('status', 'cancelled'); };
   try {
-    const plan = await (early ? parseWorkoutPlan(input, early.say) : parseWorkoutPlan(input));
+    const reader = input.imageBase64 ? undefined : await lineReader(() => db);
+    const plan = await parseWorkoutPlan(input, early?.say, reader);
     await early?.end();
     if (await cancelled()) return void await dropDays();
     await db.from('plan_parse_jobs').update({ stage: 'checking' }).eq('id', id);

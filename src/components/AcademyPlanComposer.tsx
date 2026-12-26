@@ -15,7 +15,7 @@ import { formatPace } from '@/lib/garmin/pace';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
 import { Spinner, EmptyState, Sheet, Button, ConfirmSheet, SaveFailed } from '@/components/ui';
-import { effectiveOffsetSec, fmtOffsetSec, type AcademyBand } from '@/lib/academy/bands';
+import { effectiveOffsetSec, fmtOffsetSec, type AcademyBand, levelName } from '@/lib/academy/bands';
 import { laneForBand, laneWorkouts, lanesDiffer, LANE_MARKS, type Lane } from '@/lib/academy/group-lane';
 import {
   entryHeadline, entryShape, entryVolume, filterLibrary, type LibraryEntry,
@@ -1189,7 +1189,7 @@ function TraineePicker({
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-medium text-ink-700 truncate" dir="auto">{a.name}</span>
                 <span className="block text-xs text-ink-400 truncate">
-                  {a.band ? a.band.name : t('noBand')}{a.hasGarmin ? '' : ` · ${t('noGarmin')}`}
+                  {a.band ? levelName(a.band.name) : t('noBand')}{a.hasGarmin ? '' : ` · ${t('noGarmin')}`}
                 </span>
               </span>
               <span className={cn(
@@ -1279,7 +1279,7 @@ function GroupPlanPicker({
               </p>
             ) : lane === suggested ? (
               <p className="text-xs text-accent-900 leading-relaxed">
-                {t('autoPicked', { band: band?.name ?? '' })}
+                {t('autoPicked', { band: levelName(band?.name) })}
               </p>
             ) : null}
           </div>

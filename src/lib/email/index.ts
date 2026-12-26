@@ -310,11 +310,13 @@ export async function notifyLoginCode(user: {
   email: string; code: string; name?: string | null; athleteId?: string | null;
   /** Nobody the club knows (lib/join-flow): the log keeps that a mail went out, not to whom. */
   unknownAddress?: boolean;
+  /** Not a sign-in: the code saves this address on a member's account (lib/account/set-email). Says nothing about who asked. */
+  toSave?: boolean;
 }): Promise<SendResult> {
   const first = firstName(user.name);
   const line = `הקוד שלך הוא ${user.code}`;
-  const how = 'מקלידים את הקוד באפליקציה. הוא בתוקף לעשר דקות.';
-  const notYou = 'לא ביקשתם קוד? אפשר להתעלם מהמייל, אף אחד לא נכנס בלעדיו.';
+  const how = user.toSave ? 'מקלידים את הקוד באפליקציה כדי לשמור את הכתובת הזאת בחשבון. הוא בתוקף לעשר דקות.' : 'מקלידים את הקוד באפליקציה. הוא בתוקף לעשר דקות.';
+  const notYou = user.toSave ? 'לא ביקשתם קוד? אפשר להתעלם מהמייל. לא מעבירים את הקוד לאף אחד.' : 'לא ביקשתם קוד? אפשר להתעלם מהמייל, אף אחד לא נכנס בלעדיו.';
   const font = "font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Arial, sans-serif;";
   return sendEmail({
     template: 'login_code',
@@ -324,8 +326,8 @@ export async function notifyLoginCode(user: {
     athleteId: user.athleteId ?? null,
     text: `${line}\n\n${how}\n${notYou}\n\nצוות מדרגות`,
     html: renderEmail({
-      eyebrow: 'כניסה לאפליקציה',
-      title: first ? `היי ${first}` : 'קוד כניסה',
+      eyebrow: user.toSave ? 'הוספת כתובת מייל' : 'כניסה לאפליקציה',
+      title: user.toSave ? 'קוד אישור' : first ? `היי ${first}` : 'קוד כניסה',
       preheader: line,
       bodyHtml: `<p style="${font} font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0 0 14px;">הקוד שלך הוא <span dir="ltr" style="display: block; font-size: 40px; font-weight: 800; line-height: 1.4; color: #1D1E26; background-color: #F5F6FA; border-radius: 16px; padding: 14px 0; margin: 8px 0 0;">${esc(user.code)}</span></p>
         <p style="${font} font-size: 16px; color: #3A3B45; line-height: 1.8; margin: 0;">${how}</p>`,

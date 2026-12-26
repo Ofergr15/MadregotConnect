@@ -9,7 +9,7 @@ import { splitGivenPlans, type GivenPlanRow } from '@/lib/plans/given-plan';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { approvedForWatch } from '@/lib/watch/approved';
-import { addDaysToDateStr } from '@/lib/utils';
+import { addDaysToDateStr, israelToday } from '@/lib/utils';
 import { appleCandidates } from '@/lib/watch';
 import { datesLeft, onEarlierOnly } from '@/lib/watch/session-day';
 
@@ -29,6 +29,11 @@ export interface PlanRunner {
   /** Sunday → Saturday. */
   days: DayCell[];
   state: RunnerWeekState;
+  /**
+   * 0 = Sunday: Apple days that passed and no confirmation came from the watch. Not "done" and not "failed": not known.
+   * `days` and `state` keep 'waiting' for them, since an installed app reads a state it does not know as "sent".
+   */
+  unconfirmed?: number[];
   error: string | null;
   /** Confirmed sessions / sessions sent. */
   ok: number;
@@ -57,8 +62,9 @@ const PACK: Record<PaceGroupKey, 0 | 1 | 2> = { group1: 0, group2: 1, group3: 2 
 /**
  * Pure: one runner's rows → their week. `keys`: the plan's sessions, given only when garmin_account_change is on. Then a
  * session that is only on a Garmin account they have left did not arrive, on the day it was sent to: the day and the week failed.
+ * `today` (Israel): names the Apple days before it that were never confirmed.
  */
-export function runnerWeek(rows: Row[], weekStart: string, planDays: number[], keys?: ReadonlySet<string>): Omit<PlanRunner, 'athleteId' | 'name' | 'pack'> {
+export function runnerWeek(rows: Row[], weekStart: string, planDays: number[], keys?: ReadonlySet<string>, today?: string): Omit<PlanRunner, 'athleteId' | 'name' | 'pack'> {
   const live = rows.filter((r) => !r.superseded_at);
   const lastFailed = live.filter((r) => r.status === 'failed' && !(keys && onEarlierAccount(r))).sort((a, b) => a.created_at.localeCompare(b.created_at)).at(-1) ?? null;
   const sessionRows = live.filter((r) => r.status !== 'failed');
@@ -81,7 +87,9 @@ export function runnerWeek(rows: Row[], weekStart: string, planDays: number[], k
   const sent = days.filter((c) => c !== 'none');
   const ok = sent.filter((c) => c === 'ok').length;
   const state: RunnerWeekState = failedNow ? 'failed' : sent.some((c) => c === 'sending') ? 'sending' : lost.length ? 'failed' : sent.some((c) => c === 'waiting') ? 'waiting' : 'ok';
-  return { days, state, error: failedNow ? lastFailed!.error_message : state === 'failed' ? EARLIER_ACCOUNT : null, ok, total: sent.length, at: failedNow ? lastFailed!.created_at : lastWork };
+  // Only an Apple day is ever 'waiting'. A confirmation that comes later turns the day to 'ok'.
+  const unconfirmed = today ? days.flatMap((c, d) => (c === 'waiting' && addDaysToDateStr(weekStart, d) < today ? [d] : [])) : [];
+  return { days, state, ...(unconfirmed.length ? { unconfirmed } : {}), error: failedNow ? lastFailed!.error_message : state === 'failed' ? EARLIER_ACCOUNT : null, ok, total: sent.length, at: failedNow ? lastFailed!.created_at : lastWork };
 }
 
 /** Throws when anything it counts by could not be read: "not read" is not "nobody". */
@@ -98,6 +106,7 @@ export async function planWatchStatus(planId: string, weekStart: string): Promis
   if (planError) throw planError;
   if (membersError) throw membersError;
   const days = packDays(plan);
+  const today = israelToday();
   const keys = rows.some(onEarlierAccount) && (await changeOn(db)) ? planKeys(plan) : undefined;
   const all = (members || []) as Array<{ id: string; name: string | null; garmin_auth?: unknown; group_id?: string | null }>;
   const pack = (gid?: string | null) => PACK[keyOf(gid)] ?? 1;
@@ -124,7 +133,7 @@ export async function planWatchStatus(planId: string, weekStart: string): Promis
     notSent: named(waiting.filter(theirs)),
     runners: ids.map((id) => ({
       athleteId: id, name: byId.get(id)?.name || '', pack: pack(byId.get(id)?.group_id),
-      ...runnerWeek(rows.filter((r) => r.athlete_id === id), weekStart, days.of(keyOf(byId.get(id)?.group_id)), keys),
+      ...runnerWeek(rows.filter((r) => r.athlete_id === id), weekStart, days.of(keyOf(byId.get(id)?.group_id)), keys, today),
     })).filter((r) => !notTheirs(r)).sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),
     noWatch: named(bare.filter(theirs)),
   };

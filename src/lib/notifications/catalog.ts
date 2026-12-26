@@ -43,6 +43,12 @@ export const PUSH_CATALOG = {
   'packJoin.title': { he: 'חדש בדבוקה {pack}', en: 'New in pack {pack}' },
   'packJoin.one': { he: 'הצטרפות חדשה: {name}. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{name} joined. You can send a welcome from the pack page.' },
   'packJoin.many': { he: '{count} הצטרפויות חדשות. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{count} people joined. You can send a welcome from the pack page.' },
+  // ── An address the member added (lib/account/email-added.ts) ─────────────
+  'emailAdded.title': { he: 'נוספה כתובת מייל לחשבון שלך', en: 'An email address was added to your account' },
+  'emailAdded.body': {
+    he: 'הכתובת {email} נוספה לחשבון, ואפשר להיכנס איתה. אם זה לא נעשה על ידך, כדאי לכתוב לצוות.',
+    en: '{email} was added and can be used to sign in. If this wasn\'t you, please write to the team.',
+  },
   // ── Podium store order (lib/podium/notify.ts) ────────────────────────────
   'podium.open.title': { he: '🛒 {round} פתוחה', en: '🛒 {round} is open' },
   'podium.open.body': {

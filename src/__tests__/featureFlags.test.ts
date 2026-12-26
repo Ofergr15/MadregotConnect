@@ -101,7 +101,7 @@ describe('mayToggle — who may toggle what', () => {
     expect(mayToggle(admin, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(false);
     expect(mayToggle(sup, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(true);
   });
-  it.each(['native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_send_after_approval', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line'])('%s is admin-only: the owner opens it, not a coach for a runner', (feature) => {
+  it.each(['native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_send_after_approval', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email'])('%s is admin-only: the owner opens it, not a coach for a runner', (feature) => {
     expect(isAdminOnlyFeature(feature)).toBe(true);
     for (const who of [clubCoach, acCoach, manager]) expect(mayToggle(who, { ...ath(true, true), feature })).toBe(false);
     expect(mayToggle(manager, { scopeType: 'academy', scopeId: 'academy', feature })).toBe(false);

@@ -27,7 +27,7 @@ describe('renderAcademyNewApplicant', () => {
   const today = new Date();
 
   it('shows who, what they want and their background', () => {
-    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'דבוקה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
+    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
     expect(html).toContain(`גיל ${ageFrom('1992-03-12', today)}`);
   });
 

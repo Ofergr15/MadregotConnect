@@ -26,7 +26,7 @@ import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { EVENING_KIND } from '@/lib/watch/evening-reminder';
 import type { DaySession } from './model';
 import { keptOwnDay, type KeptOwn } from './own-day';
-import { answerReason, countsOf, GENERAL_REASON, reasonText, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
+import { answerReason, countsOf, GENERAL_REASON, neverConfirmed, reasonText, statusOf, type DeliveryLike, type RunnerStatus } from './watch-status';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 
@@ -499,6 +499,8 @@ export interface RunnerRow extends RunnerStatus {
    * session is today, or the failure is Garmin's).
    */
   reminder: 'tonight' | string | null;
+  /** Only when true: the day passed with no confirmation from the iPhone (`state` and `counts` still say waiting). */
+  unconfirmed?: true;
 }
 
 export interface WatchStatusAnswer {
@@ -545,6 +547,7 @@ export async function watchStatus(date: string): Promise<WatchStatusAnswer> {
       .map((r) => ({
         ...r, error: r.state === 'failed' ? answerReason(r.error) : null, name: byId.get(r.athleteId)?.name || '', pack: pack(r.athleteId),
         reminder: remindable && fixableIds.includes(r.athleteId) ? sentAt.get(r.athleteId) ?? 'tonight' : null,
+        ...(neverConfirmed(r, date, today) ? { unconfirmed: true as const } : {}),
       }))
       .sort((a, b) => a.pack - b.pack || a.name.localeCompare(b.name)),
     counts: countsOf(runners),

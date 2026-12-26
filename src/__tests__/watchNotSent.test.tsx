@@ -20,6 +20,9 @@ const { missingForAthletes } = await import('@/lib/watch/missing');
 const { planWatchStatus } = await import('@/lib/plans/watch-status');
 const { WeekWatchCard } = await import('@/components/feed/WeekWatchCard');
 const { PlanWatchTrack } = await import('@/components/plans/PlanWatchTrack');
+const { watchStatus: dayStatus } = await import('@/lib/day-session/watch');
+const { neverConfirmed } = await import('@/lib/day-session/watch-status');
+const { WatchTrack } = await import('@/components/day-session/WatchSend');
 
 const missing = async (id: string) => (await missingForAthletes([w.tables.athletes.find((a) => a.id === id)! as never], WEEK, dateOf(3), w.client as never)).get(id)!;
 const show = (locale: 'he' | 'en', node: React.ReactNode) => render(<NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">{node}</NextIntlClientProvider>);
@@ -95,5 +98,78 @@ describe('the coach', () => {
     expect(onRetry).not.toHaveBeenCalled();
     fireEvent.click([...container.querySelectorAll('button')].at(-1)!);
     expect(onRetry).toHaveBeenCalledWith(['bad', 'new']);
+  });
+
+  it('an Apple day that passed is named from today in Israel; today itself is not', async () => {
+    const id = w.plan(null, [2, 3], 'מועדון');
+    w.runner('watch');
+    for (const d of [2, 3]) w.delivery('watch', id, d, { status: 'pending', provider: 'apple', garmin_workout_id: null });
+    const [r] = (await planWatchStatus(id, WEEK)).runners;
+    expect(r).toMatchObject({ state: 'waiting', unconfirmed: [2] });
+  });
+
+  it.each([['he', 'לא הגיע אישור', 'ממתין לאייפון', 'שולח…'], ['en', 'No confirmation arrived', 'Waiting for the iPhone', 'Sending…']] as const)('no confirmation after the day: said, not waiting, not failed, nothing to send (%s)', (locale, none, waits, sending) => {
+    const one = (unconfirmed?: number[]) => ({
+      planDays: [1, 2], delivered: true, given: true, noWatch: [], notSent: [],
+      runners: [{ athleteId: 'a', name: 'A', pack: 0 as const, days: ['none', 'waiting', 'waiting', 'none', 'none', 'none', 'none'] as never, state: 'waiting' as const, error: null, ok: 0, total: 2, at: null, unconfirmed }],
+    });
+    const text = (unconfirmed?: number[]) => {
+      const { container } = show(locale, <PlanWatchTrack data={one(unconfirmed)} pushing={false} busy={false} onRetry={vi.fn()} />);
+      const out = { text: container.textContent ?? '', buttons: container.querySelectorAll('button').length, red: container.innerHTML.includes('<small') };
+      cleanup();
+      return out;
+    };
+    const before = text(); // still expected
+    expect(before.text).toContain(waits);
+    expect(before.text).toContain(sending);
+    expect(text([1]).text).toContain(waits); // one day passed, the other is still expected
+    const after = text([1, 2]);
+    expect(after.text).toContain(none);
+    expect(after.text).not.toContain(waits);
+    expect(after.text).not.toContain(sending);
+    expect(after.red).toBe(false);
+    expect(after.buttons).toBe(before.buttons); // the four filters only: no retry
+  });
+});
+
+describe('a one-day session nobody confirmed', () => {
+  const day = async (dow: number, o: Record<string, unknown> = {}) => {
+    w.delivery('watch', null, dow, { status: 'pending', provider: 'apple', garmin_workout_id: null, ...o });
+    return dayStatus(dateOf(dow));
+  };
+
+  it('is named from the day after in Israel; what an installed app reads stays', async () => {
+    w.runner('watch');
+    const passed = await day(2);
+    expect(passed.runners[0]).toMatchObject({ state: 'waiting', unconfirmed: true, error: null });
+    expect(passed.counts).toEqual({ ok: 0, waiting: 1, failed: 0, onTheWay: 0, total: 1 });
+    const today = await day(3);
+    expect(today.runners[0].state).toBe('waiting');
+    expect('unconfirmed' in today.runners[0]).toBe(false);
+  });
+
+  it('a confirmation that came late is done, and only who is waited for is named', async () => {
+    w.runner('watch');
+    expect((await day(1, { device_confirmed_at: '2026-12-23T06:00:00Z' })).runners[0]).toMatchObject({ state: 'ok' });
+    for (const state of ['ok', 'sending', 'queued', 'failed'] as const) expect(neverConfirmed({ state }, dateOf(1), dateOf(3))).toBe(false);
+  });
+
+  it.each([['he', 'לא הגיע אישור', 'ממתין'], ['en', 'No confirmation arrived', 'Waiting']] as const)('the coach reads it: not waiting, not failed, nothing to send (%s)', (locale, none, waits) => {
+    const onResend = vi.fn();
+    const view = (unconfirmed?: true) => {
+      const runners = [{ athleteId: 'a', name: 'A', pack: 0 as const, state: 'waiting' as const, error: null, at: null, unconfirmed }];
+      const { container } = show(locale, <WatchTrack data={{ sentAt: null, runners, noWatch: [] }} busy={false} onResend={onResend} />);
+      const out = { text: container.textContent ?? '', buttons: container.querySelectorAll('button').length, way: container.querySelectorAll('[role=tab]')[3].textContent };
+      cleanup();
+      return out;
+    };
+    const before = view();
+    expect(before.text).toContain(waits);
+    expect(before.way).toMatch(/1$/);
+    const after = view(true);
+    expect(after.text).toContain(none);
+    expect(after.text).not.toContain(waits);
+    expect(after.way).toMatch(/0$/);
+    expect(after.buttons).toBe(before.buttons); // the four filters: nothing to send again
   });
 });

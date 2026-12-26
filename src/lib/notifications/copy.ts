@@ -869,8 +869,8 @@ export function academyTraineeJoinedCopy(locale: NotificationLocale, p: { name: 
 export function academyTraineeJoinedNoBandCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `✅ ${who} באפליקציה`, body: 'עדיין אין דבוקה. לחיצה פותחת את טופס ההתאמה כדי לקבוע אותה, ואז אפשר לבנות את התוכנית.' }
-    : { title: `✅ ${who} signed in`, body: 'No pack yet. Tap to set it in their coaching form, then build their plan.' };
+    ? { title: `✅ ${who} באפליקציה`, body: 'עדיין אין רמה. לחיצה פותחת את טופס ההתאמה כדי לקבוע אותה, ואז אפשר לבנות את התוכנית.' }
+    : { title: `✅ ${who} signed in`, body: 'No level yet. Tap to set it in their coaching form, then build their plan.' };
 }
 
 /**
@@ -880,8 +880,8 @@ export function academyTraineeJoinedNoBandCopy(locale: NotificationLocale, p: { 
 export function academyBandNoCoachCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `⚠️ ${who} באפליקציה, בלי מאמן ובלי דבוקה`, body: 'צריך לשבץ מאמן. הדבוקה נקבעת אחר כך בטופס ההתאמה. לחיצה פותחת את השיבוץ.' }
-    : { title: `⚠️ ${who} signed in with no coach and no pack`, body: 'Assign a coach; the coach then sets the pack in the coaching form. Tap to open coach assignment.' };
+    ? { title: `⚠️ ${who} באפליקציה, בלי מאמן ובלי רמה`, body: 'צריך לשבץ מאמן. הרמה נקבעת אחר כך בטופס ההתאמה. לחיצה פותחת את השיבוץ.' }
+    : { title: `⚠️ ${who} signed in with no coach and no level`, body: 'Assign a coach; the coach then sets the level in the coaching form. Tap to open coach assignment.' };
 }
 
 /**
@@ -900,8 +900,8 @@ export function academyApprovalCopy(locale: NotificationLocale, p: { name?: stri
 export function academyTraineeComingCopy(locale: NotificationLocale, p: { name: string }): PushCopy {
   const who = (p.name || '').trim() || SOMEONE[locale];
   return locale === 'he'
-    ? { title: `🎓 שיבוץ חדש אצלך: ${who}`, body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.' }
-    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, pack and goal." };
+    ? { title: `🎓 שיבוץ חדש אצלך: ${who}`, body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, רמה ומטרה.' }
+    : { title: `🎓 ${who} is joining you`, body: "They'll be in the app soon. You can already fill in their coaching form: type, level and goal." };
 }
 
 /** The "אינסטגרם" switch turned on (roles screen): they now share the group's workouts. */

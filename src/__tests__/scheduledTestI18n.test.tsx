@@ -57,7 +57,7 @@ describe('ScheduledTest copy', () => {
     expect(text).toContain('הזמנים שהוצעו');
     expect(text).toContain('אישרתי — ');
     expect(text).toContain('אף אחד מהזמנים לא מסתדר?');
-    expect(text).toContain('המאמן שלך מנתח את הטסט, קובע לך ספים וקצבים, משבץ אותך לדבוקה וכותב את התוכנית הראשונה. תקבל סיכום כתוב.');
+    expect(text).toContain('המאמן שלך מנתח את הטסט, קובע לך ספים וקצבים, משבץ אותך לרמה וכותב את התוכנית הראשונה. תקבל סיכום כתוב.');
   });
 
   it('names the coach by first name', () => {

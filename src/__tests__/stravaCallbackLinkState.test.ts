@@ -137,4 +137,32 @@ describe('Strava callback, link mode', () => {
     await callback(st);
     expect(reservations()).toHaveLength(0);
   });
+  it('within seven days of an added address (member_set_email) another Strava account does not replace the one on the row', async () => {
+    const EMAIL_SCHEMA = {
+      app_settings: ['key', 'value', 'updated_at'], feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
+      onboarding_events: ['id', 'step', 'athlete_id', 'created_at'],
+      athletes: ['id', 'email', 'garmin_auth', 'strava_auth', 'strava_athlete_id', 'strava_enabled', 'data_source', 'avatar_url'],
+    };
+    for (const [enabled, had, reason, after] of [
+      [true, 5, 'strava=error&reason=strava_stays_for_now', 5], [true, 777, 'strava=connected', 777], [true, null, 'strava=connected', 777], [false, 5, 'strava=connected', 777], ['meanwhile', 5, 'strava=error&reason=strava_stays_for_now', 5],
+    ] as const) {
+      const d: ReturnType<typeof createMemoryDb> = createMemoryDb({ schema: EMAIL_SCHEMA, unique: { app_settings: [['key']] }, fail: (q) => {
+        if (enabled === 'meanwhile' && q.table === 'athletes' && q.op === 'update') d.tables.athletes[0].email = 'x@example.test';
+        return null;
+      } });
+      clientImpl = () => d.client;
+      d.tables.feature_enablements.push({ feature: 'member_set_email', scope_type: 'club', scope_id: '*', enabled: !!enabled });
+      d.tables.onboarding_events.push({ id: 'e', step: 'email_added', athlete_id: VICTIM, created_at: new Date().toISOString() });
+      d.tables.athletes.push({ id: VICTIM, email: enabled === 'meanwhile' ? 'strava_5@strava.madregot.local' : 'x@example.test', garmin_auth: null, strava_auth: null, strava_athlete_id: had, strava_enabled: true, data_source: 'strava', avatar_url: null });
+      const st = signLinkState(VICTIM)!;
+      await reserveLinkState(d.client, st, VICTIM);
+      expect(where(await callback(st)), `${enabled}/${had}`).toBe(`/dashboard/profile?tab=datasource&${reason}`);
+      expect(d.tables.athletes[0].strava_athlete_id).toBe(after);
+      if (after !== 5) continue;
+      // Started in the app: the same refusal, with its reason beside the result.
+      const inApp = signLinkState(VICTIM)!;
+      await reserveLinkState(d.client, inApp, VICTIM, 'app');
+      expect((await callback(inApp)).headers.get('location')).toBe('madregot://data-sources/strava?result=error&reason=strava_stays_for_now');
+    }
+  });
 });

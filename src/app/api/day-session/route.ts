@@ -1,4 +1,5 @@
 import { NextResponse } from 'next/server';
+import { lineReader } from '@/lib/academy/one-line-reader';
 import { authError, requireSession } from '@/lib/auth-session';
 import { israelNow, israelToday, addDaysToDateStr } from '@/lib/utils';
 import { isOnFeed, mayEditDaySession, maySeeDaySession, notifyOnce, readInput, resolveWorkout, shouldNotify, type DaySession } from '@/lib/day-session/model';
@@ -85,7 +86,7 @@ export async function PUT(request: Request) {
 
   const input = readInput(await request.json().catch(() => null));
   if (typeof input === 'string') return NextResponse.json({ error: input }, { status: 400 });
-  const { steps, title, unknown, noLength, looks, ask } = resolveWorkout(input);
+  const { steps, title, unknown, noLength, looks, ask } = resolveWorkout(input, input.steps ? undefined : await lineReader(createServerClient));
   if (!steps.length) return NextResponse.json({ error: 'workout not understood', unknown, noLength, looks, ask }, { status: 400 });
 
   try {

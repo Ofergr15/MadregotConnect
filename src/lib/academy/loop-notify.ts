@@ -24,6 +24,7 @@ import { swallow } from '@/lib/errors/swallowed';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
+import { levelName } from '@/lib/academy/bands';
 
 type Db = { from: (table: string) => any };
 
@@ -135,10 +136,10 @@ export function testAnalysisCopy(locale: NotificationLocale, p: { coach?: string
 }
 
 export function bandSetCopy(locale: NotificationLocale, p: { band?: string | null }): PushCopy {
-  const band = (p.band || '').trim();
+  const band = levelName(p.band, locale);
   return locale === 'he'
-    ? { title: '🎓 נקבעה לך דבוקה', body: `${band ? `${band}. ` : ''}הקצבים והיעד שלך מעודכנים. לחיצה פותחת את האקדמיה.` }
-    : { title: '🎓 Your band is set', body: `${band ? `${band}. ` : ''}Your paces and goal are updated. Tap to open the academy.` };
+    ? { title: '🎓 נקבעה לך רמה', body: `${band ? `${band}. ` : ''}הקצבים והיעד שלך מעודכנים. לחיצה פותחת את האקדמיה.` }
+    : { title: '🎓 Your level is set', body: `${band ? `${band}. ` : ''}Your paces and goal are updated. Tap to open the academy.` };
 }
 
 export function planSavedCopy(locale: NotificationLocale, p: { days: number; failedWatch: boolean }): PushCopy {

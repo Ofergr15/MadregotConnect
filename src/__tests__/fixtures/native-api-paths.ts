@@ -355,6 +355,7 @@ export const NATIVE_API_PATHS = [
   "api/me/data-sources/garmin/ticket",
   "api/me/data-sources/strava",
   "api/me/data-sources/sync",
+  "api/me/email",
   "api/me/plan-scores",
   "api/me/story-prefs",
   "api/me/watch/resend",

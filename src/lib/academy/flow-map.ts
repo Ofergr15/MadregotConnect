@@ -159,19 +159,19 @@ export const FLOW_STEPS: FlowStep[] = [
     owner: 'אופר',
     today: 'Excel · WhatsApp',
     state: 'inApp',
-    built: 'ספי אימון מחושבים, המלצת דבוקה, והסיכום המאושר נשלח למתאמן עצמו.',
+    built: 'ספי אימון מחושבים, המלצת רמה, והסיכום המאושר נשלח למתאמן עצמו.',
     screens: [
       { label: 'ניתוח טסט', href: '/preview/academy-analysis', kind: 'preview' },
       { label: 'שיפור ומגמות', href: '/preview/academy-tests', kind: 'preview' },
     ],
     questions: [
       'הטבלה שלך (1500 מ׳ → מרתון, אחוזי דופק) — היא מחליפה את המקדמים שניחשתי.',
-      'קצב הסף של כל דבוקה, אחרת המלצת הדבוקה שותקת במקום לנחש.',
+      'קצב הסף של כל רמה, אחרת המלצת הרמה שותקת במקום לנחש.',
     ],
   },
   {
     n: 9,
-    title: 'שיבוץ דבוקה או אימון אישי',
+    title: 'שיבוץ רמה או אימון אישי',
     owner: 'אופר',
     today: 'שיקול דעת',
     state: 'inApp',

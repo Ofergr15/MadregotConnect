@@ -16,6 +16,7 @@ import { MyWeekCard } from '@/components/profile/MyWeekCard';
 import { profilePackChip } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
 import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
+import { levelName } from '@/lib/academy/bands';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // The owner's profile in two halves the page places apart: the header (hero,
@@ -157,7 +158,7 @@ export function ProfileOverview({
                 )}
                 {pub?.isAcademy && pub.academyBand?.name && (
                   // The academy band chip opens the academy, where its paces are.
-                  <Link href="/dashboard/academy" className="contents"><HeroChip>{pub.academyBand.name}</HeroChip></Link>
+                  <Link href="/dashboard/academy" className="contents"><HeroChip>{levelName(pub.academyBand.name)}</HeroChip></Link>
                 )}
                 {pub?.isAcademy && pub.coachName && <HeroChip>{t('coachChip', { name: pub.coachName })}</HeroChip>}
               </>

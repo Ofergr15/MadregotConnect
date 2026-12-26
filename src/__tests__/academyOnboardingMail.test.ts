@@ -67,7 +67,7 @@ describe('what the manager reads when the form comes back', () => {
 describe('the coach', () => {
   it('4 · at the approval of somebody not in the app yet: a heads-up', () => {
     expect(academyTraineeComingCopy('he', { name: 'יוסי לוי' })).toEqual({
-      title: '🎓 שיבוץ חדש אצלך: יוסי לוי', body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, דבוקה ומטרה.',
+      title: '🎓 שיבוץ חדש אצלך: יוסי לוי', body: 'הכניסה לאפליקציה בקרוב. אפשר כבר להשלים את טופס ההתאמה: סוג ליווי, רמה ומטרה.',
     });
   });
   it('6 · when they signed in from the app: build the first plan', () => {

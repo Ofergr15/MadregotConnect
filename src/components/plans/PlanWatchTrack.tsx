@@ -7,7 +7,7 @@ import { cn, GROUP_HEX } from '@/lib/utils';
 import { EARLIER_ACCOUNT } from '@/lib/garmin/earlier-account';
 import { reasonText } from '@/lib/day-session/watch-status';
 import { Avatar } from '@/components/day-session/WatchSend';
-import type { DayCell, PlanWatchStatus, RunnerWeekState } from '@/lib/plans/watch-status';
+import type { DayCell, PlanRunner, PlanWatchStatus, RunnerWeekState } from '@/lib/plans/watch-status';
 
 // The planner's tracking of a week's send (mockup watch-send-next, C3): one bar for the
 // week, filters, and per runner a square per day — green on the watch, red not, blue on the
@@ -25,6 +25,12 @@ const TAG: Record<RunnerWeekState, { text: 'sending' | 'waiting' | 'failed' | nu
   waiting: { text: 'waiting', cls: 'bg-[#FFF4DB] text-[#C27803]' },
   failed: { text: 'failed', cls: 'bg-[#FDEBEB] text-[#E5383B]' },
 };
+
+/** The day passed and the watch never confirmed: grey, neither on the way nor failed. */
+const isUnconfirmed = (x: PlanRunner, d: number) => x.days[d] === 'waiting' && !!x.unconfirmed?.includes(d);
+/** Nothing of theirs is still expected: every day that waits has passed. */
+const noConfirmation = (x: PlanRunner) => x.state === 'waiting' && x.days.every((c, d) => c !== 'waiting' || isUnconfirmed(x, d));
+const onTheWay = (x: PlanRunner) => x.state === 'sending' || (x.state === 'waiting' && !noConfirmation(x));
 
 type Filter = 'all' | 'ok' | 'failed' | 'way';
 
@@ -60,11 +66,11 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
   const notSent = data.notSent ?? [];
   const total = r.length + notSent.length;
   const again = [...failed, ...notSent].map((x) => x.athleteId);
-  const way = r.filter((x) => x.state === 'sending' || x.state === 'waiting').length;
+  const way = r.filter(onTheWay).length;
   const sessionsOk = r.reduce((a, x) => a + x.ok, 0);
   const sessionsAll = r.reduce((a, x) => a + x.total, 0);
   const pct = (n: number) => `${total ? (n / total) * 100 : 0}%`;
-  const rows = r.filter((x) => filter === 'all' || (filter === 'ok' ? x.state === 'ok' : filter === 'failed' ? x.state === 'failed' : x.state === 'sending' || x.state === 'waiting'));
+  const rows = r.filter((x) => filter === 'all' || (filter === 'ok' ? x.state === 'ok' : filter === 'failed' ? x.state === 'failed' : onTheWay(x)));
 
   return (
     <div className="space-y-3" dir="rtl">
@@ -96,15 +102,17 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
             <Avatar name={x.name} pack={x.pack} />
             <span className="min-w-0 flex-1">
               <b className="block truncate text-[15px] font-semibold text-ink-900">{x.name}</b>
-              <span className="mt-1 flex gap-1" aria-label={x.days.map((c, d) => `${DAY[d]}: ${c}`).join(', ')}>
+              <span className="mt-1 flex gap-1" aria-label={x.days.map((c, d) => `${DAY[d]}: ${isUnconfirmed(x, d) ? t('unconfirmed') : c}`).join(', ')}>
                 {x.days.map((c, d) => (
-                  <i key={d} className={cn('grid h-5 w-5 place-items-center rounded-md text-2xs font-extrabold not-italic text-white', CELL[c])}>{c === 'none' ? '' : DAY[d]}</i>
+                  <i key={d} className={cn('grid h-5 w-5 place-items-center rounded-md text-2xs font-extrabold not-italic text-white', isUnconfirmed(x, d) ? 'bg-ink-400' : CELL[c])}>{c === 'none' ? '' : DAY[d]}</i>
                 ))}
               </span>
               {x.state === 'failed' && <small className="mt-1 block text-xs text-[#E5383B]">{x.error === EARLIER_ACCOUNT ? t('earlierAccount') : reasonText(x.error)}</small>}
             </span>
             {x.state === 'ok' && x.total > 0
               ? <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', TAG.ok.cls)}>✓ <bdi dir="ltr">{x.ok}/{x.total}</bdi></span>
+              : noConfirmation(x)
+              ? <span className="whitespace-nowrap rounded-lg bg-card px-2 py-1 text-xs font-bold text-ink-500">{t('unconfirmed')}</span>
               : <span className={cn('whitespace-nowrap rounded-lg px-2 py-1 text-xs font-bold', TAG[x.state].cls)}>{TAG[x.state].text ? t(TAG[x.state].text!) : '✓'}</span>}
             {x.state === 'failed' && (
               <button type="button" disabled={busy} onClick={() => onRetry([x.athleteId])} className="min-h-[44px] px-1 text-sm font-bold text-brand-600">{t('retryOne')}</button>

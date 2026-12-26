@@ -756,11 +756,11 @@ export const FEATURES = {
   /** d0112: workout sharing — the app's WorkoutShareStore loads and sends only while on (routes: PR #463). */
   native_workout_share: { label: 'שיתוף אימון עם חברי המועדון (אפליקציה)', defaultEnabled: false },
   /** r18 academy: one band for every selected trainee (POST /api/academy/members/bulk {action:'band'}, manager only). */
-  native_academy_bulk_band: { label: 'אקדמיה: שיוך דבוקה לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
+  native_academy_bulk_band: { label: 'אקדמיה: שיוך רמה לכמה מתאמנים יחד (אפליקציה)', defaultEnabled: false },
   /** r18 academy: "איך הרגשת?" on the trainee's own workout sheet, saved to POST /api/workout-feedback. */
   native_academy_feel: { label: 'אקדמיה: איך הרגשת? באימון של המתאמן (אפליקציה)', defaultEnabled: false },
   /** r18 academy: the pack-capacity stepper in academy settings (settings.packCapacity). */
-  native_academy_pack_capacity: { label: 'אקדמיה: קיבולת דבוקה בהגדרות (אפליקציה)', defaultEnabled: false },
+  native_academy_pack_capacity: { label: 'אקדמיה: קיבולת רמה בהגדרות (אפליקציה)', defaultEnabled: false },
   /** r18 academy: undo moving a club member in, the day of the move only ({action:'undoMove'}). */
   native_academy_undo_move: { label: 'אקדמיה: ביטול העברה של חבר מועדון (אפליקציה)', defaultEnabled: false },
   /** r18 academy: the conversation about one workout (threads/messages?workoutDate); sending also needs academy_chat_send. */
@@ -1089,6 +1089,11 @@ export const FEATURES = {
   /** Row 112: the answer that ends a removed person's session carries one line that says so (lib/auth/ended-line.ts). Resolved for
    *  that person; admin-only. Off = the same answer without it. */
   removed_reason_line: { label: 'כניסה: שורה שמסבירה למי שהוסרו למה יצאו מהחשבון', defaultEnabled: false },
+  /** B16: a member who came in with Strava and has no mail address gives one, proven by a code first (lib/account/set-email.ts,
+   *  /api/me/email). Asked for that member; admin-only. Off = there is no such route. The app reads it to show the row in the settings.
+   *  Turning it off also ends the seven days in which Strava stays on the row of whoever added an address (lib/account/email-added.ts).
+   *  Needs `signin_ledger` on for the same people; without it the answer is "not available". */
+  member_set_email: { label: 'הגדרות: הוספת כתובת מייל עם קוד, למי שנכנסו עם Strava', defaultEnabled: false },
   /** Row 113: after somebody left the academy, a send of the club's week takes their old coach's workout of the same day off the Garmin
    *  account (lib/watch/left-academy.ts). It takes real workouts off a watch: ONE personal row, of one named account, and any wider row,
    *  or a second person's, counts as off. Off = both workouts stay. */
@@ -1437,6 +1442,9 @@ export const FEATURES = {
   /** Row 115: the pace of every main part of a workout counts in the score, each by its length, not only the longest one's
    *  (lib/plan-execution/main-parts.ts). New runs only, from the day in plan-execution/grade-dates.ts; with no day there it is off. Club scope. */
   athlete_score_all_main_parts: { label: 'תוכנית מול ביצוע: הציון לפי כל החלקים המרכזיים באימון, בריצות חדשות (כל המועדון)', defaultEnabled: false },
+  /** A one-line workout is read by lib/academy/reader-new (one-line-reader.ts): "מנוחה 1:30 דק׳" is a minute and a half. Stays off until
+   *  the app version that has the same reading is on phones, so that a sentence is read in one way everywhere. Club scope. */
+  one_line_reader_new: { label: 'אימון במשפט אחד: הקריאה החדשה, רק אחרי שהגרסה של האפליקציה שקוראת אותו דבר אצל כולם (כל המועדון)', defaultEnabled: false },
 } as const;
 
 export type FeatureKey = keyof typeof FEATURES;
@@ -1701,11 +1709,11 @@ export interface ToggleTarget {
  * `native_inquiries_card` shows a phone number to people on the list who did not get it before.
  * `member_change_messages`, `native_event_cancel`, `routed_alerts_all_roles` and `pack_request_declined_push` send messages to people: the owner opens them.
  * `native_watch_try_own` puts a workout on a watch: the owner opens it.
- * `signin_ledger`, `staff_old_browser_refused`, `staff_new_device_step`, `signin_any_case` and `removed_reason_line` are about how people sign in.
+ * `signin_ledger`, `staff_old_browser_refused`, `staff_new_device_step`, `signin_any_case`, `removed_reason_line` and `member_set_email` are about how people sign in.
  * `delete_sent_refused` is one rule for the whole club, not a coach's per runner.
  * `photo_folder_closes` changes permissions in the club's Drive: the owner opens it.
  */
-export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_send_after_approval', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line'];
+export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_send_after_approval', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email'];
 /** Read by the server alone: /api/features/me names them only to whoever may manage switches. */
 export const SERVER_READ_FEATURES: readonly FeatureKey[] = ['signin_ledger', 'staff_old_browser_refused', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line'];
 export function isAdminOnlyFeature(feature: string | undefined): boolean {
