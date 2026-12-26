@@ -40,22 +40,43 @@ describe('empty data', () => {
     expect(repaceOffset(0, 460)).toBeNull();
   });
 
-  // Bug: formatTime guards NaN and negatives but not Infinity, so an overflowed or
-  // divided-by-zero time prints "Infinity:NaN:NaN" instead of blank.
-  it.fails('formatTime: Infinity prints blank like NaN does', () => {
+  // Fixed (O-31): formatTime used to guard NaN and negatives but not Infinity, so an overflowed
+  // or divided-by-zero time printed "Infinity:NaN:NaN". Now any non-finite time is blank.
+  it('formatTime: Infinity prints blank like NaN does', () => {
     expect(formatTime(Infinity)).toBe('');
+    expect(formatTime(-Infinity)).toBe('');
+    expect(formatTime(NaN)).toBe('');
+    expect(formatTime(Number.MAX_VALUE * 10)).toBe('');
   });
 
-  // Bug: repaceOffset validates the previous time but not the new one, so a NaN new
-  // time returns NaN, and repaceWeek(NaN) writes NaN into every pace (clampPace keeps NaN).
-  it.fails('repaceOffset: an unusable new time gives no offset (null), not NaN', () => {
+  // Fixed (O-31): repaceOffset used to validate only the previous time, so a NaN new time
+  // returned NaN.
+  it('repaceOffset: an unusable new time gives no offset (null), not NaN', () => {
     expect(repaceOffset(460, NaN)).toBeNull();
+    expect(repaceOffset(460, Infinity)).toBeNull();
+    expect(repaceOffset(460, -Infinity)).toBeNull();
+    expect(repaceOffset(460, 0)).toBeNull();
+    expect(repaceOffset(460, -1)).toBeNull();
   });
 
-  // Bug: the previous-time guard is `<= 0` only, so an infinite previous time returns
-  // -Infinity as the shift.
-  it.fails('repaceOffset: an infinite previous time gives no offset (null)', () => {
+  // Fixed (O-31): the previous-time guard was `<= 0` only, so an infinite previous time
+  // returned -Infinity as the shift.
+  it('repaceOffset: an infinite previous time gives no offset (null)', () => {
     expect(repaceOffset(Infinity, 460)).toBeNull();
+    expect(repaceOffset(-Infinity, 460)).toBeNull();
+    expect(repaceOffset(NaN, 460)).toBeNull();
+  });
+
+  it('repaceOffset: finite times still give the usual shift', () => {
+    expect(repaceOffset(460, 480)).toBe(10);
+    expect(repaceOffset(480, 460)).toBe(-10);
+  });
+
+  it('repaceWeek: a non-finite shift leaves the week untouched (same array), never NaN paces', () => {
+    const week = [day(1)];
+    expect(repaceWeek(week, NaN)).toBe(week);
+    expect(repaceWeek(week, Infinity)).toBe(week);
+    expect(repaceWeek(week, -Infinity)).toBe(week);
   });
 });
 

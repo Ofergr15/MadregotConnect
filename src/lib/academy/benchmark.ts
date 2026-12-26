@@ -39,7 +39,9 @@ export function parseTime(input: string): number | null {
  * so 346.96 → "5:46.96", 349 → "5:49", 3750 → "1:02:30".
  */
 export function formatTime(totalSeconds: number): string {
-  if (totalSeconds == null || Number.isNaN(totalSeconds) || totalSeconds < 0) return '';
+  // Number.isFinite covers NaN AND ±Infinity: an overflowed or divided-by-zero time is
+  // blank, never "Infinity:NaN:NaN".
+  if (totalSeconds == null || !Number.isFinite(totalSeconds) || totalSeconds < 0) return '';
   // Round to the centisecond FIRST, so the carry reaches the seconds: 59.996 rounded only
   // in the fraction read ".00" and printed "0:59" for a time that is 1:00.
   const centis = Math.round(totalSeconds * 100);
