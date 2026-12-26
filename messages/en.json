@@ -6613,7 +6613,7 @@
     "unknownWords": "Didn't understand: \"{text}\"",
     "checkWords": "Check this, or add a length: {text}",
     "assume": {
-      "rest-ambiguous": "\"{text}\" after rest was read as seconds. If you meant minutes, write {text} דק׳.",
+      "rest-ambiguous": "\"{text}\" after rest was read as seconds. If you meant minutes, write {text} min.",
       "bare-seconds": "\"{text}\" was read as seconds per rep.",
       "bare-minutes": "\"{text}\" was read as minutes.",
       "second-work": "Only the first block of a rep is kept: \"{text}\" was left out.",
