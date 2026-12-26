@@ -137,6 +137,8 @@ function asFinal(e: unknown): unknown {
 export interface ObserveOptions {
   /** Per-call timeout for `/rest/v1/` requests. 0 = none (used for Data Cache reads, see server.ts). */
   timeoutMs: number;
+  /** A shorter one for reads alone (GET, HEAD). Writes and rpc keep `timeoutMs`; it never makes a read wait longer than that. */
+  readTimeoutMs?: number;
   /** Where reports go; Sentry + console by default. Tests pass a spy. */
   onObserve?: (o: Observation) => void;
 }
@@ -158,7 +160,8 @@ export function observedFetch(inner: typeof fetch, opts: ObserveOptions): typeof
     let timeout: AbortSignal | undefined;
     let signal: AbortSignal | undefined;
     if (opts.timeoutMs > 0) {
-      timeout = AbortSignal.timeout(opts.timeoutMs);
+      const short = method === 'GET' || method === 'HEAD' ? opts.readTimeoutMs : undefined;
+      timeout = AbortSignal.timeout(short ? Math.min(short, opts.timeoutMs) : opts.timeoutMs);
       signal = init?.signal ? AbortSignal.any([init.signal, timeout]) : timeout;
       callInit = { ...init, signal };
     }

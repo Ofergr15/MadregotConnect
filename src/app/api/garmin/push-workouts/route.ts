@@ -25,6 +25,7 @@ import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { hasSteps } from '@/lib/plans/workout-parsing';
 import { previewOn } from '@/lib/watch/send-preview-server';
 import { appleCandidates, deliverWeek, resolveWatchProvider } from '@/lib/watch';
+import { leftBehind, oldStaysAnswer, takenOffAnswer } from '@/lib/watch/old-stays';
 import { RACE_KEEPS_DAY_MESSAGE } from '@/lib/watch/send-words';
 import { academyTraineesNotYours } from '@/lib/academy/pairing-server';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
@@ -39,9 +40,6 @@ export const maxDuration = 300;
 
 /** Athletes delivered at once on the whole-week path. Each has their own Garmin account. */
 const AT_ONCE = 3;
-
-/** Shown to the staff as it is, as the reason. */
-const OLD_STAYS = 'אימון קודם שבוטל אולי עדיין בשעון. אפשר לשלוח שוב.';
 
 /** Some days sent again, and each of them has something left out for this runner. */
 const DAY_STAYS = 'לא נשלח: מהיום הזה הוצא אימון, ולכן היום נשאר בשעון כמו שהוא. לעדכון צריך לשלוח את היום מחדש מהתכנון, ולסמן שוב מה לא לשלוח.';
@@ -396,6 +394,8 @@ export async function POST(req: NextRequest) {
           from: 'push-workouts',
           cleanDayOnce: true,
           removedKeys,
+          // Not when this request has two sends for the runner: the week is whole only after both, and each knows its own alone.
+          ...(tasks.filter((t) => t.athlete.id === athlete.id).length === 1 ? { cancelled: 'take' as const } : {}),
           // The first copy goes only once the new one is there.
           ...(garminPackKey ? { deliveryKey: garminPackKey, keepUntilSent: true } : {}),
         });
@@ -406,12 +406,8 @@ export async function POST(req: NextRequest) {
         await send?.nothing?.(delivered.athleteId);
         return;
       }
-      // Garmin would not take an earlier workout off a day that became rest: the runner does not have
-      // the week as it is, so it is not a success, and sending again tries once more (as in the plan builder).
-      const result: PushResult = delivered.status === 'success' && delivered.notRemoved?.length
-        ? { ...delivered, status: 'failed', error: OLD_STAYS } : delivered;
-      results.push(result);
-      await send?.done(result as PushOutcome);
+      results.push(delivered);
+      await send?.done(delivered as PushOutcome);
 
       // The athlete is no longer told here, on every failed delivery: one push at 20:00
       // the evening before covers every session missing from their watch, for a reason
@@ -574,7 +570,9 @@ export async function POST(req: NextRequest) {
 
     const sent = await work;
     if (!sent.length && tasks.length) return NextResponse.json({ ...NOTHING_TO_SEND, error: raceKept ? RACE_KEEPS_DAY_MESSAGE : NOTHING_LEFT_TO_SEND.error }, { status: 409 });
-    return NextResponse.json({ results: [...sent, ...empty, ...skipped], ...(takenBack ? { takenBack } : {}), ...(cleanup ? { cleanup } : {}) });
+    // A cancelled workout that went, or stayed, is said beside "sent": the week itself arrived, so it is no failure (lib/watch/cancelled-off).
+    const said = sent.map((r) => ({ ...r, ...((r as PushResult).notRemoved?.length ? oldStaysAnswer(leftBehind(r as PushResult), 'coach') : {}), ...takenOffAnswer((r as PushResult).cancelledOff) }));
+    return NextResponse.json({ results: [...said, ...empty, ...skipped], ...(takenBack ? { takenBack } : {}), ...(cleanup ? { cleanup } : {}) });
   } catch (error: any) {
     console.error('Push workouts error:', error);
     return NextResponse.json(

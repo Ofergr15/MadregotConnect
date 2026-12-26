@@ -16,7 +16,7 @@ import { revalidateWeeklyPlans } from '@/lib/plans/cache';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { isManualPlan, noClubWeekIds } from '@/lib/plans/scope-server';
 import { lastTakenBack, takenBackIds } from '@/lib/plans/given-plan';
-import { oldStaysAnswer } from '@/lib/watch/old-stays';
+import { leftBehind, oldStaysAnswer, takenOffAnswer } from '@/lib/watch/old-stays';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { notifyAthlete, notifyAthletes, type NotifyAthleteOptions } from '@/lib/push';
@@ -1216,6 +1216,20 @@ async function claimPush(db: Db, versionId: string, athleteId: string, seen?: Se
 
 /** plan_push_status.error_code beside state 'sent'; `error` holds the days. */
 const OLD_NOT_REMOVED = 'old_not_removed';
+/** Ends the line's error when what stayed is a cancelled workout and this send had nothing new for the watch. */
+const NOTHING_NEW = ' (nothing new)';
+/** In a sent line's `error`: the days a cancelled workout was taken off. */
+const TAKEN_OFF = 'taken off: ';
+const daysIn = (text: string | undefined) => text?.match(/\d{4}-\d\d-\d\d/g) ?? [];
+/** What a sent line says beside "sent": what stayed on the watch, and what was cancelled and went. */
+function besideSent(code: string | null, error: string | null) {
+  const [still, went] = String(error ?? '').split(TAKEN_OFF);
+  const stayed = still.replace(/; $/, '');
+  return {
+    ...(code === OLD_NOT_REMOVED ? oldStaysAnswer({ days: daysIn(stayed), arrived: !stayed.endsWith(NOTHING_NEW) }, 'coach') : {}),
+    ...takenOffAnswer(daysIn(went)),
+  };
+}
 
 /** The week was replaced or withdrawn since the list was built. A read that fails is not an answer: the send goes on. */
 async function weekGone(db: Db, versionId: string): Promise<boolean> {
@@ -1273,10 +1287,13 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
         // Pace alarms are for a trainee's own week, never the club's (Ofer, 2026-10-11; push-workouts).
         const r: Partial<PushResult> = current === false ? {} : current === null ? { notReadOnly: true, error: 'Not sent: whether this week is still the published one could not be read' }
           : await pushWeekToAthlete({ supabase: db, athlete: a, plannedWorkouts: weekOf(a), weekStartDate: v.week_start, planId: v.plan_id, paceTarget: !!v.athlete_id && await paceAlertsFor(a, db as any), cleanDayOnce: true, from: 'plan-builder',
+            // What was cancelled goes once, by a coach's publish or press. The clock's retry only says that it is still there.
+            cancelled: opts.onlyLive ? 'say' : 'take',
             ...(quiet ? { notify: false } : {}),
             repeatable: () => isFeatureEnabled('plan_push_down_retry', a.id, db), neverBeside: !!opts.down?.has(a.id) || !!opts.half?.has(a.id),
             ...(since ? { since } : {}) });
         since = r.began ?? since;
+        const left = leftBehind(r);
         if (current === false) {
           (state = 'skipped'), (code = 'stale_version');
           // Nothing was sent: the new week finds them by it (closeWaiting). Not when it looked while this line was
@@ -1295,7 +1312,9 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
         else if (r.notReadOnly) (state = attempts < (opts.down?.has(a.id) ? PUSH_DOWN_MAX_ATTEMPTS : PUSH_READ_TRIES) ? 'backoff' : 'failed'), (code = 'not_read'), (error = r.error ?? null);
         else if (r.status !== 'success') ({ state, code } = classifyPushError(r.error)), (error = r.error ?? null);
         // It arrived, and Garmin would not take the earlier workout off: still "sent", and the list says it.
-        else if (r.oldStays?.length) (code = OLD_NOT_REMOVED), (error = `still on Garmin: ${r.oldStays.join(', ')}`);
+        else if (left) (code = OLD_NOT_REMOVED), (error = `still on Garmin: ${left.days.join(', ')}${left.arrived || r.oldStays?.length ? '' : NOTHING_NEW}`);
+        // What was cancelled and went, for the list: kept in the same line, for it has no column of its own.
+        if (state === 'sent' && r.cancelledOff?.length) error = [error, `${TAKEN_OFF}${r.cancelledOff.join(', ')}`].filter(Boolean).join('; ');
         if (r.again) (state = attempts < PUSH_DOWN_MAX_ATTEMPTS ? 'backoff' : 'failed'), (code = GARMIN_DOWN);
       } catch (e: any) { ({ state, code } = classifyPushError(e?.message)); error = String(e?.message || e); }
       if (state === 'backoff') retry = nextRetryAt(attempts);
@@ -1313,7 +1332,7 @@ export async function pushToAthletes(db: Db, v: VersionRow, athletes: any[], see
 export async function pushSummary(db: Db, versionId: string) {
   const rows = (check(await db.from('plan_push_status').select('athlete_id, state, error_code, error, attempts, retry_at, updated_at, athletes!athlete_id(name, is_academy)').eq('version_id', versionId)) as any[]) || [];
   const athletes = rows.map((r) => ({ athleteId: r.athlete_id, name: r.athletes?.name ?? '', academy: !!r.athletes?.is_academy, state: r.state, errorCode: reasonCode(r.state, r.error_code), attempts: r.attempts, retryAt: r.retry_at,
-    ...(r.state === 'sent' && r.error_code === OLD_NOT_REMOVED ? oldStaysAnswer({ days: String(r.error ?? '').match(/\d{4}-\d\d-\d\d/g) ?? [], arrived: true }, 'coach') : {}) }));
+    ...(r.state === 'sent' ? besideSent(r.error_code, r.error) : {}) }));
   const count = (s: string) => athletes.filter((a) => a.state === s).length;
   return { versionId, sent: count('sent'), failed: count('failed'), reconnect: count('reconnect'), backoff: count('backoff'), pending: count('pending'), athletes };
 }

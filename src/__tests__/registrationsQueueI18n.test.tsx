@@ -105,6 +105,19 @@ describe('RegistrationsQueue copy', () => {
     await waitFor(() => expect(document.body.textContent).toContain(text));
   });
 
+  it.each([['he', he], ['en', en]] as const)('the merge sheet says that every way in moves along, only when the server says so (%s)', async (locale, words) => {
+    const line = words.registrationsQueue.linkMovesAll;
+    for (const movesAll of [undefined, true] as const) {
+      h.registrations = { requests: [row('match', { status: 'pending', stage: 'pending', unplaced: true, athleteName: 'Roy Roth', fullName: 'Roy Roth', matchCandidates: [{ id: 'a', name: 'Roy R', confidence: 'exact', movesAll }] })] };
+      const view = mount(locale);
+      fireEvent.click(view.getByText('Roy Roth'));
+      fireEvent.click(await view.findByText('Roy R'));
+      await view.findByText(words.registrationsQueue.linkTitle);
+      expect(document.body.textContent?.includes(line)).toBe(!!movesAll);
+      cleanup();
+    }
+  });
+
   it('a failed re-send gives the reason, and the WhatsApp text is unchanged', async () => {
     h.registrations = { requests: ROWS };
     vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ emailed: false, emailReason: 'boom' }))));

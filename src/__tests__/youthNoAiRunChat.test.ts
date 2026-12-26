@@ -10,7 +10,7 @@ const h = vi.hoisted(() => ({
   user: { athleteId: 'adult-1', isStaff: false } as Record<string, unknown>,
   chat: { id: 'chat-1', activity_id: 'act-1', athlete_id: 'adult-1', coach_id: 'coach-1', planned_text: null, planned_workout: null } as Record<string, unknown>,
   youth: { ids: new Set<string>(), failed: false },
-  flag: true as boolean,
+  flag: 'on' as 'on' | 'off' | 'unread',
   claim: vi.fn(() => false),
   model: vi.fn(),
   stream: vi.fn(),
@@ -33,7 +33,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => h.youth }));
 vi.mock('@/lib/features/server', async (orig) => ({ ...(await orig<object>()), isFeatureEnabled: async () => true }));
-vi.mock('@/lib/youth/flag-guard', () => ({ youthGuardOn: async () => h.flag }));
+vi.mock('@/lib/youth/flag-guard', () => ({ youthNoAi: async () => h.flag }));
 vi.mock('@/lib/run-chat/ai-lock', () => ({ claimAiTurn: h.claim, releaseAiTurn: vi.fn() }));
 vi.mock('@/lib/run-chat/ai-complete', () => ({ completeCoachTurn: h.model }));
 vi.mock('@/lib/stream/server', () => ({
@@ -51,7 +51,7 @@ beforeEach(() => {
   h.user = { athleteId: 'adult-1', isStaff: false };
   h.chat = { ...h.chat, athlete_id: 'adult-1' };
   h.youth = { ids: new Set(['youth-1']), failed: false };
-  h.flag = true;
+  h.flag = 'on';
   h.claim.mockClear();
   h.model.mockClear();
   h.stream.mockClear();
@@ -103,11 +103,19 @@ describe('no AI for youth: run-chat @aicoach', () => {
   });
 
   it('flag youth_no_ai off (the default): a youth chat behaves as before (turn claimed)', async () => {
-    h.flag = false;
+    h.flag = 'off';
     h.user = { athleteId: 'youth-1', isStaff: false };
     h.chat = { ...h.chat, athlete_id: 'youth-1' };
     expect((await call()).status).toBe(200);
     expect(h.claim).toHaveBeenCalledTimes(1);
+  });
+
+  it('the switch was not read: refused for everybody, nothing claimed, no Stream read, no model call', async () => {
+    h.flag = 'unread';
+    h.youth = { ids: new Set(), failed: false };
+    const res = await call();
+    expect([res.status, (await res.json()).code]).toEqual([403, 'youth_no_ai']);
+    for (const f of [h.claim, h.stream, h.model]) expect(f).not.toHaveBeenCalled();
   });
 
   it('fast path: no youth at all → unchanged', async () => {

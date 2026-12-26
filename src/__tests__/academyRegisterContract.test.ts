@@ -66,7 +66,7 @@ beforeEach(() => {
   mails.admin.mockReset(); mails.received.mockReset(); mails.push.mockReset();
 });
 
-describe('success → 200 { success: true } (plus letIn / alreadyIn only when they apply)', () => {
+describe('success → 200 { success: true } (plus letIn / mailed / alreadyIn only when they apply)', () => {
   it('a new applicant: one pending academy athlete row, intake stored as sent, mails + staff push', async () => {
     const res = await send();
     expect(res.status).toBe(200);

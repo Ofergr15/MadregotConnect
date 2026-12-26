@@ -35,3 +35,18 @@ export function oldStaysAnswer(left: LeftBehind | undefined, who: 'coach' | 'run
   const code: OldStaysCode = left.arrived ? 'old-not-removed' : 'old-not-removed-rest';
   return { oldStays: true, code, message: WORDS[who][code], days: left.days };
 }
+
+/** A cancelled workout went (lib/watch/cancelled-off): the days, and the same line in both languages. */
+export interface TakenOff { days: string[]; message: string; messageEn: string }
+
+/** The field for a coach's answer; none when nothing went. */
+export function takenOffAnswer(days: string[] | undefined): { takenOff: TakenOff } | Record<string, never> {
+  if (!days?.length) return {};
+  const named = days.map((d) => `${Number(d.slice(8, 10))}.${Number(d.slice(5, 7))}`).join(', ');
+  const one = days.length === 1;
+  return { takenOff: {
+    days,
+    message: `${one ? 'אימון שבוטל ירד' : 'אימונים שבוטלו ירדו'} מ-Garmin Connect: ${named}`,
+    messageEn: `${one ? 'A cancelled workout was' : 'Cancelled workouts were'} taken off Garmin Connect: ${named}`,
+  } };
+}

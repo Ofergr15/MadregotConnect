@@ -13,7 +13,6 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 }));
 vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: (c: { role: string }) => c.role === 'academy_manager' }));
 vi.mock('@/lib/academy/trainee-coaches', () => ({ traineeIdsOfCoach: async () => ['t-one'], coachIdsForWrite: async () => ['coach-1'] }));
-vi.mock('@/lib/academy/thread-server', () => ({ academyManagerAthleteIds: async () => [] }));
 let on: string[] = [];
 let switchDown = false;
 const rowsOf = (feature: string) => (on.includes(feature) ? [{ feature, scope_type: 'club', scope_id: '*', enabled: true }] : []);
@@ -75,11 +74,12 @@ beforeEach(() => {
   as('academy_manager');
   channels = { 'academy-t-one': [msg('t-one', ago(14))], 'academy-t-two': [msg('t-two', ago(20))] };
   db = createMemoryDb({
-    schema: { app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'name', 'is_academy', 'approved', 'status', 'group_id', 'coach_id'], cron_fired: ['tag'] },
+    schema: { app_settings: ['key', 'value', 'updated_at'], athletes: ['id', 'name', 'is_academy', 'approved', 'status', 'group_id', 'coach_id', 'role', 'extra_roles', 'is_super_user'], cron_fired: ['tag'] },
     unique: { app_settings: [['key']] },
     fail: (q) => (settingsDown && q.table === 'app_settings' && q.op === 'select' ? { code: '57014', message: 'timeout' } : null),
   });
   for (const id of ['t-one', 't-two']) db.tables.athletes.push({ id, name: id, is_academy: true, approved: true, status: 'active', group_id: null, coach_id: 'club' });
+  db.tables.athletes.push({ id: 'coach-1', name: 'coach-1', role: 'academy_coach', approved: true, status: 'active', coach_id: 'club' });
 });
 
 describe('closing a question without an answer', () => {

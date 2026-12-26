@@ -4,6 +4,7 @@ import { GarminClient } from '@/lib/garmin/client';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { withTextMark } from '@/lib/garmin/watch-text';
 import { createServerClient } from '@/lib/supabase/server';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { ParsedWorkout } from '@/lib/ai/types';
 import { StoredPaceProfile } from '@/lib/garmin/types';
@@ -55,8 +56,10 @@ export interface PushResult {
   error?: string;
   /** Garmin ids this push created, on success — so a caller with no plan rows can replace them later. */
   workoutIds?: string[];
-  /** With 'success': rest days where Garmin still holds the earlier workout, because it refused to delete it. */
+  /** With 'success': days with nothing planned where Garmin still holds the earlier workout (lib/watch/cancelled-off). */
   notRemoved?: string[];
+  /** With 'success': days a cancelled workout was taken off (lib/watch/cancelled-off). Never with `nothingSent`. */
+  cancelledOff?: string[];
   /** With 'success': dates where the new workout is there and the earlier one is too, because Garmin refused to delete it. */
   oldStays?: string[];
   /** On success: the dates that got a workout from this push. */
@@ -156,6 +159,11 @@ export interface PushWeekInput {
    * only once every earlier copy is off: what can't be taken off stops the send with nothing beside it, and the day as it was.
    */
   neverBeside?: boolean;
+  /**
+   * A coach's send, whose answer can say that a workout stayed: afterwards, a workout that was cancelled from this week leaves the
+   * watch (`watch_cancelled_off`, one account; lib/watch/cancelled-off). `say`: nothing goes, only what is still there is said.
+   */
+  cancelled?: 'take' | 'say';
   /** Who sends, for the line `watch_plan_diff_log` writes (lib/watch/plan-diff.ts). Changes nothing in the send. */
   from?: WatchSender;
   /**
@@ -203,7 +211,36 @@ export async function pushWeekToAthlete(input: PushWeekInput): Promise<PushResul
   const out = await withSendLock(supabase, athlete.id, days.map((d) => planDayKey(weekStartDate, d)), () => send(input));
   return out.busy
     ? { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: SEND_RUNNING_ERROR, busy: true }
-    : out.value;
+    : input.cancelled ? afterCancel(input, out.value) : out.value;
+}
+
+/** The send is done and its lock is free: what was cancelled from the week goes. The send stays a success whatever happens here. */
+async function afterCancel(input: PushWeekInput, sent: PushResult): Promise<PushResult> {
+  const { supabase, athlete, weekStartDate, planId, paceTarget, today } = input;
+  if (sent.status !== 'success' || !planId) return sent;
+  const used: GarminClient[] = [];
+  const garmin = async () => {
+    // Read again: the send may have refreshed the token.
+    const { data, error } = await supabase.from('athletes').select('garmin_auth').eq('id', athlete.id).maybeSingle();
+    if (error) throw error;
+    if (!data?.garmin_auth) return null;
+    used.push(new GarminClient(data.garmin_auth as ConstructorParameters<typeof GarminClient>[0]));
+    return used[0];
+  };
+  try {
+    // Only here: it reads the week with watch/changes, which imports this file.
+    const { cancelledOff } = await import('@/lib/watch/cancelled-off');
+    const { gone, left } = await cancelledOff({ sent: sent.workoutIds ?? [], supabase, garmin, athleteId: athlete.id, paceProfile: (athlete.groups?.pace_profile || {}) as StoredPaceProfile, paceTarget, weekStartDate, planId, today, mode: input.cancelled! });
+    if (!gone.length && !left.length) return sent;
+    // Something to say, so not "there was nothing to send".
+    const { nothingSent: _nothing, behind: _behind, ...rest } = sent;
+    return { ...rest, ...(gone.length ? { cancelledOff: gone } : {}), ...(left.length ? { notRemoved: left } : {}) };
+  } catch (err) {
+    noteSwallowed('push-week.cancelled-off', err);
+    return sent;
+  } finally {
+    if (used[0]) await persistRefreshedGarminTokens(supabase, athlete.id, used[0]);
+  }
 }
 
 async function send({

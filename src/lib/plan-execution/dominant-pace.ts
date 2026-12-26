@@ -24,7 +24,10 @@
 import type { WorkoutAdherence } from '@/lib/academy/adherence';
 import { dominantBlock, type BlockReport } from '@/lib/academy/execution';
 import { dominantWatchStep, partialWatchStep, type WatchStepReport } from '@/lib/academy/watch-steps';
+import { isSideType } from '@/lib/academy/segments';
 import type { ExecutionPaceScope } from './verdict';
+
+const endedIn = (p: { truncated: boolean; status: string; type: string }) => p.truncated && p.status !== 'unknown' && !isSideType(p.type);
 
 export interface DominantPace {
   /** The adherence pace row, with the dominant step's or block's answer in it. */
@@ -43,6 +46,8 @@ export function resolveDominantPace(
   gradedPace: WorkoutAdherence['pace'],
   watched: WatchStepReport | null,
   blocks: BlockReport | null,
+  /** Row 180 (score-rules.ts): when nothing else is found, the part the run ended in, however short. */
+  cutShort = false,
 ): DominantPace {
   // The watch's own step wins over the searched block: same question, same
   // "one dominant answer" rule, evidence instead of inference. It also fixes a
@@ -53,7 +58,7 @@ export function resolveDominantPace(
   // Not `watchStep ?? dominantBlock(blocks)` in one expression: the two verdict
   // shapes differ (a step has no window on the distance axis), and keeping them
   // apart lets each be read for what it is instead of through `'window' in x`.
-  const block = watchStep || !blocks ? null : dominantBlock(blocks);
+  const whole = watchStep || !blocks ? null : dominantBlock(blocks);
   // Last, and only when nothing COMPLETE could be graded: the watch's own account of
   // a step the run cut short. A run that stopped 8 km early has no untruncated step
   // and no block that fits either, and the alternative to this is what the club was
@@ -61,8 +66,9 @@ export function resolveDominantPace(
   // marked on target. Never in place of a complete answer, and never from the block
   // search, whose truncated window is "everything from the cursor to wherever the run
   // ended" rather than a stretch the device named. See `partialWatchStep`.
-  const partial = watchStep || block || !watched ? null : partialWatchStep(watched);
+  const partial = watchStep || whole || !watched ? null : partialWatchStep(watched) ?? (cutShort ? watched.steps.find((s) => s.graded && endedIn(s)) ?? null : null);
   const step = watchStep ?? partial;
+  const block = whole ?? (cutShort && !step ? blocks?.blocks.find(endedIn) ?? null : null);
   const dominant = step ?? block;
 
   const paceScope: ExecutionPaceScope | null = step

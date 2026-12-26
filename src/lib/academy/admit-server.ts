@@ -146,7 +146,7 @@ export function acceptCoachIds(
  * `selfService`: the trainee's own form is running this accept (acceptImported), not a person on
  * staff. It lets in whoever staff chose, but never somebody staff removed since.
  */
-export async function acceptAction(id: string, caller: VerifiedCaller, body: any, opts: { selfService?: boolean } = {}): Promise<Response> {
+export async function acceptAction(id: string, caller: VerifiedCaller, body: any, opts: { selfService?: boolean; mailTo?: (address: string | null) => void } = {}): Promise<Response> {
   const { card } = await readCard(id);
   if (!card) return NextResponse.json({ error: 'Not found' }, { status: 404 });
   if (!card.athlete_id) {
@@ -331,6 +331,7 @@ export async function acceptAction(id: string, caller: VerifiedCaller, body: any
     ? true
     : (await setPairCoaches(athlete.id, coachIds, 'accepted from the funnel')).ok;
 
+  opts.mailTo?.(to);
   const [email] = await Promise.all([
     to
       // Somebody who already trains with us is not "accepted" — the academy is moving them in.

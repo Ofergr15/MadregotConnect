@@ -56,10 +56,10 @@ vi.mock('@/lib/push', () => ({
   notifyAthlete: vi.fn(async (o: { athleteId: string; kind: string; url?: string }) => { pushes.push({ athleteId: o.athleteId, kind: o.kind, url: o.url }); }),
 }));
 vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: async () => ({ released: false }) }));
-const mails: Array<{ coachName: string | null }> = [];
+const mails: Array<{ coachName: string | null; email: string }> = [];
 vi.mock('@/lib/email', async (orig) => ({
   ...(await orig<object>()),
-  notifyAcademyAccepted: async (o: { coachName: string | null }) => { mails.push({ coachName: o.coachName }); return { ok: true }; },
+  notifyAcademyAccepted: async (o: { coachName: string | null; email: string }) => { mails.push({ coachName: o.coachName, email: o.email }); return { ok: true }; },
   notifyAcademyInvite: async () => ({ ok: true }),
 }));
 
@@ -252,6 +252,16 @@ describe('the funnel accept writes the whole set', () => {
     expect((db.academy_coach_history || []).filter((h) => h.athlete_id === 'tal')).toEqual([
       expect.objectContaining({ coach_id: 'guy', reason: 'accepted from the funnel' }),
     ]);
+  });
+
+  it('the address of the mail goes to the caller that asks for it, and never into the answer', async () => {
+    db.academy_candidates[0].email = 'card@example.com';
+    const asked: Array<string | null> = [];
+    const res = await acceptAction('card1', manager as never, { coachIds: ['guy'] }, { mailTo: (to) => asked.push(to) });
+    expect(res.status).toBe(200);
+    expect(asked).toEqual(['card@example.com']);
+    expect(mails[0].email).toBe('card@example.com');
+    expect(await res.text()).not.toContain('card@example.com');
   });
 
   it('a move-in paired at invite: accept with no coach named takes the paired coach and tells them once, with the setup form', async () => {

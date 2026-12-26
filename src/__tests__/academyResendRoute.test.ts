@@ -109,6 +109,13 @@ describe('what is pushed', () => {
     expect(args.plannedWorkouts.map((w: { name: string }) => w.name)).toEqual(['A', 'B']);
   });
 
+  it('a cancelled workout went, with nothing new to send: a success that says the day', async () => {
+    push.mockResolvedValue({ status: 'success', workoutIds: [], cancelledOff: ['2026-10-05'] });
+    const res = await post({ athleteId: 't1', weekStart: WEEK });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ success: true, workouts: 0, takenOff: { days: ['2026-10-05'], message: 'אימון שבוטל ירד מ-Garmin Connect: 5.10' } });
+  });
+
   it('an earlier workout Garmin would not delete: still a success, and the answer says it (S97)', async () => {
     const plain = await (await post({ athleteId: 't1', weekStart: WEEK })).json();
     expect(plain).not.toHaveProperty('oldStays');

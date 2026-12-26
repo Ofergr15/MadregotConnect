@@ -30,6 +30,7 @@ import { apiHeaders, useApi } from '@/lib/api';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useTranslations } from 'next-intl';
+import { mailNotSentKey, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
 import { Sheet, ConfirmSheet, SegmentedControl, EmptyState, LoadingBlock, BackNav } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
@@ -141,15 +142,17 @@ function StateChip({ tone, icon: Icon, label }: {
  * approval felt, and while the club is open there is nothing to release and
  * saying "removed from the block" would be a lie.
  */
-function ApprovalOutcome({ outcome, t }: { outcome?: 'released' | 'approved'; t: TFunc }) {
-  if (!outcome) return null;
+function ApprovalOutcome({ outcome, mailFailed, t }: { outcome?: 'released' | 'approved'; mailFailed?: MailNotSentKey | null; t: TFunc }) {
+  const tq = useTranslations('entryQueue');
+  if (!outcome && !mailFailed) return null;
+  const released = mailFailed ? mailFailed === 'resultReleasedMailFailed' : outcome === 'released';
   return (
     <p className={cn(
       'mt-2 text-xs font-semibold flex items-center gap-1.5',
-      outcome === 'released' ? 'text-accent-900' : 'text-ink-400',
+      released ? 'text-accent-900' : 'text-ink-400',
     )}>
-      {outcome === 'released' ? <Unlock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
-      {outcome === 'released' ? t('approvedAndReleased') : t('approvedClubOpen')}
+      {released ? <Unlock className="w-3 h-3" /> : <CheckCircle2 className="w-3 h-3" />}
+      {mailFailed ? tq(mailFailed) : released ? t('approvedAndReleased') : t('approvedClubOpen')}
     </p>
   );
 }
@@ -530,6 +533,12 @@ export default function SettingsPage() {
    * member. An action whose effect you can't see is an action you can't trust.
    */
   const [approveOutcome, setApproveOutcome] = useState<Record<string, 'released' | 'approved'>>({});
+  // …and the words when the mail to them did not go. They stay until the next action on that person: somebody has to tell them.
+  const [approveMailFailed, setApproveMailFailed] = useState<Record<string, MailNotSentKey | null>>({});
+  const beginAction = (id: string) => {
+    setUpdatingUsers(prev => new Set(prev).add(id));
+    setApproveMailFailed(prev => ({ ...prev, [id]: null }));
+  };
 
   useEffect(() => {
     const me = localStorage.getItem('coach_email') || localStorage.getItem('athlete_email') || '';
@@ -724,7 +733,7 @@ export default function SettingsPage() {
           </button>
         )}
       </div>
-      <ApprovalOutcome outcome={approveOutcome[user.id]} t={t} />
+      <ApprovalOutcome outcome={approveOutcome[user.id]} mailFailed={approveMailFailed[user.id]} t={t} />
       </div>
     );
   };
@@ -888,7 +897,7 @@ export default function SettingsPage() {
    * row is not rewritten — that is exactly the path the "שחרר" button uses.
    */
   const handleApprove = async (user: User) => {
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     try {
       // The approver is taken from the verified session server-side — sending it
       // from here would only be advisory.
@@ -903,6 +912,7 @@ export default function SettingsPage() {
       }
       const result = await response.json().catch(() => ({}));
       await fetchUsers();
+      setApproveMailFailed(prev => ({ ...prev, [user.id]: mailNotSentKey(result) }));
       setApproveOutcome(prev => ({ ...prev, [user.id]: result.released ? 'released' : 'approved' }));
       setSavedUsers(prev => new Set(prev).add(user.id));
       setTimeout(() => {
@@ -923,7 +933,7 @@ export default function SettingsPage() {
     if (!pendingDelete) return;
     const user = pendingDelete;
     setPendingDelete(null);
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     try {
       const response = await fetch(`/api/admin/users?id=${user.id}`, { method: 'DELETE', headers: await apiHeaders() });
       if (!response.ok) {
@@ -952,7 +962,7 @@ export default function SettingsPage() {
    * whereas a role change can hand out or revoke staff access.
    */
   const saveUserEdit = async (user: User, run: () => Promise<Response>, fallback: string) => {
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     setSavedUsers(prev => { const s = new Set(prev); s.delete(user.id); return s; });
     try {
       const response = await run();
@@ -1003,7 +1013,7 @@ export default function SettingsPage() {
     const { user, newRole } = pendingChange;
     setPendingChange(null);
 
-    setUpdatingUsers(prev => new Set(prev).add(user.id));
+    beginAction(user.id);
     setSavedUsers(prev => { const s = new Set(prev); s.delete(user.id); return s; });
 
     try {
@@ -1378,7 +1388,7 @@ export default function SettingsPage() {
                         {realAddress(user.email) || t('noEmailStrava')}
                       </dd>
                     </dl>
-                    <ApprovalOutcome outcome={approveOutcome[user.id]} t={t} />
+                    <ApprovalOutcome outcome={approveOutcome[user.id]} mailFailed={approveMailFailed[user.id]} t={t} />
                   </div>
                 ))}
               </div>

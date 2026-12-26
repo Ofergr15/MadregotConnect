@@ -18,7 +18,7 @@ describe('sign-up E2E fixes', () => {
     expect(readFileSync('src/components/join/JoinFlow.tsx', 'utf8')).toMatch(/path === 'club' && nameProblem\(`\$\{first\} \$\{last\}`\) === 'not-latin'/);
   });
   it('an imported card that was not let in is not told it was', () => {
-    expect(readFileSync('src/app/api/academy/register/route.ts', 'utf8')).toMatch(/\.\.\.\(imported \? \{ letIn \} : \{\}\)/);
+    expect(readFileSync('src/app/api/academy/register/route.ts', 'utf8')).toMatch(/importedAnswer = \(\) => \(imported \? \{ letIn,/);
     expect(readFileSync('src/app/academy-register/page.tsx', 'utf8')).toMatch(/if \(data\.letIn === false\) setImported\(null\);/);
   });
 });

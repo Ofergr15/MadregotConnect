@@ -1564,17 +1564,18 @@ export function approvalRequestCopy(
     : { title: `🏃 ${d}: quality session${name ? ` · ${name}` : ''}`, body: `Tomorrow at ${hh} the regular push goes out to the runners. Tap to change and approve` };
 }
 
-/** To the staff: a push of this week was not sent, because what was chosen for it could not be read all day. `day` = the team day it was about; null = the weekly story. */
-export function pushNotSentCopy(locale: NotificationLocale, p: { day: number | null }): PushCopy {
+/** To the staff: a push of this week was not sent, because what was chosen for it, or who gets it, could not be read. `day` = the team day it was about; null = the weekly story. `stage` = which of that day's two reminders, as the settings name them. */
+export function pushNotSentCopy(locale: NotificationLocale, p: { day: number | null; stage?: 'dayBefore' | 'eveningBefore' }): PushCopy {
+  const evening = p.stage === 'eveningBefore';
   if (locale === 'he') {
     return {
-      title: p.day === null ? '⚠️ ההתראה על סיכום השבוע לא נשלחה' : `⚠️ התראה לקראת יום ${dayName(locale, p.day)} לא נשלחה`,
-      body: 'לא הצלחנו לקרוא מה נקבע לה השבוע, ולכן היא לא יצאה לאף אחד. אפשר לשלוח הודעה במקומה',
+      title: p.day === null ? '⚠️ ההתראה על סיכום השבוע לא נשלחה' : `⚠️ תזכורת "${evening ? 'ערב לפני' : 'יום לפני'}" ליום ${dayName(locale, p.day)} לא נשלחה`,
+      body: 'לא הצלחנו לקרוא את הנתונים שלה, ולכן היא לא יצאה לאף אחד. אפשר לשלוח הודעה במקומה',
     };
   }
   return {
-    title: p.day === null ? "⚠️ The weekly story push wasn't sent" : `⚠️ A push ahead of ${dayName(locale, p.day)} wasn't sent`,
-    body: "We couldn't read what was chosen for it this week, so it went to nobody. You can send a message instead",
+    title: p.day === null ? "⚠️ The weekly story push wasn't sent" : `⚠️ The "${evening ? 'evening before' : 'day before'}" reminder for ${dayName(locale, p.day)} wasn't sent`,
+    body: "We couldn't read what it needed, so it went to nobody. You can send a message instead",
   };
 }
 

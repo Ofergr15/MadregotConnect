@@ -815,11 +815,11 @@ Recorded exposure change, **2026-12-12** (T120, `ask_coach_unhandled`, club scop
 (computed from Stream, `awaitingReply`; no column, no migration). New staff read
 `GET /api/academy/threads/unhandled` (`requireStaffCaller`; a manager sees the academy, a coach
 only their own trainees; 404 while off) — it returns trainee names, the wait and the newest
-message's text. New push to a runner: after `ASK_COACH_LEADER_REMINDER_HOURS` (12,
-`lib/academy/ask-coach-unhandled.ts`) the `cron/tick` reminds the **leader of that trainee's own
-pack** once per question (`ask_coach_unhandled`, ledger tag `askCoachUnhandled:<id>:<askedAt>`):
-the name and the hours only, **never the text**, linking to `/dashboard`. Pinned by
-`src/__tests__/askCoachUnhandled.test.ts`.
+message's text. The evening reminder (`cron/tick`, owner decision 26.12) reaches only the trainee's **own
+coaches**, after the staff-set hours (12 by default, `lib/academy/ask-coach-unhandled.ts`), and a day later, on a later
+evening, the **leaders of that trainee's own pack**; with no coach, the leaders first. Never a manager or an admin. Once per
+person and question (ledger tag `askCoachUnhandled:<person>:<trainee>:<askedAt>`): a leader, who is a runner, gets the name and
+the hours only, **never the text**. Pinned by `src/__tests__/askCoachUnhandledSteps.test.ts` and `askCoachUnhandled.test.ts`.
 
 Recorded exposure change, **2026-12-12** (T119, `ask_coach_leader_routing`, default off, per
 trainee): a trainee's message in their own academy thread ("שאל את המאמן") now also pushes the

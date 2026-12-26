@@ -26,7 +26,6 @@ vi.mock('@/lib/stream/server', () => ({
 
 // Nobody here has a coach: the pack leader is the one reminded.
 vi.mock('@/lib/academy/trainee-coaches', async (orig) => ({ ...(await orig<object>()), coachIdsForWrite: async () => [] }));
-vi.mock('@/lib/academy/thread-server', () => ({ academyManagerAthleteIds: async () => [] }));
 
 import { runAskCoachLeaderReminders } from '@/lib/academy/ask-coach-unhandled-server';
 import { eveningTag, reminderTag } from '@/lib/academy/ask-coach-unhandled';
@@ -150,7 +149,7 @@ describe('ask-coach leader reminders', () => {
     const EVENING = new Date('2026-12-18T18:00:00Z');
     const rows = ids.slice(1).map((id) => fired(reminderTag('leader', { athleteId: id, askedAt: ASKED })));
     const { db, reads } = fakeDb({
-      athletes: ids.map((id) => ({ id, name: id, is_academy: true, group_id: 'p1', coach_id: COACH_ID })),
+      athletes: [...ids.map((id) => ({ id, name: id, is_academy: true, group_id: 'p1', coach_id: COACH_ID })), { id: 'leader', role: 'runner', approved: true, status: 'active' }],
       pack_leaders: [{ pack_id: 'p1', athlete_id: 'leader' }],
       scheduled_notifications: rows,
     });

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { WatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useFeature } from '@/lib/features/use-feature';
@@ -26,7 +27,7 @@ import { OldDraftNote, WeekSource } from './WeekSource';
 // written here; the table only reshapes the week body (lib/web-admin/plan-table.ts).
 
 interface Version { id: string | null; version: number; state: string; publish_at: string | null; late?: boolean; draftVersion?: string | null; body: { workouts: ParsedWorkout[] } }
-interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number }
+interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number; athletes?: WatchNoteSource[] }
 interface WeekState {
   week: string;
   published: Version | null;
@@ -451,6 +452,7 @@ export function WeekEditor() {
               {(data.push.failed + data.push.backoff + data.push.pending) > 0 && (
                 <Button variant="secondary" size="sm" className="ms-auto" disabled={!!busy} onClick={() => void retryPush()}>{t('pushRetry')}</Button>
               )}
+              <WatchNotes results={data.push.athletes} className="w-full space-y-1 text-sm text-ink-700" />
             </div>
           )}
         </>

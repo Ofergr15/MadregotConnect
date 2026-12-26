@@ -29,7 +29,8 @@ import { blocksOnMain, lapsTogether, loadPieces, piecesSince, together, together
 import { isSatellite, type RunRow } from '@/lib/plan-execution/satellite';
 import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
-import { mainPartsOf, mainPartsSince } from '@/lib/plan-execution/main-parts';
+import { mainPartsOf } from '@/lib/plan-execution/main-parts';
+import { askedPace, scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
 import { gradePlanBlocks, traceFromLaps, traceFromStream } from '@/lib/academy/execution';
 import { gradeWatchSteps } from '@/lib/academy/watch-steps';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
@@ -501,7 +502,8 @@ async function handleGET(request: Request) {
     // stepLaps): raw 1 km auto-laps under a stuck open step scored a 14 + 7 + 7 at 52%.
     const ranLaps = stepLaps({ laps, executed_workout: executedWorkout }, laps as never) as StoredLap[];
     const allLaps = lapsTogether(ranLaps, pieces);
-    const report = matchLapsToSteps(flat, allLaps, { paceSec, hrBpm: tolerances.hrBpm, hrAnchorBpm });
+    const rules = (await scoreRules(supabase))(date);
+    const report = matchLapsToSteps(flat, allLaps, { paceSec, hrBpm: tolerances.hrBpm, hrAnchorBpm, workOnly: rules.workOnly });
     // Block-aligned pace: each planned block graded over its own stretch of the run
     // rather than against the whole-run average. This is the fix for the verdict an
     // athlete who ran "2 km easy + 20 km at 4:25 + 8 strides" used to get — 4:33
@@ -511,7 +513,7 @@ async function handleGET(request: Request) {
     // session off the watch (no per-step laps) can get. Always returned: when the
     // positional alignment succeeded it's a cheap cross-check, and when it failed
     // it's the answer to "did they do the workout" the caller actually wanted.
-    const efforts = findPlannedEfforts(flat, allLaps, paceSec);
+    const efforts = findPlannedEfforts(flat, allLaps, paceSec, rules.workOnly);
     // And, for a run the watch drove, the account that needs no searching at all: every
     // lap already carries the step it was, so the block does not have to be located and
     // a rep does not have to be recognised by its length. Null for the ~85% of runs
@@ -565,12 +567,12 @@ async function handleGET(request: Request) {
       // both, and `verdict.paceScope` names the stretch this row describes.
       // Read by its steps (ranLaps): the reps already grade every block, as /api/plan-execution
       // does — a "dominant" pace from the raw laps compared the 14 + 7 + 7 with a stride's 3:30.
-      const { pace, paceScope } = ranLaps !== laps ? { pace: graded.pace, paceScope: null } : resolveDominantPace(graded.pace, watched, blocks);
+      const asked = askedPace(graded.pace, planned, rules);
+      const { pace, paceScope } = ranLaps !== laps ? { pace: asked, paceScope: null } : resolveDominantPace(asked, watched, blocks);
 
-      const partsSince = await mainPartsSince(supabase);
       return NextResponse.json({
         ...bandsPayload,
-        verdict: buildVerdict({
+        verdict: scoreRun({
           activityId: activity.id,
           athleteId,
           adherence: { ...graded, pace },
@@ -579,11 +581,11 @@ async function handleGET(request: Request) {
           tolerances,
           workoutName: planned.name,
           paceScope,
-          ...(partsSince && date.slice(0, 10) >= partsSince && ranLaps === laps ? { mainParts: mainPartsOf(watched, blocks) } : {}),
+          ...(rules.mainParts && ranLaps === laps ? { mainParts: mainPartsOf(watched, blocks) } : {}),
           wholeRunPace: pieces ? Number(activity.average_pace) || null : graded.pace.actual,
           matchedLane,
           laneSource,
-        }),
+        }, { planned, rules, watched, blocks }),
         // The distance graded is of all the pieces, not of this recording.
         ...togetherFacts(pieces),
         // Beside the verdict, not inside it: the verdict is the one scored answer

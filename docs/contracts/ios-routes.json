@@ -2559,7 +2559,18 @@
             "type": "string"
           },
           "activity": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "plan_kind": {
+                "$comment": "Only with ?include=plan_kind, to the runner and staff, on a run with a plan match, or its second recording: the word of GET /api/activities?include=plan_kind. Left off when the plan does not say.",
+                "type": "string",
+                "enum": [
+                  "quality",
+                  "long",
+                  "easy"
+                ]
+              }
+            }
           },
           "hrTrace": {
             "type": [
@@ -4931,6 +4942,15 @@
                   "type": [
                     "number",
                     "null"
+                  ]
+                },
+                "plan_kind": {
+                  "$comment": "Only with ?include=plan_kind, and only on a run with a plan match, or its second recording: what the plan says it was. Left off when the plan does not say.",
+                  "type": "string",
+                  "enum": [
+                    "quality",
+                    "long",
+                    "easy"
                   ]
                 }
               }

@@ -29,8 +29,10 @@ import { givenPlans } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 import { runOfDay } from '@/lib/plans/run-of-day';
-import { normalizeStoredLaps } from '@/lib/garmin/laps';
-import { effortReportFor, segmentReportFor } from '@/lib/plan-execution/resolve';
+import { normalizeStoredLaps, type StoredLap } from '@/lib/garmin/laps';
+import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
+import { OLD_SCORE, scoredPace, scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
+import { pickPlanned } from '@/lib/plan-execution/ran-lane';
 import { buildVerdict, toExecutionSummary, type ExecutionSummary, type ExecutionVerdict } from '@/lib/plan-execution/verdict';
 import type { EffortReport, Lap } from './segments';
 import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-late';
@@ -216,10 +218,11 @@ export async function computeAcademyWeekAdherence(opts: {
   // waves now — everything that needs nothing first, then everything that needs
   // only the roster, then the one thing that needs the plans. Same queries, same
   // results, three waits instead of seven.
-  const [{ tolerances }, since, lateSince, athRes, packs, sharedRes] = await Promise.all([
+  const [{ tolerances }, since, lateSince, rulesOn, athRes, packs, sharedRes] = await Promise.all([
     loadAcademySettings(),
     piecesSince(supabase),
     dayLateSince(supabase),
+    opts.withExecution ? scoreRules(supabase) : () => OLD_SCORE,
     // 1) Academy athletes (or a single requested one).
     supabase
       .from('athletes')
@@ -306,7 +309,9 @@ export async function computeAcademyWeekAdherence(opts: {
       .select(
         'id, athlete_id, start_time, distance, duration, moving_duration, average_pace, activity_type, source'
         + (since ? ', garmin_workout_id' : '')
-        + (opts.withExecution ? ', laps, average_hr' : ''),
+        + (opts.withExecution ? ', laps, average_hr' : '')
+        // The watch's own steps, for the pace of the main part (score-rules.ts): only for a week the rule covers.
+        + (rulesOn(addDaysStr(weekEnd, 1)).workOnly ? ', executed_workout' : ''),
       )
       .in('athlete_id', athleteIds)
       .gte('start_time', `${weekStart}T00:00:00Z`)
@@ -321,6 +326,10 @@ export async function computeAcademyWeekAdherence(opts: {
   const noClub = noClubByHistory(athletes, packHistory, youth);
   const groupNumberOf = (athlete: any): number =>
     packNumberOn(packs, { ...packHistory, rows: packHistory.rows.filter((r) => r.athlete_id === athlete.id) }, athlete.group_id, weekStart);
+  /** The pack whose paces the watch's steps are read in. Packs not read: the first, for the steps' own paces are then kept. */
+  const laneOf = (id: string): Lane => {
+    try { return groupNumberOf(athletes.find((a) => a.id === id)) as Lane; } catch { return 1; }
+  };
   // Unread personal weeks would grade everyone against the club's week, and unread runs would say
   // that nobody ran: both throw (the runs in fetchAllRows). Only a database without `athlete_id` really has no personal weeks.
   if (indiv.error && !isMissingTable(indiv.error) && !isMissingColumn(indiv.error, 'athlete_id')) throw indiv.error;
@@ -353,6 +362,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const noPlan = new Set<string>();
   const otherByAthlete = new Map<string, ParsedWorkout>();
   const planIdByAthlete = new Map<string, string>();
+  const weekByAthlete = new Map<string, unknown>();
   const ownPlanOf = (a: any) => individualPlans.find(p => p.athlete_id === a.id && !isManualPlan(p));
   const packPaces = await noTestIn(supabase, [sharedPlan?.parsed_workouts], athletes.filter((a) => !ownPlanOf(a) && !noClub(a.id, weekStart)).map((a) => a.id));
   for (const a of athletes) {
@@ -361,6 +371,7 @@ export async function computeAcademyWeekAdherence(opts: {
     const plan = own || (noClub(a.id, weekStart) ? undefined : sharedPlan);
     if (!plan && noClub(a.id, weekStart)) noPlan.add(a.id);
     if (plan?.id) planIdByAthlete.set(a.id, plan.id);
+    weekByAthlete.set(a.id, plan?.parsed_workouts);
     const inPlan = sinceJoining(a, extractWorkouts(plan?.parsed_workouts, hasPackVersions(plan?.parsed_workouts) ? groupNumberOf(a) : undefined));
     const stored = opts.only ? inPlan.filter(opts.only) : inPlan;
     const theirs = plan && !own && packPaces.has(a.id) ? laneWorkouts({ workouts: stored }, groupNumberOf(a) as Lane) : stored;
@@ -404,6 +415,7 @@ export async function computeAcademyWeekAdherence(opts: {
 
   const actualByAthlete = new Map<string, ActualActivity[]>();
   const lapsByActivity = new Map<string, Lap[]>();
+  const rowById = new Map<string, Parameters<typeof stepLaps>[0]>();
   // A run recorded twice (Garmin + its Strava copy) is one run (twins.ts).
   const recorded = acts.filter(isRunRow);
   const copies = keptCopies(recorded);
@@ -413,6 +425,7 @@ export async function computeAcademyWeekAdherence(opts: {
   const ofWeek = lateSince ? new Set(runsOfWeek(recorded.map((r) => ({ id: r.id as string, date: activityLocalDateStr(r.start_time) })), weekStart, late).map((r) => r.id)) : null;
   const runRows = recorded.filter((r) => !copies.has(r.id) && (!ofWeek || ofWeek.has(r.id)));
   for (const r of runRows) {
+    rowById.set(r.id, r);
     if (opts.withExecution) lapsByActivity.set(r.id, normalizeStoredLaps(r.laps));
     const arr = actualByAthlete.get(r.athlete_id) || [];
     arr.push({
@@ -495,24 +508,32 @@ export async function computeAcademyWeekAdherence(opts: {
           ...(opts.keepDetail && raw ? { detail: { workout: raw, laps: [], verdict: null, efforts: null } } : {}),
         };
       }
-      const laps = lapsTogether(lapsByActivity.get(w.actual.id) || [], piecesByRun.get(w.actual.id));
-      const efforts = effortReportFor(raw, laps, tolerances.paceSec);
+      const own = lapsByActivity.get(w.actual.id) || [], row = rowById.get(w.actual.id), pieces = piecesByRun.get(w.actual.id);
+      const rules = rulesOn(w.actual.date);
+      const ranLaps = rules.workOnly && row ? stepLaps(row, own) : own;
+      const laps = lapsTogether(ranLaps, pieces);
+      const efforts = effortReportFor(raw, laps, tolerances.paceSec, rules.workOnly);
+      const { pace, scope, ...parts } = scoredPace({
+        pace: w.pace, planned: raw, laps: own as StoredLap[], ranLaps, executed: row?.executed_workout, lane: laneOf(athleteId),
+        plannedFor: (l) => pickPlanned(laneWorkouts(weekByAthlete.get(athleteId), l), raw.dayOfWeek, raw.workoutKey), pieces, paceSec: tolerances.paceSec, rules,
+      });
       // Laps are read, never fetched. Grading a club-week would otherwise mean one
       // Garmin round trip per session — and a paced session whose laps are missing
       // comes back `ungraded` rather than scored on distance alone, so the gap
       // shows up as an honest "—" instead of a confident wrong number.
-      const verdict = buildVerdict({
+      const verdict = scoreRun({
         activityId: w.actual.id,
         athleteId,
-        adherence: w,
-        segments: segmentReportFor(raw, laps, tolerances.paceSec),
+        adherence: { ...w, pace },
+        segments: segmentReportFor(raw, laps, tolerances.paceSec, rules.workOnly),
         // The same rep search this table renders below the score. It has to be in
         // the score too, or the coach reads "partially done, 15 of 19 reps at
         // target" next to a 97%.
         efforts,
         tolerances,
         workoutName: w.name,
-      });
+        ...scope,
+      }, { planned: raw, rules, ...parts });
       return {
         ...w,
         execution: toExecutionSummary(verdict),

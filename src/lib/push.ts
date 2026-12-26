@@ -325,11 +325,10 @@ export function countsTowardBadge(
  * count down with it. Fails OPEN: no prefs = nothing muted = count everything,
  * matching filterByCategory on the send path.
  */
-async function prefsByAthlete(athleteIds: string[]): Promise<Map<string, Record<string, boolean>>> {
+async function prefsByAthlete(athleteIds: string[], supabase = createServerClient()): Promise<Map<string, Record<string, boolean>>> {
   const byId = new Map<string, Record<string, boolean>>();
   if (athleteIds.length === 0) return byId;
   try {
-    const supabase = createServerClient();
     const { data, error } = await supabase
       .from('athletes').select('id, notification_prefs').in('id', athleteIds);
     if (error) { noteSwallowed('push.prefsByAthlete', error); return byId; }
@@ -429,7 +428,8 @@ export async function sendPushLocalized(
 export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<string, number>> {
   const counts: Record<string, number> = {};
   if (athleteIds.length === 0) return counts;
-  const supabase = createServerClient();
+  // Short: the push is claimed and waits for this, and a number that was not read is only a wrong number until the app opens.
+  const supabase = createServerClient({ shortReads: true });
 
   // `role` for the mute rule — see countsTowardBadge. notifications_seen_at: migration 213 (read cutoff).
   let { data: athletesData, error: athletesError } = await supabase
@@ -444,7 +444,7 @@ export async function computeUnreadCounts(athleteIds: string[]): Promise<Record<
   }
   type BadgeAthlete = { id: string; group_id: string | null; role: string | null; is_academy: boolean | null; last_seen_at: string | null; notifications_seen_at?: string | null; created_at?: string | null };
   const athleteById = new Map(((athletesData || []) as BadgeAthlete[]).map((a) => [a.id, a]));
-  const prefsById = await prefsByAthlete(athleteIds);
+  const prefsById = await prefsByAthlete(athleteIds, supabase);
   // Chat unread, in one batched call. The badge is one number to the person looking
   // at their home screen, so it has to include the thread — otherwise a trainee with
   // an unanswered question sees a clean icon.
@@ -826,12 +826,15 @@ export async function sendPushDetailed(
  * 'all' = every athlete of the club; 'group' = athletes in a group;
  * 'academy' = academy members (`is_academy`); 'athlete' = a single athlete. Returns [] on unknown input.
  * Throws PeopleNotRead when the people, or all of their devices, could not be read: that is not "nobody".
+ * `shortReads`, for a job that tries again: the list of people alone. The devices are not in it: with half of them read the
+ * send goes on with that half, and who is allowed in is not known when not read.
  */
 export async function resolveAudience(
   audienceType: string,
   audienceId: string | null,
+  opts: { shortReads?: boolean } = {},
 ): Promise<SubRow[]> {
-  const supabase = createServerClient();
+  const supabase = createServerClient(opts);
 
   let athleteIds: string[] = [];
   if (audienceType === 'athlete' && audienceId) {

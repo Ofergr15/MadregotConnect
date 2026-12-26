@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { reminderWent } from '@/lib/onboarding/approve-mail';
 import { cn } from '@/lib/utils';
 import { Spinner } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
@@ -55,15 +56,19 @@ function Row({ p, dur, onSent }: { p: InProgressPerson; dur: (h: number | null) 
   const t = useTranslations('onbFunnel.ip');
   const stage = useTranslations('onbFunnel.j.club');
   const [state, setState] = useState<'busy' | 'ok' | 'limited' | 'fail' | null>(null);
+  // Tried here and it did not go: today's one reminder may be spent all the same, so a later "limited" is not "reminded".
+  const [missed, setMissed] = useState(false);
   const remind = async () => {
     setState('busy');
     try {
       const res = await fetch('/api/admin/joiners/remind', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ key: p.key }) });
-      setState(res.ok ? 'ok' : res.status === 429 ? 'limited' : 'fail');
+      if (res.ok && !reminderWent(await res.json().catch(() => null))) { setMissed(true); setState('fail'); return; }
+      setState(res.ok ? 'ok' : res.status === 429 && !missed ? 'limited' : 'fail');
+      if (res.ok) setMissed(false);
       if (res.ok) onSent();
     } catch { setState('fail'); }
   };
-  const sentToday = p.remindedToday || state === 'ok' || state === 'limited';
+  const sentToday = !missed && (p.remindedToday || state === 'ok' || state === 'limited');
   return (
     <div className="flex items-center gap-3 border-t border-page py-2.5 first:border-t-0">
       <div className="min-w-0 flex-1">

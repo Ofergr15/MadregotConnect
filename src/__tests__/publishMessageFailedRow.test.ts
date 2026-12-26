@@ -35,6 +35,7 @@ function memDb() {
       eq: (k: string, v: unknown) => { preds.push((r) => r[k] === v); return b; },
       in: (k: string, v: unknown[]) => { preds.push((r) => v.includes(r[k])); return b; },
       not: (k: string, _o: string, list: string) => { const xs = list.replace(/[()]/g, '').split(','); preds.push((r) => !xs.includes(String(r[k]))); return b; },
+      order: () => b,
       lte: (k: string, v: string) => { preds.push((r) => String(r[k]) <= v); return b; },
       single: () => (op === 'insert' && ++h.inserts === h.insertFailsOn) ? Promise.resolve({ data: null, error: { message: 'down' } }) : Promise.resolve({ data: run()[0] ?? null, error: null }),
       then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve({ data: run(), error: null }).then(res, rej),
@@ -119,7 +120,7 @@ describe('publish › message: a failed send is never picked up by the cron', ()
     await GET(cron());
     await GET(cron());
     expect(sends).toHaveLength(1);
-    expect(sends[0]).toMatchObject([expect.anything(), { id: A2 }, expect.anything()]);
+    expect((sends[0] as unknown[])[1]).toMatchObject({ id: A2 });
     expect(table.map((r) => r.status)).toEqual(['sent', 'sent']);
   });
 

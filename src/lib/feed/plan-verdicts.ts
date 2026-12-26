@@ -11,7 +11,8 @@ import { readCopyMatches, readRunMatches, saveResolvedLane, type RunMatch } from
 import { buildVerdict, toExecutionSummary, type ExecutionSummary } from '@/lib/plan-execution/verdict';
 import { dayLateSince, lateGrades } from '@/lib/plan-execution/day-late';
 import { resolveDominantPace } from '@/lib/plan-execution/dominant-pace';
-import { mainPartsOf, mainPartsSince } from '@/lib/plan-execution/main-parts';
+import { mainPartsOf } from '@/lib/plan-execution/main-parts';
+import { askedPace, scoreRules, scoreRun } from '@/lib/plan-execution/score-rules';
 import { lapsTogether, loadPieces, piecesSince, together, togetherFacts } from '@/lib/plan-execution/pieces';
 import { satelliteIds } from '@/lib/plan-execution/satellite';
 import { effortReportFor, segmentReportFor, stepLaps } from '@/lib/plan-execution/resolve';
@@ -384,7 +385,7 @@ export async function loadFeedPlanVerdicts(
     // workout's entire content, its per-rep paces, is unreadable, so `buildVerdict`
     // correctly refuses to score it and the card loses its ring. Nothing off them
     // reaches the client; only the five-field summary crosses the wire.
-    const [laneOn, indivRes, sharedRes, settings, executed, runMatches, satellites, paceBandIsOn, noClub, piecesFor, attendedOn, partsSince] = await Promise.all([
+    const [laneOn, indivRes, sharedRes, settings, executed, runMatches, satellites, paceBandIsOn, noClub, piecesFor, attendedOn, rulesOn] = await Promise.all([
       // The pack each runner was in ON the run's day, not today's (migration 145).
       loadPackLanes(supabase, athleteIds),
       supabase
@@ -420,7 +421,7 @@ export async function loadFeedPlanVerdicts(
       loadAttendedLanes(
         supabase, runs.map(r => r.athlete_id), runs.map(r => activityLocalDateStr(r.start_time)),
       ).catch(() => () => null),
-      mainPartsSince(supabase),
+      scoreRules(supabase),
     ]);
     // The pace band per runner while `pace_band_setting` is on; the club's (±10) for all otherwise.
     const tolerancesFor = await paceBandTolerancesFor(supabase, settings.tolerances, athleteIds, paceBandIsOn);
@@ -535,10 +536,12 @@ export async function loadFeedPlanVerdicts(
       // /api/plan-execution grade it — else the feed's ring is a third answer (10-23: 52%).
       const ranLaps = workout ? stepLaps({ laps: row.laps, executed_workout: workout }, laps) : laps;
       const allLaps = lapsTogether(ranLaps, pieces);
-      const efforts = effortReportFor(planned, allLaps, tolerances.paceSec);
-      const { pace, paceScope } = ranLaps !== laps ? { pace: graded.pace, paceScope: null } : resolveDominantPace(graded.pace, watched, blocks);
+      const rules = rulesOn(date);
+      const efforts = effortReportFor(planned, allLaps, tolerances.paceSec, rules.workOnly);
+      const askedOf = askedPace(graded.pace, planned, rules);
+      const { pace, paceScope } = ranLaps !== laps ? { pace: askedOf, paceScope: null } : resolveDominantPace(askedOf, watched, blocks);
 
-      const verdict = buildVerdict({
+      const verdict = scoreRun({
         activityId: row.id,
         athleteId: row.athlete_id,
         adherence: { ...graded, pace },
@@ -549,7 +552,7 @@ export async function loadFeedPlanVerdicts(
         // step to grade either, that is what makes `buildVerdict` answer
         // `ungraded` rather than score the one metric left, distance, which
         // anyone who finished the session covered.
-        segments: segmentReportFor(planned, allLaps, tolerances.paceSec),
+        segments: segmentReportFor(planned, allLaps, tolerances.paceSec, rules.workOnly),
         // And the order-free count beside it, for the ~85% of runs whose laps
         // cannot be aligned step by step: without it the ring on the feed scored
         // a session that was a set short on its distance and one block's pace.
@@ -557,11 +560,11 @@ export async function loadFeedPlanVerdicts(
         tolerances,
         workoutName: planned.name,
         paceScope,
-        ...(partsSince && date >= partsSince && ranLaps === laps ? { mainParts: mainPartsOf(watched, blocks) } : {}),
+        ...(rules.mainParts && ranLaps === laps ? { mainParts: mainPartsOf(watched, blocks) } : {}),
         wholeRunPace: pieces ? Number(row.average_pace) || null : graded.pace.actual,
         matchedLane: lane,
         laneSource,
-      });
+      }, { planned, rules, watched, blocks });
       // Only a real score earns a place on the card. `ungraded` (reps unread) and
       // `unplanned` (no workout that day) are both honest answers, but a ring
       // reading "—" on a scrolling feed is noise; the run's own detail explains

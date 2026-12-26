@@ -5,6 +5,7 @@ import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { mailNotSentKey, reminderWent, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
 import { Search, Smartphone, Watch, Footprints, Bell, CheckCircle2, CalendarDays, UserRound, Plus, Route, Layers, Wrench, PauseCircle, UserMinus, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
@@ -252,6 +253,10 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
   const ts = useTranslations('setup');
   const setup = setupLine(p);
   const [sent, setSent] = useState<'idle' | 'busy' | 'ok' | 'fail'>('idle');
+  // What went through last: the card stays open while the list comes back, and the button in that place is then another one.
+  const [did, setDid] = useState<'approve' | 'remind' | null>(null);
+  // Beside a plain failure: the mail after an approval, or a reminder, that did not go.
+  const [mailFailed, setMailFailed] = useState<MailNotSentKey | 'reminderFailed' | null>(null);
   // Brought back only to wait for an approval: said here, because the account section leaves the card with the new list.
   // Until that list is in it is the row they were brought back from, and once they are approved it is no longer so.
   const tq = useTranslations('entryQueue');
@@ -261,10 +266,15 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
   const tags = [packLabel, p.isAcademy ? t('area_academy') : null, p.isCore ? t('area_core') : null, isStaffPerson(p) ? (roleName ?? t('area_staff')) : null, waiting ? t('area_waiting') : null].filter(Boolean).join(' · ');
   const profile = teammateHref(p.id);
 
-  const post = async (url: string, body: Record<string, string>) => {
+  const post = async (action: 'approve' | 'remind', body: Record<string, string>) => {
     setSent('busy');
+    setDid(null);
+    setMailFailed(null);
     try {
-      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const res = await fetch(action === 'approve' ? '/api/admin/approve' : '/api/admin/entry-queue/nudge', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const out = res.ok ? await res.json().catch(() => null) : null;
+      if (res.ok && action === 'remind' && !reminderWent(out)) { setMailFailed('reminderFailed'); setSent('fail'); return; }
+      if (res.ok) { setDid(action); setMailFailed(mailNotSentKey(out)); }
       setSent(res.ok ? 'ok' : 'fail');
       if (res.ok) onDone();
     } catch { setSent('fail'); }
@@ -310,21 +320,21 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
         <button type="button" onClick={onPack} className="min-h-[48px] rounded-2xl bg-card text-[13.5px] font-semibold text-brand-600">{t('actPack')}</button>
         {waiting ? (
           p.groupId ? (
-            <button type="button" disabled={sent === 'busy' || sent === 'ok'} onClick={() => post('/api/admin/approve', { athleteId: p.id })}
+            <button type="button" disabled={sent === 'busy' || did === 'approve'} onClick={() => post('approve', { athleteId: p.id })}
               className="min-h-[48px] rounded-2xl bg-accent-900 text-[13.5px] font-semibold text-white disabled:opacity-60">
-              {sent === 'ok' ? `✓ ${t('actApproved')}` : t('actApprove')}
+              {did === 'approve' ? `✓ ${t('actApproved')}` : t('actApprove')}
             </button>
           ) : (
             <Link href="/dashboard/entry-queue?at=mine" className="flex min-h-[48px] items-center justify-center rounded-2xl bg-card text-[13.5px] font-semibold text-brand-600">{t('actApprove')}</Link>
           )
         ) : (
-          <button type="button" disabled={sent === 'busy' || sent === 'ok'} onClick={() => post('/api/admin/entry-queue/nudge', { athleteId: p.id })}
+          <button type="button" disabled={sent === 'busy' || did === 'remind'} onClick={() => post('remind', { athleteId: p.id })}
             className="min-h-[48px] rounded-2xl bg-card text-[13.5px] font-semibold text-brand-600 disabled:opacity-60">
-            {sent === 'ok' ? `✓ ${t('actSent')}` : t('actRemind')}
+            {did === 'remind' ? `✓ ${t('actSent')}` : t('actRemind')}
           </button>
         )}
       </div>
-      {sent === 'fail' && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{t('actFailed')}</p>}
+      {(sent === 'fail' || mailFailed) && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{mailFailed ? tq(mailFailed) : t('actFailed')}</p>}
 
       {/* Managing the account — what the old roster (ספורטאים) held (2026-10-20). */}
       {backFrom && (backFrom === p || !p.approved) && (

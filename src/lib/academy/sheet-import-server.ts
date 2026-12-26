@@ -400,9 +400,10 @@ export async function setCardEmail(supabase: Db, cardId: string, raw: string): P
  * "מי מוזמן"), so this IS the approval — the same accept the funnel's button runs
  * (admit-server acceptAction: approved, the install mail, the coach's "טופס התאמה" heads-up),
  * on behalf of the manager who sent the invitation. Only for a card the import opened and a
- * manager invited, and only once.
+ * manager invited, and only once. `mailed`: the install mail certainly went, by this accept; `to`: the address it was for.
+ * `to` is for the caller's own check and is never part of an HTTP answer.
  */
-export async function acceptImported(supabase: Db, cardId: string): Promise<{ accepted: boolean; reason?: string }> {
+export async function acceptImported(supabase: Db, cardId: string): Promise<{ accepted: boolean; mailed?: boolean; to?: string | null; reason?: string }> {
   const { data } = await supabase.from('academy_candidates').select('id, source, intake, accepted_at, athlete_id').eq('id', cardId).maybeSingle();
   const card = data as { source: string | null; intake: Record<string, any> | null; accepted_at: string | null; athlete_id: string | null } | null;
   if (!card || card.source !== 'existing' || !isImportedIntake(card.intake)) return { accepted: false, reason: 'not_imported' };
@@ -414,6 +415,9 @@ export async function acceptImported(supabase: Db, cardId: string): Promise<{ ac
     email: by.email || '', isSuperUser: false, canApprove: false, isStaff: true, athleteId: by.athleteId,
     role: 'academy_manager', roles: ['academy_manager'], isCoreRunner: false,
   };
-  const res = await acceptAction(cardId, caller, {}, { selfService: true });
-  return res.ok ? { accepted: true } : { accepted: false, reason: `accept_${res.status}` };
+  let to: string | null = null;
+  const res = await acceptAction(cardId, caller, {}, { selfService: true, mailTo: (address) => { to = address; } });
+  if (!res.ok) return { accepted: false, reason: `accept_${res.status}` };
+  const said = (await res.json().catch(() => null)) as { email?: { ok?: boolean } | null } | null;
+  return { accepted: true, mailed: said?.email?.ok === true, to };
 }

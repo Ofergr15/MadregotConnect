@@ -76,7 +76,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/academy/race-plan` | GET,PUT | resolveVerifiedCaller | dyn | /api/academy/race-plan?race=<id> — a coach's plan for an athlete's own race (migration 217). |
 | `/api/academy/read-nudge` | POST | requirePackLeader, resolveVerifiedCaller | dyn | POST /api/academy/read-nudge — b24 UNR. |
 | `/api/academy/readiness` | GET | requireCallerForAthlete, resolveVerifiedCaller | dyn 60s | GET /api/academy/readiness[?scope=coach] C1: every trainee's readiness GET /api/academy/readiness?athleteId=… C2: one trainee (mockup tra… |
-| `/api/academy/register` | GET,POST | requireStaff | dyn | A second submit of the same card inside this window (a double tap, a browser retry, a "did it go?" re-send) saves the details but mails n… |
+| `/api/academy/register` | GET,POST | requireStaff | dyn | Mails and pushes go once the answer is out. |
 | `/api/academy/registration` | GET,PUT | requireAcademyManager | dyn | GET /api/academy/registration?invite=<token> — public, no auth: is the form open to this visitor. |
 | `/api/academy/registrations` | GET | requireAcademyManager | dyn | GET /api/academy/registrations — academy applicants and their full intake. |
 | `/api/academy/report-preview` | GET | requireAcademyManager | dyn | GET /api/academy/report-preview?weekStart=YYYY-MM-DD — the academy weekly report as the cron would build it, for academy staff (task 306). |

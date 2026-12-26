@@ -8,7 +8,7 @@ import { createMemoryDb } from './helpers/memory-db';
 const schema: Record<string, string[]> = {
   athletes: ['id', 'name', 'email', 'approved', 'approved_at', 'approved_by', 'is_academy', 'garmin_auth', 'invite_token', 'group_id', 'first_seen_at', 'strava_auth', 'status'],
   signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email', 'created_at'],
-  email_log: ['id', 'template', 'athlete_id', 'status', 'created_at'],
+  email_log: ['id', 'template', 'athlete_id', 'status', 'error_code', 'created_at'],
   groups: ['id', 'name'],
 };
 const db = createMemoryDb({ schema });
@@ -168,6 +168,12 @@ describe('an academy applicant who came in through Strava', () => {
     db.tables.email_log.push({ id: 'l', template: 'academy_approved', athlete_id: 'p', status: 'skipped', created_at: '2026-12-01T00:00:00Z' });
     await call({ athleteId: 'p' });
     expect(academyMails).toHaveLength(1);
+  });
+  it.each([['outbound_timeout', 0], [null, 0], ['validation_error', 1]])('an earlier try that is logged as refused (%s): mails now %i', async (error_code, mails) => {
+    applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');
+    db.tables.email_log.push({ id: 'l', template: 'academy_approved', athlete_id: 'p', status: 'refused', error_code, created_at: '2026-12-01T00:00:00Z' });
+    await call({ athleteId: 'p' });
+    expect(academyMails).toHaveLength(mails as number);
   });
   it('the mail log could not be read: no mail', async () => {
     applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');

@@ -6,6 +6,7 @@ import { useLeaveWarning } from '@/lib/plans/leave-warning';
 import { useClubList } from '@/lib/plans/club-list';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
+import { WatchNotes } from '@/components/WatchNotes';
 import {
   Upload,
   FileText,
@@ -124,6 +125,7 @@ interface PushResultItem {
   athleteName: string;
   status: 'success' | 'failed';
   error?: string;
+  oldStays?: unknown; code?: string; days?: string[]; takenOff?: { days?: string[] };
 }
 
 interface MatchReviewData {
@@ -360,6 +362,7 @@ export default function WeeklyPlannerPage() {
   const [notifyLines, setNotifyLines] = useState<Record<string, string>>({});
   const [editingLine, setEditingLine] = useState<string | null>(null);
   const [pushResults, setPushResults] = useState<PushResultItem[] | null>(null);
+  const [watchSaid, setWatchSaid] = useState<PushResultItem[]>([]); // what the last send says beside "sent"
   // Which group is expanded in the "All Athletes" tab to reveal its members.
   const [expandedAllGroup, setExpandedAllGroup] = useState<string | null>(null);
 
@@ -1479,6 +1482,8 @@ export default function WeeklyPlannerPage() {
       const data = await res.json().catch(() => null);
       if (gotNoAnswer(res, data)) throw new Error(tDoubt('noAnswer'));
       results.push(...(data.results || []));
+      const said: PushResultItem[] = data.results || [];
+      setWatchSaid((was) => [...was.filter((x) => !said.some((r) => r.athleteId === x.athleteId)), ...said]);
       takenBackRef.current = data.takenBack === true;
     };
 
@@ -1533,7 +1538,7 @@ export default function WeeklyPlannerPage() {
     if (!savedPlanId || !(plansOverride ?? groupedPlans)) return;
     setPushing(true);
     setError(null);
-    setPushResults(null);
+    setPushResults(null); setWatchSaid([]);
 
     try {
       if (targetAthletes.length === 0) {
@@ -1594,7 +1599,7 @@ export default function WeeklyPlannerPage() {
     const stale = new Set(watchChanges.staleAthletes);
     const people = activeAthletes.filter((a) => stale.has(a.id) && a.hasGarmin);
     if (!people.length) { setError(t('errors.nobodyToUpdate')); return; }
-    setPushing(true); setError(null); setPushResults(null); setTrackOpen(true); setShowPush(true);
+    setPushing(true); setError(null); setPushResults(null); setWatchSaid([]); setTrackOpen(true); setShowPush(true);
     try {
       // Each runner only the days they were named for: another day may have been left out for them on purpose.
       const byDays = new Map<string, Athlete[]>();
@@ -2590,7 +2595,7 @@ export default function WeeklyPlannerPage() {
       {/* Push Modal */}
       <Sheet
         open={showPush}
-        onOpenChange={(o) => { if (!o) { setShowPush(false); setPushResults(null); setTrackOpen(false); setError(null); } }}
+        onOpenChange={(o) => { if (!o) { setShowPush(false); setPushResults(null); setWatchSaid([]); setTrackOpen(false); setError(null); } }}
         title={t('pushToAthletes')}
       >
             {(pushing || pushResults || trackOpen) && savedPlanId ? (
@@ -2598,6 +2603,7 @@ export default function WeeklyPlannerPage() {
               // live while it runs and any time after from the week's "בשעונים" row.
               <div className="space-y-3 pt-2">
                 {error && <ErrorBanner message={error} className="p-3" />}
+                <WatchNotes results={watchSaid} />
                 {watch.data ? (
                   <PlanWatchTrack data={watch.data} pushing={pushing} busy={pushing} onRetry={retryIds} />
                 ) : watch.error ? (
@@ -2606,10 +2612,10 @@ export default function WeeklyPlannerPage() {
                   <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-ink-400" /></div>
                 )}
                 <div className="flex items-center justify-between gap-3 border-t border-page pt-3">
-                  <Button variant="ghost" onClick={() => { setPushResults(null); setTrackOpen(false); setRecipients(NOBODY); setAskingSend(false); }} disabled={pushing}>
+                  <Button variant="ghost" onClick={() => { setPushResults(null); setWatchSaid([]); setTrackOpen(false); setRecipients(NOBODY); setAskingSend(false); }} disabled={pushing}>
                     ⌚ {t('watchSendMore')}
                   </Button>
-                  <Button onClick={() => { setShowPush(false); setPushResults(null); setTrackOpen(false); }}>
+                  <Button onClick={() => { setShowPush(false); setPushResults(null); setWatchSaid([]); setTrackOpen(false); }}>
                     {t('done')}
                   </Button>
                 </div>

@@ -4,7 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { requireTraineeAccess } from '@/lib/academy/pairing-server';
 import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { hasOwnPaces } from '@/lib/academy/own-paces';
-import { leftBehind, oldStaysAnswer } from '@/lib/watch/old-stays';
+import { leftBehind, oldStaysAnswer, takenOffAnswer } from '@/lib/watch/old-stays';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { NOTHING_LEFT_TO_SEND } from '@/lib/plans/pack-copies';
 import { pushWeekToAthlete } from '@/lib/garmin/push-week';
@@ -96,6 +96,7 @@ export async function POST(request: Request) {
       planId: plan.id,
       paceTarget,
       from: 'academy-resend',
+      cancelled: 'take',
       cleanDayOnce: true,
     });
 
@@ -129,7 +130,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({
       success: true, athleteId, weekStart, workouts: result.workoutIds?.length ?? plannedWorkouts.length,
-      ...oldStaysAnswer(leftBehind(result), 'coach'),
+      ...oldStaysAnswer(leftBehind(result), 'coach'), ...takenOffAnswer(result.cancelledOff),
     });
   } catch (error) {
     console.error('Academy dispatch resend error:', error);

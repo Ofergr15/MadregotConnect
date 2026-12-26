@@ -20,7 +20,8 @@ function table() {
   const q = {
     select: () => q,
     not: () => q,
-    lte: () => Promise.resolve({ data: due, error: null }),
+    lte: () => q,
+    order: () => Promise.resolve({ data: due, error: null }),
     update: (p: Record<string, unknown>) => { patch = p; filters = {}; return q; },
     eq: (k: string, v: unknown) => {
       filters[k] = v;

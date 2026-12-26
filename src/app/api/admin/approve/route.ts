@@ -162,11 +162,12 @@ export async function POST(req: NextRequest) {
           if (isAcademyPending) {
             // Came in through Strava: no address of their own on the row, only the one they left.
             const standIn = isSynthetic(athlete.email);
-            const to = standIn ? await academyLeftAddress(supabase, athleteId) : athlete.email;
+            const left = standIn ? await academyLeftAddress(supabase, athleteId) : null;
+            const to = left ? left.to : athlete.email;
             // Signed in already, so no join link: the mail that opens the app.
             mailed = !!to && !!(await notifyAcademyApproved({ name: athlete.name, email: to, token: standIn && signedIn ? null : token, athleteId }))?.ok;
-            // No address here can also mean that an acceptance mail went before: no reason is given.
-            own = { emailed: mailed, emailReason: mailed || !to ? null : 'failed' };
+            // Told before is not a mail that did not go: no reason then.
+            own = { emailed: mailed, emailReason: mailed || left?.why === 'told' ? null : left?.why === 'none' || (!left && !to) ? 'no-address' : 'failed' };
           } else if (signedIn) {
             // Already signed in: the "you're in, open the app" mail. Somebody who
             // has not signed in got the link mail from the sync above instead.

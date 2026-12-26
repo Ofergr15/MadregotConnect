@@ -61,13 +61,16 @@ import { ensureMatchedWorkout } from '@/lib/plans/matched-workout';
 import { isClubMatch, matchIsTheirs } from '@/lib/plans/club-week';
 import { isMissingMatchesTable, workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import { activityLocalDateStr } from '@/lib/utils';
-import { hasStoredLaps, normalizeStoredLaps } from '@/lib/garmin/laps';
+import { hasStoredLaps, normalizeStoredLaps, type StoredLap } from '@/lib/garmin/laps';
 import {
   buildVerdict,
   toExecutionSummary,
   type ExecutionSummary,
   type ExecutionVerdict,
 } from './verdict';
+import { OLD_SCORE, scoredPace, scoreRules, scoreRun, type RulesOn } from './score-rules';
+import { pickPlanned } from './ran-lane';
+import { laneWorkouts, type Lane } from '@/lib/academy/group-lane';
 import { tolerancesOf, type TolerancesArg } from '@/lib/pace-band/server';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
@@ -113,9 +116,9 @@ function toActual(row: ActivityRow): ActualActivity {
  * the one the athlete sees on the run — two implementations of "which reps
  * counted" would eventually disagree, and the coach would be the last to know.
  */
-export function segmentReportFor(workout: ParsedWorkout, laps: Lap[], paceSec: number): SegmentReport | null {
+export function segmentReportFor(workout: ParsedWorkout, laps: Lap[], paceSec: number, workOnly = false): SegmentReport | null {
   if (laps.length === 0) return null;
-  return matchLapsToSteps(flattenPlannedSteps(workout), laps, paceSec);
+  return matchLapsToSteps(flattenPlannedSteps(workout), laps, { paceSec, workOnly });
 }
 
 /**
@@ -128,9 +131,9 @@ export function segmentReportFor(workout: ParsedWorkout, laps: Lap[], paceSec: n
  * coach's own compliance table already called "partially done, 15 of 19 reps at
  * target". Same laps, same tolerance, so the two surfaces cannot disagree.
  */
-export function effortReportFor(workout: ParsedWorkout, laps: Lap[], paceSec: number): EffortReport | null {
+export function effortReportFor(workout: ParsedWorkout, laps: Lap[], paceSec: number, workOnly = false): EffortReport | null {
   if (laps.length === 0) return null;
-  return findPlannedEfforts(flattenPlannedSteps(workout), laps, paceSec);
+  return findPlannedEfforts(flattenPlannedSteps(workout), laps, paceSec, workOnly);
 }
 
 /** Did the coach actually prescribe paces here? Only then are laps worth a call. */
@@ -213,6 +216,9 @@ function verdictFor(
   stored: Lap[],
   /** The workout was recorded in pieces and `row` is its main part: graded with the figures of all of them. */
   pieces: Pieces | null = null,
+  rulesOn: RulesOn = () => OLD_SCORE,
+  /** The pack `workout` is of, and its week: read only for a run the new rules cover. */
+  graded: { lane: number; plan: unknown } = { lane: 1, plan: null },
 ): ExecutionVerdict {
   let laps = stored;
   if (!workout) {
@@ -232,18 +238,26 @@ function verdictFor(
   // one lap per step, and the main part a stuck open step swallowed handed back to the
   // steps it skipped. Raw 1 km auto-laps scored a 14 + 7 + 7 at 52% (Ofer 10-23) — no
   // lap the size of any block, so most of the session counted as not found.
-  laps = lapsTogether(stepLaps(row, laps), pieces);
-  const segments = segmentReportFor(workout, laps, tolerances.paceSec);
+  const ranLaps = stepLaps(row, laps);
+  laps = lapsTogether(ranLaps, pieces);
+  const rules = rulesOn(actual.date);
+  const segments = segmentReportFor(workout, laps, tolerances.paceSec, rules.workOnly);
+  const day = new Date(`${actual.date}T12:00:00Z`).getUTCDay();
+  const { pace, scope, ...parts } = scoredPace({
+    pace: adherence.pace, planned: workout, laps: stored as StoredLap[], ranLaps, executed: row.executed_workout, lane: graded.lane as Lane,
+    plannedFor: (l) => (graded.plan ? pickPlanned(laneWorkouts(graded.plan, l), day, workout.workoutKey) : workout), pieces, paceSec: tolerances.paceSec, rules,
+  });
 
-  const verdict = buildVerdict({
+  const verdict = scoreRun({
     activityId: row.id,
     athleteId: row.athlete_id,
-    adherence,
+    adherence: { ...adherence, pace },
     segments,
-    efforts: effortReportFor(workout, laps, tolerances.paceSec),
+    efforts: effortReportFor(workout, laps, tolerances.paceSec, rules.workOnly),
     tolerances,
     workoutName: workout.name,
-  });
+    ...scope,
+  }, { planned: workout, rules, ...parts });
   return { ...verdict, ...togetherFacts(pieces) };
 }
 
@@ -315,8 +329,9 @@ export async function resolveExecutionSummaries(
     matches = matches.filter((match) => theirs(athleteOf.get(match.activity_id) ?? '', planOf.get(match.weekly_plan_id), match.match_method));
   }
 
-  const piecesFor = await loadPieces(supabase, activities, await piecesSince(supabase));
-  return summariesFromRows(activities, matches, plansById, tolerances, piecesFor);
+  const [since, rulesOn] = await Promise.all([piecesSince(supabase), scoreRules(supabase)]);
+  const piecesFor = await loadPieces(supabase, activities, since);
+  return summariesFromRows(activities, matches, plansById, tolerances, piecesFor, rulesOn);
 }
 
 /** The pieces of the workout this run is graded against, when it was run on its own day. */
@@ -341,6 +356,7 @@ export function summariesFromRows(
   plansById: Map<string, unknown>,
   tolerances: TolerancesArg,
   piecesFor: Awaited<ReturnType<typeof loadPieces>> = () => null,
+  rulesOn: RulesOn = () => OLD_SCORE,
 ): ExecutionSummary[] {
   const matchByActivity = new Map(matches.map((match) => [match.activity_id, match]));
   // One plan is shared by everyone in a lane, so the flatten-and-normalize pass
@@ -360,7 +376,8 @@ export function summariesFromRows(
     const match = matchByActivity.get(row.id);
     const workouts = match ? workoutsFor(match.weekly_plan_id, match.group_number) : [];
     const workout = workouts.find((candidate) => candidate.workoutKey === match?.workout_key) ?? null;
-    return toExecutionSummary(verdictFor(row, workout, tolerancesOf(tolerances, row.athlete_id), normalizeStoredLaps(row.laps), piecesOn(row, workout, workouts, piecesFor)));
+    return toExecutionSummary(verdictFor(row, workout, tolerancesOf(tolerances, row.athlete_id), normalizeStoredLaps(row.laps), piecesOn(row, workout, workouts, piecesFor),
+      rulesOn, { lane: match?.group_number ?? 1, plan: match ? plansById.get(match.weekly_plan_id) : null }));
   });
 }
 
@@ -395,10 +412,13 @@ export async function resolveExecutionVerdict(
   const workout = matched?.workout ?? null;
   const laps = workout ? await ensureLaps(supabase, row, workout, !!opts.readOnly) : [];
   const since = workout ? await piecesSince(supabase) : null;
-  let pieces: Pieces | null = null;
-  if (matched && since && activityLocalDateStr(row.start_time) >= since) {
+  const rulesOn = workout ? await scoreRules(supabase) : undefined;
+  let pieces: Pieces | null = null, week: unknown = null;
+  const day = activityLocalDateStr(row.start_time), joined = !!since && day >= since;
+  if (matched && (joined || (rulesOn?.(day).workOnly && row.executed_workout))) {
     const { data: plan } = await supabase.from('weekly_plans').select('parsed_workouts').eq('id', matched.weeklyPlanId).maybeSingle();
-    pieces = piecesOn(row, workout, workoutPlanForGroup(plan?.parsed_workouts, matched.groupNumber)?.workouts ?? [], await loadPieces(supabase, [row], since));
+    week = plan?.parsed_workouts ?? null;
+    if (joined) pieces = piecesOn(row, workout, workoutPlanForGroup(plan?.parsed_workouts, matched.groupNumber)?.workouts ?? [], await loadPieces(supabase, [row], since));
   }
-  return verdictFor(row, workout, tolerances, laps, pieces);
+  return verdictFor(row, workout, tolerances, laps, pieces, rulesOn, { lane: matched?.groupNumber ?? 1, plan: week });
 }

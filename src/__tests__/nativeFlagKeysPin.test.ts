@@ -390,6 +390,7 @@ const NATIVE_KEYS = [
   'native_look_six',
   'native_profile_one_page',
   'native_training_log',
+  'native_run_kind_from_plan',
   'native_join_flow',
   'native_trainee_take_back',
 ] as const;

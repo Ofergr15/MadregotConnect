@@ -6,7 +6,7 @@ import { resetAiLockForTests } from '@/lib/run-chat/ai-lock';
 type Row = Record<string, unknown>;
 const h = vi.hoisted(() => ({
   user: {} as Record<string, unknown>, rows: [] as Record<string, unknown>[],
-  read: 'ok' as 'ok' | 'error' | 'missing' | 'throws' | 'no member', chatThrows: false,
+  read: 'ok' as 'ok' | 'error' | 'missing' | 'throws' | 'no member', noAiRead: 'ok' as 'ok' | 'error' | 'throws', chatThrows: false,
   youth: { ids: new Set<string>(), failed: false },
   stream: vi.fn(), ensureAi: vi.fn(async () => {}), sent: [] as Record<string, unknown>[], model: vi.fn(async () => 'the answer'),
 }));
@@ -22,6 +22,8 @@ vi.mock('@/lib/supabase/server', () => ({
           return { data: { id: 'chat-1', activity_id: 'act-1', athlete_id: 'runner-1', coach_id: 'coach-1', planned_text: 'plan', planned_workout: null }, error: null };
         }
         if (table === 'athletes') return { data: h.read === 'no member' ? null : { id: filters.id, group_id: null, role: 'runner', extra_roles: [], is_academy: false }, error: null };
+        if (filters.feature === 'youth_no_ai' && h.noAiRead === 'throws') throw new Error('down');
+        if (filters.feature === 'youth_no_ai' && h.noAiRead === 'error') return { data: null, error: { code: '', message: 'TimeoutError: The operation was aborted due to timeout' } };
         if (h.read === 'throws') throw new Error('down');
         if (h.read === 'error') return { data: null, error: { code: '57014', message: 'db timeout' } };
         if (h.read === 'missing') return { data: null, error: { code: '42P01', message: 'no table' } };
@@ -30,6 +32,7 @@ vi.mock('@/lib/supabase/server', () => ({
       const b: Record<string, unknown> = {};
       b.select = () => b;
       b.eq = (k: string, v: unknown) => { filters[k] = v; return b; };
+      b.in = (k: string, v: unknown[]) => { filters[k] = v[0]; return b; };
       b.maybeSingle = async () => answer();
       b.then = (ok: (v: unknown) => unknown, no: (e: unknown) => unknown) => new Promise((r) => r(answer())).then(ok, no);
       return b;
@@ -60,7 +63,7 @@ beforeEach(() => {
     query: async () => ({ messages: [{ id: 'q', text: '@aicoach', user: { id: h.user.athleteId } }] }),
     sendMessage: async (m: Row) => { h.sent.push(m); return { message: { id: 's' } }; },
   }) });
-  Object.assign(h, { user: { athleteId: 'runner-1', isStaff: false }, rows: [], read: 'ok', chatThrows: false, youth: { ids: new Set(), failed: false } });
+  Object.assign(h, { user: { athleteId: 'runner-1', isStaff: false }, rows: [], read: 'ok', noAiRead: 'ok', chatThrows: false, youth: { ids: new Set(), failed: false } });
   h.sent.length = 0;
 });
 
@@ -109,6 +112,13 @@ describe('Run chat: assistant switch', () => {
   it('on: the youth rule still refuses', async () => {
     h.rows = [on('club', '*'), on('club', '*', 'youth_no_ai')];
     h.youth = { ids: new Set(['runner-1']), failed: false };
+    expect(await ask()).toEqual({ status: 403, code: 'youth_no_ai' });
+    untouched();
+  });
+
+  it.each(['error', 'throws'] as const)('on, and the youth switch itself is not read (%s): no turn, for a grown-up too', async (how) => {
+    h.rows = [on('club', '*')];
+    h.noAiRead = how;
     expect(await ask()).toEqual({ status: 403, code: 'youth_no_ai' });
     untouched();
   });

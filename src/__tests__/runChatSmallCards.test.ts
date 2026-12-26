@@ -41,7 +41,7 @@ vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<object>()), requ
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => h.youth }));
 vi.mock('@/lib/features/server', async (orig) => ({ ...(await orig<object>()), isFeatureEnabled: async () => true }));
-vi.mock('@/lib/youth/flag-guard', () => ({ youthGuardOn: async () => false }));
+vi.mock('@/lib/youth/flag-guard', () => ({ youthNoAi: async () => 'off' }));
 vi.mock('@/lib/run-chat/run-artifacts', () => ({ ensureLapsArtifact: async () => 'https://img.test/laps.png' }));
 vi.mock('@/lib/strava/gpx-store', async (orig) => ({ ...(await orig<object>()), readGpx: async () => h.gpx }));
 vi.mock('@/lib/run-chat/ai-complete', () => ({ completeCoachTurn: async (t: { tools: CoachTool[] }) => { await h.turn(t.tools); return 'the answer'; } }));

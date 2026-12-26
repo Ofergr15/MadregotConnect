@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { mailNotSentKey, mailWent, reminderWent, requestMail, type RequestMail } from '@/lib/onboarding/approve-mail';
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn } from '@/lib/utils';
@@ -228,13 +229,30 @@ const OWNER_TONE: Record<string, string> = { staff: 'bg-accent-red/10 text-accen
 
 function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: string) => string; dur: (h: number | null) => string }) {
   const t = useTranslations('onbFunnel');
+  const tq = useTranslations('entryQueue');
+  const tp = useTranslations('people');
   const [result, setResult] = useState<'busy' | 'ok' | 'fail' | null>(null);
+  // After an approve: what its answer says about the mail to them. Null = another action, or none.
+  const [approved, setApproved] = useState<RequestMail | null>(null);
+  // The link again, or a reminder, that its answer does not say went.
+  const [notReached, setNotReached] = useState(false);
   const initials = p.name.split(/\s+/).map((n) => n[0]).join('').toUpperCase().slice(0, 2);
 
   const post = async (url: string, body: Record<string, string>) => {
     setResult('busy');
+    setApproved(null);
+    setNotReached(false);
     try {
       const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const byRequest = url === '/api/admin/registrations/approve';
+      const out = res.ok ? await res.json().catch(() => null) : null;
+      // Somebody else turned the request down, or it is gone: they were not approved.
+      if (byRequest && out?.alreadyHandled && out.alreadyHandled !== 'approved') { setResult('fail'); return; }
+      if (res.ok) {
+        if (byRequest) setApproved(requestMail(out));
+        else if (url === '/api/admin/approve') setApproved({ notSent: mailNotSentKey(out), went: mailWent(out), linkSent: mailWent(out) });
+        else if (!reminderWent(out)) { setNotReached(true); setResult('fail'); return; }
+      }
       setResult(res.ok ? 'ok' : 'fail');
     } catch { setResult('fail'); }
   };
@@ -254,7 +272,7 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
           ? post('/api/admin/approve', { athleteId: p.athleteId })
           : post('/api/admin/registrations/approve', { id: p.requestId!, groupId: p.groupId! }))}
         className={cn(btn, 'bg-accent-900 text-white disabled:opacity-60')}>
-        {result === 'ok' ? `✓ ${t('j.actApproved')}` : t('j.actApproveNow')}
+        {result === 'ok' ? `✓ ${approved?.linkSent ? t('j.actApproved') : tp('actApproved')}` : t('j.actApproveNow')}
       </button>
     );
   } else if (p.at === 'approved') {
@@ -305,8 +323,9 @@ function PersonRow({ p, stageName, dur }: { p: JourneyPerson; stageName: (k: str
         ) : (
           p.at && <p className="mt-1 text-2xs text-ink-400">{t('j.sentNone')}</p>
         )}
-        {result === 'ok' && <p className="mt-1 text-2xs font-bold text-accent-900">✓ {t('j.actDone')}</p>}
-        {result === 'fail' && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{t('j.actFailed')}</p>}
+        {result === 'ok' && approved?.notSent && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{tq(approved.notSent)}</p>}
+        {result === 'ok' && (!approved || approved.linkSent) && <p className="mt-1 text-2xs font-bold text-accent-900">✓ {t('j.actDone')}</p>}
+        {result === 'fail' && <p className="mt-1 text-2xs font-bold text-accent-red-ink">{t(notReached ? 'ip.failed' : 'j.actFailed')}</p>}
       </div>
       {/* Under the text on a phone, beside it on a computer. */}
       {action && <div className="basis-full ps-12 sm:basis-auto sm:ps-0">{action}</div>}

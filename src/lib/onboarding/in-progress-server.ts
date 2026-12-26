@@ -6,6 +6,7 @@ import { resolveClubScope } from '@/lib/features/flags';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { loadOnboardingJourney } from '@/lib/onboarding/journey-load';
 import { nudgeOne } from '@/lib/admin/entry-nudge';
+import { certainlyNotSent } from '@/lib/email/not-sent';
 import { resendJoinLink } from '@/lib/admin/join-link-resend';
 import type { JourneyPerson } from '@/lib/onboarding/journey';
 import {
@@ -46,6 +47,8 @@ export async function joinersGate(request: Request, write: boolean): Promise<{ d
  *  - the entry reminder always writes a `scheduled_notifications` row (kind `entry_nudge`, even inbox-only),
  *    and its email fallback an `email_log` row (template `entry_nudge`);
  *  - the join link is the approval mail (`email_log` template `registration_approved`, by request id).
+ * A mail that certainly did not go (lib/email/not-sent.ts) is not a reminder. One that may have gone counts: `failed`, or
+ * `refused` after a time-out or a fault of the mail service.
  * Either door counts — the entry queue's button and this one share the one-a-day budget.
  */
 export async function remindedToday(db: Db, now: Date = new Date()): Promise<RemindedToday> {
@@ -54,12 +57,13 @@ export async function remindedToday(db: Db, now: Date = new Date()): Promise<Rem
   const requests = new Set<string>();
   const [pushes, mails] = await Promise.all([
     db.from('scheduled_notifications').select('audience_id').eq('audience_type', 'athlete').eq('kind', 'entry_nudge').gte('created_at', since).limit(1000),
-    db.from('email_log').select('athlete_id, signup_request_id, template').in('template', ['entry_nudge', 'registration_approved']).gte('created_at', since).limit(1000),
+    db.from('email_log').select('athlete_id, signup_request_id, template, status, error_code').in('template', ['entry_nudge', 'registration_approved']).gte('created_at', since).limit(1000),
   ]);
   // A log we cannot read must not turn into "nobody was reminded" — that is how a person gets two a day.
   if (pushes.error || mails.error) throw new Error('reminder log read failed');
   for (const r of (pushes.data ?? []) as Array<{ audience_id: string | null }>) if (r.audience_id) athletes.add(r.audience_id);
-  for (const r of (mails.data ?? []) as Array<{ athlete_id: string | null; signup_request_id: string | null; template: string }>) {
+  for (const r of (mails.data ?? []) as Array<{ athlete_id: string | null; signup_request_id: string | null; template: string; status?: string | null; error_code?: string | null }>) {
+    if (certainlyNotSent(r)) continue;
     if (r.template === 'entry_nudge' && r.athlete_id) athletes.add(r.athlete_id);
     if (r.template === 'registration_approved' && r.signup_request_id) requests.add(r.signup_request_id);
   }

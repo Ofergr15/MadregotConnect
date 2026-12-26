@@ -9,6 +9,7 @@ import {
   type CandidateConfidence,
   type IdentityRow,
 } from '@/lib/auth/athlete-identity';
+import { movesAppleFor } from '@/lib/auth/merge-apple';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -186,7 +187,7 @@ export async function GET(request: Request) {
       const a = (r.athlete_id ? byId.get(r.athlete_id) : null) || byEmail.get(String(r.email).toLowerCase());
       return !!a && isSyntheticAuthEmail(a.email);
     });
-    type Candidate = { id: string; name: string | null; confidence: CandidateConfidence };
+    type Candidate = { id: string; name: string | null; confidence: CandidateConfidence; movesAll?: true };
     const candidates = new Map<string, Candidate[]>();
     if (unplaced.length) {
       const { data: rosterRows } = await supabase
@@ -207,6 +208,10 @@ export async function GET(request: Request) {
           })),
         );
       }
+      // `movesAll`: joining into this row takes every way in along (merge_moves_apple); the confirm sheet says so.
+      const all = [...candidates.values()].flat();
+      const moving = all.length ? await movesAppleFor(supabase, all.map(c => c.id)) : null;
+      for (const c of all) if (moving?.has(c.id)) c.movesAll = true;
     }
 
     // The name typed on the public form (131). Its own read, so a database without

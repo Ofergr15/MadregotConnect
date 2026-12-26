@@ -58,7 +58,20 @@ export interface ServerClientOptions {
    * applied with `revalidateSeconds`, so a Data Cache read is never given an abort signal.
    */
   timeoutMs?: number;
+  /**
+   * Reads give up after SHORT_READ_MS; writes and rpc keep the time above. For a job that lives 60 s, and ONLY for a read
+   * whose failure is seen as one: it waits for the next run, is given back, or costs no more than a badge.
+   * Not for a read whose failure sends anyway or reads as "not sent yet": a short wait would make that more likely.
+   */
+  shortReads?: boolean;
 }
+
+/** DB_SHORT_READ_MS on the server changes it (whole, 1000 or more; anything else is not used); 30000 is how it was. */
+const SHORT_READ_MS = 8_000;
+const shortReadMs = () => {
+  const env = Number(process.env.DB_SHORT_READ_MS);
+  return Number.isInteger(env) && env >= 1000 ? env : SHORT_READ_MS;
+};
 
 function dbTimeoutMs(options?: ServerClientOptions): number {
   if (options?.revalidateSeconds !== undefined) return 0;
@@ -91,7 +104,7 @@ export function createServerClient(options?: ServerClientOptions) {
             });
           }
           return fetch(url, { ...fetchOptions, cache: 'no-store' });
-        }, { timeoutMs: dbTimeoutMs(options) }),
+        }, { timeoutMs: dbTimeoutMs(options), ...(options?.shortReads ? { readTimeoutMs: shortReadMs() } : {}) }),
       },
     }
   );

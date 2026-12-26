@@ -21,7 +21,7 @@ const inserted: Array<{ table: string; row: unknown }> = [];
 const db = {
   from: (table: string) => {
     const q = {
-      select: () => q, eq: () => q, not: () => q, lte: () => q, update: () => q,
+      select: () => q, eq: () => q, not: () => q, lte: () => q, order: () => q, update: () => q,
       then: (ok: (v: unknown) => unknown) => Promise.resolve({ data: table === 'scheduled_notifications' ? due : [], error: null }).then(ok),
       maybeSingle: async () => ({ data: survey, error: null }),
       insert: async (row: unknown) => { inserted.push({ table, row }); return { error: null }; },

@@ -16,7 +16,21 @@ vi.mock('@/lib/notifications/staff', async (orig) => {
   const real = await orig<typeof import('@/lib/notifications/staff')>();
   return { ...real, notifyStaff: async (o: Parameters<typeof real.notifyStaff>[0]) => ({ ...(await real.notifyStaff(o)), ...(staff.unsure ? { failed: true as const } : {}) }) };
 });
-vi.mock('@/lib/push', async (orig) => (await import('./helpers/notifSenderHarness')).pushMock(await orig(), h));
+/** The send of a stage's push (`stage`) throws: before its first message left, or after it. */
+const sending = vi.hoisted(() => ({ throws: null as null | 'before' | 'after', stage: 'dayBefore' }));
+vi.mock('@/lib/push', async (orig) => {
+  const push = (await import('./helpers/notifSenderHarness')).pushMock(await orig(), h);
+  return {
+    ...push,
+    sendPushLocalized: async (subs: Parameters<typeof push.sendPushLocalized>[0], build: (l: 'he' | 'en') => { tag?: string }, started?: () => void) => {
+      const its = String(build('he').tag).startsWith(`${sending.stage}:`);
+      if (its && sending.throws === 'before') throw new Error('push down');
+      const out = await push.sendPushLocalized(subs, build);
+      if (its && sending.throws === 'after') { started?.(); throw new Error('cut on the way'); }
+      return out;
+    },
+  };
+});
 vi.mock('@/lib/notifications/unified-flag', () => ({ unifiedSendersOn: async () => false }));
 vi.mock('@/lib/supabase/server', async () => ({ createServerClient: () => (globalThis as { __db?: unknown }).__db }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
@@ -47,6 +61,8 @@ let ledger: Array<{ id?: string; tag: string; count: number }>;
 let tables: Record<string, unknown[] | ((filters: unknown[]) => unknown[])>;
 /** The next question to the ledger about this tag fails, and only that one. */
 let failOnce: string | null = null;
+/** What a run's try to take the push of `sending.stage` meets: the row is refused, or another run has just taken it (`rows`: what that run wrote). */
+let claim: { error: { code: string; message: string }; rows?: string[] } | null = null;
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 function db() {
@@ -71,6 +87,7 @@ function db() {
     let tag: string | null = null;
     let counts = false;
     let count: number | null = null;
+    let gone = false;
     const own: any = new Proxy({}, {
       get: (_t, prop) => {
         if (prop === 'then') {
@@ -82,6 +99,12 @@ function db() {
         }
         return (...args: any[]) => {
           if (prop === 'insert' && failing.has('ledger write') && String(args[0]?.url).startsWith('#ledger:notSent:')) return Promise.resolve({ error: DOWN });
+          if (prop === 'insert' && claim && String(args[0]?.url).startsWith(`#ledger:${sending.stage}:`)) {
+            for (const t of claim.rows ?? []) ledger.push({ tag: t, count: 3 });
+            return Promise.resolve({ error: claim.error });
+          }
+          if (prop === 'delete') gone = true;
+          if (prop === 'eq' && args[0] === 'id' && gone) ledger = ledger.filter((l) => l.id !== args[1]);
           if (prop === 'select' && args[1]?.count) counts = true;
           if (prop === 'eq' && args[0] === 'url') tag = String(args[1]).replace('#ledger:', '');
           if (prop === 'insert' && String(args[0]?.url).startsWith('#ledger:')) ledger.push({ id: args[0].id, tag: args[0].url.slice(8), count: args[0].sent_count });
@@ -136,6 +159,8 @@ beforeEach(() => {
   failing = new Set();
   ledger = [];
   failOnce = null;
+  claim = null;
+  Object.assign(sending, { throws: null, stage: 'dayBefore' });
   tables = {};
   quality.down = false;
   Object.assign(sees, { down: false, not: [], asked: [] });
@@ -145,6 +170,259 @@ beforeEach(() => {
   vi.useFakeTimers({ toFake: ['Date'] });
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+
+// Who gets the push is not read: the choice is known, and the push is still owed.
+describe.each([
+  ['dayBefore', 8, 13, 18, 'who has the practice'],
+  ['eveningBefore', 18, 20, 21, 'who has the practice'],
+  ['eveningBefore', 18, 20, 21, 'who answered already'],
+] as const)('%s, %i:00: its people are not read', (stage, hour, moved, end, what) => {
+  const down = (on: boolean) => {
+    if (what === 'who has the practice') sees.down = on;
+    else if (on) failing.add('table:workout_attendance'); else failing.delete('table:workout_attendance');
+  };
+  const note = `unread:${stage}:${WEEK}:2:${hour}`;
+  const wholeHour = async () => {
+    down(true); await run(hour); await run(hour, 55); down(false);
+    expect(sends(stage)).toEqual([]); expect(marks(stage)).toEqual([]);
+    expect(ledger.map((l) => l.tag)).toContain(note);
+  };
+
+  it('one run of the hour: the next run of the hour sends it, and the note sends no second one', async () => {
+    down(true);
+    await run(hour);
+    expect(ledger.map((l) => l.tag)).toContain(note);
+    down(false);
+    for (const [h2, m] of [[hour, 5], [hour, 10], [hour + 1, 0], [end - 1, 55], [end, 0]]) await run(h2, m);
+    expect(sends(stage)).toEqual([['a1', 'a2', 'a3']]);
+  }, 30_000);
+  it('the whole hour: the first run that can read sends it, once', async () => {
+    await wholeHour();
+    for (const m of [0, 5]) await run(hour + 1, m);
+    await run(hour + 2);
+    expect(sends(stage)).toEqual([['a1', 'a2', 'a3']]);
+    expect(marks(stage)).toEqual([3]);
+  }, 30_000);
+  it.each([
+    ['off this week', () => { settings.week_notif_overrides = { [WEEK]: { [`${stage}:2`]: { off: true } } }; }],
+    ['"don\'t send"', () => { settings.notif_approvals = { mode: 'team', days: { [TEAM_DATE]: { status: 'skipped', by: 'A', at: 'T' } } }; }],
+    ['off for good', () => { settings.reminder_config = { [stage]: { enabled: false, hour } }; }],
+  ])('the whole hour, and then it is turned off (%s): nothing goes out', async (_n, off) => {
+    await wholeHour();
+    off();
+    await run(hour + 1);
+    await run(end - 1, 55);
+    expect(sends(stage)).toEqual([]);
+  }, 30_000);
+  it('the whole hour, and then it is moved later: it goes at the new hour, once, and not before', async () => {
+    await wholeHour();
+    settings.week_notif_overrides = { [WEEK]: { [`${stage}:2`]: { hour: moved } } };
+    for (const h2 of [hour + 1, moved - 1]) await run(h2, 30);
+    expect(sends(stage)).toEqual([]);
+    await run(moved);
+    await run(moved, 5);
+    expect(sends(stage)).toHaveLength(1);
+  }, 30_000);
+  it('until its window closed: nobody gets it after that, and the staff are told, once', async () => {
+    tables = { athletes: [{ id: 'staff1' }] };
+    await wholeHour();
+    await run(end);
+    await run(end, 5);
+    expect(sends(stage)).toEqual([]);
+    expect(told(stage)).toEqual([['staff1']]);
+  }, 30_000);
+});
+
+describe('both pushes fall in 18:00, and the people of the first are not read', () => {
+  const notes = () => ledger.map((l) => l.tag).filter((t) => t.startsWith('unread:') && t.endsWith(':18')).sort();
+  const both = [`unread:dayBefore:${WEEK}:2:18`, `unread:eveningBefore:${WEEK}:2:18`];
+  beforeEach(() => { settings.week_notif_overrides = { [WEEK]: { 'dayBefore:2': { hour: 18 } } }; sees.down = true; });
+
+  it('one run: both are noted, and each goes once, whatever runs come after', async () => {
+    await run(18);
+    expect(notes()).toEqual(both);
+    expect([...sends('dayBefore'), ...sends('eveningBefore')]).toEqual([]);
+    sees.down = false;
+    for (const [h2, m] of [[18, 5], [18, 10], [19, 0], [20, 55], [21, 0]]) await run(h2, m);
+    expect(sends('dayBefore')).toEqual([['a1', 'a2', 'a3']]);
+    expect(sends('eveningBefore')).toEqual([['a1', 'a2', 'a3']]);
+  }, 30_000);
+  it('the whole hour: the evening push goes in the first run that can read, once; the other one is over, and the staff are told once', async () => {
+    tables = { athletes: [{ id: 'staff1' }] };
+    await run(18); await run(18, 55);
+    sees.down = false;
+    for (const [h2, m] of [[19, 0], [19, 5], [20, 0], [21, 0]]) await run(h2, m);
+    expect(sends('eveningBefore')).toEqual([['a1', 'a2', 'a3']]);
+    expect(marks('eveningBefore')).toEqual([3]);
+    expect(sends('dayBefore')).toEqual([]);
+    expect(told('dayBefore')).toEqual([['staff1']]);
+    expect(told('eveningBefore')).toEqual([]);
+  }, 30_000);
+  it.each([
+    ['off this week', () => { settings.week_notif_overrides = { [WEEK]: { 'dayBefore:2': { hour: 18 }, 'eveningBefore:2': { off: true } } }; }],
+    ['"don\'t send"', () => { settings.notif_approvals = { mode: 'team', days: { [TEAM_DATE]: { status: 'skipped', by: 'A', at: 'T' } } }; }],
+    ['off for good', () => { settings.reminder_config = { eveningBefore: { enabled: false, hour: 18 } }; }],
+  ])('the whole hour, and then the evening push is off (%s): it does not go out', async (_n, off) => {
+    await run(18); await run(18, 55);
+    sees.down = false;
+    off();
+    await run(19); await run(20, 55);
+    expect(sends('eveningBefore')).toEqual([]);
+  }, 30_000);
+  it('the evening push is due at another hour, or off for good: no note about it', async () => {
+    settings.week_notif_overrides = { [WEEK]: { 'dayBefore:2': { hour: 18 }, 'eveningBefore:2': { hour: 20 } } };
+    await run(18);
+    settings = { ...settings, week_notif_overrides: { [WEEK]: { 'dayBefore:2': { hour: 18 } } }, reminder_config: { eveningBefore: { enabled: false, hour: 18 } } };
+    await run(18, 5);
+    expect(new Set(notes())).toEqual(new Set([both[0]]));
+  }, 30_000);
+});
+
+describe('both pushes fall in 18:00, and the first one does not go through', () => {
+  const eveningNote = `unread:eveningBefore:${WEEK}:2:18`;
+  const everybody = [['a1', 'a2', 'a3']];
+  const AFTER = [[18, 5], [18, 10], [19, 0], [19, 5], [20, 55], [21, 0]] as const;
+  beforeEach(() => { settings.week_notif_overrides = { [WEEK]: { 'dayBefore:2': { hour: 18 } } }; });
+  const break_ = (how: string) => {
+    if (how === 'its row is not written') claim = { error: DOWN };
+    else sending.throws = how === 'the send throws before the first message' ? 'before' : 'after';
+  };
+  const mend = () => { claim = null; sending.throws = null; };
+
+  describe.each([
+    ['its row is not written', 0],
+    ['the send throws before the first message', 0],
+    ['the send throws on the way', 1],
+  ] as const)('%s', (how, reached) => {
+    it('one run: the evening push is noted, and each goes once, whatever runs come after', async () => {
+      break_(how);
+      await run(18);
+      expect(ledger.map((l) => l.tag)).toContain(eveningNote);
+      expect(sends('dayBefore')).toHaveLength(reached);
+      expect(sends('eveningBefore')).toEqual([]);
+      mend();
+      for (const [h2, m] of AFTER) await run(h2, m);
+      expect(sends('dayBefore')).toEqual(everybody);
+      expect(sends('eveningBefore')).toEqual(everybody);
+    }, 30_000);
+    it('the last run of the hour: the evening push goes in the next one, once', async () => {
+      break_(how);
+      await run(18, 55);
+      mend();
+      for (const [h2, m] of AFTER.slice(2)) await run(h2, m);
+      expect(sends('eveningBefore')).toEqual(everybody);
+      expect(marks('eveningBefore')).toEqual([3]);
+      expect(sends('dayBefore')).toHaveLength(reached);
+    }, 30_000);
+    it('and then the evening push is turned off: it does not go out', async () => {
+      break_(how);
+      await run(18, 55);
+      mend();
+      settings.week_notif_overrides = { [WEEK]: { 'dayBefore:2': { hour: 18 }, 'eveningBefore:2': { off: true } } };
+      await run(19); await run(20, 55);
+      expect(sends('eveningBefore')).toEqual([]);
+    }, 30_000);
+    it('the evening push is due at another hour: no note about it', async () => {
+      settings.week_notif_overrides = { [WEEK]: { 'dayBefore:2': { hour: 18 }, 'eveningBefore:2': { hour: 20 } } };
+      break_(how);
+      await run(18);
+      expect(ledger.map((l) => l.tag)).not.toContain(eveningNote);
+    }, 30_000);
+  });
+
+  it('another run has just taken it and sends both: this one leaves a note, and nothing goes twice', async () => {
+    tables = { athletes: [{ id: 'staff1' }] };
+    claim = { error: { code: '23505', message: 'duplicate key' }, rows: [`dayBefore:${WEEK}:2`, `eveningBefore:${WEEK}:2`] };
+    await run(18);
+    claim = null;
+    for (const [h2, m] of AFTER) await run(h2, m);
+    expect([...sends('dayBefore'), ...sends('eveningBefore')]).toEqual([]);
+    expect([...told('dayBefore'), ...told('eveningBefore')]).toEqual([]);
+  }, 30_000);
+});
+
+describe.each([['dayBefore', 8, 18], ['eveningBefore', 18, 21]] as const)('%s, %i:00: it does not go through in the last run of its hour', (stage, hour, end) => {
+  const broken = async (how: string, at: Array<[number, number]>) => {
+    sending.stage = stage;
+    if (how === 'its row is not written') claim = { error: DOWN }; else sending.throws = how === 'the send throws before the first message' ? 'before' : 'after';
+    for (const [h2, m] of at) await run(h2, m);
+    claim = null; sending.throws = null;
+  };
+  const LATER = [[hour + 1, 0], [hour + 1, 5], [end - 1, 55], [end, 0], [end, 5]] as const;
+
+  it.each(['its row is not written', 'the send throws before the first message'])('%s: it goes in the next run, once', async (how) => {
+    tables = { athletes: [{ id: 'staff1' }] };
+    await broken(how, [[hour, 50], [hour, 55]]);
+    expect(sends(stage)).toEqual([]);
+    for (const [h2, m] of LATER) await run(h2, m);
+    expect(sends(stage)).toHaveLength(1);
+    expect(marks(stage)).toHaveLength(1);
+    expect(told(stage)).toEqual([]);
+  }, 30_000);
+  it('the send throws on the way: nobody gets it again, and the staff are not told that nobody got it', async () => {
+    tables = { athletes: [{ id: 'staff1' }] };
+    await broken('the send throws on the way', [[hour, 55]]);
+    for (const [h2, m] of LATER) await run(h2, m);
+    expect(sends(stage)).toHaveLength(1);
+    expect(told(stage)).toEqual([]);
+  }, 30_000);
+  it('another run has just taken it: nothing goes from this one, then or later', async () => {
+    tables = { athletes: [{ id: 'staff1' }] };
+    sending.stage = stage;
+    claim = { error: { code: '23505', message: 'duplicate key' }, rows: [`${stage}:${WEEK}:2`] };
+    await run(hour, 55);
+    claim = null;
+    for (const [h2, m] of LATER) await run(h2, m);
+    expect(sends(stage)).toEqual([]);
+    expect(told(stage)).toEqual([]);
+  }, 30_000);
+  it('and then it is turned off: it does not go out', async () => {
+    await broken('its row is not written', [[hour, 55]]);
+    settings.week_notif_overrides = { [WEEK]: { [`${stage}:2`]: { off: true } } };
+    for (const [h2, m] of LATER) await run(h2, m);
+    expect(sends(stage)).toEqual([]);
+  }, 30_000);
+  it('until its window closed: the staff are told, once', async () => {
+    tables = { athletes: [{ id: 'staff1' }] };
+    await broken('its row is not written', [[hour, 55], [end - 1, 55]]);
+    await run(end); await run(end, 5);
+    expect(sends(stage)).toEqual([]);
+    expect(told(stage)).toEqual([['staff1']]);
+  }, 30_000);
+});
+
+it('both pushes are missed: the staff hear of each by its name', async () => {
+  tables = { athletes: [{ id: 'staff1' }] };
+  settings.week_notif_overrides = { [WEEK]: { 'dayBefore:2': { hour: 18 } } };
+  sees.down = true;
+  await run(18, 55);
+  await run(21);
+  const titles = (h.calls as Array<[string, unknown, { tag?: string; title: string }, { title: string }]>)
+    .filter((c) => c[0] === 'sendPushLocalized' && String(c[2]?.tag).startsWith('push-not-sent-')).map((c) => [c[2].title, c[3].title]);
+  expect(titles).toEqual([
+    ['⚠️ תזכורת "יום לפני" ליום שלישי לא נשלחה', '⚠️ The "day before" reminder for Tuesday wasn\'t sent'],
+    ['⚠️ תזכורת "ערב לפני" ליום שלישי לא נשלחה', '⚠️ The "evening before" reminder for Tuesday wasn\'t sent'],
+  ]);
+}, 30_000);
+
+it('eveningBefore: whoever answered while its people were not read is not asked', async () => {
+  sees.down = true;
+  await run(18);
+  await run(18, 55);
+  sees.down = false;
+  tables = { workout_attendance: [{ athlete_id: 'a1', attending: true }] };
+  await run(19);
+  expect(sends('eveningBefore')).toEqual([['a2', 'a3']]);
+}, 30_000);
+
+it('the staff message is true for both reasons, and no longer than it was', async () => {
+  const { pushNotSentCopy } = await import('@/lib/notifications/copy');
+  const he = pushNotSentCopy('he', { day: 2 }).body;
+  const en = pushNotSentCopy('en', { day: 2 }).body;
+  expect(he).toBe('לא הצלחנו לקרוא את הנתונים שלה, ולכן היא לא יצאה לאף אחד. אפשר לשלוח הודעה במקומה');
+  expect(en).toBe("We couldn't read what it needed, so it went to nobody. You can send a message instead");
+  expect(pushNotSentCopy('he', { day: null }).body).toBe(he);
+});
 
 describe.each([['dayBefore', 8], ['eveningBefore', 18]] as const)('%s', (stage, hour) => {
   const choose = (o: object) => { settings.week_notif_overrides = { [WEEK]: { [`${stage}:2`]: o } }; };

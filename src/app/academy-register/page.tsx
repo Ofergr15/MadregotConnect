@@ -247,6 +247,7 @@ export default function AcademyRegisterPage() {
   const [values, setValues] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [mailed, setMailed] = useState(false);
   // The card was accepted before this submit (server's `alreadyIn`): "כבר בפנים", not "קיבלנו".
   const [alreadyIn, setAlreadyIn] = useState(false);
   // Held from the first tap until the request settles, and for good after a success: the
@@ -431,6 +432,7 @@ export default function AcademyRegisterPage() {
       // An imported card that was not let in (the accept refused) reads as a regular "received".
       if (data.letIn === false) setImported(null);
       if (data.alreadyIn) setAlreadyIn(true);
+      setMailed(data.mailed === true);
       ok = true;
       setDone(true);
     } catch (err: any) {
@@ -464,7 +466,7 @@ export default function AcademyRegisterPage() {
     // the academy screens up to the club's): the same journey look, the four steps the
     // form-received mail draws, and the one thing that happens next.
     if (alreadyIn) return <AcademyAlreadyIn first={String(values.firstName || '').trim()} />;
-    return <AcademyReceived existing={existing} imported={!!imported} first={String(values.firstName || '').trim()} email={String(values.email || '').trim()} phone={String(values.phone || '').trim()} />;
+    return <AcademyReceived existing={existing} imported={!!imported} mailed={mailed} first={String(values.firstName || '').trim()} email={String(values.email || '').trim()} phone={String(values.phone || '').trim()} />;
   }
 
   const last = step === STEPS.length - 1;
@@ -740,19 +742,25 @@ function AcademyAlreadyIn({ first }: { first: string }) {
   );
 }
 
-function AcademyReceived({ existing, imported, first, email, phone }: { existing: boolean; imported?: boolean; first: string; email: string; phone: string }) {
+function AcademyReceived({ existing, imported, mailed, first, email, phone }: { existing: boolean; imported?: boolean; mailed: boolean; first: string; email: string; phone: string }) {
   if (imported) {
-    // Chosen by staff, so confirming IS the way in: the install mail is already on its way.
+    // Chosen by staff, so confirming IS the way in. The install mail is spoken of only when the answer says that it went.
     return (
       <JourneyScreen
         testId="academy-received"
         hero={<JourneyHero eyebrow="האקדמיה של מדרגות" title={`תודה${first ? `, ${first}` : ''}! 🙌`} subtitle="הפרטים אושרו" />}
-        actions={<p className="text-center text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>לא הגיע מייל תוך כמה דקות? כדאי לבדוק בספאם.</p>}
+        actions={mailed && <p className="text-center text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>לא הגיע מייל תוך כמה דקות? כדאי לבדוק בספאם.</p>}
       >
-        <NextCard label="הבא בתור" title="מייל עם הקישור לאפליקציה">
-          שלחנו עכשיו מייל עם הקישור להתקנה.
-          {email && <><br /><bdi dir="ltr" className="font-bold" style={{ color: JOURNEY.ink }}>{email}</bdi></>}
-        </NextCard>
+        {mailed ? (
+          <NextCard label="הבא בתור" title="מייל עם הקישור לאפליקציה">
+            שלחנו עכשיו מייל עם הקישור להתקנה.
+            {email && <><br /><bdi dir="ltr" className="font-bold" style={{ color: JOURNEY.ink }}>{email}</bdi></>}
+          </NextCard>
+        ) : (
+          <NextCard label="הבא בתור" title="הכניסה לאפליקציה">
+            החשבון שלך באקדמיה פתוח. לקישור להתקנה אפשר לפנות לצוות האקדמיה.
+          </NextCard>
+        )}
       </JourneyScreen>
     );
   }
@@ -772,14 +780,15 @@ function AcademyReceived({ existing, imported, first, email, phone }: { existing
   }
   // Said once each (Ofer, 10-20: "a call, then another call, then an email —
   // something doesn't add up"): the tracker is the whole path, the card is only
-  // what happens now, and the mail is a quiet line at the foot.
+  // what happens now, and the address is a quiet line at the foot. No word of a mail that went: the server's answer is the
+  // same for every address, known or not, so it cannot say.
   return (
     <JourneyScreen
       testId="academy-received"
       hero={<JourneyHero eyebrow="האקדמיה של מדרגות" title={`קיבלנו${first ? `, ${first}` : ''} 🙌`} subtitle="תודה שסיפרת לנו על עצמך" />}
       actions={
         <p className="text-center text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>
-          {email && <>שלחנו אישור גם למייל <bdi dir="ltr" className="font-bold">{email}</bdi><br /></>}
+          {email && <>כתובת המייל שנרשמה: <bdi dir="ltr" className="font-bold">{email}</bdi><br /></>}
           אין צורך לעשות שום דבר נוסף בינתיים.
         </p>
       }

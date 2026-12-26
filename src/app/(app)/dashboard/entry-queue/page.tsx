@@ -14,6 +14,7 @@ import { cn, getGroupChip, groupDisplayName, memberPackName } from '@/lib/utils'
 import { useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { approvalWhatsAppText } from '@/lib/install/flag';
+import { mailNotSentKey, requestMail, type MailNotSentKey, type RequestMail } from '@/lib/onboarding/approve-mail';
 import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
 import { RejectRequestSheet, reasonField } from '@/components/admin/RejectRequestSheet';
@@ -119,6 +120,7 @@ const STEP_ICON: Record<FlowStep, React.ComponentType<{ className?: string }>> =
 
 export default function EntryQueuePage() {
   const t = useTranslations('entryQueue');
+  const tp = useTranslations('people');
   const { data, error: loadError, isLoading, mutate } = useApi<QueueResponse>('/api/admin/entry-queue', undefined, { patientFirstLoad: true });
   // The allowlist comes back only to an approver, and it is what "shut them back
   // out" needs to write. Its absence — not `maintenance` — is what hides that
@@ -155,10 +157,12 @@ export default function EntryQueuePage() {
   // without one is a 400 from the API — so the choice lives on their card.
   const [orphanGroup, setOrphanGroup] = useState<Record<string, string>>({});
   const [declining, setDeclining] = useState<PendingSignupRequest | null>(null);
+  // …and what the answer to an approval says about the mail to them.
+  const [orphanMail, setOrphanMail] = useState<Record<string, RequestMail>>({});
   const [orphanResult, setOrphanResult] = useState<Record<string, 'approved' | 'rejected' | 'failed' | null>>({});
   // People approved on this visit, with their link: the card itself leaves the list
   // the moment it is approved, and "send it on WhatsApp" is the next thing to do.
-  const [justApproved, setJustApproved] = useState<Array<{ id: string; email: string; url: string; groupName: string | null; fullName: string | null; whatsapp: string | null }>>([]);
+  const [justApproved, setJustApproved] = useState<Array<{ id: string; email: string; url: string; groupName: string | null; fullName: string | null; whatsapp: string | null; mail: RequestMail }>>([]);
   const [copiedLink, setCopiedLink] = useState<string | null>(null);
   // Per-person outcome of a reminder: sent, sent-but-nowhere-to-land, or failed.
   const [nudged, setNudged] = useState<Record<string, 'sent' | 'emailed' | 'unreachable' | 'failed' | null>>({});
@@ -166,7 +170,7 @@ export default function EntryQueuePage() {
   // was already open. Two different facts, and the admin has to be able to tell.
   const [letInResult, setLetInResult] = useState<Record<string, 'released' | 'approved' | 'failed' | null>>({});
   // Let in, but the mail that says so did not go: whoever approved is the only one who can tell them.
-  const [letInMailFailed, setLetInMailFailed] = useState<Record<string, boolean>>({});
+  const [letInMailFailed, setLetInMailFailed] = useState<Record<string, MailNotSentKey | null>>({});
   // Ending a membership asks twice. Not a browser confirm(): this is a phone, the
   // buttons are 44px apart, and the second tap has to be a different-looking button
   // in a different place — not the same spot the first tap was in.
@@ -256,9 +260,7 @@ export default function EntryQueuePage() {
       });
       const body = await res.json().catch(() => ({}));
       if (res.ok) {
-        // 'signed-in' is not a failure: no mail was needed.
-        const reason = body.sync?.emailReason;
-        setLetInMailFailed((prev) => ({ ...prev, [member.id]: reason === 'failed' || reason === 'no-address' }));
+        setLetInMailFailed((prev) => ({ ...prev, [member.id]: mailNotSentKey(body) }));
         setLetInResult((prev) => ({ ...prev, [member.id]: body.released ? 'released' : 'approved' }));
         mutate();
         mutateMaintenance();
@@ -343,6 +345,10 @@ export default function EntryQueuePage() {
     }
   };
 
+  /** An approved request: the link is said to be mailed only when the answer says so. */
+  const orphanWords = (mail: RequestMail | undefined) =>
+    mail?.notSent ? t(mail.notSent) : mail?.linkSent ? t('orphanApproved') : tp('actApproved');
+
   /**
    * Approve or turn down a /register applicant.
    *
@@ -364,9 +370,10 @@ export default function EntryQueuePage() {
       // Somebody else may have decided first: the answer is still ok, and names THEIR decision.
       const body = res.ok ? await res.json().catch(() => ({})) : {};
       const decided = !res.ok ? 'failed' : body?.alreadyHandled ?? (action === 'approve' ? 'approved' : 'rejected');
+      setOrphanMail((prev) => ({ ...prev, [req.id]: requestMail(body) }));
       setOrphanResult((prev) => ({ ...prev, [req.id]: decided === 'approved' || decided === 'rejected' ? decided : 'failed' }));
       if (action === 'approve' && typeof body?.joinUrl === 'string') {
-        setJustApproved((prev) => [{ id: req.id, email: req.email, url: body.joinUrl, groupName: body.groupName ?? null, fullName: body.fullName ?? null, whatsapp: body.whatsapp ?? null }, ...prev.filter((p) => p.id !== req.id)]);
+        setJustApproved((prev) => [{ id: req.id, email: req.email, url: body.joinUrl, groupName: body.groupName ?? null, fullName: body.fullName ?? null, whatsapp: body.whatsapp ?? null, mail: requestMail(body) }, ...prev.filter((p) => p.id !== req.id)]);
       }
       if (res.ok) mutate();
     } catch {
@@ -537,12 +544,15 @@ export default function EntryQueuePage() {
     );
   }
 
+  const notMailed = justApproved.filter((a) => a.mail.notSent);
   return (
     <div className="space-y-5">
       {justApproved.length > 0 && (
         <Card variant="solid" className="border border-accent-600/30 bg-accent-600/5" dir="rtl">
           <p className="text-sm font-black text-ink-700">✅ אושרו עכשיו · שלחו להם את הקישור</p>
-          <p className="mt-0.5 text-xs text-ink-500">המייל כבר יצא. בוואטסאפ זה מגיע גם כשהמייל נופל לספאם.</p>
+          {notMailed.length > 0
+            ? <p className="mt-0.5 text-xs text-ink-500">{t('resultApprovedMailFailed')} (<bdi>{notMailed.map((a) => a.fullName || a.email).join(', ')}</bdi>)</p>
+            : justApproved.every((a) => a.mail.went) && <p className="mt-0.5 text-xs text-ink-500">המייל כבר יצא. בוואטסאפ זה מגיע גם כשהמייל נופל לספאם.</p>}
           <div className="mt-3 space-y-2">
             {justApproved.map((a) => (
               <div key={a.id} className="flex flex-wrap items-center gap-2 rounded-xl bg-card p-2.5">
@@ -834,7 +844,7 @@ export default function EntryQueuePage() {
                     dir="rtl"
                   >
                     {orphanResult[r.id] === 'approved'
-                      ? t('orphanApproved')
+                      ? orphanWords(orphanMail[r.id])
                       : orphanResult[r.id] === 'rejected'
                         ? t('orphanRejected')
                         : t('resultFailed')}
@@ -1212,9 +1222,9 @@ export default function EntryQueuePage() {
                       ? <Lock className="h-3 w-3" />
                       : letInResult[m.id] === 'released' ? <Unlock className="h-3 w-3" /> : <CheckCircle2 className="h-3 w-3" />}
                     {letInResult[m.id] === 'released'
-                      ? t(letInMailFailed[m.id] ? 'resultReleasedMailFailed' : 'resultReleased')
+                      ? t(letInMailFailed[m.id] ?? 'resultReleased')
                       : letInResult[m.id] === 'approved'
-                        ? t(letInMailFailed[m.id] ? 'resultApprovedMailFailed' : 'resultApproved')
+                        ? t(letInMailFailed[m.id] ?? 'resultApproved')
                         : t('resultFailed')}
                   </p>
                 )}

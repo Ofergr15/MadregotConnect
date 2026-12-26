@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import expected from '@/lib/supabase/expected-schema.json';
 import { COACH_ID } from '@/lib/constants';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
@@ -11,8 +11,8 @@ import { createMemoryDb, uid } from './helpers/memory-db';
  */
 vi.hoisted(() => { process.env.TZ = 'UTC'; });
 vi.setConfig({ testTimeout: 60_000 });
-const dates = vi.hoisted(() => ({ late: null as string | null, parts: null as string | null, rule: null as string | null }));
-vi.mock('@/lib/plan-execution/grade-dates', () => ({ get DAY_LATE_FROM() { return dates.late; }, get MAIN_PARTS_FROM() { return dates.parts; } }));
+const dates = vi.hoisted(() => ({ late: null as string | null, parts: null as string | null, side: null as string | null, rule: null as string | null }));
+vi.mock('@/lib/plan-execution/grade-dates', () => ({ get DAY_LATE_FROM() { return dates.late; }, get MAIN_PARTS_FROM() { return dates.parts; }, get NO_WARMUP_FROM() { return dates.side; } }));
 vi.mock('@/lib/plans/club-week-from', async (o) => ({ ...(await o<object>()), get CLUB_WEEK_RULE_FROM() { return dates.rule; } }));
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)]));
 let db: ReturnType<typeof createMemoryDb>;
@@ -52,15 +52,16 @@ const feed = async (ids: string[]) => (await import('@/lib/feed/plan-verdicts'))
 beforeAll(async () => { vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-22T09:00:00+02:00') }); await import('@/lib/coach/roster-server'); await import('@/lib/feed/plan-verdicts'); }, 120_000);
 afterAll(() => { vi.useRealTimers(); });
 beforeEach(() => {
-  dates.late = null; dates.parts = null; dates.rule = null;
+  dates.late = null; dates.parts = null; dates.side = null; dates.rule = null;
   db = createMemoryDb({ schema: SCHEMA });
   db.tables.groups.push({ id: PACK, name: 'Group 1', coach_id: COACH_ID });
   for (const id of RUNNERS) db.tables.athletes.push({ id, coach_id: COACH_ID, name: 'R', group_id: PACK, status: 'active', approved: true, is_academy: true, created_at: '2025-01-01T00:00:00Z' });
 });
 
-it('ships with no first day, so both are off whatever the switches say', async () => {
+it('all ship with one Sunday as their first day, rows 115 and 180 with the same one', async () => {
   const real = await vi.importActual<typeof import('@/lib/plan-execution/grade-dates')>('@/lib/plan-execution/grade-dates');
-  expect({ ...real }).toEqual({ DAY_LATE_FROM: null, MAIN_PARTS_FROM: null });
+  expect({ ...real }).toEqual({ DAY_LATE_FROM: '2027-02-07', MAIN_PARTS_FROM: '2027-02-07', NO_WARMUP_FROM: '2027-02-07' });
+  expect(new Date(`${real.DAY_LATE_FROM}T12:00:00Z`).getUTCDay()).toBe(0);
 });
 
 describe("row 90: Saturday's 20 km done on Sunday, from the watch", () => {
@@ -360,5 +361,99 @@ describe('buildVerdict with main parts', () => {
     const part = { label: 'x', lengthM: 1000, plannedMin: 200, plannedMax: 200, actual: 300 };
     for (const mainParts of [undefined, null, [], [part]]) expect(JSON.stringify(buildVerdict({ ...base, mainParts }))).toBe(JSON.stringify(buildVerdict(base)));
     expect(buildVerdict({ ...base, mainParts: [part, { ...part, actual: 200 }] }).mainParts).toHaveLength(2);
+  });
+});
+
+describe('row 90, around the first day it ships with', () => {
+  const LAST = '2027-01-31', SATURDAY = '2027-02-06', FIRST = '2027-02-07';
+  const FLAG = 'athlete_saturday_run_on_sunday';
+  /** How often the switch was asked for, and is it answered. */
+  const flag = { asked: 0, down: false };
+  const at = (iso: string) => vi.setSystemTime(new Date(iso));
+  const gridNow = async () => (await (await import('@/lib/coach/graded-weeks-server')).loadGradedWeeks(db.client, { weeks: [LAST, FIRST], runsTo: '2027-02-09', scope: new Set([ME]) }))[0].weeks.map((w) => rows(w.adh.workouts));
+  const PATHS: Record<string, () => Promise<unknown>> = {
+    'the coach grid': gridNow,
+    'the academy report': () => report(FIRST),
+    'the week history': async () => (await import('@/lib/academy/report')).computeAthleteWeekHistory({ athleteId: ME, fromWeek: LAST, toWeek: FIRST }),
+    'the roster': () => roster(FIRST),
+    'the pack page': () => pack(FIRST),
+    'the feed': async () => [...await feed([RUN])],
+    'the sync': async () => { const r = await match(); return [r, ties()]; },
+  };
+  /** Saturday's 20 km, done on the Sunday of the second week from the watch. */
+  const world = () => {
+    db.tables.weekly_plans.length = 0; db.tables.athlete_activities.length = 0;
+    plan(OLD, LAST, work(6, 20)); plan(NEW, FIRST, work(0, 10), work(6, 25));
+    db.tables.workout_deliveries.push({ id: uid(), plan_id: OLD, athlete_id: ME, workout_key: keyOf(OLD), garmin_workout_id: 'g-sat', workout_date: SATURDAY, status: 'success' });
+    run(RUN, `${FIRST}T06:00`, 20, { garmin_workout_id: 'g-sat' });
+  };
+  beforeEach(async () => {
+    dates.late = (await vi.importActual<typeof import('@/lib/plan-execution/grade-dates')>('@/lib/plan-execution/grade-dates')).DAY_LATE_FROM;
+    Object.assign(flag, { asked: 0, down: false });
+    const from = db.client.from.bind(db.client);
+    db.client.from = ((t: string) => {
+      const q = from(t);
+      if (t !== 'feature_enablements') return q;
+      const within = q.in.bind(q);
+      q.in = (c: string, v: string[]) => {
+        const r = within(c, v);
+        if (!v.includes(FLAG)) return r;
+        flag.asked += 1;
+        return flag.down ? { then: (ok: (x: unknown) => unknown) => Promise.resolve({ data: null, error: { code: '57014', message: 'timeout' } }).then(ok) } : r;
+      };
+      return q;
+    }) as never;
+    vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+  afterEach(() => { vi.restoreAllMocks(); at('2026-12-22T09:00:00+02:00'); });
+
+  it.each(Object.keys(PATHS))('up to 5 February the switch is not asked, and its failed read changes nothing: %s', async (path) => {
+    world(); on(FLAG); at('2027-02-05T23:59:00+02:00');
+    const day = dates.late;
+    dates.late = null; await PATHS[path](); const without = await PATHS[path]();
+    dates.late = day; flag.down = true;
+    expect(await PATHS[path]()).toEqual(without);
+    expect(flag.asked).toBe(0);
+  });
+
+  it('from 6 February in Israel it is asked, and a failed read stops, as the rule says', async () => {
+    const { dayLateSince } = await import('@/lib/plan-execution/day-late');
+    on(FLAG);
+    at('2027-02-05T23:59:00+02:00'); expect(await dayLateSince(db.client)).toBeNull();
+    at('2027-02-06T00:00:00+02:00'); expect(await dayLateSince(db.client)).toBe(FIRST);
+    // The earliest Sunday there is, at UTC+14, begins on Saturday at noon in Israel.
+    at('2027-02-07T00:00:00+14:00'); expect(await dayLateSince(db.client)).toBe(FIRST);
+    flag.down = true;
+    await expect(dayLateSince(db.client)).rejects.toThrow('could not be read');
+  });
+
+  it('a runner whose Sunday began while it is still Saturday in Israel: the run is Saturday\'s', async () => {
+    world(); on(FLAG); at('2027-02-06T20:00:00+02:00');
+    await match();
+    expect(ties()).toEqual([[RUN, 'old', keyOf(OLD), 'garmin_workout']]);
+  });
+
+  it('after the day: with the switch on Saturday\'s run is Saturday\'s, with it off every answer is the same as with no day', async () => {
+    world(); at('2027-02-09T09:00:00+02:00');
+    const all = async () => { const out: Record<string, unknown> = {}; await match(); for (const [k, f] of Object.entries(PATHS)) out[k] = await f(); return JSON.stringify(out); };
+    const day = dates.late;
+    dates.late = null; const without = await all();
+    dates.late = day; expect(await all()).toBe(without);
+    expect(ties()).not.toContainEqual([RUN, 'old', keyOf(OLD), 'garmin_workout']);
+    on(FLAG); await match();
+    expect(ties()).toEqual([[RUN, 'old', keyOf(OLD), 'garmin_workout']]);
+    expect((await gridNow())[0]).toEqual([[SATURDAY, RUN]]);
+  });
+
+  it('the Sunday before the first day keeps its answers, with the switch on and the day passed', async () => {
+    plan(OLD, '2027-01-24', work(6, 20)); plan(NEW, LAST, work(0, 10), work(6, 25));
+    db.tables.workout_deliveries.push({ id: uid(), plan_id: OLD, athlete_id: ME, workout_key: keyOf(OLD), garmin_workout_id: 'g-sat', workout_date: '2027-01-30', status: 'success' });
+    run(RUN, `${LAST}T06:00`, 20, { garmin_workout_id: 'g-sat' });
+    at('2027-02-09T09:00:00+02:00');
+    const look = async () => { await match(); return JSON.stringify([ties(), await report('2027-01-24'), await report(LAST), await feedOf()]); };
+    const feedOf = async () => [...await feed([RUN])];
+    const off = await look();
+    on(FLAG);
+    expect(await look()).toBe(off);
   });
 });

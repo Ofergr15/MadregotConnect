@@ -8,7 +8,7 @@ import { createMemoryDb } from './helpers/memory-db';
 const WEEK = '2026-12-20';
 let db: ReturnType<typeof createMemoryDb>;
 const h = vi.hoisted(() => ({
-  sent: [] as string[], fail: [] as string[], stays: [] as string[],
+  sent: [] as string[], fail: [] as string[], stays: [] as string[], went: [] as string[], cancelled: {} as Record<string, Array<string | undefined>>,
   before: null as null | ((id: string) => void | Promise<unknown>),
   after: null as null | ((id: string) => void | Promise<unknown>),
 }));
@@ -24,13 +24,14 @@ vi.mock('@/lib/plans/cache', async (orig) => ({ ...(await orig<object>()), reval
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
 vi.mock('@/lib/watch', () => ({ appleCandidates: async () => new Set(), resolveWatchProvider: () => 'garmin', deliverWeek: vi.fn() }));
 vi.mock('@/lib/garmin/push-week', () => ({
-  pushWeekToAthlete: async (a: { athlete: { id: string; name: string } }) => {
+  pushWeekToAthlete: async (a: { athlete: { id: string; name: string }; cancelled?: string }) => {
     const { id, name } = a.athlete;
+    (h.cancelled[id] ??= []).push(a.cancelled);
     await h.before?.(id);
     h.sent.push(id);
     const failed = h.fail.includes(id);
     await h.after?.(id);
-    return { athleteId: id, athleteName: name, status: failed ? 'failed' : 'success', ...(failed ? { error: '401 Unauthorized' } : {}), ...(h.stays.includes(id) ? { notRemoved: ['2026-12-22'] } : {}) };
+    return { athleteId: id, athleteName: name, status: failed ? 'failed' : 'success', ...(failed ? { error: '401 Unauthorized' } : {}), ...(h.stays.includes(id) ? { notRemoved: ['2026-12-22'] } : {}), ...(h.went.includes(id) ? { cancelledOff: ['2026-12-22'] } : {}) };
   },
 }));
 
@@ -63,7 +64,7 @@ const cutAt = async (n: number, go: () => Promise<unknown>) => {
 beforeEach(() => {
   // Before the day of the workout: a club week is sent from today on.
   vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00Z') });
-  h.sent = []; h.fail = []; h.stays = []; h.before = null; h.after = null;
+  h.sent = []; h.fail = []; h.stays = []; h.went = []; h.cancelled = {}; h.before = null; h.after = null;
   vi.mocked(notifyStaff).mockClear();
   db = createMemoryDb({ unique: { app_settings: [['key']] }, schema: {
     athletes: ['id', 'name', 'email', 'coach_id', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'group_id'],
@@ -225,17 +226,29 @@ describe('two sends of the week at once', () => {
 });
 
 describe('Garmin would not delete a workout from a day that became rest', () => {
-  it('the runner does not count as having the week, and the next send tries again', async () => {
+  it('the week itself arrived: no failed send and no alert, and the answer says that the old one may be there', async () => {
     h.stays = ['b'];
     const { status: code, results } = await send();
     expect(code).toBe(200);
-    expect(results.find((r) => r.athleteId === 'b')).toMatchObject({ status: 'failed', error: 'אימון קודם שבוטל אולי עדיין בשעון. אפשר לשלוח שוב.' });
-    expect(summarize(record())).toMatchObject({ ok: 5, total: 6, failed: [{ id: 'b' }] });
-    expect(status()).toBe('partial');
+    expect(results.find((r) => r.athleteId === 'b')).toMatchObject({ status: 'success', oldStays: true, message: expect.stringContaining('אולי עדיין בשעון'), days: ['2026-12-22'] });
+    expect(results.find((r) => r.athleteId === 'a')).not.toHaveProperty('oldStays');
+    expect(summarize(record())).toMatchObject({ ok: 6, total: 6, failed: [] });
+    expect(status()).toBe('pushed');
+    expect(notifyStaff).not.toHaveBeenCalled();
     h.stays = []; h.sent = [];
     await send(['b'], { resend: true });
     expect(h.sent).toEqual(['b']);
     expect(status()).toBe('pushed');
+  });
+  it('a cancelled workout that went is said with its day', async () => {
+    h.went = ['b'];
+    const { results } = await send();
+    expect(results.find((r) => r.athleteId === 'b')).toMatchObject({ status: 'success', takenOff: { days: ['2026-12-22'], message: 'אימון שבוטל ירד מ-Garmin Connect: 22.12' } });
+    expect(results.find((r) => r.athleteId === 'a')).not.toHaveProperty('takenOff');
+  });
+  it('two sends to one runner in a request: each knows only its own part, so neither takes off what was cancelled', async () => {
+    await send(['a'], { batches: [{ workouts: [workout], athleteIds: ['a', 'b'] }, { workouts: [{ ...workout, dayOfWeek: 5 }], athleteIds: ['a'] }] });
+    expect(h.cancelled).toEqual({ a: [undefined, undefined], b: ['take'] });
   });
 });
 

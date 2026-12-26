@@ -2,7 +2,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { keptCopies } from '@/lib/academy/twins';
 import { resolveClubScope } from '@/lib/features/flags';
 import { readEnablementRows } from '@/lib/features/server';
-import { activityLocalDateStr, addDaysToDateStr } from '@/lib/utils';
+import { activityLocalDateStr, addDaysToDateStr, israelToday } from '@/lib/utils';
 import { DAY_LATE_FROM } from './grade-dates';
 import { readRunMatches, recordingsAround, type RunMatch, type RunOfDay } from './run-match';
 
@@ -21,9 +21,12 @@ export const WATCH_METHODS = ['garmin_workout', 'apple_workout'];
 export const isSaturdayKey = (key: string | null | undefined): boolean => !!key?.startsWith(SATURDAY);
 export const isSunday = (date: string): boolean => new Date(`${date}T12:00:00Z`).getUTCDay() === 0;
 
-/** The first day it is for, or null = off. Not read throws, as in lateRuns: taken for "off", a run would lose its Saturday and its grade. */
+/**
+ * The first day it is for, or null = off. The switch is asked only from the day before it in Israel, for a runner whose Sunday
+ * begins earlier: until then nothing is read and nothing can fail. Not read throws, as in lateRuns: taken for "off", a run would lose its Saturday and its grade.
+ */
 export async function dayLateSince(db: Db): Promise<string | null> {
-  if (!DAY_LATE_FROM) return null;
+  if (!DAY_LATE_FROM || addDaysToDateStr(israelToday(), 1) < DAY_LATE_FROM) return null;
   const { rows, failed } = await readEnablementRows(['athlete_saturday_run_on_sunday'], db);
   if (failed) throw new Error('the switch athlete_saturday_run_on_sunday could not be read');
   return resolveClubScope('athlete_saturday_run_on_sunday', rows ?? []) ? DAY_LATE_FROM : null;

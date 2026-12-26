@@ -33,7 +33,7 @@ vi.mock('@/lib/academy/pairing-server', () => ({
 const bulk = vi.hoisted(() => vi.fn(async (_req: unknown, _caller: unknown) => new Response(JSON.stringify({ results: [{ ok: true }] }))));
 vi.mock('@/lib/academy/manage-server', () => ({ runBulk: (r: unknown, c: unknown) => bulk(r, c) }));
 const accept = vi.hoisted(() => vi.fn(async (_id: string, _caller: unknown, _b: unknown) => new Response(JSON.stringify({ ok: true }))));
-vi.mock('@/lib/academy/admit-server', () => ({ acceptAction: (id: string, c: unknown, b: unknown) => accept(id, c, b) }));
+vi.mock('@/lib/academy/admit-server', () => ({ acceptAction: (id: string, c: unknown, b: unknown, o?: { mailTo?: (a: string | null) => void }) => { o?.mailTo?.('dvir@example.com'); return accept(id, c, b); } }));
 const staffPush = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock('@/lib/notifications/staff', () => ({ academyManagerIds: async () => [], notifyStaff: () => staffPush() }));
 vi.mock('@/lib/academy/link-server', async (orig) => ({ ...(await orig<object>()), likelyClubMember: async () => null }));
@@ -292,6 +292,37 @@ describe('the trainee confirms — and that is the approval', () => {
     expect(mail.admin).not.toHaveBeenCalled();
     expect(mail.received).not.toHaveBeenCalled();
     expect(staffPush).not.toHaveBeenCalled();
+  });
+  it.each([
+    ['went', { ok: true, email: { ok: true } }, true],
+    ['did not go', { ok: true, email: { ok: false, error: 'x' } }, false],
+    ['was not tried', { ok: true, email: null }, false],
+  ])('the install mail %s, and the accept says so', async (_n, body, mailed) => {
+    await call('POST', { action: 'commit', rows: ROWS, coachMap: { 'יאיא': COACH_Y }, links: {}, skip: ['r3', 'r4', 'r5', 'r6'] });
+    const card = db.tables.academy_candidates.find((c) => c.email === 'dvir@example.com')!;
+    await call('POST', { action: 'invite', cardIds: [card.id] });
+    accept.mockResolvedValueOnce(new Response(JSON.stringify(body)));
+    const { acceptImported } = await import('@/lib/academy/sheet-import-server');
+    expect(await acceptImported(db.client as never, card.id)).toEqual({ accepted: true, mailed, to: 'dvir@example.com' });
+  });
+  it('a typed address alone: one answer for every address, and nothing new is opened or sent', async () => {
+    const accepted = '2026-11-18T18:06:50Z';
+    const person = (email: string, over: object) => { const id = uid(); db.tables.athletes.push({ id, coach_id: COACH_ID, name: 'x', email, approved: true, status: 'active', onboarding_status: 'active', is_academy: true, invite_token: null, academy_intake: null, ...over }); return id; };
+    const in1 = person('in1@example.com', {}), in2 = person('in2@example.com', { onboarding_status: 'academy_pending', last_seen_at: accepted });
+    for (const [athlete_id, email] of [[in1, 'in1@example.com'], [in2, 'in2@example.com']]) db.tables.academy_candidates.push({ id: uid(), name: 'x', email, source: 'existing', athlete_id, invite_token: athlete_id === in1 ? 'c'.repeat(32) : 'd'.repeat(32), invited_at: accepted, accepted_at: accepted, archived_at: null, intake: null });
+    const send = async (email: string, ip: string, more: object = {}) => {
+      const res = await register.POST(new Request('http://x/api/academy/register', { method: 'POST', headers: { 'x-forwarded-for': ip }, body: JSON.stringify({ name: 'Plain Person', email, intake: { firstName: 'Plain', medicalHistory: 'בריא לחלוטין' }, ...more }) }));
+      return [res.status, await res.text()];
+    };
+    const cards = db.tables.academy_candidates.length, people = JSON.stringify(db.tables.athletes);
+    const said = [await send('in1@example.com', '1.2.4.1'), await send('in2@example.com', '1.2.4.2')];
+    expect(db.tables.academy_candidates).toHaveLength(cards);
+    expect(JSON.stringify(db.tables.athletes)).toBe(people);
+    expect([mail.admin, mail.received, staffPush, accept].map((m) => m.mock.calls.length)).toEqual([0, 0, 0, 0]);
+    said.push(await send('brand-new@example.com', '1.2.4.3'));
+    expect(said).toEqual(Array(3).fill([200, JSON.stringify({ success: true })]));
+    // The holder of the card's own link still hears it.
+    expect(await send('in1@example.com', '1.2.4.4', { inviteToken: 'c'.repeat(32) })).toEqual([200, JSON.stringify({ success: true, alreadyIn: true })]);
   });
   it('an ordinary move-in card is not auto-accepted', async () => {
     const athleteId = uid();

@@ -197,8 +197,10 @@ export async function notifySurveyNonResponders(opts: {
    * being nudged in the evening to answer "again"; see cron/tick Stage 4.
    */
   answeredElsewhere?: Iterable<string>;
+  /** For the cron, which asks again a minute later: who answered and who is asked. Not the devices (resolveAudience). */
+  shortReads?: boolean;
 }): Promise<number> {
-  const supabase = createServerClient();
+  const supabase = createServerClient({ shortReads: opts.shortReads });
   // Not read is not "nobody answered": they would all be asked again.
   const { data: responded, error: respondedError } = await supabase.from('survey_responses').select('athlete_id').eq('survey_id', opts.surveyId);
   if (respondedError) throw new PeopleNotRead('who answered the poll', respondedError);

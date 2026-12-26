@@ -142,7 +142,7 @@ const remind = async (key: unknown) => {
 beforeEach(() => {
   db = createMemoryDb({ schema: {
     scheduled_notifications: ['audience_type', 'audience_id', 'kind', 'created_at'],
-    email_log: ['template', 'signup_request_id', 'athlete_id', 'created_at'],
+    email_log: ['template', 'signup_request_id', 'athlete_id', 'status', 'error_code', 'created_at'],
   } });
   caller.current = APPROVER; flagOn.current = true; club.current = SAMPLE;
   youth.current = { ids: new Set(), failed: false };

@@ -1,5 +1,5 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { NextResponse } from 'next/server';
+import { NextResponse, after } from 'next/server';
 import { randomBytes } from 'crypto';
 import { hasStar, STAR_HE } from '@/lib/signup';
 import { createServerClient } from '@/lib/supabase/server';
@@ -22,6 +22,12 @@ import { acceptImported } from '@/lib/academy/sheet-import-server';
 import { importProfileColumns } from '@/lib/academy/import-form';
 
 export const dynamic = 'force-dynamic';
+
+/** Mails and pushes go once the answer is out. Outside a request (a script, a test) they are waited for. */
+async function afterAnswer(job: () => Promise<unknown>): Promise<void> {
+  const run = async () => { try { await job(); } catch (err) { console.error('Academy register: notices failed:', err); } };
+  try { after(run); } catch { await run(); }
+}
 
 
 // Every submit mails the admin and the typed address, so a script hammering this
@@ -156,21 +162,22 @@ export async function POST(request: Request) {
     let imported = false;
     // Their row was named by the card's own link, not by the address typed here.
     let byCard = false;
+    let linkCardId: string | null = null;
     if (looksLikeToken(inviteToken)) {
-      let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
+      let { data: card, error: cardError }: { data: unknown; error: { code?: string; message?: string } | null } = await supabase.from('academy_candidates').select('id, athlete_id, source, intake').eq('invite_token', inviteToken).maybeSingle();
       // Before migration 128 (no intake column): the card still names the row.
       if (cardError && isMissingColumn(cardError)) {
-        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
+        ({ data: card, error: cardError } = await supabase.from('academy_candidates').select('id, athlete_id, source').eq('invite_token', inviteToken).maybeSingle());
       }
       // Not read is not "no such card", nor "nobody yet" below: the form would open a second account.
       if (cardError && !isMissingTable(cardError)) throw cardError;
-      const c = card as { athlete_id?: string | null; source?: string | null; intake?: unknown } | null;
+      const c = card as { id?: string; athlete_id?: string | null; source?: string | null; intake?: unknown } | null;
       imported = c?.source === 'existing' && isImportedIntake(c?.intake);
       const cardAthlete = c?.athlete_id;
       if (cardAthlete) {
         const { data, error } = await supabase.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('id', cardAthlete).maybeSingle();
         if (error && !isMissingColumn(error)) throw error;
-        if (data) { existing = data as Existing; byCard = true; }
+        if (data) { existing = data as Existing; byCard = true; linkCardId = c?.id ?? null; }
       }
     }
     if (!existing) {
@@ -211,10 +218,15 @@ export async function POST(request: Request) {
     // chosen in the file, say). The answer says which, so the screen never promises an install
     // mail that did not go out (sign-up E2E, 2026-10-28).
     let letIn = false;
+    // And whether that mail went. Said only beside `letIn: true`, so only to the holder of the card's link: the answer to a
+    // typed address alone stays the same for everybody.
+    let mailed = false;
+    const importedAnswer = () => (imported ? { letIn, ...(letIn ? { mailed } : {}) } : {});
     // The card was accepted before this submit: they are in, so "קיבלנו, the install link is
-    // coming" would mislead. The details are saved; nobody is mailed; the page says so.
+    // coming" would mislead. The details are saved; nobody is mailed; the page says so to the
+    // holder of the card's own link. A typed address alone: one answer for every address.
     let alreadyIn = false;
-    const afterSave = async (athleteId: string | null, existingMember: boolean, likelyMember: string | null = null) => {
+    const afterSave = async (athleteId: string | null, existingMember: boolean, readLikelyMember?: () => Promise<string | null>) => {
       const candidateId = await recordFormCandidate(supabase as unknown as SupabaseClient, {
         name: fullName, email: normEmail, phone: phoneValue, inviteToken, src, athleteId, intake: intakeObj,
       });
@@ -228,52 +240,60 @@ export async function POST(request: Request) {
         // Accepted already (by staff, or by this form's own earlier confirmation): save only.
         // A form opened without its ?i= (from the move-in mail, say) is not `imported` here,
         // so this is checked for every card — that is the path the 11-18 duplicates took.
-        if (c?.accepted_at && !returning) { alreadyIn = true; if (imported) letIn = true; return; }
+        if (c?.accepted_at && !returning) {
+          if (byCard && candidateId === linkCardId) { alreadyIn = true; if (imported) letIn = true; }
+          return;
+        }
       }
       // Chosen by staff from the academy's file: confirming the details lets them in — the
       // install mail and the coach's heads-up go from the accept; no "waiting for approval".
       if (imported && candidateId && !returning) {
-        const r = await acceptImported(supabase, candidateId).catch((err: unknown) => {
+        const r: Awaited<ReturnType<typeof acceptImported>> = await acceptImported(supabase, candidateId).catch((err: unknown) => {
           console.error('Academy register: import accept failed:', err);
           return { accepted: false };
         });
-        if (r.accepted || (r as { reason?: string }).reason === 'already') { letIn = true; return; }
+        if (r.accepted || r.reason === 'already') {
+          letIn = true;
+          // The screen shows the address typed here, so a mail to another one is not spoken of.
+          mailed = r.mailed === true && (r.to ?? '').trim().toLowerCase() === normEmail;
+          return;
+        }
       }
-      if (candidateId && !(await claimFormMail(supabase as unknown as SupabaseClient, candidateId))) return;
-      // A QA test account (migration 201) gets its own receipt below but emails no admin.
-      if (!(await isTestAccount(supabase, athleteId))) await notifyAdminNewAcademyRegistration({
-        name: fullName, email: normEmail, phone, existingMember, candidateId,
-        intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning,
-      });
-      await notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee });
-      // The push is the way into the app: on an iPhone the email's button can only
-      // open Safari, but a tapped notification opens the installed app on the card.
-      await notifyStaff({
-        kind: 'academy_applicant',
-        url: `/dashboard/academy?tab=funnel${candidateId ? `&candidate=${encodeURIComponent(candidateId)}` : ''}`,
-        tag: `academy-applicant-${normEmail}`,
-        category: 'management',
-        actorAthleteId: athleteId,
-        extraRecipientIds: await academyManagerIds(),
-        copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning }),
+      await afterAnswer(async () => {
+        if (candidateId && !(await claimFormMail(supabase as unknown as SupabaseClient, candidateId))) return;
+        const likelyMember = (await readLikelyMember?.()) ?? null;
+        // A QA test account (migration 201) gets its own receipt below but emails no admin.
+        if (!(await isTestAccount(supabase, athleteId))) await notifyAdminNewAcademyRegistration({
+          name: fullName, email: normEmail, phone, existingMember, candidateId,
+          intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning,
+        });
+        await notifyAcademyFormReceived({ email: normEmail, name: fullName, candidateId, athleteId, existingTrainee });
+        // The push is the way into the app: on an iPhone the email's button can only
+        // open Safari, but a tapped notification opens the installed app on the card.
+        await notifyStaff({
+          kind: 'academy_applicant',
+          url: `/dashboard/academy?tab=funnel${candidateId ? `&candidate=${encodeURIComponent(candidateId)}` : ''}`,
+          tag: `academy-applicant-${normEmail}`,
+          category: 'management',
+          actorAthleteId: athleteId,
+          extraRecipientIds: await academyManagerIds(),
+          copy: (locale) => academyApplicantCopy(locale, { name: fullName, intake: intakeObj, likelyMember, existingTrainee, removedBefore: returning }),
+        });
       });
     };
 
     // The row stays as it is; the coach hears about the form. An academy applicant's own row is
     // still linked to the card, so one that staff removed can be accepted from it once restored.
-    const leaveRowAlone = async (row: Existing, sayAlreadyInTo: boolean) => {
+    const leaveRowAlone = async (row: Existing) => {
       await afterSave(returning && row.onboarding_status === 'academy_pending' ? row.id : null, true);
-      // `alreadyIn` for a signed-in trainee only to the holder of their card's link: to a typed
-      // address alone it would say "a trainee, accepted and inside", which this answer never did.
-      const sayAlreadyIn = alreadyIn && sayAlreadyInTo;
-      return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(sayAlreadyIn ? { alreadyIn } : {}) });
+      return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}) });
     };
     // The same for an academy member who has already signed in (lib/auth/invite-token), whose row
     // keeps 'academy_pending': neither the card's link nor their typed address may rewrite the
     // email, name or phone of a live account. What they sent is kept on the card.
     const notPending = !!existing && existing.onboarding_status !== 'academy_pending';
     if (existing && (notPending || returning || await inviteTokenSpent(supabase as unknown as SupabaseClient, existing.id))) {
-      return leaveRowAlone(existing, notPending || byCard);
+      return leaveRowAlone(existing);
     }
 
     // Accepted already (approved), not yet signed in: the form is sent again — from the
@@ -285,7 +305,7 @@ export async function POST(request: Request) {
       if (imported) Object.assign(details, importProfileColumns(intakeObj));
       const { error: detailsError } = await supabase.from('athletes').update(details).eq('id', existing.id).or(NOT_REMOVED);
       if (detailsError) console.error('Academy register: details refresh failed:', detailsError.message);
-      return NextResponse.json({ success: true, ...(imported ? { letIn } : {}) });
+      return NextResponse.json({ success: true, ...importedAnswer() });
     }
 
     // A waiting row that gives staff rights keeps its address: a code to another one would open it.
@@ -316,7 +336,7 @@ export async function POST(request: Request) {
       ({ data: written, error } = await supabase.from('athletes').update(row).eq('id', existing.id).or(NOT_REMOVED).select('id'));
       if (!error && wroteNothing(written)) {
         returning = true; // removed since the read
-        return leaveRowAlone(existing, false);
+        return leaveRowAlone(existing);
       }
     } else {
       let inserted;
@@ -335,9 +355,9 @@ export async function POST(request: Request) {
       if (error) throw error;
     }
 
-    await afterSave(athleteId, false, await likelyClubMember(supabase as unknown as SupabaseClient, { name: fullName, email: normEmail, phone: phoneValue, athleteId }));
+    await afterSave(athleteId, false, () => likelyClubMember(supabase as unknown as SupabaseClient, { name: fullName, email: normEmail, phone: phoneValue, athleteId }));
 
-    return NextResponse.json({ success: true, ...(imported ? { letIn } : {}), ...(alreadyIn ? { alreadyIn } : {}) });
+    return NextResponse.json({ success: true, ...importedAnswer(), ...(alreadyIn ? { alreadyIn } : {}) });
   } catch (error: any) {
     console.error('Academy register error:', error);
     // Public route, and the form shows `error` to the applicant: the database's own

@@ -211,7 +211,36 @@ it('nothing here writes a mark', async () => {
   for (const read of Object.values(SCREENS)) await read();
   expect(marks()).toBe(before);
 });
-it('ships without a first day', async () => {
+it('ships with its first day, the first of a month', async () => {
   const shipped = await vi.importActual<typeof import('@/lib/attendance/newest-mark-from')>('@/lib/attendance/newest-mark-from');
-  expect(shipped.NEWEST_MARK_FROM).toBeNull();
+  expect(shipped.NEWEST_MARK_FROM).toBe('2027-02-01');
+});
+
+describe('around the first day it ships with', () => {
+  const EVE = '2027-01-31', FIRST = '2027-02-01';
+  /** What the attendance page of that day says, and whether the switch was asked for it. */
+  const said = async (date: string) => {
+    const from = vi.spyOn(db.client, 'from');
+    const r = await checkins.GET(new Request(`http://x/api/attendance/checkins?date=${date}`));
+    const asked = from.mock.calls.some(([t]) => t === 'feature_enablements');
+    from.mockRestore();
+    return { marks: Object.fromEntries((await r.json()).rows.map((x: { athleteId: string; coachMark: boolean }) => [x.athleteId, x.coachMark])), asked };
+  };
+  beforeEach(async () => {
+    h.from = (await vi.importActual<typeof import('@/lib/attendance/newest-mark-from')>('@/lib/attendance/newest-mark-from')).NEWEST_MARK_FROM;
+    for (const [day, date] of [EVE, FIRST].entries()) {
+      db.tables.practice_presence.push({ id: `e${day}`, athlete_id: 'm1', week_start: EVE, day, group_label: null, present: false, marked_by: 'coach', marked_at: `${date}T08:00:00Z` });
+      pack('m1', 'present', 'leader', '09:00', date);
+    }
+  });
+  it('the switch on: nothing before it, and nothing is read; from it on the newest mark decides', async () => {
+    expect(await said(EVE)).toEqual({ marks: { m1: false }, asked: false });
+    expect(await said(FIRST)).toEqual({ marks: { m1: true }, asked: true });
+  });
+  it('the switch off, or not read: as today, before and after', async () => {
+    unread = 'feature_enablements';
+    for (const date of [EVE, FIRST]) expect((await said(date)).marks).toEqual({ m1: false });
+    unread = null; db.tables.feature_enablements[0].enabled = false;
+    for (const date of [EVE, FIRST]) expect((await said(date)).marks).toEqual({ m1: false });
+  });
 });

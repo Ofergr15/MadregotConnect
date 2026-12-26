@@ -5,6 +5,7 @@ import type { GarminWorkoutStep } from '@/lib/garmin/types';
 import { onEarlierAccount } from '@/lib/garmin/earlier-account';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { GOALS_TABLE } from '@/lib/academy/goal-server';
+import type { FeatureKey } from '@/lib/features/flags';
 import { ENABLEMENTS_TABLE } from '@/lib/features/server';
 import { personalDates } from '@/lib/plans/personal-week';
 import { isManualPlan } from '@/lib/plans/scope-server';
@@ -52,12 +53,12 @@ import { isCalendarDate } from '@/lib/calendar-date';
 export const LEFT_ACADEMY_FEATURE = 'watch_club_after_academy' as const;
 export const LEFT_ACADEMY_KIND = 'watch_left_academy';
 
-type Db = ReturnType<typeof createServerClient>;
-type Account = Pick<GarminClient, 'verifyWorkoutOnAccount' | 'workoutExists' | 'workoutsInMonthOf' | 'deleteWorkout'>;
+export type Db = ReturnType<typeof createServerClient>;
+export type Account = Pick<GarminClient, 'verifyWorkoutOnAccount' | 'workoutExists' | 'workoutsInMonthOf' | 'deleteWorkout'>;
 interface OldRow { id: string; plan_id: string; workout_date: string; workout_key: string | null; garmin_workout_id: string; status: string; error_message: string | null; device_confirmed_at: string | null; workout_data: unknown }
 
 /** The rows of a read. Not read = it throws, and nothing is taken off. `orNone`: a table that is not there holds nothing. */
-async function rowsOf<T>(query: PromiseLike<{ data: unknown; error: unknown }>, orNone = false): Promise<T[]> {
+export async function rowsOf<T>(query: PromiseLike<{ data: unknown; error: unknown }>, orNone = false): Promise<T[]> {
   const { data, error } = await query;
   if (error && orNone && isMissingTable(error)) return [];
   if (error || !Array.isArray(data)) throw error ?? new Error('not a list');
@@ -75,7 +76,7 @@ const RUNNING = { sportTypeId: 1, sportTypeKey: 'running' };
  * step goes in, whoever wrote it: they can hold a name, or something about somebody's health. `words`: some were left out beside
  * the name, which always is. null = a kind of step, end or target that we do not send: it could not be put back, so it stays.
  */
-function structureOf(data: unknown): { workout: string; words: boolean } | null {
+export function structureOf(data: unknown): { workout: string; words: boolean } | null {
   const { description, workoutSegments } = (data ?? {}) as { description?: unknown; workoutSegments?: unknown };
   const segment = Array.isArray(workoutSegments) && workoutSegments.length === 1 ? (workoutSegments[0] as { workoutSteps?: unknown } | null) : null;
   let words = typeof description === 'string' && description !== '' && description !== OUR_NOTE;
@@ -116,7 +117,7 @@ function structureOf(data: unknown): { workout: string; words: boolean } | null 
 }
 
 /** The runner's own calendar in the month of this day and in the ones before and after it, that month last. One not read = it throws. */
-async function aroundDay(garmin: Account, day: string): Promise<Array<{ workoutId: string; date: string | null }>> {
+export async function aroundDay(garmin: Account, day: string): Promise<Array<{ workoutId: string; date: string | null }>> {
   const middle = `${day.slice(0, 7)}-15`;
   const all: Array<{ workoutId: string; date: string | null }> = [];
   for (const d of [addDaysToDateStr(middle, -30), addDaysToDateStr(middle, 30), day]) all.push(...await garmin.workoutsInMonthOf(d));
@@ -124,14 +125,14 @@ async function aroundDay(garmin: Account, day: string): Promise<Array<{ workoutI
 }
 
 /** One named account, and only by its own row. Two people with a row = nobody. */
-async function isTheOne(db: Db, athleteId: string): Promise<boolean> {
-  const rows = await rowsOf<{ scope_id: string; enabled: unknown }>(db.from(ENABLEMENTS_TABLE).select('scope_id, enabled').eq('feature', LEFT_ACADEMY_FEATURE).eq('scope_type', 'athlete'));
+export async function isTheOne(db: Db, athleteId: string, feature: FeatureKey = LEFT_ACADEMY_FEATURE): Promise<boolean> {
+  const rows = await rowsOf<{ scope_id: string; enabled: unknown }>(db.from(ENABLEMENTS_TABLE).select('scope_id, enabled').eq('feature', feature).eq('scope_type', 'athlete'));
   const on = rows.filter((r) => r.enabled === true);
   return on.length === 1 && on[0].scope_id === athleteId;
 }
 
 /** The days between these two that hold a race of theirs, or of the club's calendar whoever goes to it. */
-async function raceDays(db: Db, athleteId: string, first: string, last: string): Promise<Set<string>> {
+export async function raceDays(db: Db, athleteId: string, first: string, last: string): Promise<Set<string>> {
   const [club, own, goal, candidates] = await Promise.all([
     rowsOf<{ date: string; end_date: string | null }>(db.from('events').select('date, end_date').eq('kind', 'race').gte('date', addDaysToDateStr(first, -14)).lte('date', last)),
     rowsOf<{ race_date: string }>(db.from('athlete_races').select('race_date').eq('athlete_id', athleteId), true),

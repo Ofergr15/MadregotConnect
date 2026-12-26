@@ -46,7 +46,7 @@ const read = (p: string) => fs.readFileSync(p, 'utf8');
 describe('a poll reminder', () => {
   const cron = read('src/app/api/cron/notifications/route.ts');
   it('goes only to whoever has not answered, and not after the close', () => {
-    expect(cron).toMatch(/if \(reminder\) \{[\s\S]{0,200}surveyReminder\(supabase, n\)/);
+    expect(cron).toMatch(/if \(reminder\) \{[\s\S]{0,200}surveyReminder\(n\)/);
     expect(cron).toMatch(/closes && Date\.parse\(closes\) <= Date\.now\(\)\)\) return 0/);
     expect(cron).toMatch(/return notifySurveyNonResponders\(/);
   });

@@ -107,7 +107,7 @@ interface Registration {
    * seconds later. `confidence` says how much each one is worth — 'exact' (same
    * consonant skeleton), 'near' (one edit away) or 'weak' (a shared surname).
    */
-  matchCandidates: Array<{ id: string; name: string | null; confidence: 'exact' | 'near' | 'weak' }>;
+  matchCandidates: Array<{ id: string; name: string | null; confidence: 'exact' | 'near' | 'weak'; movesAll?: true }>;
 }
 
 type MatchCandidate = Registration['matchCandidates'][number];
@@ -121,7 +121,8 @@ type Translator = ReturnType<typeof useTranslations<'registrationsQueue'>>;
  * blank, NOT a finding.
  */
 function linkDescription(t: Translator, request: Registration, candidate: MatchCandidate): string {
-  const body = t('linkBody', { who: request.athleteName || t('linkUnnamed'), member: candidate.name ?? '' });
+  const base = t('linkBody', { who: request.athleteName || t('linkUnnamed'), member: candidate.name ?? '' });
+  const body = candidate.movesAll ? `${base} ${t('linkMovesAll')}` : base;
   return candidate.confidence === 'exact' ? body : `${body} ${t(`linkWarning_${candidate.confidence}`)}`;
 }
 
@@ -232,6 +233,7 @@ function shortDate(iso: string): string {
 
 export default function RegistrationsQueue() {
   const t = useTranslations('registrationsQueue');
+  const tq = useTranslations('entryQueue');
   /** null until the reader picks one: the log opens on the first filter with anybody
    *  in it (initialLogFilter), which is only knowable once the list has loaded. */
   const [filter, setFilter] = useState<LogFilter | null>(null);
@@ -333,10 +335,10 @@ export default function RegistrationsQueue() {
     try {
       const { emailed, emailReason, activated } = await call(r, action, reason);
       // activated:true — they signed in with Strava and were waiting on the blocked
-      // screen, so this approval put them straight in and pushed them a notification.
-      // There is no link to chase and nothing failed.
+      // screen, so this approval put them straight in. There is no link to chase, but a
+      // mail that did not go is said: the answer does not tell whether a notification went.
       if (action === 'approve' && activated) {
-        setNote(t('approvedIn', { who: r.athleteName || r.email }));
+        if (!emailed) setNote(`${tq('resultApprovedMailFailed')} (${identity(t, r).text})`);
       } else if (action === 'approve' && !emailed) {
         // The approval went through but Resend didn't — the person is approved and
         // does NOT know it. Said out loud with the reason, because the fix is a

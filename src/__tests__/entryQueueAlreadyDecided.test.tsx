@@ -35,7 +35,7 @@ const decide = async (tap: string, answer: unknown, ok = true, reasons: string[]
     fireEvent.click(await ui.findByRole('button', { name: he.rejectRequest.confirm }));
   }
   const shown = await waitFor(() => {
-    const text = [t.orphanApproved, t.orphanRejected, t.resultFailed].filter((x) => ui.queryByText(x));
+    const text = [t.orphanApproved, he.people.actApproved, t.orphanRejected, t.resultFailed].filter((x) => ui.queryByText(x, { selector: 'p' }));
     expect(text).toHaveLength(1);
     return text[0];
   });
@@ -48,7 +48,7 @@ describe('the card says what was decided, not what was tapped', () => {
     expect(await decide(t.orphanApprove, { ok: true, alreadyHandled: 'rejected' })).toBe(t.orphanRejected);
   });
   it('decline, after somebody else approved', async () => {
-    expect(await decide(t.orphanReject, { ok: true, alreadyHandled: 'approved' })).toBe(t.orphanApproved);
+    expect(await decide(t.orphanReject, { ok: true, alreadyHandled: 'approved' })).toBe(he.people.actApproved);
   });
   it('a decline sends the reason that was chosen, and none when none was', async () => {
     const body = () => JSON.parse(String((vi.mocked(fetch).mock.calls[0] as unknown as [string, RequestInit])[1].body));
@@ -77,7 +77,7 @@ describe('the card says what was decided, not what was tapped', () => {
     expect(await decide(t.orphanReject, { ok: true, alreadyHandled: 'missing' })).toBe(t.resultFailed);
   });
   it('the first decision, and a failure, read as before', async () => {
-    expect(await decide(t.orphanApprove, { ok: true, status: 'approved' })).toBe(t.orphanApproved);
+    expect(await decide(t.orphanApprove, { ok: true, status: 'approved', emailed: true })).toBe(t.orphanApproved);
     cleanup();
     expect(await decide(t.orphanReject, { ok: true, status: 'rejected' })).toBe(t.orphanRejected);
     cleanup();

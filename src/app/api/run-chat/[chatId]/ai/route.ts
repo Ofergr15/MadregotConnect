@@ -7,7 +7,7 @@
  */
 import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
 import { aiWithheld } from '@/lib/youth/no-ai';
-import { youthGuardOn } from '@/lib/youth/flag-guard';
+import { youthNoAi } from '@/lib/youth/flag-guard';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { NextResponse } from 'next/server';
 import { israelToday } from '@/lib/utils';
@@ -203,8 +203,9 @@ export async function POST(
     // No AI for youth (owner rule, 14.12; flag `youth_no_ai`, club scope, default off): a U21 youth's run
     // chat never goes to the model — not the runs, laps, messages or name — whoever mentions @aicoach (the
     // youth, the coach, an admin). Before any claim, Stream read or model call. Fails closed: a failed youth
-    // read (or flag read) refuses too.
-    if (await youthGuardOn(supabase as never, 'youth_no_ai') && aiWithheld(await youthAthleteIds(supabase as never), chat.athlete_id, user.athleteId)) {
+    // read refuses too, and so does a failed read of the switch.
+    const noAi = await youthNoAi(supabase as never);
+    if (noAi === 'unread' || (noAi === 'on' && aiWithheld(await youthAthleteIds(supabase as never), chat.athlete_id, user.athleteId))) {
       return NextResponse.json({ error: 'The AI coach is not available in this chat', code: 'youth_no_ai' }, { status: 403 });
     }
 

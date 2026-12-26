@@ -6,7 +6,7 @@ import expected from '@/lib/supabase/expected-schema.json';
 import { createMemoryDb } from './helpers/memory-db';
 
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)]));
-const h = vi.hoisted(() => ({ requestsFail: false, leftFail: false, mail: 'ok' as 'ok' | 'refused' | 'throws', sent: [] as string[] }));
+const h = vi.hoisted(() => ({ requestsFail: false, leftFail: false, logFail: false, mail: 'ok' as 'ok' | 'refused' | 'throws', sent: [] as string[] }));
 let db: ReturnType<typeof createMemoryDb>;
 const send = (kind: string) => async (u: { email: string }) => {
   if (h.mail === 'throws') throw new Error('mail is down');
@@ -45,9 +45,10 @@ const approve = async (over: object) => {
 const left = (notify_email: string) => db.tables.signup_requests.push({ id: 's1', athlete_id: 'p', status: 'pending', email: STAND_IN, notify_email, created_at: '2026-12-01T00:00:00Z' });
 
 beforeEach(() => {
-  Object.assign(h, { requestsFail: false, leftFail: false, mail: 'ok', sent: [] });
+  Object.assign(h, { requestsFail: false, leftFail: false, logFail: false, mail: 'ok', sent: [] });
   db = createMemoryDb({ schema: SCHEMA, fail: (q) => {
     const s = JSON.stringify(q);
+    if (h.logFail && q.table === 'email_log') return { code: '57014', message: 'timeout' };
     if (q.table !== 'signup_requests') return null;
     return (h.requestsFail && s.includes('email') && !s.includes('notify_email')) || (h.leftFail && s.includes('notify_email')) ? { code: '57014', message: 'timeout' } : null;
   } });
@@ -85,6 +86,20 @@ describe('an academy applicant with no watch', () => {
     expect(h.sent).toEqual(['academy one@example.test']);
     db.tables.athletes.length = 0; h.mail = 'refused';
     expect(await approve(applicant)).toEqual([false, 'failed']);
+  });
+  const strava = { ...applicant, email: STAND_IN, has_strava: true };
+  it('through Strava: the address they left', async () => {
+    left('left@example.test');
+    expect(await approve(strava)).toEqual([true, null]);
+    expect(h.sent).toEqual(['academy left@example.test']);
+  });
+  it('through Strava, never told and no address left', async () => {
+    expect(await approve(strava)).toEqual([false, 'no-address']);
+  });
+  it.each(['leftFail', 'logFail'] as const)('through Strava, not readable (%s)', async (what) => {
+    left('left@example.test'); h[what] = true;
+    expect(await approve(strava)).toEqual([false, 'failed']);
+    expect(h.sent).toEqual([]);
   });
   it('told before: no second mail, and not said to have failed', async () => {
     left('left@example.test');
