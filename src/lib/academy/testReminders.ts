@@ -88,7 +88,7 @@ function beforeCopy(invite: RemindableInvite, slot: string): { titleHe: string; 
     // The one coaching sentence that changes the result. Going out too hard is the standard
     // failure and it produces a threshold that is too SLOW, which then prices every workout in
     // the first block too easy — so the reminder is not just "it's tomorrow".
-    bodyHe: 'לא לפתוח חזק. חימום קל, ואז הקצב הכי מהיר שאתה יכול להחזיק לכל האורך.',
+    bodyHe: 'לא לפתוח חזק. חימום קל, ואז הקצב הכי מהיר שאפשר להחזיק לכל האורך.',
     titleEn: `Test — ${when}`,
     bodyEn: 'Do not start hard. Easy warm-up, then the fastest pace you can hold the whole way.',
   };

@@ -33,6 +33,7 @@ export class FakeGarminClient {
   async scheduleWorkout(id: string, date: string) { garmin.account.get(id)!.date = date; }
   async deleteWorkout(id: string) { garmin.account.delete(id); }
   async workoutExists(id: string) { return garmin.account.has(id); }
+  async workoutsInMonthOf(date: string): Promise<Array<{ workoutId: string; date: string | null }>> { return [...garmin.account].filter(([, x]) => x.date.startsWith(date.slice(0, 7))).map(([workoutId, x]) => ({ workoutId, date: x.date })); }
   async verifyWorkoutOnAccount(id: string) { if (!garmin.account.has(id)) throw new Error('not on account'); }
 }
 
@@ -45,7 +46,10 @@ export function watchWorld() {
         'academy_coach_id', 'academy_band_id', 'academy_pace_offset_sec', 'max_hr_bpm',
         // What connecting and disconnecting a source writes and reads.
         'garmin_authed_at', 'garmin_auth_failed_at', 'garmin_last_sync_at', 'garmin_connected_at', 'garmin_connected_via', 'onboarding_status',
-        'strava_auth', 'strava_athlete_id', 'strava_connected_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'data_source'],
+        'strava_auth', 'strava_athlete_id', 'strava_connected_at', 'strava_last_sync_at', 'strava_auth_failed_at', 'data_source',
+        // What an approval writes and asks.
+        'approved_at', 'approved_by', 'invite_token', 'first_seen_at', 'removed_at', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'birth_date'],
+      signup_requests: ['id', 'email', 'group_id', 'status', 'athlete_id', 'full_name', 'phone', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at'],
       groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at', 'original_input'],
       weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'published_by', 'publish_at', 'publish_opts', 'created_by', 'created_at', 'source', 'version', 'body'],

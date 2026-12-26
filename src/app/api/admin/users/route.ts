@@ -12,6 +12,8 @@ import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import { stravaToCheck } from '@/lib/strava/whose';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
+import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
 import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 export const dynamic = 'force-dynamic';
@@ -295,6 +297,7 @@ export async function DELETE(request: Request) {
     const { error } = await supabase.from('athletes').delete().eq('id', id);
     if (error) throw error;
     await eraseStoredIdsAfterDelete(supabase, id);
+    await eraseSignInsAfterDelete(supabase, id, [athlete.email, stravaLoginEmail(athlete.strava_athlete_id)]);
     if (youth.erased) console.log(`[admin/users] deleted ${id}: under-21 forms erased: ${youth.erased}`);
 
     return NextResponse.json({ success: true, ...(youth.erased ? { youthForms: youth.erased } : {}) });

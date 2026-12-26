@@ -1,6 +1,7 @@
 'use client';
 
 import { useStoryAccess } from '@/lib/stories/client';
+import { createPortal } from 'react-dom';
 import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { X, Share2, ImagePlus, Loader2, Eye, EyeOff, RotateCcw, Check } from 'lucide-react';
 import { useLocale, useTranslations } from 'next-intl';
@@ -9,7 +10,10 @@ import { Sheet } from '@/components/ui/Sheet';
 import { WorkoutShareEditor } from '@/components/share/WorkoutShareEditor';
 import { WeekShareEditor } from '@/components/share/WeekShareEditor';
 import { useEveningRelease } from '@/lib/use-evening-release';
+import { readFreshHidden } from '@/lib/share/fresh-hidden';
+import { useSendBlocked } from '@/lib/share/send-blocked';
 import { useFullRoute } from '@/lib/share/full-route';
+import { maskShareItem, maskWeekReport, shareHiddenSet, type ShareHidden } from '@/lib/share/mask';
 import {
   renderShareCard, shareCard, supportsPhoto, supportsTransparent, workoutPaceBars,
   ACCENT_HEX, SHARE_ACCENT_KEYS, SHARE_BRAND_KEYS, type ShareAccent, type ShareBrand, type ShareTemplate,
@@ -100,16 +104,42 @@ export function ShareSheet({ subject: given, onClose, onShared }: {
   /** The card really went out (shared or saved), as against the sheet being closed. */
   onShared?: () => void;
 }) {
+  const t = useTranslations('shareSheet');
   const editor = useEveningRelease();
   // The week card/story opens only through the stories gate, whoever mounted the sheet.
   const weekStory = useStoryAccess('weekly');
   // The run's whole track for the card, swapped in once it loads (lib/share/full-route).
   const fullItem = useFullRoute(given.kind === 'workout' ? given.item : null);
-  const subject = useMemo<ShareSubject>(
-    () => (given.kind === 'workout' && fullItem && fullItem !== given.item ? { ...given, item: fullItem } : given),
-    [given, fullItem],
-  );
+  const blocked = useSendBlocked(onClose);
+  // What the person hid stays off the week's card (lib/share/mask). The read comes first: the
+  // editors pick their numbers once, on opening. It is asked once per opening and never answered
+  // from the saved copy (useApi shows that first, and asks again when the app is back in front,
+  // under an open editor). One that failed hides everything, whatever an earlier one said.
+  const week = given.kind === 'week' ? given.report : null;
+  const hiddenUrl = week && !blocked ? `/api/week-story?mode=share&from=${week.from}&to=${week.to}` : null;
+  const [read, setRead] = useState<{ url: string; hidden: ShareHidden; failed: boolean } | null>(null);
+  useEffect(() => {
+    if (!hiddenUrl) return;
+    let live = true;
+    void readFreshHidden(hiddenUrl).then((r) => { if (live) setRead({ url: hiddenUrl, ...r }); });
+    return () => { live = false; };
+  }, [hiddenUrl]);
+  const hiddenRead = read && read.url === hiddenUrl ? read.hidden : null;
+  const hidden = useMemo(() => hiddenRead ?? shareHiddenSet(null), [hiddenRead]);
+  // Each part on its own: the screen under the sheet redraws, and the card must not be drawn again for it.
+  const before = given.kind === 'week' ? given.previous : null;
+  const report = useMemo(() => maskWeekReport(week, hidden), [week, hidden]);
+  const previous = useMemo(() => maskWeekReport(before, hidden), [before, hidden]);
+  const item = useMemo(() => fullItem && maskShareItem(fullItem), [fullItem]);
+  const subject = useMemo<ShareSubject>(() => {
+    if (given.kind === 'workout') return item ? { ...given, item } : given;
+    return report ? { ...given, report, previous } : given;
+  }, [given, item, report, previous]);
   if (subject.kind === 'week' && !weekStory?.allowed) return null;
+  if (blocked) return null;
+  if (subject.kind === 'week' && !hiddenRead) return <CardWaiting title={t('titleWeek')} onClose={onClose} />;
+  if (subject.kind === 'workout' && fullItem === undefined) return <CardWaiting title={t('titleWorkout')} onClose={onClose} />;
+  const note = subject.kind === 'week' && read?.failed ? t('hiddenUnknown') : null;
   if (subject.kind === 'workout' && editor) return <WorkoutShareEditor item={subject.item} onClose={onClose} onShared={onShared} />;
   if (subject.kind === 'week' && editor) {
     return (
@@ -119,13 +149,44 @@ export function ShareSheet({ subject: given, onClose, onShared }: {
         nights={subject.nights}
         athleteName={subject.athleteName ?? null}
         onClose={onClose}
+        note={note}
       />
     );
   }
-  return <ClassicShareSheet subject={subject} onClose={onClose} onShared={onShared} />;
+  return <ClassicShareSheet subject={subject} onClose={onClose} onShared={onShared} note={note} />;
 }
 
-function ClassicShareSheet({ subject, onClose, onShared }: { subject: ShareSubject; onClose: () => void; onShared?: () => void }) {
+/** While a card waits for what is hidden, or for its line: a small sheet that can be closed. */
+function CardWaiting({ title, onClose }: { title: string; onClose: () => void }) {
+  const t = useTranslations('shareSheet');
+  const tc = useTranslations('common');
+  const rtl = useLocale() !== 'en';
+  const close = useRef(onClose);
+  close.current = onClose;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') close.current(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+  if (typeof document === 'undefined') return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[310] flex items-end bg-black/40" dir={rtl ? 'rtl' : 'ltr'} onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}
+        className="w-full rounded-t-3xl bg-card px-5 pb-[max(20px,env(safe-area-inset-bottom))] pt-3 text-ink-900">
+        <div className="flex items-center justify-between">
+          <h2 className="text-base font-extrabold">{title}</h2>
+          <button type="button" onClick={onClose} aria-label={tc('close')} className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-ink-400">
+            <X className="h-5 w-5" />
+          </button>
+        </div>
+        <p role="status" className="flex items-center justify-center gap-2 py-6 text-sm text-ink-400">
+          <Loader2 className="h-5 w-5 animate-spin" aria-hidden />{t('checkingHidden')}
+        </p>
+      </div>
+    </div>, document.body);
+}
+
+function ClassicShareSheet({ subject, onClose, onShared, note }: { subject: ShareSubject; onClose: () => void; onShared?: () => void; /** Why something is not in the picture. */ note?: string | null }) {
   const t = useTranslations('shareSheet');
   const tc = useTranslations('common');
   const locale = useLocale();
@@ -903,6 +964,7 @@ function ClassicShareSheet({ subject, onClose, onShared }: { subject: ShareSubje
           <p className="mt-4 text-center text-xs leading-relaxed text-ink-400">{t('stickerHint')}</p>
         )}
         {notice && <p className="mt-3 text-center text-xs text-accent-400">{notice}</p>}
+        {note && <p role="status" className="mt-3 text-center text-xs text-ink-400">{note}</p>}
         {error && <p className="mt-3 text-center text-xs text-accent-red">{error}</p>}
       </div>
     </Sheet>

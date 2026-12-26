@@ -27,7 +27,7 @@ describe('renderAcademyNewApplicant', () => {
   const today = new Date();
 
   it('shows who, what they want and their background', () => {
-    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'דבוקה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
+    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
     expect(html).toContain(`גיל ${ageFrom('1992-03-12', today)}`);
   });
 
@@ -91,7 +91,7 @@ describe('helpers', () => {
 describe('the staff push', () => {
   it('adds a line naming the likely club member', () => {
     const copy = academyApplicantCopy('he', { name: 'אבי ברק', likelyMember: 'Avi Barak' });
-    expect(copy.body).toBe('אבי ברק\nייתכן שזה Avi Barak מהמועדון');
+    expect(copy.body).toBe('אבי ברק\nאולי כבר במועדון: Avi Barak');
     expect(academyApplicantCopy('he', { name: 'אבי ברק' }).body).toBe('אבי ברק');
   });
 });

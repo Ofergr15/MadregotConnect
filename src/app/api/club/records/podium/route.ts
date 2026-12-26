@@ -26,18 +26,24 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const visRead = callerVisibility(supabase, caller);
     visRead.catch(() => {});
+    // The rest of what the table needs waits for nothing either: out with the snapshot, awaited below.
+    const youthRead = youthAthleteIds(supabase);
+    const timesRead = officialRecordTimesFor(supabase, caller.athleteId);
+    const rosterRead = readRoster(supabase, israelToday(), { viewer: caller });
+    const officialRead = officialActivityIds(supabase);
+    void Promise.allSettled([youthRead, timesRead, rosterRead, officialRead]); // an early failure is not "unhandled"
     const { snapshot: stored } = await getClubRecords(supabase, { refresh: false, readOnly: !!caller.viewingAsBy });
     // A test-account caller (App Review) sees only its demo group's records.
     const vis = await visRead;
     // S4c (race_results_v2, default off): the podium reads the official time on a run that has one.
-    const snapshot = withOfficialBuckets(vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : withoutYouthRecords(stored, await youthAthleteIds(supabase), caller), await officialRecordTimesFor(supabase, caller.athleteId));
+    const snapshot = withOfficialBuckets(vis.scope ? scopeRecordsSnapshot(stored, vis.sees) : withoutYouthRecords(stored, await youthRead, caller), await timesRead);
     const url = new URL(request.url);
     const sexQ = url.searchParams.get('sex');
     const sex: SexFilter = sexQ === 'm' || sexQ === 'f' ? sexQ : 'all';
     const age = url.searchParams.get('age') || 'all';
     const racesOnly = url.searchParams.get('races') === '1';
 
-    const [roster, official] = await Promise.all([readRoster(supabase, israelToday(), { viewer: caller }), officialActivityIds(supabase)]);
+    const [roster, official] = await Promise.all([rosterRead, officialRead]);
     const facts = new Map(roster.map((p) => [p.id, p]));
     const isOfficial = (e: { activityId: string | null }) => !!e.activityId && official.has(e.activityId);
 

@@ -12,6 +12,7 @@
  * staff drill-down sheet in the mock).
  */
 import type { createServerClient } from '@/lib/supabase/server';
+import { newestMarks, packDay } from '@/lib/attendance/newest-mark';
 import { COACH_ID } from '@/lib/constants';
 import {
   activityLocalDateStr, addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday,
@@ -19,12 +20,14 @@ import {
 } from '@/lib/utils';
 import type { ActualActivity } from '@/lib/academy/adherence';
 import { loadShownPacks } from '@/lib/academy/book-server';
+import { keptCopies } from '@/lib/academy/twins';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
-import { tallyAthleteWeek } from '@/lib/club/pack-week';
+import { lateOf, readWorkoutTies, tallyAthleteWeek } from '@/lib/club/pack-week';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { publishedByWeek, type ClubWeekRow } from '@/lib/plans/published-week';
+import { countedMembers } from '@/lib/packs/counted';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
 type Db = ReturnType<typeof createServerClient>;
@@ -94,7 +97,7 @@ export interface ClubSummary {
 interface AthleteRow { id: string; name: string | null; avatar_url: string | null; group_id: string | null; created_at: string | null; approved: boolean | null }
 interface ActRow {
   id: string; athlete_id: string; start_time: string; distance: number | null; duration: number | null;
-  moving_duration: number | null; average_pace: number | null; average_hr: number | null; activity_type: string | null;
+  moving_duration: number | null; average_pace: number | null; average_hr: number | null; activity_type: string | null; source: string | null;
 }
 interface PainRow { id: string; athlete_id: string; area: string; created_at: string; status: string }
 interface AttRow { pack_id: string; session_date: string; athlete_id: string; status: string }
@@ -132,9 +135,9 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   const planByWeek = viewer.isStaff ? new Map<string, { parsed_workouts: unknown; firstPackOnly?: true }>() : await publishedByWeek(db, planRows, 'club.summary.plan');
   if (viewer.isStaff) for (const p of planRows) if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
 
-  const [acts, volume, painRows, attRows, shownPacks, moves] = await Promise.all([
+  const [acts, volume, painRows, attRows, shownPacks, moves, newest] = await Promise.all([
     ids.length ? fetchAllRows<ActRow>((a, b) => db.from('athlete_activities')
-      .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type')
+      .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source')
       .in('athlete_id', ids).gte('start_time', `${from}T00:00:00Z`).lte('start_time', `${to}T23:59:59Z`)
       .order('id').range(a, b)) : Promise.resolve([] as ActRow[]),
     fetchWeeklyVolume(db, { athleteIds: ids, weeks: 2, currentWeekStart: activityWeek }),
@@ -148,11 +151,16 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       .order('session_date').range(a, b)).catch(() => [] as AttRow[]),
     loadShownPacks(db),
     loadPackMoves(db, ids),
+    newestMarks(db, planWeek, to),
   ]);
 
   // ── Adherence, per plan week (Sunday) ──────────────────────────────────────
+  // A run and its Strava copy are one run, and one workout (as in the pack's week).
+  const copies = keptCopies(acts);
+  const late = await lateOf(db, acts, copies);
   const actsBy = new Map<string, ActualActivity[]>();
   for (const r of acts) {
+    if (copies.has(r.id)) continue;
     const list = actsBy.get(r.athlete_id) || [];
     list.push({
       id: r.id, date: activityLocalDateStr(r.start_time), distance: Number(r.distance) || 0,
@@ -164,6 +172,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   }
   // The sessions of the pack they were in that day, as the roster and the pack's week read them.
   const clubWeek = runnerWeekReader(shownPacks, moves);
+  const tiesOf = await readWorkoutTies(db, planRows, ids, copies, late);
   const tally = new Map<string, Array<{ planned: number; done: number }>>();
   for (const p of packs) tally.set(p.id, weeks.map(() => ({ planned: 0, done: 0 })));
   for (const a of athletes) {
@@ -176,7 +185,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       // One definition with the pack week aggregate (lib/club/pack-week): sessions before
       // they joined aren't theirs to miss; today's and later aren't missed yet.
       const adh = tallyAthleteWeek({
-        workouts: clubWeek(plan.parsed_workouts, a, week).workouts, week, today, joined, acts: actsBy.get(a.id) || [],
+        workouts: clubWeek(plan.parsed_workouts, a, week).workouts, week, today, joined, acts: actsBy.get(a.id) || [], ties: tiesOf(a.id, week), late,
       });
       t[i].planned += adh.plannedCount;
       t[i].done += adh.completedCount;
@@ -211,11 +220,17 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
 
   // ── Attendance, this plan week ─────────────────────────────────────────────
   const byId = new Map(athletes.map((a) => [a.id, a]));
+  // The stored registers; from the first day of lib/attendance/newest-mark on, by the newest mark, a coach's too.
+  // A pack with no register that day stays out: the coach's one mark alone would read as "0 of 1".
+  const packMarks = (date: string, packId: string) => {
+    const stored = attRows.filter((r) => r.session_date === date && r.pack_id === packId);
+    return stored.length ? packDay(newest?.days.get(date), stored, packId, (id) => packOf.get(id) === packId) : [];
+  };
   const dates = [...new Set(attRows.map((r) => r.session_date))].sort();
   const sessions = dates.map((date) => ({
     date,
     byPack: packs.map((p) => {
-      const rows = attRows.filter((r) => r.session_date === date && r.pack_id === p.id);
+      const rows = packMarks(date, p.id);
       return {
         packId: p.id,
         present: rows.filter((r) => r.status === 'present').length,
@@ -253,8 +268,10 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   // ── Members ────────────────────────────────────────────────────────────────
   const activeIds = new Set(athletes.filter((a) => (volume.byAthlete.get(a.id)?.[1]?.runs || 0) > 0).map((a) => a.id));
   const isNew = (a: AthleteRow) => !!a.created_at && String(a.created_at).slice(0, 10) >= planWeek;
+  const countedIds = await countedMembers(db).then((c) => c && new Set(c.map((m) => m.id)));
+  const counted = countedIds ? athletes.filter((a) => countedIds.has(a.id)) : athletes;
   const membersByPack = packs.map((p) => {
-    const m = athletes.filter((a) => a.group_id === p.id);
+    const m = counted.filter((a) => a.group_id === p.id);
     return { packId: p.id, total: m.length, active: m.filter((a) => activeIds.has(a.id)).length, new: m.filter(isNew).length };
   });
 
@@ -278,6 +295,6 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
       recurring,
       reporters,
     },
-    members: { total: athletes.length, active: activeIds.size, new: athletes.filter(isNew).length, byPack: membersByPack },
+    members: { total: counted.length, active: counted.filter((a) => activeIds.has(a.id)).length, new: counted.filter(isNew).length, byPack: membersByPack },
   };
 }

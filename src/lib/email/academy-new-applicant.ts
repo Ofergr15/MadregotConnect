@@ -1,5 +1,6 @@
 import { esc } from './template';
 import { BODY, DUSK, EYEBROW, FONT, HEADER_SUB, INK, LOGO, MUTED, MUTED_LINE, PAGE, SOFT, SUN, TAG, TAG_BG } from './academy-form-received';
+import { levelName } from '@/lib/academy/bands';
 
 /**
  * "מועמדות חדשה לאקדמיה" — the staff mail when somebody sends the academy form.
@@ -81,7 +82,7 @@ export function renderAcademyNewApplicant(p: NewApplicant): string {
   const age = ageFrom(intake.birthDate);
   const city = str(intake.city);
   const focus = str(intake.focus);
-  const group = str(intake.group);
+  const group = levelName(str(intake.group));
   const history = str(intake.runningHistory);
   const heard = str(intake.hearAbout) === 'אחר' ? str(intake.hearAboutOther) || 'אחר' : str(intake.hearAbout);
   const phone = str(p.phone);

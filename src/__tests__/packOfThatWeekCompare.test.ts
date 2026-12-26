@@ -51,15 +51,16 @@ const compare = async (week: string) => {
 };
 const rank = async (week: string) => (await loadWeekSummary(db as never, 'me', { weekStart: week, weekEnd: week === WEEK ? '2026-12-13' : '2026-12-20' }))!.numbers.packRank;
 
+// A pack with fewer than four who ran that week is not compared (lib/week-story/compare.ts).
 describe('the averages', () => {
   it('a week before the move: the pack of that week, also for whoever has none today', async () => {
-    expect(await compare(WEEK)).toEqual({ mine: { id: 'slow', rank: 1, avg: 34, members: 5 }, all: [['fast', 3, 80], ['slow', 5, 34]] });
+    expect(await compare(WEEK)).toEqual({ mine: { id: 'slow', rank: 1, avg: 34, members: 5 }, all: [['slow', 5, 34]] });
   });
   it('from the move on: the new pack', async () => {
-    expect(await compare(NEXT)).toEqual({ mine: { id: 'fast', rank: 4, avg: 70, members: 4 }, all: [['fast', 4, 70], ['slow', 3, 30]] });
+    expect(await compare(NEXT)).toEqual({ mine: { id: 'fast', rank: 4, avg: 70, members: 4 }, all: [['fast', 4, 70]] });
   });
   it('nobody moved, or the moves could not be read: today\'s packs, as before', async () => {
-    const today = { mine: { id: 'fast', rank: 4, avg: 70, members: 4 }, all: [['fast', 4, 70], ['slow', 3, 30]] };
+    const today = { mine: { id: 'fast', rank: 4, avg: 70, members: 4 }, all: [['fast', 4, 70]] };
     state.unread = true;
     expect(await compare(WEEK)).toEqual(today);
     state.unread = false;

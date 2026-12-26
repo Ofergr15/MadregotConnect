@@ -40,7 +40,9 @@ describe('loadAcademySettings', () => {
   it("reads the club coach's row from academy_settings", async () => {
     state.result = { data: { settings: {} }, error: null };
     await loadAcademySettings();
-    expect(state.calls.map(c => c.method)).toEqual(['from', 'select', 'eq', 'maybeSingle']);
+    // And then the switch row, side by side with it.
+    expect(state.calls.map(c => c.method)).toEqual(['from', 'select', 'eq', 'maybeSingle', 'from', 'select', 'eq']);
+    expect(state.calls[4].args).toEqual(['feature_enablements']);
     expect(state.calls[0].args).toEqual(['academy_settings']);
     expect(state.calls[1].args).toEqual(['settings']);
     expect(state.calls[2].args).toEqual(['coach_id', COACH_ID]);
@@ -94,5 +96,37 @@ describe('loadAcademySettings', () => {
   it('treats a junk stored value as "nothing set"', async () => {
     state.result = { data: { settings: 'not an object' }, error: null };
     expect(await loadAcademySettings()).toEqual(DEFAULT_ACADEMY_SETTINGS);
+  });
+
+  describe('run_no_distance_half_time', () => {
+    /** The settings row as above, and these rows (or this failure) for the switch. */
+    const withSwitch = (answer: { data: unknown; error: unknown } | Error) => {
+      factory.current = () => {
+        const base = client();
+        return { from: (table: string) => {
+          if (table !== 'feature_enablements') return base.from(table);
+          const q = { select: () => q, eq: async () => { if (answer instanceof Error) throw answer; return answer; } };
+          return q;
+        } };
+      };
+    };
+    const row = (enabled: boolean, over = {}) => ({ data: [{ feature: 'run_no_distance_half_time', scope_type: 'club', scope_id: '*', enabled, ...over }], error: null });
+
+    it('on for the club: the tolerances say so, the saved ones stay', async () => {
+      state.result = { data: { settings: { tolerances: { paceSec: 9 } } }, error: null };
+      withSwitch(row(true));
+      expect((await loadAcademySettings()).tolerances).toEqual({ ...DEFAULT_ACADEMY_SETTINGS.tolerances, paceSec: 9, noKmByTime: true });
+      expect(DEFAULT_ACADEMY_SETTINGS.tolerances).not.toHaveProperty('noKmByTime');
+    });
+
+    it.each([
+      ['off', row(false)], ['no row', { data: [], error: null }], ['on for one person only', row(true, { scope_type: 'athlete', scope_id: 'a' })],
+      ['not read', { data: null, error: { code: '08006', message: 'down' } }], ['a throw', new Error('network')],
+    ])('%s: nothing is added', async (_n, answer) => {
+      withSwitch(answer);
+      const s = await loadAcademySettings();
+      expect(s).toEqual(DEFAULT_ACADEMY_SETTINGS);
+      expect(s.tolerances).not.toHaveProperty('noKmByTime');
+    });
   });
 });

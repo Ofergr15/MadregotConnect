@@ -10,31 +10,10 @@
  * A route of 400 m or less trims to nothing (null) — there is no middle to show.
  */
 import { gpsWithheld, type YouthRead } from '@/lib/youth/world';
+import { cutHiddenAreas, longestPiece, type HiddenHere } from './area-cut';
+import { trimRouteEnds, type LatLng } from './route-ends';
 
-export const ROUTE_TRIM_M = 200;
-
-export type LatLng = { lat: number; lng: number };
-
-const R = 6371000;
-const rad = (d: number) => (d * Math.PI) / 180;
-
-export function haversineM(a: LatLng, b: LatLng): number {
-  const dLat = rad(b.lat - a.lat);
-  const dLng = rad(b.lng - a.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
-  return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
-}
-
-/** Drops every point within `m` metres (along the track) of either end. */
-export function trimRouteEnds<P extends LatLng>(points: P[] | null | undefined, m = ROUTE_TRIM_M): P[] | null {
-  if (!Array.isArray(points) || points.length < 2) return null;
-  const cum: number[] = [0];
-  for (let i = 1; i < points.length; i++) cum.push(cum[i - 1] + haversineM(points[i - 1], points[i]));
-  const total = cum[cum.length - 1];
-  if (total <= 2 * m) return null;
-  const kept = points.filter((_, i) => cum[i] > m && cum[i] < total - m);
-  return kept.length > 1 ? kept : null;
-}
+export { ROUTE_TRIM_M, haversineM, trimRouteEnds, type LatLng } from './route-ends';
 
 /** Whether this viewer sees the whole trace: the runner themselves, or staff. */
 export function seesFullRoute(
@@ -47,15 +26,25 @@ export function seesFullRoute(
 
 /**
  * The route as this viewer may see it. With `youth` (lib/youth/world.ts, migration 414): no route
- * at all for a youth's run, to anyone, and none for a youth viewer.
+ * at all for a youth's run, to anyone, and none for a youth viewer. `hidden` (hidden-areas.ts) is
+ * this run's areas; required, so that no caller forgets it.
  */
 export function routeForViewer<P extends LatLng>(
   points: P[] | null | undefined,
   viewer: { athleteId: string | null; isStaff: boolean; isSuperUser?: boolean },
   ownerAthleteId: string | null | undefined,
-  youth?: YouthRead,
+  youth: YouthRead | undefined,
+  hidden: HiddenHere,
 ): P[] | null {
   if (!Array.isArray(points)) return null;
   if (youth && gpsWithheld(youth, viewer, ownerAthleteId)) return null;
-  return seesFullRoute(viewer, ownerAthleteId) ? points : trimRouteEnds(points);
+  return seesFullRoute(viewer, ownerAthleteId) ? points : routeForOthers(points, hidden);
+}
+
+/** The line another member gets: without its two ends, and without the hidden areas when there are any. */
+export function routeForOthers<P extends LatLng>(points: P[] | null | undefined, hidden: HiddenHere): P[] | null {
+  if (hidden === null) return null;
+  const trimmed = trimRouteEnds(points);
+  if (!trimmed || hidden === 'off') return trimmed;
+  return longestPiece(cutHiddenAreas(trimmed, hidden));
 }

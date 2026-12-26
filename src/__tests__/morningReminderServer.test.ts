@@ -38,7 +38,7 @@ vi.mock('@/lib/push', () => ({
 const fetchNight = vi.fn(async (..._a: unknown[]) => null as null | { sleep_seconds: number | null; resting_hr: number | null });
 vi.mock('@/lib/wellness/sweep', () => ({ fetchNight: (...a: unknown[]) => fetchNight(...a) }));
 
-const { dispatchMorningReminders, LEDGER_KIND, ranBefore, reminderTag } = await import('@/lib/academy/morning-reminder-server');
+const { dispatchMorningReminders, LEDGER_KIND, ranBefore, reminderTag, saysBody } = await import('@/lib/academy/morning-reminder-server');
 
 const { clearYouthCache } = await import('@/lib/youth/world');
 
@@ -190,6 +190,12 @@ describe('dispatchMorningReminders', () => {
     expect(plain(he.title)).toBe('היום: 5 × 1 ק״מ ב־4:05');
     expect(plain(he.body).split('\n')[0]).toMatch(/^10(\.\d)? ק״מ · כ־\d+ דק׳ · ⌚ נשלח לגרמין$/);
     expect(plain(he.body).split('\n')[1]).toBe('הדופק קצת גבוה הבוקר. אם החזרות כבדות, מותר לעצור ב־4.');
+    // push_neutral_text: the phone's own text, the same but for the line about the pulse.
+    const phone = { he: opts.pushCopy('he'), en: opts.pushCopy('en') };
+    expect(phone.he.title).toBe(he.title);
+    expect(phone.he.body.split('\n')[0]).toBe(he.body.split('\n')[0]);
+    expect(phone.he.body.split('\n')[1]).toBe('יש הערה על האימון, במסך ההתראות.');
+    expect(phone.en.body).not.toMatch(/HR|slept/);
 
     const ledger = db.tables.scheduled_notifications.filter(n => n.kind === LEDGER_KIND);
     expect(ledger).toHaveLength(1);
@@ -248,6 +254,12 @@ describe('dispatchMorningReminders', () => {
     await dispatchMorningReminders(db.client as never, SIX_AM);
     const mine = notifyAthlete.mock.calls.map(([o]) => o).find((o) => o.athleteId === SHAHAR)!;
     expect(mine.copy('he').body).toContain('הדופק קצת גבוה הבוקר');
+  });
+
+  it('push_neutral_text: a short night has a text of its own for the phone; a reminder with no pulse and no sleep has none', () => {
+    const lines = (key: string | null) => ({ title: { key: 't', params: {} }, facts: [], advice: key ? { key: `trainee.reminder.advice.${key}`, params: {} } : null });
+    for (const k of ['rhrHigh', 'rhrHighReps', 'rhrBitHigh', 'rhrBitHighReps', 'sleepLow', 'sleepLowReps']) expect(saysBody(lines(k))).toBe(true);
+    for (const k of ['fresh', 'freshQuality', null]) expect(saysBody(lines(k))).toBe(false);
   });
 
   it('uses a fetched night for line 3', async () => {

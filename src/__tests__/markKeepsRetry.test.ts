@@ -1,5 +1,6 @@
 // A week published again only to mark a workout as important, while runners wait to be tried again: they keep their
-// turn, tries and reason on the new version, and nobody gets the workout twice. A real change closes them, as before.
+// turn, tries and reason on the new version, and nobody gets the workout twice. So they do over a
+// real change that goes to watches, and then get the new week. Published without the watch, a real change closes them.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NOW, WEEK, watchWorld } from './helpers/watch-world';
 
@@ -18,7 +19,7 @@ vi.mock('@/lib/garmin/push-week', () => ({
   },
 }));
 
-const { defaultOpts, publishVersion, runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
+const { defaultOpts, publishVersion, pushSummary, retryPush, runScheduledPlanPublishes } = await import('@/lib/plan-builder/server');
 const { draftVersionOf } = await import('@/lib/plan-builder/draft-version');
 const db = () => w.client as never;
 const at = (sec: number) => new Date(NOW.getTime() + sec * 1000).toISOString();
@@ -277,15 +278,108 @@ describe('the publish answers how many still wait', () => {
   });
 });
 
-describe('not only marks: as before', () => {
-  it.each([[false], [true]])('a real change, push %s: the retry is closed when its time comes, and nothing is sent', async (push) => {
-    status('a', 'backoff', DOWN);
-    await publish(2, { ...OTHER, ...MARK }, { push });
-    expect(line('v2')).toBeUndefined();
-    expect(line('v1')).toMatchObject({ state: 'backoff', attempts: 3 });
-    expect(await tick(601)).toEqual(['planPushRetrySkippedStale 1']);
+describe('a real change that goes to watches, while a retry waits', () => {
+  const NEW = 'חזרות';
+  it.each([[false], [true]])('overwrite %s: the runner gets the new week once, when their time comes, and the coach is told', async (overwriteWatch) => {
+    status('a', 'backoff', DOWN); status('b', 'sent', { retry_at: null });
+    expect(await publish(2, OTHER, { push: true, overwriteWatch })).toMatchObject({ pushed: overwriteWatch ? 1 : 0, stillWaiting: 1 });
+    expect(line('v2')).toMatchObject({ state: 'backoff', attempts: 3, retry_at: at(600), ...DOWN });
     expect(line('v1')).toMatchObject({ state: 'skipped', error_code: 'stale_version' });
+    await tick(300);
+    expect(sentTo()).toEqual(overwriteWatch ? ['b'] : []);
+    await tick(601); await tick(1200);
+    expect(h.sent.filter((s) => s.id === 'a')).toEqual([{ id: 'a', name: NEW, beside: false, notify: undefined }]);
+  });
+  it('a try that may have half arrived, for another reason than Garmin being down: never beside the first copy, also by a press', async () => {
+    status('a', 'backoff', { error_code: 'rate_limited' });
+    h.result = { status: 'failed', error: 'x' };
+    await publish(2, OTHER, { push: true });
+    await tick(601);
+    expect(line('v2')).toMatchObject({ state: 'failed', attempts: 4 });
+    await retryPush(db(), 'v2', ['a']);
+    expect(h.sent).toMatchObject([{ name: NEW, beside: false }, { name: NEW, beside: false }]);
+  });
+  it('a retry of the same week goes as it did', async () => {
+    status('a', 'backoff', { retry_at: at(-1) });
+    await tick(0);
+    expect(h.sent).toMatchObject([{ id: 'a', beside: true }]);
+  });
+  it.each([['left the club', { status: 'removed' }], ['is in no pack', { group_id: null }]])('a runner who %s: not counted, and gets nothing', async (_n, o) => {
+    status('a', 'backoff', DOWN);
+    Object.assign(w.tables.athletes.find((x) => x.id === 'a')!, o);
+    expect(await publish(2, OTHER, { push: true })).not.toHaveProperty('stillWaiting');
+    for (const s of [601, 602, 1200]) await tick(s);
     expect(h.sent).toEqual([]);
+    expect(w.tables.plan_push_status.every((r) => r.state === 'skipped')).toBe(true);
+  });
+  it('one real change after another: the last week, once', async () => {
+    status('a', 'backoff');
+    await publish(2, OTHER, { push: true }); vi.setSystemTime(at(5)); await publish(3, { name: 'נפח' }, { push: true });
+    await tick(601); await tick(1200);
+    expect(h.sent).toMatchObject([{ id: 'a', name: 'נפח', beside: false }]);
+  });
+  it('one of the changes went without the watch: closed, as the coach was told then', async () => {
+    status('a', 'backoff');
+    await publish(2, OTHER); vi.setSystemTime(at(5)); await publish(3, { name: 'נפח' }, { push: true });
+    await tick(601); await tick(602);
+    expect(h.sent).toEqual([]);
+  });
+  it.each([['arrives', { status: 'success' }, 1], ['fails', { status: 'failed', notReadOnly: true, error: 'x' }, 2]])('the clock is sending the old week at that moment, and it %s', async (_n, result, times) => {
+    let open = () => {};
+    h.gate = new Promise((r) => { open = r; }); h.result = result;
+    status('a', 'backoff', { attempts: 1, retry_at: at(-1) });
+    const run = tick(0);
+    while (!h.sent.length) await new Promise((r) => setTimeout(r, 1));
+    await publish(2, OTHER, { push: true });
+    expect(line('v2')).toBeUndefined();
+    open(); await run; h.gate = null; h.result = { status: 'success' };
+    for (const s of [7200, 7201, 9000]) await tick(s);
+    expect(h.sent).toHaveLength(times);
+    if (times === 2) expect(h.sent[1]).toMatchObject({ name: NEW, beside: false });
+  });
+  it.each([[false], [true]])('overwrite %s, the clock at every point of the publish: nobody is lost, and the new week comes once', async (overwriteWatch) => {
+    for (let k = 0; k < 500; k += 1) {
+      w.tables.weekly_plan_versions.length = 0; w.tables.plan_push_status.length = 0; h.sent = [];
+      vi.setSystemTime(NOW);
+      version(1, { state: 'published', published_at: at(-3600), publish_opts: { notify: true, push: true } });
+      status('a', 'backoff', { retry_at: at(-1), ...DOWN });
+      const run = publish(2, OTHER, { push: true, overwriteWatch });
+      for (let i = 0; i < k; i++) await Promise.resolve();
+      await Promise.all([run, runScheduledPlanPublishes(db(), NOW)]);
+      for (const s of [60, 120, 180]) await tick(s);
+      const mine = h.sent.filter((s) => s.id === 'a'), fresh = mine.filter((s) => s.name === NEW).length;
+      // The old week only when the clock had it in its hands before the new one stood.
+      expect([k, mine.length > 0, fresh <= 1, mine.length - fresh <= 1]).toEqual([k, true, true, true]);
+      if (overwriteWatch) expect([k, mine.at(-1)!.name]).toEqual([k, NEW]);
+    }
+  });
+});
+
+describe('not only marks: as before', () => {
+  it('a real change without the watch: the retry is closed, nothing is sent, and the coach is told, in the answer and in the list of the week', async () => {
+    status('a', 'backoff', DOWN); status('b', 'pending', { attempts: 0 });
+    const answer = await publish(2, { ...OTHER, ...MARK });
+    expect(answer).toMatchObject({ pushed: 0, waitingNotSent: 2 });
+    expect(answer).not.toHaveProperty('stillWaiting');
+    expect(line('v1')).toMatchObject({ state: 'skipped', error_code: 'stale_version' });
+    expect(line('v2')).toMatchObject({ state: 'failed', error_code: 'newer_version', error: null, retry_at: null, attempts: 3 });
+    expect(await pushSummary(db(), 'v2')).toMatchObject({ failed: 2, backoff: 0, pending: 0 });
+    for (const s of [601, 1200]) expect(await tick(s)).toEqual([]);
+    expect(h.sent).toEqual([]);
+  });
+  it('the coach then sends again: the new week, and never beside what may have half arrived', async () => {
+    status('a', 'backoff', { error_code: 'rate_limited' });
+    await publish(2, OTHER);
+    await retryPush(db(), 'v2', null);
+    expect(h.sent).toEqual([{ id: 'a', name: 'חזרות', beside: false, notify: undefined }]);
+  });
+  it('nobody waited, or whoever did left the pack: the answer says nothing of it', async () => {
+    status('a', 'sent', { retry_at: null });
+    expect(await publish(2, OTHER)).not.toHaveProperty('waitingNotSent');
+    status('b', 'backoff', {}, 'v2');
+    w.tables.athletes.find((x) => x.id === 'b')!.group_id = null;
+    vi.setSystemTime(at(5));
+    expect(await publish(3, { name: 'נפח' })).not.toHaveProperty('waitingNotSent');
   });
   it('a real change in between, and back again: closed', async () => {
     status('a', 'backoff');

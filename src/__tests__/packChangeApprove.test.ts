@@ -34,7 +34,8 @@ const asked = () => mem.tables.group_change_requests[0];
 
 beforeEach(() => {
   mem = createMemoryDb({ schema: {
-    athletes: ['id', 'coach_id', 'name', 'email', 'status', 'approved', 'group_id', 'pending_group_id', 'pending_group_from', 'is_academy', 'created_at', 'garmin_auth'],
+    athletes: ['id', 'coach_id', 'name', 'email', 'status', 'approved', 'group_id', 'pending_group_id', 'pending_group_from', 'is_academy', 'created_at', 'garmin_auth', 'role', 'is_youth', 'extra_roles', 'is_super_user'],
+    feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
     groups: ['id', 'coach_id', 'name', 'pace_profile'],
     group_change_requests: ['id', 'athlete_id', 'from_group_id', 'to_group_id', 'note', 'status', 'created_at', 'decided_at', 'decided_by'],
     athlete_pack_history: ['id', 'athlete_id', 'group_id', 'from_date', 'changed_by', 'created_at'],
@@ -288,5 +289,41 @@ describe('the rest of the route', () => {
     expect(await get()).toMatchObject({ approveNotifies: true, requests: [{ id: 'r', athleteId: 'm', name: 'M', fromGroupId: 'g3', toGroupId: 'g2' }] });
     h.db = createMemoryDb({ schema: {} }).client;
     expect(await get()).toEqual({ requests: [], notReady: true, approveNotifies: true });
+  });
+});
+
+describe('a "no" reaches the runner (A-04), behind pack_request_declined_push', () => {
+  const on = () => mem.tables.feature_enablements.push({ feature: 'pack_request_declined_push', scope_type: 'club', scope_id: '*', enabled: true });
+  const told = () => h.push.mock.calls.map(([p]) => p);
+
+  it('off by default: nobody is told', async () => {
+    expect((await decide('decline')).body).toEqual({ ok: true, status: 'declined' });
+    expect(told()).toEqual([]);
+  });
+
+  it('on: once, also when two on the staff say no, and with no reason in it', async () => {
+    on();
+    await Promise.all([decide('decline'), decide('decline')]);
+    await decide('decline');
+    expect(told()).toHaveLength(1);
+    expect(told()[0]).toMatchObject({ athleteId: 'm', kind: 'pack_moved', actorAthleteId: 'coach', url: '/dashboard/profile?tab=group' });
+    expect(told()[0].copy('he').title).toContain('הבקשה לעבור דבוקה לא אושרה');
+    expect(told()[0].copy('en').title).toContain('not approved');
+    nothingMovedButTold();
+  });
+  const nothingMovedButTold = () => { expect(member()).toMatchObject({ group_id: 'g3' }); expect(h.deliver).not.toHaveBeenCalled(); };
+
+  it.each([['under 21', { is_youth: true }], ['under 21 by the role', { extra_roles: ['u21'] }], ['waiting for approval', { approved: false }], ['removed', { status: 'removed' }]])('%s: declined, and nobody is told', async (_n, o) => {
+    on();
+    Object.assign(member(), o);
+    expect((await decide('decline')).body).toEqual({ ok: true, status: 'declined' });
+    expect(told()).toEqual([]);
+  });
+
+  it('the message could not go: the answer stands', async () => {
+    on();
+    h.push.mockRejectedValueOnce(new Error('down'));
+    expect(await decide('decline')).toEqual({ status: 200, body: { ok: true, status: 'declined' } });
+    expect(asked()).toMatchObject({ status: 'declined' });
   });
 });

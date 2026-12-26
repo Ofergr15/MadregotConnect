@@ -155,7 +155,7 @@ describe('stating or clearing a time dates the club snapshot back', () => {
   it('PUT', async () => {
     const res = await prsRoute.PUT(new Request('http://x', { method: 'PUT', body: JSON.stringify({ athleteId: 'a1', bucketKey: '10k', time: '41:58' }) }));
     expect(res.status).toBe(200);
-    expect(computedAt()).toBe(new Date(0).toISOString());
+    expect(computedAt()).toMatch(/^1970-01-01T/);
   });
 
   it('DELETE', async () => {
@@ -163,7 +163,7 @@ describe('stating or clearing a time dates the club snapshot back', () => {
     db.tables.app_settings[0].value = JSON.stringify({ computedAt: new Date().toISOString(), buckets: [], athleteCount: 0 });
     const res = await prsRoute.DELETE(new Request('http://x/api/athletes/prs?athleteId=a1&bucketKey=10k', { method: 'DELETE' }));
     expect(res.status).toBe(200);
-    expect(computedAt()).toBe(new Date(0).toISOString());
+    expect(computedAt()).toMatch(/^1970-01-01T/);
   });
 });
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { askStravaStays, takeOffStrava } from '@/lib/account/email-added';
 
 export const dynamic = 'force-dynamic';
 
@@ -33,6 +34,8 @@ export const dynamic = 'force-dynamic';
  *     decides which sync cron owns this athlete, so leaving it on 'strava' with no
  *     Strava token points them at a source that cannot answer; but flipping it to
  *     Garmin when there is no Garmin either would be just as false.
+ *
+ * 409 strava_stays_for_now: within seven days of an address added with `member_set_email` (503 unavailable: not known).
  */
 export async function POST(request: Request) {
   let body: any;
@@ -60,8 +63,10 @@ export async function POST(request: Request) {
   if (!athlete) {
     return NextResponse.json({ error: 'athlete not found' }, { status: 404 });
   }
+  const asked = await askStravaStays(supabase as never, athleteId);
+  if (asked.no) return NextResponse.json(asked.no.body, { status: asked.no.status });
 
-  const { error } = await supabase
+  const { error, no } = await takeOffStrava(supabase as never, athleteId, supabase
     .from('athletes')
     .update({
       strava_auth: null,
@@ -72,7 +77,8 @@ export async function POST(request: Request) {
       strava_auth_failed_at: null,
       ...(athlete.garmin_auth && athlete.data_source === 'strava' ? { data_source: 'garmin' } : {}),
     })
-    .eq('id', athleteId);
+    .eq('id', athleteId), asked);
+  if (no) return NextResponse.json(no.body, { status: no.status });
 
   if (error) {
     console.error('Strava disconnect failed:', error);

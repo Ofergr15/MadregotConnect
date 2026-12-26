@@ -10,7 +10,7 @@ import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
  *   GET /api/social/folders (Content, Content photos)   12 cold / 11 warm  ->  2 / 1
  *   GET /api/admin/onboarding-funnel (cold)              9                  ->  3   (the load itself 8 -> 2)
  *   GET /api/search                                      5 / 4              ->  3 / 2
- *   GET /api/notifications/inbox                         5 / 4              ->  4 / 3
+ *   GET /api/notifications/inbox                         5 / 4              ->  4 / 3   -> 2 / 1 (12-25)
  *
  * Same fake as launchPathRoundTrips: every query is held until the test releases the whole
  * wave at once, so the number of releases is the handler's critical path. Cold includes the
@@ -174,9 +174,10 @@ describe('R22 G2: the inbox', () => {
     const cold = await measure(() => inbox.GET(req(path)));
     expect(cold.thrown).toBeNull();
     expect((cold.out as Response).status).toBe(200);
-    expect(cold.roundTrips).toBeLessThanOrEqual(4);
+    expect(cold.roundTrips).toBeLessThanOrEqual(2);
     const warm = await measure(() => inbox.GET(req(path)));
-    expect(warm.roundTrips).toBeLessThanOrEqual(3);
+    // The rows, the read state and who may be seen all go out together; only row buttons (none here) wait for rows.
+    expect(warm.roundTrips).toBeLessThanOrEqual(1);
   });
 });
 

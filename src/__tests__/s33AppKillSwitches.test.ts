@@ -75,11 +75,29 @@ const ADDED_ON = [
   'native_pack_one_door',
   'native_gordon_start',
   'native_strength_library',
+  'native_decline_reasons',
+  'native_plan_no_second_reading',
+  'native_plan_file_dates',
+  'native_plan_reading',
+  'native_library_add_to_week',
+  // From app v307.
+  'native_run_calendar',
+  'native_daily_summary_row',
+  'native_plan_step_card',
+  'native_plan_from_book',
 ] as const;
 /** Known to the server before S33 and also on by default in the app. */
 const KNOWN_ON = ['native_registrations_v2', 'native_pack_requests', 'native_mgmt_lifecycle', 'native_chat_reactions', 'native_race_day_staff'];
 /** native_send_anyone is held off here although newer app builds turn it on: older ones would open the page from before d13834232. */
-const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_coach_week', 'native_academy_move_staff', 'native_watch_older_version', 'native_academy_coach_bulk', 'native_send_anyone', 'native_notif_skip_week'] as const;
+const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_coach_week', 'native_coach_month', 'native_academy_move_staff', 'native_watch_older_version', 'native_academy_coach_bulk', 'native_send_anyone', 'native_notif_skip_week',
+  'native_club_tabs', 'native_pro_four_tabs', 'native_mgmt_one_group', 'native_feed_filter_simple', 'native_photo_link', 'native_look_six',
+  // From app v307: one deletes for good, the other sends to the whole club.
+  'native_event_delete', 'native_photos_auto_publish',
+  'native_mgmt_club_management',
+  'native_mgmt_access_map',
+  'native_feedback_words', 'native_week_text',
+  'native_feed_levels_staff', 'native_runner_card_week_row',
+  'native_trainee_take_back'] as const;
 const ADDED: readonly string[] = [...ADDED_ON, ...ADDED_OFF];
 
 type Row = Record<string, unknown>;

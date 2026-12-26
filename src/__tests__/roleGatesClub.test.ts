@@ -223,6 +223,7 @@ const ROWS: GateRow[] = [
   ['GET', 'surveys/[id]/by-pack', 'staff', 404],
   ['PUT', 'tours/switch', 'admin', 400],
   ['GET', 'watch/changes', 'staffOrApprover', 400],
+  ['POST', 'watch/changes', 'staffOrApprover', 404],
   ['GET', 'week-setup', 'staff', 200],
   ['POST', 'week-setup/done', 'staff', 400],
   ['PUT', 'week-setup/override', 'staff', 400],
@@ -236,6 +237,7 @@ const ROWS: GateRow[] = [
   ['POST', 'workout-feedback/handled', 'staff', 400],
   ['POST', 'workout-feedback/reply', 'staff', 400],
   ['GET', 'workouts/library', 'staff', 404],
+  ['POST', 'workouts/library', 'staff', 404],
 ];
 
 describe('Club role gates', () => {

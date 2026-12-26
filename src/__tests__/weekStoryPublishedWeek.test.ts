@@ -8,7 +8,9 @@ let down: string | null;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth/pending-athletes', async (orig) => ({ ...(await orig<object>()), pendingAthleteIds: async () => new Set() }));
 vi.mock('@/lib/youth/world', async (orig) => ({ ...(await orig<object>()), youthAthleteIds: async () => ({ ids: new Set(), failed: false }) }));
-const { loadWeekStory } = await import('@/lib/week-story/server');
+const { loadWeekStory, recordOf } = await import('@/lib/week-story/server');
+const { newRecordCopy } = await import('@/lib/notifications/copy');
+const { newRecordUrl } = await import('@/lib/prs/new-record-alert');
 const { loadQualitySession } = await import('@/lib/quality-session/server');
 
 const WEEK = '2026-12-13', TUESDAY = '2026-12-15';
@@ -43,7 +45,7 @@ beforeEach(() => {
       athletes: ['id', 'coach_id', 'name', 'group_id', 'is_academy', 'notification_prefs', 'approved_at', 'created_at', 'status', 'approved'],
       athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'laps', 'activity_type', 'activity_name', 'source', 'elevation_gain', 'has_gps', 'splits', 'is_race'],
       workout_attendance: ['athlete_id', 'group_label', 'week_start_date', 'day_of_week', 'attending'],
-      scheduled_notifications: ['url', 'body_he', 'last_sent_at', 'audience_id', 'kind'],
+      scheduled_notifications: ['url', 'title_he', 'body_he', 'last_sent_at', 'audience_id', 'kind'],
     },
     fail: (q) => (q.table === down ? { code: '57014', message: 'timeout' } : null),
   });
@@ -54,6 +56,29 @@ beforeEach(() => {
     db.tables.athlete_activities.push({ id: `a-${id}`, athlete_id: id, start_time: `${TUESDAY}T06:00:00+00:00`, distance: 10_200, duration: 2880, laps, activity_type: 'running', source: 'garmin' });
   }
   vi.spyOn(console, 'warn').mockClear().mockImplementation(() => {});
+});
+
+describe('a new record in the story', () => {
+  const ME = '00000000-0000-4000-8000-0000000000aa', RUN = '00000000-0000-4000-8000-000000000001';
+  const row = (locale: 'he' | 'en', distancesHe: string[], distancesEn: string[], time: string, gainSec: number) => {
+    const c = newRecordCopy(locale, { distancesHe, distancesEn, time, gainSec });
+    return { url: newRecordUrl(ME, { bucket: '10k', activityId: RUN }), title_he: c.title, body_he: c.body };
+  };
+  it.each(['he', 'en'] as const)('the time is the record, never how much faster it was (%s)', (locale) => {
+    const one = (time: string, gain: number) => recordOf(row(locale, ['10 ק״מ'], ['10K'], time, gain));
+    expect(one('45:30', 65)).toEqual({ bucket: '10k', activityId: RUN, label: '10 ק״מ', seconds: 2730 });
+    expect(one('45:30', 25)!.seconds).toBe(2730);
+    expect(one('1:45:30', 65)!.seconds).toBe(6330);
+    // Two in one run: no time is said, so none is shown.
+    expect(recordOf(row(locale, ['5 ק״מ', '10 ק״מ'], ['5K', '10K'], '20:00', 65))!.seconds).toBeNull();
+    // No title: not known, and not the body's.
+    expect(recordOf({ ...row(locale, ['10 ק״מ'], ['10K'], '45:30', 65), title_he: null })!.seconds).toBeNull();
+  });
+  it('the week shows it', async () => {
+    db.tables.scheduled_notifications.push({ ...row('he', ['10 ק״מ'], ['10K'], '45:30', 65), audience_id: 'r1', kind: 'record', last_sent_at: `${TUESDAY}T08:00:00+00:00` });
+    const s = await loadWeekStory(db.client as never, 'r1', '2026-12-19', 13);
+    expect(s!.numbers.records).toEqual([{ label: '10 ק״מ', seconds: 2730, previous: null }]);
+  });
 });
 
 describe('the quality part of the weekly story', () => {

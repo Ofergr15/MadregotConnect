@@ -1,4 +1,5 @@
 import { hiddenEventIds } from '@/lib/events/server';
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -76,8 +77,9 @@ export async function GET(request: Request) {
       : (athletesRes.error ? [] : athletesRes.data || []).filter((a: { id: string }) => !testIds.has(a.id));
 
     // Drafts / not-yet-live scheduled events (migration 184) never reach the feed card.
-    const hidden = await hiddenEventIds(supabase);
-    const events = (eventsRes.data || []).filter((e: { id: string }) => !hidden.has(e.id));
+    // Neither does one that was cancelled: it stays in the calendar, marked.
+    const [hidden, off] = await Promise.all([hiddenEventIds(supabase), cancelledForShow(() => cancelledEvents(supabase))]);
+    const events = (eventsRes.data || []).filter((e: { id: string }) => !hidden.has(e.id) && !off.has(e.id));
     const buckets = buildUpcoming({ events, athletes, today });
     return NextResponse.json({ ...buckets, today });
   } catch (error: unknown) {

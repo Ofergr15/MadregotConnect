@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { act, cleanup, fireEvent, render } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextIntlClientProvider } from 'next-intl';
 import he from '../../messages/he.json';
@@ -102,6 +102,14 @@ describe('SessionPhotos i18n', () => {
     vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200 })));
     await mount('he');
     await act(async () => { fireEvent.click(button('להסיר מהפיד')); });
+    // The question first; its "yes" has the same words.
+    // The sheet's code is fetched the first time it opens.
+    const yes = await waitFor(() => {
+      const b = Array.from(document.querySelectorAll('[role="dialog"] button')).find((x) => x.textContent === 'להסיר מהפיד');
+      if (!b) throw new Error('the question is not open yet');
+      return b;
+    });
+    await act(async () => { fireEvent.click(yes); });
     expect(document.body.textContent).toContain('הכרטיס הוסר מהפיד');
   });
 

@@ -333,10 +333,13 @@ export function EventSheet({
 
   const handleDelete = async () => {
     if (!event || !onDeleted) return;
-    // A deleted event takes its registrations with it (the FK cascades), so this
-    // asks first. `confirm` and not a nested sheet: this is the destructive path,
+    // A deleted event takes with it every row that points at it with ON DELETE CASCADE (migrations 055, 184, 412;
+    // of a race also its results and live data: 196, 399, 404), so this says what goes and asks first. `confirm` and not a nested sheet: this is the destructive path,
     // it should feel like a stop, and a third stacked sheet on a phone does not.
-    if (!window.confirm(t('editEvent.deleteConfirm', { name: event.name }))) return;
+    // The kind on file, or the one that waits to be published; not the one picked in the form and not saved.
+    // A race whose kind was changed later still holds its results, and nothing here says so: the plain text covers it with an "if".
+    const race = event.kind === 'race' || opened?.kind === 'race';
+    if (!window.confirm(t(race ? 'editEvent.deleteConfirmRace' : 'editEvent.deleteConfirm', { name: event.name }))) return;
     setDeleting(true);
     setError('');
     try {

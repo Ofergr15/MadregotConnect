@@ -12,6 +12,9 @@ import { israelNow, israelToday, getPlanWeekStart } from '@/lib/utils';
 import { feedItemOfRun, postWorkoutPromptUrl } from '@/lib/post-workout';
 import { cronPaused } from '@/lib/cron-pause';
 import { cronAuthDenied } from '@/lib/cron/auth';
+import { tickLedger, WORKOUT_WATCH_ROWS } from '@/lib/cron/tick-ledger';
+import { startCronRun } from '@/lib/observability/cron-run';
+import { requestIdOf } from '@/lib/observability/request-id';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -76,24 +79,9 @@ async function run(request: Request) {
   // minutes and this route only has to notice it.
   const synced: unknown = dryRun ? null : 'cron/sync';
 
-  // 2) Ledger helpers — at-most-once per activity, namespaced by kind+tag.
-  const already = async (tag: string): Promise<boolean> => {
-    const { count } = await supabase
-      .from('scheduled_notifications')
-      .select('id', { count: 'exact', head: true })
-      .eq('kind', 'workout_detected')
-      .eq('url', `#ledger:${tag}`);
-    return (count || 0) > 0;
-  };
-  const markFired = async (tag: string, count: number) => {
-    await supabase.from('scheduled_notifications').insert({
-      kind: 'workout_detected',
-      title_he: 'workout detected', body_he: tag,
-      audience_type: 'athlete', schedule_type: 'now',
-      status: 'sent', last_sent_at: new Date().toISOString(), sent_count: count,
-      url: `#ledger:${tag}`,
-    });
-  };
+  // 2) At most once per activity: the tick's ledger, under this route's own kind (lib/cron/tick-ledger.ts).
+  const cron = startCronRun('workout-watch', requestIdOf(request));
+  const { already, markFired, sendOnce } = tickLedger(supabase, cron.fail, WORKOUT_WATCH_ROWS);
 
   // 3) Find TODAY's run activities (Israel local date) that haven't been teased.
   //    start_time is a TIMESTAMPTZ storing Garmin's local wall-clock; scope to a
@@ -137,39 +125,48 @@ async function run(request: Request) {
   for (const a of todaysRuns) {
     if (mainActivityIdByAthlete.get(a.athlete_id) !== a.garmin_activity_id) continue;
     const tag = `newActivity:${a.garmin_activity_id}`;
-    if (await already(tag)) continue;
+    // Each run on its own: one that fails waits for the next pass and stops nobody else's.
+    try {
+      if ((await already(tag)) !== false) continue;
 
-    const subs = dryRun ? [] : await subscriptionsForAthletes([a.athlete_id]);
-    let sent = 0;
-    if (subs.length > 0) {
-      // Concrete detail already in scope: the detected sub-type + local start
-      // time (start_time stores Garmin's own wall-clock, same read as todayStr
-      // above — no timezone math needed).
-      const timeStr = (a.start_time || '').split('T')[1]?.slice(0, 5) || '';
-      // The run itself. This push asks nothing, so not the feedback link: apps before 24.12.2026 ignore its `run=`
-      // and open the week, while this one has opened the run in every app since 22.11.2026 (as activity_synced does).
-      // A run that link can't open (out of the feed, no distance, a failed read) keeps the feedback link.
-      const url = (await feedItemOfRun(supabase, a))
-        ? `/feed?activity=${encodeURIComponent(a.id)}`
-        : postWorkoutPromptUrl(a.garmin_activity_id, a.id);
-      const push = (locale: NotificationLocale) => ({
-        ...workoutDetectedCopy(locale, { activityType: a.activity_type, timeStr }),
-        url,
-        tag: `workout-detected-${a.garmin_activity_id}`,
-        category: 'workouts' as const,
-      });
-      // notif_unified_senders (d0112). The dry run never gets here (no devices), as before.
-      ({ sent } = (await unifiedSendersOn())
-        ? await sendNotification('workout_detected', { devices: subs }, { push })
-        : await legacyPush.localized(subs, push));
+      // Not read is not "no phone": unmarked, the next pass asks again.
+      const subs = dryRun ? [] : await subscriptionsForAthletes([a.athlete_id], { orThrow: true });
+      let sent: number | null = 0;
+      if (subs.length > 0) {
+        // Concrete detail already in scope: the detected sub-type + local start
+        // time (start_time stores Garmin's own wall-clock, same read as todayStr
+        // above — no timezone math needed).
+        const timeStr = (a.start_time || '').split('T')[1]?.slice(0, 5) || '';
+        // The run itself. This push asks nothing, so not the feedback link: apps before 24.12.2026 ignore its `run=`
+        // and open the week, while this one has opened the run in every app since 22.11.2026 (as activity_synced does).
+        // A run that link can't open (out of the feed, no distance, a failed read) keeps the feedback link.
+        const url = (await feedItemOfRun(supabase, a))
+          ? `/feed?activity=${encodeURIComponent(a.id)}`
+          : postWorkoutPromptUrl(a.garmin_activity_id, a.id);
+        const push = (locale: NotificationLocale) => ({
+          ...workoutDetectedCopy(locale, { activityType: a.activity_type, timeStr }),
+          url,
+          tag: `workout-detected-${a.garmin_activity_id}`,
+          category: 'workouts' as const,
+        });
+        // notif_unified_senders (d0112). The dry run never gets here (no devices), as before.
+        const unified = await unifiedSendersOn();
+        sent = await sendOnce(tag, async (started) => (unified
+          ? await sendNotification('workout_detected', { devices: subs }, { push, onStart: started })
+          : await legacyPush.localized(subs, push, started)).sent);
+        if (sent === null) continue; // another pass has it, or it could not be saved
+      } else if (!dryRun) {
+        // Marked even when there were no subscriptions, so we never re-scan it.
+        // In dry-run, don't write the ledger (keep the test repeatable / non-mutating).
+        await markFired(tag, 0);
+      }
+      fired.push(`${a.garmin_activity_id} → ${sent}${dryRun ? ' (dry)' : ''}`);
+    } catch (err) {
+      cron.fail(`workout detected: ${a.garmin_activity_id}`, err);
     }
-    // Mark fired even when there were no subscriptions, so we never re-scan it.
-    // In dry-run, don't write the ledger (keep the test repeatable / non-mutating).
-    if (!dryRun) await markFired(tag, sent);
-    fired.push(`${a.garmin_activity_id} → ${sent}${dryRun ? ' (dry)' : ''}`);
   }
 
-  return NextResponse.json({ ok: true, israel: { weekday, hour, minute }, weekStart, synced, fired });
+  return NextResponse.json({ ok: true, israel: { weekday, hour, minute }, weekStart, synced, fired, errors: cron.finish({ fired: fired.length }) });
 }
 
 export const GET = monitorCron('/api/cron/workout-watch', run);

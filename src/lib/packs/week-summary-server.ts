@@ -1,7 +1,8 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { addDaysToDateStr } from '@/lib/utils';
 import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
-import { attendanceRows, packChannelId, packMembers, savedPractice } from './server';
+import { coachDays, newestMarks } from '@/lib/attendance/newest-mark';
+import { attendanceRows, coachDayCount, packChannelId, packMembers, savedPractice } from './server';
 import { summariseWeek, type ChatMessage } from './summary';
 
 /** Sunday 07:00 Israel (cron/tick): the week that just closed. */
@@ -24,6 +25,7 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
     if (doneErr) return { written }; // 216 not pasted yet
     const skip = new Set(((done || []) as Array<{ pack_id: string }>).map((d) => d.pack_id));
     const weekEnd = addDaysToDateStr(weekStart, 7);
+    const newest = await newestMarks(db, weekStart, addDaysToDateStr(weekStart, 6));
     let stream: ReturnType<typeof getStreamServerClient> | null = null;
     try { stream = getStreamServerClient(); } catch { stream = null; }
     for (const g of (groups || []) as Array<{ id: string }>) {
@@ -49,16 +51,24 @@ export async function writePackWeekSummaries(db: SupabaseClient, weekStart: stri
           .gte('session_date', weekStart).lt('session_date', weekEnd),
       ]);
       if (attError) { console.error('[pack-summary] attendance not read', g.id, attError); continue; }
-      if (!messages.length && !(att || []).length) continue; // nothing happened: no row
+      const ids = new Set(members.map((m) => m.athleteId));
+      const byCoach = coachDays(newest, g.id, (id) => ids.has(id));
+      if (!messages.length && !(att || []).length && !byCoach.length) continue; // nothing happened: no row
       // A practice the leader saved, counted as the pack page shows it: the marks by hand, and the watch for everybody
       // else. The stored rows of a practice saved before the watch marks were stored with it hold the first part only.
-      const dates = [...new Set((att || []).map((r: { session_date: string }) => r.session_date))].sort();
+      const saved = new Set((att || []).map((r: { session_date: string }) => r.session_date));
+      const dates = [...new Set([...saved, ...byCoach])].sort();
       let attendance: { date: string; present: number; total: number }[];
       try {
-        attendance = await Promise.all(dates.map(async (date) => {
-          const rows = await attendanceRows(db, g.id, date, members, await savedPractice(db, date, g.id), { strict: true });
-          return { date, present: rows.filter((r) => r.status === 'present').length, total: members.length };
-        }));
+        attendance = (await Promise.all(dates.map(async (date) => {
+          if (!saved.has(date)) {
+            const present = await coachDayCount(db, g.id, date, members, newest!);
+            return present == null ? [] : [{ date, present, total: members.length }];
+          }
+          const rows = await attendanceRows(db, g.id, date, members, await savedPractice(db, date, g.id), { strict: true, newest });
+          return [{ date, present: rows.filter((r) => r.status === 'present').length, total: members.length }];
+        }))).flat();
+        if (!messages.length && !attendance.length) continue;
       } catch (err) {
         console.error('[pack-summary] attendance not read', g.id, err);
         continue;

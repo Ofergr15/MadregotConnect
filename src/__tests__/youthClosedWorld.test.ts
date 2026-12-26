@@ -468,11 +468,11 @@ describe('no GPS for youth', () => {
     const { routeForViewer } = await import('@/lib/privacy/route-trim');
     const pts = [{ lat: 32, lng: 34 }, { lat: 32.01, lng: 34.01 }, { lat: 32.02, lng: 34.02 }];
     const youth = { ids: new Set([NOA]), failed: false };
-    expect(routeForViewer(pts, { athleteId: KOBI, isStaff: true }, NOA, youth)).toBeNull();
-    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, NOA, youth)).toBeNull();
-    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, KOBI, youth)).toBeNull();
-    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA, youth)).toEqual(pts);
-    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA)).toEqual(pts);
+    expect(routeForViewer(pts, { athleteId: KOBI, isStaff: true }, NOA, youth, 'off')).toBeNull();
+    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, NOA, youth, 'off')).toBeNull();
+    expect(routeForViewer(pts, { athleteId: NOA, isStaff: false }, KOBI, youth, 'off')).toBeNull();
+    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA, youth, 'off')).toEqual(pts);
+    expect(routeForViewer(pts, { athleteId: DANA, isStaff: false }, DANA, undefined, 'off')).toEqual(pts);
   });
 
   it('race-live: a youth position is never written, and the phone POST says so', async () => {

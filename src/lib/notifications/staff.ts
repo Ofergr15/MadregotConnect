@@ -11,6 +11,7 @@ import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/noti
 import { recipientsForKind } from '@/lib/notifications/routing';
 import { onlyApprovers } from '@/lib/notifications/approvers';
 import { isTestAccount } from '@/lib/athletes/test-accounts';
+import { pushNeutralTextOn } from '@/lib/notifications/neutral-push';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { alreadySentKeys, dedupKey, dedupWindowFor } from '@/lib/notifications/dedup';
 
@@ -124,6 +125,8 @@ export async function notifyStaff(opts: {
   /** Do not write the actor on the inbox rows, whose picture they would show. A test account's action is still kept from the others. */
   hideActor?: boolean;
   copy: (locale: NotificationLocale) => PushCopy;
+  /** What the phone shows instead of `copy` while push_neutral_text is on; the inbox rows keep `copy` (neutral-push.ts). */
+  pushCopy?: (locale: NotificationLocale) => PushCopy;
   /**
    * Override the push icon — used to show the photo of the athlete the alert is
    * about ("who is this about" at a glance on the lock screen). Push only; the
@@ -152,6 +155,12 @@ export async function notifyStaff(opts: {
    */
   objectId?: string | null;
   dedupWindowMs?: number;
+  /** Inside a recipient's quiet hours: held to their end instead of dropped. The runner the alert is about (lib/push.ts). */
+  holdOverQuiet?: string;
+  /** Told whose devices could not be read, so no phone of theirs was tried. Their inbox row is written all the same. */
+  onDevicesNotRead?: (ids: string[]) => void;
+  /** Called right before the first device is sent to. */
+  onStart?: () => void;
   /** Injected clock for the dedup window (tests). */
   now?: number;
 }): Promise<{ recipients: number; sent: number; deduped?: number; /** Somebody may not have heard. */ failed?: true }> {
@@ -189,20 +198,25 @@ export async function notifyStaff(opts: {
       if (recipients.length === 0) return { recipients: 0, sent: 0, deduped, ...failed() };
     }
 
-    const subs = await subscriptionsForAthletes(recipients);
+    let unread = false;
+    const subs = await (opts.onDevicesNotRead
+      ? subscriptionsForAthletes(recipients, { onFailedRead: () => { unread = true; } }) : subscriptionsForAthletes(recipients));
+    if (unread) opts.onDevicesNotRead?.(recipients.filter((id) => !subs.some((s) => s.athlete_id === id)));
     let byAthlete: Record<string, number> = {};
     let sent = 0;
     if (subs.length > 0) {
       // `category` is what lets a coach turn this channel down in Settings —
       // filterByCategory in push.ts drops anyone who has.
+      const shown = opts.pushCopy && await pushNeutralTextOn() ? opts.pushCopy : opts.copy;
       const result = await sendPushLocalized(subs, (locale) => ({
-        ...opts.copy(locale),
+        ...shown(locale),
         url: opts.url,
         tag: opts.tag,
         category: opts.category,
         kind: opts.kind,
         ...(opts.icon ? { icon: opts.icon } : {}),
-      }));
+        ...(opts.holdOverQuiet ? { holdOverQuiet: opts.holdOverQuiet } : {}),
+      }), ...(opts.onStart ? [opts.onStart] as const : [] as const));
       sent = result.sent;
       byAthlete = result.byAthlete;
     }

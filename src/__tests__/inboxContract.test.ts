@@ -132,12 +132,16 @@ describe('GET /api/notifications/inbox', () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     answer = inboxDb([]);
     await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`));
-    const q = log.find((x) => x.table === 'scheduled_notifications')!;
-    expect(q.ops).toContainEqual(['limit', 150]);
-    expect(q.ops).toContainEqual(['eq', 'status', 'sent']);
-    expect(q.ops).toContainEqual(['not', 'url', 'like', '#ledger:%']);
-    expect(q.ops).toContainEqual(['order', 'last_sent_at', { ascending: false }]);
-    expect(q.ops).toContainEqual(['or', `audience_type.eq.all,and(audience_type.eq.group,audience_id.eq.g1),and(audience_type.eq.athlete,audience_id.eq.${ME})`]);
+    const reads = log.filter((x) => x.table === 'scheduled_notifications');
+    for (const q of reads) {
+      expect(q.ops).toContainEqual(['limit', 150]);
+      expect(q.ops).toContainEqual(['eq', 'status', 'sent']);
+      expect(q.ops).toContainEqual(['not', 'url', 'like', '#ledger:%']);
+      expect(q.ops).toContainEqual(['order', 'last_sent_at', { ascending: false }]);
+    }
+    // One read per audience: everyone, their own rows, their group. Nobody else's group or rows.
+    const to = reads.map((q) => q.ops.filter(([m, col]) => m === 'eq' && String(col).startsWith('audience_')).map(([, , v]) => v));
+    expect(to).toEqual([['all'], ['athlete', ME], ['group', 'g1']]);
   });
   it('a burst of likes on the same url is folded into ONE row (unread counts rows, not pushes)', async () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
@@ -233,9 +237,15 @@ describe('GET /api/notifications/approvals (approvers only)', () => {
           return { data: null, error: null };
         }
         if (q.table === 'groups') return { data: [{ id: 'g2', name: 'קבוצה 2' }, { id: 'g1', name: 'קבוצה 1' }], error: null };
-        if (q.table === 'athletes') return { data: [{ id: 'a1' }, { id: 'a2' }], error: null };
+        if (q.table === 'athletes') {
+          // Who has the practice: in the club, one still waiting, one under 21. Only when all of it was read is there a number.
+          if (youthUnread && q.ops.some(([m, c]) => m === 'select' && String(c).includes('is_youth'))) return { data: null, error: { code: '57014', message: 'no answer' } };
+          return { data: [{ id: 'a1', approved: true }, { id: 'a2', approved: true }, { id: 'a3', approved: false }, { id: 'a4', approved: true, is_youth: true }]
+            .map((a) => ({ status: 'active', role: 'runner', group_id: 'g1', is_academy: false, is_youth: false, ...a })), error: null };
+        }
         return { data: null, error: null };
       };
+      let youthUnread = false;
       const body = await (await approvals.GET(req('/api/notifications/approvals'))).json();
       expect(Object.keys(body).sort()).toEqual(['days', 'groups', 'mode', 'today']);
       expect(body.mode).toBe('team');
@@ -251,6 +261,9 @@ describe('GET /api/notifications/approvals (approvers only)', () => {
       expect(tue.pushes.map((p: any) => p.key)).toEqual(['dayBefore', 'eveningBefore']);
       expect(Object.keys(tue.pushes[0]).sort()).toEqual(['audience', 'audienceId', 'body', 'defaultBody', 'defaultHour', 'defaultTitle', 'edited', 'hour', 'key', 'off', 'slot', 'title', 'week', 'when'].sort());
       expect(tue.pushes[0]).toMatchObject({ slot: 'dayBefore:2', week: '2026-11-22', hour: 8, defaultHour: 8, audience: 'כל הרצים (2)', audienceId: null, off: false, edited: false });
+      youthUnread = true;
+      const again = await (await approvals.GET(req('/api/notifications/approvals'))).json();
+      expect(again.days[0].pushes[0].audience).toBe('כל הרצים');
     } finally {
       vi.useRealTimers();
     }

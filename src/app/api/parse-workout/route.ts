@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { EmptyParseError, ParseTimeoutError, parseWorkoutPlan } from '@/lib/ai/parser';
+import { LIVE_READER } from '@/lib/academy/line-reader';
+import { lineReader } from '@/lib/academy/one-line-reader';
 import { authError, requireSession } from '@/lib/auth-session';
+import { createServerClient } from '@/lib/supabase/server';
 import { unreadableFile } from '@/lib/ai/media-type';
 
 // Image/PDF plans go through Opus 4.8 vision + adaptive thinking, which can take
@@ -32,11 +35,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await parseWorkoutPlan({
+    const input = {
       text,
       imageBase64: image || undefined,
       imageMediaType: image ? (imageMediaType || 'image/png') : undefined,
-    });
+    };
+    // A picture is read by the model alone.
+    const reader = image ? LIVE_READER : await lineReader(createServerClient);
+    const result = await (reader === LIVE_READER ? parseWorkoutPlan(input) : parseWorkoutPlan(input, undefined, reader));
 
     return NextResponse.json(result);
   } catch (error: any) {

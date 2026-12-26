@@ -1,11 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
-const garmin = vi.hoisted(() => ({ account: new Set<string>(), next: 100, failCreate: false }));
+const garmin = vi.hoisted(() => ({ account: new Set<string>(), next: 100, failCreate: false, deletes: [] as string[] }));
 vi.mock('@/lib/garmin/client', () => ({
   GarminClient: class {
     async createWorkout() { if (garmin.failCreate) throw new Error('rate limited'); const id = String(garmin.next++); garmin.account.add(id); return id; }
     async scheduleWorkout() {}
-    async deleteWorkout(id: string) { garmin.account.delete(id); }
+    async deleteWorkout(id: string) { garmin.deletes.push(id); if (!garmin.account.delete(id)) throw new Error('ERROR: (500), refused'); }
+    async workoutExists() { throw new Error('ERROR: (500), refused'); }
     async verifyWorkoutOnAccount(id: string) { if (!garmin.account.has(id)) throw new Error('not on account'); }
   },
 }));
@@ -80,5 +81,47 @@ describe('a re-push that fails after removing the old copy', () => {
     expect(res.status).toBe('failed');
     expect(garmin.account.has('w-sun')).toBe(false);
     expect(rows.find((r) => r.id === 'r-sun')?.status).toBe('failed');
+  });
+});
+
+// C-11: what Garmin answers to a second delete is not known here (this one refuses, and can't say whether it is there). So it is not asked.
+describe('the send after one that failed half way', () => {
+  const day0 = { dayOfWeek: 0, workoutKey: 'day-0-part-1-single', steps: [{}] };
+  const REPLACED = 'replaced by a push that then failed';
+  const sunday = (o: Record<string, unknown> = {}): Row => ({ id: 'r-sun', plan_id: 'p1', athlete_id: 'a1', workout_date: '2026-10-11', workout_key: 'day-0-part-1-single', garmin_workout_id: 'w-sun', status: 'success', ...o });
+  beforeEach(() => { garmin.account = new Set(['w-sun']); garmin.next = 100; garmin.failCreate = true; garmin.deletes.length = 0; });
+
+  it('does not delete again what the first one deleted, and clears its row', async () => {
+    const rows: Row[] = [sunday()];
+    await send(rows, [day0]);
+    expect(rows.find((r) => r.id === 'r-sun')).toMatchObject({ status: 'failed', error_message: REPLACED });
+    garmin.failCreate = false;
+    const res = await send(rows, [day0]);
+    expect([res.status, res.oldStays]).toEqual(['success', undefined]);
+    expect(garmin.deletes).toEqual(['w-sun']);
+    expect(rows.find((r) => r.id === 'r-sun')).toBeUndefined();
+    expect(rows.filter((r) => r.garmin_workout_id)).toHaveLength(1);
+  });
+
+  it('failing twice keeps the row as it was', async () => {
+    const rows: Row[] = [sunday()];
+    await send(rows, [day0]);
+    await send(rows, [day0]);
+    expect(garmin.deletes).toEqual(['w-sun']);
+    expect(rows.find((r) => r.id === 'r-sun')).toMatchObject({ status: 'failed', error_message: REPLACED });
+  });
+
+  it('a session then taken out of the week: its row goes without asking Garmin', async () => {
+    const rows: Row[] = [sunday({ id: 'r-wed', workout_date: '2026-10-14', workout_key: 'day-3-part-1-single', garmin_workout_id: 'w-gone', status: 'failed', error_message: REPLACED })];
+    garmin.failCreate = false;
+    await send(rows, [day0], ['day-3-part-1-single']);
+    expect(garmin.deletes).toEqual([]);
+    expect(rows.find((r) => r.id === 'r-wed')).toBeUndefined();
+  });
+
+  it('a row that failed for another reason may still be on the account, and is still deleted', async () => {
+    garmin.failCreate = false;
+    await send([sunday({ status: 'failed', error_message: 'rate limited' })], [day0]);
+    expect(garmin.deletes).toEqual(['w-sun']);
   });
 });

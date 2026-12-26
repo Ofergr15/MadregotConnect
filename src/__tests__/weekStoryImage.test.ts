@@ -256,7 +256,10 @@ describe('renderWeekStory — title, dates and name', () => {
 
 describe('renderWeekStory — totals', () => {
   it('eight picks: four big cells, a divider, four small cells', async () => {
-    await renderWeekStory(input({}, { look: 'totals' }));
+    // Sleep and the resting pulse are the athlete's own tap: the card opens on the other six.
+    const st = initialStoryState(report(), 'he');
+    expect(st.picks.totals).toEqual(['km', 'runs', 'time', 'pace', 'elev', 'cal']);
+    await renderWeekStory(input({}, { look: 'totals', picks: { ...st.picks, totals: [...st.picks.totals, 'sleep', 'rhr'] } }));
     for (const v of ['35.0', '4', '5:00', '120', '2,400', '52']) expect(texts()).toContain(v);
     const divider = calls.filter(c => c.fn === 'fillRect' && c.args[0] === 80 && c.args[3] === 2);
     expect(divider).toHaveLength(1);
@@ -278,7 +281,9 @@ describe('renderWeekStory — totals', () => {
   });
 
   it('a label wider than its cell breaks at a space onto two lines', async () => {
-    await renderWeekStory(input({}, { look: 'totals' }));
+    // The resting pulse is on a picture only when it was picked.
+    const st = initialStoryState(report(), 'he');
+    await renderWeekStory(input({}, { look: 'totals', picks: { ...st.picks, totals: [...st.picks.totals, 'sleep', 'rhr'] } }));
     // "דופק מנוחה ממוצע" in the row of four: 3 words, cut after 2.
     expect(texts()).toContain('דופק מנוחה');
     expect(texts()).toContain('ממוצע');

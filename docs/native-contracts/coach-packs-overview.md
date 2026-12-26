@@ -115,6 +115,10 @@ The workout is placed on `date` (its weekday replaces the stored one) and sent t
 (Garmin or Apple per athlete, athletes notified). It goes beside whatever the day already has: the club's
 workout, a one-day session, another library workout.
 
+A workout saved for the whole club (`group: null` in the library: a one-day session, a week kept as one list) goes out with the
+chosen pack's own paces, notes included: the pack whose number is `index` in the GET answer. A workout saved for one pack goes out as it is, also to another pack. A client knows that
+the server does this by `splitsClubWorkouts: true` in the GET answer (staff who coach; the numbers-only answer does not have it).
+
 The same library workout sent again to the same date replaces its first copy: on an Apple Watch always, on Garmin
 only with the switch `pack_send_record` (club scope, default off), which also leaves a delivery record there. With it
 off, a second send to a Garmin watch goes beside the first. A pack send never counts as that day's own workout having
@@ -149,6 +153,7 @@ passed over; an empty or unreadable list is a 400. Who may send is still decided
 | 404 | `not_found` | flag off; library item or pack not found (`error` says which) |
 | 400 | `bad_request` | missing `libraryItemId` / `packId`; `date` not `YYYY-MM-DD` or in the past (Israel date) |
 | 503 | `unavailable` | migration 406 (workout library) not applied yet |
+| 409 | `pack_unknown` | the workout was saved for the whole club with a different pace for each pack, and this pack has no number (`index` 0). Nobody got it; `error` is a sentence to show |
 | 500 | `internal` | anything else |
 
 ## Native neighbour

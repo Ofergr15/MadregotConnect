@@ -12,6 +12,7 @@ import { withGroupPaces } from '@/lib/plans/watch-paces';
 import { paceGroupKeyFor } from '@/lib/plans/pace-group';
 import { phoneZoneOf, runnerDay } from '@/lib/watch/local-day';
 import { loadOwnWeek, providerFor, pushOwnWeek } from '@/lib/watch/own-week';
+import { needsPack } from '@/lib/watch/needs-pack';
 import { missingForAthletes } from '@/lib/watch/missing';
 import { PacksNotRead } from '@/lib/plans/pack-key';
 import { israelToday, addDaysToDateStr } from '@/lib/utils';
@@ -141,7 +142,7 @@ export async function GET(request: Request) {
     // The deliveries need only who and which week, so they are read alongside the
     // row and the plan; the provider needs the row, so it comes after.
     const weekStartDate = getDisplayWeekStart(new Date());
-    const [{ supabase, athlete, plan, ownOnly, notRead }, deliveries] = await Promise.all([
+    const [{ supabase, athlete, plan, kind, ownOnly, notRead }, deliveries] = await Promise.all([
       loadOwnWeek(auth.user.athleteId, weekStartDate),
       readDeliveries(createServerClient(), auth.user.athleteId, weekStartDate),
     ]);
@@ -173,6 +174,8 @@ export async function GET(request: Request) {
         provider,
       ),
       missing,
+      // The club's week is not sent to them before they choose a pack.
+      ...(await needsPack(supabase, athlete as { group_id?: string | null } | null, kind) ? { choosePack: true } : {}),
     });
   } catch (error) {
     console.error('my-watch read error:', error);

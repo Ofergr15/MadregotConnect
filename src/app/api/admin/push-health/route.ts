@@ -4,6 +4,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { countIosDevices } from '@/lib/push-health';
+import { pushKindName } from '@/lib/notifications/kind-names';
 import { groupByPush, readDeliveries, shownRate, silentPeople, stateOf, tally, SELF_KIND, type DeliveryRow } from '@/lib/push-deliveries';
 
 export const dynamic = 'force-dynamic';
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
     ready: true,
     iosDevices,
     tally: t, rate: shownRate(t),
-    byKind: [...kinds.entries()].map(([kind, rs]) => { const k = tally(rs); return { kind, title: rs[0].title, tally: k, rate: shownRate(k) }; })
+    byKind: [...kinds.entries()].map(([kind, rs]) => { const k = tally(rs); return { kind, title: pushKindName(kind, rs[0].title), tally: k, rate: shownRate(k) }; })
       .sort((a, b) => b.tally.sent - a.tally.sent),
     recent: groupByPush(judged).slice(0, 30),
     silent: silent.map((s) => ({ ...s, name: nameOf.get(s.athleteId) ?? '—' })),

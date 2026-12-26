@@ -154,6 +154,6 @@ describe('every surface reads the shared rule', () => {
     ['src/app/api/club/today/route.ts', /filterQualifyingRuns\(/],
     ['src/app/api/athletes/[id]/runs/route.ts', /buildRangeRuns\(\(data \?\? \[\]\)\.filter\(isRunRow\)\)/],
     ['src/app/api/athletes/[id]/stats/route.ts', /const acts = allActs\.filter\(isRunRow\)/],
-    ['src/lib/academy/report.ts', /\.filter\(isRunRow\)\)\) \{[\s\S]*\.filter\(isRunRow\)\)\) \{/],
+    ['src/lib/academy/report.ts', /const recorded = acts\.filter\(isRunRow\);[\s\S]*const runRows = recorded\.filter\([\s\S]*for \(const r of runRows\) \{[\s\S]*const recorded = [^\n]*\.filter\(isRunRow\);[\s\S]*for \(const r of recorded\) \{/],
   ])('%s', (p, re) => expect(src(p)).toMatch(re));
 });

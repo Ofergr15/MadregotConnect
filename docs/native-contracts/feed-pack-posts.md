@@ -14,6 +14,10 @@ feed post per pack, visible only to that pack's members, staff and the author.
   receives the row — it is dropped on the server in `GET /api/feed` (incl. `?athlete=`),
   `/api/feed/items/{id}`, `/api/feed/pinned`, `/api/feed/celebrations`, `/api/feed/comments`,
   `/api/feed/likes`, and like/comment writes. No client filtering is needed or wanted.
+- **A pack's own list (item 173):** `GET /api/feed?squad=<groupId>` returns the runs and posts of that pack's
+  members **and** the messages sent to it. Who may see each row is decided by the same checks as in
+  `GET /api/feed`: asking for another pack's list never returns its messages. The rows, ids and cursor are the
+  same ones the club feed has, so a client that merges both lists by `id` never shows one twice.
 - **One message to several packs (FU1):** one post per pack, all with the same
   `payload.messageId`. A staff/super caller gets it **once** in `GET /api/feed` and
   `/api/feed/pinned` (the newest copy); a member gets only their own pack's copy. No client

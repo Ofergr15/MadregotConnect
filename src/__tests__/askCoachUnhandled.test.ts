@@ -1,3 +1,4 @@
+import { fakeLedger } from './helpers/tick-ledger';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
@@ -41,6 +42,7 @@ vi.mock('@/lib/academy/thread-server', () => ({ academyManagerAthleteIds: async 
 const flagOn = vi.fn(() => true);
 vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => (flagOn() ? [{ feature: 'ask_coach_unhandled', scope_type: 'club', scope_id: '*', enabled: true }] : []),
+  readEnablementRows: async () => ({ rows: [], failed: false }), // `ask_coach_close` is off
 }));
 
 const pushes: Array<{ athleteId: string; kind: string; title: string; body: string; url: string }> = [];
@@ -177,12 +179,7 @@ describe('GET /api/academy/threads/unhandled', () => {
 describe('runAskCoachLeaderReminders', () => {
   const ledger = () => {
     const fired = new Set<string>();
-    return {
-      fired,
-      already: async (t: string) => fired.has(t),
-      claimFired: async (t: string) => { fired.add(t); return true; },
-      markFired: async (t: string) => { fired.add(t); },
-    };
+    return { fired, ...fakeLedger(fired) };
   };
 
   it('reminds the leader of THAT pack only, past 12 hours, without the text', async () => {
@@ -269,7 +266,7 @@ describe("E-02: the trainee's own coaches, once an evening", () => {
   /** The reminder's row, when the database takes it. */
   let saves: (t: string) => boolean = () => true;
   const save = (t: string) => { if (!saves(t)) return false; fired.add(t); return true; };
-  const ledger = { already: async (t: string) => fired.has(t), claimFired: async (t: string) => save(t), markFired: async (t: string) => { save(t); } };
+  const ledger = { already: async (t: string) => fired.has(t), claimFired: async (t: string) => save(t), releaseFired: async (t: string) => { fired.delete(t); }, markFired: async () => {} };
   const run = (hoursLater = 0) => runAskCoachLeaderReminders(db as never, new Date(EVENING + hoursLater * 3_600_000), ledger);
   const asks = (id: string, hoursAgo: number) => {
     TABLES.athletes.push({ id, name: `Name ${id}`, is_academy: true, group_id: null, coach_id: 'club' });
@@ -358,7 +355,7 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
   const getS = () => settingsRoute.GET(new Request(URL_));
   const ledger = () => {
     const fired = new Set<string>();
-    return { already: async (t: string) => fired.has(t), claimFired: async (t: string) => { fired.add(t); return true; }, markFired: async (t: string) => { fired.add(t); } };
+    return fakeLedger(fired);
   };
 
   it('no row → the default 12, marked isDefault', async () => {

@@ -69,6 +69,11 @@ export function renderReminder(lines: ReminderLines, locale: NotificationLocale)
   } as any));
 }
 
+/** The advice names this morning's pulse or last night's sleep (morning-reminder.ts adviceLine). */
+export const saysBody = (lines: ReminderLines) => /\.advice\.(rhr|sleep)/.test(lines.advice?.key ?? '');
+/** The same reminder for a locked phone, behind push_neutral_text: that there is a note, not what it is. */
+export const withoutBody = (lines: ReminderLines): ReminderLines => ({ ...lines, advice: { key: 'trainee.reminder.advice.inNotifications', params: {} } });
+
 /** A coach's plan push this recent is "today's": the reminder folds into it. */
 export const PLAN_PUSH_MERGE_MS = 24 * 3600 * 1000;
 
@@ -290,6 +295,7 @@ export async function dispatchMorningReminders(db: Db, nowIso: string = new Date
           }),
           url: academyBoardUrl({ open: decision.workoutDate }),
           copy: locale => renderReminder(decision.lines, locale),
+          pushCopy: saysBody(decision.lines) ? locale => renderReminder(withoutBody(decision.lines), locale) : undefined,
           // The language from the row read above, not one more read per person (notifyAthlete's).
           locale: localeFromPrefs(person.prefs as Record<string, unknown> | null),
         });

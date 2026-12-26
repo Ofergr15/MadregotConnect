@@ -113,6 +113,6 @@ describe('recordLegacyPlanWrite', () => {
 
   it('a failing versions table never fails the caller', async () => {
     db = createMemoryDb({ schema: { weekly_plans: ['id'] } });
-    await expect(recordLegacyPlanWrite(db.client as any, { weekStart: W, parsed: wk('x'), status: 'published', planId: 'p', kind: 'pwa' })).resolves.toBeUndefined();
+    await expect(recordLegacyPlanWrite(db.client as any, { weekStart: W, parsed: wk('x'), status: 'published', planId: 'p', kind: 'pwa' })).resolves.toBe(false);
   });
 });

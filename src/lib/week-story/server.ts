@@ -22,6 +22,8 @@ import { loadQualitySession, loadQualityWorkout, type PublishedOnly } from '@/li
 import { mainSet, parseParts, partLabel, targetFor } from '@/lib/quality-session/parts';
 import { runnersOf } from '@/lib/quality-session/model';
 import { displaySplits } from '@/lib/activities/km-splits';
+import { toRoute } from '@/lib/feed/project';
+import { loadPictureLine } from '@/lib/share/picture-route';
 import { markKm, pairKm, planKmPaces, type KmMark } from './long';
 import { weekTargetRange, type WeekPlanTotals } from '@/lib/plans/week-target';
 import { cleanLayout, memberChoices, pickTheme, pickWorkout, type StoryLayout, type Theme, type WorkoutPick } from './layout';
@@ -53,6 +55,8 @@ export interface StoryLong {
   day: number; km: number; name: string; kms: Array<{ p: number; lo: number; hi: number; mark: KmMark }>; onPlan: number;
   /** The run's route for the collage's thumbnail ([lat, lng], at most 60 points), when it has GPS. */
   route?: Array<[number, number]>;
+  /** `route` is a shared picture's, already cut on the server (lib/share/picture-route.ts); none = no line. `run`: which run, to ask again before sending. */
+  routeCut?: { run: string };
 }
 /** The week's body and effort numbers beside the km (cards: "השבוע במספרים"). Null = no data that week. */
 export interface WeekMore { km: number; seconds: number; runs: number; hr: number | null; elev: number | null; load: number | null; sleep: number | null; rhr: number | null }
@@ -96,6 +100,8 @@ export interface WeekStory {
   layout: StoryLayout;
   theme: Theme;
   mine: { workout: WorkoutPick | null; theme: Theme | null; name: string | null };
+  /** What this person hides, for the pictures (lib/share/mask.ts); the route adds it. Absent = not known. */
+  shareHidden?: string[];
 }
 
 const runCols = 'id, activity_name, activity_type, start_time, distance, duration';
@@ -164,19 +170,32 @@ function wallFor(w: StoryWindow, now: Date): number {
   return Math.min(wall, sat);
 }
 
+/**
+ * What one "new record" notification says: which distance, its time, and the run. The month's story reads them too (lib/month-story).
+ * The time is in the title (newRecordCopy); the body has only how much faster it was, which is never read as the time. Two records in
+ * one run have no time in the title: null.
+ */
+export function recordOf(r: { url: string | null; title_he: string | null }): (StoryRecord & { bucket: string; activityId: string | null }) | null {
+  const p = parseRecordUrl(r.url);
+  if (!p) return null;
+  const m = /(\d+:\d{2}(?::\d{2})?)/.exec(r.title_he || '');
+  return {
+    bucket: p.bucket, activityId: p.activityId, label: BUCKET_LABEL[p.bucket] ?? p.bucket,
+    seconds: m ? m[1].split(':').map(Number).reduce((s, x) => s * 60 + x, 0) : null,
+  };
+}
+
 async function recordsIn(db: Db, athleteId: string, w: StoryWindow): Promise<StoryRecord[]> {
-  const { data } = await db.from('scheduled_notifications').select('url, body_he, last_sent_at')
+  const { data } = await db.from('scheduled_notifications').select('url, title_he, last_sent_at')
     .eq('audience_id', athleteId).eq('kind', 'record')
     .gte('last_sent_at', `${w.weekStart}T00:00:00`).lt('last_sent_at', `${addDays(w.weekEnd, 1)}T06:00:00`);
   const seen = new Set<string>();
   const out: StoryRecord[] = [];
-  for (const r of (data || []) as Array<{ url: string | null; body_he: string | null }>) {
-    const p = parseRecordUrl(r.url);
+  for (const r of (data || []) as Array<{ url: string | null; title_he: string | null }>) {
+    const p = recordOf(r);
     if (!p || seen.has(p.bucket)) continue;
     seen.add(p.bucket);
-    const m = /(\d+:\d{2}(?::\d{2})?)/.exec(r.body_he || '');
-    const seconds = m ? m[1].split(':').map(Number).reduce((s, x) => s * 60 + x, 0) : null;
-    out.push({ label: BUCKET_LABEL[p.bucket] ?? p.bucket, seconds });
+    out.push({ label: p.label, seconds: p.seconds });
   }
   return out;
 }
@@ -211,7 +230,7 @@ async function qualityFor(db: Db, athleteId: string, ranDays: string[]): Promise
 }
 
 /** The week's long run as the plan set it, against the km they ran that day. */
-async function longFor(db: Db, plan: Awaited<ReturnType<typeof planBreakdownFor>>, w: StoryWindow, runs: RunActivityRow[]): Promise<StoryLong | null> {
+export async function longFor(db: Db, athleteId: string, plan: Awaited<ReturnType<typeof planBreakdownFor>>, w: StoryWindow, runs: RunActivityRow[]): Promise<StoryLong | null> {
   const sessions = (plan?.sessions || []).filter((x) => !x.optional);
   const ses = sessions.find((x) => x.type === 'long_run') ?? null;
   if (!ses) return null;
@@ -226,11 +245,35 @@ async function longFor(db: Db, plan: Awaited<ReturnType<typeof planBreakdownFor>
   const pairs = pairKm(full, band);
   if (pairs.length < 5) return null;
   const kms = pairs.map((k) => ({ ...k, mark: markKm(k.p, [k.lo, k.hi]) }));
-  const pts = Array.isArray((row as { route_preview?: unknown } | null)?.route_preview) ? ((row as { route_preview: Array<{ lat?: number; lng?: number }> }).route_preview) : [];
+  // Every slide can be shared: with the switch on, the line is cut before it is thinned.
+  const line = await loadPictureLine(db, [{ id: run.id, athleteId }]);
+  const route = thumbLine(line ? line(run.id, toRoute(row?.route_preview)) : row?.route_preview);
+  return { day: ses.dayOfWeek, km: Math.round(run.distance / 100) / 10, name: ses.name, kms, onPlan: kms.filter((k) => k.mark === 'on').length, ...(route.length >= 2 ? { route } : {}), ...(line ? { routeCut: { run: run.id } } : {}) };
+}
+
+/** A stored line as the collage's thumbnail: at most 60 points. */
+function thumbLine(stored: unknown): Array<[number, number]> {
+  const pts = Array.isArray(stored) ? (stored as Array<{ lat?: number; lng?: number }>) : [];
   const step = Math.max(1, Math.ceil(pts.length / 60));
-  const route = pts.filter((_, i) => i % step === 0 || i === pts.length - 1)
+  return pts.filter((_, i) => i % step === 0 || i === pts.length - 1)
     .filter((q) => typeof q?.lat === 'number' && typeof q?.lng === 'number').map((q) => [Math.round(q.lat! * 1e5) / 1e5, Math.round(q.lng! * 1e5) / 1e5] as [number, number]);
-  return { day: ses.dayOfWeek, km: Math.round(run.distance / 100) / 10, name: ses.name, kms, onPlan: kms.filter((k) => k.mark === 'on').length, ...(route.length >= 2 ? { route } : {}) };
+}
+
+/**
+ * The long run's line as a picture may draw it now, asked just before one is sent: the story may play from a saved copy.
+ * `{}` = the switch is off. No line: the run is not this runner's, is an under-21's, or could not be read.
+ */
+export async function weekPictureLine(db: Db, athleteId: string, runId: string | null): Promise<{ routeCut?: true; route?: Array<[number, number]> }> {
+  const line = await loadPictureLine(db, runId ? [{ id: runId, athleteId }] : []);
+  if (!line) return {};
+  if (!runId) return { routeCut: true };
+  const [{ data }, youth] = await Promise.all([
+    db.from('athlete_activities').select('route_preview').eq('id', runId).eq('athlete_id', athleteId).maybeSingle(),
+    youthAthleteIds(db as never),
+  ]);
+  if (youth.failed || youth.ids.has(athleteId)) return { routeCut: true };
+  const route = thumbLine(line(runId, toRoute((data as { route_preview?: unknown } | null)?.route_preview)));
+  return { routeCut: true, ...(route.length >= 2 ? { route } : {}) };
 }
 
 /**
@@ -370,8 +413,10 @@ async function readClubWeek(db: Db, w: StoryWindow): Promise<StoryClub> {
     .gte('start_time', `${w.weekStart}T00:00:00`).lt('start_time', `${addDays(w.weekEnd, 1)}T00:00:00`)
     .order('start_time').order('id').range(a, b)) : [];
   const runs = filterQualifyingRuns(acts);
-  const { count: records } = await db.from('scheduled_notifications').select('id', { count: 'exact', head: true })
+  const { count: records, error: recordsError } = await db.from('scheduled_notifications').select('id', { count: 'exact', head: true })
     .eq('kind', 'record').gte('last_sent_at', `${w.weekStart}T00:00:00`).lt('last_sent_at', `${addDays(w.weekEnd, 1)}T06:00:00`);
+  // Nor is it a week with no records: the club's post would lose its line of them.
+  if (recordsError) throw new Error(`club records read failed: ${recordsError.message}`);
   return {
     km: Math.round(runs.reduce((s, r) => s + r.distance, 0) / 1000),
     runners: new Set(runs.map((r) => r.athlete_id)).size,
@@ -440,7 +485,7 @@ export async function loadWeekStory(db: Db, athleteId: string, today: string, ho
     athlete.is_academy ? Promise.resolve(null) : packFor(db, athleteId, w).catch(() => null),
     clubWeek(db, w).catch(() => null),
     athlete.is_academy ? academyFor(db, athleteId, w, pw.dayRuns.flat().map((r) => r.id).filter((id): id is string => !!id)).catch(() => null) : Promise.resolve(null),
-    planP.then((p) => longFor(db, p, w, weekRuns)).catch(() => null),
+    planP.then((p) => longFor(db, athleteId, p, w, weekRuns)).catch(() => null),
     layoutFor(db),
     weekStats(db, athleteId, w).catch(() => undefined),
   ]);

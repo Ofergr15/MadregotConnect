@@ -14,12 +14,12 @@ describe('one push a day', () => {
     expect(tick).toMatch(/trainingDayBeforeCopy\(locale, \{ day: teamDay \}\)/);
   });
   it('Stage 1 carries the polls waiting to join it, claimed before it sends', () => {
-    expect(tick).toMatch(/const joined = await claimJoinedPolls\(supabase, now\)/);
+    expect(tick).toMatch(/sendOnce\(tag, async \(started\) => \{\s*(?:\/\/[^\n]*\n\s*)?joined = someLeftOut \? \[\] : await claimJoinedPolls\(supabase, now\)/);
     // Both sends of Stage 1 (notif_unified_senders on: sendNotification; off: the direct call) come after the claim.
     const claim = tick.indexOf('claimJoinedPolls(supabase, now)');
     expect(claim).toBeGreaterThan(-1);
-    expect(claim).toBeLessThan(tick.indexOf("({ sent } = await sendNotification('training_before', { devices: subs }, { push, inbox: { rows: inboxRows } }));"));
-    expect(claim).toBeLessThan(tick.indexOf('({ sent, byAthlete } = await legacyPush.localized(subs, push));'));
+    expect(claim).toBeLessThan(tick.indexOf("await sendNotification('training_before', { devices: subs }, { push, inbox: { rows: inboxRows }, onStart })"));
+    expect(claim).toBeLessThan(tick.indexOf('const { sent, byAthlete } = await legacyPush.localized(subs, push, onStart);'));
   });
   it('a joined poll waits an hour past the push before it goes alone', () => {
     expect(surveys).toMatch(/next_run_at: new Date\(Date\.parse\(opts\.joinAt!\) \+ JOIN_FALLBACK_MS\)/);

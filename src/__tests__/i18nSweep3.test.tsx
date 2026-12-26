@@ -144,7 +144,7 @@ describe('MoveInPanel', () => {
     expect(text()).toContain('להעביר את Noa לאקדמיה');
     await act(async () => { fireEvent.click(button('להעביר את Noa')); });
     expect(text()).toContain('אחד עבר לאקדמיה');
-    expect(text()).toContain('הבא: טסט, דבוקה ומאמן — ב״השלמת פרטים״');
+    expect(text()).toContain('הבא: טסט, רמה ומאמן — ב״השלמת פרטים״');
     expect(text()).toContain('ביטול ההעברה');
   });
   it('renders the club tab in English with no Hebrew but the names', async () => {

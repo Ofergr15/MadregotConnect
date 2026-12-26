@@ -31,6 +31,7 @@ interface WorkoutAdherence {
   date: string;
   name: string;
   completed: boolean;
+  actual?: { id: string } | null;
   distance: { status: MetricStatus; plannedMin: number; plannedMax: number; actual: number | null };
   // `estimated` — the plan set no time, so `planned` is the engine's own guess and
   // isn't graded. `comparedMin/Max` — the band `pace.status` was judged against,
@@ -58,7 +59,7 @@ interface WeekAdherence {
   plannedCount: number;
   completedCount: number;
   completionRate: number;
-  avgScore: number;
+  avgScore: number | null;
   /** Mean accuracy over the gradeable workouts only — see `gradedCount`. */
   avgAccuracy?: number | null;
   gradedCount?: number;
@@ -463,6 +464,7 @@ export function AcademyCompliance() {
                                   <SegmentsPanel
                                     athleteId={a.athleteId}
                                     date={wk.date}
+                                    runId={wk.actual?.id ?? null}
                                     workoutName={wk.name}
                                   />
                                 </>
@@ -627,7 +629,7 @@ function effortReasonText(report: EffortReport, t: ComplianceTranslator): string
 // Per-segment planned-vs-actual verdicts (lazy — fetched when opened). The
 // positional grading needs per-step laps, i.e. the pushed structured workout run
 // on-watch; for every other run the effort report below is the answer.
-function SegmentsPanel({ athleteId, date, workoutName }: { athleteId: string; date: string; workoutName: string }) {
+function SegmentsPanel({ athleteId, date, runId, workoutName }: { athleteId: string; date: string; runId: string | null; workoutName: string }) {
   const t = useTranslations('academyCompliance');
   const [open, setOpen] = useState(false);
   // The fetch and the flat-body→SegmentReport shaping live in `useSegmentReport`,
@@ -640,7 +642,7 @@ function SegmentsPanel({ athleteId, date, workoutName }: { athleteId: string; da
   // Reopening a collapsed row now refetches rather than reusing the first answer;
   // that is a deliberate change, because a mentor who just saved feedback and
   // reopened the row was being shown the state from before they wrote it.
-  const { loading, segments, report, efforts, activityId, reason } = useSegmentReport(athleteId, date, open);
+  const { loading, segments, report, efforts, activityId, reason } = useSegmentReport(athleteId, date, open, runId);
 
   const toggle = () => setOpen(o => !o);
   // A step graded on heart rate counts as graded here too, otherwise an HR session

@@ -41,13 +41,29 @@ export const FAVORITES_SQUAD = 'favorites';
  */
 export const MINE_SQUAD = 'mine';
 
+/** One academy level: `band:<academy_bands.id>`, or `band:none`. Who may ask is the route's question (lib/academy/feed-levels.ts). */
+export const BAND_SQUAD_PREFIX = 'band:';
+
 export type SquadSelector =
   | { kind: 'group'; groupId: string }
   | { kind: 'academy' }
+  | { kind: 'band'; bandId: string }
   | { kind: 'favorites' }
   | { kind: 'mine' };
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * A pack's list: what its members wrote or ran, and the messages that were sent to it (payload.audienceGroupId, lib/feed/audience.ts):
+ * those have no author, so a list by author alone left them out. This decides only what is ASKED for; who may see a row stays with
+ * the feed's own checks, the same for every list.
+ *
+ * A PostgREST `or`: `groupId` is a uuid by parseSquadParam, the author ids come from the database.
+ */
+export function packListFilter(groupId: string, memberIds: readonly string[]): string {
+  const sent = `payload->>audienceGroupId.eq.${groupId}`;
+  return memberIds.length > 0 ? `author_athlete_id.in.(${memberIds.join(',')}),${sent}` : sent;
+}
 
 /**
  * `?squad=` → what to filter by, or null for "no filter".
@@ -65,5 +81,9 @@ export function parseSquadParam(raw: string | null | undefined): SquadSelector |
   if (value === ACADEMY_SQUAD) return { kind: 'academy' };
   if (value === FAVORITES_SQUAD) return { kind: 'favorites' };
   if (value === MINE_SQUAD) return { kind: 'mine' };
+  if (value.startsWith(BAND_SQUAD_PREFIX)) {
+    const bandId = value.slice(BAND_SQUAD_PREFIX.length);
+    return bandId === 'none' || UUID_RE.test(bandId) ? { kind: 'band', bandId } : null;
+  }
   return UUID_RE.test(value) ? { kind: 'group', groupId: value } : null;
 }

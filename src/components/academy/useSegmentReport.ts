@@ -41,6 +41,8 @@ export function useSegmentReport(
   date: string | null,
   /** False keeps it from firing for a row nobody has opened. */
   enabled = true,
+  /** The run the row was graded by. It may be of another day of the week than the workout's. */
+  runId: string | null = null,
 ): SegmentReportState {
   const t = useTranslations('academyCompliance');
   const [state, setState] = useState<LoadState>({
@@ -54,7 +56,7 @@ export function useSegmentReport(
     (async () => {
       try {
         const res = await fetch(
-          `/api/academy/segments?athleteId=${encodeURIComponent(athleteId)}&date=${date}`,
+          `/api/academy/segments?athleteId=${encodeURIComponent(athleteId)}&${runId ? `activityId=${encodeURIComponent(runId)}` : `date=${date}`}`,
           { headers: await apiHeaders() },
         );
         const data = await res.json();
@@ -84,7 +86,7 @@ export function useSegmentReport(
     // load per row, and a stale answer landing after a newer one would put another
     // trainee's laps under this trainee's name.
     return () => { cancelled = true; };
-  }, [athleteId, date, enabled]);
+  }, [athleteId, date, enabled, runId]);
 
   const { reasonKey, ...rest } = state;
   return { ...rest, reason: reasonKey ? t(reasonKey) : rest.reason };

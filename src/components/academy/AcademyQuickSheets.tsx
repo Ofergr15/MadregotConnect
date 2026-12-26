@@ -13,6 +13,7 @@ import { bidiNames } from '@/lib/academy/coach-picker';
 import { initialsOf, type AcademyCoachSummary, type AcademyMember } from './types';
 import { joinHebrewList, memberCoachIds, memberCoachNames } from '@/lib/academy/members';
 import { personMatches } from '@/lib/search/match';
+import { levelName } from '@/lib/academy/bands';
 
 // The academy's quick sheets (mockup academy-manager-v5.html, phones 5 and 6):
 //
@@ -319,7 +320,7 @@ export function SuggestionSheet({
                 const m = byId.get(p.id);
                 return (
                   <MenuRow key={p.id} face={p.name} title={t('openPerson', { name: p.name })}
-                    sub={m ? [coachFirstNames(m) ? t('atCoach', { names: coachFirstNames(m) }) : null, m.band ? m.band.name : t('bandNotSet')].filter(Boolean).join(' · ') : ''}
+                    sub={m ? [coachFirstNames(m) ? t('atCoach', { names: coachFirstNames(m) }) : null, m.band ? levelName(m.band.name) : t('bandNotSet')].filter(Boolean).join(' · ') : ''}
                     onClick={() => handOff(() => onOpenMember(p.id))} />
                 );
               })}

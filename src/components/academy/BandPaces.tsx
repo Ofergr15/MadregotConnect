@@ -7,7 +7,7 @@ import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Spinner } from '@/components/ui';
 import {
-  MAX_PACE_OFFSET_SEC, MIN_PACE_OFFSET_SEC, bandMeaning, fmtOffsetSec, sortBands, type AcademyBand,
+  MAX_PACE_OFFSET_SEC, MIN_PACE_OFFSET_SEC, bandMeaning, fmtOffsetSec, sortBands, type AcademyBand, levelName,
 } from '@/lib/academy/bands';
 
 // The academy's goal bands and the paces each one runs — the one setting that
@@ -129,7 +129,7 @@ export function BandPaces({
               <div key={b.id} className="px-3.5 py-3">
                 <div className="flex items-center gap-3">
                   <div className="flex-1 min-w-0">
-                    <div className="text-sm font-semibold text-ink-700 truncate">{b.name}</div>
+                    <div className="text-sm font-semibold text-ink-700 truncate">{levelName(b.name)}</div>
                     <BandMeaning band={b} canEdit={canEdit} onChanged={onChanged} />
                   </div>
                   <div className="text-end shrink-0">

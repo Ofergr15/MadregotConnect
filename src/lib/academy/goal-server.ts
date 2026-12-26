@@ -8,6 +8,7 @@
 // Any OTHER failed read throws: a goal sheet opens on what these return and saves the whole goal
 // back, so "could not read" passed on as "no goal" ended with the real goal overwritten.
 
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { thresholdPaceSec } from './tests';
@@ -228,7 +229,9 @@ export async function loadClubRaces(db: Db, today: string): Promise<ClubRace[]> 
       .order('date', { ascending: true })
       .limit(12);
     if (error || !data) return [];
-    return (data as Array<Record<string, unknown>>).map((e) => {
+    // Not a race to train for when it was cancelled.
+    const off = data.length ? await cancelledForShow(() => cancelledEvents(db as never)) : new Map();
+    return (data as Array<Record<string, unknown>>).filter((e) => !off.has(String(e.id))).map((e) => {
       const list = Array.isArray(e.distances) ? e.distances : [];
       const distancesKm = [...new Set(list.map(parseEventDistance).filter((n): n is number => n != null))].sort((a, b) => b - a);
       return {

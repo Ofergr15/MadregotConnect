@@ -3,8 +3,8 @@ import { groupTag, GROUP_DISPLAY, GROUP_TINT } from '@/lib/academy/intake-displa
 
 describe('intake-display groupTag', () => {
   it('formats a known stored option', () => {
-    expect(groupTag('דבוקה 7 הכנה לחצי מרתון')).toBe('דבוקה 7 · חצי מרתון');
-    expect(groupTag('  דבוקה 9 אימון למתחילים מ-0 ')).toBe('דבוקה 9 · מתחילים');
+    expect(groupTag('דבוקה 7 הכנה לחצי מרתון')).toBe('רמה 7 · חצי מרתון');
+    expect(groupTag('  דבוקה 9 אימון למתחילים מ-0 ')).toBe('רמה 9 · מתחילים');
   });
   it('returns an unknown answer as stored (trimmed)', () => {
     expect(groupTag(' משהו אחר ')).toBe('משהו אחר');

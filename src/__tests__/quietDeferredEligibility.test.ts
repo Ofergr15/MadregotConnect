@@ -7,7 +7,7 @@ import { join } from 'path';
  * delivery re-checks eligibility. Synthetic: flag and recipients mocked, no real sends.
  */
 const h = vi.hoisted(() => ({ enabled: true, recipients: ['coach-1'] as string[] }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: vi.fn(async () => h.enabled) }));
+vi.mock('@/lib/features/server', () => ({ featureKnown: vi.fn(async () => h.enabled) }));
 vi.mock('@/lib/feedback/pain-server', () => ({ painRecipientIds: vi.fn(async () => ({ ids: h.recipients, isAcademy: false })) }));
 
 const row = (o: Record<string, unknown> = {}) => ({ created_by: 'quiet:pain_report', actor_athlete_id: 'runner-1', audience_id: 'coach-1', ...o });

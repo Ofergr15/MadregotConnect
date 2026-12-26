@@ -1,5 +1,5 @@
 import { hiddenEventIds } from '@/lib/events/server';
-import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { isCoreRunner } from '@/lib/core-runner';
@@ -7,7 +7,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { containsPattern, quoteFilterValue } from '@/lib/db/like';
 import { textMatches } from '@/lib/search/match';
-import { byNameRank } from '@/lib/search/rank';
+import { findByName } from '@/lib/search/roster';
+import { unlistedFor } from '@/lib/search/unlisted';
 import { STORE_OPEN } from '@/lib/nav-items';
 import { listPhotoFolders, signedImageUrl, THUMB, type PhotoFolder } from '@/lib/photos/drive-browse';
 import { mirroredUrls } from '@/lib/photos/mirror';
@@ -21,6 +22,7 @@ export const dynamic = 'force-dynamic';
 
 const MIN_QUERY_LENGTH = 2;
 const RESULT_LIMIT = 8;
+const MAX_NAME_QUERY = 100;
 
 // GET /api/search?q=<query>
 // Roadmap #17 — In-App Global Search. Members, events, plus the actual
@@ -91,6 +93,7 @@ export async function GET(request: Request) {
     // The hidden events depend on nothing either: they go out with the batch below (R22 G2).
     const hiddenEventsP = hiddenEventIds(supabase);
     hiddenEventsP.catch(() => {});
+    const offP = cancelledForShow(() => cancelledEvents(supabase));
     const [eventsRes, productsRes, perksRes] = await Promise.all([
       supabase
         .from('events')
@@ -110,7 +113,7 @@ export async function GET(request: Request) {
 
     // events (migration 055) may not be applied in every environment —
     // degrade to no event results rather than failing the whole search.
-    const hiddenEvents = await hiddenEventsP;
+    const [hiddenEvents, off] = await Promise.all([hiddenEventsP, offP]);
     const events = (eventsRes.error ? [] : eventsRes.data || []).filter((e: { id: string }) => !hiddenEvents.has(e.id)).map(
       (e: { id: string; name: string; kind: string; date: string; location: string }) => ({
         id: e.id,
@@ -118,6 +121,7 @@ export async function GET(request: Request) {
         kind: e.kind,
         date: e.date,
         location: e.location,
+        ...(off.has(e.id) && { cancelled: true }),
       }),
     );
 
@@ -155,28 +159,17 @@ type Db = ReturnType<typeof createServerClient>;
 
 // The members whose name answers, as far as this caller may see them.
 async function findMembers(supabase: Db, q: string, caller: Parameters<typeof runsToLeaveOut>[1], visRead: ReturnType<typeof callerVisibility>) {
-  // The pack names and the pending roster go out with the roster, not one after another behind it
-  // (R22 G2). Promise.resolve starts the lazy query builder now; a bare builder only runs when awaited.
+  // The pack names go out with the roster, not behind it (R22 G2). Promise.resolve starts the lazy query builder now; a
+  // bare builder only runs when awaited.
   const groupsP = Promise.resolve(supabase.from('groups').select('id, name'));
   groupsP.catch(() => {});
-  const pendingP = pendingAthleteIds(supabase as never).catch(() => new Set<string>());
-  // The whole active roster (a few dozen rows), matched below: accents and the order need it here.
-  const membersRes = await supabase
-    .from('athletes')
-    .select('id, name, avatar_url, group_id')
-    .eq('status', 'active')
-    .order('name')
-    .limit(1000);
-
-  // Not the ones waiting to be let in (approved = false), the same reading as runs.ts and
-  // the feed: a pending applicant is not a club member a teammate can find yet.
-  const pending = await pendingP;
-  const hiddenTest = (await visRead).hidden;
-  // The typed text only: names that start with it, then names that contain it, and only then the
-  // cut to 8 (lib/search/rank.ts). Hebrew no longer finds a name stored in Latin letters.
-  const found = ((membersRes.error ? [] : membersRes.data || []) as Array<{ id: string; name: string; avatar_url: string | null; group_id?: string | null }>)
-    .filter((a) => !pending.has(a.id) && !hiddenTest.has(a.id));
-  const matched = byNameRank(found, q).slice(0, RESULT_LIMIT);
+  // No member's name is this long: a page of text is not compared with the whole club.
+  if (q.length > MAX_NAME_QUERY) return [];
+  // The names that answer, in Hebrew or in Latin letters, the closest first (lib/search/rank.ts), and only then the cut
+  // to 8.
+  // Whoever asked not to be found is taken out with the test accounts, before anybody is ranked or counted.
+  const visible = Promise.all([visRead, unlistedFor(supabase, caller)]).then(([{ hidden }, unlisted]) => ({ hidden: { has: (id: string) => hidden.has(id) || unlisted.has(id) } }));
+  const matched = await findByName(supabase, q, visible, RESULT_LIMIT);
   // What you can do with the person (mockup search-proposal, "אלון"): their pack and their
   // last run, for the top match's quick links.
   const [lastRuns, groupNames] = await Promise.all([
@@ -253,11 +246,11 @@ async function startOf(supabase: Db, viewer: Viewer, hiddenTest: Set<string> = n
     supabase.from('events').select('id, name, kind, date, location').eq('kind', 'race').gte('date', today).order('date').limit(3),
     foldersInTime(),
   ]);
-  const hiddenRaces = await hiddenEventIds(supabase);
+  const [hiddenRaces, off] = await Promise.all([hiddenEventIds(supabase), cancelledForShow(() => cancelledEvents(supabase))]);
   return {
     pack: ((packRes.error ? [] : packRes.data) || []).filter((a: { id: string }) => !hiddenTest.has(a.id)).map((a: { id: string; name: string; avatar_url: string | null }) => ({ id: a.id, name: a.name, avatarUrl: a.avatar_url })),
     packName: (groupRes.data as { name?: string } | null)?.name ?? null,
-    races: ((racesRes.error ? [] : racesRes.data) || []).filter((e: { id: string }) => !hiddenRaces.has(e.id)) as Array<{ id: string; name: string; kind: string; date: string; location: string }>,
+    races: ((racesRes.error ? [] : racesRes.data) || []).filter((e: { id: string }) => !hiddenRaces.has(e.id) && !off.has(e.id)) as Array<{ id: string; name: string; kind: string; date: string; location: string }>,
     // The pinned folder leads the photos home; here it is the newest that matter.
     albums: noAlbums ? [] : await albumRows(supabase, viewer, folders.filter((f) => !f.pinned && hasMedia(f)).slice(0, 3)),
     today,

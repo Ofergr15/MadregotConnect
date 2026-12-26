@@ -56,7 +56,7 @@ export interface WeekCompare {
 }
 
 /** A group's comparison is withheld below this many runners: with two, "the average" is one person's km. */
-export const MIN_GROUP_RUNNERS = 3;
+export const MIN_GROUP_RUNNERS = 4;
 const STEADY = 0.1;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;

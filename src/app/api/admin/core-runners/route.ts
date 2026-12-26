@@ -2,7 +2,7 @@ import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { notifyAthlete } from '@/lib/push';
 import { openCoreRound, welcomeCopy } from '@/lib/core-runner-add';
-import { openCopy, PODIUM_URL } from '@/lib/podium/notify';
+import { openCopy, openPushCopy, PODIUM_URL } from '@/lib/podium/notify';
 import { createServerClient } from '@/lib/supabase/server';
 import { hideWaiting } from '@/lib/admin/not-let-in';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -193,6 +193,7 @@ export async function PUT(request: Request) {
               const def = openCopy(open.round, open.raw, locale);
               return { title: body.podiumTitle?.trim().slice(0, 120) || def.title, body: body.podiumBody?.trim().slice(0, 300) || def.body };
             },
+            pushCopy: openPushCopy(open.round),
           });
           void r; podiumSent = true;
           const told = (open.raw.notified_open_ids as string[] | null) ?? [];

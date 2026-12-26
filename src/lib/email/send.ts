@@ -52,6 +52,8 @@ export interface OutboundEmail {
   to: string | string[];
   subject: string;
   html: string;
+  /** The same message as plain text, sent beside the HTML. */
+  text?: string;
   /** Optional back-references so a person's mail history is one query. */
   athleteId?: string | null;
   signupRequestId?: string | null;
@@ -64,6 +66,8 @@ export interface OutboundEmail {
   replyTo?: string | null;
   /** The same key with the same message is delivered once (Resend, 24 hours): for a caller that may send it again. */
   idempotencyKey?: string;
+  /** Log the send without the address: a stranger's stays with nobody (lib/join-flow). */
+  logNoAddress?: boolean;
 }
 
 /** `Name <addr>` with the configured address and another display name. */
@@ -147,8 +151,8 @@ async function writeLog(row: Record<string, unknown>): Promise<string | null> {
 }
 
 /**
- * What `email_log.subject` stores (night queue #68). The login mail's subject IS the code ("123456 הוא קוד
- * הכניסה…"), and a live code in a staff-readable table is a sign-in for anyone who reads the row within its
+ * What `email_log.subject` stores (night queue #68). The code mail's subject holds the code ("הקוד שלך
+ * הוא 123456"), and a live code in a staff-readable table is a sign-in for anyone who reads the row within its
  * lifetime. The subject that is SENT is unchanged; only the log copy is masked. Every other template is
  * logged as is — staff rely on the subject to recognise a mail.
  */
@@ -166,7 +170,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
 
   const base = {
     template: msg.template,
-    recipients: to,
+    recipients: msg.logNoAddress ? [] : to,
     subject: loggedSubject(msg.template, msg.subject),
     from_address: from,
     athlete_id: msg.athleteId ?? null,
@@ -175,7 +179,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
   };
 
   if (!to.length && blockedOnDev.length) {
-    const logId = await writeLog({ ...base, recipients: asked, status: 'skipped', error_code: 'dev-surface-guard' });
+    const logId = await writeLog({ ...base, recipients: msg.logNoAddress ? [] : asked, status: 'skipped', error_code: 'dev-surface-guard' });
     return { ok: false, status: 'skipped', code: 'dev-surface-guard', reason: 'Not sent from the dev deployment to a staff inbox.', logId } as never;
   }
   if (!to.length && asked.length) {
@@ -219,7 +223,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
   try {
     // The transport (lib/email/transport.ts) is the pluggable part; this file keeps
     // the rules: a result not an exception, never throw, log every attempt.
-    const sent = await transport.send({ from, to, subject: msg.subject, html: msg.html, replyTo: msg.replyTo, ...(msg.idempotencyKey ? { idempotencyKey: msg.idempotencyKey } : {}) });
+    const sent = await transport.send({ from, to, subject: msg.subject, html: msg.html, ...(msg.text ? { text: msg.text } : {}), replyTo: msg.replyTo, ...(msg.idempotencyKey ? { idempotencyKey: msg.idempotencyKey } : {}) });
     const error = sent.ok ? null : { name: sent.code, message: sent.reason };
     const data = sent.ok ? { id: sent.id ?? null } : null;
 
@@ -228,7 +232,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
       const code = error.name || 'resend_error';
       const reason = error.message || 'Resend refused the send';
       const logId = await writeLog({ ...base, status: 'refused', error_code: code, error_message: reason });
-      console.error(`Email refused (${msg.template}) → ${to.join(', ')}: ${code}: ${reason}`);
+      console.error(`Email refused (${msg.template}) → ${msg.logNoAddress ? 'unknown address' : to.join(', ')}: ${code}: ${reason}`);
       return { ok: false, status: 'refused', code, reason, logId };
     }
 
@@ -241,7 +245,7 @@ export async function sendEmail(msg: OutboundEmail): Promise<SendResult> {
     // Network, timeout, a bad key shape — anything that never reached the API.
     const reason = err instanceof Error ? err.message : 'Send failed';
     const logId = await writeLog({ ...base, status: 'failed', error_code: 'exception', error_message: reason });
-    console.error(`Email threw (${msg.template}) → ${to.join(', ')}:`, err);
+    console.error(`Email threw (${msg.template}) → ${msg.logNoAddress ? 'unknown address' : to.join(', ')}:`, err);
     return { ok: false, status: 'failed', code: 'exception', reason, logId };
   }
 }

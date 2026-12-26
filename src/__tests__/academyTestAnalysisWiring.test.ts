@@ -101,7 +101,7 @@ describe('what the screen refuses to claim', () => {
     // is signed and ineffective — the one outcome here that would otherwise be invisible.
     expect(sheet).toContain("body?.bandAssigned === false");
     expect(sheet).toContain("setError(t('bandAssignFailed'))");
-    expect(copy.bandAssignFailed).toContain('שיבוץ הדבוקה נכשל');
+    expect(copy.bandAssignFailed).toContain('השיבוץ לרמה נכשל');
   });
 
   it('does not promise the trainee was told before the coach has sent it', () => {

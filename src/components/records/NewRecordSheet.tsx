@@ -5,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useLocale, useTranslations } from 'next-intl';
 import { Sheet } from '@/components/ui';
 import { useApi } from '@/lib/api';
+import { teammateHref } from '@/lib/athletes/profile-link';
 import { formatTime } from '@/lib/academy/benchmark';
 import { RecordTimeline } from '@/components/profile/RecordTimeline';
 import type { PrBreak, PrRow } from '@/components/profile/PrRecordList';
@@ -33,7 +34,7 @@ export function markRecordSeen(activityId: string) {
   } catch { /* private mode: it shows again next time, which is harmless */ }
 }
 
-interface NewRecordResponse { record: { bucket: string; activityId: string; url: string } | null }
+interface NewRecordResponse { record: { bucket: string; activityId: string; url: string | null } | null }
 interface Stats { prs: PrRow[]; prHistory?: Record<string, PrBreak[]> }
 
 /** Another sheet already up (What's new, onboarding): wait for it rather than stack. */
@@ -73,6 +74,8 @@ export function NewRecordSheet() {
   const before = breaks.at(-2);
   const gain = before ? before.seconds - last.seconds : null;
   const distance = PR_DIST_KEYS[fresh.bucket] ? tp(PR_DIST_KEYS[fresh.bucket]) : fresh.bucket;
+  // Their own record screen (lib/prs/new-record-alert newRecordUrl); the answer's `url` is the one to share.
+  const own = `${teammateHref(me) ?? '/dashboard/profile'}/records/${encodeURIComponent(fresh.bucket)}?new=${fresh.activityId}`;
   const close = () => { markRecordSeen(fresh.activityId); setOpen(false); };
 
   return (
@@ -104,7 +107,7 @@ export function NewRecordSheet() {
         )}
         <button
           type="button"
-          onClick={() => { close(); router.push(fresh.url); }}
+          onClick={() => { close(); router.push(own); }}
           className="mt-4 min-h-[52px] w-full rounded-2xl bg-brand-600 text-base font-extrabold text-white"
         >
           {t('newRecordCta')}

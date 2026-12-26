@@ -13,7 +13,7 @@
  * never remove it.
  */
 import { describe, expect, it, vi } from 'vitest';
-import type { StravaStreams } from '@/lib/strava/client';
+import { StravaApiError, type StravaStreams } from '@/lib/strava/client';
 import { enrichStravaActivity } from '@/lib/strava/enrich';
 
 /**
@@ -145,5 +145,22 @@ describe('enrichStravaActivity without streams', () => {
       getActivityStreams: vi.fn(async () => { throw new StravaApiError(500, 'boom'); }),
     } as never;
     expect(await enrichStravaActivity(supabase, client, target)).toBeNull();
+  });
+});
+
+describe('enrichStravaActivity and the rate limit', () => {
+  const failing = (status: number) => ({
+    getActivityLaps: vi.fn(async () => []),
+    getActivity: vi.fn(async () => ({ splits_metric: [] })),
+    getActivityStreams: vi.fn(async () => { throw new StravaApiError(status, '{}'); }),
+  }) as never;
+
+  it('429 is told to the caller; another failure is not', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const onRateLimited = vi.fn();
+    expect(await enrichStravaActivity(fakeSupabase().supabase, failing(500), { ...target, onRateLimited })).toBeNull();
+    expect(onRateLimited).not.toHaveBeenCalled();
+    expect(await enrichStravaActivity(fakeSupabase().supabase, failing(429), { ...target, onRateLimited })).toBeNull();
+    expect(onRateLimited).toHaveBeenCalledTimes(1);
   });
 });

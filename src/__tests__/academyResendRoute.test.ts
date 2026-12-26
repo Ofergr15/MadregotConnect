@@ -50,6 +50,9 @@ const notify = vi.fn();
 vi.mock('@/lib/push', () => ({ notifyAthlete: (a: unknown) => notify(a) }));
 vi.mock('@/lib/notifications/copy', () => ({ watchDisconnectedCopy: () => ({}) }));
 
+const alerted = vi.fn();
+vi.mock('@/lib/academy/watch-failed-alert', () => ({ alertAcademyWatchFailed: async (p: unknown) => { alerted(p); } }));
+
 const { POST } = await import('@/app/api/academy/dispatch/resend/route');
 
 const pair = (o: Row = {}) => ({
@@ -60,7 +63,7 @@ const post = (body: unknown) => POST(new Request('http://x/api/academy/dispatch/
 const WEEK = '2026-10-04';
 
 beforeEach(() => {
-  access.mockReset(); push.mockReset(); notify.mockReset();
+  access.mockReset(); push.mockReset(); notify.mockReset(); alerted.mockReset();
   db.athletes = [{ id: 't1', name: 'Tom', coach_id: 'club', status: 'active', garmin_auth: 'enc', is_academy: true }];
   db.weekly_plans = [
     { id: 'old', coach_id: 'club', athlete_id: 't1', week_start_date: WEEK, created_at: '2026-10-01', parsed_workouts: { workouts: [{ dayOfWeek: 0, name: 'old' }] } },
@@ -161,5 +164,6 @@ describe('a failed push', () => {
     expect((await res.json()).blame).toBe('reconnect');
     expect(notify).toHaveBeenCalledTimes(1);
     expect(notify.mock.calls[0][0].tag).toBe(`watch-disconnected-t1-${WEEK}`);
+    expect(alerted.mock.calls).toEqual([[{ about: 't1', failed: 1, total: 1 }]]); // F-13
   });
 });

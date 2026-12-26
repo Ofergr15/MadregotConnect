@@ -1,13 +1,17 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { clubWeeksDb } from './helpers/club-weeks';
 import { clearYouthCache } from '@/lib/youth/world';
+import { isPushCategoryMuted, KIND_CATEGORY } from '@/lib/notifications/prefs';
 
 /** Items 159-161: the summary of a marked day, its page's route and its 08:00 push. A memory database and a recorder in place of the push: nothing is sent. Synthetic people only. */
 let db: ReturnType<typeof clubWeeksDb>;
 type Sent = { athleteId: string; url: string; tag: string; category: string; copy: (l: string) => { title: string; body: string } };
-const h = vi.hoisted(() => ({ sent: [] as unknown[], caller: null as unknown }));
+type Result = { status: string; value?: object; reason?: unknown };
+const OK: Result = { status: 'fulfilled', value: { subscriptions: 1, delivered: 1 } };
+/** `answers`: what one send comes back with, by person; none = it arrived. */
+const h = vi.hoisted(() => ({ sent: [] as unknown[], caller: null as unknown, answers: null as null | ((id: string) => unknown) }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-vi.mock('@/lib/push', () => ({ notifyAthletes: async (list: unknown[]) => { h.sent.push(...list); return list.map(() => ({ status: 'fulfilled' })); } }));
+vi.mock('@/lib/push', () => ({ notifyAthletes: async (list: Array<{ athleteId: string }>) => { h.sent.push(...list); return list.map((o) => h.answers?.(o.athleteId) ?? OK); } }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({ ...(await orig<object>()), resolveVerifiedCaller: async () => ({ denied: null, caller: h.caller }) }));
 const { runQualityMorningSummary, SUMMARY_TO_KEY, summaryKey } = await import('@/lib/quality-session/morning-summary');
 const { plannedFast } = await import('@/lib/quality-session/team-summary');
@@ -45,20 +49,20 @@ const ran = (who: string, o: { free?: boolean; km?: number; day?: string; of?: n
 const on = (feature: string, scope = '*') => db.tables.feature_enablements.push({ feature, scope_type: scope === '*' ? 'club' : 'athlete', scope_id: scope, enabled: true, set_by: null, set_at: null });
 
 beforeEach(() => {
-  n = 0; h.sent.length = 0; clearYouthCache();
+  n = 0; h.sent.length = 0; h.answers = null; clearYouthCache();
   h.caller = { athleteId: 'coach', role: 'coach', roles: ['coach'], isStaff: true, isSuperUser: false };
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(WED, '10:00'));
   db = clubWeeksDb({
     athletes: ['id', 'name', 'status', 'approved', 'email', 'role', 'extra_roles', 'is_super_user', 'is_academy', 'academy_track', 'academy_band_id', 'group_id', 'is_youth', 'created_at', 'garmin_auth', 'strava_auth', 'garmin_last_sync_at', 'strava_last_sync_at',
       'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason'],
     groups: ['id', 'name'], academy_bands: ['id', 'name', 'band_number', 'sort_order'], workout_attendance: ['athlete_id', 'group_label', 'week_start_date', 'day_of_week', 'attending'],
-    athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'start_time', 'distance', 'duration', 'average_pace', 'average_hr', 'activity_type', 'laps'],
+    athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'start_time', 'distance', 'duration', 'average_pace', 'average_hr', 'activity_type', 'laps', 'source'],
     workout_deliveries: ['id', 'athlete_id', 'plan_id', 'workout_date', 'workout_key', 'status', 'garmin_workout_id', 'provider', 'superseded_at', 'created_at'],
     activity_plan_matches: ['activity_id', 'weekly_plan_id', 'workout_key', 'group_number', 'athlete_id'],
     athlete_pack_history: ['athlete_id', 'group_id', 'from_date', 'created_at'], athlete_devices: ['athlete_id', 'health_authorized', 'scheduler_authorized', 'revoked_at'],
-    pain_reports: ['athlete_id', 'withdrawn_at', 'created_at'], workout_feedback: ['athlete_id', 'garmin_activity_id', 'difficulty', 'pain', 'withdrawn_at'],
+    pain_reports: ['id', 'athlete_id', 'withdrawn_at', 'created_at'], workout_feedback: ['athlete_id', 'garmin_activity_id', 'difficulty', 'pain', 'withdrawn_at'],
     feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'],
-  }, { unique: { app_settings: [['key']] } });
+  }, { unique: { app_settings: [['key']] }, maxRows: 1000 });
   on('quality_morning_summary'); on('quality_summary_page');
   db.tables.groups.push({ id: 'g1', name: 'דבוקה 1' }, { id: 'g2', name: 'דבוקה 2' });
   db.tables.academy_bands.push({ id: 'b1', name: 'רמה 1', band_number: 4, sort_order: 1 });
@@ -101,6 +105,34 @@ describe('the numbers of a group', () => {
     ran('e', { free: true, km: 0.4 });
     db.tables.athletes.find((p) => p.id === 'd')!.garmin_last_sync_at = null;
     expect(await group('pack-1')).toMatchObject({ planned: 5, ran: 0, noData: 1, missed: 4, answers: { withheld: 'few_answers' }, vsPlan: { distance: { withheld: 'few_runs' } } });
+  });
+  it('two of a pack who started in one minute and ran the same metre are two; the same second as well is one run on two accounts', async () => {
+    ran('a'); ran('b'); ran('c');
+    const [a, b, c] = db.tables.athlete_activities;
+    Object.assign(b, { start_time: a.start_time }); Object.assign(c, { start_time: a.start_time, duration: a.duration });
+    expect(await group('pack-1')).toMatchObject({ planned: 5, ran: 2 });
+  });
+  describe('a run that arrived twice, from the watch and from Strava', () => {
+    /** a's run once more, a minute later and 80 m longer; `match`: which recording the matcher tied. */
+    const twice = (match: 'watch' | 'strava' | 'both', answer?: [number]) => {
+      for (const id of ['a', 'b', 'c', 'd']) ran(id, { free: id === 'a' && match === 'strava', answer: id === 'a' ? undefined : [6] });
+      const [first] = db.tables.athlete_activities; first.source = 'garmin';
+      ran('a', { km: 10.08, free: match === 'watch', answer });
+      Object.assign(db.tables.athlete_activities.at(-1)!, { source: 'strava', start_time: `${TUE}T05:02:00`, duration: 3041 });
+    };
+    it.each(['watch', 'strava', 'both'] as const)('its km count once, by the recording that is kept (matched: %s)', async (match) => {
+      twice(match);
+      expect(await group('pack-1')).toMatchObject({ planned: 5, ran: 4, noData: 0, missed: 1, vsPlan: { distance: { planned: 10, actual: 10 } } });
+    });
+    it('an answer on the other recording is the run\'s', async () => {
+      twice('watch', [10]);
+      expect((await group('pack-1')).answers).toEqual({ answered: 4, effort: 7, pain: 0 });
+    });
+    it('two real runs of the workout, morning and evening, are two', async () => {
+      for (const id of ['a', 'b', 'c', 'd']) ran(id);
+      ran('a'); Object.assign(db.tables.athlete_activities.at(-1)!, { source: 'strava', start_time: `${TUE}T18:00:00` });
+      expect((await group('pack-1')).vsPlan.distance).toEqual({ planned: 10, actual: 12.5 });
+    });
   });
   it('a run that day with no match at all is not known, not "missed": the matcher may have failed', async () => {
     ran('a'); ran('b', { free: true }); ran('c', { of: 3 }); ran('d', { free: true, day: WED });
@@ -347,11 +379,81 @@ describe('the 08:00 push', () => {
     expect(sent()[0].copy('en').body).toContain('4 of 5 ran. 4 answered so far.');
     expect(sent()[0].url).toBe(`/dashboard/staff/daily-summary?date=${TUE}`);
   });
-  it('fewer than four answered: only how many ran; without the page it opens the week', async () => {
-    db.tables.feature_enablements.splice(1, 1);
+  it('fewer than four answered: only how many ran, and the page of that day', async () => {
     ran('a', { answer: [6] }); await go();
     expect(body()).toBe('רצו 1 מתוך 5. דבוקה 1: 1/5');
-    expect(sent()[0].url).toBe('/dashboard/week');
+    expect(sent()[0].url).toBe(`/dashboard/staff/daily-summary?date=${TUE}`);
+  });
+  it('the page comes before its push: off for everybody = nothing is read or taken; for one = that one only', async () => {
+    ran('a'); db.tables.feature_enablements.splice(1, 1);
+    expect(await go()).toBe(0);
+    expect([sent(), db.tables.app_settings]).toEqual([[], []]);
+    on('quality_summary_page', 'coach');
+    expect(await go('08:10')).toBe(1);
+    expect(sent().map((s) => s.athleteId)).toEqual(['coach']);
+  });
+  it.each<[string, string, string[], boolean, boolean]>([
+    ['a club coach', 'coach', [], false, true], ['a runner who is a coach too', 'runner', ['coach'], false, true], ['an admin who is a coach and an academy manager too', 'admin', ['coach', 'academy_manager'], false, true],
+    ['the super user', 'runner', [], true, true], ['a runner', 'runner', [], false, false], ['an academy coach', 'academy_coach', [], false, false], ['an academy manager', 'academy_manager', ['academy_coach'], false, false],
+  ])('%s: told once or not at all, and the page answers the same people', async (_n, role, extra, isSuperUser, may) => {
+    person('who', { role, extra_roles: extra, is_super_user: isSuperUser, group_id: null }); ran('a'); await go();
+    expect(sent().filter((s) => s.athleteId === 'who')).toHaveLength(may ? 1 : 0);
+    h.caller = { athleteId: 'who', role, roles: [role, ...extra], isStaff: may, isSuperUser };
+    expect((await page()).status).toBe(may ? 200 : 403);
+  });
+  it('under the management switch, which whoever muted it does not get on the phone', async () => {
+    ran('a'); await go();
+    expect(sent()[0]).toMatchObject({ kind: 'quality_summary', category: 'management' });
+    expect(KIND_CATEGORY.quality_summary).toBe('management');
+    expect([isPushCategoryMuted('management', { management: false }, true, 'coach'), isPushCategoryMuted('management', {}, true, 'admin')]).toEqual([true, false]);
+  });
+  it('08:00 in Israel on both sides of a clock change: 05:00 UTC in summer, 06:00 in winter', async () => {
+    for (const [week, day, morning, off, due] of [['2027-03-21', '2027-03-25', '2027-03-26', '06:00', '05:00'], ['2027-10-24', '2027-10-30', '2027-10-31', '05:00', '06:00']]) {
+      h.sent.length = 0; db.tables.athlete_activities.length = 0;
+      const dow = new Date(`${day}T12:00:00Z`).getUTCDay();
+      db.week(week, 'pushed', plan(workout(dow, true)));
+      for (const id of ['a', 'b', 'c', 'd']) ran(id, { day, of: dow, answer: [6] });
+      const utc = (time: string) => { const t = new Date(`${morning}T${time}:00Z`); vi.setSystemTime(t); return runQualityMorningSummary(db.client as never, t); };
+      expect([morning, await utc(off), await utc(due)]).toEqual([morning, 0, 2]);
+      expect(body()).toBe('רצו 4 מתוך 5. עד עכשיו ענו 4. דבוקה 1: 4/5');
+    }
+  });
+  it('more than a thousand runs, places and pain reports in a day: nobody is left out', async () => {
+    for (let i = 0; i < 1100; i++) {
+      const id = `m${String(i).padStart(4, '0')}`;
+      person(id); ran(id, { answer: [6] });
+      db.tables.athlete_activities[i].start_time = `${TUE}T05:30:00`;
+      db.tables.workout_attendance.push({ athlete_id: id, group_label: 'דבוקה 1', week_start_date: WEEK, day_of_week: 2, attending: true });
+      db.tables.pain_reports.push({ id: `pr${id}`, athlete_id: id, withdrawn_at: null, created_at: '2026-12-29T08:00:00Z' });
+    }
+    await go();
+    expect(body()).toBe('רצו 1100 מתוך 1105. עד עכשיו ענו 1100. דבוקה 1: 1100/1105');
+    expect((await group('pack-1')).answers).toEqual({ answered: 1100, effort: 6, pain: 1100 });
+  }, 60_000);
+  const LOST: Result = { status: 'fulfilled', value: { subscriptions: 0, delivered: 0, lost: true } };
+  it('one got nothing at all: once more, that one only, and the day is done', async () => {
+    ran('a'); let turn = 0;
+    h.answers = (id) => (id === 'coach' && turn++ === 0 ? LOST : OK);
+    expect(await go()).toBe(2);
+    expect(sent().map((s) => s.athleteId)).toEqual(['boss', 'coach', 'coach']);
+    expect(await go('08:05')).toBe(0);
+    expect(sent()).toHaveLength(3);
+  });
+  it.each<[string, Result]>([['nothing', LOST], ['an error before it left', { status: 'rejected', reason: new Error('x') }]])('everybody got %s: the day is given back, and the next tick sends', async (_n, answer) => {
+    ran('a'); h.answers = () => answer;
+    expect(await go()).toBe(0);
+    expect(db.tables.app_settings.map((r) => r.key)).not.toContain(summaryKey(WED));
+    h.answers = null; h.sent.length = 0;
+    expect(await go('08:05')).toBe(2);
+    expect(await go('08:10')).toBe(0);
+    expect(sent()).toHaveLength(2);
+  });
+  it.each<[string, object]>([
+    ['a phone gave no answer', { subscriptions: 1, delivered: 0, unsure: true, lost: true }], ['the send broke in the middle', { subscriptions: 1, delivered: null, lost: true }], ['muted, or no phone: it is in their inbox', { subscriptions: 0, delivered: 0 }],
+  ])('%s: never a second time', async (_n, value) => {
+    ran('a'); h.answers = () => ({ status: 'fulfilled', value });
+    await go(); await go('08:05');
+    expect(sent()).toHaveLength(2);
   });
   it('only from 08:00 to 09:00, once a day, and two ticks together send once', async () => {
     ran('a');
@@ -387,7 +489,7 @@ describe('the 08:00 push', () => {
   });
   it('on for one person: only they get it. Off, or no row: nothing is read or written', async () => {
     ran('a');
-    db.tables.feature_enablements.length = 0; on('quality_morning_summary', 'boss');
+    db.tables.feature_enablements.length = 0; on('quality_morning_summary', 'boss'); on('quality_summary_page', 'boss');
     await go();
     expect(sent().map((s) => s.athleteId)).toEqual(['boss']);
     h.sent.length = 0; db.tables.app_settings.length = 0;

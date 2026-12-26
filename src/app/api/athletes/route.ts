@@ -27,6 +27,8 @@ import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { hasRole } from '@/lib/auth/roles';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
+import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
 import { ASK_ADMIN, eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
@@ -559,6 +561,7 @@ export async function DELETE(request: Request) {
 
     if (error) throw error;
     if (target) await eraseStoredIdsAfterDelete(supabase, id);
+    if (target) await eraseSignInsAfterDelete(supabase, id, [target.email, stravaLoginEmail(target.strava_athlete_id)]);
     if (youth.erased) console.log(`[athletes] deleted ${id}: under-21 forms erased: ${youth.erased}`);
 
     return NextResponse.json({ success: true, ...(youth.erased && isAdmin ? { youthForms: youth.erased } : {}) });

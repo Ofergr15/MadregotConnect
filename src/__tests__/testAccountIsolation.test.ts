@@ -78,7 +78,7 @@ describe('feed filtering', () => {
   });
   it('the feed route applies it through the pending-author filter', () => {
     const src = readFileSync('src/app/api/feed/route.ts', 'utf8');
-    expect(src).toMatch(/callerVisibility\(supabase, auth\.user, ids\)/);
+    expect(src).toMatch(/callerVisibility\(supabase, auth\.user, testRead, pendingRead\)/);
     expect(src).toMatch(/for \(const id of vis\.hidden\) pending\.add\(id\)/);
   });
 });

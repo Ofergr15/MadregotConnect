@@ -51,7 +51,7 @@ describe('AcademyImportFlow copy', () => {
     const text = flowText('he');
     expect(text).toContain('מי מוזמן');
     expect(text).toContain('תקועים · הוזמנו לפני 48+ שעות');
-    expect(text).toContain('Roi · דבוקה 2');
+    expect(text).toContain('Roi · רמה 2');
     expect(text).toContain('חסר מייל — בלי מייל אי אפשר להזמין');
     expect(text).toContain('באפליקציה ✓');
   });
@@ -60,7 +60,7 @@ describe('AcademyImportFlow copy', () => {
     answer.value = board;
     const text = flowText('en');
     expect(text).toContain("Who's invited");
-    expect(text).toContain('Roi · Pack 2');
+    expect(text).toContain('Roi · Level 2');
     expect(text).toContain('Not invited · 2');
     expect(text).toContain('Remind everyone');
     expect(text).not.toMatch(/[\u05d0-\u05ea]/);

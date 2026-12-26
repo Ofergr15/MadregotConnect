@@ -1,3 +1,4 @@
+import { fakeLedger } from './helpers/tick-ledger';
 import { describe, expect, it, vi } from 'vitest';
 
 /**
@@ -92,7 +93,7 @@ describe('story runners read athlete_activities once, not once per story (WEB-6)
       notify: async (o: { athleteId: string }) => { sent.push(o.athleteId); },
     };
     const at = new Date('2026-10-19T04:10:00Z'); // 07:10 Israel
-    await runBirthdayStoryPushes(db as never, at, { already: async () => false, markFired: async () => {} }, d as never);
+    await runBirthdayStoryPushes(db as never, at, fakeLedger(), d as never);
     expect(db.activityQueries).toHaveLength(1);
     expect(new Set(db.activityQueries[0].athleteIds as string[])).toEqual(new Set(['dana', 'noa', 'idan']));
     expect(sent.sort()).toEqual(['dana', 'noa']);
@@ -119,7 +120,7 @@ describe('story runners read athlete_activities once, not once per story (WEB-6)
       preload: server.preloadYearRows,
       notify: async (o: { athleteId: string }) => { sent.push(o.athleteId); },
     };
-    await runAnnualStoryPushes(db as never, new Date('2026-12-31T16:10:00Z'), { already: async () => false, markFired: async () => {} }, d as never);
+    await runAnnualStoryPushes(db as never, new Date('2026-12-31T16:10:00Z'), fakeLedger(), d as never);
     expect(db.activityQueries).toHaveLength(1);
     expect(sent.sort()).toEqual(['m1', 'm3', 'm5']);
   });
@@ -136,7 +137,7 @@ describe('story runners read athlete_activities once, not once per story (WEB-6)
       preload: async () => { throw new Error('boom'); },
       notify: async (o: { athleteId: string }) => { sent.push(o.athleteId); },
     };
-    await runBirthdayStoryPushes(db as never, new Date('2026-10-19T04:10:00Z'), { already: async () => false, markFired: async () => {} }, d as never);
+    await runBirthdayStoryPushes(db as never, new Date('2026-10-19T04:10:00Z'), fakeLedger(), d as never);
     expect(sent).toEqual(['dana']);
   });
 });

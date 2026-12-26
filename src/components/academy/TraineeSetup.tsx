@@ -19,6 +19,7 @@ import {
   type BaselineDistance, type BaselineSource, type SheetResults,
 } from '@/lib/academy/coach-baseline';
 import { clockParts, typeClock } from '@/lib/time-entry';
+import { levelName } from '@/lib/academy/bands';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // "טופס התאמה" — the coach's half of a trainee's details (academy-onboarding/
@@ -178,7 +179,7 @@ function TraineeSetupSheet({ open, onOpenChange, athleteId, setup, onSaved }: {
                   bandId === b.id ? 'border-brand-600 bg-[#F4F5FF]' : 'border-[#E4E5EC] bg-card')}>
                 <span className={cn('h-[18px] w-[18px] shrink-0 rounded-full border-2', bandId === b.id ? 'border-[6px] border-brand-600' : 'border-ink-300')} />
                 <span className="min-w-0">
-                  <b className="block text-[14px] text-ink-900">{b.name}</b>
+                  <b className="block text-[14px] text-ink-900">{levelName(b.name)}</b>
                   {b.description && <small className="block text-[12px] text-ink-500">{b.description}</small>}
                 </span>
               </button>

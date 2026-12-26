@@ -81,7 +81,8 @@ describe('the missed-week suggestion', () => {
   it('nobody missed anything: the connection is not read', async () => {
     red = [];
     await missed(db.client);
-    expect(db.log).toEqual([]);
+    // The club's own switches are the only thing asked: nobody's row and nobody's runs.
+    expect(db.log.filter((l) => l.table !== 'feature_enablements')).toEqual([]);
   });
 });
 

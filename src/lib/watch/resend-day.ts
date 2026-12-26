@@ -10,6 +10,8 @@ import { packKeyReader } from '@/lib/plans/pack-key';
 import { chooseOwnPlan, weeksByHandOf } from '@/lib/watch/own-plan';
 import { academyAlarms, providerFor } from '@/lib/watch/own-week';
 import { sendOwn } from '@/lib/watch/own-send';
+import { needsPack } from '@/lib/watch/needs-pack';
+import { CHOOSE_PACK } from '@/lib/watch/send-words';
 import { leftBehind, type LeftBehind } from '@/lib/watch/old-stays';
 import { SEND_RUNNING } from '@/lib/watch/send-lock';
 import { planWeekStartOf } from '@/lib/utils';
@@ -66,6 +68,7 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   const race = own.kind === 'academy' ? weeksByHandOf(split, athleteId).find((p) => personalDates(p, weekStartDate).includes(date)) : null;
   const { plan, kind } = race ? { plan: race, kind: 'manual' as const } : own;
   if (!plan?.parsed_workouts) return { status: 'no-workout' };
+  if (await needsPack(supabase, athlete as { group_id?: string | null }, kind)) return { status: 'failed', error: CHOOSE_PACK };
 
   // The club's week: this runner's pack's copy, from either stored shape (lib/plans/pack-copies).
   // A week written for them (academy, by hand) goes as written.
@@ -83,6 +86,7 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
     supabase, athlete: athlete as never, plannedWorkouts: day, weekStartDate, planId: plan.id,
     paceTarget: kind === 'academy' && await academyAlarms(athleteId),
     today,
+    from: 'own-day' as const,
     notify: false, // they are holding the phone that just did it
   });
   if (out.status === 'busy') return { status: SEND_RUNNING };

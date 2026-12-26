@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { NextRequest } from 'next/server';
+import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { buildOverview, stepPaceText, workoutForDate } from '@/lib/coach/packs-overview';
 
 /**
@@ -100,7 +101,7 @@ describe('GET/POST /api/coach/packs/overview', () => {
     tables.weekly_plans[0].week_start_date = (await import('@/lib/plans/workout-parsing')).getDisplayWeekStart(new Date());
     const { GET } = await import('@/app/api/coach/packs/overview/route');
     const j = await (await GET(req('GET'))).json();
-    expect(j).toMatchObject({ hasPlan: true, planId: 'p1' });
+    expect(j).toMatchObject({ hasPlan: true, planId: 'p1', splitsClubWorkouts: true });
     expect(j.packs[0]).toMatchObject({ id: 'g1', index: 1, memberCount: 2 });
   });
   it('POST forwards the library workout to the pack through push-workouts', async () => {
@@ -115,5 +116,85 @@ describe('GET/POST /api/coach/packs/overview', () => {
     expect((await POST(req('POST', { libraryItemId: 'L1', packId: 'g1', date: '2000-01-01' }))).status).toBe(400);
     libraryMissing = true;
     expect((await POST(req('POST', { libraryItemId: 'L1', packId: 'g1', date: '2099-01-06' }))).status).toBe(503);
+  });
+});
+
+describe('a workout saved for the whole club, sent to one pack', () => {
+  const at = (sec: number) => ({ min: sec, max: sec });
+  const step = (over: Row = {}) => ({
+    order: 1, type: 'interval', durationType: 'distance', durationValue: 1000, targetType: 'pace',
+    targetPaceMinPerKm: 210, targetPaceMaxPerKm: 210, group2Pace: at(220), group3Pace: at(230), ...over,
+  });
+  const note = { notes: 'בקצב 3:30 (3:40) ((3:50))' };
+  /** The one-day session as api/day-session keeps it: a repeat, whose steps carry the paces. */
+  const club = (inner: Row, group: number | null = null) => {
+    tables.workout_library = [{ id: 'L1', group_number: group, workout: { name: '6x1000', workoutName: '6x1000', steps: [{ ...inner, repeatCount: 6, repeatSteps: [inner] }] } }];
+  };
+  const PACKS = { g1: ['Group 1', '2:30'], g2: ['Group 2', '2:40'], g3: ['Group 3', '2:50'] };
+  const send = async (packId: string) => {
+    pushed.length = 0;
+    const { POST } = await import('@/app/api/coach/packs/overview/route');
+    const res = await POST(req('POST', { libraryItemId: 'L1', packId, date: '2099-01-06' }));
+    const sent = (pushed[0] as { body: { workouts: Row[] } } | undefined)?.body.workouts[0];
+    return { status: res.status, answer: await res.json(), sent };
+  };
+  /** What the watch prints on the rep. */
+  const watchText = (w: Row | undefined) => JSON.stringify(convertToGarminWorkout(w as never, {}, { paceTarget: false })).match(/\d:\d\d/g);
+  beforeEach(() => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    tables.groups = Object.entries(PACKS).map(([id, [name, goal]]) => ({ id, name, coach_id: 'c1', pace_profile: { marathonGoal: `SUB ${goal}` } }));
+    tables.athletes = Object.keys(PACKS).map((g) => ({ id: `a-${g}`, name: g, group_id: g, status: 'active' }));
+  });
+
+  it.each([['g1', '3:30'], ['g2', '3:40'], ['g3', '3:50']])('%s gets its own pace on the watch, %s, and no other', async (pack, pace) => {
+    for (const more of [{}, note]) {
+      club(step(more));
+      const { status, sent } = await send(pack);
+      expect(status).toBe(200);
+      expect(new Set(watchText(sent))).toEqual(new Set([pace]));
+      expect(JSON.stringify(sent)).not.toMatch(/group[23]Pace/);
+      expect(sent).toMatchObject({ dayOfWeek: 2, name: '6x1000' });
+    }
+  });
+  it('the copy is the one of the number the GET answers as `index`, also when the goals say another order', async () => {
+    tables.weekly_plans = [];
+    tables.groups.reverse();
+    // By goal g3 would be the first pack and g1 the last.
+    tables.groups.forEach((g) => { g.pace_profile = { marathonGoal: ({ g1: 'SUB 2:50', g2: 'SUB 2:40', g3: 'SUB 2:30' } as Row)[g.id as string] }; });
+    club(step());
+    const { GET } = await import('@/app/api/coach/packs/overview/route');
+    const { packs } = await (await GET(req('GET'))).json() as { packs: Array<{ id: string; index: number }> };
+    expect(packs.map((p) => [p.id, p.index])).toEqual([['g1', 1], ['g2', 2], ['g3', 3]]);
+    for (const p of packs) expect(new Set(watchText((await send(p.id)).sent))).toEqual(new Set([['3:30', '3:40', '3:50'][p.index - 1]]));
+  });
+  it('a pack with no number: refused while the paces differ, sent as it is when they are the same', async () => {
+    tables.groups[1].name = 'מתחילים'; // its goal alone gives it no number: the app shows none
+    club(step());
+    const no = await send('g2');
+    expect(no).toMatchObject({ status: 409, answer: { code: 'pack_unknown', error: expect.stringContaining('לא נשלח לאף אחד') }, sent: undefined });
+    club(step({ group2Pace: at(210), group3Pace: at(210) }));
+    const yes = await send('g2');
+    expect(yes.status).toBe(200);
+    expect(watchText(yes.sent)).toContain('3:30');
+  });
+  it('a pace for each pack in the note alone counts as different', async () => {
+    club(step({ targetType: 'no_target', targetPaceMinPerKm: undefined, targetPaceMaxPerKm: undefined, group2Pace: undefined, group3Pace: undefined, ...note }));
+    expect(new Set(watchText((await send('g2')).sent))).toEqual(new Set(['3:40']));
+  });
+  it('a fourth group with no number in its name is refused, and is never the middle pack', async () => {
+    tables.groups.push({ id: 'g4', name: 'נוער', coach_id: 'c1', pace_profile: null });
+    tables.athletes.push({ id: 'a-g4', name: 'x', group_id: 'g4', status: 'active' });
+    club(step());
+    expect(await send('g4')).toMatchObject({ status: 409, answer: { code: 'pack_unknown' } });
+  });
+  it('a workout with no pace, and one saved for a pack, go out exactly as they were kept', async () => {
+    tables.groups[2].name = 'מתחילים'; // neither asks which pack this is
+    const free = step({ targetType: 'no_target', targetPaceMinPerKm: undefined, targetPaceMaxPerKm: undefined, group2Pace: undefined, group3Pace: undefined, notes: 'קל' });
+    for (const [inner, group] of [[free, null], [step(note), 1]] as const) {
+      club(inner, group);
+      const { status, sent } = await send('g3');
+      expect(status).toBe(200);
+      expect(sent).toEqual({ ...JSON.parse(JSON.stringify(tables.workout_library[0].workout)), dayOfWeek: 2 });
+    }
   });
 });

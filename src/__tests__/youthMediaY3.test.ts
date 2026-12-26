@@ -291,7 +291,7 @@ describe('Y3: a youth photo carries no location', () => {
     return POST(new Request('http://x/api/feed/media', { method: 'POST', body: form }));
   };
 
-  it('POST /api/feed/media as a youth: the stored file has no EXIF / GPS; an adult\'s file is stored as sent', async () => {
+  it('POST /api/feed/media as a youth: the stored file has no EXIF / GPS; an adult\'s file loses it too, and one that carries nothing is stored as sent', async () => {
     const sharp = (await import('sharp')).default;
     const src = await jpegWithGps();
     expect((await sharp(src).metadata()).exif, 'the fixture has EXIF').toBeTruthy();
@@ -299,7 +299,31 @@ describe('Y3: a youth photo carries no location', () => {
     expect((await sharp(upload.last!.body).metadata()).exif, 'youth: stripped').toBeUndefined();
     expect(upload.last!.contentType).toBe('image/jpeg');
     expect((await send(DANA_U, src)).status).toBe(200);
-    expect(Buffer.compare(upload.last!.body, src), 'adult: untouched').toBe(0);
+    const adult = await sharp(upload.last!.body).metadata();
+    expect([adult.exif, adult.format, adult.width], 'adult: stripped, still the photo').toEqual([undefined, 'jpeg', 8]);
+    const plain = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#888' } }).jpeg().toBuffer();
+    expect((await send(DANA_U, plain)).status).toBe(200);
+    expect(Buffer.compare(upload.last!.body, plain), 'adult, nothing to take out: untouched').toBe(0);
+  });
+
+  it('an adult\'s PNG stays a PNG, a WebP a WebP, without what the camera wrote', async () => {
+    const sharp = (await import('sharp')).default;
+    const src = await jpegWithGps();
+    for (const type of ['png', 'webp'] as const) {
+      const file = await sharp(src).keepExif().toFormat(type).toBuffer();
+      expect((await sharp(file).metadata()).exif, 'the fixture has EXIF').toBeTruthy();
+      expect((await send(DANA_U, file, `image/${type}`)).status).toBe(200);
+      const m = await sharp(upload.last!.body).metadata();
+      expect([m.exif, m.format, upload.last!.contentType]).toEqual([undefined, type, `image/${type}`]);
+    }
+  });
+
+  it('an adult\'s file that cannot be read is refused with a sentence, and not stored', async () => {
+    upload.last = null;
+    const res = await send(DANA_U, Buffer.from('not really a heic'), 'image/heic');
+    expect(res.status).toBe(415);
+    expect(await res.json()).toMatchObject({ code: 'photo_format', error: expect.stringContaining('JPEG') });
+    expect(upload.last).toBeNull();
   });
 
   it('a youth file the server cannot re-encode is refused (415), never stored with its metadata', async () => {

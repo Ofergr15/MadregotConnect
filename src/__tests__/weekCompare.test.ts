@@ -41,15 +41,14 @@ describe('group stats', () => {
     const { stats } = buildGroupStats(WEEK, clubRuns, memberGroup, groups);
     expect(stats).toEqual([
       { groupId: 'g1', name: 'Group 1', members: 5, runners: 4, avgKm: 35, medianKm: 35 },
-      { groupId: 'g2', name: 'Group 2', members: 3, runners: 3, avgKm: 12, medianKm: 12 },
     ]);
-    expect(MIN_GROUP_RUNNERS).toBe(3);
+    expect(MIN_GROUP_RUNNERS).toBe(4);
   });
   it("my place in my group, against its average; no teammate's name or km in the output", () => {
     const c = buildWeekCompare({ weekStart: WEEK, athleteId: 'me', myRuns: [{ day: '2026-11-17', km: 30 }], clubRuns, memberGroup, groups });
     expect(c.group).toMatchObject({ groupId: 'g1', myKm: 30, myRank: 3, runners: 4, vsAvgPct: -14 });
     expect(c.weekEnd).toBe('2026-11-22');
-    expect(c.groups.map((g) => g.groupId)).toEqual(['g1', 'g2']);
+    expect(c.groups.map((g) => g.groupId)).toEqual(['g1']);
     expect(JSON.stringify(c)).not.toMatch(/"(a|b|c|x|y|z)"/);
   });
   it('did not run → no rank; group too small → group null', () => {

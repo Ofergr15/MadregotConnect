@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { useTranslations } from 'next-intl';
 import { AlertTriangle, Banknote, Check, ChevronLeft, ChevronRight, Copy } from 'lucide-react';
-import { Sheet, SaveFailed } from '@/components/ui';
+import { ConfirmSheet, Sheet, SaveFailed } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
 import { cn, israelToday } from '@/lib/utils';
 import { initialsOf } from './types';
@@ -329,6 +329,8 @@ function PaymentRow({
   onAction?: (row: PaymentRowView, action: 'mark_paid' | 'unmark_paid' | 'link_sent' | 'activate' | 'failed') => void;
 }) {
   const t = useTranslations('academyPayments');
+  /** The mark is a row with the amount and the day: undoing it deletes them, and a new mark takes today's fee. */
+  const [unmarking, setUnmarking] = useState(false);
   return (
     <div className="flex items-center gap-3 rounded-card bg-card px-3 py-3 text-start">
       <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-page text-xs font-bold text-ink-500">
@@ -360,7 +362,7 @@ function PaymentRow({
         {row.state === 'paid' ? (
           <button
             type="button"
-            onClick={() => onAction?.(row, 'unmark_paid')}
+            onClick={() => setUnmarking(true)}
             disabled={busy || !onAction}
             className="min-h-[44px] rounded-pill px-2.5 text-[11px] font-semibold text-ink-400 disabled:opacity-40"
           >
@@ -400,6 +402,15 @@ function PaymentRow({
           </>
         )}
       </div>
+      <ConfirmSheet
+        open={unmarking}
+        onOpenChange={setUnmarking}
+        title={t('unmarkTitle', { name: row.name })}
+        description={t('unmarkAsk')}
+        confirmLabel={t('unmarkPaid')}
+        cancelLabel={t('unmarkCancel')}
+        onConfirm={() => onAction?.(row, 'unmark_paid')}
+      />
     </div>
   );
 }

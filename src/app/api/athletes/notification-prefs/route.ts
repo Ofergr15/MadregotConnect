@@ -7,11 +7,12 @@ import { groupChatKindOn } from '@/lib/group-chat/notif-kind';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { isStaffRole } from '@/lib/constants';
 import { isSupportedNotificationLocale } from '@/lib/notifications/locale';
-import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { mayActFor, resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { readReminderPatch, readReminderPref } from '@/lib/academy/morning-reminder';
 import { TRAINEE_V2_FOR_ALL } from '@/lib/trainee/flag';
 import { readQuietHours, readQuietPatch } from '@/lib/notifications/quiet-hours';
 import { applyGroup, groupStates, isPrefGroup } from '@/lib/notifications/categories';
+import { editorSwitchFor } from '@/lib/notifications/editor-switch';
 
 export const dynamic = 'force-dynamic';
 
@@ -37,13 +38,13 @@ const PrefsPatchBody = z.looseObject({ athleteId: z.string().optional() });
  * `enabled: false` mutes their coach messages, and nothing in the app would
  * show them why they went quiet.
  */
-async function gate(request: Request, athleteId: string): Promise<Response | null> {
+async function gate(request: Request, athleteId: string): Promise<{ denied: Response | null; caller: VerifiedCaller }> {
   const { denied, caller } = await resolveVerifiedCaller(request);
-  if (denied) return denied;
+  if (denied) return { denied, caller };
   if (!mayActFor(caller, athleteId)) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+    return { denied: NextResponse.json({ error: 'forbidden' }, { status: 403 }), caller };
   }
-  return null;
+  return { denied: null, caller };
 }
 
 /**
@@ -84,7 +85,7 @@ function withGroupChat<T extends object>(
   return { ...prefs, [GROUP_CHAT_CATEGORY]: groupChatEnabled(saved as Record<string, unknown> | null, isStaff, role) };
 }
 
-// GET /api/athletes/notification-prefs?athleteId=… → { prefs, isStaff, morningReminder, quietHours, teammateRuns, pickedRunners, groups }
+// GET /api/athletes/notification-prefs?athleteId=… → { prefs, isStaff, morningReminder, quietHours, teammateRuns, pickedRunners, groups, editorSwitch }
 //
 // `groups` (d0112, additive): the five preference groups' state, on / off / mixed, derived from `prefs`
 // (lib/notifications/categories.ts). Nothing renders it yet.
@@ -95,7 +96,7 @@ export async function GET(request: Request) {
   try {
     const athleteId = new URL(request.url).searchParams.get('athleteId');
     if (!athleteId) return NextResponse.json({ prefs: defaultsFor(false), isStaff: false });
-    const denied = await gate(request, athleteId);
+    const { denied, caller } = await gate(request, athleteId);
     if (denied) return denied;
     const supabase = createServerClient();
     // `role` because an untouched category's baseline depends on it — staff
@@ -121,6 +122,10 @@ export async function GET(request: Request) {
       teammateRuns,
       pickedRunners: await pickedRunnerCards(supabase, teammateRuns.picked, { athleteId, isStaff }),
       groups: groupStates(data?.notification_prefs as SavedPrefs | undefined, isStaff),
+      // B27: the morning push, the photo folder and content drafts answer to `management` here. The app draws that switch for
+      // somebody who is sent them without being staff only when it is told so (editor-switch.ts); no key = no row.
+      // Answered to the person themselves, for their own screen.
+      editorSwitch: caller.athleteId === athleteId ? await editorSwitchFor(supabase, athleteId, data?.role) : undefined,
     });
   } catch (err: unknown) {
     return NextResponse.json({ error: (err as Error).message }, { status: 500 });
@@ -159,7 +164,7 @@ export async function PUT(request: Request) {
         { status: 400 },
       );
     }
-    const denied = await gate(request, athleteId);
+    const { denied } = await gate(request, athleteId);
     if (denied) return denied;
     const supabase = createServerClient();
     // Read current, merge, write back (small JSON; no concurrent-writer concern per user).
@@ -214,7 +219,7 @@ export async function PATCH(request: Request) {
     if (body && 'teammateRuns' in body) {
       const runs = readTeammateRunsPatch(body.teammateRuns);
       if (!athleteId || !runs) return NextResponse.json({ error: "teammateRuns { scope: 'all'|'picked'|'off', picked: string[] } required", code: 'bad_request' }, { status: 400 });
-      const denied = await gate(request, athleteId);
+      const { denied } = await gate(request, athleteId);
       if (denied) return denied;
       const supabase = createServerClient();
       const cur = await supabase.from('athletes').select('role, notification_prefs').eq('id', athleteId).maybeSingle();
@@ -229,7 +234,7 @@ export async function PATCH(request: Request) {
     }
     const patch = quiet === undefined ? readReminderPatch(body) : null;
     if (athleteId && quiet) {
-      const denied = await gate(request, athleteId);
+      const { denied } = await gate(request, athleteId);
       if (denied) return denied;
       const supabase = createServerClient();
       const cur = await supabase.from('athletes').select('role, notification_prefs').eq('id', athleteId).maybeSingle();
@@ -244,7 +249,7 @@ export async function PATCH(request: Request) {
     if (!athleteId || !patch) {
       return NextResponse.json({ error: 'athleteId and morningReminder { enabled: boolean, time: "HH:MM" } required' }, { status: 400 });
     }
-    const denied = await gate(request, athleteId);
+    const { denied } = await gate(request, athleteId);
     if (denied) return denied;
     const supabase = createServerClient();
     const cur = await supabase.from('athletes').select('role, notification_prefs').eq('id', athleteId).maybeSingle();

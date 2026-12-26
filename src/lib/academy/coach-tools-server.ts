@@ -39,6 +39,7 @@ import {
   type CoachDecision, type DecisionKind, type PaceAdjust, type PaceSession, type TraineeNote, type WeekOfSessions,
 } from './coach-tools';
 import type { OwedDays } from './pace-update-work';
+import { alertAcademyWatchFailed } from './watch-failed-alert';
 import { PRICING_PROTOCOLS, pricingRows, type PricingSource } from './coach-baseline';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -278,7 +279,8 @@ export async function loadEvidence(
           actualM: row.distance.actual,
           plannedSec: row.duration.planned || null,
           actualSec: row.duration.actual,
-          plannedInTime: !row.duration.estimated && !(plannedM && plannedM > 0),
+          plannedInTime: !!row.byMinutes || (!row.duration.estimated && !(plannedM && plannedM > 0)),
+          ...(row.noDistance ? { noDistance: true as const } : {}),
           range: writtenRange(row),
         }).color;
         if (row.completed && T) {
@@ -373,8 +375,10 @@ export interface WeekWriteResult {
 /**
  * Save one trainee's week (update the newest row, else insert) and send the asked days
  * through `pushWeekToAthlete` — the same door as the book's send and "לשלוח שוב".
+ * `onWatchFailed`: called instead of the staff alert when the watch did not take it. For a caller that writes many weeks
+ * from one press and alerts once at the end.
  */
-export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDayOnce?: boolean; ifChanged?: 'stopAny' } = {}): Promise<WeekWriteResult> {
+export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDayOnce?: boolean; ifChanged?: 'stopAny'; onWatchFailed?: () => void } = {}): Promise<WeekWriteResult> {
   const parsed = normalizeParsedWorkouts({ workouts: write.workouts });
   // A coach's write here is a send: published watch or not (plan-status.ts sentPlanStatus).
   const sentDays = new Set(write.pushDays);
@@ -411,6 +415,7 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
     planId,
     paceTarget: await paceAlertsFor(athlete as unknown as Parameters<typeof paceAlertsFor>[0], supabase as unknown as Parameters<typeof paceAlertsFor>[1]),
     cleanDayOnce: !!opts.cleanDayOnce,
+    from: 'academy-tools',
   });
   // A race written for them keeps every day of this send, or every day is behind: saved, and nothing went to the watch.
   if (push.nothingSent) return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'saved' };
@@ -421,6 +426,10 @@ export async function writeWeek(supabase: Db, write: WeekWrite, opts: { cleanDay
   }
   // Another send of these days is still running: the plan's status is that one's to write.
   if (!push.busy) await setIndividualPlanStatus(supabase, planId, sentPlanStatus({ otherDays: true, delivered: false }));
+  if (!push.busy) {
+    if (opts.onWatchFailed) opts.onWatchFailed();
+    else await alertAcademyWatchFailed({ about: write.athleteId, failed: 1, total: 1 });
+  }
   return { athleteId: write.athleteId, weekStart: write.weekStart, status: 'failed', stage: 'push', detail: push.error ?? null };
 }
 
@@ -502,7 +511,7 @@ export async function reresolveFuturePlans(supabase: Db, input: {
   }
   const weeks: string[] = [];
   const unfinished: Array<OwedDays & { stage: 'save' | 'push' }> = [];
-  let sent = 0;
+  let sent = 0, reached = 0, watchFailed = 0;
   for (const [weekStart, row] of newest) {
     const again = (owed.get(weekStart) ?? []).filter(d => addDaysToDateStr(weekStart, d) >= today);
     // A week before the update takes effect is here only for the days it owes the watch.
@@ -542,15 +551,17 @@ export async function reresolveFuturePlans(supabase: Db, input: {
       if (pushDays.length) await input.onSend?.({ weekStart, days: pushDays });
       // New paces for a week somebody already wrote: no one is entering a workout here.
       // A day that somebody changed since it was read has no new paces yet: the week is left for the next call.
-      const res = await writeWeek(supabase, { athleteId: input.athleteId, weekStart, workouts: next, from: workouts, pushDays, enteredBy: null }, { cleanDayOnce: input.cleanDayOnce, ifChanged: 'stopAny' });
+      const res = await writeWeek(supabase, { athleteId: input.athleteId, weekStart, workouts: next, from: workouts, pushDays, enteredBy: null }, { cleanDayOnce: input.cleanDayOnce, ifChanged: 'stopAny', onWatchFailed: () => { watchFailed += 1; } });
       weeks.push(weekStart);
-      if (res.status === 'sent') sent += pushDays.length;
+      if (res.status === 'sent') { sent += pushDays.length; reached += 1; }
       if (res.status === 'failed') unfinished.push({ weekStart, days: pushDays, stage: res.stage ?? 'save' });
     } catch (err) {
       console.error('pace update week failed:', weekStart, err);
       unfinished.push({ weekStart, days: pushDays, stage: 'save' });
     }
   }
+  // One alert for the update, however many weeks it moved.
+  await alertAcademyWatchFailed({ about: input.athleteId, failed: watchFailed, total: watchFailed + reached });
   return { weeks: weeks.sort(), sent, failed: unfinished.length, unfinished };
 }
 

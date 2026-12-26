@@ -1,6 +1,7 @@
 import type { createServerClient } from '@/lib/supabase/server';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { splitIntoGroups } from '@/lib/ai/splitGroups';
+import { keptCopies } from '@/lib/academy/twins';
 import { isOnlineTrainee } from '@/lib/academy/online';
 import { RUNS_ONLY_OR } from '@/lib/activities/sport';
 import { COACH_ID } from '@/lib/constants';
@@ -287,20 +288,21 @@ async function summarizeDay(db: Db, club: Club, date: string, week: Week, now: D
   const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
   const next = addDaysToDateStr(date, 1);
   const people = club.people.filter((p) => !p.created_at || p.created_at.slice(0, 10) <= date);
-  const [acts, att, reports] = await Promise.all([
+  type Act = Omit<ActivityRow, 'gps_points' | 'laps'> & { garmin_activity_id: number | string; strava_activity_id: number | string | null; source: string | null };
+  // Whole: past a thousand rows the rest would be missing without a word, and read as "missed".
+  const [acts, attendance, reports] = await Promise.all([
     // start_time is the watch's own wall clock, so a plain range is the local day.
-    db.from('athlete_activities').select('id, garmin_activity_id, strava_activity_id, athlete_id, start_time, distance, duration, average_pace, average_hr').or(RUNS_ONLY_OR)
-      .gte('start_time', `${date}T00:00:00`).lt('start_time', `${next}T00:00:00`),
-    // Attendance weeks start on Sunday; the day is an offset into the week.
-    db.from('workout_attendance').select('athlete_id, group_label').eq('week_start_date', addDaysToDateStr(date, -dow)).eq('day_of_week', dow).eq('attending', true),
-    db.from('pain_reports').select('athlete_id').is('withdrawn_at', null)
-      .gte('created_at', israelWallToUtc(date, '00:00').toISOString()).lt('created_at', israelWallToUtc(next, '00:00').toISOString()),
+    fetchAllRows<Act>((from, to) => db.from('athlete_activities').select('id, garmin_activity_id, strava_activity_id, athlete_id, start_time, distance, duration, average_pace, average_hr, source').or(RUNS_ONLY_OR)
+      .gte('start_time', `${date}T00:00:00`).lt('start_time', `${next}T00:00:00`).order('id').range(from, to) as never),
+    // Attendance weeks start on Sunday; the day is an offset into the week. One row per athlete and day.
+    fetchAllRows<AttendanceRow>((from, to) => db.from('workout_attendance').select('athlete_id, group_label').eq('week_start_date', addDaysToDateStr(date, -dow)).eq('day_of_week', dow).eq('attending', true)
+      .order('athlete_id').range(from, to) as never),
+    fetchAllRows<{ athlete_id: string }>((from, to) => db.from('pain_reports').select('athlete_id').is('withdrawn_at', null)
+      .gte('created_at', israelWallToUtc(date, '00:00').toISOString()).lt('created_at', israelWallToUtc(next, '00:00').toISOString()).order('id').range(from, to) as never),
   ]);
-  for (const r of [acts, att, reports]) if (r.error) throw r.error;
 
   // Who is planned, and with whom.
   const thatDay = people.map((p) => ({ id: p.id, name: null, group_id: packOn(club.history.get(p.id) ?? [], p.group_id, date) }));
-  const attendance = (att.data || []) as AttendanceRow[];
   const packOf = packPlacer(attendance, thatDay, club.groups);
   const clubs = new Map(PACKS.map((p) => [p, inPack(week, p, date)]));
   const groups = new Map<string, { name: string; kind: 'pack' | 'academy'; ids: string[] }>();
@@ -320,13 +322,26 @@ async function summarizeDay(db: Db, club: Club, date: string, week: Week, now: D
     plans.set(p.id, plan);
   }
 
-  const runs = ((acts.data || []) as Array<Omit<ActivityRow, 'gps_points' | 'laps'> & { garmin_activity_id: number | string; strava_activity_id: number | string | null }>).filter((r) => plans.has(r.athlete_id));
+  const runs = acts.filter((r) => plans.has(r.athlete_id));
   const byRun = new Map(runs.map((r) => [r.id, r]));
-  // One run on two accounts counts once, and a stub is no run: as on the session's own screen.
-  const real = buildSession(date, runs.map((r) => ({ ...r, laps: null, gps_points: null })), attendance, thatDay, club.groups).runs.filter((r) => !r.dup).map((r) => r.id);
-  const { marked: workoutRuns, any: matched } = await matchedRuns(db, real, (id) => plans.get(byRun.get(id)!.athlete_id)!.keys);
+  // One run on two accounts counts once, and a stub is no run: as on the session's own screen. But that screen takes the same minute
+  // and the same metre for one run, and in a pack that starts together those are often two people: here the second must match too,
+  // or one of them would be "missed". The one that screen keeps comes first.
+  // A run that arrived twice for one runner is one, by the rule of every graded screen (academy/twins.ts): its km count once, and a
+  // match or an answer on either recording is the run's.
+  const seen = new Set<string>();
+  const onScreen = buildSession(date, runs.map((r) => ({ ...r, laps: null, gps_points: null })), attendance, thatDay, club.groups).runs;
+  const copies = keptCopies(onScreen.map((r) => byRun.get(r.id)!));
+  const real = onScreen.filter((r) => !copies.has(r.id))
+    .sort((a, b) => Number(a.dup) - Number(b.dup))
+    .filter((r) => { const run = `${r.start}|${r.dist}|${r.dur}`; return !seen.has(run) && !!seen.add(run); }).map((r) => r.id);
+  const counted = new Set(real), keptOf = (id: string) => copies.get(id) ?? id;
+  const recordings = [...real, ...[...copies].flatMap(([copy, kept]) => (counted.has(kept) ? [copy] : []))];
+  const found = await matchedRuns(db, recordings, (id) => plans.get(byRun.get(id)!.athlete_id)!.keys);
+  const workoutRuns = [...new Set(found.marked.map(keptOf))], matched = new Set([...found.any].map(keptOf));
+  const ofWorkout = new Set(workoutRuns);
   const [answers, laps] = await Promise.all([
-    byIds<{ athlete_id: string; difficulty: number | null; pain: boolean | null }>(workoutRuns.map((id) => byRun.get(id)!).flatMap(feedbackKeysOf) as unknown as string[],
+    byIds<{ athlete_id: string; difficulty: number | null; pain: boolean | null }>(recordings.filter((id) => ofWorkout.has(keptOf(id))).map((id) => byRun.get(id)!).flatMap(feedbackKeysOf) as unknown as string[],
       (some) => db.from('workout_feedback').select('athlete_id, difficulty, pain').is('withdrawn_at', null).in('garmin_activity_id', some)),
     byIds<{ id: string; laps: unknown }>(workoutRuns.filter((id) => plans.get(byRun.get(id)!.athlete_id)!.fast !== null), (some) => db.from('athlete_activities').select('id, laps').in('id', some)),
   ]);
@@ -340,7 +355,7 @@ async function summarizeDay(db: Db, club: Club, date: string, week: Week, now: D
   const away = await outOn(db as never, [...plans.keys()].filter((id) => !ran.has(id)), date);
   if (!away) throw new Error('who is out was not read');
   for (const g of groups.values()) g.ids = g.ids.filter((id) => !away.has(id));
-  const pain = new Set(((reports.data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id));
+  const pain = new Set(reports.map((r) => r.athlete_id));
   const effort = new Map<string, number[]>(), metres = new Map<string, number[]>(), fast = new Map<string, number[]>();
   for (const id of workoutRuns) if (byRun.get(id)!.distance) add(metres, byRun.get(id)!.athlete_id, byRun.get(id)!.distance!);
   for (const l of laps) {

@@ -7,6 +7,7 @@ import { COACH_ID } from '@/lib/constants';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { waitingNames } from '@/lib/admin/inquiries-access';
+import { countedMembers } from '@/lib/packs/counted';
 import { waitingCounts, weekByGroup } from '@/lib/admin/manager-week';
 import { WAITING_DAYS } from '@/lib/feedback/waiting';
 import { PAIN_URGENT_HOURS, REQUEST_URGENT_HOURS, mayReadManagerHome, urgentItems, urgentPain, urgentRequests, type PendingRequest } from '@/lib/admin/urgent';
@@ -102,7 +103,7 @@ export async function GET(request: Request) {
     }));
     const unpaidRows = ((unpaid.data ?? []) as Array<{ id: string; created_at: string }>).map((o) => ({ id: o.id, createdAt: o.created_at }));
     const counts = waitingCounts(painRows, pending, unpaidRows, now);
-    const members = ((roster.data ?? []) as Array<{ id: string; group_id: string | null }>).map((m) => ({ id: m.id, groupId: m.group_id }));
+    const members = ((await countedMembers(db) ?? roster.data ?? []) as Array<{ id: string; group_id: string | null }>).map((m) => ({ id: m.id, groupId: m.group_id }));
     return NextResponse.json({
       urgent: urgentItems(pain, urgentRequests(pending, now)),
       waiting: seesMoney ? counts : { ...counts, unpaid: null, total: counts.join + counts.pain, oldestDays: { ...counts.oldestDays, unpaid: null } },

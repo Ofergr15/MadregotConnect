@@ -5,6 +5,10 @@ import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { syncClubFollows } from '@/lib/follows/club-sync';
 import { writePackMove } from '@/lib/groups/write-pack-move';
+import { isFeatureEnabled } from '@/lib/features/server';
+import { packRequestDeclinedCopy } from '@/lib/notifications/copy';
+import { openToNewMessage } from '@/lib/notifications/new-message';
+import { notifyAthlete } from '@/lib/push';
 import { inAcademyNow, packMoveRight, type PackMoveRight } from '@/lib/groups/pack-move-right';
 
 export const dynamic = 'force-dynamic';
@@ -20,7 +24,8 @@ export const dynamic = 'force-dynamic';
  * (lib/groups/write-pack-move.ts): history, chats, watch, and the pack_moved push. So it takes the right to make one by hand
  * (pack-move-right.ts, as POST /api/admin/pack-move): 403 'staff_required', or 'not_in_academy' for an academy manager and
  * somebody outside the academy. The other staff still read the list and decline.
- * `approveNotifies` tells the app so. Declining is silent: nobody is told.
+ * `approveNotifies` tells the app so. Declining tells the runner once, while `pack_request_declined_push` is on (off by
+ * default: nobody is told); never somebody under 21 or waiting for approval.
  */
 export async function GET(request: Request) {
   const gate = await requireStaffCaller(request);
@@ -80,9 +85,27 @@ async function decline(supabase: Db, id: string, decidedBy: string | null): Prom
     .from('group_change_requests')
     .update({ status: 'declined', decided_at: new Date().toISOString(), decided_by: decidedBy })
     .eq('id', id).eq('status', 'pending')
-    .select('id');
+    .select('id, athlete_id');
   if (error) throw error;
-  return data?.length ? [{ ok: true, status: 'declined' }] : alreadyHandled(supabase, id);
+  if (!data?.length) return alreadyHandled(supabase, id);
+  // Only the call that closed the request is here, so the runner hears it once.
+  await tellDeclined(supabase, data[0].athlete_id as string, decidedBy);
+  return [{ ok: true, status: 'declined' }];
+}
+
+/** The answer stands whether or not the message goes. */
+async function tellDeclined(supabase: Db, athleteId: string, decidedBy: string | null): Promise<void> {
+  if (!athleteId || athleteId === decidedBy) return;
+  try {
+    if (!(await isFeatureEnabled('pack_request_declined_push', athleteId, supabase))) return;
+    if (!(await openToNewMessage(supabase, [athleteId])).has(athleteId)) return;
+    await notifyAthlete({
+      athleteId, kind: 'pack_moved', actorAthleteId: decidedBy, copy: packRequestDeclinedCopy,
+      url: '/dashboard/profile?tab=group', tag: 'pack-request-declined',
+    });
+  } catch (err) {
+    console.error('[api/admin/group-change-requests] the runner was not told of the answer', err);
+  }
 }
 
 /**

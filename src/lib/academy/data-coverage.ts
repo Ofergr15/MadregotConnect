@@ -21,6 +21,7 @@ import type { BodyChip, TraineeToday } from './trainee-today';
 import type { LapsWhy, NoLoadReason } from './workout-extras';
 import type { LoadSource } from './load';
 import { isolateNumbers } from './morning-reminder';
+import { levelName } from '@/lib/academy/bands';
 
 export type VerdictState = 'full' | 'estimate' | 'learning' | 'missing' | 'off';
 
@@ -288,7 +289,7 @@ export function coverageText(rows: CoverageRow[], meta: { today: string; generat
   out.push(`${RLM}מקרא: ✓ מלא · ≈ הערכה · … לומד · ✗ חסר · – כבוי`);
   out.push('');
   out.push(`${RLM}נתונים`);
-  out.push(line(['שם', 'Garmin', 'Strava', 'ריצות 42 יום', 'עם דופק', 'עם הקפות', 'סטרבה בלבד', 'ידני', 'טסט', 'סף', 'דבוקה', 'דופק מקס׳', 'לילות שינה 30', 'בקרי דופק 30', 'אחרון', 'תוכנית', 'מכשירים', 'תזכורת']));
+  out.push(line(['שם', 'Garmin', 'Strava', 'ריצות 42 יום', 'עם דופק', 'עם הקפות', 'סטרבה בלבד', 'ידני', 'טסט', 'סף', 'רמה', 'דופק מקס׳', 'לילות שינה 30', 'בקרי דופק 30', 'אחרון', 'תוכנית', 'מכשירים', 'תזכורת']));
   for (const r of rows) {
     out.push(line([
       r.name,
@@ -301,7 +302,7 @@ export function coverageText(rows: CoverageRow[], meta: { today: string; generat
       String(r.runs42.manual),
       r.test.date ? `${dd(r.test.date)}${r.test.kind === 'pending' ? ' ממתין' : r.test.kind === 'otherProtocol' ? ' 2000' : r.test.old ? ' ישן' : ''}` : 'אין',
       yn(r.test.threshold),
-      r.band ? String(r.band.number ?? r.band.name ?? '?') : 'אין',
+      r.band ? String(r.band.number ?? (levelName(r.band.name) || '?')) : 'אין',
       r.maxHr.fromRuns != null ? String(r.maxHr.fromRuns) : r.maxHr.profile != null ? `${r.maxHr.profile} (פרופיל)` : 'אין',
       String(r.wellness30.sleepNights),
       String(r.wellness30.rhrMornings),

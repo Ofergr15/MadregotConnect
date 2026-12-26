@@ -39,7 +39,7 @@ export async function releaseTrainees(
     try {
       const managers = (await academyManagerIds()).filter((m) => m !== coach.id);
       const name = (coach.name !== undefined ? coach.name
-        : (await supabase.from('athletes').select('name').eq('id', coach.id).maybeSingle()).data?.name as string | null | undefined) || 'מאמן';
+        : (await supabase.from('athletes').select('name').eq('id', coach.id).maybeSingle()).data?.name as string | null | undefined) || 'מישהו מצוות האימון';
       await Promise.all(managers.map((m) => notifyAthlete({
         athleteId: m,
         kind: 'academy_coach_role_removed',

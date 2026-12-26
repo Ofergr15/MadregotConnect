@@ -24,6 +24,7 @@ const ATHLETES = [
 ];
 
 let onList = false;
+let joinFlow = false;
 let listError: unknown = null;
 let youth: string[] = [];
 let u21: { data: unknown[] | null; error: unknown } = { data: [], error: null };
@@ -36,9 +37,10 @@ function from(table: string) {
   const rows = (): unknown[] => {
     if (table === 'athletes') return ATHLETES;
     if (table === 'groups') return [];
+    if (table === 'feature_enablements') return joinFlow ? ['native_join_flow', 'signup_rejection_mail'].map((feature) => ({ feature, scope_type: 'club', scope_id: '*', enabled: true })) : [];
     if (table === 'signup_requests') {
       if (sel.cols.includes('notify_email')) return [{ athlete_id: SHELL, notify_email: 'shell-notify@example.com' }];
-      if (sel.cols.includes('intake')) return [{ id: ORPHAN, full_name: 'מצטרפת חדשה', intake: { noRace: true, race: 'מרוץ הלילה', academyInterest: true } }];
+      if (sel.cols.includes('intake')) return [{ id: ORPHAN, full_name: 'מצטרפת חדשה', intake: { noRace: true, race: 'מרוץ הלילה', academyInterest: true, joiner: { birthDate: '2010-01-02', guardianPhone: '050-000-0001', proven: 'x' } } }];
       return [{ id: ORPHAN, email: 'stranger@example.com', source: 'register', created_at: '2026-12-20T08:00:00Z', group_id: null, athlete_id: null }];
     }
     return [];
@@ -80,7 +82,7 @@ const read = async () => {
 };
 const ADDRESSES = ['member@example.com', 'nameless@example.com', 'shell-notify@example.com', 'stranger@example.com'];
 
-beforeEach(() => { onList = false; listError = null; u21 = { data: [], error: null }; youth = []; clearYouthCache(); as({ role: 'coach' }); });
+beforeEach(() => { onList = false; joinFlow = false; vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); listError = null; u21 = { data: [], error: null }; youth = []; clearYouthCache(); as({ role: 'coach' }); });
 
 describe('S7: a staff member who may not approve reads the queue without contacts', () => {
   for (const role of ['coach', 'academy_coach']) {
@@ -195,4 +197,18 @@ describe('S7: whoever may act keeps every contact', () => {
       expect(body.orphanRequests[0].intake?.length).toBeGreaterThan(0);
     });
   }
+});
+
+describe('the new sign-up form: the birth date and the parent\'s phone', () => {
+  it('only for whoever may approve, and only while the flow is on', async () => {
+    as({ role: 'coach', canApprove: true });
+    expect((await read()).text).not.toMatch(/2010-01-02|joiner|050-000-0001/);
+    joinFlow = true;
+    expect((await read()).body.orphanRequests[0]).toMatchObject({ joiner: { birthDate: '2010-01-02', guardianPhone: '050-000-0001', minor: true, addressProven: false } });
+    // An admin or a coach who may not approve: not even the name of the field.
+    for (const role of ['admin', 'coach', 'academy_coach']) {
+      as({ role });
+      expect((await read()).text, role).not.toMatch(/2010-01-02|joiner|050-000-0001/);
+    }
+  });
 });

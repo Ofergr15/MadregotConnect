@@ -31,7 +31,8 @@ export async function POST(request: Request) {
 
   const { weekStart } = await request.json().catch(() => ({ weekStart: null }));
   const supabase = createServerClient();
-  const results: Array<{ week: string; status: string; error?: string }> = [];
+  /** `timedCancelled`: as in PUT /api/plans. */
+  const results: Array<{ week: string; status: string; error?: string; timedCancelled?: true }> = [];
 
   const weeks = weekStart
     ? PROGRAM_WEEKS.filter(w => w.weekStart === weekStart)
@@ -81,13 +82,13 @@ export async function POST(request: Request) {
 
       if (error) throw error;
       // Option C (2026-11-22): recorded as the group week's plan-builder version too.
-      await recordLegacyPlanWrite(supabase, { weekStart: week.weekStart, athleteId: null, parsed: (inserted as any)?.parsed_workouts, status: 'pushed', planId: String((inserted as any)?.id), kind: 'reimport' });
+      const timedCancelled = await recordLegacyPlanWrite(supabase, { weekStart: week.weekStart, athleteId: null, parsed: (inserted as any)?.parsed_workouts, status: 'pushed', planId: String((inserted as any)?.id), by: auth.user.athleteId ?? null, kind: 'reimport' });
       // T122 (flag workout_library): the week's workouts into the library. Best effort.
       await saveWorkoutsToLibrary(supabase, {
         planId: (inserted as { id?: string } | null)?.id, parsed: (inserted as { parsed_workouts?: unknown } | null)?.parsed_workouts,
         by: auth.user.athleteId ?? null, personal: false,
       });
-      results.push({ week: week.weekStart, status: 'reimported' });
+      results.push({ week: week.weekStart, status: 'reimported', ...(timedCancelled ? { timedCancelled } : {}) });
     } catch (e: any) {
       results.push({ week: week.weekStart, status: 'error', error: 'Internal error' });
     }

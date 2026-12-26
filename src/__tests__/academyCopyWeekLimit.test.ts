@@ -3,6 +3,9 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 /** POST /api/academy/copy-week to more people than one copy takes: whoever is left out is named, never dropped. */
 
 const written: string[] = [];
+let noWatch: (id: string) => boolean = () => false;
+const alerted = vi.hoisted(() => vi.fn(async (_p: { about: string; failed: number; total: number }) => {}));
+vi.mock('@/lib/academy/watch-failed-alert', () => ({ alertAcademyWatchFailed: alerted }));
 /** The loader whose read fails: like the real ones, it says so only to a caller that asked with `orThrow`. */
 let down = '';
 const read = <T,>(what: string, opts: { orThrow?: boolean } | undefined, value: T, none: T): T => {
@@ -28,7 +31,10 @@ vi.mock('@/lib/academy/coach-tools-server', async (orig) => ({
   loadTestBasis: async (_s: unknown, _i: string[], o?: { orThrow?: boolean }) => read('basis', o, {}, {}),
   loadDecisions: async (_s: unknown, _i: string[], o?: { orThrow?: boolean }) => read('decisions', o, { stored: true, rows: [] }, { stored: false, rows: [] }), recordDecision: async () => {},
   weekAlreadyThere: async () => null,
-  writeWeek: async (_s: unknown, w: { athleteId: string; weekStart: string }) => { written.push(w.athleteId); return { athleteId: w.athleteId, weekStart: w.weekStart, status: 'sent' }; },
+  writeWeek: async (_s: unknown, w: { athleteId: string; weekStart: string }, o?: { onWatchFailed?: () => void }) => {
+    written.push(w.athleteId);
+    if (noWatch(w.athleteId)) { o?.onWatchFailed?.(); return { athleteId: w.athleteId, weekStart: w.weekStart, status: 'failed', stage: 'push' }; }
+    return { athleteId: w.athleteId, weekStart: w.weekStart, status: 'sent' }; },
 }));
 vi.mock('@/lib/academy/loop-notify', () => ({ notifyPlanSaved: async () => {} }));
 
@@ -38,7 +44,7 @@ const copy = (recipients: string[], weeks = 1) => POST(new Request('http://x/api
   method: 'POST', body: JSON.stringify({ sourceAthleteId: 'src', sourceWeek: '2026-10-18', weeks, recipients, mode: 'same', send: true }),
 }));
 
-beforeEach(() => { written.length = 0; down = ''; });
+beforeEach(() => { written.length = 0; down = ''; noWatch = () => false; alerted.mockClear(); });
 
 describe('copying a week to many', () => {
   it('30 get it; the 31st and 32nd come back by name as not saved, a row for each week', async () => {
@@ -56,6 +62,16 @@ describe('copying a week to many', () => {
     const { results } = await (await copy(['t1', 'left', 'paused'])).json() as { results: Array<Record<string, unknown>> };
     expect(written).toEqual(['t1']);
     expect(results.filter((r) => r.status === 'failed')).toEqual(['left', 'paused'].map((id) => expect.objectContaining({ athleteId: id, name: `Name ${id}`, stage: 'save', reason: 'not-active' })));
+  });
+
+  it('no watch takes it: one alert for the whole copy, with how many of how many', async () => {
+    noWatch = () => true;
+    await copy(people(30), 2);
+    expect(alerted.mock.calls).toEqual([[{ about: '2026-10-18', failed: 60, total: 60 }]]);
+    alerted.mockClear();
+    noWatch = (id) => id === 't3';
+    await copy(people(32));
+    expect(alerted.mock.calls).toEqual([[{ about: '2026-10-18', failed: 1, total: 30 }]]);
   });
 
   it('exactly 30: nobody is left out', async () => {

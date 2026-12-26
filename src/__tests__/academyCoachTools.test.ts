@@ -94,6 +94,17 @@ describe('pace suggestion — the detector', () => {
     expect(checkKind(hrUp, 'reps')).toMatchObject({ qualifies: false, reason: 'hr-rose' });
   });
 
+  it('row 106: with the switch on, a rising HR still lets a slower pace through, and says so', () => {
+    const slowUp = MOCKUP.map((x, i) => ({ ...x, actualSec: x.plannedSec + 9, avgHr: 150 + i * 3 }));
+    expect(checkKind(slowUp, 'reps')).toMatchObject({ qualifies: false, reason: 'hr-rose' });
+    const c = checkKind(slowUp, 'reps', true);
+    expect(c.qualifies && c.evidence.direction).toBe('slower');
+    expect(c.qualifies && c.evidence.hr).toBe('rose');
+    // Faster at a higher pulse stays blocked: that is pushing, not fitness.
+    const fastUp = MOCKUP.map((x, i) => ({ ...x, avgHr: 150 + i * 3 }));
+    expect(checkKind(fastUp, 'reps', true)).toMatchObject({ qualifies: false, reason: 'hr-rose' });
+  });
+
   it('missing HR is said, and counts for nothing either way', () => {
     const noHr = MOCKUP.map((x) => ({ ...x, avgHr: null }));
     const c = checkKind(noHr, 'reps');

@@ -22,7 +22,9 @@ import {
   activityLocalDateStr, activityWeekOfPlanWeek, addDaysToDateStr, getActivityWeekStart, israelDateAnchor,
   israelToday, memberPackName, planWeekStartOf, resolveGroup, shiftWeekStart,
 } from '@/lib/utils';
-import { assessWeek, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
+import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-late';
+import { joinWeek, lapsTogether, piecesSince, type Pieces } from '@/lib/plan-execution/pieces';
+import { assessWeek, averageScore, type ActualActivity, type PlannedWorkout, type WorkoutAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
@@ -30,7 +32,7 @@ import { loadShownPacks } from '@/lib/academy/book-server';
 import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { withoutTwins } from '@/lib/academy/twins';
+import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noClubWeekFor } from '@/lib/plans/club-week';
 import { givenPlans } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
@@ -49,7 +51,7 @@ import { stepLaps } from '@/lib/plan-execution/resolve';
 import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { Lane } from '@/lib/academy/group-lane';
-import { ROUTED_KINDS, routingMatrix, ROUTABLE_ROLES } from '@/lib/notifications/routing';
+import { ROUTED_KINDS, alertsByEveryRole, rolesOffered, routingMatrix } from '@/lib/notifications/routing';
 import {
   attentionRank, BAND_WEEKS, clubKmToDate, clubTotals, compareAttention, easyTooFast, isNewMember, isRepeatPain,
   backOn, missedStreak, normalizeAvailability, normalizeSetBy, painSpot, populationsOf, qualityTooSlow, sessionKind, stripCell,
@@ -188,8 +190,12 @@ interface FeedbackRow { athlete_id: string; pain: boolean | null; pain_detail: s
 interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }
 interface LapRow { id: string; laps: unknown; executed_workout?: unknown }
 
-/** The athletes, with availability as it is today (lib/athletes/away) when migration 186 is in; without it, everyone is active. */
-export async function readAthletes(db: Db, today = israelToday()): Promise<{ rows: AthleteRow[]; availability: boolean }> {
+/**
+ * The athletes, with availability as it is today (lib/athletes/away) when migration 186 is in; without it, everyone is active.
+ * `availabilityError`: it is there and was not read, so "active" is not known of anybody. Whoever says something about a person by
+ * it must not go on; a list that only leaves the mark out goes on as before.
+ */
+export async function readAthletes(db: Db, today = israelToday()): Promise<{ rows: AthleteRow[]; availability: boolean; availabilityError?: unknown }> {
   const read = (more: string) => db
     .from('athletes')
     .select(`${ATHLETE_COLS}, availability, availability_set_by, availability_since${more}`)
@@ -202,7 +208,7 @@ export async function readAthletes(db: Db, today = israelToday()): Promise<{ row
   }
   const plain = await db.from('athletes').select(ATHLETE_COLS).eq('coach_id', COACH_ID).eq('status', 'active');
   if (plain.error) throw plain.error;
-  return { rows: (plain.data || []) as unknown as AthleteRow[], availability: false };
+  return { rows: (plain.data || []) as unknown as AthleteRow[], availability: false, ...(isMissingColumn(withAvail.error) ? {} : { availabilityError: withAvail.error }) };
 }
 
 /** Lists and memberships; `null` when migration 186 isn't applied. */
@@ -231,13 +237,14 @@ export function blockPaceOf(
   row: { laps: unknown; executed_workout?: unknown } | undefined,
   lane: Lane,
   paceSec: number,
+  pieces: Pieces | null = null,
 ): GradedPaceSession {
   const unknown: GradedPaceSession = { status: 'unknown', pace: null, bandMin: w.pace.plannedMin, bandMax: w.pace.plannedMax, date: w.date };
   if (!row) return unknown;
   const laps = normalizeStoredLaps(row.laps);
   const executed = (row.executed_workout as ExecutedWorkout | null) ?? null;
   const watched = executed ? gradeWatchSteps(executed, laps, lane, paceSec) : null;
-  const trace = watched && dominantWatchStep(watched) ? null : traceFromLaps(laps);
+  const trace = watched && dominantWatchStep(watched) ? null : traceFromLaps(lapsTogether(laps, pieces));
   const blocks = trace ? gradePlanBlocks(flattenPlannedSteps(raw), trace, paceSec) : null;
   const ranLaps = executed ? stepLaps({ laps: row.laps, executed_workout: executed }, laps) : laps;
   if (ranLaps !== laps) return unknown; // same rule as the feed: the steps run aren't the plan's
@@ -247,6 +254,12 @@ export function blockPaceOf(
 }
 
 // ── The loader ───────────────────────────────────────────────────────────────
+
+/** Their average score as %, null when none of them has one. */
+const scorePct = (sessions: Parameters<typeof averageScore>[0]): number | null => {
+  const avg = averageScore(sessions);
+  return avg == null ? null : Math.round(avg * 100);
+};
 
 export async function computeRoster(
   db: Db,
@@ -269,7 +282,7 @@ export async function computeRoster(
   const from = gradedWeeks[0] < addDaysToDateStr(activityWeek, -7) ? gradedWeeks[0] : addDaysToDateStr(activityWeek, -7);
   const to = addDaysToDateStr(planWeek, 7) > addDaysToDateStr(activityWeek, 6) ? addDaysToDateStr(planWeek, 6) : addDaysToDateStr(activityWeek, 6);
 
-  const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, listsRes, matrix, packs] = await Promise.all([
+  const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, listsRes, routing, packs, since, lateSince] = await Promise.all([
     readAthletes(db, realToday),
     db.from('groups').select('id, name'),
     db
@@ -281,8 +294,10 @@ export async function computeRoster(
       .order('created_at', { ascending: false }),
     loadAcademySettings(),
     readLists(db),
-    routingMatrix(db).catch(() => null),
+    alertsByEveryRole(db).then(async (everyRole) => ({ offered: rolesOffered(everyRole), rows: await routingMatrix(db, undefined, everyRole).catch(() => null) })),
     loadShownPacks(db),
+    piecesSince(db),
+    dayLateSince(db),
   ]);
   // Which pack's plan somebody is judged by: not read is not "no pack".
   if (groupsRes.error) throw groupsRes.error;
@@ -313,10 +328,10 @@ export async function computeRoster(
       .range(a, b)).catch((e): PlanRow[] => { if (!isMissingColumn(e, 'athlete_id')) throw e; return []; }),
     fetchAllRows<ActivityRow>((a, b) => db
       .from('athlete_activities')
-      .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source')
+      .select(('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source' + (since ? ', garmin_workout_id' : '')) as '*') // '*' for the types only: they cannot read a list that is put together
       .in('athlete_id', ids)
       .gte('start_time', `${from}T00:00:00Z`)
-      .lte('start_time', `${to}T23:59:59Z`)
+      .lte('start_time', `${lateSince ? addDaysToDateStr(to, 1) : to}T23:59:59Z`)
       .order('id')
       .range(a, b)),
     fetchAllRows<FeedbackRow>((a, b) => db
@@ -355,12 +370,21 @@ export async function computeRoster(
     }
   }
 
-  const runs = withoutTwins(actRows);
+  const copies = keptCopies(actRows);
+  for (const [k, byKey] of attribution) attribution.set(k, matchesOfKept(byKey, copies));
+  const runs = actRows.filter((r) => !copies.has(r.id));
+  // Saturday's workout done on Sunday (plan-execution/day-late.ts), with the Sunday after the last week for its grade only.
+  const late = await lateRuns(db, lateSince, actRows, copies);
+  const lateAfter = new Map<string, ActualActivity[]>();
   const actsByAthlete = new Map<string, ActualActivity[]>();
   const rawRowById = new Map<string, ActivityRow>();
+  const rowsOf = new Map<string, ActivityRow[]>();
   for (const r of runs) {
     rawRowById.set(r.id, r);
-    const list = actsByAthlete.get(r.athlete_id) || [];
+    if (since) rowsOf.set(r.athlete_id, [...(rowsOf.get(r.athlete_id) || []), r]);
+    const after = !!lateSince && activityLocalDateStr(r.start_time) > to;
+    if (after && !late.has(r.id)) continue;
+    const list = (after ? lateAfter : actsByAthlete).get(r.athlete_id) || [];
     list.push({
       id: r.id,
       date: activityLocalDateStr(r.start_time),
@@ -371,7 +395,7 @@ export async function computeRoster(
       averageHr: r.average_hr != null ? Number(r.average_hr) : null,
       activityType: r.activity_type ?? undefined,
     });
-    actsByAthlete.set(r.athlete_id, list);
+    (after ? lateAfter : actsByAthlete).set(r.athlete_id, list);
   }
 
   // Lists
@@ -380,9 +404,9 @@ export async function computeRoster(
 
   // Pass 1: grade every athlete's three plan weeks; collect the quality sessions
   // whose block pace needs the laps.
-  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek>; noGrade: boolean };
+  type Graded = { week: string; planId: string | null; planned: PlannedWorkout[]; raw: Map<string, ParsedWorkout>; adh: ReturnType<typeof assessWeek>; noGrade: boolean; pieces: Map<string, Pieces> };
   const gradedByAthlete = new Map<string, Graded[]>();
-  const qualityNeeds: Array<{ athleteId: string; raw: ParsedWorkout; w: WorkoutAdherence; lane: Lane }> = [];
+  const qualityNeeds: Array<{ athleteId: string; raw: ParsedWorkout; w: WorkoutAdherence; lane: Lane; pieces: Pieces | null }> = [];
   // The club's week as the runner's watch had it, by the pack they were in that day.
   const clubWeek = runnerWeekReader(packs, moves);
   for (const a of athletes) {
@@ -398,9 +422,11 @@ export async function computeRoster(
       // A member's sessions before they joined are not theirs to miss.
       const end = addDaysToDateStr(week, 6);
       const planned = plannedSince(joined, end, all, acts);
-      const adh = assessWeek(planned, acts.filter((x) => x.date >= week && x.date <= end), tolerancesFor(a.id),
-        plan ? attribution.get(`${a.id}|${plan.id}`) : undefined);
-      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh, noGrade };
+      const ties = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
+      // A workout recorded in pieces is one run here (plan-execution/pieces.ts).
+      const { acts: inWeek, pieces } = joinWeek(late.size ? runsOfWeek([...acts, ...(lateAfter.get(a.id) || [])], week, late) : acts.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: ties });
+      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), ties);
+      return { week, planId: plan?.id ?? null, planned, raw: rawByDate, adh, noGrade, pieces };
     });
     gradedByAthlete.set(a.id, weeks);
     for (const g of weeks.slice(-BAND_WEEKS)) {
@@ -408,7 +434,7 @@ export async function computeRoster(
       for (const w of g.adh.workouts) {
         const raw = g.raw.get(w.date);
         if (!raw || !w.completed || !w.actual || w.planned.optional || w.date > today) continue;
-        if (sessionKind(raw) === 'quality') qualityNeeds.push({ athleteId: a.id, raw, w, lane: laneOn(w.date) });
+        if (sessionKind(raw) === 'quality') qualityNeeds.push({ athleteId: a.id, raw, w, lane: laneOn(w.date), pieces: g.pieces.get(w.actual.id) ?? null });
       }
     }
   }
@@ -426,7 +452,7 @@ export async function computeRoster(
   }
   const blockByActivity = new Map<string, GradedPaceSession>();
   for (const q of qualityNeeds) {
-    blockByActivity.set(q.w.actual!.id, blockPaceOf(q.raw, q.w, lapRows.get(q.w.actual!.id), q.lane, tolerancesFor(q.athleteId).paceSec));
+    blockByActivity.set(q.w.actual!.id, blockPaceOf(q.raw, q.w, lapRows.get(q.w.actual!.id), q.lane, tolerancesFor(q.athleteId).paceSec, q.pieces));
   }
 
   // Feedback (pain) per athlete.
@@ -472,7 +498,7 @@ export async function computeRoster(
     const weekExec = {
       done: toDate.filter((w) => w.completed).length,
       of: toDate.length,
-      pct: toDate.length && !cur.noGrade ? Math.round((toDate.reduce((t, w) => t + w.score, 0) / toDate.length) * 100) : null,
+      pct: cur.noGrade ? null : scorePct(toDate),
     };
     const allSessions = weeks.flatMap((g) => g.adh.workouts.map((w) => ({ date: w.date, completed: w.completed, optional: w.planned.optional })));
     // Back from an injury or a break: what they missed while they were out is not a streak. A past week that closed
@@ -546,7 +572,7 @@ export async function computeRoster(
         const before = !!joined && addDaysToDateStr(g.week, 6) < joined;
         return {
           week: g.week,
-          pct: before || !closed.length || g.noGrade ? null : Math.round((closed.reduce((t, w) => t + w.score, 0) / closed.length) * 100),
+          pct: before || g.noGrade ? null : scorePct(closed),
           done: closed.filter((w) => w.completed).length,
           of: closed.length,
         };
@@ -594,7 +620,7 @@ export async function computeRoster(
     routing: ROUTED_KINDS.map((k) => ({
       kind: k.kind,
       label: k.label,
-      roles: matrix?.[k.kind] ? ROUTABLE_ROLES.filter((r) => matrix[k.kind][r] === true) : null,
+      roles: routing.rows?.[k.kind] ? routing.offered.filter((r) => routing.rows?.[k.kind][r] === true) : null,
     })),
     runners,
   };

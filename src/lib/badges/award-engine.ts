@@ -304,8 +304,9 @@ async function evalAttendancePerfectMonth(
  */
 export async function checkAndAwardBadges(
   athleteId: string,
-  /** privateCard: a run marked "Only You" is behind this check, so the card is the runner's alone. */
-  opts: { ruleTypes?: BadgeRuleType[]; privateCard?: boolean } = {},
+  /** privateCard: a run marked "Only You" is behind this check, so the card is the runner's alone.
+   *  quiet: an old run found late is behind it, so an award is recorded and not posted or pushed. */
+  opts: { ruleTypes?: BadgeRuleType[]; privateCard?: boolean; quiet?: boolean } = {},
 ): Promise<{ awarded: AwardedBadgeSummary[] }> {
   const supabase = createServerClient();
 
@@ -461,7 +462,7 @@ export async function checkAndAwardBadges(
 
   // Decided over the whole pass, not per badge: a pass that earns five badges is
   // a history catch-up however each one looks on its own (#85).
-  const quiet = isCatchUp(earned.length, await isNewMember(supabase, athleteId));
+  const quiet = opts.quiet || isCatchUp(earned.length, await isNewMember(supabase, athleteId));
   for (const { badge, context } of earned) {
     const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet, privateCard: opts.privateCard });
     if (grantedAward) awarded.push({ code: badge.code, nameEn: badge.name_en });

@@ -99,10 +99,10 @@ describe('a day with two workouts', () => {
     expect(garmin.deleted.sort()).toEqual(['1', '2', '3']);
   });
 
-  it('without it, the evening deletes the morning (why it is always on now)', async () => {
+  it('without it too, the evening leaves the morning this same send has just put there', async () => {
     await push([], false);
-    expect(garmin.deleted).toEqual(['2']);
-    expect(garmin.account.has('2')).toBe(false);
+    expect(garmin.deleted).toEqual([]);
+    expect([...garmin.account].sort()).toEqual(['1', '2', '3']);
   });
 
   // Was super-user-only "until rollout": an athlete's own "put it on my watch" and

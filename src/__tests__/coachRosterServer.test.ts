@@ -73,11 +73,20 @@ describe('readAthletes / readLists — the migration-186 fallbacks', () => {
     expect(out.rows[0]).toMatchObject({ id: A, availability: 'injured', groups: { name: 'Group 1' } });
   });
 
+  it('availability that was not read is told apart from columns that are not there; the list is still there', async () => {
+    mem = createMemoryDb({ schema: SCHEMA, fail: (q) => (q.columns?.includes('availability') ? { code: '57014', message: 'down' } : null) });
+    mem.tables.athletes.push(athlete(A));
+    const out = await readAthletes(mem.client);
+    expect(out).toMatchObject({ availability: false, availabilityError: { code: '57014' } });
+    expect(out.rows).toHaveLength(1);
+  });
+
   it('without the availability columns everyone is read, flagged unavailable', async () => {
     mem = createMemoryDb({ schema: { ...SCHEMA, athletes: SCHEMA.athletes.filter((c) => !c.startsWith('availability')) } });
     mem.tables.athletes.push({ id: A, coach_id: COACH_ID, name: 'x', status: 'active' }, { id: B, coach_id: COACH_ID, name: 'y', status: 'left' });
     const out = await readAthletes(mem.client);
     expect(out.availability).toBe(false);
+    expect(out).not.toHaveProperty('availabilityError');
     expect(out.rows.map((r) => r.id)).toEqual([A]);
   });
 
@@ -114,6 +123,26 @@ describe('computeRoster', () => {
     });
     expect(r.runners).toEqual([]);
     expect(r.nextWeekPublished).toBe(false);
+  });
+
+  it.each([['on', true], ['off', false]])('a run with no distance for half of the time, the switch %s', async (_n, on) => {
+    mem = createMemoryDb({ schema: { ...SCHEMA, feature_enablements: ['feature', 'scope_type', 'scope_id', 'enabled', 'set_by', 'set_at'] } });
+    const seeded = mem;
+    seeded.tables.groups.push({ id: 'g1', name: 'Group 1' });
+    seeded.tables.weekly_plans.push({ id: 'p-shared', coach_id: COACH_ID, athlete_id: null, status: 'pushed', week_start_date: '2026-12-13', parsed_workouts: SHARED_WEEK, created_at: '2026-12-10T00:00:00Z' });
+    Object.assign(seeded.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
+    if (on) seeded.tables.feature_enablements.push({ feature: 'run_no_distance_half_time', scope_type: 'club', scope_id: '*', enabled: true });
+    const noKm = { duration: 1800, average_pace: null, activity_type: 'treadmill_running' };
+    seeded.tables.athletes.push(athlete(A), athlete(B));
+    seeded.tables.athlete_activities.push(
+      { ...run('r1', A, '2026-12-13', 0), ...noKm }, { ...run('r2', A, '2026-12-14', 0), ...noKm, distance: null },
+      { ...run('r3', B, '2026-12-13', 0), ...noKm }, // and nothing on Monday
+    );
+    const r = await computeRoster(seeded.client, { now: NOW });
+    const of = (id: string) => r.runners.find((x) => x.id === id)!;
+    expect(of(A).weekExec).toEqual({ done: 2, of: 2, pct: on ? null : 0 });
+    expect(of(A).accuracy.at(-1)).toMatchObject({ pct: on ? null : 0, done: 2, of: 2 });
+    expect(of(B).weekExec).toEqual({ done: 1, of: 2, pct: 0 });
   });
 
   it('the strip, the week so far and the last run of one runner', async () => {

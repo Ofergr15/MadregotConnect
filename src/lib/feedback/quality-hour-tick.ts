@@ -4,6 +4,7 @@ import { featureOnForAnyone } from '@/lib/features/server';
 import { notifyMainWorkoutFeedback } from '@/lib/post-workout';
 import { PUSH_AT } from '@/lib/quality-session/model';
 import { israelWallToUtc } from '@/lib/stories/instances';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import { QUIET_FROM_HOUR } from './prompt-rules';
 import { WAITS } from './quality-hour';
@@ -23,10 +24,9 @@ export async function askWaitingRuns(db: ReturnType<typeof createServerClient>, 
   if (!on) return 0;
   const yesterday = addDaysToDateStr(israelToday(now), -1);
   // Since this morning, or left after the last round of yesterday evening.
-  const { data, error } = await db.from('feedback_prompts').select('athlete_id')
-    .eq('held', WAITS).gte('created_at', israelWallToUtc(yesterday, LAST_ROUND).toISOString());
-  if (error) throw error;
-  const waiting = [...new Set(((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id))];
+  const rows = await fetchAllRows<{ athlete_id: string }>((from, to) => db.from('feedback_prompts').select('athlete_id')
+    .eq('held', WAITS).gte('created_at', israelWallToUtc(yesterday, LAST_ROUND).toISOString()).order('id').range(from, to) as never);
+  const waiting = [...new Set(rows.map((r) => r.athlete_id))];
   // By runner and day, not by the run's number: a Strava run that waits can be the watch's by now, under another one.
   // This morning's sync can bring yesterday evening's run too. Today's first: one question a day.
   const days = new Map<string, Set<string>>();

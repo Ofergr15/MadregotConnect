@@ -70,7 +70,7 @@ export async function POST(req: NextRequest) {
     const authResult = await createSyntheticSession(authClient, athlete.email!.toLowerCase(), {
       athlete_id: athlete.id,
       name: athlete.name,
-    });
+    }, { way: 'staff_password', headers: req.headers });
     if (authResult.error || !authResult.session) {
       console.error('admin login session mint failed:', authResult.error);
       return NextResponse.json({ error: 'Could not establish session' }, { status: 500 });

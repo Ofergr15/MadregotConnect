@@ -29,6 +29,7 @@ export const garminProvider: WatchProviderAdapter = {
       leave: input.leave,
       lockHeld: input.lockHeld,
       keepUntilSent: input.keepUntilSent,
+      from: input.from,
     });
     return { ...result, provider: 'garmin' };
   },

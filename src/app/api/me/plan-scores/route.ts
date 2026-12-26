@@ -12,7 +12,8 @@ export const dynamic = 'force-dynamic';
 
 // GET /api/me/plan-scores?weekStart=YYYY-MM-DD
 //   -> { weekStart, scores: [{ activityId, score, paceStatus, paceHidden?,
-//          plannedType?, plannedKm?, plannedKmMin?, plannedKmMax?, mainBlock? }] }
+//          plannedType?, plannedKm?, plannedKmMin?, plannedKmMax?, mainBlock?,
+//          togetherKm?, togetherPieces? }] }
 //
 // The plan score ("N% מהתוכנית") for each of the CALLER's own runs in one plan week
 // (Sunday anchor), so the native Week screen need not read the whole feed for it.
@@ -78,8 +79,8 @@ export async function GET(request: Request) {
 }
 
 // The facts of the plan only: `reps` and the paces of the verdict are not what the rule reads.
-function ruleFacts({ plannedType, plannedKm, plannedKmMin, plannedKmMax, mainBlock }: FeedPlanVerdict) {
-  return { plannedType, plannedKm, plannedKmMin, plannedKmMax, mainBlock };
+function ruleFacts({ plannedType, plannedKm, plannedKmMin, plannedKmMax, mainBlock, togetherKm, togetherPieces }: FeedPlanVerdict) {
+  return { plannedType, plannedKm, plannedKmMin, plannedKmMax, mainBlock, togetherKm, togetherPieces };
 }
 
 /** Activity ids whose feed item hides pace. Fails closed: on error, all of them. */

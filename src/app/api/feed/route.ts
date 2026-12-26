@@ -10,7 +10,8 @@ import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { loadFeedContext } from '@/lib/feed/context';
 import { blockedAuthorIds } from '@/lib/moderation/blocks';
-import { parseSquadParam } from '@/lib/feed/squad-filter';
+import { packListFilter, parseSquadParam } from '@/lib/feed/squad-filter';
+import { athletesInLevel, mayFilterByLevel } from '@/lib/academy/feed-levels';
 import { internalErrorBody } from '@/lib/api-error';
 import { oncePerMessage, visibleToViewer } from '@/lib/feed/audience';
 import { withRanTogether } from '@/lib/feed/group-runs';
@@ -26,7 +27,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 export const MAX_EXTRA_FEED_READS = 2;
 
 /**
- * GET /api/feed?cursor=<occurredAt>,<id>&limit=20&types=announcement,post&squad=<groupId|academy|favorites|mine>
+ * GET /api/feed?cursor=<occurredAt>,<id>&limit=20&types=announcement,post&squad=<groupId|academy|band:id|favorites|mine>
  *
  * The club feed: runs and member posts interleaved, newest first.
  *
@@ -92,6 +93,8 @@ async function handleGET(request: Request) {
       return NextResponse.json({ error: 'Invalid athlete' }, { status: 400 });
     }
     let squadAuthorIds: string[] | null = athleteParam ? [athleteParam] : null;
+    // `?squad=<pack>`: the messages sent to that pack belong to its list too (packListFilter).
+    const packId = !athleteParam && squad?.kind === 'group' ? squad.groupId : null;
     if (athleteParam) {
       // handled above
     } else if (squad?.kind === 'mine') {
@@ -112,6 +115,12 @@ async function handleGET(request: Request) {
       if (favoritesError) throw favoritesError;
       squadAuthorIds = (favorites || []).map((f: { favorite_athlete_id: string }) => f.favorite_athlete_id);
       if (squadAuthorIds.length === 0) return NextResponse.json({ items: [], nextCursor: null });
+    } else if (squad?.kind === 'band') {
+      // R5: one academy level, for staff while the switch is on. Anybody else is refused, never handed the whole club under
+      // a level's name. Only the authors are picked here: every visibility rule below runs as on any page.
+      if (!(await mayFilterByLevel(supabase, auth.user))) return NextResponse.json({ error: 'Staff access required', code: 'forbidden' }, { status: 403 });
+      squadAuthorIds = await athletesInLevel(supabase, squad.bandId);
+      if (squadAuthorIds.length === 0) return NextResponse.json({ items: [], nextCursor: null });
     } else if (squad) {
       const scope = supabase.from('athletes').select('id');
       const { data: members, error: membersError } =
@@ -119,17 +128,19 @@ async function handleGET(request: Request) {
       if (membersError) throw membersError;
       squadAuthorIds = (members || []).map((m: { id: string }) => m.id);
       // A real squad that nobody is in: "nobody there has posted" is the true
-      // answer, and an empty `in()` is not something to hand PostgREST.
-      if (squadAuthorIds.length === 0) return NextResponse.json({ items: [], nextCursor: null });
+      // answer, and an empty `in()` is not something to hand PostgREST. A pack with
+      // no runners can still have been written to, so it is asked.
+      if (squadAuthorIds.length === 0 && !packId) return NextResponse.json({ items: [], nextCursor: null });
     }
 
     // App Review (01.12): a test-account caller reads only itself + its demo group. Known only once
     // the test ids are in, so it doesn't hold up a real member's page: their query goes out now and
     // a test caller's is re-asked below, narrowed IN the query (a page of 20 real runs filtered to
     // nothing would read as an empty club), and without author-less club posts.
-    const visRead = testRead.then((ids) => callerVisibility(supabase, auth.user, ids));
+    // Handed the two reads already on their way, so neither is made twice and the youth read doesn't wait for them.
+    const visRead = callerVisibility(supabase, auth.user, testRead, pendingRead);
     visRead.catch(() => {});
-    const pageQuery = (authors: string[] | null, cursor: typeof parsedCursor = parsedCursor) => {
+    const pageQuery = (authors: string[] | null, cursor: typeof parsedCursor = parsedCursor, pack: string | null = null) => {
       let q = supabase
         .from('feed_items')
         .select(FEED_SELECT)
@@ -139,7 +150,9 @@ async function handleGET(request: Request) {
         .limit(limit + 1); // one extra row tells us whether more pages exist
 
       if (types.length > 0) q = q.in('type', types);
-      if (authors) q = q.in('author_athlete_id', authors);
+      // A second `or` (the cursor's, below) is a condition of its own: PostgREST ANDs them.
+      if (pack) q = q.or(packListFilter(pack, authors ?? []));
+      else if (authors) q = q.in('author_athlete_id', authors);
 
       // Cursor is "<iso timestamp>,<uuid>": strictly-after in the composite sort order.
       // Both parts are validated by parseFeedCursor before they reach this filter string.
@@ -150,16 +163,18 @@ async function handleGET(request: Request) {
       return q;
     };
     // Sent now (a builder only runs when awaited), so the test-id read overlaps it.
-    const firstRead = Promise.resolve(pageQuery(squadAuthorIds));
+    const firstRead = Promise.resolve(pageQuery(squadAuthorIds, parsedCursor, packId));
     firstRead.catch(() => {});
     let pageRead = firstRead;
     let pageAuthors = squadAuthorIds;
+    let pagePack = packId;
     const vis = await visRead;
     if (vis.scope) {
       const allowed = vis.scope.athleteIds;
       const narrowed = (squadAuthorIds ?? [...allowed]).filter((id) => allowed.has(id));
       if (narrowed.length === 0) return NextResponse.json({ items: [], nextCursor: null });
       pageAuthors = narrowed;
+      pagePack = null; // a closed world reads no author-less post, here as in the club feed
       pageRead = Promise.resolve(pageQuery(narrowed));
     }
 
@@ -181,7 +196,8 @@ async function handleGET(request: Request) {
         // A runner the club hasn't approved yet stays out of everyone's feed but
         // their own (#77). Filtered after the slice so the cursor still walks the
         // raw order — a page may come back short, never skipped.
-        const pending = await pendingRead;
+        // A copy: the read is shared with the visibility gate above.
+        const pending = new Set(await pendingRead);
         if (auth.user.athleteId) pending.delete(auth.user.athleteId);
         // Test accounts (migration 201): hidden from other members, visible to
         // themselves and staff — dropped through the same filter as pending authors.
@@ -204,7 +220,7 @@ async function handleGET(request: Request) {
       // past that the client gets the empty page and its cursor, and keeps paging as before.
       const end = raw[raw.length - 1] as { occurred_at: string; id: string } | undefined;
       if (page.length > 0 || !hasMore || !end || extraReads >= MAX_EXTRA_FEED_READS) break;
-      pageRead = Promise.resolve(pageQuery(pageAuthors, parseFeedCursor(encodeFeedCursor(end))));
+      pageRead = Promise.resolve(pageQuery(pageAuthors, parseFeedCursor(encodeFeedCursor(end)), pagePack));
     }
     // Strength cards' reads (the viewer's strength_training flag, then the cards' columns) need
     // only the page's activity ids, so they start now and run beside loadFeedContext below
@@ -221,7 +237,7 @@ async function handleGET(request: Request) {
     const ctx = await loadFeedContext(supabase, page, {
       athleteId: auth.user.athleteId,
       isStaff: auth.user.isStaff,
-    }, { hidden: auth.user.isStaff ? new Set<string>() : vis.hidden });
+    }, { hidden: auth.user.isStaff ? new Set<string>() : vis.hidden, blocked: blockedRead });
 
     // Strength cards (flag strength_training): dropped for a viewer without it, counts only for one with it.
     const strength = await strengthReads;

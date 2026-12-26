@@ -38,7 +38,9 @@ export function eveningCopy(locale: NotificationLocale, reason: MissingReason): 
 export async function sendEveningWatchReminders(
   supabase: ReturnType<typeof createServerClient>,
   now: Date = new Date(),
-): Promise<number> {
+  /** Asked once, after every read and right before the first push. false = another run has this evening, or it could not be saved: nobody is told. */
+  claim?: () => Promise<boolean>,
+): Promise<number | null> {
   const tomorrow = addDaysToDateStr(israelToday(now), 1);
   const weekStart = getPlanWeekStart(new Date(`${tomorrow}T12:00:00`));
   const { data, error } = await supabase.from('athletes').select('id, name, garmin_auth:has_garmin, is_academy, group_id')
@@ -51,6 +53,7 @@ export async function sendEveningWatchReminders(
   const garminSide = athletes.filter((a) => !apple.has(a.id));
   // "Tomorrow" is judged as of tomorrow: a session already run today is not missing.
   const missing = await missingForAthletes(garminSide, weekStart, tomorrow, supabase, { orThrow: true });
+  if (claim && !(await claim())) return null;
   let sent = 0;
   for (const a of garminSide) {
     const m = missing.get(a.id);

@@ -45,6 +45,7 @@ interface EventRow {
   race_class: string | null;
   // Events v2 (migration 184) — absent before it is applied.
   status?: 'draft' | 'scheduled' | 'published';
+  cancelled?: boolean;
 }
 
 // Local-date ISO (YYYY-MM-DD) — NOT toISOString(), which converts to UTC and
@@ -307,7 +308,7 @@ export default function CalendarPage() {
                 key={event.id}
                 icon={KIND_ICON[event.kind]}
                 iconBg={KIND_COLOR[event.kind]}
-                label={event.status && event.status !== 'published' ? `${event.name} · ${t(event.status === 'draft' ? 'statusDraft' : 'statusScheduled')}` : event.name}
+                label={event.cancelled ? `${event.name} · ${t('statusCancelled')}` : event.status && event.status !== 'published' ? `${event.name} · ${t(event.status === 'draft' ? 'statusDraft' : 'statusScheduled')}` : event.name}
                 sublabel={[event.start_time ? event.start_time.slice(0, 5) : null, event.location].filter(Boolean).join(' · ')}
                 href={`/dashboard/calendar/${event.id}`}
               />
@@ -379,7 +380,7 @@ function RaceMapView({ races, dateLocale }: { races: EventRow[]; dateLocale: str
           iconAnchor: [22, 22],
         });
         const marker = L.marker([race.lat, race.lng], { icon }).addTo(map);
-        marker.bindTooltip(race.name, { permanent: false, direction: 'top', offset: [0, -14], className: 'race-tooltip' });
+        marker.bindTooltip(race.cancelled ? `${race.name} · ${t('statusCancelled')}` : race.name, { permanent: false, direction: 'top', offset: [0, -14], className: 'race-tooltip' });
         marker.on('click', () => { setSelectedRace(race.id); setExpandedRace(race.id); });
       });
 
@@ -460,7 +461,7 @@ function RaceMapView({ races, dateLocale }: { races: EventRow[]; dateLocale: str
                         <span className="w-2 h-2 rounded-full shrink-0" style={{ background: color }} />
                         <span className="text-2xs text-ink-400">{dateLabel}</span>
                       </div>
-                      <p className="text-sm font-bold text-ink-700 truncate" dir="auto">{race.name}</p>
+                      <p className="text-sm font-bold text-ink-700 truncate" dir="auto">{race.cancelled ? `${race.name} · ${t('statusCancelled')}` : race.name}</p>
                       <div className="flex items-center gap-1.5 mt-1">
                         <MapPin className="h-3 w-3 text-ink-400 shrink-0" />
                         <span className="text-xs text-ink-400 truncate" dir="auto">{race.location}</span>

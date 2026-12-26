@@ -25,3 +25,6 @@ export const NOT_APPROVED_MESSAGE = 'לא נשלחו אימונים לשעון: 
 
 /** In what a screen reads before a week is sent again: days that passed are left alone. An app that does not see it says they go too. */
 export const PAST_DAYS_STAY = { pastDaysStay: true } as const;
+
+/** A runner with no pack, whose week would be the club's (needs-pack.ts). The words are in refused-words.ts. */
+export const CHOOSE_PACK = 'choose-pack';

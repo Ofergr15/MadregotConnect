@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from 'util';
 import { onThisAccount } from './account-change';
 import { GarminClient } from '@/lib/garmin/client';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
@@ -19,10 +20,14 @@ import { DAYS_NOT_READ_ERROR } from '@/lib/watch/send-words';
 import { ownRestDays } from '@/lib/watch/own-rest-days';
 import { firstOpenDay, lastStartedDay } from '@/lib/watch/local-day';
 import { ranDeliveries, wasRun } from '@/lib/watch/ran';
+import { notePlanDiff, type WatchSender } from '@/lib/watch/plan-diff';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '@/lib/watch/approved';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { clearedBy, overAtHome } from '@/lib/watch/session-day';
 import { isPackKey, notPackSend } from '@/lib/watch/pack-row';
+import { clubAfterAcademy } from '@/lib/watch/left-academy';
+import { newBeforeOld, REPLACED_LATER } from '@/lib/watch/new-first';
+import { shouldTellAthlete } from './delivery-failure';
 
 /**
  * Putting one athlete's week onto their Garmin account.
@@ -64,8 +69,13 @@ export interface PushResult {
   nothingSent?: true;
   /** With `nothingSent`: it was not a race. Every day of the send has passed, or its workout was already run. */
   behind?: true;
-  /** With 'failed', for a sender that gave `repeatable`: Garmin was down, and everything this send left is on record. */
+  /**
+   * With 'failed': tried again by itself, and everything this send left is on record. For a sender that gave `repeatable`, Garmin was
+   * down; for a try that may not go beside an earlier copy (`neverBeside` with `newFirst`), Garmin would not take that copy off.
+   */
   again?: true;
+  /** With 'failed' and `newFirst`: when this send began, or the one it goes on with. Not with `busy`: nothing began. */
+  began?: string;
 }
 
 /** The athlete row shape this needs — the select lists in both callers must supply it. */
@@ -99,7 +109,9 @@ export interface PushWeekInput {
    * before every session. On a two-a-day the per-session cleanup found the
    * morning run this same push had just created and deleted it off Garmin, so
    * only the evening reached the watch while both rows said success (feedback
-   * c2fc7174). Every sender passes true; false only reproduces the old bug.
+   * c2fc7174). Every sender passes true. This push's own workouts are never taken for
+   * earlier ones any more, so false would only read the day again before each session,
+   * and ask Garmin again to delete what it already took off.
    */
   cleanDayOnce?: boolean;
   /**
@@ -127,15 +139,58 @@ export interface PushWeekInput {
    */
   keepUntilSent?: boolean;
   /**
+   * The new workout first and the earlier one off after, for any send (`watch_new_before_old`), one day at a time: created, read
+   * back, and then that day's earlier copy goes. Not given = asked here; a caller whose own work goes by it gives its answer.
+   * A push that fails takes its own new one off only where an earlier one stands; a day that is done stays done, and one that had
+   * none keeps what it got. After a 429 or no answer of Garmin's nothing more is deleted, except once a new one that has no record. A day never holds more than two copies of a session.
+   */
+  newFirst?: boolean;
+  /**
    * May this runner's week be sent again by itself after a clear 5xx? Asked only then. What was created is on
    * record by then, so the next try can take it off (`again` on the result).
    */
   repeatable?: () => Promise<boolean>;
   /**
    * A try after Garmin was down, by the clock or by a coach's press: an earlier copy that can't be taken off, and that Garmin doesn't say is gone,
-   * stops the send before a new one is created beside it.
+   * stops the send before a new one is created beside it. With `newFirst` the new one is created with no date, and gets it
+   * only once every earlier copy is off: what can't be taken off stops the send with nothing beside it, and the day as it was.
    */
   neverBeside?: boolean;
+  /** Who sends, for the line `watch_plan_diff_log` writes (lib/watch/plan-diff.ts). Changes nothing in the send. */
+  from?: WatchSender;
+  /**
+   * This send is the clock's own next try of one that began at this time (`began` of that one's answer): with `newFirst`, a day that got
+   * its workout since then, confirmed and the same word for word, is not done again. An older copy proves nothing: it can be on the
+   * account and off its day (the runner took it off the calendar), and a press that stopped before that day was there to put it back.
+   */
+  since?: string;
+}
+
+type EarlierCopy = { id: string; garmin_workout_id: string; workout_date: string; workout_key?: string | null; status?: string | null; error_message?: string | null; created_at?: string | null };
+
+/** On the row of a copy that this app took off the account for a send that then failed. */
+const REPLACED = 'replaced by a push that then failed';
+
+/** Is the copy on a day of the runner's calendar, as far as its row says? Any other failed one never got its date, or is off. */
+const standsOnDay = (row: { status?: string | null; error_message?: string | null }) => row.status === 'success' || row.status === 'pending' || (row.status === 'failed' && row.error_message === REPLACED_LATER);
+const isOff = (row: { status?: string | null; error_message?: string | null }) => row.status === 'failed' && row.error_message === REPLACED;
+
+/**
+ * Takes one earlier copy off the account; throws when Garmin refuses. A REPLACED row's copy is off already, so Garmin is not
+ * asked again: what it answers to a second delete is not known, and an error left the row "failed", or said "still there" (C-11).
+ */
+async function deleteCopy(garmin: GarminClient, row: { garmin_workout_id?: string | null; status?: string | null; error_message?: string | null }): Promise<void> {
+  if (!row.garmin_workout_id || isOff(row)) return;
+  await garmin.deleteWorkout(row.garmin_workout_id);
+}
+
+/** Garmin asked for fewer calls (429), or gave no answer at all: one more delete only makes it worse, or waits out a whole timeout. */
+function noMore(error: unknown): boolean {
+  const e = error as { message?: string; code?: string; name?: string; response?: { status?: number } } | null;
+  const said = e?.message || '';
+  const status = e?.response?.status ?? Number(/^ERROR: \((\d{3})\)/.exec(said)?.[1] || /\b(?:status code|http) (\d{3})\b/i.exec(said)?.[1] || 0);
+  if (status) return status === 429;
+  return e?.name === 'TimeoutError' || /timeout|timed out|ETIMEDOUT|ECONN|EAI_AGAIN|ENOTFOUND|socket hang up|network error/i.test(`${e?.code ?? ''} ${said}`);
 }
 
 /** One send at a time per runner and day (lib/watch/send-lock.ts): a second one is refused, with nothing written. */
@@ -166,18 +221,33 @@ async function send({
   deliveryKey,
   leave,
   keepUntilSent = false,
+  newFirst: newFirstGiven,
   repeatable,
   neverBeside = false,
+  from,
+  since,
 }: PushWeekInput): Promise<PushResult> {
   // Rows whose Garmin workout this push deleted to replace it. If the push then
   // fails they are marked failed: they'd otherwise stay 'success', and the
   // athlete's card would say a session is on the watch that this push removed.
   const replacedRowIds: string[] = [];
+  const began = since ?? new Date().toISOString();
   // Q-188 PR 2: a token refreshed during the push is written back (finally), success or not.
   let usedGarmin: GarminClient | null = null;
   // With `keepUntilSent`: the earlier copies still on the account, and the new ones nothing has proved yet.
-  const waiting = new Map<string, { id: string; garmin_workout_id: string; workout_date: string }>();
+  const waiting = new Map<string, EarlierCopy>();
   let unproven: string[] = [];
+  // With `newFirst`: what this push created so far; and the waiting copies whose place a new workout takes, so that one
+  // Garmin would not delete is said (not on a day that became rest, nor of a day that has passed).
+  let made: Array<{ id: string; date: string; key: string | null }> = [];
+  const besideNew = new Set<string>();
+  // The club's or a day session's workout that a personal one takes the place of, still there.
+  let others: OtherDelivery[] = [];
+  // Garmin's own answer after which nothing more is deleted (noMore; never an error of the database), and: an earlier copy stopped a try that may not go beside it.
+  let stopped: unknown = null;
+  let stuck = false;
+  let swapped = false;
+  let newFirst = newFirstGiven ?? false;
   const sentDates = new Set<string>();
   const oldStays = new Set<string>();
   // The earlier copies Garmin would not delete under a new workout, by delivery row: one can be asked for twice.
@@ -187,6 +257,8 @@ async function send({
   // Asked Garmin to create a workout and has no answer; and one it created and recorded that is on no day yet.
   let creating = false;
   let undated: string | null = null;
+  // One it created that is not on record: no later send can find it, so a failure asks once to delete it, whatever Garmin said before.
+  let noRow: string | null = null;
   // The day a failure is about: the one being sent, and until then the first one this send is for.
   let failedOn = firstDayToSend(plannedWorkouts, weekStartDate, israelToday());
   try {
@@ -203,6 +275,8 @@ async function send({
     if (!(await mayReceiveWorkouts(supabase, athlete.id))) {
       return { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: NOT_APPROVED_ERROR };
     }
+
+    newFirst = newFirstGiven ?? await newBeforeOld(supabase, athlete.id);
 
     // Only what is still ahead: a day that has passed, or a session already run, stays as it is on
     // the watch. Sending it again deleted the workout the run came from, and the row that says so.
@@ -231,6 +305,17 @@ async function send({
 
     const garmin = new GarminClient(athlete.garmin_auth as any);
     usedGarmin = garmin;
+    /** A call to Garmin: the only errors that say whether it still answers. */
+    const ask = async <R>(call: Promise<R>): Promise<R> => {
+      try { return await call; } catch (err) { if (newFirst && noMore(err)) stopped = err; throw err; }
+    };
+    /** One copy off the account; throws when it is not, or when nothing more may be deleted. */
+    const remove = async (row: Parameters<typeof deleteCopy>[1]) => {
+      if (stopped && row.garmin_workout_id && !isOff(row)) throw stopped;
+      await ask(deleteCopy(garmin, row));
+    };
+    /** After a delete that failed. Not asked once Garmin wants no more calls: then it counts as there. */
+    const isThere = async (workoutId: string) => !!stopped || garmin.workoutExists(workoutId).catch(() => true);
     // StoredPaceProfile, not PaceProfile: what comes back here is the club
     // group's `{ marathonGoal, offsetSeconds }`, and calling it a zone table
     // is what used to make the converter throw on a zone-only pace step.
@@ -241,6 +326,8 @@ async function send({
     // batch landed before any of it is called a success.
     const deliveredWorkoutIds: string[] = [];
     const deliveryRowIds: string[] = [];
+    // What this push created and gave its day. Not one it found there: that says nothing about the runner's calendar.
+    const onDay: Array<{ id: string; date: string }> = [];
     const cleanedDays = new Set<string>();
 
     // ONE workout per day on a trainee's watch (2026-10-19). A club member who is also an
@@ -251,7 +338,8 @@ async function send({
     // that the day is the coach's. Which kind this push is comes from the plan row itself.
     const kind = await planKind(supabase, planId, athlete.id);
     // Not read, any of the three: the send fails here, before anything on the watch is touched, and can be sent again.
-    const personalDays = kind === 'personal' ? new Set<string>() : await personalDeliveryDays(supabase, athlete.id, weekStartDate, { orThrow: true }).catch(notRead);
+    let leftAcademy = false;
+    const personalDays = kind === 'personal' ? new Set<string>() : await personalDeliveryDays(supabase, athlete.id, weekStartDate, { orThrow: true, onLeft: () => { leftAcademy = true; } }).catch(notRead);
     // The day of a race staff wrote for them stays the race's when their coach's week is sent again.
     const raceDays = kind === 'personal' ? await deliveredRaceDays(supabase, athlete.id, weekStartDate, planId) : new Set<string>();
     const kept = (w: ParsedWorkout) => { const d = planDayKey(weekStartDate, w.dayOfWeek); return raceDays.has(d) || (kind !== 'personal' && personalDays.has(d)); };
@@ -267,6 +355,8 @@ async function send({
     // Built before anything is deleted: one that cannot be built must not leave its day empty.
     // A rest row (no steps) has nothing to build, and a day that is kept or behind is not sent.
     const built = new Map(toSend.filter((w) => hasSteps(w) && !kept(w)).map((w) => [w, convertToGarminWorkout(w, paceProfile, { paceTarget, note: note(w) })]));
+    // Exactly what goes from here on, against the plan as it is now. Only written down, never waited for.
+    notePlanDiff({ supabase, athleteId: athlete.id, planId, weekStartDate, workouts: [...built.keys()], paceProfile, paceTarget, from });
 
     if (planId && removedKeys.length > 0) {
       const { data: gone, error: goneError } = await supabase
@@ -282,7 +372,7 @@ async function send({
         if (ranIds.has(old.id)) continue;
         touched = true;
         try {
-          if (old.garmin_workout_id) await garmin.deleteWorkout(old.garmin_workout_id);
+          await remove(old);
           await supabase.from('workout_deliveries').delete().eq('id', old.id);
         } catch {
           // best-effort: a session that stays on the watch is the old behaviour
@@ -290,7 +380,69 @@ async function send({
       }
     }
 
-    for (const workout of toSend) {
+    // With `newFirst` alone each day is finished by itself (`keepUntilSent` is a promise about the whole send).
+    const byDay = newFirst && !keepUntilSent;
+    const verified = new Set<string>();
+    const verify = async (id: string) => { if (!verified.has(id)) { await ask(garmin.verifyWorkoutOnAccount(id)); verified.add(id); } };
+    const promote = async () => {
+      if (!deliveryRowIds.length) return;
+      const { error: promoteError } = await supabase
+        .from('workout_deliveries')
+        .update({ status: 'success' })
+        .in('id', deliveryRowIds);
+      // The workouts are on Garmin but the record says otherwise, so report
+      // it: the rows stay 'pending', the coach sees a failure and can
+      // re-push, and the cleanup above removes what this attempt created
+      // rather than leaving the watch with duplicates.
+      if (promoteError) {
+        throw new Error(`Verified on Garmin but could not record the delivery: ${promoteError.message}`);
+      }
+      deliveryRowIds.length = 0;
+    };
+    /** The earlier copies whose new ones are there and on record. */
+    const takeWaitingOff = async () => {
+      for (const old of [...waiting.values()]) {
+        touched = true;
+        try {
+          await remove(old);
+          replacedRowIds.push(old.id);
+        } catch (err) {
+          // Already gone (the runner deleted it) is what was asked for. Else its row stays: it is there beside the new one.
+          if (!(await isThere(old.garmin_workout_id))) replacedRowIds.push(old.id);
+          else if (newFirst && neverBeside) {
+            failedOn = String(old.workout_date).slice(0, 10);
+            stuck = true;
+            throw err;
+          } else if (besideNew.has(old.id)) oldStays.add(String(old.workout_date).slice(0, 10));
+        }
+        waiting.delete(old.id);
+      }
+    };
+    /** What was sent so far is there: read back and recorded, and then the copies it takes the place of go. */
+    const finish = async () => {
+      // Nothing to take off: read back at the end, as always. Not for a try that took it off already: the next one has to know this day is done.
+      if (!waiting.size && !others.length && !(neverBeside && deliveryRowIds.length)) return;
+      for (const m of made) await verify(m.id);
+      if (neverBeside && deliveryRowIds.length) await verify(deliveredWorkoutIds[deliveredWorkoutIds.length - 1]);
+      await promote();
+      made = [];
+      await takeWaitingOff();
+      const theirs = others;
+      others = [];
+      await takeOthers(theirs);
+      // The day is done, whatever comes after it: these rows are of no failure.
+      if (replacedRowIds.length) {
+        swapped = true;
+        const { error } = await supabase.from('workout_deliveries').delete().in('id', replacedRowIds);
+        if (!error) replacedRowIds.length = 0;
+      }
+    };
+    const takeOthers = (rows: OtherDelivery[]) => removeOtherDeliveries(supabase, remove, rows, () => { touched = true; },
+      async (old) => { const at = String(old.workout_date).slice(0, 10); if (sentDates.has(at) && old.garmin_workout_id && await isThere(old.garmin_workout_id)) leftOn.set(old.id, at); });
+
+    const sentKeys = new Set<string | null>(planId ? [...built.keys()].map((w) => w.workoutKey || null) : [deliveryKey ?? null]);
+    const inOrder = byDay ? [...toSend].sort((a, b) => a.dayOfWeek - b.dayOfWeek) : toSend;
+    for (const [i, workout] of inOrder.entries()) {
       // Calculate the actual date for this workout
       // Date-string arithmetic (planDayKey): the old local-time setDate on a UTC-midnight Date
       // landed a day early after a DST switch in any non-UTC process (spring week: Saturday → Friday).
@@ -300,6 +452,14 @@ async function send({
       // week on the day of a race written for them: not sent.
       if (kept(workout)) continue;
       failedOn = dateStr;
+      if (byDay && i > 0 && inOrder[i - 1].dayOfWeek !== workout.dayOfWeek) {
+        // A copy of a session, or of a day, that is still to come waits for it: two days that change places are finished together.
+        const later = inOrder.slice(i).filter((w) => !kept(w));
+        const laterKeys = new Set(later.map((w) => w.workoutKey || null)), laterDates = new Set(later.map((w) => planDayKey(weekStartDate, w.dayOfWeek)));
+        if (![...waiting.values()].some((old) => (old.workout_key && laterKeys.has(old.workout_key)) || laterDates.has(String(old.workout_date).slice(0, 10)))) await finish();
+      }
+      // Garmin takes no more: the days still to come keep what they have, and the send can be tried again.
+      if (stopped) throw stopped;
       // What this plan put on the watch before, read whole before anything is taken off the day: a read that
       // fails then leaves the day as it was. Not read is not "nothing there": the new one would go beside the old one.
       //
@@ -310,19 +470,19 @@ async function send({
       // is for rows written before createWorkout started throwing —
       // `.not(... 'is', null)` doesn't exclude '', and deleting id '' asks
       // Garmin to delete a workout that was never created.
-      const earlier: Array<{ id: string; garmin_workout_id: string; workout_date: string }> = [];
-      if ((planId || isPackKey(deliveryKey)) && !(cleanDayOnce && cleanedDays.has(dateStr))) {
+      const earlier: EarlierCopy[] = [];
+      if ((planId || isPackKey(deliveryKey) || (newFirst && deliveryKey)) && !(cleanDayOnce && cleanedDays.has(dateStr))) {
         cleanedDays.add(dateStr);
         const mine = supabase
           .from('workout_deliveries')
-          .select('id, garmin_workout_id, workout_date, workout_key, status, error_message');
+          .select('id, garmin_workout_id, workout_date, workout_key, status, error_message, created_at');
         const { data: prior, error: priorError } = await (planId ? mine.eq('plan_id', planId) : mine.is('plan_id', null).eq('workout_key', deliveryKey!))
           .eq('athlete_id', athlete.id)
           .eq('workout_date', dateStr)
           .not('garmin_workout_id', 'is', null)
           .neq('garmin_workout_id', '');
         if (priorError) notRead(priorError);
-        earlier.push(...(await onThisAccount(supabase, prior || [])).filter((old: { id: string; workout_key: string | null }) => !ranIds.has(old.id) && !stays.rows.has(old.id) && cleared(old)));
+        earlier.push(...(await onThisAccount(supabase, prior || [])).filter((old: { id: string; garmin_workout_id: string; workout_key: string | null }) => !ranIds.has(old.id) && !deliveredWorkoutIds.includes(old.garmin_workout_id) && !stays.rows.has(old.id) && cleared(old)));
       }
 
       // The same session sent earlier on ANOTHER day — a custom week moved it
@@ -335,7 +495,7 @@ async function send({
       if (planId && workout.workoutKey) {
         const { data: elsewhere, error: elsewhereError } = await supabase
           .from('workout_deliveries')
-          .select('id, garmin_workout_id, workout_date, status, error_message')
+          .select('id, garmin_workout_id, workout_date, status, error_message, created_at')
           .eq('plan_id', planId)
           .eq('athlete_id', athlete.id)
           .eq('workout_key', workout.workoutKey)
@@ -343,17 +503,18 @@ async function send({
           .not('garmin_workout_id', 'is', null)
           .neq('garmin_workout_id', '');
         if (elsewhereError) notRead(elsewhereError);
-        moved.push(...(await onThisAccount(supabase, elsewhere || [])).filter((old: { id: string; garmin_workout_id: string }) => !ranIds.has(old.id) && !deliveredWorkoutIds.includes(old.garmin_workout_id)));
+        moved.push(...(await onThisAccount(supabase, elsewhere || [])).filter((old: { id: string; garmin_workout_id: string }) => !ranIds.has(old.id) && !deliveredWorkoutIds.includes(old.garmin_workout_id)).map((old: EarlierCopy) => ({ ...old, workout_key: workout.workoutKey })));
       }
 
       // A personal workout: whatever the club or a day session put on this date goes.
-      let others: OtherDelivery[] = [];
+      let ofTheDay: OtherDelivery[] = [];
       if (kind === 'personal' && !supersededDays.has(dateStr)) {
         supersededDays.add(dateStr);
-        others = (await otherDeliveries(supabase, athlete.id, dateStr, planId)).filter((old) => !ranIds.has(old.id));
+        ofTheDay = (await otherDeliveries(supabase, athlete.id, dateStr, planId)).filter((old) => !ranIds.has(old.id));
+        if (byDay) others.push(...ofTheDay);
       }
-      const takeOthersOff = () => removeOtherDeliveries(supabase, garmin, others, () => { touched = true; },
-        async (old) => { if (hasSteps(workout) && old.garmin_workout_id && await garmin.workoutExists(old.garmin_workout_id).catch(() => true)) leftOn.set(old.id, dateStr); });
+      const takeOthersOff = () => removeOtherDeliveries(supabase, remove, ofTheDay, () => { touched = true; },
+        async (old) => { if (hasSteps(workout) && old.garmin_workout_id && await isThere(old.garmin_workout_id)) leftOn.set(old.id, dateStr); });
 
       // If this athlete already has a workout on Garmin for this exact
       // plan/day (coach edited it after the first push), delete the old
@@ -363,10 +524,14 @@ async function send({
       // block sending the corrected version.
       const takeOff = async (copies: typeof earlier) => {
         for (const old of copies) {
-          if (keepUntilSent) { waiting.set(old.id, old); continue; }
+          if (keepUntilSent || newFirst) {
+            waiting.set(old.id, old);
+            if (keepUntilSent || (hasSteps(workout) && String(old.workout_date).slice(0, 10) >= open)) besideNew.add(old.id);
+            continue;
+          }
           touched = true;
           try {
-            await garmin.deleteWorkout(old.garmin_workout_id);
+            await remove(old);
             replacedRowIds.push(old.id);
           } catch (err) {
             // best-effort — proceed to push the new one regardless, and the answer says the old one is still there.
@@ -387,9 +552,11 @@ async function send({
         // workout goes last, so this day keeps what it has until the next try.
         await takeOff(moved);
         await takeOff(earlier);
-        await takeOthersOff();
+        // With `byDay`: before the new one gets its date, below, so still last.
+        if (!byDay) await takeOthersOff();
       } else {
-        await takeOthersOff();
+        // With `byDay`: once the personal one is there (finish).
+        if (!byDay) await takeOthersOff();
         await takeOff(earlier);
         await takeOff(moved);
       }
@@ -397,11 +564,42 @@ async function send({
       // A rest row has no steps: the day was cleared above, as always, and nothing takes its place.
       const garminWorkout = built.get(workout);
       if (!garminWorkout) continue;
+      const key = planId ? workout.workoutKey || null : deliveryKey ?? null;
+      // A send before put this very workout there: only an older one it could not take off is left to do, or, for the clock's next try of the same send, nothing.
+      const there = newFirst && key ? await alreadyThere(supabase, garmin, [...waiting.values()].filter((r) => r.workout_key === key), dateStr, withTextMark(garminWorkout), since) : null;
+      if (there) {
+        waiting.delete(there.id);
+        verified.add(there.garmin_workout_id);
+        deliveredWorkoutIds.push(there.garmin_workout_id);
+        sentDates.add(dateStr);
+        continue;
+      }
+      const inTheWay = newFirst ? [...waiting.values()].filter((old) => old.workout_key === key
+        || (String(old.workout_date).slice(0, 10) === dateStr && !sentKeys.has(old.workout_key ?? null))) : [];
+      const clear = async (copies: EarlierCopy[]) => {
+        for (const old of copies) {
+          touched = true;
+          try { await remove(old); } catch (err) { if (await isThere(old.garmin_workout_id)) { stuck = true; throw err; } }
+          replacedRowIds.push(old.id);
+          waiting.delete(old.id);
+        }
+      };
+      // More than one copy of a session, or one with no date: what an earlier try could not take off. It goes before anything is
+      // created, or every send would leave one more; the newest that stands on its day waits for the new one.
+      const newest = new Map<string | null, EarlierCopy>();
+      for (const old of inTheWay.filter(standsOnDay)) {
+        const best = newest.get(old.workout_key ?? null);
+        const rank = (x: EarlierCopy) => `${x.status === 'success' ? 1 : 0}${x.created_at ?? ''}`;
+        if (!best || rank(old) > rank(best)) newest.set(old.workout_key ?? null, old);
+      }
+      await clear(inTheWay.filter((old) => !isOff(old) && newest.get(old.workout_key ?? null) !== old));
       touched = true;
       creating = true;
-      const workoutId = await garmin.createWorkout(garminWorkout);
+      const workoutId = await ask(garmin.createWorkout(garminWorkout));
       creating = false;
+      noRow = workoutId;
       if (keepUntilSent) unproven.push(workoutId);
+      else if (newFirst) made.push({ id: workoutId, date: dateStr, key });
 
       // Recorded right away, before it gets its date: when Garmin then refuses the date, the workout stays in the
       // runner's library, and this id is the only way the next send of the day can take it off.
@@ -449,14 +647,26 @@ async function send({
         }
         rowId = row?.id ?? null;
         undated = workoutId;
+        noRow = null;
+      }
+      if (newFirst && neverBeside) {
+        await clear(inTheWay.filter((old) => waiting.has(old.id)));
+        const mine = others.filter((old) => String(old.workout_date).slice(0, 10) === dateStr);
+        others = others.filter((old) => !mine.includes(old));
+        await removeOtherDeliveries(supabase, remove, mine, () => { touched = true; }, async (old) => { if (old.garmin_workout_id && await isThere(old.garmin_workout_id)) leftOn.set(old.id, dateStr); });
       }
       // Throws if Garmin says it scheduled a different day than we asked for.
-      await garmin.scheduleWorkout(workoutId, dateStr);
+      await ask(garmin.scheduleWorkout(workoutId, dateStr));
       undated = null;
+      noRow = null;
+      // Its earlier copies are off: it is all that session has, whatever happens to the next one.
+      if (newFirst && neverBeside) made = [];
       deliveredWorkoutIds.push(workoutId);
+      onDay.push({ id: workoutId, date: dateStr });
       sentDates.add(dateStr);
       if (rowId) deliveryRowIds.push(rowId);
     }
+    if (byDay) await finish();
 
     // The actual verification: read one of the workouts back off the
     // athlete's Garmin account. Until this passes, "delivered" would just
@@ -470,35 +680,12 @@ async function send({
     // rate-limiting or 200-ing without persisting) hit the end of a batch,
     // not the start, and each individual workout id was already checked
     // against Garmin's create response.
-    if (deliveredWorkoutIds.length > 0) {
-      await garmin.verifyWorkoutOnAccount(deliveredWorkoutIds[deliveredWorkoutIds.length - 1]);
-    }
-
-    if (deliveryRowIds.length > 0) {
-      const { error: promoteError } = await supabase
-        .from('workout_deliveries')
-        .update({ status: 'success' })
-        .in('id', deliveryRowIds);
-      // The workouts are on Garmin but the record says otherwise, so report
-      // it: the rows stay 'pending', the coach sees a failure and can
-      // re-push, and the cleanup above removes what this attempt created
-      // rather than leaving the watch with duplicates.
-      if (promoteError) {
-        throw new Error(`Verified on Garmin but could not record the delivery: ${promoteError.message}`);
-      }
-    }
+    if (deliveredWorkoutIds.length > 0) await verify(deliveredWorkoutIds[deliveredWorkoutIds.length - 1]);
+    await promote();
 
     unproven = [];
-    for (const old of waiting.values()) {
-      try {
-        await garmin.deleteWorkout(old.garmin_workout_id);
-        replacedRowIds.push(old.id);
-      } catch {
-        // Already gone (the runner deleted it) is what was asked for. Else its row stays: it is there beside the new one.
-        const there = await garmin.workoutExists(old.garmin_workout_id).catch(() => true);
-        if (there) oldStays.add(String(old.workout_date).slice(0, 10)); else replacedRowIds.push(old.id);
-      }
-    }
+    made = [];
+    await takeWaitingOff();
 
     for (const [id, day] of leftOn) if (!replacedRowIds.includes(id)) oldStays.add(day);
 
@@ -520,6 +707,10 @@ async function send({
       }
     }
 
+    // The club's week is there and on record. Somebody who left the academy may still have their old coach's workout beside it:
+    // for one named account that one goes now. It changes nothing in this answer. Not once Garmin wants no more calls.
+    if (kind === 'club' && planId && leftAcademy && !stopped) await clubAfterAcademy({ supabase, garmin, athleteId: athlete.id, weekStartDate, planId, sent: onDay, today });
+
     // Every workout of this send is on a day the race keeps: nothing was written, and no caller may say "sent".
     if (raceDays.size && !deliveredWorkoutIds.length && !removedKeys.length && toSend.length && toSend.every(kept)) {
       return { athleteId: athlete.id, athleteName: athlete.name, status: 'success', workoutIds: [], nothingSent: true };
@@ -534,13 +725,13 @@ async function send({
     // it must not go out on a push we can't confirm Garmin actually has.
     // And only of what was sent: not a day behind, not a rest row, and not a day their own week or their race keeps.
     const running = toSend.filter((w) => hasSteps(w) && !kept(w));
-    if (notify && running.length && await mayTellOf(supabase, weekStartDate, athlete.id, 'watch', { today: today ?? israelToday(), news: replacedRowIds.length > 0, plan: { planId, academy: athlete.is_academy } })) {
+    if (notify && running.length && await mayTellOf(supabase, weekStartDate, athlete.id, 'watch', { today: today ?? israelToday(), news: swapped || replacedRowIds.length > 0, plan: { planId, academy: athlete.is_academy } })) {
       try {
         await notifyAthlete({
           athleteId: athlete.id,
           kind: 'plan_pushed',
           // Names the workouts this athlete actually got — their own group's version.
-          copy: (locale) => watchSentCopy(locale, running, { ...pushCopy, weekStartDate, today: today ?? israelToday(), updated: replacedRowIds.length > 0 }),
+          copy: (locale) => watchSentCopy(locale, running, { ...pushCopy, weekStartDate, today: today ?? israelToday(), updated: swapped || replacedRowIds.length > 0 }),
           // An academy member's board on the first day sent, not the club's Program tab,
           // which their nav does not show (launch N22).
           url: planPushedUrl(athlete.is_academy, weekStartDate, running.map((w) => w.dayOfWeek)),
@@ -554,8 +745,10 @@ async function send({
 
     return { athleteId: athlete.id, athleteName: athlete.name, status: 'success', workoutIds: deliveredWorkoutIds, sentDates: [...sentDates], ...(oldStays.size ? { oldStays: [...oldStays].sort() } : {}) };
   } catch (error: any) {
-    let again = false;
-    if (repeatable && planId && garminIsDown(error, creating)) {
+    // An earlier copy stands in the way of a try that may not go beside it: tried again, as often as the caller allows. Not when the
+    // runner has to connect Garmin again.
+    let again: boolean = newFirst && neverBeside && stuck && !shouldTellAthlete(error?.message);
+    if (!again && repeatable && planId && garminIsDown(error, creating)) {
       try {
         again = await repeatable();
       } catch {
@@ -571,11 +764,21 @@ async function send({
         // best-effort: the next send of the day finds it by its id either way
       }
     }
+    // The earlier copy is still there: the new one beside it goes, and the day is as it was before the send. Where the
+    // earlier one has no date, or the runner took it off, the new one stays: it is all the day has.
+    if (usedGarmin && !stopped) {
+      const back = await besideEarlier(usedGarmin, made.filter((m) => !unproven.includes(m.id)), [...waiting.values(), ...others.map((o) => ({ ...o, workout_key: null, garmin_workout_id: o.garmin_workout_id ?? '' }))]);
+      unproven.push(...back.ids);
+      if (back.noAnswer) stopped = error;
+    }
+    if (newFirst && noRow && !unproven.includes(noRow)) unproven.unshift(noRow);
     for (const id of unproven) {
       try {
+        if (stopped && id !== noRow) throw stopped;
         await usedGarmin!.deleteWorkout(id);
         await supabase.from('workout_deliveries').delete().eq('athlete_id', athlete.id).eq('garmin_workout_id', id);
       } catch (err) {
+        if (newFirst && noMore(err)) stopped = err;
         console.error('push-week: a workout of a failed push stayed on the account', err); // its row lets the next send find it
       }
     }
@@ -597,7 +800,7 @@ async function send({
         try {
           await supabase
             .from('workout_deliveries')
-            .update({ status: 'failed', error_message: 'replaced by a push that then failed' })
+            .update({ status: 'failed', error_message: REPLACED })
             .in('id', replacedRowIds);
         } catch {
           // best-effort
@@ -611,6 +814,7 @@ async function send({
       error: error.message || 'Unknown error',
       ...(error instanceof DaysNotRead && !touched ? { notReadOnly: true as const } : {}),
       ...(again ? { again: true as const } : {}),
+      ...(newFirst ? { began } : {}),
     };
   } finally {
     if (usedGarmin) await persistRefreshedGarminTokens(supabase, athlete.id, usedGarmin);
@@ -687,8 +891,9 @@ async function planKind(supabase: Supa, planId: string | null, athleteId: string
 /**
  * Dates this week that belong to the athlete's OWN plan: it was delivered (pending or success), or made a rest day.
  * `orThrow`: a send, or a caller that answers with it before one (lib/coach/chosen-workout).
+ * `onLeft`: called when they have an academy week here and are not in the academy any more.
  */
-export async function personalDeliveryDays(supabase: Supa, athleteId: string, weekStartDate: string, opts: { orThrow?: boolean } = {}): Promise<Set<string>> {
+export async function personalDeliveryDays(supabase: Supa, athleteId: string, weekStartDate: string, opts: { orThrow?: boolean; onLeft?: () => void } = {}): Promise<Set<string>> {
   // A rest day of their own week is theirs too, though it left no delivery to say so.
   const out = new Set<string>((await ownRestDays(supabase, [athleteId], weekStartDate, opts)).get(athleteId));
   try {
@@ -697,7 +902,10 @@ export async function personalDeliveryDays(supabase: Supa, athleteId: string, we
     let own = ((plans || []) as Array<{ id: string; athlete_id?: string | null; parsed_workouts?: unknown }>).filter((p) => p.athlete_id === athleteId);
     // Someone who left the academy is back on the club's week, also on days their coach had sent.
     // Not known whether they left counts as "still in": one workout too few, never two.
-    if (own.some((p) => !isManualPlan(p)) && !(await ownPlanRowsCount(athleteId))) own = own.filter(isManualPlan);
+    if (own.some((p) => !isManualPlan(p)) && !(await ownPlanRowsCount(athleteId))) {
+      own = own.filter(isManualPlan);
+      opts.onLeft?.();
+    }
     const ids = own.map((p) => p.id);
     if (!ids.length) return out;
     const { data: rows, error: rowsError } = await supabase.from('workout_deliveries').select('plan_id, workout_date, status').eq('athlete_id', athleteId);
@@ -725,7 +933,7 @@ async function ownNotes(supabase: Supa, planId: string, weekStartDate: string): 
 }
 
 /** Dates whose race workout, written by staff for this runner, is on the watch (another plan than the one sent now). Throws when not read. */
-async function deliveredRaceDays(supabase: Supa, athleteId: string, weekStartDate: string, planId: string | null): Promise<Set<string>> {
+export async function deliveredRaceDays(supabase: Supa, athleteId: string, weekStartDate: string, planId: string | null): Promise<Set<string>> {
   const { data: plans, error: plansError } = await supabase.from('weekly_plans').select('id, athlete_id, parsed_workouts').eq('athlete_id', athleteId).eq('week_start_date', weekStartDate);
   if (plansError) notRead(plansError);
   const races = new Map(((plans || []) as Array<{ id: string; parsed_workouts?: unknown }>).filter((p) => p.id !== planId).map((p) => [p.id, personalDates(p, weekStartDate)]));
@@ -738,6 +946,44 @@ async function deliveredRaceDays(supabase: Supa, athleteId: string, weekStartDat
     .map((r) => String(r.workout_date).slice(0, 10)));
 }
 
+/**
+ * Of two or more copies of one session on the account: the confirmed one that is, word for word, what would be created now. For
+ * the clock's next try also of a single one that was recorded `since` the send began: what a try before finished is not done again.
+ * Null when there is none, when a newer copy is there (a send of the same workout that did not end: the day is not known to be right), when Garmin doesn't have it any more, or when any of it could not be read: then a new one is created.
+ */
+async function alreadyThere(supabase: Supa, garmin: GarminClient, copies: EarlierCopy[], dateStr: string, now: object, since: string | undefined): Promise<EarlierCopy | null> {
+  const sure = copies.filter((r) => r.status === 'success' && String(r.workout_date).slice(0, 10) === dateStr).sort((a, b) => (b.created_at ?? '').localeCompare(a.created_at ?? ''));
+  const here = copies.filter((r) => !isOff(r));
+  if (!sure.length || (here.length < 2 && !(since && Date.parse(sure[0].created_at ?? '') >= Date.parse(since)))) return null;
+  try {
+    const { data, error } = await supabase.from('workout_deliveries').select('id, workout_data').in('id', sure.map((r) => r.id));
+    if (error) return null;
+    const wanted = JSON.parse(JSON.stringify(now));
+    const same = new Set(((data || []) as Array<{ id: string; workout_data: unknown }>).filter((r) => isDeepStrictEqual(JSON.parse(JSON.stringify(r.workout_data)), wanted)).map((r) => r.id));
+    const found = sure.find((r) => same.has(r.id));
+    if (found && here.some((r) => Date.parse(r.created_at ?? '') > Date.parse(found.created_at ?? ''))) return null;
+    return found && (await garmin.workoutExists(found.garmin_workout_id)) ? found : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Of the workouts a failed push created (`made`), those whose earlier copy still stands. When Garmin does not answer it counts as standing, and is not asked again. */
+async function besideEarlier(garmin: GarminClient, made: Array<{ id: string; date: string; key: string | null }>, waiting: EarlierCopy[]): Promise<{ ids: string[]; noAnswer: boolean }> {
+  const ids: string[] = [];
+  let answers = true, noAnswer = false;
+  for (const m of made) {
+    for (const old of waiting) {
+      if (!standsOnDay(old) || !old.garmin_workout_id) continue;
+      if (String(old.workout_date).slice(0, 10) !== m.date && !(m.key && old.workout_key === m.key)) continue;
+      const there = answers ? await garmin.workoutExists(old.garmin_workout_id).catch((err) => { noAnswer ||= noMore(err); return null; }) : null;
+      if (there === null) answers = false;
+      if (there !== false) { ids.push(m.id); break; }
+    }
+  }
+  return { ids, noAnswer };
+}
+
 interface OtherDelivery { id: string; plan_id?: string | null; workout_key?: string | null; garmin_workout_id?: string | null; workout_date: string; status?: string | null; error_message?: string | null }
 
 /** The club's or a day session's workout on this date, never a pack's library workout: that one stays beside. Throws when not read: the personal workout would go beside it. */
@@ -748,11 +994,11 @@ async function otherDeliveries(supabase: Supa, athleteId: string, dateStr: strin
 }
 
 /** Off the watch and out of the table. `before`: called when there is one to take off; `stays`: when it could not be. */
-async function removeOtherDeliveries(supabase: Supa, garmin: GarminClient, others: OtherDelivery[], before: () => void, stays: (old: OtherDelivery) => Promise<void>): Promise<void> {
+async function removeOtherDeliveries(supabase: Supa, remove: (row: OtherDelivery) => Promise<void>, others: OtherDelivery[], before: () => void, stays: (old: OtherDelivery) => Promise<void>): Promise<void> {
   for (const old of others) {
     before();
     try {
-      if (old.garmin_workout_id) await garmin.deleteWorkout(old.garmin_workout_id);
+      await remove(old);
       await supabase.from('workout_deliveries').delete().eq('id', old.id);
     } catch {
       // best-effort: the club session stays beside the new one, and the answer says so

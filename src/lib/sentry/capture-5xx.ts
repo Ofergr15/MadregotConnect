@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as Sentry from '@sentry/nextjs';
 import { workAsyncStorage } from 'next/dist/server/app-render/work-async-storage.external';
 import { fromConsoleArgs, messageTemplate } from '@/lib/observability/error-groups';
@@ -17,9 +18,10 @@ import { ROUTE_REPORT_HOOK, routeTag, type RouteReportHook } from './report-rout
  * Not seen here: a 5xx built with `new Response(...)`. A route doing that calls
  * reportRouteError itself; `sentryCapture5xx.test.ts` fails when one doesn't.
  *
- * No body, header or query leaves. The response's `error`/`details` text is templated
- * (ids, emails, numbers and Hebrew stripped), and an error is rebuilt from its name,
- * message and stack, never sent with its `config` (an axios error carries the password).
+ * No header or query leaves, and no part of the answer's body. An answer that nothing logged is
+ * reported by its route, status, method and a short one-way hash of its fixed `error` text
+ * (`answerMark`), so two different failures of one route stay two issues. A logged error is rebuilt from its name, message
+ * (ids, emails, numbers and Hebrew stripped) and stack, never sent with its `config` (an axios error carries the password).
  */
 
 interface RequestState {
@@ -64,8 +66,6 @@ function noteLogged(args: unknown[]): void {
   current.state.pending = safeError(args) ?? current.state.pending;
 }
 
-const text = (v: unknown): string | undefined => (typeof v === 'string' && v ? messageTemplate(v) : undefined);
-
 /** Structured codes a deliberate 501/503 carries. Never free text: a real outage can say "unavailable". */
 const DELIBERATE_CODES = new Set(['not-migrated', 'migration-pending', 'migration_pending', 'NOT_SET_UP', 'not-set-up']);
 
@@ -84,6 +84,30 @@ export function isDeliberateUnavailable(status: number, body: unknown, errorLogg
   return typeof b.code === 'string' && DELIBERATE_CODES.has(b.code);
 }
 
+/**
+ * Which of a route's answers this was, without its words: a hash of the `error` text's template.
+ * To find the text behind a mark, hash the route's own texts: sha256(messageTemplate(text)), first 10.
+ */
+export function answerMark(body: unknown): string {
+  const said = body && typeof body === 'object' ? (body as { error?: unknown }).error : undefined;
+  if (typeof said !== 'string' || !said) return '';
+  return createHash('sha256').update(messageTemplate(said)).digest('hex').slice(0, 10);
+}
+
+const METHOD = /^(GET|HEAD|POST|PUT|PATCH|DELETE|OPTIONS)\b/;
+
+/** The request's method as Sentry's own wrappers noted it ("POST /api/x", or the request itself); '' when neither did. */
+function requestMethod(): string {
+  try {
+    const named = METHOD.exec(Sentry.getCurrentScope().getScopeData().transactionName ?? '');
+    if (named) return named[1];
+    const seen = Sentry.getIsolationScope().getScopeData().sdkProcessingMetadata.normalizedRequest?.method;
+    return METHOD.exec(seen ?? '')?.[1] ?? '';
+  } catch {
+    return '';
+  }
+}
+
 function report(status: number, body: unknown): void {
   const current = currentState();
   const state = current?.state;
@@ -92,10 +116,9 @@ function report(status: number, body: unknown): void {
   if (state?.reported && !state.pending) return;
 
   const route = current?.route ?? 'unknown';
-  const answer = (body && typeof body === 'object' ? body : {}) as { error?: unknown; details?: unknown };
   const pending = state?.pending;
-  const said = text(answer.error);
-  const error = pending?.error ?? new Error(`${status} from ${route}${said ? `: ${said}` : ''}`);
+  const mark = pending ? '' : answerMark(body);
+  const error = pending?.error ?? new Error(`${status} from ${route}${mark ? ` #${mark}` : ''}`);
   if (state) {
     state.pending = undefined;
     state.reported = true;
@@ -106,8 +129,8 @@ function report(status: number, body: unknown): void {
     // 501/503 are mostly deliberate ("not configured", "migration not applied").
     level: status === 501 || status === 503 ? 'warning' : 'error',
     // An error we built has no stack of its own to group by.
-    ...(!pending || pending.synthetic ? { fingerprint: ['api-5xx', route, String(status), messageTemplate(error.message)] } : {}),
-    extra: { responseError: said, responseDetails: text(answer.details) },
+    ...(!pending ? { fingerprint: ['api-5xx', route, String(status), requestMethod(), mark] } : {}),
+    ...(pending?.synthetic ? { fingerprint: ['api-5xx', route, String(status), messageTemplate(error.message)] } : {}),
   });
   keepAliveUntilSent();
 }

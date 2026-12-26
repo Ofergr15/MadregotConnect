@@ -89,7 +89,7 @@ describe('LinkAthleteSheet copy', () => {
 
   it('reads the pinned account, unlink and the load failure in Hebrew', async () => {
     await mount('he', { linkedAthlete: { id: 'a1', name: 'Noa Levi', email: 'noa@example.com' }, onUnlink: () => {}, busy: true });
-    expect(text()).toContain('מכאן הטסט, הדבוקה והתוכנית נקראים מהחשבון הזה. כל השלבים שכבר בוצעו נשארים על הכרטיס.');
+    expect(text()).toContain('מכאן הטסט, הרמה והתוכנית נקראים מהחשבון הזה. כל השלבים שכבר בוצעו נשארים על הכרטיס.');
     expect(text()).toContain('מבטל…');
     cleanup();
     await mount('he', { loadFailed: true });

@@ -82,9 +82,9 @@ describe('day-session late notice (sendLatePush)', () => {
     const late = { minutes: 10, note: null, at: '2026-12-02T05:00:00Z' };
     const { off, on, call } = await run(() => sendLatePush(session, late, ['a1']));
     expect(off[1]).toEqual(['sendPushLocalized', [dev('a1')],
-      { title: 'המאמן מאחר ב־10 דק׳', body: 'האימון היום מתחיל 10 דקות מאוחר יותר (במקום 06:00).', url: '/feed', tag: 'day-session-late:2026-12-02', category: 'workouts' },
+      { title: 'איחור של 10 דק׳ באימון היום', body: 'האימון היום מתחיל 10 דקות מאוחר יותר (במקום 06:00).', url: '/feed', tag: 'day-session-late:2026-12-02', category: 'workouts' },
       { title: 'Coach is running 10 min late', body: "Today's session starts 10 minutes later (start 06:00).", url: '/feed', tag: 'day-session-late:2026-12-02', category: 'workouts' }]);
-    expect(off[2]).toEqual(['persistNotifications', [{ athleteId: 'a1', kind: 'day_session_late', title: 'המאמן מאחר ב־10 דק׳', body: 'האימון היום מתחיל 10 דקות מאוחר יותר (במקום 06:00).', url: '/feed' }], { a1: 1 }]);
+    expect(off[2]).toEqual(['persistNotifications', [{ athleteId: 'a1', kind: 'day_session_late', title: 'איחור של 10 דק׳ באימון היום', body: 'האימון היום מתחיל 10 דקות מאוחר יותר (במקום 06:00).', url: '/feed' }], { a1: 1 }]);
     expect(call?.[0]).toBe('day_session_late');
     expect(on).toEqual(off);
   });

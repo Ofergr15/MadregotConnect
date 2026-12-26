@@ -11,6 +11,7 @@ import { daysByMark } from '@/lib/quality-session/marked-days';
 import { planWorkoutLists } from '@/lib/quality-session/server';
 import { PLAN_DAYS_KEY, parsePlanDays } from '@/lib/quality-session/plan-days';
 import { folderName, readFolderLedger, type FolderEntry } from '@/lib/quality-session/photos-server';
+import { readFolderAccess } from '@/lib/quality-session/folder-close';
 import {
   OVERRIDES_KEY, OWNERS_KEY, addDays, normalizeOwners, readiness, weekTimeline,
   type OverrideStore, type Owners, type PlanStatus, type Readiness, type TimelineRow,
@@ -112,7 +113,8 @@ export interface WeekSnapshot {
   qualityPicked: boolean;
   /** The days are this week's "אימון חשוב" marks: changed in the plan, not here. False for a week without marks. */
   qualityByMarks: boolean;
-  folders: Record<string, FolderEntry>;
+  /** `closed`: its link is for viewing only by now (`photo_folder_closes`); an editor can open it again. */
+  folders: Record<string, FolderEntry & { closed?: true }>;
   timeline: TimelineRow[];
   approvalMode: string;
   /** This week's staff polls (the fixed weekly pack poll is gone, 2026-10-20). */
@@ -171,6 +173,10 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
   const rows = (plans.data ?? []) as Array<{ id: string; status: string; created_at: string; parsed_workouts: Record<string, { workouts?: Array<{ dayOfWeek: number; name: string; expectedDistanceM?: number; optional?: boolean }> }> }>;
   const plan = rows.find((r) => r.status === 'pushed') ?? rows.find((r) => r.status === 'partial') ?? rows[0] ?? null;
   const lane = plan?.parsed_workouts?.[LANE]?.workouts ?? plan?.parsed_workouts?.group1?.workouts ?? [];
+  // Whether it reached the watches depends on the plan row alone: read beside the days, not after them.
+  const status = (plan?.status ?? 'none') as PlanStatus;
+  const deliveredRead = plan && (status === 'pushed' || status === 'partial') ? planDelivered(supabase, plan.id) : Promise.resolve(false);
+  void Promise.allSettled([deliveredRead]);
   const byMarks = await daysByMark(supabase as never, planWorkoutLists(plan?.parsed_workouts ?? null));
   const picked = byMarks ?? parsePlanDays((planDaysRaw.data?.value as string | null) ?? null)[weekStart];
   const sessionsByDate = new Map((sessions.data ?? []).map((s: { session_date: string; title: string | null; start_time: string | null; quality: boolean | null; nutrition: unknown }) => [s.session_date, s]));
@@ -226,11 +232,15 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
 
   const staffRows = (staff.data ?? []) as Array<{ id: string; name: string; role: string; extra_roles: string[] | null; is_super_user: boolean | null }>;
   const planStatus = (s: string | undefined): PlanStatus => (s === 'draft' || s === 'partial' || s === 'pushed' ? s : 'none');
-  const status = (plan?.status ?? 'none') as PlanStatus;
-  const delivered = plan && (status === 'pushed' || status === 'partial') ? await planDelivered(supabase, plan.id) : false;
+  const delivered = await deliveredRead;
   const newest = [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-  const folderMap: Record<string, FolderEntry> = {};
+  const folderMap: WeekSnapshot['folders'] = {};
   for (const d of days) if (folders[d.date]) folderMap[d.date] = folders[d.date];
+  if (Object.values(folderMap).some((f) => f.folderId)) {
+    // Not read: the week opens without the "open again" button.
+    const access = await readFolderAccess(supabase).catch((err: unknown) => { console.error('[week-setup] folder access not read:', err); return {} as Awaited<ReturnType<typeof readFolderAccess>>; });
+    for (const [date, f] of Object.entries(folderMap)) if (access[date]?.closedAt && access[date].folderId === f.folderId) folderMap[date] = { ...f, closed: true };
+  }
 
   return {
     weekStart,

@@ -88,7 +88,7 @@ const OFF_PLAN_DIRECTIONS = new Set(['too_fast', 'too_slow', 'mixed']);
 const PAIN_RECENT_DAYS = 3;
 
 /** What GET /api/academy/coach-today could not read (`missing`): the board leaves it out, which is not "nothing there". */
-export type CoachTodayPart = 'lastWeek' | 'nextWeek' | 'feedback' | 'contact' | 'effort' | 'pain';
+export type CoachTodayPart = 'missed' | 'lastWeek' | 'nextWeek' | 'feedback' | 'contact' | 'effort' | 'pain';
 
 export function buildCoachBoard(input: {
   today: string;
@@ -99,6 +99,11 @@ export function buildCoachBoard(input: {
   feedback: FeedbackRow[];
   /** The day a trainee came back from injured / paused (`backOn`, lib/coach/attention): what they missed before it is no streak. */
   back?: ReadonlyMap<string, string>;
+  /**
+   * Switch `academy_missed_streak`: how many planned runs each missed in a row, by the one rule (missed-streak.ts), in
+   * place of the count below. Absent = the switch is off, and the count is as it was. Empty = nobody, or it was not read.
+   */
+  missed?: ReadonlyMap<string, number>;
   /**
    * Flag academy_monitoring_v1: the trainees' self-reports and pain reports of the window. Absent =
    * flag off, and neither `rpeHigh` nor `newPain` is ever raised.
@@ -200,7 +205,8 @@ export function buildCoachBoard(input: {
 
     const fb = fbByAthlete.get(athleteId) ?? [];
     const reasons: Reason[] = [];
-    if (streak >= 2) reasons.push({ kind: 'missedStreak', count: streak });
+    const inARow = input.missed ? input.missed.get(athleteId) ?? 0 : streak;
+    if (inARow >= 2) reasons.push({ kind: 'missedStreak', count: inARow });
     const pain = fb.find((f) => f.pain && f.created_at.slice(0, 10) >= addDaysToDateStr(today, -PAIN_RECENT_DAYS));
     // No pain level here: workout_feedback has none, and `difficulty` is the run's RPE (1–10).
     if (pain) reasons.push({ kind: 'pain', detail: pain.pain_detail, level: null });

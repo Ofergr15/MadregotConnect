@@ -9,7 +9,8 @@ export const dynamic = 'force-dynamic';
 // GET -> { status } The staff card at the top of the feed on a quality day (mockup
 //   session-photos-control): the folder, the last check, what was found. Null when there
 //   is no folder for today (or yesterday, until 15:00), or before 07:00.
-// PATCH { date, auto } -> { ok } The day's "לפרסם לבד".
+// PATCH { date, auto } -> { ok } The day's "לפרסם לבד". Nothing saved is never ok: 409 day_not_current (ON for a day
+//   that is not the card's day now; OFF is taken for any day), 404 no_folder, 500 not_saved.
 export async function GET(request: Request) {
   const { denied } = await requireContentLevel(request, 'photos', 1, (u) => u.isSuperUser || u.isStaff || !!u.canApprove);
   if (denied) return denied;
@@ -26,6 +27,13 @@ export async function PATCH(request: Request) {
   if (denied) return denied;
   const b = (await request.json().catch(() => null)) as { date?: string; auto?: boolean } | null;
   if (!b?.date || !isCalendarDate(b.date)) return NextResponse.json({ error: 'date required' }, { status: 400 });
-  await setSessionPhotosAuto(createServerClient(), b.date, b.auto === true);
-  return NextResponse.json({ ok: true });
+  try {
+    const did = await setSessionPhotosAuto(createServerClient(), b.date, b.auto === true);
+    if (did === 'day_not_current') return NextResponse.json({ error: 'That day is no longer the current one', code: did }, { status: 409 });
+    if (did === 'no_folder') return NextResponse.json({ error: 'No folder for that day', code: did }, { status: 404 });
+    return NextResponse.json({ ok: true });
+  } catch (err) {
+    console.error('[session-photos/status] not saved:', err);
+    return NextResponse.json({ error: 'Not saved', code: 'not_saved' }, { status: 500 });
+  }
 }

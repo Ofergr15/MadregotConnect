@@ -532,6 +532,18 @@ pain report out to the whole club, so the screen won't offer it and the module w
 resolve it. Routing is the club's decision; the recipient's own `management` category
 preference still applies on top.
 
+Recorded exposure change, **2026-12-24** (Profile v5 דבוקה tab; flag `pack_standing`, club scope, **default off**; answered
+25.12: the member's own place only): `GET /api/athletes/[id]/pack-rank` gives a member numbers about their **own pack** that
+the club board does not (`lib/profile/pack-standing.ts`, `pack-standing-server.ts`). **Nobody is named**, and the member
+table's names are not read.
+- Own pack only: `requireCallerForAthlete`, and the pack is always `[id]`'s `group_id`. Staff may read any member's.
+- The member's own place and value, how many are counted, the leader's value and the median as numbers, the gaps to the places
+  above and below. Periods of 1, 4, 13 and 52 weeks. Never a pace, never a row list. Under 4 counted members: 404.
+- Anyone hiding pace, or off the boards (`leaderboard_opt_out`), is out of it for everyone but themself; so is a teammate's
+  "רק אני" run, with its second stored copy. A failed read gives no numbers (500). Run rows are kept for a minute per pack in
+  the process; all of the above is read on every request.
+- Switch off or unreadable: 404. Pinned by `src/__tests__/profileV5PackStanding.test.ts`.
+
 Recorded exposure change, **2026-12-17** (personal AI coach chat, migration 423, owner
 approved 17.12): `/api/ai-coach` is the first route that sends a member's **own** run numbers
 (date, distance, duration, pace, avg/max HR, elevation, cadence, RPE, per-lap pace and HR) and
@@ -631,8 +643,10 @@ to its owner and the blocked member is never told. Blocks are enforced server-si
 unapplied); the comment previews inside feed cards and the Stream run chat are NOT
 filtered server-side yet (the native client hides those locally). Every moderation route
 answers **503** while 203 is unapplied, which the client reads as "fall back to
-/api/feedback". If you add a field to a report response, it must never reach a non-staff
-caller. Pinned by `src/__tests__/moderationRoutes.test.ts`.
+/api/feedback"; there a body with `context.kind = 'content_report'` keeps the same rules
+(`lib/feedback/content-report.ts`: the alert and the mail name nobody; the reported member is
+left out of the alert unless nobody else is on its list, and gets no mail at their own address). If you add a field to a report response, it must never reach a non-staff
+caller. Pinned by `src/__tests__/moderationRoutes.test.ts` and `src/__tests__/feedbackContentReport.test.ts`.
 
 Recorded exposure change, **2026-11-26** (race live, migration 380): the race map's
 `race_positions` row now has **two writers** — the runner's own phone

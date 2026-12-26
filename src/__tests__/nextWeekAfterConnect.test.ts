@@ -4,8 +4,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGarminClient, NOW, garmin, onAccount, watchWorld } from './helpers/watch-world';
 
 let w: ReturnType<typeof watchWorld>;
-const later = vi.hoisted(() => ({ jobs: [] as Array<() => unknown> }));
-vi.mock('next/server', async (o) => ({ ...(await o<object>()), after: (f: () => unknown) => { later.jobs.push(f); } }));
+const later = vi.hoisted(() => ({ jobs: [] as Array<(() => unknown) | Promise<unknown>> }));
+vi.mock('next/server', async (o) => ({ ...(await o<object>()), after: (f: (() => unknown) | Promise<unknown>) => { later.jobs.push(f); } }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => w.client }));
 vi.mock('@/lib/garmin/client', () => ({ GarminClient: FakeGarminClient }));
 vi.mock('@/lib/garmin/persist-tokens', () => ({ persistRefreshedGarminTokens: vi.fn() }));
@@ -15,10 +15,12 @@ vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () 
 const { resendAfterConnect } = await import('@/lib/watch/after-connect');
 const { clearYouthCache } = await import('@/lib/youth/world');
 const NEXT = { week_start_date: '2026-12-27' };
+/** What was left for after the answer: a function to run, or work that already runs (lib/watch/plan-diff). */
+const afterAnswer = async () => { for (const job of later.jobs.splice(0)) await (typeof job === 'function' ? job() : job); };
 /** The connection, and what it left for after the answer. */
 const connect = async () => {
   const sent = await resendAfterConnect('a');
-  for (const job of later.jobs.splice(0)) await job();
+  await afterAnswer();
   return sent;
 };
 const trainee = (o: object = {}) => w.runner('a', { is_academy: true, group_id: null, ...o });
@@ -35,7 +37,7 @@ describe('next week, after a connection', () => {
     w.plan('a', [0, 3], 'הבא', NEXT);
     expect(await resendAfterConnect('a')).toBe(1);
     expect(onAccount()).toEqual(['2026-12-24 השבוע']); // Monday has passed
-    for (const job of later.jobs.splice(0)) await job();
+    await afterAnswer();
     expect(onAccount()).toEqual(['2026-12-24 השבוע', '2026-12-27 הבא', '2026-12-30 הבא']);
   });
 
@@ -99,7 +101,7 @@ describe('next week, after a connection', () => {
     w.plan(trainee(), [0], 'הבא', NEXT);
     expect(await resendAfterConnect('a')).toBe(0);
     vi.setSystemTime(new Date('2026-12-26T18:01:00Z'));
-    for (const job of later.jobs.splice(0)) await job();
+    await afterAnswer();
     expect(onAccount()).toEqual(['2026-12-27 הבא']);
   });
 });

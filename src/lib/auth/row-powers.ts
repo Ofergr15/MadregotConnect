@@ -24,7 +24,7 @@ async function powerRow(db: SupabaseClient, athleteId: string): Promise<PowerRow
   for (const columns of ['email, status, approved, role, extra_roles, is_super_user, is_approver', 'email, status, approved, role, is_super_user, is_approver', 'email, role']) {
     if (error && isMissingColumn(error)) ({ data, error } = await read(columns));
   }
-  if (error) throw new Error(`rights: member unreadable (${error.code})`);
+  if (error) throw Object.assign(new Error(`rights: member unreadable (${error.code})`), { code: error.code });
   return data as PowerRow | null;
 }
 

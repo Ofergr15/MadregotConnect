@@ -39,7 +39,7 @@ export interface WeekCard {
     missed: Array<{ dayOfWeek: number; plannedKm: number }>;
   } | null;
   best: WeekBest;
-  /** The caller's group, only aggregates of others. Null without a group or under 3 runners. */
+  /** The caller's group, only aggregates of others. Null without a group or under 4 runners. */
   group: {
     groupId: string;
     name: string;

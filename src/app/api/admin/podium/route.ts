@@ -6,6 +6,7 @@ import { AUDIENCES, DEFAULT_BUDGET, audienceAllows, roundState, type Audience } 
 import { createGroupOrder, listRounds, loadOrderById, loadOrders, loadProducts, loadRound, members, toRound } from '@/lib/podium/server';
 import { openCopy, sendOpenPush } from '@/lib/podium/notify';
 import { readGrants } from '@/lib/access/grants';
+import { DELETE_REFUSED, sentDeleteRefused } from '@/lib/deletes/sent';
 
 export const dynamic = 'force-dynamic';
 
@@ -156,6 +157,20 @@ export async function POST(request: Request) {
     const sent = await sendOpenPush(db, round, raw, { again: !!b.again, only });
     if (only && !sent) return NextResponse.json({ error: 'not in audience', message: 'ההזמנה לא פתוחה לאדם הזה' }, { status: 409 });
     return NextResponse.json({ sent, copy: openCopy(round, raw) });
+  }
+  // The orders, what arrived and who received it go with the round (ON DELETE CASCADE, migrations 172-173).
+  if (b.action === 'delete' && b.id && (await sentDeleteRefused(db))) {
+    // Marking a round "not sent" clears `sent_at` only: one that arrived or was handed out did go to Podium.
+    const handed = await db.from('podium_orders').select('id').eq('round_id', b.id).not('delivered_at', 'is', null).limit(1);
+    if (handed.error) return NextResponse.json({ error: 'failed' }, { status: 500 });
+    if (handed.data?.length) return NextResponse.json(DELETE_REFUSED.round, { status: 409 });
+    // One write, so a round marked "sent" a moment ago is not deleted.
+    const { data: gone, error } = await db.from('podium_rounds').delete().eq('id', b.id).is('sent_at', null).is('received_at', null).select('id');
+    if (error) return NextResponse.json({ error: 'failed' }, { status: 500 });
+    if (gone?.length) return NextResponse.json({ ok: true });
+    const left = await db.from('podium_rounds').select('id').eq('id', b.id).maybeSingle();
+    if (left.error) return NextResponse.json({ error: 'failed' }, { status: 500 });
+    return left.data ? NextResponse.json(DELETE_REFUSED.round, { status: 409 }) : NextResponse.json({ ok: true });
   }
   if ((b.action === 'sent' || b.action === 'unsent' || b.action === 'delete') && b.id) {
     const q = b.action === 'delete'

@@ -43,14 +43,14 @@ describe('TraineeSetup i18n', () => {
     answer.value = setup(['band', 'goal']);
     const c = show('he');
     expect(c.textContent).toContain('2 פרטים חסרים');
-    expect(c.textContent).toContain('דבוקה, מטרה');
+    expect(c.textContent).toContain('רמה, מטרה');
   });
 
   it('renders the banner in English', () => {
     answer.value = setup(['band', 'goal']);
     const c = show('en');
     expect(c.textContent).toContain('2 details missing');
-    expect(c.textContent).toContain('Pack, Goal');
+    expect(c.textContent).toContain('Level, Goal');
     expect(c.textContent).not.toMatch(/[א-ת]/);
   });
 
