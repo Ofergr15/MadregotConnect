@@ -625,6 +625,11 @@ function ActivityCard({
   const openDetail = () => { hintActivityAthlete(act.id, act.athleteId); router.push(`/dashboard/activities/${act.id}`); };
   // Flag `web_feed_quiet` (default off): the native app's approved "quiet" density.
   const quiet = useFeature('web_feed_quiet');
+  // Whose run it is, in the tap target's accessible name: the author row is a separate
+  // link, so a screen reader moving by buttons heard the run and never the runner
+  // (native's feed card label carries the author; this is the web's twin).
+  const authorName = (item.author.name || '').trim();
+  const byLabel = authorName ? t('cardBy', { name: authorName }) : null;
 
   if (quiet) {
     return (
@@ -638,6 +643,7 @@ function ActivityCard({
         openDetail={openDetail}
         title={displayRunName(act.activityName, act.startTime, locale, act.qualityName)}
         viewDetailsLabel={t('viewDetails')}
+        byLabel={byLabel}
         prBadge={prBuckets ? <PrBadge buckets={prBuckets} /> : null}
       />
     );
@@ -676,6 +682,8 @@ function ActivityCard({
           <p className="truncate text-base font-extrabold leading-snug tracking-tight text-ink-900" dir="auto">
             {displayRunName(act.activityName, act.startTime, locale, act.qualityName)}
           </p>
+          {/* After the visible run name, so the name still starts with what is on screen (2.5.3). */}
+          {byLabel && <span className="sr-only">, {byLabel}</span>}
 
           <CardStats act={act} />
           {/* The hint rides AFTER the visible run name and stats instead of replacing
@@ -729,6 +737,7 @@ function QuietActivityCard({
   openDetail,
   title,
   viewDetailsLabel,
+  byLabel,
   prBadge,
 }: {
   item: FeedItem;
@@ -740,6 +749,8 @@ function QuietActivityCard({
   openDetail: () => void;
   title: string;
   viewDetailsLabel: string;
+  /** feed.cardBy ("by <name>"), or null with no name: follows the visible title in the tap target's accessible name. */
+  byLabel: string | null;
   prBadge: ReactNode;
 }) {
   const act = item.activity!;
@@ -758,7 +769,7 @@ function QuietActivityCard({
           onKeyDown={(event) => {
             if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); openDetail(); }
           }}
-          aria-label={viewDetailsLabel}
+          aria-label={[title, byLabel, viewDetailsLabel].filter(Boolean).join(' · ')}
           className="-mx-2 flex items-center gap-3 rounded-xl px-2 py-1 cursor-pointer transition-colors hover:bg-page/50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-600/40"
         >
           <div className="min-w-0 flex-1">

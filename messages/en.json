@@ -4951,6 +4951,7 @@
     "statCalories": "cal",
     "statEffort": "Effort",
     "viewDetails": "View full run",
+    "cardBy": "by {name}",
     "whenToday": "Today at {time}",
     "whenYesterday": "Yesterday at {time}",
     "whenOn": "{date} at {time}",
