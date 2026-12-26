@@ -191,6 +191,9 @@ export const FEATURES = {
   /** 15.12: WhatsApp-style ✓ / ✓✓ / blue ✓✓ on own messages, the "who read" sheet and read avatars in the web group chat
    *  (lib/group-chat/receipts.ts, from Stream read/delivery state). Web parity with the native receipts. */
   chat_receipts_web: { label: 'אישורי קריאה בצ׳אט קבוצה באתר', defaultEnabled: false },
+  /** WEB-GAPS #1 (21.12): "הודעה" on the web coach-space runner card — compose, send through POST /api/coach/message
+   *  (staff only, as the route), confirmation. Native has it (Coach/RunnerView act-message). Resolved for the CALLER. */
+  web_coach_message: { label: 'הודעה לרץ מכרטיס הרץ (אתר)', defaultEnabled: false },
   /** Native weekly summary card on the week tab, Sunday 19:00 – Monday (b25, GET /api/week-story?mode=summary). */
   week_summary: { label: 'סיכום שבועי (אפליקציה)', defaultEnabled: false },
   /** Task 303: the Sunday 19:00 weekly summary push. DRY RUN ONLY — GET /api/cron/week-summary-push sends nothing. */
