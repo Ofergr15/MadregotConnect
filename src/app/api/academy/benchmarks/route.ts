@@ -104,7 +104,9 @@ export async function GET(request: Request) {
     // Y6: the club board through the one visibility gate, before the ranks, so an adult's board has no
     // U21 youth (and no gap in the numbers) and a youth's has only themselves. Staff: everyone.
     const vis = await callerVisibility(supabase, { athleteId: verified.caller.athleteId, isStaff: verified.caller.isStaff || verified.caller.isSuperUser });
-    const rows = ((data || []) as any[]).filter((r) => !r.athlete_id || r.athlete_id === verified.caller.athleteId || vis.sees(String(r.athlete_id)));
+    // A result with no account (a guest a coach entered) is on the club board, but not in a closed
+    // world: a test account or a U21 youth sees only the people their scope names.
+    const rows = ((data || []) as any[]).filter((r) => (!r.athlete_id ? !vis.scope : r.athlete_id === verified.caller.athleteId || vis.sees(String(r.athlete_id))));
 
     // Rank within each test over APPROVED results only (pending don't take a slot yet).
     const rankByTest: Record<string, number> = {};
