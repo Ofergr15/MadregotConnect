@@ -1,0 +1,110 @@
+// @vitest-environment happy-dom
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { NextIntlClientProvider } from 'next-intl';
+import he from '../../messages/he.json';
+import { axeIssues } from './helpers/a11y';
+
+/**
+ * Race Pace web screen (components/games/RacePaceGame) and the home card: the menus around the engine, what is
+ * read and saved through /api/games/race-pace, and that the card shows only with the flag on.
+ */
+
+const h = vi.hoisted(() => ({
+  onState: null as null | ((s: string, i: Record<string, number>) => void),
+  calls: [] as string[],
+  flag: false,
+}));
+vi.mock('@/lib/games/race-pace/engine', () => ({
+  GAME_H: 512,
+  COURSE_LIST: [{ id: 'yarkon' }, { id: 'valencia' }],
+  renderPortrait: () => {},
+  createRacePace: (o: { onState: (s: string, i: Record<string, number>) => void }) => {
+    h.onState = o.onState;
+    const rec = (name: string) => (...a: unknown[]) => { h.calls.push(`${name}${a.length ? ':' + JSON.stringify(a[0]) : ''}`); };
+    return {
+      start: rec('start'), revive: rec('revive'), giveUp: rec('giveUp'), finish: rec('finish'), reset: rec('reset'),
+      pause: rec('pause'), resume: rec('resume'), act: rec('act'), setBests: () => {}, setMuted: rec('setMuted'),
+      setCourse: rec('setCourse'), resize: () => {}, state: () => 'ready', destroy: rec('destroy'),
+    };
+  },
+}));
+vi.mock('@/lib/auth/bearer-headers', () => ({ bearerHeaders: async () => ({ authorization: 'Bearer t' }) }));
+vi.mock('@/lib/features/use-feature', () => ({ useFeature: () => h.flag }));
+vi.mock('next/link', () => ({ default: ({ href, children, ...p }: { href: string; children: React.ReactNode }) => <a href={href} {...p}>{children}</a> }));
+
+const { RacePaceGame } = await import('@/components/games/RacePaceGame');
+const { RacePaceCard } = await import('@/components/home/RacePaceCard');
+const wrap = (ui: React.ReactNode) => render(<NextIntlClientProvider locale="he" messages={he}>{ui}</NextIntlClientProvider>);
+
+const bests = (personalBest: number | null) => ({
+  course: 'yarkon', personalBest, clubBest: { name: 'נועה', meters: 4100 },
+  board: [{ athleteId: 'a', name: 'נועה', avatarUrl: null, meters: 4100, me: false }],
+});
+let fetchMock: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  h.calls = []; h.onState = null; h.flag = false;
+  localStorage.clear();
+  fetchMock = vi.fn(async (_url: string, init?: RequestInit) =>
+    new Response(JSON.stringify(bests(init?.method === 'POST' ? 5000 : 1200)), { status: 200 }));
+  vi.stubGlobal('fetch', fetchMock);
+});
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
+
+describe('Race Pace screen', () => {
+  it('opens on the start screen with both courses, my best and the club best, and no axe issues', async () => {
+    const { container, getByText, findByText } = wrap(<RacePaceGame />);
+    expect(getByText(he.racePace.course_yarkon)).toBeTruthy();
+    expect(getByText(he.racePace.course_valencia)).toBeTruthy();
+    await findByText(/1,200|1,200/);
+    expect(container.textContent).toContain('נועה');
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/games/race-pace?course=yarkon');
+    expect(await axeIssues(container)).toEqual([]);
+  });
+
+  it('picking a course moves the engine and reads that course', async () => {
+    const { getByText } = wrap(<RacePaceGame />);
+    fireEvent.click(getByText(he.racePace.course_valencia));
+    expect(h.calls).toContain('setCourse:"valencia"');
+    await waitFor(() => expect(fetchMock.mock.calls.some((c) => c[0] === '/api/games/race-pace?course=valencia')).toBe(true));
+  });
+
+  it('Run starts the engine; a crash with gels offers one; the end of a run is saved and shown', async () => {
+    const { getByText, findByText } = wrap(<RacePaceGame />);
+    await findByText(/1,200/);
+    fireEvent.click(getByText(he.racePace.run));
+    expect(h.calls).toContain('start');
+    act(() => h.onState!('running', { meters: 0, gels: 0, reviveSecondsLeft: 0, gelsUsed: 0, durationMs: 0 }));
+    fireEvent.click(getByText('II'));
+    expect(h.calls).toContain('pause');
+    act(() => h.onState!('revive', { meters: 800, gels: 2, reviveSecondsLeft: 4, gelsUsed: 0, durationMs: 50_000 }));
+    fireEvent.click(getByText('לקחת ג׳ל (נשארו 2)'));
+    expect(h.calls).toContain('revive');
+    act(() => h.onState!('over', { meters: 5000, gels: 0, reviveSecondsLeft: 0, gelsUsed: 1, durationMs: 300_000 }));
+    await findByText(he.racePace.newPb);
+    const post = fetchMock.mock.calls.find((c) => (c[1] as RequestInit | undefined)?.method === 'POST')!;
+    expect(JSON.parse((post[1] as RequestInit).body as string)).toEqual({ course: 'yarkon', meters: 5000, durationMs: 300_000, gelsUsed: 1 });
+    fireEvent.click(getByText(he.racePace.again));
+    expect(h.calls.filter((c) => c === 'start')).toHaveLength(2);
+  });
+
+  it('says so when scores are not saved yet (migration 467 not pasted), and still plays', async () => {
+    fetchMock.mockImplementation(async () => new Response('{}', { status: 503 }));
+    const { findByText, getByText } = wrap(<RacePaceGame />);
+    await findByText(he.racePace.notSetUp);
+    fireEvent.click(getByText(he.racePace.run));
+    expect(h.calls).toContain('start');
+  });
+});
+
+describe('Race Pace home card', () => {
+  it('shows nothing while the flag is off, and a link into the game when it is on', () => {
+    h.flag = false;
+    expect(wrap(<RacePaceCard />).container.innerHTML).toBe('');
+    cleanup();
+    h.flag = true;
+    const link = wrap(<RacePaceCard />).container.querySelector('a');
+    expect(link?.getAttribute('href')).toBe('/dashboard/race-pace');
+  });
+});
