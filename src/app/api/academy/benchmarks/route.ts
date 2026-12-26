@@ -23,6 +23,29 @@ async function resolveAthleteId(supabase: any, name: string): Promise<string | n
   return ((data ?? []) as Array<{ id: string; name: string | null }>).find((a) => sameName(a.name, trimmed))?.id ?? null;
 }
 
+type Db = ReturnType<typeof createServerClient>;
+
+/** The caller's own row: the only runner a runner may post a result for, under its own name. */
+async function ownAthlete(supabase: Db, athleteId: string | null | undefined): Promise<{ id: string; name: string } | null> {
+  if (!athleteId) return null;
+  const { data, error } = await supabase.from('athletes').select('id, name').eq('id', athleteId).maybeSingle();
+  if (error) throw error;
+  return data?.id && data?.name ? { id: String(data.id), name: String(data.name).trim() } : null;
+}
+
+/** Would this time take one of the approved top-N places of the test (another result than `exceptId`)? */
+async function wouldRankTop(supabase: Db, test: string, timeSeconds: number, exceptId?: string): Promise<boolean> {
+  const { data: top } = await supabase
+    .from('benchmark_results')
+    .select('id, time_seconds')
+    .eq('coach_id', COACH_ID).eq('test_name', test).eq('status', 'approved')
+    .order('time_seconds', { ascending: true })
+    .limit(TOP_N + 1);
+  const others = ((top || []) as Array<{ id: string; time_seconds: number }>).filter((r) => String(r.id) !== exceptId).slice(0, TOP_N);
+  if (others.length < TOP_N) return true;
+  return timeSeconds < others[others.length - 1].time_seconds;
+}
+
 const sameName = (a: string | null | undefined, b: string | null | undefined) =>
   (a || '').trim().toLowerCase() === (b || '').trim().toLowerCase();
 
@@ -32,6 +55,7 @@ interface ExistingResult {
   status: string | null;
   submitted_by: string | null;
   submitted_at: string | null;
+  time_seconds?: number | null;
 }
 
 /**
@@ -167,7 +191,7 @@ export async function POST(request: Request) {
       // submitter it already belongs to, may overwrite it.
       const { data, error } = await supabase
         .from('benchmark_results')
-        .select('athlete_id, athlete_name, status, submitted_by, submitted_at')
+        .select('athlete_id, athlete_name, status, submitted_by, submitted_at, time_seconds')
         .eq('id', id)
         .eq('coach_id', COACH_ID)
         .maybeSingle();
@@ -196,9 +220,18 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
     }
 
-    // Whose result it is. On an edit only staff may move it to another runner.
+    // Whose result it is. On an edit only staff may move it to another runner, and a runner's
+    // own submission is always their own, under the name on their own row.
+    const selfSubmit = !id && !!submittedBy && !caller.isSuperUser && !caller.isStaff;
     let linkedId: string | null;
-    if (existing && asRunner) linkedId = existing.athlete_id;
+    let boardName: string = athleteName.trim();
+    if (selfSubmit) {
+      const self = await ownAthlete(supabase, caller.athleteId);
+      if (!self) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
+      linkedId = self.id;
+      boardName = self.name;
+    }
+    else if (existing && asRunner) linkedId = existing.athlete_id;
     else if (athleteId !== undefined) linkedId = athleteId;
     else if (existing && sameName(existing.athlete_name, athleteName)) linkedId = existing.athlete_id;
     else linkedId = await resolveAthleteId(supabase, athleteName);
@@ -207,20 +240,16 @@ export async function POST(request: Request) {
     let status = 'approved';
     if (submittedBy && !id) {
       // Would this time land in the current approved top-3?
-      const { data: top } = await supabase
-        .from('benchmark_results')
-        .select('time_seconds')
-        .eq('coach_id', COACH_ID).eq('test_name', test).eq('status', 'approved')
-        .order('time_seconds', { ascending: true })
-        .limit(TOP_N);
-      const slowestTop = (top || []).length ? (top as any[])[top!.length - 1].time_seconds : null;
-      const wouldRankTop = (top || []).length < TOP_N || (slowestTop != null && timeSeconds < slowestTop);
-      status = wouldRankTop ? 'pending' : 'approved';
+      status = (await wouldRankTop(supabase, test, timeSeconds)) ? 'pending' : 'approved';
     }
 
     let submission = { submitted_by: submittedBy || null, submitted_at: submittedBy ? new Date().toISOString() : null };
     if (existing) {
       status = existing.status || 'approved';
+      // A runner's own correction that would put them in the top 3 waits for approval like a
+      // new submission does; the board only shows what staff approved there.
+      if (asRunner && status === 'approved' && Number(timeSeconds) !== Number(existing.time_seconds)
+        && (await wouldRankTop(supabase, test, timeSeconds, String(id)))) status = 'pending';
       // The submitter may correct their own result, so it must not follow the row to another runner.
       // A new name nobody has is another runner too, also when no account was linked before.
       const handedOver = !asRunner && linkedId !== existing.submitted_by
@@ -233,7 +262,7 @@ export async function POST(request: Request) {
     const row: Record<string, any> = {
       coach_id: COACH_ID,
       test_name: test,
-      athlete_name: (asRunner && existing?.athlete_name) || athleteName.trim(),
+      athlete_name: (asRunner && existing?.athlete_name) || boardName,
       time_seconds: timeSeconds,
       notes: notes || null,
       recorded_on: recordedOn || null,
