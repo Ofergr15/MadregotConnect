@@ -1,6 +1,6 @@
 # API route auth inventory
 
-Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-26 (664 routes). Pinned by
+Generated 2026-11-27 from `src/app/api/**/route.ts`, updated 2026-12-26 (665 routes). Pinned by
 `src/__tests__/routeAuthInventory.test.ts`: a new route must either gate on a verified
 session (or CRON_SECRET / a device token / a signed URL) or be added to the public allowlist
 there with a reason — so this file and the code cannot silently drift apart. The test reads the
@@ -487,6 +487,7 @@ non-exported helper in the same folder (e.g. `loadPain`), by CRON_SECRET, or is 
 | `/api/feedback-prompts` | GET | resolveVerifiedCaller | verified |
 | `/api/feedback-question` | GET,PUT | resolveVerifiedCaller (PUT: + mayWriteClubPlan) | verified |
 | `/api/feedback` | DELETE,GET,PATCH,POST,PUT | notifyReportResolved, notifyStaff, requireStaff, resolveVerifiedCaller | verified |
+| `/api/games/race-pace` | GET,POST | resolveVerifiedCaller | verified |
 | `/api/garmin/activity-details` | GET | resolveVerifiedCaller | verified |
 | `/api/garmin/authenticate` | POST | resolveGarminTarget, storeGarminAuth | verified |
 | `/api/garmin/push-workouts` | POST | appleCandidates, notifyStaff, pushWeekToAthlete, requireSession | verified |

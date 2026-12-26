@@ -18,6 +18,7 @@ import { AttendanceRSVP, type AttendanceStatus } from '@/components/AttendanceRS
 import { WatchStatus } from '@/components/WatchStatus';
 import { HomeToday, ClubToday, CoachPinned, LastNight } from '@/components/home/HomeToday';
 import { TodayCards } from '@/components/home/TodayHome';
+import { RacePaceCard } from '@/components/home/RacePaceCard';
 import { useFeature } from '@/lib/features/use-feature';
 import { WORKOUT_TYPE_COLORS as typeColors, WORKOUT_TYPE_TEXT_COLORS as typeTextColors, planDayKey } from '@/lib/plans/workout-parsing';
 import { useWorkoutTypeLabel } from '@/lib/plans/use-workout-type-label';
@@ -829,6 +830,9 @@ export default function DashboardPage() {
           coaches too (athleteId is null for a coach with no athlete profile, in
           which case the card simply has no "me" row to highlight). ═══ */}
       {!showTraineeHome && <WeeklyLeaderboardCard athleteId={athleteId} />}
+
+      {/* ═══ RACE PACE — the club's running game, behind `race_pace_game` (renders nothing while off) ═══ */}
+      <RacePaceCard />
 
       {/* Coach's "no plan at all" fallback already has its own upload CTA
           above; the athlete case already gets NextWorkoutCard's own built-in

@@ -985,6 +985,9 @@ export const FEATURES = {
    *  it to all; this flag adds people on top, per caller (athlete > squad > … > club). Nobody else → 404. Never for youth
    *  (403 `youth_no_ai` whatever this says), never in view-as. Guardrails: lib/ai-coach (docs/ai-coach-chat.md). */
   ai_personal_chat: { label: 'מאמן AI אישי (צ׳אט פרטי על האימונים שלי)', defaultEnabled: false },
+  /** Race Pace, the club's running game (/dashboard/race-pace, GET/POST /api/games/race-pace, migration 467): 3 lanes,
+   *  metres as the score, energy gels, a best per member and per club on two courses. Off = no home card, page and API 404. */
+  race_pace_game: { label: 'משחק הריצה Race Pace', defaultEnabled: false },
   // ── 46 item 19 (19.12): native keys the app already reads that had no row here (FeatureKeyParityTests.pendingServer
   //    on native-private c2/46-prep). All client-only switches: no route reads them, nothing changes until someone turns
   //    one on. Keys already carried by an open server PR (profile_v5, ai_summaries_*, native_multi_role, …) are left to it.
