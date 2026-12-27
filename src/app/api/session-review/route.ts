@@ -59,7 +59,7 @@ export async function GET(request: Request) {
     }
     // No stored review while viewing as someone: it may be one the runner sent without a name.
     const [people, review, questions, watchRpe] = await Promise.all([
-      whoCanReview(db, kind, target.date, today),
+      whoCanReview(db, kind, target.date, today, true),
       caller.viewingAsBy ? null : myReview(db, caller.athleteId, kind, target.date),
       activeQuestionsFor(db, kind, target.date).catch(() => []),
       myGarminRpe(db, caller.athleteId, kind, target.date).catch(() => null),
@@ -112,7 +112,7 @@ export async function POST(request: Request) {
     }
     // The questions are read without a fallback here: "no questions" would refuse or drop real answers.
     const [people, existing, questions, every] = await Promise.all([
-      whoCanReview(db, kind, date, today),
+      whoCanReview(db, kind, date, today, true),
       myReview(db, caller.athleteId, kind, date),
       activeQuestionsFor(db, kind, date),
       allQuestions(db, kind),

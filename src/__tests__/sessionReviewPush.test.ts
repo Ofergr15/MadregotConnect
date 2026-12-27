@@ -51,7 +51,7 @@ const athletes: Row[] = [
   { id: 'off', name: 'Off', status: 'active', approved: true, group_id: 'g2', role: 'runner' },
 ];
 
-function fakeDb(failing?: string) {
+function fakeDb(failing?: string, missingTable?: string) {
   return {
     from(table: string) {
       const filters: Array<(r: Row) => boolean> = [];
@@ -72,9 +72,11 @@ function fakeDb(failing?: string) {
         lt: (k: string, v: string) => { filters.push((r) => String(r[k]) < v); return q; },
         order: () => q,
         range: () => q,
+        limit: () => q,
         insert: async (row: Row) => { ledger.push(row); return { error: null }; },
         then: (res: (v: { data: Row[] | null; error: { message: string } | null }) => unknown) =>
-          res(table === failing ? { data: null, error: { message: 'timeout' } } : { data: data(), error: null }),
+          res(table === failing ? { data: null, error: { message: 'timeout' } }
+            : table === missingTable ? { data: null, error: { code: '42P01', message: 'missing' } as never } : { data: data(), error: null }),
       };
       return q;
     },
@@ -129,6 +131,13 @@ describe('runSessionReviewPushes', () => {
     await expect(runSessionReviewPushes(fakeDb() as never, TUE_1030)).rejects.toBeTruthy();
     expect(pushes).toEqual([]);
     missing.value = false;
+  });
+
+  it('reads a missing coach-marks table as no marks, not as a failed read', async () => {
+    const { runSessionReviewPushes } = await import('@/lib/session-review/server');
+    marks.mockReturnValue(null);
+    expect((await runSessionReviewPushes(fakeDb(undefined, 'practice_presence') as never, TUE_1030)).sent).toBe(2);
+    marks.mockReturnValue({});
   });
 
   it('stays quiet outside the window, on other days, on an easy morning and with no switch on', async () => {

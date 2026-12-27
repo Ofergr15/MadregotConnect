@@ -75,6 +75,12 @@ async function membersAmong(db: Db, candidates: string[]): Promise<Participants>
  * Who took part in the date's morning session (model.ts participantIds). A missing presence or
  * check-in table is read as "no marks" — the GPS still answers.
  */
+/** presenceBetween answers null for a failed read and for a missing table alike; only the first is an error. */
+async function presenceTableMissing(db: Db): Promise<boolean> {
+  const { error } = await db.from('practice_presence').select('athlete_id').limit(1);
+  return !!error && isMissingTable(error);
+}
+
 export async function participantsOn(db: Db, date: string, today = israelToday(), strict = false): Promise<Participants> {
   const [days, presence, checkins] = await Promise.all([
     sessionsBetween(db, date, date, today),
@@ -83,7 +89,7 @@ export async function participantsOn(db: Db, date: string, today = israelToday()
   ]);
   // A push can't be taken back, and a missed one is asked again next tick: an unread signal must not
   // read as "nobody". Coach marks, the morning's runs, the check-ins (a missing table is none).
-  if (strict && presence == null) throw new Error('coach marks could not be read');
+  if (strict && presence == null && !(await presenceTableMissing(db))) throw new Error('coach marks could not be read');
   if (strict && days.find((d) => d.date === date)?.runsMissing) throw new Error("the morning's runs could not be read");
   if (strict && checkins.error && !isMissingTable(checkins.error)) throw new Error('check-ins could not be read');
   const signals: AttendanceSignals = {
@@ -109,6 +115,7 @@ export async function weekRunners(db: Db, weekStart: string): Promise<Participan
   return membersAmong(db, [...new Set(rows.filter((r) => isRunType(r.activity_type)).map((r) => r.athlete_id))]);
 }
 
+/** `strict`: a signal that could not be read throws (the push stops, a route answers 500 to try again) instead of reading as nobody. */
 export function whoCanReview(db: Db, kind: ReviewKind, date: string, today = israelToday(), strict = false): Promise<Participants> {
   return kind === 'week' ? weekRunners(db, date) : participantsOn(db, date, today, strict);
 }
@@ -221,7 +228,7 @@ export async function summariesBetween(db: Db, from: string, to: string, today =
     const mine = rows.filter((r) => r.kind === kind && String(r.review_date).slice(0, 10) === date);
     const answered = new Set(mine.flatMap((r) => Object.keys(r.answers ?? {})));
     // Those the review reaches: with the switch on for them, as the push and the form go.
-    const count = await whoCanReview(db, kind, date, today)
+    const count = await whoCanReview(db, kind, date, today, true)
       .then((p) => (flagRows ? [...p.ids].filter((id) => { const f = p.facts.get(id); return !!f && resolveFeature(FEATURE_KEY, flagRows, f).enabled; }).length : null), () => null);
     return summarize(kind, date, workout, count, mine, names, questionsFor(kind, date, questions, answered));
   };
