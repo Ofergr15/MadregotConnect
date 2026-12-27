@@ -19,6 +19,8 @@ export const PUSH_KIND_NAMES: Readonly<Record<string, string>> = {
   activity_sync_editor: '✅ האימון סונכרן',
   workout_detected: '🏃 אימון זוהה',
   post_workout_prompt: '🙋 איך היה האימון',
+  session_review_prompt: '🙋 משוב על אימון האיכות',
+  week_review_prompt: '🙋 משוב על השבוע',
   training_before: '📅 תזכורת לאימון',
   shoe_limit: '👟 נעליים להחלפה',
   // Plan and watch.
