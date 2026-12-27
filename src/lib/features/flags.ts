@@ -1225,7 +1225,8 @@ export const FEATURES = {
   /** Garmin's own stylesheet on Garmin's own sign-in page; off = the page without it. */
   native_garmin_page_style: { label: 'חיבורים: דף הכניסה של Garmin בעיצוב של Garmin (אפליקציה)', defaultEnabled: true },
   /** Item 96: km are counted Sunday to Saturday, like the plan. Goes on for the whole club at once, only after the server
-   *  answers `week=plan`. Off (the app's own default) = Monday to Sunday. */
+   *  answers `week=plan` (lib/week-choice.ts), on a Sunday morning, with club_numbers_activity_week off. Read by the app only;
+   *  no route checks it. Off (the app's own default) = Monday to Sunday. */
   native_week_sun_sat: { label: 'ק״מ שבועי מיום ראשון עד שבת (אפליקציה)', defaultEnabled: false },
   // The morning app of 24.12 (v40 1d0eaebbe, v36 459210b79, v47 8d979625e): six more it turns on by itself, and one it keeps off.
   /** the academy managers' weekly summary, read only; off = no row. */

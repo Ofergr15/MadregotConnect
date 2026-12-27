@@ -1158,7 +1158,8 @@ export function academyWeeklyReportEmail(params: AcademyWeeklyReportParams): { s
         // The two anchors, said out loud (CLAUDE.md "Week starts"): the plan counts
         // Sun–Sat, the km column counts the watch's Mon–Sun, so neither looks wrong
         // next to the device.
-        ...(showKm ? [`ק״מ = ריצות ${fmt(params.kmWeekStart!)}–${fmt(params.kmWeekEnd!)} (שבוע שני–ראשון, כמו בשעון).`] : []),
+        // A km week that IS the plan week (the preview's `week=plan`) says Sun–Sat instead.
+        ...(showKm ? [`ק״מ = ריצות ${fmt(params.kmWeekStart!)}–${fmt(params.kmWeekEnd!)} (${params.kmWeekStart === weekStart ? 'שבוע ראשון–שבת' : 'שבוע שני–ראשון, כמו בשעון'}).`] : []),
       ],
     }),
   };

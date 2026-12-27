@@ -93,7 +93,9 @@ export function build() {
     const methods = METHODS.filter((m) => new RegExp(`export (?:async function|function|const) ${m}\\b`).test(src));
     if (!methods.length) continue;
     const pathParams = dir.filter((d) => /^\[[^.\]]+\]$/.test(d)).map((d) => d.slice(1, -1));
-    const query = [...new Set([...src.matchAll(/searchParams\.get\(\s*['"]([\w.-]+)['"]\s*\)/g)].map((m) => m[1]))].sort();
+    // The week choice is read in lib/week-choice.ts, not in the route (weekKind is coach/roster's own name for it).
+    const shared = [...(/\bweekChoiceOf\(/.test(src) ? ['week'] : []), ...(/\bweekKindOf\(/.test(src) ? ['weekKind'] : [])];
+    const query = [...new Set([...src.matchAll(/searchParams\.get\(\s*['"]([\w.-]+)['"]\s*\)/g)].map((m) => m[1]).concat(shared))].sort();
     const docs = methodDocs(src);
     const fallback = purpose(src);
     const oaPath = '/api/' + dir.map((d) => (/^\[[^.\]]+\]$/.test(d) ? `{${d.slice(1, -1)}}` : d)).join('/');

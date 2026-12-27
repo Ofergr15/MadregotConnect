@@ -212,3 +212,33 @@ describe('the new sign-up form: the birth date and the parent\'s phone', () => {
     }
   });
 });
+
+describe('a row with no answer to "approved"', () => {
+  const ROW = '66666666-6666-4666-8666-666666666666';
+  const one = async (row: Record<string, unknown>) => {
+    const list = ATHLETES as Array<Record<string, unknown>>;
+    list.push({ id: ROW, name: 'מוזמנת חדשה', email: 'invited@example.com', role: 'runner', ...row });
+    try {
+      const { body, text } = await read();
+      const m = (body.members as unknown as Array<{ id: string; name: string; approved: boolean; stage: string }>).find((x) => x.id === ROW)!;
+      return { m, text };
+    } finally { list.pop(); }
+  };
+  it('invited: waits, like a row that says no', async () => {
+    as({ role: 'admin', canApprove: true });
+    const { m } = await one({ status: 'invited', approved: null });
+    expect(m).toMatchObject({ approved: false, name: 'מוזמנת חדשה' });
+    expect(m).toEqual((await one({ status: 'invited', approved: false })).m);
+  });
+  it('invited: who it is stays with whoever decides, like anybody who waits', async () => {
+    const { m, text } = await one({ status: 'invited', approved: null });
+    expect(m).toMatchObject({ approved: false, name: '—' });
+    expect(text).not.toMatch(/מוזמנת חדשה|invited@/);
+  });
+  it('any other status, a yes, or no such column: in, as before', async () => {
+    as({ role: 'admin', canApprove: true });
+    for (const status of ['active', 'inactive', 'disconnected', 'removed', null]) expect((await one({ status, approved: null })).m.approved, String(status)).toBe(true);
+    expect((await one({ status: 'invited', approved: true })).m.approved).toBe(true);
+    expect((await one({ status: 'invited' })).m.approved).toBe(true);
+  });
+});

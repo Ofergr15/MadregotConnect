@@ -9,12 +9,14 @@
 //   - km is the ACTIVITY week inside it, Monday → Sunday
 //     (`activityWeekOfPlanWeek`), bucketed with `activityWeekStart` on the stored
 //     `start_time` string — the number the trainee's watch shows.
+//     `startDay` Sunday (the preview's `week=plan`) makes it the plan week itself. The
+//     cron never passes it: the mail stays on the Monday week until its owner decides.
 // Comparing one against the other's key type-checks and silently reads 0, which is
 // why both travel in the result under their own names.
 // ═════════════════════════════════════════════════════════════════════════════
 
 import { computeAcademyWeekAdherence, addDaysStr, sundayOf } from './report';
-import { activityWeekOfPlanWeek, activityWeekStart, addDaysToDateStr } from '@/lib/utils';
+import { activityWeekOfPlanWeek, activityWeekStart, addDaysToDateStr, MONDAY_WEEK, SUNDAY_WEEK, type WeekStartDay } from '@/lib/utils';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { createServerClient } from '@/lib/supabase/server';
 import type { AcademyReportRow } from '@/lib/email';
@@ -42,9 +44,9 @@ export function reportPlanWeek(override: string | null | undefined): string {
   return override ? sundayOf(override) : addDaysStr(sundayOf(null), -7);
 }
 
-/** The Monday-anchored activity week inside a plan week, inclusive both ends. */
-export function kmWindowOf(planWeekStart: string): { kmWeekStart: string; kmWeekEnd: string } {
-  const kmWeekStart = activityWeekOfPlanWeek(planWeekStart);
+/** The Monday-anchored activity week inside a plan week (the plan week itself for a Sunday start), inclusive both ends. */
+export function kmWindowOf(planWeekStart: string, startDay: WeekStartDay = MONDAY_WEEK): { kmWeekStart: string; kmWeekEnd: string } {
+  const kmWeekStart = startDay === SUNDAY_WEEK ? planWeekStart : activityWeekOfPlanWeek(planWeekStart);
   return { kmWeekStart, kmWeekEnd: addDaysToDateStr(kmWeekStart, 6) };
 }
 
@@ -52,11 +54,12 @@ export function kmWindowOf(planWeekStart: string): { kmWeekStart: string; kmWeek
 export function sumRunKm(
   runs: Array<{ athlete_id: string | null; distance: number | null; start_time: string | null; activity_type?: string | null }>,
   kmWeekStart: string,
+  startDay: WeekStartDay = MONDAY_WEEK,
 ): Map<string, number> {
   const out = new Map<string, number>();
   for (const r of runs) {
     if (!r.athlete_id || !r.start_time || !isRunActivityType(r.activity_type)) continue;
-    if (activityWeekStart(r.start_time) !== kmWeekStart) continue;
+    if (activityWeekStart(r.start_time, startDay) !== kmWeekStart) continue;
     out.set(r.athlete_id, (out.get(r.athlete_id) ?? 0) + (r.distance || 0) / 1000);
   }
   return out;
@@ -83,10 +86,10 @@ async function loadRuns(ids: string[], kmWeekStart: string, kmWeekEnd: string) {
   return out;
 }
 
-export async function buildWeeklyReport(weekStart: string, opts: { onlyAthleteIds?: string[] | null } = {}): Promise<WeeklyReportData> {
+export async function buildWeeklyReport(weekStart: string, opts: { onlyAthleteIds?: string[] | null; startDay?: WeekStartDay } = {}): Promise<WeeklyReportData> {
   const report = await computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: opts.onlyAthleteIds ?? null, runFigures: true });
-  const { kmWeekStart, kmWeekEnd } = kmWindowOf(report.weekStart);
-  const km = sumRunKm(await loadRuns(report.athletes.map((a) => a.athleteId), kmWeekStart, kmWeekEnd), kmWeekStart);
+  const { kmWeekStart, kmWeekEnd } = kmWindowOf(report.weekStart, opts.startDay);
+  const km = sumRunKm(await loadRuns(report.athletes.map((a) => a.athleteId), kmWeekStart, kmWeekEnd), kmWeekStart, opts.startDay);
   return {
     weekStart: report.weekStart,
     weekEnd: report.weekEnd,

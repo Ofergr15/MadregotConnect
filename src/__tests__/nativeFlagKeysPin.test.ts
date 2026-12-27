@@ -23,6 +23,7 @@ import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
 // 19.12: + native_error_card_screenshot (Q-222 part 3, migration 456).
 // 22.12: + the 9 pending native keys of c2/n3-lifecycle (in-app video, chat kit, ניהול v4 parity, lifecycle, week shift,
 //        pace alerts choice, after workout, coach publish, photo admin).
+// 23.12 (item 96): + native_week_sun_sat.
 // 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET /api/academy/week-boards).
 // 22.12: + native_pack_week_aggregate (GET /api/packs/:id/week-aggregate, feed v5 pack section).
 // 21.12 (R20): + native_academy_weekly_report (academy weekly report preview on the phone).
