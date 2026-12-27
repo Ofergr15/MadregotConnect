@@ -18,7 +18,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { youthWeatherPointWithheld } from '@/lib/youth/no-weather-point';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
-import { runPrivateFromCaller } from '@/lib/feed/private-run';
+import { runPrivateFromCaller, runsToLeaveOut } from '@/lib/feed/private-run';
 import { readHiddenStats, type MaskedStat } from '@/lib/activities/hidden-stats';
 import { isPendingAthlete, seesPending } from '@/lib/auth/pending-athletes';
 import { loadActivityStream } from '@/lib/garmin/stream-store';
@@ -27,7 +27,7 @@ import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-priva
 import { packIndexOn } from '@/lib/groups/pack-moves';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
-import { ownPriorRecord, priorRecordFromSnapshot } from '@/lib/prs/prior-record';
+import { ownPriorRecord, priorRecordFromSnapshot, priorRecordRunId } from '@/lib/prs/prior-record';
 import { readPrOverrides } from '@/lib/prs/overrides-store';
 import { mayShowAsRecord, ownBreaks, readContext } from '@/lib/result-approval/readers';
 import { approvalMode } from '@/lib/result-approval/store';
@@ -159,6 +159,11 @@ async function handleGET(request: Request) {
     const prsWork = (async () => { if (wanted.length) {
       const [snapshot, approvals] = await Promise.all([readClubRecords(supabase).catch(() => null), approvalMode(supabase)]);
       for (const k of wanted) prs[k] = priorRecordFromSnapshot(snapshot, row.athlete_id, k, row.id);
+      // The run that record is from has hidden details of its own: read by the shared rule, and not read = left out.
+      if (!selfOrStaff) await Promise.all(wanted.map(async (k) => {
+        const from = prs[k] ? priorRecordRunId(snapshot, row.athlete_id, k, row.id) : null;
+        if (from && (await readHiddenStats(supabase, from)).has('pace')) prs[k] = null;
+      }));
       if (approvals === 'off' || (approvals === 'unknown' && snapshot && !snapshot.approvals)) return;
       // `club_result_approval`: the club table lacks what still waits. The runner and staff compare with their real record; for
       // anybody else a stretch that may not be shown as a result has no record beside it, so nothing says it broke one.
@@ -179,6 +184,9 @@ async function handleGET(request: Request) {
     const linked = (sameDay || []).map((a) => ({ ...a, s: Date.parse(String(a.start_time).slice(0, 19) + 'Z') }))
       .find((a) => (a.distance || 0) <= 6000 && ((a.s >= endMs - 60_000 && a.s - endMs <= 45 * 60_000) || (a.s + (a.duration || 0) * 1000 <= startMs + 60_000 && startMs - (a.s + (a.duration || 0) * 1000) <= 45 * 60_000)));
     const extra = linked ? { id: linked.id, start: String(linked.start_time).slice(11, 16), km: Math.round((linked.distance || 0) / 100) / 10, after: linked.s >= endMs - 60_000 } : null;
+
+    // It has a mark of its own: read by the rule of every list, and not read = left out.
+    const leftOutRead = linked && !selfOrStaff ? runsToLeaveOut(supabase, caller, [{ id: linked.id, athlete_id: row.athlete_id }]) : null;
 
     // Workouts like this one in the last nine weeks: reps within 25% of today's length.
     let similar: Array<{ id: string; date: string; title: string; avgPace: number }> = [];
@@ -239,7 +247,7 @@ async function handleGET(request: Request) {
     const shownWorkout = noHr && noVerdict ? withoutVerdict(noHr) : noHr;
     return NextResponse.json({
       workout: shownWorkout,
-      linked: extra,
+      linked: extra && !(await leftOutRead)?.has(extra.id) ? extra : null,
       similar: hidePace || !selfOrStaff ? [] : similar,
       efforts: hidePace ? [] : efforts, prs: hidePace || recordsHidden ? {} : prs,
       ...(recordsHidden && !hidePace ? { prsPaceHidden: true } : {}),

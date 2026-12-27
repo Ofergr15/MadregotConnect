@@ -291,7 +291,7 @@ Who may call each route, and why the public ones are safe, is in `docs/route-aut
 | `/api/athletes/[id]/race-forecast` | GET | requireCallerForAthlete | dyn |  |
 | `/api/athletes/[id]/records/run/[activityId]` | GET | mayActFor, resolveVerifiedCaller | dyn | GET /api/athletes/[id]/records/run/[activityId] — the records one run set. |
 | `/api/athletes/[id]/runs` | GET | resolveVerifiedCaller | dyn |  |
-| `/api/athletes/[id]/stats` | GET | mayActFor, requireMember, resolveVerifiedCaller | dyn |  |
+| `/api/athletes/[id]/stats` | GET | mayActFor, requireMember, resolveVerifiedCaller | dyn | The runs on the weekly cards. |
 | `/api/athletes/activities/manual` | POST | requireCallerForAthlete | dyn | Sanity caps: a manual entry is one run, and it counts on every leaderboard. |
 | `/api/athletes/avatar` | POST | requireCallerForAthlete | dyn | What the client is told when the upload fails; the cause stays in the server log. |
 | `/api/athletes/badges` | GET | resolveVerifiedCaller | dyn |  |
