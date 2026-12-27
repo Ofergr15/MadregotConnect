@@ -84,11 +84,16 @@ export type ClaimResult =
 
 interface Row { auth_email: string; grant_hash?: string | null; grant_attempts?: number | null }
 
-/** The live row, and whether the code columns exist yet (migration 469). */
+/** Postgres' undefined_column and PostgREST's schema cache: the only errors that mean 469 is not pasted yet. */
+const MISSING_COLUMN = ['42703', 'PGRST204'];
+
+/** The live row, and whether the code columns exist yet (migration 469). Null: it could not be read. */
 async function readLive(db: Db, challenge: string, nowIso: string): Promise<{ row: Row | null; codeColumns: boolean } | null> {
   const withCode = await db.from('login_handoffs').select('auth_email, grant_hash, grant_attempts')
     .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
   if (!withCode.error) return { row: withCode.data ?? null, codeColumns: true };
+  // Any other failure says nothing about the row, so nothing is handed over on it.
+  if (!MISSING_COLUMN.includes(withCode.error.code ?? '')) return null;
   // Before 469 the code columns are missing: only install-key rows can be waiting then.
   const plain = await db.from('login_handoffs').select('auth_email')
     .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
@@ -97,49 +102,59 @@ async function readLive(db: Db, challenge: string, nowIso: string): Promise<{ ro
 }
 
 /**
- * Collects the login parked under `challenge`, once. A row with a code needs that code;
- * a wrong one counts, and the last allowed wrong one spends the row.
+ * Collects the login parked under `challenge`, once. A row with a code needs that code. Every
+ * try is counted before the code is looked at, and the last allowed wrong one spends the row.
  */
 export async function claimHandoff(db: Db, challenge: string, code: string | null, now = Date.now()): Promise<ClaimResult> {
   const nowIso = new Date(now).toISOString();
-  const live = await readLive(db, challenge, nowIso);
-  if (!live?.row?.auth_email) return { kind: 'none' };
-  const { row, codeColumns } = live;
+  // A try that lost its turn to another one reads the row again. Each lost turn is a counted try of
+  // somebody, so after this many the row is spent anyway.
+  for (let turn = 0; turn <= HANDOFF_CODE_TRIES; turn++) {
+    const live = await readLive(db, challenge, nowIso);
+    if (!live?.row?.auth_email) return { kind: 'none' };
+    const { row, codeColumns } = live;
 
-  // An install-key row: the verifier alone, as before. Claim and read in ONE statement;
-  // `claimed_at IS NULL` in the WHERE clause is what makes the row single-use.
-  if (!codeColumns || !row.grant_hash) {
-    let q = db.from('login_handoffs').update({ claimed_at: nowIso })
-      .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso);
-    if (codeColumns) q = q.is('grant_hash', null);
-    const { data, error } = await q.select('auth_email, created_at, expires_at').maybeSingle();
+    // An install-key row: the verifier alone, as before. Claim and read in ONE statement;
+    // `claimed_at IS NULL` in the WHERE clause is what makes the row single-use.
+    if (!codeColumns || !row.grant_hash) {
+      let q = db.from('login_handoffs').update({ claimed_at: nowIso })
+        .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso);
+      if (codeColumns) q = q.is('grant_hash', null);
+      const { data, error } = await q.select('auth_email, created_at, expires_at').maybeSingle();
+      if (error || !data?.auth_email) return { kind: 'none' };
+      return claimedRow(data);
+    }
+
+    const attempts = Math.max(0, Number(row.grant_attempts) || 0);
+    if (attempts >= HANDOFF_CODE_TRIES) {
+      // The last try may be under way and right: the row is only refused here, and it expires by itself.
+      return { kind: 'none' };
+    }
+    if (!code) return { kind: 'code_required', attemptsLeft: HANDOFF_CODE_TRIES - attempts };
+
+    // Take the try first, against the count that was read: of two tries at once only one takes it.
+    const next = attempts + 1;
+    const taken = await db.from('login_handoffs').update({ grant_attempts: next })
+      .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso)
+      .eq('grant_hash', row.grant_hash).eq('grant_attempts', attempts)
+      .select('challenge').maybeSingle();
+    if (taken.error) return { kind: 'none' };
+    if (!taken.data) continue;
+
+    if (!sameHash(handoffGrantHash(challenge, code), row.grant_hash)) {
+      if (next >= HANDOFF_CODE_TRIES) {
+        await db.from('login_handoffs').update({ claimed_at: nowIso }).eq('challenge', challenge).is('claimed_at', null);
+      }
+      return { kind: 'wrong_code', attemptsLeft: HANDOFF_CODE_TRIES - next };
+    }
+
+    const { data, error } = await db.from('login_handoffs').update({ claimed_at: nowIso })
+      .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).eq('grant_hash', row.grant_hash)
+      .select('auth_email, created_at, expires_at').maybeSingle();
     if (error || !data?.auth_email) return { kind: 'none' };
     return claimedRow(data);
   }
-
-  const attempts = Math.max(0, Number(row.grant_attempts) || 0);
-  if (attempts >= HANDOFF_CODE_TRIES) {
-    await db.from('login_handoffs').update({ claimed_at: nowIso }).eq('challenge', challenge).is('claimed_at', null);
-    return { kind: 'none' };
-  }
-  if (!code) return { kind: 'code_required', attemptsLeft: HANDOFF_CODE_TRIES - attempts };
-
-  if (!sameHash(handoffGrantHash(challenge, code), row.grant_hash)) {
-    const next = attempts + 1;
-    const patch: Record<string, unknown> = { grant_attempts: next };
-    if (next >= HANDOFF_CODE_TRIES) patch.claimed_at = nowIso;
-    // Counted against the value read, so two wrong tries at once cannot both count as the same one.
-    await db.from('login_handoffs').update(patch)
-      .eq('challenge', challenge).is('claimed_at', null).eq('grant_attempts', attempts);
-    return { kind: 'wrong_code', attemptsLeft: Math.max(0, HANDOFF_CODE_TRIES - next) };
-  }
-
-  const { data, error } = await db.from('login_handoffs').update({ claimed_at: nowIso })
-    .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso)
-    .eq('grant_hash', row.grant_hash).lt('grant_attempts', HANDOFF_CODE_TRIES)
-    .select('auth_email, created_at, expires_at').maybeSingle();
-  if (error || !data?.auth_email) return { kind: 'none' };
-  return claimedRow(data);
+  return { kind: 'none' };
 }
 
 function claimedRow(data: { auth_email: string; created_at?: string | null; expires_at?: string | null }): ClaimResult {

@@ -99,6 +99,47 @@ describe('a parked Strava login', () => {
     expect(db.tables.login_handoffs[0].grant_attempts).toBe(0);
   });
 
+  it('counts every try when many come at once', async () => {
+    const { verifier, challenge, code } = await parked();
+    const wrong = code === '000000' ? '111111' : '000000';
+    // Straight at the claim, so that all of them have read the row before the first one writes.
+    const all = await Promise.all(Array.from({ length: 40 }, () => claimHandoff(db.client, challenge, wrong)));
+    expect(all.filter((r) => r.kind === 'wrong_code')).toHaveLength(HANDOFF_CODE_TRIES);
+    expect(all.filter((r) => r.kind === 'none')).toHaveLength(40 - HANDOFF_CODE_TRIES);
+    expect((await claim({ verifier, code })).status).toBe(404);
+    expect(minted).toEqual([]);
+  });
+
+  it('takes the right code on the last allowed try', async () => {
+    const { verifier, code } = await parked();
+    const wrong = code === '000000' ? '111111' : '000000';
+    for (let i = 1; i < HANDOFF_CODE_TRIES; i++) await claim({ verifier, code: wrong });
+    expect((await claim({ verifier, code })).status).toBe(200);
+  });
+
+  it('is handed over once when the right code comes twice at once', async () => {
+    const { verifier, code } = await parked();
+    const both = await Promise.all([claim({ verifier, code }), claim({ verifier, code })]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 404]);
+    expect(minted).toEqual([EMAIL]);
+  });
+
+  it('is not handed over when the row cannot be read in full', async () => {
+    const { challenge } = await parked();
+    let first = true;
+    const flaky = {
+      from: (t: string) => {
+        if (!first) return db.client.from(t);
+        first = false;
+        const failed: any = { select: () => failed, eq: () => failed, is: () => failed, gt: () => failed };
+        failed.maybeSingle = async () => ({ data: null, error: { code: '57014', message: 'timeout' } });
+        return failed;
+      },
+    };
+    expect(await claimHandoff(flaky, challenge, null)).toEqual({ kind: 'none' });
+    expect(db.tables.login_handoffs[0].claimed_at ?? null).toBeNull();
+  });
+
   it('is spent once it has expired', async () => {
     const { challenge, code } = await parked();
     expect(await claimHandoff(db.client, challenge, code, Date.now() + 11 * 60_000)).toEqual({ kind: 'none' });
