@@ -84,14 +84,14 @@ describe('GET /api/public/stats podium', () => {
     h.failTable = 'athletes';
     expect((await stats()).topResults).toEqual([]);
   });
-  it('a failed read is neither memoised nor CDN-cached: the next call shows the podium', async () => {
+  it('a failed podium read (totals fine) is neither memoised nor CDN-cached: the next call shows the podium', async () => {
     vi.resetModules();
     const { GET } = await import('@/app/api/public/stats/route');
-    h.failTable = 'athletes';
+    h.failCol = 'default_hidden_fields';
     const first = await GET();
     expect(first.headers.get('Cache-Control')).toBe('no-store');
     expect(((await first.json()) as { topResults: unknown[] }).topResults).toEqual([]);
-    h.failTable = null;
+    h.failCol = null;
     const second = await GET();
     expect(second.headers.get('Cache-Control')).not.toBe('no-store');
     expect(((await second.json()) as { topResults: Array<{ timeSeconds: number }> }).topResults.map((r) => r.timeSeconds)).toEqual([400, 401, 402]);
