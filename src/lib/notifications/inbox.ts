@@ -3,6 +3,7 @@ import { upgradeCoachMessageUrl } from '@/lib/notifications/coach-message-link';
 import { DEFAULT_NOTIFICATION_LOCALE, type NotificationLocale } from '@/lib/notifications/locale';
 import { kudosActivityId, rsvpTarget } from '@/lib/notifications/history';
 import { isKindMuted, type KindCategoryOptions } from '@/lib/notifications/prefs';
+import { CLUB_WEEK_KIND } from '@/lib/week-story/model';
 
 export const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -103,9 +104,13 @@ export function plainMentions(text: string): string {
  * birthday) as rows of the inbox's club tab (Ofer 2026-10-19, notifications mockup):
  * "what happened in the club" was empty while the club was saying things. A post the
  * club ALSO pushed (same first line as a broadcast row) is left out — one thing, once.
+ *
+ * The club's week ("השבוע של כל המדרגות: …", `post_kind` = CLUB_WEEK_KIND) links to the post through /dashboard/feed. The
+ * website sends that on to `/feed?item=`, the post's card with its numbers. The app has no screen for one post: it took
+ * `/feed?item=` to the top of the feed, where the numbers are not. A path it doesn't know opens the row itself, whole.
  */
 export function clubPostItems(
-  posts: Array<{ id: string; body: string | null; occurred_at: string }>,
+  posts: Array<{ id: string; body: string | null; occurred_at: string; post_kind?: string | null }>,
   sinceIso: string,
   pushedTitles: Set<string>,
 ): RawItem[] {
@@ -116,7 +121,8 @@ export function clubPostItems(
     const [first, ...rest] = text.split('\n').map((l) => l.trim()).filter(Boolean);
     if (pushedTitles.has(first)) continue;
     out.push({
-      id: `post:${p.id}`, kind: 'club_post', title: first, body: rest.join(' '), url: `/feed?item=${p.id}`,
+      id: `post:${p.id}`, kind: 'club_post', title: first, body: rest.join(' '),
+      url: `${p.post_kind === CLUB_WEEK_KIND ? '/dashboard/feed' : '/feed'}?item=${p.id}`,
       sentAt: p.occurred_at, unread: p.occurred_at > sinceIso, actorName: null, actorAvatarUrl: null, toAll: true,
     });
   }
