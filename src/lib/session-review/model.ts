@@ -235,8 +235,10 @@ export function parseAnswers(raw: unknown, questions: ReviewQuestion[]): { ok: t
 
 export interface ReviewInput {
   rpe: number;
-  comment: string | null;
-  anonymous: boolean;
+  /** undefined = not sent: an update keeps the stored note. null = cleared. */
+  comment: string | null | undefined;
+  /** undefined = not sent: an update keeps the stored choice; a new review is named. */
+  anonymous: boolean | undefined;
   answers: unknown;
 }
 
@@ -269,7 +271,12 @@ export function parseReview(body: unknown): { ok: true; kind: ReviewKind; date: 
     ok: true,
     kind,
     date,
-    value: { rpe: b.rpe as number, comment: comment || null, anonymous: b.anonymous === true, answers: b.answers },
+    value: {
+      rpe: b.rpe as number,
+      comment: b.comment === undefined ? undefined : comment || null,
+      anonymous: b.anonymous == null ? undefined : b.anonymous === true,
+      answers: b.answers,
+    },
   };
 }
 

@@ -9,7 +9,7 @@ import {
   FEATURE_KEY, candidateDates, isReviewKind, parseAnswers, parseReview, reviewOpen, weekEnd,
   type ReviewKind, type StoredReview,
 } from '@/lib/session-review/model';
-import { activeQuestionsFor, myGarminRpe, myReview, saveReview, targetOn, whoCanReview } from '@/lib/session-review/server';
+import { activeQuestionsFor, allQuestions, myGarminRpe, myReview, saveReview, targetOn, whoCanReview } from '@/lib/session-review/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -110,22 +110,29 @@ export async function POST(request: Request) {
     if (!target.reviewable) {
       return NextResponse.json(errorBody(404, 'No session to review on that date', 'not_found', { reason: 'no_session' }), { status: 404, headers: PRIVATE });
     }
-    const [people, existing, questions] = await Promise.all([
+    // The questions are read without a fallback here: "no questions" would refuse or drop real answers.
+    const [people, existing, questions, every] = await Promise.all([
       whoCanReview(db, kind, date, today),
       myReview(db, caller.athleteId, kind, date),
-      activeQuestionsFor(db, kind, date).catch(() => []),
+      activeQuestionsFor(db, kind, date),
+      allQuestions(db, kind),
     ]);
     if (!people.ids.has(caller.athleteId) && !existing) {
       return NextResponse.json(errorBody(403, 'Only those who took part can review it', 'forbidden', { reason: 'not_participant' }), { status: 403, headers: PRIVATE });
     }
-    // A form sends back every answer it holds, one to a question taken down since included.
+    // A form opened before a question was taken down still sends an answer to it: that one is dropped
+    // (a stored answer to it is kept below). An id that is no question at all is still refused.
+    const offReview = new Set([...every.map((q) => q.id), ...Object.keys(existing?.answers ?? {})].filter((id) => !questions.some((q) => q.id === id)));
     const sent = value.answers && typeof value.answers === 'object' && !Array.isArray(value.answers)
-      ? Object.fromEntries(Object.entries(value.answers).filter(([id]) => !existing?.answers || !(id in existing.answers) || questions.some((q) => q.id === id)))
+      ? Object.fromEntries(Object.entries(value.answers).filter(([id]) => !offReview.has(id)))
       : value.answers;
     const answers = parseAnswers(sent, questions);
     if (!answers.ok) return NextResponse.json(errorBody(400, answers.error), { status: 400, headers: PRIVATE });
     const saved = await saveReview(db, caller.athleteId, kind, date, {
-      rpe: value.rpe, comment: value.comment, anonymous: value.anonymous,
+      rpe: value.rpe,
+      // Left out of the body = unchanged: an update that sends only the RPE keeps the note and stays without a name.
+      comment: value.comment === undefined ? (existing?.comment ?? null) : value.comment,
+      anonymous: value.anonymous ?? existing?.anonymous ?? false,
       // An answer to a question taken down since stays as it was.
       answers: { ...Object.fromEntries(Object.entries(existing?.answers ?? {}).filter(([id]) => !questions.some((q) => q.id === id))), ...answers.value },
     });

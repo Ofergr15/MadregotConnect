@@ -7,6 +7,8 @@ import { presenceBetween, sessionsBetween } from '@/lib/attendance/real-server';
 import { isTeamDay } from '@/lib/attendance/together';
 import { isRunType } from '@/lib/academy/load';
 import { fetchAllRows } from '@/lib/supabase/paginate';
+import { isMissingTable } from '@/lib/supabase/schema-drift';
+import { ledgerId } from '@/lib/feedback/pain-alert-ledger';
 import { enablementRows } from '@/lib/features/server';
 import { resolveFeature, type AthleteFacts } from '@/lib/features/flags';
 import { notifyAthlete } from '@/lib/push';
@@ -33,7 +35,8 @@ export interface ReviewTarget { kind: ReviewKind; date: string; workout: Quality
 
 export async function sessionOn(db: Db, date: string): Promise<ReviewTarget> {
   if (!isTeamDay(date)) return { kind: 'session', date, workout: null, reviewable: false };
-  const workout = await loadQualityWorkout(db, date);
+  // The published week only: a draft is nobody's session yet (as the 07:30 quality push reads it).
+  const workout = await loadQualityWorkout(db, date, { published: true });
   return { kind: 'session', date, workout, reviewable: isReviewSession(date, workout) };
 }
 
@@ -147,6 +150,7 @@ export async function allQuestions(db: Db, kind?: ReviewKind): Promise<StoredQue
   let q = db.from(QUESTIONS_TABLE).select(QUESTION_COLUMNS);
   if (kind) q = q.eq('kind', kind);
   const { data, error } = await q.order('created_at', { ascending: true });
+  if (error && isMissingTable(error)) return [];
   if (error) throw error;
   return (data || []) as StoredQuestion[];
 }
@@ -191,11 +195,12 @@ export async function summariesBetween(db: Db, from: string, to: string, today =
   if (!sessions.length && !weekDates.length) return { sessions: [], weeks: [] };
 
   const earliest = [...sessions.map((s) => s.date), ...weekDates].sort()[0];
-  const [rows, questions] = await Promise.all([
+  const [rows, questions, flagRows] = await Promise.all([
     // Paged: Supabase cuts a select at 1000 rows and reports it as success.
     fetchAllRows<StoredReview>((a, b) => db.from(TABLE).select(COLUMNS)
       .gte('review_date', earliest).lte('review_date', last).order('id').range(a, b)),
     allQuestions(db).catch(() => [] as StoredQuestion[]),
+    enablementRows(FEATURE_KEY, db).catch(() => null),
   ]);
   const reviewers = [...new Set(rows.filter((r) => !r.anonymous).map((r) => r.athlete_id))];
   const names = new Map<string, string>();
@@ -208,7 +213,9 @@ export async function summariesBetween(db: Db, from: string, to: string, today =
   const one = async (kind: ReviewKind, date: string, workout: string | null) => {
     const mine = rows.filter((r) => r.kind === kind && String(r.review_date).slice(0, 10) === date);
     const answered = new Set(mine.flatMap((r) => Object.keys(r.answers ?? {})));
-    const count = await whoCanReview(db, kind, date, today).then((p) => p.ids.size, () => null);
+    // Those the review reaches: with the switch on for them, as the push and the form go.
+    const count = await whoCanReview(db, kind, date, today)
+      .then((p) => (flagRows ? [...p.ids].filter((id) => { const f = p.facts.get(id); return !!f && resolveFeature(FEATURE_KEY, flagRows, f).enabled; }).length : null), () => null);
     return summarize(kind, date, workout, count, mine, names, questionsFor(kind, date, questions, answered));
   };
   return {
@@ -265,8 +272,9 @@ export async function runSessionReviewPushes(db: Db, now = new Date()): Promise<
     if (!facts || !resolveFeature(FEATURE_KEY, rows, facts).enabled) continue;
     try {
       // The ledger first: a push that fails after it is lost, one that goes out twice is worse.
+      // An id from the tag, so two ticks running side by side cannot both claim the same runner.
       const { error } = await db.from('scheduled_notifications').insert({
-        kind: LEDGER_KIND[kind], title_he: 'ledger', body_he: tag,
+        id: ledgerId(`review:${tag}`), kind: LEDGER_KIND[kind], title_he: 'ledger', body_he: tag,
         audience_type: 'athlete', audience_id: id,
         schedule_type: 'now', status: 'sent', last_sent_at: now.toISOString(), sent_count: 1,
         url: `#ledger:${tag}`,

@@ -118,8 +118,11 @@ function QuestionsManager() {
   const remove = async (id: string) => {
     setBusy(true);
     try {
-      await fetch(`/api/session-review/questions?id=${encodeURIComponent(id)}`, { method: 'DELETE', headers: await apiHeaders() });
+      const res = await fetch(`/api/session-review/questions?id=${encodeURIComponent(id)}`, { method: 'DELETE', headers: await apiHeaders() });
+      if (!res.ok) setFailed(t('saveFailed'));
       await mutate();
+    } catch {
+      setFailed(t('saveFailed'));
     } finally {
       setBusy(false);
     }

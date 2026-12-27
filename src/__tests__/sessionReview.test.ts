@@ -201,6 +201,8 @@ const saved: unknown[] = [];
 const summaries = vi.fn();
 const added: unknown[] = [];
 const activeQs = vi.fn((): StoredQuestion[] => []);
+/** All questions of the kind (null = the same as activeQs). */
+const allQs = vi.fn((): StoredQuestion[] | null => null);
 const watchRpe = vi.fn((): number | null => 7);
 vi.mock('@/lib/session-review/server', () => ({
   targetOn: async (_db: unknown, kind: string, date: string) => ({ kind, date, workout: kind === 'session' ? { name: 'Intervals' } : null, reviewable: reviewable(date) }),
@@ -213,7 +215,7 @@ vi.mock('@/lib/session-review/server', () => ({
     return { athlete_id: id, kind, review_date: date, ...v, created_at: 'now', updated_at: 'now' };
   },
   summariesBetween: async () => summaries(),
-  allQuestions: async () => activeQs(),
+  allQuestions: async () => allQs() ?? activeQs(),
   addQuestion: async (_db: unknown, by: string, v: Record<string, unknown>) => {
     added.push({ by, ...v });
     return { id: 'new', kind: v.kind, review_date: v.reviewDate, question: v.question, options: v.options, active: true, created_at: 'now' };
@@ -299,6 +301,26 @@ describe('POST /api/session-review', () => {
     const { POST } = await import('@/app/api/session-review/route');
     expect((await POST(req('/api/session-review', 'POST', { ...body(), answers: { gone: 0, q1: 1 } }))).status).toBe(200);
     expect(saved[0]).toMatchObject({ answers: { gone: 0, q1: 1 } });
+  });
+
+  it('an update that leaves out the note and the no-name choice keeps both', async () => {
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: 'kept', answers: {}, anonymous: true, created_at: 'x', updated_at: null });
+    const { POST } = await import('@/app/api/session-review/route');
+    expect((await POST(req('/api/session-review', 'POST', { date: today, rpe: 6 }))).status).toBe(200);
+    expect(saved[0]).toMatchObject({ rpe: 6, comment: 'kept', anonymous: true });
+    saved.length = 0;
+    expect((await POST(req('/api/session-review', 'POST', { date: today, rpe: 6, comment: '', anonymous: false }))).status).toBe(200);
+    expect(saved[0]).toMatchObject({ comment: null, anonymous: false });
+  });
+
+  it('a first answer from a form opened before a question was taken down is saved without it', async () => {
+    const gone = question({ id: 'gone', active: false });
+    activeQs.mockReturnValue([question()]);
+    allQs.mockReturnValue([question(), gone]);
+    const { POST } = await import('@/app/api/session-review/route');
+    expect((await POST(req('/api/session-review', 'POST', { ...body(), answers: { gone: 1, q1: 0 } }))).status).toBe(200);
+    expect(saved[0]).toMatchObject({ answers: { q1: 0 } });
+    allQs.mockReturnValue(null);
   });
 
   it('refuses a body that names another athlete', async () => {

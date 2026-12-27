@@ -6,7 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
  */
 
 vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async () => ({ name: 'Intervals', type: 'interval' }) }));
-vi.mock('@/lib/attendance/real-server', () => ({ sessionsBetween: async () => [], presenceBetween: async () => ({}) }));
+const presence = vi.hoisted(() => ({ marks: {} as Record<string, { present: boolean }> }));
+vi.mock('@/lib/attendance/real-server', () => ({
+  sessionsBetween: async () => [],
+  presenceBetween: async (_db: unknown, from: string) => ({ [from]: presence.marks }),
+}));
 
 const TUE = '2026-12-15';
 const TOTAL = 1005;
@@ -16,7 +20,7 @@ const reviewRows = Array.from({ length: TOTAL }, (_, i) => ({
 }));
 
 /** A chainable stand-in: `range` pages session_reviews the way PostgREST would, capped at 1000. */
-function fakeDb(rows = reviewRows, failing?: string) {
+function fakeDb(rows = reviewRows, failing?: string, tables: Record<string, unknown[]> = {}) {
   const ranges: Array<[number, number]> = [];
   const from = (table: string) => {
     let range: [number, number] | null = null;
@@ -25,7 +29,7 @@ function fakeDb(rows = reviewRows, failing?: string) {
     q.range = (a: number, b: number) => { range = [a, b]; ranges.push(range); return q; };
     q.then = (resolve: (v: unknown) => void) => {
       if (table === failing) return resolve({ data: null, error: { message: 'timeout' } });
-      if (table !== 'session_reviews') return resolve({ data: [], error: null });
+      if (table !== 'session_reviews') return resolve({ data: tables[table] ?? [], error: null });
       const [a, b] = range ?? [0, 999];
       resolve({ data: rows.slice(a, Math.min(b + 1, a + 1000)), error: null });
     };
@@ -49,5 +53,18 @@ describe('summariesBetween', () => {
     const named = [{ ...reviewRows[0], anonymous: false }];
     const { db } = fakeDb(named, 'athletes');
     await expect(summariesBetween(db as never, TUE, TUE, TUE)).rejects.toBeTruthy();
+  });
+
+  it('counts as asked only those the switch is on for', async () => {
+    const { summariesBetween } = await import('@/lib/session-review/server');
+    presence.marks = { a1: { present: true }, a2: { present: true } };
+    const runner = (id: string, group: string) => ({ id, name: id, status: 'active', approved: true, group_id: group, role: 'runner', extra_roles: [], is_academy: false });
+    const { db } = fakeDb([], undefined, {
+      athletes: [runner('a1', 'g1'), runner('a2', 'g2')],
+      feature_enablements: [{ feature: 'session_review', scope_type: 'squad', scope_id: 'g1', enabled: true }],
+    });
+    const out = await summariesBetween(db as never, TUE, TUE, TUE);
+    expect(out.sessions[0].participants).toBe(1);
+    presence.marks = {};
   });
 });

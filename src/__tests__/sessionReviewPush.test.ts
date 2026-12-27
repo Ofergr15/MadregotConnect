@@ -9,7 +9,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 type Row = Record<string, unknown>;
 
 const workout = vi.fn((): Row | null => ({ name: 'Intervals', type: 'intervals' }));
-vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async () => workout() }));
+const onlyPublished: unknown[] = [];
+vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async (_db: unknown, _d: string, only?: unknown) => { onlyPublished.push(only); return workout(); } }));
 
 const came = vi.fn(() => ['a', 'b', 'answered', 'coach', 'off']);
 vi.mock('@/lib/attendance/real-server', () => ({
@@ -96,6 +97,11 @@ describe('runSessionReviewPushes', () => {
     expect(first).toEqual({ kind: 'session', date: '2026-12-15', participants: 4, sent: 2 });
     expect(pushes.map((p) => p.athleteId).sort()).toEqual(['a', 'b']);
     expect(pushes[0]).toMatchObject({ kind: 'session_review_prompt', url: '/dashboard/session-review?date=2026-12-15' });
+    // The session comes from the published week only, and each runner's ledger row has an id of its own tag.
+    expect(onlyPublished.every((o) => (o as { published?: boolean } | undefined)?.published === true)).toBe(true);
+    const ids = ledger.map((r) => r.id);
+    expect(new Set(ids).size).toBe(2);
+    expect(ids.every((id) => typeof id === 'string' && /^[0-9a-f-]{36}$/.test(id as string))).toBe(true);
 
     const again = await runSessionReviewPushes(db, new Date('2026-12-15T09:30:00Z'));
     expect(again.sent).toBe(0);
