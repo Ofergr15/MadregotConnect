@@ -136,6 +136,9 @@ export function PlanWatchTrack({ data, pushing, busy, onRetry }: { data: PlanWat
       {notSent.length > 0 && !pushing && (
         <p className="px-1 text-13 leading-normal text-ink-500">{t('notSent', { names: notSent.map((p) => p.name).join(', ') })}</p>
       )}
+      {!!data.monitorOnly?.length && (
+        <p className="px-1 text-13 leading-normal text-ink-500">{t('monitorOnly', { names: data.monitorOnly.map((p) => p.name).join(', ') })}</p>
+      )}
       {data.noWatch.length > 0 && (
         <p className="px-1 text-13 leading-normal text-ink-400">{t('noWatch', { names: data.noWatch.map((p) => p.name).join(', ') })}</p>
       )}

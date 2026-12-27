@@ -27,7 +27,10 @@ import { mayViewHrTrace, readHrTracePublic } from '@/lib/athletes/hr-trace-priva
 import { packIndexOn } from '@/lib/groups/pack-moves';
 import { athleteHidesPace } from '@/lib/records/pace-privacy';
 import { readClubRecords } from '@/lib/prs/club-records-store';
-import { priorRecordFromSnapshot } from '@/lib/prs/prior-record';
+import { ownPriorRecord, priorRecordFromSnapshot } from '@/lib/prs/prior-record';
+import { readPrOverrides } from '@/lib/prs/overrides-store';
+import { mayShowAsRecord, ownBreaks, readContext } from '@/lib/result-approval/readers';
+import { approvalMode } from '@/lib/result-approval/store';
 import { classifyWorkout } from '@/lib/plans/session-summary';
 import { workoutPlanForGroup } from '@/lib/plans/match-athlete-activities';
 import type { ParsedWorkout } from '@/lib/ai/types';
@@ -154,8 +157,20 @@ async function handleGET(request: Request) {
     // The records, the similar sessions and the "was this planned hard" read depend on
     // the first wave only, not on each other: one more wave, not three.
     const prsWork = (async () => { if (wanted.length) {
-      const snapshot = await readClubRecords(supabase).catch(() => null);
+      const [snapshot, approvals] = await Promise.all([readClubRecords(supabase).catch(() => null), approvalMode(supabase)]);
       for (const k of wanted) prs[k] = priorRecordFromSnapshot(snapshot, row.athlete_id, k, row.id);
+      if (approvals === 'off' || (approvals === 'unknown' && snapshot && !snapshot.approvals)) return;
+      // `club_result_approval`: the club table lacks what still waits. The runner and staff compare with their real record; for
+      // anybody else a stretch that may not be shown as a result has no record beside it, so nothing says it broke one.
+      if (selfOrStaff) {
+        const [own, stated] = await Promise.all([ownBreaks(supabase, row.athlete_id), readPrOverrides(supabase, row.athlete_id).catch(() => [])]);
+        for (const k of wanted) prs[k] = ownPriorRecord(prs[k], own[k], stated.find((o) => o.bucketKey === k), row.id);
+        return;
+      }
+      const beats = wanted.filter((k) => prs[k] && efforts.some((e) => e!.key === k && e!.seconds <= prs[k]!.seconds));
+      const ctx = beats.length ? await readContext(supabase, row.athlete_id) : null;
+      const run = { activityId: row.id, startAt: row.start_time, distanceM: row.distance, durationSec: row.duration };
+      if (ctx) for (const k of beats) if (!mayShowAsRecord(ctx, row.athlete_id, k, { ...run, seconds: efforts.find((e) => e!.key === k)!.seconds })) prs[k] = null;
     } })();
 
     const startMs = Date.parse(String(row.start_time).slice(0, 19) + 'Z');

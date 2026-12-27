@@ -67,6 +67,8 @@ interface WeeklyResponse {
 }
 
 interface WatchState {
+  /** Nothing of ours goes to this watch (lib/watch/monitor-only.ts). */
+  monitorOnly?: boolean;
   garminConnected: boolean;
   hasPlan: boolean;
   onWatch: string[];
@@ -392,7 +394,7 @@ export function NextSessionCard() {
                   <span className="h-2 w-2 rounded-sm" style={{ background: fill }} />{typeLabel}
                 </span>
               )}
-              {watchKnown && sendFromPill && watchState === 'none' && (
+              {watchKnown && sendFromPill && watchState === 'none' && !watch?.monitorOnly && (
                 <span
                   role="button"
                   tabIndex={0}
@@ -406,7 +408,7 @@ export function NextSessionCard() {
                   {pillPush === 'sending' ? tw('sending') : pillPush === 'failed' ? tw('failed') : tw('sendToWatch')}
                 </span>
               )}
-              {watchKnown && !(sendFromPill && watchState === 'none') && (
+              {watchKnown && !(sendFromPill && watchState === 'none' && !watch?.monitorOnly) && (
                 <span title={watchLabel} aria-label={watchLabel} className={`flex h-7 items-center gap-0.5 rounded-pill px-2 ${
                   watchState === 'ran' ? 'bg-accent-600/10 text-accent-900' : watchState === 'updated' ? 'bg-[#FFF3D6] text-[#8A5A00]' : watchState === 'sent' ? 'bg-brand-600/10 text-brand-600' : 'bg-accent-red/10 text-accent-red'}`}>
                   {/* A check only once a run proves the watch had it; until then the app knows the

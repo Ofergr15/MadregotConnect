@@ -10,7 +10,7 @@ vi.mock('@/lib/push', () => ({ notifyAthlete: async (p: { athleteId: string; url
 vi.mock('@/lib/prs/attach-laps', () => ({ attachLapsForPrs: async (_d: unknown, _i: string, runs: unknown[]) => runs }));
 vi.mock('@/lib/prs/exclusions-store', async (orig) => ({ ...(await orig<object>()), readPrExclusions: async () => new Map() }));
 vi.mock('@/lib/prs/overrides-store', async (orig) => ({ ...(await orig<object>()), readPrOverrides: async () => [] }));
-vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => false }));
+vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => false, readClubEnablementRows: async () => ({ rows: [], failed: false }) }));
 const { notifyNewRecords } = await import('@/lib/prs/new-record-alert');
 const { sendSoonReminders } = await import('@/lib/runs/together-cron');
 

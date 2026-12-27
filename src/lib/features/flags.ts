@@ -104,6 +104,9 @@ export const FEATURES = {
   coach_compliance_grid: { label: 'צוות: טבלת עמידה בתוכנית לכל הקבוצות', defaultEnabled: true },
   /** Only staff mark an injury and clear it; a runner marks a break, with dates. On only once the app that explains it is on phones (lib/athletes/away). */
   injury_staff_only: { label: 'פציעה: רק הצוות מסמן ומסיר, והרץ מסמן הפסקה עם תאריכים', defaultEnabled: false },
+  /** Item 147, native app: "שבוע קל" fills the open draft of an injured academy trainee's week; the coach saves and publishes as always. The app
+   *  alone reads it. On by default, but the app offers it only while `injury_staff_only` (off by default) is on. */
+  native_easy_week: { label: 'שבוע קל למתאמן אקדמיה פצוע (אפליקציה)', defaultEnabled: true },
   /** TP §2 rank 3 (F-09): GET /api/coach/athlete/[id]/month — one club runner's month for staff, planned vs done per
    *  day (the grid's colours), week totals and the runs to open. Staff scope only. Resolved for the CALLER; off = 404. */
   coach_runner_month: { label: 'צוות: לוח חודשי של רץ — תוכנית מול ביצוע', defaultEnabled: false },
@@ -1125,6 +1128,10 @@ export const FEATURES = {
    *  server at a time (lib/prs/club-records-store.ts). A changed record still shows at once. Only the club-wide row counts; admin-only.
    *  Off = whoever asks first waits for it, as before. */
   club_records_serve_old: { label: 'שיאי המועדון: הטבלה השמורה מוצגת מיד ומתעדכנת ברקע (לכל המועדון)', defaultEnabled: false },
+  /** 135: a result that would enter a top 10 of the club (records, champions, the 2000 m test) waits until an admin approves it; the runner
+   *  sees it as theirs meanwhile (lib/result-approval). Needs migration 468; until then it acts as off. Only the club-wide row counts;
+   *  admin-only: it decides what everybody sees and asks the admins. Off = every result is in the tables at once, as today. */
+  club_result_approval: { label: 'תוצאה שנכנסת לעשירייה הראשונה ממתינה לאישור מנהל (לכל המועדון)', defaultEnabled: false },
   /** B17: when two rows of one person are joined, the Apple sign-in goes to the row that stays (lib/auth/merge-apple.ts). Asked for that
    *  member; admin-only. Needs a database function that is run by hand; until then such a merge waits. Off = the merge as before. */
   merge_moves_apple: { label: 'חיבור שני חשבונות: הכניסה עם Apple עוברת לחשבון שנשאר', defaultEnabled: false },
@@ -1152,6 +1159,12 @@ export const FEATURES = {
    *  there (academy/day-plan), and a day of two of which one never left (academy/dispatch). Asked for the runner: one of two that was
    *  cancelled leaves the watch, only by the rules of `watch_cancelled_off` and with it on (lib/watch/cancelled-off.ts). Admin-only. Off = as before. */
   watch_second_workout: { label: 'אימון שני באותו יום: הוספה ממסך היום, וטיפול בו בשעון (שרת)', defaultEnabled: false },
+  /** A trainee whose coach writes their plan in another system: monitoring only, and nothing of ours goes to their watch
+   *  (lib/watch/monitor-only.ts). This is the club's switch: only the club-wide row counts; admin-only. Off = no mark is read or shown. */
+  plan_kept_outside: { label: 'אקדמיה: סימון "התוכנית נכתבת מחוץ למערכת", מעקב בלבד בלי שליחה לשעון (לכל המועדון)', defaultEnabled: false },
+  /** The mark itself, one personal row for each such trainee. Set on the trainee's page by their coach, a manager or an admin
+   *  (api/academy/monitor-only), not from the switches screen. Counts only while `plan_kept_outside` is on. */
+  plan_kept_outside_person: { label: 'הסימון של מי שהתוכנית שלהם נכתבת מחוץ למערכת (נקבע בעמוד המתאמנים)', defaultEnabled: false },
   /** The app's own key for the same, screens only. */
   native_second_workout_app: { label: 'אימון שני באותו יום: המסכים באפליקציה', defaultEnabled: false },
   /** P-13: while a plan file is read, the days that are finished are kept on the reading and shown to the coach who sent it
@@ -1457,6 +1470,8 @@ export const FEATURES = {
   native_pack_send_one_page: { label: 'דבוקות: כפתור השליחה פותח את "לשלוח אימון" עם הדבוקה מסומנת (אפליקציה)', defaultEnabled: false },
   /** An off switch: the app's week builder says when somebody else saved the week meanwhile (PUT /api/plan-builder/weeks/:week with `draftVersion`). App only, no route reads it. Off = as before. */
   native_draft_version: { label: 'בניית שבוע: אזהרה כשמישהו אחר שמר את השבוע בינתיים (אפליקציה)', defaultEnabled: true },
+  /** An off switch: the records card on the trainee's page in the academy area. App only, no route reads it. Off = no card. */
+  native_trainee_records: { label: 'אקדמיה: כרטיס השיאים בעמוד המתאמן (אפליקציה)', defaultEnabled: true },
   /** turned round: ON hides the grey "U21, בקרוב" option before sign-up (item 150, app v250). Off = it is shown, as in the app. */
   native_u21_soon_hidden: { label: 'לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה)', defaultEnabled: false },
   /** 'פניות' (owner, 25.12, Q9): who may open GET /api/admin/leads. A list of people, one row each: see PERSONAL_FEATURES.
@@ -1504,6 +1519,9 @@ export const FEATURES = {
   /** Row 84: a runner with no pack gets no club week on the watch when they send it themselves or reconnect, as when a week is published;
    *  the answer asks them to choose a pack (lib/watch/needs-pack.ts). Club scope: only the club row counts. */
   watch_week_needs_pack: { label: 'שליחה לשעון: בלי דבוקה אין שבוע מועדון, ומבקשים לבחור דבוקה (כל המועדון)', defaultEnabled: false },
+  /** Task 137: a trainee's week, as whoever coaches them reads it, says when their watch or Strava last answered (`lastSync`,
+   *  api/academy/week-board). Per caller; never in the trainee's own read. Off = the field is not sent and the app draws no line. */
+  coach_trainee_last_sync: { label: 'אקדמיה: בעמוד המתאמן כתוב מתי הגיעו הנתונים האחרונים מהשעון', defaultEnabled: false },
   /** Row 86: "members can find me" turned off counts in the search by name too, not only in the list of runners to follow
    *  (lib/search/unlisted.ts). Staff still find them; a follower does not (the daily job makes everybody one). Club scope: only the club row counts. */
   search_hides_unlisted: { label: 'חיפוש: מי שביקשו לא להופיע לא נמצאים גם בחיפוש לפי שם (כל המועדון)', defaultEnabled: false },
@@ -1638,6 +1656,7 @@ export const APP_DEFAULT_ON: readonly FeatureKey[] = [
   'native_plan_step_card',
   'native_plan_from_book',
   'native_draft_version',
+  'native_trainee_records',
 ];
 
 /**
@@ -1730,7 +1749,7 @@ export interface EnablementRow {
  * Keys that are a list of PEOPLE: only an `athlete` row counts. A squad, academy, role or club row is ignored on read
  * (resolveFeature, resolveClubScope) and refused on write (mayToggle), so nobody is let in by belonging to something.
  */
-export const PERSONAL_FEATURES: readonly FeatureKey[] = ['inquiries_access', 'watch_club_after_academy', 'watch_cancelled_off'];
+export const PERSONAL_FEATURES: readonly FeatureKey[] = ['inquiries_access', 'watch_club_after_academy', 'watch_cancelled_off', 'plan_kept_outside_person'];
 export function isPersonalFeature(feature: string | undefined): boolean {
   return typeof feature === 'string' && (PERSONAL_FEATURES as readonly string[]).includes(feature);
 }
@@ -1825,15 +1844,17 @@ export interface ToggleTarget {
  * `signin_ledger`, `staff_old_browser_refused`, `staff_new_device_step`, `signin_any_case`, `removed_reason_line`, `member_set_email`, `merge_moves_apple` and `signin_neutral_answer` are about how people sign in.
  * `self_delete_everything`, `self_delete_proven_address` and `self_delete_form_note` are about what is erased for good: the owner opens them.
  * `deletion_left_open_notice` sends a message to the staff: the owner opens it.
- * `delete_sent_refused`, `injury_staff_only`, `important_workout_mark`, `feedback_quality_hour`, `club_records_serve_old` and `member_lifecycle` are one rule for the whole club, not a coach's per runner.
+ * `delete_sent_refused`, `injury_staff_only`, `important_workout_mark`, `feedback_quality_hour`, `club_records_serve_old`, `club_result_approval` and `member_lifecycle` are one rule for the whole club, not a coach's per runner.
+ * `native_easy_week` is on by default and shows only while `injury_staff_only` is on, so the same people switch both.
  * `pack_leader_welcome`, `saturday_plan_push`, `quality_morning_summary`, `pain_alert_management` and `signup_rejection_mail` change what people are sent: the owner opens them.
  * `apple_signin`, `native_apple_signin` and `garmin_account_change` are about accounts, `run_chat_ai` about what an outside service reads.
  * `photo_folder_closes` changes permissions in the club's Drive: the owner opens it.
  * `health_declaration` asks members about their health: the owner opens it.
+ * `plan_kept_outside` stops sends to watches, and `plan_kept_outside_person` is set on the trainee's page (api/academy/monitor-only), which asks whose trainee it is.
  */
-export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_cancelled_off', 'watch_send_after_approval', 'watch_ran_by_content', 'watch_second_workout', 'native_second_workout_app', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email', 'merge_moves_apple', 'self_delete_proven_address', 'self_delete_form_note', 'signin_neutral_answer', 'self_delete_everything', 'member_lifecycle', 'garmin_account_change', 'injury_staff_only', 'pain_alert_management', 'pack_leader_welcome', 'saturday_plan_push', 'quality_morning_summary', 'feedback_quality_hour', 'important_workout_mark', 'signup_rejection_mail', 'run_chat_ai', 'apple_signin', 'native_apple_signin', 'deletion_left_open_notice', 'club_records_serve_old', 'health_declaration'];
+export const ADMIN_ONLY_FEATURES: readonly FeatureKey[] = ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_cancelled_off', 'watch_send_after_approval', 'watch_ran_by_content', 'watch_second_workout', 'native_second_workout_app', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email', 'merge_moves_apple', 'self_delete_proven_address', 'self_delete_form_note', 'signin_neutral_answer', 'self_delete_everything', 'member_lifecycle', 'garmin_account_change', 'injury_staff_only', 'native_easy_week', 'pain_alert_management', 'pack_leader_welcome', 'saturday_plan_push', 'quality_morning_summary', 'feedback_quality_hour', 'important_workout_mark', 'signup_rejection_mail', 'run_chat_ai', 'apple_signin', 'native_apple_signin', 'deletion_left_open_notice', 'club_records_serve_old', 'health_declaration', 'club_result_approval', 'plan_kept_outside', 'plan_kept_outside_person'];
 /** Read by the server alone: /api/features/me names them only to whoever may manage switches. */
-export const SERVER_READ_FEATURES: readonly FeatureKey[] = ['signin_ledger', 'staff_old_browser_refused', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'merge_moves_apple', 'self_delete_proven_address', 'signin_neutral_answer'];
+export const SERVER_READ_FEATURES: readonly FeatureKey[] = ['signin_ledger', 'staff_old_browser_refused', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'merge_moves_apple', 'self_delete_proven_address', 'signin_neutral_answer', 'plan_kept_outside', 'plan_kept_outside_person'];
 export function isAdminOnlyFeature(feature: string | undefined): boolean {
   return typeof feature === 'string' && (feature.startsWith('native_mgmt_') || (ADMIN_ONLY_FEATURES as readonly string[]).includes(feature));
 }

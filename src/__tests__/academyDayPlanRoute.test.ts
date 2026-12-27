@@ -140,6 +140,7 @@ vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 const alerted = vi.fn();
 vi.mock('@/lib/academy/watch-failed-alert', () => ({ alertAcademyWatchFailed: async (p: { failed: number }) => { if (p.failed) alerted(p); } }));
 let busy = false;
+let monitorOnly = false;
 let raceDay = false;
 let unclear = false;
 /** The last workout of the day is taken for one that was already run. */
@@ -159,6 +160,7 @@ vi.mock('@/lib/garmin/push-week', () => ({
   pushWeekToAthlete: async (args: { athlete: { id: string }; plannedWorkouts: ParsedWorkout[]; planId: string | null; paceTarget: boolean; notify?: boolean }) => {
     pushes.push({ athleteId: args.athlete.id, workouts: args.plannedWorkouts, planId: args.planId, paceTarget: args.paceTarget, notify: args.notify });
     duringPush();
+    if (monitorOnly) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'לא נשלח לשעון: מעקב בלבד', monitorOnly: true };
     if (busy) return { athleteId: args.athlete.id, athleteName: '', status: 'failed', error: 'send-running: x', busy: true };
     if (unclear) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: [], nothingSent: true, behind: true, ranUnclear: [raceDate] };
     if (raceDay) return { athleteId: args.athlete.id, athleteName: '', status: 'success', workoutIds: [], nothingSent: true };
@@ -752,6 +754,18 @@ describe('POST /api/academy/day-plan', () => {
     expect((await res.json()).results[0]).toMatchObject({ athleteId: 'shahar', status: 'failed', reason: 'push-failed', detail: expect.stringContaining('בעוד כמה דקות') });
     expect(writes.some((w) => w.id === 'plan-s' && w.row.parsed_workouts)).toBe(true);
     expect(alerted).not.toHaveBeenCalled(); // the other send answers for itself
+  });
+
+  it('marked "monitoring only": the day is saved, never "sent", with its own word, no alert and no "the watch failed" to the trainee', async () => {
+    monitorOnly = true;
+    try {
+      const res = await post({ date: '2026-10-13', recipients: ['shahar'], workout: { name: 'x', steps: toLibrarySteps(model) } });
+      expect((await res.json()).results[0]).toMatchObject({ athleteId: 'shahar', status: 'failed', reason: 'push-failed', monitorOnly: true, detail: expect.stringContaining('מעקב בלבד') });
+    } finally { monitorOnly = false; }
+    expect(writes.some((w) => w.id === 'plan-s' && w.row.parsed_workouts)).toBe(true);
+    expect(writes.some((w) => w.table === 'weekly_plans' && Object.keys(w.row).join() === 'status')).toBe(false);
+    expect(alerted).not.toHaveBeenCalled();
+    expect((planSaved.mock.calls.at(-1) as unknown[])[0]).toMatchObject({ athleteId: 'shahar', failedWatch: false });
   });
 
   it('the watch did not take it: one alert for the send (F-13)', async () => {

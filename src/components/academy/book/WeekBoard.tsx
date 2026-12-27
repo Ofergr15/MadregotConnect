@@ -10,7 +10,7 @@ import { PartialNote } from '@/components/ui';
 import { addDaysToDateStr, cn } from '@/lib/utils';
 import { COMPLIANCE_HEX, meterFraction } from '@/lib/academy/compliance';
 import { absoluteToLibrary, fromLibrarySteps, mainStepIndex, profileBar, type BookStep } from '@/lib/academy/book-steps';
-import { paceOff, type WeekBoard as WeekBoardData, type WeekBoardWorkout } from '@/lib/academy/week-board';
+import { paceOff, type WeekBoard as WeekBoardData, type WeekBoardUnplanned, type WeekBoardWorkout } from '@/lib/academy/week-board';
 import { N, ProfileBar, RICH, clockText, hoursText, kmText } from './ui';
 import { DayPlanner } from './DayPlanner';
 import { TraineeWorkout } from './TraineeWorkout';
@@ -120,6 +120,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
   const days = Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i));
   const emptyDays = days.filter(d => !data.workouts.some(w => w.date === d) && d >= data.today);
   const { totals } = data;
+  const runs = data.unplanned ?? [];
   const unreadMarks = [
     ...(data.marksMissing ? ['feel' as const] : []),
     ...(data.otherMarksMissing ? data.otherMarksParts ?? ['reviews' as const, 'records' as const] : []),
@@ -164,7 +165,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
           )}
           {days.map((d) => {
             const list = data.workouts.filter(w => w.date === d);
-            const extra = (data.unplanned ?? []).filter(u => u.date === d).map(u => <WeekUnplannedRow key={u.activityId} u={u} />);
+            const extra = runs.filter(u => u.date === d).map(u => <WeekUnplannedRow key={u.activityId} u={u} />);
             if (!list.length) {
               if (extra.length) return extra;
               return data.restDays?.some(r => r.date === d) ? <WeekRestRow key={d} date={d} /> : null;
@@ -200,7 +201,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
         </div>
       )}
 
-      {data.workouts.map(w => (
+      {byDay(data.workouts, runs).map(({ w, u }) => (u ? <WeekUnplannedRow key={u.activityId} u={u} /> : w && (
         <WeekCard
           key={`${w.date}-${w.name}`}
           w={w}
@@ -210,7 +211,7 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
           isNext={next?.date === w.date}
           onOpen={() => setOpen(w)}
         />
-      ))}
+      )))}
         </>
       )}
 
@@ -270,6 +271,13 @@ export function WeekBoard({ athleteId, initialWeek, openDate, onView, onClosed, 
       )}
     </div>
   );
+}
+
+/** The week's workouts with the runs no workout took: each run after the workouts of its day. No runs: the workouts as they came. */
+function byDay(workouts: WeekBoardWorkout[], runs: WeekBoardUnplanned[]): Array<{ date: string; w?: WeekBoardWorkout; u?: WeekBoardUnplanned }> {
+  const rows = workouts.map(w => ({ date: w.date, w }));
+  if (!runs.length) return rows;
+  return [...rows, ...runs.map(u => ({ date: u.date, u }))].sort((a, b) => a.date.localeCompare(b.date));
 }
 
 function Total({ label, done, planned, fraction }: { label: string; done: string; planned: string; fraction: number }) {

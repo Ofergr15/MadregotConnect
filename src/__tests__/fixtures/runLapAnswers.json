@@ -40,7 +40,8 @@
      "hr": null,
      "elevationGain": 0,
      "elevationLoss": 0,
-     "cadence": null
+     "cadence": null,
+     "stopSec": 90
     },
     {
      "km": 5,
@@ -50,7 +51,8 @@
      "hr": null,
      "elevationGain": 0,
      "elevationLoss": 0,
-     "cadence": null
+     "cadence": null,
+     "stopSec": 90
     },
     {
      "km": 6,
@@ -1248,7 +1250,8 @@
       },
       "actualPace": 319,
       "status": "on_target",
-      "truncated": false
+      "truncated": false,
+      "placed": true
      },
      {
       "index": 2,
@@ -1284,7 +1287,8 @@
       },
       "actualPace": 238,
       "status": "on_target",
-      "truncated": false
+      "truncated": false,
+      "placed": true
      },
      {
       "index": 4,
@@ -1945,7 +1949,8 @@
       },
       "actualPace": 320,
       "status": "on_target",
-      "truncated": false
+      "truncated": false,
+      "placed": true
      },
      {
       "index": 2,
@@ -1963,7 +1968,8 @@
       },
       "actualPace": 248,
       "status": "on_target",
-      "truncated": false
+      "truncated": false,
+      "placed": true
      },
      {
       "index": 3,
@@ -1981,7 +1987,8 @@
       },
       "actualPace": 238,
       "status": "on_target",
-      "truncated": false
+      "truncated": false,
+      "placed": true
      },
      {
       "index": 4,
@@ -3088,7 +3095,8 @@
       },
       "actualPace": 335,
       "status": "on_target",
-      "truncated": false
+      "truncated": false,
+      "placed": true
      },
      {
       "index": 1,
@@ -3106,7 +3114,8 @@
       },
       "actualPace": 259,
       "status": "on_target",
-      "truncated": false
+      "truncated": false,
+      "placed": true
      },
      {
       "index": 2,

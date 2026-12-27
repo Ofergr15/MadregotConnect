@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**574 enablement keys**: 158 server-gated, 12 read only by web UI, 0 read only on the native branch, **404 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**580 enablement keys**: 160 server-gated, 12 read only by web UI, 0 read only on the native branch, **408 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -117,6 +117,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_coach` | מסכי מאמן באפליקציה | off |  | — | — | — | — | catalog-only |
 | `coach_compliance_grid` | צוות: טבלת עמידה בתוכנית לכל הקבוצות | on |  | `app/api/coach/compliance-grid/route.ts` | — | — | — | server-gated |
 | `injury_staff_only` | פציעה: רק הצוות מסמן ומסיר, והרץ מסמן הפסקה עם תאריכים | off |  admin-only | `lib/athletes/away-server.ts` | — | `app/api/athletes/[id]/availability/route.ts`, `app/api/pain-reports/route.ts` +1 | — | server-gated |
+| `native_easy_week` | שבוע קל למתאמן אקדמיה פצוע (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
 | `coach_runner_month` | צוות: לוח חודשי של רץ — תוכנית מול ביצוע | off |  | `app/api/coach/athlete/[id]/month/route.ts` | — | — | — | server-gated |
 | `events` | אירועים | off |  | — | — | `app/(app)/dashboard/content/page.tsx`, `app/(app)/dashboard/search/page.tsx` +49 | — | catalog-only |
 | `coach_alerts` | צוות: התראות — בלי ריצה, לא בשעון, שינה ודופק במנוחה | on |  | `app/api/coach/alerts/route.ts` | — | — | — | server-gated |
@@ -505,6 +506,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `self_delete_form_note` | מחיקת חשבון: שורה על טופס שמולא בנפרד | off |  admin-only | — | `components/profile/DeleteFormNote.tsx` | `app/api/account/delete/route.ts`, `lib/account/form-note.ts` | — | web-read |
 | `deletion_left_open_notice` | מחיקת חשבון: התראה לצוות על מחיקות שנקטעו (לכל המועדון) | off |  admin-only | `lib/account/left-open.ts` | — | `app/api/cron/tick/route.ts` | — | server-gated |
 | `club_records_serve_old` | שיאי המועדון: הטבלה השמורה מוצגת מיד ומתעדכנת ברקע (לכל המועדון) | off |  admin-only | `lib/prs/club-records-store.ts` | — | — | — | server-gated |
+| `club_result_approval` | תוצאה שנכנסת לעשירייה הראשונה ממתינה לאישור מנהל (לכל המועדון) | off |  admin-only | `app/api/features/[feature]/enablements/route.ts`, `lib/result-approval/store.ts`, `lib/result-approval/tables.ts` | `app/(app)/dashboard/teammate/[id]/records/[bucket]/page.tsx`, `components/profile/AthleteProfileBody.tsx`, `components/result-approvals/ResultApprovalsRow.tsx` | `app/api/academy/benchmarks/route.ts`, `app/api/activities/analysis/route.ts` +16 | — | server-gated |
 | `merge_moves_apple` | חיבור שני חשבונות: הכניסה עם Apple עוברת לחשבון שנשאר | off |  admin-only | — | — | `app/api/admin/registrations/link/route.ts`, `lib/auth/merge-apple.ts` +1 | — | catalog-only |
 | `member_set_email` | הגדרות: הוספת כתובת מייל עם קוד, למי שנכנסו עם Strava | off |  admin-only | — | — | `app/api/me/data-sources/disconnect/route.ts`, `app/api/me/email/route.ts` +3 | — | catalog-only |
 | `watch_club_after_academy` | שליחה לשעון Garmin אחרי עזיבת האקדמיה: אימון המועדון במקום הקודם (לחשבון אחד בלבד) | off |  admin-only | `lib/watch/left-academy.ts` | — | — | — | server-gated |
@@ -512,6 +514,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `watch_send_after_approval` | שליחה לשעון Garmin: מי שאושר באמצע השבוע מקבל את השבוע מיד | off |  admin-only | `lib/watch/after-approval.ts` | — | — | — | server-gated |
 | `watch_ran_by_content` | שליחה לשעון Garmin: אימון שכבר רצו לא נשלח שוב כשמשתנה הסדר באותו יום | off |  admin-only | `lib/watch/ran-sessions.ts` | — | `lib/garmin/push-week.ts` | — | server-gated |
 | `watch_second_workout` | אימון שני באותו יום: הוספה ממסך היום, וטיפול בו בשעון (שרת) | off |  admin-only | `app/api/academy/day-plan/route.ts`, `app/api/academy/dispatch/route.ts`, `lib/watch/cancelled-off.ts` | — | `lib/academy/unsent-days.ts` | — | server-gated |
+| `plan_kept_outside` | אקדמיה: סימון "התוכנית נכתבת מחוץ למערכת", מעקב בלבד בלי שליחה לשעון (לכל המועדון) | off |  admin-only | — | — | `lib/watch/monitor-only.ts` | — | catalog-only |
+| `plan_kept_outside_person` | הסימון של מי שהתוכנית שלהם נכתבת מחוץ למערכת (נקבע בעמוד המתאמנים) | off |  admin-only | — | — | `lib/watch/monitor-only.ts` | — | catalog-only |
 | `native_second_workout_app` | אימון שני באותו יום: המסכים באפליקציה | off |  admin-only | — | — | — | — | catalog-only |
 | `plan_days_while_reading` | בונה התוכנית: הימים שכבר נקראו, עוד לפני שהקריאה נגמרת (שרת) | off |  | `lib/plan-builder/server.ts` | — | — | — | server-gated |
 | `watch_send_preview` | לפני שליחה לשעון: תצוגה של מה שיישלח, ומה השתנה בשליחה חוזרת | off |  | — | — | `app/api/academy/day-plan/route.ts`, `app/api/garmin/push-workouts/route.ts` +3 | — | catalog-only |
@@ -635,6 +639,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_send_from_book` | לשלוח אימון: עריכת אימון מתוך הספר לפני השליחה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_pack_send_one_page` | דבוקות: כפתור השליחה פותח את "לשלוח אימון" עם הדבוקה מסומנת (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_draft_version` | בניית שבוע: אזהרה כשמישהו אחר שמר את השבוע בינתיים (אפליקציה) | on |  | — | — | — | — | catalog-only |
+| `native_trainee_records` | אקדמיה: כרטיס השיאים בעמוד המתאמן (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_u21_soon_hidden` | לפני הרשמה: להסתיר את U21 האפור עם "בקרוב" (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `inquiries_access` | פניות: מי רואה את הרשימה (לפי אדם בלבד) | off |  admin-only | `lib/admin/inquiries-access.ts` | — | `app/api/admin/leads/contact/route.ts`, `app/api/admin/leads/route.ts` +2 | — | server-gated |
 | `photo_folder_closes` | תיקיות התמונות: מ-15:00 למחרת הקישור לצפייה בלבד (כל המועדון; לפני שמדליקים: לבדוק את הקישור של תיקיית האב) | off |  admin-only | `lib/quality-session/folder-close.ts` | — | `app/api/cron/tick/route.ts`, `lib/week-setup/server.ts` | — | server-gated |
@@ -649,6 +654,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_inquiries_card` | פניות: השלבים, שיחה ו־WhatsApp מכל שורה, והכרטיס החדש | off |  admin-only | `lib/admin/inquiries-card.ts` | — | `app/api/admin/leads/contact/route.ts`, `app/api/admin/leads/route.ts` +1 | — | server-gated |
 | `academy_left_read_only` | אקדמיה: מי שעזבו קוראים את השיחה הישנה ולא כותבים בה (כל המועדון) | off |  | `app/api/academy/threads/messages/route.ts` | — | — | — | server-gated |
 | `watch_week_needs_pack` | שליחה לשעון: בלי דבוקה אין שבוע מועדון, ומבקשים לבחור דבוקה (כל המועדון) | off |  | `lib/watch/needs-pack.ts` | — | — | — | server-gated |
+| `coach_trainee_last_sync` | אקדמיה: בעמוד המתאמן כתוב מתי הגיעו הנתונים האחרונים מהשעון | off |  | `app/api/academy/week-board/route.ts` | — | `lib/academy/week-board.ts` | — | server-gated |
 | `search_hides_unlisted` | חיפוש: מי שביקשו לא להופיע לא נמצאים גם בחיפוש לפי שם (כל המועדון) | off |  | `lib/search/unlisted.ts` | — | — | — | server-gated |
 | `pace_slower_when_hr_rose` | הצעת קצב למאמנים: מציעים להאט גם כשהדופק עלה (כל המועדון) | off |  | `lib/academy/coach-tools-build.ts` | — | `lib/academy/coach-tools.ts` | — | server-gated |
 | `academy_report_per_run` | אקדמיה: דיווח נפרד לכל ריצה ביום עם שני אימונים (כל המועדון) | off |  | `app/api/academy/self-report/route.ts` | — | — | — | server-gated |

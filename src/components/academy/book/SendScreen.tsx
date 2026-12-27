@@ -119,7 +119,7 @@ export function SendScreen({ data, draft, day, primary, onBack, onClose }: {
     ? (pace ? t.rich(isReps ? 'onWatchOfReps' : 'onWatchOfRun', { ...RICH, name: first, pace: clockText(pace.sec) }) : t('onWatchOf', { name: first }))
     : primary.status === 'saved'
       ? primary.detail || t('savedNoWatch', { name: first })
-      : t('savedPushFailed', { name: first });
+      : primary.monitorOnly ? t('error.monitorOnly') : t('savedPushFailed', { name: first });
 
   return (
     <FlowScreen
@@ -258,5 +258,6 @@ function ResultLine({ result }: { result: SendResult }) {
   if (result.status === 'saved') return <span className="font-bold text-ink-500">{t('result.saved')}{band}</span>;
   if (result.status === 'skipped') return <span>{t(`result.skip.${result.reason === 'has-workout' || result.reason === 'no-test' || result.reason === 'day-changed' ? result.reason : 'other'}`)}</span>;
   if (result.reason === 'no-answer') return <span className="font-bold text-[#8A4308]">{t('error.noAnswer')}</span>;
+  if (result.monitorOnly) return <span className="font-bold text-ink-500">{t('error.monitorOnly')}</span>;
   return <span className="font-bold text-accent-red-ink">{t('result.failed')}</span>;
 }

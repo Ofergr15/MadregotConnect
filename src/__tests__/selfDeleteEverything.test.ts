@@ -604,6 +604,28 @@ describe('what coaches wrote on tests and on a change of coach', () => {
   });
 });
 
+describe.each([['switched off', {}], ['everything', { everything: true }]])('what was decided about their results, %s', (_what, opts) => {
+  beforeEach(() => { t().result_approvals.push({ id: 'r1', athlete_id: ME, status: 'waiting' }, { id: 'r2', athlete_id: OTHER, status: 'approved' }); });
+  it('goes, only theirs', async () => {
+    expect(await selfDelete(opts)).toMatchObject({ ok: true, failed: [] });
+    expect(t().result_approvals.map((r) => r.id)).toEqual(['r2']);
+  });
+  it('could not go: it stops with the login alive, and asking again finishes', async () => {
+    fail = (q) => q.table === 'result_approvals' && q.op === 'delete';
+    expect(await selfDelete(opts)).toMatchObject({ ok: false, failed: ['result_approvals: db timeout'] });
+    expect(users).toHaveLength(2); expect(row().name).toBe('Dana Levi');
+    fail = () => false;
+    expect((await selfDelete(opts)).ok).toBe(true);
+    expect(t().result_approvals.map((r) => r.id)).toEqual(['r2']);
+  });
+  it('the tables are not there yet: the deletion is completed', async () => {
+    const { result_approvals: _a, result_approval_events: _b, ...before } = SCHEMA;
+    void _a; void _b; build(before);
+    expect(await selfDelete(opts)).toMatchObject({ ok: true, failed: [] });
+    expect(users.map((u) => u.id)).toEqual(['u-other']);
+  });
+});
+
 describe('cut off after the login is gone', () => {
   const requests = () => of('account_deletion_requests').map((r) => [r.status, r.reason]);
   it('an open request says so; finishing it closes that one, and there is no second', async () => {

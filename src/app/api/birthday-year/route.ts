@@ -3,7 +3,7 @@ import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
-import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { hasRole } from '@/lib/auth/roles';
 import { israelToday } from '@/lib/utils';
 import { legacyClosed, loadStory } from '@/lib/birthday-year/server';
@@ -13,6 +13,7 @@ import { COACH_ID } from '@/lib/constants';
 import { hiddenFromCaller } from '@/lib/athletes/test-accounts';
 import { readYearShareHidden } from '@/lib/share/mask-server';
 import { pictureMoment } from '@/lib/share/picture-route';
+import { publicYear } from '@/lib/result-approval/readers';
 
 export const dynamic = 'force-dynamic';
 
@@ -49,6 +50,13 @@ export async function GET(request: Request) {
     if (!access.allowed) return NextResponse.json({ story: null });
     const story = await loadStory(supabase, athleteId, today, { preview: access.preview, lookbackDays: 31 });
     if (!story || (!access.preview && legacyClosed(story.config))) return NextResponse.json({ story: null });
+    // `club_result_approval` (off = the same numbers): a teammate is not shown a best that waits for an admin.
+    if (story.stats && !mayActFor(caller, athleteId)) {
+      const shown = await publicYear(supabase, athleteId, story.stats);
+      // The admin typed the run of the year's official time and name: without that run they go too.
+      if (shown !== story.stats && !shown.moment) story.config = { ...story.config, momentSeconds: null, momentTitle: null };
+      story.stats = shown;
+    }
     // Start/finish privacy zone (lib/privacy/route-trim.ts): a teammate opening someone's
     // birthday story gets the run of the year minus its first/last 200 m.
     if (story.stats?.moment?.route) {

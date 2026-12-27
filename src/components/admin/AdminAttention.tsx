@@ -1,6 +1,6 @@
 'use client';
 
-import { ChevronLeft, UserPlus, Bug, Sprout, CalendarClock, CheckCircle2, ShieldCheck } from 'lucide-react';
+import { ChevronLeft, UserPlus, Bug, Sprout, CalendarClock, CheckCircle2, ShieldCheck, Trophy } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -40,6 +40,8 @@ export interface AdminOverview {
     pendingRegistrations: number | null;
     openReports: number | null;
     unfinishedOnboarding: number | null;
+    /** Results waiting before they enter a club top 10 (item 135). null / absent = off or not read: no row. */
+    resultApprovals?: number | null;
     nextWeekStart: string;
     nextWeekPublished: boolean;
   };
@@ -93,6 +95,19 @@ export function AdminAttention({ compact = false }: { compact?: boolean }) {
           // happened to tap. The entry queue is the destination now.
           href="/dashboard/entry-queue?at=mine"
           trailing={<CountBadge n={a.pendingRegistrations} tone="urgent" />}
+        />,
+      );
+    }
+    if (a.resultApprovals) {
+      rows.push(
+        <InsetRow
+          key="results"
+          icon={Trophy}
+          iconBg="bg-band-2"
+          label={t('resultApprovals')}
+          sublabel={t('resultApprovalsHint')}
+          href="/dashboard/result-approvals"
+          trailing={<CountBadge n={a.resultApprovals} tone="urgent" />}
         />,
       );
     }
