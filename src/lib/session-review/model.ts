@@ -161,6 +161,19 @@ export function questionsFor(kind: ReviewKind, date: string, all: StoredQuestion
     .map(toQuestion);
 }
 
+/**
+ * How many questions already sit on the fullest review a new one would join. One for every review
+ * also joins each dated review still to close, so their own questions count against it.
+ */
+export function questionsSharing(kind: ReviewKind, reviewDate: string | null, active: StoredQuestion[], today: string): number {
+  const day = (q: StoredQuestion) => (q.review_date == null ? null : String(q.review_date).slice(0, 10));
+  const dates = reviewDate != null
+    ? [reviewDate]
+    : active.map(day).filter((d): d is string => d != null && lastOpenDay(kind, d) >= today);
+  const every = active.filter((q) => day(q) == null).length;
+  return every + Math.max(0, ...dates.map((d) => active.filter((q) => day(q) === d).length));
+}
+
 const QUESTION_KEYS = new Set(['kind', 'reviewDate', 'question', 'options']);
 
 /** An admin's new question, checked. */

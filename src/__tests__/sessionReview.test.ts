@@ -293,6 +293,14 @@ describe('POST /api/session-review', () => {
     expect(saved).toEqual([]);
   });
 
+  it('saves an update that still carries the answer to a question taken down, and keeps that answer', async () => {
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: { gone: 0 }, anonymous: false, created_at: 'x', updated_at: null });
+    activeQs.mockReturnValue([question()]);
+    const { POST } = await import('@/app/api/session-review/route');
+    expect((await POST(req('/api/session-review', 'POST', { ...body(), answers: { gone: 0, q1: 1 } }))).status).toBe(200);
+    expect(saved[0]).toMatchObject({ answers: { gone: 0, q1: 1 } });
+  });
+
   it('refuses a body that names another athlete', async () => {
     const { POST } = await import('@/app/api/session-review/route');
     expect((await POST(req('/api/session-review', 'POST', { ...body(), athleteId: 'other' }))).status).toBe(400);
@@ -327,6 +335,13 @@ describe('GET /api/session-review', () => {
     });
     participants.mockReturnValue(new Set());
     expect((await (await GET(req('/api/session-review'))).json()).eligible).toBe(false);
+  });
+
+  it('never shows the stored review while viewing as the runner', async () => {
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: 'private', answers: {}, anonymous: true, created_at: 'x', updated_at: null });
+    caller.mockReturnValue({ ...member, viewingAsBy: 'owner' });
+    const { GET } = await import('@/app/api/session-review/route');
+    expect((await (await GET(req('/api/session-review'))).json()).review).toBeNull();
   });
 
   it('answers no target when nothing is open', async () => {
@@ -396,6 +411,10 @@ describe('/api/session-review/questions', () => {
     const res = await POST(req('/api/session-review/questions', 'POST', q));
     expect(res.status).toBe(409);
     expect((await res.json()).reason).toBe('too_many');
+    // One for every review would also join a dated review that is already full.
+    const dated = (id: string) => question({ id, review_date: addDaysToDateStr(today, 7) });
+    activeQs.mockReturnValue([dated('d1'), dated('d2'), dated('d3')]);
+    expect((await POST(req('/api/session-review/questions', 'POST', q))).status).toBe(409);
     activeQs.mockReturnValue([]);
     caller.mockReturnValue({ ...admin, viewingAsBy: 'owner' });
     expect((await POST(req('/api/session-review/questions', 'POST', q))).status).toBe(403);

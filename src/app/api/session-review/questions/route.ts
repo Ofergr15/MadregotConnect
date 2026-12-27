@@ -4,7 +4,8 @@ import { requireStaffCaller, type VerifiedCaller } from '@/lib/auth/self-or-staf
 import { hasRole } from '@/lib/auth/roles';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { errorBody, internalErrorBody } from '@/lib/api-error';
-import { FEATURE_KEY, MAX_QUESTIONS, parseQuestion, toQuestion } from '@/lib/session-review/model';
+import { israelToday } from '@/lib/utils';
+import { FEATURE_KEY, MAX_QUESTIONS, parseQuestion, questionsSharing, toQuestion } from '@/lib/session-review/model';
 import { addQuestion, allQuestions, retireQuestion } from '@/lib/session-review/server';
 
 export const dynamic = 'force-dynamic';
@@ -60,8 +61,7 @@ export async function POST(request: Request) {
   const v = parsed.value;
   try {
     const active = (await allQuestions(g.db, v.kind)).filter((q) => q.active);
-    const sharing = active.filter((q) => q.review_date == null || (v.reviewDate != null && String(q.review_date).slice(0, 10) === v.reviewDate));
-    if (sharing.length >= MAX_QUESTIONS) {
+    if (questionsSharing(v.kind, v.reviewDate, active, israelToday()) >= MAX_QUESTIONS) {
       return NextResponse.json(errorBody(409, `A review carries at most ${MAX_QUESTIONS} extra questions`, 'conflict', { reason: 'too_many' }), { status: 409, headers: PRIVATE });
     }
     const saved = await addQuestion(g.db, g.caller.athleteId, v);

@@ -90,13 +90,19 @@ function ReviewForm() {
       const res = await fetch('/api/session-review', {
         method: 'POST',
         headers: await apiHeaders(true),
-        body: JSON.stringify({ kind: data.kind, date: target.date, rpe, comment, anonymous, answers }),
+        body: JSON.stringify({
+          kind: data.kind, date: target.date, rpe, comment, anonymous,
+          // Only for the questions on the form now: one taken down since would be refused.
+          answers: Object.fromEntries(Object.entries(answers).filter(([id]) => data.questions.some((q) => q.id === id))),
+        }),
       });
       if (!res.ok) throw new Error(`save failed: ${res.status}`);
       await mutate();
       setSaved(true);
     } catch {
       setFailed(true);
+      // The questions may have changed while the form was open.
+      void mutate();
     } finally {
       setSaving(false);
     }

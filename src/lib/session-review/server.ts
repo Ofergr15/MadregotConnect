@@ -191,12 +191,12 @@ export async function summariesBetween(db: Db, from: string, to: string, today =
   if (!sessions.length && !weekDates.length) return { sessions: [], weeks: [] };
 
   const earliest = [...sessions.map((s) => s.date), ...weekDates].sort()[0];
-  const [{ data, error }, questions] = await Promise.all([
-    db.from(TABLE).select(COLUMNS).gte('review_date', earliest).lte('review_date', last),
+  const [rows, questions] = await Promise.all([
+    // Paged: Supabase cuts a select at 1000 rows and reports it as success.
+    fetchAllRows<StoredReview>((a, b) => db.from(TABLE).select(COLUMNS)
+      .gte('review_date', earliest).lte('review_date', last).order('id').range(a, b)),
     allQuestions(db).catch(() => [] as StoredQuestion[]),
   ]);
-  if (error) throw error;
-  const rows = (data || []) as StoredReview[];
   const reviewers = [...new Set(rows.filter((r) => !r.anonymous).map((r) => r.athlete_id))];
   const names = new Map<string, string>();
   if (reviewers.length) {

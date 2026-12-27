@@ -57,9 +57,10 @@ export async function GET(request: Request) {
     if (!target) {
       return NextResponse.json({ kind, target: null, eligible: false, open: false, questions: [], garminRpe: null, review: null }, { headers: PRIVATE });
     }
+    // No stored review while viewing as someone: it may be one the runner sent without a name.
     const [people, review, questions, watchRpe] = await Promise.all([
       whoCanReview(db, kind, target.date, today),
-      myReview(db, caller.athleteId, kind, target.date),
+      caller.viewingAsBy ? null : myReview(db, caller.athleteId, kind, target.date),
       activeQuestionsFor(db, kind, target.date).catch(() => []),
       myGarminRpe(db, caller.athleteId, kind, target.date).catch(() => null),
     ]);
@@ -117,7 +118,11 @@ export async function POST(request: Request) {
     if (!people.ids.has(caller.athleteId) && !existing) {
       return NextResponse.json(errorBody(403, 'Only those who took part can review it', 'forbidden', { reason: 'not_participant' }), { status: 403, headers: PRIVATE });
     }
-    const answers = parseAnswers(value.answers, questions);
+    // A form sends back every answer it holds, one to a question taken down since included.
+    const sent = value.answers && typeof value.answers === 'object' && !Array.isArray(value.answers)
+      ? Object.fromEntries(Object.entries(value.answers).filter(([id]) => !existing?.answers || !(id in existing.answers) || questions.some((q) => q.id === id)))
+      : value.answers;
+    const answers = parseAnswers(sent, questions);
     if (!answers.ok) return NextResponse.json(errorBody(400, answers.error), { status: 400, headers: PRIVATE });
     const saved = await saveReview(db, caller.athleteId, kind, date, {
       rpe: value.rpe, comment: value.comment, anonymous: value.anonymous,
