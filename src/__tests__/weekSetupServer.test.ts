@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 
 /** lib/week-setup/server.ts on an in-memory database (round 6, task 169). */
@@ -13,7 +13,9 @@ const { COACH_ID } = await import('@/lib/constants');
 let db: ReturnType<typeof createMemoryDb>;
 let unread = false;
 const WEEK = '2026-11-22'; // Sunday
+afterEach(() => { vi.useRealTimers(); });
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-22T10:00:00Z') }); // week records older than 35 days are dropped
   pushes.length = 0; unread = false;
   db = createMemoryDb({
     schema: {
