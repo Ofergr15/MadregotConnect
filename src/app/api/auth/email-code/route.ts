@@ -79,14 +79,18 @@ function maskEmail(email: string): string {
 
 /**
  * This address's codes of the last day: how many were mailed and how many tries they took.
+ * Only real codes count: the placeholder rows (a closed account's notice, the reviewer door's
+ * failures) are stored already expired and with their tries used, and are not someone's guesses.
  * Zero on a read that fails, so a bad read never locks a member out; the per-code limits still hold.
  */
 async function lastDay(supabase: Db, email: string): Promise<{ sends: number; attempts: number }> {
   try {
-    const { data, error } = await supabase.from('login_codes').select('attempts')
+    const { data, error } = await supabase.from('login_codes').select('attempts, created_at, expires_at')
       .eq('email', email).gte('created_at', new Date(Date.now() - DAY_MS).toISOString());
     if (error || !Array.isArray(data)) return { sends: 0, attempts: 0 };
-    return { sends: data.length, attempts: data.reduce((n: number, r: { attempts?: number | null }) => n + (Number(r.attempts) || 0), 0) };
+    const real = (data as Array<{ attempts?: number | null; created_at?: string | null; expires_at?: string | null }>)
+      .filter((r) => Date.parse(r.expires_at ?? '') - Date.parse(r.created_at ?? '') > 60_000);
+    return { sends: real.length, attempts: real.reduce((n, r) => n + (Number(r.attempts) || 0), 0) };
   } catch {
     return { sends: 0, attempts: 0 };
   }
