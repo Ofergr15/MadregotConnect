@@ -54,7 +54,45 @@ export async function chatReceipts(db: SupabaseClient, ids: readonly string[]): 
   }
 }
 
+/** People asked about in one query, so that the address of the request stays short. */
+const ASK = 100;
+
+/**
+ * Whose "read" this viewer may be shown, by the setting alone: nobody's when the viewer turned it off, never that of who
+ * turned it off, and nobody's when the setting could not be read. For the places on the website that showed "read" before
+ * there was a setting: how many are in the chat and how old they are is not asked here.
+ * Somebody without a row of their own (a staff address, the AI coach) has no setting, so nothing is off.
+ */
+export async function readersShownTo(db: SupabaseClient, viewerId: string | null | undefined, ids: readonly string[]): Promise<ReadonlySet<string>> {
+  const people = [...new Set(ids)].filter(Boolean);
+  if (!people.length) return new Set();
+  const ask = [...new Set([...people, viewerId ?? ''])].filter((id) => id && id !== AI_USER_ID && !id.includes('@'));
+  try {
+    const pages = await Promise.all(Array.from({ length: Math.ceil(ask.length / ASK) }, (_, i) =>
+      db.from('athletes').select('id, notification_prefs').in('id', ask.slice(i * ASK, (i + 1) * ASK))));
+    const off = new Set<string>();
+    for (const { data, error } of pages) {
+      if (error || !data) return new Set();
+      for (const r of data as unknown as Row[]) if (!readReceiptsOn(r.notification_prefs)) off.add(r.id);
+    }
+    return viewerId && off.has(viewerId) ? new Set() : new Set(people.filter((id) => !off.has(id)));
+  } catch {
+    return new Set();
+  }
+}
+
 type MemberList = Pick<ReturnType<StreamChat['channel']>, 'queryMembers'>;
+
+/** readersShownTo for everybody in a run chat, the viewer included. Not known who is in it = nobody. */
+export async function channelReadersShownTo(db: SupabaseClient, channel: MemberList, viewerId: string | null): Promise<string[]> {
+  try {
+    const { members } = await channel.queryMembers({}, [], { limit: 100 });
+    const ids = (members ?? []).map((m) => m.user_id || m.user?.id || '');
+    return [...await readersShownTo(db, viewerId, [...ids, viewerId ?? ''])];
+  } catch {
+    return [];
+  }
+}
 
 /** The same for a chat whose people only Stream knows (the run chat: every staff member who opened it stays in it). */
 export async function channelReceipts(db: SupabaseClient, channel: MemberList): Promise<ChatReceipts | null> {

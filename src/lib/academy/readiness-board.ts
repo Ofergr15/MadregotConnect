@@ -523,3 +523,14 @@ export function inputsWithoutPain(i: ReadinessInputs): ReadinessInputs {
   const reasons = i.gate.reasons.filter((r) => r !== 'pain');
   return { ...i, pain7: false, painDaysAgo: null, gate: { paused: reasons.length > 0, reasons } };
 }
+
+/** The inputs for a reader who may not see this runner's nights: no resting HR and no sleep, and nothing of them in the gate. */
+export function inputsWithoutBody(i: ReadinessInputs): ReadinessInputs {
+  const reasons = i.gate.reasons.filter((r) => r !== 'rhr');
+  return {
+    ...i,
+    rhr: { range: null, today: null, isToday: false, date: null, missing: null, judged: false, streak: { flag: false, aboveRun: 0 } },
+    sleep: { last: null, range: null, date: null, missing: null, judged: false },
+    gate: { paused: reasons.length > 0, reasons },
+  };
+}

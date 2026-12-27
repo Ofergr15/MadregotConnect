@@ -11,9 +11,9 @@
  */
 import { gpsWithheld, type YouthRead } from '@/lib/youth/world';
 import { cutHiddenAreas, longestPiece, type HiddenHere } from './area-cut';
-import { trimRouteEnds, type LatLng } from './route-ends';
+import { isPlace, trimRouteEnds, type LatLng } from './route-ends';
 
-export { ROUTE_TRIM_M, haversineM, trimRouteEnds, type LatLng } from './route-ends';
+export { ROUTE_TRIM_M, haversineM, isPlace, trimRouteEnds, type LatLng } from './route-ends';
 
 /** Whether this viewer sees the whole trace: the runner themselves, or staff. */
 export function seesFullRoute(
@@ -43,8 +43,8 @@ export function routeForViewer<P extends LatLng>(
 
 /** The line another member gets: without its two ends, and without the hidden areas when there are any. */
 export function routeForOthers<P extends LatLng>(points: P[] | null | undefined, hidden: HiddenHere): P[] | null {
-  if (hidden === null) return null;
-  const trimmed = trimRouteEnds(points);
+  if (hidden === null || !Array.isArray(points)) return null;
+  const trimmed = trimRouteEnds(points.filter(isPlace));
   if (!trimmed || hidden === 'off') return trimmed;
   return longestPiece(cutHiddenAreas(trimmed, hidden));
 }

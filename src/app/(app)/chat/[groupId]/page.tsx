@@ -19,9 +19,10 @@ import { GroupChatThread } from '@/components/group-chat/GroupChatThread';
 import { MuteToggle } from '@/components/group-chat/MuteToggle';
 import { ChatPhotoBubble, ChatPhotoPicker, ChatPhotoViewer, useChatPhotos, useRefreshBeforeExpiry } from '@/components/group-chat/ChatPhotos';
 import { withMuted, type ChatList, type MuteFailure, type ThreadLine } from '@/lib/group-chat/web';
+import type { ReceiptFacts } from '@/lib/group-chat/receipts';
 import type { PickProblem } from '@/lib/group-chat/web-photos';
 
-interface Opened { groupId: string; name: string; channelId: string; viewerId: string | null }
+interface Opened { groupId: string; name: string; channelId: string; viewerId: string | null; receipts?: ReceiptFacts }
 
 export default function GroupChatPage({ params }: { params: Promise<{ groupId: string }> }) {
   const { groupId: raw } = use(params);
@@ -30,6 +31,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
   const chatOn = useFeatureState('native_pack_chat');
   const muteOn = useFeatureState('native_chat_mute') === true;
   const { data: list, mutate } = useApi<ChatList>(chatOn ? '/api/group-chat' : null);
+  const receiptsOn = useFeatureState('chat_receipts_web') === true;
   const [opened, setOpened] = useState<Opened | null>(null);
   const [openFail, setOpenFail] = useState<'forbidden' | 'failed' | null>(null);
   const [bearer, setBearer] = useState<string | null>(null);
@@ -53,7 +55,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
         const headers = await apiHeaders(true);
         const auth = headers.Authorization ?? headers.authorization ?? '';
         if (!cancelled) setBearer(auth.replace(/^Bearer\s+/i, '') || null);
-        const res = await fetch('/api/group-chat', { method: 'POST', headers, body: JSON.stringify({ groupId }) });
+        const res = await fetch('/api/group-chat', { method: 'POST', headers, body: JSON.stringify({ groupId, ...(receiptsOn ? { receipts: true } : {}) }) });
         if (cancelled) return;
         if (res.status === 403 || res.status === 404) { setOpenFail('forbidden'); return; }
         if (!res.ok) { setOpenFail('failed'); return; }
@@ -63,7 +65,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
       }
     })();
     return () => { cancelled = true; };
-  }, [chatOn, groupId]);
+  }, [chatOn, groupId, receiptsOn]);
 
   if (chatOn === false) return <p className="p-6 text-center text-ink-400" dir="rtl">{t('off')}</p>;
   const muted = !!list?.chats.find((c) => c.groupId === groupId)?.muted;
@@ -86,7 +88,7 @@ export default function GroupChatPage({ params }: { params: Promise<{ groupId: s
       {token.failed && <p className="py-6 text-center font-bold text-accent-red-ink">{t('loadFail')}</p>}
       {photoProblem && <p role="alert" className="mb-2 text-[14px] font-semibold text-accent-red-ink">{t(`photoFail.${photoProblem}`)}</p>}
       {!openFail && opened && token.data && (
-        <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId}
+        <GroupChatThread tokenData={token.data} groupId={groupId} channelId={opened.channelId} viewerId={opened.viewerId} receipts={opened.receipts}
           onLines={onLines}
           renderExtra={(l) => <ChatPhotoBubble line={l} photos={photosOn ? photos.byMessage.get(l.id) : undefined} onOpen={setViewing} />}
           composerExtra={photosOn ? <ChatPhotoPicker groupId={groupId} onProblem={setPhotoProblem} /> : undefined} />

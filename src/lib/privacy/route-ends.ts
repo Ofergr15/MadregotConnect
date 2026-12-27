@@ -16,6 +16,12 @@ export function haversineM(a: LatLng, b: LatLng): number {
   return 2 * R * Math.asin(Math.min(1, Math.sqrt(h)));
 }
 
+/** A place on the map: a number inside it, and not a lost fix (0,0). */
+export function isPlace(p: LatLng | null | undefined): boolean {
+  return !!p && Number.isFinite(p.lat) && Number.isFinite(p.lng) && Math.abs(p.lat) <= 90 && Math.abs(p.lng) <= 180
+    && (p.lat !== 0 || p.lng !== 0);
+}
+
 /** Drops every point within `m` metres (along the track) of either end. */
 export function trimRouteEnds<P extends LatLng>(points: P[] | null | undefined, m = ROUTE_TRIM_M): P[] | null {
   if (!Array.isArray(points) || points.length < 2) return null;

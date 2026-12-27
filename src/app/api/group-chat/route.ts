@@ -11,7 +11,7 @@ import { sharedYouthRead } from '@/lib/youth/chat';
 import {
   mayEnter, recentlySynced, rosterUnsure, sortRows, visibleGroupIds, type ChatRow,
 } from '@/lib/group-chat/logic';
-import { chatReceipts } from '@/lib/chat-receipts';
+import { chatReceipts, readersShownTo } from '@/lib/chat-receipts';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -87,6 +87,8 @@ export async function GET(request: Request) {
           [{ last_message_at: -1 }],
           { limit: 30, message_limit: 1, state: true, user_id: caller.athleteId },
         );
+        // The chats whose newest message is the caller's own: who else is in them, and who of those read it.
+        const mineLast: Array<{ groupId: string; others: string[]; read: string[] }> = [];
         for (const ch of channels) {
           const gid = ch.id ? byChannel.get(ch.id) : undefined;
           const row = gid ? rows.get(gid) : undefined;
@@ -95,15 +97,24 @@ export async function GET(request: Request) {
           let unread = 0;
           try { unread = ch.countUnread(); } catch { unread = 0; }
           const lastAt = last?.created_at ? new Date(last.created_at as string | Date).toISOString() : null;
-          let readByOthers: boolean | null = null;
           if (last && last.user?.id === caller.athleteId && lastAt) {
             const reads = Object.entries(ch.state.read ?? {}).filter(([uid]) => uid !== caller.athleteId);
-            readByOthers = reads.some(([, r]) => r?.last_read && new Date(r.last_read).getTime() >= Date.parse(lastAt));
+            mineLast.push({
+              groupId: row.groupId, others: reads.map(([uid]) => uid),
+              read: reads.filter(([, r]) => r?.last_read && new Date(r.last_read).getTime() >= Date.parse(lastAt)).map(([uid]) => uid),
+            });
           }
           rows.set(row.groupId, {
             ...row, lastText: last?.text ?? null, lastAuthorId: last?.user?.id ?? null,
-            lastAuthorName: (last?.user?.name as string | undefined) ?? null, lastAt, unread, lastReadByOthers: readByOthers,
+            lastAuthorName: (last?.user?.name as string | undefined) ?? null, lastAt, unread,
           });
+        }
+        // Whoever turned read receipts off counts for nothing here: read by one who shows it = true, else null (not
+        // known) when somebody in the chat doesn't show it, and false only when everybody does.
+        const shown = await readersShownTo(db, caller.athleteId, mineLast.flatMap((m) => m.others));
+        for (const m of mineLast) {
+          const row = rows.get(m.groupId);
+          if (row) row.lastReadByOthers = m.read.some((id) => shown.has(id)) ? true : m.others.every((id) => shown.has(id)) ? false : null;
         }
       } catch (err) {
         // Never the raw error: Stream's messages can carry member ids. The detail is in the log.
@@ -114,8 +125,10 @@ export async function GET(request: Request) {
 
     // `mutedUntil`: when a timed mute ends; null for an endless mute and for an unmuted chat.
     const list = sortRows([...rows.values()]).map((r) => ({ ...r, mutedUntil: r.muted ? settings.get(r.groupId)?.mutedUntil ?? null : null }));
+    // "View as": which chats they have and how many are unread, never what was written.
+    const shown = caller.viewingAsBy ? list.map((r) => ({ ...r, lastText: null, lastAuthorId: null, lastAuthorName: null })) : list;
     return NextResponse.json({
-      chats: list,
+      chats: shown,
       // The tab total leaves muted chats out (WhatsApp does the same); each row keeps its own count.
       unreadTotal: list.reduce((s, r) => s + (r.muted ? 0 : r.unread), 0),
       left: leftIds.map((id) => ({ groupId: id, name: name.get(id) || id })),

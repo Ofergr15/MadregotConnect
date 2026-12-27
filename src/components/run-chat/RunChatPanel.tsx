@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import {
@@ -35,6 +35,7 @@ import { RunChatAttachment } from './RunChatAttachment';
 import { RunChatAvatar } from './RunChatAvatar';
 import { RunChatContentEditable } from './RunChatContentEditable';
 import { RunChatMessageUI } from './RunChatMessage';
+import { ReadMarksContext, RunChatMessageStatus } from './RunChatMessageStatus';
 
 export interface RunChat {
   id: string;
@@ -215,6 +216,7 @@ function ChatPanel({
               <WithComponents
                 overrides={{
                   MessageUI: RunChatMessageUI,
+                  MessageStatus: RunChatMessageStatus,
                   MessageActions: RunChatMessageActions,
                   Attachment: RunChatAttachment,
                   Avatar: RunChatAvatar,
@@ -263,7 +265,11 @@ interface ConnectedRunChatProps {
   onBack?: () => void;
   viewerLabel?: string;
   enableAiTrigger?: boolean;
+  /** Whose "read" may be shown (`readMarks` of POST /api/run-chat). Not there = nobody's. */
+  readMarks?: readonly string[];
 }
+
+const NO_MARKS: readonly string[] = [];
 
 export function ConnectedRunChat({
   tokenData,
@@ -274,6 +280,7 @@ export function ConnectedRunChat({
   onBack,
   viewerLabel,
   enableAiTrigger,
+  readMarks = NO_MARKS,
 }: ConnectedRunChatProps) {
   const t = useTranslations('runChat');
   const client = useConnectedStreamClient(tokenData);
@@ -301,6 +308,29 @@ export function ConnectedRunChat({
     };
   }, [client, chat.activity_id]);
 
+  // Somebody who joins while the chat is open: whether their marks may be shown is asked once, for each person.
+  const [marks, setMarks] = useState(readMarks);
+  useEffect(() => { setMarks(readMarks); }, [readMarks]);
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!channel) return;
+    let cancelled = false;
+    const added = channel.on('member.added', (event) => {
+      const id = event.member?.user_id ?? event.user?.id;
+      if (!id || id === client?.userID || marks.includes(id) || asked.current.has(id)) return;
+      asked.current.add(id);
+      fetch('/api/run-chat', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${supabaseToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId: chat.activity_id, readMarks: true }),
+      })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body) => { if (!cancelled && Array.isArray(body?.readMarks)) setMarks(body.readMarks); })
+        .catch(() => { /* not known: no mark of theirs */ });
+    });
+    return () => { cancelled = true; added.unsubscribe(); };
+  }, [channel, client, marks, supabaseToken, chat.activity_id]);
+
   if (error) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
@@ -323,6 +353,7 @@ export function ConnectedRunChat({
   }
 
   return (
+    <ReadMarksContext.Provider value={marks}>
     <ChatPanel
       channel={channel}
       chat={chat}
@@ -335,5 +366,6 @@ export function ConnectedRunChat({
       enableAiTrigger={enableAiTrigger}
       canEditPlan={Boolean(tokenData.isStaff) || tokenData.userId === chat.athlete_id}
     />
+    </ReadMarksContext.Provider>
   );
 }

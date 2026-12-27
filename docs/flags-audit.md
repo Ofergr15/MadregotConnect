@@ -154,7 +154,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `web_feed_quiet` | פיד שקט באתר (כרטיס בשורה אחת) | off |  | — | `components/FeedCard.tsx` | — | — | web-read |
 | `chat_mentions` | תיוג @ בצ׳אט קבוצה באתר | off |  | — | `components/group-chat/GroupChatThread.tsx` | — | — | web-read |
 | `chat_reactions` | תגובות אימוג׳י בצ׳אט קבוצה | off |  | `app/api/group-chat/reactions/route.ts` | `components/group-chat/GroupChatThread.tsx` | — | — | server-gated |
-| `chat_receipts_web` | אישורי קריאה בצ׳אט קבוצה באתר | off |  | — | `components/group-chat/GroupChatThread.tsx` | — | — | web-read |
+| `chat_receipts_web` | אישורי קריאה בצ׳אט קבוצה באתר | off |  | — | `app/(app)/chat/[groupId]/page.tsx`, `components/group-chat/GroupChatThread.tsx` | — | — | web-read |
 | `week_summary` | סיכום שבועי (אפליקציה) | off |  | — | `app/(app)/dashboard/my-week/page.tsx` | `app/api/athletes/notification-prefs/route.ts`, `app/api/cron/tick/route.ts` +5 | — | web-read |
 | `week_summary_push` | התראת סיכום שבועי ביום ראשון 19:00 (ניסוי) | off |  | `lib/weekly-summary/summary-push-server.ts` | — | `lib/week-summary/model.ts`, `lib/week-summary/sender.ts` +1 | — | server-gated |
 | `birthday_year_card` | כרטיס שנה ביום הולדת (אפליקציה) | off |  | — | — | — | — | catalog-only |

@@ -191,6 +191,21 @@ describe('under 21', () => {
   });
 });
 
+describe('"view as" the runner', () => {
+  it('that they are injured, not since when; a staff view of them keeps it', async () => {
+    injure('club');
+    caller = as('club', ['runner']);
+    const own = (await get('club')).body as Record<string, unknown>;
+    expect(own).toHaveProperty('injurySince');
+    caller = { ...as('club', ['runner']), viewingAsBy: 'someone' };
+    const seen = (await get('club')).body;
+    expect(seen).toMatchObject({ availability: 'injured' });
+    expect(seen).not.toHaveProperty('injurySince');
+    caller = { ...CLUB_COACH, viewingAsBy: 'someone' };
+    expect((await get('club')).body).toHaveProperty('injurySince');
+  });
+});
+
 describe('what cannot be read', () => {
   const unread: Array<[string, (t: string, c: ReadCall[]) => boolean]> = [
     ['the switch', (t) => t === 'feature_enablements'],

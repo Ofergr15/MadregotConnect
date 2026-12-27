@@ -5,6 +5,7 @@ import { getStreamServerClient } from '@/lib/stream/server';
 import { ensureAcademyThread } from '@/lib/academy/thread-server';
 import { seatFor } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
+import { readersShownTo } from '@/lib/chat-receipts';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { chatAccess, denialBody } from '@/lib/group-chat/access';
 import { ensureGroupChannel } from '@/lib/group-chat/server';
@@ -27,6 +28,9 @@ export const dynamic = 'force-dynamic';
  * conversation, and "any coach may read any trainee's" is a different product than
  * the one being built. A coach reaches their own trainees; the manager reaches
  * everyone because that is the manager's job; a trainee reaches their own.
+ *
+ * `showRead` (staff only): the web panel may say "read". False when the trainee or the viewer turned read receipts
+ * off, or when that could not be read (lib/chat-receipts.ts).
  */
 export async function POST(request: Request) {
   try {
@@ -66,12 +70,10 @@ export async function POST(request: Request) {
     }
 
     const stream = getStreamServerClient();
-    const { channelId, cid, members } = await ensureAcademyThread(
-      stream,
-      supabase,
-      trainee.id,
-      caller.athleteId,
-    );
+    const [{ channelId, cid, members }, shown] = await Promise.all([
+      ensureAcademyThread(stream, supabase, trainee.id, caller.athleteId),
+      isSelf ? null : readersShownTo(supabase, caller.athleteId, [trainee.id]),
+    ]);
 
     return NextResponse.json({
       athleteId: trainee.id,
@@ -88,6 +90,7 @@ export async function POST(request: Request) {
       // for every other message — so "which bubbles are mine" cannot disagree with
       // "which side did the server think I am on".
       seat: seatFor(caller.athleteId, trainee.id, coachIds),
+      ...(shown ? { showRead: shown.has(trainee.id) } : {}),
     });
   } catch (err: unknown) {
     console.error('POST /api/academy/threads error:', err);

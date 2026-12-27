@@ -11,6 +11,7 @@ import {
 } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
+import { readersShownTo } from '@/lib/chat-receipts';
 import { readAtOf, rowsThatShowRead, type ThreadReads } from '@/lib/academy/thread-ticks';
 import { isRosterTrainee } from '@/lib/academy/report';
 import { internalErrorBody } from '@/lib/api-error';
@@ -180,6 +181,8 @@ export async function GET(request: Request) {
     const inbox = buildInbox([...byId.values()]);
     const isMine = (id: string) => !!caller.athleteId && coachesOf(pairs, id).includes(caller.athleteId);
     const showsRead = await rowsThatShowRead(supabase, caller, roster.filter(a => isMine(a.id)).map(a => ({ id: a.id, coaches: coachesOf(pairs, a.id) })));
+    // The switch is off: every row as it was, but for whoever turned read receipts off (or when that could not be read).
+    const shown = showsRead ?? await readersShownTo(supabase, caller.athleteId, [...seen].filter(([, read]) => read).map(([id]) => id));
     return NextResponse.json({
       ...inbox,
       rows: inbox.rows.map(r => ({
@@ -187,7 +190,7 @@ export async function GET(request: Request) {
         coachNames: coachesOf(pairs, r.athleteId).map(id => nameOf.get(id) || '').filter(Boolean),
         // The chat list (lib/academy/chat-list.ts): "שלי", ✓✓, the photo.
         mine: isMine(r.athleteId),
-        seenByTrainee: (seen.get(r.athleteId) ?? false) && (!showsRead || (showsRead.has(r.athleteId) && didRead.has(r.athleteId))),
+        seenByTrainee: (seen.get(r.athleteId) ?? false) && shown.has(r.athleteId) && (!showsRead || didRead.has(r.athleteId)),
         avatarUrl: avatarOf.get(r.athleteId) ?? null,
       })),
       viewerId: caller.athleteId,

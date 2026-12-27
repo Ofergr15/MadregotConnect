@@ -32,6 +32,13 @@ describe('stats ?as=member', () => {
     expect(readWellnessNights).toHaveBeenCalledTimes(1);
   });
 
+  it('"view as" the owner: no sleep and no resting HR, and they are not read', async () => {
+    caller = { ...caller, viewingAsBy: 'admin@example.com' } as typeof caller;
+    const body = await (await call()).json();
+    expect(readWellnessNights).not.toHaveBeenCalled();
+    expect(body.lastNight).toBeNull();
+  });
+
   it('?as=member skips the owner-only read and ships the teammate shape', async () => {
     const own = await (await call()).json();
     const asMember = await (await call('?as=member')).json();

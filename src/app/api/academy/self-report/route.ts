@@ -51,13 +51,17 @@ export async function GET(request: Request) {
       }
       return NextResponse.json({ error: 'read failed' }, { status: 500 });
     }
+    const reports = ((data ?? []) as ReportRow[]).map(toReport);
     // `perRun`: every day asked for keeps a report for each run. Absent: one report is the day's.
     const perRun = tellsWorkoutsApart(from) && await clubSwitchOn('academy_report_per_run', supabase);
-    return NextResponse.json({ reports: ((data ?? []) as ReportRow[]).map(toReport), ...(perRun ? { perRun: true as const } : {}) });
+    return NextResponse.json({ reports: caller.viewingAsBy ? reports.map(withoutPain) : reports, ...(perRun ? { perRun: true as const } : {}) });
   } catch {
     return NextResponse.json({ error: 'self-report failed' }, { status: 500 });
   }
 }
+
+/** "View as": not said is null, never "no pain", and the words that came with a pain stay out (lib/feedback/pain-view.ts). */
+const withoutPain = (r: SelfReport) => ({ ...r, pain: null, painArea: null, painLevel: null, note: r.pain ? '' : r.note, painHidden: true as const });
 
 interface ReportRow {
   workout_date: string;

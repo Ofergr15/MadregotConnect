@@ -140,9 +140,19 @@ describe('GET threads/messages: otherReadUpTo', () => {
 });
 
 describe('the staff list\'s seenByTrainee', () => {
-  it('switch off: as before, for every staff viewer and whatever the setting', async () => {
-    s.on = false; change(T, OFF);
+  it('switch off: as before, for every staff viewer, while nobody turned it off', async () => {
+    s.on = false;
     for (const id of [C, M]) { as(id, id === C ? { role: 'coach', roles: ['coach'] } : {}); expect(await row()).toBe(true); }
+  });
+
+  it('switch off: no mark when the trainee or the viewer turned it off, or when that could not be read', async () => {
+    s.on = false;
+    for (const id of [C, M]) {
+      as(id, id === C ? { role: 'coach', roles: ['coach'] } : {});
+      for (const who of [T, id]) { change(who, OFF); expect(await row()).toBe(false); change(who, { notification_prefs: null }); }
+      s.peopleFail = true; expect(await row()).toBe(false); s.peopleFail = false;
+      expect(await row()).toBe(true);
+    }
   });
 
   it('on: only their own coach, and only while neither turned it off', async () => {
