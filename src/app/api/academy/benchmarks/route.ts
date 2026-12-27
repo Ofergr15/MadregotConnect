@@ -372,14 +372,15 @@ export async function POST(request: Request) {
       ...submission,
     };
 
+    // Read before an edit: what stood there when the switch went on is approved at the time it had then. Before the
+    // withdrawal too, so a first-day approval this read writes is withdrawn with the rest.
+    const before = test === TEST_2000 && id ? await gateTest2000(supabase) : null;
     // A 2000 m result going back to the queue: an earlier decision of Ofer's rule (an approval of the old note, or one a
     // reject missed) would otherwise keep it on the board approved, and settle would write 'approved' back over it.
     // Before the update: if the update then fails, the result waits for an admin (hidden, never approved).
     if (test === TEST_2000 && existing && status === 'pending' && existing.status !== 'pending') {
       await withdrawRuleDecision(supabase, String(id), caller.athleteId);
     }
-    // Read before an edit: what stood there when the switch went on is approved at the time it had then.
-    const before = test === TEST_2000 && id ? await gateTest2000(supabase) : null;
     if (id) {
       const { data, error } = await supabase
         .from('benchmark_results').update(row).eq('id', id).eq('coach_id', COACH_ID).select().single();

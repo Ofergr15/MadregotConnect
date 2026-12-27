@@ -540,5 +540,14 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
     expect(waiting()).not.toContain('test:no');
     expect(statusOf('no')).toBe('rejected');
   });
+  it('a changed note as the very first request after the switch goes on still waits for an admin', async () => {
+    turn(true);   // no read yet: this edit is the first day
+    as('a1');
+    await read(addTest(req('/x', 'POST', { id: 't1', testName: '2000m', athleteName: 'a1', timeSeconds: 400, notes: 'windy' })));
+    expect(h.t.result_approvals.filter((r) => r.result_key === 'test:t1').map((r) => r.status)).not.toContain('approved');
+    await read(reads.board());
+    expect(statusOf('t1')).toBe('pending');
+    as('a2'); expect(await onBoardAs()).not.toContain('t1');
+  });
 });
 
