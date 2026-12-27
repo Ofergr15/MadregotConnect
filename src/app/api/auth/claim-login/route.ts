@@ -24,6 +24,7 @@ export const dynamic = 'force-dynamic';
  * A Strava login also needs the code the page at the end of that login showed
  * (lib/auth/login-handoff-server): without it the answer is 409 `code_required`, and a
  * wrong one is 403 `wrong_code` with the tries left. An install-key row needs no code.
+ * 503 means the database did not answer: the login may still be there, so the app asks again.
  */
 export async function POST(req: NextRequest) {
   let verifier: unknown;
@@ -64,6 +65,9 @@ export async function POST(req: NextRequest) {
   }
   if (result.kind === 'wrong_code') {
     return NextResponse.json({ error: 'wrong_code', code: 'wrong_code', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 403 });
+  }
+  if (result.kind === 'unavailable') {
+    return NextResponse.json({ error: 'unavailable', code: 'unavailable' }, { status: 503 });
   }
   if (result.kind !== 'claimed') {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });

@@ -136,7 +136,7 @@ export default function HomePage() {
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(code ? { verifier, code } : { verifier }),
         });
-        if (res.status === 404) return 'none'; // still authorising in the sheet
+        if (res.status === 404 || res.status === 503) return 'none'; // still authorising in the sheet, or no answer: asked again later
         // Parked, and it needs the code the end of the Strava login showed.
         if (res.status === 409) {
           if (!cancelled) setHandoffVerifier(verifier);

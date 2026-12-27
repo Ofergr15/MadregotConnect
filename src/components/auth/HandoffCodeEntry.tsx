@@ -49,8 +49,13 @@ export function HandoffCodeEntry({
         setMessage(t('enterWrong', { left: data.attemptsLeft }));
         return;
       }
+      // 503: the login may still be waiting, so the same code can be sent again.
+      if (res.status === 503) {
+        setMessage(t('enterFailed'));
+        return;
+      }
       setSpent(true);
-      setMessage(res.status === 403 || res.status === 404 ? t('enterExpired') : t('enterFailed'));
+      setMessage(t('enterExpired'));
     } catch {
       setMessage(t('enterFailed'));
     } finally {

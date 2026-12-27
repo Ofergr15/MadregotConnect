@@ -124,20 +124,22 @@ describe('a parked Strava login', () => {
     expect(minted).toEqual([EMAIL]);
   });
 
-  it('is not handed over when the row cannot be read in full', async () => {
-    const { challenge } = await parked();
-    let first = true;
-    const flaky = {
-      from: (t: string) => {
-        if (!first) return db.client.from(t);
-        first = false;
-        const failed: any = { select: () => failed, eq: () => failed, is: () => failed, gt: () => failed };
-        failed.maybeSingle = async () => ({ data: null, error: { code: '57014', message: 'timeout' } });
-        return failed;
-      },
-    };
-    expect(await claimHandoff(flaky, challenge, null)).toEqual({ kind: 'none' });
-    expect(db.tables.login_handoffs[0].claimed_at ?? null).toBeNull();
+  // read = the select, count = taking the try, claim = spending the row.
+  it.each([
+    ['read', (q: any) => q.op === 'select'],
+    ['count', (q: any) => q.op === 'update' && 'grant_attempts' in q.payload],
+    ['claim', (q: any) => q.op === 'update' && 'claimed_at' in q.payload],
+  ])('answers 503, hands nothing over and keeps the login when the database fails at: %s', async (_step, hit) => {
+    let failOnce = false;
+    db = createMemoryDb({
+      schema: { login_handoffs: COLS }, unique: { login_handoffs: [['challenge']] },
+      fail: (q) => (failOnce && hit(q) ? ((failOnce = false), { code: '57014', message: 'canceling statement due to statement timeout' }) : null),
+    });
+    const { verifier, code } = await parked();
+    failOnce = true;
+    expect((await claim({ verifier, code })).status).toBe(503);
+    expect(minted).toEqual([]);
+    expect((await claim({ verifier, code })).status).toBe(200);
   });
 
   it('is spent once it has expired', async () => {
@@ -167,6 +169,13 @@ describe('before migration 469', () => {
     const verifier = newVerifier();
     db.tables.login_handoffs.push({ challenge: await challengeFor(verifier), auth_email: EMAIL, claimed_at: null, expires_at: '2999-01-01T00:00:00Z' });
     expect((await claim({ verifier })).status).toBe(200);
+  });
+});
+
+describe('before migration 082', () => {
+  it('answers 404: nothing can be waiting', async () => {
+    db = createMemoryDb({ schema: {} });
+    expect((await claim({ verifier: newVerifier() })).status).toBe(404);
   });
 });
 
