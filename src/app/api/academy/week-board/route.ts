@@ -195,7 +195,11 @@ export async function GET(request: Request) {
     // An academy manager may open a club runner here (mayCoach) but not their pain, nor the words that came with it.
     // From the start of the week: nothing said about its runs is older than that.
     const seesPainP = callerMaySeePainAnswer(supabase, caller, athleteId, `${weekStart}T00:00:00+03:00`).then(Boolean, () => false);
-    const unmatchedRuns = report.athletes[0]?.week.unmatched ?? [];
+    // The report may still grade a trainee with no week of their own by the club's (club-week-from.ts). None of its rows is
+    // drawn here, so a run one of them took is a run beside the plan, as every other. By its id: once, whoever took it.
+    const unclaimedRuns = report.athletes[0]?.week.unmatched ?? [];
+    const unmatchedRuns = ownWeek ? unclaimedRuns
+      : [...new Map([...unclaimedRuns, ...graded.flatMap(r => (r.actual ? [r.actual] : []))].map(a => [String(a.id), a])).values()];
     const monitoringP = monitoringOnP.then(on => (on
       ? loadWeekMonitoring(supabase, {
         athleteId, weekStart, weekEnd,

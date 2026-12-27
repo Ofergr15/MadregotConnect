@@ -66,8 +66,10 @@ const ROWS = [
   adherenceRow({ date: TUE, name: 'קל 6 ק״מ', plannedM: 6000, actualM: null }),
   adherenceRow({ date: THU, name: 'ערב - אופציה', plannedM: 5000, actualM: null, optional: true }),
 ];
+/** What the engine answers: the club's rows, unless a test says otherwise. */
+let engineRows: unknown[] = ROWS, engineLoose: unknown[] | null = null;
 vi.mock('@/lib/academy/report', () => ({
-  computeAcademyWeekAdherence: async () => ({ weekStart: SUN, weekEnd: addDays(SUN, 6), tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts: ROWS } }] }),
+  computeAcademyWeekAdherence: async () => ({ weekStart: SUN, weekEnd: addDays(SUN, 6), tolerances: {}, athletes: [{ athleteId: TRAINEE, name: 'Shahar', week: { workouts: engineRows, ...(engineLoose ? { unmatched: engineLoose } : {}) } }] }),
 }));
 let ownWorkouts: Array<{ dayOfWeek: number; name: string; steps: unknown[] }> = [], weekDown = false;
 let thresholdSec: number | null = 252;
@@ -462,6 +464,19 @@ describe('the v2 week', () => {
     expect(body.restDays).toEqual([addDays(SUN, 3), addDays(SUN, 5), addDays(SUN, 6)].map(date => ({ date, rest: true })));
   });
 
+  it('no week of their own: a run that two of the club\'s workouts took, and that is in the engine\'s own list too, is there once', async () => {
+    const taken = { id: RUN_MON, date: MON, distance: 6200, duration: 3100, movingDuration: 3000 };
+    const own = uid();
+    try {
+      db.tables.athletes[0].group_id = null;
+      engineRows = [ROWS[1], { ...ROWS[1], date: TUE, actual: taken }, ROWS[2]];
+      engineLoose = [{ id: own, date: THU, distance: 4000, duration: 1200, movingDuration: null }, taken];
+      const body = await (await get()).json();
+      expect(body.workouts).toEqual([]);
+      expect(body.unplanned.map((u: { activityId: string; date: string; distanceM: number }) => [u.activityId, u.date, u.distanceM])).toEqual([[RUN_MON, MON, 6200], [own, THU, 4000]]);
+      expect(body.totals).toMatchObject({ doneKm: 10.2, plannedKm: 0, plannedCount: 0, doneCount: 0 });
+    } finally { engineRows = ROWS; engineLoose = null; }
+  });
   it('an academy-only trainee (no club group) never gets the club week as theirs', async () => {
     db.tables.athletes.find(a => a.id === TRAINEE)!.group_id = null;
     const body = await (await get()).json();
