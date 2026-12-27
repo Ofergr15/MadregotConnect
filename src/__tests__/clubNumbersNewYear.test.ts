@@ -12,7 +12,7 @@ import { israelToday } from '@/lib/utils';
 const SCHEMA = {
   athletes: ['id', 'name', 'status', 'role', 'is_super_user', 'is_academy', 'academy_band_id', 'academy_joined_on', 'group_id', 'created_at', 'first_seen_at', 'last_seen_at', 'approved', 'garmin_auth', 'strava_auth', 'birth_date', 'gender', 'is_core_runner'],
   groups: ['id', 'name'],
-  athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'activity_type'],
+  athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'activity_type', 'source'],
 };
 let mem = createMemoryDb({ schema: SCHEMA, maxRows: 1000 });
 const LAUNCH = '2026-07-01';

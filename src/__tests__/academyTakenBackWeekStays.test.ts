@@ -89,6 +89,18 @@ describe('a single day sent after the week was taken back', () => {
     expect(sent).toEqual(['new']);
   });
 
+  it('added to a day: it does not take the key of a workout of that week that was sent', async () => {
+    plan(A, [{ ...run(2, 'old'), partIndex: 1 }, { ...run(2, 'old too'), partIndex: 2 }]);
+    db.tables.workout_deliveries.push({ id: uid(), athlete_id: A, plan_id: row(A).id, workout_date: '2026-10-13', workout_key: 'day-2-part-2-main', status: 'success' });
+    db.tables.athletes.push({ id: 'coach', coach_id: COACH_ID, name: 'coach', role: 'coach', status: 'active' });
+    db.tables.feature_enablements.push({ id: uid(), feature: 'watch_second_workout', scope_type: 'athlete', scope_id: 'coach', enabled: true });
+    await unpublish(db.client as never, WEEK, A);
+    const r = await dayPlan.POST(new Request('http://x/api/academy/day-plan', { method: 'POST', body: JSON.stringify({ date: '2026-10-13', recipients: [A], mode: 'add', workout: { name: 'new', notes: null, steps: toLibrarySteps(model) } }) }));
+    expect(r.status).toBe(200);
+    expect(names(A)).toEqual(['2 new']);
+    expect(row(A).parsed_workouts.workouts[0].partIndex).toBe(3);
+  });
+
   it('goes to another trainee whose withdrawn week had a workout that day', async () => {
     plan(A, [run(0, 'mine')]);
     plan(B, [run(2, 'old'), run(4, 'old')]);

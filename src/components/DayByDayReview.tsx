@@ -15,7 +15,7 @@ import {
 } from '@/lib/plans/day-review';
 import { formatPaceRange } from '@/lib/garmin/pace';
 import { boardStates } from '@/lib/plans/publish-boards';
-import { sessionKind } from '@/lib/plans/session-label';
+import { placeInDay, sessionKind } from '@/lib/plans/session-label';
 import { classifyWorkout, sessionHeadline } from '@/lib/plans/session-summary';
 import { type StepUnits } from '@/lib/plans/step-display';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
@@ -202,7 +202,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
     const kind = sessionKind(w);
     if (kind === 'morning') return tp('sessionMorning');
     if (kind === 'evening') return tp('sessionEvening');
-    if (kind === 'part') return tp('partLabel', { index: w.partIndex ?? 1, count: w.partCount ?? 1 });
+    if (kind === 'part') return tp('partLabel', { index: placeInDay(w, unified), count: w.partCount ?? 1 });
     return '';
   };
 

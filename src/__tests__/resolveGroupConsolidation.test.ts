@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { GROUP_HEX, GROUP_NEUTRAL_HEX, memberGroupName, memberPackName, resolveGroup } from '@/lib/utils';
+import { GROUP_HEX, GROUP_NEUTRAL_HEX, memberPackName, resolveGroup } from '@/lib/utils';
 import { packOf as clubPackOf } from '@/lib/club-numbers/compute';
 import { LANE_HEX } from '@/components/attendance/model';
 import { PACK_COLORS } from '@/components/coach-space/Insights';
@@ -118,10 +118,9 @@ describe('resolveGroup: name → group identity', () => {
   it('recognises Hebrew names, including the app\'s own labels', () => {
     expect(['דבוקה 1', 'דבוקה 2', 'קבוצה 3', 'קבוצה א', 'קבוצה ב', 'דבוקה ג', 'דְּבוּקָה 1', 'דבוקה1'].map(at)).toEqual([0, 1, 2, 0, 1, 2, 0, 0]);
     expect(at('דבוקה 1 - SUB 2:30')).toBe(0);
-    // memberPackName / memberGroupName output round-trips.
+    // memberPackName output round-trips.
     for (const n of ['Group 1', 'SUB 2:35', 'Group C']) {
       expect(at(memberPackName(n))).toBe(at(n));
-      expect(at(memberGroupName(n))).toBe(at(n));
     }
     // Not a group: other numbers, or the word on its own.
     expect(['דבוקה 4', 'דבוקה 12', 'קבוצה', 'קבוצת ריצה'].map(at)).toEqual([-1, -1, -1, -1]);

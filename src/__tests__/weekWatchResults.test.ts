@@ -21,6 +21,16 @@ describe('who has the week on their watch (week-setup v2, 10-24)', () => {
     expect(summarize(store['2026-10-25'])).toMatchObject({ ok: 3, total: 3, failed: [] });
     expect(statusOf(store['2026-10-25'], true)).toBe('pushed');
   });
+  it('a send with no workout in it is counted as before, and said beside the count', () => {
+    const none = { athleteId: 'a', athleteName: 'R a', status: 'success', workoutIds: [] };
+    const some = { ...none, workoutIds: ['1'] };
+    const after = (o: object[]) => summarize(withResults({}, '2026-10-25', [...o, ...send([['b', true]])] as never, { partial: false, by: 'x', now, today: '2026-10-24' })['2026-10-25']);
+    expect(after([none])).toEqual({ ok: 2, total: 2, failed: [], nothingNew: 1 });
+    expect(after([some])).toEqual({ ok: 2, total: 2, failed: [] });
+    // Two sends to one runner in one request.
+    expect(after([some, none])).toEqual({ ok: 2, total: 2, failed: [] });
+    expect(after([none, some])).toEqual({ ok: 2, total: 2, failed: [] });
+  });
   it('old weeks are dropped', () => {
     const store = withResults({ '2026-09-06': { at: now, by: 'x', runners: {} } }, '2026-10-25', send([['a', true]]), { partial: false, by: 'Yair', now, today: '2026-10-24' });
     expect(Object.keys(store)).toEqual(['2026-10-25']);

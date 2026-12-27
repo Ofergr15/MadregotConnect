@@ -1,3 +1,4 @@
+import { bothNames } from '@/lib/plans/day-names';
 import { givenPlansOfMany } from '@/lib/plans/given-plan';
 import { NextResponse } from 'next/server';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
@@ -139,10 +140,13 @@ export async function loadSummaries(db: Db, rows: ShareRow[]): Promise<Map<strin
       const week = String(r.plan_week_start).slice(0, 10);
       const day = Number(r.plan_day);
       const lane = laneOf(r.from_athlete, addDays(week, day));
-      const w = workoutPlanForGroup(plans.get(week), lane)?.workouts?.find((x) => Number(x?.dayOfWeek) === day && Array.isArray(x?.steps) && x.steps.length > 0) ?? null;
+      const ofDay = (workoutPlanForGroup(plans.get(week), lane)?.workouts ?? []).filter((x) => Number(x?.dayOfWeek) === day && Array.isArray(x?.steps) && x.steps.length > 0);
+      const w = ofDay[0] ?? null;
+      // Two workouts that day: the share is of the day, so both are named, and one's km is not the day's.
+      const both = bothNames(ofDay, addDays(week, day));
       let meters: number | null = null;
-      if (w) { try { meters = workoutDistanceMeters(w); } catch { meters = null; } }
-      out.set(r.id, planDaySummary(w, meters));
+      if (w && !both) { try { meters = workoutDistanceMeters(w); } catch { meters = null; } }
+      out.set(r.id, planDaySummary(both ? { name: both } : w, meters));
     }
     for (const r of actRows) {
       const a = acts.get(r.activity_id as string);

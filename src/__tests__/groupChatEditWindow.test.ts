@@ -1,4 +1,4 @@
-// Task 181: group chat edit/delete — 15-minute author window, staff delete at any age, an audit
+// Task 181: group chat edit/delete — 15-minute author window, an admin deletes at any age, an audit
 // row before every change, member-gated, and never a push.
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { readFileSync } from 'fs';
@@ -7,6 +7,7 @@ import { CHAT_CHANGE_WINDOW_MS, changeRight, withinChangeWindow } from '@/lib/gr
 const resolveVerifiedCaller = vi.fn();
 // These stub dbs have no group_chat_mutes; answer the settings read as a clean "nobody left"
 // (a FAILED read now denies — Q-097 fail closed — which groupChatAccessFailClosed.test.ts covers).
+vi.mock('@/lib/group-chat/switch', () => ({ hasPackChat: async () => true, havePackChat: async (_db: unknown, ids: string[]) => new Set(ids), withPackChat: async (_db: unknown, roster: unknown) => roster })); // on for everybody; packChatDoors.test.ts holds the switch
 vi.mock('@/lib/group-chat/mutes', async (o) => ({ ...(await o<object>()), chatExclusions: async () => ({ muted: new Set(), left: new Set(), readFailed: false }) }));
 vi.mock('@/lib/auth/self-or-staff', async (o) => ({ ...(await o<object>()), resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 
@@ -69,7 +70,8 @@ describe('change window rules', () => {
   const now = Date.parse('2026-11-28T12:00:00Z');
   const ago = (ms: number) => new Date(now - ms).toISOString();
   const runner = { athleteId: 'me', isStaff: false, isSuperUser: false };
-  const coach = { athleteId: 'coach', isStaff: true, isSuperUser: false };
+  const coach = { athleteId: 'coach', isStaff: true, isSuperUser: false, role: 'coach' };
+  const admin = { athleteId: 'boss', isStaff: true, isSuperUser: false, role: 'admin' };
   it('15 minutes, inclusive; missing or junk timestamp = closed', () => {
     expect(withinChangeWindow(ago(CHAT_CHANGE_WINDOW_MS), now)).toBe(true);
     expect(withinChangeWindow(ago(CHAT_CHANGE_WINDOW_MS + 1), now)).toBe(false);
@@ -82,8 +84,11 @@ describe('change window rules', () => {
     expect(changeRight(runner, 'edit', 'me', ago(20 * 60_000), now)).toEqual({ as: null, late: true });
     expect(changeRight(runner, 'delete', 'me', ago(20 * 60_000), now)).toEqual({ as: null, late: true });
   });
-  it("staff delete anyone's message at any age, never edit it; a runner can't touch others'", () => {
-    expect(changeRight(coach, 'delete', 'me', ago(9 * 86400_000), now)).toEqual({ as: 'staff', late: false });
+  it("an admin deletes anyone's message at any age, never edits it; a coach only their own; a runner can't touch others'", () => {
+    expect(changeRight(admin, 'delete', 'me', ago(9 * 86400_000), now)).toEqual({ as: 'staff', late: false });
+    expect(changeRight(admin, 'edit', 'me', ago(60_000), now)).toEqual({ as: null, late: false });
+    expect(changeRight(coach, 'delete', 'me', ago(60_000), now)).toEqual({ as: null, late: false });
+    expect(changeRight(coach, 'delete', 'coach', ago(9 * 86400_000), now)).toEqual({ as: 'staff', late: false });
     expect(changeRight(coach, 'edit', 'me', ago(60_000), now)).toEqual({ as: null, late: false });
     expect(changeRight(runner, 'delete', 'other', ago(60_000), now)).toEqual({ as: null, late: false });
   });
@@ -144,8 +149,8 @@ describe('DELETE /api/group-chat/messages', () => {
     expect((await del()).status).toBe(403);
     expect(deleteMessage).not.toHaveBeenCalled();
   });
-  it('staff remove a week-old message, audited as staff', async () => {
-    as({ athleteId: 'coach', isStaff: true });
+  it('an admin removes a week-old message, audited as staff', async () => {
+    as({ athleteId: 'coach', isStaff: true, role: 'admin' });
     getMessage.mockResolvedValue(msg(7 * 24 * 60, 'other'));
     expect((await del()).status).toBe(200);
     expect(audit).toEqual([expect.objectContaining({ actor_athlete_id: 'coach', actor_as: 'staff', author_athlete_id: 'other' })]);

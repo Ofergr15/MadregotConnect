@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
-import { addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday } from '@/lib/utils';
+import { addDaysToDateStr, israelToday } from '@/lib/utils';
+import { currentWeekStartFor, weekChoiceOf } from '@/lib/week-choice';
 import { COACH_ID } from '@/lib/constants';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -20,7 +21,8 @@ export const dynamic = 'force-dynamic';
  * Two count blocks for the native screens sit next to it (lib/admin/manager-week.ts, task 150):
  *   waiting   — "מחכה לך עכשיו": join requests, runners with unanswered pain, unpaid store orders (admin /
  *               super user only; null for an academy manager, who has no finance screen).
- *   week      — "השבוע לפי קבוצה": per pack, members who ran this activity week (Monday) and who not yet.
+ *   week      — "השבוע לפי קבוצה": per pack, members who ran this activity week (Monday; Sunday with `week=plan`)
+ *               and who not yet.
  *
  * Admin / academy manager / super user only (mayReadManagerHome) — names of people in pain are not for every coach.
  * A join request's name: whoever decides, or is on the 'פניות' list (lib/admin/inquiries-access.ts); else '—', and it still counts.
@@ -35,7 +37,8 @@ export async function GET(request: Request) {
     const db = createServerClient();
     const since = `${addDaysToDateStr(israelToday(), -WAITING_DAYS)}T00:00:00Z`;
     const seesMoney = caller.isSuperUser || caller.role === 'admin' || !!caller.roles?.includes('admin');
-    const weekStart = getActivityWeekStart(israelDateAnchor());
+    const choice = weekChoiceOf(request);
+    const weekStart = currentWeekStartFor(choice.startDay);
     const weekEnd = addDaysToDateStr(weekStart, 7);
     const [scope, fb, reqs, roster, groups, unpaid, ranRows] = await Promise.all([
       staffAthleteScope(db, caller, { orThrow: true }),
@@ -110,6 +113,7 @@ export async function GET(request: Request) {
       week: weekByGroup(weekStart, members, (groups.data ?? []) as Array<{ id: string; name: string | null }>, ((ranRows.data ?? []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id)),
       rules: { painHours: PAIN_URGENT_HOURS, requestHours: REQUEST_URGENT_HOURS, lateCoach: false },
       at: now,
+      ...choice.echo,
     });
   } catch (error) {
     console.error('manager-home error:', error);

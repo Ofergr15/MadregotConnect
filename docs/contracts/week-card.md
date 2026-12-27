@@ -2,9 +2,10 @@
 
 Test: `src/__tests__/weekCardContract.test.ts` (pins the exact shape). Needs a session (`Authorization: Bearer <Supabase JWT>`), else 401.
 
-## `GET /api/week-story/card[?weekStart=YYYY-MM-DD][&athleteId=]`
+## `GET /api/week-story/card[?weekStart=YYYY-MM-DD][&week=plan][&athleteId=]`
 
 - **One ACTIVITY week, Monday–Sunday** — the week the watch, the Sunday recap push and the summary count. `weekStart` must be the **Monday**; a Sunday key, junk or a future week → 400 `{ error }`.
+- **`week=plan` → a Sunday–Saturday week** (owner, 23.12.2026). `weekStart` must then be the **Sunday** (a Monday → 400), `weekEnd` is the Saturday, `dayKm` starts on **Sunday**, `vsPlan.planWeek` equals `weekStart`, and the answer has `"weekStartsOn": "sunday"` beside `card`, also when `card` is null. `/api/week-story/compare` and `?mode=summary` follow the same rule; the summary then shows from Saturday 19:00 through Sunday. Tests: `src/__tests__/weekPlanRoutes.test.ts`.
 - No `weekStart` → the last closed activity week, at any hour.
 - Self only. `athleteId` is honoured for staff; a runner who sends one still gets their own card.
 - `{ card: null }` = no qualifying run that week (or not a club member). Show nothing, not zeros.

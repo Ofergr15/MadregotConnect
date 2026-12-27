@@ -147,11 +147,12 @@ export type RotateResult =
   | { ok: true; deviceId: string; athleteId: string; refreshToken: string }
   | { ok: false; reason: 'unknown' | 'expired' | 'revoked' | 'reused' | 'inactive' | 'error' };
 
-/** Revoke a device and every token it holds. Idempotent. */
-export async function revokeDevice(db: Db, deviceId: string, now = Date.now()): Promise<void> {
+/** Revoke a device and every token it holds. Idempotent. false = a write failed: some of it may still be live. */
+export async function revokeDevice(db: Db, deviceId: string, now = Date.now()): Promise<boolean> {
   const at = new Date(now).toISOString();
-  await db.from(WATCH_TABLES.devices).update({ revoked_at: at }).eq('id', deviceId).is('revoked_at', null);
-  await db.from(WATCH_TABLES.tokens).update({ revoked_at: at }).eq('device_id', deviceId).is('revoked_at', null);
+  const { error: device } = await db.from(WATCH_TABLES.devices).update({ revoked_at: at }).eq('id', deviceId).is('revoked_at', null);
+  const { error: tokens } = await db.from(WATCH_TABLES.tokens).update({ revoked_at: at }).eq('device_id', deviceId).is('revoked_at', null);
+  return !device && !tokens;
 }
 
 /** Null = there is no such token. A read that failed throws: the watch would be signed out over it. */

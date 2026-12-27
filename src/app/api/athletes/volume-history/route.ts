@@ -6,12 +6,14 @@ import { cachedAthleteWeeks } from '@/lib/athletes/weekly-volume-cache';
 import { israelDateAnchor, SUNDAY_WEEK, weekStartOn } from '@/lib/utils';
 import { readWeekStartDay } from '@/lib/athletes/week-pref';
 import { COACH_ID } from '@/lib/constants';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
 // GET /api/athletes/volume-history?athleteId=…&weeks=12
 // GET /api/athletes/volume-history?athleteId=…&granularity=month|year&periods=12
+// `week=plan` counts Sunday to Saturday (lib/week-choice.ts), at every granularity.
 // Training-volume history for an athlete. Default `granularity=week` returns the
 // most recent `weeks` weeks, each with `target` — that week's own plan band,
 // recomputed from that week's `weekly_plans` row, so the chart can mark the weeks
@@ -60,7 +62,8 @@ export async function GET(request: Request) {
     // This chart is one athlete's own history, so it is cut on their own week
     // (migration 119). The coach's multi-athlete volume screen deliberately does
     // not do this — see fetchWeeklyVolume.
-    const startDay = await readWeekStartDay(supabase, athleteId);
+    const choice = weekChoiceOf(request);
+    const startDay = choice.plan ? choice.startDay : await readWeekStartDay(supabase, athleteId);
 
     const fetchWeeks = granularity === 'week' ? weeks : granularity === 'month' ? periods * 5 + 8 : periods * 53 + 8;
     // Per-(athlete, week) cache behind WEEKLY_VOLUME_CACHE (lib/athletes/weekly-volume-cache.ts);
@@ -123,7 +126,7 @@ export async function GET(request: Request) {
     const peakKm = series.reduce((m, s) => (s.km > m ? s.km : m), 0);
     const avgKm = ran.length ? round1(ran.reduce((a, s) => a + s.km, 0) / ran.length) : 0;
 
-    return NextResponse.json({ series, weeksReturned: series.length, peakKm, avgKm, granularity });
+    return NextResponse.json({ series, weeksReturned: series.length, peakKm, avgKm, granularity, ...choice.echo });
   } catch (err: any) {
     console.error('volume-history error:', err);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

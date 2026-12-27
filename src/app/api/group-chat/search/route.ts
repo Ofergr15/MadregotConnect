@@ -32,6 +32,9 @@ export async function GET(request: Request) {
     const access = await chatAccess(createServerClient(), caller, groupId);
     if (access.denied) return NextResponse.json(denialBody(access.denied), { status: access.denied.status, headers: NO_STORE });
 
+    // "View as": the room is the viewed person's, so nothing in it is found.
+    if (caller.viewingAsBy) return NextResponse.json({ hits: [], next: null }, { headers: NO_STORE });
+
     const cid = `${CHANNEL_TYPE}:${groupChannelId(groupId)}`;
     const next = cleanCursor(sp.get('next'));
     try {

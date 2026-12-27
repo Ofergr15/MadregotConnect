@@ -110,6 +110,10 @@ export async function GET(request: Request) {
     const g = await gate(caller, groupId);
     if (g.error) return g.error;
     if (!ids.length) return NextResponse.json({ error: 'messageIds required', code: 'bad_request' }, { status: 400, headers: NO_STORE });
+    // "View as": nothing is signed, as for a message that is gone.
+    if (caller.viewingAsBy) {
+      return NextResponse.json({ photos: Object.fromEntries(ids.map((mid) => [mid, []])), expiresAt: new Date(Date.now() + PHOTO_SIGN_TTL_S * 1000).toISOString() }, { headers: NO_STORE });
+    }
 
     const stream = getStreamServerClient();
     const cid = `${CHANNEL_TYPE}:${groupChannelId(groupId)}`;

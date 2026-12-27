@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { academyManagerSeatRoster, type Roster } from '@/lib/academy/thread-server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { chatYouthIds } from '@/lib/youth/chat';
 import { packLeaderIds, packMembers } from './server';
 
 export type { Roster };
@@ -15,8 +16,13 @@ export type { Roster };
  * isn't there yet (42P01 / 42703 — a migration not pasted) is empty AND complete: it holds nobody,
  * for certain, so the diff still runs. When a read fails, the others still count (adds stay
  * best-effort) but `complete` is false.
+ *
+ * Nobody under 21, and nobody without a birth date except staff (lib/youth/chat), whichever of the four reads named them. That read failing THROWS, also for the
+ * adds: an adult waits, a minor is never put in the room. `young`: who was left out for that. `opts.youth`: the same read shared by a caller of many packs.
  */
-export async function packThreadMembers(db: SupabaseClient, packId: string): Promise<Roster | null> {
+export async function packThreadMembers(
+  db: SupabaseClient, packId: string, opts: { youth?: Promise<Set<string>> } = {},
+): Promise<(Roster & { young: string[] }) | null> {
   const { data: pack, error: packErr } = await db.from('groups').select('id').eq('id', packId).maybeSingle();
   if (packErr) throw new Error(`groups read failed: ${packErr.message}`);
   if (!pack) return null;
@@ -38,19 +44,24 @@ export async function packThreadMembers(db: SupabaseClient, packId: string): Pro
     }
     return seat.ids;
   };
-  const results = await Promise.allSettled([
-    packMembers(db, packId).then((ms) => ms.map((m) => m.athleteId)),
-    packLeaderIds(db, packId, { strict: true }),
-    coachesRead(),
-    seatRead(),
+  const [results, youth] = await Promise.all([
+    Promise.allSettled([
+      packMembers(db, packId).then((ms) => ms.map((m) => m.athleteId)),
+      packLeaderIds(db, packId, { strict: true }),
+      coachesRead(),
+      seatRead(),
+    ]),
+    opts.youth ?? chatYouthIds(db),
   ]);
-  const ids = [...new Set(results.flatMap((r) => (r.status === 'fulfilled'
+  const all = [...new Set(results.flatMap((r) => (r.status === 'fulfilled'
     ? r.value
     : ((r.reason as { partial?: string[] } | null)?.partial ?? []))))].filter(Boolean);
+  const ids = all.filter((id) => !youth.has(id));
+  const young = all.filter((id) => youth.has(id));
   const failed = results.filter((r): r is PromiseRejectedResult => r.status === 'rejected');
   if (failed.length) {
     console.warn('pack roster incomplete; stale-member removal skipped', packId, failed.map((f) => String(f.reason?.message || f.reason)));
-    return { ids, complete: false };
+    return { ids, young, complete: false };
   }
-  return { ids, complete: true };
+  return { ids, young, complete: true };
 }

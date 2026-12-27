@@ -195,7 +195,7 @@ describe.each([['the member queue', byMember], ['the request queue', byRequest]]
 
   it("an academy trainee with no week of their own: the club's only when they are in a pack, as on a reconnect", async () => {
     Object.assign(w.tables.athletes[0], { is_academy: true, group_id: null });
-    await approve(); // the request queue puts them in a pack
+    expect((await approve()).status).toBe(200); // the request queue puts them in a pack
     await later();
     expect(onAccount()).toEqual(approve === byRequest ? WAITED : []);
   });
@@ -203,7 +203,7 @@ describe.each([['the member queue', byMember], ['the request queue', byRequest]]
   it('…and theirs when it was given to them and they are in a pack', async () => {
     Object.assign(w.tables.athletes[0], { is_academy: true, group_id: null });
     w.plan(me(), [2, 4], 'mine');
-    await approve();
+    expect((await approve()).status).toBe(200);
     await later();
     expect(onAccount()).toEqual(approve === byRequest ? [`${dateOf(4)} mine`] : []);
   });

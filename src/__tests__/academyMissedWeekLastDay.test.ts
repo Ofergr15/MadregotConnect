@@ -15,6 +15,8 @@ vi.mock('@/lib/academy/pairing-server', async (orig) => ({
   requireTraineeAccess: async () => ({ denied: null, caller: { athleteId: COACH, isStaff: true, isSuperUser: false }, pair: null }),
 }));
 vi.mock('@/lib/academy/loop-notify', () => ({ notifyPlanSaved: async () => {}, notifyMissedWeek: async (p: unknown) => { told.push(p); } }));
+let answer: object = {};
+vi.mock('@/lib/garmin/push-week', async (orig) => ({ ...(await orig<object>()), pushWeekToAthlete: async () => ({ status: 'success', ...answer }) }));
 vi.mock('@/lib/plans/cache', () => ({ revalidateWeeklyPlans: () => {} }));
 vi.mock('@/lib/stream/server', () => ({ CHANNEL_TYPE: 'messaging', getStreamServerClient: () => { throw new Error('no Stream in tests'); } }));
 const SCHEMA = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables)
@@ -76,6 +78,17 @@ describe.each(['light', 'repeat'])('"%s" after a missed week', (option) => {
     on('2026-12-25');
     expect(await send(option)).toMatchObject({ status: 200, body: { ok: true, workouts: 2 } });
     expect(told).toMatchObject([{ athleteId: RUNNER, date: '2026-12-26' }]);
+  });
+  it('a day left as it is on the watch: the answer says which and why, and says nothing of it otherwise', async () => {
+    plan(MISSED, 'Old', [6]); plan(NEXT, 'Own', [2, 6]);
+    db.tables.athletes[0].garmin_auth = { t: 1 };
+    on('2026-12-25');
+    answer = { nothingSent: true, behind: true, ranUnclear: ['2026-12-26'] };
+    expect(await send(option)).toMatchObject({ status: 200, body: { status: 'saved', oldStays: true, code: 'ran-unclear', days: ['2026-12-26'], message: expect.stringContaining('26.12') } });
+    answer = {};
+    const usual = await send(option);
+    expect(usual).toMatchObject({ status: 200, body: { status: 'sent' } });
+    for (const field of ['oldStays', 'code', 'days', 'message']) expect(usual.body).not.toHaveProperty(field);
   });
 });
 

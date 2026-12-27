@@ -155,6 +155,7 @@ const ROWS: GateRow[] = [
   ['PUT', 'plan-builder/weeks/[week]', 'staff', 400],
   ['POST', 'plan-builder/weeks/[week]/copy-last', 'staff', 400],
   ['DELETE', 'plan-builder/weeks/[week]/draft', 'staff', 400],
+  ['POST', 'plan-builder/weeks/[week]/begin', 'staff', 400],
   ['POST', 'plan-builder/weeks/[week]/lock', 'staff', 400],
   ['DELETE', 'plan-builder/weeks/[week]/lock', 'staff', 200],
   ['POST', 'plan-builder/weeks/[week]/publish', 'staff', 400],

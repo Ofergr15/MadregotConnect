@@ -87,7 +87,6 @@ const ALLOWLIST: readonly string[] = [
   'api/public/signup',
   'api/public/signup/status',
   'api/public/stats',
-  'api/strava/account-check',
   // owner 02.12: the native device token (push "you're in"), sign-out, and the native Garmin connect routes
   'api/device/register',
   'api/device/revoke',
@@ -128,10 +127,6 @@ const UNRESOLVED: readonly string[] = [
   'api/admin/ai-summaries/:param/publish',
   'api/admin/ai-summaries/generate',
   'api/admin/data-check/reconnect',
-  'api/admin/leavers',
-  'api/admin/member-sources',
-  'api/admin/members/:param/acquisition',
-  'api/admin/members/:param/lifecycle',
   'api/admin/surveys/recurring',
   'api/admin/users/:param/screens',
   'api/ai-summaries/:param',

@@ -13,7 +13,7 @@ import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { addressProven, readJoiner } from '@/lib/join-flow/joiner';
 import { assignmentFor, type Assignment } from '@/lib/join/assignment';
-import { firstNames, publicStatusFor, rateLimited, sessionGrantAllowed, statusSecretMatches } from '@/lib/onboarding/signup-status';
+import { firstNames, publicStatusFor, rateLimited, sessionGrantAllowed, SHARED_ADDRESS_LIMIT, statusSecretMatches } from '@/lib/onboarding/signup-status';
 
 export const dynamic = 'force-dynamic';
 
@@ -138,7 +138,7 @@ export async function POST(request: Request) {
   const id = typeof body.id === 'string' && /^[0-9a-f-]{36}$/i.test(body.id) ? body.id : null;
   if (!id) return notFound();
   const client = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-  if (rateLimited(`id:${id}`) || rateLimited(`ip:${client}`)) {
+  if (rateLimited(`id:${id}`) || rateLimited(`ip:${client}`, Date.now(), SHARED_ADDRESS_LIMIT)) {
     return NextResponse.json({ error: 'too-many' }, { status: 429, headers: { 'Retry-After': '60' } });
   }
 

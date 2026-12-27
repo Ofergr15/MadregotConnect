@@ -349,6 +349,8 @@ describe('a test-account caller sees only itself + its demo group', () => {
 
   it('GET /api/group-chat: only the demo group\'s chat', async () => {
     const { GET } = await import('@/app/api/group-chat/route');
+    // The pack chat is on for the whole club: what the reviewer does not get is left out by who they are, not by the switch.
+    h.tables.feature_enablements = [{ feature: 'native_pack_chat', scope_type: 'club', scope_id: '*', enabled: true }];
     h.user = REV_U;
     const body = await (await GET(req('/api/group-chat'))).json() as { chats: Array<{ groupId: string }> };
     expect(body.chats.map((c) => c.groupId)).toEqual([DEMO]);

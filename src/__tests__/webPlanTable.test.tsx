@@ -120,7 +120,7 @@ describe('the table with the switch on', () => {
   it('a file of a kind that is not read is refused before it leaves', async () => {
     await table();
     fireEvent.change(screen.getByLabelText(w.source.file, { selector: 'input' }), { target: { files: [new File(['x'], 'a.heic', { type: 'image/heic' })] } });
-    expect(await screen.findByText(w.source.badType)).toBeTruthy();
+    expect(await screen.findByText(he.planner.file.heic)).toBeTruthy();
     expect(writes()).toEqual([]);
   });
   it('a week that is out: checked against its file, and taken down only after a yes', async () => {

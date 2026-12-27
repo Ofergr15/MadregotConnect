@@ -72,7 +72,7 @@ export async function syncApprovedJoiner(input: {
   approverEmail: string | null;
   /** The v2 install mail is for everyone once ONBOARDING_V2_FOR_ALL is on, and for the super user's approvals until then. */
   approverIsSuperUser: boolean;
-  /** Skip the mail — the caller already sent the right one. */
+  /** Skip the mail — the caller sends the right one itself. `emailReason` then says nothing. */
   noEmail?: boolean;
 }): Promise<SyncResult> {
   const out: SyncResult = { closedRequests: 0, emailed: false, emailReason: null };
@@ -103,7 +103,8 @@ export async function syncApprovedJoiner(input: {
       const byMail = await rowsAtAddress<{ id: string }>(db.from('signup_requests').select('id, email').eq('status', 'pending').is('athlete_id', null), 'email', email);
       // Not read is not "never asked": nothing is closed or mailed, and staff are told the mail did not go.
       if (byMail.error) {
-        out.emailReason = 'failed';
+        // With `noEmail` the caller sends the mail and says how it went.
+        if (!input.noEmail) out.emailReason = 'failed';
         throw new Error(`open requests not read: ${byMail.error.message}`);
       }
       open.push(...byMail.data);
@@ -139,9 +140,14 @@ export async function syncApprovedJoiner(input: {
     if (!realEmail || !token) { out.emailReason = 'no-address'; return out; }
     // Mail the link only when this approval is news: a request was open, or nobody
     // has been sent one yet (the coach-invite door never sent anything).
-    const { count: sentBefore } = await db.from('email_log').select('id', { count: 'exact', head: true })
+    const { count: sentBefore, error: sentError } = await db.from('email_log').select('id', { count: 'exact', head: true })
       .eq('template', 'registration_approved').eq('athlete_id', athlete.id);
     if (!ids.length && (sentBefore ?? 0) > 0) return out;
+    // Not known whether they have it: no second mail. Staff are told it did not go, and approving again asks again.
+    if (!ids.length && sentError) {
+      out.emailReason = 'failed';
+      throw new Error(`mails sent before not read: ${sentError.message}`);
+    }
 
     let groupName: string | null = null;
     if (athlete.group_id) {

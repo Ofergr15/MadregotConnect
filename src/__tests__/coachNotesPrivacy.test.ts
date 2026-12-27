@@ -24,6 +24,7 @@ describe('athlete_coach_notes is read only by the notes routes', () => {
       'lib/coach/notes.ts',
       'app/api/coach/athlete/[id]/notes/route.ts',
       'app/api/coach/athlete/[id]/notes/[noteId]/route.ts',
+      'lib/account/self-erase/words.ts',   // deletes the notes about a member who deleted their account; never reads them
     ]);
     const offenders = [...files(ROOT)]
       .filter((p) => readFileSync(p, 'utf8').includes('athlete_coach_notes'))

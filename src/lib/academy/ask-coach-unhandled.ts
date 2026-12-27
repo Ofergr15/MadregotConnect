@@ -5,14 +5,14 @@
 // No column to keep in sync and no migration: the first staff reply clears it, whoever
 // writes it and from wherever (web, native, Stream directly).
 //
-// After ASK_COACH_LEADER_REMINDER_HOURS the trainee's own coaches and the leader of their pack are
-// reminded: one push a person an evening about everything that waits for them, and each question once
-// (the cron tick's ledger, keyed by the person and the question's time).
+// After ASK_COACH_LEADER_REMINDER_HOURS the trainee's own coaches are reminded, and only they. Still unanswered a day
+// later, on a later evening: the leader of the trainee's pack, and only they. One push a person an evening about everything
+// that waits for them, and each question once (the cron tick's ledger, keyed by the person and the question's time).
 // Behind `ask_coach_unhandled` (club scope, default off).
 
 import { awaitingReply, type ThreadSnapshot } from './thread';
 
-/** Default hours an ask-coach message may wait unanswered before the pack leader is reminded.
+/** Default hours an ask-coach message may wait unanswered before the trainee's coach is reminded (the pack leader: LEADER_AFTER_HOURS more).
  *  Staff can change it (G8): app_settings `ask_coach_unhandled_hours`, read through
  *  readReminderHours (./ask-coach-unhandled-server.ts) with this as the fallback. */
 export const ASK_COACH_LEADER_REMINDER_HOURS = 12;
@@ -39,7 +39,7 @@ export function validReminderHoursInput(body: unknown): { ok: true; value: numbe
   return typeof v === 'number' && inRange(v) ? { ok: true, value: v } : { ok: false };
 }
 
-/** The push kind of the leader's reminder. */
+/** The push kind of the reminder, to a coach and to a leader. */
 export const ASK_COACH_UNHANDLED_KIND = 'ask_coach_unhandled';
 
 export interface UnhandledAskCoach {
@@ -92,13 +92,25 @@ export function dueForLeaderReminder(u: UnhandledAskCoach, hours = ASK_COACH_LEA
 /** The reminder goes out in these hours of the evening, Israel time: [from, to). */
 export const REMINDER_EVENING = [19, 22] as const;
 
+/** The pack leader hears about a question this many hours after its coach could first be reminded, on a later evening. */
+export const LEADER_AFTER_HOURS = 24;
+
 /**
- * A question somebody is reminded about: due, and asked in the last 72 hours. The older ones were waiting before
- * this reminder existed (or while its switch was off) and stay in the staff's list. With a setting over 48 hours the
- * window follows it, a day long, so that an evening always falls inside it.
+ * The first step's window, [hours, max(72, hours + 24)): due, and asked in the last 72 hours. The older ones were waiting
+ * before this reminder existed (or while its switch was off) and stay in the staff's list. With a setting over 48 hours
+ * the window follows it, a day long, so that an evening always falls inside it.
  */
-export function dueForEveningReminder(u: UnhandledAskCoach, hours = ASK_COACH_LEADER_REMINDER_HOURS): boolean {
-  return dueForLeaderReminder(u, hours) && u.waitingHours < Math.max(72, hours + 24);
+export const firstStepEnds = (hours: number) => Math.max(72, hours + 24);
+export function dueForFirstStep(u: UnhandledAskCoach, hours = ASK_COACH_LEADER_REMINDER_HOURS): boolean {
+  return dueForLeaderReminder(u, hours) && u.waitingHours < firstStepEnds(hours);
+}
+
+/**
+ * The second step's window, [hours + 24, the end of the first + 48): two days, so that a whole evening is left after a coach
+ * who was reminded at the last moment. It lets no old question in: the leader hears only of one its coach was reminded of.
+ */
+export function dueForSecondStep(u: UnhandledAskCoach, hours = ASK_COACH_LEADER_REMINDER_HOURS): boolean {
+  return dueForLeaderReminder(u, hours + LEADER_AFTER_HOURS) && u.waitingHours < firstStepEnds(hours) + 48;
 }
 
 /** This person was told about this question. A new message from the trainee is a new question. */

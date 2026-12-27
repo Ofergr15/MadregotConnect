@@ -2,6 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { loadOnboardingJourney } from '@/lib/onboarding/journey-load';
+import { lifecycleOn } from '@/lib/lifecycle/events';
+import { withDecisions } from '@/lib/lifecycle/extras';
 
 export const dynamic = 'force-dynamic';
 
@@ -13,5 +15,7 @@ export async function GET(request: Request) {
   const auth = await requireSession(request);
   if (!auth.ok) return authError(auth);
   if (!auth.user.isSuperUser && !auth.user.canApprove) return NextResponse.json({ error: 'Not authorized.' }, { status: 403 });
-  return NextResponse.json(await loadOnboardingJourney(createServerClient()));
+  const db = createServerClient();
+  const [board, more] = await Promise.all([loadOnboardingJourney(db), lifecycleOn(db, auth.user.athleteId)]);
+  return NextResponse.json(more ? await withDecisions(db, board) : board);
 }

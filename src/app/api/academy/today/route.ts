@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { loadTraineeToday, readTraineeRow } from '@/lib/academy/today-server';
 
@@ -50,6 +51,8 @@ export async function GET(request: Request) {
     }
 
     const { payload } = await loadTraineeToday(supabase, athleteId, { write: !caller.viewingAsBy, me });
+    // "View as" the trainee: no sleep and no resting HR, and nothing said about why.
+    if ('body' in payload && viewingOwnOf(caller, athleteId)) payload.body = { sleep: null, rhr: null, missing: { sleep: null, rhr: null } };
     return NextResponse.json(payload);
   } catch (error: unknown) {
     console.error('Academy today error:', error);

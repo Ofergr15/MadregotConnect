@@ -48,6 +48,7 @@ function LiveRunChatPage() {
   const [chat, setChat] = useState<RunChat | null>(null);
   const [activity, setActivity] = useState<RunChatActivity | null>(null);
   const [coach, setCoach] = useState<MentionableCoach | null>(null);
+  const [readMarks, setReadMarks] = useState<string[] | undefined>();
   const [error, setError] = useState<string | null>(null);
   const [slow, setSlow] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -76,7 +77,7 @@ function LiveRunChatPage() {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${supabaseToken}`,
       },
-      body: JSON.stringify({ activityId }),
+      body: JSON.stringify({ activityId, readMarks: true }),
     })
       .then(async (response) => {
         // A gateway timeout answers HTML, not JSON. Either way the raw error is
@@ -87,11 +88,13 @@ function LiveRunChatPage() {
           chat: RunChat;
           activity?: RunChatActivity;
           coach?: MentionableCoach | null;
+          readMarks?: string[];
         };
       })
       .then((body) => {
         if (cancelled) return;
         setChat(body.chat);
+        setReadMarks(body.readMarks);
         if (body.activity) setActivity(body.activity);
         else setError(t('openFailed'));
         setCoach(body.coach || null);
@@ -170,6 +173,7 @@ function LiveRunChatPage() {
           supabaseToken={supabaseToken}
           coach={coach}
           onBack={onBack}
+          readMarks={readMarks}
         />
       )}
     </div>

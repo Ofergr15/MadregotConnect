@@ -34,6 +34,15 @@ export const DRAFT_CHANGED = {
   code: 'draft_changed',
 } as const;
 
+/** The same, for a save over a draft that somebody saved since. */
+export const DRAFT_NOT_SAVED = {
+  error: 'התוכנית השתנתה מאז שנפתחה כאן, ולכן השמירה לא נכתבה. כדאי לפתוח אותה מחדש ולבדוק לפני ששומרים שוב.',
+  code: 'draft_changed',
+} as const;
+
+/** What a page sends that opened on a week with no draft of its own. */
+export const NO_DRAFT = 'none';
+
 /** The same, for a draft that was to be deleted. */
 export const DRAFT_NOT_DELETED = {
   error: 'הטיוטה השתנתה מאז שנפתחה, ולכן היא לא נמחקה. כדאי לפתוח את השבוע מחדש ולבדוק.',

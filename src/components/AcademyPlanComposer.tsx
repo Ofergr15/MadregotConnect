@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { useWatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import {
   Send, CheckCircle2, XCircle, Calendar, ChevronLeft, ChevronRight,
   Plus, Pencil, Trash2, BookOpen, Users, Check, AlertTriangle, ArrowDownToLine, Search, Archive,
@@ -219,6 +220,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   const [libraryFailed, setLibraryFailed] = useState<'save' | 'delete' | null>(null);
   const tb = useTranslations('academyBookList');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  const watchNotes = useWatchNotes();
   const [pushResults, setPushResults] = useState<PushOutcome[] | null>(null);
 
   const byId = useMemo(() => new Map(athletes.map(a => [a.id, a])), [athletes]);
@@ -628,7 +630,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           name: athlete.name,
           ok,
           msg: ok
-            ? `${t('sent', { workouts: count })}${how ? ` · ${how}` : ''}${skippedNote}`
+            ? `${t('sent', { workouts: count })}${how ? ` · ${how}` : ''}${skippedNote}${watchNotes(results.map((r: WatchNoteSource) => ({ ...r, athleteName: undefined }))).map((l) => ` · ${l}`).join('')}`
             : noAnswer ? tDoubt('noAnswer') : (failed?.error || data.message || data.error || t('pushFailed')),
         });
 

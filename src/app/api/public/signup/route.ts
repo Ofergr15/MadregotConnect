@@ -7,7 +7,7 @@ import { ONBOARDING_V2_FOR_ALL } from '@/lib/install/flag';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { signupRequestCopy } from '@/lib/notifications/copy';
 import { groupDisplayName } from '@/lib/utils';
-import { hasStar, isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
+import { hasStar, isInviteLinkAddress, isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/signup';
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { signupChannel } from '@/lib/onboarding/channel';
 import { correctPendingRequest } from '@/lib/onboarding/signup-correction';
@@ -31,7 +31,8 @@ export const dynamic = 'force-dynamic';
  *
  * Answers { ok: true, state: 'member' | 'pending' | 'new' } so the form can say
  * plainly that an address is already registered — see the note on that below. A removed or
- * disconnected member gets 'new' without a key, and the truth by mail.
+ * disconnected member gets 'new' without a key, and the truth by mail. Somebody with an 'invited'
+ * row that was never approved is 'new' too: they get a request of their own.
  *
  * Writes a row to `signup_requests` (migration 083) and mails the approvers. Every
  * submission is recorded, including one from somebody who already has an account —
@@ -95,6 +96,13 @@ async function recordMemberSubmission(
   }
 }
 
+/** An 'invited' row nobody approved yet: whose decision it is. null = approved, or not read. */
+async function invitedWaits(supabase: ReturnType<typeof createServerClient>, athleteId: string): Promise<'club' | 'academy' | null> {
+  const { data, error } = await supabase.from('athletes').select('approved, is_academy').eq('id', athleteId).maybeSingle();
+  if (error || !data || data.approved === true) return null;
+  return data.is_academy ? 'academy' : 'club';
+}
+
 export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => ({}))) as { email?: string; groupId?: string; fullName?: string; phone?: string; onb?: string; intake?: unknown; channel?: unknown; appleIdentityToken?: unknown; appleNonce?: unknown; request?: unknown };
@@ -118,7 +126,8 @@ export async function POST(request: Request) {
     // Which door the request came through (migration 207): an allowlist, default 'web'.
     const channel = signupChannel(body.channel);
 
-    if (!isLikelyEmail(email)) {
+    // Before the correction below too: it takes an address as well.
+    if (!isLikelyEmail(email) || isInviteLinkAddress(email)) {
       return NextResponse.json({ error: 'invalid-email' }, { status: 400 });
     }
 
@@ -228,7 +237,13 @@ export async function POST(request: Request) {
       .select('id, name, status')
       .eq('email', email)
       .maybeSingle();
-    if (existingAthlete) {
+    // A row that was opened for them and never approved ('invited') is not an account: no code is ever mailed to it, so
+    // "you already have an account, sign in" was a way in that led nowhere. They ask like anybody else, below, and the
+    // approval finds their row by its address. The academy decides on its own applicants: they are told they wait, and
+    // nothing is written. Not read = the answer it always was.
+    const waits = existingAthlete?.status === 'invited' ? await invitedWaits(supabase, existingAthlete.id) : null;
+    if (waits === 'academy') return NextResponse.json({ ok: true, state: 'pending' });
+    if (existingAthlete && !waits) {
       await recordMemberSubmission(supabase, {
         email,
         athleteId: existingAthlete.id,
@@ -299,7 +314,8 @@ export async function POST(request: Request) {
     // verified ourselves, and only on the row this submission created, so approval can
     // link it (lib/auth/apple-signup). Never returned by any route. Bad/missing token or
     // pre-migration-422 → nothing stored, the signup is exactly as before.
-    if (!insertError && created?.id && body.appleIdentityToken) {
+    // Not for somebody whose row was here before: the form proves no address, and an Apple ID on that row would open it.
+    if (!insertError && created?.id && body.appleIdentityToken && !waits) {
       const appleSub = await verifiedSignupAppleSub(body);
       if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub, hashStatusSecret(secret));
     }

@@ -51,9 +51,12 @@ const PRE_138 = {
   athlete_activities: SCHEMA_138.athlete_activities.filter((c) => !['apple_workout_uuid', 'provider_plan_id'].includes(c)),
 };
 
-function freshDb(schema: Record<string, string[]> = SCHEMA_138) {
+type Fail = NonNullable<Parameters<typeof createMemoryDb>[0]>['fail'];
+
+function freshDb(schema: Record<string, string[]> = SCHEMA_138, fail?: Fail) {
   const db = createMemoryDb({
     schema,
+    fail,
     unique: {
       device_tokens: [['token_hash']],
       athlete_activities: [['athlete_id', 'garmin_activity_id'], ['athlete_id', 'apple_workout_uuid']],
@@ -137,6 +140,93 @@ describe('register', () => {
   it('keeps at most five live devices', async () => {
     for (let i = 0; i < 7; i++) await registered(`inst-${i}`);
     expect(h.db.tables.athlete_devices.filter((d: any) => !d.revoked_at)).toHaveLength(5);
+  });
+});
+
+describe('one phone, one member', () => {
+  const PHONE = 'ab'.repeat(32);
+  const as = (athleteId: string) => { h.session = { ok: true, user: { athleteId } }; };
+  const signIn = async (athleteId: string, installationId: string, apnsToken?: string) => {
+    as(athleteId);
+    const res = await register(req('/api/device/register', { platform: 'ios', installationId, apnsToken }, 'jwt'));
+    return { status: res.status, body: await res.json() as { deviceId: string; refreshToken: string } };
+  };
+  const live = () => h.db.tables.athlete_devices.filter((d: any) => !d.revoked_at).map((d: any) => `${d.athlete_id}:${d.installation_id}`);
+
+  it('a new member on the phone ends the live row of the one before, with its tokens; nothing else', async () => {
+    const before = await signIn('ath-2', 'old', PHONE);
+    await signIn('ath-2', 'their-ipad', 'cd'.repeat(32));
+    await signIn('ath-2', 'no-push');
+    expect((await signIn('ath-1', 'new', PHONE.toUpperCase())).status).toBe(201);
+    expect(live()).toEqual(['ath-2:their-ipad', 'ath-2:no-push', 'ath-1:new']);
+    const tokens = h.db.tables.device_tokens.map((t: any) => [t.device_id === before.body.deviceId, !!t.revoked_at]);
+    expect(tokens.every(([theirs, ended]: [boolean, boolean]) => theirs === ended)).toBe(true);
+  });
+
+  it('a registration without a push token ends nobody, and the member\'s own other row stays', async () => {
+    await signIn('ath-2', 'no-push');
+    await signIn('ath-1', 'a', PHONE);
+    await signIn('ath-1', 'b', PHONE);
+    await signIn('ath-1', 'c');
+    expect(live()).toEqual(['ath-2:no-push', 'ath-1:a', 'ath-1:b', 'ath-1:c']);
+  });
+
+  it('the clean-up fails: the registration still answers 201', async () => {
+    const said = vi.spyOn(console, 'error').mockImplementation(() => {});
+    for (const broken of ['select', 'update'] as const) {
+      let on = false;
+      h.db = freshDb(SCHEMA_138, (q) => (on && q.table === 'athlete_devices' && q.op === broken && (broken === 'update' || q.filters.some((f) => f.startsWith('apns_token')))
+        ? { code: '57014', message: 'timeout' } : null));
+      await signIn('ath-2', 'old', PHONE);
+      on = true;
+      expect((await signIn('ath-1', 'new', PHONE)).status).toBe(201);
+      expect(live()).toEqual(['ath-2:old', 'ath-1:new']);
+    }
+    expect(said).toHaveBeenCalledTimes(2);
+    expect(JSON.stringify(said.mock.calls)).not.toContain(PHONE);
+    said.mockRestore();
+  });
+});
+
+describe('revoke while the database is not answering', () => {
+  const down = { code: '57014', message: 'timeout' };
+  const out = (refreshToken: string) => revoke(req('/api/device/revoke', { refreshToken }));
+
+  it.each([['the token cannot be read', 'device_tokens', 'select'], ['the device cannot be written', 'athlete_devices', 'update'], ['the tokens cannot be written', 'device_tokens', 'update']])(
+    '%s: 503, and the same request later signs the phone out', async (_name, table, op) => {
+      let on = false;
+      h.db = freshDb(SCHEMA_138, (q) => (on && q.table === table && q.op === op ? down : null));
+      const r = await registered();
+      on = true;
+      expect((await out(r.refreshToken)).status).toBe(503);
+      on = false;
+      expect((await out(r.refreshToken)).status).toBe(200);
+      expect(h.db.tables.athlete_devices[0].revoked_at).toBeTruthy();
+      expect(h.db.tables.device_tokens.every((t: any) => t.revoked_at)).toBe(true);
+    });
+
+  it('an unknown token answers the same as a known one, up and down', async () => {
+    let on = false;
+    h.db = freshDb(SCHEMA_138, (q) => (on && q.table === 'device_tokens' && q.op === 'select' ? down : null));
+    const r = await registered();
+    on = true;
+    const [a, b] = [await out(r.refreshToken), await out('wrt1.unknown')];
+    expect([a.status, await a.json()]).toEqual([b.status, await b.json()]);
+    on = false;
+    expect((await out('wrt1.unknown')).status).toBe(200);
+  });
+
+  it('the very first read fails: 503 and not "not enabled", which the phone would take as done', async () => {
+    h.db = freshDb(SCHEMA_138, () => down);
+    expect((await out('wrt1.x')).status).toBe(503);
+  });
+
+  it('the session and the device paths answer 503 too', async () => {
+    let on = false;
+    h.db = freshDb(SCHEMA_138, (q) => (on && q.table === 'athlete_devices' && q.op === 'update' ? down : null));
+    const r = await registered();
+    on = true;
+    expect((await revoke(req('/api/device/revoke', undefined, r.accessToken))).status).toBe(503);
   });
 });
 
