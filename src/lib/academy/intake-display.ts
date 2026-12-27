@@ -8,10 +8,11 @@
  * the line under it, and the tag on the manager's card. An answer it does not know
  * (an older form's wording) falls back to the string itself rather than to nothing.
  *
- * Pure, no imports beyond the email helpers, so both the public form and the staff
+ * Pure, no imports beyond the email helpers and the band names, so both the public form and the staff
  * card pull it in.
  */
 import { ageFrom, focusShort, whatsappNumber } from '@/lib/email/academy-new-applicant';
+import { levelName } from '@/lib/academy/bands';
 
 // Re-exported so the card reads its age, focus tag and wa.me number from one place.
 export { ageFrom, focusShort, whatsappNumber };
@@ -23,7 +24,7 @@ export interface GroupDisplay {
   name: string;
   /** The line under it, when there is one. */
   sub?: string;
-  /** The manager card's tag, after "דבוקה N · ". */
+  /** The manager card's tag, after "רמה N · ". */
   tag: string;
 }
 
@@ -47,12 +48,12 @@ export const GROUP_TINT: Record<number, [string, string, string]> = {
   9: ['#FDEAF2', '#B8306A', '#F7D3E2'],
 };
 
-/** "דבוקה 7 · חצי מרתון", or the stored answer when it is not one of the six. */
+/** "רמה 7 · חצי מרתון", or the stored answer when it is not one of the six. */
 export function groupTag(group: unknown): string {
   const g = typeof group === 'string' ? group.trim() : '';
   if (!g) return '';
   const d = GROUP_DISPLAY[g];
-  return d ? `דבוקה ${d.n} · ${d.tag}` : g;
+  return d ? `רמה ${d.n} · ${d.tag}` : levelName(g);
 }
 
 /** The medical answer that raises no flag. Same string the form stores. */

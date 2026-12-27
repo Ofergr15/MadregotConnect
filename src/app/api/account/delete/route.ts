@@ -10,6 +10,26 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 /**
+ * Informational only: never fails the deletion. `kept`: a form on their address stayed, because it may be somebody else's.
+ * `unfinished`: a later step failed, so the account may still be there.
+ */
+async function tellStaff(athleteId: string, kept: boolean, unfinished = false): Promise<void> {
+  try {
+    await notifyStaff({
+      kind: 'account_delete_request',
+      url: '/dashboard/settings',
+      tag: `account-deleted-${athleteId}`,
+      category: 'management',
+      copy: (locale) => unfinished ? (locale === 'en'
+        ? { title: 'Account deletion', body: 'A member\'s account deletion did not finish. A form with the same email address was kept, because it may be somebody else\'s. Please check it.' }
+        : { title: 'מחיקת חשבון', body: 'מחיקת חשבון מהאפליקציה לא הסתיימה. טופס עם אותה כתובת מייל נשאר, כי אולי הוא של מישהו אחר. צריך לבדוק אותו.' }) : locale === 'en'
+        ? { title: 'Account deleted', body: kept ? 'A member deleted their account from the app. A form with the same email address was kept, because it may be somebody else\'s. Please check it.' : 'A member deleted their account from the app. Nothing to do.' }
+        : { title: 'חשבון נמחק', body: kept ? 'חשבון במועדון נמחק מהאפליקציה. טופס עם אותה כתובת מייל נשאר, כי אולי הוא של מישהו אחר. צריך לבדוק אותו.' : 'חשבון במועדון נמחק מהאפליקציה. אין צורך לטפל.' },
+    });
+  } catch { /* informational only */ }
+}
+
+/**
  * POST /api/account/delete { confirm: "DELETE" } — the member deletes their OWN account, now
  * (App Store 5.1.1(v); lib/account/self-delete.ts says exactly what goes and what stays).
  *
@@ -62,25 +82,18 @@ export async function POST(request: Request) {
   }
 
   const r = await selfDeleteAccount(db, self, caller.email || null);
+  const kept = !!r.youthFormsKept?.length; // which ones: the ids are in the log
   if (!r.ok) {
-    console.error('[account/delete] failed:', r.error);
+    console.error('[account/delete] failed:', r.error, kept ? `under-21 forms kept: ${r.youthFormsKept!.join(', ')}` : '');
+    // The retry may no longer have the address, and then it cannot find these forms again: said now.
+    if (kept) await tellStaff(self.id, true, true);
     return NextResponse.json({ error: 'failed to delete', code: 'failed' }, { status: 500 });
   }
   if (token) invalidateToken(token);
   // Ids and counts only — never the name or the address.
-  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, garminRetries: r.garminRetriesCancelled, audit: r.audit, failed: r.failed }));
+  console.log(`[account/delete] self-deleted ${self.id}:`, JSON.stringify({ devices: r.devicesRevoked, auth: r.authUsers, strava: r.stravaDeauthorized, garminRetries: r.garminRetriesCancelled, audit: r.audit, failed: r.failed, youthForms: r.youthFormsErased, youthFormsKept: r.youthFormsKept }));
 
-  try {
-    await notifyStaff({
-      kind: 'account_delete_request',
-      url: '/dashboard/settings',
-      tag: `account-deleted-${self.id}`,
-      category: 'management',
-      copy: (locale) => locale === 'en'
-        ? { title: 'Account deleted', body: 'A member deleted their account from the app. Nothing to do.' }
-        : { title: 'חשבון נמחק', body: 'חשבון במועדון נמחק מהאפליקציה. אין צורך לטפל.' },
-    });
-  } catch { /* informational only */ }
+  await tellStaff(self.id, kept);
 
   return NextResponse.json({ deleted: true, stravaDeauthorized: r.stravaDeauthorized, signedOut: true });
 }

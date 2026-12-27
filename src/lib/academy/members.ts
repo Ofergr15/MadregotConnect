@@ -157,8 +157,10 @@ export interface AcademyMember extends AwayFields {
   hasPersonalPlan?: boolean;
   /** An approved academy test exists. Undefined = could not read. */
   hasTest?: boolean;
-  /** Their track. Absent = not said: the online academy is off for the caller, or the track could not be read. */
-  academyTrack?: AcademyTrack;
+  /** Their track; null = nobody chose one yet. Absent = not said: not for this caller, or it could not be read. */
+  academyTrack?: AcademyTrack | null;
+  /** Why there is no track to choose: under 21, a membership of its own. Comes without `academyTrack`. */
+  academyTrackOff?: 'u21';
   /** Last time the app was open (athletes.last_seen_at). */
   lastSeenAt?: string | null;
   completedCount: number;

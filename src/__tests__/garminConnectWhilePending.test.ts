@@ -55,7 +55,7 @@ function setup(row: Record<string, unknown> | null, requests: Array<Record<strin
         'created_at', 'garmin_auth', 'strava_auth', 'data_source', 'garmin_last_sync_at', 'garmin_auth_failed_at', 'strava_last_sync_at', 'strava_auth_failed_at',
         'garmin_connected_at', 'garmin_connected_via', 'strava_connected_at', 'garmin_authed_at', 'onboarding_status', 'is_academy'],
       coaches: ['id', 'name', 'role', 'email'],
-      signup_requests: ['id', 'athlete_id', 'email', 'status'],
+      signup_requests: ['id', 'athlete_id', 'email', 'status', 'created_at'],
       groups: ['id', 'coach_id', 'pace_profile'],
       weekly_plans: ['id', 'coach_id', 'week_start_date', 'athlete_id', 'parsed_workouts', 'status', 'created_at'],
       workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_data', 'garmin_workout_id', 'status', 'error_message', 'created_at', 'workout_key'],
@@ -204,5 +204,53 @@ describe('everybody else is refused, on both routes, and nothing is stored', () 
       expect(res.status).toBe(403);
       expect((await res.json()).code).toBe('view_as_read_only');
     }
+  });
+});
+
+describe('declined before: the newest request decides', () => {
+  const OLD = '2026-11-01T00:00:00Z', NEW = '2026-12-01T00:00:00Z';
+  const no = (over: object = {}) => ({ id: 'no', athlete_id: ID, email: 'n@example.com', status: 'rejected', created_at: OLD, ...over });
+  const open = (over: object = {}) => ({ id: 'open', athlete_id: ID, email: 'n@example.com', status: 'pending', created_at: NEW, ...over });
+
+  it.each([
+    ['both by the account', no(), open()],
+    ['the new one by the address of the public form', no(), open({ athlete_id: null })],
+    ['the old one by the address', no({ athlete_id: null }), open({ email: 'x@example.com' })],
+  ])('an old "no" and a newer request that waits (%s): both routes take them', async (_n, ...requests) => {
+    const d = setup(PENDING, requests);
+    expect((await callSso()).status).toBe(200);
+    expect((await callTicket()).status).toBe(200);
+    expect(d.tables.athletes[0].garmin_auth).toBe('ENC');
+  });
+
+  it.each([
+    ['only a "no"', PENDING, [no()]],
+    ['the newer request was declined too', PENDING, [no(), open({ status: 'rejected' })]],
+    ['a request still open from before the "no"', PENDING, [open({ created_at: OLD }), no({ created_at: NEW })]],
+    ["somebody else's waiting request", PENDING, [no(), open({ athlete_id: ADMIN, email: 'x@example.com' })]],
+    ['removed, with a request that waits', { status: 'removed', approved: false }, [no(), open()]],
+    ['inactive, with a request that waits', { status: 'inactive', approved: false }, [no(), open()]],
+  ])('%s: refused', async (_n, row, requests) => {
+    const d = setup(row, requests);
+    await refused(await callSso());
+    await refused(await callTicket());
+    expect(d.tables.athletes[0].garmin_auth ?? null).toBeNull();
+  });
+
+  it('the waiting request cannot be read: 503, not "declined" and not let through', async () => {
+    const d = setup(PENDING, [no(), open()]);
+    h.db = { ...(d.client as any), from: (t: string) => {
+      const q = (d.client as any).from(t);
+      if (t !== 'signup_requests') return q;
+      const broken: any = { eq: () => broken, in: () => broken, order: () => broken, limit: async () => ({ data: null, error: { code: 'XX' } }) };
+      const select = q.select.bind(q);
+      q.select = (...a: unknown[]) => {
+        const sel = select(...a); const wasEq = sel.eq.bind(sel);
+        sel.eq = (c: string, v: unknown) => (c === 'status' && v === 'pending' ? broken : wasEq(c, v));
+        return sel;
+      };
+      return q;
+    } };
+    expect((await callSso()).status).toBe(503);
   });
 });

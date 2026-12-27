@@ -170,14 +170,14 @@ describe('aggregate', () => {
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe('1'); // keeps the first (most recent) row's id/timestamp
     expect(result[0].title).toContain('אהבו את הפוסט שלך');
-    expect(result[0].title).toContain('ועוד אחד');
+    expect(result[0].title).toContain('ועוד 1');
   });
 
   it('merges 3+ adjacent likes into "and N others"', () => {
     const items = [item({ id: '1' }), item({ id: '2' }), item({ id: '3' })];
     const result = aggregate(items);
     expect(result).toHaveLength(1);
-    expect(result[0].title).toContain('ו2 אחרים');
+    expect(result[0].title).toContain('ועוד 2');
   });
 
   it('does NOT merge across a different url, even for the same groupable kind', () => {

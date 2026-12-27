@@ -108,6 +108,39 @@ describe('a pain report', () => {
     expect(notifyAthlete.mock.calls.every((c) => c[0].url === `/dashboard/academy?tab=threads&thread=${TRAINEE}`)).toBe(true);
   });
 
+  describe('the words: the row says pain; a locked phone has its own, behind push_neutral_text', () => {
+    type Push = { url: string; copy: (l: string) => { title: string; body: string }; pushCopy?: (l: string) => { title: string; body: string } };
+    const pushes = (f: { mock: { calls: unknown[][] } }) => f.mock.calls.map((c) => c[0] as Push);
+    const PAIN = 'Dana: דיווח על כאב';
+
+    it('a push that opens the answer: that it is a report, and that the tap opens it', async () => {
+      const COACH = uid();
+      db.tables.athletes.find((a) => a.id === TRAINEE)!.is_academy = false;
+      db.tables.athletes.push({ id: COACH, name: 'Coach', role: 'coach', email: 'c@x.com', status: 'active' });
+      await post({ feel: 2, pain: true });
+      const all = [...pushes(notifyStaff), ...pushes(notifyAthlete)];
+      expect(all).toHaveLength(2);
+      for (const p of all) {
+        expect(p.url).toBe(`/dashboard/workout-feedback?feedback=${db.tables.workout_feedback[0].id}`);
+        expect(p.copy('he').body).toBe(PAIN);
+        expect(p.pushCopy!('he')).toEqual({ title: '⚠️ משוב אימון', body: 'Dana: דיווח חדש, לחיצה פותחת אותו' });
+        expect(p.pushCopy!('en').body).toBe('Dana: New report, tap to open');
+      }
+    });
+
+    it('the conversation of a trainee, and a link that names no answer: where the details are', async () => {
+      await post({ feel: 2, pain: true });
+      const coaches = pushes(notifyAthlete);
+      notifyStaff.mockClear();
+      await post({ activityId: null, feel: 2, pain: true });
+      for (const p of [...coaches, ...pushes(notifyStaff)]) {
+        expect(p.copy('he').body).toBe(PAIN);
+        expect(p.pushCopy!('he').body).toBe('Dana: דיווח חדש, הפרטים במסך ההתראות');
+      }
+      expect(coaches).toHaveLength(2);
+    });
+  });
+
   it('no pain, nothing to tell', async () => {
     await post({ feel: 3, difficulty: 5, pain: false });
     expect(notifyStaff).not.toHaveBeenCalled();

@@ -108,6 +108,8 @@ vi.mock('@/lib/academy/pairing-server', async (orig) => ({
 }));
 vi.mock('@/lib/academy/loop-notify', async (orig) => ({ ...(await orig() as object), notifyPaceUpdate: async () => { told.push(1); } }));
 const told: number[] = [];
+const alerted: unknown[] = [];
+vi.mock('@/lib/academy/watch-failed-alert', () => ({ alertAcademyWatchFailed: async (p: unknown) => { alerted.push(p); } }));
 vi.mock('@/lib/academy/coach-tools-build', () => ({
   buildCoachTools: async () => ({
     stored: true,
@@ -314,6 +316,7 @@ describe('POST /api/academy/pace-update that does not get to the end', () => {
 
   it('a watch that was not reached is sent to again, though the plan is already right', async () => {
     fail.push = true;
+    alerted.length = 0;
     const first = await ask();
     expect(first.status).toBe(422);
     expect(first.body).toMatchObject({ error: 'unfinished', weeks: ['2026-10-11', '2026-10-18'], sent: 0, failed: 1 });
@@ -321,6 +324,7 @@ describe('POST /api/academy/pace-update that does not get to the end', () => {
     expect(work().owed).toEqual([{ weekStart: '2026-10-11', days: [0] }]);
     // The plan has the new paces, so the trainee is told, once.
     expect(told).toEqual([1]);
+    expect(alerted).toEqual([{ about: expect.any(String), failed: 1, total: 1 }]); // F-13
 
     delete fail.push;
     expect(await ask()).toMatchObject({ status: 200, body: { ok: true, sent: 1 } });

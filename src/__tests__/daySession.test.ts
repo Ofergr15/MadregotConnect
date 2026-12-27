@@ -61,9 +61,10 @@ describe('the club\'s notation: a pace per pack and a range (his message, 2026-1
     expect(g.group2Pace).toEqual({ min: 225, max: 230 });
     expect(g.group3Pace).toEqual({ min: 225, max: 230 });
   });
-  it('a rep time is not taken for a pace', () => {
-    const w = parseClubText('8x400 1:20').steps[0];
-    expect(w.targetType).not.toBe('pace');
+  it('a rep time is not taken for a pace per km: 400 in 1:20 is 3:20', () => {
+    const { steps: [w], looks } = parseClubText('8x400 1:20');
+    expect(w.targetPaceMinPerKm).toBe(200);
+    expect(looks).toEqual(['1:20']);
   });
 });
 
@@ -216,6 +217,7 @@ const server = {
   saveDaySession: vi.fn(),
   claimNotify: vi.fn(),
   daySessionRecipients: vi.fn(),
+  daySessionDevices: vi.fn(),
   sendDaySessionPush: vi.fn(),
 };
 vi.mock('@/lib/day-session/server', () => server);
@@ -277,10 +279,77 @@ describe('/api/day-session while the flag is off', () => {
     expect(first.notified).toBe(true);
     expect(second.notified).toBe(false);
     expect(server.sendDaySessionPush).toHaveBeenCalledTimes(1);
-    expect(server.daySessionRecipients).toHaveBeenCalledWith('me');
+    expect(server.daySessionRecipients).toHaveBeenCalledWith('me', '2026-10-18');
     const row = server.saveDaySession.mock.calls[0][0];
     expect(row.title).toBe('6 × 1 ק״מ');
     expect(row.steps[1].repeatCount).toBe(6);
+  });
+
+  it('who can see it was not read: published, nobody is told, the coach is told so, and the next publish sends', async () => {
+    const { PUT } = await import('@/app/api/day-session/route');
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    requireSession.mockResolvedValue(session({ isSuperUser: true }));
+    server.readDaySession.mockResolvedValue({ setup: true, session: null });
+    server.saveDaySession.mockImplementation(async (row: Record<string, unknown>) => ({
+      id: 'r1', date: row.session_date, title: row.title, steps: row.steps, nutrition: [], publishedAt: row.published_at, notify: true, notifiedAt: null, updatedAt: null,
+    }));
+    server.claimNotify.mockResolvedValue(true);
+    server.daySessionRecipients.mockRejectedValueOnce(new Error('down')).mockRejectedValueOnce(new Error('down')).mockResolvedValue(['me']);
+    server.sendDaySessionPush.mockResolvedValue(1);
+    const first = await PUT(put(BODY));
+    expect(first.status).toBe(200);
+    expect(await first.json()).toMatchObject({ session: { id: 'r1' }, notified: false, notNotified: 'not_read' });
+    expect(server.claimNotify).not.toHaveBeenCalled(); // else it would count as told
+    const second = await (await PUT(put(BODY))).json();
+    expect(second.notified).toBe(true);
+    expect(second.notNotified).toBeUndefined();
+    expect(server.sendDaySessionPush).toHaveBeenCalledTimes(1);
+  });
+
+  const publishable = () => {
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    requireSession.mockResolvedValue(session({ isSuperUser: true }));
+    server.readDaySession.mockResolvedValue({ setup: true, session: null });
+    server.saveDaySession.mockImplementation(async (row: Record<string, unknown>) => ({
+      id: 'r1', date: row.session_date, title: row.title, steps: row.steps, nutrition: [], publishedAt: row.published_at, notify: true, notifiedAt: null, updatedAt: null,
+    }));
+    server.claimNotify.mockResolvedValue(true);
+    server.daySessionRecipients.mockResolvedValue(['me']);
+    server.daySessionDevices.mockResolvedValue([{ endpoint: 'd1' }]);
+    server.sendDaySessionPush.mockResolvedValue(1);
+  };
+
+  it('one failed read is tried once more, and the push goes', async () => {
+    const { PUT } = await import('@/app/api/day-session/route');
+    publishable();
+    server.daySessionRecipients.mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue(['me']);
+    const said = await (await PUT(put(BODY))).json();
+    expect([said.notified, said.notNotified]).toEqual([true, undefined]);
+    expect(server.daySessionRecipients).toHaveBeenCalledTimes(2);
+    expect(server.sendDaySessionPush).toHaveBeenCalledTimes(1);
+  });
+
+  it('the devices are read before it is marked, and are the ones it is sent to; not read, it is not marked', async () => {
+    const { PUT } = await import('@/app/api/day-session/route');
+    publishable();
+    server.daySessionDevices.mockReset().mockRejectedValue(new Error('down'));
+    expect(await (await PUT(put(BODY))).json()).toMatchObject({ notified: false, notNotified: 'not_read' });
+    expect(server.claimNotify).not.toHaveBeenCalled();
+    server.daySessionDevices.mockReset().mockResolvedValue([{ endpoint: 'd1' }]);
+    expect((await (await PUT(put(BODY))).json()).notified).toBe(true);
+    expect(server.daySessionDevices.mock.invocationCallOrder[0]).toBeLessThan(server.claimNotify.mock.invocationCallOrder[0]);
+    expect(server.sendDaySessionPush.mock.calls[0][4]).toEqual([{ endpoint: 'd1' }]);
+  });
+
+  it('it could not be marked as sent: said, not a silent "published"; marked by another tap is no failure', async () => {
+    const { PUT } = await import('@/app/api/day-session/route');
+    publishable();
+    server.claimNotify.mockReset().mockRejectedValueOnce(new Error('down')).mockResolvedValue(false);
+    const said = await PUT(put(BODY));
+    expect(said.status).toBe(200);
+    expect(await said.json()).toMatchObject({ notified: false, notNotified: 'not_marked' });
+    expect((await (await PUT(put(BODY))).json()).notNotified).toBeUndefined();
+    expect(server.sendDaySessionPush).not.toHaveBeenCalled();
   });
 });
 
@@ -339,7 +408,7 @@ describe('the planner editor\'s steps, validated', () => {
 
 describe('edited steps are stored, not re-parsed', () => {
   it('explicit steps win over the sentence; the title is the coach\'s or the session\'s', () => {
-    expect(resolveWorkout({ quickText: '2 קל, 5x1000, 2 קל', steps: EDITED, title: null })).toEqual({ steps: EDITED, title: '7 × 1 ק״מ' });
+    expect(resolveWorkout({ quickText: '2 קל, 5x1000, 2 קל', steps: EDITED, title: null })).toMatchObject({ steps: EDITED, title: '7 × 1 ק״מ' });
     expect(resolveWorkout({ quickText: '', steps: EDITED, title: 'ערב קילומטרים' }).title).toBe('ערב קילומטרים');
   });
 

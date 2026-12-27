@@ -6,10 +6,10 @@
  *
  *   - no usable test → priced from their BAND's own threshold
  *     (`academy_bands.pace_profile.thresholdPaceSec`), and the session says so ("קצב לפי
- *     הדבוקה — עוד אין טסט") on the watch and in the app. Only a pace the band actually
+ *     הרמה — עוד אין טסט") on the watch and in the app. Only a pace the band actually
  *     has: a band without one is not guessed from a club lane (2026-10-19 — the bands'
  *     paces have never been set, and a lane is a different squad). No test and no band
- *     pace → not sent (`no-test`, "אין קצבים לדבוקה — צריך טסט או קצבי דבוקה").
+ *     pace → not sent (`no-test`, "אין קצבים לרמה — צריך טסט או קצבי רמה").
  *   - already has a workout that day → skipped. Sending would silently replace a session
  *     their coach wrote for them. The PRIMARY trainee is the exception: replacing their
  *     day is what the coach opened this screen to do.
@@ -40,7 +40,9 @@ export type SkipReason = 'no-test' | 'has-workout' | 'not-academy';
 export type PaceBasis = 'test' | 'band' | 'coach';
 
 /** The line a band-priced session carries, on the watch and in the app. */
-export const BAND_PACE_NOTE = 'קצב לפי הדבוקה — עוד אין טסט';
+export const BAND_PACE_NOTE = 'קצב לפי הרמה — עוד אין טסט';
+/** The same line as it was written until 2026-12-26: sessions saved before then still carry it. */
+export const OLD_BAND_PACE_NOTE = 'קצב לפי הדבוקה — עוד אין טסט';
 
 export type SendDecision =
   | { id: string; action: 'send'; thresholdSec: number; basis: PaceBasis }
@@ -122,13 +124,12 @@ export function withBandDescription<W extends { description?: string }>(workout:
 /** The coach's own note, without the band line a send added (for editing it again). */
 export function withoutBandNote(notes: string | null | undefined): string | null {
   const rest = (notes || '').trim();
-  const stripped = rest.startsWith(BAND_PACE_NOTE) ? rest.slice(BAND_PACE_NOTE.length).trim() : rest;
-  return stripped || null;
+  const line = [BAND_PACE_NOTE, OLD_BAND_PACE_NOTE].find((l) => rest.startsWith(l));
+  return (line ? rest.slice(line.length).trim() : rest) || null;
 }
 
 export function withBandNote(notes: string | null | undefined): string {
-  const rest = (notes || '').trim();
-  if (rest.startsWith(BAND_PACE_NOTE)) return rest;
+  const rest = withoutBandNote(notes);
   return rest ? `${BAND_PACE_NOTE}\n${rest}` : BAND_PACE_NOTE;
 }
 

@@ -54,13 +54,20 @@ beforeEach(() => {
   h.claim.mockClear();
   h.model.mockClear();
   h.stream.mockClear();
+  // The question is read before the turn is claimed (who wrote it?), so a turn that is let through needs a channel.
+  h.stream.mockReturnValue({
+    channel: () => ({ watch: async () => {}, query: async () => ({ messages: [{ id: 'm1', text: '@aicoach', user: { id: h.user.athleteId } }] }) }),
+  });
 });
 
 describe('no AI for youth: run-chat @aicoach', () => {
   it("an adult's own chat still reaches the turn (claimed; here deduped)", async () => {
     const res = await call();
     expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, deduped: true });
     expect(h.claim).toHaveBeenCalledTimes(1);
+    expect(h.claim).toHaveBeenCalledWith('chat-1', 'm1');
+    expect(h.model).not.toHaveBeenCalled();
   });
 
   it("a youth's own chat: 403 youth_no_ai, nothing claimed, no Stream read, no model call", async () => {

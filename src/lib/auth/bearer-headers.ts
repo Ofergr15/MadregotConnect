@@ -56,6 +56,11 @@ function trackSessionChanges(): void {
   }
 }
 
+/** The token this page already holds, if any: nothing is read, renewed or asked for. For signing out. */
+export function heldToken(): string | null {
+  return cached && cached.expiresAtMs > Date.now() ? cached.token : null;
+}
+
 /** Drop the cached token — for a 401 on a request that DID carry one. */
 export function invalidateBearerToken(): void {
   cached = null;

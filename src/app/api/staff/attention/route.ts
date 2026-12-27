@@ -27,7 +27,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { inScope, staffAthleteScope } from '@/lib/academy/staff-scope';
 import { addDaysToDateStr, israelToday } from '@/lib/utils';
-import { painEyes } from '@/lib/feedback/pain-server';
+import { painAnswerEyes } from '@/lib/feedback/pain-answer-readers';
 import { WAITING_DAYS, isWaiting } from '@/lib/feedback/waiting';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 
@@ -75,8 +75,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ pain: 0, wantsReply: 0, people: 0, total: 0 });
     }
     const scoped = inScope(data, scope, (r) => r.athlete_id);
-    const sees = await painEyes(supabase, caller, scoped.flatMap((r) => (r.pain ? [r.athlete_id] : [])));
-    const rows = scoped.map((r) => (r.pain && !sees(r.athlete_id) ? { ...r, pain: null, comment: null } : r));
+    const sees = await painAnswerEyes(supabase, caller, scoped.flatMap((r) => (r.pain ? [r.athlete_id] : [])));
+    const rows = scoped.map((r) => (r.pain && !sees(r.athlete_id, r.created_at) ? { ...r, pain: null, comment: null } : r));
     const owner = new Map(rows.map((r) => [r.id, r.athlete_id]));
     const thread = new Map<string, Array<{ createdAt: string; fromStaff: boolean }>>();
     for (const m of msgs) {

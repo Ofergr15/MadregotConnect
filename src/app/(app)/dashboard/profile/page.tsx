@@ -180,7 +180,7 @@ function ProfileContent() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   /** What was pressed last and not saved, said beside it. */
-  const [failed, setFailed] = useState<'photo' | 'strava' | 'source' | 'group' | 'unfollow' | null>(null);
+  const [failed, setFailed] = useState<'photo' | 'strava' | 'stravaStays' | 'source' | 'group' | 'unfollow' | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   // The deletion-request sheet (see requestDeletion).
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
@@ -291,10 +291,11 @@ function ProfileContent() {
 
   // Back from Strava after linking from here (/api/strava/callback, link mode):
   // ?strava=connected or ?strava=error&reason=… on the data-source tab.
-  const [stravaLinkNotice, setStravaLinkNotice] = useState<'connected' | 'failed' | null>(null);
+  const [stravaLinkNotice, setStravaLinkNotice] = useState<'connected' | 'failed' | 'stays' | null>(null);
   useEffect(() => {
     const s = searchParams.get('strava');
-    if (s === 'connected' || s === 'error') setStravaLinkNotice(s === 'connected' ? 'connected' : 'failed');
+    if (s === 'connected') setStravaLinkNotice('connected');
+    else if (s === 'error') setStravaLinkNotice(searchParams.get('reason') === 'strava_stays_for_now' ? 'stays' : 'failed');
   }, [searchParams]);
 
   useEffect(() => {
@@ -454,7 +455,10 @@ function ProfileContent() {
         if (dataSource === 'strava' && hasGarmin) setDataSource('garmin');
         mutateStravaCheck();
         mutateMe();
-      } else setFailed('strava');
+      } else {
+        const body = (await res.json().catch(() => null)) as { code?: string } | null;
+        setFailed(body?.code === 'strava_stays_for_now' ? 'stravaStays' : 'strava');
+      }
     } catch {
       setFailed('strava'); // still connected
     } finally {
@@ -1352,7 +1356,7 @@ function ProfileContent() {
 
             {stravaLinkNotice && (
               <p role="status" className={`mt-2 text-xs font-semibold ${stravaLinkNotice === 'connected' ? 'text-[#15803d]' : 'text-accent-red-ink'}`}>
-                {t(stravaLinkNotice === 'connected' ? 'stravaLinked' : 'stravaLinkFailed')}
+                {t(stravaLinkNotice === 'connected' ? 'stravaLinked' : stravaLinkNotice === 'stays' ? 'stravaStaysForNow' : 'stravaLinkFailed')}
               </p>
             )}
 
@@ -1401,6 +1405,7 @@ function ProfileContent() {
 
 
           {(failed === 'strava' || failed === 'source') && <SaveFailed action={failed === 'strava'} className="mt-3 text-center" />}
+          {failed === 'stravaStays' && <SaveFailed text={t('stravaStaysForNow')} className="mt-3 text-center" />}
 
           {/* Switch source (shown if both connected) */}
           {hasStrava && hasGarmin && (

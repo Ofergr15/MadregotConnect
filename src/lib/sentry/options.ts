@@ -1,4 +1,5 @@
 import type { Breadcrumb, ErrorEvent, EventHint } from '@sentry/nextjs';
+import { isOwnHookEvent } from './own-hook';
 
 /**
  * Shared Sentry options for client, server and edge (sentry.*.config.ts).
@@ -35,7 +36,8 @@ export const sentryBase = {
   // 'stream' (the SDK's default) skips beforeSendTransaction, and with it scrubEvent, on every trace.
   traceLifecycle: 'static' as const,
   beforeBreadcrumb: (b: Breadcrumb) => dropConsoleText(b),
-  beforeSend: (event: ErrorEvent, _hint: EventHint) => scrubEvent(event),
+  // The alert hook's own failure must not raise the next alert (own-hook.ts).
+  beforeSend: (event: ErrorEvent, _hint: EventHint) => (isOwnHookEvent(event) ? null : scrubEvent(event)),
   beforeSendTransaction: <T extends { request?: ErrorEvent['request']; user?: ErrorEvent['user'] }>(event: T) =>
     scrubEvent(event as unknown as ErrorEvent) as unknown as T,
 };

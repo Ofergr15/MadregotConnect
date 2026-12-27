@@ -14,6 +14,10 @@
  * switch (migration 147) is on and the run's heart rate isn't hidden in the share
  * sheet. Without it the response carries no `hr` series and no zones. Per-km and
  * per-lap averages stay: teammates have always seen those (/api/activities/details).
+ *
+ * `laps[].wktStepIndex`: the watch's own step number, for the runner and staff only, and only on a
+ * lap that has one. It means something only beside the watch's step list, which is theirs alone too
+ * (`watchSteps` in /api/academy/segments). Never read it against our parsed plan.
  */
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
@@ -97,6 +101,7 @@ export async function GET(request: Request) {
       pace: hidePace ? null : l.averagePace,
       hr: hideHr ? null : l.averageHR,
       intensity: l.intensityType ?? null,
+      ...(selfOrStaff && l.wktStepIndex != null ? { wktStepIndex: l.wktStepIndex } : {}),
     }));
 
     return NextResponse.json({

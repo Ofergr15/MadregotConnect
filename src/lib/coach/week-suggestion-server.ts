@@ -127,7 +127,8 @@ export async function getSuggestion(g: Extract<SuggestGate, { denied: null }>, g
 
   const { weeks, shape } = await loadBasis(db, group, week);
   const built = buildSuggestion(weeks, shape);
-  if (!built) return NextResponse.json({ suggestion: null });
+  // An admin viewing as the coach stores no draft in their name.
+  if (!built || caller.viewingAsBy) return NextResponse.json({ suggestion: null });
   const { data, error } = await db.from(WEEK_SUGGESTIONS_TABLE)
     .insert({ group_number: group, week_start: week, workouts: built.workouts, basis: built.basis, status: 'draft', created_by: caller.athleteId })
     .select(COLS).single<SuggestionRow>();

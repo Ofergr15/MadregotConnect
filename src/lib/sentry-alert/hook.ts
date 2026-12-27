@@ -8,7 +8,9 @@ import { createHmac, timingSafeEqual } from 'crypto';
 export const SENTRY_ALERT_KEY_PREFIX = 'sentry_alert:';
 export const SENTRY_ALERT_WINDOW_MS = 10 * 60_000;
 
-export function verifySentrySignature(rawBody: string, signature: string | null, secret: string | undefined): boolean {
+/** The secret is trimmed: pasted into the settings with a line end, it would refuse every alert. A blank one refuses all. */
+export function verifySentrySignature(rawBody: string, signature: string | null, setting: string | undefined): boolean {
+  const secret = setting?.trim();
   if (!secret || !signature || !/^[0-9a-f]{64}$/i.test(signature)) return false;
   const expected = createHmac('sha256', secret).update(rawBody, 'utf8').digest('hex');
   const a = Buffer.from(expected, 'hex');

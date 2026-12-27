@@ -5,6 +5,7 @@ import { setPairCoaches } from './pairing-server';
 import { canTakeTrainees } from './coaches';
 import { isMissingColumn } from '@/lib/supabase/schema-drift';
 import { notifyAcademyExistingForm } from '@/lib/email';
+import { addressCarriesPowers } from '@/lib/auth/invite-token';
 import { inviteUrl } from './intake';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 
@@ -39,7 +40,7 @@ export interface MoveInResult {
   body: Record<string, unknown>;
 }
 
-export const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL_RE = /^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/;
 
 export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInInput): Promise<MoveInResult> {
   const name = input.name.trim().slice(0, 80);
@@ -59,6 +60,10 @@ export async function createMoveInInvite(caller: VerifiedCaller, input: MoveInIn
   if (existing) {
     return { status: 409, body: { error: 'already_in_app', athleteId: (existing as { id: string }).id, name: (existing as { name: string }).name } };
   }
+  // As in POST /api/athletes: an address that carries powers is put on a row only by somebody with the approval right.
+  try {
+    if (!caller.canApprove && await addressCarriesPowers(supabase, email)) return { status: 409, body: { error: 'email-not-allowed', fields: ['email'] } };
+  } catch (err) { return notRead(err); }
   for (const c of input.coachIds) {
     const { data: coach, error: coachUnread } = await supabase.from('athletes').select('id, role, extra_roles, status, approved').eq('id', c).maybeSingle();
     if (coachUnread) return notRead(coachUnread);

@@ -46,11 +46,14 @@ function secret(): string | null {
 
 const mac = (s: string, body: string) => createHmac('sha256', s).update(body).digest('base64url');
 
-/** A signed link state for `athleteId`, or null when the key is unusable. */
-export function signLinkState(athleteId: string, nowSeconds = Math.floor(Date.now() / 1000)): string | null {
+/**
+ * A signed link state for `athleteId`, or null when the key is unusable. `askedBy`: the member who asked, who
+ * is `athleteId` themselves unless said otherwise; null when the caller has no member row (an old coaches account).
+ */
+export function signLinkState(athleteId: string, nowSeconds = Math.floor(Date.now() / 1000), askedBy: string | null = athleteId): string | null {
   const s = secret();
   if (!s || !athleteId) return null;
-  const body = `${Buffer.from(athleteId, 'utf8').toString('base64url')}.${nowSeconds}.${randomBytes(9).toString('base64url')}`;
+  const body = `${Buffer.from(`${athleteId}|${askedBy ?? ''}`, 'utf8').toString('base64url')}.${nowSeconds}.${randomBytes(9).toString('base64url')}`;
   return `${PREFIX}${body}.${mac(s, body)}`;
 }
 
@@ -157,6 +160,12 @@ export function verifyLinkState(state: string | null | undefined, nowSeconds = M
   if (expected.length !== given.length || !timingSafeEqual(expected, given)) return null;
   const issued = Number(issuedPart);
   if (!Number.isInteger(issued) || nowSeconds - issued > LINK_STATE_MAX_AGE_SECONDS || issued - nowSeconds > 60) return null;
-  const id = Buffer.from(idPart, 'base64url').toString('utf8');
-  return id || null;
+  return namesIn(idPart)[0] || null;
+}
+
+const namesIn = (idPart: string) => Buffer.from(idPart, 'base64url').toString('utf8').split('|');
+
+/** Who asked for this link; null when it does not say (also a link signed before this was written). Only for a state `verifyLinkState` accepted. */
+export function linkAskedBy(state: string): string | null {
+  return namesIn(state.slice(PREFIX.length).split('.')[0])[1] || null;
 }

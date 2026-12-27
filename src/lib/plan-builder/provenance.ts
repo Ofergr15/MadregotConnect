@@ -28,7 +28,7 @@ export interface AnnotatedStep extends WorkoutStep {
 export interface AnnotatedWorkout extends Omit<ParsedWorkout, 'steps'> { steps: AnnotatedStep[] }
 export interface AnnotatedPlan {
   workouts: AnnotatedWorkout[];
-  /** Days 0–6 the parse returned nothing for. Non-empty ⇒ the "partial parse" state. */
+  /** Days 0–6 the parse returned nothing for; a day read as rest is not one. Non-empty ⇒ the "partial parse" state. */
   missingDays: number[];
   flagCount: number;
 }
@@ -68,7 +68,7 @@ export function annotatePlan(plan: ParsedWeeklyPlan): AnnotatedPlan {
     const cell: SourceCell = { page: 1, row: order.indexOf(w.dayOfWeek), col: null, approximate: true };
     return { ...w, steps: w.steps.map((s) => annotateStep(s, cell)) };
   });
-  const present = new Set(plan.workouts.map((w) => w.dayOfWeek));
+  const present = new Set([...plan.workouts.map((w) => w.dayOfWeek), ...(plan.restDays ?? [])]);
   const missingDays = [0, 1, 2, 3, 4, 5, 6].filter((d) => !present.has(d));
   const count = (steps: AnnotatedStep[]): number =>
     steps.reduce((n, s) => n + (s.flags.length ? 1 : 0) + count(s.repeatSteps || []), 0);

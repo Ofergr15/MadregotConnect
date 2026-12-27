@@ -72,19 +72,52 @@ function hasInProgressCoachTurn(
   });
 }
 
+/** Added to the instructions when the person asking is not the runner: their turn gets no run tools. */
+const NO_RUN_DATA_PROMPT = `
+The person asking is not the runner of this chat, so no run data and no planned workout are available to you here. Say so plainly when the question needs them, and never guess at them.`;
+
 type ClaudeMsg = { role: 'user' | 'assistant'; content: string };
 
-function buildClaudeMessages(
-  streamMessages: Array<{ text?: string | null; user_id?: string; user?: { id?: string } | null }>,
-  athleteId: string,
-): ClaudeMsg[] {
+type ChatMessage = {
+  id?: string;
+  cid?: string;
+  type?: string;
+  deleted_at?: string | null;
+  text?: string | null;
+  user_id?: string;
+  user?: { id?: string } | null;
+  mentioned_users?: Array<{ id?: string; name?: string } | string> | null;
+};
+
+const senderOf = (m: ChatMessage) => m.user_id || m.user?.id || '';
+
+/** The Stream field on an AI answer that says whose question it answers. An answer without it is nobody's. */
+const ASKED_BY = 'asked_by';
+
+/** A tagged member's name is not part of the question. (Stream names read "name · role"; the text carries the name.) */
+function withoutTaggedNames(m: ChatMessage, askerId: string): string {
+  const names: string[] = [];
+  for (const u of m.mentioned_users || []) {
+    if (typeof u === 'string' || !u.name || u.id === AI_USER_ID || u.id === askerId) continue;
+    names.push(u.name, u.name.split(' · ')[0]);
+  }
+  // The longest first, or a short name leaves the rest of a longer one behind.
+  const tags = names.filter((n) => n.trim()).sort((x, y) => y.length - x.length);
+  let text = m.text || '';
+  for (const name of tags) text = text.replaceAll(`@${name}`, '@member');
+  return text.trim();
+}
+
+/** What the model reads of the chat: what the person asking wrote, and the answers it gave to them. Nobody else's words. */
+function buildClaudeMessages(streamMessages: ChatMessage[], askerId: string, athleteId: string): ClaudeMsg[] {
   const out: ClaudeMsg[] = [];
 
   for (const m of streamMessages) {
-    const text = (m.text || '').trim();
+    const uid = senderOf(m);
+    if (uid === AI_USER_ID ? (m as Record<string, unknown>)[ASKED_BY] !== askerId : uid !== askerId) continue;
+    const text = withoutTaggedNames(m, askerId);
     if (!text) continue;
 
-    const uid = m.user_id || m.user?.id || '';
     if (uid === AI_USER_ID) {
       // Merge consecutive assistant turns
       const last = out[out.length - 1];
@@ -180,10 +213,8 @@ export async function POST(
       /* mention id is optional */
     }
 
-    if (!claimAiTurn(chat.id, messageId)) {
-      return NextResponse.json({ ok: true, deduped: true });
-    }
-    claimed = true;
+    // The same id the chat token is made for (/api/run-chat/token).
+    const askerId = user.athleteId ?? user.email;
 
     const stream = getStreamServerClient();
     await ensureAiUser(stream);
@@ -193,10 +224,33 @@ export async function POST(
     await channel.watch();
 
     const { messages: streamMessages } = await channel.query({ messages: { limit: 40 } });
+    // Whoever wrote the question asks it. Before the claim, which remembers the message for good: another member's screen
+    // that saw it go by must not use up the turn of the person who asked.
+    let question: ChatMessage | undefined;
+    let inThread = false;
+    if (messageId) {
+      question = streamMessages.find((m) => m.id === messageId);
+      // A reply in a thread is not in the list above.
+      if (!question) {
+        question = await stream.getMessage(messageId).then((r) => r.message as ChatMessage, () => undefined);
+        // Its words are read only when it is of this very chat: the id came from the phone.
+        inThread = question?.cid === `${CHANNEL_TYPE}:${chId}` && question.type !== 'deleted' && !question.deleted_at;
+      }
+      if (question && senderOf(question) !== askerId) {
+        return NextResponse.json({ ok: true, deduped: true });
+      }
+    }
+    // A message nobody can read is not remembered: it may be somebody else's.
+    if (!claimAiTurn(chat.id, question ? messageId : undefined)) {
+      return NextResponse.json({ ok: true, deduped: true });
+    }
+    claimed = true;
     if (hasInProgressCoachTurn(streamMessages)) {
       return NextResponse.json({ ok: true, deduped: true });
     }
-    const messages = buildClaudeMessages(streamMessages, chat.athlete_id);
+    // Last, as it is what they ask now. The rest of the thread is not read; only the asker's own words pass below.
+    const messages = buildClaudeMessages(inThread && question ? [...streamMessages, question] : streamMessages, askerId, chat.athlete_id);
+    const ownRun = Boolean(user.athleteId) && user.athleteId === chat.athlete_id;
     // Y5: a U21 youth's route (GPX, points) never goes to the model or into an attachment. Fails closed.
     const noGps = gpsWithheld(await youthAthleteIds(supabase as never), { athleteId: chat.athlete_id, isStaff: false }, chat.athlete_id);
     const traceSteps: ToolTraceStep[] = [];
@@ -528,9 +582,9 @@ export async function POST(
     }
 
     const replyText = await completeCoachTurn({
-      system: AI_SYSTEM_PROMPT,
+      system: ownRun ? AI_SYSTEM_PROMPT : AI_SYSTEM_PROMPT + NO_RUN_DATA_PROMPT,
       messages,
-      tools: [
+      tools: !ownRun ? [getCurrentDate] : [
         getCurrentDate,
         getActivityDetails,
         analyzeActivityLaps,
@@ -598,6 +652,7 @@ export async function POST(
     await channel.sendMessage({
       text: answer,
       user_id: AI_USER_ID,
+      [ASKED_BY]: askerId,
       attachments: runAttachments.map(
         (attachment) => attachment as unknown as Record<string, unknown>,
       ),

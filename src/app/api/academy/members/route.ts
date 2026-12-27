@@ -226,9 +226,9 @@ export async function GET(request: Request) {
     // six, so in practice this is only false on an unmigrated schema.
     const academyHasBands = hasPairing && allBands.length > 0;
 
-    // Only of the members already in this answer, and only where the online academy is on for the caller.
     const awayRead = readAway(supabase, memberIds);
-    const tracksRead = tracksFor(supabase, caller.athleteId, memberIds);
+    // Only of the members already in this answer; a coach hears it only where the online academy is on for them.
+    const tracksRead = tracksFor(supabase, { athleteId: caller.athleteId, manager: isAcademyManager(caller) }, memberIds);
     // Activity aggregation. Paged because PostgREST caps a response at 1000
     // rows and all-time totals would silently undercount past that — the same
     // trap /api/academy/stats already guards.
@@ -378,7 +378,7 @@ export async function GET(request: Request) {
         plannedCount: planned,
         hasPersonalPlan: personalKnown ? personal.has(a.id) : undefined,
         hasTest: testsKnown ? tested.has(a.id) : undefined,
-        ...(track ? { academyTrack: track } : {}),
+        ...(track === 'u21' ? { academyTrackOff: 'u21' as const } : track !== undefined ? { academyTrack: track } : {}),
         lastSeenAt: a.last_seen_at || null,
         ...away.get(a.id),
         completedCount: completed,

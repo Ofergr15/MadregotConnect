@@ -1,3 +1,4 @@
+import { randomInt } from 'node:crypto';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
@@ -258,11 +259,42 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
  * inside a tap, so the snapshot is only dated back past its TTL — one cheap write —
  * and the next board or PR-badge read rebuilds it. `isStale` alone triggers that,
  * so the refresh floor doesn't hold it back.
+ *
+ * The date is a random moment of 1970-01-01, not always the same one: it also names the snapshot a
+ * recompute replaces (recomputeOnce), and on another server a second change must not look like the first.
  */
 export async function markClubRecordsStale(supabase: SupabaseServer): Promise<void> {
   const stored = await readClubRecords(supabase);
   if (!stored) return;
-  await writeClubRecords(supabase, { ...stored, computedAt: new Date(0).toISOString() });
+  await writeClubRecords(supabase, { ...stored, computedAt: new Date(randomInt(1, 86_400_000)).toISOString() });
+  running = null;
+}
+
+/**
+ * One recompute at a time per snapshot it replaces. The stored table goes stale for everybody at the same
+ * moment, and the page asks for it from several routes at once: each of them used to read the club's whole
+ * history on its own, side by side. Whoever comes while one is running gets that one's answer. Not after a
+ * change that must show (markClubRecordsStale, `refresh`): one that began before it does not know about it.
+ */
+let running: { replaces: string | null; result: Promise<ClubRecordsSnapshot> } | null = null;
+
+async function recompute(supabase: SupabaseServer, stored: ClubRecordsSnapshot | null): Promise<ClubRecordsSnapshot> {
+  const fresh = await computeClubRecordsSnapshot(supabase);
+  await writeClubRecords(supabase, fresh);
+  // A record that fell since the last snapshot gets the club its feed card (שיאים, shot 11).
+  await postClubRecordCards(supabase, stored?.buckets ?? null, fresh.buckets);
+  return fresh;
+}
+
+function recomputeOnce(supabase: SupabaseServer, stored: ClubRecordsSnapshot | null): Promise<ClubRecordsSnapshot> {
+  const replaces = stored?.computedAt ?? null;
+  if (running && running.replaces === replaces) return running.result;
+  const result = recompute(supabase, stored);
+  const mine = { replaces, result };
+  running = mine;
+  const done = () => { if (running === mine) running = null; };
+  result.then(done, done);
+  return result;
 }
 
 /**
@@ -280,13 +312,9 @@ export async function getClubRecords(
   if (opts.readOnly && stored) return { snapshot: stored, recomputed: false };
 
   try {
-    const fresh = await computeClubRecordsSnapshot(supabase);
-    if (!opts.readOnly) {
-      await writeClubRecords(supabase, fresh);
-      // A record that fell since the last snapshot gets the club its feed card (שיאים, shot 11).
-      await postClubRecordCards(supabase, stored?.buckets ?? null, fresh.buckets);
-    }
-    return { snapshot: fresh, recomputed: true };
+    if (opts.readOnly) return { snapshot: await computeClubRecordsSnapshot(supabase), recomputed: true };
+    const snapshot = await (opts.refresh ? recompute(supabase, stored) : recomputeOnce(supabase, stored));
+    return { snapshot, recomputed: true };
   } catch (err) {
     if (stored) {
       console.error('Club records recompute failed; serving stale snapshot:', err);

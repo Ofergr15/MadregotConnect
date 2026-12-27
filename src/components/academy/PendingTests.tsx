@@ -6,6 +6,7 @@ import { AlertTriangle, Check, X } from 'lucide-react';
 import { formatPace } from '@/components/activity/format';
 import { apiHeaders } from '@/lib/api';
 import { cn } from '@/lib/utils';
+import { ConfirmSheet } from '@/components/ui';
 
 // ── The approval queue ───────────────────────────────────────────────────────
 //
@@ -75,6 +76,8 @@ export function PendingTests({
   const t = useTranslations('academy.pendingTests');
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  /** Rejecting deletes what the trainee entered, so it is asked first. */
+  const [rejecting, setRejecting] = useState<PendingSubmission | null>(null);
 
   async function decide(testId: string, action: 'approve' | 'reject') {
     if (busy) return;
@@ -162,7 +165,7 @@ export function PendingTests({
             </button>
             <button
               type="button"
-              onClick={() => decide(item.testId, 'reject')}
+              onClick={() => setRejecting(item)}
               disabled={busy === item.testId}
               className="flex h-11 items-center justify-center gap-1.5 rounded-card bg-page px-4 text-sm font-semibold text-ink-500 disabled:opacity-60"
             >
@@ -174,6 +177,16 @@ export function PendingTests({
       ))}
 
       {error && <p className="text-[11px] text-accent-red-ink">{error}</p>}
+
+      <ConfirmSheet
+        open={!!rejecting}
+        onOpenChange={(o) => { if (!o) setRejecting(null); }}
+        title={rejecting ? t('rejectTitle', { name: rejecting.name ?? rejecting.athleteId, date: shortDate(rejecting.date) }) : ''}
+        description={t('rejectAsk')}
+        confirmLabel={t('reject')}
+        cancelLabel={t('cancel')}
+        onConfirm={() => { if (rejecting) void decide(rejecting.testId, 'reject'); }}
+      />
     </div>
   );
 }

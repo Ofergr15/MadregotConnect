@@ -10,9 +10,10 @@ import { createServerClient } from '@/lib/supabase/server';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
 import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
-import { problemReportCopy } from '@/lib/notifications/copy';
+import { filedContentReportCopy, problemReportCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
-import { notifyTechProblemReport } from '@/lib/email';
+import { TECH_EMAIL, notifyTechProblemReport } from '@/lib/email';
+import { contentReportOf, isAddressOf, reportedAthleteId } from '@/lib/feedback/content-report';
 import { shouldNotifyReporter, type ResolutionStatus } from '@/lib/feedback-resolution';
 import { notifyReportResolved } from '@/lib/feedback-notify';
 import { internalErrorBody } from '@/lib/api-error';
@@ -169,27 +170,44 @@ export async function POST(request: Request) {
     // backwards — the whole point is that the club shouldn't have to chase us.
     // After the insert and outside its error path: a notification failure must
     // never turn a saved report into a 500 the reporter reads as "not sent".
+    // A content report the app filed here (/api/moderation/report did not take it) follows that route's rules: the alert
+    // and the mail name nobody, and the person it is about is left out. The saved row above keeps who filed it.
+    const report = contentReportOf(context);
+    const reported = report ? await reportedAthleteId(supabase, report) : null;
+    // The only one on the list still hears, or nobody would: the alert names nobody.
+    const notTheReported = async (ids: string[]) => {
+      const others = ids.filter((x) => x.toLowerCase() !== reported);
+      return others.length ? others : ids;
+    };
     await notifyStaff({
       kind: 'problem_report',
       url: '/dashboard/review',
       // Per-reporter rather than per-report: a second report from the same
       // person before anyone has looked replaces the first notification instead
       // of adding to the pile.
-      tag: `problem-report-${caller.athleteId || athleteEmail || 'anon'}`,
+      tag: report
+        ? `content-report-${report.targetId ? `${report.targetType}-${report.targetId}`.slice(0, 240) : inserted?.id || 'feedback'}`
+        : `problem-report-${caller.athleteId || athleteEmail || 'anon'}`,
       category: 'management',
       actorAthleteId: caller.athleteId || null,
-      copy: (locale) => problemReportCopy(locale, { athleteName: athleteName, preview: row.message }),
+      ...(report ? { hideActor: true } : {}),
+      ...(reported ? { narrow: notTheReported } : {}),
+      copy: (locale) => (report
+        ? filedContentReportCopy(locale, report.reason)
+        : problemReportCopy(locale, { athleteName: athleteName, preview: row.message })),
     });
 
     // Owner 2026-12-12: every report also lands in the technical mailbox. Same
     // rule as the push above — a mail failure must never fail a saved report.
     try {
-      await notifyTechProblemReport({
-        ticketNo,
-        athleteName: athleteName || 'Anonymous',
-        category: row.category,
-        message: row.message,
-      });
+      if (!reported || !(await isAddressOf(supabase, reported, TECH_EMAIL))) {
+        await notifyTechProblemReport({
+          ticketNo,
+          athleteName: report ? null : athleteName || 'Anonymous',
+          category: row.category,
+          message: row.message,
+        });
+      }
     } catch (mailError) {
       console.error('Tech problem-report mail failed:', mailError);
     }

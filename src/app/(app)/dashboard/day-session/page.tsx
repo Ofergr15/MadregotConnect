@@ -158,9 +158,18 @@ export default function DaySessionPage() {
   }, [reminderCfg, existing, time]);
 
   const parse = useMemo(() => parseWorkout(text), [text]);
+  const check = [...new Set([...parse.noLength, ...parse.looks])];
   const steps = edited ?? (mode === 'text' ? parse.steps : []);
   const totals = steps.length ? totalsOf(steps) : null;
   const ready = steps.length > 0 && hasRunning(steps);
+  // A sentence in doubt is not told to the club as it was read: the coach writes it another way, or looks at the steps.
+  const doubt = mode === 'text' && !edited && steps.length > 0 && parse.ask;
+  // What the doubt is about, in the coach's words.
+  const doubtWhy = parse.unknown.length ? t('unknownWords', { text: parse.unknown[0] })
+    : check.length ? t('checkWords', { text: check[0] })
+      : parse.why?.code === 'packs' ? t('whyPacks', { text: parse.why.text })
+        : parse.why?.code === 'number' ? t('whyNumber', { step: parse.why.step + 1 })
+          : t('whyForm', { text: parse.why?.text ?? text });
   const autoTitle = steps.length ? workoutTitle(steps) : '';
   const shownTitle = titleTouched ? title : autoTitle;
   const pushDefault = defaultPushCopy({ date, steps, startTime: time || null, place: place || null, nutrition: food.filter((l) => l.text.trim()) }, today);
@@ -200,7 +209,7 @@ export default function DaySessionPage() {
   const dateLabel = (d: string) => `${dayNames[new Date(`${d}T12:00:00`).getDay()]} ${d.slice(8, 10)}.${d.slice(5, 7)}`;
 
   const save = async (publish: boolean) => {
-    if (!ready || busy) return;
+    if (!ready || busy || (publish && doubt)) return;
     setBusy(true);
     setMessage(null);
     setChangedTo(null);
@@ -225,7 +234,7 @@ export default function DaySessionPage() {
       });
       if (res.status === 503) { setMessage({ tone: 'bad', text: t('notSetUp') }); return; }
       if (res.status === 400) { setMessage({ tone: 'bad', text: t('notUnderstood') }); return; }
-      const body = await res.json().catch(() => null) as { session?: DaySession | null; code?: string } | null;
+      const body = await res.json().catch(() => null) as { session?: DaySession | null; code?: string; notNotified?: string } | null;
       if (body?.code === 'session_changed') { setChangedTo({ session: body.session ?? null }); return; }
       if (!res.ok) { setMessage({ tone: 'bad', text: t('failed') }); return; }
       if (body?.session) filled.current = { key: keyOf({ ...fields, inFeed: publish }), date, seen: body.session.updatedAt };
@@ -235,6 +244,8 @@ export default function DaySessionPage() {
         setMessage({ tone: 'bad', text: t('descriptionNotSaved') });
         return;
       }
+      // Stays here: publishing again tries the notification again.
+      if (publish && body?.notNotified) { setMessage({ tone: 'bad', text: t(body.notNotified === 'not_marked' ? 'notMarked' : 'notNotified') }); return; }
       // "גם לשעונים": straight on to who gets it (mockup watch-send-v3).
       if (publish && toWatch) { setMessage(null); setStep('watch'); return; }
       setMessage({ tone: 'ok', text: publish ? t('published') : t('saved') });
@@ -545,9 +556,11 @@ export default function DaySessionPage() {
               )}
             </div>
           )}
-          {mode === 'text' && !edited && parse.unknown.length > 0 && (
+          {doubt && <p className="px-1 text-13 leading-normal text-[#8A4308]"><span className="block">{doubtWhy}</span><span className="block">{t('doubtStops')}</span></p>}
+          {mode === 'text' && !edited && parse.unknown.length + check.length > 0 && (
             <ul className="space-y-1 px-1 text-13 text-[#8A4308]">
               {parse.unknown.map((u) => <li key={u}>• {t('unknownWords', { text: u })}</li>)}
+              {check.map((u) => <li key={`check-${u}`}>• {t('checkWords', { text: u })}</li>)}
             </ul>
           )}
 
@@ -617,7 +630,8 @@ export default function DaySessionPage() {
         leading={<BarButton onClick={() => setStep(1)}>‹ {t('back')}</BarButton>} trailing={exitButton}
         footer={(
           <>
-            <PrimaryButton onClick={() => save(inFeed)} disabled={!ready} busy={busy}>
+            {inFeed && doubt && <p role="note" className="text-13 leading-normal text-[#8A4308]"><span className="block">{doubtWhy}</span><span className="block">{t('doubtStops')}</span></p>}
+            <PrimaryButton onClick={() => save(inFeed)} disabled={!ready || (inFeed && doubt)} busy={busy}>
               {inFeed ? `${t('publish')} · ${whenText(date)}` : t('saveHidden')}
             </PrimaryButton>
             {existing?.publishedAt && (

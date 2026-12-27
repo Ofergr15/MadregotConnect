@@ -18,12 +18,13 @@
 import { notifyAthlete } from '@/lib/push';
 import type { NotificationLocale } from '@/lib/notifications/locale';
 import type { PushCopy } from '@/lib/notifications/copy';
-import { academyBoardUrl, academyTestUrl, academyThreadUrl, academySetupUrl } from './deep-links';
+import { academyBoardUrl, academyTestUrl, academyThreadUrl, academyTraineeUrl, academySetupUrl } from './deep-links';
 import { PRICING_PROTOCOLS } from './coach-baseline';
 import { swallow } from '@/lib/errors/swallowed';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
+import { levelName } from '@/lib/academy/bands';
 
 type Db = { from: (table: string) => any };
 
@@ -36,6 +37,9 @@ export const LOOP_KINDS = {
   testOtherTime: 'academy_test_other_time',
   testSubmitted: 'academy_test_submitted',
   testApproved: 'academy_test_approved',
+  testRejected: 'academy_test_rejected',
+  goalChanged: 'academy_goal_changed',
+  goalResult: 'academy_goal_result',
   testAnalysis: 'academy_test_analysis',
   bandSet: 'academy_band_set',
   planSaved: 'academy_plan_saved',
@@ -52,12 +56,12 @@ export const LOOP_KINDS = {
 export function testInviteCopy(locale: NotificationLocale, p: { coach?: string | null }): PushCopy {
   const who = first(p.coach);
   return locale === 'he'
-    ? { title: '🎯 הוזמנת לטסט', body: `${who ? `${who} מזמין אותך לטסט. ` : ''}לחיצה פותחת את ההזמנה לבחירת מועד.` }
+    ? { title: '🎯 הוזמנת לטסט', body: `${who ? `ההזמנה מ־${who}. ` : ''}לחיצה פותחת את ההזמנה לבחירת מועד.` }
     : { title: '🎯 You are invited to a test', body: `${who ? `${who} invited you. ` : ''}Tap to pick a time.` };
 }
 
 export function testConfirmedCopy(locale: NotificationLocale, p: { trainee?: string | null; slot?: string | null }): PushCopy {
-  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
   const slot = (p.slot || '').trim();
   return locale === 'he'
     ? { title: `🎯 מועד לטסט אושר · ${who}`, body: slot ? `${slot}. לחיצה פותחת את הטסטים.` : 'לחיצה פותחת את הטסטים.' }
@@ -65,7 +69,7 @@ export function testConfirmedCopy(locale: NotificationLocale, p: { trainee?: str
 }
 
 export function testOtherTimeCopy(locale: NotificationLocale, p: { trainee?: string | null; note?: string | null }): PushCopy {
-  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
   const note = (p.note || '').trim().slice(0, 120);
   return locale === 'he'
     ? { title: `🎯 בקשה לזמן אחר לטסט · ${who}`, body: note ? `״${note}״ · לחיצה פותחת את הטסטים.` : 'אף אחד מהזמנים לא מסתדר. לחיצה פותחת את הטסטים.' }
@@ -73,7 +77,7 @@ export function testOtherTimeCopy(locale: NotificationLocale, p: { trainee?: str
 }
 
 export function testSubmittedCopy(locale: NotificationLocale, p: { trainee?: string | null }): PushCopy {
-  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מתאמן' : 'A trainee');
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
   return locale === 'he'
     ? { title: `🎯 תוצאת טסט חדשה · ${who}`, body: 'מחכה לאישור שלך. לחיצה פותחת את הטסטים.' }
     : { title: `🎯 ${who} sent a test result`, body: 'Waiting for your approval. Tap to open the tests.' };
@@ -92,13 +96,36 @@ export function testApprovedCopy(locale: NotificationLocale, p: { prices: boolea
   if (locale === 'he') {
     return {
       title: '🎯 הטסט שלך אושר',
-      body: `${p.prices ? 'הקצבים באימונים חדשים ייקבעו לפיו, אלא אם המאמן קבע אחרים.' : 'התוצאה נשמרה, והקצבים שלך לא משתנים בעקבותיה.'} לחיצה פותחת את הטסטים.`,
+      body: `${p.prices ? 'הקצבים באימונים חדשים ייקבעו לפיו, אלא אם נקבעו לך אחרים.' : 'התוצאה נשמרה, והקצבים שלך לא משתנים בעקבותיה.'} לחיצה פותחת את הטסטים.`,
     };
   }
   return {
     title: '🎯 Your test was approved',
     body: `${p.prices ? 'New workouts take their paces from it, unless your coach set others.' : 'The result is saved, and your paces do not change because of it.'} Tap to open your tests.`,
   };
+}
+
+/** Says what happened and what is open now. Never why: that is the coach's to say. */
+export function testRejectedCopy(locale: NotificationLocale): PushCopy {
+  return locale === 'he'
+    ? { title: '🎯 עדכון לגבי הטסט שלך', body: 'התוצאה לא נשמרה. אפשר לשלוח תוצאה שוב או לדבר עם צוות האימון.' }
+    : { title: '🎯 An update about your test', body: 'The result was not saved. You can send a result again or talk to your coach.' };
+}
+
+/** `race` null: the goal was cleared, or has no race in it. `detail`: the distance, day and target, when known. */
+export function goalChangedCopy(locale: NotificationLocale, p: { race: string | null; detail: string }): PushCopy {
+  const now = [p.race, p.detail].filter(Boolean).join(' · ');
+  return locale === 'he'
+    ? { title: '🎯 המטרה שלך עודכנה', body: `${now ? `${now}. ` : ''}לכל שאלה אפשר לפנות לצוות האימון.` }
+    : { title: '🎯 Your goal was updated', body: `${now ? `${now}. ` : ''}Ask your coach with any question.` };
+}
+
+export function goalResultCopy(locale: NotificationLocale, p: { trainee: string | null; race: string | null; time: string }): PushCopy {
+  const who = (p.trainee || '').trim() || (locale === 'he' ? 'מישהו מהאקדמיה' : 'A trainee');
+  const race = (p.race || '').trim();
+  return locale === 'he'
+    ? { title: `🏁 תוצאת מרוץ · ${who}`, body: `${race ? `${race} · ` : ''}${p.time}` }
+    : { title: `🏁 Race result · ${who}`, body: `${race ? `${race} · ` : ''}${p.time}` };
 }
 
 export function testAnalysisCopy(locale: NotificationLocale, p: { coach?: string | null }): PushCopy {
@@ -109,10 +136,10 @@ export function testAnalysisCopy(locale: NotificationLocale, p: { coach?: string
 }
 
 export function bandSetCopy(locale: NotificationLocale, p: { band?: string | null }): PushCopy {
-  const band = (p.band || '').trim();
+  const band = levelName(p.band, locale);
   return locale === 'he'
-    ? { title: '🎓 נקבעה לך דבוקה', body: `${band ? `${band}. ` : ''}הקצבים והיעד שלך מעודכנים. לחיצה פותחת את האקדמיה.` }
-    : { title: '🎓 Your band is set', body: `${band ? `${band}. ` : ''}Your paces and goal are updated. Tap to open the academy.` };
+    ? { title: '🎓 נקבעה לך רמה', body: `${band ? `${band}. ` : ''}הקצבים והיעד שלך מעודכנים. לחיצה פותחת את האקדמיה.` }
+    : { title: '🎓 Your level is set', body: `${band ? `${band}. ` : ''}Your paces and goal are updated. Tap to open the academy.` };
 }
 
 export function planSavedCopy(locale: NotificationLocale, p: { days: number; failedWatch: boolean }): PushCopy {
@@ -125,19 +152,19 @@ export function planSavedCopy(locale: NotificationLocale, p: { days: number; fai
 
 export function paceUpdateCopy(locale: NotificationLocale, p: { faster: boolean | null }): PushCopy {
   return locale === 'he'
-    ? { title: '⚡ הקצבים שלך עודכנו', body: `${p.faster === true ? 'המאמן העלה לך קצב. ' : p.faster === false ? 'המאמן הוריד לך קצב. ' : ''}האימונים הבאים כבר בקצבים החדשים.` }
+    ? { title: '⚡ הקצבים שלך עודכנו', body: `${p.faster === true ? 'הקצב שלך עלה. ' : p.faster === false ? 'הקצב שלך ירד. ' : ''}האימונים הבאים כבר בקצבים החדשים.` }
     : { title: '⚡ Your paces were updated', body: `${p.faster === true ? 'Your coach sped you up. ' : p.faster === false ? 'Your coach eased your paces. ' : ''}Your next sessions already use them.` };
 }
 
 export function missedWeekCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: '📋 התוכנית שלך עודכנה', body: 'המאמן סידר מחדש את האימונים הבאים. לחיצה פותחת את הלוח.' }
+    ? { title: '📋 התוכנית שלך עודכנה', body: 'האימונים הבאים סודרו מחדש. לחיצה פותחת את הלוח.' }
     : { title: '📋 Your plan was updated', body: 'Your coach rearranged your next sessions. Tap to open your board.' };
 }
 
 export function removedCopy(locale: NotificationLocale): PushCopy {
   return locale === 'he'
-    ? { title: '🎓 סיימת את האקדמיה', body: 'החשבון שלך במועדון נשאר כמו שהוא. לכל שאלה אפשר לפנות למאמן.' }
+    ? { title: '🎓 סיימת את האקדמיה', body: 'החשבון שלך במועדון נשאר כמו שהוא. לכל שאלה אפשר לפנות לצוות האימון.' }
     : { title: '🎓 Your academy membership ended', body: 'Your club account stays as it is. Ask your coach with any question.' };
 }
 
@@ -256,6 +283,23 @@ export function notifyTestApproved(p: { athleteId: string; actorId: string | nul
   }), 'test approved');
 }
 
+export function notifyTestRejected(p: { athleteId: string; actorId: string | null }): Promise<void> {
+  return quiet(notifyAthlete({
+    athleteId: p.athleteId, kind: LOOP_KINDS.testRejected, actorAthleteId: p.actorId,
+    url: academyTestUrl({ recipientIsStaff: false }), tag: `academy-test-${p.athleteId}`, category: 'coach',
+    copy: (l) => testRejectedCopy(l),
+  }), 'test rejected');
+}
+
+/** The other way round of `academy_goal_set`: the coach or the manager changed it, the trainee hears. */
+export function notifyGoalChanged(p: { athleteId: string; actorId: string | null; race: string | null; detail: (locale: NotificationLocale) => string }): Promise<void> {
+  return quiet(notifyAthlete({
+    athleteId: p.athleteId, kind: LOOP_KINDS.goalChanged, actorAthleteId: p.actorId,
+    url: '/dashboard', tag: `academy-goal-${p.athleteId}`, category: 'coach',
+    copy: (l) => goalChangedCopy(l, { race: p.race, detail: p.detail(l) }),
+  }), 'goal changed');
+}
+
 export function notifyTestAnalysis(supabase: Db, p: { athleteId: string; actorId: string | null }): Promise<void> {
   return quiet((async () => {
     const coach = await nameOf(supabase, p.actorId);
@@ -351,4 +395,21 @@ export function notifyTestSubmitted(supabase: Db, p: { athleteId: string }): Pro
       copy: (l) => testSubmittedCopy(l, { trainee }),
     }).catch(swallow('academy.loop-notify'))));
   })(), 'test submitted');
+}
+
+/** The time a trainee typed after their goal race (R23-01), to their own coaches only: no coach, nobody is told. */
+export function notifyGoalResult(supabase: Db, p: { athleteId: string; race: string | null; time: string }): Promise<void> {
+  return quiet((async () => {
+    const { coachIdsOf } = await import('./trainee-coaches');
+    const [coaches, trainee] = await Promise.all([coachIdsOf(supabase as never, p.athleteId), nameOf(supabase, p.athleteId)]);
+    const to = [...new Set(coaches)].filter((id) => id && id !== p.athleteId);
+    if (!to.length) return;
+    // The caller has asked about the trainee (changeMessagesOn); a coach's own link to somebody under 21 is no reason to write to them.
+    const young = await (await import('./u21')).u21Among(supabase as never, to);
+    await Promise.all(to.filter((id) => !young.has(id)).map((id) => notifyAthlete({
+      athleteId: id, kind: LOOP_KINDS.goalResult, actorAthleteId: p.athleteId,
+      url: academyTraineeUrl(p.athleteId), tag: `academy-goal-result-${p.athleteId}`, category: 'coach',
+      copy: (l) => goalResultCopy(l, { trainee, race: p.race, time: p.time }),
+    }).catch(swallow('academy.loop-notify'))));
+  })(), 'goal result');
 }

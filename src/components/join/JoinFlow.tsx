@@ -118,7 +118,7 @@ export function JoinFlow({ initialPath }: { initialPath?: 'club' | 'academy' | n
         }),
       });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error === 'invalid-email' ? t('errEmail') : t('errSignupFailed'));
+      if (!res.ok) throw new Error(data.error === 'invalid-email' ? t('errEmail') : res.status === 429 ? t('errTooManyTries') : t('errSignupFailed'));
       setDone({ state: data.state === 'member' || data.state === 'pending' ? data.state : 'new', email: email.trim().toLowerCase() });
     } catch (e) {
       setError((e as Error).message);

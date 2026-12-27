@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { runSyncRequest as garminSync } from '../../garmin/sync-activities/route';
 import { runStravaSyncRequest as stravaSync } from '../../strava/sync-activities/route';
 import { stravaPollSlice, stravaPollTick } from '@/lib/strava/poll-rotation';
+import { BOTH_MIN_MS, pollBothProviders } from '@/lib/strava/poll-both';
 import { snapshotWeeklyKm } from '@/lib/weekly-snapshots';
 import { backfillStravaLaps } from '@/lib/strava/backfill-laps';
 import { backfillStravaRoutes } from '@/lib/strava/backfill-routes';
@@ -89,7 +90,8 @@ export function isWithinSyncWindow(hour: number): boolean {
  * its broadcast query takes every athlete with a Garmin token whatever their
  * `data_source` says — and cross-source dedup handles a run that reaches both.
  * Widening this to all fourteen Strava athletes would spend the club's shared
- * quota re-asking a question that has already been answered.
+ * quota re-asking a question that has already been answered. What that leaves out, a
+ * run recorded in Strava alone, has its own slower pass: lib/strava/poll-both.
  *
  * Per-athlete, not the broadcast path, because the broadcast path syncs every
  * `data_source='strava'` athlete in one call and there is no way to ration it.
@@ -114,6 +116,7 @@ async function pollStravaOnlyAthletes() {
   if (due.length === 0) return null;
 
   let synced = 0;
+  let rateLimited = false;
   const results: Array<{ athleteId: string; synced?: number; error?: string }> = [];
   for (const athleteId of due) {
     try {
@@ -126,12 +129,14 @@ async function pollStravaOnlyAthletes() {
       ).then((r) => r.json());
       synced += body?.synced || 0;
       results.push({ athleteId, synced: body?.synced || 0 });
+      // The limit is the whole app's: another member's request would only be refused too.
+      if (body?.results?.[0]?.rateLimited) { rateLimited = true; break; }
     } catch (e: any) {
       // One athlete's dead token must not cost the others their poll.
       results.push({ athleteId, error: String(e?.message || e) });
     }
   }
-  return { candidates: ids.length, polled: due.length, synced, results };
+  return { candidates: ids.length, polled: results.length, synced, results, ...(rateLimited ? { rateLimited } : {}) };
 }
 
 async function runSync(request: Request) {
@@ -203,8 +208,6 @@ async function syncPasses() {
     garmin = { error: String(e?.message || e) };
   }
 
-  const totalSynced = (garmin?.synced || 0) + (stravaPoll?.synced || 0);
-
   // Straight after the sync it summarises: cheap, and what the leaderboard reads.
   // It used to come last, behind three backlog passes, so a tick that ran out of
   // time lost it first.
@@ -214,6 +217,22 @@ async function syncPasses() {
   } catch (e: any) {
     snapshot = { error: String(e?.message || e) };
   }
+
+  // Members with both providers, one at most (lib/strava/poll-both; club switch, off).
+  // After Garmin, so a watch run is normally stored from Garmin before its Strava copy is
+  // seen; after the Strava-only poll, which it must never cost a request.
+  let limited = !!(stravaPoll && 'rateLimited' in stravaPoll && stravaPoll.rateLimited);
+  let stravaBoth: Pass<typeof pollBothProviders> = null;
+  if (!limited && left() >= BOTH_MIN_MS) {
+    try {
+      stravaBoth = await pollBothProviders(createServerClient(), stravaSync);
+    } catch (e: any) {
+      stravaBoth = { error: String(e?.message || e) };
+    }
+    limited = !!(stravaBoth && 'rateLimited' in stravaBoth && stravaBoth.rateLimited);
+  }
+
+  const totalSynced = (garmin?.synced || 0) + (stravaPoll?.synced || 0) + (stravaBoth?.synced || 0);
 
   // Once a day, members' Strava photos whose stored URL stopped loading (a photo
   // changed on Strava). Here, ahead of the history passes: last in line it never ran —
@@ -228,14 +247,15 @@ async function syncPasses() {
 
 
   // The three passes below repair HISTORY; each waits for the next tick rather
-  // than start with too little time left to finish.
+  // than start with too little time left to finish. The two that ask Strava also wait
+  // when it has just answered 429.
   const bonusSkipped: string[] = [];
 
   // Never let the Strava repair break the Garmin sync — it is a bonus pass over
   // history, and a Strava outage or a revoked token must not cost the club its
   // scheduled Garmin sync.
   let stravaRoutes: Pass<typeof backfillStravaRoutes> = null;
-  if (left() < BONUS_MIN_MS) bonusSkipped.push('stravaRoutes');
+  if (limited || left() < BONUS_MIN_MS) bonusSkipped.push('stravaRoutes');
   else try {
     const result = await backfillStravaRoutes(createServerClient());
     // Stay silent on the overwhelmingly common drained case, so a non-zero
@@ -251,7 +271,7 @@ async function syncPasses() {
   // then silent. Isolated for the same reason: a bonus pass over history must not
   // cost the club its Garmin sync.
   let stravaLaps: Pass<typeof backfillStravaLaps> = null;
-  if (left() < BONUS_MIN_MS) bonusSkipped.push('stravaLaps');
+  if (limited || left() < BONUS_MIN_MS) bonusSkipped.push('stravaLaps');
   else try {
     const result = await backfillStravaLaps(createServerClient());
     // Silent on the drained case, so a non-null value in the logs always means
@@ -281,9 +301,9 @@ async function syncPasses() {
   }
 
   const skipped = bonusSkipped.length ? bonusSkipped : undefined;
-  console.log('[cron/sync] done', { totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
+  console.log('[cron/sync] done', { totalSynced, garmin, stravaPoll, stravaBoth, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
 
-  return NextResponse.json({ ok: true, totalSynced, garmin, stravaPoll, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
+  return NextResponse.json({ ok: true, totalSynced, garmin, stravaPoll, stravaBoth, stravaRoutes, stravaLaps, garminHistory, stravaAvatars, snapshot, skipped });
 }
 
 export const GET = monitorCron('/api/cron/sync', runSync);

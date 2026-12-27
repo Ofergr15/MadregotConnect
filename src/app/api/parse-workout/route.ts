@@ -1,6 +1,10 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { EmptyParseError, ParseTimeoutError, parseWorkoutPlan } from '@/lib/ai/parser';
+import { LIVE_READER } from '@/lib/academy/line-reader';
+import { lineReader } from '@/lib/academy/one-line-reader';
 import { authError, requireSession } from '@/lib/auth-session';
+import { createServerClient } from '@/lib/supabase/server';
+import { unreadableFile } from '@/lib/ai/media-type';
 
 // Image/PDF plans go through Opus 4.8 vision + adaptive thinking, which can take
 // 60–180s on a dense Hebrew table (and up to 2x if the one-shot JSON retry fires).
@@ -31,11 +35,14 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const result = await parseWorkoutPlan({
+    const input = {
       text,
       imageBase64: image || undefined,
       imageMediaType: image ? (imageMediaType || 'image/png') : undefined,
-    });
+    };
+    // A picture is read by the model alone.
+    const reader = image ? LIVE_READER : await lineReader(createServerClient);
+    const result = await (reader === LIVE_READER ? parseWorkoutPlan(input) : parseWorkoutPlan(input, undefined, reader));
 
     return NextResponse.json(result);
   } catch (error: any) {
@@ -43,6 +50,10 @@ export async function POST(req: NextRequest) {
 
     const status: number | undefined = error?.status;
     const rawMessage: string = error?.message || '';
+
+    // A type nobody can read, or too big: the coach picks another file.
+    const file = unreadableFile(error);
+    if (file) return NextResponse.json({ error: file.message, code: file.code }, { status: file.status });
 
     // Read succeeded mechanically but found no workouts — not a server fault,
     // and the one failure the coach can actually act on.

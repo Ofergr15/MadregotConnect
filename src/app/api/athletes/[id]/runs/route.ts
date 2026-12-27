@@ -50,7 +50,8 @@ export async function GET(
 
     // U21 youth (migration 414): no route preview of a youth's run.
     const youth = await youthAthleteIds(supabase);
-    const runs = buildRangeRuns((data ?? []).filter(isRunRow)).map((r) => ({ ...r, routePreview: routeForViewer(r.routePreview, caller, id, youth) }));
+    // Super user only, who sees whole lines: nobody else has one here, so there are no areas to read (null = no line).
+    const runs = buildRangeRuns((data ?? []).filter(isRunRow)).map((r) => ({ ...r, routePreview: routeForViewer(r.routePreview, caller, id, youth, null) }));
     return NextResponse.json({ runs });
   } catch (error) {
     console.error('Failed to fetch athlete runs:', error);
