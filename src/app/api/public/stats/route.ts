@@ -4,7 +4,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { clubHiddenIds } from '@/lib/youth/world';
 import { testAccountIds } from '@/lib/athletes/test-accounts';
 import { hidesPace } from '@/lib/records/board';
-import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
@@ -73,18 +73,21 @@ export async function GET() {
   };
 
   let ok = false;
+  let podiumFailed = false;
   try {
     const supabase = createServerClient();
 
     // The two halves have nothing to do with each other, so they wait together
     // rather than one after the other — the totals leg alone is several round
     // trips (one page of activities per 1000 rows).
+    // Unapproved runners (#77): out of the totals, and off the podium too.
+    const pendingRead = pendingAthleteIds(supabase);
     const [totals, bench] = await Promise.all([
       (async () => {
         // Totals across activities SINCE the season start for the coach's athletes.
         const [{ data: ath }, pending] = await Promise.all([
           supabase.from('athletes').select('id').eq('coach_id', COACH_ID),
-          pendingAthleteIds(supabase),
+          pendingRead,
         ]);
         // Unapproved runners (#77) don't count toward the club's public totals.
         const ids = (ath || []).map((a: any) => a.id).filter((id: string) => !pending.has(id));
@@ -109,10 +112,15 @@ export async function GET() {
         .select('athlete_id, time_seconds, test_name, status, recorded_on')
         .eq('coach_id', COACH_ID)
         .order('time_seconds', { ascending: true })
-        .then(({ data }) => data),
+        // A failed read is null: no podium this time, and not cached (below). A missing
+        // table is an empty board.
+        .then(({ data, error }) => (error ? (isMissingTable(error) ? [] : null) : data || [])),
     ]);
     // Who may stand on the public podium: decided before the top 3 are cut (podiumHidden).
-    const hidden = bench && bench.length ? await podiumHidden(supabase, bench as any[]) : null;
+    const hidden = bench && bench.length ? await podiumHidden(supabase, bench as any[], await pendingRead) : null;
+    // Either read failed: the answer is sent without a podium, but neither memoised nor CDN-cached,
+    // so one slow read doesn't hide the podium for the next hour.
+    podiumFailed = bench === null || (bench.length > 0 && hidden === null);
 
     if (totals) {
       out.workouts = totals.length;
@@ -139,9 +147,9 @@ export async function GET() {
   // Only a read that actually completed. The catch above leaves `out` as the
   // all-zeros object, and memoising THAT would keep the landing page showing a
   // club with no runners for five minutes after one blip.
-  if (ok) memo = { body: out, expires: Date.now() + MEMO_TTL_MS };
+  if (ok && !podiumFailed) memo = { body: out, expires: Date.now() + MEMO_TTL_MS };
   return NextResponse.json(out, {
-    headers: { 'Cache-Control': ok ? CDN_CACHE : 'no-store' },
+    headers: { 'Cache-Control': ok && !podiumFailed ? CDN_CACHE : 'no-store' },
   });
 }
 
@@ -151,21 +159,35 @@ export async function GET() {
  * with no account is left out by the caller, since nobody can say who it is. Any failed read answers null:
  * no podium at all, never a podium that might show one of them.
  */
-async function podiumHidden(db: ReturnType<typeof createServerClient>, bench: Array<{ athlete_id?: string | null }>): Promise<Set<string> | null> {
+async function podiumHidden(
+  db: ReturnType<typeof createServerClient>,
+  bench: Array<{ athlete_id?: string | null }>,
+  pending: Set<string>,
+): Promise<Set<string> | null> {
   try {
     const ids = [...new Set(bench.map((b) => b.athlete_id).filter((id): id is string => !!id))];
     const closed = await clubHiddenIds(db, testAccountIds(db, { orThrow: true }));
-    if (!ids.length) return closed;
-    let { data, error } = await db.from('athletes').select('id, default_hidden_fields, leaderboard_opt_out').in('id', ids);
-    // A column not pasted yet (193, the opt-out) hides nobody, as readRoster reads it. Any other error: no podium.
-    if (error && (isMissingColumn(error, 'default_hidden_fields') || isMissingColumn(error, 'leaderboard_opt_out'))) {
-      ({ data, error } = await db.from('athletes').select('id').in('id', ids));
+    const out = new Set([...closed, ...pending]);
+    if (!ids.length) return out;
+    // A column not pasted yet (193, the opt-out) hides nobody by that rule only, as readRoster reads it:
+    // the read is retried without that one column, so the other rule still holds. Any other error: no podium.
+    let cols = ['default_hidden_fields', 'leaderboard_opt_out'];
+    let data: unknown[] | null = null;
+    for (;;) {
+      const res = await db.from('athletes').select(['id', ...cols].join(', ')).eq('coach_id', COACH_ID);
+      const missing = res.error ? cols.find((c) => isMissingColumn(res.error, c)) : undefined;
+      if (missing) { cols = cols.filter((c) => c !== missing); continue; }
+      if (res.error) throw res.error;
+      data = res.data || [];
+      break;
     }
-    if (error) throw error;
-    const out = new Set(closed);
-    for (const a of (data || []) as Array<{ id: string; default_hidden_fields?: unknown; leaderboard_opt_out?: boolean | null }>) {
+    const seen = new Set<string>();
+    for (const a of data as Array<{ id: string; default_hidden_fields?: unknown; leaderboard_opt_out?: boolean | null }>) {
+      seen.add(a.id);
       if (hidesPace(a.default_hidden_fields) || a.leaderboard_opt_out) out.add(a.id);
     }
+    // A result whose runner has no club row (deleted, another club): nobody can say they agreed.
+    for (const id of ids) if (!seen.has(id)) out.add(id);
     return out;
   } catch (e) {
     console.error('public stats: podium read failed', (e as Error)?.message);

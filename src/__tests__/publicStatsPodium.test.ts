@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * a failed read shows no podium at all.
  */
 type Row = Record<string, unknown>;
-const h = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, failTable: null as string | null }));
+const h = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, failTable: null as string | null, missingCol: null as string | null }));
 
 function fakeDb() {
   return {
@@ -15,14 +15,18 @@ function fakeDb() {
       const has = (r: Row, k: string) => Object.prototype.hasOwnProperty.call(r, k);
       const b: Record<string, unknown> = {};
       const fail = () => h.failTable === table;
-      b.select = () => b;
+      let cols = '';
+      b.select = (c: string) => { cols = c || ''; return b; };
       b.order = () => b;
       b.eq = (k: string, v: unknown) => { rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
       b.in = (k: string, v: unknown[]) => { rows = rows.filter((r) => v.includes(r[k])); return b; };
       b.gte = () => b;
       b.range = (a: number, z: number) => { rows = rows.slice(a, z + 1); return b; };
       b.then = (res: (v: unknown) => unknown) =>
-        Promise.resolve(fail() ? { data: null, error: { code: '57014', message: 'timeout' } } : { data: rows, error: null }).then(res);
+        Promise.resolve(fail() ? { data: null, error: { code: '57014', message: 'timeout' } }
+          : h.missingCol && table === 'athletes' && cols.includes(h.missingCol)
+            ? { data: null, error: { code: '42703', message: `column athletes.${h.missingCol} does not exist` } }
+            : { data: rows, error: null }).then(res);
       return b;
     },
   };
@@ -42,6 +46,7 @@ async function stats() {
 
 beforeEach(() => {
   h.failTable = null;
+  h.missingCol = null;
   h.tables = {
     athletes: [
       athlete(A(1)), athlete(A(2)), athlete(A(3)), athlete(A(4)),
@@ -68,5 +73,40 @@ describe('GET /api/public/stats podium', () => {
   it('a failed read of who may stand on it shows no podium', async () => {
     h.failTable = 'athletes';
     expect((await stats()).topResults).toEqual([]);
+  });
+  it('a failed read is neither memoised nor CDN-cached: the next call shows the podium', async () => {
+    vi.resetModules();
+    const { GET } = await import('@/app/api/public/stats/route');
+    h.failTable = 'athletes';
+    const first = await GET();
+    expect(first.headers.get('Cache-Control')).toBe('no-store');
+    expect(((await first.json()) as { topResults: unknown[] }).topResults).toEqual([]);
+    h.failTable = null;
+    const second = await GET();
+    expect(second.headers.get('Cache-Control')).not.toBe('no-store');
+    expect(((await second.json()) as { topResults: Array<{ timeSeconds: number }> }).topResults.map((r) => r.timeSeconds)).toEqual([400, 401, 402]);
+  });
+  it('a failed read of the results is not cached either', async () => {
+    vi.resetModules();
+    const { GET } = await import('@/app/api/public/stats/route');
+    h.failTable = 'benchmark_results';
+    expect((await GET()).headers.get('Cache-Control')).toBe('no-store');
+    h.failTable = null;
+    expect(((await (await GET()).json()) as { topResults: unknown[] }).topResults).toHaveLength(3);
+  });
+  it('the opt-out column not pasted yet: pace-hiders still stay off', async () => {
+    h.missingCol = 'leaderboard_opt_out';
+    for (const a of h.tables.athletes) delete a.leaderboard_opt_out;
+    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([383, 400, 401]);
+  });
+  it('the hidden-fields column not pasted yet: opt-outs still stay off', async () => {
+    h.missingCol = 'default_hidden_fields';
+    for (const a of h.tables.athletes) delete a.default_hidden_fields;
+    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([382, 400, 401]);
+  });
+  it('a runner still waiting for approval, or with no club row, is not on it', async () => {
+    (h.tables.athletes.find((a) => a.id === A(1)) as Row).approved = false;
+    h.tables.benchmark_results.push(result(A(9), 390));
+    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([401, 402, 403]);
   });
 });
