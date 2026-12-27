@@ -337,11 +337,31 @@ describe('Y6: per route, an adult gets no youth row', () => {
     const staff = await as(STAFF_U, () => GET(req('/api/academy/benchmarks?test=2000m')));
     for (const n of ['Typed By Youth', 'Typed By Reviewer', 'Typed By Roy']) expect(staff, `staff: ${n}`).toContain(n);
   });
+  it('GET /api/academy/benchmarks: a result a youth submitted under a member\'s name is not on the adult board, and no submitter id leaks', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results = [
+      { id: 'b-roy', test_name: '2000m', athlete_name: REAL, athlete_id: ROY, submitted_by: YAEL, time_seconds: 300, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+      { id: 'b-roy2', test_name: '2000m', athlete_name: REAL, athlete_id: ROY, submitted_by: ROY, time_seconds: 410, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+    ];
+    h.user = DANA_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
+    expect(res.status).toBe(200);
+    const body = await res.json() as { results: Array<{ id: string; submitted_by: string | null }> };
+    expect(body.results.map((r) => r.id)).toEqual(['b-roy2']);
+    expect(JSON.stringify(body), 'another member\'s id as submitter').not.toContain(`"submitted_by":"${ROY}"`);
+    expect(JSON.stringify(body)).not.toContain(YAEL);
+    const staff = await (async () => { h.user = STAFF_U; return (await GET(req('/api/academy/benchmarks?test=2000m'))).json(); })() as { results: Array<{ id: string; submitted_by: string | null }> };
+    expect(staff.results.find((r) => r.id === 'b-roy')?.submitted_by, 'staff keep the submitter').toBe(YAEL);
+    h.user = ROY_U;
+    const own = await (await GET(req('/api/academy/benchmarks?test=2000m'))).json() as { results: Array<{ id: string; submitted_by: string | null }> };
+    expect(own.results.find((r) => r.id === 'b-roy2')?.submitted_by, 'the submitter keeps their own').toBe(ROY);
+  });
   it('GET /api/academy/benchmarks: a failed youth read with nothing cached hides a result with no account (fails closed)', async () => {
     const { GET } = await import('@/app/api/academy/benchmarks/route');
     h.tables.benchmark_results.push({ id: 'guest', test_name: '2000m', athlete_name: 'Guest Runner', athlete_id: null, time_seconds: 390, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
     h.youthReadFails = true;
-    const res = await (async () => { h.user = DANA_U; return GET(req('/api/academy/benchmarks?test=2000m')); })();
+    h.user = DANA_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
     expect(res.status, 'the board still answers').toBe(200);
     expect(JSON.stringify(await res.json())).not.toContain('Guest Runner');
   });

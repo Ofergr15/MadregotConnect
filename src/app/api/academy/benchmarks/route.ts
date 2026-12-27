@@ -104,21 +104,27 @@ export async function GET(request: Request) {
     // Y6: the club board through the one visibility gate, before the ranks, so an adult's board has no
     // U21 youth (and no gap in the numbers) and a youth's has only themselves. Staff: everyone.
     const vis = await callerVisibility(supabase, { athleteId: verified.caller.athleteId, isStaff: verified.caller.isStaff || verified.caller.isSuperUser });
-    // A result with no account (a guest a coach entered) is on the club board, but not in a closed
-    // world: a test account or a U21 youth sees only the people their scope names, so of the
-    // name-only rows only the ones they submitted themselves. In the other direction, a name-only row
-    // submitted by someone hidden from the caller (a youth or a test account, typing any name) is
-    // hidden like that person's own linked rows. This rests on `vis.scope` being set for a closed-world
-    // caller, the fail-closed "only me" answer of a failed roster or youth read included; one exception
-    // is older than this board: a failed read of the test-account ids gives the reviewer account
-    // `scope: null` on every route that uses callerVisibility. A test with only name-only results then
-    // drops out of a closed-world caller's `tests` too.
+    // Who may see a result, for anyone but staff (vis sees everyone for staff):
+    // - A linked result follows its runner, as everywhere (callerVisibility).
+    // - It also follows whoever submitted it: a youth or a test account may type a real member's name,
+    //   and the row is then linked to that member, but a hidden person wrote it.
+    // - A result with no account (a guest a coach entered) is on the club board, not in a closed world:
+    //   a test account or a youth sees only the name-only results they submitted themselves.
+    // - A name-only result submitted by someone hidden from the caller is hidden like their own rows.
+    // This rests on `vis.scope` being set for a closed-world caller, the fail-closed "only me" answer of
+    // a failed roster or youth read included. One exception is older than this board: a failed read of
+    // the test-account ids gives the reviewer account `scope: null` on every callerVisibility route.
+    // A test with only name-only results drops out of a closed-world caller's `tests` too.
     const me = verified.caller.athleteId;
-    const rows = ((data || []) as any[]).filter((r) => {
-      if (r.athlete_id) return r.athlete_id === me || vis.sees(String(r.athlete_id));
+    const isStaffCaller = verified.caller.isStaff || verified.caller.isSuperUser;
+    const submitterSeen = (r: any) => !r.submitted_by || r.submitted_by === me || vis.sees(String(r.submitted_by));
+    const visible = ((data || []) as any[]).filter((r) => {
+      if (r.athlete_id) return (r.athlete_id === me || vis.sees(String(r.athlete_id))) && (r.athlete_id === me || submitterSeen(r));
       if (r.submitted_by && r.submitted_by === me) return true;
-      return !vis.scope && (!r.submitted_by || vis.sees(String(r.submitted_by)));
+      return !vis.scope && submitterSeen(r);
     });
+    // Who submitted a result is the submitter's own business and staff's: nobody else gets that id.
+    const rows = isStaffCaller ? visible : visible.map((r) => (r.submitted_by && r.submitted_by !== me ? { ...r, submitted_by: null } : r));
 
     // Rank within each test over APPROVED results only (pending don't take a slot yet).
     const rankByTest: Record<string, number> = {};

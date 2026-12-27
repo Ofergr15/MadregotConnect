@@ -89,7 +89,7 @@ carries no real member and a real member's still does.
 | Km board, squad standings, champions (`readRoster` with `viewer`), records progress | demo group only | › records/weekly; › readRoster({ viewer }) |
 | Monthly champions `club/champions` | demo group only | › club/champions |
 | Club records + podium (shared snapshot) | snapshot narrowed per request (`scopeRecordsSnapshot`): tables, history, buckets, 2000 m | › club/records; › podium |
-| Academy benchmark board `GET /api/academy/benchmarks` | itself + demo group (+ staff, as before); results with no account (a guest a coach entered) are left out, since they are other people, apart from the ones it submitted itself; a youth the same (self + staff); a member does not see a name-only result that a test account or a youth submitted | youthAdultRoutesY6 › GET /api/academy/benchmarks |
+| Academy benchmark board `GET /api/academy/benchmarks` | itself + demo group; results with no account (a guest a coach entered) are left out, since they are other people, apart from the ones it submitted itself; a youth the same (self + staff); a member does not see a result (linked or name-only) that a test account or a youth submitted; `submitted_by` reaches only the submitter and staff | youthAdultRoutesY6 › GET /api/academy/benchmarks |
 | Group leaderboard (club-wide cache) | every ranking empty (the cache holds real members only) | › groups/leaderboard |
 | Group list `GET /api/groups` | the demo group only | reviewerVisibility › GET /api/groups |
 | Group chat `GET /api/group-chat` | the demo group's chat only, even if moved into a real group | › group-chat |
