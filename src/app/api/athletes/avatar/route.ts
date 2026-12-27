@@ -5,7 +5,7 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { randomUUID } from 'node:crypto';
 import { AVATAR_VARIANT_SIZES, IMMUTABLE_CACHE_SECONDS, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
-import { avatarObjectPaths, newJpegAvatarPath } from '@/lib/images/avatar-paths';
+import { avatarDecodeRefusal, avatarObjectPaths, newJpegAvatarPath } from '@/lib/images/avatar-paths';
 
 export const dynamic = 'force-dynamic';
 
@@ -85,7 +85,12 @@ export async function POST(request: Request) {
     // either). A file sharp cannot read is refused rather than stored as sent.
     let buffer: Buffer;
     try {
-      const img = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: AVATAR_MAX_INPUT_PIXELS });
+      const img = sharp(Buffer.from(await file.arrayBuffer()), {
+        limitInputPixels: AVATAR_MAX_INPUT_PIXELS,
+        // A file with a small flaw that libvips only warns about still decodes; one it can't read
+        // to the end (a cut-off download) is refused: there would be no whole photo to store.
+        failOn: 'error',
+      });
       const meta = await img.metadata();
       if (!meta.format || !AVATAR_FORMATS.has(meta.format)) {
         return NextResponse.json(BAD_FORMAT, { status: 415 });
@@ -101,8 +106,12 @@ export async function POST(request: Request) {
       const message = err instanceof Error ? err.message : '';
       // The error text only (no path, no id): enough to tell a run of refusals apart.
       console.warn('Avatar upload: photo not decoded:', message.slice(0, 120));
-      if (/pixel limit/i.test(message)) return NextResponse.json(TOO_MANY_PIXELS, { status: 413 });
-      return NextResponse.json(BAD_FORMAT, { status: 415 });
+      const refusal = avatarDecodeRefusal(message);
+      if (refusal === 'pixels') return NextResponse.json(TOO_MANY_PIXELS, { status: 413 });
+      if (refusal === 'format') return NextResponse.json(BAD_FORMAT, { status: 415 });
+      // Not the photo's fault (memory, libvips): the server failed, the format is fine.
+      console.error('Avatar upload: photo processing failed:', message.slice(0, 120));
+      return NextResponse.json({ error: UPLOAD_FAILED }, { status: 500 });
     }
     // A new path per upload, so a new photo is a new URL (what makes the year-long cache
     // safe) and an old URL stops working once its object is deleted below. `?v=` stays on

@@ -12,7 +12,11 @@ import { AVATAR_VARIANT_SIZES, variantPath } from '@/lib/images/variants';
 
 const SAFE_EXT = /^[a-z0-9]{1,5}$/;
 
-/** A fresh object path for one upload. The extension comes from the file name, else `jpg`. */
+/**
+ * A fresh object path for one upload. The extension comes from the file name, else `jpg`.
+ * Since #1419 the avatar route stores only JPEGs it made (newJpegAvatarPath); this stays for the
+ * tests that pin the older paths' shape, which old URLs still have.
+ */
 export function newAvatarPath(athleteId: string, fileName: string, unique: string): string {
   const raw = fileName.includes('.') ? fileName.split('.').pop()!.toLowerCase() : '';
   const ext = SAFE_EXT.test(raw) ? raw : 'jpg';
@@ -53,4 +57,15 @@ export function avatarObjectPaths(storedUrl: string, bucketUrl: string, athleteI
   const current = path.startsWith(`${athleteId}/`) && path.split('/').length === 2 && path.length > athleteId.length + 1;
   if (!legacy && !current) return [];
   return [path, ...AVATAR_VARIANT_SIZES.map((size) => variantPath(path, size))];
+}
+
+/**
+ * Why sharp refused a photo, from its error text: too many pixels (413), a file it can't read as a
+ * photo (415), or null for a server-side failure (out of memory, libvips), which is a 500 and not
+ * the photo's format.
+ */
+export function avatarDecodeRefusal(message: string): 'pixels' | 'format' | null {
+  if (/pixel limit/i.test(message)) return 'pixels';
+  if (/unsupported image format|corrupt|input buffer|vipsjpeg|vipsforeign|heif|jpeg|png|webp|gif|avif|premature|invalid|bad seek|not a known file format/i.test(message)) return 'format';
+  return null;
 }

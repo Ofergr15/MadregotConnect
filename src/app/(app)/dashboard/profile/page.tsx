@@ -578,7 +578,10 @@ function ProfileContent() {
     try {
       // Shrunk here first (as the feed composer does): a phone photo is often over the
       // server's 4 MB limit, and the server re-encodes it to 1024 px anyway.
-      const { blob } = await downscale(file, 2048, 0.85);
+      const { blob, w } = await downscale(file, 2048, 0.85);
+      // A HEIC this browser can't open (desktop Chrome, Firefox): the server can't either, so say
+      // so now rather than "too large" for a file that was never going to be read.
+      if (w === null && /^image\/hei[cf]$/i.test(file.type || '')) { setFailed('photoFormat'); return; }
       const form = new FormData();
       form.append('file', blob === file ? file : new File([blob], 'avatar.jpg', { type: blob.type || 'image/jpeg' }));
       form.append('athleteId', athleteId);

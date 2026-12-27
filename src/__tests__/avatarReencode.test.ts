@@ -115,6 +115,14 @@ describe('a profile photo upload', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
+  it('refuses a JPEG cut off before its end (libvips stops even with failOn error)', async () => {
+    const full = await sharp({ create: { width: 64, height: 64, channels: 3, background: '#a50' } }).jpeg().toBuffer();
+    upload.mockClear();
+    const res = await send(new Uint8Array(full.subarray(0, full.length - 40)), 'cam.jpg', 'image/jpeg');
+    expect(res.status).toBe(415);
+    expect(upload).not.toHaveBeenCalled();
+  });
+
   it('takes a real image sent with no type', async () => {
     const plain = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#0af' } }).jpeg().toBuffer();
     upload.mockClear();
