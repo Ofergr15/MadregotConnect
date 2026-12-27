@@ -10,6 +10,7 @@ import {
   weekStartDayOf,
   weekStartOn,
 } from '@/lib/utils';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { buildKmTable, computeLikeForLikeTrend } from '@/lib/athletes/profile-stats';
 
 const SRC = fileURLToPath(new URL('../', import.meta.url));
@@ -23,7 +24,9 @@ const read = (rel: string) => readFileSync(join(SRC, rel), 'utf8');
  * watch reports, and the club reads its calendar from Sunday. Both are right, so
  * the member picks — and the choice moves the numbers on their own profile only.
  *
- * The rule these tests exist to hold: ANYTHING THAT RANKS PEOPLE STAYS ON MONDAY.
+ * The rule these tests exist to hold: ANYTHING THAT RANKS PEOPLE USES ONE WEEK FOR EVERYBODY.
+ * Monday by default; Sunday for a request that says `week=plan` (owner, 23.12.2026,
+ * lib/week-choice.ts, weekPlanRoutes.test.ts). Never a member's own preference.
  * A leaderboard that measured twenty-five members over twenty-five different
  * seven-day windows would not be a table, and the failure mode is silent — the
  * ordering just quietly stops meaning anything.
@@ -163,27 +166,32 @@ describe('the things that rank people', () => {
     // The guard for Ofer's call: "the leaderboard will be hardcoded monday to
     // sunday". These two routes are the club-wide comparisons — the weekly
     // leaderboard and the pack war — and a `startDay` appearing in either is the
-    // regression this file exists to catch.
+    // regression this file exists to catch. Since 23.12.2026 the request may ask for the
+    // Sunday week (`week=plan`), the same one for everybody; the default is still Monday.
     for (const route of ['app/api/groups/leaderboard/route.ts', 'app/api/groups/standings/route.ts']) {
       const src = read(route);
-      expect(src, route).toMatch(/getActivityWeekStart\(/);
-      expect(src, route).not.toMatch(/weekStartOn|readWeekStartDay|week_start_day/);
+      expect(src, route).toMatch(/weekStartOn\(now, choice\.startDay\)/);
+      expect(src, route).toMatch(/weekChoiceOf\(request\)/);
+      expect(src, route).not.toMatch(/readWeekStartDay|week_start_day|weekStartDayOf/);
     }
+    expect(weekChoiceOf(new Request('http://x/api/groups/leaderboard')).startDay).toBe(MONDAY_WEEK);
   });
 
   it('keeps the streak on Monday even on a Sunday reader\'s own summary', () => {
     // A streak is printed on the profile AND in the streak leaderboard. One
     // number per athlete or the profile contradicts the table that ranks it.
     const src = read('app/api/athletes/summary/route.ts');
-    expect(src).toMatch(/const mondayWeeks = new Set\(runs\.map\(\(r\) => activityWeekStart\(r\.start_time\)\)\)/);
-    expect(src).toMatch(/computeWeekStreak\(mondayWeeks/);
+    // `choice` is the request's week (Monday unless `week=plan`), never `startDay`, which may be the member's own.
+    expect(src).toMatch(/const streakWeeks = new Set\(runs\.map\(\(r\) => activityWeekStart\(r\.start_time, choice\.startDay\)\)\)/);
+    expect(src).toMatch(/computeWeekStreak\(streakWeeks, now, choice\.startDay\)/);
   });
 
   it('leaves the coach\'s multi-athlete volume screen alone', () => {
     // fetchWeeklyVolume takes an optional startDay; /api/coach/volume draws a
-    // column per member and must not pass one.
+    // column per member and must not pass a member's own, only the request's `week=plan`.
     const src = read('app/api/coach/volume/route.ts');
-    expect(src).not.toMatch(/startDay|readWeekStartDay/);
+    expect(src).not.toMatch(/readWeekStartDay|week_start_day|weekStartDayOf/);
+    expect(src.match(/startDay: [\w.]+/g)).toEqual(['startDay: choice.startDay']);
   });
 });
 

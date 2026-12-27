@@ -4,6 +4,7 @@ import { isAcademyManager, visibleTraineeIds } from '@/lib/academy/pairing-serve
 import { loadAcademySettings } from '@/lib/academy/settings-server';
 import { buildWeeklyReport, kmWindowOf, mailParams, reportPlanWeek, skipReason, type WeeklyReportData } from '@/lib/academy/weekly-report';
 import { addDaysToDateStr } from '@/lib/utils';
+import { weekChoiceOf, type WeekChoice } from '@/lib/week-choice';
 import { academyWeeklyReportEmail } from '@/lib/email';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -18,6 +19,9 @@ export const maxDuration = 60;
  * the cron (/api/cron/academy-report) would mail for that week — and nothing is
  * sent, logged as sent, or written. Default week = the last completed plan week,
  * exactly as the cron picks it.
+ *
+ * `week=plan` counts the km Sunday to Saturday, in the rows and in the HTML. The mail itself still
+ * goes out with the Monday week, so with it the preview can differ from the mail.
  *
  * Scope (#204): the manager previews the whole academy, as the mail goes; an
  * academy coach previews only their OWN trainees' rows (`visibleTraineeIds`), and
@@ -36,12 +40,14 @@ export async function GET(request: Request) {
     }
 
     const visible = await visibleTraineeIds(caller, request, { orThrow: true });
+    const choice = weekChoiceOf(request);
+    const { startDay } = choice;
     const weekStart = reportPlanWeek(override);
     const data = visible === null
-      ? await buildWeeklyReport(weekStart)
+      ? await buildWeeklyReport(weekStart, { startDay })
       : visible.size
-        ? await buildWeeklyReport(weekStart, { onlyAthleteIds: [...visible] })
-        : emptyWeek(weekStart);
+        ? await buildWeeklyReport(weekStart, { onlyAthleteIds: [...visible], startDay })
+        : emptyWeek(weekStart, choice);
     const skip = skipReason(data);
     const email = skip ? null : academyWeeklyReportEmail(mailParams(data));
     const manager = isAcademyManager(caller);
@@ -62,6 +68,7 @@ export async function GET(request: Request) {
         rows: data.rows,
         subject: email?.subject ?? null,
         html: email?.html ?? null,
+        ...choice.echo,
       },
       { headers: { 'Cache-Control': 'private, no-store' } },
     );
@@ -72,6 +79,6 @@ export async function GET(request: Request) {
 }
 
 /** A coach with no trainees: the week's frame and no rows, without a report query. */
-function emptyWeek(weekStart: string): WeeklyReportData {
-  return { weekStart, weekEnd: addDaysToDateStr(weekStart, 6), ...kmWindowOf(weekStart), rows: [] };
+function emptyWeek(weekStart: string, choice: WeekChoice): WeeklyReportData {
+  return { weekStart, weekEnd: addDaysToDateStr(weekStart, 6), ...kmWindowOf(weekStart, choice.startDay), rows: [] };
 }

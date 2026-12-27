@@ -8,7 +8,8 @@ import { clubHiddenIds } from '@/lib/youth/world';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { rethrowIfDynamicBailout } from '@/lib/dynamic-bailout';
 import { fetchAllRows } from '@/lib/supabase/paginate';
-import { resolveGroup, getActivityWeekStart, israelDateAnchor } from '@/lib/utils';
+import { resolveGroup, israelDateAnchor, weekStartOn } from '@/lib/utils';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
 
 // Weekly squad rivalry, rolled up — a few minutes of staleness is invisible
@@ -53,7 +54,9 @@ export async function GET(request: Request) {
     // prerendered, but revalidateSeconds keeps the queries in the Data Cache.
     const supabase = createServerClient({ revalidateSeconds: 300 });
     const now = israelDateAnchor(); // Israel's calendar day, not the server's UTC one
-    const weekStart = getActivityWeekStart(now); // Monday — the one window every metric uses
+    const choice = weekChoiceOf(request);
+    // Monday (Sunday with `week=plan`) — the one window every metric uses.
+    const weekStart = weekStartOn(now, choice.startDay);
 
     // 1) Active athletes with a squad.
     const { data: athletesRaw, error: aErr } = await supabase
@@ -68,7 +71,7 @@ export async function GET(request: Request) {
     const athletes = (athletesRaw || []).filter((a: { id: string }) => !testIds.has(a.id) && !pending.has(a.id));
 
     const withSquad = (athletes || []).filter((a: any) => a.group_id);
-    if (withSquad.length === 0) return NextResponse.json({ squads: [] });
+    if (withSquad.length === 0) return NextResponse.json({ squads: [], ...choice.echo });
 
     const idToGroup = new Map<string, string>();
     const groupName = new Map<string, string>();
@@ -169,7 +172,7 @@ export async function GET(request: Request) {
       .sort((a, b) => b.score - a.score)
       .map((s, i) => ({ ...s, rank: i + 1 }));
 
-    return NextResponse.json({ squads, weekStart });
+    return NextResponse.json({ squads, weekStart, ...choice.echo });
   } catch (error: any) {
     rethrowIfDynamicBailout(error);
     console.error('Standings error:', error);

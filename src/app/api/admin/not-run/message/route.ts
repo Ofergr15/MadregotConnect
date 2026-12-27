@@ -7,12 +7,13 @@ import {
   BULK_DRY_RUNS_PER_HOUR, BULK_TEXT_MAX, MIGRATION_325, MIGRATION_325_TEXT, isMissingTable, planBulkMessage, readGroupFilter,
 } from '@/lib/admin/not-run';
 import { loadNotRun } from '@/lib/admin/not-run-server';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { nameOr } from '@/lib/notifications/catalog';
 
 export const dynamic = 'force-dynamic';
 
 /**
- * POST /api/admin/not-run/message  { text, group?: packId | 'none' }
+ * POST /api/admin/not-run/message[?week=plan]  { text, group?: packId | 'none' }
  *
  * The DRY RUN of "send a message to whoever hasn't run this week": the same people GET
  * /api/admin/not-run lists, and how a coach_message would land for each (push, no device,
@@ -51,7 +52,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: `Limit of ${BULK_DRY_RUNS_PER_HOUR} an hour reached`, code: 'rate_limited' }, { status: 429, headers: { 'Retry-After': '3600' } });
     }
 
-    const list = await loadNotRun(db, filter);
+    const choice = weekChoiceOf(request);
+    const list = await loadNotRun(db, filter, new Date(), choice.startDay);
     // Nothing connected: nobody knows whether they ran, so "you haven't run" is not for them (the page lists them apart).
     const people = list.groups.flatMap((g) => g.people).filter((p) => !p.notConnected);
     const ids = people.map((p) => p.id);
@@ -94,6 +96,7 @@ export async function POST(request: Request) {
       inboxOnly: named(plan.inboxOnly),
       muted: named(plan.muted),
       limit: { perHour: BULK_DRY_RUNS_PER_HOUR, used: (count ?? 0) + 1 },
+      ...choice.echo,
     });
   } catch (err) {
     console.error('[api/admin/not-run/message]', err);
