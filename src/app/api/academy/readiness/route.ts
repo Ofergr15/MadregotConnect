@@ -2,7 +2,8 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import { requireCallerForAthlete, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { viewingOwnOf } from '@/lib/auth/view-as';
+import { callerMaySeePainAnswer, daysAgo } from '@/lib/feedback/pain-answer-readers';
 import { mayCoach, visibleTraineeIds } from '@/lib/academy/pairing-server';
 import { allAcademyTraineeIds } from '@/lib/academy/book-server';
 import { buildCoachTools } from '@/lib/academy/coach-tools-build';
@@ -11,7 +12,7 @@ import { loadTestsFor, plannedLoads } from '@/lib/academy/load-server';
 import { sortReadiness } from '@/lib/academy/readiness';
 import { loadReadinessInputs, loadWeekCounts } from '@/lib/academy/readiness-server';
 import {
-  inputsWithoutPain, projectionOf, readinessAlert, readinessRows, weeklySeries,
+  inputsWithoutBody, inputsWithoutPain, projectionOf, readinessAlert, readinessRows, weeklySeries,
   type ReadinessDetailResponse, type ReadinessInputs, type ReadinessListResponse,
 } from '@/lib/academy/readiness-board';
 
@@ -66,7 +67,10 @@ async function list(request: Request) {
   const trainees = ids
     .filter(id => reads[id] && reads[id].isAcademy && reads[id].active)
     .map(id => ({ athleteId: id, name: reads[id].name, gender: reads[id].gender }));
-  const inputsBy: Record<string, ReadinessInputs> = Object.fromEntries(trainees.map(t => [t.athleteId, reads[t.athleteId].inputs]));
+  // "View as": the viewed person's own row, without their nights and their pain.
+  const inputsOf = (id: string): ReadinessInputs => (
+    viewingOwnOf(caller, id) ? inputsWithoutBody(inputsWithoutPain(reads[id].inputs)) : reads[id].inputs);
+  const inputsBy: Record<string, ReadinessInputs> = Object.fromEntries(trainees.map(t => [t.athleteId, inputsOf(t.athleteId)]));
   const alert = readinessAlert(trainees, inputsBy);
   const rows = sortReadiness(readinessRows(trainees, inputsBy, weeks, alert?.athleteId ?? null), 'tired');
   const gateUnread = trainees.some(t => reads[t.athleteId].gateUnread || reads[t.athleteId].planUnread);
@@ -99,8 +103,11 @@ async function detail(request: Request, athleteId: string) {
   if (!reads[athleteId]) return NextResponse.json({ error: 'not found' }, { status: 404 });
   // An academy manager may open a club runner here (mayCoach) but not their pain. It also gates the
   // pace-up and the projection, so it goes from the inputs, before anything is built from them.
-  const painHidden = !(await callerMaySeePain(supabase, caller, athleteId));
-  const read = painHidden ? { ...reads[athleteId], inputs: inputsWithoutPain(reads[athleteId].inputs) } : reads[athleteId];
+  const viewed = viewingOwnOf(caller, athleteId);
+  const painHidden = viewed || !(await callerMaySeePainAnswer(supabase, caller, athleteId, daysAgo(7)));
+  const withoutPain = painHidden ? { ...reads[athleteId], inputs: inputsWithoutPain(reads[athleteId].inputs) } : reads[athleteId];
+  // "View as" a trainee who is staff too, on their own page: the nights are for nobody but them.
+  const read = viewed ? { ...withoutPain, inputs: inputsWithoutBody(withoutPain.inputs) } : withoutPain;
   const T = thresholdOn(today, tests[athleteId] || [])?.thresholdSec ?? null;
   const [planned, tools] = await Promise.all([
     plannedLoads(supabase, athleteId, [thisWeek, nextWeek], T, onUnread),
@@ -127,7 +134,7 @@ async function detail(request: Request, athleteId: string) {
       ? { ...i.pmcToday, bandKey: i.bandKey, rampWordKey: i.rampWordKey, heavyLastWeek: i.heavyLastWeek }
       : null,
     series: weeklySeries(read.series, today),
-    projection: planUnread ? null : projectionOf({ pmc: { status: i.status, series: read.series }, today, ranToday, plannedByDate: planned.byDate, held: i.gate.paused || !!read.gateUnread }),
+    projection: planUnread ? null : projectionOf({ pmc: { status: i.status, series: read.series }, today, ranToday, plannedByDate: planned.byDate, held: viewed || i.gate.paused || !!read.gateUnread }),
     feel: {
       face: i.feelFace,
       effort: i.effortAvg4,

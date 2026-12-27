@@ -257,6 +257,9 @@ export interface BirthdayStory {
   gender?: string | null;
   stats: YearStats;
   config: BirthdayConfig;
+  /** What this person hides, for the pictures (lib/share/mask.ts); the routes add it for the person and for an admin.
+   *  Absent = not known, and then a picture leaves all of it out. */
+  shareHidden?: string[];
 }
 
 export async function loadStory(supabase: Db, athleteId: string, today: string, opts: { preview?: boolean; lookbackDays?: number; pool?: YearRowsPool | null } = {}): Promise<BirthdayStory | null> {

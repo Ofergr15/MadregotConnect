@@ -17,6 +17,7 @@ vi.mock('@/lib/notifications/send', async (orig) => {
   return { ...m, sendNotification: vi.fn(m.sendNotification) };
 });
 vi.mock('@/lib/supabase/server', async () => ({ createServerClient: () => (globalThis as { __db?: unknown }).__db }));
+vi.mock('@/lib/day-session/who-sees', () => ({ whoOfTheseSees: async (_db: unknown, ids: string[]) => ids })); // its own test: daySessionWhoSees
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
 vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () => {} }));
 vi.mock('@/lib/notifications/approval-server', async (orig) => ({ ...(await orig<object>()), loadApprovals: async () => null }));

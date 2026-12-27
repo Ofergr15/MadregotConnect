@@ -7,6 +7,7 @@ import { assertNotPreview, claimPush, effectiveFor, pushDueAt, readInstances, ty
 import { annualPeriod, recentBirthday } from './schedule';
 import type { BirthdayStory, YearRowsPool } from '@/lib/birthday-year/server';
 import { addDaysIso, yearWindow } from '@/lib/birthday-year/stats';
+import type { TickLedger } from '@/lib/cron/tick-ledger';
 
 /**
  * The cron side of the birthday and annual stories (called from /api/cron/tick on every
@@ -20,7 +21,7 @@ import { addDaysIso, yearWindow } from '@/lib/birthday-year/stats';
  */
 
 type Db = SupabaseClient;
-export interface Ledger { already: (tag: string) => Promise<boolean>; markFired: (tag: string, n: number) => Promise<void> }
+export type Ledger = Pick<TickLedger, 'already' | 'sendOnce'>;
 
 export interface RunnerDeps {
   readSettings: (f: StoryFeature) => Promise<StorySettingsRow | null>;
@@ -109,19 +110,21 @@ async function runFor(
       const tag = `story:${feature}:${c.id}:${c.period}`;
       const claim = await claimPush(db, c.id, feature, c.period, now);
       if (claim === 'taken') continue;
+      const tell = async () => {
+        assertNotPreview({ preview: false });
+        await deps.notify({
+          athleteId: c.id,
+          kind: feature === 'birthday' ? 'birthday_year' : 'annual_story',
+          copy: (locale) => pushText(copy(story, locale), withRuns.customText, locale),
+          url,
+          tag,
+          ...(await localeOf(c.id)),
+        });
+        return 1;
+      };
       if (claim === 'no_table') {
-        if (await ledger.already(tag)) continue;
-        await ledger.markFired(tag, 1);
-      }
-      assertNotPreview({ preview: false });
-      await deps.notify({
-        athleteId: c.id,
-        kind: feature === 'birthday' ? 'birthday_year' : 'annual_story',
-        copy: (locale) => pushText(copy(story, locale), withRuns.customText, locale),
-        url,
-        tag,
-        ...(await localeOf(c.id)),
-      });
+        if ((await ledger.already(tag)) !== false || (await ledger.sendOnce(tag, tell)) === null) continue;
+      } else await tell();
       sent++;
     } catch (err) {
       console.error(`story ${feature} push ${c.id} failed:`, err);

@@ -15,7 +15,8 @@ vi.mock('@/lib/plans/scope-server', async (orig) => ({
   youthPlanReader: youth,
 }));
 
-vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// They chose the beep; that choice has its own tests (paceAlertsPerson).
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/academy/pairing-server', () => ({ loadPair: async () => ({ ok: true, pair: { isAcademy: true, academyBandId: 'band', academyPaceOffsetSec: null } }) }));
 
 import { resendOwnDay } from '../resend-day';
@@ -29,7 +30,8 @@ const wo = (dayOfWeek: number, name: string) => ({
 
 interface World {
   athlete?: Record<string, unknown> | null;
-  club?: Record<string, unknown> | null;
+  /** 'fails': every read of the club's rows answers an error. */
+  club?: Record<string, unknown> | 'fails' | null;
   own?: Array<Record<string, unknown>>;
   groups?: Array<Record<string, unknown>>;
 }
@@ -44,13 +46,32 @@ function q(result: unknown) {
   return chain;
 }
 
+/** The stored weeks, by what is asked: `.in('id', …)` those rows, `.is('athlete_id', null)` the club's, else the runner's own. */
+function plans(w: World) {
+  const club: Array<Record<string, unknown>> = w.club && w.club !== 'fails' ? [{ week_start_date: WEEK, athlete_id: null, ...w.club }] : [];
+  const own = (w.own ?? []).map((row): Record<string, unknown> => ({ week_start_date: WEEK, ...row }));
+  let ids: unknown[] | null = null;
+  let ofClub = false;
+  const answer = () => {
+    if (ofClub && w.club === 'fails') return { data: null, error: { message: 'timeout' } };
+    const rows: Array<Record<string, unknown>> = ids ? [...club, ...own].filter((row) => ids!.includes(row.id)) : ofClub ? club : own;
+    return { data: rows, error: null };
+  };
+  const chain: Record<string, unknown> = {};
+  for (const m of ['select', 'eq', 'order', 'limit']) chain[m] = () => chain;
+  chain.is = (column: string, value: unknown) => { if (column === 'athlete_id' && value === null) ofClub = true; return chain; };
+  chain.in = (column: string, values: unknown[]) => { if (column === 'id') ids = values; return chain; };
+  chain.maybeSingle = async () => { const { data, error } = answer(); return { data: data?.[0] ?? null, error }; };
+  chain.then = (res: (v: unknown) => unknown) => Promise.resolve(answer()).then(res);
+  return chain;
+}
+
 function db(w: World) {
-  let plansCall = 0;
   return {
     from: (table: string) => {
       if (table === 'athletes') return q(w.athlete ?? null);
       if (table === 'groups') return q(w.groups ?? []);
-      if (table === 'weekly_plans') return q(plansCall++ === 0 ? (w.club ?? null) : (w.own ?? []));
+      if (table === 'weekly_plans') return plans(w);
       if (table === 'workout_deliveries') return q([]); // no session was moved
       throw new Error(`unexpected table ${table}`);
     },
@@ -162,6 +183,12 @@ describe('resendOwnDay', () => {
     expect(arg.planId).toBe('p-manual');
     expect(arg.plannedWorkouts[0].name).toBe('Mine');
     expect(arg.paceTarget).toBe(false);
+  });
+
+  it('a hand-written week whose club week could not be read: not read, and nothing is pushed', async () => {
+    const own = [{ id: 'p-manual', athlete_id: 'a1', parsed_workouts: { manual: true, workouts: [wo(2, 'Mine')] } }];
+    expect(await resendOwnDay('a1', TUESDAY, db({ athlete: runner, club: 'fails', own }))).toEqual({ status: 'failed', error: 'plan-not-read' });
+    expect(push).not.toHaveBeenCalled();
   });
 
   it('not known whether they are a youth: nothing of the club\'s is sent, and an academy week still goes', async () => {

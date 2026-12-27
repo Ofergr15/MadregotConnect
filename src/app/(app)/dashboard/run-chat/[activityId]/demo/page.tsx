@@ -29,6 +29,7 @@ function RunChatDemo() {
   const [activity, setActivity] = useState<RunChatActivity | null>(null);
   const [coach, setCoach] = useState<MentionableCoach | null>(null);
   const [participants, setParticipants] = useState<DemoParticipants | null>(null);
+  const [readMarks, setReadMarks] = useState<string[] | undefined>();
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -53,7 +54,7 @@ function RunChatDemo() {
             Authorization: `Bearer ${supabaseToken}`,
             'Content-Type': 'application/json',
           },
-          body: JSON.stringify({ activityId }),
+          body: JSON.stringify({ activityId, readMarks: true }),
         }),
         fetch(`/api/dev/run-chat-participants?activityId=${encodeURIComponent(activityId)}`, {
           headers: { Authorization: `Bearer ${supabaseToken}` },
@@ -67,6 +68,7 @@ function RunChatDemo() {
       }
 
       setChat(chatBody.chat);
+      setReadMarks(chatBody.readMarks);
       setActivity(chatBody.activity);
       setCoach(chatBody.coach || null);
       setParticipants(participantsBody.participants);
@@ -116,6 +118,7 @@ function RunChatDemo() {
               activity={activity}
               supabaseToken={supabaseToken}
               coach={coach}
+              readMarks={readMarks}
               viewerLabel={t('runnerView')}
               enableAiTrigger
             />
@@ -131,6 +134,7 @@ function RunChatDemo() {
               activity={activity}
               supabaseToken={supabaseToken}
               coach={coach}
+              readMarks={readMarks}
               viewerLabel={t('coachView')}
               enableAiTrigger={false}
             />

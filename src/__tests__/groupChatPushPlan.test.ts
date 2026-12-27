@@ -55,6 +55,7 @@ describe('planGroupChatPush (pure)', () => {
 // ── routes ───────────────────────────────────────────────────────────────────
 const resolveVerifiedCaller = vi.fn();
 const requireStaffCaller = vi.fn();
+vi.mock('@/lib/group-chat/switch', () => ({ hasPackChat: async () => true, havePackChat: async (_db: unknown, ids: string[]) => new Set(ids), withPackChat: async (_db: unknown, roster: unknown) => roster })); // on for everybody; packChatDoors.test.ts holds the switch
 vi.mock('@/lib/auth/self-or-staff', () => ({
   resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r),
   requireStaffCaller: (r: Request) => requireStaffCaller(r),

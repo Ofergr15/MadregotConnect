@@ -3,7 +3,9 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
+import { MERGE_WORDS } from '@/lib/auth/merge-apple';
 import { notifyAthlete } from '@/lib/push';
 import { accountLinkedCopy } from '@/lib/notifications/copy';
 
@@ -35,6 +37,9 @@ export const dynamic = 'force-dynamic';
  * approver pressing this cannot delete a member's real account by mistyping — two
  * genuine rows for one person is a different job, and a queue button is not where
  * it should live.
+ *
+ * With `merge_moves_apple` on it can also stop with a `code` (lib/auth/merge-apple): 409 merge_by_hand | merge_already,
+ * 503 merge_not_ready | merge_try_again | merge_not_known.
  */
 export async function POST(request: Request) {
   try {
@@ -86,6 +91,13 @@ export async function POST(request: Request) {
       );
     }
 
+    // The Strava sign-in becomes a way into this row, and only its owner knows whose it is. So for a row that
+    // gives more than the approver has, never. That person signs in with a code to their address and connects
+    // Strava from inside the app (claim-member mails no such row either).
+    if (await rowGivesMore(supabase, athleteId, auth.user)) {
+      return NextResponse.json({ error: 'Not authorized.', code: 'forbidden' }, { status: 403 });
+    }
+
     // Service role: merge_athlete_rows is revoked from anon and authenticated on
     // purpose (nothing reachable from a browser may merge accounts), so the RPC is
     // called with the key, after the canApprove gate above has decided who is asking.
@@ -99,7 +111,12 @@ export async function POST(request: Request) {
       duplicateId: reqRow.athlete_id,
       realId: athleteId,
       reason: `admin-link:${auth.user.email}`,
+      moveApple: true,
     });
+    if (merged.stop) {
+      const { text, status } = MERGE_WORDS[merged.stop];
+      return NextResponse.json({ error: text, code: merged.stop }, { status });
+    }
     if (!merged.merged) {
       return NextResponse.json(
         { error: merged.error || 'The merge did not run. Check that migration 097 has been applied.' },

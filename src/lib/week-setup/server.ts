@@ -11,12 +11,14 @@ import { daysByMark } from '@/lib/quality-session/marked-days';
 import { planWorkoutLists } from '@/lib/quality-session/server';
 import { PLAN_DAYS_KEY, parsePlanDays } from '@/lib/quality-session/plan-days';
 import { folderName, readFolderLedger, type FolderEntry } from '@/lib/quality-session/photos-server';
+import { readFolderAccess } from '@/lib/quality-session/folder-close';
 import {
   OVERRIDES_KEY, OWNERS_KEY, addDays, normalizeOwners, readiness, weekTimeline,
-  type OverrideStore, type Owners, type Readiness, type TimelineRow,
+  type OverrideStore, type Owners, type PlanStatus, type Readiness, type TimelineRow,
 } from './model';
 import { pollsOfWeek, type WeekPoll } from '@/lib/surveys';
 import { LOG_KEY, skipped, withEntry, type LogAction, type LogEntry, type LogStore, type Step } from './log';
+import { planDelivered } from '@/lib/watch/delivered';
 import { WATCH_RESULTS_KEY, summarize, type WatchResultsStore } from './watch-results';
 import { PLANNED_POLLS_KEY, pendingOf, type PlannedPoll, type PlannedPollStore } from './planned-polls';
 import { swallowAs } from '@/lib/errors/swallowed';
@@ -93,13 +95,13 @@ export interface WeekDay {
   folderName: string;
 }
 
-type PlanStatus = 'none' | 'draft' | 'partial' | 'pushed';
 
 export interface WeekSnapshot {
   weekStart: string;
   /** `newestStatus`: the newest row's, the one a send to the watches takes (watch-batches). It differs from `status` when
    *  a newer draft stands beside a week that was sent: the send would publish that draft. */
-  plan: { status: PlanStatus; createdAt: string | null; newestStatus: PlanStatus };
+  /** `delivered`: something of a published plan reached a watch; null = not read (lib/watch/delivered). */
+  plan: { status: PlanStatus; createdAt: string | null; newestStatus: PlanStatus; delivered: boolean | null };
   pdf: { training: string | null; nutrition: string | null };
   /** program_weeks.week_number for this week (or the next after the last one), for the PDF upload. */
   weekNumber: number;
@@ -111,7 +113,8 @@ export interface WeekSnapshot {
   qualityPicked: boolean;
   /** The days are this week's "אימון חשוב" marks: changed in the plan, not here. False for a week without marks. */
   qualityByMarks: boolean;
-  folders: Record<string, FolderEntry>;
+  /** `closed`: its link is for viewing only by now (`photo_folder_closes`); an editor can open it again. */
+  folders: Record<string, FolderEntry & { closed?: true }>;
   timeline: TimelineRow[];
   approvalMode: string;
   /** This week's staff polls (the fixed weekly pack poll is gone, 2026-10-20). */
@@ -138,7 +141,7 @@ function typeOf(w: unknown): WorkoutType {
 export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSnapshot> {
   const weekEnd = addDays(weekStart, 6);
   const [plans, sessions, program, lastProgram, reminderRaw, fired, approvals, planDaysRaw, folders, overrides, owners, templates, custom, staff, log, watchStore, plannedStore, groupRows] = await Promise.all([
-    supabase.from('weekly_plans').select('status, created_at, parsed_workouts').eq('coach_id', COACH_ID).is('athlete_id', null).eq('week_start_date', weekStart),
+    supabase.from('weekly_plans').select('id, status, created_at, parsed_workouts').eq('coach_id', COACH_ID).is('athlete_id', null).eq('week_start_date', weekStart),
     supabase.from('day_sessions').select('session_date, title, start_time, quality, nutrition').gte('session_date', weekStart).lte('session_date', weekEnd),
     supabase.from('program_weeks').select('week_number, training_pdf_url, nutrition_pdf_url').eq('week_start_date', weekStart).maybeSingle(),
     supabase.from('program_weeks').select('week_number, week_start_date').lt('week_start_date', weekStart).order('week_start_date', { ascending: false }).limit(1).maybeSingle(),
@@ -167,9 +170,13 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
   if (unread?.error) throw unread.error;
 
   const cfg: ReminderConfig = { ...REMINDER_DEFAULT, ...reminderRaw, dayBefore: { ...REMINDER_DEFAULT.dayBefore, ...reminderRaw.dayBefore }, eveningBefore: { ...REMINDER_DEFAULT.eveningBefore, ...reminderRaw.eveningBefore } };
-  const rows = (plans.data ?? []) as Array<{ status: string; created_at: string; parsed_workouts: Record<string, { workouts?: Array<{ dayOfWeek: number; name: string; expectedDistanceM?: number; optional?: boolean }> }> }>;
+  const rows = (plans.data ?? []) as Array<{ id: string; status: string; created_at: string; parsed_workouts: Record<string, { workouts?: Array<{ dayOfWeek: number; name: string; expectedDistanceM?: number; optional?: boolean }> }> }>;
   const plan = rows.find((r) => r.status === 'pushed') ?? rows.find((r) => r.status === 'partial') ?? rows[0] ?? null;
   const lane = plan?.parsed_workouts?.[LANE]?.workouts ?? plan?.parsed_workouts?.group1?.workouts ?? [];
+  // Whether it reached the watches depends on the plan row alone: read beside the days, not after them.
+  const status = (plan?.status ?? 'none') as PlanStatus;
+  const deliveredRead = plan && (status === 'pushed' || status === 'partial') ? planDelivered(supabase, plan.id) : Promise.resolve(false);
+  void Promise.allSettled([deliveredRead]);
   const byMarks = await daysByMark(supabase as never, planWorkoutLists(plan?.parsed_workouts ?? null));
   const picked = byMarks ?? parsePlanDays((planDaysRaw.data?.value as string | null) ?? null)[weekStart];
   const sessionsByDate = new Map((sessions.data ?? []).map((s: { session_date: string; title: string | null; start_time: string | null; quality: boolean | null; nutrition: unknown }) => [s.session_date, s]));
@@ -225,14 +232,19 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
 
   const staffRows = (staff.data ?? []) as Array<{ id: string; name: string; role: string; extra_roles: string[] | null; is_super_user: boolean | null }>;
   const planStatus = (s: string | undefined): PlanStatus => (s === 'draft' || s === 'partial' || s === 'pushed' ? s : 'none');
-  const status = (plan?.status ?? 'none') as PlanStatus;
+  const delivered = await deliveredRead;
   const newest = [...rows].sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
-  const folderMap: Record<string, FolderEntry> = {};
+  const folderMap: WeekSnapshot['folders'] = {};
   for (const d of days) if (folders[d.date]) folderMap[d.date] = folders[d.date];
+  if (Object.values(folderMap).some((f) => f.folderId)) {
+    // Not read: the week opens without the "open again" button.
+    const access = await readFolderAccess(supabase).catch((err: unknown) => { console.error('[week-setup] folder access not read:', err); return {} as Awaited<ReturnType<typeof readFolderAccess>>; });
+    for (const [date, f] of Object.entries(folderMap)) if (access[date]?.closedAt && access[date].folderId === f.folderId) folderMap[date] = { ...f, closed: true };
+  }
 
   return {
     weekStart,
-    plan: { status: planStatus(plan?.status), createdAt: plan?.created_at ?? null, newestStatus: planStatus(newest?.status) },
+    plan: { status: planStatus(plan?.status), createdAt: plan?.created_at ?? null, newestStatus: planStatus(newest?.status), delivered },
     pdf: { training: program.data?.training_pdf_url ?? null, nutrition: program.data?.nutrition_pdf_url ?? null },
     weekNumber: program.data?.week_number
       ?? (lastProgram.data ? lastProgram.data.week_number + Math.round((Date.parse(weekStart) - Date.parse(lastProgram.data.week_start_date)) / (7 * 86_400_000)) : 1),
@@ -250,6 +262,7 @@ export async function loadWeek(supabase: Db, weekStart: string): Promise<WeekSna
     staff: staffRows.filter((s) => !/^test /i.test(s.name)).map((s) => ({ id: s.id, name: s.name, role: s.is_super_user ? 'admin' : s.role })),
     readiness: readiness({
       planStatus: plan ? (status as 'draft' | 'partial' | 'pushed') : 'none',
+      delivered,
       nutrition: !!program.data?.nutrition_pdf_url || skipped(log, 'nutrition'),
       qualityPicked: !!picked,
       toApprove: timeline.filter((r) => r.state === 'approve').length,
@@ -279,11 +292,11 @@ export { qualityOf };
  * False: it was not kept, for the one action that is nothing but its line (week-setup/skip).
  */
 export async function logWeek(supabase: Db, weekStart: string, who: { athleteId: string | null; name: string } | null,
-  step: Step, action: LogAction, detail?: string): Promise<boolean> {
+  step: Step, action: LogAction, detail?: string, more: Pick<LogEntry, 'nothingNew'> = {}): Promise<boolean> {
   try {
     if (!/^\d{4}-\d{2}-\d{2}$/.test(weekStart)) return false;
     const store = await readSetting<LogStore>(supabase, LOG_KEY, {});
-    const e: LogEntry = { at: new Date().toISOString(), by: who?.athleteId ?? null, name: who?.name?.trim() || 'מדרגות', step, action, ...(detail ? { detail: detail.slice(0, 120) } : {}) };
+    const e: LogEntry = { at: new Date().toISOString(), by: who?.athleteId ?? null, name: who?.name?.trim() || 'מדרגות', step, action, ...(detail ? { detail: detail.slice(0, 120) } : {}), ...(more.nothingNew ? { nothingNew: more.nothingNew } : {}) };
     await writeSetting(supabase, LOG_KEY, withEntry(store, weekStart, e, israelToday()));
     return true;
   } catch (err) {

@@ -44,7 +44,7 @@ function makeDb(over: Record<string, string[] | undefined> = {}) {
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
     academy_online_goals: GOALS,
     app_settings: ['key', 'value'],
-    content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'created_at'],
+    content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'event_id', 'created_at'],
   };
   for (const [k, v] of Object.entries(over)) { if (v) schema[k] = v; else delete schema[k]; }
   db = createMemoryDb({ schema });
@@ -234,7 +234,7 @@ describe('onlineHome', () => {
     db.tables.app_settings.push({ key: ACADEMY_ONLINE_SEASON_KEY, value: JSON.stringify({ name: 'חורף', zoomLink: 'https://zoom.us/j/1', zoomFirstDate: '2026-11-02', zoomTime: '20:30' }) });
     db.tables.content_items.push(
       { id: 'c1', kind: 'content', title: 'תזונה', audience: 'academy', created_at: '2026-12-08T10:00:00Z' },
-      { id: 'e1', kind: 'event', title: 'מרוץ', audience: 'club', date: '2026-12-20', start_time: '07:00:00', created_at: '2026-12-01' },
+      { id: 'e1', kind: 'event', title: 'מרוץ', audience: 'club', date: '2026-12-20', start_time: '07:00:00', event_id: 'ev1', created_at: '2026-12-01' },
       { id: 'p1', kind: 'content', title: 'לדבוקה', audience: 'pack', created_at: '2026-12-09' },
     );
     db.tables.academy_online_goals.push({ id: 'g1', athlete_id: TRAINEE, text: 'שלוש ריצות', done: false, done_at: null, created_at: '2026-12-01' });
@@ -250,6 +250,22 @@ describe('onlineHome', () => {
         goals: [{ id: 'g1', title: 'שלוש ריצות', done: false, doneAt: null }],
       },
     });
+  });
+
+  it('a club event that was deleted from the calendar is not shown; its row stays, and the academy\'s own events are untouched', async () => {
+    seedMe();
+    const on = { date: '2026-12-20', created_at: '2026-12-01' };
+    db.tables.content_items.push(
+      { id: 'gone', kind: 'event', title: 'נמחק', audience: 'club', event_id: null, ...on },
+      { id: 'gone-zoom', kind: 'zoom', title: 'זום שנמחק', audience: 'club', event_id: null, ...on },
+      { id: 'kept', kind: 'event', title: 'מרוץ', audience: 'club', event_id: 'ev1', ...on },
+      { id: 'academy', kind: 'event', title: 'מפגש', audience: 'academy', event_id: null, ...on },
+      { id: 'text', kind: 'content', title: 'תזונה', audience: 'club', event_id: null, created_at: '2026-12-02' },
+    );
+    const r = await body(await onlineHome(db.client, TRAINEE)) as { body: { events: { id: string }[]; content: { id: string }[] } };
+    expect(r.body.events.map((e) => e.id).sort()).toEqual(['academy', 'kept']);
+    expect(r.body.content.map((c) => c.id)).toEqual(['text']);
+    expect(db.tables.content_items).toHaveLength(5);
   });
 
   it('403 not_academy for someone outside the academy, or not in this club', async () => {

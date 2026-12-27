@@ -106,9 +106,11 @@ export interface WeekShareEditorProps {
   nights?: WellnessNight[];
   athleteName: string | null;
   onClose: () => void;
+  /** A line that stays over the share button: why something is not in the picture. */
+  note?: string | null;
 }
 
-export function WeekShareEditor({ report, previous, nights, athleteName, onClose }: WeekShareEditorProps) {
+export function WeekShareEditor({ report, previous, nights, athleteName, onClose, note }: WeekShareEditorProps) {
   const t = useTranslations('weekEditor');
   const ts = useTranslations('shareSheet');
   const tc = useTranslations('common');
@@ -476,11 +478,13 @@ export function WeekShareEditor({ report, previous, nights, athleteName, onClose
         <>
           {look === 'days' && (
             <>
-              <Segmented
-                items={[['km', t('chartKm')], ['time', t('chartTime')]]}
-                value={state.chartMetric}
-                onChange={m => set({ chartMetric: m })}
-              />
+              {avail.includes('time') && (
+                <Segmented
+                  items={[['km', t('chartKm')], ['time', t('chartTime')]]}
+                  value={state.chartMetric}
+                  onChange={m => set({ chartMetric: m })}
+                />
+              )}
               <div className="mb-2 flex flex-wrap gap-1.5">
                 {nights?.length ? chip(t('sleepStrip'), state.sleepStrip, () => set({ sleepStrip: !state.sleepStrip })) : null}
                 {chip(t('avgLine'), state.avgLine, () => set({ avgLine: !state.avgLine }))}
@@ -822,6 +826,7 @@ export function WeekShareEditor({ report, previous, nights, athleteName, onClose
           </div>
         )}
         {!editing && <p className="text-center text-3xs text-white/45">{text.looks[look]} · {t('swipeHint')}</p>}
+        {note && <p role="status" className="mt-1 text-center text-2xs text-white/70">{note}</p>}
         {notice && <p className="mb-1.5 mt-1 text-center text-2xs text-white/70">{notice}</p>}
         <button
           type="button"

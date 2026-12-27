@@ -9,6 +9,7 @@ import {
 import { connectFailureCode, recordConnectFailure, type ConnectFailureCode } from '@/lib/data-sources/connect-failure';
 import { GARMIN_RETURN, isPlausibleGarminTicket } from '@/lib/data-sources/native';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
+import { failureAccountedFor } from '@/lib/sentry/report-route-error';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
 
 // The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
@@ -120,5 +121,7 @@ function exchangeFailed(status: number | undefined, garminSays: number | null): 
   if (status != null && status >= 400 && status < 500) {
     return NextResponse.json({ error: 'garmin_rejected', code: 'garmin_rejected' }, { status: 401 });
   }
+  // Garmin's outage, not ours: noteFailure sent the one event an hour this member gets. The 502 was a second one per try.
+  failureAccountedFor(null);
   return NextResponse.json({ error: 'garmin_unreachable', code: 'garmin_unreachable' }, { status: 502 });
 }

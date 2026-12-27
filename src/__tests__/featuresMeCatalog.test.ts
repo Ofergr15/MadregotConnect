@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { FEATURES, FEATURE_KEYS } from '@/lib/features/flags';
+import { FEATURES, FEATURE_KEYS, SERVER_READ_FEATURES } from '@/lib/features/flags';
 
 /**
  * T93: GET /api/features/me adds `catalog` (every FEATURES key with its label) for callers who
@@ -32,6 +32,7 @@ describe('GET /api/features/me catalog', () => {
     const { body, cc } = await call({ athleteId: 'a1', isStaff: false, isSuperUser: false, role: 'runner', roles: [] });
     expect(body.manage).toEqual([]);
     expect('catalog' in body).toBe(false);
+    expect(Object.keys(body.features)).toEqual(FEATURE_KEYS.filter((k) => !SERVER_READ_FEATURES.includes(k)));
     expect(cc).toBe('private, no-store');
   });
 
@@ -51,7 +52,7 @@ describe('GET /api/features/me catalog', () => {
       const def = FEATURES[e.key as keyof typeof FEATURES];
       expect(e.label).toBe(def.label);
       expect(e.defaultEnabled).toBe(def.defaultEnabled);
-      expect(e.adminOnly, e.key).toBe(e.key.startsWith('native_mgmt_') || e.key === 'native_week_sun_sat');
+      expect(e.adminOnly, e.key).toBe(e.key.startsWith('native_mgmt_') || ['watch_new_before_old', 'native_week_sun_sat', 'pain_answers_to_leaders', 'inquiries_access', 'waiting_names_guarded', 'native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'academy_missed_streak', 'native_inquiries_card', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'delete_sent_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_club_after_academy', 'watch_cancelled_off', 'watch_send_after_approval', 'watch_ran_by_content', 'watch_second_workout', 'native_second_workout_app', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email', 'merge_moves_apple', 'self_delete_proven_address', 'self_delete_form_note', 'signin_neutral_answer', 'self_delete_everything', 'member_lifecycle', 'garmin_account_change', 'injury_staff_only', 'pain_alert_management', 'pack_leader_welcome', 'saturday_plan_push', 'quality_morning_summary', 'feedback_quality_hour', 'important_workout_mark', 'signup_rejection_mail', 'run_chat_ai', 'apple_signin', 'native_apple_signin', 'deletion_left_open_notice', 'club_records_serve_old', 'health_declaration'].includes(e.key));
     }
   });
 

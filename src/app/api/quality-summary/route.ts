@@ -19,6 +19,7 @@ const WINDOW = 28, OLDEST = 182, PAGE = 5, PAGE_MAX = 10;
  *
  * GET ?date=YYYY-MM-DD (none = today) → { updatedAt, minPeople, date, weekMarked: [dates], day }
  *   `day.state`: 'marked' | 'no_runs_yet' (today, before the first run) | 'upcoming' | 'not_marked' (these two: only `date` and `state`).
+ *   Until 08:00 the next morning a group's `answers`, `vsPlan.distance` and `vsPlan.fastPace` are { withheld: 'not_yet' }.
  *   `weekMarked`: the marked days of that week, also those still to come.
  * GET ?before=YYYY-MM-DD[&limit=1..10] → { updatedAt, minPeople, days: [{ date, state, workouts, total }], next }
  *   marked days only, newest first; `next` = the `before` of the next page, null = no more. A page may be empty and go on.

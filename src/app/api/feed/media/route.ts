@@ -6,12 +6,14 @@ import { requireAthlete, authError } from '@/lib/auth-session';
 import { MAX_MEDIA_BYTES, isAllowedMediaType, extensionForMimeType } from '@/lib/feed/media';
 import { internalErrorBody } from '@/lib/api-error';
 import { IMMUTABLE_CACHE_SECONDS, PHOTO_VARIANT_SIZES, withVariantMarker } from '@/lib/images/variants';
+import { photoWithoutMetadata } from '@/lib/images/without-metadata';
 import { storeVariants } from '@/lib/images/variants-server';
 
 export const dynamic = 'force-dynamic';
 
 /** What the client is told when the upload fails; the cause stays in the server log. */
 const UPLOAD_FAILED = 'Upload failed, please try again';
+const UNREADABLE_PHOTO = 'אי אפשר להעלות את הקובץ הזה. אפשר לבחור תמונה אחרת, או לשמור אותה כ-JPEG ולנסות שוב.';
 
 /**
  * POST /api/feed/media  (multipart: file, w?, h?)
@@ -57,6 +59,16 @@ export async function POST(request: Request) {
         contentType = 'image/jpeg';
       } catch {
         return NextResponse.json({ error: 'This photo format cannot be used, please send a JPEG or PNG', code: 'youth_photo_format' }, { status: 415 });
+      }
+    } else {
+      // Everyone else: the web sends the original file when it could not make a smaller one, with all that the camera
+      // wrote in it. The bucket is public, so that is taken out here, and a file it can't be taken out of is refused.
+      const clean = await photoWithoutMetadata(buffer);
+      if (!clean) return NextResponse.json({ error: UNREADABLE_PHOTO, code: 'photo_format' }, { status: 415 });
+      buffer = Buffer.from(clean.buffer);
+      if (clean.redrawn) {
+        ext = clean.redrawn === 'jpeg' ? 'jpg' : clean.redrawn;
+        contentType = `image/${clean.redrawn}`;
       }
     }
 

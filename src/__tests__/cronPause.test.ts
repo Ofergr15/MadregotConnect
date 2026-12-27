@@ -13,7 +13,8 @@ describe('every cron honours cron_paused', () => {
   it('finds the crons', () => expect(crons.length).toBeGreaterThanOrEqual(8));
   it.each(crons)('%s checks cronPaused() before doing anything', (name) => {
     const src = readFileSync(new URL(`${name}/route.ts`, DIR), 'utf8');
-    expect(src).toMatch(/async function (run|runSync)\(request: (Request|NextRequest)\)[^{]*\{\n\s+if \(await cronPaused\(\)\) return NextResponse\.json\(\{ paused: true \}\);/);
+    // Reading the clock first is allowed: a run with a time budget counts the wait for this answer too.
+    expect(src).toMatch(/async function (run|runSync)\(request: (Request|NextRequest)\)[^{]*\{\n(?:\s+const started = Date\.now\(\);\n)?\s+if \(await cronPaused\(\)\) return NextResponse\.json\(\{ paused: true \}\);/);
   });
   it('every cron in vercel.json has a route that checks it', () => {
     const cfg = JSON.parse(readFileSync(new URL('../../vercel.json', import.meta.url), 'utf8')) as { crons: Array<{ path: string }> };

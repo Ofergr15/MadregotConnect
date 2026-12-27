@@ -56,12 +56,19 @@ export function isLibraryType(v: unknown): v is LibraryType {
  * It says nothing about WHO they are: the staff gate stays with the caller.
  */
 export async function workoutLibraryOn(db: Db, athleteId: string | null): Promise<boolean> {
+  return librarySwitchOn(db, WORKOUT_LIBRARY_FEATURE, athleteId);
+}
+
+/** The same question for one of the library's switches. */
+export async function librarySwitchOn(
+  db: Db, feature: typeof WORKOUT_LIBRARY_FEATURE | 'workout_library_save', athleteId: string | null,
+): Promise<boolean> {
   try {
-    const { rows, failed } = await readEnablementRows([WORKOUT_LIBRARY_FEATURE], db as never);
+    const { rows, failed } = await readEnablementRows([feature], db as never);
     if (failed || !rows?.length) return false;
-    if (resolveClubScope(WORKOUT_LIBRARY_FEATURE, rows)) return true;
+    if (resolveClubScope(feature, rows)) return true;
     const facts = athleteId ? await athleteFacts(athleteId, db as never) : null;
-    return !!facts && resolveFeature(WORKOUT_LIBRARY_FEATURE, rows, facts).enabled;
+    return !!facts && resolveFeature(feature, rows, facts).enabled;
   } catch {
     return false;
   }
@@ -92,7 +99,7 @@ export function libraryWorkout(w: ParsedWorkout): Record<string, unknown> {
 }
 
 /** JSON with sorted keys, so the same workout always hashes the same. */
-function stable(v: unknown): string {
+export function stable(v: unknown): string {
   if (Array.isArray(v)) return `[${v.map(stable).join(',')}]`;
   if (v && typeof v === 'object') {
     return `{${Object.keys(v as Record<string, unknown>).sort()

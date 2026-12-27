@@ -10,10 +10,12 @@ import { fetchFeedItemByActivity } from '@/lib/feed-client';
 import { withoutHeartRate, type FeedItem } from '@/lib/feed/project';
 import { renderShareCard, shareCard } from '@/lib/feed/share-image';
 import { WORKOUT_CARD_TEXT } from '@/lib/share/card-text';
+import { maskShareItem, withoutLine } from '@/lib/share/mask';
+import { useSendBlocked } from '@/lib/share/send-blocked';
 import { shareFilename } from '@/lib/share/sheet-model';
 import { fitLook, loadLook, lookFits, lookRenderOptions, saveLook, type WorkoutLook } from '@/lib/share/workout-look';
 import { contrastMode } from '@/lib/color/contrast';
-import { useFeature } from '@/lib/features/use-feature';
+import { useFeature, useFeatureKnown } from '@/lib/features/use-feature';
 
 /**
  * ONE LOOK, EVERY PACK (Ofer 2026-10-20, mockups/post-session/v2).
@@ -36,11 +38,11 @@ const first = (n: string) => n.split(' ')[0] || n;
 const ltr = (c: ReactNode) => <bdi dir="ltr">{c}</bdi>;
 
 async function loadItem(id: string, title: string): Promise<FeedItem> {
-  const { item } = await fetchFeedItemByActivity(id);
+  const { item } = await fetchFeedItemByActivity(id, { picture: true });
   if (!item?.activity) throw new Error('no activity');
-  // As the single share does: the runner's own card, heart rate out, titled as the pack.
+  // As the single share does: the runner's own card, heart rate and what they hid out, titled as the pack.
   const bare = withoutHeartRate(item);
-  return { ...bare, activity: { ...bare.activity!, activityName: title } };
+  return maskShareItem({ ...bare, activity: { ...bare.activity!, activityName: title } });
 }
 
 type Photos = { mode: 'same'; file: File } | { mode: 'each'; files: Record<number, File | null> } | null;
@@ -52,11 +54,17 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
   onShared?: (pack: number) => void;
 }) {
   const t = useTranslations('packShareFlow');
+  const blocked = useSendBlocked(onClose);
   const [packs, setPacks] = useState(given);
   // T-17: the WCAG check on the look's colours, staff only (this flow): on = a failing colour is
   // warned about and "להחיל" stays enabled (owner 15.12: warn, never block). Default off.
   const contrast = contrastMode(useFeature('staff_color_contrast'));
-  const [items, setItems] = useState<Record<string, FeedItem>>({});
+  const [read, setItems] = useState<Record<string, FeedItem>>({});
+  // Each run comes from its own answer, asked for a picture. With the switch on, one that did not come cut has no line.
+  const areaCut = useFeatureKnown('route_area_cut') === true;
+  const items = useMemo(() => (areaCut
+    ? Object.fromEntries(Object.entries(read).map(([k, it]) => [k, it.activity?.routeCut ? it : withoutLine(it)]))
+    : read), [read, areaCut]);
   const [failed, setFailed] = useState<string | null>(null);
   const [look, setLook] = useState<WorkoutLook | null>(null);
   const [photos, setPhotos] = useState<Photos>(null);
@@ -156,7 +164,7 @@ export function PackShareFlow({ packs: given, onClose, onShared }: {
     } finally { setBusy(false); }
   };
 
-  if (!mounted) return null;
+  if (!mounted || blocked) return null;
 
   // Step 1: the editor on pack 1.
   if (!look) {

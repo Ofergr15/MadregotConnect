@@ -70,7 +70,7 @@ beforeEach(() => {
       weekly_plans: ['id', 'coach_id', 'athlete_id', 'status', 'week_start_date', 'created_at', 'parsed_workouts'],
       weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
       athletes: ['id', 'is_academy', 'group_id'],
-      athlete_activities: ['id', 'garmin_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
+      athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration'],
       feed_items: ['id', 'activity_id', 'author_athlete_id', 'visibility', 'deleted_at'],
       scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
     },
@@ -397,6 +397,22 @@ describe('notifyMainWorkoutFeedback', () => {
     });
   });
 
+  it('a grade that never comes: asked once without it, after ten seconds', async () => {
+    addRun('run-a', `${TUESDAY}T06:00:00`, 10, 50);
+    resolveExecutionVerdict.mockReturnValue(new Promise(() => {}));
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const asking = prompt();
+      await vi.waitFor(() => expect(resolveExecutionVerdict).toHaveBeenCalled());
+      expect(sent()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await asking;
+      expect(sent()).toHaveLength(1);
+      expect(ledger()).toHaveLength(1);
+    } finally { vi.useRealTimers(); quiet.mockRestore(); }
+  });
+
   describe('with feedback_pain on', () => {
     beforeEach(() => {
       isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
@@ -408,7 +424,7 @@ describe('notifyMainWorkoutFeedback', () => {
       await prompt();
       expect(isFeatureEnabled).toHaveBeenCalledWith('feedback_pain', ME, mem.client);
       expect(evaluateFeedbackPrompt).toHaveBeenCalledWith(mem.client, {
-        athleteId: ME, activityId: '101', dateStr: TUESDAY, distanceKm: 18.3,
+        athleteId: ME, activityId: '101', runId: 'run-a', dateStr: TUESDAY, distanceKm: 18.3,
       });
       expect(promptedRun()).toBe('run-a');
     });

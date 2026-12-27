@@ -31,13 +31,13 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ['id', 'coach_id', 'name', 'email', 'phone', 'status', 'is_academy', 'role', 'approved', 'onboarding_status', 'invite_token', 'academy_intake', 'created_at', 'first_seen_at', 'last_seen_at'],
-      academy_candidates: ['id', 'athlete_id', 'invite_token', 'source'],
+      academy_candidates: ['id', 'email', 'athlete_id', 'invite_token', 'invited_at', 'source'],
     },
     defaults: { athletes: () => ({ id: uid() }) },
   });
   // As members/invite leaves a move-in: a pending row with the address the manager typed.
   db.tables.athletes.push({ id: ROW, coach_id: COACH_ID, name: 'Roni Gur', email: 'roni@old.example', phone: null, status: 'invited', is_academy: true, role: 'academy_user', approved: false, onboarding_status: 'academy_pending', invite_token: 'join-1', academy_intake: null });
-  db.tables.academy_candidates.push({ id: 'card-1', athlete_id: ROW, invite_token: TOKEN, source: 'existing' });
+  db.tables.academy_candidates.push({ id: 'card-1', athlete_id: ROW, invite_token: TOKEN, invited_at: new Date().toISOString(), source: 'existing' });
 });
 
 describe('the move-in form', () => {
@@ -45,6 +45,17 @@ describe('the move-in form', () => {
     expect((await post({ email: 'roni@new.example' })).status).toBe(200);
     expect(db.tables.athletes).toHaveLength(1);
     expect(db.tables.athletes[0]).toMatchObject({ id: ROW, email: 'roni@new.example', invite_token: 'join-1', approved: false });
+  });
+
+  it.each([['31 days old', new Date(Date.now() - 31 * 86_400_000).toISOString()], ['with no date', null], ['with a date that is not one', 'x']])('a link %s: an edited email leaves the card\'s row as it is; its own email still updates it', async (_n, invited_at) => {
+    db.tables.academy_candidates[0].invited_at = invited_at;
+    const before = JSON.stringify(db.tables.athletes[0]);
+    expect((await post({ email: 'roni@new.example' })).status).toBe(200);
+    expect(JSON.stringify(db.tables.athletes[0])).toBe(before);
+    expect(db.tables.athletes.map((a) => a.email)).toEqual(['roni@old.example', 'roni@new.example']);
+    expect((await post({ email: 'Roni@old.example', phone: '0502222222' })).status).toBe(200);
+    expect(db.tables.athletes).toHaveLength(2);
+    expect(db.tables.athletes[0]).toMatchObject({ id: ROW, email: 'roni@old.example', phone: '0502222222' });
   });
 
   it('after accept, sending it again refreshes details and keeps the accept', async () => {

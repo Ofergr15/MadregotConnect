@@ -28,7 +28,7 @@ Test: `src/__tests__/weekCardContract.test.ts` (pins the exact shape). Needs a s
     "fastestKm": { "day": "2026-11-17", "seconds": 280 },   // object|null — no run had splits
     "dayStreak": 2, "weekStreak": 2        // weekStreak 9 reads "9 or more"
   },
-  "group": {                               // null = no group, or the group had < 3 runners
+  "group": {                               // null = no group, or the group had < 4 runners
     "groupId": "…", "name": "קבוצה 2", "runners": 4,
     "avgKm": 32.8, "medianKm": 35.6,       // over members who ran, never names or others' km
     "myKm": 41.1, "myRank": 1, "vsAvgPct": 25   // myRank/vsAvgPct: number|null

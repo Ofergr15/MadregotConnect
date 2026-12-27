@@ -5,14 +5,14 @@ import { parseAssign } from '@/lib/packs/leader-assign';
 
 /**
  * POST /api/packs/:id/leaders (set 13.12, r-pack-leader-empty's staff path, flag pack_leader_status):
- * staff add / remove one leader in pack_leaders; a runner — a leader included — cannot; flag off is 404;
+ * an admin adds / removes one leader in pack_leaders, one log line per change; other staff and a runner — a leader included — cannot; flag off is 404;
  * only an active club member can lead; the answer is the pack's leaders by name.
  */
 
 const PACK = uid(), OTHER_PACK = uid(), RUNNER = uid(), LEADER = uid(), STAFF = uid(), INVITED = uid(), OUTSIDER = uid();
 
 type Caller = { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; viewingAsBy?: string; role?: string };
-const caller: { current: Caller } = { current: { athleteId: STAFF, isStaff: true, isSuperUser: false } };
+const caller: { current: Caller } = { current: { athleteId: STAFF, isStaff: true, isSuperUser: false, role: 'admin' } };
 vi.mock('@/lib/auth/self-or-staff', () => ({
   requireStaffCaller: async (r: Request) => {
     if (!r.headers.get('authorization')) return { denied: new Response('{}', { status: 401 }), caller: {} };
@@ -25,6 +25,7 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 const flagOn = { current: true };
+const failLog = { current: false };
 vi.mock('@/lib/features/server', () => ({ isFeatureEnabled: async () => flagOn.current, enablementRows: async () => [] }));
 
 const { GET, POST } = await import('@/app/api/packs/[id]/leaders/route');
@@ -45,8 +46,10 @@ beforeEach(() => {
       groups: ['id', 'name'],
       athletes: ['id', 'name', 'group_id', 'status', 'coach_id', 'role', 'extra_roles', 'is_youth'],
       pack_leaders: ['pack_id', 'athlete_id', 'created_by', 'created_at'],
+      app_settings: ['key', 'value', 'updated_at'],
     },
-    unique: { pack_leaders: [['pack_id', 'athlete_id']] },
+    unique: { pack_leaders: [['pack_id', 'athlete_id']], app_settings: [['key']] },
+    fail: (q) => (failLog.current && q.table === 'app_settings' && q.op === 'upsert' ? { code: '57014', message: 'timeout' } : null),
     defaults: { pack_leaders: () => ({ created_at: new Date().toISOString() }) },
   });
   db.tables.groups.push({ id: PACK, name: 'Group 2' }, { id: OTHER_PACK, name: 'Group 3' });
@@ -59,8 +62,10 @@ beforeEach(() => {
   );
   db.tables.pack_leaders.push({ pack_id: PACK, athlete_id: LEADER, created_by: STAFF, created_at: '2026-12-01T00:00:00Z' });
   flagOn.current = true;
-  caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false };
+  failLog.current = false;
+  caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, role: 'admin' };
 });
+const logged = () => JSON.parse(db.tables.app_settings.find((r) => r.key === 'access_log')?.value ?? '[]') as Array<Record<string, unknown>>;
 
 describe('parseAssign', () => {
   it('needs a uuid athleteId and a boolean leader', () => {
@@ -72,7 +77,7 @@ describe('parseAssign', () => {
 });
 
 describe('POST /api/packs/:id/leaders', () => {
-  it('staff add a leader: the row, created_by, and the pack leaders by name', async () => {
+  it('an admin adds a leader: the row, created_by, and the pack leaders by name', async () => {
     const r = await post(PACK, { athleteId: RUNNER, leader: true });
     expect(r.status).toBe(200);
     expect(r.body).toEqual({
@@ -90,7 +95,7 @@ describe('POST /api/packs/:id/leaders', () => {
     expect(r.body.leaders).toEqual([{ athleteId: LEADER, name: 'אלה', inPack: false }]);
   });
 
-  it('staff clear a leader: that row only', async () => {
+  it('an admin clears a leader: that row only', async () => {
     await post(PACK, { athleteId: RUNNER, leader: true });
     const r = await post(PACK, { athleteId: LEADER, leader: false });
     expect(r.body.leaders.map((l: { athleteId: string }) => l.athleteId)).toEqual([RUNNER]);
@@ -102,6 +107,42 @@ describe('POST /api/packs/:id/leaders', () => {
     expect((await post(PACK, { athleteId: RUNNER, leader: true })).status).toBe(403);
     expect(db.tables.pack_leaders).toHaveLength(1);
     expect((await post(PACK, { athleteId: RUNNER, leader: true }, {})).status).toBe(401);
+  });
+
+  it('any other staff account is refused, itself included, and nothing is written; the super user passes', async () => {
+    for (const role of ['coach', 'academy_coach', 'academy_manager']) {
+      caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, role };
+      for (const body of [{ athleteId: STAFF, leader: true }, { athleteId: LEADER, leader: false }]) {
+        expect(await post(PACK, body)).toMatchObject({ status: 403, body: { code: 'admin_only' } });
+      }
+      expect((await get(PACK)).status).toBe(200); // reading stays every staff member's
+    }
+    expect(db.tables.pack_leaders.map((r) => r.athlete_id)).toEqual([LEADER]);
+    expect(logged()).toEqual([]);
+    caller.current = { athleteId: STAFF, isStaff: false, isSuperUser: true, role: 'runner' };
+    expect((await post(PACK, { athleteId: RUNNER, leader: true })).status).toBe(200);
+  });
+
+  it('one log line per real change: who, whom, which pack, before and after', async () => {
+    await post(PACK, { athleteId: RUNNER, leader: true });
+    await post(PACK, { athleteId: RUNNER, leader: true });
+    await post(PACK, { athleteId: LEADER, leader: false });
+    await post(PACK, { athleteId: LEADER, leader: false });
+    expect(logged()).toMatchObject([
+      { by: STAFF, byName: 'דן', athleteId: LEADER, name: 'אלה', what: '− מוביל דבוקה · Group 2 (לפני: מוביל, אחרי: לא מוביל)' },
+      { by: STAFF, byName: 'דן', athleteId: RUNNER, name: 'יואב', what: '+ מוביל דבוקה · Group 2 (לפני: לא מוביל, אחרי: מוביל)' },
+    ]);
+    expect(logged()[0].at).toEqual(expect.any(String));
+  });
+
+  it('a change that could not be logged is put back as it was', async () => {
+    const before = structuredClone(db.tables.pack_leaders);
+    failLog.current = true;
+    expect(await post(PACK, { athleteId: RUNNER, leader: true })).toMatchObject({ status: 500, body: { code: 'not_logged' } });
+    expect(db.tables.pack_leaders).toEqual(before);
+    expect((await post(PACK, { athleteId: LEADER, leader: false })).status).toBe(500);
+    expect(db.tables.pack_leaders).toMatchObject(before); // the same row: who appointed, and when
+    expect(logged()).toEqual([]);
   });
 
   it('only an active member of this club can lead', async () => {
@@ -178,11 +219,11 @@ describe('Y8: a youth group\'s leader is the youth coach — admin sets it, staf
     );
   });
 
-  it('a coach who is not an admin cannot change a youth group\'s leaders (other packs: as before)', async () => {
+  it('a coach who is not an admin cannot change a youth group\'s leaders (nor any other pack\'s)', async () => {
     caller.current = { athleteId: STAFF, isStaff: true, isSuperUser: false, role: 'coach' };
     const res = await post(YG, { athleteId: COACH2, leader: true });
     expect([res.status, res.body.code]).toEqual([403, 'admin_only']);
-    expect((await post(PACK, { athleteId: RUNNER, leader: true })).status).toBe(200);
+    expect((await post(PACK, { athleteId: RUNNER, leader: true })).body.code).toBe('admin_only');
   });
 
   it('an admin sets a staff account as the youth coach; an adult runner cannot lead a youth group', async () => {

@@ -71,16 +71,18 @@ export function approverPhrase(names: string[]): string {
  */
 const WINDOW_MS = 60_000;
 const LIMIT = 30;
+/** People who applied together share one address (a cafe's Wi-Fi, a mobile carrier): room for about 60 waiting screens. */
+export const SHARED_ADDRESS_LIMIT = 300;
 const hits = new Map<string, number[]>();
 
-export function rateLimited(key: string, now = Date.now()): boolean {
+export function rateLimited(key: string, now = Date.now(), limit = LIMIT): boolean {
   const recent = (hits.get(key) || []).filter((t) => now - t < WINDOW_MS);
   recent.push(now);
   hits.set(key, recent);
   if (hits.size > 5000) {
     for (const [k, v] of hits) if (!v.some((t) => now - t < WINDOW_MS)) hits.delete(k);
   }
-  return recent.length > LIMIT;
+  return recent.length > limit;
 }
 
 export function __resetRateLimit() {

@@ -68,6 +68,10 @@ const GATED = [
   '/api/athletes/abc/summary',
   '/api/plans',
   '/api/dashboard/weekly',
+  '/api/strava',
+  '/api/strava/sync-activities',
+  '/api/strava/account-check',
+  '/api/me/data-sources/strava',
 ];
 
 /** What the waiting screen and the account's own setup need. */
@@ -85,7 +89,6 @@ const ALLOWED = [
   '/api/garmin/ticket-auth',
   '/api/garmin/sso-callback/app',
   '/api/garmin/sync-activities',
-  '/api/strava/sync-activities',
   '/api/strava/disconnect',
   '/api/account/delete-request',
   '/api/maintenance',
@@ -133,6 +136,14 @@ describe('a pending member cannot use the app', () => {
     athleteRows = [PENDING];
     expect((await requireCallerForAthlete(request('/api/garmin/sync-activities'), 'p1')).denied).toBeNull();
     expect((await requireCallerForAthlete(request('/api/garmin/sync-activities'), null)).denied?.status).toBe(403);
-    expect((await requireCallerForAthlete(request('/api/strava/sync-activities'), 'someone-else')).denied?.status).toBe(403);
+    expect((await requireCallerForAthlete(request('/api/garmin/sync-activities'), 'someone-else')).denied?.status).toBe(403);
+  });
+
+  it('starting a Strava connection, and its sync, wait for approval; an approved member does both', async () => {
+    athleteRows = [PENDING];
+    for (const p of ['/api/strava?athleteId=p1', '/api/strava/sync-activities']) expect((await requireCallerForAthlete(request(p), 'p1')).denied?.status).toBe(403);
+    clearSessionCache();
+    athleteRows = [APPROVED];
+    for (const p of ['/api/strava?athleteId=p1', '/api/strava/sync-activities']) expect((await requireCallerForAthlete(request(p), APPROVED.id)).denied).toBeNull();
   });
 });

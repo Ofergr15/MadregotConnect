@@ -6,6 +6,7 @@ import { resolveExecutionVerdict } from '@/lib/plan-execution/resolve';
 import { runPageScore } from '@/lib/plan-execution/run-page-score';
 import { paceBandTolerancesForActivities } from '@/lib/pace-band/server';
 import { getPlanWeekStart } from '@/lib/utils';
+import { mainOfDay, ownDayWorkouts, workoutKeysOf } from '@/lib/plans/run-workout';
 import { buildWeekBreakdown } from '@/lib/plans/workout-parsing';
 import { COACH_ID } from '@/lib/constants';
 import { pickPlan, planRowsFilter, rowsForReader } from '@/lib/plans/scope';
@@ -13,10 +14,12 @@ import { clubWeekRuleOn, withoutClubWeeksNotTheirs } from '@/lib/plans/club-week
 import { plansForRunner } from '@/lib/plans/given-plan';
 import { publishedForRunner } from '@/lib/plans/published-week';
 import { ownPlanRowsCount, withoutOwnRows, YouthNotRead, youthPlanReader } from '@/lib/plans/scope-server';
-import { featureKnown, isFeatureEnabled } from '@/lib/features/server';
+import { featureKnown } from '@/lib/features/server';
 import { evaluateFeedbackPrompt } from '@/lib/feedback/prompts-server';
-import { qualityRunToAsk } from '@/lib/feedback/quality-hour';
+import { qualityRunToAsk, waitForQuestion } from '@/lib/feedback/quality-hour';
 import { customQuestion } from '@/lib/feedback/question-store';
+import { MATCH_FIRST_MS } from '@/lib/plans/match-then-ask';
+import { withTimeout } from '@/lib/with-timeout';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { isRunType } from '@/lib/activities/sport';
 
@@ -26,7 +29,7 @@ import { isRunType } from '@/lib/activities/sport';
 // generous enough to bridge a real gap without merging an unrelated later run.
 const CLUSTER_GAP_MS = 90 * 60 * 1000;
 
-interface Act { id: string; garmin_activity_id: number; distance: number; activity_type: string | null; start_time: string; duration: number | null }
+interface Act { id: string; garmin_activity_id: number; strava_activity_id?: number | null; distance: number; activity_type: string | null; start_time: string; duration: number | null }
 
 /**
  * The planned distance/type for one specific date, or null (rest day / no plan
@@ -37,8 +40,9 @@ interface Act { id: string; garmin_activity_id: number; distance: number; activi
  * `throwOnError`: then it throws, for a caller that shows "no plan" to a person. A week that was taken back or
  * never sent is no plan (lib/plans/given-plan.ts), also when the push picks the run it asks about: there a draft
  * over a sent week is the copy that was sent (lib/plans/published-week.ts).
+ * `mainOnly`: on a day whose two workouts are told apart, only the main one, with the keys of its parts.
  */
-export async function planTargetForDate(dateStr: string, athleteId?: string | null, opts: { throwOnError?: boolean } = {}): Promise<{ min: number; max: number; type: string; written?: true } | null> {
+export async function planTargetForDate(dateStr: string, athleteId?: string | null, opts: { throwOnError?: boolean; mainOnly?: boolean } = {}): Promise<{ min: number; max: number; type: string; written?: true; keys?: string[] } | null> {
   const supabase = createServerClient();
   const weekStart = getPlanWeekStart(new Date(`${dateStr}T12:00:00`));
   const [{ data: rowsRaw, error }, ownCounts, youth] = await Promise.all([
@@ -66,9 +70,12 @@ export async function planTargetForDate(dateStr: string, athleteId?: string | nu
   if (!plan?.parsed_workouts) return null;
 
   const dow = new Date(`${dateStr}T12:00:00`).getDay();
-  const day = buildWeekBreakdown(plan.parsed_workouts).dailyDistances.find(d => d.dayOfWeek === dow);
+  const apart = opts.mainOnly ? ownDayWorkouts(plan, dateStr) : null;
+  const main = apart && mainOfDay(apart.sessions);
+  const day = buildWeekBreakdown(apart && main ? apart.weekWith(main) : plan.parsed_workouts).dailyDistances.find(d => d.dayOfWeek === dow);
   if (!day || day.max <= 0) return null;
-  return { min: day.min, max: day.max, type: day.type, ...(day.written ? { written: true as const } : {}) };
+  return { min: day.min, max: day.max, type: day.type, ...(day.written ? { written: true as const } : {}),
+    ...(main ? { keys: main.flatMap(w => w.workoutKey ?? []) } : {}) };
 }
 
 /**
@@ -103,13 +110,21 @@ function clusterByTime(acts: Act[]): Act[][] {
  *  no plan pushed yet); otherwise the longest activity within whichever
  *  time-clustered session's total distance best matches what was actually
  *  planned for that day, so an unrelated longer run later the same day can't
- *  outrank the real (but shorter, or split across recordings) planned session. */
+ *  outrank the real (but shorter, or split across recordings) planned session.
+ *  On a day with two workouts told apart it is the main one's run: the one matched to it, else the nearest to its
+ *  own distance, not to both together. */
 async function pickMainActivity(acts: Act[], dateStr: string, athleteId: string): Promise<Act> {
   if (acts.length === 1) return acts[0];
 
-  const target = await planTargetForDate(dateStr, athleteId);
+  const target = await planTargetForDate(dateStr, athleteId, { mainOnly: true });
   if (!target) {
     return acts.reduce((a, b) => ((b.distance ?? 0) > (a.distance ?? 0) ? b : a));
+  }
+
+  if (target.keys) {
+    const keyOf = await workoutKeysOf(createServerClient(), acts.map((a) => a.id));
+    const its = acts.filter((a) => target.keys!.includes(keyOf.get(a.id) ?? ''));
+    if (its.length) return its.reduce((a, b) => ((b.distance ?? 0) > (a.distance ?? 0) ? b : a));
   }
 
   const targetMid = (target.min + target.max) / 2;
@@ -124,13 +139,16 @@ async function pickMainActivity(acts: Act[], dateStr: string, athleteId: string)
   return bestCluster.reduce((a, b) => ((b.distance ?? 0) > (a.distance ?? 0) ? b : a));
 }
 
+/** What the grade gets when the job's time (`until`) is over: the run is taken, so its push goes, with the grade if it is quick. */
+const GRADE_AT_LEAST_MS = 2_000;
+
 /**
  * The plan-vs-execution grade to put in the push, or null.
  *
  * Best-effort by design: this runs inside a sync route, and a run that can't be
  * graded (no plan matched, an unparseable workout, a missing table) has to send
  * the plain prompt rather than no prompt. Note the sync calls this BEFORE
- * matchAthleteActivities, so `resolveExecutionVerdict` is doing the matching
+ * matchAthleteActivities (after it with `question_after_match`, lib/plans/match-then-ask), so `resolveExecutionVerdict` is doing the matching
  * itself here — and its result is persisted, so the screen the push opens reads
  * the same match rather than recomputing a different one.
  *
@@ -140,18 +158,23 @@ async function pickMainActivity(acts: Act[], dateStr: string, athleteId: string)
  */
 async function gradeForPush(
   activityId: string,
+  until = Infinity,
 ): Promise<{ score: number; direction: string } | null> {
-  try {
-    const supabase = createServerClient();
-    const { tolerances } = await loadAcademySettings();
-    // Per run's athlete while `pace_band_setting` is on; the club's tolerances otherwise.
-    const verdict = await resolveExecutionVerdict(supabase, activityId, await paceBandTolerancesForActivities(supabase, tolerances, [activityId]));
-    if (!verdict || verdict.status !== 'graded' || verdict.score == null) return null;
-    if (verdict.direction === 'unknown') return null;
-    return await runPageScore(supabase, activityId);
-  } catch {
+  try { return await withTimeout(readGrade(activityId), Math.min(MATCH_FIRST_MS, Math.max(GRADE_AT_LEAST_MS, until - Date.now())), 'grade for the question'); } catch (err) {
+    // Without a grade the question still goes, and the sync goes on.
+    noteSwallowed('post-workout.grade', err);
     return null;
   }
+}
+
+async function readGrade(activityId: string): Promise<{ score: number; direction: string } | null> {
+  const supabase = createServerClient();
+  const { tolerances } = await loadAcademySettings();
+  // Per run's athlete while `pace_band_setting` is on; the club's tolerances otherwise.
+  const verdict = await resolveExecutionVerdict(supabase, activityId, await paceBandTolerancesForActivities(supabase, tolerances, [activityId]));
+  if (!verdict || verdict.status !== 'graded' || verdict.score == null) return null;
+  if (verdict.direction === 'unknown') return null;
+  return runPageScore(supabase, activityId);
 }
 
 /**
@@ -179,16 +202,19 @@ async function gradeForPush(
  * `dateStr` should be the LOCAL date-part of the activity that triggered this
  * check (start_time is already stored as the provider's own local wall-clock
  * — see CLAUDE.md — so no timezone conversion is needed here).
+ *
+ * `until`: after it no new question is begun, for a job with one limit for everybody (lib/feedback/quality-hour-tick.ts).
  */
-export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string; now?: Date }): Promise<void> {
+export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateStr: string; now?: Date; until?: number }): Promise<void> {
   try {
     const supabase = createServerClient();
+    const until = opts.until ?? Infinity;
     // A caller may hand over a whole timestamp ("2026-07-12 06:01:40" or with a T);
     // the ledger and the day query both need the bare day.
     const dateStr = opts.dateStr.slice(0, 10);
     const tag = `postWorkoutPrompt:${opts.athleteId}:${dateStr}`;
 
-    const { count } = await supabase
+    const { count, error: ledgerError } = await supabase
       .from('scheduled_notifications')
       .select('id', { count: 'exact', head: true })
       .eq('kind', 'post_workout_prompt_ledger')
@@ -197,7 +223,7 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
 
     const { data: acts } = await supabase
       .from('athlete_activities')
-      .select('id, garmin_activity_id, distance, activity_type, start_time, duration')
+      .select('id, garmin_activity_id, strava_activity_id, distance, activity_type, start_time, duration')
       .eq('athlete_id', opts.athleteId)
       .gte('start_time', `${dateStr}T00:00:00`)
       .lt('start_time', `${dateStr}T23:59:59.999`);
@@ -211,24 +237,41 @@ export async function notifyMainWorkoutFeedback(opts: { athleteId: string; dateS
     // quality / long ≥ 18 km push, easy 1-in-4 quiet card, caps, mute, quiet hours,
     // nothing while injured or paused. The card in פיד/השבוע reads the same row.
     // Everyone else keeps the existing one push per day, without the question: their app shows none.
-    const asks = await isFeatureEnabled('feedback_pain', opts.athleteId, supabase);
+    const pain = await featureKnown('feedback_pain', opts.athleteId, supabase);
+    const asks = pain === true;
     let question: string | null = null;
-    const byMark = asks ? await featureKnown('feedback_quality_hour', opts.athleteId, supabase) : false;
+    const byMark = pain === false ? false : await featureKnown('feedback_quality_hour', opts.athleteId, supabase);
     if (byMark === null) { noteSwallowed('post-workout.by-mark', new Error('feedback_quality_hour was not read')); return; } // the old rule would ask about any run
+    if (Date.now() >= until) return; // the run waits as it did
+    if (ledgerError) {
+      // Not known whether they were asked today: not asked now, rather than twice. A run of `feedback_quality_hour` waits for the
+      // job, five minutes later; any other is asked about by the next sync that stores a run of that day.
+      noteSwallowed('post-workout.ledger', ledgerError);
+      if (byMark) await waitForQuestion(supabase, opts.athleteId, main);
+      return;
+    }
+    if (byMark && !asks) {
+      // Not known whether they are asked. The push without a question would also use up the day: the run waits for the job.
+      noteSwallowed('post-workout.by-mark', new Error('feedback_pain was not read'));
+      await waitForQuestion(supabase, opts.athleteId, main);
+      return;
+    }
     if (byMark) {
       // Only a workout the coach marked, from 07:30. Whatever it answers is already written: the run is taken before the push.
-      const run = await qualityRunToAsk(supabase, { athleteId: opts.athleteId, dateStr, runs: [main, ...(acts as Act[]).filter((a) => a !== main)], now: opts.now });
+      const run = await qualityRunToAsk(supabase, { athleteId: opts.athleteId, dateStr, runs: [main, ...(acts as Act[]).filter((a) => a !== main)], now: opts.now, until });
       if (!run) return;
       main = run;
-      question = await customQuestion(supabase);
+      question = await customQuestion(supabase, opts.athleteId);
       km = run.distance > 0 ? Math.round((run.distance / 1000) * 10) / 10 : null;
     } else if (asks) {
       const decision = await evaluateFeedbackPrompt(supabase, {
-        athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), dateStr: dateStr, distanceKm: km ?? 0,
+        athleteId: opts.athleteId, activityId: String(main.garmin_activity_id), runId: main.id, dateStr: dateStr, distanceKm: km ?? 0,
       });
       if (!decision?.push) return;
     }
-    const execution = await gradeForPush(main.id);
+    const execution = await gradeForPush(main.id, until);
+    // Without the question no run was taken: only the ledger says that they were told, and it is written after the push.
+    if (!asks && Date.now() >= until) return;
 
     await notifyAthlete({
       athleteId: opts.athleteId,

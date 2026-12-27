@@ -12,10 +12,12 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock('@/lib/auth-session', () => ({
-  requireSession: async () => ({ ok: true, user: { isStaff: true, isSuperUser: false } }),
+  requireSession: async () => ({ ok: true, user: { isStaff: true, isSuperUser: false, role: 'coach' } }),
   authError: () => new Response(null, { status: 401 }),
 }));
 vi.mock('@/lib/academy/settings-server', () => ({ loadAcademySettings: async () => ({ paceAlerts: true }) }));
+// The trainees here chose to hear it; the rule itself is in paceAlertsPerson.test.ts.
+vi.mock('@/lib/academy/pace-alerts', () => ({ paceAlertsFor: async (a: { is_academy?: boolean | null }) => !!a.is_academy }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn() }));
 vi.mock('@/lib/notifications/staff', () => ({ notifyStaff: vi.fn() }));
 vi.mock('@/lib/garmin/push-week', () => ({
@@ -44,6 +46,7 @@ vi.mock('@/lib/supabase/server', () => ({
 }));
 
 import { POST } from '@/app/api/garmin/push-workouts/route';
+import { markPackSend } from '@/lib/garmin/pack-send';
 
 beforeEach(() => {
   h.garmin = []; h.apple = [];
@@ -56,26 +59,29 @@ beforeEach(() => {
 
 describe('coach push by provider', () => {
   it('Garmin and no-watch athletes take the old path; the Apple athlete is queued', async () => {
-    const res = await POST(new Request('http://x', {
+    const res = await POST(markPackSend(new Request('http://x', {
       method: 'POST',
-      body: JSON.stringify({ packWorkout: true, weekStartDate: '2026-10-04', workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1', 'apple-1', 'none-1'] }),
-    }) as never);
+      body: JSON.stringify({ weekStartDate: '2026-10-04', workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1', 'apple-1', 'none-1'] }),
+    })) as never);
     const body = await res.json();
     expect(body.results.map((r: any) => r.athleteId)).toEqual(['garmin-1', 'apple-1', 'none-1']);
     expect(h.garmin.map((a: any) => a.athlete.id)).toEqual(['garmin-1', 'none-1']);
     expect(h.apple.map((a: any) => [a.provider, a.athlete.id, a.paceTarget])).toEqual([['apple', 'apple-1', true]]);
     // The Garmin call is the same call as before the refactor, plus `notify`
     // (the sheet's "notify athletes" switch), which is on unless the body says off.
-    expect(Object.keys(h.garmin[0]).sort()).toEqual(['athlete', 'cleanDayOnce', 'notify', 'paceTarget', 'planId', 'plannedWorkouts', 'pushCopy', 'removedKeys', 'supabase', 'weekStartDate']);
+    // `from` only names the sender in the difference log (lib/watch/plan-diff): the send itself does not use it.
+    // `cancelled` does nothing without `watch_cancelled_off` (lib/watch/cancelled-off).
+    // `sayHeld` only adds to the answer: the send itself is the same (watchRanSecondWorkout).
+    expect(Object.keys(h.garmin[0]).sort()).toEqual(['athlete', 'cancelled', 'cleanDayOnce', 'from', 'notify', 'paceTarget', 'planId', 'plannedWorkouts', 'pushCopy', 'removedKeys', 'sayHeld', 'supabase', 'weekStartDate']);
     expect(h.garmin.every((a: any) => a.notify === true)).toBe(true);
   });
 
   it('a quiet send (notifyAthletes: false) tells no athlete', async () => {
     h.garmin.length = 0;
-    await POST(new Request('http://x', {
+    await POST(markPackSend(new Request('http://x', {
       method: 'POST',
-      body: JSON.stringify({ packWorkout: true, weekStartDate: '2026-10-04', notifyAthletes: false, workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1'] }),
-    }) as never);
+      body: JSON.stringify({ weekStartDate: '2026-10-04', notifyAthletes: false, workouts: [{ dayOfWeek: 0, name: 'x', steps: [] }], athleteIds: ['garmin-1'] }),
+    })) as never);
     expect(h.garmin.map((a: any) => a.notify)).toEqual([false]);
   });
 });

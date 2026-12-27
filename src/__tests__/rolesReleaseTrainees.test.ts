@@ -37,7 +37,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockReset().mockImplementation(() => {});
   push.mockClear(); membership.mockReset(); onQuery = () => false;
   db = createMemoryDb({ fail: (q) => (onQuery(q as Query) ? { code: '57014', message: 'timeout' } : null), schema: {
-    athletes: ['id', 'coach_id', 'name', 'status', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id'],
+    athletes: ['id', 'coach_id', 'name', 'status', 'approved', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
     academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason'],
   } });
@@ -45,6 +45,8 @@ beforeEach(() => {
     { id: K, coach_id: COACH_ID, name: 'Coach', status: 'active', role: 'coach', extra_roles: ['academy_coach'], is_academy: false, is_core_runner: false, is_story_editor: false, academy_coach_id: null },
     { id: T1, coach_id: COACH_ID, name: 'Dana', status: 'active', role: 'runner', extra_roles: [], is_academy: true, academy_coach_id: K },
     { id: T2, coach_id: COACH_ID, name: 'Omer', status: 'active', role: 'runner', extra_roles: [], is_academy: true, academy_coach_id: NEW },
+    // The admin who saves: the last admin is never taken off.
+    { id: 'boss', coach_id: COACH_ID, name: 'Boss', status: 'active', role: 'admin', extra_roles: [], is_academy: false, academy_coach_id: null },
   );
   db.tables.academy_trainee_coaches.push({ athlete_id: T1, coach_id: K }, { athlete_id: T2, coach_id: NEW }, { athlete_id: T2, coach_id: K });
 });

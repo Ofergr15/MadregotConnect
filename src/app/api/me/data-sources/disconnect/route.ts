@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireAthlete } from '@/lib/auth-session';
+import { askStravaStays, takeOffStrava } from '@/lib/account/email-added';
 import { decrypt } from '@/lib/encryption';
 import { israelToday } from '@/lib/utils';
 import { getValidStravaToken } from '@/lib/strava/enrich';
@@ -20,6 +21,7 @@ export const dynamic = 'force-dynamic';
  * so the app stops appearing in the member's Strava settings; a failure there does
  * not block the local erase, which is the part we control.
  * Apple Health has nothing server-side: the device stops its observers.
+ * Strava, 409 strava_stays_for_now: within seven days of an address added with `member_set_email` (503 unavailable: not known).
  */
 export async function GET(request: Request) {
   const auth = await requireAthlete(request);
@@ -41,6 +43,10 @@ export async function POST(request: Request) {
   const row = await readSourceRow(db, athleteId).catch(() => null);
   if (!row) return NextResponse.json({ error: 'athlete not found' }, { status: 404 });
 
+  // Before Strava is told anything.
+  const asked = provider === 'strava' ? await askStravaStays(db as never, athleteId) : { no: null };
+  if (asked.no) return NextResponse.json(asked.no.body, { status: asked.no.status });
+
   let stravaDeauthorized: boolean | null = null;
   if (provider === 'strava' && row.strava_auth) {
     try {
@@ -60,7 +66,8 @@ export async function POST(request: Request) {
   }
 
   const counts = await disconnectCounts(db, athleteId, israelToday());
-  const { error } = await db.from('athletes').update(disconnectPatch(provider, row)).eq('id', athleteId);
+  const { error, no } = await takeOffStrava(db as never, athleteId, db.from('athletes').update(disconnectPatch(provider, row)).eq('id', athleteId), asked);
+  if (no) return NextResponse.json(no.body, { status: no.status });
   if (error) {
     console.error('data-sources disconnect failed:', error.code);
     return NextResponse.json({ error: 'failed to disconnect' }, { status: 500 });

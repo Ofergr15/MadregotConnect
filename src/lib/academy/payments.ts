@@ -431,12 +431,12 @@ export function paymentReminderText(row: PaymentRowView, monthLabel: string): st
     return `היי ${name}, נראה שהוראת הקבע הפסיקה לעבוד. אפשר לחדש אותה בקישור הקודם, ואם נוח לך — נסגור את זה בטלפון.`;
   }
   if (row.state === 'link_overdue' || row.state === 'link_pending') {
-    return `היי ${name}, שלחתי קישור להקמת הוראת קבע ונראה שהוא עוד לא הושלם. אם משהו לא עבד תגיד לי ואשלח שוב.`;
+    return `היי ${name}, שלחתי קישור להקמת הוראת קבע ונראה שהוא עוד לא הושלם. אם משהו לא עבד אפשר לכתוב לי ואשלח שוב.`;
   }
   if (row.state === 'awaiting_link') {
     return `היי ${name}, אשלח לך קישור להקמת הוראת קבע כדי לסדר את התשלום מהחודש הבא.`;
   }
-  return `היי ${name}, בדיקה קטנה — התשלום של ${monthLabel} עוד לא נרשם אצלי. אם שילמת, תתעלם מההודעה.`;
+  return `היי ${name}, בדיקה קטנה — התשלום של ${monthLabel} עוד לא נרשם אצלי. אם שילמת, אפשר להתעלם מההודעה.`;
 }
 
 function round2(n: number): number {

@@ -11,6 +11,7 @@
 // GET /api/plan-execution and scripts/replay-pace-band.mts grade with.
 // Contract: docs/native-contracts/pace-band-extras.md.
 
+import { countByPack, countedMembers } from '@/lib/packs/counted';
 import { NextResponse } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
@@ -79,8 +80,7 @@ export async function bandOverrides(db: Db, caller: VerifiedCaller): Promise<Res
     rows<AthleteRow>('athletes', db.from('athletes').select('id, name, group_id').eq('coach_id', COACH_ID)),
   ]);
   const packName = new Map(groups.map((g) => [String(g.id), g.name]));
-  const memberCount = new Map<string, number>();
-  for (const a of athletes) if (a.group_id) memberCount.set(String(a.group_id), (memberCount.get(String(a.group_id)) ?? 0) + 1);
+  const memberCount = countByPack((await countedMembers(db)) ?? athletes);
 
   // A stored row for a pack or athlete that no longer exists is not shown: nobody is graded by it.
   const packs = [...layers.packs]

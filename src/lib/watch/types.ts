@@ -1,6 +1,7 @@
 import type { WatchPushContext } from '@/lib/notifications/watch-push-copy';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import type { createServerClient } from '@/lib/supabase/server';
+import type { WatchSender } from '@/lib/watch/plan-diff';
 import type { PushResult, PushTargetAthlete } from '@/lib/garmin/push-week';
 
 /**
@@ -40,8 +41,12 @@ export interface DeliverWeekInput {
   leave?: ReadonlySet<string>;
   /** The caller already holds these days (send-lock.ts). */
   lockHeld?: boolean;
+  /** A workout of no plan: what its rows are known by (lib/garmin/push-week.ts). For Apple, a pack send's (./pack-row). */
+  deliveryKey?: string;
   /** Garmin: the earlier copy goes only once the new one is there (lib/garmin/push-week.ts). The iPhone's queue always works so. */
   keepUntilSent?: boolean;
+  /** Who sends, for the line `watch_plan_diff_log` writes (lib/watch/plan-diff.ts). Changes nothing in the send. */
+  from?: WatchSender;
 }
 
 /**

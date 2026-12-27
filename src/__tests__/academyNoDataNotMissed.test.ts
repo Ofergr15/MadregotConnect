@@ -25,7 +25,7 @@ vi.mock('@/lib/academy/coach-tools-server', () => ({
 vi.mock('@/lib/academy/pace-update-work', async (real) => ({ ...await real<object>(), loadOpenPaceUpdates: async () => [] }));
 vi.mock('@/lib/academy/readiness-server', () => ({ loadReadinessInputs: async () => ({}) }));
 const { buildCoachTools } = await import('@/lib/academy/coach-tools-build');
-const { loadNoDataIds } = await import('@/lib/academy/no-data-server');
+const { loadNoDataIds, loadNotConnectedIds } = await import('@/lib/academy/no-data-server');
 
 let db: ReturnType<typeof createMemoryDb>;
 const failing = (table: string) => failingReads(db.client, (t) => t === table) as never;
@@ -57,6 +57,19 @@ describe('loadNoDataIds', () => {
   });
 });
 
+describe('loadNotConnectedIds: who is called "no watch connected"', () => {
+  const watch = (athlete_id: string, over: object = {}) => ({ id: `w-${athlete_id}`, athlete_id, revoked_at: null, scheduler_authorized: true, ...over });
+  it('not a runner with a live Apple Watch, who is still graded as before; a removed watch does not count', async () => {
+    db = createMemoryDb({ schema: { athletes: ['id', 'garmin_auth', 'strava_auth', 'garmin_auth_failed_at'], athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type'], athlete_devices: ['id', 'athlete_id', 'revoked_at', 'scheduler_authorized'] } });
+    db.tables.athletes.push(...['bare', 'apple', 'gone'].map((id) => ({ id, garmin_auth: null, strava_auth: null, garmin_auth_failed_at: null })));
+    db.tables.athlete_devices.push(watch('apple'), watch('gone', { revoked_at: '2026-10-01T00:00:00Z' }));
+    const ids = ['bare', 'apple', 'gone'];
+    expect([...await loadNotConnectedIds(db.client as never, ids, TODAY)].sort()).toEqual(['bare', 'gone']);
+    expect([...await loadNoDataIds(db.client as never, ids, TODAY)].sort()).toEqual(['apple', 'bare', 'gone']);
+    expect((await loadNotConnectedIds(failing('athlete_devices'), ids, TODAY)).size).toBe(0);
+  });
+});
+
 describe('the missed-week suggestion', () => {
   const missed = async (client: unknown) => (await buildCoachTools(client as never, IDS, { now: new Date(`${TODAY}T10:00:00Z`), withMissedKm: false })).missed.map((m) => m.athleteId);
   it('is made for everybody except who has nothing connected', async () => {
@@ -68,7 +81,8 @@ describe('the missed-week suggestion', () => {
   it('nobody missed anything: the connection is not read', async () => {
     red = [];
     await missed(db.client);
-    expect(db.log).toEqual([]);
+    // The club's own switches are the only thing asked: nobody's row and nobody's runs.
+    expect(db.log.filter((l) => l.table !== 'feature_enablements')).toEqual([]);
   });
 });
 

@@ -22,12 +22,12 @@ export function normalizeWeekData(raw: unknown, week: string): WeekData {
   const plan = obj<Partial<WeekSnapshot['plan']>>(d.plan, {});
   const pdf = obj<Partial<WeekSnapshot['pdf']>>(d.pdf, {});
   // No readiness at all: the week as if nothing were done yet (the real model's answer, so total > 0).
-  const empty = readiness({ planStatus: 'none', nutrition: false, qualityPicked: false, toApprove: 0, polls: false, message: false });
+  const empty = readiness({ planStatus: 'none', delivered: false, nutrition: false, qualityPicked: false, toApprove: 0, polls: false, message: false });
   const r = obj<Partial<WeekSnapshot['readiness']>>(d.readiness, empty);
   return {
     ...d,
     weekStart: typeof d.weekStart === 'string' ? d.weekStart : week,
-    plan: { status: plan.status ?? 'none', createdAt: plan.createdAt ?? null, newestStatus: plan.newestStatus ?? plan.status ?? 'none' },
+    plan: { status: plan.status ?? 'none', createdAt: plan.createdAt ?? null, newestStatus: plan.newestStatus ?? plan.status ?? 'none', delivered: typeof plan.delivered === 'boolean' ? plan.delivered : null },
     pdf: { training: pdf.training ?? null, nutrition: pdf.nutrition ?? null },
     weekNumber: typeof d.weekNumber === 'number' ? d.weekNumber : 0,
     days: arr<WeekSnapshot['days'][number]>(d.days).map((day) => ({ ...day, sessions: arr(day?.sessions) })),

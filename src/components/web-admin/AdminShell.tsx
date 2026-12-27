@@ -8,6 +8,7 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Spinner } from '@/components/ui';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/lib/utils';
+import { useFeature } from '@/lib/features/use-feature';
 import { ADMIN_BASE, ADMIN_JOBS } from './nav';
 
 type Access = 'checking' | 'ok' | 'signedOut' | 'staffOnly' | 'notFound' | 'error';
@@ -21,6 +22,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
   const t = useTranslations('webAdmin');
   const path = usePathname();
   const [access, setAccess] = useState<Access>('checking');
+  const fromSite = useFeature('web_plan_table'); // the site's own links lead here, so there is a way back to it
 
   const check = useCallback(async () => {
     setAccess('checking');
@@ -72,6 +74,7 @@ export function AdminShell({ children }: { children: React.ReactNode }) {
         <Link href={ADMIN_BASE} className="mb-4 px-4 text-xl font-bold text-brand">{t('title')}</Link>
         {item(ADMIN_BASE, t('nav.home'), path === ADMIN_BASE)}
         {ADMIN_JOBS.map((j) => item(j.href, t(`nav.${j.key}`), path?.startsWith(j.href) ?? false, j.ready))}
+        {fromSite && <Link href="/dashboard" className="mt-auto rounded-pill px-4 py-3 text-sm text-ink-700 hover:bg-page">{t('back')}</Link>}
       </aside>
       <main className="min-w-0 flex-1 p-8">{children}</main>
     </div>

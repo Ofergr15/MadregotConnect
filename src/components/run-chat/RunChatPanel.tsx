@@ -1,6 +1,6 @@
 'use client';
 
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslations } from 'next-intl';
 import { ArrowRight, Loader2 } from 'lucide-react';
 import {
@@ -22,6 +22,8 @@ import {
 } from '@/lib/stream/client';
 import { messageMentionsAi } from '@/lib/run-chat/ai-mention';
 import { claimAiTurn, releaseAiTurn } from '@/lib/run-chat/ai-lock';
+import { mentionListSetup } from '@/lib/run-chat/mention-list';
+import { useFeature } from '@/lib/features/use-feature';
 import { orderSeedMessagesFirst } from '@/lib/run-chat/seed-order';
 import { AI_USER_ID } from '@/lib/stream/constants';
 import { formatActivityDateWith } from '@/lib/utils';
@@ -33,6 +35,7 @@ import { RunChatAttachment } from './RunChatAttachment';
 import { RunChatAvatar } from './RunChatAvatar';
 import { RunChatContentEditable } from './RunChatContentEditable';
 import { RunChatMessageUI } from './RunChatMessage';
+import { ReadMarksContext, RunChatMessageStatus } from './RunChatMessageStatus';
 
 export interface RunChat {
   id: string;
@@ -106,6 +109,8 @@ function ChatPanel({
 }: ChatPanelProps) {
   const t = useTranslations('runChat');
   const [aiLoading, setAiLoading] = useState(false);
+  // Off (also while it loads): no button, not in the "@" list, and a typed @aicoach is a plain message.
+  const aiOn = useFeature('run_chat_ai');
   const matchedWorkout = (chat.planned_workout as {
     structured?: { name?: string; partIndex?: number; partCount?: number };
   } | null)?.structured;
@@ -137,17 +142,23 @@ function ChatPanel({
   );
 
   useEffect(() => {
-    if (!enableAiTrigger) return;
+    client.setMessageComposerSetupFunction(mentionListSetup(aiOn));
+  }, [client, aiOn]);
+
+  useEffect(() => {
+    if (!enableAiTrigger || !aiOn) return;
     const handler = channel.on('message.new', (event) => {
       const message = event.message;
       if (!message || message.user?.id === AI_USER_ID) return;
       if (!messageMentionsAi(message)) return;
+      // Whoever wrote the question asks it, not every open screen that sees it.
+      if (message.user?.id !== channel.getClient().userID) return;
       // Stream often emits the local echo and the server confirm as two
       // message.new events. The lock is per chat, so the second is a no-op.
       void triggerAi(message.id);
     });
     return () => handler.unsubscribe();
-  }, [channel, enableAiTrigger, triggerAi]);
+  }, [channel, enableAiTrigger, aiOn, triggerAi]);
 
   return (
     <div className="run-chat-panel flex h-full flex-col bg-page text-ink-700" dir="rtl" lang="he">
@@ -185,7 +196,7 @@ function ChatPanel({
             {matchedWorkout?.name
               ? ` · ${t('planLabel', { name: matchedWorkout.name })}${
                   matchedWorkout.partCount && matchedWorkout.partCount > 1
-                    ? ` (${matchedWorkout.partIndex}/${matchedWorkout.partCount})`
+                    ? ` (${Math.min(matchedWorkout.partIndex ?? 1, matchedWorkout.partCount)}/${matchedWorkout.partCount})`
                     : ''
                 }`
               : ''}
@@ -195,7 +206,7 @@ function ChatPanel({
       </div>
 
       <div className="run-chat-shell flex min-h-0 flex-1 flex-col">
-        <RunChatSessionProvider chatId={chat.id} supabaseToken={supabaseToken}>
+        <RunChatSessionProvider chatId={chat.id} supabaseToken={supabaseToken} ownRun={client.userID === chat.athlete_id}>
           <PlanEditPromptProvider
             chatId={chat.id}
             supabaseToken={supabaseToken}
@@ -205,6 +216,7 @@ function ChatPanel({
               <WithComponents
                 overrides={{
                   MessageUI: RunChatMessageUI,
+                  MessageStatus: RunChatMessageStatus,
                   MessageActions: RunChatMessageActions,
                   Attachment: RunChatAttachment,
                   Avatar: RunChatAvatar,
@@ -221,7 +233,7 @@ function ChatPanel({
                         </div>
                         <div className="run-chat-mention-rail flex shrink-0 items-center gap-2">
                           {coach && <CoachMentionButton channel={channel} coach={coach} />}
-                          <AiMentionButton channel={channel} />
+                          {aiOn && <AiMentionButton channel={channel} />}
                         </div>
                       </div>
                     </div>
@@ -253,7 +265,11 @@ interface ConnectedRunChatProps {
   onBack?: () => void;
   viewerLabel?: string;
   enableAiTrigger?: boolean;
+  /** Whose "read" may be shown (`readMarks` of POST /api/run-chat). Not there = nobody's. */
+  readMarks?: readonly string[];
 }
+
+const NO_MARKS: readonly string[] = [];
 
 export function ConnectedRunChat({
   tokenData,
@@ -264,6 +280,7 @@ export function ConnectedRunChat({
   onBack,
   viewerLabel,
   enableAiTrigger,
+  readMarks = NO_MARKS,
 }: ConnectedRunChatProps) {
   const t = useTranslations('runChat');
   const client = useConnectedStreamClient(tokenData);
@@ -291,6 +308,29 @@ export function ConnectedRunChat({
     };
   }, [client, chat.activity_id]);
 
+  // Somebody who joins while the chat is open: whether their marks may be shown is asked once, for each person.
+  const [marks, setMarks] = useState(readMarks);
+  useEffect(() => { setMarks(readMarks); }, [readMarks]);
+  const asked = useRef(new Set<string>());
+  useEffect(() => {
+    if (!channel) return;
+    let cancelled = false;
+    const added = channel.on('member.added', (event) => {
+      const id = event.member?.user_id ?? event.user?.id;
+      if (!id || id === client?.userID || marks.includes(id) || asked.current.has(id)) return;
+      asked.current.add(id);
+      fetch('/api/run-chat', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${supabaseToken}`, 'Content-Type': 'application/json' },
+        body: JSON.stringify({ activityId: chat.activity_id, readMarks: true }),
+      })
+        .then((response) => (response.ok ? response.json() : null))
+        .then((body) => { if (!cancelled && Array.isArray(body?.readMarks)) setMarks(body.readMarks); })
+        .catch(() => { /* not known: no mark of theirs */ });
+    });
+    return () => { cancelled = true; added.unsubscribe(); };
+  }, [channel, client, marks, supabaseToken, chat.activity_id]);
+
   if (error) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
@@ -313,6 +353,7 @@ export function ConnectedRunChat({
   }
 
   return (
+    <ReadMarksContext.Provider value={marks}>
     <ChatPanel
       channel={channel}
       chat={chat}
@@ -325,5 +366,6 @@ export function ConnectedRunChat({
       enableAiTrigger={enableAiTrigger}
       canEditPlan={Boolean(tokenData.isStaff) || tokenData.userId === chat.athlete_id}
     />
+    </ReadMarksContext.Provider>
   );
 }

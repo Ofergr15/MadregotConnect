@@ -7,9 +7,11 @@ import { planDayKey } from '@/lib/plans/workout-parsing';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
 import { packCopies, packWeekForWatch } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
-import { chooseOwnPlan } from '@/lib/watch/own-plan';
+import { chooseOwnPlan, weeksByHandOf } from '@/lib/watch/own-plan';
 import { academyAlarms, providerFor } from '@/lib/watch/own-week';
 import { sendOwn } from '@/lib/watch/own-send';
+import { needsPack } from '@/lib/watch/needs-pack';
+import { CHOOSE_PACK } from '@/lib/watch/send-words';
 import { leftBehind, type LeftBehind } from '@/lib/watch/old-stays';
 import { SEND_RUNNING } from '@/lib/watch/send-lock';
 import { planWeekStartOf } from '@/lib/utils';
@@ -63,9 +65,10 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
   // Their own week, or the club's when it is the one they would get, could not be read: nothing else goes in its place.
   if (own.notRead) return { status: 'failed', error: 'plan-not-read' };
   // The day of a race written for them is the race's, also inside an academy week.
-  const race = own.kind === 'academy' ? split.given.find((p) => p.athlete_id === athleteId && personalDates(p, weekStartDate).includes(date)) : null;
+  const race = own.kind === 'academy' ? weeksByHandOf(split, athleteId).find((p) => personalDates(p, weekStartDate).includes(date)) : null;
   const { plan, kind } = race ? { plan: race, kind: 'manual' as const } : own;
   if (!plan?.parsed_workouts) return { status: 'no-workout' };
+  if (await needsPack(supabase, athlete as { group_id?: string | null }, kind)) return { status: 'failed', error: CHOOSE_PACK };
 
   // The club's week: this runner's pack's copy, from either stored shape (lib/plans/pack-copies).
   // A week written for them (academy, by hand) goes as written.
@@ -83,6 +86,7 @@ export async function resendOwnDay(athleteId: string, date: string, supabase: Db
     supabase, athlete: athlete as never, plannedWorkouts: day, weekStartDate, planId: plan.id,
     paceTarget: kind === 'academy' && await academyAlarms(athleteId),
     today,
+    from: 'own-day' as const,
     notify: false, // they are holding the phone that just did it
   });
   if (out.status === 'busy') return { status: SEND_RUNNING };

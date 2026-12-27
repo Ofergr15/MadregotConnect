@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useTranslations } from 'next-intl';
@@ -23,8 +23,11 @@ import { personMatches } from '@/lib/search/match';
 import { useContentLevels } from '@/components/content/use-hub';
 import { EditorPhoneLayout } from '@/components/publish/PhonePreview';
 import { useFeature } from '@/lib/features/use-feature';
+import { HOUR_PASSED, HOUR_PASSED_UNSURE, sendHour } from '@/lib/publish/passed-hour';
 import { PEOPLE_NEED_PUSH, PEOPLE_NO_CIRCLE } from '@/lib/publish/reach';
 import { isNoAnswer } from '@/lib/no-answer';
+import { RETURNED_URL, returnedStart } from '@/lib/publish/returned';
+import { useReturned } from '@/components/content/DraftsReturned';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // לפרסם (mockup publish, C1–C3): a message, a cheer, a survey — each a post on the feed with
@@ -200,6 +203,47 @@ export default function PublishPage() {
   const [namesShown, setNamesShown] = useState(true);
   const [sAudience, setSAudience] = useState<AudienceChoice>({ mode: 'all', groupIds: [], athleteIds: [] });
 
+  // "חזר אליך" › לעריכה (?returned=): the page opens filled with what was sent, and sending it takes it off that list.
+  const tBack = useTranslations('draftsReturned');
+  const { data: back, error: backError, mutate: mutateBack } = useReturned();
+  const [returnedId, setReturnedId] = useState<string | null>(null);
+  const [filled, setFilled] = useState<Kind | null>(null);
+  useEffect(() => { setReturnedId(new URLSearchParams(window.location.search).get('returned')); }, []);
+  useEffect(() => {
+    if (!returnedId || filled) return;
+    if (backError) { setMsg({ ok: false, text: tBack('notLoaded') }); return; }
+    if (!back) return;
+    const d = back.returned.find((x) => x.id === returnedId);
+    if (!d) { setFilled(kind); setReturnedId(null); setMsg({ ok: false, text: tBack('gone') }); return; }
+    const s = returnedStart(d);
+    // A cheer whose text does not name the person: the members' list does.
+    if (s.kind === 'cheer' && !s.name && !club.loaded) return;
+    const k: Kind = s.kind === 'circle' ? 'message' : s.kind;
+    setFilled(k); setMsg(null); setKind(k);
+    if (s.kind === 'circle') { setPlace('circle'); setText(s.text); setDays(s.days); setCirclePush(s.push); return; }
+    setPush(s.push);
+    if (s.kind === 'message') {
+      setPlace('feed'); setText(s.text); setImageUrl(s.imageUrl); setAudience(s.audience);
+      if (s.at) { setWhen('later'); setAt(s.at); }
+      if (s.pin) { setPin(true); setPinChoice(s.pin.choice); setPinDate(s.pin.date); }
+    } else if (s.kind === 'cheer') {
+      setWho({ id: s.athleteId, name: s.name ?? club.people.find((p) => p.id === s.athleteId)?.name ?? tBack('someone') });
+      setReason(s.reason); setCheer(s.text); setCheerDays(s.days);
+    } else {
+      setQuestion(s.question); setOptions(s.options); setSAudience(s.audience); setMulti(s.multi); setNamesShown(s.namesShown); setReminders(s.reminders);
+      if (s.closesAt === 'past') { const k: CloseKind = 'week'; setClose({ kind: k, ...closePreset(k) }); }
+      else if (s.closesAt) { const c = israelDateTime(s.closesAt); setClose({ kind: 'date', date: c.date, time: c.time }); }
+      else setClose((c) => ({ ...c, kind: 'none' }));
+      if (s.pin) { setSPin(true); setSPinChoice(s.pin.choice); setPinDate(s.pin.date); }
+    }
+  }, [returnedId, filled, back, backError, club, kind, tBack]);
+  const doneWithReturned = async () => {
+    // Something of another kind was sent from here instead: what came back is still to be done.
+    if (!returnedId || kind !== filled) return;
+    const res = await fetch(RETURNED_URL, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify({ id: returnedId, action: 'clear' }) }).catch(() => null);
+    if (res?.ok) await mutateBack(); else setMsg((m) => (m ? { ...m, text: `${m.text} ${tBack('stillListed')}` } : m));
+  };
+
   const upload = async (file: File) => {
     setUploading(true);
     try {
@@ -211,6 +255,8 @@ export default function PublishPage() {
     } catch { setMsg({ ok: false, text: t('uploadFailed') }); } finally { setUploading(false); }
   };
 
+  /** A try of this page had no answer, so it may be on its hour already: the server is asked, not this page's clock. */
+  const lostAnswer = useRef(false);
   const send = async (url: string, body: unknown, circle: CircleEnd = 'none') => {
     setBusy(true); setMsg(null);
     /** The feed half did not go out, or is not known to have. `why`: the server's reason, when there is one. */
@@ -227,13 +273,14 @@ export default function PublishPage() {
     let sent = false;
     try {
       const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) }).catch(() => null);
-      if (!res || isNoAnswer(res.status)) { feedMissed('unclear'); return; }
+      if (!res || isNoAnswer(res.status)) { lostAnswer.current = true; feedMissed('unclear'); return; }
       if (!res.ok) {
         const out = await res.json().catch(() => ({}));
         // Pin / more than one answer before 160 is in the database: said plainly, nothing was posted.
         if ((out as { error?: string }).error === MIGRATION_161) { feedMissed('refused', MIGRATION_TEXT); return; }
         if ((out as { error?: string }).error === MIGRATION_164) { feedMissed('refused', MIGRATION_164_TEXT); return; }
         if ((out as { code?: string }).code === PEOPLE_NEED_PUSH.code) { feedMissed('refused', PEOPLE_NEED_PUSH.error); return; }
+        if ((out as { code?: string }).code === HOUR_PASSED.code) { feedMissed('refused', (out as { error?: string }).error ?? HOUR_PASSED.error); return; }
         // To several, stopped part-way: how many got it, and whether a second try is safe (lib/publish/earlier-try).
         const { code, error: why, message } = out as { code?: string; error?: string; message?: string };
         if (code === 'partly_sent' && message) { feedMissed('refused', message); return; }
@@ -263,7 +310,7 @@ export default function PublishPage() {
       const notYet = done.waiting && done.pinned === false && done.notice;
       setMsg({ ok: true, text: notYet ? notYet : done.notice ? `${said} · ${done.notice}` : said });
       setTimeout(() => router.push('/dashboard/content'), done.notice ? 5000 : 900);
-    } catch { if (!sent) feedMissed('retry'); } finally { if (!sent) setBusy(false); }
+    } catch { if (!sent) feedMissed('retry'); } finally { if (sent) void doneWithReturned(); else setBusy(false); }
   };
 
   // This account's level in the part being published (הרשאות): 3 publishes, 2 sends for approval.
@@ -301,6 +348,9 @@ export default function PublishPage() {
     if (kind === 'message') {
       const toCircle = { title: preview.title, text: preview.body, days, push: circlePush };
       if (place === 'circle') { void send('/api/admin/club-stories', toCircle); return; }
+      const scheduleAt = push && when === 'later' && at ? new Date(at).toISOString() : null;
+      // Before the circle: the server refuses the message, and the circle would be up without it.
+      if (sendHour({ scheduleAt }) === 'passed' && !(place === 'feed' && lostAnswer.current)) { setMsg({ ok: false, text: lostAnswer.current ? HOUR_PASSED_UNSURE.error : HOUR_PASSED.error }); return; }
       if (place === 'both') {
         // The circle first, quietly; the feed post (and its push, if on) is the send below.
         // Busy from here, not from `send`: a second tap while the circle is asked would publish both again.
@@ -311,11 +361,11 @@ export default function PublishPage() {
           const res = await fetch('/api/admin/club-stories', { method: 'POST', headers, body: JSON.stringify({ ...toCircle, push: false, audience }) }).catch(() => null);
           const kept = res?.ok ? ((await res.json().catch(() => null)) as { draft?: boolean } | null)?.draft : false;
           const circle: CircleEnd = !res || isNoAnswer(res.status) ? 'unclear' : res.ok ? (kept ? 'waits' : 'ok') : res.status >= 500 || res.status === 429 ? 'retry' : 'refused';
-          void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt: push && when === 'later' && at ? new Date(at).toISOString() : null, ...pinBody }, circle);
+          void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt, ...pinBody }, circle);
         })();
         return;
       }
-      void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt: push && when === 'later' && at ? new Date(at).toISOString() : null, ...pinBody });
+      void send('/api/admin/publish/message', { text, imageUrl, audience, push, scheduleAt, ...pinBody });
     } else if (kind === 'cheer') {
       void send('/api/admin/cheers', { athleteId: who!.id, reason, text: cheer ?? autoCheer, push, days: cheerDays });
     } else {

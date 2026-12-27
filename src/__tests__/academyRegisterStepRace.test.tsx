@@ -79,7 +79,7 @@ describe('/academy-register — the prefill lands after the first page', () => {
     await act(async () => { resolvePrefill!({ prefill: { name: 'Dana Levi', email: 'dana@example.com', phone: '0501234567', existing: true } }); });
     await flush();
     // The one page, on its send button — not the crash screen.
-    expect(screen.getByText('כמה פרטים, ואתה באפליקציה')).toBeTruthy();
+    expect(screen.getByText('כמה פרטים וסיימנו')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'לשלוח' })).toBeTruthy();
   });
 

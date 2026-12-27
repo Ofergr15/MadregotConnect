@@ -4,7 +4,7 @@ import { unstable_cache } from 'next/cache';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { computeRoster } from '@/lib/coach/roster-server';
-import { painEyes } from '@/lib/feedback/pain-server';
+import { daysAgo, painAnswerEyes, ROSTER_PAIN_DAYS } from '@/lib/feedback/pain-answer-readers';
 import { rosterFor } from '@/lib/feedback/pain-view';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -46,8 +46,8 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: 'week must be YYYY-MM-DD' }, { status: 400 });
     }
     const full = await roster(week);
-    const sees = await painEyes(createServerClient(), caller, full.runners.map((r) => r.id));
-    return NextResponse.json(rosterFor(full, sees));
+    const sees = await painAnswerEyes(createServerClient(), caller, full.runners.map((r) => r.id));
+    return NextResponse.json(rosterFor(full, (id) => sees(id, daysAgo(ROSTER_PAIN_DAYS))));
   } catch (error: any) {
     console.error('[coach/roster] failed:', error);
     reportRouteError('coach/roster', error);

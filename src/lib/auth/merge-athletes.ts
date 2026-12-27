@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { carryAcademy, readAcademyOf } from '@/lib/auth/merge-academy';
+import { mergeWithApple, planMerge, type MergeStop } from '@/lib/auth/merge-apple';
 
 /**
  * Fold a duplicate athlete row into the real one, at runtime.
@@ -24,6 +25,9 @@ import { carryAcademy, readAcademyOf } from '@/lib/auth/merge-academy';
  * Best-effort by design. Every caller is on a request that has already succeeded
  * — the member is signed in either way, and being signed into the right account a
  * minute later is much better than a sign-in that fails.
+ *
+ * With `moveApple` and the switch `merge_moves_apple` on, the Apple sign-in goes along (./merge-apple). `stop` = why it did not
+ * run then. Without `moveApple` the switch is not read.
  */
 export async function mergeAthleteRows(
   admin: SupabaseClient,
@@ -37,21 +41,32 @@ export async function mergeAthleteRows(
      * address. Defaults to false so no automatic caller can pass it by accident.
      */
     allowRealEmailDuplicate?: boolean;
+    /** Passed by the staff button alone (admin/registrations/link). */
+    moveApple?: boolean;
   },
-): Promise<{ merged: boolean; error?: string }> {
+): Promise<{ merged: boolean; error?: string; stop?: MergeStop }> {
   if (!input.duplicateId || !input.realId || input.duplicateId === input.realId) {
     return { merged: false, error: 'two different athlete ids are required' };
   }
   try {
+    const plan = input.moveApple ? await planMerge(admin, input.duplicateId, input.realId) : 'as-before';
+    if (plan !== 'as-before' && plan !== 'with-apple') return { merged: false, error: plan, stop: plan };
     // Read first: the row that holds it is gone after the merge.
     const academy = await readAcademyOf(admin, input.duplicateId, input.realId);
     if (academy.error) return { merged: false, error: academy.error };
-    const { data, error } = await admin.rpc('merge_athlete_rows', {
+    const args = {
       p_dup: input.duplicateId,
       p_real: input.realId,
       p_reason: input.reason,
       p_require_synthetic_dup: !input.allowRealEmailDuplicate,
-    });
+    };
+    if (plan === 'with-apple') {
+      const done = await mergeWithApple(admin, args);
+      if (done === 'merged') await carryAcademy(admin, input.duplicateId, input.realId, academy.carry);
+      if (done === 'merged') return { merged: true };
+      if (done !== 'as-before') return { merged: false, error: done, stop: done };
+    }
+    const { data, error } = await admin.rpc('merge_athlete_rows', args);
     if (error) {
       // 42883 = the function does not exist, i.e. migration 097 has not been
       // applied to this environment yet. Worth its own line in the log: the

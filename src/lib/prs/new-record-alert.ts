@@ -11,6 +11,7 @@ import { readPrExclusions, type PrExclusions } from './exclusions-store';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { areTwins, withoutTwins, type TwinCandidate } from '@/lib/academy/twins';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { personalRecordCardAllowed } from './record-card-gate';
 
 /**
@@ -166,7 +167,7 @@ export async function notifyNewRecords(athleteId: string): Promise<NewRecord[]> 
     // Said already? The notification row is the memory (kind 'record', the run in the
     // url) — under this id or any twin's: the Strava copy synced first is the same run.
     const ids = twinGroupIds(activityId, acts as Array<RunActivityRow & Partial<TwinCandidate>>);
-    const { data: prior } = await supabase
+    const { data: prior, error: priorError } = await supabase
       .from('scheduled_notifications')
       .select('id')
       .eq('audience_id', athleteId)
@@ -174,6 +175,9 @@ export async function notifyNewRecords(athleteId: string): Promise<NewRecord[]> 
       .or(ids.map((id) => `url.like.*new=${id}*`).join(','))
       .limit(1);
     if (prior && prior.length) continue;
+    // Not known whether it was said: no push now, rather than a second one. Nothing is written, so the next sync that stores a
+    // run says it, while this run is still of the last RECENT_DAYS. With none by then the push is lost; the record is not.
+    if (priorError) { noteSwallowed('new-record.said-already', priorError); continue; }
 
     // Shortest distance first: the order the profile's tiles are in.
     records.sort((a, b) => PR_BUCKETS.findIndex(x => x.key === a.bucket) - PR_BUCKETS.findIndex(x => x.key === b.bucket));

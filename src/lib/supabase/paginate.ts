@@ -71,6 +71,8 @@ export const MAX_ROWS = 100_000;
 
 export async function fetchAllRows<T>(
   page: (from: number, to: number) => PromiseLike<PageResult<T>>,
+  /** Pages at a time after a full first one. Lower it for a walk nobody waits for, so that it leaves the database to the others. */
+  concurrency = 8,
 ): Promise<T[]> {
   // The first page alone — most walks end there, in one trip. Only a FULL first page
   // means more, and then the rest go out eight at a time instead of one by one: each
@@ -81,7 +83,7 @@ export async function fetchAllRows<T>(
   const rows = first.data || [];
   if (rows.length < PAGE_SIZE) return rows;
   if (typeof first.count === 'number' && first.count <= MAX_ROWS) return fetchCounted(page, rows, first.count);
-  const rest = await fetchFrom(page, PAGE_SIZE, 8);
+  const rest = await fetchFrom(page, PAGE_SIZE, concurrency);
   return rest === null ? rows : rows.concat(rest);
 }
 

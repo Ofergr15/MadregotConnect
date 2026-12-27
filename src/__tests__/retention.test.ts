@@ -225,6 +225,24 @@ describe('runRetention', () => {
   });
 });
 
+describe('a rule with its own switch', () => {
+  const run = async (mode: 'purge' | 'dry-run', env: Record<string, string>) => {
+    const { db, calls } = fakeDb(() => ({ count: 1, error: null }));
+    const report = await runRetention(db, { nowMs: NOW, mode, env });
+    return { report, kind: calls.find((c) => c.table === 'sign_in_sessions')!.kind, row: report.rules.find((r) => r.id === 'sign_in_sessions')! };
+  };
+  it('only counts in a purge until its switch is exactly on', async () => {
+    for (const v of [{}, { SIGN_IN_RECORDS_PURGE: 'true' }, { SIGN_IN_RECORDS_PURGE: 'ON' }] as Record<string, string>[]) {
+      const { report, kind, row } = await run('purge', v);
+      expect([kind, row.waits, report.total]).toEqual(['select', true, RETENTION_RULES.length - 1]);
+    }
+  });
+  it('deletes with both on, and never with its own alone', async () => {
+    expect((await run('purge', { SIGN_IN_RECORDS_PURGE: 'on' })).kind).toBe('delete');
+    expect((await run('dry-run', { SIGN_IN_RECORDS_PURGE: 'on' })).kind).toBe('select');
+  });
+});
+
 describe('mode from env', () => {
   it('purges only for RETENTION_PURGE=on exactly', () => {
     expect(retentionModeFromEnv({ RETENTION_PURGE: 'on' })).toBe('purge');
@@ -243,6 +261,8 @@ describe('GET /api/cron/retention', () => {
     const { GET } = await import('@/app/api/cron/retention/route');
     return { GET, calls };
   }
+  /** Without the sign-up's own pass (lib/join-flow/erase), which always runs: joinFlow.test.ts has its rules. */
+  const rules = (calls: Call[]) => calls.filter((c) => c.table !== 'signup_requests' && !(c.table === 'onboarding_events' && JSON.stringify(c.ops).includes('join_code_')));
   const req = (auth?: string) => new Request('http://x/api/cron/retention', { headers: auth ? { authorization: auth } : {} }) as never;
 
   it('401 without CRON_SECRET configured, even with no header (fail closed)', async () => {
@@ -260,16 +280,17 @@ describe('GET /api/cron/retention', () => {
     const res = await GET(req('Bearer s3'));
     const body = await res.json();
     expect(body.mode).toBe('dry-run');
-    expect(calls.every((c) => c.kind === 'select')).toBe(true);
+    expect(rules(calls).every((c) => c.kind === 'select')).toBe(true);
+    expect(calls.filter((c) => c.kind === 'delete').map((c) => c.table)).toEqual(['onboarding_events']);
     expect(log.mock.calls[0][0]).toMatch(/^\[retention\] dry-run: notifications=5 /);
     log.mockRestore();
   });
   it('purges with RETENTION_PURGE=on', async () => {
     const log = vi.spyOn(console, 'log').mockImplementation(() => {});
-    const { GET, calls } = await load({ CRON_SECRET: 's3', RETENTION_PURGE: 'on' });
+    const { GET, calls } = await load({ CRON_SECRET: 's3', RETENTION_PURGE: 'on', SIGN_IN_RECORDS_PURGE: '' });
     expect((await (await GET(req('Bearer s3'))).json()).mode).toBe('purge');
     // The deleted-members pass (lib/account/leftovers, own switch) only reads here, and only athletes.
-    expect(calls.filter((c) => c.kind !== 'delete').map((c) => c.table).filter((t) => t !== 'athletes')).toEqual([]);
+    expect(rules(calls).filter((c) => c.kind !== 'delete').map((c) => c.table).filter((t) => t !== 'athletes')).toEqual(['sign_in_sessions']); // waits for its own switch: only counted
     expect(calls.some((c) => c.kind === 'delete' && c.table === 'athletes')).toBe(false);
     log.mockRestore();
   });

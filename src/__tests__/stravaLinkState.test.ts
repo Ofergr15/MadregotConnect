@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
-import { signLinkState, verifyLinkState, LINK_STATE_MAX_AGE_SECONDS } from '@/lib/strava/link-state';
+import { linkAskedBy, signLinkState, verifyLinkState, LINK_STATE_MAX_AGE_SECONDS } from '@/lib/strava/link-state';
 import { parseLoginState } from '@/lib/auth/login-handoff';
 
 const KEY = 'k'.repeat(40);
@@ -13,6 +13,11 @@ describe('Strava link state', () => {
     const st = signLinkState(id, 1000)!;
     expect(st.startsWith('link.')).toBe(true);
     expect(verifyLinkState(st, 1000 + 5)).toBe(id);
+    // Who asked travels inside the signature: themselves unless said otherwise.
+    expect(linkAskedBy(st)).toBe(id);
+    expect(linkAskedBy(signLinkState(id, 1000, 'a-coach')!)).toBe('a-coach');
+    expect(linkAskedBy(signLinkState(id, 1000, null)!)).toBeNull();
+    expect(verifyLinkState(signLinkState(id, 1000, 'a-coach')!, 1001)).toBe(id);
   });
   it('a bare athlete id (the old state) is refused', () => {
     expect(verifyLinkState(id)).toBeNull();

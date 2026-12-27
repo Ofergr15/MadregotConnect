@@ -18,8 +18,8 @@ const SETTINGS = {
   report: { day: 1, recipients: [] as string[] },
 };
 
-async function show(locale: 'he' | 'en') {
-  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ settings: SETTINGS }) })));
+async function show(locale: 'he' | 'en', over: Partial<typeof SETTINGS> = {}) {
+  vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ settings: { ...SETTINGS, ...over } }) })));
   render(
     <NextIntlClientProvider locale={locale} messages={locale === 'he' ? he : en} timeZone="Asia/Jerusalem">
       <AcademySettingsPanel />
@@ -39,8 +39,8 @@ describe('AcademySettings copy', () => {
       "מבחני בנצ'מרק שאפשר למדוד ספורטאים לפיהם.",
       'מקומות למאמן',
       'מתאמנים למאמן',
-      'התראות קצב על השעון',
-      'כבוי — הקצב מוצג למידע בלבד',
+      'צפצוף על קצב',
+      'אין צפצוף על קצב לאף אחד, גם למי שבחרו בו',
       'סטייה מותרת מהתוכנית',
       'קצב ± (שניות לק״מ)',
       'דופק ± (פעימות)',
@@ -62,13 +62,17 @@ describe('AcademySettings copy', () => {
     for (const s of [
       'Benchmark tests',
       'Spots per coach',
-      'Pace alerts on the watch',
-      'Off — pace is shown for information only',
+      'Beep on pace',
+      'Nobody gets the beep on pace, not even those who chose it',
       'For example: a target of 5:00 per km with ±10 sec counts as in range between 4:50 and 5:10.',
       'Weekly report',
       'Save settings',
     ]) expect(text).toContain(s);
     expect(text).not.toMatch(/[֐-׿]/);
     expect([...document.querySelectorAll('option')][0].textContent).toBe('Sunday');
+  });
+
+  it.each([['he', 'מי שבחרו בצפצוף על קצב מקבלים אותו באימונים האישיים'], ['en', 'Those who chose the beep on pace get it in their personal workouts']] as const)('the beep on pace, when it is on (%s): only for those who chose it', async (locale, line) => {
+    expect(await show(locale, { paceAlerts: true })).toContain(line);
   });
 });

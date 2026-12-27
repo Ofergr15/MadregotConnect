@@ -1,5 +1,9 @@
+import { randomInt } from 'node:crypto';
+import { after } from 'next/server';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
+import { withCronLock, type LockDb } from '@/lib/cron/lock';
+import { clubSwitchOn } from '@/lib/features/club-switch';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { PR_BUCKETS, type RunActivityRow } from './pr-buckets';
 import type { LapLike } from './best-segment';
@@ -37,6 +41,8 @@ type SupabaseServer = ReturnType<typeof createServerClient>;
  * A STALE SNAPSHOT IS SERVED IF A RECOMPUTE FAILS. The records of a running club
  * are not time-sensitive to the minute, and a table that is six hours old is
  * strictly better than an error page.
+ *
+ * With `club_records_serve_old` (off) nobody waits for the recompute: see refreshBehind.
  */
 
 /** `app_settings.key` holding the computed table. */
@@ -44,6 +50,15 @@ export const CLUB_RECORDS_KEY = 'club_records';
 
 /** How old a snapshot may be before a reader triggers a recompute. */
 export const TTL_MS = 6 * 60 * 60 * 1000;
+
+/** Past this a reader waits for the recompute, also with `club_records_serve_old`: a table nobody asked for in a day may name who has left. */
+export const SERVE_OLD_MS = 24 * 60 * 60 * 1000;
+
+/** Pages of the club's history at a time, in each of the two walks (runs, laps). Eight each, on several servers at once, was too much for the database. */
+const WALK_PAGES = 3;
+
+/** Longer than a request may take (60 s); a server that was stopped in the middle gives the turn back by then. */
+const REFRESH_LEASE_SEC = 120;
 
 /**
  * How old it must be before a `refresh=1` is honoured.
@@ -166,6 +181,7 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
       .not('laps', 'is', null)
       .order('id')
       .range(from, to),
+    WALK_PAGES,
   ).then((rows) => ({ rows, err: null as unknown }), (err: unknown) => ({ rows: null, err }));
   // The overrides + exclusions depend on the ids only, so they go out with the runs too.
   // A PostgREST builder is lazy (it runs on then): Promise.resolve starts it now.
@@ -187,6 +203,7 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
       .in('athlete_id', ids)
       .order('id')
       .range(from, to),
+    WALK_PAGES,
   );
 
   const runsByAthlete = new Map<string, RunActivityRow[]>();
@@ -258,11 +275,76 @@ export async function computeClubRecordsSnapshot(supabase: SupabaseServer): Prom
  * inside a tap, so the snapshot is only dated back past its TTL — one cheap write —
  * and the next board or PR-badge read rebuilds it. `isStale` alone triggers that,
  * so the refresh floor doesn't hold it back.
+ *
+ * The date is a random moment of 1970-01-01, not always the same one: it also names the snapshot a
+ * recompute replaces (recomputeOnce), and on another server a second change must not look like the first.
  */
 export async function markClubRecordsStale(supabase: SupabaseServer): Promise<void> {
   const stored = await readClubRecords(supabase);
   if (!stored) return;
-  await writeClubRecords(supabase, { ...stored, computedAt: new Date(0).toISOString() });
+  await writeClubRecords(supabase, { ...stored, computedAt: new Date(randomInt(1, 86_400_000)).toISOString() });
+  running = null;
+}
+
+/**
+ * One recompute at a time per snapshot it replaces. The stored table goes stale for everybody at the same
+ * moment, and the page asks for it from several routes at once: each of them used to read the club's whole
+ * history on its own, side by side. Whoever comes while one is running gets that one's answer. Not after a
+ * change that must show (markClubRecordsStale, `refresh`): one that began before it does not know about it.
+ */
+let running: { replaces: string | null; result: Promise<ClubRecordsSnapshot> } | null = null;
+
+async function recompute(supabase: SupabaseServer, stored: ClubRecordsSnapshot | null): Promise<ClubRecordsSnapshot> {
+  const fresh = await computeClubRecordsSnapshot(supabase);
+  await writeClubRecords(supabase, fresh);
+  // A record that fell since the last snapshot gets the club its feed card (שיאים, shot 11).
+  await postClubRecordCards(supabase, stored?.buckets ?? null, fresh.buckets);
+  return fresh;
+}
+
+function recomputeOnce(supabase: SupabaseServer, stored: ClubRecordsSnapshot | null): Promise<ClubRecordsSnapshot> {
+  const replaces = stored?.computedAt ?? null;
+  if (running && running.replaces === replaces) return running.result;
+  const result = recompute(supabase, stored);
+  const mine = { replaces, result };
+  running = mine;
+  const done = () => { if (running === mine) running = null; };
+  result.then(done, done);
+  return result;
+}
+
+/** Only too old: not marked by a change that must show at once (markClubRecordsStale dates it to 1970), and not older than a day. */
+export function mayServeOld(snapshot: ClubRecordsSnapshot, now = Date.now()): boolean {
+  return now - Date.parse(snapshot.computedAt) <= SERVE_OLD_MS;
+}
+
+let refreshing = false;
+
+/**
+ * Recompute after the answer has gone out, on one server at a time (the lease of lib/cron/lock). Whoever gets the turn looks again:
+ * the table may be new by now. And before it is stored: a table that was marked or replaced meanwhile stays, because this
+ * walk may have begun before that change. Never throws; when it fails, the next reader starts it again.
+ */
+function refreshBehind(supabase: SupabaseServer, seen: ClubRecordsSnapshot): void {
+  if (refreshing) return;
+  refreshing = true;
+  const unchanged = async () => (await readClubRecords(supabase))?.computedAt === seen.computedAt;
+  const job = async () => {
+    try {
+      await withCronLock('club-records', REFRESH_LEASE_SEC, async () => {
+        if (!(await unchanged())) return;
+        const fresh = await computeClubRecordsSnapshot(supabase);
+        if (!(await unchanged())) return;
+        await writeClubRecords(supabase, fresh);
+        await postClubRecordCards(supabase, seen.buckets, fresh.buckets);
+      }, { db: supabase as unknown as LockDb });
+    } catch (err) {
+      console.error('Club records: the refresh after the answer failed:', err);
+    } finally {
+      refreshing = false;
+    }
+  };
+  try { after(job); } catch { void job(); } // outside a request there is no "after"
 }
 
 /**
@@ -278,15 +360,15 @@ export async function getClubRecords(
   const wants = isStale(stored) || (opts.refresh === true && refreshAllowed(stored));
   if (!wants && stored) return { snapshot: stored, recomputed: false };
   if (opts.readOnly && stored) return { snapshot: stored, recomputed: false };
+  if (stored && !opts.refresh && mayServeOld(stored) && (await clubSwitchOn('club_records_serve_old', supabase))) {
+    refreshBehind(supabase, stored);
+    return { snapshot: stored, recomputed: false };
+  }
 
   try {
-    const fresh = await computeClubRecordsSnapshot(supabase);
-    if (!opts.readOnly) {
-      await writeClubRecords(supabase, fresh);
-      // A record that fell since the last snapshot gets the club its feed card (שיאים, shot 11).
-      await postClubRecordCards(supabase, stored?.buckets ?? null, fresh.buckets);
-    }
-    return { snapshot: fresh, recomputed: true };
+    if (opts.readOnly) return { snapshot: await computeClubRecordsSnapshot(supabase), recomputed: true };
+    const snapshot = await (opts.refresh ? recompute(supabase, stored) : recomputeOnce(supabase, stored));
+    return { snapshot, recomputed: true };
   } catch (err) {
     if (stored) {
       console.error('Club records recompute failed; serving stale snapshot:', err);

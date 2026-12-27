@@ -13,13 +13,15 @@ import { NextResponse } from 'next/server';
 import { requireSession, authError } from '@/lib/auth-session';
 import { createServerClient } from '@/lib/supabase/server';
 import { canAccessChat, canEditChatPlan } from '@/lib/run-chat/access';
+import { RUN_CHAT_CLOSED, runChatClosed } from '@/lib/youth/chat';
+import { featureKnown, isFeatureEnabled } from '@/lib/features/server';
 import {
   CHANNEL_TYPE,
   channelId,
   getStreamServerClient,
 } from '@/lib/stream/server';
 import { applyEditedChatPlan, type RunChatRow } from '@/lib/run-chat/seed-chat';
-import { parsePromptWorkout } from '@/lib/run-chat/prompt-workout';
+import { fallbackPromptWorkout, parsePromptWorkout } from '@/lib/run-chat/prompt-workout';
 import { workoutFromLaps } from '@/lib/run-chat/workout-from-laps';
 import type { PlannedWorkout } from '@/lib/run-chat/mock-workout';
 import type { StravaLap } from '@/lib/strava/client';
@@ -66,6 +68,9 @@ export async function POST(
     if (!canAccessChat(user, chat) || !canEditChatPlan(user, chat)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
     }
+    if (await runChatClosed(supabase, chat.athlete_id)) {
+      return NextResponse.json(RUN_CHAT_CLOSED, { status: 403 });
+    }
 
     let text: string;
     let plannedWorkout: PlannedWorkout;
@@ -88,7 +93,10 @@ export async function POST(
       plannedWorkout = extracted;
     } else {
       text = plannedText!.trim();
-      plannedWorkout = await parsePromptWorkout(text);
+      // Where `run_chat` is on for the runner, the words go to an outside service only with the assistant's switch
+      // (`run_chat_ai`); off or not read: our own parser. With `run_chat` off it is as it was.
+      const outside = (await featureKnown('run_chat', chat.athlete_id, supabase)) === false || await isFeatureEnabled('run_chat_ai', user.athleteId, supabase).catch(() => false);
+      plannedWorkout = outside ? await parsePromptWorkout(text) : fallbackPromptWorkout(text);
     }
 
     const stream = getStreamServerClient();

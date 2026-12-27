@@ -9,9 +9,13 @@ import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
 import { REPORT_RUN_TYPES, runDateOf } from '@/lib/reports/last-7-days';
 import { optionalSetupLeft, type Person } from '@/lib/admin/people';
+import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pushReach } from '@/lib/push';
+import { loadNotConnectedIds } from '@/lib/academy/no-data-server';
+import { lifecycleOn } from '@/lib/lifecycle/events';
+import { tenures } from '@/lib/lifecycle/extras';
 import { PUSH_DEAD_DAYS, pushLooksDead, type DeviceReceipt } from '@/lib/push-health';
 
 export const dynamic = 'force-dynamic';
@@ -114,6 +118,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const since = new Date(Date.now() - RUN_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
+    const asksTenure = lifecycleOn(supabase, caller.athleteId);
     const [athletes, groups, runs, pushes, recentSends, boots, testIds] = await Promise.all([
       // garmin_auth/strava_auth for PRESENCE only, exactly as /api/admin/users
       // reads them: the credentials never leave this function.
@@ -173,6 +178,8 @@ export async function GET(request: Request) {
         : null,
     ]);
     if (athletes.error) throw athletes.error;
+    // Who was never let in: by the caller (behind a switch); asked only when somebody was not.
+    const view = ((athletes.data || []) as AthleteRow[]).some((a) => a.approved === false) ? await waitingView(supabase, caller) : OPEN;
 
     // Whether a push reaches each member, by the same choice a send makes: browsers and the
     // iPhone app (MG-01). `pushDevices` is a plain number to the phones, with no way to say
@@ -180,6 +187,9 @@ export async function GET(request: Request) {
     // the app then keeps its last list and says it did not update.
     const reach = await pushReach(((athletes.data || []) as AthleteRow[]).map((a) => a.id));
     if (!reach) throw new Error('push devices could not be read');
+
+    // Never throws: when it was not read nobody is marked.
+    const bare = await loadNotConnectedIds(supabase, ((athletes.data || []) as AthleteRow[]).filter(a => !a.garmin_auth && !a.strava_auth).map(a => a.id), israelToday());
 
     const groupName = new Map(((groups.data || []) as { id: string; name: string }[]).map(g => [g.id, g.name]));
 
@@ -212,16 +222,18 @@ export async function GET(request: Request) {
       if (s.last_success_at && (!last || s.last_success_at > last)) lastPush.set(s.athlete_id, s.last_success_at);
     }
 
+    const withUs = (await asksTenure) ? await tenures(supabase) : null;
+
     // Removed members are dropped HERE, not in the query. Prod's athlete_status
     // enum is active | invited | disconnected — `.neq('status', 'removed')`
     // made Postgres reject the whole read (22P02), so the screen was a 500 for
     // everybody. A string compare can't fail that way, and still does the right
     // thing once the enum gains the value.
-    const people: Person[] = ((athletes.data || []) as AthleteRow[])
-      .filter(a => a.status !== REMOVED_STATUS)
+    const people: Person[] = dashLast(view, ((athletes.data || []) as AthleteRow[])
+      .filter(a => a.status !== REMOVED_STATUS && view(a.id) !== 'gone')
       .map(a => ({
       id: a.id,
-      name: a.name || '',
+      name: view(a.id) === 'dash' ? HIDDEN_NAME : a.name || '',
       role: a.role || 'runner',
       groupId: a.group_id ?? null,
       // A move waiting for Saturday — the pack sheet shows it and can take it back.
@@ -232,6 +244,7 @@ export async function GET(request: Request) {
       approved: a.approved ?? true,
       // Which credential is present. Both at once shows as Garmin.
       source: a.garmin_auth ? 'garmin' : a.strava_auth ? 'strava' : null,
+      ...(bare.has(a.id) ? { notConnected: true as const } : {}),
       lastRunDay: lastRun.get(a.id) ?? null,
       lastSeenAt: a.last_seen_at,
       joinedAt: a.created_at,
@@ -250,10 +263,11 @@ export async function GET(request: Request) {
       isAcademy: !!a.is_academy,
       isCore: !!a.is_core_runner,
       // A Strava placeholder ("avatar/athlete/large.png") is no photo.
-      avatarUrl: a.avatar_url && /^https?:\/\//.test(a.avatar_url) ? a.avatar_url : null,
+      avatarUrl: view(a.id) === 'open' && a.avatar_url && /^https?:\/\//.test(a.avatar_url) ? a.avatar_url : null,
       extraRoles: a.extra_roles ?? [],
       ...(testIds ? { isTestAccount: testIds.has(a.id) } : {}),
-    }));
+      ...withUs?.get(a.id),
+    })), (p) => p.id);
 
     return NextResponse.json({ today: israelToday(), people: isAdmin ? people : people.map(forStaff) });
   } catch (error) {

@@ -298,8 +298,11 @@ describe('Y5: a youth run\'s map goes to nobody', () => {
     expect(src('src/app/api/academy/workout/route.ts')).toMatch(/locationName: noGps \? null/);
     const ai = src('src/app/api/run-chat/[chatId]/ai/route.ts');
     expect(ai).toMatch(/if \(noGps\) return JSON\.stringify\(\{ route: null/);
-    expect(ai).toMatch(/route_points: noGps \? \[\]/);
-    expect(src('src/lib/run-chat/seed-chat.ts')).toMatch(/noRoute\(row\)/);
+    expect(ai).toMatch(/route_points: \[\],/);
+    expect(ai).not.toMatch(/downsampleRoute/);
+    const seed = src('src/lib/run-chat/seed-chat.ts');
+    expect(seed).toMatch(/noRoute\(row\) && stored\?\.length \? \[\] : stored/);
+    expect(seed).not.toMatch(/downsampleRoute/);
   });
 });
 

@@ -34,6 +34,12 @@ export function ReceiptGlyph({ state }: { state: ReceiptState }) {
   );
 }
 
+/** One tick and nothing to open: what a chat says when nobody's reading may be shown. */
+export function SentMark() {
+  const t = useTranslations('groupChat.receipts');
+  return <span role="img" aria-label={t(STATE_KEY.sent)} title={t(STATE_KEY.sent)}><ReceiptGlyph state="sent" /></span>;
+}
+
 /** The ticks as a button that opens the "who read" sheet. */
 export function ReceiptButton({ state, onOpen }: { state: ReceiptState; onOpen: () => void }) {
   const t = useTranslations('groupChat.receipts');

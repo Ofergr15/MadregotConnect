@@ -19,7 +19,7 @@ const { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS } = await import('@/lib/auth/device
 
 describe('POST /api/auth/sign-out', () => {
   it('expires the device cookie', async () => {
-    const res = await POST();
+    const res = await POST(new Request('https://www.madregot.app/api/auth/sign-out', { method: 'POST' }));
     const cookie = res.cookies.get(DEVICE_COOKIE);
     expect(cookie?.value).toBe('');
     expect(cookie?.maxAge).toBe(0);
@@ -40,7 +40,10 @@ const supabaseSignOut = vi.fn();
 const removed: string[] = [];
 
 vi.mock('@/lib/supabase/client', () => ({
-  getSupabase: () => ({ auth: { signOut: () => supabaseSignOut() } }),
+  getSupabase: () => ({ auth: {
+    signOut: () => supabaseSignOut(), onAuthStateChange: () => undefined,
+    getSession: async () => ({ data: { session: { access_token: 'held', expires_at: Math.floor(Date.now() / 1000) + 3600 } } }),
+  } }),
 }));
 
 const { signOutEverywhere } = await import('@/lib/auth/sign-out');
@@ -85,6 +88,17 @@ describe('signOutEverywhere', () => {
     supabaseSignOut.mockImplementation(async () => { order.push('signOut'); return { error: null }; });
     await signOutEverywhere();
     expect(order).toEqual(['fetch:/api/auth/sign-out', 'signOut']);
+  });
+
+  it('says which phone is leaving when the page holds a token, and asks for none when it does not', async () => {
+    const { accessToken } = await import('@/lib/auth/bearer-headers');
+    const sent: unknown[] = [];
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => { sent.push(init.headers); return { ok: true, json: async () => ({}) }; });
+    await signOutEverywhere();
+    await accessToken();
+    await signOutEverywhere();
+    await signOutEverywhere();
+    expect(sent).toEqual([undefined, { Authorization: 'Bearer held' }, undefined]);
   });
 
   it('still clears the browser when the network call fails', async () => {

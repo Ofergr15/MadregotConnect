@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { internalErrorBody } from '@/lib/api-error';
+import { logCode } from '@/lib/log-code';
 import { notifyAthlete } from '@/lib/push';
 import { painReplyCopy } from '@/lib/notifications/copy';
 import { loadPain } from '../load';
@@ -19,7 +21,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const sender = l.caller.athleteId ?? l.caller.email;
   const { data, error } = await l.db.from('pain_report_messages')
     .insert({ report_id: id, sender_id: sender, from_staff: true, body: text }).select('id, created_at').single();
-  if (error) return NextResponse.json({ error: 'Failed to save', details: error.message }, { status: 500 });
+  if (error) {
+    console.error('[pain-reports] reply failed:', logCode(error));
+    return NextResponse.json(internalErrorBody('Failed to save'), { status: 500 });
+  }
   const now = new Date().toISOString();
   if (!l.row.seen_at) await l.db.from('pain_reports').update({ seen_at: now, seen_by: sender }).eq('id', id);
   const { data: me } = l.caller.athleteId
@@ -30,7 +35,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const told = await notifyAthlete({
     athleteId: l.row.athlete_id, kind: 'pain_reply', url: `/me/pain/${id}`, tag: `pain-reply-${id}`,
     category: 'coach', actorAthleteId: l.caller.athleteId,
-    copy: (locale) => painReplyCopy(locale, { coachName: nameOr(locale, me?.name, 'fallback.coach'), text }),
+    copy: (locale) => painReplyCopy(locale, { coachName: nameOr(locale, me?.name, 'fallback.coach') }),
   }).catch(() => null);
   return NextResponse.json({ message: { id: data.id, createdAt: data.created_at, body: text, fromStaff: true }, notified: told?.delivered == null ? null : told.delivered > 0 });
 }

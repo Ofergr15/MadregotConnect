@@ -54,7 +54,7 @@ describe('a day with a marked workout', () => {
   it('the totals, the three groups of people, and plan against actual', async () => {
     const { container } = await show();
     const text = container.textContent!;
-    for (const s of ['יום שלישי 22.12 · אינטרוולים', 'עודכן ב־09:40', '36/48', 'אין נתונים מהשעון 7', 'לא רצו 5', 'לפי 22 תשובות', 'בלי שמות', '20.12–26.12']) expect(text).toContain(s);
+    for (const s of ['יום שלישי 22.12 · אינטרוולים', 'עודכן ב־09:40', '36/48', 'אין נתונים מהשעון 7', 'לא עשו את האימון 5', 'לפי 22 תשובות', 'בלי שמות', '20.12–26.12']) expect(text).toContain(s);
     const pack = container.querySelector('[data-group="pack-1"]')!.textContent!;
     for (const s of ['11/14', '6.5', 'ענו 9 מתוך 11', 'דיווח אחד', '14.0', '13.6', '3:50', '3:53']) expect(pack).toContain(s);
     expect(h.keys).toContain('/api/quality-summary?date=2026-12-22');
@@ -76,6 +76,15 @@ describe('a day with a marked workout', () => {
     expect(text).toContain('36/48');
     expect(text).toContain('התשובות יוצגו בבוקר שאחרי, מ־08:00');
     expect(text).not.toContain('ענו פחות');
+  });
+  it('distance and pace that are not out yet are not "fewer than 4 runs"', async () => {
+    const notYet = { withheld: 'not_yet' };
+    h.answer = { data: { ...marked, day: { ...marked.day, groups: [{ ...(marked.day as unknown as { groups: object[] }).groups[0], answers: notYet, vsPlan: { distance: notYet, fastPace: notYet } }] } } };
+    const pack = (await show()).container.querySelector('[data-group="pack-1"]')!.textContent!;
+    expect(pack).toContain('11/14');
+    expect(pack).toContain('המרחק והקצב יוצגו בבוקר שאחרי, מ־08:00');
+    expect(pack).toContain('קצב בחלק המהירעוד לאעוד לא');
+    expect(pack).not.toContain('פחות מ־4');
   });
   it('every group withheld: no total is made up', async () => {
     h.answer = { data: { ...marked, day: { ...marked.day, total: null, groups: [{ key: 'level-2', name: 'רמה 2', kind: 'academy', withheld: 'few_people' }] } } };
@@ -100,7 +109,7 @@ describe('the other states', () => {
   it('no runs yet: the 08:00 message is promised only while it is on', async () => {
     h.answer = { data: { ...marked, day: { ...marked.day, state: 'no_runs_yet' } } };
     const off = (await show()).container.textContent!;
-    expect(off).toContain('עוד אין ריצות מהיום');
+    expect(off).toContain('עוד אין ריצות של האימון הזה');
     expect(off).not.toContain('08:00');
     expect(off).not.toContain('36/48');
     cleanup(); h.push = true;

@@ -10,10 +10,11 @@ describe('group chat rules', () => {
   it('pushes everyone in the room but the author, once each', () => {
     expect(pushRecipients(['a', 'b', 'b', 'c', ''], 'a')).toEqual(['b', 'c']);
   });
-  it('only the author edits; author or staff delete', () => {
+  it('only the author edits; author or admin delete', () => {
     expect(mayEdit(runner, 'a')).toBe(true);
     expect(mayEdit(coach, 'a')).toBe(false);
-    expect(mayDelete(coach, 'a')).toBe(true);
+    expect(mayDelete(coach, 'a')).toBe(false);
+    expect(mayDelete({ ...coach, role: 'admin' }, 'a')).toBe(true);
     expect(mayDelete(runner, 'b')).toBe(false);
     expect(mayEdit({ ...runner, athleteId: null }, null)).toBe(false);
   });

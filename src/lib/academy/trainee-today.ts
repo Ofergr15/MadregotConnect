@@ -100,6 +100,10 @@ export interface TodayCard {
    * never a squad lane's "3:05" printed as theirs.
    */
   paceBasis: 'own' | 'none';
+  /** The day's other workouts, each done by its own run; `workoutKey` is on these only. */
+  sameDay?: TodayCard[];
+  workoutKey?: string;
+  optional?: true;
 }
 
 /**

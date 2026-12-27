@@ -384,7 +384,7 @@ export async function remindStuck(supabase: Db): Promise<number> {
 
 export async function setCardEmail(supabase: Db, cardId: string, raw: string): Promise<Response> {
   const email = normalizeEmail(raw);
-  if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return NextResponse.json({ error: 'email' }, { status: 400 });
+  if (!email || !/^[^\s@*]+@[^\s@*]+\.[^\s@*]+$/.test(email)) return NextResponse.json({ error: 'email' }, { status: 400 });
   const { data, error: unread } = await supabase.from('academy_candidates').select('id, intake, invited_at').eq('id', cardId).maybeSingle();
   if (unread) throw unread;
   const card = data as { id: string; intake: unknown; invited_at: string | null } | null;
@@ -400,11 +400,12 @@ export async function setCardEmail(supabase: Db, cardId: string, raw: string): P
  * "מי מוזמן"), so this IS the approval — the same accept the funnel's button runs
  * (admit-server acceptAction: approved, the install mail, the coach's "טופס התאמה" heads-up),
  * on behalf of the manager who sent the invitation. Only for a card the import opened and a
- * manager invited, and only once.
+ * manager invited, and only once. `mailed`: the install mail certainly went, by this accept; `to`: the address it was for.
+ * `to` is for the caller's own check and is never part of an HTTP answer.
  */
-export async function acceptImported(supabase: Db, cardId: string): Promise<{ accepted: boolean; reason?: string }> {
-  const { data } = await supabase.from('academy_candidates').select('id, source, intake, accepted_at, athlete_id').eq('id', cardId).maybeSingle();
-  const card = data as { source: string | null; intake: Record<string, any> | null; accepted_at: string | null; athlete_id: string | null } | null;
+export async function acceptImported(supabase: Db, cardId: string): Promise<{ accepted: boolean; mailed?: boolean; to?: string | null; reason?: string }> {
+  const { data } = await supabase.from('academy_candidates').select('id, email, source, intake, accepted_at, athlete_id').eq('id', cardId).maybeSingle();
+  const card = data as { email?: string | null; source: string | null; intake: Record<string, any> | null; accepted_at: string | null; athlete_id: string | null } | null;
   if (!card || card.source !== 'existing' || !isImportedIntake(card.intake)) return { accepted: false, reason: 'not_imported' };
   if (card.accepted_at) return { accepted: false, reason: 'already' };
   const by = (card.intake!._import as Record<string, any>).invitedBy as { athleteId?: string | null; email?: string | null } | undefined;
@@ -414,6 +415,9 @@ export async function acceptImported(supabase: Db, cardId: string): Promise<{ ac
     email: by.email || '', isSuperUser: false, canApprove: false, isStaff: true, athleteId: by.athleteId,
     role: 'academy_manager', roles: ['academy_manager'], isCoreRunner: false,
   };
-  const res = await acceptAction(cardId, caller, {}, { selfService: true });
-  return res.ok ? { accepted: true } : { accepted: false, reason: `accept_${res.status}` };
+  let to: string | null = null;
+  const res = await acceptAction(cardId, caller, {}, { selfService: true, expectedEmail: card.email ?? null, mailTo: (address) => { to = address; } });
+  if (!res.ok) return { accepted: false, reason: `accept_${res.status}` };
+  const said = (await res.json().catch(() => null)) as { email?: { ok?: boolean } | null } | null;
+  return { accepted: true, mailed: said?.email?.ok === true, to };
 }

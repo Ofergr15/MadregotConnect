@@ -190,6 +190,15 @@ export async function GET(request: Request) {
       if (!mErr) matched = new Set((m || []).map((r: any) => r.activity_id));
     }
 
+    // `include=plan_kind` — stamps `plan_kind` ('quality' | 'long' | 'easy'), what the plan says
+    // the run was, on a run with a match (or its second recording) when the plan says it. Same guarantees as `include=plan`;
+    // asked for only by an app with `native_run_kind_from_plan` on. Loaded only when asked.
+    let kinds: Map<string, string> | null = null;
+    if (searchParams.get('include') === 'plan_kind' && activities?.length) {
+      const { runPlanKinds } = await import('@/lib/plans/run-plan-kind');
+      kinds = await runPlanKinds(supabase, activities);
+    }
+
     // U21 youth (migration 414): no GPS trace, preview or start point on a youth's run, and none
     // for a youth caller. Data-based; with no youth nothing is stripped.
     const youth = await youthAthleteIds(supabase);
@@ -198,6 +207,7 @@ export async function GET(request: Request) {
       athlete_name: a.athletes?.name || 'Unknown',
       athletes: undefined,
       ...(matched ? { plan_matched: matched.has(a.id) } : {}),
+      ...(kinds?.has(a.id) ? { plan_kind: kinds.get(a.id) } : {}),
     }));
 
     return NextResponse.json({ activities: enriched });

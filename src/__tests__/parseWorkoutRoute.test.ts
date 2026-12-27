@@ -81,6 +81,21 @@ describe('POST /api/parse-workout', () => {
     expect((await res.json()).code).toBe(code);
   });
 
+  it('a body that was cut is a 400 that quotes nothing of it', async () => {
+    const res = await POST(new Request('http://localhost/api/parse-workout', { method: 'POST', body: '{"image":"SECRETPIECE' }) as never);
+    expect(res.status).toBe(400);
+    const said = await res.text();
+    expect(JSON.parse(said).code).toBe('bad_body');
+    expect(said).not.toContain('SECRET');
+    expect(parseWorkoutPlan).not.toHaveBeenCalled();
+  });
+
+  it.each([['The PDF specified is password protected.', 'locked'], ['The PDF specified was not valid.', 'damaged']])('%s: the coach is told which', async (message, why) => {
+    parseWorkoutPlan.mockRejectedValue(Object.assign(new Error(message), { status: 400 }));
+    const res = await post({ image: 'AAAA' });
+    expect([res.status, await res.json()]).toMatchObject([415, { code: 'unsupported_file', why }]);
+  });
+
   it('falls back to 500 for anything else', async () => {
     parseWorkoutPlan.mockRejectedValue(new Error('boom'));
     const res = await post({ text: 'run' });

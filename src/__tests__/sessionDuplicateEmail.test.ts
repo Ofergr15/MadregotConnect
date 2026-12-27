@@ -165,7 +165,8 @@ describe('requireSession — duplicate emails must not lock anyone out', () => {
 
   it('somebody who waits for approval still syncs their own watch, and does not get the delete', async () => {
     athleteRows = [athlete({ id: 'waits', status: 'invited', approved: false })];
-    expect((await requireSession(request('waits', '/api/strava/sync-activities'))).ok).toBe(true);
+    expect((await requireSession(request('waits', '/api/garmin/sync-activities'))).ok).toBe(true);
+    expect((await requireSession(request('waits', '/api/strava/sync-activities'))).ok).toBe(false);
     expect((await requireSession(request('waits', '/api/account/delete'))).ok).toBe(false);
   });
 

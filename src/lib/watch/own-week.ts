@@ -9,12 +9,14 @@ import { packKeyReader } from '@/lib/plans/pack-key';
 import { pushWeekToAthlete, type PushResult } from '@/lib/garmin/push-week';
 import { isManualPlan, youthPlanReader } from '@/lib/plans/scope-server';
 import type { ParsedWorkout } from '@/lib/ai/types';
-import { loadAcademySettings } from '@/lib/academy/settings-server';
+import { paceAlertsFor } from '@/lib/academy/pace-alerts';
 import { loadPair } from '@/lib/academy/pairing-server';
 import { hasOwnPaces } from '@/lib/academy/own-paces';
-import { chooseOwnPlan } from './own-plan';
+import { chooseOwnPlan, weeksByHandOf } from './own-plan';
 import { sendOwn } from './own-send';
 import { firstOpenDay } from './local-day';
+import { needsPack } from './needs-pack';
+import { CHOOSE_PACK } from './send-words';
 import { leftBehind, type LeftBehind } from './old-stays';
 import { SEND_RUNNING } from './send-lock';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from './index';
@@ -85,14 +87,15 @@ export type OwnWeekResult =
 
 /**
  * Pace-zone alarms on a trainee's academy week that goes by itself, or one day of it (resend-day.ts): the careful rule of the coach's
- * "send again" (api/academy/dispatch/resend). The setting is on and the trainee has a band, an
+ * "send again" (api/academy/dispatch/resend). Their watch is to beep at all (lib/academy/pace-alerts.ts) and the trainee has a band, an
  * offset or a test to price paces from (own-paces.ts); without any the paces are somebody else's, and an alarm on those
  * is worse than none. Unreadable = no alarm.
  */
 export async function academyAlarms(athleteId: string): Promise<boolean> {
   try {
-    const [{ paceAlerts }, found] = await Promise.all([loadAcademySettings(), loadPair(athleteId)]);
-    return paceAlerts && found.ok && found.pair.isAcademy && await hasOwnPaces(createServerClient(), found.pair);
+    const found = await loadPair(athleteId);
+    const db = createServerClient();
+    return found.ok && await paceAlertsFor({ id: athleteId, is_academy: found.pair.isAcademy }, db) && await hasOwnPaces(db, found.pair);
   } catch {
     return false;
   }
@@ -116,7 +119,7 @@ function raceDays(plan: PlanRow, week: string, o: { trainee: boolean; ownOnly: b
 export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opts: { planId?: string; date?: string; byRunner?: true; without?: ReadonlySet<string>; today?: string } = {}): Promise<OwnWeekResult> {
   const own = await loadOwnWeek(athleteId, weekStartDate);
   const { supabase, weekStartDate: week, athlete } = own;
-  const named = opts.planId ? own.split.given.find((p) => p.id === opts.planId && p.athlete_id === athleteId) : null;
+  const named = opts.planId ? own.split.given.find((p) => p.id === opts.planId && p.athlete_id === athleteId) ?? weeksByHandOf(own.split, athleteId).find((p) => p.id === opts.planId) : null;
   // A named plan that is not there is never replaced by another one.
   const plan = opts.planId ? named : own.plan;
   if (!athlete && own.notRead) return { status: 'failed', error: 'plan-not-read' };
@@ -127,6 +130,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   // A named race sits inside the club's week: for a youth that day alone goes, so who is one has to be known.
   if (named && own.youth === null && !athlete?.is_academy) return { status: 'failed', error: 'plan-not-read' };
   if (!plan?.parsed_workouts) return { status: 'no-plan' };
+  if (!opts.planId && await needsPack(supabase, athlete as { group_id?: string | null }, own.kind)) return { status: 'failed', error: CHOOSE_PACK };
 
   // Every pack's pace on the watch, not only this runner's, from either stored shape
   // (lib/plans/pack-copies). A week written for this runner (academy, by hand) is theirs as written.
@@ -150,7 +154,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   const raceMissing = new Set<string>();
   const lefts: Array<LeftBehind | undefined> = [];
   if (!opts.planId && own.kind === 'academy' && provider !== 'apple') {
-    for (const r of own.split.given.filter((p) => p.athlete_id === athleteId && personalDates(p, week).some((d) => d >= firstOpenDay(opts.today)))) {
+    for (const r of weeksByHandOf(own.split, athleteId).filter((p) => personalDates(p, week).some((d) => d >= firstOpenDay(opts.today)))) {
       for (const date of personalDates(r, week)) {
         const out = await pushOwnWeek(athleteId, week, { planId: r.id, byRunner: true, date, today: opts.today });
         if (out.status === SEND_RUNNING) return out;
@@ -170,7 +174,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   // Never on the club's week or one written by hand, even for an academy athlete.
   const paceTarget = plan.athlete_id && !isManualPlan(plan) ? await academyAlarms(athleteId) : false;
   // A self-push or a reconnect: the runner is holding the phone that just did this.
-  const input = { supabase, athlete: athlete as never, plannedWorkouts: planned, weekStartDate: week, planId: plan.id, paceTarget, today: opts.today, notify: false };
+  const input = { supabase, athlete: athlete as never, plannedWorkouts: planned, weekStartDate: week, planId: plan.id, paceTarget, today: opts.today, notify: false, from: 'own-week' as const };
   let result: PushResult | null;
   let moved: string[] = [];
   let anyMoved = false;

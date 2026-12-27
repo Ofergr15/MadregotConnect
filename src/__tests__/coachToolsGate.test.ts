@@ -65,6 +65,9 @@ vi.mock('@/lib/academy/readiness-server', () => ({ loadReadinessInputs: (...a: P
 const open: Array<Record<string, unknown>> = [];
 vi.mock('@/lib/academy/pace-update-work', async (real) => ({ ...await real<object>(), loadOpenPaceUpdates: async () => open }));
 
+let slowerSwitch = false;
+vi.mock('@/lib/features/club-switch', () => ({ clubSwitchOn: async (f: string) => f === 'pace_slower_when_hr_rose' && slowerSwitch }));
+
 const { buildCoachTools } = await import('@/lib/academy/coach-tools-build');
 const NOW = new Date('2026-10-13T17:15:00Z');
 
@@ -137,6 +140,16 @@ it('part of the gate not read: a faster pace stays out and is said, a slower one
   const slower = await list();
   expect(slower.pace.map(p => p.athleteId)).toContain('ok');
   expect(slower).not.toHaveProperty('missing');
+});
+
+it('row 106: slower at a higher pulse is suggested only with the switch on', async () => {
+  sessions.splice(0, sessions.length, ...faster.map((x, i) => ({ ...x, actualSec: 254, avgHr: 150 + i * 4 })));
+  const list = async () => (await buildCoachTools({} as never, ['ok'], { now: NOW, withMissedKm: false })).pace;
+  expect(await list()).toEqual([]);
+  slowerSwitch = true;
+  try {
+    expect((await list())[0]?.kinds[0]).toMatchObject({ kind: 'reps', direction: 'slower', hr: 'rose' });
+  } finally { slowerSwitch = false; }
 });
 
 it('the paces the coach set by hand come with the suggestion, and only then', async () => {

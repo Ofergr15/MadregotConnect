@@ -7,6 +7,9 @@ import { PAIN_HIDDEN_NOTICE, feedbackWithoutPain, rosterFor } from '@/lib/feedba
 
 const CLUB = 'club-runner'; const MINE = 'my-trainee'; const OTHER = 'other-trainee';
 const PACK = 'pack-1';
+// A Wednesday noon: the reports of the last hours belong to this plan week. On a real Sunday they fell into the week before.
+vi.useFakeTimers({ toFake: ['Date'] });
+vi.setSystemTime(new Date('2026-12-23T12:00:00+02:00'));
 const now = Date.now();
 const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
 
@@ -18,7 +21,7 @@ const SCHEMA = {
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'created_at', 'status'],
   workout_feedback: ['id', 'athlete_id', 'garmin_activity_id', 'difficulty', 'feel', 'pain', 'pain_detail', 'wants_feedback', 'comment', 'coach_reply', 'coach_reply_at', 'coach_reply_by', 'reply_seen_at', 'created_at', 'coach_last_read_at', 'athlete_last_read_at'],
   workout_feedback_messages: ['id', 'feedback_id', 'sender_athlete_id', 'body', 'created_at'],
-  athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'activity_name', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'start_time', 'laps', 'perceived_rpe', 'perceived_feel'],
+  athlete_activities: ['id', 'athlete_id', 'garmin_activity_id', 'activity_name', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_pace', 'average_hr', 'start_time', 'laps', 'perceived_rpe', 'perceived_feel', 'source'],
   pain_reports: ['id', 'athlete_id', 'area', 'created_at', 'status', 'side', 'severity', 'since', 'effect', 'note', 'activity_id', 'mark_injured', 'seen_at', 'seen_by', 'resolved_at', 'updated_at', 'withdrawn_at'],
   pack_attendance: ['pack_id', 'session_date', 'athlete_id', 'status'],
   pack_week_summaries: ['pack_id', 'week_start', 'msg_by_day', 'items', 'attendance'],
@@ -126,7 +129,8 @@ describe.each(WHO)('%s', (_n, who, sees) => {
         // Old app builds say "no pain" over an answer with no pain and no text: there is always a text.
         expect(json.staff.feedback).toMatchObject({ pain: false, detail: PAIN_HIDDEN_NOTICE, where: null, repeat: false, painHidden: true });
         expect(json.runner).toMatchObject({ pain: null, painHidden: true });
-        expect(json.staff.painReports).toEqual([]);
+        expect(json.staff).not.toHaveProperty('painReports'); // an empty list reads as "no reports"
+        expect(json.staff).toMatchObject({ painReportsHidden: true });
         expect(text).not.toMatch(/כאב של|סוד|ברך/);
       }
     }

@@ -2,10 +2,12 @@
 
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
+import { PLAN_FILE_TYPES, PlanFileError, askPlanReader, planFileBody, planFileProblem, planFileType, reportPlanFile } from '@/lib/plans/plan-file';
 import { useLeaveWarning } from '@/lib/plans/leave-warning';
 import { useClubList } from '@/lib/plans/club-list';
 import { useSearchParams, useRouter } from 'next/navigation';
 import { useTranslations, useLocale } from 'next-intl';
+import { WatchNotes } from '@/components/WatchNotes';
 import {
   Upload,
   FileText,
@@ -42,14 +44,16 @@ import { WeekView } from '@/components/WeekView';
 import { QualityDayChip, QualityDaysCard, useQualityDays } from './QualityDays';
 import { ImportantWorkouts, keepMark } from './ImportantWorkouts';
 import { withPresetMarks } from '@/lib/plans/preset-marks';
+import { placeInDay } from '@/lib/plans/session-label';
 import { loadFeatures, useFeatureState } from '@/lib/features/use-feature';
 import { PlanVerifyCard } from './PlanVerifyCard';
 import { PlanNamesCard } from './PlanNamesCard';
 import { useApi } from '@/lib/api';
+import { reportClientFetchError } from '@/lib/sentry/report-client-fetch';
 import { slotKey, watchSentCopy, workoutLine } from '@/lib/notifications/watch-push-copy';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
 import { WatchPreview } from '@/components/WatchPreview';
-import { EVERYONE, RecipientPicker, recipientIds, type Recipients, type RosterPerson } from '@/components/day-session/WatchSend';
+import { NOBODY, RecipientPicker, recipientIds, recipientsLabel, sendQuestion, type Recipients, type RosterPerson } from '@/components/day-session/WatchSend';
 import { PlanWatchNotRead, PlanWatchTrack, usePlanWatch } from '@/components/plans/PlanWatchTrack';
 import { DayByDayReview } from '@/components/DayByDayReview';
 import { ParsedWorkout, ParsedWeeklyPlan, GroupedWeeklyPlans, WorkoutStep } from '@/lib/ai/types';
@@ -73,6 +77,7 @@ import {
 import { cn, activityLocalDay, formatActivityTime, formatWeekRange, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
 import { getSupabase } from '@/lib/supabase/client';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { weekBadge } from '@/lib/watch/delivered';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { resendWarning, type SentDay } from '@/lib/plans/resend-warning';
 import { israelClock } from '@/lib/watch/day-status';
@@ -123,6 +128,7 @@ interface PushResultItem {
   athleteName: string;
   status: 'success' | 'failed';
   error?: string;
+  oldStays?: unknown; code?: string; days?: string[]; takenOff?: { days?: string[] };
 }
 
 interface MatchReviewData {
@@ -205,7 +211,9 @@ export default function WeeklyPlannerPage() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const t = useTranslations('planner');
+  const tFile = useTranslations('planner.file');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  const tSend = useTranslations('watchSend'); // the question before a send, as in the one-day send
   const superUser = useIsSuperUser();
   // "אימון חשוב" per workout. While it is on, the quality days card and chips are not shown: the days follow the marks.
   const markOn = useFeatureState('important_workout_mark');
@@ -313,13 +321,17 @@ export default function WeeklyPlannerPage() {
 
   // --- Sync-from-program overwrite confirmation ---
   const [confirmSyncFromProgram, setConfirmSyncFromProgram] = useState(false);
+  /** A pasted text or a file, over a draft that somebody saved meanwhile: it waits for the coach's answer. */
+  const [pasteWaits, setPasteWaits] = useState<{ go: () => void } | null>(null);
 
   // --- Push ---
   const [showPush, setShowPush] = useState(false);
   const [previewEditIdx, setPreviewEditIdx] = useState<number | null>(null);
   const [pushTab] = useState<PushTab>('all');
-  // Who a send goes to: everyone / packs / people (components/day-session/WatchSend.tsx).
-  const [recipients, setRecipients] = useState<Recipients>(EVERYONE);
+  // Who a send goes to: everyone / packs / people (components/day-session/WatchSend.tsx). Nobody until picked, on every opening.
+  const [recipients, setRecipients] = useState<Recipients>(NOBODY);
+  // Everyone, or a whole pack, is asked about before it goes.
+  const [askingSend, setAskingSend] = useState(false);
   // The send sheet showing the tracking of the week's send (lib/plans/watch-status.ts).
   const [trackOpen, setTrackOpen] = useState(false);
   // Which days to send. null = whole week (default); an array = only those days.
@@ -346,12 +358,15 @@ export default function WeeklyPlannerPage() {
   shownWeek.current = { week: weekStartDate, workouts: parsedPlan?.workouts ?? null };
   // Off = the week goes to the watches without the athletes' "workouts ready" push.
   const [notifyAthletes, setNotifyAthletes] = useState(true);
-  // Publish and send to the watches as one act (2026-10-20): on by default.
-  const [alsoWatches, setAlsoWatches] = useState(true);
+  // Publish and send to the watches as one act (2026-10-20): only when it is ticked, for this publish.
+  const [alsoWatches, setAlsoWatches] = useState(false);
+  // The plan whose last publish, on this screen, went to the app and not to the watches.
+  const [publishedOnly, setPublishedOnly] = useState<string | null>(null);
   // The coach's own line per session for that push, by slotKey (lib/notifications/watch-push-copy.ts).
   const [notifyLines, setNotifyLines] = useState<Record<string, string>>({});
   const [editingLine, setEditingLine] = useState<string | null>(null);
   const [pushResults, setPushResults] = useState<PushResultItem[] | null>(null);
+  const [watchSaid, setWatchSaid] = useState<PushResultItem[]>([]); // what the last send says beside "sent"
   // Which group is expanded in the "All Athletes" tab to reveal its members.
   const [expandedAllGroup, setExpandedAllGroup] = useState<string | null>(null);
 
@@ -397,6 +412,7 @@ export default function WeeklyPlannerPage() {
   }, [activeAthletes, groups]);
   const pickedIds = useMemo(() => recipientIds(roster, recipients), [roster, recipients]);
   const pushTargetCount = pickedIds.length;
+  const question = sendQuestion(recipients, pushTargetCount, tSend, 'week');
   const watch = usePlanWatch(savedPlanId, weekStartDate, pushing);
   // "לעדכן בשעונים" (mockup watch-update, 2): days edited since they went to the watches,
   // and who holds the previous version (lib/watch/changes.ts).
@@ -404,6 +420,12 @@ export default function WeeklyPlannerPage() {
     savedPlanId && !pushing ? `/api/watch/changes?planId=${savedPlanId}` : null,
   );
   const watchFull = (watch.data?.runners || []).filter((r) => r.state === 'ok' && r.total > 0 && r.ok === r.total).length;
+  // Publishing to the app alone also makes the week 'pushed': "sent" is only what reached a watch, and not read is neither.
+  const onWatch: 'yes' | 'no' | 'unknown' = watch.data?.delivered ? 'yes' : watch.error ? 'unknown' : 'no';
+  // What goes with the week (ON DELETE CASCADE: the record of the sends, the runs matched to its workouts). A draft may be on watches too:
+  // a week that was sent and is being rewritten.
+  const removeQuestion = onWatch === 'yes' ? 'removeConfirmSent' : !watch.data ? 'removeConfirmUnknown'
+    : currentPlan && currentPlan.status !== 'draft' ? 'removeConfirmPublished' : 'removeConfirm';
   const watchFailed = (watch.data?.runners || []).some((r) => r.state === 'failed');
 
   // --- Reset create mode when navigating weeks ---
@@ -414,8 +436,11 @@ export default function WeeklyPlannerPage() {
 
   /** Edits not stored yet: nothing is sent to a watch while there are any (lib/plans/week-saves). */
   const [saves] = useState(() => weekSaves<GroupedWeeklyPlans>());
+  /** The weeks whose timed publish was cancelled by a save from here. Said until the page is loaded again: nothing else says it. */
+  const [timedCancelled, setTimedCancelled] = useState<string[]>([]);
+  const cancelledTimed = (planId: string) => setTimedCancelled((ids) => (ids.includes(planId) ? ids : [...ids, planId]));
   /** Every save of the whole week goes through here, with the version it was made on (lib/plans/week-sender). */
-  const [sender] = useState(weekSender);
+  const [sender] = useState(() => weekSender(cancelledTimed));
   // Somebody else changed this plan since it was read here: nothing is saved until their week is loaded.
   const [changed, setChanged] = useState<{ planId: string; days: number[] } | null>(null);
   const changedText = changed && changed.planId === savedPlanId
@@ -584,19 +609,27 @@ export default function WeeklyPlannerPage() {
   // Shared by file-input, drag-drop, and clipboard paste — the three ways a
   // plan image/PDF can arrive.
   const acceptFile = useCallback((file: File) => {
+    const wrong = planFileProblem(file);
+    if (wrong) {
+      reportPlanFile('planner', wrong, file);
+      setError(tFile(wrong));
+      return;
+    }
+    setError(null);
     setImageFile(file);
-    if (file.type === 'application/pdf') {
+    if (planFileType(file) === 'application/pdf') {
       setImagePreview('pdf');
     } else {
       const reader = new FileReader();
       reader.onload = () => setImagePreview(reader.result as string);
       reader.readAsDataURL(file);
     }
-  }, []);
+  }, [tFile]);
 
   const handleImageUpload = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
       const file = e.target.files?.[0];
+      e.target.value = ''; // the same file can be chosen again
       if (!file) return;
       acceptFile(file);
     },
@@ -606,10 +639,7 @@ export default function WeeklyPlannerPage() {
   const handleDrop = useCallback((e: React.DragEvent) => {
     e.preventDefault();
     const file = e.dataTransfer.files?.[0];
-    if (!file) return;
-    if (file.type.startsWith('image/') || file.type === 'application/pdf') {
-      acceptFile(file);
-    }
+    if (file) acceptFile(file);
   }, [acceptFile]);
 
   // The textarea's own placeholder says "Paste your plan" — a screenshot
@@ -688,6 +718,18 @@ export default function WeeklyPlannerPage() {
     setError(null);
   }, []);
 
+  /** What the coach is told, always with a way on. An error of the code itself is in English: it is reported, not shown. */
+  const whyNotRead = (err: unknown, file: File | null, read: boolean): string => {
+    if (err instanceof Error && !(err instanceof PlanFileError) && err.name === 'Error') return err.message; // our own sentence
+    if (read && !(err instanceof PlanFileError)) { // it broke on the way to the store
+      reportClientFetchError('/api/plans', err instanceof DOMException && err.name === 'AbortError' ? 'timeout' : 0);
+      return t('errors.failedToSaveDraft');
+    }
+    const why = err instanceof PlanFileError ? err.why : err instanceof DOMException && err.name === 'AbortError' ? 'slow' : 'failed';
+    reportPlanFile('planner', why, file, err instanceof PlanFileError ? err.status : undefined);
+    return why === 'noProgram' ? t('errors.noProgramFile', { week: weekLabel }) : tFile(why);
+  };
+
   /** This page saw no plan, and somebody sent one meanwhile: nothing was saved. Show theirs and say so. */
   const stopIfSent = async (res: Response) => {
     if (res.status !== 409) return;
@@ -706,7 +748,8 @@ export default function WeeklyPlannerPage() {
     return { ...plan, workouts: withPresetMarks(plan.workouts, teamDaysNow.current, before) };
   };
 
-  const parsePlan = async () => {
+  /** `yes`: the coach was asked about this draft and said to replace it; `read` = what was already read for it. */
+  const parsePlan = async (yes?: { id: string; read?: ParsedWeeklyPlan }) => {
     setError(null);
     setParsing(true);
     setSavingAfterParse(false);
@@ -714,64 +757,51 @@ export default function WeeklyPlannerPage() {
     const controller = new AbortController();
     parseAbortRef.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), PARSE_TIMEOUT_MS);
+    let read = false;
+
+    // Another week is on the screen by now: this one is saved, and not drawn there.
+    const here = () => onScreen.current.week === weekStartDate;
+    /** True = somebody's draft is there that the coach was not asked about: it is shown, and the question is open. */
+    const mustAsk = (found: SavedPlanSummary | null, read?: ParsedWeeklyPlan) => {
+      if (!found || found.id === yes?.id) return false;
+      showTheirs(found);
+      if (found.status !== 'draft') throw new Error(t('errors.weekSentMeanwhile'));
+      setPasteWaits({ go: () => void parsePlan({ id: found.id, read }) });
+      return true;
+    };
 
     try {
-      const body: Record<string, string> = {};
-
-      if (imageFile) {
-        const base64 = await new Promise<string>((resolve) => {
-          const reader = new FileReader();
-          reader.onload = () => {
-            const result = reader.result as string;
-            resolve(result.split(',')[1]);
-          };
-          reader.readAsDataURL(imageFile);
-        });
-        body.image = base64;
-        body.imageMediaType = imageFile.type;
+      if (!yes) {
+        const found = await planNow(controller.signal);
+        if (!here()) return; // nothing was read yet: the text and the file are still in the form
+        if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
+        if (mustAsk(found)) return;
       }
+      const body: Record<string, string> = { week_start_date: weekStartDate };
+
+      if (imageFile) Object.assign(body, await planFileBody(imageFile));
 
       if (inputText.trim()) {
         body.text = inputText;
       }
 
-      const res = await fetch('/api/parse-workout', {
+      const wasRead = yes?.read ?? await askPlanReader('/api/parse-workout', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify(body),
         signal: controller.signal,
       });
 
-      // On a serverless timeout/crash Vercel returns an HTML/text error page,
-      // not JSON — so read the body as text and parse defensively. Blindly
-      // calling res.json() there throws "Unexpected token 'A'..." and hides the
-      // real problem (the AI parse taking too long).
-      const raw = await res.text();
-      let parsedBody: any = null;
-      try {
-        parsedBody = raw ? JSON.parse(raw) : null;
-      } catch {
-        // non-JSON body (platform error page)
-      }
-
-      if (!res.ok) {
-        if (parsedBody?.error) throw new Error(parsedBody.error);
-        if (res.status === 504) {
-          throw new Error(t('errors.parsingTimedOut'));
-        }
-        throw new Error(t('errors.failedToParseServer', { status: res.status }));
-      }
-
-      if (!parsedBody) {
-        throw new Error(t('errors.unexpectedResponse'));
-      }
-
-      const data: ParsedWeeklyPlan = await withMarks(parsedBody);
+      const data: ParsedWeeklyPlan = await withMarks(wasRead);
       const grouped = splitIntoGroups(data);
-      // Another week is on the screen by now: this one is saved, and not drawn there.
-      const here = () => onScreen.current.week === weekStartDate;
+      read = true;
+      const found = await planNow(controller.signal);
+      if (!here() && (found === undefined || (found && found.id !== yes?.id))) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+      if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
+      if (mustAsk(found, wasRead)) return;
       if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
-      const stored = savedPlanId ? saves.hold(savedPlanId, grouped) : null;
+      const heldId = yes?.id ?? savedPlanId;
+      const stored = heldId ? saves.hold(heldId, grouped) : null;
 
       // Save immediately
       setSavingAfterParse(true);
@@ -793,6 +823,7 @@ export default function WeeklyPlannerPage() {
       if (saveRes.ok) {
         const saveData = await saveRes.json();
         sender.saw([saveData.plan]);
+        if (saveData.timedCancelled) cancelledTimed(saveData.plan.id);
         stored?.();
         if (here()) { setSavedPlanId(saveData.plan.id); setLastSavedAt(new Date()); }
         // Filter by id first, same as the import path below. POST /api/plans is
@@ -816,8 +847,7 @@ export default function WeeklyPlannerPage() {
       const wasManualCancel = manualCancelRef.current;
       manualCancelRef.current = false;
       if (!wasManualCancel) {
-        const isAbort = err instanceof DOMException && err.name === 'AbortError';
-        setError(isAbort ? t('errors.parsingTimedOut') : err instanceof Error ? err.message : t('errors.unexpectedError'));
+        setError(whyNotRead(err, imageFile, read));
       }
     } finally {
       clearTimeout(timeoutId);
@@ -829,15 +859,42 @@ export default function WeeklyPlannerPage() {
   // Pull this week's uploaded training PDF from the Program page, parse it, and
   // save it as the planner's plan for the week. Confirms before overwriting an
   // existing plan so manual edits/pushes aren't silently lost.
-  const syncFromProgram = () => {
+  const syncFromProgram = (quiet = false) => {
+    readWaits.current = null;
     if (currentPlan) {
       setConfirmSyncFromProgram(true);
       return;
     }
-    void doSyncFromProgram();
+    void doSyncFromProgram(quiet);
   };
 
-  const doSyncFromProgram = async () => {
+  /** What was read for a week that turned out to have a plan: it waits for the coach's answer, and is not read twice. */
+  const readWaits = useRef<{ week: string; read: ParsedWeeklyPlan & { dateRange?: string | null } } | null>(null);
+
+  /** The plan this week has right now, whatever the page shows: null = none, undefined = not read. Throws when the run was stopped. */
+  const planNow = async (signal: AbortSignal): Promise<SavedPlanSummary | null | undefined> => {
+    const res = await fetch(`/api/plans?coach_id=${HARDCODED_COACH_ID}&week_start_date=${weekStartDate}`, { headers: await bearerHeaders(false), signal }).catch(() => null);
+    const plans = (res?.ok ? (await res.json().catch(() => null))?.plans : null) as SavedPlanSummary[] | null;
+    signal.throwIfAborted();
+    if (!Array.isArray(plans)) return undefined;
+    return plans.find((p) => p.week_start_date === weekStartDate) ?? null;
+  };
+
+  /** Somebody's plan that this page did not know of. */
+  const showTheirs = (found: SavedPlanSummary) => {
+    sender.saw([found]);
+    setWeekPlans([found]);
+    setShowCreate(false);
+  };
+
+  /** It is shown, and the coach is asked before it is replaced. */
+  const askOver = (found: SavedPlanSummary) => {
+    showTheirs(found);
+    setConfirmSyncFromProgram(true);
+  };
+
+  /** `quiet`: nobody is told that a plan was uploaded. */
+  const doSyncFromProgram = async (quiet = false) => {
     setError(null);
     setParsing(true);
 
@@ -850,39 +907,41 @@ export default function WeeklyPlannerPage() {
     const controller = new AbortController();
     parseAbortRef.current = controller;
     const timeoutId = setTimeout(() => controller.abort(), PARSE_TIMEOUT_MS);
+    let read = false;
 
     try {
-      const res = await fetch('/api/plans/sync-from-program', {
+      const waits = readWaits.current?.week === weekStartDate ? readWaits.current.read : null;
+      readWaits.current = null;
+      if (!currentPlan && !waits) {
+        const found = await planNow(controller.signal);
+        if (onScreen.current.week !== weekStartDate) return;
+        if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
+        if (found) { askOver(found); return; }
+      }
+      const wasRead: ParsedWeeklyPlan & { dateRange?: string | null } = waits ?? await askPlanReader('/api/plans/sync-from-program', {
         method: 'POST',
         headers: await bearerHeaders(),
         body: JSON.stringify({ week_start_date: weekStartDate }),
         signal: controller.signal,
       });
 
-      const raw = await res.text();
-      let parsedBody: any = null;
-      try {
-        parsedBody = raw ? JSON.parse(raw) : null;
-      } catch {
-        // non-JSON (platform error page)
-      }
-
-      if (!res.ok) {
-        if (parsedBody?.error) throw new Error(parsedBody.error);
-        if (res.status === 504) {
-          throw new Error(t('errors.parsingTimedOutProgram'));
-        }
-        throw new Error(t('errors.failedToSyncServer', { status: res.status }));
-      }
-      if (!parsedBody) {
-        throw new Error(t('errors.unexpectedResponse'));
-      }
-
-      const data: ParsedWeeklyPlan = await withMarks(parsedBody);
+      const data: ParsedWeeklyPlan = await withMarks(wasRead);
       const grouped = splitIntoGroups(data);
+      read = true;
       // Asked again after each wait: the read takes minutes, and the page works meanwhile.
       const here = () => onScreen.current.week === weekStartDate;
       if (currentPlan && !here()) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+      if (!currentPlan) {
+        // The reading took minutes. A plan that was saved meanwhile is not replaced before the coach was asked.
+        const found = await planNow(controller.signal);
+        if (found !== null && !here()) throw new Error(t('errors.weekMoved', { week: weekLabel }));
+        if (found === undefined) throw new Error(t('errors.importWeekNotRead'));
+        if (found) {
+          readWaits.current = { week: weekStartDate, read: wasRead };
+          askOver(found);
+          return;
+        }
+      }
       if (here()) { setParsedPlan(data); setGroupedPlans(grouped); }
       const plan = here() ? onScreen.current.plan : null;
       // Its runners have this week, or are getting it now: nothing is written until the coach saves or publishes.
@@ -924,10 +983,11 @@ export default function WeeklyPlannerPage() {
           body: JSON.stringify({
             coach_id: HARDCODED_COACH_ID,
             week_start_date: weekStartDate,
-            original_input: `Synced from program (${parsedBody.dateRange || weekLabel})`,
+            original_input: `Synced from program (${wasRead.dateRange || weekLabel})`,
             parsed_workouts: grouped,
             status: 'draft',
             ifWeekExists: 'refuseSent',
+            ...(quiet ? { quiet: true } : {}),
           }),
           signal: controller.signal,
         });
@@ -935,6 +995,7 @@ export default function WeeklyPlannerPage() {
         if (saveRes.ok) {
           const saveData = await saveRes.json();
           sender.saw([saveData.plan]);
+          if (saveData.timedCancelled) cancelledTimed(saveData.plan.id);
           if (here()) { setSavedPlanId(saveData.plan.id); setLastSavedAt(new Date()); }
           if (here()) setWeekPlans((prev) => [saveData.plan, ...prev.filter((p) => p.id !== saveData.plan.id)]);
         } else setError(t('errors.failedToSaveDraft'));
@@ -948,14 +1009,7 @@ export default function WeeklyPlannerPage() {
       const wasManualCancel = manualCancelRef.current;
       manualCancelRef.current = false;
       if (!wasManualCancel) {
-        const isAbort = err instanceof DOMException && err.name === 'AbortError';
-        setError(
-          isAbort
-            ? t('errors.parsingTimedOutProgram')
-            : err instanceof Error
-              ? err.message
-              : t('errors.failedToSyncProgram')
-        );
+        setError(whyNotRead(err, null, read));
       }
     } finally {
       clearTimeout(timeoutId);
@@ -1154,8 +1208,12 @@ export default function WeeklyPlannerPage() {
     }
   };
 
+  const openSend = () => { setError(null); setPublishedOnly(null); setShowClipboardReview(false); setRecipients(NOBODY); setAskingSend(false); setShowPush(true); };
+  const openReview = () => { setPublishedOnly(null); setClipboardWorkoutIndex(0); setAlsoWatches(false); setShowClipboardReview(true); };
+
   const publishClipboards = async () => {
     if (!groupedPlans || !savedPlanId) return;
+    setPublishedOnly(null);
     setClipboardLoading(true);
     setClipboardPublishing(true);
     setError(null);
@@ -1207,14 +1265,15 @@ export default function WeeklyPlannerPage() {
       // "וגם לשעונים" (2026-10-20): straight on to every runner's Garmin, the whole
       // week, with the plan just published — through the same send as the push
       // sheet, whose tracking ("בשעונים 14/16") opens to show it happening.
-      if (alsoWatches) {
-        const withWatch = activeAthletes.filter((a) => a.hasGarmin);
-        if (withWatch.length) {
-          setShowClipboardReview(false);
-          setTrackOpen(true);
-          setShowPush(true);
-          void runPush(withWatch, true, published);
-        }
+      const withWatch = alsoWatches ? activeAthletes.filter((a) => a.hasGarmin) : [];
+      if (withWatch.length) {
+        setShowClipboardReview(false);
+        setTrackOpen(true);
+        setShowPush(true);
+        void runPush(withWatch, true, published);
+      } else {
+        setPublishedOnly(savedPlanId);
+        void watch.mutate();
       }
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : t('errors.clipboardPublishingFailed'));
@@ -1315,7 +1374,10 @@ export default function WeeklyPlannerPage() {
         headers: await bearerHeaders(),
         body: JSON.stringify({ plan_id: savedPlanId }),
       });
-      if (!res.ok) throw new Error(t('errors.failedToDeletePlan'));
+      if (!res.ok) {
+        const { code } = (await res.json().catch(() => ({}))) as { code?: string };
+        throw new Error(t(code === 'week-sent' ? 'errors.weekSent' : code === 'week-sent-unread' ? 'errors.weekSentUnread' : 'errors.failedToDeletePlan'));
+      }
       setWeekPlans((prev) => prev.filter((p) => p.id !== savedPlanId));
       setSavedPlanId(null);
       setGroupedPlans(null);
@@ -1373,13 +1435,16 @@ export default function WeeklyPlannerPage() {
         body: JSON.stringify({ planId: savedPlanId, weekStartDate, notifyAthletes, notifyLines, ...body }),
       });
       if (!res.ok) {
-        const err = (await res.json().catch(() => null)) as { error?: string } | null;
+        const err = (await res.json().catch(() => null)) as { error?: string; code?: string } | null;
         if (gotNoAnswer(res, err)) throw new Error(tDoubt('noAnswer'));
+        if (err?.code === 'draft_not_sent') throw new Error(t('errors.draftNotSent')); // the server says it in Hebrew only
         throw new Error(err?.error || t('errors.failedToPushWorkouts'));
       }
       const data = await res.json().catch(() => null);
       if (gotNoAnswer(res, data)) throw new Error(tDoubt('noAnswer'));
       results.push(...(data.results || []));
+      const said: PushResultItem[] = data.results || [];
+      setWatchSaid((was) => [...was.filter((x) => !said.some((r) => r.athleteId === x.athleteId)), ...said]);
       takenBackRef.current = data.takenBack === true;
     };
 
@@ -1434,7 +1499,7 @@ export default function WeeklyPlannerPage() {
     if (!savedPlanId || !(plansOverride ?? groupedPlans)) return;
     setPushing(true);
     setError(null);
-    setPushResults(null);
+    setPushResults(null); setWatchSaid([]);
 
     try {
       if (targetAthletes.length === 0) {
@@ -1464,11 +1529,14 @@ export default function WeeklyPlannerPage() {
       // being sent: the week's status is not this send's to change. 'draft' here took a published week off every runner's phone.
       if (!allResults.length || newStatus === 'draft' || takenBackRef.current) return;
 
-      await fetch('/api/plans', {
+      const statusRes = await fetch('/api/plans', {
         method: 'PUT',
         headers: await bearerHeaders(),
         body: JSON.stringify({ plan_id: savedPlanId, status: newStatus }),
       });
+      // A week sent from here for the first time cancels a timed one too.
+      const said = await statusRes.json().catch(() => null) as { timedCancelled?: boolean } | null;
+      if (statusRes.ok && said?.timedCancelled) cancelledTimed(savedPlanId);
 
       setWeekPlans((prev) =>
         prev.map((p) => (p.id === savedPlanId ? { ...p, status: newStatus as 'pushed' | 'partial' } : p))
@@ -1492,7 +1560,7 @@ export default function WeeklyPlannerPage() {
     const stale = new Set(watchChanges.staleAthletes);
     const people = activeAthletes.filter((a) => stale.has(a.id) && a.hasGarmin);
     if (!people.length) { setError(t('errors.nobodyToUpdate')); return; }
-    setPushing(true); setError(null); setPushResults(null); setTrackOpen(true); setShowPush(true);
+    setPushing(true); setError(null); setPushResults(null); setWatchSaid([]); setTrackOpen(true); setShowPush(true);
     try {
       // Each runner only the days they were named for: another day may have been left out for them on purpose.
       const byDays = new Map<string, Athlete[]>();
@@ -1751,9 +1819,10 @@ export default function WeeklyPlannerPage() {
                   : t('uploadDescription', { group: weekLabel })}
               </p>
             </div>
+            {error && <ErrorBanner message={error} />}
             <div className="flex flex-col gap-3 items-center">
               {programPdfUrl && (
-                <Button onClick={syncFromProgram} size="lg">
+                <Button onClick={() => syncFromProgram()} size="lg">
                   <RefreshCw className="h-5 w-5" />
                   {t('syncFromProgram')}
                 </Button>
@@ -1769,40 +1838,13 @@ export default function WeeklyPlannerPage() {
                   {t('createPlan')}
                 </Button>
               )}
-              <Button
-                variant="ghost"
-                size="md"
-                onClick={async () => {
-                  setParsing(true);
-                  setError(null);
-                  try {
-                    const res = await fetch('/api/plans/import-program', { method: 'POST', headers: await bearerHeaders() });
-                    const data = await res.json();
-                    if (data.results?.some((r: any) => r.status === 'imported')) {
-                      // Import writes several weeks at once, but only the one on
-                      // screen needs to be reflected here — navigating to another
-                      // week refetches it.
-                      const plansRes = await fetch(
-                        `/api/plans?coach_id=${HARDCODED_COACH_ID}&week_start_date=${weekStartDate}`,
-                        { headers: await bearerHeaders(false) },
-                      );
-                      if (plansRes.ok) {
-                        const plansData = await plansRes.json();
-                        sender.saw(plansData.plans);
-                        setWeekPlans(plansData.plans || []);
-                      }
-                    } else {
-                      setError(data.results?.map((r: any) => `${r.week}: ${r.status}`).join(', ') || t('noPlansImported'));
-                    }
-                  } catch (err: any) {
-                    setError(err.message || t('importFailed'));
-                  } finally {
-                    setParsing(false);
-                  }
-                }}
-              >
-                {t('importFromProgram')}
-              </Button>
+              {/* The week on the screen, from its own file. Not shown beside "sync", which is the same thing: here the week has no
+                  file, or that was not read. It used to load five fixed weeks of June 2026, whatever week was open. */}
+              {!programPdfUrl && (
+                <Button variant="ghost" size="md" onClick={() => syncFromProgram(true)}>
+                  {t('importFromProgram')}
+                </Button>
+              )}
             </div>
           </div>
         </div>
@@ -1869,7 +1911,7 @@ export default function WeeklyPlannerPage() {
                 )}
                 <div className="px-4 py-2 border-t border-page/60">
                   <button
-                    onClick={syncFromProgram}
+                    onClick={() => syncFromProgram()}
                     className="text-sm text-brand-600 hover:text-brand-700 flex items-center gap-1.5"
                   >
                     <RefreshCw className="h-3.5 w-3.5" />
@@ -1950,7 +1992,7 @@ export default function WeeklyPlannerPage() {
                 <input
                   id="file-upload-input"
                   type="file"
-                  accept="image/*,application/pdf"
+                  accept={PLAN_FILE_TYPES.join(',')}
                   onChange={handleImageUpload}
                   className="hidden"
                 />
@@ -1965,7 +2007,7 @@ export default function WeeklyPlannerPage() {
                 reachable only by scrolling a page that gave no sign it scrolled.
                 Same action-bar treatment the registrations queue uses. */}
             <div className="sticky bottom-[calc(72px+env(safe-area-inset-bottom))] md:bottom-0 z-20 -mx-4 px-4 pb-4 pt-3 rounded-t-card border-t border-page bg-card/95 backdrop-blur">
-              <Button onClick={parsePlan} disabled={!hasInput} size="lg" className="w-full">
+              <Button onClick={() => void parsePlan()} disabled={!hasInput} size="lg" className="w-full">
                 <Sparkles className="h-5 w-5" />
                 {t('parsePlan')}
               </Button>
@@ -2056,17 +2098,18 @@ export default function WeeklyPlannerPage() {
                 <span className="text-sm text-ink-500 shrink-0">
                   {workoutCount} {t('workouts')}
                 </span>
-                <span className={cn(
+                {/* Until it is read whether the week was delivered, nothing is said of it. */}
+                {(currentPlan.status === 'draft' || watch.data || watch.error) && <span className={cn(
                   'flex items-center gap-1 px-2 py-0.5 rounded-full text-3xs font-medium shrink-0',
-                  currentPlan.status === 'pushed' ? 'text-accent-900 bg-accent-600/10' :
+                  currentPlan.status === 'pushed' && onWatch !== 'unknown' ? 'text-accent-900 bg-accent-600/10' :
                   currentPlan.status === 'partial' ? 'text-band-3-ink bg-band-3/10' :
                   'text-band-3-ink bg-band-3/10'
                 )}>
-                  {currentPlan.status === 'pushed' ? <CheckCircle2 className="h-3 w-3" /> :
-                   currentPlan.status === 'partial' ? <AlertCircle className="h-3 w-3" /> :
+                  {currentPlan.status === 'pushed' && onWatch !== 'unknown' ? <CheckCircle2 className="h-3 w-3" /> :
+                   currentPlan.status !== 'draft' ? <AlertCircle className="h-3 w-3" /> :
                    <Clock className="h-3 w-3" />}
-                  {currentPlan.status === 'pushed' ? t('pushed') : currentPlan.status === 'partial' ? t('partial') : t('draft')}
-                </span>
+                  {t(weekBadge(currentPlan.status, onWatch === 'unknown' ? null : onWatch === 'yes'))}
+                </span>}
                 {/* "בשעונים ✓ 14/16" — the week's send, opens the tracking. */}
                 {(watch.data?.runners.length ?? 0) > 0 && (
                   <button
@@ -2083,7 +2126,7 @@ export default function WeeklyPlannerPage() {
                 <Button
                   variant="secondary"
                   size="sm"
-                  onClick={syncFromProgram}
+                  onClick={() => syncFromProgram()}
                   title={t('syncFromProgram')}
                   aria-label={t('syncFromProgram')}
                   // size="sm" is 36; these three are the plan's whole toolbar and
@@ -2172,6 +2215,9 @@ export default function WeeklyPlannerPage() {
                 <button type="button" onClick={() => void loadTheirs()} className="min-h-[44px] font-bold underline">{t('loadChangedWeek')}</button>
               </div>
             )}
+            {savedPlanId && timedCancelled.includes(savedPlanId) && (
+              <p role="status" className="mb-3 text-sm font-bold text-band-3-ink">{t('timedCancelled')}</p>
+            )}
             {/* On a phone the saved line goes on top and the two actions share a
                 full-width row with short labels. Side by side with the saved
                 time at 375px, "בדיקה ופרסום לאפליקציה" wrapped to three lines
@@ -2195,7 +2241,7 @@ export default function WeeklyPlannerPage() {
               <div className="flex items-center gap-2">
                 <Button
                   variant="secondary"
-                  onClick={() => { setError(null); setShowPush(true); }}
+                  onClick={openSend}
                   className="flex-1 whitespace-nowrap sm:flex-none"
                 >
                   <Watch className="h-4 w-4" />
@@ -2203,11 +2249,7 @@ export default function WeeklyPlannerPage() {
                   <span className="hidden sm:inline">{t('pushToAthletes')}</span>
                 </Button>
                 <Button
-                  onClick={() => {
-                    setError(null);
-                    setClipboardWorkoutIndex(0);
-                    setShowClipboardReview(true);
-                  }}
+                  onClick={() => { setError(null); openReview(); }}
                   className="flex-1 whitespace-nowrap sm:flex-none sm:px-6"
                 >
                   <ClipboardList className="h-4 w-4" />
@@ -2242,6 +2284,13 @@ export default function WeeklyPlannerPage() {
             previewText={clipboardText}
             loading={clipboardLoading}
             publishing={clipboardPublishing}
+            afterPublish={publishedOnly === savedPlanId && (
+              <div role="status" className="flex flex-wrap items-center gap-x-3 text-sm font-bold text-ink-900">
+                {/* A week that was on the watches before: only this publish did not go to them. */}
+                <span>{t(onWatch === 'no' && watch.data ? 'publishedNotSent' : 'publishedNotSentNow')}</span>
+                <button type="button" onClick={openSend} className="min-h-[44px] text-brand-600 underline">{t('pushToAthletesShort')}</button>
+              </div>
+            )}
             onEditSteps={() => { if (packSession(groupedPlans, activeGroup, clipboardWorkoutIndex) >= 0) setClipboardEditing(true); }}
             programPdfUrl={programPdfUrl}
             onOpenPdf={() => {
@@ -2392,7 +2441,7 @@ export default function WeeklyPlannerPage() {
                                   if (!matchedWorkout) return match.workout_key;
                                   return `${DAY_LABELS[matchedWorkout.dayOfWeek]} · ${
                                     matchedWorkout.partCount && matchedWorkout.partCount > 1
-                                      ? `${t('partLabel', { index: matchedWorkout.partIndex ?? 0, count: matchedWorkout.partCount })} · `
+                                      ? `${t('partLabel', { index: placeInDay(matchedWorkout, matchReview?.workouts), count: matchedWorkout.partCount })} · `
                                       : ''
                                   }${matchedWorkout.name}`;
                                 })()
@@ -2436,7 +2485,7 @@ export default function WeeklyPlannerPage() {
                   key={workout.workoutKey}
                   label={`${DAY_LABELS[workout.dayOfWeek]}${
                     workout.partCount && workout.partCount > 1
-                      ? ` · ${t('partLabel', { index: workout.partIndex ?? 0, count: workout.partCount })}`
+                      ? ` · ${t('partLabel', { index: placeInDay(workout, matchReview?.workouts), count: workout.partCount })}`
                       : ''
                   } · ${workout.name}`}
                   onClick={() => { setMatchPickerActivityId(null); void setManualMatch(activity.id, workout.workoutKey ?? null); }}
@@ -2453,7 +2502,7 @@ export default function WeeklyPlannerPage() {
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
         title={t('removePlanTitle')}
-        description={t('removeConfirm', { group: weekLabel })}
+        description={t(removeQuestion, { group: weekLabel })}
         confirmLabel={t('remove')}
         cancelLabel={t('cancel')}
         onConfirm={deletePlan}
@@ -2468,6 +2517,17 @@ export default function WeeklyPlannerPage() {
         confirmLabel={t('leaveTextYes')}
         cancelLabel={t('leaveTextNo')}
         onConfirm={() => { const go = leaving.asking?.leave; leaving.stay(); if (textOnly) saves.drop(textOnly); keepTextOnly(null); go?.(); }}
+      />
+
+      <ConfirmSheet
+        open={!!pasteWaits}
+        onOpenChange={(open) => { if (!open) setPasteWaits(null); }}
+        title={t('replaceDraftTitle')}
+        description={t('replaceDraftAsk', { group: weekLabel })}
+        confirmLabel={t('replaceDraftYes')}
+        cancelLabel={t('cancel')}
+        danger={false}
+        onConfirm={() => pasteWaits?.go()}
       />
 
       {/* Sync-from-program overwrite confirmation */}
@@ -2496,7 +2556,7 @@ export default function WeeklyPlannerPage() {
       {/* Push Modal */}
       <Sheet
         open={showPush}
-        onOpenChange={(o) => { if (!o) { setShowPush(false); setPushResults(null); setTrackOpen(false); setError(null); } }}
+        onOpenChange={(o) => { if (!o) { setShowPush(false); setPushResults(null); setWatchSaid([]); setTrackOpen(false); setError(null); } }}
         title={t('pushToAthletes')}
       >
             {(pushing || pushResults || trackOpen) && savedPlanId ? (
@@ -2504,6 +2564,7 @@ export default function WeeklyPlannerPage() {
               // live while it runs and any time after from the week's "בשעונים" row.
               <div className="space-y-3 pt-2">
                 {error && <ErrorBanner message={error} className="p-3" />}
+                <WatchNotes results={watchSaid} />
                 {watch.data ? (
                   <PlanWatchTrack data={watch.data} pushing={pushing} busy={pushing} onRetry={retryIds} />
                 ) : watch.error ? (
@@ -2512,16 +2573,26 @@ export default function WeeklyPlannerPage() {
                   <div className="flex items-center justify-center py-12"><Loader2 className="h-6 w-6 animate-spin text-ink-400" /></div>
                 )}
                 <div className="flex items-center justify-between gap-3 border-t border-page pt-3">
-                  <Button variant="ghost" onClick={() => { setPushResults(null); setTrackOpen(false); }} disabled={pushing}>
+                  <Button variant="ghost" onClick={() => { setPushResults(null); setWatchSaid([]); setTrackOpen(false); setRecipients(NOBODY); setAskingSend(false); }} disabled={pushing}>
                     ⌚ {t('watchSendMore')}
                   </Button>
-                  <Button onClick={() => { setShowPush(false); setPushResults(null); setTrackOpen(false); }}>
+                  <Button onClick={() => { setShowPush(false); setPushResults(null); setWatchSaid([]); setTrackOpen(false); }}>
                     {t('done')}
                   </Button>
                 </div>
               </div>
             ) : (
               <>
+                {/* A draft the runners don't see is not sent (api/garmin/push-workouts, draft_not_sent): said before anybody is picked. */}
+                {currentPlan?.status === 'draft' && watch.data?.given === false && (
+                  <div role="status" className="mt-4 rounded-xl bg-[#FFF3D6] px-3 py-2.5 text-[#8A5A00]">
+                    <p className="text-13 leading-relaxed">{t('draftBeforeWatches')}</p>
+                    <button type="button" className="min-h-[44px] text-sm font-bold underline"
+                      onClick={() => { setShowPush(false); openReview(); }}>
+                      {t('reviewAndPublish')}
+                    </button>
+                  </div>
+                )}
                 {/* Which days to send — whole week (default) or specific days */}
                 {planDays.length > 0 && (
                   <div className="mt-4 pb-4 border-b border-page">
@@ -2601,7 +2672,7 @@ export default function WeeklyPlannerPage() {
                             <span className="min-w-0 flex-1 text-2xs text-ink-700 leading-5" dir="auto">
                               {w.name?.trim() || t('unnamedWorkout')}
                               {(w.partCount ?? 1) > 1 && (
-                                <span className="text-ink-400"> · {w.partIndex ?? 1}/{w.partCount}</span>
+                                <span className="text-ink-400"> · {placeInDay(w as ParsedWorkout, pushSource as ParsedWorkout[])}/{w.partCount}</span>
                               )}
                             </span>
                           </li>
@@ -2614,7 +2685,7 @@ export default function WeeklyPlannerPage() {
                     <WatchPreview
                       sessions={sessionsToSend as ParsedWorkout[]}
                       grouped={groupedPlans}
-                      dayLabel={(w) => `${DAY_LABELS[w.dayOfWeek]}${(w.partCount ?? 1) > 1 ? ` · ${w.partIndex ?? 1}/${w.partCount}` : ''}`}
+                      dayLabel={(w) => `${DAY_LABELS[w.dayOfWeek]}${(w.partCount ?? 1) > 1 ? ` · ${placeInDay(w, pushSource as ParsedWorkout[])}/${w.partCount}` : ''}`}
                       onEdit={parsedPlan ? (w) => {
                         const idx = pushSource.indexOf(w);
                         if (idx >= 0 && parsedPlan.workouts[idx]) setPreviewEditIdx(idx);
@@ -2772,7 +2843,7 @@ export default function WeeklyPlannerPage() {
                     </div>
                   ) : (
                     <>
-                      <RecipientPicker roster={roster} paces={[null, null, null]} value={recipients} onChange={setRecipients} />
+                      <RecipientPicker roster={roster} paces={[null, null, null]} value={recipients} onChange={(next) => { setAskingSend(false); setRecipients(next); }} />
                       {/* What the choice comes to, counted from the selection — never the plan size. */}
                       {(() => {
                         const readyCount = pickedIds.length;
@@ -2870,7 +2941,16 @@ export default function WeeklyPlannerPage() {
                   })()}
                 </div>
 
-                <div className="flex items-center justify-between pt-4 border-t border-page">
+                {askingSend && question && !pushing && (
+                  <div role="alertdialog" aria-label={question} className="space-y-3 border-t border-page pt-4">
+                    <p className="text-sm font-bold text-ink-900">{question}</p>
+                    <div className="flex gap-2">
+                      <Button className="flex-1" onClick={() => { setAskingSend(false); void executePush(); }}>{recipientsLabel(recipients, pushTargetCount, tSend)}</Button>
+                      <Button className="flex-1" variant="secondary" onClick={() => setAskingSend(false)}>{t('cancel')}</Button>
+                    </div>
+                  </div>
+                )}
+                <div className={cn('flex items-center justify-between pt-4 border-t border-page', askingSend && question && !pushing && 'hidden')}>
                   <span className="text-sm text-ink-400">
                     {t('athletesSelected', { count: pushTargetCount })}
                     {customAthleteIds.length > 0 && (
@@ -2880,7 +2960,7 @@ export default function WeeklyPlannerPage() {
                     )}
                   </span>
                   <Button
-                    onClick={executePush}
+                    onClick={() => (question ? setAskingSend(true) : void executePush())}
                     disabled={pushing || pushTargetCount === 0 || selectedDayCount === 0}
                   >
                     {pushing ? (

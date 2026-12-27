@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
 import { DEVICE_COOKIE, DEVICE_COOKIE_OPTIONS, signDeviceToken } from '@/lib/auth/device-token';
-import { challengeFor } from '@/lib/auth/login-handoff';
+import { HANDOFF_TTL_MS, challengeFor } from '@/lib/auth/login-handoff';
 import { isClosedLogin } from '@/lib/auth/closed-row';
 import { claimHandoff, normalizeHandoffCode } from '@/lib/auth/login-handoff-server';
+import { PARKED_FRESH_MS } from '@/lib/auth/sign-in-record';
 
 export const dynamic = 'force-dynamic';
 
@@ -67,14 +68,15 @@ export async function POST(req: NextRequest) {
   if (result.kind !== 'claimed') {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
-  const claimed = { auth_email: result.authEmail };
+  const claimed = { auth_email: result.authEmail, created_at: result.createdAt, expires_at: result.expiresAt };
 
   // Removed since the login was parked (an install key waits up to six hours): nothing to hand over.
   if (await isClosedLogin(admin, claimed.auth_email)) {
     return NextResponse.json({ error: 'No pending login' }, { status: 404 });
   }
 
-  const session = await createSyntheticSession(admin, claimed.auth_email);
+  const session = await createSyntheticSession(admin, claimed.auth_email, {},
+    !justFromStrava(claimed) ? { way: 'parked_login', headers: req.headers } : { way: 'strava_parked', headers: req.headers });
   if (session.error || !session.session) {
     // The row is already spent. Deliberate: a verifier that failed here must not
     // be retryable, or a bug in session minting becomes an unlimited retry
@@ -96,4 +98,13 @@ export async function POST(req: NextRequest) {
   const deviceToken = signDeviceToken(claimed.auth_email);
   if (deviceToken) response.cookies.set(DEVICE_COOKIE, deviceToken, DEVICE_COOKIE_OPTIONS);
   return response;
+}
+
+/**
+ * Parked by a Strava sign-in a moment ago? The other thing that parks a login, the key of an installed icon
+ * (api/auth/install-key), lives for hours and is no new sign-in. Both times are the server's own.
+ */
+function justFromStrava(row: { created_at?: string | null; expires_at?: string | null }): boolean {
+  const made = Date.parse(row.created_at ?? '');
+  return Date.parse(row.expires_at ?? '') - made <= HANDOFF_TTL_MS + 60_000 && Date.now() - made <= PARKED_FRESH_MS;
 }

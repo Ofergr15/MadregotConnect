@@ -28,7 +28,7 @@ vi.mock('@/lib/supabase/server', () => ({
         .sort((a, b) => b.created_at.localeCompare(a.created_at));
       const run = async () => {
         if (table !== 'login_codes') return { data: null, error: null };
-        if (del) { rows = rows.filter((r) => !match(r as any)); return { data: null, error: null }; }
+        if (del) { const gone = live(); rows = rows.filter((r) => !match(r as any)); return { data: wantRows ? gone : null, error: null }; }
         if (patch) {
           const hit = live();
           hit.forEach((r) => Object.assign(r, patch));
@@ -37,7 +37,7 @@ vi.mock('@/lib/supabase/server', () => ({
         return { data: live().map((r) => ({ ...r })), error: null };
       };
       const chain: any = {
-        select: () => { if (patch) wantRows = true; return chain; },
+        select: () => { if (patch || del) wantRows = true; return chain; },
         update: (p: Record<string, unknown>) => { patch = p; return chain; },
         delete: () => { del = true; return chain; },
         eq: (c: string, v: unknown) => { filters.push(['eq', c, v]); return chain; },

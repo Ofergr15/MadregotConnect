@@ -67,18 +67,18 @@ export const WEEK_METRICS: WeekMetric[] = [
     has: (r) => r.calories > 0,
     total: (r) => String(Math.round(r.calories)),
   },
-  // The two numbers about the rest of the week (#69). On by default when the
-  // watch recorded them — they are what was missing — and simply absent for a
-  // Strava-only or watchless runner, like elevation is.
+  // The two numbers about the rest of the week (#69). Offered when the watch
+  // recorded them, and on the card only when the athlete taps them: they are about
+  // the body, not the running. Absent for a Strava-only or watchless runner.
   {
     key: 'sleep',
-    defaultOn: true,
+    defaultOn: false,
     has: (r) => !!r.sleepSeconds,
     total: (r) => formatReportHours(r.sleepSeconds || 0),
   },
   {
     key: 'rhr',
-    defaultOn: true,
+    defaultOn: false,
     has: (r) => !!r.restingHr,
     total: (r) => String(r.restingHr ?? '–'),
   },

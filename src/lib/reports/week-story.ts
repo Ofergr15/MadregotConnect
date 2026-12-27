@@ -21,7 +21,8 @@ import type { ShareBrand } from '@/lib/feed/share-image';
  *    tile onto another (a swap, never an insert).
  *
  * Sleep and resting HR are on offer only when the watch recorded them, like
- * elevation and calories are only on offer when the runs carry them.
+ * elevation and calories are only on offer when the runs carry them. They are never
+ * on a card until the athlete taps them (or picks the look that is about them).
  */
 export type WeekLook = 'totals' | 'days' | 'bar' | 'body' | 'minimal';
 export const WEEK_LOOKS: WeekLook[] = ['totals', 'days', 'bar', 'body', 'minimal'];
@@ -37,7 +38,7 @@ export const LOOK_BRAND: Record<WeekLook, ShareBrand> = {
 };
 
 const LOOK_DEFAULTS: Record<WeekLook, WeekNumberKey[]> = {
-  totals: ['km', 'runs', 'time', 'pace', 'elev', 'cal', 'sleep', 'rhr'],
+  totals: ['km', 'runs', 'time', 'pace', 'elev', 'cal'],
   days: ['km', 'runs', 'pace'],
   bar: ['km', 'time', 'pace', 'runs'],
   body: ['km', 'runs'],
@@ -135,12 +136,13 @@ export function initialStoryState(report: Last7Report, lang: WeekCardLang): Week
   for (const look of WEEK_LOOKS) {
     const own = LOOK_DEFAULTS[look].filter(k => avail.includes(k));
     // A week without the look's own numbers still opens with something on it.
-    picks[look] = (own.length ? own : avail).slice(0, LOOK_CAP[look]);
+    const rest = avail.filter(k => k !== 'sleep' && k !== 'rhr');
+    picks[look] = (own.length ? own : rest).slice(0, LOOK_CAP[look]);
   }
   return {
     look: 'totals', picks, brand: null, title: WEEK_STORY_TEXT[lang].titles[0],
     dates: true, name: true, background: 'club', chartMetric: 'km',
-    sleepStrip: true, avgLine: false, barValues: true, deltas: true, lang,
+    sleepStrip: false, avgLine: false, barValues: true, deltas: true, lang,
   };
 }
 

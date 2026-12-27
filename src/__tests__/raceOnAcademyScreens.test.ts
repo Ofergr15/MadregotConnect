@@ -2,8 +2,11 @@
 // in it. The academy's screens read the coach's week, whichever of the two was written last, and never the club's days.
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
-import { dayCards, watchDates } from '@/lib/academy/day-cards';
+import { dayCards, watchDates, watchKeys } from '@/lib/academy/day-cards';
 import { createMemoryDb } from './helpers/memory-db';
+import { convertToGarminWorkout } from '@/lib/garmin/converter';
+import { withTextMark } from '@/lib/garmin/watch-text';
+import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 
 let db: ReturnType<typeof createMemoryDb>;
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
@@ -76,13 +79,73 @@ describe.each([['the race first', '2026-12-09T00:00:00Z'], ['the academy week fi
       dates, athleteId: ME, groupId: null, planRows, packs: { refs: { 1: 230, 2: 250, 3: 270 }, versionOf: () => 2 }, tests: [], onWatch: new Set(), doneOn: () => false,
     });
     expect(Object.keys(cards)).toEqual([at(2)]);
-    expect([...watchDates({ dates, athleteId: ME, planRows, deliveries: [{ workout_date: at(2), status: 'success', plan_id: 'own' }], weekStartOf: () => WEEK })]).toEqual([at(2)]);
+    expect([...watchDates({ dates, athleteId: ME, planRows, deliveries: [{ workout_date: at(2), status: 'success', plan_id: 'own' }], weekStartOf: () => WEEK, today: at(1) })]).toEqual([at(2)]);
   });
 
   it('the planned load is of the coach\'s week', async () => {
     expect(Object.keys((await plannedLoads(db.client, ME, [WEEK], 270)).byDate)).toEqual([at(2)]);
   });
 
+});
+
+describe('a workout that changed after it was sent', () => {
+  const { workouts } = normalizeParsedWorkouts({ workouts: [day(2, 'בוקר'), { ...day(2, 'ערב'), optional: true }] as never[] }) as unknown as { workouts: Array<{ workoutKey: string; steps: Array<{ durationValue: number }> }> };
+  const sentAs = (i: number, paceTarget = true, date = at(2), plan_id = 'own') => ({
+    workout_date: date, status: 'success', plan_id, workout_key: workouts[i].workoutKey,
+    workout_data: { ...withTextMark(convertToGarminWorkout(workouts[i] as never, {}, { paceTarget, note: true })), garminAccountRef: 'x' },
+  });
+  const now = (change?: number) => [row('own', ME, workouts.map((w, i) => (i === change ? { ...w, steps: [{ ...w.steps[0], durationValue: 9000 }] } : w)))];
+  const ask = (planRows: ReturnType<typeof now>, deliveries: ReturnType<typeof sentAs>[], today = at(1)) => ({
+    dates: [...watchDates({ dates: [at(2)], athleteId: ME, planRows, deliveries, weekStartOf: () => WEEK, today })],
+    keys: [...watchKeys({ planRows, deliveries, today })],
+  });
+  const key = (i: number) => `${at(2)}|${workouts[i].workoutKey}`;
+
+  it('each of the day\'s workouts answers for itself', () => {
+    const both = [sentAs(0), sentAs(1)];
+    expect(ask(now(), both)).toEqual({ dates: [at(2)], keys: [key(0), key(1)] });
+    expect(ask(now(0), both)).toEqual({ dates: [], keys: [key(1)] });
+    expect(ask(now(1), both)).toEqual({ dates: [at(2)], keys: [key(0)] });
+  });
+
+  it('the pace alarms switched since are no correction; a day that has passed and an Apple Watch\'s row stay as they were', () => {
+    expect(ask(now(), [sentAs(0, false)]).dates).toEqual([at(2)]);
+    expect(ask(now(0), [sentAs(0)], at(3)).dates).toEqual([at(2)]);
+    expect(ask(now(0), [{ ...sentAs(0), workout_data: { v: 1, hash: 'h' } as never }]).dates).toEqual([at(2)]);
+  });
+});
+
+describe('a heart-rate workout sent before 24.12, when the watch did not show the heart rate', () => {
+  const hr = (min: number, max: number) => ({ order: 1, type: 'interval', durationType: 'time', durationValue: 300, targetType: 'heart_rate', targetHrMinPct: min, targetHrMaxPct: max });
+  const session = { dayOfWeek: 2, name: 'דופק', workoutName: 'שם מאושר', description: 'לא לרדוף', steps: [
+    { ...hr(70, 75), type: 'warmup', notes: 'קל' }, { order: 2, type: 'interval', repeatCount: 4, repeatSteps: [hr(88, 93), { order: 2, type: 'recovery', durationType: 'time', durationValue: 90, targetType: 'no_target' }] },
+  ] };
+  // As the converter wrote it then (before 2eaeebaa8), written out.
+  const NONE = { workoutTargetTypeId: 1, workoutTargetTypeKey: 'no.target' }, TIME = { conditionTypeId: 2, conditionTypeKey: 'time' };
+  const step = (n: number, child: number | null, stepTypeId: number, stepTypeKey: string, sec: number, more = {}) => ({
+    type: 'ExecutableStepDTO', stepId: n, stepOrder: n, childStepId: child, stepType: { stepTypeId, stepTypeKey }, endCondition: TIME, targetType: NONE, endConditionValue: sec, ...more,
+  });
+  const RUN = { sportTypeId: 1, sportTypeKey: 'running' };
+  const OLD = { workoutName: 'דופק', description: 'Added by Madregot app', sportType: RUN, workoutSegments: [{ segmentOrder: 1, sportType: RUN, workoutSteps: [
+    step(1, null, 1, 'warmup', 300, { description: 'קל' }),
+    { type: 'RepeatGroupDTO', stepId: 2, stepOrder: 2, childStepId: null, stepType: { stepTypeId: 6, stepTypeKey: 'repeat' }, endCondition: { conditionTypeId: 7, conditionTypeKey: 'iterations' },
+      numberOfIterations: 4, endConditionValue: 4, smartRepeat: false, targetType: NONE, workoutSteps: [step(3, 2, 3, 'interval', 300), step(4, 2, 4, 'recovery', 90)] },
+  ] }] };
+  const on = (workout: unknown, workout_data: unknown) => [...watchDates({
+    dates: [at(2)], athleteId: ME, planRows: [row('own', ME, [workout])], weekStartOf: () => WEEK, today: at(1),
+    deliveries: [{ workout_date: at(2), status: 'success', plan_id: 'own', workout_key: null, workout_data }],
+  })].length === 1;
+
+  it('is still on the watch, and one that was corrected since is not', () => {
+    expect(on(session, OLD)).toBe(true);
+    expect(on({ ...session, steps: [{ ...session.steps[0], durationValue: 600 }, session.steps[1]] }, OLD)).toBe(false);
+  });
+
+  it('a row that is marked was sent with the heart rate: a changed one is a correction', () => {
+    const marked = withTextMark(convertToGarminWorkout(session as never, {}, { paceTarget: true, note: true }));
+    expect(on(session, marked)).toBe(true);
+    expect(on({ ...session, steps: [{ ...session.steps[0], targetHrMaxPct: 80 }, session.steps[1]] }, marked)).toBe(false);
+  });
 });
 
 describe("the club's week by packs", () => {

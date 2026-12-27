@@ -29,8 +29,8 @@ mirroring the web form's field list.
 | Status | Body | When |
 |---|---|---|
 | 200 | `{ "success": true }` | New applicant, re-submit, existing member (row untouched), or honeypot hit — deliberately indistinguishable. |
-| 200 | `{ "success": true, "letIn": true \| false }` | Card imported from the academy's file: `letIn` says whether confirming let them in. |
-| 200 | `{ "success": true, "alreadyIn": true }` | Card already accepted: details saved, nobody mailed. Show "you're already in". |
+| 200 | `{ "success": true, "letIn": false }` or `{ ..., "letIn": true, "mailed": true \| false }` | Card imported from the academy's file: `letIn` says whether confirming let them in, `mailed` whether the install mail went. Speak of a mail only on `mailed: true`. |
+| 200 | `{ "success": true, "alreadyIn": true }` | Sent by the card's own link, and the card is already accepted: details saved, nobody mailed. Show "you're already in". |
 | 400 | `{ "error": "Name and email are required" }` | Missing/blank `name` or `email`. |
 | 400 | `{ "error": "Please write your name", "code": "no-letters" }` | `name` has no letters. |
 | 403 | `{ "error": "Academy registration is currently closed.", "message": "ההרשמה לאקדמיה סגורה כרגע." }` | Manager closed registration and no live invite token. Show `message`. |
@@ -54,7 +54,7 @@ mirroring the web form's field list.
    belongs to a club member (whose row is left untouched), and a honeypot hit all answer
    `{ "success": true }`. This is anti-enumeration: the public form must not reveal whose
    address is on the roster. Don't try to infer membership from it, and don't ask the server
-   to differ. Only `letIn` / `alreadyIn` vary, and only for the holder of that card.
+   to differ. So never say "we sent a mail" on it. Only `letIn` / `mailed` / `alreadyIn` vary, and only for the holder of that card.
 
 ## Prefill: GET /api/academy/register?i=<token>
 

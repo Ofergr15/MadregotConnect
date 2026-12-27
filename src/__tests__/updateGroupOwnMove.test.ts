@@ -111,7 +111,7 @@ describe('update-group: an approved member changes their own pack', () => {
     await change({ groupId: 'g2' });
     expect(notifyAthlete).not.toHaveBeenCalled();
     expect(deliverWeek).not.toHaveBeenCalled();
-    expect(syncGroupChats).toHaveBeenCalledWith(expect.anything(), ['g1', 'g2']);
+    expect(syncGroupChats).toHaveBeenCalledWith(expect.anything(), ['g1', 'g2'], { moved: expect.any(String) });
   });
 
   it('the pack they are in already: no move, no history, and the change for Saturday stays', async () => {

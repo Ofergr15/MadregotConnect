@@ -80,7 +80,7 @@ export type ClaimResult =
   | { kind: 'none' }
   | { kind: 'code_required'; attemptsLeft: number }
   | { kind: 'wrong_code'; attemptsLeft: number }
-  | { kind: 'claimed'; authEmail: string };
+  | { kind: 'claimed'; authEmail: string; createdAt: string | null; expiresAt: string | null };
 
 interface Row { auth_email: string; grant_hash?: string | null; grant_attempts?: number | null }
 
@@ -112,9 +112,9 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
     let q = db.from('login_handoffs').update({ claimed_at: nowIso })
       .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso);
     if (codeColumns) q = q.is('grant_hash', null);
-    const { data, error } = await q.select('auth_email').maybeSingle();
+    const { data, error } = await q.select('auth_email, created_at, expires_at').maybeSingle();
     if (error || !data?.auth_email) return { kind: 'none' };
-    return { kind: 'claimed', authEmail: data.auth_email };
+    return claimedRow(data);
   }
 
   const attempts = Math.max(0, Number(row.grant_attempts) || 0);
@@ -137,7 +137,11 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
   const { data, error } = await db.from('login_handoffs').update({ claimed_at: nowIso })
     .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso)
     .eq('grant_hash', row.grant_hash).lt('grant_attempts', HANDOFF_CODE_TRIES)
-    .select('auth_email').maybeSingle();
+    .select('auth_email, created_at, expires_at').maybeSingle();
   if (error || !data?.auth_email) return { kind: 'none' };
-  return { kind: 'claimed', authEmail: data.auth_email };
+  return claimedRow(data);
+}
+
+function claimedRow(data: { auth_email: string; created_at?: string | null; expires_at?: string | null }): ClaimResult {
+  return { kind: 'claimed', authEmail: data.auth_email, createdAt: data.created_at ?? null, expiresAt: data.expires_at ?? null };
 }

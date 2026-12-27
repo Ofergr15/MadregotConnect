@@ -7,6 +7,7 @@ import { attendanceRows, loadPack, packMembers, packRegister, savedPractice } fr
 import { forLeader } from '@/lib/packs/leader-safe';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { newestMarks } from '@/lib/attendance/newest-mark';
 
 export const dynamic = 'force-dynamic';
 
@@ -47,10 +48,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 }
 
 /**
- * POST /api/packs/:id/attendance { date, marks: [{ athleteId, status }] } — the leader's marks
+ * POST /api/packs/:id/attendance { date, marks: [{ athleteId, status, changed? }] } — the leader's marks
  * (source 'leader', which beats the watch). The members the watch puts at the session are stored with
  * them (source 'watch'), so the counts read elsewhere agree with this page. Refused with 409 after `editableUntil` (12:00 Israel
  * the day after) and for a future date; staff are held to the same window.
+ * Where the newest mark decides (lib/attendance/newest-mark), a mark without `changed: true` is not written over a mark by hand of
+ * that day, a coach's or a leader's: a page that was open since before it would make its old answer the newest.
  */
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -70,8 +73,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     if (!pack) return NextResponse.json({ error: 'not found' }, { status: 404 });
     // Y6: a leader can mark only the members they can see (no U21 youth).
     const members = await packMembers(db, id, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser });
-    const marks = parseMarks(body?.marks, new Set(members.map((m) => m.athleteId)));
-    if (!marks) return NextResponse.json({ error: 'marks must be [{ athleteId (a pack member), status }]' }, { status: 400 });
+    const sent = parseMarks(body?.marks, new Set(members.map((m) => m.athleteId)));
+    if (!sent) return NextResponse.json({ error: 'marks must be [{ athleteId (a pack member), status }]' }, { status: 400 });
+    const hand = (await newestMarks(db, date, date))?.days.get(date)?.hand;
+    const marks = sent.filter((m) => m.changed || !hand?.has(m.athleteId));
     const now = new Date().toISOString();
     // Who the watch marked, as this page shows them: the last practices and the club page count stored rows only, and
     // read 13 of 14 as 1 of 14. First, and never over a row that is there, so a mark by hand (below, or of an earlier

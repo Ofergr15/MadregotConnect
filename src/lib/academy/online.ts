@@ -15,6 +15,10 @@
  */
 
 export const ACADEMY_ONLINE_FEATURE = 'native_academy_online' as const;
+/** Item 165: the manager chooses a trainee's track (PUT online/track, `academyTrack` on the members list). Its own
+ *  switch, on by default, so the choice can be made while the online home is still closed. The route also opens with
+ *  native_academy_online, whose pane moves a trainee too. */
+export const ACADEMY_TRACK_CHOICE_FEATURE = 'academy_track_choice' as const;
 export const ACADEMY_ONLINE_GOALS_TABLE = 'academy_online_goals';
 export const ACADEMY_ONLINE_SEASON_KEY = 'academy_online_season';
 export const GOAL_TITLE_MAX = 120;
@@ -25,9 +29,15 @@ export const EVENTS_LIMIT = 10;
 
 export type AcademyTrack = 'frontal' | 'online';
 
-/** NULL / anything unknown = frontal: every academy member before 411 is frontal. */
+/** 'frontal' is the academy inside the packs, on the screens "אקדמיה בדבוקות" (owner, 25.12); never the club's own packs.
+ *  NULL / anything unknown = frontal: every academy member before 411 is frontal. */
 export function trackOf(v: unknown): AcademyTrack {
   return v === 'online' ? 'online' : 'frontal';
+}
+
+/** What somebody chose: null = nobody has yet. Where people are listed for choosing, that is not "frontal". */
+export function chosenTrack(v: unknown): AcademyTrack | null {
+  return v === 'online' || v === 'frontal' ? v : null;
 }
 
 /**
@@ -137,11 +147,19 @@ export interface ContentRow {
   start_time?: string | null;
   link?: string | null;
   audience?: string;
+  /** The calendar row of a club-wide event / zoom. Deleting the event empties it (407, ON DELETE SET NULL). */
+  event_id?: string | null;
   created_at?: string | null;
 }
 
 export interface OnlineContent { id: string; title: string; body: string | null; link: string | null; date: string | null }
 export interface OnlineEvent { id: string; title: string; date: string; startTime: string | null; location: string | null }
+
+/**
+ * A club-wide event / zoom is on the club's calendar too, and its `event_id` empties when that event is deleted: then it is
+ * gone here as well. The academy's own ones never had a calendar row, so an empty `event_id` says nothing about them.
+ */
+const eventGone = (r: ContentRow) => r.kind !== 'content' && r.audience === 'club' && r.event_id === null;
 
 /**
  * content_items (407) → the two lists. `content` = kind 'content', newest first; `events` = 'event' / 'zoom'
@@ -159,7 +177,7 @@ export function splitContent(rows: ContentRow[], today: string): { content: Onli
     }));
   const events = rows
     .filter((r) => (r.kind === 'event' || r.kind === 'zoom') && (r.audience === 'academy' || r.audience === 'club')
-      && !!r.date && String(r.date).slice(0, 10) >= today)
+      && !eventGone(r) && !!r.date && String(r.date).slice(0, 10) >= today)
     .sort((a, b) => String(a.date).localeCompare(String(b.date)) || String(a.start_time ?? '').localeCompare(String(b.start_time ?? '')))
     .slice(0, EVENTS_LIMIT)
     .map((r) => ({

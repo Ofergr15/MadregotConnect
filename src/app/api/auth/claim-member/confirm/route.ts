@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 
 export const dynamic = 'force-dynamic';
 
@@ -90,6 +91,9 @@ export async function POST(request: Request) {
       console.error('claim-confirm: refusing to merge away a real address', { shell: shell.id });
       return NextResponse.json({ error: 'refused' }, { status: 409 });
     }
+
+    // Staff rights given since the mail went out: this Strava would sign in with them. Throws when unreadable.
+    if (await rowGivesMore(admin, target.id, null)) return NextResponse.json({ error: 'gone', code: 'gone' }, { status: 410 });
 
     const merged = await mergeAthleteRows(admin, {
       duplicateId: shell.id,

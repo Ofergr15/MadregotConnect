@@ -129,7 +129,7 @@ export async function GET(
       loadPrLaps(supabase, id),
       readPrOverrides(supabase, id),
       readPrExclusions(supabase, id),
-      self ? readWellnessNights(supabase, id) : Promise.resolve(null),
+      !caller.viewingAsBy && self ? readWellnessNights(supabase, id) : Promise.resolve(null),
     ]);
     // A runner the club hasn't approved yet: their PRs and runs are theirs and
     // staff's to see, nobody else's (#77).

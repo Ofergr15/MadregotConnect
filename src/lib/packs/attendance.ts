@@ -98,15 +98,15 @@ export function buildRows(members: MemberLite[], stored: StoredMark[], auto: Map
   });
 }
 
-/** Validate a POST body's marks against the pack's members. */
-export function parseMarks(raw: unknown, memberIds: Set<string>): { athleteId: string; status: AttendanceStatus }[] | null {
+/** Validate a POST body's marks against the pack's members. `changed`: the leader touched this one, it is not only sent back. */
+export function parseMarks(raw: unknown, memberIds: Set<string>): { athleteId: string; status: AttendanceStatus; changed?: true }[] | null {
   if (!Array.isArray(raw)) return null;
-  const out: { athleteId: string; status: AttendanceStatus }[] = [];
+  const out: { athleteId: string; status: AttendanceStatus; changed?: true }[] = [];
   for (const m of raw) {
     const id = typeof m?.athleteId === 'string' ? m.athleteId : '';
     const st = m?.status;
     if (!memberIds.has(id) || (st !== 'present' && st !== 'absent')) return null;
-    out.push({ athleteId: id, status: st });
+    out.push({ athleteId: id, status: st, ...(m.changed === true ? { changed: true as const } : {}) });
   }
   return out;
 }

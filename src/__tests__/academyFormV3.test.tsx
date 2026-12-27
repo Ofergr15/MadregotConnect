@@ -62,8 +62,8 @@ describe('the v3 form', () => {
 
 describe('groupTag', () => {
   it('shortens a known pack and passes an old wording through', () => {
-    expect(groupTag('דבוקה 7 הכנה לחצי מרתון')).toBe('דבוקה 7 · חצי מרתון');
-    expect(groupTag('דבוקה 12 משהו אחר')).toBe('דבוקה 12 משהו אחר');
+    expect(groupTag('דבוקה 7 הכנה לחצי מרתון')).toBe('רמה 7 · חצי מרתון');
+    expect(groupTag('דבוקה 12 משהו אחר')).toBe('רמה 12 משהו אחר');
     expect(groupTag(undefined)).toBe('');
   });
 });
