@@ -116,4 +116,4 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
-| 453 | `supabase/migrations/453_session_reviews.sql` | #924 | `session_reviews` (one answer per runner per review), `session_review_questions` (admins' extra questions) | **Not applied.** No order with other files. Paste before switching it on: until then keep the switch off (with it on, the review routes fail and the push stops each tick). Service role only. Verify: `SELECT to_regclass('public.session_reviews');` |
+| 453 | `supabase/migrations/453_session_reviews.sql` | #924 | `session_reviews` (one answer per runner per review), `session_review_questions` (admins' extra questions) | **Not applied.** No order with other files. Paste before switching it on: until then keep the switch off (with it on, the review form, its save and the staff summary fail, and the push stops each tick). Service role only. Verify: `SELECT to_regclass('public.session_reviews');` |
