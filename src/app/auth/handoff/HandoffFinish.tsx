@@ -108,7 +108,7 @@ export function HandoffFinish() {
 
 function CodeDigits({ code }: { code: string }) {
   return (
-    <p className="mt-5 select-all font-mono text-4xl font-black tracking-[0.3em] text-ink-900" dir="ltr" data-testid="handoff-code-digits">
+    <p className="ph-no-capture mt-5 select-all font-mono text-4xl font-black tracking-[0.3em] text-ink-900" dir="ltr" data-testid="handoff-code-digits">
       {code}
     </p>
   );
