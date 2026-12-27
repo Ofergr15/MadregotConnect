@@ -91,18 +91,24 @@ const MISSING_COLUMN = ['42703', 'PGRST204'];
 /** The same two for the table itself (migration 082): nothing can be waiting. */
 const MISSING_TABLE = ['42P01', 'PGRST205'];
 
-/** The live row, and whether the code columns exist yet (migration 469). Null: it could not be read. */
-async function readLive(db: Db, challenge: string, nowIso: string): Promise<{ row: Row | null; codeColumns: boolean } | null> {
+/** Logged here, because the caller only learns that there was no answer. Never the challenge or a code. */
+function unavailable(step: string, error: { code?: string; message?: string }): { kind: 'unavailable' } {
+  console.error(`login-handoff: ${step} failed`, error.code ?? '', error.message ?? '');
+  return { kind: 'unavailable' };
+}
+
+/** The live row, and whether the code columns exist yet (migration 469). */
+async function readLive(db: Db, challenge: string, nowIso: string): Promise<{ row: Row | null; codeColumns: boolean } | { error: { code?: string; message?: string } }> {
   const withCode = await db.from('login_handoffs').select('auth_email, grant_hash, grant_attempts')
     .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
   if (!withCode.error) return { row: withCode.data ?? null, codeColumns: true };
   if (MISSING_TABLE.includes(withCode.error.code ?? '')) return { row: null, codeColumns: false };
   // Any other failure says nothing about the row, so nothing is handed over on it.
-  if (!MISSING_COLUMN.includes(withCode.error.code ?? '')) return null;
+  if (!MISSING_COLUMN.includes(withCode.error.code ?? '')) return { error: withCode.error };
   // Before 469 the code columns are missing: only install-key rows can be waiting then.
   const plain = await db.from('login_handoffs').select('auth_email')
     .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
-  if (plain.error) return null;
+  if (plain.error) return { error: plain.error };
   return { row: plain.data ?? null, codeColumns: false };
 }
 
@@ -116,7 +122,7 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
   // somebody, so after this many the row is spent anyway.
   for (let turn = 0; turn <= HANDOFF_CODE_TRIES; turn++) {
     const live = await readLive(db, challenge, nowIso);
-    if (!live) return { kind: 'unavailable' };
+    if ('error' in live) return unavailable('read', live.error);
     if (!live.row?.auth_email) return { kind: 'none' };
     const { row, codeColumns } = live;
 
@@ -127,7 +133,7 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
         .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso);
       if (codeColumns) q = q.is('grant_hash', null);
       const { data, error } = await q.select('auth_email, created_at, expires_at').maybeSingle();
-      if (error) return { kind: 'unavailable' };
+      if (error) return unavailable('claim', error);
       if (!data?.auth_email) return { kind: 'none' };
       return claimedRow(data);
     }
@@ -145,7 +151,7 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
       .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso)
       .eq('grant_hash', row.grant_hash).eq('grant_attempts', attempts)
       .select('challenge').maybeSingle();
-    if (taken.error) return { kind: 'unavailable' };
+    if (taken.error) return unavailable('count', taken.error);
     if (!taken.data) continue;
 
     if (!sameHash(handoffGrantHash(challenge, code), row.grant_hash)) {
@@ -158,7 +164,7 @@ export async function claimHandoff(db: Db, challenge: string, code: string | nul
     const { data, error } = await db.from('login_handoffs').update({ claimed_at: nowIso })
       .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).eq('grant_hash', row.grant_hash)
       .select('auth_email, created_at, expires_at').maybeSingle();
-    if (error) return { kind: 'unavailable' };
+    if (error) return unavailable('claim', error);
     if (!data?.auth_email) return { kind: 'none' };
     return claimedRow(data);
   }

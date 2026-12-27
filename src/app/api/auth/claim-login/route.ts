@@ -54,11 +54,8 @@ export async function POST(req: NextRequest) {
   try {
     result = await claimHandoff(admin, challenge, code);
   } catch (error) {
-    // Includes "relation does not exist" until migration 082 is applied. Say
-    // nothing useful to the caller; the app treats it the same as "nothing
-    // waiting" and falls back to the normal login.
     console.error('claim-login: lookup failed', error);
-    return NextResponse.json({ error: 'No pending login' }, { status: 404 });
+    return NextResponse.json({ error: 'unavailable', code: 'unavailable' }, { status: 503 });
   }
   if (result.kind === 'code_required') {
     return NextResponse.json({ error: 'code_required', code: 'code_required', codeRequired: true, attemptsLeft: result.attemptsLeft }, { status: 409 });

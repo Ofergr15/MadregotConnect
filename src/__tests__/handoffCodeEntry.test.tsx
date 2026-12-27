@@ -23,8 +23,8 @@ async function send(status: number, body: unknown) {
 afterEach(() => { cleanup(); vi.unstubAllGlobals(); });
 
 describe('HandoffCodeEntry', () => {
-  it('keeps the code and lets it be sent again when the server did not answer', async () => {
-    const { said, field } = await send(503, { code: 'unavailable' });
+  it.each([502, 503, 504])('keeps the code and lets it be sent again when the server did not answer (%s)', async (status) => {
+    const { said, field } = await send(status, {});
     expect(said).toBe(words.enterFailed);
     expect(field.disabled).toBe(false);
     expect(field.value).toBe('123456');

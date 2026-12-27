@@ -84,6 +84,8 @@ export function storePendingVerifier(verifier: string): void {
   if (typeof localStorage === 'undefined') return;
   try {
     localStorage.setItem(HANDOFF_STORAGE_KEY, JSON.stringify({ verifier, at: Date.now() }));
+    // A code kept from an earlier login is no good for this one.
+    localStorage.removeItem(HANDOFF_CODE_STORAGE_KEY);
   } catch {
     // Private mode / quota. The login still works, it just won't hand back.
   }
