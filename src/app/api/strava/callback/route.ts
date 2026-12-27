@@ -808,7 +808,7 @@ export async function GET(request: Request) {
         console.info(`[auth-debug:${debugId}] callback:handoff_parked`);
         return NextResponse.redirect(`${origin}/auth/handoff?debug=${debugId}#code=${handoffCode}`);
       }
-      // Migration 082 or 466 not applied yet, or the insert genuinely failed. Fall
+      // Migration 082 or 468 not applied yet, or the insert genuinely failed. Fall
       // through to establishing the session right here — which is the behaviour
       // this branch improves on, not a broken state.
       console.error(`[auth-debug:${debugId}] callback:handoff_failed`);

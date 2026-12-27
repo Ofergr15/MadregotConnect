@@ -1,4 +1,4 @@
--- 466: a Strava login handed back to the app needs the code shown at the end of that login.
+-- 468: a Strava login handed back to the app needs the code shown at the end of that login.
 -- lib/auth/login-handoff-server.ts writes `grant_hash` (sha256 of the row's challenge and the code; the code itself
 -- is never stored) and counts wrong codes in `grant_attempts`; a few wrong codes spend the row.
 -- Rows that /api/auth/install-key parks keep `grant_hash` null and are claimed as before.
