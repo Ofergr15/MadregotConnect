@@ -28,7 +28,7 @@ type Db = ReturnType<typeof createServerClient>;
 /** The caller's own row: the only runner a runner may post a result for, under its own name. */
 async function ownAthlete(supabase: Db, athleteId: string | null | undefined): Promise<{ id: string; name: string } | null> {
   if (!athleteId) return null;
-  const { data, error } = await supabase.from('athletes').select('id, name').eq('id', athleteId).maybeSingle();
+  const { data, error } = await supabase.from('athletes').select('id, name').eq('id', athleteId).eq('coach_id', COACH_ID).maybeSingle();
   if (error) throw error;
   return data?.id && data?.name ? { id: String(data.id), name: String(data.name).trim() } : null;
 }
@@ -56,6 +56,7 @@ interface ExistingResult {
   submitted_by: string | null;
   submitted_at: string | null;
   time_seconds?: number | null;
+  test_name?: string | null;
 }
 
 /**
@@ -181,7 +182,13 @@ export async function POST(request: Request) {
     if (!athleteName || timeSeconds == null) {
       return NextResponse.json({ error: 'athleteName and timeSeconds are required' }, { status: 400 });
     }
-    const test = testName || '2000m';
+    const seconds = Number(timeSeconds);
+    if (!Number.isFinite(seconds) || seconds <= 0) {
+      return NextResponse.json({ error: 'timeSeconds must be a positive number', code: 'bad_request' }, { status: 400 });
+    }
+    // A runner (no staff role at all): what the approval rules below are about.
+    const plainRunner = !caller.isSuperUser && !caller.isStaff;
+    let test: string = testName || '2000m';
     const supabase = createServerClient();
 
     let existing: ExistingResult | null = null;
@@ -191,19 +198,23 @@ export async function POST(request: Request) {
       // submitter it already belongs to, may overwrite it.
       const { data, error } = await supabase
         .from('benchmark_results')
-        .select('athlete_id, athlete_name, status, submitted_by, submitted_at, time_seconds')
+        .select('athlete_id, athlete_name, status, submitted_by, submitted_at, time_seconds, test_name')
         .eq('id', id)
         .eq('coach_id', COACH_ID)
         .maybeSingle();
       if (error) throw error;
       existing = data as ExistingResult | null;
       const owner = existing?.submitted_by || existing?.athlete_id || null;
-      const ownerOk = !!owner && mayActFor(caller, owner);
+      // A runner corrects only a result that is linked to their own account: one they once
+      // submitted for someone else, or under a name with no account, is for staff to correct.
+      const ownerOk = plainRunner
+        ? !!existing?.athlete_id && existing.athlete_id === caller.athleteId
+        : !!owner && mayActFor(caller, owner);
       if (!ownerOk && !caller.isSuperUser && !caller.isStaff) {
         return NextResponse.json({ error: 'forbidden' }, { status: 403 });
       }
       if (!existing) return NextResponse.json({ error: 'Not found' }, { status: 404 });
-      asRunner = !caller.isSuperUser && !caller.isStaff;
+      asRunner = plainRunner;
       if (!asRunner) {
         // Only a result inside the caller's scope, as approve and delete (launch BL9 / N8d).
         const refused = await refuseOutOfScope(supabase, caller, String(id));
@@ -240,16 +251,21 @@ export async function POST(request: Request) {
     let status = 'approved';
     if (submittedBy && !id) {
       // Would this time land in the current approved top-3?
-      status = (await wouldRankTop(supabase, test, timeSeconds)) ? 'pending' : 'approved';
+      status = (await wouldRankTop(supabase, test, seconds)) ? 'pending' : 'approved';
     }
 
     let submission = { submitted_by: submittedBy || null, submitted_at: submittedBy ? new Date().toISOString() : null };
     if (existing) {
       status = existing.status || 'approved';
-      // A runner's own correction that would put them in the top 3 waits for approval like a
-      // new submission does; the board only shows what staff approved there.
-      if (asRunner && status === 'approved' && Number(timeSeconds) !== Number(existing.time_seconds)
-        && (await wouldRankTop(supabase, test, timeSeconds, String(id)))) status = 'pending';
+      // The test a result is for: a runner cannot move theirs to another test's board, and an edit
+      // that names no test keeps the one it had.
+      test = (asRunner ? existing.test_name : testName || existing.test_name) || test;
+      // A plain runner's changed time that lands in the approved top 3 (a new place there, or a
+      // place they already had) waits for approval like a new submission does: the top 3 shows only
+      // what staff approved. Rejecting it deletes the result, as for any pending one (PATCH).
+      // Staff, academy coaches included, correct without it.
+      if (plainRunner && status === 'approved' && seconds !== Number(existing.time_seconds)
+        && (await wouldRankTop(supabase, test, seconds, String(id)))) status = 'pending';
       // The submitter may correct their own result, so it must not follow the row to another runner.
       // A new name nobody has is another runner too, also when no account was linked before.
       const handedOver = !asRunner && linkedId !== existing.submitted_by
@@ -263,7 +279,7 @@ export async function POST(request: Request) {
       coach_id: COACH_ID,
       test_name: test,
       athlete_name: (asRunner && existing?.athlete_name) || boardName,
-      time_seconds: timeSeconds,
+      time_seconds: seconds,
       notes: notes || null,
       recorded_on: recordedOn || null,
       athlete_id: linkedId,
@@ -304,6 +320,7 @@ export async function PATCH(request: Request) {
     const refused = await refuseOutOfScope(supabase, caller, String(id));
     if (refused) return refused;
     if (action === 'reject') {
+      // Rejecting deletes the result, a runner's pending correction of an approved one included.
       const { error } = await supabase.from('benchmark_results').delete().eq('id', id).eq('coach_id', COACH_ID);
       if (error) throw error;
       return NextResponse.json({ success: true, rejected: true });

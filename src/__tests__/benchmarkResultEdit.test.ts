@@ -14,8 +14,10 @@ vi.mock('@/lib/supabase/server', () => ({
     from: (table: string) => {
       const keep: Array<(r: Row) => boolean> = [];
       let one = false; let patch: Row | null = null; let added: Row | null = null; let max = Infinity;
+      let sortBy: [string, boolean] | null = null;
       const q: Record<string, unknown> = {};
-      q.select = () => q; q.order = () => q;
+      q.select = () => q;
+      q.order = (c: string, o?: { ascending?: boolean }) => { sortBy = [c, o?.ascending !== false]; return q; };
       q.limit = (n: number) => { max = n; return q; };
       q.eq = (c: string, v: unknown) => { keep.push((r) => r[c] === v); return q; };
       q.ilike = (c: string, v: string) => { keep.push((r) => String(r[c]).toLowerCase() === v.toLowerCase()); return q; };
@@ -25,7 +27,9 @@ vi.mock('@/lib/supabase/server', () => ({
       q.single = () => { one = true; return q; };
       q.then = (ok: (v: unknown) => unknown) => {
         if (h.failRead && table === 'benchmark_results' && !patch && !added) return Promise.resolve({ data: null, error: { message: 'timeout' } }).then(ok);
-        const rows = added ? [added] : h.db[table].filter((r) => keep.every((k) => k(r))).slice(0, max);
+        const hit = h.db[table].filter((r) => keep.every((k) => k(r)));
+        if (sortBy) { const [c, asc] = sortBy; hit.sort((x, y) => (Number(x[c]) - Number(y[c])) * (asc ? 1 : -1)); }
+        const rows = added ? [added] : hit.slice(0, max);
         if (patch) rows.forEach((r) => Object.assign(r, patch));
         return Promise.resolve({ data: one ? rows[0] ?? null : rows, error: null }).then(ok);
       };
@@ -229,6 +233,60 @@ describe("a runner's own result is theirs, and the top 3 waits for approval", ()
     expect(row('short')).toMatchObject({ time_seconds: 405, status: 'approved' });
   });
   it("staff correct a result without sending it back for approval", async () => {
+    await edit('short', { timeSeconds: 300 });
+    expect(row('short')).toMatchObject({ time_seconds: 300, status: 'approved' });
+  });
+});
+
+describe('a runner edit stays inside the rules (review round 1)', () => {
+  const post = async (body: Row) => {
+    const res = await POST(new Request('http://x/api/academy/benchmarks', { method: 'POST', body: JSON.stringify(body) }));
+    return { status: res.status, body: await res.json() };
+  };
+  const top = (id: string, sec: number) => ({ id, coach_id: 'club', test_name: '2000m', athlete_name: id, athlete_id: null, time_seconds: sec, status: 'approved' });
+  it('cannot move an approved result to another test', async () => {
+    h.caller = runner('a2');
+    await edit('short', { testName: '5000m', timeSeconds: 410 });
+    expect(row('short')).toMatchObject({ test_name: '2000m', status: 'approved' });
+  });
+  it('an edit that names no test keeps the one it had (staff)', async () => {
+    row('short').test_name = '5000m';
+    await edit('short', { testName: undefined });
+    expect(row('short').test_name).toBe('5000m');
+  });
+  it('a correction of a result already in the top 3 waits too; the 4th approved time decides (rows out of order)', async () => {
+    h.db.benchmark_results.push(top('f3', 395), top('f1', 380), top('f2', 390));
+    row('short').time_seconds = 385;   // short is 3rd of 380, 385, 390, 395
+    h.caller = runner('a2');
+    await edit('short', { timeSeconds: 392 });   // still ahead of 395
+    expect(row('short')).toMatchObject({ time_seconds: 392, status: 'pending' });
+  });
+  it('a result linked to someone else is not the submitter\'s to correct', async () => {
+    Object.assign(row('short'), { submitted_by: 'a3' });   // a3 once posted it for a2
+    h.caller = runner('a3');
+    expect((await edit('short')).status).toBe(403);
+    expect(row('short').time_seconds).toBe(410);
+  });
+  it('a runner with no row of their own, or no name, posts nothing', async () => {
+    h.caller = runner('ghost');
+    expect((await post({ athleteName: 'X', timeSeconds: 500, submittedBy: 'ghost' })).status).toBe(403);
+    h.db.athletes.push({ id: 'noname', coach_id: 'club', name: null });
+    h.caller = runner('noname');
+    expect((await post({ athleteName: 'X', timeSeconds: 500, submittedBy: 'noname' })).status).toBe(403);
+    expect(h.db.benchmark_results.some((r) => r.id === 'new')).toBe(false);
+  });
+  it('a runner naming someone else as the submitter is refused', async () => {
+    h.caller = runner('a2');
+    expect((await post({ athleteName: 'Tal Bar', timeSeconds: 500, submittedBy: 'a3' })).status).toBe(403);
+  });
+  it('a time that is not a positive number is refused', async () => {
+    h.caller = runner('a2');
+    expect((await post({ athleteName: 'Noa Gal', timeSeconds: 'soon', submittedBy: 'a2' })).status).toBe(400);
+    expect((await edit('short', { timeSeconds: -3 })).status).toBe(400);
+  });
+  it('an academy coach correcting their own result is not sent back for approval', async () => {
+    h.caller = { isStaff: true, isSuperUser: false, athleteId: 'ac', role: 'academy_coach', roles: ['academy_coach'] };
+    Object.assign(row('short'), { athlete_id: 'ac', submitted_by: 'ac', status: 'approved' });
     await edit('short', { timeSeconds: 300 });
     expect(row('short')).toMatchObject({ time_seconds: 300, status: 'approved' });
   });
