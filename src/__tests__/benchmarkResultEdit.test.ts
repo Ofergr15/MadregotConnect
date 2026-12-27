@@ -291,3 +291,54 @@ describe('a runner edit stays inside the rules (review round 1)', () => {
     expect(row('short')).toMatchObject({ time_seconds: 300, status: 'approved' });
   });
 });
+
+describe('the top 3 rule, review round 2', () => {
+  const post = async (body: Row) => {
+    const res = await POST(new Request('http://x/api/academy/benchmarks', { method: 'POST', body: JSON.stringify(body) }));
+    return { status: res.status, body: await res.json() };
+  };
+  const top = (id: string, sec: number, athlete: string | null = null) => ({ id, coach_id: 'club', test_name: '2000m', athlete_name: id, athlete_id: athlete, time_seconds: sec, status: 'approved' });
+  beforeEach(async () => (await import('@/lib/youth/world')).clearYouthCache());
+
+  it('staff entering a runner\'s time from a profile (submittedBy) are not sent to approve it', async () => {
+    const r = await post({ athleteName: 'Noa Gal', athleteId: 'a2', submittedBy: 'a2', timeSeconds: 300 });
+    expect(r.status).toBe(201);
+    expect(r.body).toMatchObject({ pending: false, result: { status: 'approved' } });
+  });
+  it('a tie with the 3rd place counts as a place', async () => {
+    h.db.benchmark_results.push(top('f1', 350), top('f2', 360), top('f3', 370));
+    h.caller = runner('a2');
+    expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 370 })).body.pending).toBe(true);
+    h.db.benchmark_results = h.db.benchmark_results.filter((r) => r.id !== 'new');
+    expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 371 })).body.pending).toBe(false);
+  });
+  it('a place held by a youth does not count on a member\'s board (they would show 3rd unapproved)', async () => {
+    h.db.athletes.push({ id: 'y1', coach_id: 'club', name: 'Young One', is_youth: true });
+    h.db.benchmark_results.push(top('f1', 350), top('f2', 360), top('fy', 365, 'y1'), top('f3', 370));
+    h.caller = runner('a2');
+    // 368 is 4th of everyone, but 3rd of what a member sees (350, 360, 370).
+    expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: 368 })).body.pending).toBe(true);
+  });
+  it('a runner sending another test with a time that is top 3 there: the result stays on its own test, decided by that board', async () => {
+    h.db.benchmark_results.push(
+      top('f1', 350), top('f2', 360), top('f3', 370),
+      { ...top('g1', 900), test_name: '5000m' },
+    );
+    h.caller = runner('a2');
+    await edit('short', { testName: '5000m', timeSeconds: 405 });
+    expect(row('short')).toMatchObject({ test_name: '2000m', time_seconds: 405, status: 'approved' });
+  });
+  it('a runner cannot correct a result they submitted with no account linked', async () => {
+    h.db.benchmark_results.push({ id: 'typed', coach_id: 'club', test_name: '2000m', athlete_name: 'Noa Gal', athlete_id: null, time_seconds: 430, status: 'approved', submitted_by: 'a2', submitted_at: AT });
+    h.caller = runner('a2');
+    expect((await edit('typed')).status).toBe(403);
+    expect(row('typed').time_seconds).toBe(430);
+  });
+  it('a time must be a number of seconds under a day', async () => {
+    h.caller = runner('a2');
+    for (const t of [true, [300], 1e12, 86400, '']) {
+      expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: t })).status, String(t)).toBe(400);
+    }
+    expect((await post({ athleteName: 'Noa Gal', submittedBy: 'a2', timeSeconds: ' 300 ' })).status).toBe(201);
+  });
+});

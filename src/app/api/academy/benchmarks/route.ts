@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { mayActFor, resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
 import { escapeLike } from '@/lib/db/like';
@@ -33,17 +33,36 @@ async function ownAthlete(supabase: Db, athleteId: string | null | undefined): P
   return data?.id && data?.name ? { id: String(data.id), name: String(data.name).trim() } : null;
 }
 
-/** Would this time take one of the approved top-N places of the test (another result than `exceptId`)? */
-async function wouldRankTop(supabase: Db, test: string, timeSeconds: number, exceptId?: string): Promise<boolean> {
-  const { data: top } = await supabase
-    .from('benchmark_results')
-    .select('id, time_seconds')
-    .eq('coach_id', COACH_ID).eq('test_name', test).eq('status', 'approved')
-    .order('time_seconds', { ascending: true })
-    .limit(TOP_N + 1);
-  const others = ((top || []) as Array<{ id: string; time_seconds: number }>).filter((r) => String(r.id) !== exceptId).slice(0, TOP_N);
+/**
+ * Would this time take one of the approved top-N places of the test (another result than `exceptId`),
+ * on the board the submitter sees? GET ranks only the rows the viewer may see, so a youth or a test
+ * account in the top N must not let a member's time onto their own podium unapproved. A tie with the
+ * last place counts as a place.
+ */
+async function wouldRankTop(supabase: Db, caller: VerifiedCaller, test: string, timeSeconds: number, exceptId?: string): Promise<boolean> {
+  const [{ data: top, error }, vis] = await Promise.all([
+    supabase
+      .from('benchmark_results')
+      .select('id, athlete_id, time_seconds')
+      .eq('coach_id', COACH_ID).eq('test_name', test).eq('status', 'approved')
+      .order('time_seconds', { ascending: true })
+      .limit(500),
+    callerVisibility(supabase, { athleteId: caller.athleteId, isStaff: caller.isStaff || caller.isSuperUser }),
+  ]);
+  if (error) throw error;
+  const others = ((top || []) as Array<{ id: string; athlete_id: string | null; time_seconds: number }>)
+    .filter((r) => String(r.id) !== exceptId)
+    .filter((r) => (r.athlete_id ? r.athlete_id === caller.athleteId || vis.sees(String(r.athlete_id)) : !vis.scope))
+    .slice(0, TOP_N);
   if (others.length < TOP_N) return true;
-  return timeSeconds < others[others.length - 1].time_seconds;
+  return timeSeconds <= Number(others[others.length - 1].time_seconds);
+}
+
+/** Seconds from the body: a number, or a string of digits, more than 0 and under a day. */
+const MAX_SECONDS = 24 * 3600;
+function parseSeconds(v: unknown): number | null {
+  const n = typeof v === 'number' ? v : typeof v === 'string' && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isFinite(n) && n > 0 && n < MAX_SECONDS ? n : null;
 }
 
 const sameName = (a: string | null | undefined, b: string | null | undefined) =>
@@ -182,9 +201,9 @@ export async function POST(request: Request) {
     if (!athleteName || timeSeconds == null) {
       return NextResponse.json({ error: 'athleteName and timeSeconds are required' }, { status: 400 });
     }
-    const seconds = Number(timeSeconds);
-    if (!Number.isFinite(seconds) || seconds <= 0) {
-      return NextResponse.json({ error: 'timeSeconds must be a positive number', code: 'bad_request' }, { status: 400 });
+    const seconds = parseSeconds(timeSeconds);
+    if (seconds === null) {
+      return NextResponse.json({ error: 'timeSeconds must be a positive number of seconds under a day', code: 'bad_request' }, { status: 400 });
     }
     // A runner (no staff role at all): what the approval rules below are about.
     const plainRunner = !caller.isSuperUser && !caller.isStaff;
@@ -249,9 +268,10 @@ export async function POST(request: Request) {
 
     // Decide status.
     let status = 'approved';
-    if (submittedBy && !id) {
-      // Would this time land in the current approved top-3?
-      status = (await wouldRankTop(supabase, test, seconds)) ? 'pending' : 'approved';
+    if (submittedBy && !id && plainRunner) {
+      // A runner's time that would land in the approved top 3 waits for staff. Staff entering a
+      // runner's time from a profile (ProfileBest sends submittedBy) are not asked to approve themselves.
+      status = (await wouldRankTop(supabase, caller, test, seconds)) ? 'pending' : 'approved';
     }
 
     let submission = { submitted_by: submittedBy || null, submitted_at: submittedBy ? new Date().toISOString() : null };
@@ -265,7 +285,7 @@ export async function POST(request: Request) {
       // what staff approved. Rejecting it deletes the result, as for any pending one (PATCH).
       // Staff, academy coaches included, correct without it.
       if (plainRunner && status === 'approved' && seconds !== Number(existing.time_seconds)
-        && (await wouldRankTop(supabase, test, seconds, String(id)))) status = 'pending';
+        && (await wouldRankTop(supabase, caller, test, seconds, String(id)))) status = 'pending';
       // The submitter may correct their own result, so it must not follow the row to another runner.
       // A new name nobody has is another runner too, also when no account was linked before.
       const handedOver = !asRunner && linkedId !== existing.submitted_by
