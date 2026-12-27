@@ -507,5 +507,19 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
     expect([r.status, r.json.code]).toEqual([400, 'changed']);
     expect(statusOf('no')).toBe('rejected');
   });
+  it('restore sent for an approved result changes nothing: the rule\'s approval stays and the result stays on the board', async () => {
+    for (const on of [true, false]) {
+      turn(true); await read(reads.board());
+      const d = () => h.t.result_approvals.find((r) => r.result_key === 'test:t1')?.status;
+      expect(d()).toBe('approved');
+      turn(on);
+      as('coach', 'coach');
+      const r = await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'restore' })));
+      expect([r.status, r.json.code], String(on)).toEqual([400, 'not_rejected']);
+      expect(d(), String(on)).toBe('approved');
+      turn(true);
+      as('a2'); expect(await onBoardAs(), String(on)).toContain('t1');
+    }
+  });
 });
 

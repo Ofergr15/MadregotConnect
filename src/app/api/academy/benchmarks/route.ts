@@ -374,6 +374,7 @@ export async function POST(request: Request) {
 
     // A 2000 m result going back to the queue: an earlier decision of Ofer's rule (an approval of the old note, or one a
     // reject missed) would otherwise keep it on the board approved, and settle would write 'approved' back over it.
+    // Before the update: if the update then fails, the result waits for an admin (hidden, never approved).
     if (test === TEST_2000 && existing && status === 'pending' && existing.status !== 'pending') {
       await withdrawRuleDecision(supabase, String(id), caller.athleteId);
     }
@@ -502,11 +503,19 @@ export async function PATCH(request: Request) {
       // A 2000 m result may carry an earlier approval from Ofer's rule (the first day approves what stood there). Left as
       // it was, a correction or a restore would find it still approved and put it back on the board with nobody asked.
       // Withdrawn, the rule asks again. Done whatever the switch says; nothing to do before 468 is run.
+      // A throw here answers 500 on purpose, although the result is already rejected: the reject did not finish, and a
+      // restore or a correction withdraws again before the result can be anybody's to approve.
       if ((data || []).some((r: { test_name?: string }) => r.test_name === TEST_2000)) await withdrawRuleDecision(supabase, String(id), caller.athleteId);
       return NextResponse.json({ success: true, rejected: true });
     }
     if (action === 'restore') {
+      // Only a rejected result: checked first, so a restore sent for any other result withdraws nothing.
+      const { data: was, error: wasErr } = await supabase.from('benchmark_results').select('id')
+        .eq('id', id).eq('coach_id', COACH_ID).eq('status', 'rejected').maybeSingle();
+      if (wasErr) throw wasErr;
+      if (!was) return NextResponse.json({ error: NOT_REJECTED_HE, code: 'not_rejected' }, { status: 400 });
       // A missed withdrawal at the reject is caught here, before the result is anybody's to approve again.
+      // Safe while the row is still rejected: a rejected result is on none of the rule's tables.
       await withdrawRuleDecision(supabase, String(id), caller.athleteId);
       // Undo a rejection: the result waits for a decision again. Only a rejected result; no seenSeconds
       // check, since the status guard already refuses one the runner has corrected since (now pending).
