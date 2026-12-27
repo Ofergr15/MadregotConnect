@@ -126,6 +126,7 @@ export async function POST(request: Request) {
     const sent = value.answers && typeof value.answers === 'object' && !Array.isArray(value.answers)
       ? Object.fromEntries(Object.entries(value.answers).filter(([id]) => !offReview.has(id)))
       : value.answers;
+    const named = new Set(sent && typeof sent === 'object' && !Array.isArray(sent) ? Object.keys(sent) : []);
     const answers = parseAnswers(sent, questions);
     if (!answers.ok) return NextResponse.json(errorBody(400, answers.error), { status: 400, headers: PRIVATE });
     const saved = await saveReview(db, caller.athleteId, kind, date, {
@@ -133,8 +134,9 @@ export async function POST(request: Request) {
       // Left out of the body = unchanged: an update that sends only the RPE keeps the note and stays without a name.
       comment: value.comment === undefined ? (existing?.comment ?? null) : value.comment,
       anonymous: value.anonymous ?? existing?.anonymous ?? false,
-      // An answer to a question taken down since stays as it was.
-      answers: { ...Object.fromEntries(Object.entries(existing?.answers ?? {}).filter(([id]) => !questions.some((q) => q.id === id))), ...answers.value },
+      // A stored answer stays unless the body names that question: one taken down since always stays, and
+      // a live one is changed or cleared ("" for a text answer) only when it is sent.
+      answers: { ...Object.fromEntries(Object.entries(existing?.answers ?? {}).filter(([id]) => offReview.has(id) || !named.has(id))), ...answers.value },
     });
     return NextResponse.json({ review: own(saved) }, { headers: PRIVATE });
   } catch (err) {

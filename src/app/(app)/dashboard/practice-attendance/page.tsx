@@ -51,7 +51,7 @@ export default function PracticeAttendancePage() {
           <p className="mt-0.5 text-[13px] font-semibold text-ink-400">מי באמת רץ עם הקבוצה — לפי ה־GPS</p>
           {reviewsOn && (
             <Link href="/dashboard/session-reviews" className="mt-1 inline-flex min-h-[44px] items-center text-[14px] font-extrabold text-brand-600">
-              ⭐ משוב הרצים: אימוני איכות, ארוכות ושבועות
+              משוב הרצים: אימוני איכות, ארוכות ושבועות
             </Link>
           )}
           <div className="mt-3 flex rounded-xl bg-ink-900/[0.07] p-[3px]" role="tablist">

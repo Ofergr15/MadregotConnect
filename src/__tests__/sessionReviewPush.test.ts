@@ -15,8 +15,9 @@ vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async (_db:
 const came = vi.fn(() => ['a', 'b', 'answered', 'coach', 'off']);
 vi.mock('@/lib/attendance/real-server', () => ({
   sessionsBetween: async (_db: unknown, from: string) => [{ date: from, held: true, groups: [], came: came(), said: [] }],
-  presenceBetween: async () => null,
+  presenceBetween: async () => marks(),
 }));
+const marks = vi.fn((): Record<string, unknown> | null => ({}));
 
 const rows = vi.fn((): Row[] => [{ feature: 'session_review', scope_type: 'squad', scope_id: 'g1', enabled: true }]);
 vi.mock('@/lib/features/server', () => ({ enablementRows: async () => rows() }));
@@ -115,6 +116,14 @@ describe('runSessionReviewPushes', () => {
     }
     expect(pushes).toEqual([]);
     expect(ledger).toEqual([]);
+  });
+
+  it('sends nothing when the coach marks cannot be read', async () => {
+    const { runSessionReviewPushes } = await import('@/lib/session-review/server');
+    marks.mockReturnValue(null);
+    await expect(runSessionReviewPushes(fakeDb() as never, TUE_1030)).rejects.toBeTruthy();
+    expect(pushes).toEqual([]);
+    marks.mockReturnValue({});
   });
 
   it('stays quiet outside the window, on other days, on an easy morning and with no switch on', async () => {

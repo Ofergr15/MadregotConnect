@@ -9,7 +9,7 @@ import { isRunType } from '@/lib/academy/load';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { ledgerId } from '@/lib/feedback/pain-alert-ledger';
-import { enablementRows } from '@/lib/features/server';
+import { enablementRows, readEnablementRows } from '@/lib/features/server';
 import { resolveFeature, type AthleteFacts } from '@/lib/features/flags';
 import { notifyAthlete } from '@/lib/push';
 import { sessionReviewPromptCopy, weekReviewPromptCopy } from '@/lib/notifications/copy';
@@ -75,12 +75,14 @@ async function membersAmong(db: Db, candidates: string[]): Promise<Participants>
  * Who took part in the date's morning session (model.ts participantIds). A missing presence or
  * check-in table is read as "no marks" — the GPS still answers.
  */
-export async function participantsOn(db: Db, date: string, today = israelToday()): Promise<Participants> {
+export async function participantsOn(db: Db, date: string, today = israelToday(), strict = false): Promise<Participants> {
   const [days, presence, checkins] = await Promise.all([
     sessionsBetween(db, date, date, today),
     presenceBetween(db, date, date),
     db.from('practice_checkins').select('athlete_id').eq('session_date', date),
   ]);
+  // A push can't be taken back: unread coach marks must not read as "no one marked absent".
+  if (strict && presence == null) throw new Error('coach marks could not be read');
   const signals: AttendanceSignals = {
     coach: new Map(Object.entries(presence?.[date] ?? {}).map(([id, m]) => [id, m.present])),
     together: new Set(days.find((d) => d.date === date)?.came ?? []),
@@ -104,8 +106,8 @@ export async function weekRunners(db: Db, weekStart: string): Promise<Participan
   return membersAmong(db, [...new Set(rows.filter((r) => isRunType(r.activity_type)).map((r) => r.athlete_id))]);
 }
 
-export function whoCanReview(db: Db, kind: ReviewKind, date: string, today = israelToday()): Promise<Participants> {
-  return kind === 'week' ? weekRunners(db, date) : participantsOn(db, date, today);
+export function whoCanReview(db: Db, kind: ReviewKind, date: string, today = israelToday(), strict = false): Promise<Participants> {
+  return kind === 'week' ? weekRunners(db, date) : participantsOn(db, date, today, strict);
 }
 
 export async function myReview(db: Db, athleteId: string, kind: ReviewKind, date: string): Promise<StoredReview | null> {
@@ -195,13 +197,15 @@ export async function summariesBetween(db: Db, from: string, to: string, today =
   if (!sessions.length && !weekDates.length) return { sessions: [], weeks: [] };
 
   const earliest = [...sessions.map((s) => s.date), ...weekDates].sort()[0];
-  const [rows, questions, flagRows] = await Promise.all([
+  const [rows, questions, flags] = await Promise.all([
     // Paged: Supabase cuts a select at 1000 rows and reports it as success.
     fetchAllRows<StoredReview>((a, b) => db.from(TABLE).select(COLUMNS)
       .gte('review_date', earliest).lte('review_date', last).order('id').range(a, b)),
-    allQuestions(db).catch(() => [] as StoredQuestion[]),
-    enablementRows(FEATURE_KEY, db).catch(() => null),
+    allQuestions(db),
+    readEnablementRows([FEATURE_KEY], db),
   ]);
+  // A failed switch read leaves "asked" unknown rather than 0.
+  const flagRows = flags.failed ? null : (flags.rows ?? []);
   const reviewers = [...new Set(rows.filter((r) => !r.anonymous).map((r) => r.athlete_id))];
   const names = new Map<string, string>();
   if (reviewers.length) {
@@ -252,7 +256,7 @@ export async function runSessionReviewPushes(db: Db, now = new Date()): Promise<
   const target = await targetOn(db, kind, date);
   if (!target.reviewable) return { kind, date, participants: 0, sent: 0, skipped: 'no session' };
 
-  const people = await whoCanReview(db, kind, date, today);
+  const people = await whoCanReview(db, kind, date, today, true);
   const prefix = `#ledger:${ledgerTag(kind, date, '')}`;
   const [{ data: ledger, error: ledgerErr }, { data: answered, error: answeredErr }] = await Promise.all([
     db.from('scheduled_notifications').select('url').eq('kind', LEDGER_KIND[kind]).like('url', `${prefix}%`),

@@ -323,6 +323,17 @@ describe('POST /api/session-review', () => {
     allQs.mockReturnValue(null);
   });
 
+  it('keeps stored answers to live questions the body leaves out, and clears a text one sent empty', async () => {
+    activeQs.mockReturnValue([question(), question({ id: 'free', options: null })]);
+    existing.mockReturnValue({ athlete_id: 'me', kind: 'session', review_date: today, rpe: 4, comment: null, answers: { q1: 1, free: 'long' }, anonymous: false, created_at: 'x', updated_at: null });
+    const { POST } = await import('@/app/api/session-review/route');
+    expect((await POST(req('/api/session-review', 'POST', { date: today, rpe: 6 }))).status).toBe(200);
+    expect(saved[0]).toMatchObject({ answers: { q1: 1, free: 'long' } });
+    saved.length = 0;
+    expect((await POST(req('/api/session-review', 'POST', { date: today, rpe: 6, answers: { free: '' } }))).status).toBe(200);
+    expect(saved[0]).toMatchObject({ answers: { q1: 1 } });
+  });
+
   it('refuses a body that names another athlete', async () => {
     const { POST } = await import('@/app/api/session-review/route');
     expect((await POST(req('/api/session-review', 'POST', { ...body(), athleteId: 'other' }))).status).toBe(400);
@@ -424,6 +435,16 @@ describe('/api/session-review/questions', () => {
 
     caller.mockReturnValue({ ...coach, canApprove: true });
     expect((await POST(req('/api/session-review/questions', 'POST', q))).status).toBe(200);
+  });
+
+  it('refuses a question for a review that has closed or a day with no team session', async () => {
+    const { POST } = await import('@/app/api/session-review/questions/route');
+    caller.mockReturnValue(admin);
+    const lastTuesday = addDaysToDateStr(today, -(((new Date(`${today}T12:00:00Z`).getUTCDay() - 2) + 7) % 7 || 7));
+    expect((await POST(req('/api/session-review/questions', 'POST', { ...q, reviewDate: addDaysToDateStr(lastTuesday, -7) }))).status).toBe(400);
+    expect((await POST(req('/api/session-review/questions', 'POST', { ...q, reviewDate: addDaysToDateStr(lastTuesday, 8) }))).status).toBe(400); // a Wednesday
+    expect((await POST(req('/api/session-review/questions', 'POST', { ...q, reviewDate: addDaysToDateStr(lastTuesday, 7) }))).status).toBe(200);
+    expect(added).toHaveLength(1);
   });
 
   it('refuses a fourth question, view-as and the switch off', async () => {

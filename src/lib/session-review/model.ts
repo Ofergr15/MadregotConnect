@@ -402,8 +402,10 @@ export function garminRpe(kind: ReviewKind, date: string, runs: RpeRun[], isRun:
   const week = rated.filter((r) => r.start_time.slice(0, 10) >= date && r.start_time.slice(0, 10) < end);
   if (!week.length) return null;
   const weight = (r: RpeRun) => Math.max(1, r.duration ?? 0);
+  // Each run on the 1-10 scale first: a raw watch value beside a converted one must not be averaged as is.
+  const scaled = (r: RpeRun) => { const x = r.perceived_rpe as number; return x > 10 ? x / 10 : x; };
   const total = week.reduce((s, r) => s + weight(r), 0);
-  return toRpe(week.reduce((s, r) => s + (r.perceived_rpe as number) * weight(r), 0) / total);
+  return toRpe(week.reduce((s, r) => s + scaled(r) * weight(r), 0) / total);
 }
 
 /** The push ledger tag: one prompt per athlete per review. */

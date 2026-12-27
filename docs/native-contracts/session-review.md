@@ -51,6 +51,7 @@ it when there is no answer yet, and the runner can change it. `target: null` = n
 option's index. Any other key, or an answer to an id that is no question, is `400`. An answer to a question
 taken down since is dropped, and a stored answer to it stays as it was. `comment` and `anonymous` left out
 of an update keep what was stored (a new review is named, with no note); send `"comment": ""` to clear the note.
+The same for `answers`: a stored answer stays unless the body names that question; send `""` to clear a text answer.
 Errors: `403 { reason: "not_participant" }`, `409 { reason: "closed" }`, `404 { reason: "no_session" }`,
 `403 { code: "view_as_read_only" }`, `400`.
 

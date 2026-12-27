@@ -33,4 +33,8 @@ describe('garminRpe', () => {
     const run = { start_time: '2026-12-15T06:00:00', activity_type: 'running', distance: 10000, duration: 3000, perceived_rpe: 70 };
     expect(garminRpe('session', '2026-12-15', [run], () => true)).toBe(7);
   });
+  it('a week puts each run on the same scale before it averages them', () => {
+    const run = (rpe: number, day: string) => ({ start_time: `${day}T06:00:00`, activity_type: 'running', distance: 10000, duration: 3000, perceived_rpe: rpe });
+    expect(garminRpe('week', '2026-12-13', [run(70, '2026-12-14'), run(7, '2026-12-15')], () => true)).toBe(7);
+  });
 });

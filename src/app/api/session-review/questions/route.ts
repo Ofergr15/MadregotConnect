@@ -5,7 +5,8 @@ import { hasRole } from '@/lib/auth/roles';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { errorBody, internalErrorBody } from '@/lib/api-error';
 import { israelToday } from '@/lib/utils';
-import { FEATURE_KEY, MAX_QUESTIONS, parseQuestion, questionsSharing, toQuestion } from '@/lib/session-review/model';
+import { FEATURE_KEY, MAX_QUESTIONS, lastOpenDay, parseQuestion, questionsSharing, toQuestion } from '@/lib/session-review/model';
+import { isTeamDay } from '@/lib/attendance/together';
 import { addQuestion, allQuestions, retireQuestion } from '@/lib/session-review/server';
 
 export const dynamic = 'force-dynamic';
@@ -59,9 +60,13 @@ export async function POST(request: Request) {
   const parsed = parseQuestion(await request.json().catch(() => null));
   if (!parsed.ok) return NextResponse.json(errorBody(400, parsed.error), { status: 400, headers: PRIVATE });
   const v = parsed.value;
+  const today = israelToday();
+  if (v.reviewDate != null && (lastOpenDay(v.kind, v.reviewDate) < today || (v.kind === 'session' && !isTeamDay(v.reviewDate)))) {
+    return NextResponse.json(errorBody(400, 'That review is closed, or the date has no team session'), { status: 400, headers: PRIVATE });
+  }
   try {
     const active = (await allQuestions(g.db, v.kind)).filter((q) => q.active);
-    if (questionsSharing(v.kind, v.reviewDate, active, israelToday()) >= MAX_QUESTIONS) {
+    if (questionsSharing(v.kind, v.reviewDate, active, today) >= MAX_QUESTIONS) {
       return NextResponse.json(errorBody(409, `A review carries at most ${MAX_QUESTIONS} extra questions`, 'conflict', { reason: 'too_many' }), { status: 409, headers: PRIVATE });
     }
     const saved = await addQuestion(g.db, g.caller.athleteId, v);
