@@ -5,6 +5,7 @@
  * Find-or-create a run_chats row + Stream channel for this activity.
  * On first open (and backfill): seed planned workout + Garmin clipboard PNG
  * on the AI Coach's first Stream message.
+ * With `receipts: true` a small chat's answer also carries `receipts` (lib/chat-receipts.ts).
  */
 import { after, NextResponse } from 'next/server';
 import { z } from 'zod';
@@ -21,7 +22,9 @@ import {
   AI_USER_ID,
   humanCoachAvatarUrl,
 } from '@/lib/stream/server';
+import { channelReceipts } from '@/lib/chat-receipts';
 import { canAccessChat } from '@/lib/run-chat/access';
+import { RUN_CHAT_CLOSED, runChatClosed } from '@/lib/youth/chat';
 import { isUnresolvedPlan } from '@/lib/run-chat/activity-workout';
 import type { PlannedWorkout } from '@/lib/run-chat/mock-workout';
 import { ensureChatSeeded } from '@/lib/run-chat/seed-chat';
@@ -31,7 +34,7 @@ import { insertRunChatOnce } from '@/lib/run-chat/insert-once';
 
 export const dynamic = 'force-dynamic';
 
-const RunChatBody = z.looseObject({ activityId: z.string().optional() });
+const RunChatBody = z.looseObject({ activityId: z.string().optional(), receipts: z.boolean().optional() });
 export const maxDuration = 60;
 
 const maintainedChats = new Set<string>();
@@ -109,7 +112,7 @@ export async function POST(request: Request) {
   try {
     const parsed = await parseJsonBody(request, RunChatBody);
     if (!parsed.ok) return parsed.response;
-    const { activityId } = parsed.data;
+    const { activityId, receipts: wantsReceipts } = parsed.data;
     if (!activityId) return NextResponse.json({ error: 'activityId required' }, { status: 400 });
 
     const supabase = createServerClient();
@@ -136,6 +139,10 @@ export async function POST(request: Request) {
     const mockChat = { athlete_id: activity.athlete_id, coach_id: null };
     if (!canAccessChat(user, mockChat)) {
       return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    }
+    // Before anything is written or anybody is put in the channel.
+    if (await runChatClosed(supabase, activity.athlete_id)) {
+      return NextResponse.json(RUN_CHAT_CLOSED, { status: 403 });
     }
 
     const { data: existingChat } = await supabase
@@ -227,6 +234,7 @@ export async function POST(request: Request) {
           });
         }
 
+        const receipts = wantsReceipts ? await channelReceipts(supabase, fastChannel) : null;
         return NextResponse.json({
           chat: existingChat,
           activity: activityPayload,
@@ -238,6 +246,7 @@ export async function POST(request: Request) {
               }
             : null,
           planMatch: null,
+          ...(receipts ? { receipts } : {}),
         });
       }
     }
@@ -332,6 +341,7 @@ export async function POST(request: Request) {
       }
     });
 
+    const receipts = wantsReceipts ? await channelReceipts(supabase, channel) : null;
     return NextResponse.json({
       chat,
       activity: activityPayload,
@@ -343,6 +353,7 @@ export async function POST(request: Request) {
           }
         : null,
       planMatch: null,
+      ...(receipts ? { receipts } : {}),
     });
   } catch (err: unknown) {
     console.error('POST /api/run-chat error:', err);

@@ -14,7 +14,8 @@ const db = {
   from: (table: string) => {
     let rows: Row[] = table === 'run_chats'
       ? [{ id: 'chat-1', activity_id: 'now', athlete_id: 'runner-1', coach_id: null, planned_text: 'plan', planned_workout: null }]
-      : table === 'feed_items' ? h.feed : h.rows;
+      : table === 'athletes' ? [{ id: 'runner-1', role: 'runner', extra_roles: [] }]
+        : table === 'feed_items' ? h.feed : h.rows;
     const b: Row = {};
     for (const k of ['or', 'order', 'limit', 'gte', 'lte', 'update']) b[k] = () => b;
     b.select = (c: string) => { if (table === 'athlete_activities') h.selects.push(c); return b; };

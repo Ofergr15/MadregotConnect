@@ -244,11 +244,17 @@ describe('POST /api/auth/apple', () => {
     }
   });
 
-  it('rate-limits per IP', async () => {
-    const statuses: number[] = [];
-    for (let i = 0; i < 22; i++) statuses.push((await POST(req({ identityToken: 'x', nonce: RAW_NONCE }, { 'x-forwarded-for': '9.9.9.9' }))).status);
-    expect(statuses.slice(0, 20).every((s) => s === 401)).toBe(true);
-    expect(statuses.slice(20)).toEqual([429, 429]);
+  it('60 people on one address all sign in; the 121st try in a minute is refused, another address is not', async () => {
+    athletes = Array.from({ length: 60 }, (_, i) => member({ id: `m${i}`, email: `m${i}@x.com`, apple_sub: `sub-${i}` }));
+    const from = (ip: string, identityToken: string) => POST(req({ identityToken, nonce: RAW_NONCE }, { 'x-forwarded-for': ip }));
+    const people: number[] = [];
+    for (let i = 0; i < 60; i++) people.push((await from('9.9.9.9', token({ sub: `sub-${i}`, email: `m${i}@x.com` }))).status);
+    expect(people.every((s) => s === 200)).toBe(true);
+    const more: number[] = [];
+    for (let i = 0; i < 61; i++) more.push((await from('9.9.9.9', 'x')).status);
+    expect(more.slice(0, 60).every((s) => s === 401)).toBe(true);
+    expect(more[60]).toBe(429);
+    expect((await from('8.8.8.8', 'x')).status).toBe(401);
   });
 
   it('link: needs a verified session, writes only the caller\'s own row, refuses a taken Apple ID', async () => {

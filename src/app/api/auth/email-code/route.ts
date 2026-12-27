@@ -7,7 +7,7 @@ import { CODE_TTL_MS, MAX_ATTEMPTS, MAX_SENDS, SEND_WINDOW_MS, codeMatches, hash
 import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { afterAnswer, neutralAnswerOn, noSoonerThan } from '@/lib/auth/neutral-answer';
 import { inviteTokenSpent } from '@/lib/auth/invite-token';
-import { checkCode } from '@/lib/join-flow/codes';
+import { matchCode } from '@/lib/join-flow/codes';
 import { joinFlowOnWithin } from '@/lib/join-flow/http';
 import { isLikelyEmail, normaliseEmail } from '@/lib/signup';
 import { notifyAccountClosed, notifyLoginCode } from '@/lib/email';
@@ -130,6 +130,23 @@ async function sendCode(supabase: Db, email: string, request: Request): Promise<
   return NextResponse.json({ ok: true });
 }
 
+interface SpentCode { id: string; email: string; code_hash: string; expires_at: string; attempts: number; created_at: string }
+
+/**
+ * The sign-in was not made, so the code that was taken for it goes back exactly as it was: the same row, the
+ * same end time, the same tries. Best effort, never throws; logs neither the address nor the code.
+ */
+async function putCodeBack(supabase: Db, code: SpentCode): Promise<void> {
+  if (!(Date.parse(code.expires_at) > Date.now())) return;
+  try {
+    const { id, email, code_hash, expires_at, attempts, created_at } = code;
+    const { error } = await supabase.from('login_codes').insert({ id, email, code_hash, expires_at, attempts, created_at });
+    if (error) console.error('[email-code] the code was not put back', error.code);
+  } catch {
+    console.error('[email-code] the code was not put back');
+  }
+}
+
 async function verifyCode(supabase: Db, email: string, typed: unknown, request: Request): Promise<Response> {
   const code = normaliseCode(typed);
   if (code.length !== 6) return NextResponse.json({ error: 'bad-code' }, { status: 400 });
@@ -147,11 +164,11 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
   }
   // While the new sign-up flow is on, more codes of one address can live at once: a wrong try is charged to
   // all of them, with one total over both routes (lib/join-flow/codes). Off: as it always was.
-  let matched: boolean;
+  let matchedId: string | null = null;
   if (await joinFlow) {
-    const checked = await checkCode(supabase as never, email, code);
-    if (checked === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
-    matched = checked === 'right';
+    const checked = await matchCode(supabase as never, email, code);
+    if (checked.answer === 'used-up') return NextResponse.json({ error: 'too-many', code: 'too-many' }, { status: 429 });
+    if (checked.answer === 'right') matchedId = checked.id;
   } else {
     // Claim the attempt BEFORE comparing the code, atomically: the UPDATE matches only
     // while `attempts` still holds the value read above. Read-then-write let N parallel
@@ -173,8 +190,8 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
     // checking the newest told them a code we had just mailed was wrong. Every live
     // code for the address counts; the attempt slot claimed above (on the newest row)
     // still bounds the guesses, and the send window caps live codes at MAX_SENDS.
-    matched = codeMatches(email, code, row.code_hash);
-    if (!matched) {
+    if (codeMatches(email, code, row.code_hash)) matchedId = row.id;
+    else {
       const { data: siblings } = await supabase
         .from('login_codes')
         .select('id, code_hash, expires_at, attempts')
@@ -183,18 +200,33 @@ async function verifyCode(supabase: Db, email: string, typed: unknown, request: 
         .lt('attempts', MAX_ATTEMPTS)
         .order('created_at', { ascending: false })
         .limit(MAX_SENDS + 1);
-      matched = (siblings ?? []).some((s: { id: string; code_hash: string }) => s.id !== row.id && codeMatches(email, code, s.code_hash));
+      matchedId = (siblings ?? []).find((s: { id: string; code_hash: string }) => s.id !== row.id && codeMatches(email, code, s.code_hash))?.id ?? null;
     }
   }
-  if (!matched) {
+  if (!matchedId) {
     return NextResponse.json({ error: 'wrong-code', left: Math.max(0, MAX_ATTEMPTS - row.attempts - 1) }, { status: 401 });
   }
   const member = await memberFor(supabase, email);
   if (!member) return NextResponse.json({ error: 'expired' }, { status: 401 });
-  // One use: every code for this address goes.
-  await supabase.from('login_codes').delete().eq('email', email);
-  const minted = await mintMemberSession(supabase, { ...member, email }, { way: 'email_code', headers: request.headers });
+  // One use: every code for this address goes, before the sign-in is made. Only the request whose own delete took
+  // the matched row goes on, so of two at once with one code, one signs in. Not deleted = no sign-in.
+  const { data: taken, error: takeError } = await supabase.from('login_codes').delete().eq('email', email)
+    .select('id, email, code_hash, expires_at, attempts, created_at');
+  if (takeError) {
+    console.error('[email-code] the code was not taken', takeError.code);
+    return NextResponse.json({ error: 'failed' }, { status: 500 });
+  }
+  const spent = ((taken ?? []) as SpentCode[]).find((c) => c.id === matchedId);
+  if (!spent) return NextResponse.json({ error: 'expired' }, { status: 401 });
+  let minted: Awaited<ReturnType<typeof mintMemberSession>>;
+  try {
+    minted = await mintMemberSession(supabase, { ...member, email }, { way: 'email_code', headers: request.headers });
+  } catch (err) {
+    await putCodeBack(supabase, spent);
+    throw err;
+  }
   if (!minted.ok) {
+    await putCodeBack(supabase, spent);
     console.error('[email-code] session mint failed:', minted.error);
     return NextResponse.json({ error: 'failed' }, { status: 500 });
   }

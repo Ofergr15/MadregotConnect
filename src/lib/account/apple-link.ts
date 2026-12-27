@@ -6,7 +6,7 @@ const absent = (e: { code?: string } | null) => ['42P01', 'PGRST205', '42703', '
  * Take the Apple ID off a member's own row and their own join requests. On a removed row it answers "account closed" to that
  * person for good (lib/auth/apple-signin), and nobody else can hold it: without it they can ask to join again.
  *
- * Only for a deletion the member asked for (`self_delete_everything`): a member the staff removed keeps it, that is reversible.
+ * Only for a deletion the member did in the app, whatever the switches: a member the staff removed keeps it, that is reversible.
  * Somebody the staff had removed BEFORE they deleted the account keeps it too (forgetOwnAppleLink).
  * Apple is NOT told: revoking the link at Apple needs a key the club does not have here. Repeatable; an empty id does nothing.
  * Never throws; what a table answered is for the log.

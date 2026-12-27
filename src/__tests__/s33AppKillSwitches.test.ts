@@ -96,7 +96,7 @@ const ADDED_OFF = ['native_week_sun_sat', 'native_weather_pace_hint', 'native_co
   'native_event_delete', 'native_photos_auto_publish',
   'native_mgmt_club_management',
   'native_mgmt_access_map',
-  'native_feedback_words', 'native_week_text',
+  'native_feedback_words', 'native_week_text', 'native_connect_watch_card',
   'native_feed_levels_staff', 'native_runner_card_week_row',
   'native_trainee_take_back',
   'native_plan_same_reading', 'native_plan_file_week'] as const;

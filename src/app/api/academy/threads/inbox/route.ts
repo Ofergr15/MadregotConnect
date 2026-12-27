@@ -11,6 +11,7 @@ import {
 } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsByTrainee, coachesOf, coachesTrainee } from '@/lib/academy/trainee-coaches';
+import { readAtOf, rowsThatShowRead, type ThreadReads } from '@/lib/academy/thread-ticks';
 import { isRosterTrainee } from '@/lib/academy/report';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -94,6 +95,8 @@ export async function GET(request: Request) {
     const channelToAthlete = new Map(roster.map(a => [academyChannelId(a.id), a.id]));
     // The chat list's ✓✓: has the trainee read past the newest message.
     const seen = new Map<string, boolean>();
+    // Read by the trainee, and not only the time they were added at (lib/academy/thread-ticks.ts).
+    const didRead = new Set<string>();
 
     let streamError: string | null = null;
     try {
@@ -141,6 +144,7 @@ export async function GET(request: Request) {
           const snap = snapshotFromMessages(athleteId, base.name, ch.state.messages ?? [], unread);
           byId.set(athleteId, snap);
           const lastRead = ch.state?.read?.[athleteId]?.last_read;
+          if (ch.state && readAtOf(ch.state as unknown as ThreadReads, athleteId) !== null) didRead.add(athleteId);
           if (snap.lastAt && lastRead) seen.set(athleteId, new Date(lastRead).getTime() >= Date.parse(snap.lastAt));
         }
       }
@@ -174,14 +178,16 @@ export async function GET(request: Request) {
       viewerGender = (me as { gender?: string | null } | null)?.gender ?? null;
     }
     const inbox = buildInbox([...byId.values()]);
+    const isMine = (id: string) => !!caller.athleteId && coachesOf(pairs, id).includes(caller.athleteId);
+    const showsRead = await rowsThatShowRead(supabase, caller, roster.filter(a => isMine(a.id)).map(a => ({ id: a.id, coaches: coachesOf(pairs, a.id) })));
     return NextResponse.json({
       ...inbox,
       rows: inbox.rows.map(r => ({
         ...r,
         coachNames: coachesOf(pairs, r.athleteId).map(id => nameOf.get(id) || '').filter(Boolean),
         // The chat list (lib/academy/chat-list.ts): "שלי", ✓✓, the photo.
-        mine: !!caller.athleteId && coachesOf(pairs, r.athleteId).includes(caller.athleteId),
-        seenByTrainee: seen.get(r.athleteId) ?? false,
+        mine: isMine(r.athleteId),
+        seenByTrainee: (seen.get(r.athleteId) ?? false) && (!showsRead || (showsRead.has(r.athleteId) && didRead.has(r.athleteId))),
         avatarUrl: avatarOf.get(r.athleteId) ?? null,
       })),
       viewerId: caller.athleteId,

@@ -33,7 +33,7 @@ import { rowWithoutPackPaces, workoutWithoutPackPaces } from '@/lib/academy/pack
 import { plansForRunner } from '@/lib/plans/given-plan';
 import { withoutClubWeeksNotTheirs } from '@/lib/plans/club-week';
 import { isManualPlan } from '@/lib/plans/scope-server';
-import { watchDates } from '@/lib/academy/day-cards';
+import { watchDates, watchKeys, type SentRow } from '@/lib/academy/day-cards';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -117,7 +117,7 @@ export async function GET(request: Request) {
       computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
       supabase
         .from('workout_deliveries')
-        .select('workout_date, status, plan_id, workout_key')
+        .select('workout_date, status, plan_id, workout_key, workout_data')
         .eq('athlete_id', athleteId)
         .gte('workout_date', weekStart)
         .lte('workout_date', weekEnd),
@@ -173,17 +173,16 @@ export async function GET(request: Request) {
       ((planRows.data || []) as Array<{ id: string; week_start_date: string; athlete_id: string | null; status: string | null; parsed_workouts?: unknown }>)
         .filter(r => !isManualPlan(r) && (!academyOnly || r.athlete_id === athleteId))),
       athleteId, (me.data as { group_id?: string | null } | null)?.group_id ?? null);
+    const sent = (deliveries.data || []) as SentRow[];
     const onWatch = watchDates({
       dates: Array.from({ length: 7 }, (_, i) => addDaysToDateStr(weekStart, i)),
       athleteId,
       planRows: weekPlanRows,
-      deliveries: (deliveries.data || []) as Array<{ workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null }>,
+      deliveries: sent,
       weekStartOf: planWeekStartOf,
+      today,
     });
-    const planIds = new Set(weekPlanRows.map(r => String(r.id)));
-    const sentKeys = new Set(((deliveries.data || []) as Array<{ workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null }>)
-      .filter(d => d.status === 'success' && !!d.plan_id && planIds.has(String(d.plan_id)))
-      .map(d => `${String(d.workout_date).slice(0, 10)}|${d.workout_key}`));
+    const sentKeys = watchKeys({ planRows: weekPlanRows, deliveries: sent, today });
     // The footer marks need only the matched runs, so they are read while the steps' lane
     // is resolved below rather than after it.
     const marksP = loadBoardMarks(supabase, {
@@ -297,7 +296,8 @@ export async function GET(request: Request) {
         // was graded against a whole-session band — never a run average set beside a rep
         // target, which would call every interval session slow.
         actualPace: workPaceOfRow(read) ?? (read.pace.comparedMin != null && read.pace.comparedMin === read.pace.plannedMin ? row.pace.actual : null),
-        onWatch: onWatch.has(row.date) && (!other || sentKeys.has(`${row.date}|${row.planned.workoutKey}`)),
+        // Each of the day's workouts by its own delivery: a correction of one leaves the other on the watch.
+        onWatch: other ? sentKeys.has(`${row.date}|${row.planned.workoutKey}`) : onWatch.has(row.date),
         steps,
         note: row.detail?.workout.description ?? null,
         activityId,

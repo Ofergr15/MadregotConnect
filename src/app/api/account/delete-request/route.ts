@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { closeRequestLines, listRequest } from '@/lib/account/request-line';
 import { internalErrorBody } from '@/lib/api-error';
+import { featureKnown } from '@/lib/features/server';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,7 +19,9 @@ export const dynamic = 'force-dynamic';
  * The admin carries it out with `select anonymise_athlete('<id>')`: the person's
  * identity goes, their rows in coach and club stats stay, anonymised.
  *
- * GET  → { request: { status, createdAt } | null, migrated }
+ * GET  → { request: { status, createdAt } | null, migrated, erasesEverything? }
+ *   `erasesEverything`: true while a deletion in the app (POST api/account/delete) takes everything (`self_delete_everything`). Not sent
+ *   when it does not, or is not known: the app then names more of what stays. It says nothing about this request, which staff carry out.
  * POST { reason? } → { request, already? } (idempotent: a pending one is returned as is, with `already: true`)
  *   `code`: `no_athlete` / `not_ready` = this account or server can't ask here (the website then asks as before)
  *   A new request is also a line in the report list (`feedback`), with no mail or push of its own.
@@ -43,7 +46,8 @@ export async function GET(request: Request) {
     .eq('athlete_id', c.athleteId).eq('status', 'pending').maybeSingle();
   if (unmigrated(error)) return NextResponse.json({ request: null, migrated: false });
   if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
-  return NextResponse.json({ request: shape(data), migrated: true });
+  const everything = await featureKnown('self_delete_everything', c.athleteId, db).catch(() => null);
+  return NextResponse.json({ request: shape(data), migrated: true, ...(everything ? { erasesEverything: true } : {}) });
 }
 
 export async function POST(request: Request) {

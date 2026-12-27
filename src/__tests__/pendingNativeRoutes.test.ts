@@ -87,7 +87,6 @@ const ALLOWLIST: readonly string[] = [
   'api/public/signup',
   'api/public/signup/status',
   'api/public/stats',
-  'api/strava/account-check',
   // owner 02.12: the native device token (push "you're in"), sign-out, and the native Garmin connect routes
   'api/device/register',
   'api/device/revoke',

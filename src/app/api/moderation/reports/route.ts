@@ -2,10 +2,11 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 import { getStreamServerClient } from '@/lib/stream/server';
 import { moderationUnmigrated, unmigratedResponse } from '@/lib/moderation/blocks';
 import {
-  LIST_PAGE_DEFAULT, LIST_PAGE_MAX, STATUS_AFTER, auditModeration, cursorOf, hideTarget, isHideable, parseAction, parseCursor,
+  LIST_PAGE_DEFAULT, LIST_PAGE_MAX, STATUS_AFTER, auditModeration, cursorOf, hideTarget, isHideable, isPackChatTarget, parseAction, parseCursor,
 } from '@/lib/moderation/actions';
 import { withoutMyReporters } from '@/lib/moderation/reporter';
 import { restoreIfAutoHidden } from '@/lib/moderation/auto-hide';
@@ -25,6 +26,7 @@ const COLS = 'id, reporter_athlete_id, target_type, target_id, author_athlete_id
  * POST { reportId, action: 'dismiss'|'resolve'|'hide', note? } → { ok, action, outcome, reportsClosed }
  *      Decides on the report's TARGET: every open report on it is closed (dismissed, or actioned
  *      for resolve/hide); `hide` soft-deletes the content first (lib/moderation/actions.ts).
+ *      `hide` on a pack chat message is for an admin only (403 admin_only); every other target as before.
  *      Audited in moderation_actions (migration 348). `dismiss` on content that was auto-hidden
  *      (task 223, lib/moderation/auto-hide.ts) restores it: outcome 'restored'.
  */
@@ -61,7 +63,7 @@ export async function GET(request: Request) {
       }
     }
     return NextResponse.json({
-      reports: page.map((r) => ({ ...r, reportsOnTarget: counts.get(`${r.target_type}:${r.target_id}`) || 1, hideable: isHideable(r.target_type) })),
+      reports: page.map((r) => ({ ...r, reportsOnTarget: counts.get(`${r.target_type}:${r.target_id}`) || 1, hideable: isHideable(r.target_type) && (r.target_type !== 'group_chat_message' || isAdminCaller(caller)) })),
       nextCursor: rows.length > limit ? cursorOf(page[page.length - 1]) : null,
     }, { headers: PRIVATE });
   } catch (err) {
@@ -87,6 +89,9 @@ export async function POST(request: Request) {
 
     let outcome: string = STATUS_AFTER[action];
     if (action === 'hide') {
+      if (!isAdminCaller(caller) && await isPackChatTarget(getStreamServerClient, targetType, targetId)) {
+        return NextResponse.json({ error: 'Admin access required', code: 'admin_only' }, { status: 403 });
+      }
       const hidden = await hideTarget(db, getStreamServerClient, targetType, targetId);
       if (hidden === 'unsupported') return NextResponse.json({ error: `a ${targetType} can't be hidden here`, code: 'bad_request' }, { status: 422 });
       outcome = hidden;

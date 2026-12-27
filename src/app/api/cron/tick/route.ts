@@ -62,7 +62,8 @@ import { dispatchMorningReminders } from '@/lib/academy/morning-reminder-server'
 import { dispatchScheduledMoments } from '@/lib/academy/week-moments-server';
 import { afterPackMove } from '@/lib/groups/pack-move';
 import { activeClubIds, syncClubFollows } from '@/lib/follows/club-sync';
-import { cronStages } from '@/lib/cron/stages';
+import { cronStages, withoutText } from '@/lib/cron/stages';
+import { leftOpenCopy, selfDeletionsLeftOpen } from '@/lib/account/left-open';
 import { readTickLedger, reportUnfinished, SYNC_CHECK_ROWS, tickLedger } from '@/lib/cron/tick-ledger';
 import { answeredByEvent, athletesWithPush, firedTags, registeredByEvent } from '@/lib/cron/tick-batch';
 import { qualityPush, qualityPushReady } from '@/lib/quality-session/server';
@@ -1007,6 +1008,22 @@ async function run(request: Request) {
       }
     } catch (err) {
       cron.fail('sync check', err);
+    }
+
+    // Own deletions that were cut off and nobody was told (lib/account/left-open.ts; `deletion_left_open_notice`, off).
+    // In the same hour, so once a day while there are any, and outside the usual quiet hours. Not read = no notice.
+    try {
+      const open = await selfDeletionsLeftOpen(reads, now);
+      const openTag = `deletionLeftOpen:${israelToday(now)}`;
+      if (open && (await already(openTag)) === false) {
+        const sent = await sendOnce(openTag, (started) => tellStaff({
+          kind: 'account_delete_request', url: '/dashboard/settings', tag: 'account-deletions-left-open', category: 'management',
+          copy: (locale) => leftOpenCopy(locale, open), onStart: started,
+        }));
+        if (sent !== null) fired.push(openTag);
+      }
+    } catch (err) {
+      cron.fail('own deletions left open', withoutText(err));
     }
   }
 

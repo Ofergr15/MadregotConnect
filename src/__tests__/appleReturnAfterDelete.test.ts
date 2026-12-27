@@ -72,10 +72,19 @@ describe('the same Apple ID after a deletion', () => {
     expect(await signIn('sub-dana')).toBe('closed');
   });
 
-  it('the switch is off: kept, as today', async () => {
+  it('the switch is off: it comes off all the same, and they can ask to join again', async () => {
+    expect((await remove(false)).ok).toBe(true);
+    expect(db.tables.athletes.map((a) => a.apple_sub)).toEqual([null, 'sub-gil']);
+    expect(db.tables.signup_requests.map((q) => q.apple_sub)).toEqual([null, 'sub-gil']);
+    expect(await signIn('sub-dana')).toBe('not-linked');
+    expect(await signIn('sub-gil')).toBe('member');
+  });
+
+  it('the switch is off and staff had removed them before: they stay "account closed"', async () => {
+    await softRemove(c(), ME);
     expect((await remove(false)).ok).toBe(true);
     expect(row(ME).apple_sub).toBe('sub-dana');
-    expect(db.tables.signup_requests.map((q) => q.apple_sub)).toEqual(['sub-dana', 'sub-gil']);
+    expect(await signIn('sub-dana')).toBe('closed');
   });
 
   it('the shared clean-up (nightly job, manager) never takes it', async () => {

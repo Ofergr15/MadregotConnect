@@ -6,19 +6,21 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { ensureGroupChannel, groupChannelId, groupChatMembers, ownGroups } from '@/lib/group-chat/server';
+import { hasPackChat } from '@/lib/group-chat/switch';
+import { sharedYouthRead } from '@/lib/youth/chat';
 import {
-  createSyncMemo, mayEnter, rosterUnsure, sortRows, visibleGroupIds, type ChatRow,
+  mayEnter, recentlySynced, rosterUnsure, sortRows, visibleGroupIds, type ChatRow,
 } from '@/lib/group-chat/logic';
+import { chatReceipts } from '@/lib/chat-receipts';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
 
-/** Repeat opens within ~5 min skip the full membership sync (per instance, best-effort). */
-const recentlySynced = createSyncMemo();
-/** Test hook. */
+/** Who the room was synced for. Repeat opens within ~5 min skip the full membership sync (per instance, best-effort). */
 export function syncKey(groupId: string, room: string[]): string {
   return `${groupId}|${[...room].sort().join(',')}`;
 }
+/** Test hook. */
 export function __resetGroupChatSyncMemo() { recentlySynced.clear(); }
 
 /**
@@ -28,12 +30,16 @@ export function __resetGroupChatSyncMemo() { recentlySynced.clear(); }
  * A Stream outage still lists the chats (as unused) and says so in `streamError`.
  * A group whose roster was not read is decided by the caller's own rows, by the same rules (ownGroups): their chat
  * stays, with `degraded: true` on it and on the answer. Nothing to list and no way to tell: 500, not an empty list.
+ * A caller without the pack chat (`native_pack_chat`) has no chats: an empty list.
  */
 export async function GET(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     const db = createServerClient();
+    if (caller.athleteId && !(await hasPackChat(db, caller.athleteId))) {
+      return NextResponse.json({ chats: [], unreadTotal: 0, left: [], streamError: null });
+    }
 
     const [{ data: groups, error }, settings, vis] = await Promise.all([
       db.from('groups').select('id, name'),
@@ -47,8 +53,9 @@ export async function GET(request: Request) {
     // holds them — the same rule as entering (mayEnter).
     const me = caller.athleteId;
     const unsure: string[] = [];
+    const youth = me ? sharedYouthRead(db) : undefined;
     const rosters = new Map<string, string[] | null>(me ? await Promise.all(all.map(async (g) => {
-      const roster = await groupChatMembers(db, g.id).catch(() => undefined);
+      const roster = await groupChatMembers(db, g.id, { youth }).catch(() => undefined);
       if (rosterUnsure(roster, me)) unsure.push(g.id);
       return [g.id, roster?.ids ?? null] as [string, string[] | null];
     })) : []);
@@ -125,6 +132,7 @@ export async function GET(request: Request) {
  * POST /api/group-chat {groupId} — open one group's chat: membership check, find-or-create the
  * channel, refresh its members. Returns what the client needs to read it with its Stream token
  * (POST /api/run-chat/token): `{groupId, name, channelId, cid, members, viewerId}`.
+ * With `receipts: true` a small chat's answer also carries `receipts` (lib/chat-receipts.ts).
  */
 export async function POST(request: Request) {
   try {
@@ -142,23 +150,25 @@ export async function POST(request: Request) {
     const members = roster.ids;
     const room = members.filter((id) => !left.has(id));
     const stream = getStreamServerClient();
-    const [{ data: g }] = await Promise.all([
+    const [{ data: g }, receipts] = await Promise.all([
       db.from('groups').select('name').eq('id', groupId).maybeSingle(),
+      body?.receipts === true ? chatReceipts(db, room) : null,
       (async () => {
         // Keyed on the roster itself, not the group: a member added or removed inside the
         // memo window changes the key and forces a resync (#632: a late joiner saw "failed",
-        // a removed member stayed in the channel). Marked only after the sync succeeded.
-        const key = syncKey(groupId, room);
-        if (!recentlySynced.fresh(key)) {
-          await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, caller.athleteId);
-          recentlySynced.mark(key);
+        // a removed member stayed in the channel). Marked only when the room is clean: a removal
+        // that failed is tried again by the next open, once.
+        const key = syncKey(groupId, [...room, ...(roster.stay ?? [])]); // a change in who may stay counts too
+        if (!recentlySynced.fresh(groupId, key)) {
+          const { clean } = await ensureGroupChannel(stream, db, groupId, { ...roster, ids: room }, caller.athleteId);
+          if (clean) recentlySynced.mark(groupId, key);
         }
       })(),
     ]);
     const id = groupChannelId(groupId);
     return NextResponse.json({
       groupId, name: g?.name || groupId, channelId: id, cid: `${CHANNEL_TYPE}:${id}`,
-      members: room, viewerId: caller.athleteId ?? null,
+      members: room, viewerId: caller.athleteId ?? null, ...(receipts ? { receipts } : {}),
     });
   } catch (err: unknown) {
     console.error('POST /api/group-chat error:', err);

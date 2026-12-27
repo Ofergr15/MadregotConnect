@@ -320,7 +320,8 @@ describe('a member\'s own deletion calls it', () => {
     const r = await self();
     expect(r.ok).toBe(false);
     expect(r.failed).toContain('faces: after the login: rekognition: amazon down');
-    expect(t().account_deletion_requests).toEqual([]);
+    // Never 'done', and it stays open for the staff to finish.
+    expect(t().account_deletion_requests).toMatchObject([{ status: 'pending' }]);
   });
   it('on a resume it is reported and the rest still goes on', async () => {
     Object.assign(me(), { email: GONE });

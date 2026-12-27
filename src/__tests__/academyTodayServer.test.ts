@@ -38,7 +38,7 @@ const SCHEMA: Record<string, string[]> = {
   weekly_plans: ['id', 'coach_id', 'athlete_id', 'week_start_date', 'parsed_workouts', 'status', 'created_at'],
   weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'],
   activity_plan_matches: ['weekly_plan_id', 'workout_key'],
-  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
+  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   academy_tests: ['id', 'athlete_id', 'test_date', 'protocol', 'duration_sec', 'distance_m', 'excluded_reason', 'status'],
@@ -169,7 +169,7 @@ describe('a failed read', () => {
   // The columns only this screen's own reads ask for.
   it.each([
     ['the plan', 'id, week_start_date, parsed_workouts, status, athlete_id, created_at'],
-    ['the watch', 'workout_date, status, plan_id, workout_key'],
+    ['the watch', 'workout_date, status, plan_id, workout_key, workout_data'],
     ['the invitation', 'id, athlete_id, protocol, proposed_slots, confirmed_slot, status'],
     ['the runs', 'id, start_time, distance, duration, moving_duration, activity_type, average_hr, source'],
   ])('%s: an error, not an empty day', async (_name, columns) => {

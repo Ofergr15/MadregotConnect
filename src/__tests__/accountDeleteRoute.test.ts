@@ -664,7 +664,7 @@ describe('POST /api/account/delete — the chats go before the login', () => {
 describe('POST /api/account/delete — youth data', () => {
   const seedYouth = () => {
     db.tables.u21_registrations.push(
-      { id: 'u1', email: 'DANA@example.test', guardian_name: 'Parent', guardian_phone: '052', guardian_consent: true },
+      { id: 'u1', email: 'DANA@example.test', first_name: 'Dana', last_name: 'Runner', guardian_name: 'Parent', guardian_phone: '052', guardian_consent: true },
       { id: 'u2', email: 'other@example.test', guardian_name: 'P2', guardian_phone: '053', guardian_consent: true },
     );
     db.tables.youth_health.push({ athlete_id: ME, answers: {} }, { athlete_id: OTHER, answers: {} });
@@ -691,7 +691,7 @@ describe('POST /api/account/delete — youth data', () => {
   it('a sister\'s form on the same address stays, and staff are told without a name', async () => {
     seedYouth();
     Object.assign(me(), { name: 'Dana', birth_date: '2008-03-01' });
-    Object.assign(db.tables.u21_registrations[0], { first_name: 'Dana', birth_date: '2008-03-01' });
+    Object.assign(db.tables.u21_registrations[0], { first_name: 'Dana', last_name: null, birth_date: '2008-03-01' });
     db.tables.u21_registrations.push({ id: 'u3', email: 'dana@example.test', first_name: 'Noa', birth_date: '2010-07-09' });
     expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
     expect(db.tables.u21_registrations.map((r) => r.id)).toEqual(['u2', 'u3']);
@@ -818,7 +818,7 @@ describe('POST /api/account/delete — youth data', () => {
     it('of two addresses only the proven one is looked at', async () => {
       signedIn('email_code');
       caller!.email = 'typed@example.test';
-      db.tables.u21_registrations.push({ id: 'u9', email: 'typed@example.test' });
+      db.tables.u21_registrations.push({ id: 'u9', email: 'typed@example.test', first_name: 'Dana', last_name: 'Runner' });
       expect((await post({ confirm: CONFIRM_WORD })).status).toBe(200);
       expect(left()).toEqual(['u2', 'u9']);
     });
@@ -951,6 +951,7 @@ describe('self_delete_everything: a step after the login fails', () => {
   it.each(steps)('%s, switch off: as today', async (what, stop) => {
     stop();
     const r = await post({ confirm: 'DELETE' });
+    // Nobody is told with the switch off, and the login is gone: only logged, the account is deleted.
     if (what === 'the Apple link') { expect(r.status).toBe(200); return; }
     expect(r).toEqual({ status: 500, body: { error: 'failed to delete', code: 'failed' } });
     expect(notified).toEqual([]);
@@ -1040,9 +1041,9 @@ describe('self_delete_everything: the Apple link', () => {
   const apple = () => db.tables.athletes.map((a) => a.apple_sub);
   beforeEach(() => { db.tables.athletes[0].apple_sub = 'sub-me'; db.tables.athletes[1].apple_sub = 'sub-other'; });
 
-  it('off: the Apple link stays, as today', async () => {
+  it('off: it goes too, only theirs', async () => {
     expect((await post({ confirm: 'DELETE' })).status).toBe(200);
-    expect(apple()).toEqual(['sub-me', 'sub-other']);
+    expect(apple()).toEqual([null, 'sub-other']);
   });
   it('on: it goes, only theirs', async () => {
     everything = true;

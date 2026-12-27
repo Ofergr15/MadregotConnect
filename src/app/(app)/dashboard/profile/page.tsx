@@ -636,7 +636,7 @@ function ProfileContent() {
   // Trailing value preview for the Data Source landing row (which source is
   // actually active right now, in one word).
   const dataSourceLabel = connectionUnknown
-    ? tCommon('loading')
+    ? t('connectionUnknown')
     : !hasGarmin && !hasStrava
       ? t('noConnection')
       : hasGarmin && hasStrava
@@ -1416,7 +1416,7 @@ function ProfileContent() {
             </button>
           )}
 
-          {!hasGarmin && !hasStrava && (
+          {!connectionUnknown && !hasGarmin && !hasStrava && (
             <div className="mt-4 flex items-center gap-2 text-sm text-band-3-ink bg-band-3/10 border border-band-3/20 rounded-xl px-4 py-3">
               <WifiOff className="h-4 w-4 shrink-0" />
               <span>{t('noDataSource')}</span>

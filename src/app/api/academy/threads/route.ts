@@ -6,10 +6,10 @@ import { ensureAcademyThread } from '@/lib/academy/thread-server';
 import { seatFor } from '@/lib/academy/thread';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
-import { packThreadMembers } from '@/lib/packs/thread-server';
-import { packChannelId } from '@/lib/packs/server';
+import { chatAccess, denialBody } from '@/lib/group-chat/access';
+import { ensureGroupChannel } from '@/lib/group-chat/server';
+import { ANY_PACK_CHAT_SWITCH } from '@/lib/group-chat/switch';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
-import { CHANNEL_TYPE, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -34,7 +34,7 @@ export async function POST(request: Request) {
     if (denied) return denied;
 
     const body = await request.json().catch(() => ({}));
-    if (body?.kind === 'pack') return openPackThread(caller, String(body?.packId || '').trim());
+    if (body?.kind === 'pack') return await openPackThread(caller, String(body?.packId || '').trim());
     const athleteId = String(body?.athleteId || '').trim() || caller.athleteId;
     if (!athleteId) {
       return NextResponse.json({ error: 'athleteId required' }, { status: 400 });
@@ -96,34 +96,17 @@ export async function POST(request: Request) {
 }
 
 /**
- * `{ kind: 'pack', packId }` — the pack chat (b23, flag academy_pack_chat). Members: the pack's
- * active athletes, its leaders (migration 215), the club coaches and the manager seat. Anyone
- * else is refused. Find-or-create like the trainee thread, membership refreshed on every open.
+ * `{ kind: 'pack', packId }` — the pack chat's older app screen (b23, flag academy_pack_chat). The same room as
+ * POST /api/group-chat, so the same gate (lib/group-chat/access: roster without anybody under 21, the closed worlds,
+ * who left) and the same sync: whoever left is not put back, and whoever no longer belongs is taken out. Either
+ * switch that opens a pack chat screen is enough here.
  */
 async function openPackThread(caller: VerifiedCaller, packId: string) {
   if (!packId) return NextResponse.json({ error: 'packId required' }, { status: 400 });
   const supabase = createServerClient();
-  const roster = await packThreadMembers(supabase, packId);
-  if (!roster) return NextResponse.json({ error: 'not found' }, { status: 404 });
-  const members = roster.ids;
-  if (!caller.isSuperUser && !(caller.athleteId && members.includes(caller.athleteId))) {
-    return NextResponse.json({ error: 'forbidden' }, { status: 403 });
-  }
-  const stream = getStreamServerClient();
-  await upsertStreamUsersFromAthletes(stream, supabase, members);
-  const id = packChannelId(packId);
-  const channel = stream.channel(CHANNEL_TYPE, id, { members, created_by_id: caller.athleteId || members[0] } as Record<string, unknown>);
-  try {
-    await channel.create();
-  } catch {
-    // Exists already; membership below.
-  }
-  try {
-    await channel.addMembers(members);
-  } catch (err) {
-    console.warn('pack thread: addMembers failed', err);
-  }
-  return NextResponse.json({
-    kind: 'pack', packId, channelId: id, cid: `${CHANNEL_TYPE}:${id}`, members, viewerId: caller.athleteId ?? null,
-  });
+  const access = await chatAccess(supabase, caller, packId, ANY_PACK_CHAT_SWITCH);
+  if (access.denied) return NextResponse.json(denialBody(access.denied), { status: access.denied.status });
+  const members = access.roster.ids.filter((id) => !access.left.has(id));
+  const { id, cid } = await ensureGroupChannel(getStreamServerClient(), supabase, packId, { ...access.roster, ids: members }, caller.athleteId);
+  return NextResponse.json({ kind: 'pack', packId, channelId: id, cid, members, viewerId: caller.athleteId ?? null });
 }

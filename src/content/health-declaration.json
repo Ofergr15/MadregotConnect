@@ -1,0 +1,22 @@
+{
+  "version": 0,
+  "text": {
+    "he": "[[PASTE THE APPROVED HEBREW TEXT HERE]]",
+    "en": "[[PASTE THE APPROVED ENGLISH TEXT HERE]]"
+  },
+  "questions": [
+    {
+      "id": "q1",
+      "he": "[[PASTE QUESTION 1 IN HEBREW, OR EMPTY THE LIST]]",
+      "en": "[[PASTE QUESTION 1 IN ENGLISH]]"
+    }
+  ],
+  "afterYes": {
+    "he": "[[PASTE WHAT SOMEBODY WHO ANSWERED YES READS, IN HEBREW]]",
+    "en": "[[PASTE THE SAME IN ENGLISH]]"
+  },
+  "confirm": {
+    "he": "[[PASTE THE LINE BESIDE THE TICK, IN HEBREW]]",
+    "en": "[[PASTE THE SAME IN ENGLISH]]"
+  }
+}

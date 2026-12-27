@@ -106,6 +106,8 @@ The nightly job does not touch the answers of the characterization call either. 
 DELETE FROM academy_characterizations WHERE candidate_id IN (SELECT id FROM academy_candidates WHERE athlete_id = '<id>');
 ```
 
+Nor what they signed about their health (after migration 466): `DELETE FROM health_declarations WHERE athlete_id = '<id>';`
+
 A join request that never got an
 `athlete_id` can be found only by the address, so run this just before the function:
 
@@ -121,9 +123,10 @@ UPDATE signup_requests s SET athlete_id = a.id FROM athletes a
 | `academy_characterizations` (injuries in free text, weekly km, best time, race) | deleted | **kept: delete it by hand** | deleted (cascade) | **kept with the card** | kept |
 | `u21_registrations` (the under-21 form: health answers, a parent's name and phone), found by the address | deleted | **kept: delete it by hand** | deleted, before the person | deleted, before the login | kept |
 | `youth_health`, `youth_guardian_consent`, `youth_messages` | deleted | **kept: delete them by hand** | deleted | deleted (cascade) | kept |
-| `apple_sub` (Sign in with Apple) on `athletes` and `signup_requests` | with `self_delete_everything` on: blanked, so the person can join again (not when staff had removed them before); otherwise **kept**. Apple is not told | **kept** | deleted with the row | same, a request's **kept** | kept: a removed member stays "account closed" |
+| `apple_sub` (Sign in with Apple) on `athletes` and `signup_requests` | blanked, so the person can join again (not when staff had removed them before). Apple is not told | **kept** | deleted with the row | same, a request's **kept** | kept: a removed member stays "account closed" |
 | face template at Amazon, selfie (`reference-faces`), crops (`face-crops`) | with `self_delete_everything` on: deleted, before their rows; otherwise **kept** and only the rows go | **kept** | **kept** | **kept** | kept |
 | chat messages, and the name and picture at Stream | with `self_delete_everything` on **and** `SELF_DELETE_CHATS=on`: the words become "הודעה נמחקה" and the person leaves every chat, and their chat tokens stop; otherwise **kept** | **kept** | **kept** | **kept** | kept |
+| `athlete_activities.laps` (Garmin's rows hold a place), `athlete_wellness` (sleep, resting heart rate) | blanked; deleted | **kept** | deleted with the row | deleted (cascade) | kept |
 | `pack_leaders` | with `self_delete_everything` on: their own rows deleted; otherwise **kept** | **kept** | deleted (cascade) | deleted (cascade) | kept |
 | `signup_requests` (email, name, phone, notify_email, `intake`: the answers) | blanked, a waiting one closed | nightly | deleted if it has the `athlete_id` | **kept** | kept |
 | `feedback`, `store_orders.contact_phone` | blanked | nightly | deleted | deleted (cascade) | kept |
@@ -142,8 +145,10 @@ Chats (`run_meetup_messages`, `ai_coach_messages`, the words on `workout_shares`
 | what | after a self-delete with the switch on |
 |---|---|
 | where a run was: the points, its start and end, the place, its title, the GPX file (`run-gpx`, `run-chat`), `race_positions`, the live link | erased; the numbers of the run stay, with no name |
-| pain reports, workout feedback and trainee reports with their conversations, wellness, coach notes, goals, answers to surveys, events and the season | deleted |
-| free text on rows that stay: `feedback` (and its picture; the line about the deletion request itself stays, without the name), store orders, group changes, test requests, stories, their posts | blanked |
+| pain reports, workout feedback and trainee reports with their conversations, wellness, coach notes, goals, planned races, answers to surveys, events and the season | deleted |
+| the goal on the academy card and why it was archived, the note after each call, why a coach decided something or moved them, the note on a test (`academy_tests.notes`), why their coach changed (`academy_coach_history.reason`), the watch note on attendance, the note on a report they sent, why they asked to be deleted, the names and tokens of their phones | blanked |
+| why a test does not count (`academy_tests.excluded_reason`) | becomes "חשבון שנמחק". Not empty: an empty reason means that the test counts |
+| free text on rows that stay: `feedback` (and its picture, and the staff's notes on it; the line about the deletion request itself stays, without the name), store orders, group changes, test requests, stories, their posts | blanked |
 | messages: the ones they got; the ones others got of them or about them | text blanked; name replaced, text blanked. One that waits to be sent is cancelled, also a pain notice held for a coach's morning; one to a whole group loses only the name, where it stands as whole words |
 | `email_log` rows tied to them by id, `push_deliveries.title`, `race_results.runner_name` | blanked. A mail known only by its address keeps the rule above |
 | `app_settings`: `content_drafts`, `content_drafts_returned`, `access_log`, `week_log` | the name next to their id becomes "חשבון שנמחק"; the entry stays. A list that is not readable stays as it is, and the log says so |
@@ -152,13 +157,18 @@ Chats (`run_meetup_messages`, `ai_coach_messages`, the words on `workout_shares`
 Stays also then: personal plans, tests and race results as numbers, run meetups they hosted, what they wrote in somebody else's
 conversation, club posts about them, and a name inside free text that somebody else wrote.
 
+Free text about them that also stays, **not decided yet**: the coach's summary of a test (`academy_test_analyses.summary`, `sent_summary`; a sent one
+cannot be empty), the notes on payments (`academy_billing.note`, `academy_payments.note`), the note on a personal record
+(`athlete_pr_overrides.note`), `benchmark_results.notes`, why a join request was declined (`signup_requests.decision_note`, `join_request_audit.reason`),
+and the note on a report about a post of theirs (`content_reports.note`, `moderation_actions.note`).
+
 `view_as_log` (migration 465: which admin viewed whose account, and when) holds ids and times only. The rows about a member go with their
 `athletes` row (cascade); after a self-delete they point at the blanked row. The viewer's id stays when the viewer is deleted. An admin
 with no `athletes` row leaves a log line and no row. No window yet.
 
 An under-21 form carries an address and no id, and a parent may have used one address for their children. Every deletion compares
 the whole address and erases only the forms that are surely this person's (`src/lib/account/youth-data.ts`): forms of one child, unless
-the birth date on the account is another one; of several children, the same full name and birth date while the others differ in both;
+the birth date on the account is another one, or it is the same one but the first name on the form is not in the name on the account (a name in other letters counts as not known); of several children, the same full name and birth date while the others differ in both;
 and never when another account has the same address in other capitals. When it cannot be told, an admin delete stops with 409 and deletes
 nothing, and a self-delete goes on, leaves the form and tells the staff (its id is in the log line). A form that arrives after the check
 stays. While `self_delete_proven_address` is on (off by default), a self-delete looks for a form only at an address of theirs that was

@@ -60,7 +60,7 @@ const SCHEMA: Record<string, string[]> = {
   weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'state', 'published_at', 'source'],
   activity_plan_matches: ['id', 'weekly_plan_id', 'workout_key'],
   app_settings: ['key', 'value'],
-  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
+  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
   scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
@@ -326,6 +326,22 @@ describe('dispatchMorningReminders', () => {
     const none = await said('none');
     expect(await said('the pack\'s')).toBe(none);
     expect(await said('its own')).not.toBe(none);
+  });
+
+  it('corrected after it was sent: one reminder as always, and it does not say "on the watch"', async () => {
+    const { convertToGarminWorkout } = await import('@/lib/garmin/converter');
+    const said = async (now: typeof FIVE_BY_ONE, sent = true) => {
+      seed(); notifyAthlete.mockClear();
+      Object.assign(db.tables.workout_deliveries[0], { plan_id: plan(SHAHAR, [now]), workout_data: convertToGarminWorkout(FIVE_BY_ONE as never, {}, { paceTarget: true, note: true }) });
+      if (!sent) db.tables.workout_deliveries.length = 0;
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(1);
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(0);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+      return JSON.stringify(notifyAthlete.mock.calls[0][0].copy('he'));
+    };
+    const corrected = { ...FIVE_BY_ONE, steps: [run(1, 'warmup', 2000, 340), reps(2, 6, 1000, 245), run(3, 'cooldown', 2000, 340)] };
+    expect(await said(FIVE_BY_ONE)).not.toBe(await said(FIVE_BY_ONE, false));
+    expect(await said(corrected)).toBe(await said(corrected, false));
   });
 
   it('after the coach\'s own watch push for the day, the reminder takes its tag (one notification)', async () => {

@@ -15,7 +15,7 @@ vi.mock('@/lib/auth/self-or-staff', async (o) => ({
   },
 }));
 const deleteMessage = vi.fn(async () => ({}));
-vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => ({ deleteMessage: (...a: unknown[]) => deleteMessage(...(a as [])) }) }));
+vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => ({ getMessage: async (id: string) => ({ message: { id, cid: 'messaging:run-1' } }), deleteMessage: (...a: unknown[]) => deleteMessage(...(a as [])) }) }));
 
 // A tiny in-memory PostgREST: enough of select/update/insert/eq/in/is/or/order/limit for these routes.
 type Row = Record<string, unknown>;
@@ -149,6 +149,13 @@ describe('POST /api/moderation/reports', () => {
   it('hide a comment, and a chat message through Stream', async () => {
     await act({ reportId: U(3), action: 'hide' });
     expect(tables.feed_comments[0].deleted_at).toBeTruthy();
+    // A pack chat message is taken out by an admin only: a coach is refused, and nothing changes.
+    const coach = await act({ reportId: U(4), action: 'hide' });
+    expect(coach.status).toBe(403);
+    expect(await coach.json()).toMatchObject({ code: 'admin_only' });
+    expect(deleteMessage).not.toHaveBeenCalled();
+    expect(tables.content_reports.find((r) => r.id === U(4))!.status).toBe('open');
+    as({ role: 'admin', roles: ['admin'] });
     expect(await (await act({ reportId: U(4), action: 'hide' })).json()).toMatchObject({ outcome: 'hidden', reportsClosed: 1 });
     expect(deleteMessage).toHaveBeenCalledWith('msg-9');
   });

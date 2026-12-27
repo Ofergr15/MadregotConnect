@@ -9808,15 +9808,15 @@
     "contactEmail": "madregot.club@gmail.com",
     "privacy": {
       "title": "Privacy Policy",
-      "updated": "Last updated: December 15, 2026",
+      "updated": "Last updated: December 27, 2026",
       "intro": "The Madregot app and website (madregot.app) serve the members of the Madregot running club: training plans, watch sync, the feed, chat and club activity. This page explains what is collected, why, and who sees it.",
       "switchTo": "עברית",
       "sections": [
         {
           "title": "What we collect",
           "items": [
-            "Account details: name, email, phone, birth date, gender, height and weight, shoe and kit sizes — what you enter when you register and in your profile.",
-            "Training data: when you connect Garmin or Strava, your activities come from them — distance, time, pace, heart rate, laps and the GPS route of each run. Garmin sign-in details are stored encrypted, only to keep the connection working. Madregot is not an official Garmin partner: the connection uses your own Garmin Connect sign-in, and Garmin may ask you to reconnect from time to time. We read your runs and send the club's workouts to your watch; we do not read sleep, weight or other health data from Garmin or Strava.",
+            "Account details: name, email, phone, birth date, gender, height and weight, shoe and kit sizes — what you enter when you register and in your profile. If your birth date or gender is missing, it is filled in from Garmin; from Strava, gender only.",
+            "Training data: when you connect Garmin or Strava, your activities come from them — distance, time, pace, heart rate, laps and the GPS route of each run. Garmin sign-in details are stored encrypted, only to keep the connection working. Madregot is not an official Garmin partner: the connection uses your own Garmin Connect sign-in, and Garmin may ask you to reconnect from time to time. We read your runs and send the club's workouts to your watch. From Garmin we also read your sleep hours, sleep score and resting heart rate, every night while the connection is active. This includes nights before you connected: up to a week back, and up to 30 days in the academy. Weight is not stored from Garmin or Strava, and sleep and resting heart rate are not read from Strava.",
             "Health information you choose to report: pain reports, workout feedback and the academy intake form.",
             "Content you create: photos, comments, chat messages, notes, event replies and club store orders.",
             "Location from your phone — in two cases only, see \"Location\" below.",
@@ -9841,19 +9841,22 @@
           "title": "Who sees what",
           "items": [
             "Club members see what is shared in the club: the feed, runs including the route map, comments, records, and chat in groups they belong to. You can hide some stats (such as pace and heart rate) in the privacy settings.",
-            "Coaches and club staff see what they need to coach and run the club, including health reports sent to them.",
+            "Coaches and club staff see what they need to coach and run the club, including health reports sent to them. Sleep and resting heart rate from Garmin are seen only by you, the club's managers and the academy's managers, and in the academy also by your own coaches.",
             "Your information is not sold or rented to anyone."
           ]
         },
         {
           "title": "Service providers",
-          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, and Google Drive for the club's photo albums. The app's crash and performance reports go to Sentry, linked only to your account id, with no name, email, screenshots or content. The website uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights. The iOS app sends usage analytics (screens opened, key actions, and the error type of a crash) to the same PostHog project, linked to your account, with no advertising id and no tracking across other companies; you can turn it off in Settings → Privacy → \"Share usage data\"."
+          "body": "Some of the work is done by providers that process data for us, only to provide the service: hosting and database (Vercel, Supabase), email (Resend), chat (Stream), notifications (Apple), Garmin and Strava (only if you connect them), AI services (Anthropic, OpenAI) that read training plan files and answer in the chat about your runs, Google Drive for the club's photo albums, and Open-Meteo for the weather during a run, by its start point and time, with no name. The app's crash and performance reports go to Sentry, linked only to your account id, with no name, email, screenshots or content. The website uses PostHog for usage analytics, including recordings of website sessions with typed text masked, and Vercel Speed Insights. The iOS app sends usage analytics (screens opened, key actions, and the error type of a crash) to the same PostHog project, linked to your account, with no advertising id and no tracking across other companies; you can turn it off in Settings → Privacy and sharing → \"Share usage data\"."
         },
         {
           "title": "Retention and deletion",
           "items": [
-            "Your data is kept while your account is active in the club.",
-            "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days. Your identifying details are removed; anonymous numbers stay in the club's statistics.",
+            "Your data is kept, also after you leave the club, until the account is deleted.",
+            "Deleting your account: in the app, Settings → \"Delete account\". You can also email us; email requests are handled within 7 days.",
+            "Immediate deletion in the app erases: your name, photo, email, phone, birth date, height and weight; the route maps, start and end points, place names, laps, the data along each run and route files (GPX); sleep and resting heart rate; pain reports, feedback, answers to surveys and events, goals and coaches' notes; the photos and posts you uploaded, and the text of your comments and messages to the staff; face recognition files; notifications to all your devices; the keys to your Garmin and Strava connection; the link to your Apple account; and the sign-in to the account.",
+            "What stays after deletion, on a record without a name: the numbers of your runs (distance, time, pace, heart rate and calories), training plans, tests, race results, attendance, likes, follows and blocks, gender and sizes, shoes, store orders, academy payments and technical logs. These stay too: messages and photos in chats, where your name and photo may still appear, your conversations with the assistant and what you wrote on a workout you shared, run meetups you hosted, what others wrote about you, and the record of emails sent to your address that were not linked to the account, including the address. A sign-up form that may not be yours stays until the staff check it.",
+            "When the staff handle a deletion request, from the website or by email, some of what immediate deletion erases may stay, and you can ask to have it deleted too.",
             "Race and \"near me\" locations: as described above."
           ]
         },
@@ -13967,5 +13970,32 @@
       "5": "Friday",
       "6": "Saturday"
     }
+  },
+  "healthDeclaration": {
+    "title": "Health declaration",
+    "loading": "Loading…",
+    "off": "There is no declaration to sign right now.",
+    "signIn": "To read and sign, sign in to your account and then open the link again.",
+    "signInButton": "Sign in",
+    "failed": "The declaration could not be loaded.",
+    "retry": "Try again",
+    "private": "Your answers are not kept. We keep your name, the date, the wording, and whether a follow-up is needed. Only the club's admins see this.",
+    "again": "The wording changed since you last signed, so it has to be signed again.",
+    "yes": "Yes",
+    "no": "No",
+    "name": "Full name",
+    "submit": "Sign and save",
+    "saving": "Saving…",
+    "saveFailed": "The signature was not saved. You can try again.",
+    "changed": "The wording changed while you were reading. This is the new one, please answer again.",
+    "signedAt": "Signed on {date}",
+    "signedBy": "Name: {name}",
+    "readSigned": "The wording that was signed",
+    "staffTitle": "Who signed the health declaration",
+    "staffSummary": "{signed} signed, {note} need a follow-up, {missing} not signed yet",
+    "statusSigned": "Signed",
+    "statusNote": "Needs a follow-up",
+    "statusMissing": "Not signed yet",
+    "staffOnly": "Only the club's admins can open this screen."
   }
 }

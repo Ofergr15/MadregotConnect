@@ -245,7 +245,7 @@ export async function afterPackMove(
   if (!p.historyWritten) await recordPackChange(supabase, p);
   try {
     const { syncGroupChats } = await import('@/lib/group-chat/server');
-    await syncGroupChats(supabase as never, [p.fromGroupId, p.toGroupId]);
+    await syncGroupChats(supabase as never, [p.fromGroupId, p.toGroupId], { moved: p.athleteId });
   } catch { /* best-effort: the next chat open re-syncs */ }
   const watch: WatchOutcome = p.skipWatch ? { sent: [], notUpdated: [], both: [] } : await resendIfShapeChanged(supabase, p);
   if (p.by !== 'coach') return;

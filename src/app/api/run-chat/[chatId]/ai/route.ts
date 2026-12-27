@@ -6,6 +6,7 @@
  * as the aicoach bot user.
  */
 import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
+import { RUN_CHAT_CLOSED, runChatClosed } from '@/lib/youth/chat';
 import { aiWithheld } from '@/lib/youth/no-ai';
 import { youthNoAi } from '@/lib/youth/flag-guard';
 import { isFeatureEnabled } from '@/lib/features/server';
@@ -209,6 +210,7 @@ export async function POST(
     if (noAi === 'unread' || (noAi === 'on' && aiWithheld(await youthAthleteIds(supabase as never), chat.athlete_id, user.athleteId))) {
       return NextResponse.json({ error: 'The AI coach is not available in this chat', code: 'youth_no_ai' }, { status: 403 });
     }
+    if (await runChatClosed(supabase, chat.athlete_id)) return NextResponse.json(RUN_CHAT_CLOSED, { status: 403 });
 
     let messageId: string | undefined;
     try {

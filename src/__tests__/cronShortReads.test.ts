@@ -1,6 +1,9 @@
 // One database read that hangs may not take the 60 s a cron lives. Which reads give up after 8 s and which keep 30 s, over the
-// REAL client, routes and send path; only the network is made up. Synthetic people only, and nothing is sent.
+// REAL client, routes and send path; only the network and the clock are made up. Synthetic people only, and nothing is sent.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+// The routes are read in here, before any test's time limit starts: they bring most of the server with them.
+import { GET as notificationsRoute } from '@/app/api/cron/notifications/route';
+import { GET as tickRoute } from '@/app/api/cron/tick/route';
 import { COACH_ID } from '@/lib/constants';
 import { localesForAthletes, sendPushDetailed, sendPushLocalized } from '@/lib/push';
 import { PeopleNotRead } from '@/lib/notifications/people-not-read';
@@ -8,6 +11,7 @@ import { deferredStillEligible } from '@/lib/notifications/quiet-deferred';
 import { setPushDryRun } from '@/lib/push-dry-run';
 import { resetObservations } from '@/lib/supabase/observe';
 import { createServerClient } from '@/lib/supabase/server';
+import { REMINDER_KIND } from '@/lib/survey-reminders';
 
 vi.mock('@sentry/nextjs', () => ({ captureMessage: vi.fn(), captureException: vi.fn(), withMonitor: (_n: string, fn: () => unknown) => fn() }));
 vi.mock('@/lib/cron-pause', () => ({ cronPaused: async () => false }));
@@ -21,6 +25,8 @@ const unified = vi.hoisted(() => ({ on: false }));
 
 const SHORT = 8_000;
 const LONG = 30_000;
+/** Noon in Israel. By the real clock every push of this file was held from 22:00 to 07:00, the members' quiet hours. */
+const NOON = new Date('2026-10-18T09:00:00Z');
 type Call = { method: string; table: string; query: string; body: string; ms: number };
 let calls: Call[];
 let hangs: (c: Call) => boolean;
@@ -29,20 +35,29 @@ let answer: (c: Call, url: URL, init: RequestInit) => unknown;
 let phones: Array<{ who: string; badge: number }>;
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: NOON });
   calls = []; phones = []; hangs = () => false; answer = () => []; unified.on = false;
   resetObservations();
   vi.stubEnv('NEXT_PUBLIC_SUPABASE_URL', 'https://db.example.supabase.co');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'key');
   for (const k of ['SUPABASE_DB_TIMEOUT_MS', 'DB_SHORT_READ_MS', 'DB_REPEAT_AFTER_TIMEOUT', 'CRON_SECRET']) vi.stubEnv(k, undefined);
-  // The time limits as they are asked for, a thousand times faster. The call that is made next is the one it was asked for.
-  const real = AbortSignal.timeout.bind(AbortSignal);
+  // The time limits as they are asked for. The call that is made next is the one it was asked for; a limit ends only for a call
+  // that hangs, and at once: the made-up clock moves by the whole of it, and no real time passes.
   let asked = 0;
-  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { asked = ms; return real(Math.ceil(ms / 1000)); });
+  let limit = new AbortController();
+  vi.spyOn(AbortSignal, 'timeout').mockImplementation((ms) => { asked = ms; limit = new AbortController(); return limit.signal; });
   vi.stubGlobal('fetch', async (input: string | URL, init: RequestInit = {}) => {
     const url = new URL(String(input));
     const c = { method: init.method ?? 'GET', table: url.pathname.split('/').at(-1)!, query: decodeURIComponent(url.search), body: String(init.body ?? ''), ms: asked };
     calls.push(c);
-    if (hangs(c)) { if (vi.isFakeTimers()) vi.setSystemTime(Date.now() + c.ms); await new Promise((_ok, no) => { init.signal!.addEventListener('abort', () => no(init.signal!.reason)); }); }
+    if (hangs(c)) {
+      const mine = limit;
+      vi.setSystemTime(Date.now() + c.ms);
+      await new Promise((_ok, no) => {
+        init.signal!.addEventListener('abort', () => no(init.signal!.reason));
+        mine.abort(new DOMException('The operation was aborted due to timeout', 'TimeoutError'));
+      });
+    }
     const body = answer(c, url, init);
     if (body instanceof Response) return body;
     return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json', 'content-range': `*/${Array.isArray(body) ? body.length : 0}` } });
@@ -109,7 +124,7 @@ const people = (c: Call) => c.table === 'athletes' && c.query.includes(`coach_id
 describe('the notifications job', () => {
   const DUE = '2026-10-18T05:00:00.000Z';
   const row = (id: string, more: object = {}) => ({ id, kind: 'custom', status: 'scheduled', schedule_type: 'once_at', next_run_at: DUE, last_sent_at: null, sent_count: 0, audience_type: 'all', audience_id: null, title_he: 'x', body_he: 'y', ...more });
-  const scan = async () => (await import('@/app/api/cron/notifications/route')).GET(new Request('http://x/api/cron/notifications')) as Promise<Response>;
+  const scan = async () => notificationsRoute(new Request('http://x/api/cron/notifications')) as Promise<Response>;
 
   it('what is due hangs: 8 s, nothing is claimed', async () => {
     table = [row('n1')]; answer = club();
@@ -134,7 +149,6 @@ describe('the notifications job', () => {
   });
 
   it.each([['the poll', 'surveys'], ['who answered it', 'survey_responses']])("a poll's reminder and %s hangs: 8 s, given back, nobody is asked", async (_n, hung) => {
-    const { REMINDER_KIND } = await import('@/lib/survey-reminders');
     table = [row('n1', { kind: REMINDER_KIND, survey_id: 'v1' })]; answer = club();
     hangs = (c) => c.table === hung;
     await scan();
@@ -145,7 +159,6 @@ describe('the notifications job', () => {
 
   const back = (c: Call) => c.method === 'PATCH' && c.body.includes('"status":"scheduled"');
   it.each([['the people', 'custom', people], ["who answered a poll", 'poll', (c: Call) => c.table === 'survey_responses']])('the database stalls for 18 s, over %s and the first 10 s of the give-back: the row is given back, and goes out once', async (_n, kind, what) => {
-    const { REMINDER_KIND } = await import('@/lib/survey-reminders');
     table = [row('n1', kind === 'poll' ? { kind: REMINDER_KIND, survey_id: 'v1' } : {})]; answer = club();
     // A give-back that is given less than those 10 s never arrives.
     hangs = (c) => what(c) || (back(c) && c.ms <= 10_000);
@@ -160,7 +173,6 @@ describe('the notifications job', () => {
   });
 
   it('everything after the claims hangs, three rows: every wait ends by 58 s, and the row there is no time for is not claimed', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] });
     const t0 = Date.now();
     table = [row('n1'), row('n2'), row('n3')]; answer = club();
     hangs = (c) => people(c) || back(c);
@@ -245,13 +257,13 @@ describe('the tick', () => {
   // Monday 08:00 in Israel, the day before a team day: its push is due.
   const tick = async (at: string) => {
     vi.setSystemTime(new Date(at));
-    const res = await (await import('@/app/api/cron/tick/route')).GET(new Request('http://x/api/cron/tick')) as Response;
+    const res = await tickRoute(new Request('http://x/api/cron/tick')) as Response;
     return (await res.json()) as { fired: string[]; errors: { failed: Array<{ step: string }> } };
   };
   const TAG = 'dayBefore:2026-11-29:2';
   const setting = (key: string) => (c: Call) => c.table === 'app_settings' && c.query.includes(`key=eq.${key}`);
   const ledgerRow = (tag: string) => table.filter((r) => r.url === `#ledger:${tag}`);
-  beforeEach(() => { table = []; answer = club(); vi.useFakeTimers({ toFake: ['Date'] }); });
+  beforeEach(() => { table = []; answer = club(); });
 
   it.each([['the approvals', setting('notif_approvals')], ["this week's changes", setting('week_notif_overrides')], ['the people', people]])('%s hang: 8 s, the push waits, and goes out once when they are read', async (_n, what) => {
     let hung = null as Call | null;

@@ -32,7 +32,9 @@ describe('sign in with a code by email', () => {
     const r = read('app/api/auth/email-code/route.ts');
     expect(r).toMatch(/\(count \?\? 0\) >= MAX_SENDS/);
     expect(r).toMatch(/row\.attempts >= MAX_ATTEMPTS/);
-    expect(r).toMatch(/await supabase\.from\('login_codes'\)\.delete\(\)\.eq\('email', email\);/);
+    expect(r).toMatch(/await supabase\.from\('login_codes'\)\.delete\(\)\.eq\('email', email\)\s+\.select\(/);
+    expect(r).toMatch(/if \(takeError\) \{/);
+    expect(r).toMatch(/if \(!spent\) return NextResponse\.json\(\{ error: 'expired' \}, \{ status: 401 \}\);/);
     expect(r).toMatch(/mintMemberSession\(supabase, \{ \.\.\.member, email \}, \{ way: 'email_code'/);
     const mint = read('lib/auth/member-session.ts');
     expect(mint).toMatch(/if \(member\.status === 'invited'\) await supabase\.from\('athletes'\)\.update\(\{ status: 'active' \}\)/);

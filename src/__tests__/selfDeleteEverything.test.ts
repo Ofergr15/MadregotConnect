@@ -85,7 +85,7 @@ seeds.push((id, put, file) => {
   put('athlete_activities', {
     id: RUN[id], athlete_id: id, activity_name: 'Haifa Running', distance: 10_000, duration: 3000, average_pace: 300, start_time: '2026-12-01T06:00:00',
     start_lat: 32.1, start_lng: 34.9, end_lat: 32.2, end_lng: 34.8, location_name: 'Haifa', gps_points: [[1, 2]], has_polyline: true, route_preview: [[1, 2]], route_preview_hd: [[1, 2]],
-    strava_gpx_url: `storage:run-gpx/${id}/7.gpx`, strava_streams: { time: 9, has_latlng: true }, laps: [{ distance: 1000 }],
+    strava_gpx_url: `storage:run-gpx/${id}/7.gpx`, strava_streams: { time: 9, has_latlng: true }, laps: [{ distance: 1000 }], splits: [{ km: 1 }], strength_hr: { t: [0], hr: [90] }, exercise_sets: [{ reps: 5 }],
   });
   put('race_positions', { event_id: 'ev', athlete_id: id, lat: 1, lon: 2, distance_m: 5, elapsed_sec: 6 });
   put('race_entries', { event_id: 'ev', athlete_id: id, bib: '7', goal_sec: 9000, livetrack_url: 'https://live.example.test/x', livetrack_state: 'active' });
@@ -97,14 +97,33 @@ describe('1. where they ran', () => {
   it('goes, and the numbers of the run stay', async () => {
     expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
     expect(of('athlete_activities')).toEqual([{
-      id: RUN[ME], athlete_id: ME, activity_name: 'ריצה', distance: 10_000, duration: 3000, average_pace: 300, start_time: '2026-12-01T06:00:00', laps: [{ distance: 1000 }],
+      id: RUN[ME], athlete_id: ME, activity_name: 'ריצה', distance: 10_000, duration: 3000, average_pace: 300, start_time: '2026-12-01T06:00:00', laps: null, splits: null,
       start_lat: null, start_lng: null, end_lat: null, end_lng: null, location_name: null, gps_points: null, has_polyline: false, route_preview: null, route_preview_hd: null,
-      strava_gpx_url: null, strava_streams: null,
+      strava_gpx_url: null, strava_streams: null, strength_hr: null, exercise_sets: null,
     }]);
     expect(of('race_positions')).toEqual([]);
-    expect(of('race_entries')).toEqual([{ event_id: 'ev', athlete_id: ME, bib: '7', goal_sec: 9000, livetrack_url: null, livetrack_state: null }]);
+    expect(of('race_entries')).toEqual([{ event_id: 'ev', athlete_id: ME, bib: '7', goal_sec: null, livetrack_url: null, livetrack_state: null }]);
     expect([...files['run-gpx'], ...files['run-chat']].filter((p) => p.startsWith(ME))).toEqual([]);
     expect(theRest()).toBe(others);
+  });
+
+  it('the switch is off: the laps go and so do sleep and resting heart rate, only theirs; the rest of the run stays', async () => {
+    const run = (id: string) => t().athlete_activities.find((a) => a.athlete_id === id)!;
+    const days = () => t().athlete_wellness.map((w) => w.athlete_id);
+    expect(days()).toEqual([ME, OTHER]);
+    expect((await selfDelete({})).failed).toEqual([]);
+    expect(run(ME)).toMatchObject({ laps: null, distance: 10_000, duration: 3000 });
+    expect(run(OTHER).laps).toEqual([{ distance: 1000 }]);
+    expect(days()).toEqual([OTHER]);
+  });
+
+  it.each([['athlete_activities', 'update', 'laps'], ['athlete_wellness', 'delete', 'athlete_wellness']])('%s cannot be written: not called deleted, and a repeat finishes it', async (table, op, said) => {
+    fail = (q) => q.table === table && q.op === op;
+    expect(await selfDelete({})).toMatchObject({ ok: false, failed: [`${said}: db timeout`] });
+    fail = () => false;
+    expect((await selfDelete({ resume: true })).ok).toBe(true);
+    expect(t().athlete_activities.find((a) => a.athlete_id === ME)!.laps).toBeNull();
+    expect(t().athlete_wellness.map((w) => w.athlete_id)).toEqual([OTHER]);
   });
 
   it('a run that arrived after the first pass is emptied too', async () => {
@@ -126,11 +145,23 @@ describe('1. where they ran', () => {
     expect((await selfDelete()).ok).toBe(true);
     expect(t().athlete_activities.filter((r) => r.athlete_id === ME && r.start_lat !== null)).toEqual([]);
   });
+
+  it.each([[true], [false]])('the record along each run goes for all their runs, also past the first thousand (everything: %s)', async (everything) => {
+    for (let i = 0; i < 2350; i++) { const id = `r${String(i).padStart(4, '0')}`; t().athlete_activities.push({ id, athlete_id: ME, activity_name: 'x' }); t().activity_streams.push({ activity_id: id }); }
+    t().activity_streams.push({ activity_id: RUN[OTHER] });
+    expect(await selfDelete({ everything })).toMatchObject({ ok: true, failed: [] });
+    expect(t().activity_streams.map((r) => r.activity_id)).toEqual([RUN[OTHER]]);
+  });
+
+  it('the runs could not be read: not called deleted', async () => {
+    fail = (q) => q.table === 'athlete_activities' && q.op === 'select';
+    expect(await selfDelete({})).toMatchObject({ ok: false, failed: ['activities: db timeout', 'laps: db timeout'] });
+  });
 });
 
 const HEALTH_CHILDREN = ['pain_report_messages', 'pain_report_followups', 'pain_checkins', 'workout_feedback_messages'];
 const HEALTH_ROWS = ['academy_trainee_reports', 'academy_workout_feedback', 'athlete_wellness', 'athlete_coach_notes', 'academy_goals', 'academy_online_goals',
-  'season_answers', 'survey_responses', 'event_answers'];
+  'season_answers', 'survey_responses', 'event_answers', 'athlete_races'];
 /** Behind a lock of their own (SELF_DELETE_CHATS, accountDeleteChats.test.ts). */
 const CHATS = ['ai_coach_messages', 'run_meetup_messages', 'workout_shares'];
 seeds.push((id, put) => {
@@ -368,7 +399,8 @@ describe('4. the pictures that are left', () => {
 });
 
 describe('the time', () => {
-  const runUpdates = () => db.log.filter((q) => q.table === 'athlete_activities' && q.op === 'update').map((q) => q.filters.find((f) => f.startsWith('id=in'))!.split(',').length);
+  // By run id: the places. The laps are gone with them, so eraseMemberContent finds none left to write.
+  const runUpdates = () => db.log.filter((q) => q.table === 'athlete_activities' && q.op === 'update').flatMap((q) => q.filters.filter((f) => f.startsWith('id=in')).map((f) => f.split(',').length));
   const manyRuns = (n: number) => { for (let i = 0; i < n; i++) t().athlete_activities.push({ id: `r${String(i).padStart(5, '0')}`, athlete_id: ME, start_lat: 1, activity_name: 'x', has_polyline: false }); };
 
   it('only runs that still hold something are written: not again after the login, and not on another try', async () => {
@@ -448,12 +480,14 @@ describe('safety', () => {
       const asked = `${q.table} ${q.filters.join(' ')}`;
       if (HEALTH_CHILDREN.includes(q.table)) expect(asked).toMatch(/ (report_id=in\.\(pain-me,pain2-me\)|feedback_id=in\.\(fb-me\))$/);
       else if (q.table === 'email_log' && !asked.includes(ME)) expect(asked).toMatch(/ (signup_request_id=in\.\(sr-me\)|candidate_id=in\.\(ac-me\)) athlete_id=is\.null$/);
+      else if (q.table === 'academy_candidate_events') expect(asked).toMatch(/ candidate_id=in\.\(ac-me\)$/);
       else expect(asked).toContain(ME);
     }
   });
 
-  it('switched off: none of it is touched', async () => {
-    const { athletes: _a, ...before } = JSON.parse(JSON.stringify(t())) as Record<string, Row[]>;
+  it('switched off: none of it is touched, but for the laps and the sleep days', async () => {
+    const { athletes: _a, athlete_wellness: _w, ...before } = JSON.parse(JSON.stringify(t())) as Record<string, Row[]>;
+    before.athlete_activities.find((a) => a.athlete_id === ME)!.laps = null;
     const were = JSON.stringify(files);
     expect((await selfDelete({})).ok).toBe(true);
     expect(JSON.stringify(files)).toBe(were);
@@ -490,5 +524,101 @@ describe('safety', () => {
     delete files['run-chat'];
     expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
     expect(of('athlete_activities')[0]).toMatchObject({ start_lat: null, location_name: null, gps_points: null });
+  });
+});
+
+describe('what else holds their words', () => {
+  const k = (id: string) => (id === ME ? 'me' : 'other');
+  const seed = (id: string) => {
+    const own = id === ME ? { of: 'me' } : {};
+    t().academy_candidates.find((r) => r.athlete_id === id)!.goal = 'sub 40';
+    t().academy_candidate_events.push({ id: `ce-${k(id)}`, candidate_id: `ac-${k(id)}`, stage: 'call', note: 'very keen', ...own });
+    t().academy_coach_decisions.push({ id: `cd-${k(id)}`, athlete_id: id, kind: 'pace', reason: 'tired', evidence: { hr: 1 } });
+    t().athlete_group_moves.push({ id: `gm-${k(id)}`, athlete_id: id, reason: 'too fast' });
+    t().pack_attendance.push({ id: `pa-${k(id)}`, athlete_id: id, status: 'present', watch_note: 'x' });
+    t().content_reports.push({ id: `cr-${k(id)}`, reporter_athlete_id: id, reason: 'spam', note: 'because' });
+    t().athlete_devices.push({ id: `dv-${k(id)}`, athlete_id: id, device_name: 'their phone', apns_token: 'tok', revoked_at: null }, { id: `dv0-${k(id)}`, athlete_id: id, device_name: 'their old phone', apns_token: 'tok0', revoked_at: '2026-01-01' });
+    t().migration_080_discarded.push({ id: 1, real_id: id, duplicate_id: 'd', table_name: 'x', row_data: { name: 'x' } });
+    t().account_deletion_requests.push({ id: `dr-${k(id)}`, athlete_id: id, status: 'cancelled', reason: 'my knee' }, { id: `dr2-${k(id)}`, athlete_id: id, status: 'pending', reason: 'moving away' });
+  };
+  it('goes, only theirs; what the club counts stays', async () => {
+    seed(ME); seed(OTHER);
+    const was = theRest();
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    expect(of('academy_candidates')[0].goal).toBeNull();
+    expect(of('academy_candidate_events')[0]).toMatchObject({ stage: 'call', note: null });
+    expect(of('academy_coach_decisions')[0]).toMatchObject({ kind: 'pace', reason: null, evidence: {} });
+    expect(of('athlete_group_moves')[0].reason).toBeNull();
+    expect(of('pack_attendance')[0]).toMatchObject({ status: 'present', watch_note: null });
+    expect(of('content_reports')[0]).toMatchObject({ reason: 'spam', note: null });
+    for (const d of of('athlete_devices')) expect(d).toMatchObject({ device_name: null, apns_token: null, revoked_at: expect.any(String) });
+    expect(of('migration_080_discarded')).toEqual([]);
+    const asked = of('account_deletion_requests');
+    expect(asked.find((r) => r.id === 'dr-me')).toMatchObject({ status: 'cancelled', reason: null });
+    expect(asked.find((r) => r.id === 'dr2-me')).toMatchObject({ status: 'done', reason: expect.stringMatching(/^self-service: deleted/) });
+    expect(asked.filter((r) => r.status === 'pending')).toEqual([]);
+    expect(theRest()).toBe(was);
+  });
+});
+
+describe('what coaches wrote on tests and on a change of coach', () => {
+  const k = (id: string) => (id === ME ? 'me' : 'other');
+  const seed = (id: string) => {
+    const by = id === ME ? OTHER : ME;   // each is also the staff on the other one's rows
+    const test = { athlete_id: id, author_id: by, protocol: '30min', duration_sec: 1800, distance_m: 6000, status: 'approved' };
+    t().academy_tests.push({ ...test, id: `t1-${k(id)}`, test_date: '2026-10-01', notes: 'sore knee', excluded_reason: 'ran it sick' },
+      { ...test, id: `t2-${k(id)}`, test_date: '2026-11-01', notes: 'strong', excluded_reason: null }, { ...test, id: `t3-${k(id)}`, test_date: '2026-12-01', notes: null, excluded_reason: '' });
+    t().academy_coach_history.push({ id: `h1-${k(id)}`, athlete_id: id, coach_id: by, started_on: '2026-09-01', ended_on: null, reason: 'did not get along' });
+    t().academy_candidates.find((r) => r.athlete_id === id)!.archived_reason = 'no money';
+  };
+  const rows = (id: string) => JSON.parse(JSON.stringify([...t().academy_tests, ...t().academy_coach_history, ...t().academy_candidates].filter((r) => r.athlete_id === id))) as Row[];
+  beforeEach(() => { seed(ME); seed(OTHER); });
+
+  it('goes; the numbers stay, and a test counts exactly when it did', async () => {
+    const [mineWere, otherWere] = [rows(ME), rows(OTHER)];
+    expect(await selfDelete()).toMatchObject({ ok: true, failed: [] });
+    const was = (id: string) => mineWere.find((r) => r.id === id)!;
+    const now = (id: string) => rows(ME).find((r) => r.id === id)!;
+    expect(now('t1-me')).toEqual({ ...was('t1-me'), notes: null, excluded_reason: 'חשבון שנמחק' });
+    expect(now('t2-me')).toEqual({ ...was('t2-me'), notes: null });
+    expect(now('t3-me')).toEqual(was('t3-me'));
+    expect(now('h1-me')).toEqual({ ...was('h1-me'), reason: null });
+    expect(now('ac-me').archived_reason).toBeNull();
+    expect(rows(OTHER)).toEqual(otherWere);
+  });
+
+  it.each([['academy_tests', 2], ['academy_coach_history', 1]])('%s cannot be written: said, the login stays, and the next try finishes', async (table, times) => {
+    fail = (q) => q.table === table && q.op === 'update';
+    expect(await selfDelete()).toMatchObject({ ok: false, failed: Array(times).fill(`${table}: db timeout`) });
+    expect(users).toHaveLength(2);
+    fail = () => false;
+    expect((await selfDelete()).ok).toBe(true);
+    expect(JSON.stringify(rows(ME))).not.toMatch(/sore knee|ran it sick|did not get along/);
+  });
+
+  it('the switch is off: all of it stays', async () => {
+    const texts = (id: string) => rows(id).map((r) => [r.id, r.notes, r.excluded_reason, r.reason, r.archived_reason]);
+    const were = [texts(ME), texts(OTHER)];
+    expect((await selfDelete({})).ok).toBe(true);
+    expect([texts(ME), texts(OTHER)]).toEqual(were);
+  });
+});
+
+describe('cut off after the login is gone', () => {
+  const requests = () => of('account_deletion_requests').map((r) => [r.status, r.reason]);
+  it('an open request says so; finishing it closes that one, and there is no second', async () => {
+    const from = (db.client as any).from.bind(db.client);
+    (db.client as any).from = (table: string) => { if (table === 'activity_streams') throw new Error('the process was cut off'); return from(table); };
+    await expect(selfDelete()).rejects.toThrow('cut off');
+    expect(users.map((u) => u.id)).toEqual(['u-other']);
+    expect(requests()).toEqual([['pending', expect.stringMatching(/did not finish/)]]);
+    (db.client as any).from = from;
+    expect((await selfDelete({ everything: true, resume: true })).ok).toBe(true);
+    expect(requests()).toEqual([['done', expect.stringMatching(/^self-service: deleted/)]]);
+  });
+  it('switched off: as it was, nothing is left open', async () => {
+    fail = (q) => q.table === 'activity_streams' && q.op === 'delete';
+    expect((await selfDelete({})).ok).toBe(false);
+    expect(requests().map((r) => r[0])).toEqual(['done']);
   });
 });

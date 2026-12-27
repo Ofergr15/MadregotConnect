@@ -85,7 +85,7 @@ Order is cheapest-and-safest first. Each step is its own small PR; none needs a 
 
 Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests excluded). No local `native-ios` branch, so the iOS column is empty.
 
-**568 enablement keys**: 154 server-gated, 12 read only by web UI, 0 read only on the native branch, **402 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
+**574 enablement keys**: 158 server-gated, 12 read only by web UI, 0 read only on the native branch, **404 catalog-only** (no reader in this repo — served to the app by `GET /api/features/me` and nothing else).
 
 | key | label | default | public | server gate | web UI | other mentions | iOS (native-ios) | status |
 |---|---|---|---|---|---|---|---|---|
@@ -127,7 +127,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `youth_no_weather_point` | נוער: בלי שליחת נקודת ההתחלה לשירות מזג האוויר | off |  | `app/api/activities/analysis/route.ts`, `lib/youth/no-weather-point.ts` | — | — | — | server-gated |
 | `youth_u21` | U21: אפליקציית הנוער (מעטפת נוער) | off |  | `app/api/youth/messages/route.ts`, `app/api/youth/registrations/[id]/approve/route.ts`, `app/api/youth/registrations/[id]/hold/route.ts` +4 | — | `lib/youth/messages-server.ts` | — | server-gated |
 | `youth_no_ai` | נוער: בלי מאמן AI בצ׳אט הריצה | off |  | `app/api/run-chat/[chatId]/ai/route.ts`, `lib/youth/flag-guard.ts`, `lib/youth/no-ai.ts` | — | `lib/ai-coach/service.ts` | — | server-gated |
-| `run_chat_ai` | צ׳אט ריצה: מאמן AI (אתר ואפליקציה) | off |  admin-only | `app/api/run-chat/[chatId]/ai/route.ts` | `components/run-chat/RunChatPanel.tsx` | — | — | server-gated |
+| `run_chat_ai` | צ׳אט ריצה: מאמן AI (אתר ואפליקציה) | off |  admin-only | `app/api/run-chat/[chatId]/ai/route.ts`, `app/api/run-chat/[chatId]/plan/route.ts` | `components/run-chat/RunChatPanel.tsx` | — | — | server-gated |
 | `gateway_v4` | מסך כניסה חדש (v4) | off | yes | — | — | — | — | catalog-only |
 | `native_update_gate` | מסך "יש גרסה חדשה" (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `apple_signin` | כניסה עם Apple (אפליקציה) | off | yes admin-only | `lib/auth/apple-signin.ts` | — | `app/api/auth/apple/route.ts` | — | server-gated |
@@ -204,7 +204,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_surveys` | סקרים (אפליקציה) | off |  | — | — | `lib/dev-seed/review-demo.ts` | — | catalog-only |
 | `perf_get_memo` | זיכרון בקשות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `profile_trend` | מגמה בפרופיל (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `run_chat` | צ׳אט ריצה (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `run_chat` | צ׳אט ריצה (אפליקציה) | off |  | `app/api/run-chat/[chatId]/plan/route.ts`, `lib/youth/chat.ts` | — | — | — | server-gated |
 | `search` | חיפוש (אפליקציה) | off |  | — | — | `app/(app)/dashboard/club-updates/page.tsx`, `app/(app)/dashboard/search/page.tsx` +14 | — | catalog-only |
 | `teammate_full` | פרופיל חבר מלא (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_mgmt_pack_stories` | סטוריז דבוקה (אפליקציה) | off |  admin-only | — | — | — | — | catalog-only |
@@ -217,6 +217,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `run_detail_v2` | פרטי ריצה — עיצוב חדש (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_onboarding_setup` | הצטרפות — צ׳קליסט הגדרה (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `native_first_guide` | הצטרפות: סיור קצר אחרי האישור, ונפתח שוב ממסך העזרה (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_completeness_card` | כרטיס אחד למה שחסר בפרופיל, במקום הכרטיסים הנפרדים (אפליקציה) | off |  | — | — | `app/api/onboarding/route.ts`, `lib/onboarding/missing-card.ts` | — | catalog-only |
 | `strength_training` | אימוני כוח | off |  | `app/api/activities/strength/route.ts`, `app/api/activities/strength/week/route.ts`, `lib/academy/strength-rows-server.ts` +3 | — | `lib/activities/kinds.ts` | — | server-gated |
 | `photos_drive_v2` | תמונות מ-Drive v2: סטטוס, קישור לאימון, בלי כפילויות | off |  | `app/api/admin/photos-status/route.ts`, `app/api/photos/browse/route.ts`, `app/api/photos/session/route.ts` +2 | — | — | — | server-gated |
 | `native_self_group_change` | שינוי דבוקה עצמי (אפליקציה) | off |  | — | — | — | — | catalog-only |
@@ -227,8 +228,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `academy_pack_attendance` | נוכחות בדבוקה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `academy_pack_leader` | מוביל/ת דבוקה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `academy_race_plan` | תוכנית מרוץ ממאמן (אפליקציה) | off |  | — | — | — | — | catalog-only |
-| `athlete_races` | המרוצים שלי (אפליקציה) | off |  | — | — | `app/api/academy/my-races/route.ts`, `app/api/academy/race-plan/route.ts` +2 | — | catalog-only |
-| `academy_pack_chat` | צ׳אט דבוקה + סיכום שבועי (אפליקציה) | off |  | `app/api/packs/[id]/moments/[mid]/send/route.ts` | — | — | — | server-gated |
+| `athlete_races` | המרוצים שלי (אפליקציה) | off |  | — | — | `app/api/academy/my-races/route.ts`, `app/api/academy/race-plan/route.ts` +3 | — | catalog-only |
+| `academy_pack_chat` | צ׳אט דבוקה + סיכום שבועי (אפליקציה) | off |  | `app/api/packs/[id]/moments/[mid]/send/route.ts`, `lib/group-chat/switch.ts` | — | — | — | server-gated |
 | `academy_read_nudge` | תזכורת למי שלא קרא (אפליקציה) | off |  | `app/api/academy/read-nudge/route.ts` | — | — | — | server-gated |
 | `member_change_messages` | הודעות על שינויים: טסט שלא נשמר, מטרה שעודכנה, יציאה מדבוקה, תוצאת מרוץ למאמן | off |  admin-only | `lib/notifications/change-messages.ts` | — | `lib/groups/pack-move-api.ts` | — | server-gated |
 | `pack_request_declined_push` | הודעה לרץ: הבקשה לעבור דבוקה לא אושרה | off |  admin-only | `app/api/admin/group-change-requests/route.ts` | — | — | — | server-gated |
@@ -243,7 +244,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `data_check` | בדיקת נתונים לרץ (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `signin_magic` | כניסה במייל: הדבקת קוד וקישור קסם (אפליקציה) | off | yes | — | — | — | — | catalog-only |
 | `native_strava_signin` | כניסה עם Strava (אפליקציה) | off | yes | — | — | — | — | catalog-only |
-| `native_pack_chat` | צ׳אט קבוצה (אפליקציה) | off |  | `app/api/packs/[id]/moments/[mid]/send/route.ts` | `app/(app)/chat/[groupId]/page.tsx`, `app/(app)/chat/page.tsx` | — | — | server-gated |
+| `native_pack_chat` | צ׳אט קבוצה (אפליקציה) | off |  | `app/api/packs/[id]/moments/[mid]/send/route.ts`, `lib/group-chat/switch.ts` | `app/(app)/chat/[groupId]/page.tsx`, `app/(app)/chat/page.tsx` | `app/api/group-chat/route.ts` | — | server-gated |
 | `native_club_today` | היום במועדון ואירועים קרובים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_pack_standings` | טבלת הדבוקות (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_pack_week_aggregate` | הדבוקה שלי: תוכנית מול ביצוע בק״מ (אפליקציה) | off |  | `app/api/packs/[id]/week-aggregate/route.ts`, `lib/club/pack-week.ts` | — | — | — | server-gated |
@@ -479,6 +480,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_roi_set` | הפיצ׳רים שלי: מתג "סט רועי" (אפליקציה, בעלים בלבד) | off |  | — | — | — | — | catalog-only |
 | `native_inapp_video` | כוח: סרטוני תרגילים בתוך האפליקציה (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_chat_kit` | צ׳אט דבוקה: בועות, רשימה ושורת כתיבה אחידות (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_chat_bubbles` | צ׳אט: מראה חדש לבועות ההודעות (אפליקציה) | off |  | — | — | `lib/academy/thread-ticks.ts` | — | catalog-only |
 | `native_mgmt_v4_parity` | ניהול v4: כותרות, כרטיס לא משובצים, דיסקית דבוקה וחיפוש חברים (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
 | `native_mgmt_lifecycle` | ניהול: מחזור חיי חבר — עזיבה, הפסקה וחזרה (אפליקציה) | on |  admin-only | — | — | — | — | catalog-only |
 | `native_pack_requests` | ניהול: בקשות מעבר דבוקה (אפליקציה) | on |  | — | — | — | — | catalog-only |
@@ -501,6 +503,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `signin_neutral_answer` | כניסה עם מייל: אותה תשובה לכל כתובת (לכל המועדון) | off |  admin-only | `lib/auth/neutral-answer.ts` | — | `app/api/auth/email-code/route.ts`, `app/welcome/page.tsx` +1 | — | server-gated |
 | `self_delete_proven_address` | מחיקת חשבון: טופס נפרד מחפשים רק לפי כתובת מייל שאומתה | off |  admin-only | — | — | `lib/account/proven-address.ts`, `lib/account/self-delete.ts` | — | catalog-only |
 | `self_delete_form_note` | מחיקת חשבון: שורה על טופס שמולא בנפרד | off |  admin-only | — | `components/profile/DeleteFormNote.tsx` | `app/api/account/delete/route.ts`, `lib/account/form-note.ts` | — | web-read |
+| `deletion_left_open_notice` | מחיקת חשבון: התראה לצוות על מחיקות שנקטעו (לכל המועדון) | off |  admin-only | `lib/account/left-open.ts` | — | `app/api/cron/tick/route.ts` | — | server-gated |
+| `club_records_serve_old` | שיאי המועדון: הטבלה השמורה מוצגת מיד ומתעדכנת ברקע (לכל המועדון) | off |  admin-only | `lib/prs/club-records-store.ts` | — | — | — | server-gated |
 | `merge_moves_apple` | חיבור שני חשבונות: הכניסה עם Apple עוברת לחשבון שנשאר | off |  admin-only | — | — | `app/api/admin/registrations/link/route.ts`, `lib/auth/merge-apple.ts` +1 | — | catalog-only |
 | `member_set_email` | הגדרות: הוספת כתובת מייל עם קוד, למי שנכנסו עם Strava | off |  admin-only | — | — | `app/api/me/data-sources/disconnect/route.ts`, `app/api/me/email/route.ts` +3 | — | catalog-only |
 | `watch_club_after_academy` | שליחה לשעון Garmin אחרי עזיבת האקדמיה: אימון המועדון במקום הקודם (לחשבון אחד בלבד) | off |  admin-only | `lib/watch/left-academy.ts` | — | — | — | server-gated |
@@ -593,6 +597,7 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `native_gordon_start` | ריצות המועדון מתחילות במדרגות גורדון, אם המאמן לא כתב מקום אחר (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_feedback_words` | השאלה אחרי ריצה: המאמנים משנים את המילים (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_week_text` | בונה התוכנית: השבוע שפורסם כטקסט לוואטסאפ, להעתקה (אפליקציה) | off |  | — | — | — | — | catalog-only |
+| `native_connect_watch_card` | פיד: כרטיס חיבור למי שאין Garmin ואין Strava (אפליקציה) | off |  | — | — | — | — | catalog-only |
 | `native_strength_library` | ספריית הכוח: תרגילים לפי אזור, תוויות וסרטון בתוך האפליקציה | on |  | — | — | — | — | catalog-only |
 | `native_decline_reasons` | דחיית בקשת הצטרפות: בחירת סיבה מרשימה (אפליקציה) | on |  | — | — | — | — | catalog-only |
 | `native_event_cancel` | אירועים: ביטול אירוע עם הודעה למי שנרשם | off |  admin-only | `app/api/events/[id]/cancel/route.ts` | — | — | — | server-gated |
@@ -656,7 +661,8 @@ Generated from `src/lib/features/flags.ts` and a grep of `src/**` (tests exclude
 | `one_line_reader_new` | אימון במשפט אחד: הקריאה החדשה, רק אחרי שהגרסה של האפליקציה שקוראת אותו דבר אצל כולם (כל המועדון) | off |  | `lib/academy/one-line-reader.ts` | — | `lib/academy/reader-new/index.ts`, `lib/academy/reader-new/quick-words.ts` | — | server-gated |
 | `question_after_match` | שאלת "איך היה" אחרי ריצה: קודם ההתאמה לתוכנית, ואז השאלה | off |  | `lib/plans/match-then-ask.ts` | — | `app/api/garmin/sync-activities/route.ts`, `app/api/strava/sync-activities/route.ts` +1 | — | server-gated |
 | `member_lifecycle` | עזיבות: סיבה, ביטול עד 7 ימים ורשימת העוזבים (לצוות) | off |  admin-only | `lib/lifecycle/reasons.ts` | — | — | — | server-gated |
-| `self_delete_everything` | מחיקת חשבון מהאפליקציה: נמחק גם כל השאר (כל המועדון) | off |  admin-only | `app/api/account/delete/route.ts` | — | `components/profile/DeleteAccountText.tsx`, `lib/account/apple-link.ts` +4 | — | server-gated |
+| `self_delete_everything` | מחיקת חשבון מהאפליקציה: נמחק גם כל השאר (כל המועדון) | off |  admin-only | `app/api/account/delete/route.ts`, `app/api/account/delete-request/route.ts` | — | `components/profile/DeleteAccountText.tsx`, `lib/account/chat-switch.ts` +3 | — | server-gated |
+| `health_declaration` | הצהרת בריאות לחברי המועדון (אתר) | off |  admin-only | `lib/health-declaration/service.ts` | — | `app/health-declaration/page.tsx` | — | server-gated |
 
 ### Code-constant rollout switches (`*_FOR_ALL`)
 

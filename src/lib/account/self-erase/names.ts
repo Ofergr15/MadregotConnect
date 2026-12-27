@@ -127,4 +127,5 @@ export async function eraseNames(e: Eraser): Promise<void> {
   await eraseMailLog(e);
   // Whole rows of theirs, kept when two accounts of one person were joined.
   await e.drop('athlete_merge_discarded', 'real_id');
+  await e.drop('migration_080_discarded', 'real_id'); // the same, from the first time rows were joined
 }

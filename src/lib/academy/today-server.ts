@@ -11,7 +11,7 @@ import { isMissingColumn, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { toBand } from './bands';
 import { loadPaceUpdateCard } from './coach-tools-server';
 import { loadShownPacks } from './book-server';
-import { dayCards, watchDates } from './day-cards';
+import { dayCards, watchDates, watchKeys, type SentRow } from './day-cards';
 import { secondWorkouts } from './same-day';
 import { withoutTwins } from './twins';
 import { showsWorkoutsApart, tellsWorkoutsApart } from '@/lib/plans/day-sessions';
@@ -126,7 +126,7 @@ export async function loadTraineeToday(
     loadShownPacks(supabase),
     supabase
       .from('workout_deliveries')
-      .select('workout_date, status, plan_id, workout_key')
+      .select('workout_date, status, plan_id, workout_key, workout_data')
       .eq('athlete_id', athleteId)
       .gte('workout_date', days[0])
       .lte('workout_date', days[days.length - 1]),
@@ -177,12 +177,14 @@ export async function loadTraineeToday(
   const noClub = clubWeekMatters(athleteId, stored, { everyWeek: true }) ? await noClubRead : () => false;
   const planRows = await plansForRunner(supabase, stored.filter(r => r.athlete_id || !noClub(athleteId, String(r.week_start_date).slice(0, 10))), athleteId, me.group_id ?? null);
   // Only deliveries of the workout the card shows (day-cards.ts watchDates).
+  const deliveries = (deliveriesRes.data || []) as SentRow[];
   const onWatch = watchDates({
     dates: days,
     athleteId,
     planRows,
-    deliveries: (deliveriesRes.data || []) as Array<{ workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null }>,
+    deliveries,
     weekStartOf: planWeekStartOf,
+    today,
   });
   const acts = ((actsRes.error ? [] : actsRes.data) || []) as Array<{ id: string; start_time: string; distance: number | null; duration?: number | null; moving_duration?: number | null; source?: string | null; activity_type: string | null; average_hr?: number | null }>;
   const ranOn = (date: string) => acts.some(a => isRunType(a.activity_type) && activityLocalDateStr(a.start_time) === date);
@@ -195,9 +197,7 @@ export async function loadTraineeToday(
     id: a.id, date: activityLocalDateStr(a.start_time), distance: Number(a.distance) || 0, duration: Number(a.duration) || 0,
     movingDuration: a.moving_duration != null ? Number(a.moving_duration) : null, activityType: a.activity_type ?? undefined,
   }));
-  const sentKeys = new Set(((deliveriesRes.data || []) as Array<{ workout_date: string; status: string; plan_id?: string | null; workout_key?: string | null }>)
-    .filter(d => d.status === 'success' && !!d.plan_id && own.includes(String(d.plan_id)))
-    .map(d => `${String(d.workout_date).slice(0, 10)}|${d.workout_key}`));
+  const sentKeys = watchKeys({ planRows: planRows.filter(r => r.athlete_id === athleteId), deliveries, today });
   const { cards, planWeeks } = dayCards({
     dates: days,
     athleteId,
