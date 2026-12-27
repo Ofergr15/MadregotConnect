@@ -214,7 +214,7 @@ export async function updateFeedItem(id: string, patch: UpdateFeedItemInput) {
  * Falls back to the original file if anything about the canvas path fails (e.g. a HEIC
  * the browser can't decode) — the server accepts both.
  */
-async function downscale(file: File, maxEdge = 1600, quality = 0.82): Promise<{ blob: Blob; w: number | null; h: number | null }> {
+export async function downscale(file: File, maxEdge = 1600, quality = 0.82): Promise<{ blob: Blob; w: number | null; h: number | null }> {
   try {
     const bitmap = await createImageBitmap(file);
     const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));

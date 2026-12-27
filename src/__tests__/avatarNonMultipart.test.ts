@@ -82,7 +82,7 @@ describe('POST /api/athletes/avatar happy path (unchanged)', () => {
     vi.mocked(requireCallerForAthlete).mockResolvedValue({ denied: null } as never);
     vi.mocked(storeVariants).mockResolvedValue([128, 512] as never);
     const upload = vi.fn().mockResolvedValue({ error: null });
-    const getPublicUrl = vi.fn().mockReturnValue({ data: { publicUrl: 'https://cdn/avatars/a1.png' } });
+    const getPublicUrl = vi.fn((p: string) => ({ data: { publicUrl: `https://cdn/avatars/${p}` } }));
     const eq = vi.fn().mockResolvedValue({ error: null });
     const update = vi.fn().mockReturnValue({ eq });
     vi.mocked(createServerClient).mockReturnValue({
@@ -100,7 +100,7 @@ describe('POST /api/athletes/avatar happy path (unchanged)', () => {
     // Stored as the JPEG the server made, whatever was sent.
     expect(upload).toHaveBeenCalledWith(expect.stringMatching(/^a1\/[0-9a-f-]{36}\.jpg$/), expect.any(Buffer), expect.objectContaining({ contentType: 'image/jpeg', upsert: false }));
     expect(eq).toHaveBeenCalledWith('id', 'a1');
-    expect((await res.json()).avatarUrl).toMatch(/^https:\/\/cdn\/avatars\/a1\.png\?v=\d+/);
+    expect((await res.json()).avatarUrl).toMatch(/^https:\/\/cdn\/avatars\/a1\/[0-9a-f-]{36}\.jpg\?v=\d+/);
   });
 
   it('keeps the permission check: a denied caller gets the denial, nothing is stored', async () => {

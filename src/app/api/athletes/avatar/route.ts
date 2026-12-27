@@ -5,12 +5,28 @@ import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
 import { randomUUID } from 'node:crypto';
 import { AVATAR_VARIANT_SIZES, IMMUTABLE_CACHE_SECONDS, withVariantMarker } from '@/lib/images/variants';
 import { storeVariants } from '@/lib/images/variants-server';
-import { avatarObjectPaths, newAvatarPath } from '@/lib/images/avatar-paths';
+import { avatarObjectPaths, newJpegAvatarPath } from '@/lib/images/avatar-paths';
 
 export const dynamic = 'force-dynamic';
 
 /** What the client is told when the upload fails; the cause stays in the server log. */
 const UPLOAD_FAILED = 'Upload failed, please try again';
+/**
+ * What a profile photo may weigh. Below the hosting platform's request limit (about 4.5 MB, which
+ * answers with its own non-JSON 413), so this answer is the one a too-large upload really gets. The
+ * web page shrinks a photo before it sends it; the iPhone app sends a JPEG it compressed.
+ */
+const MAX_AVATAR_BYTES = 4 * 1024 * 1024;
+/** The longest side of the stored photo; a profile photo is never shown larger. */
+const AVATAR_MAX_PX = 1024;
+/** Pixels sharp may decode: a 48 MP phone photo fits, an image that only claims huge dimensions does not. */
+const AVATAR_MAX_INPUT_PIXELS = 60_000_000;
+/** Raster photo formats only: no vector (SVG) or document (TIFF, PDF) input is decoded. */
+const AVATAR_FORMATS = new Set(['jpeg', 'png', 'webp', 'gif', 'avif', 'heif']);
+const TOO_LARGE = { error: 'Photo is too large (max 4 MB)', code: 'payload_too_large' } as const;
+const TOO_MANY_PIXELS = { error: 'Photo dimensions are too large', code: 'photo_dimensions' } as const;
+const BAD_FORMAT = { error: 'This photo format cannot be used, please send a JPEG or PNG', code: 'photo_format' } as const;
+
 
 // Upload a manual profile photo → avatars bucket → save on the athlete.
 //
@@ -24,10 +40,8 @@ const UPLOAD_FAILED = 'Upload failed, please try again';
 // page, a copied URL, the optimizer's copy) kept serving the newest photo, and a replaced photo
 // was never really gone. Once the new URL is saved, the previous upload and its variants are
 // deleted, best effort: a failed delete is logged and the upload still succeeds.
-/** What a profile photo may weigh before it is read at all. */
-const MAX_AVATAR_BYTES = 15 * 1024 * 1024;
-/** The longest side of the stored photo; a profile photo is never shown larger. */
-const AVATAR_MAX_PX = 1024;
+// The stored object is always a JPEG the server made (no EXIF, no location), so its extension is
+// always `jpg` from now on; older rows keep their own extension and are still cleaned up.
 
 export async function POST(request: Request) {
   // Q-163: a body that isn't multipart is the caller's mistake, not a server failure.
@@ -53,11 +67,13 @@ export async function POST(request: Request) {
     if (typeof file === 'string' || typeof athleteId !== 'string') {
       return NextResponse.json({ error: 'file must be a file part and athleteId a text field' }, { status: 400 });
     }
-    if (!file.type.startsWith('image/')) {
+    // The type the client sent is not trusted (some pickers send none, or application/octet-stream):
+    // sharp decides what the file is, below. Only an explicit non-image type is refused here.
+    if (file.type && !file.type.startsWith('image/') && file.type !== 'application/octet-stream') {
       return NextResponse.json({ error: 'file must be an image' }, { status: 400 });
     }
     if (file.size > MAX_AVATAR_BYTES) {
-      return NextResponse.json({ error: 'photo_too_large', code: 'payload_too_large' }, { status: 413 });
+      return NextResponse.json(TOO_LARGE, { status: 413 });
     }
 
     const { denied } = await requireCallerForAthlete(request, athleteId);
@@ -69,18 +85,29 @@ export async function POST(request: Request) {
     // either). A file sharp cannot read is refused rather than stored as sent.
     let buffer: Buffer;
     try {
-      buffer = await sharp(Buffer.from(await file.arrayBuffer()), { failOn: 'error' })
+      const img = sharp(Buffer.from(await file.arrayBuffer()), { limitInputPixels: AVATAR_MAX_INPUT_PIXELS });
+      const meta = await img.metadata();
+      if (!meta.format || !AVATAR_FORMATS.has(meta.format)) {
+        return NextResponse.json(BAD_FORMAT, { status: 415 });
+      }
+      buffer = await img
         .rotate()
         .resize(AVATAR_MAX_PX, AVATAR_MAX_PX, { fit: 'inside', withoutEnlargement: true })
+        // JPEG has no transparency: a cut-out portrait or logo goes on white, not on black.
+        .flatten({ background: '#ffffff' })
         .jpeg({ quality: 85 })
         .toBuffer();
-    } catch {
-      return NextResponse.json({ error: 'photo_format', code: 'photo_format' }, { status: 415 });
+    } catch (err) {
+      const message = err instanceof Error ? err.message : '';
+      // The error text only (no path, no id): enough to tell a run of refusals apart.
+      console.warn('Avatar upload: photo not decoded:', message.slice(0, 120));
+      if (/pixel limit/i.test(message)) return NextResponse.json(TOO_MANY_PIXELS, { status: 413 });
+      return NextResponse.json(BAD_FORMAT, { status: 415 });
     }
     // A new path per upload, so a new photo is a new URL (what makes the year-long cache
     // safe) and an old URL stops working once its object is deleted below. `?v=` stays on
     // the stored URL for clients that key on it.
-    const path = newAvatarPath(athleteId, 'avatar.jpg', randomUUID());
+    const path = newJpegAvatarPath(athleteId, randomUUID());
     const previousUrl = await currentAvatarUrl(supabase, athleteId);
 
     const { error: uploadError } = await supabase.storage

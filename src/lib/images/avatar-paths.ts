@@ -19,6 +19,11 @@ export function newAvatarPath(athleteId: string, fileName: string, unique: strin
   return `${athleteId}/${unique}.${ext}`;
 }
 
+/** A fresh object path for a photo the server re-encoded itself, which is always a JPEG. */
+export function newJpegAvatarPath(athleteId: string, unique: string): string {
+  return `${athleteId}/${unique}.jpg`;
+}
+
 /**
  * The objects behind a stored avatar URL (the original and its sized variants), when — and only
  * when — it is this athlete's own upload in our avatars bucket: same origin as `bucketUrl` (any

@@ -32,6 +32,7 @@ import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { ProfileOverview } from '@/components/profile/ProfileOverview';
 import { SetupChecklist } from '@/components/onboarding/SetupChecklist';
 import { ONBOARDING_KEY } from '@/lib/onboarding/use-onboarding';
+import { downscale } from '@/lib/feed-client';
 import { Sheet, SegmentedControl, BackNav, SaveFailed } from '@/components/ui';
 import { PackTiles, dayMonth, laneOf } from '@/components/packs/PackSwitch';
 import { groupChangeDate } from '@/lib/groups/pending-change';
@@ -183,7 +184,7 @@ function ProfileContent() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   /** What was pressed last and not saved, said beside it. */
-  const [failed, setFailed] = useState<'photo' | 'strava' | 'stravaStays' | 'source' | 'group' | 'unfollow' | null>(null);
+  const [failed, setFailed] = useState<'photo' | 'photoTooLarge' | 'photoFormat' | 'strava' | 'stravaStays' | 'source' | 'group' | 'unfollow' | null>(null);
   const photoInputRef = useRef<HTMLInputElement>(null);
   // The deletion-request sheet (see requestDeletion).
   const [showDeleteSheet, setShowDeleteSheet] = useState(false);
@@ -575,8 +576,11 @@ function ProfileContent() {
     setUploadingPhoto(true);
     setFailed(null);
     try {
+      // Shrunk here first (as the feed composer does): a phone photo is often over the
+      // server's 4 MB limit, and the server re-encodes it to 1024 px anyway.
+      const { blob } = await downscale(file, 2048, 0.85);
       const form = new FormData();
-      form.append('file', file);
+      form.append('file', blob === file ? file : new File([blob], 'avatar.jpg', { type: blob.type || 'image/jpeg' }));
       form.append('athleteId', athleteId);
       // apiHeaders(false) on purpose: no Content-Type, so fetch sets the
       // multipart boundary itself. The route gates athleteId on the session.
@@ -585,8 +589,11 @@ function ProfileContent() {
         headers: await apiHeaders(false),
         body: form,
       });
-      const data = await res.json();
-      if (res.ok && data.avatarUrl) {
+      // A refusal from the hosting platform (a body it won't pass on) is not JSON.
+      const data = await res.json().catch(() => ({} as { avatarUrl?: string; code?: string }));
+      if (res.status === 413) setFailed('photoTooLarge');
+      else if (res.status === 415 && data.code === 'photo_format') setFailed('photoFormat');
+      else if (res.ok && data.avatarUrl) {
         setAvatarUrl(data.avatarUrl);
         // The cached /api/athletes/me still carries the OLD avatar, and picking a
         // file can blur and refocus the page — which is exactly when SWR
@@ -827,6 +834,8 @@ function ProfileContent() {
             onEditProfile={() => setActiveTab('personalInfo')}
           />
           {failed === 'photo' && <SaveFailed className="text-center" />}
+          {failed === 'photoTooLarge' && <SaveFailed className="text-center" text={t('photoTooLarge')} />}
+          {failed === 'photoFormat' && <SaveFailed className="text-center" text={t('photoFormat')} />}
 
           {/* ═══ NEEDS ATTENTION — only when something is actually broken ═══
               The critical state that used to sit one screen deep: a connection the
@@ -962,6 +971,8 @@ function ProfileContent() {
       )}
 
       {activeTab === 'setup' && failed === 'photo' && <SaveFailed className="text-center" />}
+      {activeTab === 'setup' && failed === 'photoTooLarge' && <SaveFailed className="text-center" text={t('photoTooLarge')} />}
+      {activeTab === 'setup' && failed === 'photoFormat' && <SaveFailed className="text-center" text={t('photoFormat')} />}
       {activeTab === 'setup' && (
         <SetupChecklist
           onBack={() => setActiveTab(null)}

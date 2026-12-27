@@ -53,10 +53,71 @@ describe('a profile photo upload', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('is refused when it is too large, before it is read', async () => {
+  it('is refused when it is too large, before it is decoded', async () => {
     upload.mockClear();
-    const res = await send(new Uint8Array(16 * 1024 * 1024));
+    const res = await send(new Uint8Array(5 * 1024 * 1024));
     expect(res.status).toBe(413);
+    expect((await res.json()).code).toBe('payload_too_large');
     expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('is turned upright and keeps no orientation tag', async () => {
+    const sideways = await sharp({ create: { width: 8, height: 4, channels: 3, background: '#0af' } })
+      .withMetadata({ orientation: 6 }).jpeg().toBuffer();
+    upload.mockClear();
+    expect((await send(new Uint8Array(sideways), 'p.jpg', 'image/jpeg')).status).toBe(200);
+    const meta = await sharp(upload.mock.calls[0][1]).metadata();
+    expect([meta.width, meta.height]).toEqual([4, 8]);
+    expect(meta.orientation).toBeUndefined();
+  });
+
+  it('keeps no location from the photo', async () => {
+    const withGps = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#0af' } })
+      .withExif({ IFD3: { GPSLatitudeRef: 'N', GPSLatitude: '32/1 5/1 0/1', GPSLongitudeRef: 'E', GPSLongitude: '34/1 46/1 0/1' } })
+      .jpeg().toBuffer();
+    expect((await sharp(withGps).metadata()).exif).toBeDefined();
+    upload.mockClear();
+    expect((await send(new Uint8Array(withGps), 'p.jpg', 'image/jpeg')).status).toBe(200);
+    expect((await sharp(upload.mock.calls[0][1]).metadata()).exif).toBeUndefined();
+  });
+
+  it('puts a transparent photo on white, not black', async () => {
+    const clear = await sharp({ create: { width: 4, height: 4, channels: 4, background: { r: 0, g: 0, b: 0, alpha: 0 } } }).png().toBuffer();
+    upload.mockClear();
+    expect((await send(new Uint8Array(clear))).status).toBe(200);
+    const { data } = await sharp(upload.mock.calls[0][1]).raw().toBuffer({ resolveWithObject: true });
+    expect(Math.min(...data)).toBeGreaterThan(240);
+  });
+
+  it('is capped at 1024 px on its longest side', async () => {
+    const big = await sharp({ create: { width: 2000, height: 1000, channels: 3, background: '#0af' } }).jpeg().toBuffer();
+    upload.mockClear();
+    expect((await send(new Uint8Array(big), 'p.jpg', 'image/jpeg')).status).toBe(200);
+    const meta = await sharp(upload.mock.calls[0][1]).metadata();
+    expect([meta.width, meta.height]).toEqual([1024, 512]);
+  });
+
+  it('refuses a vector image', async () => {
+    const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" width="8" height="8"><rect width="8" height="8" fill="red"/></svg>');
+    upload.mockClear();
+    const res = await send(new Uint8Array(svg), 'p.svg', 'image/svg+xml');
+    expect(res.status).toBe(415);
+    expect((await res.json()).code).toBe('photo_format');
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('refuses an image with more pixels than a profile photo needs', async () => {
+    const huge = await sharp({ create: { width: 10000, height: 7000, channels: 3, background: '#000' } }).png({ compressionLevel: 9 }).toBuffer();
+    upload.mockClear();
+    const res = await send(new Uint8Array(huge));
+    expect(res.status).toBe(413);
+    expect((await res.json()).code).toBe('photo_dimensions');
+    expect(upload).not.toHaveBeenCalled();
+  });
+
+  it('takes a real image sent with no type', async () => {
+    const plain = await sharp({ create: { width: 8, height: 8, channels: 3, background: '#0af' } }).jpeg().toBuffer();
+    upload.mockClear();
+    expect((await send(new Uint8Array(plain), 'p', '')).status).toBe(200);
   });
 });
