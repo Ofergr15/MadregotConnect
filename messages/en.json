@@ -1750,9 +1750,7 @@
     "watchSendMore": "Send to more people",
     "replaceDraftTitle": "Replace the draft?",
     "replaceDraftAsk": "Someone else saved a draft for {group}, and it is shown here. Replace it with the new plan?",
-    "replaceDraftYes": "Replace the draft",
-    "noPlansImported": "No plans imported",
-    "importFailed": "Import failed"
+    "replaceDraftYes": "Replace the draft"
   },
   "publishReview": {
     "editMissing": "Pack {n} does not have this workout, so there are no steps to edit here.",
@@ -10503,10 +10501,7 @@
     "waitedDays": "{count, plural, =1 {1 day ago} other {{count} days ago}}",
     "waitedHours": "{count} hr ago",
     "waitedMinutes": "{count} min ago",
-    "approvedIn": "{who} is in — a notification was sent to the app. No link needed.",
-    "rejectBody": "{email} will not get any email, and no account will be created. They can sign up again.",
-    "rejectConfirm": "Reject",
-    "rejectTitle": "Reject this registration?"
+    "approvedIn": "{who} is in — a notification was sent to the app. No link needed."
   },
   "hotspot": {
     "newBadge": "New: {title}",

@@ -1750,9 +1750,7 @@
     "watchSendMore": "לשלוח לעוד אנשים",
     "replaceDraftTitle": "להחליף את הטיוטה?",
     "replaceDraftAsk": "מישהו אחר שמר טיוטה לשבוע {group}, והיא מוצגת כאן. להחליף אותה בתוכנית החדשה?",
-    "replaceDraftYes": "החלפת הטיוטה",
-    "noPlansImported": "לא יובאו תוכניות",
-    "importFailed": "הייבוא נכשל"
+    "replaceDraftYes": "החלפת הטיוטה"
   },
   "publishReview": {
     "editMissing": "לדבוקה {n} אין את האימון הזה, ולכן אין לה כאן שלבים לעריכה.",
@@ -10503,10 +10501,7 @@
     "waitedDays": "{count, plural, =1 {לפני יום} other {לפני {count} ימים}}",
     "waitedHours": "לפני {count} שע׳",
     "waitedMinutes": "לפני {count} דק׳",
-    "approvedIn": "{who} בפנים — נשלחה התראה לאפליקציה. אין צורך בקישור.",
-    "rejectBody": "{email} לא יקבל שום מייל, ולא ייווצר לו חשבון. אפשר להירשם מחדש.",
-    "rejectConfirm": "דחייה",
-    "rejectTitle": "לדחות את ההרשמה?"
+    "approvedIn": "{who} בפנים — נשלחה התראה לאפליקציה. אין צורך בקישור."
   },
   "hotspot": {
     "newBadge": "חדש: {title}",
