@@ -6,8 +6,7 @@ import { resolveFeature } from '@/lib/features/flags';
 import { readEnablementRows } from '@/lib/features/server';
 import { isFixtureEmail } from '@/lib/notifications/feedback-recipients';
 import { qualitySummaryCopy } from '@/lib/notifications/catalog';
-import { PLAN_STAFF_URL } from '@/lib/plan-builder/server';
-import { notifyAthletes } from '@/lib/push';
+import { notifyAthletes, type NotifyAthleteOptions, type NotifyResult } from '@/lib/push';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { addDaysToDateStr, israelNow, israelToday } from '@/lib/utils';
 import { youthAthleteIds } from '@/lib/youth/world';
@@ -18,8 +17,10 @@ import { teamSummary } from './team-summary';
  * coaches and managers: how many ran and how many answered so far. The numbers and what is withheld are ./team-summary.ts's,
  * the page's own; effort and pain stay on the page, a push is read on a lock screen.
  *
- *  - The day is taken in `app_settings` (`key` is the primary key) BEFORE the push: two ticks together send once, and a
- *    push that fails is not sent again. With nothing to say (no mark, nobody ran, no group that may be shown, nobody to
+ *  - Only to who can open the page it leads to: `quality_summary_page` must be on for them too. Off for everybody = nothing is read.
+ *  - The day is taken in `app_settings` (`key` is the primary key) BEFORE the push: two ticks together send once. Who surely
+ *    got nothing (no phone took it and no inbox row was written) is tried once more at once; when that is everybody, the day is
+ *    given back for the next tick. A push whose answer is not known is not sent again. With nothing to say (no mark, nobody ran, no group that may be shown, nobody to
  *    tell) it is taken too, and the weeks are not read again that hour.
  *  - Any read that fails throws before that: nothing is sent, the tick logs it, and five minutes later it is tried again.
  */
@@ -43,12 +44,22 @@ async function takeDay(db: Db, today: string, now: Date): Promise<boolean> {
   return !error;
 }
 
+/** Nobody got it: the next tick may try again. Only this run's own row. */
+async function giveBack(db: Db, today: string, now: Date): Promise<void> {
+  const { error } = await db.from('app_settings').delete().eq('key', summaryKey(today)).eq('value', now.toISOString());
+  if (error) throw error;
+}
+
+/** Surely nothing reached them: no phone took it, no answer is open (`unsure`, or `delivered` not known), and no inbox row. */
+const gotNothing = (r: PromiseSettledResult<NotifyResult>) =>
+  r.status === 'rejected' || (r.value.lost === true && r.value.delivered === 0 && !r.value.unsure);
+
 /** From 08:00 to 09:00. Returns how many were told. Throws when a read fails: then nobody is told anything. */
 export async function runQualityMorningSummary(db: Db, now: Date): Promise<number> {
   if (israelNow(now).hour !== QUALITY_SUMMARY_HOUR) return 0;
   const { rows, failed } = await readEnablementRows([FEATURE, PAGE], db as never);
   if (failed) { noteSwallowed('quality-session.morning-summary.switch', new Error('the switch was not read')); return 0; } // five minutes later again
-  if (!rows?.some((r) => r.feature === FEATURE && r.enabled)) return 0;
+  if (![FEATURE, PAGE].every((f) => rows?.some((r) => r.feature === f && r.enabled))) return 0;
 
   const today = israelToday(now);
   const { data: kept, error: keptError } = await db.from('app_settings').select('key, value').in('key', [summaryKey(today), SUMMARY_TO_KEY]);
@@ -72,16 +83,21 @@ export async function runQualityMorningSummary(db: Db, now: Date): Promise<numbe
     const roles = heldRoles(p.role, p.extra_roles);
     const manager = roles.includes('admin') || p.is_super_user === true || p.email === SUPER_USER_EMAIL;
     if (!((to !== 'coaches' && manager) || (to !== 'managers' && roles.includes('coach')))) return false;
-    return resolveFeature(FEATURE, rows, facts(p)).enabled;
+    return [FEATURE, PAGE].every((f) => resolveFeature(f, rows ?? [], facts(p)).enabled);
   });
 
   if (!(await takeDay(db, today, now)) || !told.length) return 0;
-  const sent = await notifyAthletes(told.map((p) => ({
-    athleteId: p.id, kind: 'quality_summary', category: 'management', tag: summaryKey(today),
-    url: resolveFeature(PAGE, rows, facts(p)).enabled ? qualitySummaryUrl(date) : PLAN_STAFF_URL,
+  const list = told.map((p): NotifyAthleteOptions => ({
+    athleteId: p.id, kind: 'quality_summary', category: 'management', tag: summaryKey(today), url: qualitySummaryUrl(date),
     copy: (locale) => qualitySummaryCopy(locale, day),
-  })));
-  const lost = sent.filter((r) => r.status === 'rejected');
-  if (lost.length) noteSwallowed('quality-session.morning-summary', new Error(`${lost.length} of ${told.length} were not sent`));
-  return told.length - lost.length;
+  }));
+  const send = async (some: NotifyAthleteOptions[]) => {
+    const results = await notifyAthletes(some);
+    return some.filter((_, i) => gotNothing(results[i]));
+  };
+  let lost = await send(list);
+  if (lost.length) lost = await send(lost);
+  if (lost.length) noteSwallowed('quality-session.morning-summary', new Error(`${lost.length} of ${list.length} were not sent`));
+  if (lost.length === list.length) await giveBack(db, today, now);
+  return list.length - lost.length;
 }

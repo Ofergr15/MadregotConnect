@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { israelDateTime } from '@/lib/survey-reminders';
 import { useLocale, useTranslations } from 'next-intl';
+import { WatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import {
   Apple, BarChart3, Bell, Check, ChevronLeft, ClipboardList, ExternalLink, Folder, History, Lock, MessageCircle, Pencil, Plus, Send, Star, Upload, Users, Watch,
 } from 'lucide-react';
@@ -13,7 +14,7 @@ import { gotNoAnswer } from '@/lib/no-answer';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { cn, getPlanWeekStart, israelToday } from '@/lib/utils';
 import { Sheet, Switch, SkeletonList, EmptyState } from '@/components/ui';
-import { SECTIONS, addDays, canEdit, customEdit, israelHourToIso, toggled, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
+import { SECTIONS, addDays, canEdit, customEdit, israelHourToIso, missLabel, toggled, watchesLabel, watchesUnknown, type Owner, type Owners, type Section, type TimelineRow } from '@/lib/week-setup/model';
 import { resendTo } from '@/lib/week-setup/watch-results';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
 import { normalizeWeekData } from '@/lib/week-setup/normalize';
@@ -156,12 +157,12 @@ export function WeekSetup() {
           <b className="block text-[15px] text-[#0B3C61]">{t('coachHello', { name: coachName, what: list(mine) })}</b>
           {(() => { const m = mineOf(data.readiness, data.mine); return (
             <span className="mt-0.5 block text-13 font-bold text-[#0B5285]">
-              {m.next ? <>{t('mineProgress', { done: m.done, total: m.total })} · {t('next', { what: t(`miss_${m.next}`) })}</> : t('mineDone')}
+              {m.next ? <>{t('mineProgress', { done: m.done, total: m.total })} · {t('next', { what: t(missLabel(m.next, data.plan)) })}</> : t('mineDone')}
             </span>
           ); })()}
         </div>
       ) : (
-        <Progress r={data.readiness} t={t} />
+        <Progress r={data.readiness} plan={data.plan} t={t} />
       )}
 
       <WeekLog entries={data.log} t={t} when={when} label={actLabel} />
@@ -201,7 +202,7 @@ export function WeekSetup() {
               <div key={st} className="flex items-center gap-2 border-b border-[#F3F4F6] py-2 text-[13px] last:border-0">
                 <span className={cn('grid h-5 w-5 shrink-0 place-items-center rounded-full text-[11px] font-black', ok ? 'bg-[#15803d] text-white' : 'bg-[#EEEFF2] text-ink-400')}>{ok ? '✓' : STEPS.indexOf(st) + 1}</span>
                 <b className="flex-1 font-bold text-ink-900">{t(`sec_${st}`)}</b>
-                <span className="truncate text-[12px] text-ink-400">{e ? `${firstName(e.name)} · ${when(e.at)}` : adminName} · {ok ? t('othersDone') : t('othersOpen')}</span>
+                <span className="truncate text-[12px] text-ink-400">{e ? `${firstName(e.name)} · ${when(e.at)}` : adminName} · {ok ? t('othersDone') : st === 'watches' && watchesUnknown(data.plan) ? t('plan_unknown') : t('othersOpen')}</span>
               </div>
             );
           })}
@@ -262,7 +263,7 @@ async function uploadNutrition(d: WeekSnapshot, file: File): Promise<boolean> {
 
 // ── progress ────────────────────────────────────────────────────────────────────────
 
-function Progress({ r, t }: { r: WeekSnapshot['readiness']; t: T }) {
+function Progress({ r, plan, t }: { r: WeekSnapshot['readiness']; plan: WeekSnapshot['plan']; t: T }) {
   const C = 2 * Math.PI * 26;
   const ready = r.missing.length === 0;
   return (
@@ -277,8 +278,8 @@ function Progress({ r, t }: { r: WeekSnapshot['readiness']; t: T }) {
       </div>
       <div className="min-w-0">
         <b className="block text-base font-extrabold text-ink-900">{ready ? t('ready') : t('notReady')}</b>
-        {!ready && r.next && <span className="block text-13 font-bold leading-snug text-brand-600">{t('next', { what: t(`miss_${r.next}`) })}</span>}
-        {!ready && <span className="text-13 leading-snug text-ink-400">{t('missing', { list: r.missing.map((s) => t(`miss_${s}`)).join(' · ') })}</span>}
+        {!ready && r.next && <span className="block text-13 font-bold leading-snug text-brand-600">{t('next', { what: t(missLabel(r.next, plan)) })}</span>}
+        {!ready && <span className="text-13 leading-snug text-ink-400">{t('missing', { list: r.missing.map((s) => t(missLabel(s, plan))).join(' · ') })}</span>}
       </div>
     </div>
   );
@@ -487,6 +488,12 @@ function FolderSheet({ date, d, t, lang, admin, onClose, run }: { date: string |
           {made ? <Btn kind="sec" icon={ExternalLink} href={f!.link}>{t('openDrive')}</Btn>
             : !f?.skipped && <Btn kind="sec" icon={Folder} onClick={async () => close(await run(send('/api/social/folders', 'POST', { date: day.date, name: name.trim() || day.folderName, autoFeed, notifyEditors: tell, ...extra })))}>{t('folderOpenNow')}</Btn>}
         </div>
+        {made && f?.closed && (
+          <div className="mt-3.5 flex items-center justify-between gap-3">
+            <span className="text-13 leading-normal text-ink-500">{t('folderClosed')}</span>
+            <Btn kind="sec" icon={Folder} onClick={async () => close(await run(send('/api/social/folders', 'PATCH', { date: day.date, open: true })))}>{t('folderOpenAgain')}</Btn>
+          </div>
+        )}
         <div className="mt-3.5 flex justify-center">
           {f?.skipped
             ? <button type="button" className="min-h-[40px] text-[13.5px] font-bold text-brand-600" onClick={async () => close(await run(send('/api/social/folders', 'PATCH', { date: day.date, skipped: false })))}>{t('bringBack')}</button>
@@ -727,15 +734,23 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
   const before = d.readiness.missing.filter((s) => s !== 'watches');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [said, setSaid] = useState<WatchNoteSource[]>([]);
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const w = d.watches;
-  const again = resendTo(d.plan.newestStatus, w?.failed);
+  // Published to the app alone also says 'pushed': only a delivery makes it sent, and one that was not read is neither.
+  const { delivered } = d.plan;
+  const unknown = watchesUnknown(d.plan);
+  const wasSent = d.plan.newestStatus === 'pushed' && delivered === true;
+  // A record of people who have it, with no delivery of the published plan, is not this plan's. A sent week edited since is
+  // a draft again, and its record stands: whether that one was delivered is not asked.
+  const mineRecord = !((d.plan.status === 'pushed' || d.plan.status === 'partial') && delivered === false && !!w?.ok);
+  const again = mineRecord ? resendTo(d.plan.newestStatus, w?.failed) : null;
   const dates = `\u2066${range(d.weekStart)}\u2069`; // which week goes out: on the button and in the question
   // The planner's own send, prepared on the server (lib/week-setup/watch-batches) and posted to
   // the same route; `only` + resend: just the runners who didn't get it, their rows updated.
   const sendWeek = async (only?: string[]) => {
     if (!only && before.length && !window.confirm(t('watchesSendAnyway', { dates, list: before.map((s) => t(`miss_${s}`)).join(' · ') }))) return;
-    setBusy(true); setErr(null);
+    setBusy(true); setErr(null); setSaid([]);
     try {
       const prep = await fetch(`/api/week-setup/watches?week=${d.weekStart}${only ? `&only=${only.join(',')}` : ''}`, { headers: await apiHeaders() });
       if (!prep.ok) throw new Error(prep.status === 404 ? t('watchesNoPlan') : prep.status === 409 ? t('watchesNothing') : t('failed'));
@@ -748,6 +763,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
       // The body can be read only once: for "no answer" and for the server's own code.
       const body = res ? await res.json().catch(() => null) : null;
       if (!res || gotNoAnswer(res, body)) throw new Error(tDoubt('noAnswer'));
+      if (res.ok) setSaid(body?.results ?? []);
       if (!res.ok) throw new Error(t(body?.code === 'newer_draft' ? 'watchesNewerDraft' : res.status === 409 ? 'watchesNothing' : 'failed'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('failed'));
@@ -758,8 +774,10 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
   };
   return (
     <WeekCard icon={Watch} color={COLORS.watches} title={t('sec_watches')} owner={owner} {...m}
-      status={<Pill tone={PLAN_TONE[d.plan.status]}>{w ? t('watchesHave', { ok: w.ok, total: w.total }) : t(`plan_${d.plan.status}`)}</Pill>}
+      status={<Pill tone={d.plan.status === 'pushed' && !delivered ? 'warn' : PLAN_TONE[d.plan.status]}>{w && mineRecord && !unknown ? t('watchesHave', { ok: w.ok, total: w.total }) : t(watchesLabel(d.plan))}</Pill>}
       actions={d.plan.status === 'none' ? undefined : busy ? <Btn icon={Send} disabled>{t('watchesSending')}</Btn>
+        // Not known whether it was sent: read again, and nothing here sends it a second time.
+        : unknown ? <Btn kind="sec" onClick={onSent}>{t('watchesReadAgain')}</Btn>
         : again ? (
           // The full send stays: a change to the week has to reach also those who already have it.
           <div className="flex flex-1 flex-col gap-2">
@@ -767,12 +785,12 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
             <Btn className="flex-none" kind="sec" onClick={() => sendWeek()}>{t('watchesAgain', { dates })}</Btn>
           </div>
         )
-          : <Btn kind={d.plan.newestStatus === 'pushed' ? 'sec' : 'pri'} icon={Send} onClick={() => sendWeek()}>{d.plan.newestStatus === 'pushed' ? t('watchesAgain', { dates }) : t('watchesSend', { dates })}</Btn>}>
-      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{d.plan.status === 'none' ? t('watchesNoPlan') : t('watchesLead')}</p>
-      {before.length > 0 && d.plan.status !== 'pushed' && (
+          : <Btn kind={wasSent ? 'sec' : 'pri'} icon={Send} onClick={() => sendWeek()}>{wasSent ? t('watchesAgain', { dates }) : t('watchesSend', { dates })}</Btn>}>
+      <p className="mt-[9px] text-[13.5px] leading-relaxed text-ink-500">{d.plan.status === 'none' ? t('watchesNoPlan') : unknown ? t('watchesNotRead') : t('watchesLead')}</p>
+      {before.length > 0 && !unknown && !(d.plan.status === 'pushed' && delivered) && (
         <p className="mt-1.5 text-[12.5px] font-bold text-[#B45309]">{t('watchesWaiting', { list: before.map((s) => t(`miss_${s}`)).join(' · ') })}</p>
       )}
-      {w && w.failed.length > 0 && (
+      {w && mineRecord && !unknown && w.failed.length > 0 && (
         // Who doesn't have it, and why — kept, so tomorrow still shows who is missing (lib/week-setup/watch-results).
         <div className="mt-2.5 rounded-[14px] bg-[#FFF3E0] px-3 py-2.5 text-[12.5px] text-[#8A4A00]">
           <b className="block font-extrabold">{t('watchesMissingTitle', { n: w.failed.length })}</b>
@@ -781,6 +799,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
           ))}
         </div>
       )}
+      <WatchNotes results={said} className="mt-2 text-[12.5px] text-ink-700" />
       {err && <p className="mt-2 text-[12.5px] font-bold text-[#AD3838]">{err}</p>}
     </WeekCard>
   );

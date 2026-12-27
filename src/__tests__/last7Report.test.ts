@@ -157,7 +157,10 @@ describe('the Saturday noon send (the week story, 2026-10-19)', () => {
     // A new tag, not the old `recap:` one: the window changed, so a Saturday that
     // already fired under the old scheme must not look like this one.
     expect(tick).toMatch(/const tag = `report7:\$\{reportTo\}`;/);
-    expect(tick).toMatch(/if \(!\(await already\(tag\)\)\) \{/);
+    // The week's "off" not read: it waits, the last hour too, and never goes out against it (R93-01).
+    expect(tick).toMatch(/const go = await mayRun\(tag, overridesError\);/);
+    expect(tick).toMatch(/const mayRun = async \(tag: string, unread: unknown\)[^\n]*\n\s+const sent = await inLedger\(tag\);\n\s+if \(sent === true\) return false;\n\s+if \(sent === false && !unread\) return true;/);
+    expect(tick).toMatch(/totalSent = await sendOnce\(tag, sendAll\)/);
   });
 
   it('reads one day past the window, so a run started late today is inside it', () => {

@@ -87,7 +87,6 @@ const ALLOWLIST: readonly string[] = [
   'api/public/signup',
   'api/public/signup/status',
   'api/public/stats',
-  'api/strava/account-check',
   // owner 02.12: the native device token (push "you're in"), sign-out, and the native Garmin connect routes
   'api/device/register',
   'api/device/revoke',
@@ -119,7 +118,6 @@ const BLOCKED_GAPS: Record<string, string> = {};
 
 /** Native paths with no route on main (a 404, so nothing to gate). Kept exact so the fixture stays honest. */
 const UNRESOLVED: readonly string[] = [
-  'api/academy/me/pace-alerts',
   'api/admin/access-groups',
   'api/admin/access-groups/:param',
   'api/admin/access-groups/:param/members',
@@ -129,16 +127,11 @@ const UNRESOLVED: readonly string[] = [
   'api/admin/ai-summaries/:param/publish',
   'api/admin/ai-summaries/generate',
   'api/admin/data-check/reconnect',
-  'api/admin/leavers',
-  'api/admin/member-sources',
-  'api/admin/members/:param/acquisition',
-  'api/admin/members/:param/lifecycle',
   'api/admin/surveys/recurring',
   'api/admin/users/:param/screens',
   'api/ai-summaries/:param',
   'api/ai-summaries/latest',
   'api/athletes/:param/pack-easy-pace',
-  'api/athletes/:param/pack-rank',
   'api/auth/email-link/redeem',
   'api/client-metrics',
   'api/pro/white-papers',

@@ -4,6 +4,7 @@ import { COACH_ID } from '@/lib/constants';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
 import { staffAthleteScope } from '@/lib/academy/staff-scope';
+import { escapeLike } from '@/lib/db/like';
 import { internalErrorBody } from '@/lib/api-error';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
 
@@ -16,9 +17,10 @@ async function resolveAthleteId(supabase: any, name: string): Promise<string | n
   const trimmed = (name || '').trim();
   if (!trimmed) return null;
   const { data, error } = await supabase
-    .from('athletes').select('id, name').eq('coach_id', COACH_ID).ilike('name', trimmed);
+    .from('athletes').select('id, name').eq('coach_id', COACH_ID).ilike('name', escapeLike(trimmed));
   if (error) throw error;
-  return data && data.length ? data[0].id : null;
+  // `%`, `_` and `*` in a typed name are wildcards to the query: the name itself decides.
+  return ((data ?? []) as Array<{ id: string; name: string | null }>).find((a) => sameName(a.name, trimmed))?.id ?? null;
 }
 
 const sameName = (a: string | null | undefined, b: string | null | undefined) =>

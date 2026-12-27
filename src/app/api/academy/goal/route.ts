@@ -6,6 +6,8 @@ import { mayCoach } from '@/lib/academy/pairing-server';
 import { blockLine, distanceLabel, goalProgress, goalTimeText, parseGoalBody, unsentGoalFields, type Goal } from '@/lib/academy/goal';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyTraineeUrl } from '@/lib/academy/deep-links';
+import { notifyGoalChanged } from '@/lib/academy/loop-notify';
+import { changeMessagesOn } from '@/lib/notifications/change-messages';
 import { notifyAthlete } from '@/lib/push';
 import { academyGoalSetCopy } from '@/lib/notifications/copy';
 import { loadClubRaces, loadGoal, loadThresholdPace, saveGoal } from '@/lib/academy/goal-server';
@@ -68,6 +70,10 @@ export async function PUT(request: Request) {
     if (readError) throw readError;
     if (!target?.is_academy) return NextResponse.json({ error: 'Not found' }, { status: 404 });
 
+    // E-08: the goal as the trainee sees it (a club race's day comes from the calendar), before and after somebody else's save,
+    // to know whether it changed. Not read = nobody is told.
+    const seen = () => loadGoal(supabase, athleteId).then((r) => (r.dayUnread ? null : r.goal), () => null);
+    const before = caller.athleteId !== athleteId && await changeMessagesOn(athleteId, supabase) ? await seen() : null;
     const saved = await saveGoal(supabase, athleteId, sent, caller.athleteId, unsentGoalFields(body));
     if (!saved.ok) {
       return saved.tableMissing
@@ -100,12 +106,23 @@ export async function PUT(request: Request) {
         console.error('PUT /api/academy/goal: coach notify failed:', e);
       }
     }
+    const now = before && await seen();
+    if (before && now && !sameGoal(before, now)) {
+      await notifyGoalChanged({
+        athleteId, actorId: caller.athleteId, race: now.targetRace, detail: (locale) => goalDetail(now, locale === 'he' ? 'he' : 'en'),
+      });
+    }
     return NextResponse.json({ athleteId, goal });
   } catch (err) {
     console.error('PUT /api/academy/goal error:', err);
     return NextResponse.json({ error: 'Failed to save' }, { status: 500 });
   }
 }
+
+/** The same goal to the trainee: what they train for, when, and in what time. */
+const sameGoal = (a: Goal, b: Goal) => ([
+  'goalType', 'targetRace', 'targetRaceDate', 'goalTimeSec', 'distanceKm',
+] as const).every((k) => (a[k] ?? null) === (b[k] ?? null));
 
 /** "42.2 · 6.12 · יעד 3:20" for the coach's message. */
 function goalDetail(goal: Goal, locale: 'he' | 'en'): string {

@@ -150,7 +150,7 @@ describe('the web planner, which writes a status of its own after the send', () 
   it('writes none when nobody got it, there is no answer about anybody, or the week was taken back', () => {
     const page = readFileSync(join(process.cwd(), 'src/app/(app)/dashboard/plan/new/page.tsx'), 'utf8');
     const run = page.slice(page.indexOf('const runPush ='), page.indexOf('const executePush ='));
-    expect(run).toMatch(/if \(!allResults\.length \|\| newStatus === 'draft' \|\| takenBackRef\.current\) return;\s+await fetch\('\/api\/plans'/);
+    expect(run).toMatch(/if \(!allResults\.length \|\| newStatus === 'draft' \|\| takenBackRef\.current\) return;\s+const statusRes = await fetch\('\/api\/plans'/);
     expect(page).toMatch(/takenBackRef\.current = data\.takenBack === true;/);
   });
 

@@ -66,7 +66,7 @@ describe('ManageMembersSheets copy', () => {
     for (const s of [
       '<h2>שיבוץ מאמנים · Noa</h2>', 'אפשר לבחור אחד או יותר. כולם שווים. היום: ', '>להודיע<',
       'למתאמן ולמאמנים שנוספו או הוסרו', 'aria-label="להודיע"',
-      'שיחה אחת למתאמן ולכל המאמנים שלו. מאמן שנוסף רואה את כל ההיסטוריה, והדבוקה והקצב לא משתנים.',
+      'שיחה אחת למתאמן ולכל המאמנים שלו. מאמן שנוסף רואה את כל ההיסטוריה, והרמה והקצב לא משתנים.',
       'לשמור · מאמן אחד',
     ]) expect(html()).toContain(s);
   });
@@ -98,12 +98,12 @@ describe('ManageMembersSheets copy', () => {
 
   it('reads the band sheet in Hebrew', async () => {
     await mount('he', <BandSheet open onOpenChange={noop} members={[member('m1', 'Noa'), member('m2', 'Avi')]} bands={bands} onDone={noop} />);
-    for (const s of ['<h2>דבוקה ל־2 מתאמנים</h2>', '>בלי דבוקה<', 'התאמת קצב אישית, למי שיש, נשארת כמו שהיא.', '3 מתאמנים', 'מתאמן אחד'])
+    for (const s of ['<h2>רמה ל־2 מתאמנים</h2>', '>בלי רמה<', 'התאמת קצב אישית, למי שיש, נשארת כמו שהיא.', '3 מתאמנים', 'מתאמן אחד'])
       expect(html()).toContain(s);
     await act(async () => { fireEvent.click(button('Fast')); });
     expect(text()).toContain('לשבץ ב־Fast');
-    await act(async () => { fireEvent.click(button('בלי דבוקה')); });
-    expect(text()).toContain('להוריד את הדבוקה');
+    await act(async () => { fireEvent.click(button('בלי רמה')); });
+    expect(text()).toContain('להוריד את הרמה');
   });
 
   it('reads the add sheet in Hebrew, then adds a club member', async () => {
@@ -111,7 +111,7 @@ describe('ManageMembersSheets copy', () => {
     await mount('he', <AddMemberSheet open onOpenChange={noop} addable={addable} coaches={coaches} bands={bands} onDone={noop} />);
     for (const s of [
       '<h2>הוספה לאקדמיה</h2>', 'חבר מועדון', 'מישהו חדש', 'כבר מתאמנים', 'placeholder="חיפוש במועדון"', 'איך מתחילים',
-      '>מאמנים<', '>שיבוץ מאמנים<', '>דבוקה<', '>בלי דבוקה<', '>שלב<', '>ישר כמתאמן<', '>שינוי<',
+      '>מאמנים<', '>שיבוץ מאמנים<', '>רמה<', '>בלי רמה<', '>שלב<', '>ישר כמתאמן<', '>שינוי<',
       '״ישר כמתאמן״ מדלג על המשפך, ושולח לו ולמאמנים הודעה. או ״כמועמד״ כדי לעבור שיחה וטסט קודם.', 'לבחור מהרשימה',
     ]) expect(html()).toContain(s);
     expect(text()).toContain('במועדון מאז 2023');
@@ -153,7 +153,7 @@ describe('ManageMembersSheets copy', () => {
     cleanup();
 
     await mount('en', <BandSheet open onOpenChange={noop} members={[member('m1', 'Noa')]} bands={bands} onDone={noop} />);
-    expect(html()).toContain('<h2>Pack for Noa</h2>');
+    expect(html()).toContain('<h2>Level for Noa</h2>');
     expect(html()).not.toMatch(HEBREW);
     cleanup();
 

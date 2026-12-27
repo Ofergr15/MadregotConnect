@@ -8,14 +8,18 @@ import {
 } from '@/lib/feedback/submit-guard';
 import { createServerClient } from '@/lib/supabase/server';
 import { selectKnownColumns } from '@/lib/supabase/schema-drift';
-import { requireStaff, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { requireStaff, requireStaffCaller, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { notifyAthlete } from '@/lib/push';
-import { problemReportCopy } from '@/lib/notifications/copy';
+import { filedContentReportCopy, problemReportCopy } from '@/lib/notifications/copy';
 import { notifyStaff } from '@/lib/notifications/staff';
-import { notifyTechProblemReport } from '@/lib/email';
+import { TECH_EMAIL, notifyTechProblemReport } from '@/lib/email';
+import { contentReportOf, isAddressOf, reportedAthleteId } from '@/lib/feedback/content-report';
+import { feedbackWithoutMyReporters } from '@/lib/moderation/reporter';
 import { shouldNotifyReporter, type ResolutionStatus } from '@/lib/feedback-resolution';
 import { notifyReportResolved } from '@/lib/feedback-notify';
 import { internalErrorBody } from '@/lib/api-error';
+import { NOT_DELETION, isDeletionLine } from '@/lib/account/request-line';
+import { isAdminCaller } from '@/lib/auth/require-admin';
 
 export const dynamic = 'force-dynamic';
 
@@ -169,27 +173,44 @@ export async function POST(request: Request) {
     // backwards — the whole point is that the club shouldn't have to chase us.
     // After the insert and outside its error path: a notification failure must
     // never turn a saved report into a 500 the reporter reads as "not sent".
+    // A content report the app filed here (/api/moderation/report did not take it) follows that route's rules: the alert
+    // and the mail name nobody, and the person it is about is left out. The saved row above keeps who filed it.
+    const report = contentReportOf(context);
+    const reported = report ? await reportedAthleteId(supabase, report) : null;
+    // The only one on the list still hears, or nobody would: the alert names nobody.
+    const notTheReported = async (ids: string[]) => {
+      const others = ids.filter((x) => x.toLowerCase() !== reported);
+      return others.length ? others : ids;
+    };
     await notifyStaff({
       kind: 'problem_report',
       url: '/dashboard/review',
       // Per-reporter rather than per-report: a second report from the same
       // person before anyone has looked replaces the first notification instead
       // of adding to the pile.
-      tag: `problem-report-${caller.athleteId || athleteEmail || 'anon'}`,
+      tag: report
+        ? `content-report-${report.targetId ? `${report.targetType}-${report.targetId}`.slice(0, 240) : inserted?.id || 'feedback'}`
+        : `problem-report-${caller.athleteId || athleteEmail || 'anon'}`,
       category: 'management',
       actorAthleteId: caller.athleteId || null,
-      copy: (locale) => problemReportCopy(locale, { athleteName: athleteName, preview: row.message }),
+      ...(report ? { hideActor: true } : {}),
+      ...(reported ? { narrow: notTheReported } : {}),
+      copy: (locale) => (report
+        ? filedContentReportCopy(locale, report.reason)
+        : problemReportCopy(locale, { athleteName: athleteName, preview: row.message })),
     });
 
     // Owner 2026-12-12: every report also lands in the technical mailbox. Same
     // rule as the push above — a mail failure must never fail a saved report.
     try {
-      await notifyTechProblemReport({
-        ticketNo,
-        athleteName: athleteName || 'Anonymous',
-        category: row.category,
-        message: row.message,
-      });
+      if (!reported || !(await isAddressOf(supabase, reported, TECH_EMAIL))) {
+        await notifyTechProblemReport({
+          ticketNo,
+          athleteName: report ? null : athleteName || 'Anonymous',
+          category: row.category,
+          message: row.message,
+        });
+      }
     } catch (mailError) {
       console.error('Tech problem-report mail failed:', mailError);
     }
@@ -241,8 +262,10 @@ export async function GET(request: Request) {
       return NextResponse.json({ feedback: data || [] });
     }
 
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
+    // A request to delete an account is for the admins; other staff get the list, and its counts, without it.
+    const seesAll = isAdminCaller(caller);
 
     const supabase = createServerClient();
 
@@ -252,9 +275,13 @@ export async function GET(request: Request) {
     // when the list still inlined every screenshot and so ran to megabytes — the
     // list is small now, but a count is still the right request for a count.)
     if (new URL(request.url).searchParams.get('count') === '1') {
+      const counted = () => {
+        const all = supabase.from('feedback').select('id', { count: 'exact', head: true });
+        return seesAll ? all : all.or(NOT_DELETION);
+      };
       const [total, fresh] = await Promise.all([
-        supabase.from('feedback').select('id', { count: 'exact', head: true }),
-        supabase.from('feedback').select('id', { count: 'exact', head: true }).or('status.is.null,status.eq.new'),
+        counted(),
+        counted().or('status.is.null,status.eq.new'),
       ]);
       if (total.error) throw total.error;
       return NextResponse.json({ total: total.count ?? 0, new: fresh.count ?? 0 });
@@ -266,10 +293,11 @@ export async function GET(request: Request) {
     if (imageId) {
       const { data, error } = await supabase
         .from('feedback')
-        .select('image_url')
+        .select('image_url, category')
         .eq('id', imageId)
         .maybeSingle();
       if (error) throw error;
+      if (!seesAll && isDeletionLine(data)) return NextResponse.json({ image_url: null });
       return NextResponse.json({ image_url: data?.image_url ?? null });
     }
 
@@ -280,7 +308,8 @@ export async function GET(request: Request) {
       .limit(100), STAFF_LIST_COLUMNS);
 
     if (error) throw error;
-    const rows = (data || []) as unknown as Array<{ id: string; image_url?: string | null } & Record<string, unknown>>;
+    const rows = ((data || []) as unknown as Array<{ id: string; image_url?: string | null; category?: unknown; context?: unknown } & Record<string, unknown>>)
+      .filter((r) => seesAll || !isDeletionLine(r));
 
     // Which of them carry a screenshot, as ids: reading the column itself would pull every
     // base64 image out of the database only to turn it into a boolean. (`neq ''` drops NULL too.)
@@ -299,7 +328,8 @@ export async function GET(request: Request) {
       ...row,
       has_image: withImage.has(row.id as string),
     }));
-    return NextResponse.json({ feedback });
+    // A content report about the caller comes without who filed it.
+    return NextResponse.json({ feedback: await feedbackWithoutMyReporters(supabase, caller, feedback) });
   } catch (error: any) {
     console.error('Feedback fetch error:', error);
     return NextResponse.json(internalErrorBody('Internal error'), { status: 500 });
@@ -404,9 +434,9 @@ export async function PATCH(request: Request) {
     // changed" — see shouldNotifyReporter for why the difference matters.
     const { data: before } = await supabase
       .from('feedback')
-      .select('athlete_id, status, message, ticket_no')
+      .select('athlete_id, status, message, ticket_no, category, context')
       .eq('id', id)
-      .maybeSingle<{ athlete_id: string | null; status: ResolutionStatus; message: string | null; ticket_no: number | null }>();
+      .maybeSingle<{ athlete_id: string | null; status: ResolutionStatus; message: string | null; ticket_no: number | null; category: string | null; context: unknown }>();
 
     const { error } = await supabase
       .from('feedback')
@@ -472,6 +502,8 @@ export async function PATCH(request: Request) {
           athlete_id: before.athlete_id,
           message: before.message,
           ticket_no: before.ticket_no,
+          category: before.category,
+          context: before.context,
           // Straight off this request, not re-read: the version the coach typed in
           // the same save is the one that fixed it.
           fixed_in_version: lifecycleSaved ? (body.fixed_in_version ?? null) : null,

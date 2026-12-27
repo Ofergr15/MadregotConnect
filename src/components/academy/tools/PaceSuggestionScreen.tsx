@@ -124,7 +124,7 @@ export function PaceSuggestionScreen({ suggestion, onClose, onDone }: {
           <EvidenceChart ev={ev} label={t('pace.chartLabel', { count: ev.sessions.length })} planLabel={t('pace.planLine', { pace: '' })} />
           <p className="mt-2 text-[14.5px] leading-snug text-ink-700">
             {t('pace.higherFaster')}{' '}
-            {ev.hr === 'missing' ? t('pace.hrMissing') : faster ? t('pace.hrFlatFaster') : t('pace.hrFlatSlower')}
+            {ev.hr === 'missing' ? t('pace.hrMissing') : faster ? t('pace.hrFlatFaster') : ev.hr === 'rose' ? t('pace.hrRoseSlower') : t('pace.hrFlatSlower')}
           </p>
         </div>
 

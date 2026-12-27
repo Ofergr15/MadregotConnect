@@ -24,6 +24,11 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
   resolveVerifiedCaller: (req: Request) => resolveVerifiedCaller(req),
 }));
 
+let always: string[] = [];
+let onRun = new Set<string>();
+vi.mock('@/lib/share/mask-server', () => ({ readShareHidden: async () => always }));
+vi.mock('@/lib/activities/hidden-stats', () => ({ readHiddenStats: async () => onRun }));
+
 const { GET } = await import('@/app/api/athletes/me/new-record/route');
 const get = () => GET(new Request('http://x/api/athletes/me/new-record'));
 const asMember = (athleteId: string | null) =>
@@ -34,6 +39,8 @@ const ACT = '0b1c2d3e-1111-4222-8333-444455556666';
 beforeEach(() => {
   rows = [];
   dbError = null;
+  always = [];
+  onRun = new Set();
   calls.length = 0;
   resolveVerifiedCaller.mockReset();
 });
@@ -67,8 +74,19 @@ describe('GET /api/athletes/me/new-record', () => {
     asMember('a1');
     rows = [{ url: `/records/5k?new=${ACT}`, last_sent_at: '2026-12-15T08:00:00Z' }];
     expect(await (await get()).json()).toEqual({
-      record: { bucket: '5k', activityId: ACT, url: `/records/5k?new=${ACT}`, sentAt: '2026-12-15T08:00:00Z' },
+      record: { bucket: '5k', activityId: ACT, url: '/dashboard/records', sentAt: '2026-12-15T08:00:00Z' },
     });
+  });
+
+  it('the link to share names nobody, and there is none when pace is hidden, always or on the run', async () => {
+    asMember('a1');
+    rows = [{ url: `/dashboard/teammate/a1/records/5k?new=${ACT}`, last_sent_at: '2026-12-15T08:00:00Z' }];
+    expect((await (await get()).json()).record.url).not.toMatch(/a1|new=/);
+    always = ['pace'];
+    expect((await (await get()).json()).record).toMatchObject({ bucket: '5k', activityId: ACT, url: null });
+    always = ['calories'];
+    onRun = new Set(['pace']);
+    expect((await (await get()).json()).record.url).toBeNull();
   });
 
   it('answers null when the link is not a record link', async () => {

@@ -5,7 +5,7 @@ import { useTranslations, useLocale } from 'next-intl';
 import { ChevronLeft } from 'lucide-react';
 import { useApi } from '@/lib/api';
 import { israelToday } from '@/lib/utils';
-import { addDays } from '@/lib/week-setup/model';
+import { addDays, missLabel } from '@/lib/week-setup/model';
 import { useOpeningWeek } from './opening';
 import { mineOf, weekOfAction, type LogEntry, type Step } from '@/lib/week-setup/log';
 import type { WeekSnapshot } from '@/lib/week-setup/server';
@@ -43,7 +43,7 @@ export function WeekSetupGlance() {
       <span className="min-w-0 flex-1">
         <b className="block text-[15px] font-extrabold text-ink-900">{t('glanceTitle')} · <bdi dir="ltr">{Number(week.slice(8, 10))}–{dm(addDays(week, 6))}</bdi></b>
         <span className={`block text-[12.5px] font-bold ${ready ? 'text-[#15803d]' : 'text-brand-600'}`}>
-          {ready ? (data.me.admin ? t('glanceAll') : t('mineDone')) : t('next', { what: t(`miss_${r.next}`) })}
+          {ready ? (data.me.admin ? t('glanceAll') : t('mineDone')) : t('next', { what: t(missLabel(r.next!, data.plan)) })}
         </span>
         {lines.map((e, i) => (
           <span key={`${e.at}-${i}`} className="block truncate text-[12px] text-ink-400"><bdi dir="ltr">{when(e.at)}</bdi> · {line(e)}</span>

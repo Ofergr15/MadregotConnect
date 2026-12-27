@@ -48,9 +48,9 @@ export async function youthReaders(): Promise<ReadonlySet<string> | null> {
  * because hiding a real trainee's plan is the worse failure; the same when it is not known
  * whether they are a youth. Uncached on purpose: the
  * plan reads beside it are cached for 300 s, and a removal must take effect now. Run it
- * beside the plan query, not before it.
+ * beside the plan query, not before it. `onUnread` is told when the "true" is only that fallback.
  */
-export async function ownPlanRowsCount(athleteId: string | null | undefined): Promise<boolean> {
+export async function ownPlanRowsCount(athleteId: string | null | undefined, onUnread?: () => void): Promise<boolean> {
   if (!athleteId) return false;
   // A youth's own rows always count, academy or not (Y2): they are the youth's only week.
   const youth = youthPlanReader(athleteId);
@@ -59,10 +59,12 @@ export async function ownPlanRowsCount(athleteId: string | null | undefined): Pr
       createServerClient().from('athletes').select('is_academy').eq('id', athleteId).maybeSingle(),
       youth,
     ]);
+    if (isYouth === null) onUnread?.();
     if (isYouth !== false) return true;
-    if (error || !data) return true;
+    if (error || !data) { onUnread?.(); return true; }
     return (data as { is_academy?: boolean | null }).is_academy !== false;
   } catch {
+    onUnread?.();
     return true;
   }
 }
@@ -97,8 +99,9 @@ export function withoutOwnRows<T extends { athlete_id?: string | null; parsed_wo
  * A youth reads like an academy-only trainee: their own week or nothing (youthPlanReader).
  * Not known whether they are a youth: it THROWS YouthNotRead, unless they are academy-only anyway. The
  * route then answers an error and the phone keeps its saved week; "no plan" would replace it.
+ * `onUnread` is told when a "club member" is only the fallback of a failed read.
  */
-export async function academyOnlyReader(athleteId: string | null | undefined): Promise<boolean> {
+export async function academyOnlyReader(athleteId: string | null | undefined, onUnread?: () => void): Promise<boolean> {
   if (!athleteId) return false;
   const youth = youthPlanReader(athleteId);
   try {
@@ -109,11 +112,13 @@ export async function academyOnlyReader(athleteId: string | null | undefined): P
     if (isYouth) return true;
     if (!error && isAcademyOnly(data as { is_academy?: boolean | null; group_id?: string | null } | null)) return true;
     if (isYouth === null) throw new YouthNotRead();
+    if (error) onUnread?.();
     return false;
   } catch (err) {
     if (err instanceof YouthNotRead) throw err;
     const isYouth = await youth;
     if (isYouth === null) throw new YouthNotRead();
+    if (!isYouth) onUnread?.();
     return isYouth;
   }
 }

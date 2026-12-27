@@ -27,18 +27,26 @@ import { groupDisplayName, israelToday } from '@/lib/utils';
 import { placeholderNameFromEmail } from '@/lib/signup';
 import { nameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { reopenForInvite } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
+import { isRejectReason, withoutReasonColumns } from '@/lib/signup-decisions';
+import { isMissingColumn } from '@/lib/supabase/schema-drift';
+import { sendWaitingAfterApproval } from '@/lib/watch/after-approval';
 
 export const dynamic = 'force-dynamic';
+// The workouts that waited for the approval go to the watch after the answer (lib/watch/after-approval.ts).
+export const maxDuration = 300;
 
 /**
  * POST /api/admin/registrations/approve
- * Body: { id, action?: 'approve' | 'reject', groupId?: string | null }
+ * Body: { id, action?: 'approve' | 'reject', groupId?: string | null, reasonCode?: RejectReason }
  *
  * Approving a signup_request (migration 083) is the moment the applicant becomes
  * an athlete: it creates the row, mints an invite token, and mails them the
  * /join/{token} link that asks for their name and watch. Rejecting only stamps
- * the request — no athlete row is created and no mail is sent, because "you were
- * turned down" is a conversation the coach has, not an automated email.
+ * the request: no athlete row is created, and nothing is mailed from here. With
+ * the switch for that mail on, cron/tick mails one answer after the undo time
+ * (lib/onboarding/declined-mail). `reasonCode` 'spam' or 'duplicate' = no mail; no
+ * code is an ordinary "no".
  *
  * `groupId` lets the approver set or correct the group in the same action as
  * approving, and it is REQUIRED: approving without a resolvable group is a 400
@@ -70,10 +78,14 @@ export async function POST(request: Request) {
       id?: string;
       action?: 'approve' | 'reject';
       groupId?: string | null;
+      reasonCode?: unknown;
     };
     const { id } = body;
     const action = body.action || 'approve';
     if (!id) return NextResponse.json({ error: 'id is required' }, { status: 400 });
+
+    const reason = action === 'reject' ? body.reasonCode ?? null : null;
+    if (reason !== null && !isRejectReason(reason)) return NextResponse.json({ error: 'bad-reason', code: 'bad-reason' }, { status: 400 });
 
     const supabase = createServerClient();
 
@@ -92,12 +104,11 @@ export async function POST(request: Request) {
     }
 
     if (action === 'reject') {
-      const { data: declined, error } = await supabase
-        .from('signup_requests')
-        .update({ status: 'rejected', rejected_at: new Date().toISOString(), rejected_by: approverEmail || null })
-        .eq('id', id)
-        .eq('status', 'pending')
-        .select('id');
+      const patch = { status: 'rejected', rejected_at: new Date().toISOString(), rejected_by: approverEmail || null, ...(reason ? { decision_reason: reason } : {}) };
+      const decline = (values: Record<string, unknown>) => supabase.from('signup_requests').update(values).eq('id', id).eq('status', 'pending').select('id');
+      let { data: declined, error } = await decline(patch);
+      // Before migration 240: the decision stands without its reason (and then no mail goes out at all).
+      if (reason && isMissingColumn(error)) ({ data: declined, error } = await decline(withoutReasonColumns(patch)));
       if (error) throw error;
       if (!declined?.length) {
         // Somebody else decided between the read above and this write: their decision, not "declined".
@@ -275,23 +286,34 @@ export async function POST(request: Request) {
       if (existing) {
         athleteId = existing.id;
         activated = !!existing.strava_auth;
-        const { error: athleteUpdateError } = await writeDated(
-          {
-            approved: true,
-            approved_at: nowIso,
-            approved_by: approverEmail || null,
-            invite_token: token,
-            group_id: groupId,
-            // Not written when they are NOT connected: an academy applicant adopted
-            // here still owes us a watch, and 'active' would end the onboarding
-            // before it started.
-            ...(activated ? { status: 'active', ...BACK_IN } : {}),
-          },
-          (values) => supabase.from('athletes').update(values).eq('id', existing!.id),
-        );
-        if (athleteUpdateError) throw athleteUpdateError;
+        const values = {
+          approved: true,
+          approved_at: nowIso,
+          approved_by: approverEmail || null,
+          invite_token: token,
+          group_id: groupId,
+          // Not written when they are NOT connected: an academy applicant adopted
+          // here still owes us a watch, and 'active' would end the onboarding
+          // before it started.
+          ...(activated ? { status: 'active', ...BACK_IN } : {}),
+          // Where only staff end a pause, this is staff ending it: the link must let them in.
+          ...(!activated && await keepsPause(supabase, existing.status) ? { status: 'invited' } : {}),
+        };
+        const row = (v: Record<string, unknown>) => supabase.from('athletes').update(v).eq('id', existing!.id);
+        // First on the condition that they are not approved yet, so that it is known whether this request let them in
+        // (/api/admin/approve may have, a moment ago). If not, the same write without the condition.
+        const letIn = await writeDated(values, (v) => row(v).or('approved.is.null,approved.eq.false').select('id'));
+        if (letIn.error) throw letIn.error;
+        const thisLetThemIn = !!letIn.data?.length;
+        if (!thisLetThemIn) {
+          const { error: athleteUpdateError } = await writeDated(values, (v) => row(v));
+          if (athleteUpdateError) throw athleteUpdateError;
+        }
         // Removed once, approved again now: the link mailed below must let them in.
         if (!activated && existing.status === 'removed') await reopenForInvite(supabase, { id: existing.id });
+        // Out or paused until now, and let back by a link they have not opened yet: nothing goes to their watch before they do.
+        const backByLink = !activated && (existing.status === 'removed' || 'status' in values);
+        if (thisLetThemIn && !backByLink) sendWaitingAfterApproval(existing.id);
         // Best effort inside: a row that was not written never fails the approval.
         await recordPackChange(supabase, { athleteId: existing.id, fromGroupId: existing.group_id ?? null, toGroupId: groupId, fromDate: israelToday(), by: 'coach' });
       }

@@ -8,7 +8,7 @@ import { youthAthleteIds } from '@/lib/youth/world';
 import { addDaysToDateStr, israelNow, israelToday, planWeekStartOf } from '@/lib/utils';
 import { athletesForPush, versionsFor, type VersionRow } from './server';
 import { israelWallToUtc } from './schedule';
-import { ownWeeks, planTellSince, saysNothing, standing, tellAt, tellWeek, tellingHour, toldOfWeek, type Own, type TellWeek, type Whose } from './week-told';
+import { ownWeeks, planTellSince, saysNothing, speaking, standing, tellAt, tellWeek, tellingHour, toldOfWeek, type Own, type TellWeek, type Whose } from './week-told';
 
 /**
  * The two doors nobody presses (item 153, cron/tick): the round hour after a week was published with no choice, and
@@ -58,12 +58,50 @@ async function left(db: Db, week: string, whose: Whose, athleteIds: string[], no
   return reachable(db, athleteIds.filter((id) => !told.has(id)), now);
 }
 
-const tellLive = (db: Db, week: string, who: string | null, live: VersionRow | null, door: TellWeek['door'], to: string[], until?: number) => tellWeek(db, {
-  week, who, door, until, message: live?.publish_opts?.message, prepWeek: live?.publish_opts?.prepWeek, workouts: live ? workoutsOf(live.body) : [],
+/** `live`: the workouts. `says`: the words, of the publish before it when the last one only marked workouts. */
+const tellLive = (db: Db, week: string, who: string | null, { live, says }: { live: VersionRow | null; says?: VersionRow }, door: TellWeek['door'], to: string[], until?: number, back?: number) => tellWeek(db, {
+  week, who, door, until, message: says?.publish_opts?.message, prepWeek: says?.publish_opts?.prepWeek, workouts: live ? workoutsOf(live.body) : [],
+  ...(back ? { back, renew: true } : {}),
 }, to);
 
 /** Up before the switch was turned on: its runners were told then, and nothing says who. Silent, so nobody hears of it twice. */
 const upBefore = (vs: VersionRow[], on: number) => Date.parse(standing(vs)?.since[0]?.published_at ?? '') < on;
+
+/** Whom the round hour of this week will tell. `again`: told before it was taken back. `heard`: who was told since, so not by that hour. */
+export interface HourPeople { to: string[]; again: string[]; heard: string[]; back: number }
+export async function hourPeople(db: Db, week: string, who: string | null, vs: VersionRow[], on: number, now: Date): Promise<HourPeople> {
+  const s = standing(vs);
+  if (!s?.since.length) return { to: [], again: [], heard: [], back: 0 };
+  const own = await ownWeeks(db, week);
+  const all = who ? (own.given.has(who) ? [who] : []) : await clubAudience(db, own), whose: Whose = who ? 'own' : 'club';
+  if (upBefore(vs, on)) return { to: [], again: [], heard: all, back: 0 };
+  const told = await toldOfWeek(db, week, whose, all);
+  const up = Date.parse(s.since[0].published_at!);
+  const before = s.back ? all.filter((id) => told.has(id) && told.get(id)! < up) : [];
+  const renewed = before.length ? await toldOfWeek(db, week, whose, before, s.back) : new Map<string, number>();
+  return {
+    to: await reachable(db, all.filter((id) => !told.has(id)), now), again: await reachable(db, before.filter((id) => !renewed.has(id)), now),
+    heard: all.filter((id) => told.has(id) && (renewed.has(id) || !before.includes(id))), back: s.back,
+  };
+}
+
+/**
+ * For the page of the week (`announceAt` of GET weeks/:week): when its message goes out by itself. Null = none waits, or
+ * nobody is left to get it. Undefined = the switch is off, or it could not be read: nothing is said. Never throws.
+ */
+export async function waitingAt(db: Db, week: string, who: string | null, now = new Date()): Promise<string | null | undefined> {
+  try {
+    const on = await planTellSince(db);
+    if (on === null) return undefined;
+    const vs = await versionsFor(db, week, who), at = tellAt(vs, israelToday(now));
+    if (!at || at.getTime() <= now.getTime()) return null;
+    const p = await hourPeople(db, week, who, vs, on, now);
+    return p.to.length || p.again.length ? at.toISOString() : null;
+  } catch (e) {
+    console.error('[plan-told] when the week is told was not read', week, (e as { code?: string })?.code ?? (e as Error)?.name);
+    return undefined;
+  }
+}
 
 export async function runPlanTelling(db: Db, now: Date, o: { until?: number; onFail?: Fail } = {}): Promise<string[]> {
   const fired: string[] = [];
@@ -92,9 +130,9 @@ export async function runPlanTelling(db: Db, now: Date, o: { until?: number; onF
         if (upBefore(vs, on)) continue;
         const at = tellAt(vs, today)?.getTime();
         if (at === undefined || at > now.getTime() || now.getTime() - at > LATE_MS) continue;
-        const own = await ownWeeks(db, week);
-        const to = await left(db, week, who ? 'own' : 'club', who ? (own.given.has(who) ? [who] : []) : await clubAudience(db, own), now);
-        if (to.length) report(what, await tellLive(db, week, who, standing(vs)!.live, 'round-hour', to, o.until));
+        const { to, again, back } = await hourPeople(db, week, who, vs, on, now), v = { live: standing(vs)!.live, says: speaking(vs) };
+        if (to.length) report(what, await tellLive(db, week, who, v, 'round-hour', to, o.until));
+        if (again.length) report(`${what} again`, await tellLive(db, week, who, v, 'round-hour', again, o.until, back));
       } catch (e) { failed(what, e); }
     }
   } catch (e) { failed('planTold', e); }
@@ -104,15 +142,16 @@ export async function runPlanTelling(db: Db, now: Date, o: { until?: number; onF
   if (il.weekday !== 6 || il.hour < SATURDAY_HOUR || il.hour >= SATURDAY_UNTIL) return fired;
   const week = addDaysToDateStr(today, 1), opens = Date.parse(israelWallToUtc(today, SATURDAY_HOUR));
   /** The week as it stands, or null when it is not for this door: it waits for its own round hour, or went up after 18:00 and the coach asked to say nothing. */
-  const ready = async (who: string | null): Promise<{ live: VersionRow | null } | null> => {
+  const ready = async (who: string | null): Promise<{ live: VersionRow | null; says?: VersionRow } | null> => {
     const vs = await versionsFor(db, week, who);
     const s = standing(vs);
     // No version of it (its record failed): its time is not known, so only when the switch was on all week.
     if (!s) return on < opens - 7 * 86_400_000 ? { live: null } : null;
     if (upBefore(vs, on)) return null;
     if ((tellAt(vs, today)?.getTime() ?? 0) > now.getTime()) return null;
-    if (saysNothing(s.live) && Date.parse(s.since[0]?.published_at ?? '') >= opens) return null;
-    return { live: s.live };
+    const says = speaking(vs)!;
+    if (saysNothing(says) && Date.parse(s.since[0]?.published_at ?? '') >= opens) return null;
+    return { live: s.live, says };
   };
   try {
     const own = await ownWeeks(db, week);
@@ -123,13 +162,13 @@ export async function runPlanTelling(db: Db, now: Date, o: { until?: number; onF
       if (spent()) { fired.push('planSaturday → waits, no time'); return fired; }
       try {
         const r = await ready(who);
-        if (r) report(`planSaturday ${week} trainee`, await tellLive(db, week, who, r.live, 'saturday', [who], o.until));
+        if (r) report(`planSaturday ${week} trainee`, await tellLive(db, week, who, r, 'saturday', [who], o.until));
       } catch (e) { failed(`planSaturday ${week} trainee`, e); }
     }
     if (spent()) { fired.push('planSaturday → waits, no time'); return fired; }
     const packs = club.filter((id) => open.has(id));
     const r = packs.length ? await ready(null) : null;
-    if (r) report(`planSaturday ${week} club`, await tellLive(db, week, null, r.live, 'saturday', packs, o.until));
+    if (r) report(`planSaturday ${week} club`, await tellLive(db, week, null, r, 'saturday', packs, o.until));
   } catch (e) { failed(`planSaturday ${week}`, e); }
   return fired;
 }

@@ -3,6 +3,7 @@ import { logWeek, weekStartOf } from '@/lib/week-setup/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { allAthleteIds } from '@/lib/push';
+import { whoOfTheseSees } from '@/lib/day-session/who-sees';
 import { israelToday } from '@/lib/utils';
 import {
   trainingDayBeforeCopy, trainingEveningBeforeCopy,
@@ -95,10 +96,12 @@ export async function PUT(request: Request) {
 }
 
 async function view(supabase: ReturnType<typeof createServerClient>) {
-  const [store, cfgRow, athletes, overrides, groupsRes] = await Promise.all([
+  const today = israelToday();
+  const [store, cfgRow, reached, overrides, groupsRes] = await Promise.all([
     loadApprovals(supabase),
     supabase.from('app_settings').select('value').eq('key', 'reminder_config').maybeSingle(),
-    allAthleteIds(),
+    // Who the push goes to, as the tick asks it: who has the club's practice, on any date alike. Not read = no number.
+    allAthleteIds().then((ids) => whoOfTheseSees(supabase, ids, today, { practice: true })).then((ids) => ids.length, () => null),
     loadOverrides(supabase).catch(() => ({} as OverrideStore)),
     supabase.from('groups').select('id, name').eq('coach_id', COACH_ID),
   ]);
@@ -107,7 +110,6 @@ async function view(supabase: ReturnType<typeof createServerClient>) {
   let cfg = DEFAULT_CFG;
   try { cfg = { ...DEFAULT_CFG, ...JSON.parse(cfgRow.data?.value || '') }; } catch { /* default */ }
 
-  const today = israelToday();
   const dates = Array.from({ length: 8 }, (_, i) => addDays(today, i)).filter((d) => cfg.teamDays.includes(dowOf(d)));
   const days: ApprovalDay[] = [];
   // Every day's plan read at once — one after another took the screen past 5 s (#144).
@@ -118,7 +120,7 @@ async function view(supabase: ReturnType<typeof createServerClient>) {
     const decision = store.days[date];
     const pushes: ApprovalPush[] = [];
     const week = planWeekStartOf(date); // the team day's own plan-week, as the tick reads it
-    const all = `כל הרצים (${athletes.length})`;
+    const all = reached === null ? 'כל הרצים' : `כל הרצים (${reached})`;
     const prevDay = DAY_HE[(day + 6) % 7];
     const push = (stage: 'dayBefore' | 'eveningBefore', defHour: number, c: { title: string; body: string }, audienceDefault: string) => {
       const o = overrideFor(overrides, week, stage, day);

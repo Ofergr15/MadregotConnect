@@ -11,6 +11,8 @@
 //   photo                       → not hideable here (Drive photos aren't ours to delete) → 422
 import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StreamChat } from 'stream-chat';
+import { packChannelId } from '@/lib/packs/server';
+import { CHANNEL_TYPE } from '@/lib/stream/constants';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 
 export const MODERATION_ACTIONS = ['dismiss', 'resolve', 'hide'] as const;
@@ -47,6 +49,23 @@ export function parseCursor(raw: string | null): { at: string; id: string } | nu
   return m && Number.isFinite(Date.parse(m[1])) ? { at: m[1], id: m[2] } : null;
 }
 export const cursorOf = (r: { created_at: string; id: string }) => `${r.created_at}|${r.id}`;
+
+/**
+ * Is this a message of a pack chat, which only an admin hides? By the message's own room and not by the report's word:
+ * a report says what the reporter's phone sent, and a pack message reported as a run chat one is still a pack message.
+ * Throws when Stream could not say.
+ */
+export async function isPackChatTarget(stream: () => StreamChat, targetType: string, targetId: string): Promise<boolean> {
+  if (targetType === 'group_chat_message') return true;
+  if (!STREAM_TARGETS.has(targetType)) return false;
+  try {
+    const { message } = await stream().getMessage(targetId);
+    return !!message?.cid?.startsWith(`${CHANNEL_TYPE}:${packChannelId('')}`);
+  } catch (err) {
+    if (/not found|does not exist/i.test(String(err))) return false;
+    throw err;
+  }
+}
 
 /**
  * Hide one target. Idempotent: an already-hidden feed row is left with its first deleted_at, and

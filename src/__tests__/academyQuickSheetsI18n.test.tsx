@@ -52,7 +52,7 @@ describe('AcademyQuickSheets copy', () => {
     for (const s2 of [
       'שיבוץ ל־Amit ול־Noa',
       'ההצעה: Guy Mor, הפנוי ביותר (<bdi dir="ltr">3</bdi> מתוך <bdi dir="ltr">8</bdi>)',
-      'לשבץ כל אחד בנפרד', 'לפתוח את Noa Bar', 'דבוקה עוד לא נקבעה', 'להזכיר לי מחר', 'לא להציע את זה שוב',
+      'לשבץ כל אחד בנפרד', 'לפתוח את Noa Bar', 'רמה עוד לא נקבעה', 'להזכיר לי מחר', 'לא להציע את זה שוב',
     ]) expect(heOut).toContain(s2);
     const enOut = html('en', node);
     for (const s2 of ['Assigning Amit and Noa', '(<bdi dir="ltr">3</bdi> of <bdi dir="ltr">8</bdi>)', 'Open Noa Bar', 'Remind me tomorrow']) expect(enOut).toContain(s2);

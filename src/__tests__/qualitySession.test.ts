@@ -124,7 +124,7 @@ describe('wiring', () => {
     const stage = tick.slice(tick.indexOf('qualitySession:'), tick.indexOf('dispatchDueTestReminders(supabase'));
     expect(stage).toMatch(/already\(tag\)/);
     expect(stage).toMatch(/qualityPush\(supabase, today\)/);
-    expect(stage).toMatch(/markFired\(tag/);
+    expect(stage).toMatch(/sendOnce\(tag/);
     expect(stage).not.toMatch(/teamDays/);
   });
   it('"send it to me" is the same push, to the caller alone, and outside the ledger', () => {

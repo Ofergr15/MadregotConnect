@@ -398,6 +398,16 @@ export interface EffortReport {
   reason?: 'no_paced_plan' | 'no_laps' | 'laps_too_coarse';
 }
 
+export const isSideType = (type: string) => type === 'warmup' || type === 'cooldown';
+
+/**
+ * Row 180: is there anything in this plan besides its warm-up, its cool-down and rests? Only then are the two left out of
+ * the repetitions. A plan that is one easy run, whatever its step is called, is graded as before.
+ */
+function hasWork(planned: PlannedSegment[]): boolean {
+  return planned.some((seg) => !isSideType(seg.type) && !isRestType(seg.type));
+}
+
 /** How far a lap's length may be off the planned rep and still count as that rep. */
 const EFFORT_DISTANCE_TOL = 0.2;
 
@@ -442,7 +452,7 @@ function median(values: number[]): number | null {
  * target pace, so a time interval is looked for the same way — the athlete's watch
  * recorded a distance either way.
  */
-export function effortRequirements(planned: PlannedSegment[]): EffortRequirement[] {
+export function effortRequirements(planned: PlannedSegment[], sidesApart = false): EffortRequirement[] {
   const out: EffortRequirement[] = [];
   const byKey = new Map<string, EffortRequirement>();
 
@@ -465,9 +475,10 @@ export function effortRequirements(planned: PlannedSegment[]): EffortRequirement
     // requirement of two, not two of one). Keying both on the estimated length
     // used to merge "60 s at 4:00" (~250 m) with "250 m at 4:00", and the merged
     // requirement then looked for the 250 m rep as a 60 s lap.
-    const key = timed
+    // `sidesApart`: a warm-up written at the pace and length of a rep is not one more of that rep.
+    const key = (timed
       ? `t-${seg.durationSec}-${paceMin}-${paceMax}`
-      : `d-${Math.round(meters / 10)}-${paceMin}-${paceMax}`;
+      : `d-${Math.round(meters / 10)}-${paceMin}-${paceMax}`) + (sidesApart && isSideType(seg.type) ? '-side' : '');
     const existing = byKey.get(key);
     if (existing) {
       existing.needed++;
@@ -505,8 +516,12 @@ export function findPlannedEfforts(
   planned: PlannedSegment[],
   laps: Lap[],
   paceSec = DEFAULT_TOLERANCES.paceSec,
+  /** Row 180: the warm-up and the cool-down take their own laps, and are not in the answer or in its counts. */
+  workOnly = false,
 ): EffortReport {
-  const requirements = effortRequirements(planned);
+  const apart = workOnly && hasWork(planned);
+  const sought = effortRequirements(planned, apart);
+  const requirements = apart ? sought.filter((r) => !isSideType(r.stepType ?? '')) : sought;
   const usable = laps.filter(l => l.distance > 0 && lapPace(l) != null);
   const medianLapM = median(usable.map(l => l.distance));
   const base: EffortReport = {
@@ -525,7 +540,9 @@ export function findPlannedEfforts(
   if (usable.length < 2) return { ...base, reason: 'no_laps' };
 
   const spent = new Set<number>();
-  for (const requirement of [...requirements].sort((a, b) => b.distanceM - a.distanceM)) {
+  // Of two the same length the rep chooses first, not the warm-up.
+  const side = (r: EffortRequirement) => Number(apart && isSideType(r.stepType ?? ''));
+  for (const requirement of [...sought].sort((a, b) => b.distanceM - a.distanceM || side(a) - side(b))) {
     // Match a timed rep on the clock and a measured rep on the tape. Both are the
     // same question — "is there a lap of about this size" — asked on the axis the
     // plan actually specified, so a rep run off pace still has the right size.
@@ -639,9 +656,11 @@ export interface MatchOptions {
    * 95th percentile: 210-vs-168 across 586 runs is a strap dropout, not a heart.
    */
   hrAnchorBpm?: number | null;
+  /** Row 180: the warm-up and the cool-down are shown and are not `graded`. */
+  workOnly?: boolean;
 }
 
-const isRestType = (t: string) => t === 'rest' || t === 'recovery';
+export const isRestType = (t: string) => t === 'rest' || t === 'recovery';
 
 /**
  * Positional lap index per planned step, or null when the laps can't be aligned.
@@ -683,6 +702,7 @@ export function matchLapsToSteps(
   // rests makes the counts equal, align with them unmatched (shown, never scored),
   // rather than giving up on the whole session. Anything else still refuses to guess.
   const lapFor = alignLaps(planned, laps);
+  const apart = !!opts.workOnly && hasWork(planned);
   const aligned = lapFor != null;
 
   const segments: SegmentVerdict[] = planned.map((p, i) => {
@@ -715,7 +735,7 @@ export function matchLapsToSteps(
       // A few seconds and metres before the watch moved on (an open warm-up step left
       // at 19 m, 10-23) is no rep: shown, never scored.
       status: lap && lap.distance < 50 && lap.duration < 30 ? 'unknown' : status,
-      graded: p.graded && !(lap && lap.distance < 50 && lap.duration < 30),
+      graded: p.graded && !(lap && lap.distance < 50 && lap.duration < 30) && !(apart && isSideType(p.type)),
       metric: p.metric,
       plannedHrMin: hrBand?.min ?? null,
       plannedHrMax: hrBand?.max ?? null,
@@ -728,7 +748,7 @@ export function matchLapsToSteps(
   // HR-written step counts here exactly as a pace-written one does. It is excluded
   // only when the HR band or the HR data was missing, which is what
   // `hrUngradedReason` records.
-  const graded = segments.filter(s => s.graded || (s.metric === 'hr' && !s.hrUngradedReason));
+  const graded = segments.filter(s => s.graded || (s.metric === 'hr' && !s.hrUngradedReason && !(apart && isSideType(s.type))));
   return {
     aligned,
     segments,

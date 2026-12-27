@@ -22,6 +22,11 @@ describe('web useFeature / loadFeatures', () => {
     expect(await loadFeatures()).toEqual({});
   });
 
+  it('503 (the switches were not read): the fallback in its body, where what is on by default stays on', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify({ error: 'x', code: 'unavailable', features: { garmin_reauth_banner: true, web_feed_quiet: false } }), { status: 503 })));
+    expect(await loadFeatures()).toEqual({ garmin_reauth_banner: true, web_feed_quiet: false });
+  });
+
   it('fails closed on a network error', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => { throw new Error('offline'); }));
     expect(await loadFeatures()).toEqual({});

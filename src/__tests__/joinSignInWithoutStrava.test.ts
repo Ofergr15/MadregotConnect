@@ -24,6 +24,15 @@ describe('joining without Strava', () => {
     expect(welcome).toContain("action: 'who', token: t");
     expect(welcome).toContain("{ token, ...body }");
   });
+  it('back from Strava on a link that only opens by code: says so by that button, not as an error or a dead link', () => {
+    expect(join).toContain("returned === 'code'");
+    const note = join.indexOf('data-testid="join-use-code"');
+    expect(note).toBeGreaterThan(0);
+    expect(note).toBeLessThan(join.indexOf('data-testid="join-email-code"'));
+    expect(join).toContain("stravaReturn && stravaReturn !== 'code'");
+    expect(he.join.stravaUseCode).toBe('נכנסים עם קוד במייל');
+    expect(en.join.stravaUseCode).toBe('Sign in with an email code');
+  });
   it('has the strings in both languages', () => {
     for (const k of ['signInWithCode', 'signInWithCodeHint', 'signInToApp']) {
       expect(he.join[k]).toBeTruthy();

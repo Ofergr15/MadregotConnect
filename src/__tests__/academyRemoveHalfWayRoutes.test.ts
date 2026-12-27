@@ -46,7 +46,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   fail = () => false; told.length = 0;
   db = createMemoryDb({ fail: (q) => (fail(q as Q) ? { code: '57014', message: 'timeout' } : null), schema: {
-    athletes: ['id', 'coach_id', 'name', 'email', 'group_id', 'status', 'approved', 'removed_at', 'created_at', 'role', 'extra_roles', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id', 'academy_joined_on'],
+    athletes: ['id', 'coach_id', 'name', 'email', 'group_id', 'status', 'approved', 'removed_at', 'created_at', 'role', 'extra_roles', 'is_super_user', 'is_academy', 'is_core_runner', 'is_story_editor', 'academy_coach_id', 'academy_joined_on'],
     academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
     academy_coach_history: ['id', 'athlete_id', 'coach_id', 'started_on', 'ended_on', 'reason'],
     academy_slots: ['id', 'athlete_id', 'active_to'],

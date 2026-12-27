@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useLocale, useTranslations } from 'next-intl';
+import { useWatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import {
   Send, CheckCircle2, XCircle, Calendar, ChevronLeft, ChevronRight,
   Plus, Pencil, Trash2, BookOpen, Users, Check, AlertTriangle, ArrowDownToLine, Search, Archive,
@@ -14,8 +15,8 @@ import { announceReadOnly, useViewAsReadOnly } from '@/lib/view-as-person';
 import { formatPace } from '@/lib/garmin/pace';
 import { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { WorkoutEditorPanel } from '@/components/WorkoutEditor';
-import { Spinner, EmptyState, Sheet, Button, SaveFailed } from '@/components/ui';
-import { effectiveOffsetSec, fmtOffsetSec, type AcademyBand } from '@/lib/academy/bands';
+import { Spinner, EmptyState, Sheet, Button, ConfirmSheet, SaveFailed } from '@/components/ui';
+import { effectiveOffsetSec, fmtOffsetSec, type AcademyBand, levelName } from '@/lib/academy/bands';
 import { laneForBand, laneWorkouts, lanesDiffer, LANE_MARKS, type Lane } from '@/lib/academy/group-lane';
 import {
   entryHeadline, entryShape, entryVolume, filterLibrary, type LibraryEntry,
@@ -212,11 +213,14 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   const [whoOpen, setWhoOpen] = useState(false);
   const [groupPlans, setGroupPlans] = useState<any[]>([]);
   const [pushing, setPushing] = useState(false);
+  /** Asked before the week goes: it is written over theirs, and to their watches. */
+  const [asking, setAsking] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The coach's own list of workouts: a workout that did not get into it, or was not taken off it.
   const [libraryFailed, setLibraryFailed] = useState<'save' | 'delete' | null>(null);
   const tb = useTranslations('academyBookList');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  const watchNotes = useWatchNotes();
   const [pushResults, setPushResults] = useState<PushOutcome[] | null>(null);
 
   const byId = useMemo(() => new Map(athletes.map(a => [a.id, a])), [athletes]);
@@ -626,7 +630,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
           name: athlete.name,
           ok,
           msg: ok
-            ? `${t('sent', { workouts: count })}${how ? ` · ${how}` : ''}${skippedNote}`
+            ? `${t('sent', { workouts: count })}${how ? ` · ${how}` : ''}${skippedNote}${watchNotes(results.map((r: WatchNoteSource) => ({ ...r, athleteName: undefined }))).map((l) => ` · ${l}`).join('')}`
             : noAnswer ? tDoubt('noAnswer') : (failed?.error || data.message || data.error || t('pushFailed')),
         });
 
@@ -689,6 +693,14 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
   const sendLabel = selected.length === 1
     ? t('sendTo', { name: selected[0].name.split(' ')[0] })
     : t('sendToCount', { count: String(selected.length) });
+  // The question before it: only who has a watch is sent to. The rest get the week in the app.
+  const names = (list: AcademyAthlete[]) => list.map((a) => a.name).join(', ');
+  const sentTo = selected.filter((a) => a.hasGarmin);
+  const askLabel = !sentTo.length ? t('askSave') : sentTo.length === 1
+    ? t('sendTo', { name: sentTo[0].name.split(' ')[0] })
+    : t('sendToCount', { count: String(sentTo.length) });
+  const askText = !sentTo.length ? t('askSaveWho', { week: fmtWeekLabel(weekStart, locale), names: names(noGarmin) })
+    : [t('askWho', { week: fmtWeekLabel(weekStart, locale), names: names(sentTo) }), noGarmin.length ? t('noGarminWarning', { names: names(noGarmin) }) : ''].filter(Boolean).join(' ');
 
   return (
     <div className="space-y-5" dir="rtl">
@@ -996,7 +1008,7 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         ) : (
         <Button
           variant="secondary"
-          onClick={push}
+          onClick={() => setAsking(true)}
           disabled={pushing || filledDays.length === 0 || selected.length === 0}
           // Sending is the one green action on this screen. `secondary` supplies
           // the pill and the border, so the fill has to bring its own foreground —
@@ -1009,6 +1021,17 @@ export function AcademyPlanComposer({ athletes, initialAthleteId = null }: {
         </Button>
         )}
       </div>
+
+      <ConfirmSheet
+        open={asking}
+        onOpenChange={setAsking}
+        title={sentTo.length ? t('askTitle', { workouts: t('workoutCount', { count: filledDays.length }) }) : t('askSaveTitle', { workouts: t('workoutCount', { count: filledDays.length }) })}
+        description={askText}
+        confirmLabel={askLabel}
+        cancelLabel={t('askCancel')}
+        danger={false}
+        onConfirm={() => void push()}
+      />
 
       {/* Structured builder — reuses the same editor as the group planner. On save,
           also store the workout in the library for reuse. */}
@@ -1168,7 +1191,7 @@ function TraineePicker({
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-medium text-ink-700 truncate" dir="auto">{a.name}</span>
                 <span className="block text-xs text-ink-400 truncate">
-                  {a.band ? a.band.name : t('noBand')}{a.hasGarmin ? '' : ` · ${t('noGarmin')}`}
+                  {a.band ? levelName(a.band.name) : t('noBand')}{a.hasGarmin ? '' : ` · ${t('noGarmin')}`}
                 </span>
               </span>
               <span className={cn(
@@ -1258,7 +1281,7 @@ function GroupPlanPicker({
               </p>
             ) : lane === suggested ? (
               <p className="text-xs text-accent-900 leading-relaxed">
-                {t('autoPicked', { band: band?.name ?? '' })}
+                {t('autoPicked', { band: levelName(band?.name) })}
               </p>
             ) : null}
           </div>
@@ -1310,7 +1333,10 @@ function LibraryPicker({
   onClose: () => void;
 }) {
   const t = useTranslations('academyPlanComposer');
+  /** The library is one for all coaches, and a deleted workout is gone: asked first. */
+  const [removing, setRemoving] = useState<LibraryWorkout | null>(null);
   return (
+    <>
     <Sheet
       open
       onOpenChange={(o) => { if (!o) onClose(); }}
@@ -1336,7 +1362,7 @@ function LibraryPicker({
                   {(item.workout.steps || []).map(s => stepSummary(s, t)).join(' · ')}
                 </div>
               </button>
-              <button onClick={() => onDelete(item.id)} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 shrink-0" title={t('libraryRemove')} aria-label={t('libraryRemove')}>
+              <button onClick={() => setRemoving(item)} className="p-2.5 min-h-[44px] min-w-[44px] rounded-lg text-ink-400 hover:text-accent-red active:text-accent-red hover:bg-accent-red/10 active:bg-accent-red/10 shrink-0" title={t('libraryRemove')} aria-label={t('libraryRemove')}>
                 <Trash2 className="h-4 w-4" />
               </button>
             </div>
@@ -1344,6 +1370,16 @@ function LibraryPicker({
         )}
       </div>
     </Sheet>
+    <ConfirmSheet
+      open={!!removing}
+      onOpenChange={(o) => { if (!o) setRemoving(null); }}
+      title={removing ? t('libraryRemoveTitle', { name: removing.name }) : ''}
+      description={t('libraryRemoveAsk')}
+      confirmLabel={t('libraryRemoveYes')}
+      cancelLabel={t('askCancel')}
+      onConfirm={() => { if (removing) onDelete(removing.id); }}
+    />
+    </>
   );
 }
 

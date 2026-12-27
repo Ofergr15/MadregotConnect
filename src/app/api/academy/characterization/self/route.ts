@@ -70,7 +70,7 @@ export async function GET(request: Request) {
   try {
     const s = await self(request);
     if (s.denied) return s.denied;
-    const { supabase, me } = s;
+    const { caller, supabase, me } = s;
     const { data: card, error: cardError } = await supabase.from('academy_candidates').select('id').eq('athlete_id', me.id).maybeSingle();
     // Not read is not "not answered yet": the trainee would fill the form again.
     if (cardError && !isMissingTable(cardError)) throw cardError;
@@ -82,6 +82,7 @@ export async function GET(request: Request) {
       if (error) answers = { ...answers, updatedAt: undefined };
       else if (c) answers = ownAnswers(c as OwnRow);
     }
+    if (caller.viewingAsBy) answers = { ...answers, limitations: null };
     const answered = answers.availableDays.length > 0 && answers.weeklyKm != null;
     return NextResponse.json({ ...answers, answered, suggestedWeeklyKm: await recentWeeklyKm(supabase, me.id) });
   } catch (err) {

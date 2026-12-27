@@ -176,6 +176,16 @@ describe('GET /api/coach/week-suggestion?group=N', () => {
     expect(db.tables.weekly_plans).toHaveLength(4);
   });
 
+  it('an admin viewing as the coach stores no draft in their name, and sees one that is there', async () => {
+    caller.current.viewingAsBy = 'admin@x.test';
+    expect((await json(await get('group=2'))).body).toEqual({ suggestion: null });
+    expect(db.tables.week_suggestions).toHaveLength(0);
+    delete caller.current.viewingAsBy;
+    const { id } = (await json(await get('group=2'))).body.suggestion;
+    caller.current.viewingAsBy = 'admin@x.test';
+    expect((await json(await get('group=2'))).body.suggestion.id).toBe(id);
+  });
+
   it('no sent weeks to learn from → suggestion null, nothing stored', async () => {
     db.tables.weekly_plans.length = 0;
     expect((await json(await get('group=1'))).body).toEqual({ suggestion: null });

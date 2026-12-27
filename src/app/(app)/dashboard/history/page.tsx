@@ -2,11 +2,13 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
+import { WatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import { Calendar, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PlanDetail } from '@/components/PlanDetail';
 import { Card, Button, EmptyState, SkeletonList } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { weekBadge } from '@/lib/watch/delivered';
 import { gotNoAnswer } from '@/lib/no-answer';
 
 // No `original_input` / `parsed_workouts`: the list response deliberately no
@@ -23,23 +25,29 @@ interface PlanHistory {
     failed: number;
     pending: number;
   };
+  /** Something of it reached a watch; null = not read. */
+  delivered: boolean | null;
   workout_count: number;
 }
 
 const statusConfig = {
-  draft: { icon: Clock, color: 'text-band-3-ink', bg: 'bg-band-3/10', labelKey: 'draft' as const },
-  pushed: { icon: CheckCircle2, color: 'text-accent-900', bg: 'bg-accent-600/10', labelKey: 'pushed' as const },
-  partial: { icon: AlertCircle, color: 'text-band-3-ink', bg: 'bg-band-3/10', labelKey: 'partial' as const },
+  draft: { icon: Clock, color: 'text-band-3-ink', bg: 'bg-band-3/10' },
+  pushed: { icon: CheckCircle2, color: 'text-accent-900', bg: 'bg-accent-600/10' },
+  published: { icon: CheckCircle2, color: 'text-accent-900', bg: 'bg-accent-600/10' },
+  publishedUnknown: { icon: AlertCircle, color: 'text-band-3-ink', bg: 'bg-band-3/10' },
+  partial: { icon: AlertCircle, color: 'text-band-3-ink', bg: 'bg-band-3/10' },
 };
 
 export default function HistoryPage() {
   const t = useTranslations('history');
+  const tPlanner = useTranslations('planner');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const locale = useLocale();
   const [plans, setPlans] = useState<PlanHistory[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [repushError, setRepushError] = useState<string | null>(null);
+  const [repushSaid, setRepushSaid] = useState<WatchNoteSource[]>([]);
   const [expandedPlanId, setExpandedPlanId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -118,9 +126,10 @@ export default function HistoryPage() {
       }
 
       if (!response.ok) {
-        throw new Error((answer as { error?: string } | null)?.error || 'Failed to re-push workouts');
+        throw new Error((answer as { code?: string } | null)?.code === 'draft_not_sent' ? tPlanner('errors.draftNotSent') : (answer as { error?: string } | null)?.error || 'Failed to re-push workouts');
       }
 
+      setRepushSaid((answer as { results?: WatchNoteSource[] } | null)?.results ?? []);
       // Reload plans to refresh delivery status
       await loadPlans();
     } catch (err: any) {
@@ -165,6 +174,7 @@ export default function HistoryPage() {
         <p className="text-ink-400 mt-1">{t('subtitle')}</p>
       </div>
 
+      <WatchNotes results={repushSaid} />
       {repushError && (
         <div className="bg-accent-red/10 border border-accent-red/30 rounded-lg p-4 text-accent-red-ink text-sm">
           {repushError}
@@ -174,7 +184,8 @@ export default function HistoryPage() {
       {plans.length > 0 ? (
         <div className="space-y-3">
           {plans.map((plan) => {
-            const config = statusConfig[plan.status];
+            const badge = weekBadge(plan.status, plan.delivered);
+            const config = statusConfig[badge];
             const StatusIcon = config.icon;
             const isExpanded = expandedPlanId === plan.id;
 
@@ -215,9 +226,9 @@ export default function HistoryPage() {
                         })}
                       </p>
                       <p className="text-sm text-ink-400">
-                        {plan.workout_count} {t('workouts')} · {plan.delivery_stats.total > 0
+                        {plan.workout_count} {t('workouts')}{plan.delivered === null ? '' : ` · ${plan.delivery_stats.total > 0
                           ? `${plan.delivery_stats.total} ${t('deliveries')}`
-                          : t('notDelivered')}
+                          : t('notDelivered')}`}
                       </p>
                     </div>
                   </div>
@@ -232,7 +243,7 @@ export default function HistoryPage() {
                     )}
                     <div className={cn('flex items-center gap-1 px-2 py-1 rounded-full text-xs', config.bg, config.color)}>
                       <StatusIcon className="h-3 w-3" />
-                      {t(config.labelKey)}
+                      {tPlanner(badge)}
                     </div>
                   </div>
                 </div>

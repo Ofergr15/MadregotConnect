@@ -532,6 +532,18 @@ pain report out to the whole club, so the screen won't offer it and the module w
 resolve it. Routing is the club's decision; the recipient's own `management` category
 preference still applies on top.
 
+Recorded exposure change, **2026-12-24** (Profile v5 דבוקה tab; flag `pack_standing`, club scope, **default off**; answered
+25.12: the member's own place only): `GET /api/athletes/[id]/pack-rank` gives a member numbers about their **own pack** that
+the club board does not (`lib/profile/pack-standing.ts`, `pack-standing-server.ts`). **Nobody is named**, and the member
+table's names are not read.
+- Own pack only: `requireCallerForAthlete`, and the pack is always `[id]`'s `group_id`. Staff may read any member's.
+- The member's own place and value, how many are counted, the leader's value and the median as numbers, the gaps to the places
+  above and below. Periods of 1, 4, 13 and 52 weeks. Never a pace, never a row list. Under 4 counted members: 404.
+- Anyone hiding pace, or off the boards (`leaderboard_opt_out`), is out of it for everyone but themself; so is a teammate's
+  "רק אני" run, with its second stored copy. A failed read gives no numbers (500). Run rows are kept for a minute per pack in
+  the process; all of the above is read on every request.
+- Switch off or unreadable: 404. Pinned by `src/__tests__/profileV5PackStanding.test.ts`.
+
 Recorded exposure change, **2026-12-17** (personal AI coach chat, migration 423, owner
 approved 17.12): `/api/ai-coach` is the first route that sends a member's **own** run numbers
 (date, distance, duration, pace, avg/max HR, elevation, cadence, RPE, per-lap pace and HR) and
@@ -631,8 +643,10 @@ to its owner and the blocked member is never told. Blocks are enforced server-si
 unapplied); the comment previews inside feed cards and the Stream run chat are NOT
 filtered server-side yet (the native client hides those locally). Every moderation route
 answers **503** while 203 is unapplied, which the client reads as "fall back to
-/api/feedback". If you add a field to a report response, it must never reach a non-staff
-caller. Pinned by `src/__tests__/moderationRoutes.test.ts`.
+/api/feedback"; there a body with `context.kind = 'content_report'` keeps the same rules
+(`lib/feedback/content-report.ts`: the alert and the mail name nobody; the reported member is
+left out of the alert unless nobody else is on its list, and gets no mail at their own address). If you add a field to a report response, it must never reach a non-staff
+caller. Pinned by `src/__tests__/moderationRoutes.test.ts` and `src/__tests__/feedbackContentReport.test.ts`.
 
 Recorded exposure change, **2026-11-26** (race live, migration 380): the race map's
 `race_positions` row now has **two writers** — the runner's own phone
@@ -801,11 +815,11 @@ Recorded exposure change, **2026-12-12** (T120, `ask_coach_unhandled`, club scop
 (computed from Stream, `awaitingReply`; no column, no migration). New staff read
 `GET /api/academy/threads/unhandled` (`requireStaffCaller`; a manager sees the academy, a coach
 only their own trainees; 404 while off) — it returns trainee names, the wait and the newest
-message's text. New push to a runner: after `ASK_COACH_LEADER_REMINDER_HOURS` (12,
-`lib/academy/ask-coach-unhandled.ts`) the `cron/tick` reminds the **leader of that trainee's own
-pack** once per question (`ask_coach_unhandled`, ledger tag `askCoachUnhandled:<id>:<askedAt>`):
-the name and the hours only, **never the text**, linking to `/dashboard`. Pinned by
-`src/__tests__/askCoachUnhandled.test.ts`.
+message's text. The evening reminder (`cron/tick`, owner decision 26.12) reaches only the trainee's **own
+coaches**, after the staff-set hours (12 by default, `lib/academy/ask-coach-unhandled.ts`), and a day later, on a later
+evening, the **leaders of that trainee's own pack**; with no coach, the leaders first. Never a manager or an admin. Once per
+person and question (ledger tag `askCoachUnhandled:<person>:<trainee>:<askedAt>`): a leader, who is a runner, gets the name and
+the hours only, **never the text**. Pinned by `src/__tests__/askCoachUnhandledSteps.test.ts` and `askCoachUnhandled.test.ts`.
 
 Recorded exposure change, **2026-12-12** (T119, `ask_coach_leader_routing`, default off, per
 trainee): a trainee's message in their own academy thread ("שאל את המאמן") now also pushes the
@@ -948,6 +962,8 @@ like an academy-only trainee — their own `weekly_plans` rows (academy or not) 
 day sessions — on the home (`/api/dashboard/weekly`), `/api/me/plan-history`, `/api/plans/week`, the feed week
 target and the watch (`loadOwnWeek`, `resendOwnDay`). A failed youth read keeps the club week (not youth data).
 Pinned by `src/__tests__/youthOwnWeekY2.test.ts`.
+**The run chat's assistant** (flag `run_chat_ai`, **default off**, resolved per caller; a failed read counts as off): `POST /api/run-chat/[chatId]/ai` answers 403
+`run_chat_ai_off` right after `canAccessChat`, and the web shows no AI button or "@" suggestion. Pinned by `src/__tests__/runChatAssistantSwitch.test.ts`.
 **No AI for youth** (owner rule 14.12, a narrowing; flag `youth_no_ai`, club scope, **default off**; a failed flag read counts as on): `POST /api/run-chat/[chatId]/ai` refuses a model turn (403
 `youth_no_ai`) when the chat's runner is a youth or the caller is a youth — staff included — before the turn is
 claimed, Stream is read or the model is called; a failed youth read refuses too (`aiWithheld`, `lib/youth/no-ai.ts`; switch `youthGuardOn`, `lib/youth/flag-guard.ts`).

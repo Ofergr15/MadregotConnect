@@ -15,6 +15,14 @@ export function isLikelyEmail(value: string | null | undefined): boolean {
   return !!value && EMAIL_RE.test(value.trim());
 }
 
+/**
+ * A NEW address with `*` is refused wherever somebody types one. It is legal, but no mail provider gives one out, and
+ * PostgREST reads it as "anything" in a search (lib/db/exact-address). Not part of `isLikelyEmail`, which the sign-in
+ * uses too: a member who already has such an address still gets in.
+ */
+export const hasStar = (email: unknown): boolean => typeof email === 'string' && email.includes('*');
+export const STAR_HE = 'כתובת המייל לא תקינה: אי אפשר להשתמש בכוכבית (*).';
+
 /** Lower/trim, so the pending-email unique index (which does not lower()) holds. */
 export function normaliseEmail(value: string): string {
   return value.toLowerCase().trim();

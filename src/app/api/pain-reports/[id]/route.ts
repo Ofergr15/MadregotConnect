@@ -1,4 +1,6 @@
 import { NextResponse } from 'next/server';
+import { internalErrorBody } from '@/lib/api-error';
+import { logCode } from '@/lib/log-code';
 import { PAIN_SELECT, painDetail, shapePain, type PainRow } from '@/lib/feedback/pain-server';
 import { EFFECTS, SIDES, SINCE } from '@/lib/feedback/pain';
 import { loadPain } from './load';
@@ -53,6 +55,9 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
     if (body.note !== undefined) patch.note = typeof body.note === 'string' && body.note.trim() ? body.note.trim().slice(0, 1000) : null;
   }
   const { data, error } = await l.db.from('pain_reports').update(patch).eq('id', id).select(PAIN_SELECT).single();
-  if (error) return NextResponse.json({ error: 'Failed to update', details: error.message }, { status: 500 });
+  if (error) {
+    console.error('[pain-reports] PATCH failed:', logCode(error));
+    return NextResponse.json(internalErrorBody('Failed to update'), { status: 500 });
+  }
   return NextResponse.json({ report: shapePain(data as PainRow) });
 }

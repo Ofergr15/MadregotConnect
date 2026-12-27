@@ -15,7 +15,7 @@ import {
 } from '@/lib/plans/day-review';
 import { formatPaceRange } from '@/lib/garmin/pace';
 import { boardStates } from '@/lib/plans/publish-boards';
-import { sessionKind } from '@/lib/plans/session-label';
+import { placeInDay, sessionKind } from '@/lib/plans/session-label';
 import { classifyWorkout, sessionHeadline } from '@/lib/plans/session-summary';
 import { type StepUnits } from '@/lib/plans/step-display';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
@@ -82,6 +82,8 @@ export interface DayByDayReviewProps {
   previewText: string;
   loading: boolean;
   publishing: boolean;
+  /** What the last publish did, beside the button that did it. */
+  afterPublish?: ReactNode;
   saving: boolean;
   onEditSteps: () => void;
   programPdfUrl: string | null;
@@ -200,7 +202,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
     const kind = sessionKind(w);
     if (kind === 'morning') return tp('sessionMorning');
     if (kind === 'evening') return tp('sessionEvening');
-    if (kind === 'part') return tp('partLabel', { index: w.partIndex ?? 1, count: w.partCount ?? 1 });
+    if (kind === 'part') return tp('partLabel', { index: placeInDay(w, unified), count: w.partCount ?? 1 });
     return '';
   };
 
@@ -270,6 +272,7 @@ export function DayByDayReview(props: DayByDayReviewProps) {
 
       {/* ═══ the step bar ═══ */}
       <div className="sticky bottom-0 -mx-4 mt-4 flex flex-wrap items-center gap-3 border-t border-page bg-card px-4 py-3">
+        {props.afterPublish && <div className="basis-full">{props.afterPublish}</div>}
         <span className="text-xs font-bold text-ink-900">
           {day
             ? t('flowStep', { n: step + 1 })

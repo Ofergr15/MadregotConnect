@@ -5,9 +5,10 @@ import { Footprints } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn, memberPackName } from '@/lib/utils';
+import { LOGS_WITHIN_DAYS } from '@/lib/academy/no-data';
 import { StaffBack } from '@/components/staff/StaffBack';
-import { BULK_TEXT_MAX, LAST_RUN_LOOKBACK_DAYS, type NotRunResult } from '@/lib/admin/not-run';
-import { dryRunBody, dryRunErrorKey, filterChips, shortDay, type DryRunResult } from '@/lib/admin/not-run-view';
+import { BULK_TEXT_MAX, LAST_RUN_LOOKBACK_DAYS, type NotRunPerson, type NotRunResult } from '@/lib/admin/not-run';
+import { dryRunBody, dryRunErrorKey, filterChips, shortDay, splitNotRun, type DryRunResult } from '@/lib/admin/not-run-view';
 
 // ═════════════════════════════════════════════════════════════════════════════
 // ניהול ← כלי צוות ← מי עוד לא רץ (task 251): active members with no run this activity
@@ -24,6 +25,7 @@ export default function NotRunPage() {
   const { data, error, isLoading } = useApi<NotRunResult>(`/api/admin/not-run${group === 'all' ? '' : `?group=${encodeURIComponent(group)}`}`);
   // The chips come from the unfiltered list, so picking a pack doesn't make the others vanish.
   const { data: everyone } = useApi<NotRunResult>('/api/admin/not-run');
+  const split = data && splitNotRun(data);
   const status = (error as { status?: number } | undefined)?.status;
 
   return (
@@ -41,7 +43,7 @@ export default function NotRunPage() {
       )}
       {isLoading && !data && <div data-testid="notrun-loading" className="h-48 animate-pulse rounded-[16px] bg-card" />}
 
-      {data && (
+      {data && split && (
         <>
           <div role="radiogroup" aria-label={t('packFilter')} className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-3">
             {filterChips(everyone ?? data).map((c) => (
@@ -52,33 +54,50 @@ export default function NotRunPage() {
             ))}
           </div>
 
-          <p className="px-1 pb-2 text-[15px] font-bold text-ink-700">
-            {data.total.notRun === 0 ? t('allRan') : t('summary', { notRun: data.total.notRun, members: data.total.members })}
-          </p>
+          {/* "Everyone has run" is said only when it is known about everyone. */}
+          {(split.notRun > 0 || split.notConnected.length < split.members || split.members === 0) && (
+            <p className="px-1 pb-2 text-[15px] font-bold text-ink-700">
+              {split.notRun > 0 ? t('summary', { notRun: split.notRun, members: split.members }) : split.notConnected.length ? t('allConnectedRan') : t('allRan')}
+            </p>
+          )}
 
-          {data.groups.filter((g) => g.notRun > 0).map((g) => (
+          {split.groups.filter((g) => g.notRun > 0).map((g) => (
             <section key={g.groupId ?? 'none'} className="mb-3">
               <p className="px-1 pb-1.5 text-[12.5px] font-extrabold text-ink-500"><bdi>{g.name ? memberPackName(g.name) : th('noPack')}</bdi> · {t('packLine', { notRun: g.notRun, members: g.members })}</p>
               <ul className="overflow-hidden rounded-[16px] bg-card">
-                {g.people.map((p) => {
-                  const day = shortDay(p.lastRunDate);
-                  return (
-                    <li key={p.id} data-person={p.id} className="flex items-center gap-2.5 border-t-[0.5px] border-black/[0.07] px-3 py-2.5 first:border-t-0">
-                      <b dir="auto" className="min-w-0 flex-1 truncate text-[14px] text-ink-900">{p.name}</b>
-                      <small className={cn('shrink-0 text-[12px]', day ? 'text-ink-400' : 'font-bold text-[#C2410C]')}>
-                        {day ? t('lastRun', { day }) : t('noRun', { days: LAST_RUN_LOOKBACK_DAYS })}
-                      </small>
-                    </li>
-                  );
-                })}
+                {g.people.map((p) => <PersonRow key={p.id} person={p} />)}
               </ul>
             </section>
           ))}
 
-          {data.total.notRun > 0 && <Composer group={group} />}
+          {split.notConnected.length > 0 && (
+            <section data-testid="not-connected" className="mb-3">
+              <p className="px-1 text-[12.5px] font-extrabold text-ink-500">{t('notConnected')} · <span className="tabular-nums">{split.notConnected.length}</span></p>
+              <p className="px-1 pb-1.5 text-[12px] text-ink-400">{t('notConnectedNote', { days: LOGS_WITHIN_DAYS })}</p>
+              <ul className="overflow-hidden rounded-[16px] bg-card">
+                {split.notConnected.map((p) => <PersonRow key={p.id} person={p} pack={p.pack ? memberPackName(p.pack) : th('noPack')} />)}
+              </ul>
+            </section>
+          )}
+
+          {split.notRun > 0 && <Composer group={group} />}
         </>
       )}
     </div>
+  );
+}
+
+function PersonRow({ person: p, pack }: { person: NotRunPerson; pack?: string }) {
+  const t = useTranslations('staffNotRun');
+  const day = shortDay(p.lastRunDate);
+  return (
+    <li data-person={p.id} className="flex items-center gap-2.5 border-t-[0.5px] border-black/[0.07] px-3 py-2.5 first:border-t-0">
+      <b dir="auto" className="min-w-0 flex-1 truncate text-[14px] text-ink-900">{p.name}</b>
+      {pack && <small className="shrink-0 text-[12px] text-ink-400"><bdi>{pack}</bdi></small>}
+      <small className={cn('shrink-0 text-[12px]', day || pack ? 'text-ink-400' : 'font-bold text-[#C2410C]')}>
+        {day ? t('lastRun', { day }) : t('noRun', { days: LAST_RUN_LOOKBACK_DAYS })}
+      </small>
+    </li>
   );
 }
 

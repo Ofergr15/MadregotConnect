@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { computeSetupState } from '@/lib/onboarding/setup-tasks';
 import { phoneAppState } from '@/lib/onboarding/phone-app';
+import { missingCard } from '@/lib/onboarding/missing-card';
 import { KIT_SIZE_COLUMNS_100, kitSizeSetupInput } from '@/lib/kit-sizes';
 
 export const dynamic = 'force-dynamic';
@@ -72,6 +73,9 @@ export async function GET(request: Request) {
     // alongside the row, not after it (one wave fewer on this every-screen read).
     const phoneRead = pushRead.then((r) => phoneAppState(auth.user.athleteId!, r.count ?? 0, new URL(request.url).origin));
 
+    // `native_completeness_card` (off): sent now, beside the row. Never throws.
+    const cardRead = missingCard(supabase, { ...auth.user, athleteId: auth.user.athleteId });
+
     let migrated = true;
     let { data: row, error } = await supabase
       .from('athletes')
@@ -106,7 +110,7 @@ export async function GET(request: Request) {
 
     // Separate read rather than a nested select: the FK alias for groups differs
     // between environments here, and a bad embed fails the whole request.
-    const [groupName, phoneApp] = await Promise.all([
+    const [groupName, phoneApp, card] = await Promise.all([
       athlete.group_id
         ? supabase
             .from('groups')
@@ -116,6 +120,7 @@ export async function GET(request: Request) {
             .then(({ data: group }) => (group?.name as string | undefined) || null)
         : Promise.resolve(null),
       phoneRead,
+      cardRead,
     ]);
 
     const state = computeSetupState({
@@ -155,6 +160,7 @@ export async function GET(request: Request) {
       completedAt,
       ...state,
       phoneApp,
+      ...(card ? { card } : {}),
     });
   } catch (err) {
     console.error('Failed to resolve onboarding state:', err);

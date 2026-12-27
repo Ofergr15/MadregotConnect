@@ -76,8 +76,8 @@ export async function GET(request: Request) {
       let planned = 0, completed = 0;
       for (const a of report.athletes) {
         if (visible && !visible.has(a.athleteId)) continue;
-        planned += a.week.plannedCount ?? 0;
-        completed += a.week.completedCount ?? 0;
+        planned += (a.week.all ?? a.week).plannedCount ?? 0;
+        completed += (a.week.all ?? a.week).completedCount ?? 0;
       }
       return [weekStart, { planned, completed }] as const;
     }));

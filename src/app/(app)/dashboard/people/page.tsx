@@ -5,6 +5,9 @@ import { Suspense, useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import { useTranslations } from 'next-intl';
+import { mailNotSentKey, reminderWent, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
+import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { Search, Smartphone, Watch, Footprints, Bell, CheckCircle2, CalendarDays, UserRound, Plus, Route, Layers, Wrench, PauseCircle, UserMinus, ChevronLeft } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { SizedImg } from '@/components/SizedImg';
@@ -252,15 +255,32 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
   const ts = useTranslations('setup');
   const setup = setupLine(p);
   const [sent, setSent] = useState<'idle' | 'busy' | 'ok' | 'fail'>('idle');
+  // What went through last: the card stays open while the list comes back, and the button in that place is then another one.
+  const [did, setDid] = useState<'approve' | 'remind' | null>(null);
+  // Beside a plain failure: the mail after an approval, or a reminder, that did not go.
+  const [mailFailed, setMailFailed] = useState<MailNotSentKey | 'reminderFailed' | null>(null);
+  // An approval refused with a reason.
+  const [refused, setRefused] = useState<ApproveRefusal | null>(null);
+  // Brought back only to wait for an approval: said here, because the account section leaves the card with the new list.
+  // Until that list is in it is the row they were brought back from, and once they are approved it is no longer so.
+  const tq = useTranslations('entryQueue');
+  const [backFrom, setBackFrom] = useState<Person | null>(null);
   const ago = (n: number | null) => (n === null ? '—' : n <= 0 ? t('today') : n === 1 ? t('yesterday') : t('daysAgo', { n }));
   const roleName = p.role === 'coach' ? t('role_coach') : p.role === 'academy_coach' ? t('role_academy_coach') : p.role === 'admin' ? t('role_admin') : null;
   const tags = [packLabel, p.isAcademy ? t('area_academy') : null, p.isCore ? t('area_core') : null, isStaffPerson(p) ? (roleName ?? t('area_staff')) : null, waiting ? t('area_waiting') : null].filter(Boolean).join(' · ');
   const profile = teammateHref(p.id);
 
-  const post = async (url: string, body: Record<string, string>) => {
+  const post = async (action: 'approve' | 'remind', body: Record<string, string>) => {
     setSent('busy');
+    setDid(null);
+    setMailFailed(null);
+    setRefused(null);
     try {
-      const res = await fetch(url, { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const res = await fetch(action === 'approve' ? '/api/admin/approve' : '/api/admin/entry-queue/nudge', { method: 'POST', headers: await bearerHeaders(), body: JSON.stringify(body) });
+      const out = res.ok ? await res.json().catch(() => null) : null;
+      if (res.ok && action === 'remind' && !reminderWent(out)) { setMailFailed('reminderFailed'); setSent('fail'); return; }
+      if (res.ok) { setDid(action); setMailFailed(mailNotSentKey(out)); }
+      else if (action === 'approve') setRefused(approveRefusal(res.status, await res.json().catch(() => null)));
       setSent(res.ok ? 'ok' : 'fail');
       if (res.ok) onDone();
     } catch { setSent('fail'); }
@@ -306,24 +326,27 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
         <button type="button" onClick={onPack} className="min-h-[48px] rounded-2xl bg-card text-[13.5px] font-semibold text-brand-600">{t('actPack')}</button>
         {waiting ? (
           p.groupId ? (
-            <button type="button" disabled={sent === 'busy' || sent === 'ok'} onClick={() => post('/api/admin/approve', { athleteId: p.id })}
+            <button type="button" disabled={sent === 'busy' || did === 'approve'} onClick={() => post('approve', { athleteId: p.id })}
               className="min-h-[48px] rounded-2xl bg-accent-900 text-[13.5px] font-semibold text-white disabled:opacity-60">
-              {sent === 'ok' ? `✓ ${t('actApproved')}` : t('actApprove')}
+              {did === 'approve' ? `✓ ${t('actApproved')}` : t('actApprove')}
             </button>
           ) : (
             <Link href="/dashboard/entry-queue?at=mine" className="flex min-h-[48px] items-center justify-center rounded-2xl bg-card text-[13.5px] font-semibold text-brand-600">{t('actApprove')}</Link>
           )
         ) : (
-          <button type="button" disabled={sent === 'busy' || sent === 'ok'} onClick={() => post('/api/admin/entry-queue/nudge', { athleteId: p.id })}
+          <button type="button" disabled={sent === 'busy' || did === 'remind'} onClick={() => post('remind', { athleteId: p.id })}
             className="min-h-[48px] rounded-2xl bg-card text-[13.5px] font-semibold text-brand-600 disabled:opacity-60">
-            {sent === 'ok' ? `✓ ${t('actSent')}` : t('actRemind')}
+            {did === 'remind' ? `✓ ${t('actSent')}` : t('actRemind')}
           </button>
         )}
       </div>
-      {sent === 'fail' && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{t('actFailed')}</p>}
+      {(sent === 'fail' || mailFailed) && <p className="mt-2 text-center text-xs font-semibold text-accent-red">{mailFailed ? tq(mailFailed) : refused ? <ApproveRefused refusal={refused} /> : t('actFailed')}</p>}
 
       {/* Managing the account — what the old roster (ספורטאים) held (2026-10-20). */}
-      {!waiting && <AccountSection person={p} onDone={onDone} />}
+      {backFrom && (backFrom === p || !p.approved) && (
+        <p role="status" dir="auto" className="mt-3 text-center text-[13px] font-semibold text-ink-700">{tq('restoreWaiting', { name: p.name })}</p>
+      )}
+      {!waiting && <AccountSection person={p} onDone={onDone} onWaits={() => setBackFrom(p)} />}
     </div>
   );
 }
@@ -334,7 +357,7 @@ function FaceCard({ person: p, today, packLabel, onPack, onDone }: {
  * removal (/api/admin/entry-queue/remove) — reversible — never the roster's hard
  * delete. Each destructive step asks once more.
  */
-function AccountSection({ person: p, onDone }: { person: Person; onDone: () => void }) {
+function AccountSection({ person: p, onDone, onWaits }: { person: Person; onDone: () => void; onWaits: () => void }) {
   const t = useTranslations('people');
   const [busy, setBusy] = useState<string | null>(null);
   const [confirm, setConfirm] = useState<'pause' | 'remove' | null>(null);
@@ -345,7 +368,12 @@ function AccountSection({ person: p, onDone }: { person: Person; onDone: () => v
     setBusy(key); setRefused(null);
     try {
       const res = await fetch(url, { method, headers: await bearerHeaders(), body: JSON.stringify(body) });
-      if (res.ok) { setDone(key); onDone(); return; }
+      if (res.ok) {
+        const { waiting } = (await res.json().catch(() => ({}))) as { waiting?: boolean };
+        if (waiting) onWaits(); else setDone(key);
+        onDone();
+        return;
+      }
       const answer = (await res.json().catch(() => ({}))) as { error?: string; code?: string };
       setRefused(answer.code && answer.error ? answer.error : t('actFailed'));
     } catch { setRefused(t('actFailed')); } finally { setBusy(null); setConfirm(null); }

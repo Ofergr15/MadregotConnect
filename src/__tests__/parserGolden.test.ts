@@ -15,6 +15,7 @@ vi.mock('@anthropic-ai/sdk', () => ({
 
 const { paceFromNotes, validateAndFixStep, extractJson, parseWorkoutPlan, ParseTimeoutError, PARSE_DEADLINE_MS, detectWorkoutType } =
   await import('@/lib/ai/parser');
+const { parseClubText } = await import('@/lib/day-session/workout');
 
 const sec = (m: number, s: number) => m * 60 + s;
 
@@ -99,7 +100,7 @@ describe('vision call deadline', () => {
 
   it('streams with adaptive thinking + effort low, no budget_tokens / temperature', async () => {
     stream.mockReturnValue({ finalMessage: async () => ({ content: [{ type: 'text', text: '{"workouts":[{"dayOfWeek":0,"steps":[]}]}' }] }) });
-    await parseWorkoutPlan({ imageBase64: 'x', imageMediaType: 'application/pdf' }).catch(() => {});
+    await parseWorkoutPlan({ imageBase64: 'JVBERi0xLjQK', imageMediaType: 'application/pdf' }).catch(() => {});
     const [params, opts] = stream.mock.calls[0] as [Record<string, unknown>, { signal: AbortSignal }];
     expect(params.thinking).toEqual({ type: 'adaptive' });
     expect(params.output_config).toEqual({ effort: 'low' });
@@ -113,7 +114,7 @@ describe('vision call deadline', () => {
       finalMessage: () =>
         new Promise((_, reject) => signal.addEventListener('abort', () => reject(new Error('Request was aborted.')))),
     }));
-    const p = parseWorkoutPlan({ imageBase64: 'x', imageMediaType: 'application/pdf' });
+    const p = parseWorkoutPlan({ imageBase64: 'JVBERi0xLjQK', imageMediaType: 'application/pdf' });
     const caught = p.catch((e) => e);
     await vi.advanceTimersByTimeAsync(PARSE_DEADLINE_MS + 1);
     const err = await caught;
@@ -127,9 +128,31 @@ describe('vision call deadline', () => {
     stream.mockImplementation(() => ({
       finalMessage: () => new Promise((_, reject) => setTimeout(() => reject(new Error('bad json')), PARSE_DEADLINE_MS - 30_000)),
     }));
-    const caught = parseWorkoutPlan({ imageBase64: 'x', imageMediaType: 'application/pdf' }).catch((e) => e);
+    const caught = parseWorkoutPlan({ imageBase64: 'JVBERi0xLjQK', imageMediaType: 'application/pdf' }).catch((e) => e);
     await vi.advanceTimersByTimeAsync(PARSE_DEADLINE_MS);
     expect((await caught).message).toBe('bad json');
     expect(stream).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the effort of a line', () => {
+  it.each([
+    ['5km tempo', 'tempo'], ['5km marathon pace', 'marathon_pace'], ['5 ק״מ קצב מרתון', 'marathon_pace'],
+  ])('read without the model: %s', async (line, zone) => {
+    const [w] = (await parseWorkoutPlan({ text: `יום שלישי: ${line}` })).workouts;
+    expect(w.steps.map((s) => s.targetZone)).toEqual([zone]);
+  });
+  // Not in the forms the reader is sure of (lib/academy/quick-known.ts): the model reads the plan, and the day session asks.
+  it.each([
+    ['5km mp', true], ['5km half marathon', false], ['5km half-marathon', false], ['5km half-marathon pace', false], ['5km half-mp', false],
+    ['5 ק״מ חצי מרתון', false], ['5 ק״מ חצי-מרתון', false], ['5 ק״מ 1/2 מרתון', false],
+  ])('in doubt, so the model reads it, and half a marathon is never marathon pace: %s', async (line, marathon) => {
+    stream.mockReset();
+    stream.mockImplementation(() => { throw new Error('model'); });
+    await expect(parseWorkoutPlan({ text: `יום שלישי: ${line}` })).rejects.toThrow('model');
+    expect(stream).toHaveBeenCalled();
+    const read = parseClubText(line);
+    expect(read.ask).toBe(true);
+    expect(read.steps.some((s) => s.targetZone === 'marathon_pace')).toBe(marathon);
   });
 });

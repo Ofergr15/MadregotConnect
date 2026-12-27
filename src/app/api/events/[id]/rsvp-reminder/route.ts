@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { isFeatureEnabled } from '@/lib/features/server';
+import { eventCancelled } from '@/lib/events/cancelled';
 import { israelToday } from '@/lib/utils';
 import { isRemindable, reminderCopy, rsvpCounts, unansweredFor } from '@/lib/events/rsvp-reminder';
 import { internalErrorBody } from '@/lib/api-error';
@@ -44,7 +45,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     return NextResponse.json({
       dryRun: true,
       event: { id: e.id, name: e.name, date: e.date },
-      remindable: isRemindable(e, israelToday()),
+      remindable: isRemindable(e, israelToday()) && !(await eventCancelled(db, id)),
       counts: rsvpCounts(registrations),
       unanswered: unansweredFor((roster ?? []) as never, registrations),
       push: { ...reminderCopy('he', { name: e.name, date: e.date }), url: `/dashboard/calendar/${encodeURIComponent(e.id)}` },

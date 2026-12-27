@@ -5,6 +5,7 @@ import { hasRole } from '@/lib/auth/roles';
 import { isProtectedEmail } from '@/lib/constants';
 import { athleteDeleteBlock, deleteTargetRefusal } from '@/lib/admin/delete-guard';
 import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
+import { endLeaveOnRecord } from '@/lib/lifecycle/events';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -33,6 +34,7 @@ export async function POST(request: Request) {
   if (refusal) return NextResponse.json({ error: refusal.code }, { status: 400 });
 
   if (b.mode === 'soft') {
+    try { await endLeaveOnRecord(db, row.id, caller.athleteId); } catch { return NextResponse.json({ error: 'not removed, try again' }, { status: 500 }); }
     const r = await softRemove(db, row.id, caller.athleteId);
     if (r.ok) console.log(`[people/delete] ${caller.email} soft-removed ${row.id} (${row.name})`);
     return r.ok ? NextResponse.json({ ok: true, mode: 'soft' }) : NextResponse.json({ error: r.error, code: r.code }, { status: 500 });
@@ -43,8 +45,10 @@ export async function POST(request: Request) {
   if (block.error) return NextResponse.json({ error: 'references not read' }, { status: 500 });
   if (block.blocked) return NextResponse.json({ error: block.blocked, code: 'blocked' }, { status: 409 });
   const r = await purgeAthlete(db, row, caller.athleteId);
-  if (r.code) return NextResponse.json({ error: r.error, code: r.code }, { status: 500 });
-  console.log(`[people/delete] ${caller.email} PURGED ${row.id} (${row.name}):`, JSON.stringify({ removed: r.removed, failed: r.failed, auth: r.authUsers }));
+  if (r.code) return NextResponse.json({ error: r.error, code: r.code }, { status: r.code === 'blocked' ? 409 : 500 });
+  const what = JSON.stringify({ removed: r.removed, failed: r.failed, auth: r.authUsers });
+  if (r.ok) console.log(`[people/delete] ${caller.email} PURGED ${row.id} (${row.name}):`, what);
+  else console.error(`[people/delete] ${caller.email} full delete of ${row.id} stopped, the account is still there:`, what);
   return r.ok
     ? NextResponse.json({ ok: true, mode: 'full', removed: r.removed, failed: r.failed, authUsers: r.authUsers })
     : NextResponse.json({ error: r.error, removed: r.removed, failed: r.failed }, { status: 500 });

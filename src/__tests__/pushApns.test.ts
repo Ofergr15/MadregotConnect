@@ -102,8 +102,14 @@ describe('APNs fan-out alongside web-push', () => {
     sendApns.mockResolvedValue({ ok: false, status: 410, reason: 'Unregistered', dead: true });
     const r = await sendPushDetailed([ios('d1', 'a1')], { title: 'hi', body: 'x' });
     expect(r.sent).toBe(0);
+    expect(r.unsure).toBeUndefined(); // certainly not on the phone
     expect(deliveries()[0]).toMatchObject({ subscription_id: 'd1', accepted: false, error: 'apns:410 Unregistered' });
     expect(writes.updated).toContainEqual({ table: 'athlete_devices', patch: { apns_token: null }, ids: ['d1'] });
+  });
+
+  it.each([0, 500])('status %s is no clear answer: it may be on the phone', async (status) => {
+    sendApns.mockResolvedValue({ ok: false, status, reason: 'timeout', dead: false });
+    expect(await sendPushDetailed([ios('d1', 'a1')], { title: 'hi', body: 'x' })).toEqual({ sent: 0, byAthlete: {}, unsure: ['a1'] });
   });
 
   it('APNs throwing/failing never blocks web-push', async () => {

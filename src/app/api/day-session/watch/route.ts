@@ -24,6 +24,7 @@ const MOST_PER_SEND = 300;
 //
 // `oldCopies`: [{ athleteId, name }], whose watch may still hold an earlier version of the session. Always there, empty
 // when nobody; an answer without it is an older server's, which does not know.
+// A runner's `unconfirmed: true`: the day passed and the iPhone never confirmed. `state` stays 'waiting'; absent otherwise.
 // `keptOwn`: of the queued, whose day their own coach filled. Their watch keeps it and they get nothing;
 // null = could not be checked, absent = nobody.
 //

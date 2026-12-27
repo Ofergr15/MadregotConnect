@@ -297,12 +297,13 @@ describe('guard: every GarminClient use writes a refreshed token back', () => {
     'src/app/api/garmin/sync-activities/route.ts': 2, // cron + member sync (finally); PATCH backfills (map)
     'src/app/api/garmin/activity-details/route.ts': 1,
     'src/app/api/academy/segments/route.ts': 1,
-    'src/lib/garmin/push-week.ts': 1, // finally: push-workouts, watch/resend, dispatch/resend
+    'src/lib/garmin/push-week.ts': 2, // finally: push-workouts, watch/resend, dispatch/resend; and the client of afterCancel
     'src/lib/garmin/history-backfill.ts': 3, // each return after the client exists
     'src/lib/garmin/stream-backfill.ts': 1, // map
     'src/lib/garmin/workout-id-backfill.ts': 1,
     'src/lib/wellness/sweep.ts': 2, // nightly sweep + fetchNight
     'src/lib/day-session/watch.ts': 2,
+    'src/lib/day-session/try-own.ts': 3, // failed, sent, taken off the watch
     'src/lib/plans/club-week-cleanup.ts': 1,
     'src/lib/plan-execution/resolve.ts': 1,
   };

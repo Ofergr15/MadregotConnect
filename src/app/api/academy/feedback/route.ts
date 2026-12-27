@@ -21,7 +21,7 @@ import { getStreamServerClient } from '@/lib/stream/server';
 import { postAcademyFeedback } from '@/lib/academy/thread-server';
 import { notifyAthlete } from '@/lib/push';
 import { academyFeedbackCopy } from '@/lib/notifications/copy';
-import { callerMaySeePain } from '@/lib/feedback/pain-server';
+import { callerMaySeePainAnswer } from '@/lib/feedback/pain-answer-readers';
 import { commentWithNotice } from '@/lib/feedback/pain-view';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { academyThreadUrl } from '@/lib/academy/deep-links';
@@ -150,10 +150,10 @@ export async function GET(request: Request) {
           .eq('athlete_id', athleteId)
           .in('garmin_activity_id', keys)
           .order('created_at', { ascending: false });
-        const rows = (fb ?? []) as Array<{ garmin_activity_id: number | string; feel: number | null; difficulty: number | null; pain: boolean | null; pain_detail: string | null; comment: string | null }>;
+        const rows = (fb ?? []) as Array<{ garmin_activity_id: number | string; feel: number | null; difficulty: number | null; pain: boolean | null; pain_detail: string | null; comment: string | null; created_at: string }>;
         // Of the day: the newest. Of a run: its own number before the Strava one it was answered under earlier.
         const f = runId ? keys.map((k) => rows.find((r) => Number(r.garmin_activity_id) === k)).find(Boolean) : rows[0];
-        if (f && !(await callerMaySeePain(supabase, caller, athleteId))) {
+        if (f && !(await callerMaySeePainAnswer(supabase, caller, athleteId, f.created_at))) {
           traineeReport = { feel: f.feel, difficulty: f.difficulty, pain: null, painDetail: null, comment: commentWithNotice(f), painHidden: true };
         } else if (f) traineeReport = { feel: f.feel, difficulty: f.difficulty, pain: !!f.pain, painDetail: f.pain_detail, comment: f.comment };
       }

@@ -5,6 +5,8 @@ import { isFeatureEnabled } from '@/lib/features/server';
 import { forLeader } from '@/lib/packs/leader-safe';
 import { toMoment } from '@/lib/packs/moments';
 import { packChannelId } from '@/lib/packs/server';
+import { syncGroupChats } from '@/lib/group-chat/server';
+import { chatYouthIds } from '@/lib/youth/chat';
 import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
 import { internalErrorBody } from '@/lib/api-error';
 
@@ -15,8 +17,9 @@ const NO_SENDER = { status: 422, error: 'אי אפשר לשלוח מהחשבון
 const CHAT_OFF = { status: 422, error: 'הצ׳אט של הדבוקה סגור כרגע, ולכן ההודעה לא נשלחה.', code: 'chat_off' };
 const EMPTY = { status: 422, error: 'ההודעה ריקה, ולכן לא נשלחה.', code: 'empty' };
 
-/** The two switches that open the pack chat in the app, for whoever sends. Both off = nobody could read the message. */
+/** The two switches that open the pack chat in the app, for whoever sends. Both off = nobody could read the message. Under 21: never (a failed read throws). */
 async function chatOn(athleteId: string, db: ReturnType<typeof createServerClient>): Promise<boolean> {
+  if ((await chatYouthIds(db)).has(athleteId)) return false;
   return (await Promise.all((['native_pack_chat', 'academy_pack_chat'] as const).map((f) => isFeatureEnabled(f, athleteId, db)))).some(Boolean);
 }
 
@@ -75,6 +78,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       return NextResponse.json(forLeader({ moment: toMoment(existing), alreadySent: true }));
     }
     const refusal = !caller.athleteId ? NO_SENDER : !claimed.body.trim() ? EMPTY
+      // The room first: not known who is in it, nothing is posted into it, and the moment can be sent again.
+      : !(await syncGroupChats(db, [id], { createdBy: caller.athleteId })) ? NOT_POSTED
       : await postMoment(id, mid, claimed.body, caller.athleteId) ? null : NOT_POSTED;
     if (!refusal) return NextResponse.json(forLeader({ moment: toMoment(claimed), posted: true }));
     // Only our own claim, and once more if the first try failed: a claim left behind hides a moment nobody got.

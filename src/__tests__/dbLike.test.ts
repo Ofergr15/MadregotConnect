@@ -14,6 +14,11 @@ describe('escapeLike', () => {
     expect(escapeLike('50%')).toBe('50\\%');
   });
 
+  it('a star, which PostgREST turns into % and cannot escape, stands for one character only', () => {
+    expect(escapeLike('a*b')).toBe('a_b');
+    expect(escapeLike('*@x.com')).toBe('_@x.com');
+  });
+
   it('escapes the escape character itself', () => {
     expect(escapeLike('a\\b')).toBe('a\\\\b');
   });

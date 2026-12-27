@@ -6,7 +6,7 @@ import { Check, Copy, MessageCircle, Search, Undo2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Spinner } from '@/components/ui';
-import { sortBands } from '@/lib/academy/bands';
+import { sortBands, levelName } from '@/lib/academy/bands';
 import { joinHebrewList } from '@/lib/academy/members';
 import { sameNameMember, waShareUrl, type AddableMember } from '@/lib/academy/manage';
 import { useApi } from '@/lib/api';
@@ -262,7 +262,7 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
     </div>
   ) : picker === 'band' ? (
     <div className="max-h-[220px] overflow-y-auto rounded-card bg-card divide-y divide-page">
-      {[...sortBands(bands).map((b) => ({ id: b.id as string | null, label: b.name })), { id: null, label: t('band_noneByTest') }].map((o) => (
+      {[...sortBands(bands).map((b) => ({ id: b.id as string | null, label: levelName(b.name) })), { id: null, label: t('band_noneByTest') }].map((o) => (
         <button key={o.id ?? 'none'} type="button" onClick={() => { setBandId(o.id); setPicker(null); }} className="flex w-full min-h-[52px] items-center gap-3 px-4 text-start">
           <span className={cn('h-[22px] w-[22px] shrink-0 rounded-full border-2', bandId === o.id ? 'border-[7px] border-brand-600' : 'border-ink-300')} />
           <span className="text-[15px] font-semibold text-ink-700">{o.label}</span>
@@ -281,7 +281,7 @@ export function MoveInPanel({ addable, coaches, bands, multiCoach, onDone }: {
       {mode === 'club' && (
         <button type="button" onClick={() => setPicker('band')} className="flex w-full min-h-[52px] items-center gap-3 px-4 text-start">
           <span className="flex-1 text-[15px] font-semibold text-ink-700">{t('band')}</span>
-          <span className="truncate text-sm font-bold text-ink-500">{band?.name || t('band_byTest')}</span>
+          <span className="truncate text-sm font-bold text-ink-500">{levelName(band?.name) || t('band_byTest')}</span>
           <span className="shrink-0 text-[13px] font-extrabold text-brand-600">{t('band_change')}</span>
         </button>
       )}

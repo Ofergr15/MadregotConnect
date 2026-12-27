@@ -1,5 +1,6 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { mayActFor, type VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { areaCutOn } from '@/lib/privacy/hidden-areas';
 
 /**
  * ROLE-AUDIT S2, by id: a run its author marked "רק אני" (`feed_items.visibility = 'private'`,
@@ -11,7 +12,8 @@ import { mayActFor, type VerifiedCaller } from '@/lib/auth/self-or-staff';
  * say private". A failed read keeps the answer the route gave before this check (the run shows,
  * and the stats the runner hid in the share sheet stay masked by their own fail-closed read):
  * a feed_items hiccup must not turn every teammate's run into a 404. The author and staff never
- * pay the read.
+ * pay the read. With `route_area_cut` on (lib/privacy/hidden-areas.ts) a failed read hides the run
+ * instead, on these by-id routes; opening it again asks again.
  */
 type Caller = Pick<VerifiedCaller, 'isSuperUser' | 'isStaff' | 'athleteId'>;
 
@@ -25,7 +27,8 @@ export async function runPrivateFromCaller(
 ): Promise<boolean> {
   if (ownerId && mayActFor(caller, ownerId)) return false;
   if (!ownerId && (caller.isStaff || caller.isSuperUser)) return false;
-  return (await privateActivityIds(db, [activityId])).has(activityId);
+  const { ids, failed } = await readPrivateIds(db, [activityId]);
+  return failed ? areaCutOn(db as SupabaseClient) : ids.has(activityId);
 }
 
 /**
@@ -53,20 +56,24 @@ export async function runsToLeaveOut(
 
 /** Which of these activities carry a live feed card marked private. A failed read: none. */
 export async function privateActivityIds(db: Db, activityIds: string[]): Promise<Set<string>> {
-  if (!activityIds.length) return new Set();
+  return (await readPrivateIds(db, activityIds)).ids;
+}
+
+async function readPrivateIds(db: Db, activityIds: string[]): Promise<{ ids: Set<string>; failed: boolean }> {
+  if (!activityIds.length) return { ids: new Set(), failed: false };
   try {
     const { data, error } = await db
       .from('feed_items')
       .select('activity_id, visibility')
       .in('activity_id', activityIds)
       .is('deleted_at', null);
-    if (error) return new Set();
+    if (error) return { ids: new Set(), failed: true };
     const out = new Set<string>();
     for (const f of (data || []) as Array<{ activity_id: string | null; visibility?: unknown }>) {
       if (f.activity_id && f.visibility === 'private') out.add(f.activity_id);
     }
-    return out;
+    return { ids: out, failed: false };
   } catch {
-    return new Set();
+    return { ids: new Set(), failed: true };
   }
 }

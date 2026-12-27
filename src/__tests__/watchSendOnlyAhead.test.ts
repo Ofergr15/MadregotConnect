@@ -18,6 +18,8 @@ vi.mock('next/server', async (orig) => ({ ...(await orig<object>()), after: () =
 vi.mock('@/lib/watch/schema', async (orig) => ({ ...(await orig<object>()), hasWatchSchema: async () => false }));
 
 const { WATCH_RESULTS_KEY } = await import('@/lib/week-setup/watch-results');
+const { packCopies } = await import('@/lib/plans/pack-copies');
+const { planWatchChanges } = await import('@/lib/watch/changes');
 const { pushWeekToAthlete } = await import('@/lib/garmin/push-week');
 const { resendOwnDay } = await import('@/lib/watch/resend-day');
 const { pushOwnWeek } = await import('@/lib/watch/own-week');
@@ -96,6 +98,22 @@ describe('nothing left to send', () => {
     expect(notifyAthlete).not.toHaveBeenCalled();
   });
 
+  it('another workout has the key of the one that was run: 409 with the day, in both sends, and the same code', async () => {
+    const id = w.plan('a', [3], 'חדש');
+    w.delivery('a', id, 3, { device_confirmed_at: '2026-12-23T06:00:00Z', workout_data: { workoutName: 'קודם' } });
+    const body = { planId: id, weekStartDate: WEEK, athleteIds: ['a'], workouts: [w.workout(3, 'חדש')] };
+    const days = [dateOf(3)];
+    expect(await post(pushWorkouts as never, body)).toMatchObject({ status: 409, body: { code: 'nothing_to_send', reason: 'ran-unclear', days, unclearDays: days } });
+    expect(await post(academyResend as never, { athleteId: 'a', weekStart: WEEK })).toMatchObject({ status: 409, body: { error: 'nothing-to-send', days, unclearDays: days } });
+    expect(onAccount()).toEqual([`${dateOf(3)} קודם`]);
+    // The one that was run: as before, with no day.
+    rows()[0].workout_data = { workoutName: 'חדש' };
+    for (const r of [await post(pushWorkouts as never, body), await post(academyResend as never, { athleteId: 'a', weekStart: WEEK })]) {
+      expect(r.status).toBe(409);
+      for (const field of ['reason', 'days', 'unclearDays']) expect(r.body).not.toHaveProperty(field);
+    }
+  });
+
   it("the coach's send of a past week: 409 with a sentence, the record as it was, no status", async () => {
     const id = w.plan(null, [0, 1], 'מועדון', { status: 'partial' });
     const had = { a: { name: 'a', ok: true, at: '2026-12-19T10:00:00.000Z' } };
@@ -162,5 +180,30 @@ describe('nothing left to send', () => {
     await s.work;
     expect(onAccount()).toEqual([`${dateOf(3)} קודם`]);
     expect(rows().map((x) => x.id)).toEqual([d]);
+  });
+});
+
+describe("the coach's note", () => {
+  const NOTE = 'נפגשים ליד המים';
+  const noted = (d: number) => [{ ...w.workout(d, 'חדש'), description: NOTE }] as never;
+  const sentNotes = () => rows().map((x) => (x.workout_data as { description?: string }).description);
+
+  it("goes with a trainee's own week and a one-day session, not with the club week", async () => {
+    await push(w.plan(null, [4], 'מועדון'), [4], { plannedWorkouts: noted(4) });
+    expect(sentNotes()).toEqual(['Added by Madregot app']);
+    rows().length = 0;
+    await push(w.plan('a', [5], 'אישי'), [5], { plannedWorkouts: noted(5) });
+    expect(sentNotes()).toEqual([NOTE]);
+    rows().length = 0;
+    await push('', [6], { planId: null, deliveryKey: `day:${dateOf(6)}`, plannedWorkouts: noted(6) });
+    expect(sentNotes()).toEqual([NOTE]);
+  });
+
+  it('is no change on a club week that was sent without it', async () => {
+    const id = w.plan(null, [4], 'מועדון');
+    const week = w.tables.weekly_plans.find((p) => p.id === id) as { parsed_workouts: { workouts: object[] } };
+    Object.assign(week.parsed_workouts.workouts[0], { description: NOTE });
+    await push(id, [4], { plannedWorkouts: packCopies(week.parsed_workouts as never)!.group2.workouts });
+    expect((await planWatchChanges(id)).days).toEqual([]);
   });
 });

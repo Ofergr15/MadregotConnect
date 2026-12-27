@@ -3,7 +3,7 @@ import { createTranslator } from 'next-intl';
 import he from '../../messages/he.json';
 import en from '../../messages/en.json';
 
-// "לשבץ דבוקה" (2026-11-18): a trainee who joins with no band is their coach's task — one
+// "לשבץ לרמה" (2026-11-18): a trainee who joins with no band is their coach's task — one
 // push at the first sign-in, a task derived from the roster, never a guessed band.
 
 const pushes: any[] = [];
@@ -83,8 +83,8 @@ describe('first sign-in of a trainee with no band', () => {
       athleteId: 'coach-1', kind: 'academy_band_missing', tag: 'academy-band-missing-t-1', category: 'coach',
       url: '/dashboard/academy/week?athleteId=t-1&setup=1',
     });
-    expect(pushes[0].copy('he').body).toContain('עדיין אין דבוקה');
-    expect(pushes[0].copy('en').body).toContain('No pack yet');
+    expect(pushes[0].copy('he').body).toContain('עדיין אין רמה');
+    expect(pushes[0].copy('en').body).toContain('No level yet');
     expect(staff).toHaveLength(0);
   });
 
@@ -113,7 +113,7 @@ describe('first sign-in of a trainee with no band', () => {
       kind: 'academy_band_missing_no_coach', tag: bandMissingTag('t-1'), category: 'management',
       extraRecipientIds: ['mgr-1'], url: '/dashboard/academy?tab=coaches',
     });
-    expect(staff[0].copy('he').title).toContain('בלי מאמן ובלי דבוקה');
+    expect(staff[0].copy('he').title).toContain('בלי מאמן ובלי רמה');
     // Nothing assigned a coach or a band on the way.
     expect(writes.every((w) => !('academy_band_id' in w.patch) && !('academy_coach_id' in w.patch))).toBe(true);
   });
@@ -133,7 +133,7 @@ describe('first sign-in of a trainee with no band', () => {
   });
 });
 
-describe('the "לשבץ דבוקה" task, derived from the roster', () => {
+describe('the "לשבץ לרמה" task, derived from the roster', () => {
   const m = (over: Record<string, unknown> = {}) => ({
     athleteId: 't-1', name: 'נועה', approved: true, status: 'active', band: null as { id: string } | null,
     academyCoachId: 'coach-1', academyCoachIds: ['coach-1'], ...over,
@@ -169,9 +169,9 @@ describe('the "לשבץ דבוקה" task, derived from the roster', () => {
     const tEn = createTranslator({ locale: 'en', messages: en, namespace: 'actionCards' });
     const [band, noCoach] = buildActionCards({ band: 3, bandNoCoach: 2 });
     const text = (t: typeof tHe, c: typeof band) => t.markup(actionCardKeys(c.kind).text, { count: c.count, extra: c.extra, n: (s) => `[${s}]` });
-    expect(tHe(actionCardKeys('band').title)).toBe('לשבץ דבוקה');
-    expect(text(tHe, band)).toBe('[3 מתאמנים] עדיין בלי דבוקה. הדבוקה נקבעת בטופס ההתאמה');
-    expect(text(tHe, noCoach)).toBe('[2 מתאמנים] בלי מאמן ובלי דבוקה. המאמן שישובץ יקבע את הדבוקה');
-    expect(text(tEn, band)).toBe('[3 trainees] have no pack yet. The pack is set in the coaching form');
+    expect(tHe(actionCardKeys('band').title)).toBe('לשבץ לרמה');
+    expect(text(tHe, band)).toBe('[3 מתאמנים] עדיין בלי רמה. הרמה נקבעת בטופס ההתאמה');
+    expect(text(tHe, noCoach)).toBe('[2 מתאמנים] בלי מאמן ובלי רמה. המאמן שישובץ יקבע את הרמה');
+    expect(text(tEn, band)).toBe('[3 trainees] have no level yet. The level is set in the coaching form');
   });
 });

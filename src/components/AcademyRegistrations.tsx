@@ -7,6 +7,9 @@ import { cn } from '@/lib/utils';
 import { canApprove } from '@/lib/constants';
 import { Spinner, SkeletonList, EmptyState, ConfirmSheet, LoadError, SaveFailed } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
+import { mailNotSentKey, type MailNotSentKey } from '@/lib/onboarding/approve-mail';
+import { approveRefusal, type ApproveRefusal } from '@/lib/academy/approve-refusal';
+import { ApproveRefused } from '@/components/admin/ApproveRefused';
 import { focusShort, groupTag, HEALTHY_ANSWER, OTHER_ANSWER } from '@/lib/academy/intake-display';
 import { NumberRuns } from '@/components/trainee/ui';
 
@@ -238,6 +241,7 @@ const FORM_PATH = '/academy-register';
 
 export function AcademyRegistrations() {
   const t = useTranslations('academyRegistrations');
+  const tq = useTranslations('entryQueue');
   const [regs, setRegs] = useState<Registration[]>([]);
   const [showAll, setShowAll] = useState(false);
   const [loading, setLoading] = useState(true);
@@ -246,6 +250,10 @@ export function AcademyRegistrations() {
   const [copied, setCopied] = useState(false);
   const [rejectTarget, setRejectTarget] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
+  /** An approval refused with a reason. */
+  const [refused, setRefused] = useState<ApproveRefusal | null>(null);
+  /** Approved, but the mail to them did not go: said in the line of a failed action. */
+  const [mailFailed, setMailFailed] = useState<{ key: MailNotSentKey; name: string } | null>(null);
   /** The list was not read: said, never shown as "nobody is waiting" (F-12). */
   const [unread, setUnread] = useState(false);
   // Only allowlisted accounts may approve; server re-checks in /api/admin/approve.
@@ -279,13 +287,20 @@ export function AcademyRegistrations() {
   const approve = async (id: string) => {
     setBusy(id);
     setFailed(false);
+    setMailFailed(null);
+    setRefused(null);
     try {
       // The approver identity comes from the verified session, server-side.
       const res = await fetch('/api/admin/approve', {
         method: 'POST', headers: await bearerHeaders(),
         body: JSON.stringify({ athleteId: id }),
       });
-      if (!res.ok) setFailed(true);
+      if (!res.ok) { setRefused(approveRefusal(res.status, await res.json().catch(() => null))); setFailed(true); }
+      else {
+        // With their name: they are off the waiting list by the time it is read.
+        const key = mailNotSentKey(await res.json().catch(() => null));
+        setMailFailed(key && { key, name: regs.find(r => r.id === id)?.name ?? '' });
+      }
       fetchRegs(showAll);
     } catch { setFailed(true); } finally { setBusy(null); }
   };
@@ -293,6 +308,8 @@ export function AcademyRegistrations() {
   const reject = async (id: string) => {
     setBusy(id);
     setFailed(false);
+    setMailFailed(null);
+    setRefused(null);
     setRegs(prev => prev.filter(r => r.id !== id));
     // A refused or failed delete (403 / 500) is not a removal: bring the row back
     // rather than let the optimistic hide pretend it went (launch N16).
@@ -341,7 +358,7 @@ export function AcademyRegistrations() {
         ))}
       </div>
 
-      {failed && <SaveFailed action className="px-1" />}
+      {(failed || mailFailed) && <SaveFailed action text={refused ? <ApproveRefused refusal={refused} /> : !failed && mailFailed ? `${tq(mailFailed.key)}${mailFailed.name && ` (${mailFailed.name})`}` : undefined} className="px-1" />}
 
       {unread ? <LoadError onRetry={() => { void fetchRegs(showAll); }} /> : regs.length === 0 ? (
         <EmptyState

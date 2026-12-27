@@ -110,6 +110,20 @@ export function readScheduleConfirmation(response: unknown, expectedDate: string
 }
 
 /**
+ * The workouts of one month of the runner's own calendar: which workout is on which day. Throws when the answer has no list,
+ * so "could not be read" is never "nothing there". An entry without a workout's id says nothing, and is left out. One with an id
+ * and no date that can be read is kept with `date: null`: that workout is on a day we do not know.
+ */
+export function readCalendarWorkouts(response: unknown): Array<{ workoutId: string; date: string | null }> {
+  const items = (response as { calendarItems?: unknown } | null | undefined)?.calendarItems;
+  if (!Array.isArray(items)) throw new Error(`Garmin's calendar came back without a list (response: ${typeof response})`);
+  return items.flatMap((item: { workoutId?: unknown; date?: unknown } | null) => {
+    const workoutId = readGarminId(item?.workoutId);
+    return workoutId ? [{ workoutId, date: readDate(item?.date) }] : [];
+  });
+}
+
+/**
  * Assert that a workout read back off the account is the one we just wrote.
  * Throws if Garmin returns nothing, or returns a different workout.
  */

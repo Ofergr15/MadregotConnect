@@ -2,7 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { createSyntheticSession } from '@/lib/auth/synthetic-session';
+import { openRememberedBrowser } from '@/lib/auth/sign-in-record';
 import { isClosedRow } from '@/lib/auth/closed-row';
+import { exactlyAt, rowsAtAddress } from '@/lib/db/exact-address';
 import { escapeLike, quoteFilterValue } from '@/lib/db/like';
 import {
   pickAthleteRow,
@@ -73,16 +75,24 @@ export async function POST(request: NextRequest) {
     // device cookie deleted for good measure.
     const stravaId = stravaIdFromAuthEmail(email);
     const supabase = createServerClient();
+    const remembered = openRememberedBrowser(supabase);   // read beside the member, asked below
     const query = supabase
       .from('athletes')
       .select('id, name, email, role, status, created_at, strava_athlete_id, strava_auth, garmin_auth');
-    const { data: rows } = await (stravaId
-      // Escaped, and quoted for the filter string: `_` is both a LIKE wildcard
-      // and a legal email character, so an address containing one matched more
-      // rows than its owner's.
+    // Exactly this address: `_` and `*` are wildcards and legal email characters, so an
+    // address containing one matched more rows than its owner's.
+    const { data: rows, error: unread } = await (stravaId
       ? query.or(`email.ilike.${quoteFilterValue(escapeLike(email))},strava_athlete_id.eq.${stravaId}`)
-      : query.ilike('email', escapeLike(email)));
-    const athlete = pickAthleteRow((rows || []) as unknown as IdentityRow[], stravaId);
+      : rowsAtAddress<IdentityRow>(query, 'email', email));
+    // Not read is not "never signed in": the cookie stays, and the next try can succeed.
+    if (unread) {
+      console.error('silent-session: member not read:', unread.code ?? '');
+      return NextResponse.json({ error: 'silent_session_failed', code: 'auth_unavailable' }, { status: 503 });
+    }
+    const found = (rows || []) as unknown as IdentityRow[];
+    const athlete = pickAthleteRow(stravaId
+      ? found.filter((r) => Number(r.strava_athlete_id) === stravaId || exactlyAt([r], 'email', email).length > 0)
+      : found, stravaId);
     // Removed by staff: same answer as a device that never signed in, and the cookie goes. The
     // browser falls back to the sign-in screen, which refuses them and says why.
     if (!athlete || isClosedRow(athlete, email)) {
@@ -91,6 +101,11 @@ export async function POST(request: NextRequest) {
       return gone;
     }
 
+    // `staff_old_browser_refused` (off = 'open', always). The cookie stays: with the switch off again it works as before.
+    const may = await remembered(athlete.id);
+    if (may === 'unread') return NextResponse.json({ error: 'silent_session_failed', code: 'auth_unavailable' }, { status: 503 });
+    if (may === 'refused') return NextResponse.json({ error: 'no_device_token' }, { status: 401 });
+
     // Refresh the session's metadata every time. createSyntheticSession merges it
     // onto the auth user, so a stale athlete_id written by an older login would
     // otherwise be carried forward for as long as the account exists.
@@ -98,7 +113,7 @@ export async function POST(request: NextRequest) {
       athlete_id: athlete.id,
       ...(athlete.strava_athlete_id ? { strava_athlete_id: athlete.strava_athlete_id } : {}),
       ...(athlete.name ? { name: athlete.name } : {}),
-    });
+    }, { way: 'remembered_browser', headers: request.headers });
     if (result.error || !result.session) {
       console.error('silent-session failed:', result.error);
       return NextResponse.json({ error: result.error || 'session_create_failed' }, { status: 500 });

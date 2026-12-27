@@ -58,10 +58,12 @@ const FLUSH_DEBOUNCE_MS = 1500;
  * reports are named health data with a body location, and the club shares phones.
  */
 const NEVER_PERSIST = [
+  // Every runner's line of a day, for pictures that are sent: always as the server cuts it now.
+  /\/api\/pack-stories/,
   // The leads screen: applicants' names, contact details and staff notes, read on a
   // shared iPad. Staff-only on the server; must never rest on the device.
   /\/api\/admin\/leads/,
-  /\/api\/pain-reports/, /\/api\/workout-feedback/, /\/api\/feedback-prompts/];
+  /\/api\/pain-reports/, /\/api\/workout-feedback/, /\/api\/feedback-prompts/, /\/api\/packs\/[^/]+\/pain-answers/];
 
 export function neverPersisted(key: string): boolean {
   return NEVER_PERSIST.some((re) => re.test(key));

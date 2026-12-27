@@ -35,3 +35,21 @@ export async function ranDeliveries(db: ReturnType<typeof createServerClient>, a
 /** Pure: this planned session is the one that was run on that date (a row without a key is the whole day's). */
 export const wasRun = (ran: RanDelivery[], planId: string | null, date: string, key: string | null | undefined): boolean =>
   ran.some((r) => r.plan_id === planId && r.workout_date === date && (!r.workout_key || !key || r.workout_key === key));
+
+/**
+ * The highest place on this day that a workout of this plan had for them, by what was sent and by what was run (0 = none). A
+ * workout that left the plan keeps its record, and its key with it. Throws when it is not known.
+ */
+export async function lastPartOnRecord(db: ReturnType<typeof createServerClient>, athleteId: string, planId: string, dayOfWeek: number): Promise<number> {
+  const [sent, matched] = await Promise.all([
+    db.from('workout_deliveries').select('workout_key').eq('athlete_id', athleteId).eq('plan_id', planId),
+    db.from('activity_plan_matches').select('workout_key').eq('athlete_id', athleteId).eq('weekly_plan_id', planId),
+  ]);
+  const failed = sent.error || matched.error;
+  if (failed) throw failed;
+  const keys = [...(sent.data || []), ...(matched.data || [])] as Array<{ workout_key: string | null }>;
+  return Math.max(0, ...keys.map((r) => {
+    const at = /^day-(\d)-part-(\d+)/.exec(r.workout_key ?? '');
+    return at && Number(at[1]) === dayOfWeek ? Number(at[2]) : 0;
+  }));
+}

@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { chatPushCopy, recipientsWhoBlockedAuthor } from '@/lib/group-chat/push-server';
+
+vi.mock('@/lib/group-chat/switch', () => ({ hasPackChat: async () => true, havePackChat: async (_db: unknown, ids: string[]) => new Set(ids), withPackChat: async (_db: unknown, roster: unknown) => roster })); // on for everybody; packChatDoors.test.ts holds the switch
 
 function dbReturning(result: { data?: unknown; error?: unknown } | 'throw') {
   const seen: { table?: string; blocked?: unknown; blockers?: unknown } = {};

@@ -9,7 +9,7 @@ describe('normalizeWeekData', () => {
   it.each([[{}], [null], [undefined], ['oops'], [[1, 2]]])('gives an empty week for %j', (raw) => {
     const d = normalizeWeekData(raw, '2026-12-13');
     expect(d.weekStart).toBe('2026-12-13');
-    expect(d.plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none' });
+    expect(d.plan).toEqual({ status: 'none', createdAt: null, newestStatus: 'none', delivered: null });
     expect(d.pdf).toEqual({ training: null, nutrition: null });
     expect(d.days).toEqual([]);
     expect(d.staff).toEqual([]);
@@ -39,7 +39,7 @@ describe('normalizeWeekData', () => {
     expect(d.weekStart).toBe('2026-12-06');
     expect(d.weekNumber).toBe(3);
     expect(d.workoutHour).toBe(6);
-    expect(d.plan).toEqual({ status: 'sent', createdAt: null, newestStatus: 'sent' });
+    expect(d.plan).toEqual({ status: 'sent', createdAt: null, newestStatus: 'sent', delivered: null });
     expect(d.days[0]).toMatchObject({ date: '2026-12-06', sessions: [] });
     expect(d.days[1].sessions).toHaveLength(1);
     expect(d.me).toEqual({ id: 'a1', admin: true, coach: false, approver: false });

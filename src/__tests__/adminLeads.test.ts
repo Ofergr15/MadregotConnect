@@ -7,8 +7,8 @@ import { neverPersisted } from '@/lib/swr-persist';
 /**
  * The leads screen's data API (GET /api/admin/leads, POST /api/admin/leads/touch).
  *
- *  - staff-only: anonymous 401, a member 403;
- *  - email and phone only for an approver;
+ *  - who may open it and what each of them gets: inquiriesAccess.test.ts;
+ *  - here: a session refused is refused, and mail never rides in the timeline;
  *  - one lead per person, across signup_requests, academy_candidates and u21_registrations;
  *  - the stage is the entry queue's (entryStage) and the intake board's (placeCandidate),
  *    never a third derivation;
@@ -51,20 +51,26 @@ function reset() {
       { template: 'registration_received', subject: 'קיבלנו', status: 'sent', recipients: ['noam@example.com'], athlete_id: null, signup_request_id: null, candidate_id: null, created_at: '2026-11-20T08:01:00Z' },
     ],
     onboarding_events: [{ athlete_id: A1, signup_request_id: null, step: 'first_open', created_at: '2026-11-02T08:00:00Z' }],
+    feature_enablements: [{ feature: 'inquiries_access', scope_type: 'athlete', scope_id: 'staff-1', enabled: true }],
     lead_touches: [{ lead_ref: `u21:${U1}`, kind: 'call', by_id: 'staff-1', at: '2026-11-11T08:00:00Z', note: 'left a message' }],
   });
 }
 
 class Query implements PromiseLike<{ data: unknown; error: unknown }> {
   private row: Row | null = null;
+  private where: Array<[string, unknown]> = [];
+  private one = false;
   constructor(private table: string) {}
   select() { return this; }
   order() { return this; }
   range() { return this; }
   single() { return this; }
+  eq(c: string, v: unknown) { this.where.push([c, v]); return this; }
+  maybeSingle() { this.one = true; return this; }
   insert(row: Row) { this.row = { id: 'touch-1', ...row }; inserted.push(this.row); return this; }
   then<T1, T2>(ok?: ((v: { data: unknown; error: unknown }) => T1 | PromiseLike<T1>) | null, bad?: ((e: unknown) => T2 | PromiseLike<T2>) | null) {
-    const v = this.row ? { data: this.row, error: null } : { data: db[this.table] ?? null, error: db[this.table] ? null : { code: '42P01' } };
+    const rows = db[this.table]?.filter((r) => this.where.every(([c, x]) => r[c] === x));
+    const v = this.row ? { data: this.row, error: null } : { data: (this.one ? rows?.[0] : rows) ?? null, error: rows ? null : { code: '42P01' } };
     return Promise.resolve(v).then(ok, bad);
   }
 }
@@ -72,12 +78,12 @@ class Query implements PromiseLike<{ data: unknown; error: unknown }> {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => ({ from: (t: string) => new Query(t) }) }));
 vi.mock('@/lib/maintenance', () => ({ readMaintenance: async () => ({ on: false }) }));
 
-const requireStaffCaller = vi.fn();
-vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: (r: Request) => requireStaffCaller(r) }));
+const resolveVerifiedCaller = vi.fn();
+vi.mock('@/lib/auth/self-or-staff', () => ({ resolveVerifiedCaller: (r: Request) => resolveVerifiedCaller(r) }));
 
 const staff = (canApprove: boolean) => ({
   denied: null,
-  caller: { email: 's@x', isSuperUser: false, canApprove, isStaff: true, athleteId: 'staff-1', role: 'coach', isCoreRunner: false },
+  caller: { email: 's@x', isSuperUser: false, canApprove, isStaff: true, athleteId: 'staff-1', role: 'admin', isCoreRunner: false },
 });
 const deny = (status: number) => ({ denied: new Response(JSON.stringify({ error: 'no' }), { status }), caller: {} });
 
@@ -90,14 +96,14 @@ async function postTouch(body: unknown) {
   return POST(new Request('http://x/api/admin/leads/touch', { method: 'POST', body: JSON.stringify(body) }));
 }
 
-beforeEach(() => { reset(); requireStaffCaller.mockReset(); });
+beforeEach(() => { reset(); resolveVerifiedCaller.mockReset(); });
 
 describe('auth', () => {
   it('anonymous gets 401 and a member 403, on both routes', async () => {
-    requireStaffCaller.mockResolvedValue(deny(401));
+    resolveVerifiedCaller.mockResolvedValue(deny(401));
     expect((await getLeads()).status).toBe(401);
     expect((await postTouch({ leadRef: `u21:${U1}`, kind: 'call' })).status).toBe(401);
-    requireStaffCaller.mockResolvedValue(deny(403));
+    resolveVerifiedCaller.mockResolvedValue(deny(403));
     expect((await getLeads()).status).toBe(403);
     expect((await postTouch({ leadRef: `u21:${U1}`, kind: 'call' })).status).toBe(403);
     expect(inserted).toEqual([]);
@@ -106,13 +112,13 @@ describe('auth', () => {
 
 describe('PII', () => {
   it('email and phone reach an approver only, and never through the timeline', async () => {
-    requireStaffCaller.mockResolvedValue(staff(false));
+    resolveVerifiedCaller.mockResolvedValue(staff(false));
     const plain = await (await getLeads()).json();
     expect(plain.leads.length).toBeGreaterThan(0);
     for (const l of plain.leads) { expect(l.email).toBeNull(); expect(l.phone).toBeNull(); }
     expect(JSON.stringify(plain)).not.toMatch(/@example\.com|050-/);
 
-    requireStaffCaller.mockResolvedValue(staff(true));
+    resolveVerifiedCaller.mockResolvedValue(staff(true));
     const full = await (await getLeads()).json();
     const dana = full.leads.find((l: { name: string }) => l.name === 'Dana Levi');
     expect(dana.email).toBe('dana@example.com');
@@ -123,7 +129,7 @@ describe('PII', () => {
 
 describe('one lead per person', () => {
   it('merges the same person across the three sources and skips the backfill', async () => {
-    requireStaffCaller.mockResolvedValue(staff(true));
+    resolveVerifiedCaller.mockResolvedValue(staff(true));
     const { leads } = await (await getLeads()).json();
     expect(leads).toHaveLength(2);
     const dana = leads.find((l: { name: string }) => l.name === 'Dana Levi');
@@ -135,7 +141,7 @@ describe('one lead per person', () => {
   });
 
   it('filters by track, stage and date', async () => {
-    requireStaffCaller.mockResolvedValue(staff(true));
+    resolveVerifiedCaller.mockResolvedValue(staff(true));
     expect((await (await getLeads('?track=club')).json()).leads).toHaveLength(2);
     const pending = (await (await getLeads('?stage=pending')).json()).leads;
     expect(pending.map((l: { name: string }) => l.name)).toEqual(['Noam']);
@@ -164,14 +170,14 @@ describe('stage', () => {
 
 describe('touch', () => {
   it('records the verified caller as the author, ignoring any body field', async () => {
-    requireStaffCaller.mockResolvedValue(staff(false));
+    resolveVerifiedCaller.mockResolvedValue(staff(true));
     const res = await postTouch({ leadRef: `signup:${R2}`, kind: 'call', note: ' rang ', by_id: 'someone-else' });
     expect(res.status).toBe(200);
     expect(inserted[0]).toMatchObject({ lead_ref: `signup:${R2}`, kind: 'call', note: 'rang', by_id: 'staff-1' });
   });
 
   it('refuses a bad ref or kind', async () => {
-    requireStaffCaller.mockResolvedValue(staff(false));
+    resolveVerifiedCaller.mockResolvedValue(staff(true));
     expect((await postTouch({ leadRef: 'x', kind: 'call' })).status).toBe(400);
     expect((await postTouch({ leadRef: `u21:${U1}`, kind: 'visit' })).status).toBe(400);
     expect((await postTouch({ leadRef: `u21:${U1}`, kind: 'note' })).status).toBe(400);

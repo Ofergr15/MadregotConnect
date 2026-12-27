@@ -14,7 +14,7 @@ import { PartialNote } from '@/components/ui';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import {
   QUICK_REPLIES, askCount, dayPublish, shortDay, todaySplit, waitingFeedback, watchCountsByDay,
-  type FeedbackItem,
+  type CoachPerson, type FeedbackItem,
 } from '@/lib/coach-space/model';
 import { Avatar, B, Card, CardHead, Loading, ScreenHeader, SessionText, useFeedback, useOpenRunner, usePeople, useWeek } from './shared';
 
@@ -27,6 +27,15 @@ const DAY_KEYS = ['day0', 'day1', 'day2', 'day3', 'day4', 'day5', 'day6'] as con
 function sessionText(t: T, sessions: Array<{ name: string; km: number }> | undefined): string | null {
   if (!sessions?.length) return null;
   return sessions.map((s) => s.name || (s.km ? t('km', { km: s.km }) : '')).filter(Boolean).join(' + ');
+}
+
+function RunnerChip({ person: p, onOpen }: { person: CoachPerson; onOpen: (id: string) => void }) {
+  return (
+    <button type="button" onClick={() => onOpen(p.id)} className="flex min-h-[44px] items-center gap-2 rounded-full bg-page py-1 pe-3.5 ps-1">
+      <Avatar person={p} size={34} />
+      <span className="text-[13.5px] font-semibold text-ink-700" dir="auto">{p.name}</span>
+    </button>
+  );
 }
 
 function FeedbackReply({ item, asks, onSent }: { item: FeedbackItem; asks: number; onSent: () => void }) {
@@ -107,8 +116,8 @@ export function CoachToday() {
 
   if (!people.data) return <><ScreenHeader title={t('title')} /><Loading /></>;
 
-  const { ran, notYet } = todaySplit(people.data.people, today);
-  const total = ran.length + notYet.length;
+  const { ran, notYet, notConnected = [] } = todaySplit(people.data.people, today);
+  const total = ran.length + notYet.length + notConnected.length;
   const dow = new Date(`${today}T12:00:00`).getDay();
   const days = week.data?.days ?? [];
   const todayDay = days.find((d) => d.date === today);
@@ -156,10 +165,7 @@ export function CoachToday() {
           <CardHead title={t.rich('notYetTitle', { count: notYet.length, b })} />
           <div className="flex flex-wrap gap-2">
             {shownNotYet.map((p) => (
-              <button key={p.id} type="button" onClick={() => openRunner(p.id)} className="flex min-h-[44px] items-center gap-2 rounded-full bg-page py-1 pe-3.5 ps-1">
-                <Avatar person={p} size={34} />
-                <span className="text-[13.5px] font-semibold text-ink-700" dir="auto">{p.name}</span>
-              </button>
+              <RunnerChip key={p.id} person={p} onOpen={openRunner} />
             ))}
             {!showAll && notYet.length > NOT_YET_SHOWN && (
               <button type="button" onClick={() => setShowAll(true)} className="min-h-[44px] rounded-full bg-page px-3.5 text-[13.5px] font-bold text-brand-600">
@@ -174,6 +180,16 @@ export function CoachToday() {
             {t('nudge')}
           </button>
           <p className="mt-1.5 text-center text-[11.5px] text-ink-400">{t('nudgeUnavailable')}</p>
+        </Card>
+      )}
+
+      {notConnected.length > 0 && (
+        <Card>
+          <CardHead title={t.rich('notConnectedTitle', { count: notConnected.length, b })} />
+          <p className="-mt-1 mb-2 text-[12.5px] text-ink-400">{t('notConnectedNote')}</p>
+          <div className="flex flex-wrap gap-2">
+            {notConnected.map((p) => <RunnerChip key={p.id} person={p} onOpen={openRunner} />)}
+          </div>
         </Card>
       )}
 

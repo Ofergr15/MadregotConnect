@@ -24,7 +24,10 @@ import { snapshotRowCopy } from '@/lib/notifications/copy';
  */
 
 let athlete: Record<string, unknown> | null;
-let pushCount: number;
+/** Devices a push reaches, browsers and the iPhone app; null = could not be read. */
+let pushCount: number | null;
+/** What the push came to: the devices, and how many of them took it. */
+let pushed: { subscriptions: number; delivered: number | null; unsure?: true };
 let canApprove: boolean;
 let isStaff: boolean;
 /** What notifyAthlete was handed, so the copy branch is inspectable. */
@@ -33,9 +36,7 @@ let notified: Record<string, unknown> | null;
 vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from: (table: string) => {
-      if (table === 'push_subscriptions') {
-        return { select: () => ({ eq: async () => ({ count: pushCount, error: null }) }) };
-      }
+      if (table === 'push_subscriptions') throw new Error('counts browsers only: pushReach is the one to ask');
       return {
         select: () => ({ eq: () => ({ maybeSingle: async () => ({ data: athlete, error: null }) }) }),
       };
@@ -52,7 +53,9 @@ vi.mock('@/lib/auth/self-or-staff', () => ({
 vi.mock('@/lib/push', () => ({
   notifyAthlete: async (args: Record<string, unknown>) => {
     notified = args;
+    return pushed;
   },
+  pushReach: async (ids: string[]) => (pushCount === null ? null : new Map(pushCount ? ids.map((id) => [id, { devices: pushCount, iphone: true }]) : [])),
 }));
 
 /** What notifyEntryNudge was handed, or null when no mail was attempted. */
@@ -66,6 +69,12 @@ vi.mock('@/lib/email', () => ({
   },
 }));
 
+/** Who was reminded today already, and how. null = the logs could not be read. */
+let today: Map<string, 'push' | 'mail'> | null;
+vi.mock('@/lib/onboarding/in-progress-server', () => ({
+  remindedMembers: async () => { if (!today) throw new Error('reminder log read failed'); return today; },
+}));
+
 const { POST } = await import('@/app/api/admin/entry-queue/nudge/route');
 
 const nudge = (athleteId?: string) =>
@@ -77,11 +86,13 @@ const nudge = (athleteId?: string) =>
 beforeEach(() => {
   athlete = { id: 'dana-1', name: 'דנה', garmin_auth: null, strava_auth: null };
   pushCount = 2;
+  pushed = { subscriptions: 2, delivered: 2 };
   canApprove = true;
   isStaff = true;
   notified = null;
   mailed = null;
   mailOk = true;
+  today = new Map();
 });
 
 describe('POST /api/admin/entry-queue/nudge', () => {
@@ -182,6 +193,33 @@ describe('POST /api/admin/entry-queue/nudge', () => {
     expect(mailed).toBeNull();
   });
 
+  it('a phone that did not take the push: the mail goes out instead, and it is not reported as pushed', async () => {
+    pushed = { subscriptions: 1, delivered: 0 };
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    expect(await (await nudge('dana-1')).json()).toMatchObject({ reachable: false, emailed: true });
+    const rows = (mailed!.setup as { rows: Array<{ name: string; done: boolean }> }).rows;
+    const name = snapshotRowCopy('he', { key: 'notifications', done: false }).name;
+    expect(rows.find((r) => r.name === name)).toMatchObject({ done: false });
+  });
+
+  it.each([
+    ['the phone gave no answer', { subscriptions: 1, delivered: 0, unsure: true as const }],
+    ['the send itself broke off', { subscriptions: 1, delivered: null }],
+    ['one of two devices took it', { subscriptions: 2, delivered: 1 }],
+  ])('never both: %s, so no mail', async (_what, result) => {
+    pushed = result;
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    expect(await (await nudge('dana-1')).json()).toMatchObject({ reachable: true, emailed: false });
+    expect(mailed).toBeNull();
+  });
+
+  it('the devices could not be read: an error, and neither a push nor a mail', async () => {
+    pushCount = null;
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    expect((await nudge('dana-1')).status).toBe(500);
+    expect([notified, mailed]).toEqual([null, null]);
+  });
+
   it('says emailed: false when Resend refuses, without failing the nudge', async () => {
     // The push is already away and the approval-mail bug (2026-09-06) was exactly
     // this: a refusal read as success. `ok` must never be inferred from "nothing threw".
@@ -207,6 +245,34 @@ describe('POST /api/admin/entry-queue/nudge', () => {
     const res = await nudge('dana-1');
     expect(res.status).toBe(403);
     expect(notified).toBeNull();
+  });
+
+  it.each([
+    ['push', { reachable: true, emailed: false }],
+    ['mail', { reachable: false, emailed: true }],
+  ] as const)('reminded today already (%s): nothing goes again, and the answer says how it went', async (how, answer) => {
+    today = new Map([['dana-1', how]]);
+    pushCount = 0;
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    const res = await nudge('dana-1');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, alreadyToday: true, gaps: [], ...answer });
+    expect([notified, mailed]).toEqual([null, null]);
+  });
+
+  it('everybody at once: only those not reminded today are, and only they are counted', async () => {
+    today = new Map([['a', 'push'], ['b', 'mail']]);
+    const res = await POST(new Request('https://x/', { method: 'POST', body: JSON.stringify({ athleteIds: ['a', 'b', 'c'] }) }) as never);
+    expect(await res.json()).toEqual({
+      ok: true, results: { a: 'sent', b: 'emailed', c: 'sent' }, sent: 1, emailed: 0, unreachable: 0, failed: 0, alreadyToday: ['a', 'b'],
+    });
+    expect(notified).toMatchObject({ athleteId: 'c' });
+  });
+
+  it('the logs could not be read: an error, and nothing goes', async () => {
+    today = null;
+    expect((await nudge('dana-1')).status).toBe(500);
+    expect([notified, mailed]).toEqual([null, null]);
   });
 
   it('404s an unknown athlete, and 400s a request with no id', async () => {

@@ -74,6 +74,7 @@ interface EventRow {
   logo_url?: string | null;
   status?: 'draft' | 'scheduled' | 'published';
   has_pending?: boolean;
+  cancelled?: boolean;
 }
 
 interface Participant {
@@ -154,7 +155,7 @@ export default function EventDetailPage() {
   const [registrations, setRegistrations] = useState<RegistrationsPayload | null>(null);
   const [registrationsLoading, setRegistrationsLoading] = useState(true);
   const [actionPending, setActionPending] = useState(false);
-  const [actionError, setActionError] = useState<'actionError' | 'rsvpEventOver' | 'rsvpClosed' | null>(null);
+  const [actionError, setActionError] = useState<'actionError' | 'rsvpEventOver' | 'rsvpClosed' | 'rsvpCancelled' | null>(null);
 
   // Requires a real Supabase session JWT (requireSession server-side), so this
   // uses authedFetch rather than the plain SWR fetcher used for the public
@@ -187,7 +188,7 @@ export default function EventDetailPage() {
       if (res.status === 409) {
         // Over, or registration closed (api/events/[id]/register): the reason, not "try again".
         const code = ((await res.json().catch(() => null)) as { code?: string } | null)?.code;
-        setActionError(code === 'event_over' ? 'rsvpEventOver' : 'rsvpClosed');
+        setActionError(code === 'event_over' ? 'rsvpEventOver' : code === 'event_cancelled' ? 'rsvpCancelled' : 'rsvpClosed');
         return;
       }
       if (!res.ok) throw new Error('Failed to register');
@@ -281,6 +282,9 @@ export default function EventDetailPage() {
         </div>
       )}
       <Card>
+        {event.cancelled && (
+          <span className="inline-block me-2 text-2xs font-bold px-2 py-0.5 rounded-md mb-2 bg-amber-100 text-amber-800">{t('statusCancelled')}</span>
+        )}
         {event.status && event.status !== 'published' && (
           <span className="inline-block me-2 text-2xs font-bold px-2 py-0.5 rounded-md mb-2 bg-amber-100 text-amber-800">
             {t(event.status === 'draft' ? 'statusDraft' : 'statusScheduled')}
@@ -502,7 +506,8 @@ export default function EventDetailPage() {
                 </Button>
               </div>
             )}
-            {!myStatus && (
+            {!myStatus && event.cancelled && <p className="text-sm text-ink-500">{t('rsvpCancelled')}</p>}
+            {!myStatus && !event.cancelled && (
               <Button variant="primary" className="w-full" onClick={handleRegister} disabled={actionPending}>
                 {actionPending ? <Spinner size={16} /> : t('registerCta')}
               </Button>

@@ -6,10 +6,10 @@ import { addDaysToDateStr } from '@/lib/utils';
 import { onEarlierOnly } from './session-day';
 import type { WatchProvider } from './types';
 
-interface Row { id: string; workout_date: string; workout_key: string | null; status: string; garmin_workout_id: string | null; provider?: string | null; superseded_at?: string | null; error_message?: string | null; created_at: string }
+export interface SentRow { id: string; workout_date: string; workout_key: string | null; status: string; garmin_workout_id: string | null; provider?: string | null; superseded_at?: string | null; error_message?: string | null; created_at: string }
 
 /** On this watch, or queued for the iPhone (such a row has no Garmin id). One that failed, or was taken off or replaced, is not. */
-const stands = (r: Row, provider: WatchProvider) => (provider === 'apple'
+export const stands = (r: SentRow, provider: WatchProvider) => (provider === 'apple'
   ? r.provider === 'apple' && !r.superseded_at && (r.status === 'success' || r.status === 'pending')
   : r.status === 'success' && !!r.garmin_workout_id);
 
@@ -34,8 +34,8 @@ export async function movedSessions(
     .gte('workout_date', o.week)
     .lte('workout_date', addDaysToDateStr(o.week, 6));
   if (error) throw error;
-  const newest = new Map<string, Row>();
-  const found = (data || []) as unknown as Row[];
+  const newest = new Map<string, SentRow>();
+  const found = (data || []) as unknown as SentRow[];
   for (const r of found) {
     if (!r.workout_key || !stands(r, o.provider)) continue;
     const had = newest.get(r.workout_key);

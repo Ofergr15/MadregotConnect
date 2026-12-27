@@ -81,6 +81,9 @@ const fakeDb = {
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => fakeDb }));
 const requireStaffCaller = vi.fn();
 vi.mock('@/lib/auth/self-or-staff', () => ({ requireStaffCaller: (r: Request) => requireStaffCaller(r) }));
+/** `member_change_messages` for the runner. */
+let messagesOn = false;
+vi.mock('@/lib/notifications/change-messages', () => ({ changeMessagesOn: async () => messagesOn }));
 const afterPackMove = vi.fn(async (..._a: unknown[]) => {});
 vi.mock('@/lib/groups/pack-move', async (orig) => ({ ...(await orig<typeof import('@/lib/groups/pack-move')>()), afterPackMove: (...a: unknown[]) => afterPackMove(...a) }));
 const afterQueue: Array<() => unknown> = [];
@@ -106,6 +109,7 @@ const post = async (body: unknown) => (await import('@/app/api/admin/pack-move/r
 );
 
 beforeEach(() => {
+  messagesOn = false;
   fixtures();
   rpcResult = { data: { status: 'moved', from_group_id: G3, to_group_id: G2, move_id: 'mv-1' }, error: null };
   rpcCalls.length = 0; writes.length = 0; afterQueue.length = 0;
@@ -207,5 +211,13 @@ describe('migration 326', () => {
   });
   it('no FK to groups (a second athletes↔groups embed path, see 145)', () => {
     expect(sql).not.toMatch(/REFERENCES groups/);
+  });
+});
+
+describe('out of a pack, into no other: the coach is told whether the runner hears it (A-05)', () => {
+  it.each([[false, false], [true, true]])('the switch %s: notifiesRunner %s', async (on, tells) => {
+    requireStaffCaller.mockResolvedValue(coach);
+    messagesOn = on;
+    expect(await (await post({ athleteId: A, toGroupId: null, dryRun: true })).json()).toMatchObject({ dryRun: true, notifiesRunner: tells });
   });
 });

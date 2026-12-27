@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ParsedWorkout } from '@/lib/ai/types';
-import { changedDays, sameVersions, versionsOf, weekVersionOf, workoutVersion } from '@/lib/plan-builder/week-version';
+import { changedDays, isWeekVersion, joinDraft, sameVersions, versionsOf, weekVersionOf, withoutCleared, withoutMarks, workoutVersion } from '@/lib/plan-builder/week-version';
 import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 
 /** Which workout a screen saw, and which days changed since (lib/plan-builder/week-version.ts). */
@@ -67,5 +67,45 @@ describe('the days that changed since the screen read them', () => {
   });
   it('a text that is no version stops at every day that holds something', () => {
     expect(changedDays('nonsense', [w(2)], copy, ALL)).toEqual([2]);
+  });
+});
+
+describe('the coach\'s mark in it', () => {
+  const on = { important: true }, off = { important: false }, edited = { description: 'edited' };
+  it('a week with no mark keeps the version it had; marked, and marked "no", are two more; without the marks they are one', () => {
+    const all = [w(2), w(2, on), w(2, off)].map((x) => weekVersionOf([x, w(4)]));
+    expect(new Set(all).size).toBe(3);
+    expect(all.every(isWeekVersion)).toBe(true);
+    expect(all.map(withoutMarks)).toEqual(Array(3).fill(all[0]));
+  });
+  // [what, the day a page saw, the day now, what the page writes, is it stopped]
+  it.each<[string, object[], object[], object[], boolean]>([
+    ['the page says "no" over another coach\'s mark', [{}], [on], [off], true],
+    ['it writes the workout with no mark at all', [{}], [on], [{}], true],
+    ['the same with the workout edited', [{}], [on], [{ ...edited, ...off }], true],
+    ['it takes the marked workout out', [{}], [on], [], true],
+    ['it marks the other workout of the day', [{}, { name: 'B' }], [on, { name: 'B' }], [off, { name: 'B', ...on }], true],
+    ['it edits it with "no" and marks the other one', [{}, { name: 'B' }], [on, { name: 'B' }], [{ ...edited, ...off }, { name: 'B', ...on }], true],
+    ['it edits both, and one of them has no mark', [{}, { name: 'B' }], [on, { name: 'B' }], [edited, { name: 'B2', ...on }], true],
+    ['it edits both, and both have it', [{}, { name: 'B' }], [on, { name: 'B', ...on }], [{ ...edited, ...on }, { name: 'B2', ...on }], false],
+    ['it edits it with the mark, and the other one is as it was', [{}, { name: 'B' }], [on, { name: 'B' }], [{ ...edited, ...on }, { name: 'B' }], false],
+    ['it has that mark too', [{}], [on], [on], false],
+    ['it edits the workout and has the mark', [{}], [on], [{ ...edited, ...on }], false],
+    ['the workout itself was changed too', [{}], [{ ...edited, ...on }], [{ description: 'mine', ...on }], true],
+    ['nobody marked since; the page changes its own mark', [on], [on], [off], false],
+    ['its own mark changed, the other\'s new one kept', [off, { name: 'B' }], [off, { name: 'B', ...on }], [on, { name: 'B', ...on }], false],
+  ])('%s', (_what, saw, now, writes, stopped) => {
+    const day = (list: object[]) => list.map((x) => w(2, x));
+    expect(changedDays(weekVersionOf(day(saw)), day(now), day(writes), ALL)).toEqual(stopped ? [2] : []);
+  });
+  it('a draft that got the mark from the week and nothing else did not touch the day: it is taken as it is now', () => {
+    const seen = weekVersionOf([w(2)]);
+    expect(joinDraft(seen, [w(2, { ...edited, ...on })], [w(2, on)])).toEqual({ kept: [2], changed: [] });
+    expect(joinDraft(seen, [w(2, on)], [w(2)])).toEqual({ kept: [2], changed: [] });
+    expect(joinDraft(seen, [w(2, on)], [w(2, off)])).toEqual({ kept: [], changed: [2] });
+  });
+  it('a week cleared after it was taken back, sent again with a mark: the day is gone because somebody took it out', () => {
+    const seen = weekVersionOf([w(2)]);
+    expect(withoutCleared(seen, [], [{ week: seen, since: [weekVersionOf([w(2, on)])] }])).toBe(seen);
   });
 });

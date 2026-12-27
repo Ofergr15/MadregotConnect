@@ -33,7 +33,8 @@ export function painAlertId(athleteId: string, garminActivityId: number): string
   return ledgerId(`feedback-alert:${athleteId}:${garminActivityId}`);
 }
 
-function ledgerId(name: string): string {
+/** A stable UUID from a name: the primary key then allows one row for it. Also the cron tick's (lib/cron/tick-ledger.ts). */
+export function ledgerId(name: string): string {
   const h = createHash('sha256').update(name).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-8${h.slice(17, 20)}-${h.slice(20, 32)}`;
 }

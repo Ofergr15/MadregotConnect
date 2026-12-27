@@ -122,6 +122,10 @@ function MailPreview({ html, to }: { html: string | null; to: string | null }) {
 function sendError(t: T, json: any, fallback: string): string {
   if (json?.code === 'needs-126') return t('needsMigration126');
   if (json?.code === 'no_schema') return t('oneCoachUntilUpdate');
+  if (json?.code === 'email_mismatch') return t('emailsDiffer');
+  if (json?.code === 'email_changed') return t('emailChanged');
+  if (json?.code === 'email_in_use') return t('emailInUse');
+  if (json?.error === 'email-not-allowed') return t('emailNotAllowed');
   if (json?.email && json.email.ok === false) return t('emailNotSent', { reason: json.email.reason });
   return json?.error || fallback;
 }
@@ -268,6 +272,9 @@ export function AcceptSheet({
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const previewKey = coachIds.join(',');
+  // The card's address and the account's, when they differ: one of them is confirmed before the accept.
+  const [emails, setEmails] = useState<{ cardEmail: string; accountEmail: string } | null>(null);
+  const [confirmed, setConfirmed] = useState('');
 
   // The default is set once per opening. Not on every `coaches` change: the
   // funnel reloads its payload after the accept (onDone), and re-defaulting then
@@ -278,6 +285,8 @@ export function AcceptSheet({
     if (seeded.current === candidateId || !coaches.length) return;
     seeded.current = candidateId;
     setMessage(null);
+    setEmails(null);
+    setConfirmed('');
     const preset = (presetCoachIds ?? []).filter(id => coaches.some(c => c.id === id));
     const mine = coaches.find(c => c.id === myId);
     setCoachIds(preset.length ? preset : mine ? [mine.id] : [coaches[0].id]);
@@ -287,19 +296,25 @@ export function AcceptSheet({
     if (!open || !linked || !previewKey) return;
     let live = true;
     setPreview(null);
-    void patchCandidate({ id: candidateId, action: 'accept', preview: true, coachIds: previewKey.split(',') }).then(({ ok, json }) => {
+    void patchCandidate({ id: candidateId, action: 'accept', preview: true, coachIds: previewKey.split(','), ...(confirmed ? { confirmedEmail: confirmed } : {}) }).then(({ ok, json }) => {
       if (!live) return;
-      if (ok) setPreview({ html: json.html, to: json.to ?? null });
+      if (ok) { setPreview({ html: json.html, to: json.to ?? null }); setEmails(json.emailChoice ?? null); }
       else setMessage({ ok: false, text: json?.error || t('prepareMailFailed') });
     });
     return () => { live = false; };
-  }, [open, candidateId, previewKey, linked, t]);
+  }, [open, candidateId, previewKey, linked, confirmed, t]);
 
   async function accept() {
     setBusy(true);
     setMessage(null);
     try {
-      const { ok, json } = await patchCandidate({ id: candidateId, action: 'accept', coachIds });
+      const { ok, json } = await patchCandidate({ id: candidateId, action: 'accept', coachIds, ...(confirmed ? { confirmedEmail: confirmed } : {}) });
+      if (!ok && (json?.code === 'email_mismatch' || json?.code === 'email_changed')) {
+        setConfirmed('');
+        setEmails(json.code === 'email_mismatch' ? { cardEmail: json.cardEmail, accountEmail: json.accountEmail } : null);
+        // The question itself says it.
+        if (json.code === 'email_mismatch') return;
+      }
       if (!ok) { setMessage({ ok: false, text: sendError(t, json, t('acceptFailed')) }); return; }
       onDone();
       if (json.email && json.email.ok === false) {
@@ -343,7 +358,23 @@ export function AcceptSheet({
             <p className="mt-2 text-xs text-ink-500" dir="auto">
               {t('acceptHint')}
             </p>
-            <MailPreview html={preview?.html ?? null} to={preview?.to ?? null} />
+            {emails && (
+              <fieldset className="mt-3 rounded-card bg-page px-3 py-3">
+                <legend className="sr-only">{t('emailsDiffer')}</legend>
+                <p className="text-sm font-bold text-ink-900" dir="auto">{t('emailsDiffer')}</p>
+                {([['emailOnCard', emails.cardEmail], ['emailOnAccount', emails.accountEmail]] as const).map(([label, email]) => (
+                  <label key={label} className="mt-2 flex min-h-[44px] items-center gap-2.5 text-sm text-ink-700">
+                    <input type="radio" name="confirmed-email" className="h-5 w-5 shrink-0" checked={confirmed === email} disabled={busy || message?.ok === true} onChange={() => { setMessage(null); setConfirmed(email); }} />
+                    <span className="min-w-0">
+                      <span className="block text-[11px] font-semibold text-ink-500">{t(label)}</span>
+                      <bdi dir="ltr" className="block break-all">{email}</bdi>
+                    </span>
+                  </label>
+                ))}
+                <p className="mt-2 text-xs text-ink-500" dir="auto">{t('emailChoiceHint')}</p>
+              </fieldset>
+            )}
+            {(!emails || confirmed) && <MailPreview html={preview?.html ?? null} to={preview?.to ?? null} />}
           </>
         )}
 
@@ -358,7 +389,7 @@ export function AcceptSheet({
           <button
             type="button"
             onClick={() => void accept()}
-            disabled={busy || !coachIds.length || message?.ok === true}
+            disabled={busy || !coachIds.length || (!!emails && !confirmed) || message?.ok === true}
             className="mt-4 flex w-full min-h-[48px] items-center justify-center gap-1.5 rounded-card bg-brand-600 text-sm font-bold text-white disabled:opacity-50"
           >
             {busy ? t('sending') : coachIds.length > 1 ? t('acceptAndSendMany', { count: coachIds.length }) : t('acceptAndSend')}
