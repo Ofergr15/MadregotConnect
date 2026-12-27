@@ -91,7 +91,7 @@ beforeEach(() => {
   db = createMemoryDb({
     schema: {
       athletes: ATHLETE, coaches: ['id', 'email', 'name'], app_settings: ['key', 'value', 'updated_at'], groups: ['id', 'name', 'coach_id', 'pace_profile'], email_log: ['id', 'template', 'athlete_id', 'candidate_id', 'status', 'error_code', 'created_at', 'recipients', 'signup_request_id'],
-      push_subscriptions: ['athlete_id', 'created_at', 'user_agent'], onboarding_events: ['id', 'step', 'athlete_id', 'signup_request_id', 'device', 'created_at'],
+      push_subscriptions: ['athlete_id', 'created_at', 'user_agent'], onboarding_events: ['id', 'step', 'athlete_id', 'signup_request_id', 'device', 'meta', 'created_at'],
       signup_requests: ['id', 'athlete_id', 'full_name', 'email', 'status', 'group_id', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at', 'phone'],
       login_handoffs: ['challenge', 'auth_email', 'expires_at'], athlete_claims: ['id', 'token', 'shell_athlete_id', 'target_athlete_id', 'sent_to', 'created_at', 'claimed_at', 'expires_at'],
       academy_candidates: ['id', 'name', 'email', 'phone', 'athlete_id', 'invite_token', 'invited_at', 'source', 'intake', 'accepted_at', 'archived_at', 'updated_at', 'form_at', 'form_mail_claimed_at', 'stage'],

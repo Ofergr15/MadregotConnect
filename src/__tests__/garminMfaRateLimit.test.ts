@@ -60,7 +60,7 @@ vi.mock('axios', () => {
 });
 
 vi.useFakeTimers({ toFake: ['setTimeout'] });
-const { encryptSession, garminVerifyMfa, garminLogin, GARMIN_RATE_LIMITED_ERROR } = await import('@/lib/garmin/auth-mfa');
+const { encryptSession, garminVerifyMfa, garminLogin, GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR } = await import('@/lib/garmin/auth-mfa');
 const { resetGarminBrake, garminBrakeRemaining, tripGarminBrake, BRAKE_MS } = await import('@/lib/garmin/auth-guard');
 
 const session = () => encryptSession({ cookies: ['SESSION=a'], csrf: 'c', signinParams: 'id=gauth-widget' });
@@ -93,16 +93,17 @@ describe('MFA verify when Garmin rate-limits the ticket exchange', () => {
     expect(calls.filter(u => u.includes('/exchange/'))).toHaveLength(2);
   });
 
-  it('a persistent 429 says Garmin is limiting, not that the code failed', async () => {
+  it('a persistent 429 says it does not work now, not that the code failed', async () => {
     preauthStatuses = [429];
     const r = await run(session());
-    expect('error' in r && r.error).toBe(GARMIN_RATE_LIMITED_ERROR);
+    expect(r).toMatchObject({ error: GARMIN_RATE_LIMITED_ERROR, why: { code: 'rate_limited', askedGarmin: true } });
+    expect(GARMIN_RATE_LIMITED_ERROR).not.toContain('דקות');
   });
 
   it('a non-429 failure keeps the generic message and is not retried', async () => {
     preauthStatuses = [401];
     const r = await run(session());
-    expect(r).toEqual({ error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.' });
+    expect(r).toEqual({ error: 'אימות הזיהוי הדו-שלבי נכשל. נסו שוב.', why: { code: 'refused', askedGarmin: true } });
     expect(preauthCalls()).toBe(1);
   });
 });
@@ -129,7 +130,7 @@ describe('resume: the accepted code is not burned', () => {
     resetGarminBrake();
     preauthStatuses = [401];
     const again = await run((r as { resumeSessionId: string }).resumeSessionId);
-    expect(again).toEqual({ error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.' });
+    expect(again).toEqual({ error: 'אימות הזיהוי הדו-שלבי נכשל. יש להתחיל את ההתחברות מחדש.', why: { code: 'refused', askedGarmin: true } });
   });
 });
 
@@ -144,7 +145,7 @@ describe('server-wide 429 brake', () => {
   it('while braked, a new login never reaches Garmin', async () => {
     tripGarminBrake();
     const r = await garminLogin('x@example.com', 'pw');
-    expect(r).toEqual({ error: GARMIN_RATE_LIMITED_ERROR });
+    expect(r).toEqual({ error: GARMIN_BRAKE_ERROR, why: { code: 'rate_limited', askedGarmin: false } });
     expect(calls).toHaveLength(0);
   });
 
@@ -152,7 +153,7 @@ describe('server-wide 429 brake', () => {
     tripGarminBrake();
     const id = session();
     const r = await run(id);
-    expect(r).toEqual({ error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: id });
+    expect(r).toEqual({ error: GARMIN_BRAKE_ERROR, resumeSessionId: id, why: { code: 'rate_limited', askedGarmin: false } });
     expect(ssoPosts).toBe(0);
   });
 });

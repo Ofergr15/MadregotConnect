@@ -46,7 +46,7 @@ vi.mock('axios', () => {
 
 vi.useFakeTimers({ toFake: ['setTimeout'] });
 const mod = await import('@/lib/garmin/auth-mfa');
-const { encryptSession, garminVerifyMfa, garminResumeMfa, GARMIN_RATE_LIMITED_ERROR, MFA_RESUME_EXPIRED_ERROR } = mod;
+const { encryptSession, garminVerifyMfa, garminResumeMfa, GARMIN_BRAKE_ERROR, GARMIN_RATE_LIMITED_ERROR, MFA_RESUME_EXPIRED_ERROR } = mod;
 const { resetGarminBrake, tripGarminBrake } = await import('@/lib/garmin/auth-guard');
 
 const session = () => encryptSession({ cookies: ['SESSION=a'], csrf: 'c', signinParams: 'id=gauth-widget' });
@@ -90,7 +90,7 @@ describe('garminResumeMfa (Q-191)', () => {
     tripGarminBrake();
     const before = preauthStatuses.length;
     const r = await settle(garminResumeMfa(resume));
-    expect(r).toEqual({ error: GARMIN_RATE_LIMITED_ERROR, resumeSessionId: resume });
+    expect(r).toEqual({ error: GARMIN_BRAKE_ERROR, resumeSessionId: resume, why: { code: 'rate_limited', askedGarmin: false } });
     expect(preauthStatuses.length).toBe(before);
   });
 

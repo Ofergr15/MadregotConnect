@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
+import { isLimit, noteGarminTryFailed, tryAnswer } from '@/lib/garmin/connect-tries';
 
 // The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
 export const maxDuration = 300;
@@ -12,7 +13,8 @@ export const dynamic = 'force-dynamic';
  * Garmin email/password (+ MFA) → credential stored on the caller's row.
  *
  * Answers with a status only: `{ connected: true, watchResent }`,
- * `{ mfaRequired: true, sessionId }`, or `{ error }`. The encrypted credential
+ * `{ mfaRequired: true, sessionId }`, or `{ error }`; a 429 of Garmin's or of our brake adds
+ * `code: 'garmin_busy'` and `askedGarmin` (lib/garmin/connect-tries). The encrypted credential
  * never leaves the server (lib/garmin/store-auth.ts says who may connect which
  * row). The target is resolved BEFORE Garmin is called, so an unauthorised
  * caller can't use this route as a Garmin password oracle either.
@@ -27,6 +29,7 @@ export async function POST(req: NextRequest) {
     const resolved = await resolveGarminTarget(req, supabase, body ?? {});
     if ('denied' in resolved) return resolved.denied;
 
+    const { athleteId } = resolved.target;
     let tokens: Record<string, unknown>;
     if (resumeSessionId || (mfaCode && sessionId)) {
       // Q-191: a resume tap carries no code — only the sealed ticket is exchanged.
@@ -34,9 +37,10 @@ export async function POST(req: NextRequest) {
       if ('error' in result) {
         // resumeSessionId: the client keeps the MFA form open and sends this on the next tap,
         // so a rate-limited exchange retries without a new code (encrypted, 15-min window).
-        const rateLimited = result.error === GARMIN_RATE_LIMITED_ERROR;
+        const rateLimited = isLimit(result.why) || result.error === GARMIN_RATE_LIMITED_ERROR;
+        if (result.why) await noteGarminTryFailed(athleteId, 'website', result.why);
         return NextResponse.json(
-          { error: result.error, ...(result.resumeSessionId ? { resumeSessionId: result.resumeSessionId } : {}) },
+          { error: result.error, ...tryAnswer(result.why), ...(result.resumeSessionId ? { resumeSessionId: result.resumeSessionId } : {}) },
           { status: rateLimited ? 429 : 401 },
         );
       }
@@ -47,8 +51,9 @@ export async function POST(req: NextRequest) {
       }
       const result = await garminLogin(email, password);
       if ('error' in result) {
-        const status = result.error.includes('locked') || result.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401;
-        return NextResponse.json({ error: result.error }, { status });
+        const status = result.error.includes('locked') || isLimit(result.why) || result.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401;
+        if (result.why) await noteGarminTryFailed(athleteId, 'website', result.why);
+        return NextResponse.json({ error: result.error, ...tryAnswer(result.why) }, { status });
       }
       if ('mfaRequired' in result) {
         return NextResponse.json({ mfaRequired: true, sessionId: result.sessionId });
@@ -57,6 +62,7 @@ export async function POST(req: NextRequest) {
     }
 
     const saved = await storeGarminAuth(req, supabase, resolved.target, { email: email || 'garmin-login', tokens }, body?.timeZone);
+    if (!saved.ok && !saved.denied) await noteGarminTryFailed(athleteId, 'website', { code: 'save_failed', askedGarmin: true });
     if (!saved.ok) return saved.denied ?? NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
     return NextResponse.json({ connected: true, watchResent: saved.watchResent });
   } catch (error: any) {

@@ -40,12 +40,13 @@ vi.mock('garmin-connect', () => ({
 }));
 
 vi.mock('@/lib/encryption', () => ({ encrypt: () => SECRET_BLOB }));
-vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async () => {}, deviceFromUa: () => 'test' }));
+vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: async (e: unknown) => { events.push(e); }, deviceFromUa: () => 'test' }));
 vi.mock('@/lib/watch/reconnect', () => ({
   sendWaitingAfterReconnect: async () => 2,
   withinMs: (p: Promise<number>) => p,
 }));
 
+const events: unknown[] = [];
 type Row = { id: string; status: string };
 let rowsByToken: Record<string, Row> = {};
 let rowsByEmail: Record<string, Row> = {};
@@ -110,7 +111,7 @@ function expectNoCredential(text: string) {
 beforeEach(() => {
   rowsByToken = { tok: { id: 'invitee', status: 'invited' } };
   rowsByEmail = { 'new@x': { id: 'newbie', status: 'invited' }, 'active@x': { id: 'vet', status: 'active' } };
-  updates = [];
+  updates = []; events.length = 0;
   resolveVerifiedCaller.mockReset();
   garminLogin.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: { t: SECRET_TOKEN }, oauth2: { t: SECRET_TOKEN } } });
   garminVerifyMfa.mockReset().mockResolvedValue({ success: true, tokens: { oauth1: { t: SECRET_TOKEN }, oauth2: {} } });
@@ -277,6 +278,13 @@ describe('/api/garmin/ticket-auth', () => {
     const r = await call('ticket-auth', post('/api/garmin/ticket-auth', { ticket: 'ST-1', athleteId: 'x' }, true));
     expect(r.status).toBe(403);
     expect(getOauth1Token).not.toHaveBeenCalled();
+  });
+
+  it('Garmin limits us: one row with the reason and the door, and the same answer as before', async () => {
+    resolveVerifiedCaller.mockResolvedValue({ denied: null, caller: me });
+    getOauth1Token.mockRejectedValue(new Error('ERROR: (429), Too Many Requests, ST-SECRET-TICKET'));
+    expect((await call('ticket-auth', post('/api/garmin/ticket-auth', { ticket: 'ST-SECRET-TICKET' }, true))).status).toBe(401);
+    expect(events).toEqual([{ step: 'garmin_connect_failed', athleteId: 'me', meta: { code: 'rate_limited', via: 'website', askedGarmin: true } }]);
   });
 
   it('never logs the ticket', async () => {

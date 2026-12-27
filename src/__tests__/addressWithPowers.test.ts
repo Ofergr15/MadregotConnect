@@ -109,6 +109,12 @@ const connectFor = async (athleteId: string, as = COACH) => {
 };
 const rowOf = (email: string) => db.tables.athletes.find((a) => a.email === email);
 
+// Loaded here once: on a busy machine it takes seconds, and they are not to come out of the first test's five.
+await import('@/app/api/athletes/route');
+await import('@/app/api/academy/members/invite/route');
+await import('@/app/api/strava/callback/route');
+await import('@/app/api/strava/route');
+
 beforeEach(async () => {
   db = createMemoryDb({
     schema: SCHEMA, unique: { athletes: [['email'], ['strava_athlete_id']], app_settings: [['key']] },

@@ -8588,6 +8588,10 @@
     "deniedBody": "Notifications are off in your phone's settings. Settings → Madregot → Notifications, then try here again.",
     "dismiss": "Dismiss"
   },
+  "garminBusy": {
+    "notNow": "Connecting to Garmin isn't working right now. It has nothing to do with your password. You can try again in a few hours.",
+    "soon": "One moment. You can try again in a minute."
+  },
   "garminReauth": {
     "title": "Reconnect Garmin",
     "body": "Garmin stopped accepting the connection, so your runs aren't arriving. Reconnecting takes a minute.",

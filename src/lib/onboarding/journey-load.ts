@@ -1,6 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { deviceFromUa } from '@/lib/onboarding/events';
-import { NOT_SHOWN } from '@/lib/onboarding/phone-link-step';
+import { isShownStep } from '@/lib/onboarding/shown-steps';
 import { buildMember, summarise, type MemberInput, type TimelineEvent } from '@/lib/onboarding/funnel';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { TEST_ACCOUNT_IDS } from '@/lib/auth/test-accounts';
@@ -86,8 +86,8 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
     if (reqRes.error) reqRes = await db.from('signup_requests').select(REQ_COLS).neq('source', 'club-backfill').order('created_at') as typeof reqRes;
     return reqRes;
   })();
-  const evRead = readAll<{ athlete_id: string | null; signup_request_id: string | null; step: string; device: string | null; created_at: string }>(
-    (from, to) => db.from('onboarding_events').select('athlete_id, signup_request_id, step, device, created_at').gte('created_at', COHORT_SINCE).order('created_at').range(from, to),
+  const evRead = readAll<{ athlete_id: string | null; signup_request_id: string | null; step: string; device: string | null; meta?: unknown; created_at: string }>(
+    (from, to) => db.from('onboarding_events').select('athlete_id, signup_request_id, step, device, meta, created_at').gte('created_at', COHORT_SINCE).order('created_at').range(from, to),
   );
   const COLS = 'id, name, email, status, group_id, created_at, approved_at, first_seen_at, last_seen_at, garmin_authed_at, garmin_auth:has_garmin, strava_auth:has_strava, onboarding_tour_seen_at, onboarding_completed_at';
   const athRead = (async () => {
@@ -112,7 +112,7 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
   })();
   const [reqRes, ev, athRes, mails, pushes, academy] = await Promise.all([reqRead, evRead, athRead, mailsRead, pushesRead, academyReads(db)]);
   const reqs = (reqRes.data ?? []) as Req[];
-  const events = ev.rows.filter((e) => !NOT_SHOWN.has(e.step));
+  const events = ev.rows.filter(isShownStep);
   const athletes = (athRes.data ?? []) as Ath[];
   const byEmail = new Map(athletes.map((a) => [(a.email || '').toLowerCase(), a]));
   const byId = new Map(athletes.map((a) => [a.id, a]));

@@ -4,6 +4,7 @@ import { authError, requireAthlete } from '@/lib/auth-session';
 import { garminLogin, garminResumeMfa, garminVerifyMfa, GARMIN_RATE_LIMITED_ERROR } from '@/lib/garmin/auth-mfa';
 import { loadDataSourcesStatus, storeGarminTokens } from '@/lib/data-sources/server';
 import { afterGarminConnect } from '@/lib/data-sources/after-connect';
+import { isLimit, noteGarminConnectedInApp, noteGarminTryFailed, tryAnswer } from '@/lib/garmin/connect-tries';
 
 // The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
 export const maxDuration = 300;
@@ -37,9 +38,10 @@ export async function POST(request: Request) {
     if (resumeSessionId || (sessionId && mfaCode)) {
       const r = resumeSessionId ? await garminResumeMfa(resumeSessionId) : await garminVerifyMfa(sessionId, mfaCode);
       if ('error' in r) {
+        if (r.why) await noteGarminTryFailed(auth.user.athleteId, 'app', r.why);
         return NextResponse.json(
-          { error: r.error, ...(r.resumeSessionId ? { resumeSessionId: r.resumeSessionId } : {}) },
-          { status: r.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401 },
+          { error: r.error, ...tryAnswer(r.why), ...(r.resumeSessionId ? { resumeSessionId: r.resumeSessionId } : {}) },
+          { status: isLimit(r.why) || r.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401 },
         );
       }
       tokens = r.tokens;
@@ -47,15 +49,20 @@ export async function POST(request: Request) {
       if (!email || !password) return NextResponse.json({ error: 'יש להזין אימייל וסיסמה' }, { status: 400 });
       const r = await garminLogin(email, password);
       if ('error' in r) {
-        return NextResponse.json({ error: r.error }, { status: r.error.includes('locked') || r.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401 });
+        if (r.why) await noteGarminTryFailed(auth.user.athleteId, 'app', r.why);
+        return NextResponse.json({ error: r.error, ...tryAnswer(r.why) }, { status: r.error.includes('locked') || isLimit(r.why) || r.error === GARMIN_RATE_LIMITED_ERROR ? 429 : 401 });
       }
       if ('mfaRequired' in r) return NextResponse.json({ mfaRequired: true, sessionId: r.sessionId });
       tokens = r.tokens;
     }
     const db = createServerClient();
-    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, email, 'password', body?.timeZone);
+    const saved = await storeGarminTokens(db, auth.user.athleteId, tokens, email, 'password', body?.timeZone).catch(async (e: unknown) => {
+      await noteGarminTryFailed(auth.user.athleteId, 'app', { code: 'save_failed', askedGarmin: true });
+      throw e;
+    });
     // Removed while signing in to Garmin: the refusal requireAthlete gives at the start.
     if (saved === 'removed') return authError({ status: 403, error: 'Account is not active' });
+    await noteGarminConnectedInApp(auth.user.athleteId);
     const { watchResent } = await afterGarminConnect(auth.user.athleteId, body?.timeZone);
     return NextResponse.json({ ok: true, status: await loadDataSourcesStatus(db, auth.user.athleteId), watchResent });
   } catch (error: any) {

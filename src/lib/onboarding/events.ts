@@ -26,7 +26,7 @@ export const ONB_STEPS = [
   'phone_app_opened',
   'first_run_start', 'push_prompted', 'push_granted', 'push_denied', 'push_later',
   'tour_start', 'tour_done', 'tour_skipped', 'latest_shown', 'latest_clicked',
-  'garmin_connected', 'strava_connected',
+  'garmin_connected', 'garmin_connect_failed', 'strava_connected',
 ] as const;
 export type OnbStep = (typeof ONB_STEPS)[number];
 

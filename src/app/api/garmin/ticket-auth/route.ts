@@ -2,6 +2,9 @@ import { NextRequest, NextResponse } from 'next/server';
 import { GarminClient } from '@/lib/garmin/client';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveGarminTarget, storeGarminAuth } from '@/lib/garmin/store-auth';
+import { noteGarminTryFailed } from '@/lib/garmin/connect-tries';
+import { connectFailureCode } from '@/lib/data-sources/connect-failure';
+import { statusFromError } from '@/lib/outbound/gateway';
 
 // The workouts that waited go to the watch here, next week's after the answer (lib/watch/after-connect.ts).
 export const maxDuration = 300;
@@ -25,9 +28,13 @@ export async function POST(req: NextRequest) {
     if ('denied' in resolved) return resolved.denied;
 
     // The library exchange lives in lib/garmin/client.ts (through the outbound gateway).
-    const tokens = await GarminClient.exchangeTicket(ticket);
+    const tokens = await GarminClient.exchangeTicket(ticket).catch(async (e: unknown) => {
+      await noteGarminTryFailed(resolved.target.athleteId, 'website', { code: connectFailureCode(statusFromError(e) ?? undefined), askedGarmin: true });
+      throw e;
+    });
 
     const saved = await storeGarminAuth(req, supabase, resolved.target, { email: 'sso-login', tokens }, body?.timeZone);
+    if (!saved.ok && !saved.denied) await noteGarminTryFailed(resolved.target.athleteId, 'website', { code: 'save_failed', askedGarmin: true });
     if (!saved.ok) return saved.denied ?? NextResponse.json({ error: 'Failed to save connection' }, { status: 500 });
     return NextResponse.json({ connected: true, watchResent: saved.watchResent });
   } catch (error: any) {

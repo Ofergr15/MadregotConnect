@@ -17,6 +17,7 @@ import { trackOnb } from '@/lib/onboarding/track';
 import { JOIN_TOKEN_KEY } from '@/lib/auth/sessionless';
 import { ACCOUNT_NOT_ACTIVE } from '@/lib/auth/account-inactive';
 import { mfaTapBody, nextResumeSessionId, resumeNeedsRestart } from '@/lib/garmin/mfa-client';
+import { useGarminBusyText } from '@/lib/garmin/use-busy-text';
 import {
   JOURNEY, JourneyCard, JourneyHero, JourneyRow, JourneyScreen, JourneyTracker, NextCard, PrimaryButton, SecondaryButton,
 } from '@/components/onboarding/journey-ui';
@@ -77,9 +78,10 @@ export default function JoinPage() {
   const to = useTranslations('onboarding');
   const tc = useTranslations('common');
   const tBlocked = useTranslations('blocked');
+  const garminBusy = useGarminBusyText();
   // An account staff closed says so in the member's words; every other failure keeps the server's text.
   const failText = (body: { code?: string; message?: string; error?: string } | null, fallback: string) =>
-    (body?.code === ACCOUNT_NOT_ACTIVE ? tBlocked('revokedBody') : body?.message || body?.error || fallback);
+    (body?.code === ACCOUNT_NOT_ACTIVE ? tBlocked('revokedBody') : garminBusy(body) || body?.message || body?.error || fallback);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [selectedGroup, setSelectedGroup] = useState('');
