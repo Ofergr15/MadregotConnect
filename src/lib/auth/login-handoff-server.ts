@@ -7,14 +7,14 @@ import { HANDOFF_TTL_MS } from '@/lib/auth/login-handoff';
  *
  * A login that the Strava callback parks carries a short code. The page that ends the
  * login shows it, and the app types it in before it can collect the login. The code
- * never travels anywhere else: only its hash is stored (`grant_hash`, migration 468),
+ * never travels anywhere else: only its hash is stored (`grant_hash`, migration 469),
  * and a few wrong tries end the parked login for good (`grant_attempts`).
  *
  * Rows that `/api/auth/install-key` parks have no code: the member was already signed
  * in when the row was made, and the verifier is the server's own. `grant_hash` null
  * means exactly that row; the Strava callback always writes one.
  *
- * Before migration 468 is pasted, the callback's insert fails, so no Strava login is
+ * Before migration 469 is pasted, the callback's insert fails, so no Strava login is
  * parked at all (the callback then signs in where the login finished, as it did before
  * migration 082), and `claimHandoff` still serves the install-key rows.
  */
@@ -84,12 +84,12 @@ export type ClaimResult =
 
 interface Row { auth_email: string; grant_hash?: string | null; grant_attempts?: number | null }
 
-/** The live row, and whether the code columns exist yet (migration 468). */
+/** The live row, and whether the code columns exist yet (migration 469). */
 async function readLive(db: Db, challenge: string, nowIso: string): Promise<{ row: Row | null; codeColumns: boolean } | null> {
   const withCode = await db.from('login_handoffs').select('auth_email, grant_hash, grant_attempts')
     .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
   if (!withCode.error) return { row: withCode.data ?? null, codeColumns: true };
-  // Before 468 the code columns are missing: only install-key rows can be waiting then.
+  // Before 469 the code columns are missing: only install-key rows can be waiting then.
   const plain = await db.from('login_handoffs').select('auth_email')
     .eq('challenge', challenge).is('claimed_at', null).gt('expires_at', nowIso).maybeSingle();
   if (plain.error) return null;

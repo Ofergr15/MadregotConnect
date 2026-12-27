@@ -114,7 +114,7 @@ describe('a login parked by the install step', () => {
   });
 });
 
-describe('before migration 468', () => {
+describe('before migration 469', () => {
   const OLD = ['challenge', 'auth_email', 'created_at', 'expires_at', 'claimed_at'];
   it('parks no Strava login, so the callback signs in where the login finished', async () => {
     db = createMemoryDb({ schema: { login_handoffs: OLD } });
