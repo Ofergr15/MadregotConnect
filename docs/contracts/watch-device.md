@@ -17,6 +17,7 @@ Until migration 138 is applied, **every** `/api/device/*` route answers 404 `{ "
     - 401 from the session
     - 403 `view-as cannot register a device`
   - Registering again with the same `installationId` revokes the old device. At most 5 live devices are kept; the oldest is retired.
+  - Another member's live device with exactly the same `apnsToken` is revoked: one phone, one member. If that fails it is only logged, and the registration still answers 201.
 - `POST /token` (no auth) `{ refreshToken, …same state fields }`
   - Success: 200 `{ accessToken, accessTokenExpiresAt, refreshToken }`. **Always store the new refresh token.**
   - Retrying the old token within 120 s, while its successor is unused, gives a fresh pair (the unused successor is revoked).
@@ -63,6 +64,7 @@ Until migration 138 is applied, **every** `/api/device/*` route answers 404 `{ "
   - 500 → retry.
 
 ## `POST /revoke`
+- 503 when the database did not answer: nothing is promised, send the same request again.
 - Returns `{ revoked:true }` for any of:
   - the device's own `wat1` token;
   - `{ refreshToken }` with no auth (same answer for an unknown token);

@@ -158,13 +158,44 @@ export function adviceLine(input: { body: ReminderBody | null; form: ReminderFor
   return null;
 }
 
+type ReminderWorkout = Pick<TodayCard, 'title' | 'distanceM' | 'durationSec' | 'paceSec' | 'paceOf' | 'kind' | 'onWatch'>;
+/** `sameDay`: the day's other workouts, from the start day on (plans/second-workout-from.ts); absent before it. */
+export type ReminderCard = ReminderWorkout & { sameDay?: Array<ReminderWorkout & { optional?: boolean }> };
+
+/**
+ * A day with two workouts is still one reminder: it names both, the numbers are of what was asked for (an optional one
+ * is in the name only), and "on the watch" is said when each of them is.
+ */
+function linesOfAll(card: ReminderCard, others: NonNullable<ReminderCard['sameDay']>, when: 'today' | 'tomorrow'): Pick<ReminderLines, 'title' | 'facts'> {
+  const asked = [card, ...others.filter((w) => !w.optional)];
+  const metres = asked.reduce((sum, w) => sum + (w.distanceM ?? 0), 0);
+  const facts: ReminderLine[] = [];
+  if (metres) facts.push({ key: 'trainee.reminder.km', params: { km: kmText(metres) } });
+  // One without a time: the sum would be too short.
+  if (asked.every((w) => w.durationSec)) facts.push({ key: 'trainee.reminder.min', params: { min: Math.round(asked.reduce((sum, w) => sum + w.durationSec!, 0) / 60) } });
+  const all = [card, ...others];
+  const sent = all.filter((w) => w.onWatch).length;
+  facts.push({ key: sent === all.length ? 'trainee.reminder.onWatch' : sent ? 'trainee.reminder.someOnWatch' : 'trainee.reminder.notOnWatch', params: {} });
+  return {
+    title: {
+      key: 'trainee.reminder.titleBoth',
+      params: {
+        when, title: card.title, paced: card.paceSec ? 'yes' : 'no', pace: card.paceSec ? clock(card.paceSec) : '',
+        second: others.map((w) => w.title).join(' + '), optional: others.every((w) => w.optional) ? 'yes' : 'no',
+      },
+    },
+    facts,
+  };
+}
+
 export function reminderLines(input: {
-  card: Pick<TodayCard, 'title' | 'distanceM' | 'durationSec' | 'paceSec' | 'paceOf' | 'kind' | 'onWatch'>;
+  card: ReminderCard;
   when: 'today' | 'tomorrow';
   body: ReminderBody | null;
   form: ReminderForm | null;
 }): ReminderLines {
   const { card, when } = input;
+  if (card.sameDay?.length) return { ...linesOfAll(card, card.sameDay, when), advice: adviceLine(input) };
   const title: ReminderLine = card.paceSec
     ? { key: 'trainee.reminder.title', params: { when, title: card.title, pace: clock(card.paceSec) } }
     : { key: 'trainee.reminder.titleNoPace', params: { when, title: card.title } };
@@ -199,7 +230,7 @@ export interface ReminderInput {
   /** The week of the target date has a plan (own row or the group's). */
   hasPlan: boolean;
   /** The target date's main session, or null on a rest day. */
-  card: (Pick<TodayCard, 'title' | 'distanceM' | 'durationSec' | 'paceSec' | 'paceOf' | 'kind' | 'onWatch'> & { done?: boolean }) | null;
+  card: (ReminderCard & { done?: boolean }) | null;
   /** The ledger already holds this athlete + date. */
   alreadySent: boolean;
   /** A run started today before the send time. */

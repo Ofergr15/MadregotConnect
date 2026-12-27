@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { israelDateTime } from '@/lib/survey-reminders';
 import { useLocale, useTranslations } from 'next-intl';
+import { WatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import {
   Apple, BarChart3, Bell, Check, ChevronLeft, ClipboardList, ExternalLink, Folder, History, Lock, MessageCircle, Pencil, Plus, Send, Star, Upload, Users, Watch,
 } from 'lucide-react';
@@ -733,6 +734,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
   const before = d.readiness.missing.filter((s) => s !== 'watches');
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const [said, setSaid] = useState<WatchNoteSource[]>([]);
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
   const w = d.watches;
   // Published to the app alone also says 'pushed': only a delivery makes it sent, and one that was not read is neither.
@@ -748,7 +750,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
   // the same route; `only` + resend: just the runners who didn't get it, their rows updated.
   const sendWeek = async (only?: string[]) => {
     if (!only && before.length && !window.confirm(t('watchesSendAnyway', { dates, list: before.map((s) => t(`miss_${s}`)).join(' · ') }))) return;
-    setBusy(true); setErr(null);
+    setBusy(true); setErr(null); setSaid([]);
     try {
       const prep = await fetch(`/api/week-setup/watches?week=${d.weekStart}${only ? `&only=${only.join(',')}` : ''}`, { headers: await apiHeaders() });
       if (!prep.ok) throw new Error(prep.status === 404 ? t('watchesNoPlan') : prep.status === 409 ? t('watchesNothing') : t('failed'));
@@ -761,6 +763,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
       // The body can be read only once: for "no answer" and for the server's own code.
       const body = res ? await res.json().catch(() => null) : null;
       if (!res || gotNoAnswer(res, body)) throw new Error(tDoubt('noAnswer'));
+      if (res.ok) setSaid(body?.results ?? []);
       if (!res.ok) throw new Error(t(body?.code === 'newer_draft' ? 'watchesNewerDraft' : res.status === 409 ? 'watchesNothing' : 'failed'));
     } catch (e) {
       setErr(e instanceof Error ? e.message : t('failed'));
@@ -796,6 +799,7 @@ function WatchesCard({ d, m, t, owner, onSent }: { d: WeekSnapshot; m: Meta; t: 
           ))}
         </div>
       )}
+      <WatchNotes results={said} className="mt-2 text-[12.5px] text-ink-700" />
       {err && <p className="mt-2 text-[12.5px] font-bold text-[#AD3838]">{err}</p>}
     </WeekCard>
   );

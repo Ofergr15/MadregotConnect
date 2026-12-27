@@ -1,13 +1,14 @@
 // A send of some of the week's days says who got those days, never that a runner has the week.
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest';
 import { COACH_ID } from '@/lib/constants';
-import { summarize, type WeekWatchResults } from '@/lib/week-setup/watch-results';
+import { countPeople, summarize, type WeekWatchResults } from '@/lib/week-setup/watch-results';
+import { LOG_KEY } from '@/lib/week-setup/log';
 import { createMemoryDb } from './helpers/memory-db';
 
 const WEEK = '2026-12-20';
 let db: ReturnType<typeof createMemoryDb>;
 const h = vi.hoisted(() => ({
-  got: [] as string[], fail: [] as string[], race: [] as string[],
+  got: [] as string[], fail: [] as string[], race: [] as string[], none: [] as string[],
   before: null as null | ((id: string) => void | Promise<unknown>),
 }));
 vi.mock('@/lib/auth-session', () => ({
@@ -28,7 +29,7 @@ vi.mock('@/lib/garmin/push-week', () => ({
     if (h.race.includes(id)) return { athleteId: id, athleteName: name, status: 'success', nothingSent: true };
     h.got.push(`${id}:${a.plannedWorkouts.map((w) => w.dayOfWeek).join('')}`);
     const failed = h.fail.includes(id);
-    return { athleteId: id, athleteName: name, status: failed ? 'failed' : 'success', ...(failed ? { error: '401 Unauthorized' } : {}) };
+    return { athleteId: id, athleteName: name, status: failed ? 'failed' : 'success', ...(failed ? { error: '401 Unauthorized' } : {}), ...(h.none.includes(id) ? { workoutIds: [] } : {}) };
   },
 }));
 
@@ -71,7 +72,7 @@ const builderSent = (states: Record<string, string>, at = '2026-12-19T10:00:00.0
 };
 
 beforeEach(() => {
-  h.got = []; h.fail = []; h.race = []; h.before = null;
+  h.got = []; h.fail = []; h.race = []; h.none = []; h.before = null;
   db = createMemoryDb({ unique: { app_settings: [['key']] }, schema: {
     athletes: ['id', 'name', 'email', 'coach_id', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'group_id'],
     groups: ['id', 'coach_id', 'name', 'pace_profile', 'created_at'],
@@ -268,6 +269,49 @@ describe('the week was sent by the plan builder', () => {
     await sendDays([2], ['b']);
     expect(missing()).toEqual([['b', '401 Unauthorized']]);
   });
+});
+
+describe('a send with no workout in it', () => {
+  it('a day that became rest does not take from who had the week that a workout was sent to them', async () => {
+    await send();
+    h.none = ['a'];
+    await sendDays([2], ['a']);
+    expect(summarize(record())).toEqual({ ok: 6, total: 6, failed: [] });
+  });
+
+  it('a week with nothing in it, and then a day with a workout: it is not said any more', async () => {
+    h.none = ['a'];
+    await send();
+    expect(summarize(record())).toMatchObject({ ok: 6, nothingNew: 1 });
+    await sendDays([2], ['a']);
+    expect(summarize(record())).toMatchObject({ ok: 6, nothingNew: 1 });
+    h.none = [];
+    await sendDays([4], ['a']);
+    expect(summarize(record())).toEqual({ ok: 6, total: 6, failed: [] });
+  });
+
+  it("the plan builder's line says it too", async () => {
+    builderSent(Object.fromEntries(ALL.map((id) => [id, 'sent'])));
+    db.tables.plan_push_status.find((r) => r.athlete_id === 'b')!.error = 'no workout sent; taken off: 2026-12-22';
+    await sendDays([2], ['a']);
+    expect(summarize(record())).toEqual({ ok: 6, total: 6, failed: [], nothingNew: 1 });
+  });
+});
+
+it('two sends to one runner in one request are one person in the week\'s log', async () => {
+  await send();
+  h.none = ['a'];
+  await sendDays([2], [], { batches: [{ workouts: week.slice(0, 1), athleteIds: ['a', 'b'] }, { workouts: week.slice(1, 2), athleteIds: ['a'] }] });
+  const log = JSON.parse(db.tables.app_settings.find((r) => r.key === LOG_KEY)!.value)[WEEK] as Array<{ detail?: string; nothingNew?: number }>;
+  const last = log.find((e) => e.detail?.includes('רק חלק מהימים'));
+  expect(last).toMatchObject({ nothingNew: 1 });
+  expect(last!.detail).toMatch(/^2\/2 /);
+});
+
+it('counting people: a workout in either send is a workout, and one that failed is not "got it"', () => {
+  const o = (athleteId: string, status: string, workoutIds?: string[]) => ({ athleteId, status, ...(workoutIds ? { workoutIds } : {}) });
+  expect(countPeople([o('a', 'success', []), o('a', 'success', []), o('b', 'success', []), o('b', 'success', ['w']), o('c', 'success', []), o('c', 'failed')])).toEqual({ ok: 2, total: 3, nothingNew: 1 });
+  expect(countPeople([])).toEqual({ ok: 0, total: 0, nothingNew: 0 });
 });
 
 it('a day that a race keeps is not missing', async () => {

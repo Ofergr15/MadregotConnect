@@ -84,13 +84,17 @@ export interface HistoryImportStatus {
   imported: number;
 }
 
-/** The cursor map, or `{}` when the key is absent or unparseable. */
+/**
+ * The cursor map, or `{}` when the key is absent or unparseable. A read that failed throws: the
+ * tick writes the whole map back, so "nothing there" would put every athlete back at page 1.
+ */
 export async function readHistoryCursors(supabase: SupabaseServer): Promise<HistoryCursors> {
-  const { data } = await supabase
+  const { data, error } = await supabase
     .from('app_settings')
     .select('value')
     .eq('key', HISTORY_CURSOR_KEY)
     .maybeSingle();
+  if (error) throw error;
   if (!data?.value) return {};
   try {
     const parsed = JSON.parse(data.value);

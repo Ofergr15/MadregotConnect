@@ -117,7 +117,7 @@ export function isStaffRow(r: RosterRow): boolean {
 /** Only the caller, nothing else: the fail-closed visibility. */
 function selfOnly(me: string | null): CallerVisibility {
   const athleteIds = new Set<string>(me ? [me] : []);
-  return { scope: { athleteIds, groupIds: new Set() }, hidden: new AllowOnlyHidden(athleteIds), sees: (id) => !!id && athleteIds.has(id) };
+  return { scope: { athleteIds, groupIds: new Set() }, hidden: new AllowOnlyHidden(athleteIds), sees: (id) => !!id && athleteIds.has(id), unread: true };
 }
 
 /**

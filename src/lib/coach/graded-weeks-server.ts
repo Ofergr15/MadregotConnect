@@ -21,6 +21,7 @@ import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-lat
 import { joinWeek, piecesSince } from '@/lib/plan-execution/pieces';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WeekAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { otherRows, secondWorkouts, type OtherRow } from '@/lib/academy/same-day';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { loadShownPacks } from '@/lib/academy/book-server';
@@ -45,6 +46,8 @@ export interface GradedWeek {
   week: string;
   planned: PlannedWorkout[];
   adh: WeekAdherence;
+  /** The other workouts of the days with two, in a week of their own (academy/same-day.ts); `adh` keeps one a day. */
+  others?: OtherRow[];
   /** Not known which pack's paces are theirs: done or missed is true, how well is not said. */
   noGrade: boolean;
   /** Nor how many km that is. */
@@ -251,14 +254,21 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       // The club's week only where it is theirs; with none, no workouts.
       const plan = own ?? (noClub(a.id, week) ? undefined : sharedByWeek.get(week));
       const { workouts, noGrade, noKmShare } = own ? { workouts: extractWorkouts(own.parsed_workouts, packs.versionOf(moves.groupOn(a, week))), noGrade: false, noKmShare: false } : clubWeek(plan?.parsed_workouts, a, week);
-      const { planned: all } = plannedForWeek(workouts, week);
       const end = addDaysToDateStr(week, 6);
-      const planned = plannedSince(joined, end, all, runs);
-      const ties = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
+      const matched = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
       // A workout recorded in pieces is one run here (plan-execution/pieces.ts).
-      const inWeek = joinWeek(late.size ? runsOfWeek([...runs, ...(lateAfter.get(a.id) || [])], week, late) : runs.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: ties }).acts;
-      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), ties);
-      return { week, planned, adh, noGrade, noKmShare };
+      const inWeek = joinWeek(late.size ? runsOfWeek([...runs, ...(lateAfter.get(a.id) || [])], week, late) : runs.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: matched }).acts;
+      const second = secondWorkouts(workouts, week, { own: !!own, runs: inWeek, stored: matched });
+      const { planned: all } = plannedForWeek(workouts, week, { second });
+      const planned = plannedSince(joined, end, all, runs);
+      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), second?.placed ?? matched);
+      const others = otherRows(second, matched, adh, inWeek, tolerancesFor(a.id)).map((x) => x.row);
+      return {
+        week,
+        planned: [...planned, ...others.filter((w) => !w.notJudged).map((w) => w.planned)],
+        adh, noGrade, noKmShare,
+        ...(others.length ? { others } : {}),
+      };
     });
     return {
       id: a.id,

@@ -157,12 +157,12 @@ describe('GET /api/dashboard/weekly — shape', () => {
     expect(await (await weekly.GET(req())).json()).toMatchObject({ hasPlan: false });
   });
 
-  it('DB/handler failure → 500 { error: "Failed to fetch weekly data" }', async () => {
+  it('DB/handler failure → 500 { error: "Failed to fetch weekly data", code: "internal" }', async () => {
     at('2026-11-18T09:00:00Z');
     answer = () => { throw new Error('boom'); };
     const res = await weekly.GET(req());
     expect(res.status).toBe(500);
-    expect(await res.json()).toEqual({ error: 'Failed to fetch weekly data' });
+    expect(await res.json()).toEqual({ error: 'Failed to fetch weekly data', code: 'internal' });
   });
 });
 

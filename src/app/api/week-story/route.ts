@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { hasRole } from '@/lib/auth/roles';
 import { israelNow, israelToday } from '@/lib/utils';
 import { loadWeekStory, loadWeekSummary, weekPictureLine } from '@/lib/week-story/server';
@@ -48,6 +49,10 @@ export async function GET(request: Request) {
     const db = createServerClient();
     const story = await loadWeekStory(db, athleteId, today, hour, at ? new Date(`${today}T20:59:00Z`) : new Date());
     if (!story) return NextResponse.json({ story });
+    if (story.more && viewingOwnOf(caller, athleteId)) {
+      const { now, last } = story.more;
+      story.more = { now: { ...now, sleep: null, rhr: null }, last: last && { ...last, sleep: null, rhr: null } };
+    }
     // Last week's days too: the cards print this week against it. And the day after: the records are read into it.
     const shareHidden = await readShareHidden(db, athleteId, { from: addDays(story.window.weekStart, -7), to: addDays(story.window.weekEnd, 1) });
     return NextResponse.json({ story: { ...story, shareHidden } });

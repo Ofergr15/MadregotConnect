@@ -196,6 +196,28 @@ export function snapshotReceipts(state: { read?: unknown; members?: unknown } | 
   return { read: copy<ReadEntryLike>(state?.read), members: copy<MemberLike>(state?.members) };
 }
 
+/** What our server says about a small chat (lib/chat-receipts.ts, `receipts` of POST /api/group-chat). None = one tick. */
+export interface ReceiptFacts { people: string[]; adults: boolean; off: string[] }
+
+/** The largest chat with more than one tick, everybody counted (SMALL_CHAT of lib/chat-receipts.ts, a server file). */
+export const SMALL_ROOM = 8;
+
+/**
+ * The app's rule (ChatTicks.swift): what may be drawn. null = one tick and nobody's name: no facts, more than 8, or
+ * somebody in the chat the facts don't cover. Otherwise the same state without the readings that are not shown: nobody's
+ * for a viewer who turned it off, and never those of who turned it off. A delivery stays; a reading is not turned into one.
+ */
+export function allowedReceipts<S extends { read: ReadMapLike; members: MemberMapLike }>(state: S, facts: ReceiptFacts | null | undefined, viewerId: string | null): S | null {
+  if (!facts?.adults || !viewerId || !Object.keys(state.members).length) return null;
+  const room = new Set([viewerId, ...Object.keys(state.members), ...Object.keys(state.read)]);
+  room.delete(AI_USER_ID);
+  if (room.size < 2 || room.size > SMALL_ROOM || [...room].some((id) => !facts.people.includes(id))) return null;
+  const hides = (id: string) => facts.off.includes(viewerId) || facts.off.includes(id);
+  const read = Object.fromEntries(Object.entries(state.read).map(([id, r]) =>
+    [id, r && id !== viewerId && hides(id) ? { ...r, last_read: null, last_read_message_id: null } : r]));
+  return { ...state, read };
+}
+
 /** Stream reported a delivery for someone in this room (delivery events are on for the app). */
 export function deliveryReported(read: ReadMapLike | null | undefined): boolean {
   return Object.values(read ?? {}).some((r) => !!r && (r.last_delivered_at != null || !!r.last_delivered_message_id));

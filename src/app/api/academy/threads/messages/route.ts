@@ -12,6 +12,7 @@ import { clubSwitchOn } from '@/lib/features/club-switch';
 import { isAcademyManager } from '@/lib/academy/pairing-server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
 import { academyManagerAthleteIds, ensureAcademyThread, isMissingThread } from '@/lib/academy/thread-server';
+import { otherSideReadUpTo, type ThreadReads } from '@/lib/academy/thread-ticks';
 import { isYouthNow } from '@/lib/youth/world';
 import { internalErrorBody } from '@/lib/api-error';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -46,6 +47,9 @@ async function leftReadsOnly(db: ReturnType<typeof createServerClient>, caller: 
  * `?workoutDate=YYYY-MM-DD` narrows it to the conversation about one workout (screen 6 of
  * trainee-experience-v2): the coach's review of that day, then the last two messages
  * tagged with it (`messagesForWorkout`).
+ *
+ * `otherReadUpTo` (ISO time or null, lib/academy/thread-ticks.ts): the other side of the conversation has read every
+ * message until then. Only for the trainee and their coaches, and absent whenever there is nothing to say.
  */
 export async function GET(request: Request) {
   try {
@@ -74,6 +78,7 @@ export async function GET(request: Request) {
     }
 
     let raw: StreamMessageLike[] = [];
+    let reads: ThreadReads | null = null;
     let degraded = false;
     try {
       const stream = getStreamServerClient();
@@ -83,6 +88,7 @@ export async function GET(request: Request) {
         { limit: 1, message_limit: HISTORY_LIMIT, state: true, watch: false, presence: false },
       );
       raw = (channel?.state.messages ?? []) as unknown as StreamMessageLike[];
+      reads = (channel?.state ?? null) as unknown as ThreadReads | null;
     } catch (err: unknown) {
       // A Stream outage must not blank the screen; same as the inbox, say so.
       console.error('GET /api/academy/threads/messages — Stream unavailable:', err);
@@ -90,6 +96,7 @@ export async function GET(request: Request) {
     }
 
     const messages = toThreadMessages(raw, { athleteId: trainee.id, mentorId: coachIds });
+    const otherReadUpTo = await otherSideReadUpTo(supabase, caller, trainee.id, reads);
     return NextResponse.json({
       athleteId: trainee.id,
       name: trainee.name || trainee.id,
@@ -98,6 +105,7 @@ export async function GET(request: Request) {
       seat: seatFor(caller.athleteId, trainee.id, coachIds),
       ...(await leftReadsOnly(supabase, caller, trainee) ? { canWrite: false } : {}),
       messages: workoutDate ? messagesForWorkout(messages, workoutDate) : messages,
+      ...(otherReadUpTo === undefined ? {} : { otherReadUpTo }),
       ...(degraded ? { degraded: true } : {}),
     });
   } catch (err: unknown) {

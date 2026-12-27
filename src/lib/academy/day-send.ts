@@ -19,6 +19,7 @@
  */
 
 import type { ParsedWorkout } from '@/lib/ai/types';
+import { normalizeParsedWorkouts } from '@/lib/plans/normalize-plan';
 
 export interface SendCandidate {
   id: string;
@@ -146,7 +147,28 @@ export function hasWorkoutOn(workouts: ParsedWorkout[], dayOfWeek: number): bool
 export function mergeDay(workouts: ParsedWorkout[], next: ParsedWorkout): ParsedWorkout[] {
   const kept = workouts.filter(w => w?.dayOfWeek !== next.dayOfWeek);
   // The part fields of whatever was there before describe a day that no longer exists.
-  const { partIndex: _i, partCount: _c, partKind: _k, workoutKey: _key, ...clean } = next;
+  return [...kept, withoutPart(next)].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+}
+
+function withoutPart(workout: ParsedWorkout): ParsedWorkout {
+  const { partIndex: _i, partCount: _c, partKind: _k, workoutKey: _key, ...clean } = workout;
   void _i; void _c; void _k; void _key;
-  return [...kept, clean].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  return clean;
+}
+
+/** The most workouts one day may have, as in the app's week editor. */
+export const MOST_ON_A_DAY = 2;
+
+/** How many workouts a day has. Rest is none. */
+export const countOn = (workouts: ParsedWorkout[], dayOfWeek: number): number => workouts.filter((w) => hasWorkoutOn([w], dayOfWeek)).length;
+
+/**
+ * The week with `next` beside what its day has, and after it. What is there keeps its place and its kind, and so its key: a
+ * run of it, and its row on the watch, are still of it. A rest row makes room. `recorded`: the highest place that was already
+ * used on that day (lib/watch/ran `lastPartOnRecord`), so a new workout never takes the key of one that is no longer in the plan.
+ */
+export function addToDay(workouts: ParsedWorkout[], next: ParsedWorkout, recorded = 0): ParsedWorkout[] {
+  const week = normalizeParsedWorkouts({ workouts: workouts.filter((w) => w?.dayOfWeek !== next.dayOfWeek || hasWorkoutOn([w], next.dayOfWeek)) }).workouts;
+  const last = Math.max(recorded, ...week.filter((w) => w.dayOfWeek === next.dayOfWeek).map((w) => w.partIndex ?? 0));
+  return [...week, { ...withoutPart(next), ...(last ? { partIndex: last + 1 } : {}) }].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
 }

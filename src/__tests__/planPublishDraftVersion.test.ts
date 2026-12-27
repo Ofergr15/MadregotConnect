@@ -168,6 +168,36 @@ describe('publish with draftVersion', () => {
   });
 });
 
+describe('publish with publishedId: the week that was out when the page was read', () => {
+  const beside = (name: string, version: number): string => {
+    const id = uid();
+    rows().push({ id, week_start: W, athlete_id: null, plan_id: null, version, state: 'published', body: body(name), source: null, published_at: '2026-12-24T10:00:00Z' });
+    return id;
+  };
+  it('a newer week is out beside the same draft: 409, nothing goes out and nothing changes', async () => {
+    beside('old', 1);
+    const mine = await save('avi', 'Mine');
+    rows().find((r) => r.state === 'published')!.state = 'superseded';
+    const newer = beside('Newer', 3);
+    const before = JSON.stringify(rows());
+    for (const mode of ['now', 'scheduled']) {
+      for (const publishedId of ['none', 'another']) expect(await tap('avi', { mode, draftVersion: mine.draftVersion, publishedId })).toMatchObject({ status: 409, body: { code: 'draft_changed' } });
+    }
+    nothingWent();
+    expect(JSON.stringify(rows())).toBe(before);
+    expect((await tap('avi', { draftVersion: mine.draftVersion, publishedId: newer })).status).toBe(200); // seen by now
+  });
+  it('the week it read was taken down since: that is not a newer one', async () => {
+    const mine = await save('avi', 'Mine');
+    expect((await tap('avi', { draftVersion: mine.draftVersion, publishedId: 'gone' })).status).toBe(200);
+  });
+  it.each([[{}], [{ publishedId: null }], [{ publishedId: '' }]])('not sent (%j): as before', async (more: Record<string, unknown>) => {
+    const mine = await save('avi', 'Mine');
+    beside('Newer', 3);
+    expect((await tap('avi', { draftVersion: mine.draftVersion, ...more })).status).toBe(200);
+  });
+});
+
 describe('without draftVersion (released apps, the web)', () => {
   it('publishes whatever draft stands, as before', async () => {
     await save('avi', 'A');
@@ -175,5 +205,40 @@ describe('without draftVersion (released apps, the web)', () => {
     expect((await tap('avi')).status).toBe(200);
     expect(clubPlan()).toBe('B');
     expect((await tap('avi', { draftVersion: null })).body).toEqual({ error: 'no draft to publish' });
+  });
+});
+
+describe('scheduled for an hour that is over (26.12)', () => {
+  const PASSED = '2026-12-25T09:00:00.000Z';
+  const refused = (publishAt?: string) => ({ status: 409, body: { code: 'schedule_passed', error: expect.stringMatching(/[א-ת]/), ...(publishAt ? { publishAt } : {}) } });
+  it('"not now": refused, and nothing goes out or changes, with a picked hour and with the usual one', async () => {
+    await save('avi', 'A');
+    const seen = await look('avi');
+    const before = structuredClone(rows());
+    expect(await tap('avi', { mode: 'scheduled', now: false, publishAt: PASSED, draftVersion: seen.draftVersion })).toEqual(refused(PASSED));
+    const usual = (await tap('avi', { mode: 'scheduled', now: false })).body.publishAt as string; // still ahead: it is timed
+    expect(Date.parse(usual)).toBeGreaterThan(Date.now());
+    db.tables.weekly_plan_versions.splice(0, 1, ...before);
+    vi.setSystemTime(Date.parse(usual) + 1000);
+    expect(await tap('avi', { mode: 'scheduled', now: false })).toEqual(refused(usual));
+    expect(rows()).toEqual(before);
+    nothingWent();
+  });
+  it.each([['no field (app 46.25)', {}], ['"now"', { now: true }]])('%s: published at once, as before', async (_n, more) => {
+    await save('avi', 'A');
+    expect(await tap('avi', { mode: 'scheduled', publishAt: PASSED, ...more })).toMatchObject({ status: 200, body: { published: true } });
+    expect(pushed).toEqual([{ who: 'runner', name: 'A' }]);
+  });
+  it('not a time: refused with no field too, and "now" publishes', async () => {
+    await save('avi', 'A');
+    expect(await tap('avi', { mode: 'scheduled', publishAt: 'evening' })).toEqual(refused());
+    nothingWent();
+    expect((await tap('avi', { mode: 'scheduled', publishAt: 'evening', now: true })).body).toMatchObject({ published: true });
+  });
+  it('an hour still ahead is kept, with "now" too', async () => {
+    await save('avi', 'A');
+    const at = '2026-12-25T10:00:30.000Z';
+    for (const more of [{}, { now: false }, { now: true }]) expect(await tap('avi', { mode: 'scheduled', publishAt: at, ...more })).toEqual({ status: 200, body: { scheduled: true, publishAt: at } });
+    nothingWent();
   });
 });

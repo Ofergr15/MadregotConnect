@@ -3,7 +3,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { POST as refresh } from '@/app/api/native/auth/refresh/route';
 import { GET as storage } from '@/app/api/native/storage/program-plans/[folder]/[file]/route';
 import { nativePdfUrl, programPlanKeyFromStored } from '@/lib/native/supabase-proxy';
-import { __resetRateLimit, rateLimited } from '@/lib/onboarding/signup-status';
+import { __resetRateLimit, rateLimited, SHARED_ADDRESS_LIMIT } from '@/lib/onboarding/signup-status';
 import { GET as programWeeks } from '@/app/api/program-weeks/route';
 
 // The program-weeks route is imported with the file, not inside its test: a
@@ -84,13 +84,17 @@ describe('POST /api/native/auth/refresh', () => {
     for (const t of [RT, 'rt-new', 'at-new', 'rt-leak']) expect(all).not.toContain(t);
   });
 
-  it('rate-limits per client', async () => {
-    let last = 0;
-    for (let i = 0; i < 31; i++) {
+  it('60 phones on one address all renew; the 301st in a minute is refused, and another address is not', async () => {
+    const renew = async (ip: string) => {
       upstream(200, { access_token: 'a', refresh_token: 'b' });
-      last = (await refresh(req({ refresh_token: RT }, '9.9.9.9'))).status;
-    }
-    expect(last).toBe(429);
+      return (await refresh(req({ refresh_token: RT }, ip))).status;
+    };
+    const statuses: number[] = [];
+    for (let i = 0; i < 301; i++) statuses.push(await renew('9.9.9.9'));
+    expect(statuses.slice(0, 60).every((s) => s === 200)).toBe(true);
+    expect(statuses.slice(0, 300).every((s) => s === 200)).toBe(true);
+    expect(statuses[300]).toBe(429);
+    expect(await renew('8.8.8.8')).toBe(200);
   });
 
   describe('logs the numeric status, once, on every exit', () => {
@@ -101,7 +105,7 @@ describe('POST /api/native/auth/refresh', () => {
     const notJson = (status: number) => fetchMock.mockResolvedValueOnce(new Response(`<p>${EMAIL}</p>`, { status }));
     const exits: [name: string, status: number, body: unknown, arrange: () => void][] = [
       ['success', 200, sent, () => { upstream(200, leaky); }],
-      ['rate limited', 429, sent, () => { for (let i = 0; i < 30; i++) rateLimited('native-refresh:1.2.3.4'); }],
+      ['rate limited', 429, sent, () => { for (let i = 0; i < SHARED_ADDRESS_LIMIT; i++) rateLimited('native-refresh:1.2.3.4'); }],
       ['missing refresh_token', 400, { email: EMAIL }, () => {}],
       ['not configured', 503, sent, () => { vi.stubEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY', ''); }],
       ['upstream unreachable', 502, sent, () => { fetchMock.mockRejectedValueOnce(new Error(`fetch failed ${RT} ${EMAIL}`)); }],

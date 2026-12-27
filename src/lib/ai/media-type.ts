@@ -6,6 +6,8 @@ export type ReadableType = 'image/jpeg' | 'image/png' | 'image/gif' | 'image/web
 const WORDS = {
   heic: 'אי אפשר לקרוא תמונת HEIC. אפשר לשלוח צילום מסך, תמונת JPEG או PDF.',
   unknown: 'אי אפשר לקרוא קובץ מהסוג הזה. אפשר לשלוח צילום מסך, תמונת JPEG או PDF.',
+  locked: 'ה-PDF נעול בסיסמה. אפשר לשמור אותו בלי סיסמה, או לשלוח צילום מסך.',
+  damaged: 'אי אפשר לפתוח את ה-PDF. אפשר לשמור אותו מחדש, או לשלוח צילום מסך.',
   large: 'הקובץ גדול מדי לקריאה. אפשר לצלם שוב, לשלוח פחות עמודים או להדביק את הטקסט.',
 };
 
@@ -13,7 +15,7 @@ const WORDS = {
 export class UnreadableFileError extends Error {
   readonly code: 'unsupported_file' | 'file_too_large';
   readonly status: 413 | 415;
-  constructor(why: keyof typeof WORDS) {
+  constructor(readonly why: keyof typeof WORDS) {
     super(WORDS[why]);
     this.name = 'UnreadableFileError';
     this.code = why === 'large' ? 'file_too_large' : 'unsupported_file';
@@ -35,10 +37,13 @@ export function readableType(base64: string): ReadableType {
   throw new UnreadableFileError(HEIC.test(head.slice(4)) ? 'heic' : 'unknown');
 }
 
-/** The failure as one the coach can act on: ours, or the AI service saying that the file is too big. null = something else. */
+/** The failure as one the coach can act on: ours, or the AI service saying that the file is too big, locked or damaged. null = something else. */
 export function unreadableFile(err: unknown): UnreadableFileError | null {
   if (err instanceof UnreadableFileError) return err;
   const e = err as { status?: number; message?: string } | null;
   const big = e?.status === 413 || (e?.status === 400 && /exceeds? .*(maximum|max allowed)|maximum of \d+ PDF pages/i.test(e.message || ''));
-  return big ? new UnreadableFileError('large') : null;
+  if (big) return new UnreadableFileError('large');
+  if (e?.status !== 400 || !/pdf/i.test(e.message || '')) return null;
+  if (/password/i.test(e.message!)) return new UnreadableFileError('locked');
+  return /not valid|invalid pdf|could not process|corrupt/i.test(e.message!) ? new UnreadableFileError('damaged') : null;
 }

@@ -33,7 +33,6 @@ vi.mock('@/lib/garmin/client', () => ({
     async verifyWorkoutOnAccount(id: string) { if (!garmin.account.has(id)) throw new Error('not on account'); }
   },
 }));
-vi.mock('@/lib/garmin/converter', () => ({ convertToGarminWorkout: () => ({}) }));
 const pushes = vi.hoisted(() => [] as Array<{ athleteId: string; kind: string }>);
 vi.mock('@/lib/push', () => ({ notifyAthlete: vi.fn(async (o: { athleteId: string; kind: string }) => { pushes.push(o); }) }));
 vi.mock('@/lib/stream/server', () => ({ getStreamServerClient: () => { throw new Error('no Stream in tests'); } }));
@@ -234,6 +233,28 @@ describe('(c) the group line → the group\'s session at the trainee\'s paces �
     expect(after.workouts.find((w: { date: string }) => w.date === TODAY)).toMatchObject({ onWatch: true });
     asTrainee();
     expect(await json(home(TRAINEE))).toMatchObject({ dayState: 'workout', card: { onWatch: true } });
+  });
+
+  it('corrected after the send and not sent again: neither screen says it is on the watch, until it is as it was sent', async () => {
+    asCoach();
+    expect((await json(sendDay(TRAINEE, TODAY, stepsAt(model)))).results[0].status).toBe('sent');
+    const row = db.tables.weekly_plans.find(p => p.athlete_id === TRAINEE)!;
+    const asSent = JSON.parse(JSON.stringify(row.parsed_workouts));
+    const said = async () => {
+      asCoach();
+      const board = await json(boardRoute.GET(req(`/api/academy/week-board?athleteId=${TRAINEE}&weekStart=${WEEK}`)));
+      asTrainee();
+      return [board.workouts.find((w: { date: string }) => w.date === TODAY).onWatch, (await json(home(TRAINEE))).card.onWatch];
+    };
+    expect(await said()).toEqual([true, true]);
+
+    const day = row.parsed_workouts.workouts.find((w: { dayOfWeek: number }) => w.dayOfWeek === 2);
+    day.steps[0].durationValue += 500;
+    expect(await said()).toEqual([false, false]);
+
+    // Another day of the week was corrected: this one is still what the watch holds.
+    row.parsed_workouts = { ...asSent, workouts: [...asSent.workouts, { dayOfWeek: 5, name: 'קל', steps: [{ order: 1, type: 'active', durationType: 'distance', durationValue: 5000, targetType: 'no_target' }] }] };
+    expect(await said()).toEqual([true, true]);
   });
 });
 

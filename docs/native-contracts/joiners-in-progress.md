@@ -68,7 +68,12 @@ the "בדרך פנימה" tile on `/dashboard/onboarding-funnel`.
   mail with the link, again), or `null`. `null` means waiting for approval is the staff's step, so
   there is no reminder. Show "השלב אצל הצוות" and no button.
 - `remindedToday`: someone already reminded this person today, from here **or** from the entry queue
-  (Israel day, from 00:00 Israel). Show "נשלחה תזכורת היום" and no button.
+  (Israel day, from 00:00 Israel). Show "נשלחה תזכורת היום" and no button. A mail that certainly did not go
+  (`email_log`: `skipped`, or `refused` with an error code that says the mail service turned it down) is not
+  counted, so the link can be sent again the same day. After a time-out, a fault of the mail service or no
+  code the mail may have gone, so it is counted. An entry reminder that certainly reached no device and whose
+  mail certainly did not go (or there is no address) is not counted either, so the button stays. Any doubt is
+  counted as sent.
 
 ## POST /api/admin/joiners/remind
 

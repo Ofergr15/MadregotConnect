@@ -32,6 +32,14 @@ const HELD_START_MS = 20_000;
 const RIGHTS_MS = 8_000;
 const RIGHTS_END_MS = 53_000;
 const GIVE_BACK_MS = 5_000;
+/**
+ * Any other row is given back in the time that is left, up to a write's usual 30 s: its people read gives up after 8 s, so the
+ * database may still be stalled, and a row that is not given back is never sent. Nothing is claimed after CLAIM_UNTIL_MS: 8 s for
+ * the people and GIVE_BACK_MS still fit before GIVE_BACK_END_MS. What is not claimed is sent by the next run, a minute later.
+ */
+const GIVE_BACK_MAX_MS = 30_000;
+const GIVE_BACK_END_MS = 58_000;
+const CLAIM_UNTIL_MS = 45_000;
 
 /**
  * Notification Center scanner. Vercel Cron runs it every minute (vercel.json), and it is
@@ -49,6 +57,8 @@ async function run(request: Request) {
   if (denied) return denied;
 
   const supabase = createServerClient();
+  // Short for the reads whose failure sends nothing and is tried again a minute later: which rows are due, a poll, the people.
+  const people: typeof resolveAudience = (type, id) => resolveAudience(type, id, { shortReads: true });
   const nowIso = new Date().toISOString();
 
   // Academy test reminders are deliberately NOT ours. They live in this table (migration 112
@@ -59,12 +69,13 @@ async function run(request: Request) {
   // product cannot take back. So `dispatchDueTestReminders` owns those two kinds (it runs from
   // five-minute tick) and they are skipped here: two scanners
   // over the same rows would race to send the same push twice.
-  const { data: due, error } = await supabase
+  const { data: due, error } = await createServerClient({ shortReads: true })
     .from('scheduled_notifications')
     .select('*')
     .eq('status', 'scheduled')
     .not('kind', 'in', `(${ACADEMY_REMINDER_KINDS.join(',')})`)
-    .lte('next_run_at', nowIso);
+    .lte('next_run_at', nowIso) // leaves out a row with no time
+    .order('next_run_at'); // the oldest first: a run may end before the last one
 
   if (error) return NextResponse.json({ error: 'Internal error' }, { status: 500 });
 
@@ -72,9 +83,13 @@ async function run(request: Request) {
   // notif_unified_senders (d0112), read once per scan.
   const unified = await unifiedSendersOn();
 
-  for (const n of due || []) {
+  for (const [i, n] of (due || []).entries()) {
     // Not claimed, so it stays scheduled: the next run starts with time to spare.
     if (n.kind === QUIET_DEFERRED_KIND && Date.now() - started > HELD_START_MS) continue;
+    if (Date.now() - started > CLAIM_UNTIL_MS) {
+      console.warn(`[cron/notifications] out of time, rows left for the next run: ${due!.length - i}`);
+      break;
+    }
     let claimed: { status?: string; next_run_at?: string } | null = null;
     try {
       // Claim first. The update only matches while the row still has the next_run_at we
@@ -135,7 +150,7 @@ async function run(request: Request) {
       // A poll's reminder (lib/survey-reminders): only to the people who still haven't
       // answered, and nothing once the poll has closed.
       if (reminder) {
-        const sent = n.survey_id ? await surveyReminder(supabase, n) : 0;
+        const sent = n.survey_id ? await surveyReminder(n) : 0;
         await supabase.from('scheduled_notifications').update({ sent_count: sent }).eq('id', n.id);
         results.push({ id: n.id, sent });
         continue;
@@ -162,8 +177,8 @@ async function run(request: Request) {
       });
       // The claimed row is the record; no dedup (a recurring row legitimately sends the same tag again).
       const { sent } = unified
-        ? await sendNotification(String(n.kind || 'custom'), { audience: n.audience_type, id: n.audience_id }, { push })
-        : await legacyPush.localized(await resolveAudience(n.audience_type, n.audience_id), push);
+        ? await sendNotification(String(n.kind || 'custom'), { audience: n.audience_type, id: n.audience_id }, { push }, { resolveAudience: people })
+        : await legacyPush.localized(await people(n.audience_type, n.audience_id), push);
       await supabase
         .from('scheduled_notifications')
         .update({ sent_count: (n.sent_count || 0) + sent })
@@ -178,7 +193,10 @@ async function run(request: Request) {
       // send is not retried: a missed push is better than the same one twice.
       console.error('[cron/notifications] failed for', n.id, (e as Error).message);
       // Unless who to send to was not read: then nobody got it, and the claim is given back for the next run.
-      if (claimed && isPeopleNotRead(e) && mayTryAgain(n, Date.now())) await giveBack(createServerClient({ timeoutMs: GIVE_BACK_MS }), n, claimed, nowIso);
+      if (claimed && isPeopleNotRead(e) && mayTryAgain(n, Date.now())) {
+        const timeoutMs = n.kind === QUIET_DEFERRED_KIND ? GIVE_BACK_MS : Math.max(GIVE_BACK_MS, Math.min(GIVE_BACK_MAX_MS, started + GIVE_BACK_END_MS - Date.now()));
+        await giveBack(createServerClient({ timeoutMs }), n, claimed, nowIso);
+      }
     }
   }
 
@@ -202,8 +220,8 @@ async function giveBack(
   if (error) console.error('[cron/notifications] not given back, so not sent:', n.id, error.message);
 }
 
-async function surveyReminder(supabase: ReturnType<typeof createServerClient>, n: { survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {
-  const { data: survey, error } = await supabase.from('surveys').select('closes_at').eq('id', n.survey_id).maybeSingle();
+async function surveyReminder(n: { survey_id: string; audience_type: string; audience_id: string | null; title_he: string; body_he: string; id: string }): Promise<number> {
+  const { data: survey, error } = await createServerClient({ shortReads: true }).from('surveys').select('closes_at').eq('id', n.survey_id).maybeSingle();
   if (error) throw new PeopleNotRead('the poll', error);
   const closes = (survey as { closes_at?: string | null } | null)?.closes_at;
   if (!survey || (closes && Date.parse(closes) <= Date.now())) return 0;
@@ -213,6 +231,7 @@ async function surveyReminder(supabase: ReturnType<typeof createServerClient>, n
     audienceId: n.audience_id,
     copy: (locale) => ({ title: n.title_he, body: locale === 'en' ? SURVEY_REMIND_BODY.en : n.body_he }),
     tag: `survey-reminder-${n.id}`,
+    shortReads: true,
   });
 }
 

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { notifyStaff } from '@/lib/notifications/staff';
 import { availabilityChangeCopy } from '@/lib/notifications/copy';
 import { neutralAvailabilityCopy } from '@/lib/notifications/neutral-push';
@@ -40,7 +41,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     if (!current.data) return NextResponse.json({ error: 'Athlete not found' }, { status: 404 });
     const now = settled(current.data, israelToday());
     const access = await injuryAccess(db, caller, id);
-    const since = access?.sees && now.availability === 'injured' ? dayOf(now.availability_since) : null;
+    const since = access?.sees && !viewingOwnOf(caller, id) && now.availability === 'injured' ? dayOf(now.availability_since) : null;
     const kind = !!now.break && !!(await callerMaySeePain(db, caller, id).catch(() => null));
     return NextResponse.json({
       availability: now.availability, setBy: now.availability === 'active' ? null : now.availability_set_by ?? null, ...answerOf(now, true, kind),

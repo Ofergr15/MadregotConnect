@@ -49,8 +49,9 @@ Roi 12.12 (T120, PR #527). Server: `src/app/api/academy/threads/unhandled/route.
 
 - Rows are longest-waiting first. `waitingHours` is whole hours.
 - `reminderHours` is the staff-set threshold (see **Settings** below; 12 when never set).
-- `reminderDue: true` = waited ≥ `reminderHours`; the trainee's pack leader has been (or is
-  about to be) nudged by the cron — show a small "נשלחה תזכורת למוביל" marker.
+- `reminderDue: true` = waited ≥ `reminderHours`: the evening reminder may go out. It does not say who was told, so show no
+  "נשלחה תזכורת" marker by it. The trainee's coaches are first; a day later (≥ `reminderHours` + 24, on a later evening) the
+  leaders of their pack; with no coach the leaders are first. Never a manager.
 - `mayClose: true` (key present only then) = a question can be closed without an answer, see **Close** below. No key = show
   no such button.
 - `degraded: true` (key present only then) = the chat service could not be read; `rows` is
@@ -104,7 +105,7 @@ Roi 12.12 (T120, PR #527). Server: `src/app/api/academy/threads/unhandled/route.
 `GET /api/academy/threads/unhandled/settings` and `PUT /api/academy/threads/unhandled/settings`.
 Server: `src/app/api/academy/threads/unhandled/settings/route.ts`.
 
-**מה המשתמש רואה:** בהגדרות "לא טופל" אפשר לקבוע אחרי כמה שעות בלי תשובה תישלח תזכורת למוביל הדבוקה (ברירת מחדל 12).
+**מה המשתמש רואה:** בהגדרות "לא טופל" אפשר לקבוע אחרי כמה שעות בלי תשובה תישלח תזכורת למאמן (ברירת מחדל 12). אם אין תשובה גם יום אחר כך, מוביל הדבוקה מקבל תזכורת.
 
 - **Flag:** `ask_coach_unhandled`. Off → `404 { code: "not_found" }` on both verbs.
 - **Who:** GET is staff (`requireStaffCaller`). PUT is the academy manager, an admin or the super
@@ -112,7 +113,7 @@ Server: `src/app/api/academy/threads/unhandled/settings/route.ts`.
   `403`. PUT is refused while viewing-as (`403 { code: "view_as" }`).
 - **Stored:** one club-wide value, `app_settings` key `ask_coach_unhandled_hours` (no migration).
 - **Read by:** the cron reminder (`runAskCoachLeaderReminders`) and `GET /api/academy/threads/unhandled`
-  (`reminderHours`, `reminderDue`). Missing / unreadable / bad value → 12.
+  (`reminderHours`, `reminderDue`). Missing / unreadable / bad value → 12; while it is unreadable the cron reminds nobody.
 - Changing the hours never re-sends: the reminder is still once per question.
 
 ### GET → 200 (and PUT → 200, same shape)

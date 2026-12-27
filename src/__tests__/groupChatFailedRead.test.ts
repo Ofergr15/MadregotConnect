@@ -19,6 +19,7 @@ function fakeDb(fail: Set<string>, missing: Map<string, string> = new Map()) {
       q.select = () => q;
       q.eq = (col: string, v: unknown) => { key += `:${col}=${v}`; return q; };
       q.in = (col: string) => { key += `:${col}`; return q; };
+      q.order = () => q; q.range = () => q; // the birth dates, read page by page: nobody without one here
       q.contains = (col: string) => { key += `:${col}`; return q; };
       const result = (): Res => {
         const code = missing.get(key);

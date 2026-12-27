@@ -18,10 +18,13 @@ import { activityWeekOfPlanWeek, activityWeekStart, addDaysToDateStr } from '@/l
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
 import { createServerClient } from '@/lib/supabase/server';
 import type { AcademyReportRow } from '@/lib/email';
+import type { AllWorkouts } from './same-day';
 
 export interface WeeklyReportRow extends AcademyReportRow {
   athleteId: string;
   kmWeek: number;
+  /** The counts over every workout, when a day of the week had two. The ones above keep one a date. */
+  all?: AllWorkouts;
 }
 
 export interface WeeklyReportData {
@@ -98,6 +101,7 @@ export async function buildWeeklyReport(weekStart: string, opts: { onlyAthleteId
       avgScore: a.week.avgScore,
       kmWeek: Math.round((km.get(a.athleteId) ?? 0) * 10) / 10,
       ...(a.noPlan ? { noPlan: true as const } : {}),
+      ...(a.week.all ? { all: a.week.all } : {}),
     })),
   };
 }
@@ -109,13 +113,15 @@ export function skipReason(data: WeeklyReportData): 'no academy athletes' | 'no 
   return null;
 }
 
-/** The mail's input without the recipient. Never includes athleteId (not in the template). */
+/** The mail's input without the recipient, counting every workout. Never includes athleteId (not in the template). */
 export function mailParams(data: WeeklyReportData): Omit<import('@/lib/email').AcademyWeeklyReportParams, 'to'> {
   return {
     weekStart: data.weekStart,
     weekEnd: data.weekEnd,
     kmWeekStart: data.kmWeekStart,
     kmWeekEnd: data.kmWeekEnd,
-    rows: data.rows.map(({ athleteId: _id, ...r }) => r),
+    rows: data.rows.map(({ athleteId: _id, all, ...r }) => (all
+      ? { ...r, plannedCount: all.plannedCount, completedCount: all.completedCount, completionRate: all.completionRate, avgScore: all.avgScore }
+      : r)),
   };
 }

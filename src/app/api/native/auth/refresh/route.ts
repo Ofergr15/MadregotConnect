@@ -1,6 +1,6 @@
 import { NextResponse } from 'next/server';
 import { supabaseBase } from '@/lib/native/supabase-proxy';
-import { rateLimited } from '@/lib/onboarding/signup-status';
+import { rateLimited, SHARED_ADDRESS_LIMIT } from '@/lib/onboarding/signup-status';
 import { createServerClient } from '@/lib/supabase/server';
 import { isClosedLogin } from '@/lib/auth/closed-row';
 import { endedLine } from '@/lib/auth/ended-line';
@@ -50,7 +50,8 @@ async function ended(accessToken: unknown): Promise<boolean> {
  */
 export async function POST(request: Request) {
   const client = request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'local';
-  if (rateLimited(`native-refresh:${client}`)) {
+  // Members at one training share one address, and every phone renews: the limit is for all of them together.
+  if (rateLimited(`native-refresh:${client}`, Date.now(), SHARED_ADDRESS_LIMIT)) {
     return json({ error: 'too-many' }, 429, { 'Retry-After': '60' });
   }
 

@@ -7,6 +7,9 @@ import { PAIN_HIDDEN_NOTICE, feedbackWithoutPain, rosterFor } from '@/lib/feedba
 
 const CLUB = 'club-runner'; const MINE = 'my-trainee'; const OTHER = 'other-trainee';
 const PACK = 'pack-1';
+// A Wednesday noon: the reports of the last hours belong to this plan week. On a real Sunday they fell into the week before.
+vi.useFakeTimers({ toFake: ['Date'] });
+vi.setSystemTime(new Date('2026-12-23T12:00:00+02:00'));
 const now = Date.now();
 const ago = (h: number) => new Date(now - h * 3_600_000).toISOString();
 

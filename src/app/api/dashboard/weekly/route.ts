@@ -55,6 +55,7 @@ async function handleGET(request: Request) {
     // The caller's lane rides the same round trip: `weekTarget` is cut to it (Q-208). Settled
     // here; a failed read leaves `weekTarget` null (the client keeps `weekTotalMax`), never a 500.
     let ownUnread = false;
+    let whoseUnread = false;
     const [{ data: plansDescRaw, error: plansError }, ownCounts, academyOnly, daySessionsAll, laneRead] = await Promise.all([
       supabase
         .from('weekly_plans')
@@ -71,7 +72,7 @@ async function handleGET(request: Request) {
       // A trainee who left the academy reads the club's week again (scope-server.ts).
       ownPlanRowsCount(me, () => { ownUnread = true; }),
       // An academy-only trainee (no club group) gets no club rows: their week is their own or none.
-      academyOnlyReader(me),
+      academyOnlyReader(me, () => { whoseUnread = true; }),
       daySessionWorkouts(currentWeekStart).then((v) => ({ ok: true as const, v }), (e: unknown) => ({ ok: false as const, e })),
       me ? groupNumberForAthlete(supabase as never, me, currentWeekStart).then((l) => ({ ok: true as const, lane: l as Lane }), () => ({ ok: false as const, lane: null })) : Promise.resolve({ ok: true as const, lane: null }),
     ]);
@@ -121,6 +122,9 @@ async function handleGET(request: Request) {
       if (!daySessionsAll.ok) throw daySessionsAll.e;
       dayWorkouts = daySessionsAll.v;
     }
+    // Whose week it is, was not read: the club's would be shown to a trainee who has none, and the app would save it (as in
+    // plans/week). A week written for the reader is theirs whatever that read says.
+    if (whoseUnread && !ownRow && (currentPlan || dayWorkouts.length)) throw new PlanNotRead();
 
     // Previous week = 7 days before the DISPLAYED week (keeps the delta correct
     // after the Saturday-evening rollover).
@@ -222,7 +226,7 @@ async function handleGET(request: Request) {
   } catch (error) {
     rethrowIfDynamicBailout(error);
     console.error('Weekly dashboard error:', error);
-    return NextResponse.json({ error: 'Failed to fetch weekly data' }, { status: 500 });
+    return NextResponse.json({ error: 'Failed to fetch weekly data', code: 'internal' }, { status: 500 });
   }
 }
 

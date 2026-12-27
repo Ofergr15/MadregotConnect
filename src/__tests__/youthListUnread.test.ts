@@ -11,7 +11,7 @@ const YOUTH = '00000000-0000-4000-8000-0000000000a2';
 const TRAINEE = '00000000-0000-4000-8000-0000000000a3'; // in the academy, with a pack and a week of their own
 const ONLY = '00000000-0000-4000-8000-0000000000a4';    // in the academy, no pack, no week of their own
 const WEEK = '2026-12-13';
-const state = vi.hoisted(() => ({ me: '', unread: false, staff: false }));
+const state = vi.hoisted(() => ({ me: '', unread: false, whoUnread: false, staff: false }));
 const mem = createMemoryDb({
   schema: {
     athletes: ['id', 'name', 'coach_id', 'group_id', 'status', 'approved', 'role', 'extra_roles', 'is_academy', 'is_youth', 'is_test_account', 'garmin_auth'],
@@ -24,7 +24,9 @@ const mem = createMemoryDb({
   },
 });
 const youthList = (t: string, c: ReadCall[]) => t === 'athletes' && filtersBy(c, 'eq', 'is_youth');
-vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(mem.client, (t, c) => state.unread && youthList(t, c)) }));
+/** The reader's own row: in the academy, in a pack. */
+const whoRow = (t: string, c: ReadCall[]) => t === 'athletes' && c.some(([m, a]) => m === 'select' && String(a[0]).replace(/\s/g, '') === 'is_academy,group_id');
+vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => failingReads(mem.client, (t, c) => (state.unread && youthList(t, c)) || (state.whoUnread && whoRow(t, c))) }));
 const user = () => ({ athleteId: state.me, isStaff: state.staff, isSuperUser: false });
 vi.mock('@/lib/auth-session', async (o) => ({
   ...(await o<typeof import('@/lib/auth-session')>()),
@@ -65,6 +67,7 @@ beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   clearYouthCache();
   state.unread = false;
+  state.whoUnread = false;
   state.staff = false;
   for (const t of Object.values(mem.tables)) t.length = 0;
   for (const [id, goal] of [['g1', '2:30'], ['g2', '2:35'], ['g3', '2:45']]) mem.tables.groups.push({ id, name: `SUB ${goal}`, coach_id: COACH_ID, pace_profile: { marathonGoal: `SUB ${goal}` } });
@@ -117,6 +120,24 @@ describe.each(Object.keys(routes))('GET %s', (name) => {
     vi.setSystemTime(new Date('2026-12-14T09:10:00Z'));
     expect(await (await routes[name]()).json()).toEqual(read);
   });
+});
+
+describe.each(['dashboard/weekly', 'plans/week'])('GET %s: the reader\'s own row not read', (name) => {
+  it('an error, and not the club\'s week for a trainee who has none', async () => {
+    state.me = ONLY;
+    expect((await (await routes[name]()).json()).hasPlan).toBe(false);
+    state.whoUnread = true;
+    const res = await routes[name]();
+    expect(res.status).toBe(500);
+    expect(Object.keys(await res.json())).not.toContain('hasPlan');
+  });
+});
+it('GET dashboard/weekly: a week of the reader\'s own is still answered', async () => {
+  state.me = TRAINEE;
+  state.whoUnread = true;
+  const res = await routes['dashboard/weekly']();
+  expect(res.status).toBe(200);
+  expect(await res.json()).toMatchObject({ hasPlan: true, weekTotalMax: 21 });
 });
 
 describe('GET plans/week of another runner\'s pack', () => {

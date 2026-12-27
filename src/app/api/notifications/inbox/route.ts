@@ -297,6 +297,8 @@ export async function GET(request: Request) {
     // actor or one in its demo group. Club-wide/group/academy broadcasts and club posts name real
     // members ("X finished a run", a birthday), so they stay out.
     const vis = await visRead;
+    // Not read: the club's and the pack's rows would be left out as if there were none. An error keeps the list the app has.
+    if (vis.unread) throw new Error('inbox: who the caller may see was not read');
     if (vis.scope) {
       data = data.filter((r) => r.audience_type === 'athlete' && (!r.actor_athlete_id || vis.sees(String(r.actor_athlete_id))));
     }

@@ -9,6 +9,7 @@ import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { DELETED_NO_RESTORE } from '@/lib/admin/entry-queue';
 import { neverLetIn } from '@/lib/admin/not-let-in';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
+import { endLeaveOnRecord } from '@/lib/lifecycle/events';
 
 export const dynamic = 'force-dynamic';
 
@@ -72,6 +73,7 @@ export async function POST(request: Request) {
       // A coach's trainees go first, as on the people screen. Not all of them: nobody is removed.
       const stop = await releaseBeforeLeaving(supabase, { id: athlete.id, name: athlete.name ?? null }, caller.athleteId);
       if (stop) return NextResponse.json(stop, { status: 500 });
+      await endLeaveOnRecord(supabase, athlete.id, caller.athleteId);
     }
 
     // A deleted account is not a removed one: the person, their history's name and their login are gone.

@@ -15,14 +15,16 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { newestMarks, packDay } from '@/lib/attendance/newest-mark';
 import { COACH_ID } from '@/lib/constants';
 import {
-  activityLocalDateStr, addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday,
+  activityLocalDateStr, activityWeekStart, addDaysToDateStr, getActivityWeekStart, israelDateAnchor, israelToday,
   planWeekStartOf, resolveGroup, shiftWeekStart,
 } from '@/lib/utils';
 import type { ActualActivity } from '@/lib/academy/adherence';
 import { loadShownPacks } from '@/lib/academy/book-server';
-import { keptCopies } from '@/lib/academy/twins';
+import { keptCopies, twinIds } from '@/lib/academy/twins';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
+import { runsOnceOn } from '@/lib/club/runs-once';
+import { filterQualifyingRuns, PR_RUN_TYPES, type RunActivityRow } from '@/lib/prs/pr-buckets';
 import { lateOf, readWorkoutTies, tallyAthleteWeek } from '@/lib/club/pack-week';
 import { fetchWeeklyVolume } from '@/lib/athletes/weekly-volume';
 import { noteSwallowed } from '@/lib/errors/swallowed';
@@ -135,7 +137,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   const planByWeek = viewer.isStaff ? new Map<string, { parsed_workouts: unknown; firstPackOnly?: true }>() : await publishedByWeek(db, planRows, 'club.summary.plan');
   if (viewer.isStaff) for (const p of planRows) if (!planByWeek.has(p.week_start_date)) planByWeek.set(p.week_start_date, p);
 
-  const [acts, volume, painRows, attRows, shownPacks, moves, newest] = await Promise.all([
+  const [acts, volume, painRows, attRows, shownPacks, moves, newest, runsOnce] = await Promise.all([
     ids.length ? fetchAllRows<ActRow>((a, b) => db.from('athlete_activities')
       .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source')
       .in('athlete_id', ids).gte('start_time', `${from}T00:00:00Z`).lte('start_time', `${to}T23:59:59Z`)
@@ -152,6 +154,7 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
     loadShownPacks(db),
     loadPackMoves(db, ids),
     newestMarks(db, planWeek, to),
+    runsOnceOn(db),
   ]);
 
   // ── Adherence, per plan week (Sunday) ──────────────────────────────────────
@@ -207,6 +210,17 @@ export async function loadClubSummary(db: Db, viewer: ClubViewer, now: Date = ne
   });
 
   // ── Km, per activity week (Monday) ─────────────────────────────────────────
+  // `club_runs_once`: the weekly sums hold every recording, so the second one of a run is taken off again.
+  if (runsOnce) {
+    // Only what the database summed (migration 206: no type, or one of the listed): a run it left out is not taken off.
+    const counted = filterQualifyingRuns(acts as unknown as Array<ActRow & RunActivityRow>).filter((r) => !r.activity_type || PR_RUN_TYPES.includes(r.activity_type));
+    const second = twinIds(counted);
+    for (const r of counted) {
+      if (!second.has(r.id)) continue;
+      const bucket = volume.byAthlete.get(r.athlete_id)?.[volume.weeks.indexOf(activityWeekStart(r.start_time))];
+      if (bucket) { bucket.meters = Math.max(0, bucket.meters - Number(r.distance)); bucket.runs = Math.max(0, bucket.runs - 1); }
+    }
+  }
   const kmByPack = packs.map((p) => {
     let current = 0; let previous = 0;
     for (const a of athletes) {

@@ -189,13 +189,18 @@ export async function GET(request: Request) {
       weekStart: sundayOf(date),
       onlyAthleteId: athleteId,
       keepDetail: true,
+      showSecond: true,
       ...(workoutKey ? { other: { date, workoutKey } } : {}),
     });
     const first = report.athletes[0]?.week.workouts.find((w) => w.date === date);
     // Named by its key: that one or none. The day's first in its place would also hand the screen the first one's run,
     // and the runner's answer is saved to the run the screen was handed.
     const another = !!workoutKey && first?.planned.workoutKey !== workoutKey;
-    const other = another ? report.athletes[0]?.other ?? null : null;
+    // From the start day of same-day.ts the week itself lists the day's other workouts, and says of each whether it was missed.
+    const listed = (report.athletes[0]?.week.sameDay ?? []).filter((w) => w.date === date);
+    const inList = another ? listed.find((w) => w.planned.workoutKey === workoutKey) : undefined;
+    // As the list has it: the sheet must not say done of a workout the list can't judge.
+    const other = another ? inList ?? report.athletes[0]?.other ?? null : null;
     const graded = another ? other : first;
     if (!graded) return NextResponse.json({ error: 'no workout planned that day' }, { status: 404 });
 
@@ -277,7 +282,7 @@ export async function GET(request: Request) {
     const strength = strengthRowFields(row, strengthOf);
     const ranThatDay = [...(week?.workouts ?? []).map((w) => w.actual), ...(week?.unmatched ?? [])].some((r) => r?.date === date);
     const notJudged = !!other && !other.completed && !other.planned.optional && date < israelToday() && !('strengthActivityId' in strength)
-      && (ranThatDay || isStrengthRow(other));
+      && (inList ? !!inList.notJudged : ranThatDay || isStrengthRow(other));
     const sheet = buildWorkoutSheet({
       row,
       tolerances: report.tolerances,
@@ -298,7 +303,8 @@ export async function GET(request: Request) {
     if (extras?.feedback && !(await callerMaySeePainAnswer(supabase, caller, athleteId, `${sundayOf(date)}T00:00:00+03:00`))) {
       extras.feedback = { ...extras.feedback, pain: null, painHidden: true };
     }
-    return NextResponse.json({ sheet, ...(reviewUnread ? { reviewUnread: true } : {}), ...(extras ?? {}), ...strength, ...(notJudged ? { notJudged: true } : {}) });
+    return NextResponse.json({ sheet, ...(reviewUnread ? { reviewUnread: true } : {}), ...(extras ?? {}), ...strength, ...(notJudged ? { notJudged: true } : {}),
+      ...(listed.length ? { sameDay: [...(first ? [first] : []), ...listed].filter((w) => w.planned.workoutKey !== graded.planned.workoutKey).map((w) => ({ workoutKey: w.planned.workoutKey, name: w.name })) } : {}) });
   } catch (error: unknown) {
     console.error('Academy workout sheet error:', error);
     return NextResponse.json({ error: 'Failed to load the workout' }, { status: 500 });

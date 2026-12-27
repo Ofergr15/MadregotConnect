@@ -5,6 +5,7 @@ import { Check, Send, Trash2, X } from 'lucide-react';
 import { useTranslations } from 'next-intl';
 import { Sheet, Switch } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
+import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 import { gotNoAnswer } from '@/lib/no-answer';
 import { cn } from '@/lib/utils';
 import { addDays, israelHourToIso, israelParts } from '@/lib/week-setup/model';
@@ -21,7 +22,7 @@ import { Btn, Field, dm, dowOf, hh, inputCls, useDayNames } from './parts';
 
 type T = ReturnType<typeof useTranslations>;
 type Lang = 'he' | 'en';
-/** Not known whether it went, or it had gone already: `why` is the server's words, null when there was no answer at all. */
+/** Not known whether it went, or it had gone already, or its hour has passed: `why` is the server's words, null when there was no answer at all. */
 export type Unsure = { why: string | null };
 type Run = (p: Promise<boolean | string | Unsure>) => Promise<boolean>;
 
@@ -33,6 +34,7 @@ export async function call(url: string, method: string, body: unknown): Promise<
   const said = (await res?.json().catch(() => null)) as { notice?: unknown; code?: unknown; error?: unknown; message?: unknown } | null | undefined;
   if (!res || gotNoAnswer(res, said)) return { why: null };
   if (said?.code === 'poll_already_sent' && typeof said.message === 'string') return { why: said.message };
+  if (said?.code === HOUR_PASSED.code) return { why: HOUR_PASSED.error };
   if (!res.ok) return typeof said?.code === 'string' && said.code.endsWith('_unsure') && typeof said.error === 'string' ? { why: said.error } : false;
   return typeof said?.notice === 'string' && said.notice ? said.notice : true;
 }

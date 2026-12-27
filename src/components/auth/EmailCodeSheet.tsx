@@ -23,6 +23,8 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The server gives one answer for every address (`signin_neutral_answer`): one sentence then says all there is to say.
+  const [neutral, setNeutral] = useState(false);
   const strava = useStravaLogin();
 
   const post = (body: object) => fetch('/api/auth/email-code', {
@@ -39,6 +41,8 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
       if (res.status === 503) throw new Error(t('notActive'));
       if (res.status === 502) throw new Error(t('sendFailed'));
       if (!res.ok) throw new Error(t('badAddress'));
+      const said = (await res.json().catch(() => null)) as { neutral?: boolean } | null;
+      setNeutral(said?.neutral === true);
       setStep('code');
       setCode('');
     } catch (err) {
@@ -119,12 +123,12 @@ export function EmailCodeSheet({ open, onOpenChange }: { open: boolean; onOpenCh
         ) : (
           <form onSubmit={verify} className="flex flex-col gap-3">
             <p className="text-sm leading-relaxed text-ink-500">
-              {t.rich('sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-700">{chunks}</bdi> })}
+              {t.rich(neutral ? 'neutral' : 'sentTo', { email: email.trim(), bdi: (chunks) => <bdi dir="ltr" className="font-semibold text-ink-700">{chunks}</bdi> })}
             </p>
             {/* Nothing comes for an address the club doesn't have — say what to do then,
                 rather than leave them waiting (Chen Becher, 2026-10-20). */}
             <p className="text-[13px] leading-relaxed text-ink-500">
-              {t('notArrived')}
+              {!neutral && t('notArrived')}
               {help && <> <a href={help} target="_blank" rel="noopener noreferrer" className="font-bold text-brand-600 underline">{t('whatsapp')}</a></>}
             </p>
             <p className="text-[13px] leading-relaxed text-ink-500">{t('waitingApproval')}</p>

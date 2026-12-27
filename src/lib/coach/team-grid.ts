@@ -22,6 +22,7 @@ import type { createServerClient } from '@/lib/supabase/server';
 import { addDaysToDateStr, israelToday, planWeekStartOf } from '@/lib/utils';
 import type { WorkoutAdherence } from '@/lib/academy/adherence';
 import { boardRow } from '@/lib/academy/board';
+import type { OtherRow } from '@/lib/academy/same-day';
 import type { Compliance, ComplianceColor } from '@/lib/academy/compliance';
 import { loadGradedWeeks, type GradedRunner } from './graded-weeks-server';
 import type { Availability } from './attention';
@@ -50,6 +51,10 @@ export interface GridCell {
   plannedKmMax?: number;
   /** Km run that day: the session's run on a planned day, every run on an unplanned one. */
   doneKm: number | null;
+  /** The day's other workouts (graded-weeks-server `others`), each by its own run. Counted in `past`; the cell is the day's row. */
+  sameDay?: GridCell[];
+  /** On a `sameDay` cell: neither done nor missed, the day's runs do not say. In no count. */
+  notJudged?: true;
 }
 
 export interface GridRunner {
@@ -89,8 +94,14 @@ export function gridCells(
   today: string,
   workouts: WorkoutAdherence[],
   runs: Array<{ date: string; distance: number }>,
+  others: OtherRow[] = [],
 ): GridCell[] {
   return days.map((date) => {
+    // One that can't be judged is grey, never "not done".
+    const sameDay = others.filter((w) => w.date === date).map((w): GridCell => {
+      const [cell] = gridCells([date], today, [w], []);
+      return w.notJudged ? { ...cell, color: 'grey', caret: null, pct: null, measure: null, notJudged: true } : cell;
+    });
     const onDay = workouts.filter((w) => w.date === date);
     const w = onDay.find((x) => !x.planned.optional) ?? onDay[0] ?? null;
     if (w) {
@@ -113,6 +124,7 @@ export function gridCells(
         plannedKm: km1(row.plannedM),
         ...(low != null && high != null ? { plannedKmMin: low, plannedKmMax: high } : {}),
         doneKm: w.completed ? km1(row.actualM) : null,
+        ...(sameDay.length ? { sameDay } : {}),
       };
     }
     const meters = runs.filter((r) => r.date === date && r.distance > 0).reduce((t, r) => t + r.distance, 0);
@@ -133,14 +145,14 @@ export function gridCells(
 export function runnerCells(
   days: string[],
   today: string,
-  weeks: Array<Pick<GradedRunner['weeks'][number], 'adh' | 'noGrade'>>,
+  weeks: Array<Pick<GradedRunner['weeks'][number], 'adh' | 'noGrade' | 'others'>>,
   runs: Array<{ date: string; distance: number }>,
 ): { cells: GridCell[]; ungraded: Set<string> } {
   // The session the cell is about, as gridCells picks it.
   const ungraded = new Set(weeks.filter((g) => g.noGrade).flatMap((g) => g.adh.workouts
     .filter((w) => w.completed && w === (g.adh.workouts.find((x) => x.date === w.date && !x.planned.optional) ?? g.adh.workouts.find((x) => x.date === w.date)))
     .map((w) => w.date)));
-  const cells = gridCells(days, today, weeks.flatMap((g) => g.adh.workouts), runs).map((c) => {
+  const cells = gridCells(days, today, weeks.flatMap((g) => g.adh.workouts), runs, weeks.flatMap((g) => g.others ?? [])).map((c) => {
     if (c.kind !== 'planned' || !ungraded.has(c.date)) return c;
     const { rangePct: _none, ...cell } = c;
     return { ...cell, color: 'grey' as const, caret: null, pct: null, measure: null };
@@ -150,7 +162,7 @@ export function runnerCells(
 
 export function pastCounts(cells: GridCell[], today: string): Record<ComplianceColor, number> {
   const out: Record<ComplianceColor, number> = { green: 0, yellow: 0, orange: 0, red: 0, grey: 0 };
-  for (const c of cells) if (c.kind === 'planned' && c.color && c.date <= today) out[c.color] += 1;
+  for (const c of cells.flatMap((x) => [x, ...(x.sameDay ?? [])])) if (c.kind === 'planned' && c.color && !c.notJudged && c.date <= today) out[c.color] += 1;
   return out;
 }
 

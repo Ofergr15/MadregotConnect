@@ -2,6 +2,8 @@
 // table, so the group is the parameter and nothing here knows which kind it is. Pure rules only;
 // the Stream and DB reads live in ./server.ts.
 
+import { hasRole } from '@/lib/auth/roles';
+
 /** A message longer than this is a document, not a message. Same cap as the academy thread. */
 export const GROUP_CHAT_TEXT_MAX = 2000;
 
@@ -28,16 +30,21 @@ export function pushRecipients(members: readonly string[], authorId: string): st
   return [...new Set(members)].filter((id) => id && id !== authorId);
 }
 
-export interface ChatActor { athleteId: string | null; isStaff: boolean; isSuperUser: boolean }
+export interface ChatActor { athleteId: string | null; isStaff: boolean; isSuperUser: boolean; role?: string | null; roles?: string[] | null }
 
-/** Only the author rewrites their own words — staff moderating remove, they don't put words in someone's mouth. */
+/** Only the author rewrites their own words — an admin moderating removes, never puts words in someone's mouth. */
 export function mayEdit(actor: ChatActor, authorId: string | null | undefined): boolean {
   return !!actor.athleteId && actor.athleteId === authorId;
 }
 
-/** The author, or staff (the WhatsApp group admin's "delete for everyone"). */
+/** Who removes somebody else's words: an admin or the super user (the rule of lib/auth/require-admin), not every coach. */
+export function mayModerate(actor: ChatActor): boolean {
+  return actor.isSuperUser || hasRole(actor, 'admin');
+}
+
+/** The author, or an admin (the WhatsApp group admin's "delete for everyone"). */
 export function mayDelete(actor: ChatActor, authorId: string | null | undefined): boolean {
-  return mayEdit(actor, authorId) || actor.isStaff || actor.isSuperUser;
+  return mayEdit(actor, authorId) || mayModerate(actor);
 }
 
 /**
@@ -53,15 +60,22 @@ export function mayEnter(actor: ChatActor, members: readonly string[] | null): b
 /** Skip the heavy membership sync on a repeat open of the same chat within this window. */
 export const GROUP_CHAT_SYNC_TTL_MS = 5 * 60 * 1000;
 
-/** In-memory (per server instance) "this chat was synced recently" memo. Best-effort only. */
+/**
+ * In-memory (per server instance) "this chat was synced recently" memo. Best-effort only. One entry per chat: the people
+ * (`who`) of its last sync, so somebody who goes out and comes back is a change both times.
+ */
 export function createSyncMemo(ttlMs = GROUP_CHAT_SYNC_TTL_MS, now: () => number = Date.now) {
-  const at = new Map<string, number>();
+  const last = new Map<string, { who: string; at: number }>();
   return {
-    fresh: (key: string) => { const t = at.get(key); return t != null && now() - t < ttlMs; },
-    mark: (key: string) => { at.set(key, now()); },
-    clear: () => at.clear(),
+    fresh: (chat: string, who = '') => { const l = last.get(chat); return !!l && l.who === who && now() - l.at < ttlMs; },
+    mark: (chat: string, who = '') => { last.set(chat, { who, at: now() }); },
+    forget: (chat: string) => { last.delete(chat); },
+    clear: () => last.clear(),
   };
 }
+
+/** The pack chats' memo: marked by an open of the chat, forgotten by any sync that took people out or could not. */
+export const recentlySynced = createSyncMemo();
 
 /**
  * The roster can't say whether they are in it: it was not read (undefined), or only in part and they are not in the

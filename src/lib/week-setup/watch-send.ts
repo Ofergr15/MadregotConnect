@@ -1,6 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { createServerClient } from '@/lib/supabase/server';
-import { withoutSince } from '@/lib/plan-builder/push-status';
+import { sentNoWorkout, withoutSince } from '@/lib/plan-builder/push-status';
+import { nothingNew } from '@/lib/watch/old-stays';
 import { WATCH_RESULTS_KEY, lineWithDays, offAfter, offWithoutDays, withResults, withoutDays, type DayResult, type PushOutcome, type RunnerResult, type WatchResultsStore, type WeekWatchResults } from './watch-results';
 
 /**
@@ -88,13 +89,15 @@ export async function openWeekSend(db: Db, p: {
     const line = runners[o.athleteId];
     const ok = o.status === 'success';
     const of = content.get(o.athleteId);
+    // Two sends to one runner in one request: a workout in either is a workout.
+    const none = nothingNew(o) && !(line?.run === run && line.ok && !line.nothingNew);
     if (line && line.run !== run && !(ok && !line.ok && line.of === of)) return;
     // A day was sent to them alone since this send began, maybe a newer version of it, and this one wrote over it:
     // not known to be the day as it is now. (No `of` either: the next send may not skip them.)
     const since = days?.[o.athleteId];
     if (since && ok) for (const [d, x] of Object.entries(since)) since[d] = { ...x, ok: false, error: NOT_SENT_YET };
     runners[o.athleteId] = lineWithDays({
-      name: o.athleteName || line?.name || '', ok, ...(ok || !o.error ? {} : { error: String(o.error).slice(0, 140) }), at: nowIso(), run, ...(of && !since ? { of } : {}),
+      name: o.athleteName || line?.name || '', ok, ...(ok || !o.error ? {} : { error: String(o.error).slice(0, 140) }), at: nowIso(), run, ...(of && !since ? { of } : {}), ...(none ? { nothingNew: true as const } : {}),
     }, since, NOT_SENT_YET);
   };
   const write = (outcomes: PushOutcome[]) => change(db, (store) => {
@@ -192,7 +195,9 @@ function answerDays(record: WeekWatchResults, outcomes: Array<{ athleteId: strin
     if (!mine) continue; // the whole week went to them since
     for (const [d, x] of Object.entries(mine)) {
       if (x.run !== run) continue;
-      if (day) mine[d] = { ...day, at: new Date().toISOString(), run, ...(x.of ? { of: x.of } : {}) };
+      // Two sends of it to one runner in one request: a workout in either is a workout.
+      const { nothingNew: none, ...said } = day ?? ({ ok: false } as Omit<DayResult, 'run' | 'of' | 'at'>);
+      if (day) mine[d] = { ...said, ...(none && !(x.ok && !x.nothingNew) ? { nothingNew: none } : {}), at: new Date().toISOString(), run, ...(x.of ? { of: x.of } : {}) };
       else delete mine[d];
     }
     if (!Object.keys(mine).length) delete days[athleteId];
@@ -202,7 +207,7 @@ function answerDays(record: WeekWatchResults, outcomes: Array<{ athleteId: strin
   return { ...rest, runners, ...(Object.keys(days).length ? { days } : {}) };
 }
 
-const dayOf = (o: PushOutcome) => (o.status === 'success' ? { ok: true } : { ok: false, ...(o.error ? { error: String(o.error).slice(0, 140) } : {}) });
+const dayOf = (o: PushOutcome) => (o.status === 'success' ? { ok: true, ...(nothingNew(o) ? { nothingNew: true as const } : {}) } : { ok: false, ...(o.error ? { error: String(o.error).slice(0, 140) } : {}) });
 
 /** The plan's status when the send began. */
 export type PlanWas = 'pushed' | 'partial' | 'draft';
@@ -251,7 +256,7 @@ async function builderSends(db: Db, planId: string): Promise<Array<{ id: string;
     const { data: people } = await db.from('athletes').select('id, name').in('id', rows.map((r) => r.athlete_id));
     const names = new Map(((people || []) as Array<{ id: string; name: string }>).map((a) => [a.id, a.name]));
     return rows.map((r) => ({ id: r.athlete_id, line: {
-      name: names.get(r.athlete_id) ?? '', ok: r.state === 'sent', ...(r.state === 'sent' ? {} : { error: (withoutSince(r.error) || NOT_SENT_YET).slice(0, 140) }), at: r.updated_at,
+      name: names.get(r.athlete_id) ?? '', ok: r.state === 'sent', ...(r.state === 'sent' ? {} : { error: (withoutSince(r.error) || NOT_SENT_YET).slice(0, 140) }), at: r.updated_at, ...(sentNoWorkout(r.state, r.error) ? { nothingNew: true as const } : {}),
     } }));
   } catch (e) {
     console.warn('[watch-send] the plan builder\'s send was not read', e);

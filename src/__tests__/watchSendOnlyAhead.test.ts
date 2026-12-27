@@ -98,6 +98,22 @@ describe('nothing left to send', () => {
     expect(notifyAthlete).not.toHaveBeenCalled();
   });
 
+  it('another workout has the key of the one that was run: 409 with the day, in both sends, and the same code', async () => {
+    const id = w.plan('a', [3], 'חדש');
+    w.delivery('a', id, 3, { device_confirmed_at: '2026-12-23T06:00:00Z', workout_data: { workoutName: 'קודם' } });
+    const body = { planId: id, weekStartDate: WEEK, athleteIds: ['a'], workouts: [w.workout(3, 'חדש')] };
+    const days = [dateOf(3)];
+    expect(await post(pushWorkouts as never, body)).toMatchObject({ status: 409, body: { code: 'nothing_to_send', reason: 'ran-unclear', days, unclearDays: days } });
+    expect(await post(academyResend as never, { athleteId: 'a', weekStart: WEEK })).toMatchObject({ status: 409, body: { error: 'nothing-to-send', days, unclearDays: days } });
+    expect(onAccount()).toEqual([`${dateOf(3)} קודם`]);
+    // The one that was run: as before, with no day.
+    rows()[0].workout_data = { workoutName: 'חדש' };
+    for (const r of [await post(pushWorkouts as never, body), await post(academyResend as never, { athleteId: 'a', weekStart: WEEK })]) {
+      expect(r.status).toBe(409);
+      for (const field of ['reason', 'days', 'unclearDays']) expect(r.body).not.toHaveProperty(field);
+    }
+  });
+
   it("the coach's send of a past week: 409 with a sentence, the record as it was, no status", async () => {
     const id = w.plan(null, [0, 1], 'מועדון', { status: 'partial' });
     const had = { a: { name: 'a', ok: true, at: '2026-12-19T10:00:00.000Z' } };

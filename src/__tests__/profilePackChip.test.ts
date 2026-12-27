@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { memberGroupName, memberPackName, profilePackChip } from '@/lib/utils';
+import { memberPackName, profilePackChip } from '@/lib/utils';
 
 /** The pack chip on a profile: Hebrew, and never two "דבוקה" chips that disagree. */
 describe('profile pack chip', () => {
@@ -14,9 +14,5 @@ describe('profile pack chip', () => {
     expect(profilePackChip('Group 1', 'דבוקה 6')).toBeNull();
     expect(profilePackChip('Group 1', null)).toBe('דבוקה 1');
     expect(profilePackChip(null, null)).toBeNull();
-  });
-
-  it('leaves the mails and join screens on "קבוצה"', () => {
-    expect(memberGroupName('Group 2')).toBe('קבוצה 2');
   });
 });

@@ -94,11 +94,12 @@ export async function saveFlags(athleteId: string, f: Flags, t: T, was: Flags, s
     if (say && await asksToCheck(res)) say(t('stravaToCheck'));
     return null;
   }
-  const out = (await res.json().catch(() => ({}))) as { error?: string; notReleased?: string[]; roleRemoved?: boolean };
+  const out = (await res.json().catch(() => ({}))) as { error?: string; code?: string; notReleased?: string[]; roleRemoved?: boolean };
   const now = rolesChangedTo(res.status, out);
   if (now) return rolesChangedText(now, t);
   if (out.roleRemoved) return t('errRoleRemoved', { names: out.notReleased?.join(', ') || '–' });
   if (out.notReleased?.length) return t('errNotReleased', { names: out.notReleased.join(', ') });
+  if (out.code === 'last_admin') return t('errLastAdmin');
   return out.error === 'You cannot remove your own admin role.' ? t('errOwnAdmin') : res.status === 403 ? t('errAdminOnly') : t('errRetry');
 }
 

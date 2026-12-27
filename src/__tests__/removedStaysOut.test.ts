@@ -66,7 +66,7 @@ vi.mock('@/lib/signup-queue', () => ({ queuePendingStravaSignup: async () => und
 vi.mock('@/lib/academy/registration', () => ({ mayRegister: async () => true }));
 vi.mock('@/lib/academy/link-server', () => ({ likelyClubMember: async () => null }));
 vi.mock('@/lib/academy/membership-server', () => ({ applyAcademyMembership: async () => undefined }));
-vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: () => true, setPairCoaches: async () => ({ ok: true }) }));
+vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: () => true, canAdmitToAcademy: () => true, setPairCoaches: async () => ({ ok: true }) }));
 vi.mock('@/lib/auth/apple-signup', () => ({ carryAppleSubToAthlete: async () => undefined }));
 
 const ATHLETE = ['id', 'coach_id', 'name', 'email', 'phone', 'role', 'extra_roles', 'status', 'approved', 'approved_at', 'approved_by', 'created_at', 'strava_athlete_id', 'strava_auth', 'garmin_auth',
@@ -90,7 +90,7 @@ function removedDuringTheWrite() {
 beforeEach(() => {
   db = createMemoryDb({
     schema: {
-      athletes: ATHLETE, coaches: ['id', 'email', 'name'], app_settings: ['key', 'value', 'updated_at'], groups: ['id', 'name', 'coach_id', 'pace_profile'], email_log: ['id', 'template', 'athlete_id', 'candidate_id', 'status', 'created_at', 'recipients', 'signup_request_id'],
+      athletes: ATHLETE, coaches: ['id', 'email', 'name'], app_settings: ['key', 'value', 'updated_at'], groups: ['id', 'name', 'coach_id', 'pace_profile'], email_log: ['id', 'template', 'athlete_id', 'candidate_id', 'status', 'error_code', 'created_at', 'recipients', 'signup_request_id'],
       push_subscriptions: ['athlete_id', 'created_at', 'user_agent'], onboarding_events: ['id', 'step', 'athlete_id', 'signup_request_id', 'device', 'created_at'],
       signup_requests: ['id', 'athlete_id', 'full_name', 'email', 'status', 'group_id', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at', 'phone'],
       login_handoffs: ['challenge', 'auth_email', 'expires_at'], athlete_claims: ['id', 'token', 'shell_athlete_id', 'target_athlete_id', 'sent_to', 'created_at', 'claimed_at', 'expires_at'],
