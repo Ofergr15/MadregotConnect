@@ -20,6 +20,8 @@ const TOP_N = 3; // athlete self-submissions that would rank in the top-N need a
 // With `club_result_approval` (off) the 2000 m follows the club's rule instead (lib/records/test2000): whoever enters it, a
 // result that would be in the top 10 waits, and only an admin decides. Coaches see it neither on the board nor in the queue.
 const CHANGED_HE = 'התוצאה השתנתה או שכבר טופלה. אפשר לטעון מחדש ולבדוק.';
+const NOT_REJECTED_HE = 'התוצאה לא נדחתה, אין מה להחזיר.';
+const RULE_DECIDED_HE = 'על התוצאה הזאת החליט מנהל במסך אישור התוצאות, ושם אפשר לפתוח אותה מחדש.';
 const unavailable = () => NextResponse.json({ error: 'Results are not available right now', code: 'unavailable' }, { status: 503, headers: { 'Cache-Control': 'private, no-store' } });
 
 // Try to link a result to a registered athlete by exact (trimmed) name match.
@@ -370,6 +372,11 @@ export async function POST(request: Request) {
       ...submission,
     };
 
+    // A 2000 m result going back to the queue: an earlier decision of Ofer's rule (an approval of the old note, or one a
+    // reject missed) would otherwise keep it on the board approved, and settle would write 'approved' back over it.
+    if (test === TEST_2000 && existing && status === 'pending' && existing.status !== 'pending') {
+      await withdrawRuleDecision(supabase, String(id), caller.athleteId);
+    }
     // Read before an edit: what stood there when the switch went on is approved at the time it had then.
     const before = test === TEST_2000 && id ? await gateTest2000(supabase) : null;
     if (id) {
@@ -387,6 +394,32 @@ export async function POST(request: Request) {
     console.error('Benchmarks POST error:', error);
     return NextResponse.json(internalErrorBody('Failed to save result'), { status: 500 });
   }
+}
+
+/**
+ * Withdraw what Ofer's rule decided about a 2000 m result staff rejected outside it, so a correction or a restore is asked
+ * about again instead of finding an old approval. Approved and waiting only: an admin's "no" stands. Nothing to do
+ * before 468 is run. Throws when a decision could not be withdrawn, so nothing goes on as if it had been.
+ */
+async function withdrawRuleDecision(supabase: ReturnType<typeof createServerClient>, id: string, by: string | null): Promise<void> {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    const found = await supabase.from('result_approvals').select('id, version, status, seconds')
+      .eq('table_key', 'test2000').eq('result_key', testKey(id)).in('status', ['approved', 'waiting']);
+    if (found.error) { if (isMissingTable(found.error)) return; throw found.error; }
+    const open = (found.data || []) as Array<{ id: string; version: number; status: string; seconds: number }>;
+    if (!open.length) return;
+    let missed = false;
+    for (const d of open) {
+      const w = await supabase.from('result_approvals').update({ status: 'withdrawn', version: d.version + 1, updated_at: new Date().toISOString() })
+        .eq('id', d.id).eq('version', d.version).select('id');
+      if (w.error) throw w.error;
+      if (!(w.data || []).length) { missed = true; continue; }   // changed meanwhile: read again
+      await supabase.from('result_approval_events').insert({ approval_id: d.id, action: 'withdrawn', seconds: d.seconds, by_athlete: by })
+        .then(({ error: e }) => { if (e) console.error('[benchmarks] withdrawal not logged', e.code); });
+    }
+    if (!missed) return;
+  }
+  throw new Error('result approval changed while it was withdrawn');
 }
 
 /**
@@ -408,7 +441,7 @@ async function afterEntry(supabase: ReturnType<typeof createServerClient>, calle
  * PATCH /api/academy/benchmarks — approve or reject a pending result, or restore a rejected one to
  * the queue. Body: { id, action: 'approve' | 'reject' | 'restore', seenSeconds? }. A rejected result
  * is kept (status 'rejected'), off the board.
- * seenSeconds is the time staff were shown; if the result's time changed since, 409 'changed' and
+ * seenSeconds is the time staff were shown; if the result's time changed since, 400 'changed' and
  * nothing is done. A seenSeconds that isn't a time is 400.
  */
 export async function PATCH(request: Request) {
@@ -428,7 +461,7 @@ export async function PATCH(request: Request) {
     const refused = await refuseOutOfScope(supabase, caller, String(id));
     if (refused) return refused;
     // The time staff were shown (optional, the web sends it): a runner may still change a pending
-    // result, and a decision is about the time that was seen. Changed since → 409, nothing done.
+    // result, and a decision is about the time that was seen. Changed since → 400, nothing done.
     const seen = seenSeconds == null ? null : parseSeconds(seenSeconds);
     if (seenSeconds != null && seen === null) {
       return NextResponse.json({ error: 'seenSeconds must be a time in seconds', code: 'bad_request' }, { status: 400 });
@@ -446,7 +479,7 @@ export async function PATCH(request: Request) {
       // Nobody decides about their own result here; the list of waiting results knows whether there is another admin.
       if (row?.athlete_id && row.athlete_id === caller.athleteId) return NextResponse.json({ error: 'Your own result', code: 'own_result' }, { status: 403 });
       // Reopening a result the rule turned down is done on the approvals screen, not here.
-      if (action === 'restore') return NextResponse.json({ error: 'The result is not rejected', code: 'not_rejected' }, { status: 409 });
+      if (action === 'restore') return NextResponse.json({ error: RULE_DECIDED_HE, code: 'not_rejected' }, { status: 400 });
       // The time staff were shown, checked before anything is decided: the same 400 'changed' as below.
       if (seen !== null && gate.seconds.get(String(id)) !== seen) return NextResponse.json({ error: CHANGED_HE, code: 'changed' }, { status: 400 });
       // 400 and not 409: the installed apps show the sentence of a 400, and read every 409 here as a name that is taken.
@@ -465,44 +498,30 @@ export async function PATCH(request: Request) {
       if (seen !== null) rej = rej.eq('time_seconds', seen);
       const { data, error } = await rej.select('id, test_name');
       if (error) throw error;
-      if (seen !== null && !(data || []).length) return NextResponse.json({ error: 'The result changed, look again', code: 'changed' }, { status: 409 });
+      if (seen !== null && !(data || []).length) return NextResponse.json({ error: CHANGED_HE, code: 'changed' }, { status: 400 });
       // A 2000 m result may carry an earlier approval from Ofer's rule (the first day approves what stood there). Left as
       // it was, a correction or a restore would find it still approved and put it back on the board with nobody asked.
       // Withdrawn, the rule asks again. Done whatever the switch says; nothing to do before 468 is run.
-      if ((data || []).some((r: { test_name?: string }) => r.test_name === TEST_2000)) {
-        const found = await supabase.from('result_approvals').select('id, version, status, seconds')
-          .eq('table_key', 'test2000').eq('result_key', testKey(String(id)));
-        if (found.error && !isMissingTable(found.error)) throw found.error;
-        for (const d of ((found.error ? [] : found.data) || []) as Array<{ id: string; version: number; status: string; seconds: number }>) {
-          if (d.status === 'withdrawn') continue;
-          const w = await supabase.from('result_approvals').update({ status: 'withdrawn', version: d.version + 1, updated_at: new Date().toISOString() })
-            .eq('id', d.id).eq('version', d.version);
-          if (w.error) throw w.error;
-          await supabase.from('result_approval_events').insert({ approval_id: d.id, action: 'withdrawn', seconds: d.seconds, by_athlete: caller.athleteId })
-            .then(({ error: e }) => { if (e) console.error('[benchmarks] withdrawal not logged', e.code); });
-        }
-      }
+      if ((data || []).some((r: { test_name?: string }) => r.test_name === TEST_2000)) await withdrawRuleDecision(supabase, String(id), caller.athleteId);
       return NextResponse.json({ success: true, rejected: true });
     }
     if (action === 'restore') {
+      // A missed withdrawal at the reject is caught here, before the result is anybody's to approve again.
+      await withdrawRuleDecision(supabase, String(id), caller.athleteId);
       // Undo a rejection: the result waits for a decision again. Only a rejected result; no seenSeconds
       // check, since the status guard already refuses one the runner has corrected since (now pending).
       const { data, error } = await supabase.from('benchmark_results').update({ status: 'pending' })
         .eq('id', id).eq('coach_id', COACH_ID).eq('status', 'rejected').select().maybeSingle();
       if (error) throw error;
-      if (!data) return NextResponse.json({ error: 'The result is not rejected', code: 'not_rejected' }, { status: 409 });
+      if (!data) return NextResponse.json({ error: NOT_REJECTED_HE, code: 'not_rejected' }, { status: 400 });
       return NextResponse.json({ result: data });
     }
-    let upd = supabase.from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID);
+    // A rejected result is not approved straight away: it goes back to the queue first ('restore').
+    let upd = supabase.from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID).neq('status', 'rejected');
     if (seen !== null) upd = upd.eq('time_seconds', seen);
-    if (seen === null) {
-      const { data, error } = await upd.select().single();
-      if (error) throw error;
-      return NextResponse.json({ result: data });
-    }
     const { data, error } = await upd.select().maybeSingle();
     if (error) throw error;
-    if (!data) return NextResponse.json({ error: 'The result changed, look again', code: 'changed' }, { status: 409 });
+    if (!data) return NextResponse.json({ error: CHANGED_HE, code: 'changed' }, { status: 400 });
     return NextResponse.json({ result: data });
   } catch (error: any) {
     console.error('Benchmarks PATCH error:', error);

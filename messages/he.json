@@ -3810,6 +3810,7 @@
     "submitFailed": "השליחה נכשלה",
     "awaitingApproval": "מחכה לאישור מאמן (זמן בטופ 3)",
     "recorded": "נרשם",
+    "notApproved": "לא אושרה",
     "rankLabel": "מקום #{rank}",
     "submitATime": "הזנת זמן",
     "testLabel": "מבחן",

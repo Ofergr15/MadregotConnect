@@ -425,7 +425,7 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
     expect((await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })))).status).toBe(200);
     expect(statusOf(result.id)).not.toBe('rejected');
     const r = await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'restore' })));
-    expect([r.status, r.json.code]).toEqual([409, 'not_rejected']);
+    expect([r.status, r.json.code]).toEqual([400, 'not_rejected']);
   });
   it('on, a held result: a time that changed since the admin looked is 400 changed (as the apps read it) and nothing is decided', async () => {
     turn(true);
@@ -462,6 +462,50 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
     as('boss', 'admin'); await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })));
     h.t.benchmark_results.push(test2k('ours', 'a2', 500, { status: 'rejected' }));
     expect((await read(board(req('/api/academy/benchmarks?status=rejected')))).json.results.map((r: Row) => r.id)).toEqual(['ours']);
+  });
+  it('on: a runner\'s changed note on a top-3 result the rule approved goes back to an admin, and settle does not approve it again', async () => {
+    turn(true); await read(reads.board());
+    as('a1');
+    await read(addTest(req('/x', 'POST', { id: 't1', testName: '2000m', athleteName: 'a1', timeSeconds: 400, notes: 'windy' })));
+    expect(h.t.result_approvals.filter((r) => r.result_key === 'test:t1').map((r) => r.status)).not.toContain('approved');
+    await read(reads.board());
+    expect(statusOf('t1')).toBe('pending');
+    as('a2'); expect(await onBoardAs()).not.toContain('t1');
+    expect(waiting()).toContain('test:t1');
+  });
+  it('an admin\'s no stands: a coach\'s reject and restore with the switch off do not turn it into a new question', async () => {
+    turn(true);
+    as('a3');
+    const { result } = (await read(addTest(req('/x', 'POST', { testName: '2000m', athleteName: 'a3', athleteId: 'a3', submittedBy: 'a3', timeSeconds: 395 })))).json;
+    as('boss', 'admin'); await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })));
+    const decision = () => h.t.result_approvals.find((r) => r.result_key === `test:${result.id}`)?.status;
+    expect(decision()).toBe('rejected');
+    turn(false);
+    as('coach', 'coach');
+    await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'reject' })));
+    await read(decideTest(req('/x', 'PATCH', { id: result.id, action: 'restore' })));
+    expect(decision()).toBe('rejected');
+    turn(true);
+    as('a1'); expect(await onBoardAs()).not.toContain(result.id);
+    expect(waiting()).not.toContain(`test:${result.id}`);
+  });
+  it('a restore withdraws an approval the reject left behind, so the result still waits for an admin', async () => {
+    turn(true); await read(reads.board());
+    as('coach', 'coach');
+    await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'reject' })));
+    const d = h.t.result_approvals.find((r) => r.result_key === 'test:t1')!;
+    d.status = 'approved';   // as if the withdrawal had missed
+    await read(decideTest(req('/x', 'PATCH', { id: 't1', action: 'restore' })));
+    expect(d.status).toBe('withdrawn');
+    as('a2'); expect(await onBoardAs()).not.toContain('t1');
+    expect(waiting()).toContain('test:t1');
+  });
+  it('a rejected result is not approved straight away: it goes back to the queue first', async () => {
+    h.t.benchmark_results.push(test2k('no', 'a3', 380, { status: 'rejected' }));
+    as('coach', 'coach');
+    const r = await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'approve', seenSeconds: 380 })));
+    expect([r.status, r.json.code]).toEqual([400, 'changed']);
+    expect(statusOf('no')).toBe('rejected');
   });
 });
 

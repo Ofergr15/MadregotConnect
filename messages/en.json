@@ -3810,6 +3810,7 @@
     "submitFailed": "Submit failed",
     "awaitingApproval": "Awaiting coach approval (top-3 time)",
     "recorded": "Recorded",
+    "notApproved": "Not approved",
     "rankLabel": "Rank #{rank}",
     "submitATime": "Submit a time",
     "testLabel": "Test",

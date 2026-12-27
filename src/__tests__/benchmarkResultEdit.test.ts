@@ -20,6 +20,7 @@ vi.mock('@/lib/supabase/server', () => ({
       q.order = (c: string, o?: { ascending?: boolean }) => { sortBy = [c, o?.ascending !== false]; return q; };
       q.limit = (n: number) => { max = n; return q; };
       q.eq = (c: string, v: unknown) => { keep.push((r) => r[c] === v); return q; };
+      q.neq = (c: string, v: unknown) => { keep.push((r) => r[c] !== v); return q; };
       q.in = (c: string, v: unknown[]) => { keep.push((r) => v.includes(r[c])); return q; };
       q.ilike = (c: string, v: string) => { keep.push((r) => String(r[c]).toLowerCase() === v.toLowerCase()); return q; };
       q.update = (p: Row) => { patch = p; return q; };
@@ -353,7 +354,7 @@ describe('review round 3', () => {
   };
   const post = async (body: Row) => (await POST(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }))).status;
 
-  it('approving the time staff saw works; a time the runner changed since is 409 and stays pending', async () => {
+  it('approving the time staff saw works; a time the runner changed since is 400 changed and stays pending', async () => {
     expect((await patch({ id: 'mine', action: 'approve', seenSeconds: 400 })).status).toBe(200);
     expect(row('mine').status).toBe('approved');
     row('mine').status = 'pending';
@@ -361,12 +362,12 @@ describe('review round 3', () => {
     await edit('mine', { timeSeconds: 310 });
     h.caller = coach;
     const r = await patch({ id: 'mine', action: 'approve', seenSeconds: 400 });
-    expect(r).toMatchObject({ status: 409, body: { code: 'changed' } });
+    expect(r).toMatchObject({ status: 400, body: { code: 'changed' } });
     expect(row('mine')).toMatchObject({ status: 'pending', time_seconds: 310 });
   });
-  it('rejecting a time that changed since is 409 and changes nothing', async () => {
+  it('rejecting a time that changed since is 400 changed and changes nothing', async () => {
     row('mine').time_seconds = 310;
-    expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 400 })).status).toBe(409);
+    expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 400 })).status).toBe(400);
     expect(row('mine').status).toBe('pending');
     expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 310 })).status).toBe(200);
     expect(row('mine').status, 'kept, as rejected').toBe('rejected');
@@ -418,7 +419,7 @@ describe('a rejected result is kept, off the board, and can be undone (review of
   });
   it('restore is only for a rejected result', async () => {
     const r = await patch({ id: 'short', action: 'restore' });
-    expect(r).toMatchObject({ status: 409, body: { code: 'not_rejected' } });
+    expect(r).toMatchObject({ status: 400, body: { code: 'not_rejected' } });
     expect(row('short').status).toBe('approved');
   });
   it('a rejected result takes no top-3 place', async () => {

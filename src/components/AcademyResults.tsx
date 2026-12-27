@@ -75,7 +75,7 @@ export function AcademyResults() {
 
   useEffect(() => { fetchResults(); }, [fetchResults]);
 
-  // The time on screen goes with the decision: if the runner changed it meanwhile, nothing is done (409).
+  // The time on screen goes with the decision: if the runner changed it meanwhile, nothing is done (400 'changed').
   const moderate = async ({ id, time_seconds }: { id: string; time_seconds: number }, action: 'approve' | 'reject' | 'restore') => {
     setPending(prev => prev.filter(p => p.id !== id));
     setRejected(prev => prev.filter(p => p.id !== id));
