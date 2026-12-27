@@ -6,7 +6,7 @@
 
 import { useState } from 'react';
 import { useTranslations } from 'next-intl';
-import { Loader2, Star, Trash2 } from 'lucide-react';
+import { ClipboardList, Loader2, Trash2 } from 'lucide-react';
 import { Button, SkeletonList } from '@/components/ui';
 import { apiHeaders, useApi } from '@/lib/api';
 import { cn } from '@/lib/utils';
@@ -24,7 +24,7 @@ export default function SessionReviewsPage() {
 
   return (
     <div className="mx-auto max-w-2xl px-4 pb-10 pt-4">
-      <h1 className="flex items-center gap-2 text-2xl font-black text-ink-900"><Star className="h-6 w-6 text-brand-600" /> {t('staffTitle')}</h1>
+      <h1 className="flex items-center gap-2 text-2xl font-black text-ink-900"><ClipboardList className="h-6 w-6 text-brand-600" /> {t('staffTitle')}</h1>
       <p className="mt-0.5 text-[13px] font-semibold text-ink-400">{t('staffSubtitle')}</p>
       <div className="mt-3 grid grid-cols-2 gap-2" role="tablist">
         {(['session', 'week'] as const).map((k) => (
@@ -69,7 +69,7 @@ function SummaryCard({ s }: { s: ReviewSummary }) {
         <ul className="mt-3 space-y-2 border-t border-ink-900/10 pt-3">
           {s.reviews.map((r, i) => (
             <li key={`${s.date}-${i}`} className="text-sm">
-              <span className="font-extrabold text-ink-900">{r.name || t('anonymousName')}</span>
+              <span className="font-extrabold text-ink-900">{r.athleteId == null ? t('anonymousName') : (r.name || t('unnamedMember'))}</span>
               <span className="text-ink-500"> · RPE <bdi dir="ltr">{r.rpe}</bdi></span>
               {r.comment && <p className="mt-0.5 whitespace-pre-wrap text-ink-900" dir="auto">{r.comment}</p>}
             </li>

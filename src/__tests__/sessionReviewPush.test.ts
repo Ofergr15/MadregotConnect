@@ -48,7 +48,7 @@ const athletes: Row[] = [
   { id: 'off', name: 'Off', status: 'active', approved: true, group_id: 'g2', role: 'runner' },
 ];
 
-function fakeDb() {
+function fakeDb(failing?: string) {
   return {
     from(table: string) {
       const filters: Array<(r: Row) => boolean> = [];
@@ -70,7 +70,8 @@ function fakeDb() {
         order: () => q,
         range: () => q,
         insert: async (row: Row) => { ledger.push(row); return { error: null }; },
-        then: (res: (v: { data: Row[]; error: null }) => unknown) => res({ data: data(), error: null }),
+        then: (res: (v: { data: Row[] | null; error: { message: string } | null }) => unknown) =>
+          res(table === failing ? { data: null, error: { message: 'timeout' } } : { data: data(), error: null }),
       };
       return q;
     },
@@ -101,6 +102,15 @@ describe('runSessionReviewPushes', () => {
     expect(pushes).toHaveLength(2);
   });
 
+  it('sends nothing when it cannot read who was already asked or who answered', async () => {
+    const { runSessionReviewPushes } = await import('@/lib/session-review/server');
+    for (const table of ['scheduled_notifications', 'session_reviews']) {
+      await expect(runSessionReviewPushes(fakeDb(table) as never, TUE_1030)).rejects.toBeTruthy();
+    }
+    expect(pushes).toEqual([]);
+    expect(ledger).toEqual([]);
+  });
+
   it('stays quiet outside the window, on other days, on an easy morning and with no switch on', async () => {
     const { runSessionReviewPushes } = await import('@/lib/session-review/server');
     const db = fakeDb() as never;
@@ -120,7 +130,7 @@ describe('runSessionReviewPushes', () => {
     workout.mockReturnValue({ name: 'Long 30 km', type: 'long_run', long: true });
     const run = await runSessionReviewPushes(fakeDb() as never, new Date('2026-12-18T08:30:00Z')); // Friday 10:30
     expect(run).toMatchObject({ kind: 'session', date: '2026-12-18', sent: 3 }); // Tuesday's answer doesn't count for Friday
-    expect(pushes[0].title).toBe('⭐ איך היה האימון הבוקר?');
+    expect(pushes[0].title).toBe('📋 איך היה האימון הבוקר?');
   });
 
   it('on Saturday evening asks everyone who ran that plan week, once', async () => {

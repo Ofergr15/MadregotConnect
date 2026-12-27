@@ -200,7 +200,9 @@ export async function summariesBetween(db: Db, from: string, to: string, today =
   const reviewers = [...new Set(rows.filter((r) => !r.anonymous).map((r) => r.athlete_id))];
   const names = new Map<string, string>();
   if (reviewers.length) {
-    const { data: ath } = await db.from('athletes').select('id, name').in('id', reviewers);
+    const { data: ath, error: nameErr } = await db.from('athletes').select('id, name').in('id', reviewers);
+    // Missing names would read as answers sent without a name.
+    if (nameErr) throw nameErr;
     for (const a of (ath || []) as Array<{ id: string; name: string | null }>) names.set(a.id, (a.name || '').trim());
   }
   const one = async (kind: ReviewKind, date: string, workout: string | null) => {
@@ -245,10 +247,13 @@ export async function runSessionReviewPushes(db: Db, now = new Date()): Promise<
 
   const people = await whoCanReview(db, kind, date, today);
   const prefix = `#ledger:${ledgerTag(kind, date, '')}`;
-  const [{ data: ledger }, { data: answered }] = await Promise.all([
+  const [{ data: ledger, error: ledgerErr }, { data: answered, error: answeredErr }] = await Promise.all([
     db.from('scheduled_notifications').select('url').eq('kind', LEDGER_KIND[kind]).like('url', `${prefix}%`),
     db.from(TABLE).select('athlete_id').eq('kind', kind).eq('review_date', date),
   ]);
+  // Not read is not "nobody was asked": stop here and let the next tick try again.
+  if (ledgerErr) throw ledgerErr;
+  if (answeredErr) throw answeredErr;
   const asked = new Set(((ledger || []) as Array<{ url: string }>).map((r) => r.url));
   const done = new Set(((answered || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id));
 
@@ -267,7 +272,7 @@ export async function runSessionReviewPushes(db: Db, now = new Date()): Promise<
         url: `#ledger:${tag}`,
       });
       if (error) continue;
-      await notifyAthlete({
+      const result = await notifyAthlete({
         athleteId: id,
         kind: kind === 'week' ? WEEK_PROMPT_KIND : PROMPT_KIND,
         category: 'workouts',
@@ -277,7 +282,7 @@ export async function runSessionReviewPushes(db: Db, now = new Date()): Promise<
         url: reviewUrl(kind, date),
         tag: `${kind}-review-${date}`,
       });
-      sent += 1;
+      if (!result?.lost) sent += 1;
     } catch (err) {
       console.error('[session-review] push failed for one athlete:', err);
     }

@@ -153,12 +153,14 @@ export const lastOpenDay = (kind: ReviewKind, date: string) => addDaysToDateStr(
  */
 export function questionsFor(kind: ReviewKind, date: string, all: StoredQuestion[], answered?: Set<string>): ReviewQuestion[] {
   const close = lastOpenDay(kind, date);
-  return all
+  const mine = all
     .filter((q) => q.kind === kind && (q.review_date == null || String(q.review_date).slice(0, 10) === date))
-    .filter((q) => (q.active || answered?.has(q.id)) && String(q.created_at).slice(0, 10) <= close)
-    .sort((a, b) => a.created_at.localeCompare(b.created_at))
-    .slice(0, MAX_QUESTIONS)
-    .map(toQuestion);
+    .filter((q) => String(q.created_at).slice(0, 10) <= close)
+    .sort((a, b) => a.created_at.localeCompare(b.created_at));
+  // The form's questions: the oldest active ones, at most MAX_QUESTIONS. The staff summary adds the
+  // ones taken down since that someone answered, without pushing a live question off the list.
+  const live = new Set(mine.filter((q) => q.active).slice(0, MAX_QUESTIONS).map((q) => q.id));
+  return mine.filter((q) => live.has(q.id) || (!q.active && answered?.has(q.id))).map(toQuestion);
 }
 
 /**
@@ -370,7 +372,8 @@ export function summarize(
 export interface RpeRun { start_time: string; activity_type: string | null; distance: number | null; duration: number | null; perceived_rpe: number | null }
 
 const toRpe = (x: number): number | null => {
-  const n = Math.round(x);
+  // A raw Garmin value (10-100) that skipped the sync's division, as feelPrefillOf reads it.
+  const n = Math.round(x > 10 ? x / 10 : x);
   return n >= 1 && n <= 10 ? n : null;
 };
 

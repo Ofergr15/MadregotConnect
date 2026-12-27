@@ -16,7 +16,7 @@ const reviewRows = Array.from({ length: TOTAL }, (_, i) => ({
 }));
 
 /** A chainable stand-in: `range` pages session_reviews the way PostgREST would, capped at 1000. */
-function fakeDb() {
+function fakeDb(rows = reviewRows, failing?: string) {
   const ranges: Array<[number, number]> = [];
   const from = (table: string) => {
     let range: [number, number] | null = null;
@@ -24,9 +24,10 @@ function fakeDb() {
     for (const m of ['select', 'eq', 'gte', 'lte', 'lt', 'in', 'order', 'like', 'not', 'limit']) q[m] = () => q;
     q.range = (a: number, b: number) => { range = [a, b]; ranges.push(range); return q; };
     q.then = (resolve: (v: unknown) => void) => {
+      if (table === failing) return resolve({ data: null, error: { message: 'timeout' } });
       if (table !== 'session_reviews') return resolve({ data: [], error: null });
       const [a, b] = range ?? [0, 999];
-      resolve({ data: reviewRows.slice(a, Math.min(b + 1, a + 1000)), error: null });
+      resolve({ data: rows.slice(a, Math.min(b + 1, a + 1000)), error: null });
     };
     return q;
   };
@@ -41,5 +42,12 @@ describe('summariesBetween', () => {
     expect(out.sessions).toHaveLength(1);
     expect(out.sessions[0].answered).toBe(TOTAL);
     expect(ranges.length).toBeGreaterThan(1);
+  });
+
+  it('fails rather than showing named answers as anonymous when the names cannot be read', async () => {
+    const { summariesBetween } = await import('@/lib/session-review/server');
+    const named = [{ ...reviewRows[0], anonymous: false }];
+    const { db } = fakeDb(named, 'athletes');
+    await expect(summariesBetween(db as never, TUE, TUE, TUE)).rejects.toBeTruthy();
   });
 });

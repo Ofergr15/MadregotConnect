@@ -1707,8 +1707,8 @@ export function missedStreakCopy(locale: NotificationLocale, p: { threshold: num
 export function sessionReviewPromptCopy(locale: NotificationLocale, p: { workout: string | null | undefined }): PushCopy {
   const w = (p.workout || '').trim();
   return locale === 'he'
-    ? { title: '⭐ איך היה האימון הבוקר?', body: w ? `${w} · דרגו את האימון, לוקח חצי דקה` : 'דרגו את האימון, לוקח חצי דקה' }
-    : { title: '⭐ How was this morning’s session?', body: w ? `${w} · Rate the session, it takes half a minute` : 'Rate the session, it takes half a minute' };
+    ? { title: '📋 איך היה האימון הבוקר?', body: w ? `${w} · ספרו למאמנים איך היה, לוקח חצי דקה` : 'ספרו למאמנים איך היה, לוקח חצי דקה' }
+    : { title: '📋 How was this morning’s session?', body: w ? `${w} · Tell the coaches how it went, it takes half a minute` : 'Tell the coaches how it went, it takes half a minute' };
 }
 
 /** Saturday: how was the plan week that ends today (lib/session-review, kind `week`). */

@@ -1,0 +1,36 @@
+import { describe, expect, it } from 'vitest';
+
+/**
+ * Second review of #924 (27.12): the staff summary keeps every live question when one taken down
+ * since was answered, and a raw watch value still prefills the RPE.
+ */
+
+import { garminRpe, questionsFor, type StoredQuestion } from '@/lib/session-review/model';
+
+const question = (over: Partial<StoredQuestion> = {}): StoredQuestion => ({
+  id: 'q1', kind: 'session', review_date: null, question: 'Q', options: ['Yes', 'No'],
+  active: true, created_at: '2026-12-10T08:00:00Z', ...over,
+});
+
+describe('questionsFor', () => {
+  const TUE = '2026-12-15';
+  const all = [
+    question({ id: 'q1', active: false, created_at: '2026-12-01T08:00:00Z' }),
+    question({ id: 'q2', created_at: '2026-12-02T08:00:00Z' }),
+    question({ id: 'q3', created_at: '2026-12-03T08:00:00Z' }),
+    question({ id: 'q4', created_at: '2026-12-04T08:00:00Z' }),
+  ];
+  it('the form shows the three oldest active questions', () => {
+    expect(questionsFor('session', TUE, all).map((q) => q.id)).toEqual(['q2', 'q3', 'q4']);
+  });
+  it('the staff summary adds an answered one taken down since, without dropping a live one', () => {
+    expect(questionsFor('session', TUE, all, new Set(['q1'])).map((q) => q.id)).toEqual(['q1', 'q2', 'q3', 'q4']);
+  });
+});
+
+describe('garminRpe', () => {
+  it('reads a raw watch value (10-100) the way the run screen does', () => {
+    const run = { start_time: '2026-12-15T06:00:00', activity_type: 'running', distance: 10000, duration: 3000, perceived_rpe: 70 };
+    expect(garminRpe('session', '2026-12-15', [run], () => true)).toBe(7);
+  });
+});
