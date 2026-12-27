@@ -72,7 +72,8 @@ export const SNAPSHOT_KEY = 'club_numbers_snapshot';
 export const FRESH_MS = 5 * 60_000;
 // `?window=` series are kept the same way, one snapshot per window (`…_snapshot:12m`).
 const mem = new Map<string, { at: number; body: unknown }>();
-export const snapshotKey = (window?: string | null) => (window ? `${SNAPSHOT_KEY}:${window}` : SNAPSHOT_KEY);
+// With `club_runs_once` on they are other numbers: kept apart, so that a flip never answers with the other rule's.
+export const snapshotKey = (window?: string | null, runsOnce = false) => `${SNAPSHOT_KEY}${window ? `:${window}` : ''}${runsOnce ? ':once' : ''}`;
 
 export async function readSnapshot(supabase: Db, key = SNAPSHOT_KEY): Promise<{ at: number; body: unknown } | null> {
   const hit = mem.get(key); if (hit) return hit;

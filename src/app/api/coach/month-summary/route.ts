@@ -7,6 +7,7 @@ import { isClubStaff, staffAthleteScope } from '@/lib/academy/staff-scope';
 import { isFeatureEnabled } from '@/lib/features/server';
 import { MONTH_RE } from '@/lib/coach/runner-month';
 import { clubPacks, computeMonthSummary, type MonthSide } from '@/lib/coach/month-summary';
+import { computeWeekSummary, isWeekStart } from '@/lib/coach/week-summary';
 import { israelToday } from '@/lib/utils';
 import { internalErrorBody } from '@/lib/api-error';
 import { reportRouteError } from '@/lib/sentry/report-route-error';
@@ -15,6 +16,7 @@ export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
 
 // GET /api/coach/month-summary?month=YYYY-MM&side=club|academy&pack=<groups.id>
+// GET /api/coach/month-summary?week=<a Sunday>&side=…&pack=…      the same answer for one week, with `week` in place of `month`
 //
 // The month of a coach's runners in numbers and rule-based insights (lib/coach/month-summary.ts, W1).
 //   side=club     club staff (isClubStaff): every numbered pack, or one of them with `pack`
@@ -23,14 +25,19 @@ export const maxDuration = 60;
 // any read. No `month` = this one; a month to come = 400. With `pack`, one of fewer than 4 answers `hidden: true` with no numbers;
 // without it its runners are counted and named with everybody else.
 // In the club's list an academy trainee is counted, and named only to whoever runs the academy, as in the app.
-// Behind `native_coach_month` (off by default), resolved for the caller: 404 while it is off.
+// Behind `native_coach_month`, and the week behind `native_coach_week_summary` (both off by default), resolved for the caller: 404
+// while it is off. A `week` that is not a Sunday, is to come, or comes with a `month` = 400.
 export async function GET(request: Request) {
   const { denied, caller } = await requireStaffCaller(request);
   if (denied) return denied;
-  if (!(await isFeatureEnabled('native_coach_month', caller.athleteId).catch(() => false))) {
-    return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
-  }
   const q = new URL(request.url).searchParams;
+  const week = q.get('week');
+  const on = week === null
+    ? await isFeatureEnabled('native_coach_month', caller.athleteId).catch(() => false)
+    : await isFeatureEnabled('native_coach_week_summary', caller.athleteId).catch(() => false);
+  if (!on) return NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
+  if (week !== null && (!isWeekStart(week) || q.has('month'))) return NextResponse.json({ error: 'week must be the Sunday it starts on, without a month', code: 'bad_request' }, { status: 400 });
+  if (week !== null && week > israelToday()) return NextResponse.json({ error: 'week is in the future', code: 'bad_request' }, { status: 400 });
   const month = q.get('month') || '';
   if (month && !MONTH_RE.test(month)) return NextResponse.json({ error: 'month must be YYYY-MM', code: 'bad_request' }, { status: 400 });
   if (month > israelToday().slice(0, 7)) return NextResponse.json({ error: 'month is in the future', code: 'bad_request' }, { status: 400 });
@@ -54,11 +61,12 @@ export async function GET(request: Request) {
     const scope = side === 'club' ? null : await staffAthleteScope(db, {
       isSuperUser: false, athleteId: caller.athleteId, role: manager ? 'academy_manager' : 'academy_coach', roles: [],
     }, { orThrow: true });
-    const summary = await computeMonthSummary(db, { side, month: month || null, scope, groupId: pack || null, namesAcademy: manager });
+    const ask = { side, scope, groupId: pack || null, namesAcademy: manager };
+    const summary = week === null ? await computeMonthSummary(db, { ...ask, month: month || null }) : await computeWeekSummary(db, { ...ask, week });
     return NextResponse.json({ side, sides, packs, pack: pack || null, ...summary }, { headers: { 'Cache-Control': 'private, no-store' } });
   } catch (error) {
     console.error('[coach/month-summary] failed:', error);
     reportRouteError('coach/month-summary', error);
-    return NextResponse.json(internalErrorBody('Failed to load the month'), { status: 500 });
+    return NextResponse.json(internalErrorBody(week === null ? 'Failed to load the month' : 'Failed to load the week'), { status: 500 });
   }
 }

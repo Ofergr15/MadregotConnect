@@ -6,6 +6,8 @@ import { intakeLines } from '@/lib/join/intake';
 import { joinFlowOn } from '@/lib/join-flow/http';
 import { leftAddresses, staffJoiner } from '@/lib/join-flow/joiner';
 import { suggestGroup } from '@/lib/join/suggest-group';
+import { lifecycleOn } from '@/lib/lifecycle/events';
+import { isOldJoin } from '@/lib/lifecycle/extras';
 import { loadPackGoals } from './load';
 
 export const dynamic = 'force-dynamic';
@@ -32,7 +34,7 @@ export async function GET(request: Request) {
     // Before 131/158: no name, no intake — still a queue, just without suggestions.
     if (res.error && isMissingColumn(res.error)) res = await pending('id, email, group_id, created_at');
     if (res.error) throw res.error;
-    const [groups, joinFlow] = await Promise.all([loadPackGoals(db), joinFlowOn(db as never)]);
+    const [groups, joinFlow, marksOld] = await Promise.all([loadPackGoals(db), joinFlowOn(db as never), lifecycleOn(db, auth.user.athleteId)]);
     // Not readable = no hint; the queue itself must not fail for it.
     const left = joinFlow
       ? leftAddresses((await db.from('signup_requests').select('notify_email').eq('status', 'pending').not('athlete_id', 'is', null).not('notify_email', 'is', null)).data)
@@ -49,6 +51,7 @@ export async function GET(request: Request) {
         suggestion: suggestGroup(r.intake, groups),
         // Approvers only, like this whole route: the birth date, the parent's phone, was the address proven.
         ...(joinFlow ? { joiner: staffJoiner(r.intake, r.email, left) } : {}),
+        ...(marksOld ? { olderThan60Days: isOldJoin(r.created_at) } : {}),
       })),
       truncated: rows.length === PAGE_MAX,
     });

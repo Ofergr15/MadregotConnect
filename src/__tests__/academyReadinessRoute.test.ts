@@ -233,6 +233,58 @@ describe('the nights or new runs were not read', () => {
   });
 });
 
+describe('"view as" a trainee who is staff too', () => {
+  const own = () => read('Yoav Cohen', READS.yoav.rows, {
+    nights: highRhr.map((n) => ({ ...n, sleep_seconds: 27000 })),
+    feedback: [{ pain: true, feel: 3, difficulty: 5, created_at: new Date(Date.now() - 86_400_000).toISOString() }] as never,
+  });
+  const NO_BODY = {
+    rhr: { today: null, isToday: false, date: null, missing: null, judged: false, range: null, aboveRun: 0, flag: false },
+    sleep: { last: null, range: null, date: null, missing: null, judged: false },
+  };
+  beforeEach(() => {
+    buildCoachTools.mockImplementation(async (_d: unknown, _i: unknown, o: { readiness: Record<string, ReadinessRead> }) => (
+      { pace: [{ athleteId: 'yoav' }], paused: [{ athleteId: 'yoav', reasons: o.readiness.yoav.inputs.gate.reasons }] }));
+  });
+  const open = async (who: ReturnType<typeof staff>) => {
+    loadReadinessInputs.mockResolvedValueOnce({ yoav: own() });
+    requireCallerForAthlete.mockResolvedValue(who);
+    return (await get('?athleteId=yoav')).json();
+  };
+
+  it('their own page: no nights, no pain, nothing of them in the gate', async () => {
+    const seen = await open(staff('yoav', { viewingAsBy: 'admin@club' }));
+    expect(seen.body).toEqual(NO_BODY);
+    expect(seen.feel).toMatchObject({ pain: null, painHidden: true });
+    expect(seen.pace).toEqual({ suggestion: null, held: ['veryTired'], gate: { paused: true, reasons: ['veryTired'] } });
+  });
+
+  it('as themself, and "view as" their coach: as before', async () => {
+    for (const who of [staff('yoav'), staff('c1', { viewingAsBy: 'admin@club' })]) {
+      const seen = await open(who);
+      expect(seen.body.rhr).toMatchObject({ today: 60, flag: true });
+      expect(seen.body.sleep.last).toBe(27000);
+      expect(seen.pace.gate.reasons).toEqual(expect.arrayContaining(['veryTired', 'rhr', 'pain']));
+    }
+  });
+
+  it('their own row on the staff list says neither, the others are as before', async () => {
+    const list = async (extra: Record<string, unknown>) => {
+      loadReadinessInputs.mockResolvedValueOnce({ ...READS, yoav: own() });
+      resolveVerifiedCaller.mockResolvedValue(staff('yoav', { isManager: true, ...extra }));
+      return (await get()).json();
+    };
+    const row = (b: { rows: Array<{ athleteId: string; highlight: { kind: string } }> }, id: string) => b.rows.find((r) => r.athleteId === id);
+    const was = await list({});
+    const now = await list({ viewingAsBy: 'admin@club' });
+    expect(row(was, 'yoav')!.highlight.kind).toBe('pain');
+    expect(was.alert.reasons).toEqual(['veryTired', 'rhr']);
+    expect(['pain', 'veryTiredRhr']).not.toContain(row(now, 'yoav')!.highlight.kind);
+    expect(now.alert).toMatchObject({ athleteId: 'yoav', reasons: ['veryTired'], aboveRun: 0 });
+    expect(row(now, 'michal')).toEqual(row(was, 'michal'));
+  });
+});
+
 describe('C2 for a caller who may not see this runner\'s pain', () => {
   const pained = () => read('Shahar Glazner', steady(50), { feedback: [{ pain: true, feel: 3, difficulty: 5, created_at: new Date(Date.now() - 86_400_000).toISOString() }] as never });
   const open = async (r: ReadinessRead) => {

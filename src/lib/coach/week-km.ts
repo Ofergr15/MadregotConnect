@@ -8,7 +8,8 @@
  *  - planned:       the prescribed sessions' distance midpoints (optional sessions and days
  *                   before the runner joined left out);
  *  - plannedToDate: the same, up to today (equals `planned` for a closed week);
- *  - done:          every activity of the plan week up to today with distance and time.
+ *  - done:          every activity of the plan week up to today with distance and time;
+ *  - runKm:         only when asked (`week=plan`): the runs in `done`, no rides — the roster's `kmWeekPlan`.
  *
  * The roster's Monday `kmWeek` (fetchWeeklyVolume) is a different week and is not mixed in.
  */
@@ -20,6 +21,7 @@ import type { ActualActivity, PlannedWorkout } from '@/lib/academy/adherence';
 import { plannedEndsMetres } from '@/lib/academy/planned-ends';
 import { loadGradedWeeks } from './graded-weeks-server';
 import type { Availability } from './attention';
+import { isKmRun } from './roster-server';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -36,6 +38,8 @@ export interface WeekKm {
   plannedToDateMin: number;
   plannedToDateMax: number;
   done: number;
+  /** Only with `runKm: true`: the runs in `done`. `pct` stays on `done`. */
+  runKm?: number;
   /** done ÷ planned as a whole percent; null when nothing was planned, or when their pack's paces are not known. */
   pct: number | null;
 }
@@ -62,15 +66,15 @@ const r1 = (km: number) => Math.round(km * 10) / 10;
 const midKm = (p: PlannedWorkout) => (p.distanceMin + p.distanceMax) / 2000;
 
 /** One plan week's numbers (pure). */
-export function weekKm(week: string, today: string, planned: PlannedWorkout[], runs: ActualActivity[]): WeekKm {
+export function weekKm(week: string, today: string, planned: PlannedWorkout[], runs: ActualActivity[], withRunKm = false): WeekKm {
   const prescribed = planned.filter((p) => !p.optional);
   const end = addDaysToDateStr(week, 6);
   const ends = plannedEndsMetres(prescribed);
   const toDate = plannedEndsMetres(prescribed.filter((p) => p.date <= today));
   const plannedKm = r1(prescribed.reduce((t, p) => t + midKm(p), 0));
-  const done = r1(runs
-    .filter((x) => x.date >= week && x.date <= end && x.date <= today && x.distance > 0 && x.duration > 0)
-    .reduce((t, x) => t + x.distance, 0) / 1000);
+  const counted = runs.filter((x) => x.date >= week && x.date <= end && x.date <= today && x.distance > 0 && x.duration > 0);
+  const kmOf = (list: ActualActivity[]) => r1(list.reduce((t, x) => t + x.distance, 0) / 1000);
+  const done = kmOf(counted);
   return {
     week,
     planned: plannedKm,
@@ -80,13 +84,14 @@ export function weekKm(week: string, today: string, planned: PlannedWorkout[], r
     plannedToDateMin: r1(toDate.min / 1000),
     plannedToDateMax: r1(toDate.max / 1000),
     done,
+    ...(withRunKm ? { runKm: kmOf(counted.filter(isKmRun)) } : {}),
     pct: plannedKm > 0 ? Math.round((done / plannedKm) * 100) : null,
   };
 }
 
 export async function computeWeekKm(
   db: Db,
-  opts: { scope: Set<string> | null; weeks?: number; groupId?: string | null; now?: Date },
+  opts: { scope: Set<string> | null; weeks?: number; groupId?: string | null; now?: Date; runKm?: boolean },
 ): Promise<WeekKmPayload> {
   const today = israelToday(opts.now);
   const n = Math.min(WEEK_KM_MAX_WEEKS, Math.max(1, opts.weeks ?? WEEK_KM_DEFAULT_WEEKS));
@@ -101,7 +106,7 @@ export async function computeWeekKm(
     groupId: r.groupId,
     availability: r.availability,
     ...breakDays(r.break),
-    weeks: r.weeks.map((g) => ({ ...weekKm(g.week, today, g.planned, r.runs), ...(g.noKmShare ? { pct: null } : {}) })),
+    weeks: r.weeks.map((g) => ({ ...weekKm(g.week, today, g.planned, r.runs, opts.runKm), ...(g.noKmShare ? { pct: null } : {}) })),
   }));
   runners.sort((a, b) => (a.squad ?? 99) - (b.squad ?? 99) || a.name.localeCompare(b.name, 'he'));
   return { meta: { today, anchor: 'plan-week', weeks }, runners };

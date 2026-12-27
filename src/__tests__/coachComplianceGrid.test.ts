@@ -107,6 +107,28 @@ describe('computeTeamGrid', () => {
     expect(g.packs[0].runners[0].cells.find((c) => c.date === '2026-12-13')).toMatchObject({ color: 'orange', caret: 'down', pct: 4, measure: 'distance' });
   });
 
+  it('runKm, only when asked: a ride-only day, a ride and a run, and a session day', async () => {
+    mem.tables.athletes.push(athlete(A));
+    const ride = (id: string, day: string, meters: number) => ({ ...run(id, A, day, meters), start_time: `${day}T15:00:00Z`, activity_type: 'cycling' });
+    mem.tables.athlete_activities.push(
+      ride('b1', '2026-12-10', 40000),                                       // Thursday, no session: a ride only
+      ride('b2', '2026-12-15', 40000), run('r2', A, '2026-12-15', 18000),    // Tuesday, no session: a ride and a run
+      ride('b3', '2026-12-13', 40000), run('r3', A, '2026-12-13', 10000),    // Sunday, a session run, and a ride
+      ride('b4', '2026-12-14', 40000),                                       // Monday, a session: only a ride
+    );
+    const rowOf = async (runKm?: boolean) => (await computeTeamGrid(mem.client, { scope: null, now: NOW, runKm })).packs[0].runners[0];
+    const asked = new Map((await rowOf(true)).cells.map((c) => [c.date, c]));
+    expect(asked.get('2026-12-10')).toMatchObject({ kind: 'unplanned', color: null, doneKm: 40, runKm: null });
+    expect(asked.get('2026-12-15')).toMatchObject({ kind: 'unplanned', color: null, doneKm: 58, runKm: 18 });
+    expect(asked.get('2026-12-13')).toMatchObject({ kind: 'planned', color: 'green', doneKm: 10, runKm: 10 });
+    expect(asked.get('2026-12-14')).toMatchObject({ kind: 'planned', color: 'red', doneKm: null, runKm: null });
+    expect(asked.get('2026-12-17')).toMatchObject({ kind: 'rest', doneKm: null, runKm: null });
+
+    const plain = JSON.stringify(await rowOf());
+    expect(plain).not.toContain('runKm');
+    expect(plain).toBe(JSON.stringify(await rowOf(true), (k, v) => (k === 'runKm' ? undefined : v)));
+  });
+
   it('days before the runner joined are not theirs to miss', async () => {
     mem.tables.athletes.push(athlete(A, { created_at: '2026-12-14T08:00:00Z' }));
     const g = await computeTeamGrid(mem.client, { scope: null, now: NOW });
@@ -173,6 +195,17 @@ describe('gridCells / pastCounts (pure)', () => {
     const [c] = gridCells(['2026-12-14'], '2026-12-16', [w], []);
     expect(c).toMatchObject({ kind: 'planned', color: 'grey', optional: true });
     expect(pastCounts([c], '2026-12-16')).toMatchObject({ grey: 1, red: 0 });
+  });
+
+  it('runKm, when asked, is on the day\'s second workout too', () => {
+    const second = {
+      date: '2026-12-14', name: 'evening', completed: true, planned: { optional: true } as never,
+      actual: { id: 'x', date: '2026-12-14', distance: 5000, duration: 1500, activityType: 'running' },
+      distance: { plannedMin: 5000, plannedMax: 5000, actual: 5000 }, duration: { planned: 1500, actual: 1500, estimated: true },
+    } as never;
+    const of = (withRunKm?: boolean) => gridCells(['2026-12-14'], '2026-12-16', [second], [], [second], withRunKm)[0];
+    expect(of(true)).toMatchObject({ runKm: 5, sameDay: [{ doneKm: 5, runKm: 5 }] });
+    expect(JSON.stringify(of())).not.toContain('runKm');
   });
 });
 

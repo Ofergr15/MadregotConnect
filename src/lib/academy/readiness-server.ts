@@ -268,7 +268,7 @@ export async function loadWeekCounts(ids: string[], today: string): Promise<Reco
   if (!ids.length) return out;
   try {
     const report = await computeAcademyWeekAdherence({ weekStart: planWeekStartOf(today), onlyAthleteIds: ids });
-    for (const a of report.athletes) out[a.athleteId] = { done: a.week.completedCount, planned: a.week.plannedCount };
+    for (const a of report.athletes) out[a.athleteId] = { done: (a.week.all ?? a.week).completedCount, planned: (a.week.all ?? a.week).plannedCount };
   } catch (err) {
     console.error('readiness week counts failed:', err);
   }

@@ -1,4 +1,4 @@
-import { issueRefreshToken, signAccessToken } from './device-auth';
+import { issueRefreshToken, revokeDevice, signAccessToken } from './device-auth';
 import { WATCH_TABLES } from './schema';
 import { bool, str } from './http';
 import type { Db } from './types';
@@ -32,6 +32,30 @@ export function devicePatchFrom(body: Record<string, unknown>): DeviceStatePatch
   return patch;
 }
 
+/**
+ * One phone, one member: whoever registers this push token now has the phone in hand, so a live row of somebody else with the
+ * same token is a sign-out that never arrived, and that person's notices would land here. The token is compared exactly.
+ * There is one APNs environment per server (APNS_ENV) and no column for it, so the same table is the same environment.
+ * Never throws and never stops the registration: what failed is only logged, and the next registration tries again.
+ */
+async function endOthersOnThisPhone(db: Db, athleteId: string, apnsToken: string | null | undefined, now: number): Promise<void> {
+  if (!apnsToken) return;
+  try {
+    const { data, error } = await db
+      .from(WATCH_TABLES.devices)
+      .select('id, athlete_id')
+      .eq('apns_token', apnsToken)
+      .is('revoked_at', null);
+    let failed = error ? 1 : 0;
+    for (const d of (data || []) as Array<{ id: string; athlete_id: string }>) {
+      if (d.athlete_id !== athleteId && !(await revokeDevice(db, d.id, now))) failed++;
+    }
+    if (failed) console.error('[device/register] another member may still be live on this phone', { failed });
+  } catch (e) {
+    console.error('[device/register] another member may still be live on this phone', (e as Error)?.message);
+  }
+}
+
 export interface Registration {
   deviceId: string;
   refreshToken: string;
@@ -63,6 +87,7 @@ export async function registerDevice(
     await db.from(WATCH_TABLES.tokens).update({ revoked_at: at }).eq('device_id', d.id).is('revoked_at', null);
   }
 
+  const patch = devicePatchFrom(body);
   const { data: created, error } = await db
     .from(WATCH_TABLES.devices)
     .insert({
@@ -70,7 +95,7 @@ export async function registerDevice(
       platform: 'ios',
       installation_id: installationId,
       last_seen_at: at,
-      ...devicePatchFrom(body),
+      ...patch,
     })
     .select('id')
     .single();
@@ -83,6 +108,8 @@ export async function registerDevice(
     await db.from(WATCH_TABLES.devices).update({ revoked_at: at }).eq('id', deviceId);
     return { error: 'Device credentials unavailable', status: 500 };
   }
+
+  await endOthersOnThisPhone(db, athleteId, patch.apns_token, now);
 
   // Keep the newest MAX_LIVE_DEVICES.
   const { data: live } = await db

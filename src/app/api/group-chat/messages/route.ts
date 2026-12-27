@@ -158,7 +158,7 @@ export async function PATCH(request: Request) {
   }
 }
 
-/** DELETE ?groupId=&messageId= — the author within 15 min, or staff at any age (audited). Soft delete: the bubble becomes "deleted" for everyone. */
+/** DELETE ?groupId=&messageId= — the author within 15 min (staff: their own at any age), or an admin anybody's at any age (audited). Soft delete: the bubble becomes "deleted" for everyone. */
 export async function DELETE(request: Request) {
   try {
     const { denied, caller } = await resolveVerifiedCaller(request);

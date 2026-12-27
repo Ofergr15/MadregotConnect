@@ -74,6 +74,8 @@ interface OpenedThread {
   /** The caller's own athlete id, so "mine" is by author and not by seat. */
   viewerId?: string | null;
   seat: ThreadSeat;
+  /** Whether "read" may be shown here (somebody's own setting); not there = no. */
+  showRead?: boolean;
 }
 
 interface PanelProps {
@@ -319,13 +321,13 @@ function ConnectedAcademyThread({
   const [seenAt, setSeenAt] = useState<string | null>(null);
 
   const sync = useCallback((ch: StreamChannel) => {
-    const read = ch.state?.read?.[thread.athleteId]?.last_read;
+    const read = thread.showRead === true ? ch.state?.read?.[thread.athleteId]?.last_read : null;
     setSeenAt(read ? new Date(read).toISOString() : null);
     setMessages(toThreadMessages(
       (ch.state.messages ?? []) as unknown as StreamMessageLike[],
       { athleteId: thread.athleteId, mentorId: thread.mentorIds?.length ? thread.mentorIds : thread.mentorId },
     ));
-  }, [thread.athleteId, thread.mentorId, thread.mentorIds]);
+  }, [thread.athleteId, thread.mentorId, thread.mentorIds, thread.showRead]);
 
   useEffect(() => {
     if (!client) return;

@@ -14,6 +14,8 @@ import { REMOVED_STATUS } from '@/lib/admin/entry-queue';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pushReach } from '@/lib/push';
 import { loadNotConnectedIds } from '@/lib/academy/no-data-server';
+import { lifecycleOn } from '@/lib/lifecycle/events';
+import { tenures } from '@/lib/lifecycle/extras';
 import { PUSH_DEAD_DAYS, pushLooksDead, type DeviceReceipt } from '@/lib/push-health';
 
 export const dynamic = 'force-dynamic';
@@ -116,6 +118,7 @@ export async function GET(request: Request) {
     const supabase = createServerClient();
     const since = new Date(Date.now() - RUN_WINDOW_DAYS * 24 * 60 * 60 * 1000).toISOString();
 
+    const asksTenure = lifecycleOn(supabase, caller.athleteId);
     const [athletes, groups, runs, pushes, recentSends, boots, testIds] = await Promise.all([
       // garmin_auth/strava_auth for PRESENCE only, exactly as /api/admin/users
       // reads them: the credentials never leave this function.
@@ -219,6 +222,8 @@ export async function GET(request: Request) {
       if (s.last_success_at && (!last || s.last_success_at > last)) lastPush.set(s.athlete_id, s.last_success_at);
     }
 
+    const withUs = (await asksTenure) ? await tenures(supabase) : null;
+
     // Removed members are dropped HERE, not in the query. Prod's athlete_status
     // enum is active | invited | disconnected — `.neq('status', 'removed')`
     // made Postgres reject the whole read (22P02), so the screen was a 500 for
@@ -261,6 +266,7 @@ export async function GET(request: Request) {
       avatarUrl: view(a.id) === 'open' && a.avatar_url && /^https?:\/\//.test(a.avatar_url) ? a.avatar_url : null,
       extraRoles: a.extra_roles ?? [],
       ...(testIds ? { isTestAccount: testIds.has(a.id) } : {}),
+      ...withUs?.get(a.id),
     })), (p) => p.id);
 
     return NextResponse.json({ today: israelToday(), people: isAdmin ? people : people.map(forStaff) });

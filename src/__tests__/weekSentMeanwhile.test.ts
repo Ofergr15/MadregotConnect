@@ -50,7 +50,7 @@ beforeEach(() => { db = createMemoryDb({ schema: SCHEMA }); });
 
 describe('the planner saves a new week it saw no plan for', () => {
   const PAGE = 'app/(app)/dashboard/plan/new/page.tsx';
-  const vars = { HARDCODED_COACH_ID: COACH_ID, weekStartDate: WEEK, inputText: 'text', imageFile: null, grouped: lists('parsed'), parsedBody: {}, weekLabel: 'week', quiet: true };
+  const vars = { HARDCODED_COACH_ID: COACH_ID, weekStartDate: WEEK, inputText: 'text', imageFile: null, grouped: lists('parsed'), wasRead: {}, weekLabel: 'week', quiet: true };
   const doors: Array<[string, string]> = [['text or a file', 'const parsePlan ='], ['the week\'s program', 'const doSyncFromProgram =']];
   const save = (from: string) => call('POST', sentBy(PAGE, from, 'POST', vars));
 

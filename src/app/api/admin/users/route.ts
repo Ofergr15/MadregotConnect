@@ -2,6 +2,7 @@ import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
@@ -198,9 +199,12 @@ export async function PUT(request: Request) {
       );
     }
 
-    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles. The last admin stays one.
+    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles.
     if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+    }
+    if (athlete.role === 'admin' && role !== 'admin' && !(await anotherAdmin(supabase, athlete.id))) {
+      return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
     const { error: updateError } = await supabase

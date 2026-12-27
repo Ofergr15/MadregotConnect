@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb, uid } from './helpers/memory-db';
 import { failingReads, filtersBy } from './helpers/failing-reads';
 import { COACH_ID } from '@/lib/constants';
@@ -21,6 +21,11 @@ const day = (offset: number) => {
   return d.toISOString().slice(0, 10);
 };
 
+// Null as shipped; the last block turns it on.
+const start = vi.hoisted(() => ({ from: null as string | null, shown: null as string | null }));
+vi.mock('@/lib/plans/second-workout-from', () => ({
+  get SECOND_WORKOUT_FROM() { return start.from; }, SECOND_WORKOUT_SET_ON: null, get SECOND_WORKOUT_SHOWN_FROM() { return start.shown; }, SECOND_WORKOUT_SHOWN_SET_ON: null,
+}));
 const notifyAthlete = vi.fn(async (_opts: any) => {});
 let subscriptions = 1;
 // Who has no device, whether the device read fails, and every device read asked (Sentry WEB-6).
@@ -55,7 +60,7 @@ const SCHEMA: Record<string, string[]> = {
   weekly_plan_versions: ['id', 'week_start', 'athlete_id', 'plan_id', 'state', 'published_at', 'source'],
   activity_plan_matches: ['id', 'weekly_plan_id', 'workout_key'],
   app_settings: ['key', 'value'],
-  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key'],
+  workout_deliveries: ['athlete_id', 'workout_date', 'status', 'plan_id', 'workout_key', 'workout_data'],
   scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
   athlete_activities: ['id', 'athlete_id', 'start_time', 'activity_type', 'distance', 'duration', 'moving_duration', 'average_hr', 'max_hr', 'laps', 'splits', 'source'],
   athlete_wellness: ['athlete_id', 'date', 'sleep_seconds', 'resting_hr', 'fetched_at'],
@@ -323,6 +328,22 @@ describe('dispatchMorningReminders', () => {
     expect(await said('its own')).not.toBe(none);
   });
 
+  it('corrected after it was sent: one reminder as always, and it does not say "on the watch"', async () => {
+    const { convertToGarminWorkout } = await import('@/lib/garmin/converter');
+    const said = async (now: typeof FIVE_BY_ONE, sent = true) => {
+      seed(); notifyAthlete.mockClear();
+      Object.assign(db.tables.workout_deliveries[0], { plan_id: plan(SHAHAR, [now]), workout_data: convertToGarminWorkout(FIVE_BY_ONE as never, {}, { paceTarget: true, note: true }) });
+      if (!sent) db.tables.workout_deliveries.length = 0;
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(1);
+      expect((await dispatchMorningReminders(db.client as never, SIX_AM)).sent).toBe(0);
+      expect(notifyAthlete).toHaveBeenCalledTimes(1);
+      return JSON.stringify(notifyAthlete.mock.calls[0][0].copy('he'));
+    };
+    const corrected = { ...FIVE_BY_ONE, steps: [run(1, 'warmup', 2000, 340), reps(2, 6, 1000, 245), run(3, 'cooldown', 2000, 340)] };
+    expect(await said(FIVE_BY_ONE)).not.toBe(await said(FIVE_BY_ONE, false));
+    expect(await said(corrected)).toBe(await said(corrected, false));
+  });
+
   it('after the coach\'s own watch push for the day, the reminder takes its tag (one notification)', async () => {
     seed();
     plan(SHAHAR, [FIVE_BY_ONE]);
@@ -530,5 +551,64 @@ describe('dispatchMorningReminders', () => {
   it('never throws: a broken read is a quiet morning', async () => {
     db = createMemoryDb({ schema: { groups: ['id'] } });
     await expect(dispatchMorningReminders(db.client as never, SIX_AM)).resolves.toMatchObject({ sent: 0 });
+  });
+});
+
+describe('two workouts on one day (plans/second-workout-from.ts)', () => {
+  const plain = (text: string) => text.replace(/[\u2066-\u2069]/g, '');
+  const evening = (more: object = {}) => ({ ...EASY, name: 'ריצת ערב', partKind: 'evening', steps: [run(1, 'run', 5000, 360)], ...more });
+  const said = async (workouts: unknown[], sent: string[] = [], owner: string | null = SHAHAR) => {
+    seed();
+    db.tables.workout_deliveries.length = 0;
+    for (const workout_key of sent) db.tables.workout_deliveries.push({ athlete_id: SHAHAR, workout_date: TODAY, status: 'success', workout_key });
+    plan(owner, workouts, { version: 'published' });
+    await dispatchMorningReminders(db.client as never, SIX_AM);
+    await dispatchMorningReminders(db.client as never, SIX_AM);
+    expect(notifyAthlete).toHaveBeenCalledTimes(1); // one a day, and one row that says so
+    expect(db.tables.scheduled_notifications.filter((n) => n.kind === LEDGER_KIND)).toHaveLength(1);
+    const { title, body } = notifyAthlete.mock.calls[0][0].copy('he');
+    notifyAthlete.mockClear();
+    return [plain(title), plain(body).split('\n')[0]];
+  };
+  const [FIRST, SECOND] = ['day-2-part-1-main', 'day-2-part-2-evening'];
+  const both = [{ ...FIVE_BY_ONE, partKind: 'main' }, evening()];
+  afterEach(() => { start.from = null; start.shown = null; });
+
+  it('start day null: word for word what a day with only the main one says', async () => {
+    expect(await said(both, [SECOND])).toEqual(await said([both[0]], [SECOND]));
+  });
+  it('only shown: word for word as with no start day; counted as well: as counted alone', async () => {
+    const neither = await said(both, [FIRST, SECOND]);
+    start.shown = WEEK;
+    expect(await said(both, [FIRST, SECOND])).toEqual(neither);
+    start.from = WEEK;
+    const pair = await said(both, [FIRST, SECOND]);
+    start.shown = null;
+    expect(await said(both, [FIRST, SECOND])).toEqual(pair);
+    expect(pair).not.toEqual(neither);
+  });
+  it('one reminder names both, with the km of both', async () => {
+    start.from = WEEK;
+    const [title, facts] = await said(both, [FIRST, SECOND]);
+    expect(title).toBe('היום: 5 × 1 ק״מ ב־4:05 + קל 5 ק״מ');
+    const alone = Number(/^[\d.]+/.exec((await said([both[0]]))[1])![0]);
+    expect(Number(/^[\d.]+/.exec(facts)![0])).toBeCloseTo(alone + 5, 5);
+    expect(facts).toMatch(/דק׳ · ⌚ נשלח לגרמין$/);
+  });
+  it('says what is on the watch by each one\'s own send', async () => {
+    start.from = WEEK;
+    expect((await said(both, [SECOND]))[1]).toMatch(/⌚ חלק נשלח לגרמין$/);
+    expect((await said(both))[1]).toMatch(/עוד לא בשעון$/);
+  });
+  it('an optional one is named as such and its km are not asked for', async () => {
+    start.from = WEEK;
+    const [title, facts] = await said([both[0], evening({ optional: true })]);
+    expect(title).toMatch(/ \+ קל 5 ק״מ \(רשות\)$/);
+    expect(facts).toBe((await said([both[0]]))[1]);
+  });
+  it('the club\'s week is said as before', async () => {
+    const before = await said(both, [], null);
+    start.from = WEEK;
+    expect(await said(both, [], null)).toEqual(before);
   });
 });

@@ -8,6 +8,7 @@ import { COACH_ID } from '@/lib/constants';
 import { isStaffRole } from '@/lib/auth/self-or-staff';
 import { canAdmitToAcademy, isAcademyManager } from '@/lib/academy/pairing-server';
 import { acceptAction, inviteAction } from '@/lib/academy/admit-server';
+import { ADDRESS_NOTICE } from '@/lib/academy/intake-server';
 import { removedAccountRefusal } from '@/lib/academy/removed-account';
 import { clubMatchesFor, readRosterForMatching } from '@/lib/academy/link-server';
 import { canTakeTrainees } from '@/lib/academy/coaches';
@@ -284,6 +285,7 @@ export async function GET(request: Request) {
     const { data: eventRows, error: eventError } = await supabase
       .from('academy_candidate_events')
       .select('candidate_id, stage, occurred_at, recorded_by, note')
+      .neq('stage', ADDRESS_NOTICE)
       .order('occurred_at', { ascending: true });
 
     if (eventError) {

@@ -10,6 +10,7 @@
 import type { TestState } from './test-state';
 import { isDone, type BoardRow, type PlannedRangeFields, type RowExcuse } from './board';
 import type { Compliance } from './compliance';
+import type { AllWorkouts } from './same-day';
 import type { PaceUpdateCard } from './coach-tools-payload';
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
 import { stepMetric, type StepUnits } from '@/lib/plans/step-display';
@@ -78,6 +79,15 @@ export interface HomeWorkout extends PlannedRangeFields {
   excuse?: RowExcuse;
   /** The week board's colour of this session. Absent: a read it needs failed, so it is not known. */
   compliance?: Pick<Compliance, 'color' | 'caret'>;
+  /**
+   * The day's other workouts, each with its own run (S54). The list keeps one row a date, which the apps key
+   * by. On these only: the key GET api/academy/workout opens one by, whether it is optional, and `notJudged`
+   * (the day's one run may have been both).
+   */
+  sameDay?: HomeWorkout[];
+  workoutKey?: string;
+  optional?: true;
+  notJudged?: true;
 }
 
 export interface HomePaces {
@@ -111,6 +121,8 @@ export interface HomeKmWeek {
   /** Its low and high ends: apart only when a session was written as a range. */
   plannedKmMin?: number;
   plannedKmMax?: number;
+  /** With the days' second workouts, when the week has any (S54). `plannedKm` keeps one a date. */
+  all?: { plannedKm: number };
 }
 
 export interface HomeJourney {
@@ -120,6 +132,8 @@ export interface HomeJourney {
   /** 0..100, null when nothing was planned yet. */
   planPct: number | null;
   streakWeeks: number;
+  /** The two above over every workout, when a day has two (S54). */
+  all?: { planPct: number | null; streakWeeks: number };
   longestKm: number | null;
 }
 
@@ -163,7 +177,8 @@ export interface TraineeHome {
   raceResult?: HomeRaceResult | null;
   paces?: HomePaces | null;
   km?: { weeks: HomeKmWeek[]; plannedKm: number; plannedKmMin?: number; plannedKmMax?: number; avgKm: number | null };
-  week?: { plannedCount: number; completedCount: number; workouts: HomeWorkout[] };
+  /** `all`: the counts and the planned km over every workout, when a day has two; the two above keep one a date. */
+  week?: { plannedCount: number; completedCount: number; workouts: HomeWorkout[]; all?: AllWorkouts & { plannedKm: number } };
   journey?: HomeJourney;
   /** "<coach> עדכן את הקצבים שלך" — the newest pace update, while fresh (migration 141). */
   paceUpdate?: PaceUpdateCard | null;

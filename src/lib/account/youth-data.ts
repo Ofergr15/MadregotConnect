@@ -27,8 +27,10 @@ const day = (s: string | null | undefined) => (s ?? '').slice(0, 10);
 /**
  * Pure: which of the forms on one address are this person's. A parent may have put their own address on the forms of their
  * children. `null` = cannot be told.
- *  - One child on all of them: theirs, unless the birth date says it is somebody else. The names are not compared: a club
- *    name is often in Latin letters and the form in Hebrew.
+ *  - One child on all of them: theirs when the birth date is the same AND the form's first name is one of the words of their name.
+ *    The date alone is not enough: a twin has the same one, and the only form there may be the twin's. A name in other letters
+ *    (Latin on the account, Hebrew on the form) can't be compared, so it is not guessed. With a date missing on either side only
+ *    the same full name says so: a parent who never wrote their own birth date is not the child whose form carries their address.
  *  - Several: a form is theirs when the full name is the same and the birth date does not say otherwise, and somebody
  *    else's when both differ. Anything between (a twin, another spelling, a wrong date) is not guessed.
  */
@@ -37,7 +39,10 @@ export function formsOf(person: { name: string | null; birth_date?: string | nul
   const own = day(person.birth_date);
   if (new Set(forms.map((f) => `${name(f)}|${day(f.birth_date)}`)).size <= 1) {
     const born = day(forms[0]?.birth_date);
-    return own && born && own !== born ? null : forms.map((f) => f.id);
+    const first = plain(forms[0]?.first_name);
+    const called = !!first && ` ${plain(person.name)} `.includes(` ${first} `);
+    const theirs = own && born ? own === born && called : !!name(forms[0]) && name(forms[0]) === plain(person.name);
+    return theirs ? forms.map((f) => f.id) : null;
   }
   const named = forms.filter((f) => !!name(f) && name(f) === plain(person.name));
   const born = own || day(named[0]?.birth_date);

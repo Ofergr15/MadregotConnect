@@ -99,3 +99,9 @@ Already on main and needed by the board: `320_race_live_start_at.sql` (gun time,
 | # | File | From PR | Adds | Notes |
 |---|------|---------|------|-------|
 | 465 | `supabase/migrations/465_view_as_log.sql` | view-as record | `view_as_log` (which admin viewed whose account, and when) | **Not applied.** No order with other files. Before it: the view opens as today, nothing is recorded, one log line per view and server. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.view_as_log');` |
+
+## R119 — the club's health declaration (switch `health_declaration`, default off)
+
+| # | File | From PR | Adds | Notes |
+|---|------|---------|------|-------|
+| 466 | `supabase/migrations/466_health_declarations.sql` | health declaration | `health_declarations` (who signed which version, when, the exact text) | **Not applied.** No order with other files. Before it: the routes answer 503 `unavailable`, and a deletion skips the table. Service role only (RLS on, no policies). Verify: `SELECT to_regclass('public.health_declarations');` |

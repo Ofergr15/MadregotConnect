@@ -85,6 +85,17 @@ describe('legal pages', () => {
     expect(text).toMatch(/no tracking/);
   });
 
+  it('the policy says what is read from Garmin at night, who sees it, and what stays after a deletion', () => {
+    for (const [lang, words] of [
+      [en, [/sleep hours, sleep score and resting heart rate/, /seen only by you, the club's managers and the academy's managers/, /What stays after deletion/, /in chats, where your name and photo may still appear/, /Immediate deletion in the app erases: .*laps.*sleep and resting heart rate.*Apple account/, /When the staff handle a deletion request/]],
+      [he, [/שעות השינה, ציון השינה והדופק במנוחה/, /רואים רק אתם, מנהלי המועדון ומנהלי האקדמיה/, /אחרי המחיקה נשארים/, /בצ׳אטים, שבהם השם והתמונה עשויים להמשיך להופיע/, /במחיקה מיידית באפליקציה נמחקים: .*ההקפות.*שעות השינה והדופק במנוחה.*חשבון Apple/, /כשהצוות מטפל בבקשה למחיקה/]],
+    ] as const) {
+      const text = strings(lang.legalPages.privacy as Copy & Record<string, unknown>).join(' ');
+      for (const w of words) expect(text).toMatch(w);
+      expect(text).not.toMatch(/do not read sleep|לא קוראים שינה/);
+    }
+  });
+
   it('the policy has a minors section: U21 ages, guardian consent, staff approval, no public GPS/photos, deletion via the club contact', () => {
     // Facts from lib/u21/intake.ts (U21_MIN_AGE / U21_MAX_AGE, guardian fields under 18) and lib/youth/coach-queue.ts.
     for (const lang of [he, en]) {
@@ -104,8 +115,8 @@ describe('legal pages', () => {
     expect(en0).toMatch(/coaching staff review and approve every registration/);
     expect(en0).toMatch(/not shown publicly or outside the club/);
     expect(en0).toMatch(/email address at the bottom of this page/);
-    expect(en.legalPages.privacy.updated).toBe('Last updated: December 15, 2026');
-    expect(he.legalPages.privacy.updated).toBe('עודכן: 15 בדצמבר 2026');
+    expect(en.legalPages.privacy.updated).toBe('Last updated: December 27, 2026');
+    expect(he.legalPages.privacy.updated).toBe('עודכן: 27 בדצמבר 2026');
   });
 
   it('has no axe issues', async () => {

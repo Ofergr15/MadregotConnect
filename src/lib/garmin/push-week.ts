@@ -4,6 +4,7 @@ import { GarminClient } from '@/lib/garmin/client';
 import { convertToGarminWorkout } from '@/lib/garmin/converter';
 import { withTextMark } from '@/lib/garmin/watch-text';
 import { createServerClient } from '@/lib/supabase/server';
+import { noteSwallowed } from '@/lib/errors/swallowed';
 import { persistRefreshedGarminTokens } from '@/lib/garmin/persist-tokens';
 import { ParsedWorkout } from '@/lib/ai/types';
 import { StoredPaceProfile } from '@/lib/garmin/types';
@@ -20,6 +21,7 @@ import { DAYS_NOT_READ_ERROR } from '@/lib/watch/send-words';
 import { ownRestDays } from '@/lib/watch/own-rest-days';
 import { firstOpenDay, lastStartedDay } from '@/lib/watch/local-day';
 import { ranDeliveries, wasRun } from '@/lib/watch/ran';
+import { heldForAnother, isHeld, ranSessions } from '@/lib/watch/ran-sessions';
 import { notePlanDiff, type WatchSender } from '@/lib/watch/plan-diff';
 import { mayReceiveWorkouts, NOT_APPROVED_ERROR } from '@/lib/watch/approved';
 import { mayTellOf } from '@/lib/plan-builder/week-told';
@@ -55,8 +57,10 @@ export interface PushResult {
   error?: string;
   /** Garmin ids this push created, on success — so a caller with no plan rows can replace them later. */
   workoutIds?: string[];
-  /** With 'success': rest days where Garmin still holds the earlier workout, because it refused to delete it. */
+  /** With 'success': days with nothing planned where Garmin still holds the earlier workout (lib/watch/cancelled-off). */
   notRemoved?: string[];
+  /** With 'success': days a cancelled workout was taken off (lib/watch/cancelled-off). Never with `nothingSent`. */
+  cancelledOff?: string[];
   /** With 'success': dates where the new workout is there and the earlier one is too, because Garmin refused to delete it. */
   oldStays?: string[];
   /** On success: the dates that got a workout from this push. */
@@ -69,6 +73,13 @@ export interface PushResult {
   nothingSent?: true;
   /** With `nothingSent`: it was not a race. Every day of the send has passed, or its workout was already run. */
   behind?: true;
+  /**
+   * With 'success': days where a workout did not go because one of the day was run, and that one was another, or it is not known which
+   * it is now. With `watch_ran_by_content` nothing of such a day goes; with `sayHeld`, also a day where only the held one did not.
+   */
+  ranUnclear?: string[];
+  /** With 'success', and `sayHeld: 'keys'`: the keys that did not go although their day is open, because they were already run. */
+  heldKeys?: string[];
   /**
    * With 'failed': tried again by itself, and everything this send left is on record. For a sender that gave `repeatable`, Garmin was
    * down; for a try that may not go beside an earlier copy (`neverBeside` with `newFirst`), Garmin would not take that copy off.
@@ -115,6 +126,11 @@ export interface PushWeekInput {
    */
   cleanDayOnce?: boolean;
   /**
+   * For a coach's send: a workout left out as already run, which is not the one that was run, is told of (`ranUnclear`). 'keys': also
+   * in `heldKeys`, every one that was left out. Neither changes what is sent or taken off.
+   */
+  sayHeld?: true | 'keys';
+  /**
    * Sessions of this plan taken OFF this athlete's week (a custom week's "skip"):
    * their Garmin workouts are deleted and their delivery rows removed, from today
    * on. A skipped session isn't in `plannedWorkouts`, so nothing else would ever
@@ -156,6 +172,11 @@ export interface PushWeekInput {
    * only once every earlier copy is off: what can't be taken off stops the send with nothing beside it, and the day as it was.
    */
   neverBeside?: boolean;
+  /**
+   * A coach's send, whose answer can say that a workout stayed: afterwards, a workout that was cancelled from this week leaves the
+   * watch (`watch_cancelled_off`, one account; lib/watch/cancelled-off). `say`: nothing goes, only what is still there is said.
+   */
+  cancelled?: 'take' | 'say';
   /** Who sends, for the line `watch_plan_diff_log` writes (lib/watch/plan-diff.ts). Changes nothing in the send. */
   from?: WatchSender;
   /**
@@ -203,7 +224,36 @@ export async function pushWeekToAthlete(input: PushWeekInput): Promise<PushResul
   const out = await withSendLock(supabase, athlete.id, days.map((d) => planDayKey(weekStartDate, d)), () => send(input));
   return out.busy
     ? { athleteId: athlete.id, athleteName: athlete.name, status: 'failed', error: SEND_RUNNING_ERROR, busy: true }
-    : out.value;
+    : input.cancelled ? afterCancel(input, out.value) : out.value;
+}
+
+/** The send is done and its lock is free: what was cancelled from the week goes. The send stays a success whatever happens here. */
+async function afterCancel(input: PushWeekInput, sent: PushResult): Promise<PushResult> {
+  const { supabase, athlete, weekStartDate, planId, paceTarget, today } = input;
+  if (sent.status !== 'success' || !planId) return sent;
+  const used: GarminClient[] = [];
+  const garmin = async () => {
+    // Read again: the send may have refreshed the token.
+    const { data, error } = await supabase.from('athletes').select('garmin_auth').eq('id', athlete.id).maybeSingle();
+    if (error) throw error;
+    if (!data?.garmin_auth) return null;
+    used.push(new GarminClient(data.garmin_auth as ConstructorParameters<typeof GarminClient>[0]));
+    return used[0];
+  };
+  try {
+    // Only here: it reads the week with watch/changes, which imports this file.
+    const { cancelledOff } = await import('@/lib/watch/cancelled-off');
+    const { gone, left } = await cancelledOff({ sent: sent.workoutIds ?? [], supabase, garmin, athleteId: athlete.id, paceProfile: (athlete.groups?.pace_profile || {}) as StoredPaceProfile, paceTarget, weekStartDate, planId, today, mode: input.cancelled! });
+    if (!gone.length && !left.length) return sent;
+    // Something to say, so not "there was nothing to send".
+    const { nothingSent: _nothing, behind: _behind, ...rest } = sent;
+    return { ...rest, ...(gone.length ? { cancelledOff: gone } : {}), ...(left.length ? { notRemoved: left } : {}) };
+  } catch (err) {
+    noteSwallowed('push-week.cancelled-off', err);
+    return sent;
+  } finally {
+    if (used[0]) await persistRefreshedGarminTokens(supabase, athlete.id, used[0]);
+  }
 }
 
 async function send({
@@ -216,6 +266,7 @@ async function send({
   today,
   notify = true,
   cleanDayOnce = false,
+  sayHeld,
   pushCopy,
   removedKeys = [],
   deliveryKey,
@@ -284,10 +335,20 @@ async function send({
     const open = firstOpenDay(today);
     const ran = await ranDeliveries(supabase, athlete.id, weekStartDate, lastStartedDay(today));
     const ranIds = new Set(ran.map((r) => r.id));
+    // By what was run and not by its place on the day alone (`watch_ran_by_content`); null = by key, as before.
+    const byContent = await ranSessions({ db: supabase, athleteId: athlete.id, planId, workouts: plannedWorkouts, dateOf: (d) => planDayKey(weekStartDate, d), ran, paceProfile: (athlete.groups?.pace_profile || {}) as StoredPaceProfile, removedKeys }).catch(notRead);
+    const unclear: Pick<PushResult, 'ranUnclear'> = byContent?.unclear.size ? { ranUnclear: [...byContent.unclear].filter((d) => d >= open).sort() } : {};
     const ahead = plannedWorkouts.filter((w) => {
       const date = planDayKey(weekStartDate, w.dayOfWeek);
+      if (byContent) return date >= open && !isHeld(byContent, w, date);
       return date >= open && !wasRun(ran, planId, date, planId ? w.workoutKey : deliveryKey);
     });
+    const held = sayHeld ? plannedWorkouts.filter((w) => planDayKey(weekStartDate, w.dayOfWeek) >= open && !ahead.includes(w)) : [];
+    const heldKeys = sayHeld === 'keys' ? held.flatMap((w) => w.workoutKey ?? []) : [];
+    // Only said: when it can't be read, the send goes on as it was and says nothing.
+    const other = held.length ? await heldForAnother({ db: supabase, planId, held, dateOf: (d) => planDayKey(weekStartDate, d), ran, keyOf: (w) => (planId ? w.workoutKey : deliveryKey), paceProfile: (athlete.groups?.pace_profile || {}) as StoredPaceProfile })
+      .catch((err) => { noteSwallowed('push-week.held', err); return []; }) : [];
+    if (other.length) unclear.ranUnclear = [...new Set([...(unclear.ranUnclear ?? []), ...other])].sort();
     // A session that was moved to a later day is not pulled back to its own one when that is over. A failed row is not a
     // session on the watch (as in lib/watch/providers/apple).
     const over = overAtHome(ahead, (d) => planDayKey(weekStartDate, d), israelToday());
@@ -300,7 +361,7 @@ async function send({
     }
     const toSend = ahead.filter((w) => !stays.sessions.has(w));
     if (plannedWorkouts.length && !toSend.length && !(planId && removedKeys.length)) {
-      return { athleteId: athlete.id, athleteName: athlete.name, status: 'success', workoutIds: [], nothingSent: true, behind: true };
+      return { athleteId: athlete.id, athleteName: athlete.name, status: 'success', workoutIds: [], nothingSent: true, behind: true, ...unclear };
     }
 
     const garmin = new GarminClient(athlete.garmin_auth as any);
@@ -743,7 +804,7 @@ async function send({
       }
     }
 
-    return { athleteId: athlete.id, athleteName: athlete.name, status: 'success', workoutIds: deliveredWorkoutIds, sentDates: [...sentDates], ...(oldStays.size ? { oldStays: [...oldStays].sort() } : {}) };
+    return { athleteId: athlete.id, athleteName: athlete.name, status: 'success', workoutIds: deliveredWorkoutIds, sentDates: [...sentDates], ...(oldStays.size ? { oldStays: [...oldStays].sort() } : {}), ...unclear, ...(heldKeys.length ? { heldKeys } : {}) };
   } catch (error: any) {
     // An earlier copy stands in the way of a try that may not go beside it: tried again, as often as the caller allows. Not when the
     // runner has to connect Garmin again.

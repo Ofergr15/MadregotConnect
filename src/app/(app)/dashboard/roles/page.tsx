@@ -418,6 +418,8 @@ function EditRolesSheet({
               ? t('errRoleRemoved', { names: body.notReleased?.join(', ') || '–' })
             : body.notReleased?.length
               ? t('errNotReleased', { names: body.notReleased.join(', ') })
+            : body.code === 'last_admin'
+              ? t('errLastAdmin')
             : res.status === 403
               ? 'רק חשבון המועדון יכול לתת או להסיר אדמין.'
               : 'השמירה נכשלה. נסו שוב.',

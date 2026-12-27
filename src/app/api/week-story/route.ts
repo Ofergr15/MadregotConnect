@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { hasRole } from '@/lib/auth/roles';
 import { israelNow, israelToday } from '@/lib/utils';
 import { loadWeekStory, loadWeekSummary, weekPictureLine } from '@/lib/week-story/server';
@@ -10,6 +11,7 @@ import { storyGate } from '@/lib/stories/gate';
 import { addDays } from '@/lib/notifications/approval';
 import { isTheme, withMemberChoice, type Theme, type WorkoutPick } from '@/lib/week-story/layout';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { weekChoiceOf, type WeekChoice } from '@/lib/week-choice';
 import { readJsonObject } from '@/lib/api/parse-body';
 import { readShareHidden } from '@/lib/share/mask-server';
 
@@ -30,7 +32,7 @@ export async function GET(request: Request) {
   const athleteId = (admin && q.get('athleteId')) || caller.athleteId;
   if (!athleteId) return NextResponse.json({ story: null });
   if (q.get('mode') === 'share') return shareHidden(athleteId, q.get('from'), q.get('to'), q.get('run'));
-  if (q.get('mode') === 'summary') return summary(athleteId, admin, q.get('at'), caller.athleteId === athleteId ? caller.athleteId : null);
+  if (q.get('mode') === 'summary') return summary(athleteId, admin, q.get('at'), caller.athleteId === athleteId ? caller.athleteId : null, weekChoiceOf(request));
   let at = admin ? q.get('at') : null;
   // Testers see it any time (Ofer 10-24: "we said we'd open it to him so he can look"): outside
   // the Saturday 12:00 – Sunday 20:00 window, the week up to the latest Saturday, as it will read.
@@ -48,6 +50,10 @@ export async function GET(request: Request) {
     const db = createServerClient();
     const story = await loadWeekStory(db, athleteId, today, hour, at ? new Date(`${today}T20:59:00Z`) : new Date());
     if (!story) return NextResponse.json({ story });
+    if (story.more && viewingOwnOf(caller, athleteId)) {
+      const { now, last } = story.more;
+      story.more = { now: { ...now, sleep: null, rhr: null }, last: last && { ...last, sleep: null, rhr: null } };
+    }
     // Last week's days too: the cards print this week against it. And the day after: the records are read into it.
     const shareHidden = await readShareHidden(db, athleteId, { from: addDays(story.window.weekStart, -7), to: addDays(story.window.weekEnd, 1) });
     return NextResponse.json({ story: { ...story, shareHidden } });
@@ -83,19 +89,20 @@ async function shareHidden(athleteId: string, from: string | null, to: string | 
  * shown from Sunday 19:00 through Monday, Israel time. Self only, like the story; the admin may
  * read anybody's and any week (`at` = a day in or after it). A story tester sees the last closed
  * week at any hour, as the story does, so the card can be checked before it opens.
+ * `week=plan`: Sunday–Saturday, shown from Saturday 19:00 through Sunday.
  */
-async function summary(athleteId: string, admin: boolean, atRaw: string | null, self: string | null) {
+async function summary(athleteId: string, admin: boolean, atRaw: string | null, self: string | null, choice: WeekChoice) {
   const at = admin && atRaw && isCalendarDate(atRaw) ? atRaw : null;
   const today = israelToday();
   const hour = israelNow().hour;
-  let w = at ? lastClosedWindow(at, 23) : summaryWindow(today, hour);
+  let w = at ? lastClosedWindow(at, 23, choice.startDay) : summaryWindow(today, hour, choice.startDay);
   if (!w && self) {
     const gate = await storyGate('weekly', self, { isAdmin: admin }).catch(() => null);
-    if (gate?.tester || admin) w = lastClosedWindow(today, hour);
+    if (gate?.tester || admin) w = lastClosedWindow(today, hour, choice.startDay);
   }
-  if (!w) return NextResponse.json({ summary: null });
+  if (!w) return NextResponse.json({ summary: null, ...choice.echo });
   try {
-    return NextResponse.json({ summary: await loadWeekSummary(createServerClient(), athleteId, w) });
+    return NextResponse.json({ summary: await loadWeekSummary(createServerClient(), athleteId, w), ...choice.echo });
   } catch (err) {
     console.error('week-summary read failed:', err);
     return NextResponse.json({ error: 'Failed to read the week' }, { status: 500 });

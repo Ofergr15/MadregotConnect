@@ -281,7 +281,7 @@ async function handleGET(req: NextRequest) {
       ...(packRequest !== undefined ? { packRequest } : {}),
       hrTracePublic: hrTrace === 'unread' ? null : hrTrace,
       ...(hrTrace === 'unread' ? { hrTraceUnread: true as const } : {}),
-      // Migration 193; null while unapplied (the Privacy screen then hides the switches).
+      // Migration 193; null while unapplied or not read (the Privacy screen then hides the switches).
       defaultHiddenFields: await defaultHiddenRead,
       ...bodyValues,
       ...away,

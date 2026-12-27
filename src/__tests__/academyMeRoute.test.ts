@@ -209,6 +209,6 @@ describe('the home', () => {
 
   it('grades with accuracy and keeps the plan detail server-side', async () => {
     await get();
-    expect(computeAcademyWeekAdherence).toHaveBeenCalledWith({ weekStart: WEEK, onlyAthleteId: 'a1', keepDetail: true });
+    expect(computeAcademyWeekAdherence).toHaveBeenCalledWith({ weekStart: WEEK, onlyAthleteId: 'a1', keepDetail: true, showSecond: true });
   });
 });

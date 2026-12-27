@@ -112,7 +112,7 @@ describe('the same file sent again', () => {
     expect([status, held.later.length]).toEqual([202, 1]);
     fail = null;
     const res = await one.GET(new Request('http://x') as never, { params: Promise.resolve({ id: jobId }) });
-    expect((await res.json()).result).toBeNull();
+    expect(await res.json()).not.toHaveProperty('result');
   });
   it('the look-up answered with "schema cache" or a missing column: it is read; with no table there is nothing to read into', async () => {
     for (const e of [{ code: 'PGRST002', message: 'Could not query the database for the schema cache. Retrying.' }, { code: '42703', message: 'column plan_parse_jobs.created_at does not exist' }]) {

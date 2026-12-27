@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { activityLocalDateStr, israelToday } from '@/lib/utils';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { requireCallerForAthlete } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { mayCoach } from '@/lib/academy/pairing-server';
 import { buildBodyPayload } from '@/lib/academy/body';
 import { loadAthleteFeeds } from '@/lib/academy/data-feed-server';
@@ -38,9 +39,11 @@ export async function GET(request: Request) {
 
     const supabase = createServerClient();
     const today = israelToday();
+    // "View as" the trainee: the nights are for nobody but them.
+    const viewed = viewingOwnOf(caller, athleteId);
     const [nights, feedbackRes, feeds] = await Promise.all([
       // The window the ranges stand on (30 before the newest morning) plus that morning.
-      readBodyNights(supabase, athleteId, today),
+      viewed ? [] : readBodyNights(supabase, athleteId, today),
       supabase
         .from('workout_feedback')
         .select('feel, difficulty, created_at, garmin_activity_id')
@@ -67,7 +70,9 @@ export async function GET(request: Request) {
         for (const f of feedback) f.run_date = dayOf.get(String(f.garmin_activity_id)) ?? null;
       }
     }
-    return NextResponse.json({ today, source: feeds.night.kind === 'none' ? 'none' : 'garmin', ...buildBodyPayload({ nights, today, feedback, feed: feeds.night }) });
+    const body = buildBodyPayload({ nights, today, feedback, feed: feeds.night });
+    if (viewed) { body.rhr.missing = null; body.sleep.missing = null; }
+    return NextResponse.json({ today, source: feeds.night.kind === 'none' ? 'none' : 'garmin', ...body });
   } catch (error: unknown) {
     console.error('Academy body error:', error);
     return NextResponse.json({ error: 'Failed to load the body screen' }, { status: 500 });

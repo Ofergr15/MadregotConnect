@@ -66,7 +66,8 @@ export async function GET(request: Request, { params }: Params) {
   const plan = await planBlockFor(got.db, got.m.plan_id ?? null, got.m.plan_day ?? null, lane).catch(() => null);
   return NextResponse.json({
     meetup: { ...toMeetup(got.m, got.f.joinedIds, got.ros.people, viewerId, messages.length, got.f), over: got.m.date < israelToday() },
-    messages,
+    // "View as": how many there are, never what was written.
+    messages: auth.ok && auth.user.viewingAsBy ? [] : messages,
     plan,
   });
 }

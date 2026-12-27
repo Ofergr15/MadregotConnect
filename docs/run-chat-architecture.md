@@ -45,7 +45,7 @@ server-side session verification.
 3. Seeding publishes the group-specific workout clipboard and the actual Strava
    attachment. It also enriches older historical attachments when fields were
    added later.
-4. Mentioning `@aicoach` calls the AI route. Tools run through a tracked wrapper,
+4. With the `run_chat_ai` switch on (default off), mentioning `@aicoach` calls the AI route. Tools run through a tracked wrapper,
    a compact trace is updated, and the final answer includes related-run
    attachments.
 5. Development reset deletes the channel, database row, and generated artifacts

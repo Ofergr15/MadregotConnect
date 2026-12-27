@@ -42,6 +42,7 @@ import { FEATURES } from '@/lib/features/flags';
  *        native_feed_pencil_on_bar, native_feed_scope_pack_default, native_new_screen_states, native_roi_set.
  * 22.12: + 9 pending keys of native c2/n3-lifecycle (native_inapp_video, _chat_kit, _mgmt_v4_parity, _mgmt_lifecycle,
  *        _academy_week_shift, _pace_alerts_pref, _after_workout, _coach_publish, _photo_admin).
+ * 23.12 (item 96): + native_week_sun_sat (km Sunday to Saturday; the app sends `week=plan`).
  * 21.12 (D-04): + native_week_boards_batch (screen 7's grid in one GET api/academy/week-boards).
  * 21.12 (R21): + native_profile_v5_more (profile v5 parity: week strip, joined line, the "עוד" block).
  * 21.12 (feed v5): + native_feed_v5 (the approved 4-feed: פיד header + segments, date headers, the v9 run card).
@@ -195,6 +196,8 @@ const NATIVE_KEYS = [
   "native_offline_reconnect",
   "native_onboarding_setup",
   "native_first_guide",
+  "native_completeness_card",
+  "native_own_load_sleep",
   "native_pack_chat",
   "native_pack_runs",
   "native_pack_standings",
@@ -322,6 +325,7 @@ const NATIVE_KEYS = [
   "native_roi_set",
   "native_inapp_video",
   "native_chat_kit",
+  "native_chat_bubbles",
   "native_mgmt_v4_parity",
   "native_mgmt_lifecycle",
   "native_academy_week_shift",
@@ -389,6 +393,8 @@ const NATIVE_KEYS = [
   "native_send_anyone",
   "native_coach_week",
   "native_coach_month",
+  "native_coach_week_summary",
+  "native_month_story",
   "native_academy_move_staff",
   "native_watch_older_version",
   "native_academy_coach_bulk",
@@ -428,12 +434,23 @@ const NATIVE_KEYS = [
   "native_mgmt_access_map",
   "native_feedback_words",
   "native_week_text",
+  "native_connect_watch_card",
   "native_photo_link",
   "native_look_six",
+  "native_second_workout_app",
   "native_profile_one_page",
   "native_training_log",
+  "native_run_kind_from_plan",
+  "native_week_builder_save",
+  "native_library_author_filter",
+  "native_send_from_book",
+  "native_pack_send_one_page",
+  "native_draft_version",
   "native_join_flow",
   "native_trainee_take_back",
+  "native_draft_returned",
+  "native_plan_same_reading",
+  "native_plan_file_week",
 ] as const;
 
 
@@ -513,6 +530,7 @@ const DEFAULT_ON: readonly string[] = [
   'native_daily_summary_row',
   'native_plan_step_card',
   'native_plan_from_book',
+  'native_draft_version',
 ];
 
 describe('native feature keys are all known to the server', () => {
@@ -523,6 +541,15 @@ describe('native feature keys are all known to the server', () => {
   it('every native key is off by default, but the default-on staff screens', () => {
     const on = NATIVE_KEYS.filter((k) => (FEATURES as Record<string, { defaultEnabled: boolean }>)[k]?.defaultEnabled);
     expect([...on].sort()).toEqual([...DEFAULT_ON].sort());
+  });
+});
+
+describe('native_week_sun_sat (item 96: merging turns nothing on)', () => {
+  it('is off with no row, for a runner and for staff, and is not readable signed out', async () => {
+    const { PUBLIC_FEATURE_KEYS, resolveFeature } = await import('@/lib/features/flags');
+    const facts = { athleteId: 'a1', isAcademy: false, groupId: null, roles: ['athlete', 'admin'] } as never;
+    expect(resolveFeature('native_week_sun_sat', [], facts)).toEqual({ enabled: false, source: null });
+    expect(PUBLIC_FEATURE_KEYS).not.toContain('native_week_sun_sat');
   });
 });
 
