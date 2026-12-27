@@ -32,6 +32,7 @@ const h = vi.hoisted(() => ({
 
 const DANA_U: Caller = { athleteId: DANA, isStaff: false, isSuperUser: false, role: 'runner', email: 'dana@x', canApprove: false, isCoreRunner: false };
 const YOUTH_U: Caller = { athleteId: YAEL, isStaff: false, isSuperUser: false, role: 'u21', email: 'yael@x', canApprove: false, isCoreRunner: false };
+const ROY_U: Caller = { athleteId: ROY, isStaff: false, isSuperUser: false, role: 'runner', email: 'roy@x', canApprove: false, isCoreRunner: false };
 const STAFF_U: Caller = { athleteId: KOBI, isStaff: true, isSuperUser: false, role: 'coach', email: 'kobi@x', canApprove: true, isCoreRunner: false };
 
 // ── A PostgREST stand-in: plain rows, the filters these routes use, thenable ──
@@ -299,13 +300,42 @@ describe('Y6: per route, an adult gets no youth row', () => {
     const { adult, youth } = await worlds(() => GET(req('/api/academy/benchmarks?test=2000m')));
     expect(adult).toContain('Guest Runner');
     expect(youth).not.toContain('Guest Runner');
+    expect(youth, 'the youth still gets their own result (a real answer, not an error)').toContain(YAEL_NAME);
     expect(await as(STAFF_U, () => GET(req('/api/academy/benchmarks?test=2000m'))), 'staff: as before').toContain('Guest Runner');
   });
   it('GET /api/academy/benchmarks: a test-account caller gets no result with no account', async () => {
     const { GET } = await import('@/app/api/academy/benchmarks/route');
     h.tables.benchmark_results.push({ id: 'guest', test_name: '2000m', athlete_name: 'Guest Runner', athlete_id: null, time_seconds: 390, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
+    h.tables.benchmark_results.push({ id: 'dana', test_name: '2000m', athlete_name: 'Dana Member', athlete_id: DANA, time_seconds: 420, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH });
     h.testIds = new Set([DANA]);
-    expect(await as(DANA_U, () => GET(req('/api/academy/benchmarks?test=2000m')))).not.toContain('Guest Runner');
+    h.user = DANA_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
+    expect(res.status).toBe(200);
+    const body = JSON.stringify(await res.json());
+    expect(body).not.toContain('Guest Runner');
+    expect(body, 'its own result is still there').toContain('Dana Member');
+  });
+  it('GET /api/academy/benchmarks: a name-only row submitted by a youth or a test account is not on the adult board', async () => {
+    const { GET } = await import('@/app/api/academy/benchmarks/route');
+    h.tables.benchmark_results.push(
+      { id: 'y-typed', test_name: '2000m', athlete_name: 'Typed By Youth', athlete_id: null, submitted_by: YAEL, time_seconds: 380, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+      { id: 't-typed', test_name: '2000m', athlete_name: 'Typed By Reviewer', athlete_id: null, submitted_by: DANA, time_seconds: 381, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+      { id: 'r-typed', test_name: '2000m', athlete_name: 'Typed By Roy', athlete_id: null, submitted_by: ROY, time_seconds: 382, notes: null, recorded_on: '2026-11-01', status: 'approved', coach_id: COACH },
+    );
+    h.testIds = new Set([DANA]);
+    h.user = ROY_U;
+    const res = await GET(req('/api/academy/benchmarks?test=2000m'));
+    expect(res.status).toBe(200);
+    const adult = JSON.stringify(await res.json());
+    expect(adult).not.toContain('Typed By Youth');
+    expect(adult).not.toContain('Typed By Reviewer');
+    expect(adult, 'an adult\'s own typed row stays').toContain('Typed By Roy');
+    const youth = await as(YOUTH_U, () => GET(req('/api/academy/benchmarks?test=2000m')));
+    expect(youth, 'a youth sees what they submitted themselves').toContain('Typed By Youth');
+    expect(youth).not.toContain('Typed By Roy');
+    expect(youth).not.toContain('Typed By Reviewer');
+    const staff = await as(STAFF_U, () => GET(req('/api/academy/benchmarks?test=2000m')));
+    for (const n of ['Typed By Youth', 'Typed By Reviewer', 'Typed By Roy']) expect(staff, `staff: ${n}`).toContain(n);
   });
   it('GET /api/academy/benchmarks: a failed youth read with nothing cached hides a result with no account (fails closed)', async () => {
     const { GET } = await import('@/app/api/academy/benchmarks/route');

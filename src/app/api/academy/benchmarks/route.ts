@@ -105,12 +105,20 @@ export async function GET(request: Request) {
     // U21 youth (and no gap in the numbers) and a youth's has only themselves. Staff: everyone.
     const vis = await callerVisibility(supabase, { athleteId: verified.caller.athleteId, isStaff: verified.caller.isStaff || verified.caller.isSuperUser });
     // A result with no account (a guest a coach entered) is on the club board, but not in a closed
-    // world: a test account or a U21 youth sees only the people their scope names. This rests on
-    // `vis.scope` being set exactly for a closed-world caller, the fail-closed "only me" answer of a
-    // failed roster or youth read included: a change that gives such a caller `scope: null` opens
-    // these rows again. A closed-world caller's own name-only (unlinked) row is left out too;
-    // linking such a row to its account brings it back.
-    const rows = ((data || []) as any[]).filter((r) => (!r.athlete_id ? !vis.scope : r.athlete_id === verified.caller.athleteId || vis.sees(String(r.athlete_id))));
+    // world: a test account or a U21 youth sees only the people their scope names, so of the
+    // name-only rows only the ones they submitted themselves. In the other direction, a name-only row
+    // submitted by someone hidden from the caller (a youth or a test account, typing any name) is
+    // hidden like that person's own linked rows. This rests on `vis.scope` being set for a closed-world
+    // caller, the fail-closed "only me" answer of a failed roster or youth read included; one exception
+    // is older than this board: a failed read of the test-account ids gives the reviewer account
+    // `scope: null` on every route that uses callerVisibility. A test with only name-only results then
+    // drops out of a closed-world caller's `tests` too.
+    const me = verified.caller.athleteId;
+    const rows = ((data || []) as any[]).filter((r) => {
+      if (r.athlete_id) return r.athlete_id === me || vis.sees(String(r.athlete_id));
+      if (r.submitted_by && r.submitted_by === me) return true;
+      return !vis.scope && (!r.submitted_by || vis.sees(String(r.submitted_by)));
+    });
 
     // Rank within each test over APPROVED results only (pending don't take a slot yet).
     const rankByTest: Record<string, number> = {};
