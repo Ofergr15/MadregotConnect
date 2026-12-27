@@ -20,6 +20,9 @@ export interface BoardRowInput {
   duration: { planned: number; plannedMax?: number; actual: number | null; estimated: boolean; written?: true };
   /** `distanceFromCoach`: the coach wrote these km, one number or a range. */
   planned?: { distanceFromCoach?: true };
+  /** A run with no distance (adherence.ts): done with nothing to measure, or judged by its minutes. */
+  noDistance?: true;
+  byMinutes?: true;
 }
 
 /** Both ends of what the coach wrote as a range. Absent: a single number, or only this app's estimate. */
@@ -129,7 +132,8 @@ export function boardRow(
       actualM: row.distance.actual,
       plannedSec,
       actualSec: row.duration.actual,
-      plannedInTime: !row.duration.estimated && !(plannedM && plannedM > 0),
+      plannedInTime: !!row.byMinutes || (!row.duration.estimated && !(plannedM && plannedM > 0)),
+      ...(row.noDistance ? { noDistance: true as const } : {}),
       range: writtenRange(row),
     }),
   };

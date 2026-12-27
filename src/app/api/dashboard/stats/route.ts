@@ -1,7 +1,8 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
+import { hideWaiting } from '@/lib/admin/not-let-in';
 import { COACH_ID } from '@/lib/constants';
-import { requireStaff } from '@/lib/auth/self-or-staff';
+import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { israelWallToUtc } from '@/lib/notifications/scheduling';
 
@@ -22,7 +23,7 @@ function readCount(res: { count: number | null; error: unknown }): number | null
 // dashboard and nowhere else, so no athlete screen loses anything.
 export async function GET(request: Request) {
   try {
-    const denied = await requireStaff(request);
+    const { denied, caller } = await requireStaffCaller(request);
     if (denied) return denied;
 
     const supabase = createServerClient();
@@ -90,7 +91,7 @@ export async function GET(request: Request) {
       // Get recent athletes joined
       supabase
         .from('athletes')
-        .select('name, created_at, status')
+        .select('id, name, created_at, status, approved')
         .eq('coach_id', DEMO_COACH_ID)
         .order('created_at', { ascending: false })
         .limit(2),
@@ -122,7 +123,8 @@ export async function GET(request: Request) {
     const recentActivity: Array<{ type: string; description: string; timestamp: string }> = [];
 
     if (recentAthletes) {
-      recentAthletes.forEach(athlete => {
+      const shown = recentAthletes.some((a) => a.approved === false) ? await hideWaiting(supabase, caller, recentAthletes, (a) => a.id) : recentAthletes;
+      shown.forEach(athlete => {
         recentActivity.push({
           type: athlete.status === 'invited' ? 'athlete_invited' : 'athlete_joined',
           description: athlete.status === 'invited'

@@ -23,7 +23,7 @@ import { isCalendarDate } from '@/lib/calendar-date';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { inScope } from '@/lib/academy/staff-scope';
-import { withoutTwins } from '@/lib/academy/twins';
+import { keptCopies } from '@/lib/academy/twins';
 import { loadFeedPlanVerdicts, type VerdictActivityRow } from '@/lib/feed/plan-verdicts';
 import { readHiddenFields } from '@/lib/feed/project';
 import { isRosterMember, readAthletes } from './roster-server';
@@ -162,14 +162,14 @@ async function hiddenFor(db: Db, ids: string[]): Promise<Map<string, Set<string>
 }
 
 /** Plan % for these runs (laps read in chunks; the verdict loader is best-effort). */
-async function planScores(db: Db, rows: ActivityRow[], viewerId: string | null): Promise<Map<string, number | null>> {
+async function planScores(db: Db, rows: ActivityRow[], viewerId: string | null, copies: Map<string, string>): Promise<Map<string, number | null>> {
   const out = new Map<string, number | null>();
   for (let i = 0; i < rows.length; i += CHUNK) {
     const chunk = rows.slice(i, i + CHUNK);
     const lapsRes = await db.from('athlete_activities').select('id, laps').in('id', chunk.map((r) => r.id));
     const laps = new Map(((lapsRes.error ? [] : lapsRes.data) || []).map((r: { id: string; laps: unknown }) => [r.id, r.laps]));
     const verdictRows: VerdictActivityRow[] = chunk.map((r) => ({ ...r, laps: laps.get(r.id) ?? null }));
-    const v = await loadFeedPlanVerdicts(db, verdictRows, { athleteId: viewerId, isStaff: true }).catch(() => new Map());
+    const v = await loadFeedPlanVerdicts(db, verdictRows, { athleteId: viewerId, isStaff: true }, undefined, copies).catch(() => new Map());
     for (const r of chunk) out.set(r.id, v.get(r.id)?.score ?? null);
   }
   return out;
@@ -209,7 +209,9 @@ export async function computeWorkoutsTable(
     .lte('start_time', `${q.to}T23:59:59Z`)
     .order('id')
     .range(a, b));
-  const acts = withoutTwins(raw).filter((r) => {
+  const copies = keptCopies(raw);
+  const acts = raw.filter((r) => {
+    if (copies.has(r.id)) return false;
     const d = activityLocalDateStr(r.start_time);
     return d >= q.from && d <= q.to && (Number(r.distance) || 0) > 0;
   });
@@ -242,14 +244,14 @@ export async function computeWorkoutsTable(
   const gradeable = (ids: string[]) => ids.filter((id) => !hidden.get(id)?.has('pace')).map((id) => byId.get(id)!);
 
   if (q.sort === 'plan') {
-    const scores = await planScores(db, gradeable(rows.map((r) => r.activityId)), opts.viewerId);
+    const scores = await planScores(db, gradeable(rows.map((r) => r.activityId)), opts.viewerId, copies);
     rows = rows.map((r) => ({ ...r, planPct: scores.get(r.activityId) ?? null }));
   }
   const sorted = sortWorkouts(rows, q.sort, q.dir);
   const total = sorted.length;
   let page = sorted.slice((q.page - 1) * q.pageSize, q.page * q.pageSize);
   if (q.sort !== 'plan' && page.length) {
-    const scores = await planScores(db, gradeable(page.map((r) => r.activityId)), opts.viewerId);
+    const scores = await planScores(db, gradeable(page.map((r) => r.activityId)), opts.viewerId, copies);
     page = page.map((r) => ({ ...r, planPct: scores.get(r.activityId) ?? null }));
   }
   const mayLoad = (r: WorkoutRow) => {

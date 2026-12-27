@@ -66,6 +66,9 @@ interface NotificationRow {
 // a plain Sheet titled with the item, an InsetSection of action InsetRows,
 // destructive one behind ConfirmSheet. Replaces two bare icon buttons that
 // used to fire delete/cancel straight from the row with zero confirmation.
+/** The inbox shows the sent rows themselves, so a deleted one leaves everybody's. */
+const DELETE_ASK = { sent: 'deleteAskSent', recurring: 'deleteAskRecurring', scheduled: 'deleteAskScheduled', cancelled: 'deleteAskCancelled' } as const satisfies Record<StatusIconKind, string>;
+
 function NotificationRowView({ n, onCancel, onRemove }: {
   n: NotificationRow;
   onCancel: (id: string) => void;
@@ -118,7 +121,7 @@ function NotificationRowView({ n, onCancel, onRemove }: {
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}
         title={t('deleteTitle')}
-        description={n.title_he}
+        description={t(DELETE_ASK[iconKind], { title: n.title_he })}
         confirmLabel={t('delete')}
         cancelLabel={t('cancel')}
         onConfirm={() => onRemove(n.id)}

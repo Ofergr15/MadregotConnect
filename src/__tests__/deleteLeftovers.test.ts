@@ -6,7 +6,11 @@ import { claimOwnRequests, eraseIdentityCopies, FORMER_MEMBER, sweepDeletedLefto
 import { selfDeleteAccount, type SelfRow } from '@/lib/account/self-delete';
 import { ownLogins } from '@/lib/admin/logins';
 import { purgeAthlete, softRemove } from '@/lib/admin/purge-athlete';
+import { eraseSignInsAt, signInAddressHash } from '@/lib/auth/sign-in-erase';
 import { COACH_ID } from '@/lib/constants';
+
+vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+const hashOf = (email: string) => signInAddressHash(email)!;
 
 const ME = '11111111-1111-4111-8111-111111111111';
 const OTHER = '22222222-2222-4222-8222-222222222222';
@@ -14,7 +18,7 @@ const PHONE = '0501234567';
 const SCHEMA: Record<string, string[]> = {
   athletes: ['id', 'name', 'email', 'phone', 'role', 'status', 'removed_at', 'approved', 'onboarding_status', 'coach_id', 'strava_athlete_id', 'strava_auth', 'garmin_auth', 'academy_intake', 'is_super_user', 'extra_roles'],
   practice_presence: ['id', 'athlete_id', 'marked_by'], run_photos: ['id', 'coach_id'],
-  signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'source', 'created_at'],
+  signup_requests: ['id', 'email', 'full_name', 'phone', 'notify_email', 'status', 'rejected_at', 'rejected_by', 'athlete_id', 'source', 'created_at', 'intake'],
   academy_candidates: ['id', 'athlete_id', 'name', 'email', 'phone', 'intake', 'goal', 'source', 'archived_at', 'archived_reason'],
   academy_characterizations: ['id', 'candidate_id', 'limitations', 'weekly_km', 'available_days', 'pr_time_sec', 'target_race', 'fit'],
   feedback: ['id', 'athlete_id', 'athlete_name', 'athlete_email', 'message'],
@@ -22,11 +26,12 @@ const SCHEMA: Record<string, string[]> = {
   store_orders: ['id', 'athlete_id', 'contact_phone', 'status'],
   athlete_merge_log: ['id', 'real_id', 'duplicate_name'],
   athlete_claims: ['id', 'target_athlete_id', 'shell_athlete_id', 'sent_to'],
-  login_codes: ['id', 'email'], login_handoffs: ['challenge', 'auth_email'],
+  login_codes: ['id', 'email'], login_handoffs: ['challenge', 'auth_email'], sign_in_sessions: ['session_id', 'auth_email_hash', 'athlete_id'],
   email_log: ['id', 'athlete_id', 'recipients'],
   account_deletion_requests: ['id', 'athlete_id', 'reason', 'status', 'created_at', 'handled_at', 'handled_by'],
   push_subscriptions: ['id', 'athlete_id'], coaches: ['id', 'email'], weekly_plans: ['id', 'coach_id', 'athlete_id'],
   athlete_activities: ['id', 'athlete_id'], workout_deliveries: ['id', 'athlete_id'],
+  app_settings: ['key', 'value', 'updated_at'],
 };
 let db = createMemoryDb({ schema: SCHEMA });
 let users: Array<{ id: string; email: string }> = [];
@@ -80,9 +85,9 @@ function seed(schema = SCHEMA) {
     { id: ME, name: 'Dana Levi', email: 'dana@example.test', phone: PHONE, role: 'runner', status: 'active', approved: true, coach_id: COACH_ID, strava_athlete_id: 42, academy_intake: { firstName: 'Dana', medicalHistory: 'x' } },
     { id: OTHER, name: 'Gil Levi', email: 'gil@example.test', phone: PHONE, role: 'runner', status: 'active', approved: true, coach_id: COACH_ID, strava_athlete_id: null, academy_intake: { firstName: 'Gil' } });
   put('signup_requests',
-    { id: 'q1', email: 'dana@example.test', full_name: 'Dana Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: ME, source: 'public-form' },
-    { id: 'q2', email: 'Dana@Example.test', full_name: 'Dana L', phone: PHONE, notify_email: 'd2@example.test', status: 'pending', athlete_id: null, source: 'club-backfill' },
-    { id: 'q3', email: 'gil@example.test', full_name: 'Gil Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: OTHER },
+    { id: 'q1', email: 'dana@example.test', full_name: 'Dana Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: ME, source: 'public-form', intake: { goal: 'half', heard: 'from Noa' } },
+    { id: 'q2', email: 'Dana@Example.test', full_name: 'Dana L', phone: PHONE, notify_email: 'd2@example.test', status: 'pending', athlete_id: null, source: 'club-backfill', intake: { goal: '10k' } },
+    { id: 'q3', email: 'gil@example.test', full_name: 'Gil Levi', phone: PHONE, notify_email: null, status: 'approved', athlete_id: OTHER, intake: { goal: '5k' } },
     { id: 'q4', email: 'dad@example.test', full_name: 'Avi Levi', phone: PHONE, notify_email: 'dana@example.test', status: 'pending', athlete_id: null });
   put('academy_candidates', { id: 'k1', athlete_id: ME, name: 'Dana Levi', email: 'dana@example.test', phone: PHONE, intake: { firstName: 'Dana' }, goal: '10k', source: 'form' }, { id: 'k2', athlete_id: null, name: 'Avi', email: null, phone: PHONE, intake: null });
   put('academy_characterizations', { id: 'h1', candidate_id: 'k1', limitations: 'knee surgery', weekly_km: 40, pr_time_sec: 2400 }, { id: 'h2', candidate_id: 'k2', limitations: 'back pain' });
@@ -92,12 +97,16 @@ function seed(schema = SCHEMA) {
   put('athlete_merge_log', { id: 'm1', real_id: ME, duplicate_name: 'Dana Strava' });
   put('athlete_claims', { id: 'c1', target_athlete_id: ME, shell_athlete_id: 'x', sent_to: 'dana@example.test' }, { id: 'c2', target_athlete_id: OTHER, shell_athlete_id: 'y', sent_to: 'gil@example.test' });
   put('login_codes', { id: 'l1', email: 'dana@example.test' }, { id: 'l2', email: 'gil@example.test' });
+  // By the member, and by the address of a sign-in with no member row. s4: somebody else at the same address keeps theirs.
+  put('sign_in_sessions', { session_id: 's1', auth_email_hash: 'an address they had before', athlete_id: ME }, { session_id: 's2', auth_email_hash: hashOf('Dana@example.test '), athlete_id: null },
+    { session_id: 's3', auth_email_hash: hashOf('gil@example.test'), athlete_id: OTHER }, { session_id: 's4', auth_email_hash: hashOf('dana@example.test'), athlete_id: OTHER }, { session_id: 's5', auth_email_hash: hashOf('strava_42@strava.madregot.local'), athlete_id: null });
   put('email_log', { id: 'e1', athlete_id: ME, recipients: ['dana@example.test'] });
   users = [{ id: 'u-dana', email: 'dana@example.test' }, { id: 'u-strava', email: 'strava_42@strava.madregot.local' }, { id: 'u-gil', email: 'gil@example.test' }];
 }
 const othersOf = () => JSON.stringify([row(OTHER), t().signup_requests.slice(2), t().academy_candidates[1], t().store_orders[1], t().athlete_claims.filter((x) => x.id === 'c2'), t().login_codes.filter((x) => x.id === 'l2')]);
 
-beforeEach(() => { vi.restoreAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {}); seed(); });
+// The key again each time: a test that clears the stubbed variables would leave the addresses unmatched.
+beforeEach(() => { vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); vi.restoreAllMocks(); vi.spyOn(console, 'error').mockImplementation(() => {}); vi.spyOn(console, 'log').mockImplementation(() => {}); seed(); });
 
 describe('self-delete', () => {
   it('takes the person out of every copy, keeps the rows the club counts, and nobody else is touched', async () => {
@@ -106,13 +115,14 @@ describe('self-delete', () => {
     const { email_log: mails, ...rest } = t();
     expect(JSON.stringify({ ...rest, athletes: [row()], signup_requests: t().signup_requests.slice(0, 2), academy_candidates: [t().academy_candidates[0]], store_orders: [t().store_orders[0]] })).not.toMatch(/Dana|dana@|d2@|0501234567/);
     expect(t().signup_requests.slice(0, 2)).toMatchObject([
-      { id: 'q1', email: 'deleted+q1@invalid', full_name: null, phone: null, status: 'approved', source: 'public-form' },
-      { id: 'q2', email: 'deleted+q2@invalid', notify_email: null, status: 'rejected', rejected_by: 'account-deleted', athlete_id: ME },
+      { id: 'q1', email: 'deleted+q1@invalid', full_name: null, phone: null, intake: null, status: 'approved', source: 'public-form' },
+      { id: 'q2', email: 'deleted+q2@invalid', notify_email: null, intake: null, status: 'rejected', rejected_by: 'account-deleted', athlete_id: ME },
     ]);
     expect(t().academy_candidates[0]).toMatchObject({ name: FORMER_MEMBER, goal: '10k', source: 'form', intake: null });
     expect(t().benchmark_results[0]).toMatchObject({ athlete_name: FORMER_MEMBER, time_seconds: 420 });
     expect(t().feedback[0]).toMatchObject({ athlete_email: null, message: 'bug' });
     expect(row()!.strava_athlete_id).toBeNull(); // unique: kept, it would lock its owner out of Strava on coming back
+    expect(t().sign_in_sessions.map((x) => x.session_id)).toEqual(['s3', 's4']);
     expect(logins()).toEqual(['u-gil']);           // …and it was read for the login before it went
     expect(mails).toEqual([{ id: 'e1', athlete_id: ME, recipients: ['dana@example.test'] }]); // retention is the owner's call
     expect(othersOf()).toBe(others); // the same phone, and a notify_email that is Dana's, on somebody else's rows
@@ -200,7 +210,7 @@ describe('self-delete', () => {
   });
 
   it('works on a database without the newer tables and columns', async () => {
-    const { academy_candidates: _a, athlete_claims: _c, store_orders: _s, ...rest } = SCHEMA;
+    const { academy_candidates: _a, athlete_claims: _c, store_orders: _s, sign_in_sessions: _i, ...rest } = SCHEMA;
     seed({ ...rest, signup_requests: SCHEMA.signup_requests.filter((x) => x !== 'notify_email') });
     t().signup_requests.forEach((r) => { delete (r as any).notify_email; });
     expect((await selfDelete()).ok).toBe(true);
@@ -214,11 +224,12 @@ describe('the nightly job', () => {
   it('counts by default and changes nothing; with write it cleans; then there is nothing left', async () => {
     const before = JSON.stringify(t());
     const dry = await sweepDeletedLeftovers(c(), { write: false });
-    expect(dry).toMatchObject({ mode: 'dry-run', accounts: 1, found: 9, failed: [] });
+    expect(dry).toMatchObject({ mode: 'dry-run', accounts: 1, found: 10, failed: [] });
     expect(JSON.stringify(t())).toBe(before);
     const others = othersOf();
-    expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(9);
+    expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(10);
     expect(othersOf()).toBe(others);
+    expect(t().signup_requests.map((r) => r.intake ?? null)).toEqual([null, null, { goal: '5k' }, null]);
     expect((await sweepDeletedLeftovers(c(), { write: true })).found).toBe(0);
   });
 
@@ -277,11 +288,11 @@ describe('the nightly job', () => {
     vi.stubEnv('CRON_SECRET', 's');
     const { GET } = await import('@/app/api/cron/retention/route');
     const call = async () => (await GET(new Request('http://x', { headers: { authorization: 'Bearer s' } }) as never)).json();
-    expect((await call()).leftovers).toMatchObject({ mode: 'dry-run', found: 9 });
+    expect((await call()).leftovers).toMatchObject({ mode: 'dry-run', found: 10 });
     vi.stubEnv('DELETED_LEFTOVERS_PURGE', 'true');
     expect((await call()).leftovers.mode).toBe('dry-run');
     vi.stubEnv('DELETED_LEFTOVERS_PURGE', 'on');
-    expect((await call()).leftovers).toMatchObject({ mode: 'purge', found: 9 });
+    expect((await call()).leftovers).toMatchObject({ mode: 'purge', found: 10 });
     vi.unstubAllEnvs();
   });
 });
@@ -320,7 +331,9 @@ describe.each([
   };
 
   it('removes the row and the login, and only theirs', async () => {
+    t().app_settings.push({ key: `packwelcome:p:${ME}`, value: '{}' }, { key: `packwelcome:p:${OTHER}`, value: '{}' });
     expect(await del()).toBe(200);
+    expect(t().app_settings.map((r) => r.key)).toEqual([`packwelcome:p:${OTHER}`]); // lib/account/stored-ids
     expect(row()).toBeUndefined();
     expect(logins()).toEqual(['u-gil']);
     expect(row(OTHER)).toBeDefined();
@@ -340,7 +353,7 @@ describe.each([
   it('nobody can say who else uses the login → 500, the login and the row stay', async () => {
     t().athletes[0].email = 'dana@example.test';
     const from = db.client.from.bind(db.client);
-    (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.ilike = () => ({ neq: () => ({ limit: async () => ({ data: null, error: { code: '57014', message: 'db timeout' } }) }) }); return q; };
+    (db.client as any).from = (n: string) => { const q = from(n) as any; if (n === 'athletes') q.ilike = async () => ({ data: null, error: { code: '57014', message: 'db timeout' } }); return q; };
     expect(await del()).toBe(500);
     expect(logins()).toHaveLength(3);
     expect(row()).toBeDefined();
@@ -535,5 +548,30 @@ describe('POST /api/admin/people/delete refuses an admin by an extra role too', 
     expect((await post('soft'))[0]).toBe(200);
     expect((await post('full'))[0]).toBe(200);
     expect(row()).toBeUndefined();
+  });
+});
+
+describe('the sign-ins recorded at an address', () => {
+  const ids = () => t().sign_in_sessions.map((x) => x.session_id);
+  it('a full delete by an admin leaves none of theirs, and all of somebody else\'s', async () => {
+    expect((await purgeAthlete(c(), { id: ME, email: 'dana@example.test', strava_athlete_id: 42 })).failed.filter((f) => f.includes('sign_in'))).toEqual([]);
+    expect(ids()).toEqual(['s3', 's4']);
+  });
+  it('no table: nothing to erase', async () => {
+    const { sign_in_sessions: _i, ...rest } = SCHEMA; seed(rest);
+    expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual([]);
+  });
+  it('a failure is asked again once, then said', async () => {
+    failing('sign_in_sessions', 'delete', 1);
+    expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual([]);
+    failing('sign_in_sessions', 'delete');
+    expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual(['sign_in_sessions: db timeout']);
+  });
+  it('no key: nothing is erased by a guess, and rows that cannot be matched are said', async () => {
+    vi.stubEnv('ENCRYPTION_KEY', '');
+    try {
+      expect(await eraseSignInsAt(c(), ['dana@example.test'])).toEqual(['sign_in_sessions: no key']);
+      expect(ids()).toHaveLength(5);
+    } finally { vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40)); }
   });
 });

@@ -3,6 +3,7 @@ import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { authError, requireSession } from '@/lib/auth-session';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
+import { rowGivesMore } from '@/lib/auth/row-powers';
 import { mergeAthleteRows } from '@/lib/auth/merge-athletes';
 import { notifyAthlete } from '@/lib/push';
 import { accountLinkedCopy } from '@/lib/notifications/copy';
@@ -84,6 +85,13 @@ export async function POST(request: Request) {
         { error: 'Pick the member’s real account as the destination, not another Strava sign-in.' },
         { status: 400 },
       );
+    }
+
+    // The Strava sign-in becomes a way into this row, and only its owner knows whose it is. So for a row that
+    // gives more than the approver has, never. That person signs in with a code to their address and connects
+    // Strava from inside the app (claim-member mails no such row either).
+    if (await rowGivesMore(supabase, athleteId, auth.user)) {
+      return NextResponse.json({ error: 'Not authorized.', code: 'forbidden' }, { status: 403 });
     }
 
     // Service role: merge_athlete_rows is revoked from anon and authenticated on

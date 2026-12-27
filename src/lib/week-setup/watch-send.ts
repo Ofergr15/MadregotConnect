@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { createServerClient } from '@/lib/supabase/server';
+import { withoutSince } from '@/lib/plan-builder/push-status';
 import { WATCH_RESULTS_KEY, lineWithDays, offAfter, offWithoutDays, withResults, withoutDays, type DayResult, type PushOutcome, type RunnerResult, type WatchResultsStore, type WeekWatchResults } from './watch-results';
 
 /**
@@ -250,7 +251,7 @@ async function builderSends(db: Db, planId: string): Promise<Array<{ id: string;
     const { data: people } = await db.from('athletes').select('id, name').in('id', rows.map((r) => r.athlete_id));
     const names = new Map(((people || []) as Array<{ id: string; name: string }>).map((a) => [a.id, a.name]));
     return rows.map((r) => ({ id: r.athlete_id, line: {
-      name: names.get(r.athlete_id) ?? '', ok: r.state === 'sent', ...(r.state === 'sent' ? {} : { error: (r.error || NOT_SENT_YET).slice(0, 140) }), at: r.updated_at,
+      name: names.get(r.athlete_id) ?? '', ok: r.state === 'sent', ...(r.state === 'sent' ? {} : { error: (withoutSince(r.error) || NOT_SENT_YET).slice(0, 140) }), at: r.updated_at,
     } }));
   } catch (e) {
     console.warn('[watch-send] the plan builder\'s send was not read', e);

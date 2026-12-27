@@ -37,6 +37,14 @@ describe('scoreShown', () => {
     expect(scoreShown(verdict({ plannedKm: null }), 2)).toEqual(SHOWN); // no planned distance: never short
   });
 
+  it('recorded in pieces: read with the km of them all, as the page is', () => {
+    expect(scoreShown(verdict(), 6)).toBeNull();
+    expect(scoreShown(verdict({ togetherKm: 10, togetherPieces: 3 }), 6)).toEqual(SHOWN);
+    expect(scoreShown(verdict({ togetherKm: 8, togetherPieces: 2 }), 6)).toBeNull();   // short even together
+    const range = { plannedKm: 10.5, plannedKmMin: 8, plannedKmMax: 13 };
+    expect(scoreShown(verdict({ ...range, togetherKm: 8, togetherPieces: 2 }), 6)).toEqual(SHOWN);
+  });
+
   it('a session with a main block is read by it: cut short there, or whole beside a warm-up saved on its own', () => {
     expect(scoreShown(verdict({ plannedKm: 14, mainBlock: { plannedKm: 10, ranKm: 6 } }), 14)).toBeNull();
     expect(scoreShown(verdict({ plannedKm: 14, mainBlock: { plannedKm: 10, ranKm: 10 } }), 10)).toEqual(SHOWN);

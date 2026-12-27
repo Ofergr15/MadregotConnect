@@ -66,6 +66,9 @@ planVerdict|null, qualityName|null }`.
 - `planVerdict.blockPaceSec` is the main block's actual average pace and `planVerdict.targetPaceSec` the middle of
   its planned band, both whole sec/km, each null when unknown. "4:14 מול 4:15" is `{ blockPaceSec: 254,
   targetPaceSec: 255 }`. They are pace: when the athlete hid pace the whole `planVerdict` is null, these included.
+- `planVerdict.noPaceTargets` is `true` when the plan has a pace and no step of the watch's workout carried one, absent
+  otherwise. There is then no score, as on the run's own page: `status` is `ungraded`, `direction` is `unknown`, and
+  `score`, `reps`, `blockPaceSec` and `targetPaceSec` are null. The facts of the plan and `mainBlock` stay.
 - This response never contains the raw `laps`, the `splits` or the full GPS track. For those, see `run-details.md`.
 
 ## `POST /api/feed/like { itemId, liked? }`

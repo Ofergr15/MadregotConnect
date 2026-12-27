@@ -20,6 +20,7 @@ import { hiddenInteractorsFor, hiddenCountsByItem, withoutHiddenInteractors } fr
 import { hiddenPlus } from '@/lib/athletes/test-accounts';
 import { likedByViewer } from '@/lib/feed/interaction-counts';
 import { youthAthleteIds } from '@/lib/youth/world';
+import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -97,8 +98,9 @@ export async function loadFeedContext(
    * `hiddenInteractorsFor(viewer)`: `callerVisibility(viewer).hidden`, or an empty set for staff.
    * /api/feed has that visibility from its own gate, so passing it saves the 2-3 reads of
    * rebuilding it (EFFICIENCY Q7 item 1). Omitted: read here, as before.
+   * `blocked`: `blockedAuthorIds(viewer)` when the route already asked. Same rule.
    */
-  opts: { hidden?: Set<string> } = {},
+  opts: { hidden?: Set<string>; blocked?: Promise<Set<string>> } = {},
 ): Promise<ProjectContext> {
   const base: ProjectContext = {
     viewerAthleteId: viewer.athleteId,
@@ -130,7 +132,7 @@ export async function loadFeedContext(
   // A member the viewer blocked (migration 203) is dropped from the comment preview
   // and its count, the same as GET /api/feed/comments drops them from the thread —
   // otherwise the card showed a comment the opened thread then didn't. Fails open.
-  const blockedRead = blockedAuthorIds(supabase, viewer.athleteId);
+  const blockedRead = opts.blocked ?? blockedAuthorIds(supabase, viewer.athleteId);
   // Threads longer than the preview also carry their opening comment. Only those
   // items are asked for, so a page with short threads costs no extra query. The
   // stored total is an upper bound on the visible one, so this never misses a
@@ -163,6 +165,10 @@ export async function loadFeedContext(
   const mineRead = likedByViewer(supabase as never, itemIds, viewer.athleteId);
   // U21 youth (migration 414): no route map on a youth's run, and none for a youth viewer.
   const youthRead = youthAthleteIds(supabase as never);
+  // The areas left out of other members' lines (switch route_area_cut): beside the page's other reads. Never throws.
+  const areasRead = loadRouteAreas(supabase as never, viewer, (activityRows as Array<{ id: string; athlete_id: string; route_preview?: unknown; route_preview_hd?: unknown }>)
+    .filter((a) => Array.isArray(a.route_preview_hd) || Array.isArray(a.route_preview))
+    .map((a) => ({ id: a.id, athleteId: a.athlete_id })));
   // Social layer (#236): the kudos row and the latest-comment line also drop the members this
   // viewer blocked (the same blockedRead). Their likes are counted in one read chained off the two sets, alongside
   // the likes/comments round rather than after it.
@@ -263,6 +269,7 @@ export async function loadFeedContext(
     hiddenLikeCountByItem,
     hiddenCommentCountByItem,
     youth: await youthRead,
+    routeAreas: await areasRead,
     kudosGiversByItem: kudosGivers,
     ...(blockedLikeCountByItem ? { blockedLikeCountByItem } : {}),
     latestCommentByItem,

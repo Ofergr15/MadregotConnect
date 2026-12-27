@@ -83,6 +83,7 @@ describe('view as this person', () => {
     const r = await requireSession(req('/api/feed', RUNNER.id));
     expect(r.ok && r.user.athleteId).toBe(RUNNER.id);
     expect(r.ok && r.user.viewingAsBy).toBe(ADMIN.email);
+    expect(r.ok && r.user.viewingAsById).toBe(ADMIN.id);
   });
 
   it('refuses every write anywhere in the app while viewing', async () => {

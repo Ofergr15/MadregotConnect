@@ -134,7 +134,7 @@ describe.each(SIGNED_IN)('already signed in (%s): the link opens nothing', (_n, 
   });
 
   it('strava callback: no Strava on the row and no session', async () => {
-    expect(await strava()).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(await strava()).toBe(`/join/${TOKEN}?strava=code`);
     expect(sessions).toEqual([]);
     untouched();
   });
@@ -207,6 +207,67 @@ describe('already signed in: what stays open is a code to the saved address', ()
     expect(mail.code.mock.calls[0][0].email).toBe('noa@example.test');
   });
 
+  const at = (min: number) => new Date(Date.now() - min * 60_000).toISOString();
+  const asked = (over: Record<string, unknown>) => ({ id: `e${over.created_at}`, step: 'phone_link_mailed', athlete_id: ID, meta: {}, ...over });
+  const asks = () => db.tables.onboarding_events.filter((e) => String(e.step).startsWith('phone_link'));
+  const freshDb = (over: object = {}) => { db = createMemoryDb({ schema: SCHEMA, unique: { onboarding_events: [['id']] }, ...over }); person(); };
+
+  it('phone-link: five mails an hour whatever address is on the row, then it says so', async () => {
+    freshDb();
+    db.tables.onboarding_events = [5, 10, 15, 20, 25].map((m) => asked({ created_at: at(m) }));
+    expect(await phoneLink()).toMatchObject({ status: 429, json: { error: 'too-many' } });
+    expect(mail.phone).not.toHaveBeenCalled();
+    expect(asks()).toHaveLength(5); // the refused ask leaves nothing behind
+    db.tables.onboarding_events[0].created_at = at(61);
+    expect((await phoneLink()).status).toBe(200);
+    expect(mail.phone).toHaveBeenCalledTimes(1);
+  });
+  it('phone-link: ten at once are one mail and one record', async () => {
+    freshDb();
+    const all = await Promise.all(Array.from({ length: 10 }, () => phoneLink()));
+    expect(mail.phone).toHaveBeenCalledTimes(1);
+    expect(all.filter((r) => r.json.throttled)).toHaveLength(9);
+    expect(asks().map((e) => e.step)).toEqual(['phone_link_mailed']);
+  });
+  it('phone-link: two at once on both sides of a two-minute mark are never two mails', async () => {
+    freshDb();
+    const { claimPhoneLink } = await import('@/lib/onboarding/phone-link-claim');
+    const mark = Math.ceil(Date.now() / 120_000) * 120_000 - 120_000;
+    const both = await Promise.all([mark - 5, mark + 5].map((now) => claimPhoneLink(db.client as never, ID, null, now)));
+    expect(both.filter((c) => c.ok).length).toBeLessThanOrEqual(1);
+  });
+  it('phone-link: asked again within two minutes, also after the address was corrected: no mail, and the answer says so', async () => {
+    freshDb();
+    await phoneLink();
+    me().email = 'noa.right@example.test';
+    expect((await phoneLink()).json).toEqual({ ok: true, throttled: true });
+    expect(mail.phone).toHaveBeenCalledTimes(1);
+    db.tables.onboarding_events.forEach((e) => { e.created_at = at(3); e.id = 'earlier'; });
+    await phoneLink();
+    expect(mail.phone.mock.calls[1][0].email).toBe('noa.right@example.test');
+  });
+  it.each(['insert', 'select'] as const)('phone-link: the record could not be written or read (%s): nobody is mailed', async (op) => {
+    freshDb({ fail: (q: { table: string; op: string }) => (q.table === 'onboarding_events' && q.op === op ? { message: 'down' } : null) });
+    me().last_seen_at = SEEN;
+    expect((await phoneLink()).status).toBe(503);
+    expect(mail.phone).not.toHaveBeenCalled();
+  });
+  it('phone-link: a mail that was refused is not recorded as one, and can be asked for again', async () => {
+    freshDb();
+    mail.phone.mockResolvedValueOnce({ ok: false, status: 'refused' } as never);
+    expect((await phoneLink()).status).toBe(502);
+    expect(asks()).toEqual([]);
+    expect((await phoneLink()).status).toBe(200);
+  });
+  it('phone-link: a send with no answer may have arrived: it counts, but never reads as mailed', async () => {
+    freshDb();
+    mail.phone.mockResolvedValueOnce({ ok: false, status: 'failed' } as never);
+    expect((await phoneLink()).status).toBe(502);
+    expect(asks().map((e) => e.step)).toEqual(['phone_link_asked']);
+    expect((await phoneLink()).json).toMatchObject({ throttled: true });
+    const { leadTimeline } = await import('@/lib/admin/leads');
+    expect(leadTimeline({ athleteId: ID, signupIds: [], candidateIds: [], refs: [] } as never, { emails: [], touches: [], events: asks() as never })).toEqual([]);
+  });
   it('phone-link mails the member and answers a masked address', async () => {
     const r = await phoneLink();
     expect(r.status).toBe(200);
@@ -244,7 +305,7 @@ describe.each(NOT_YET)('not signed in yet (%s): joining works as before', (_n, o
     expect(sessions).toEqual(['right@example.test']);
     expect(me()).toMatchObject({ strava_athlete_id: 777, status: 'active' });
     // …and from that moment the same link is spent.
-    expect(await strava()).toBe(`/join/${TOKEN}?strava=invalid`);
+    expect(await strava()).toBe(`/join/${TOKEN}?strava=code`);
     expect((await connect({ email: EVIL })).json.error).toBe('email-locked');
   });
 

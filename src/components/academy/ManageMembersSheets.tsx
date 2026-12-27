@@ -6,7 +6,7 @@ import { Check, Copy, Mail, MessageCircle, Search } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { Sheet, Spinner, Switch } from '@/components/ui';
-import { sortBands, bandMeaning } from '@/lib/academy/bands';
+import { sortBands, bandMeaning, levelName } from '@/lib/academy/bands';
 import { waShareUrl, type AddableMember, type BulkAction } from '@/lib/academy/manage';
 import { memberCoachIds, memberCoachNames, joinHebrewList } from '@/lib/academy/members';
 import { addToCoachBody, traineesToAdd } from '@/lib/academy/coach-board';
@@ -444,7 +444,7 @@ export function BandSheet({
               className="flex w-full min-h-[56px] items-center gap-3 px-4 text-start active:bg-page/60">
               <Radio on={pick === b.id} />
               <span className="min-w-0 flex-1">
-                <span className="block text-[15px] font-semibold text-ink-700">{b.name}</span>
+                <span className="block text-[15px] font-semibold text-ink-700">{levelName(b.name)}</span>
                 {bandMeaning(b) && <span className="block truncate text-xs text-ink-400">{bandMeaning(b)}</span>}
               </span>
               <span className="text-xs tabular-nums text-ink-400">{traineesLabel(t, b.trainees ?? 0)}</span>
@@ -459,7 +459,7 @@ export function BandSheet({
         <p className="mt-1.5 px-1 text-xs text-ink-400">{t('bandPaceHint')}</p>
         {error && <p className="mt-2 px-1 text-sm text-accent-red-ink">{error}</p>}
         <PrimaryButton onClick={() => void submit()} disabled={pick === undefined} busy={busy}>
-          {pick === null ? t('removeBand') : picked ? t('placeInBand', { name: picked.name }) : t('placeInSomeBand')}
+          {pick === null ? t('removeBand') : picked ? t('placeInBand', { name: levelName(picked.name) }) : t('placeInSomeBand')}
         </PrimaryButton>
       </div>
     </Sheet>
@@ -677,7 +677,7 @@ export function AddMemberSheet({
               </div>
             ) : picker ? (
               <div className="max-h-[220px] overflow-y-auto rounded-card bg-card divide-y divide-page">
-                {picker === 'band' && [...sortBands(bands).map((b) => ({ id: b.id as string | null, label: b.name, sub: bandMeaning(b) || '' })), { id: null, label: t('noBand'), sub: t('bandAfterTest') }]
+                {picker === 'band' && [...sortBands(bands).map((b) => ({ id: b.id as string | null, label: levelName(b.name), sub: bandMeaning(b) || '' })), { id: null, label: t('noBand'), sub: t('bandAfterTest') }]
                   .map((o) => (
                     <button key={o.id ?? 'none'} type="button" onClick={() => { setBandId(o.id); setPicker(null); }}
                       className="flex w-full min-h-[52px] items-center gap-3 px-4 text-start active:bg-page/60">
@@ -701,7 +701,7 @@ export function AddMemberSheet({
                 {mode === 'direct' && (
                   <>
                     <SettingRow label={t('coachesLabel')} value={coachNamesPicked.length ? bidiList(locale, coachNamesPicked.map(firstName)) : t('noCoach')} onChange={() => setPicker('coach')} action={t('assignCoaches')} />
-                    <SettingRow label={t('bandLabel')} value={band?.name || t('noBand')} onChange={() => setPicker('band')} />
+                    <SettingRow label={t('bandLabel')} value={levelName(band?.name) || t('noBand')} onChange={() => setPicker('band')} />
                   </>
                 )}
                 <SettingRow label={t('stageLabel')} value={mode === 'direct' ? t('modeDirect') : t('modeCandidate')} onChange={() => setPicker('mode')} />

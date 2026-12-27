@@ -11,6 +11,8 @@ export interface StravaTokens {
   refresh_token: string;
   expires_at: number;
   athlete_id: number;
+  /** The id of the row whose member connected it from their own session (lib/strava/whose). Kept when the token is renewed. */
+  own_link_of?: string;
 }
 
 export interface StravaAthlete {

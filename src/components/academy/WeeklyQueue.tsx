@@ -266,7 +266,7 @@ function QueueCard({ row, open, onToggle }: { row: QueueRow; open: boolean; onTo
  */
 function QueueCardBody({ athleteId, workout }: { athleteId: string; workout: QueueRow['workouts'][number] }) {
   const t = useTranslations('weeklyQueue');
-  const seg = useSegmentReport(athleteId, workout.date, workout.completed);
+  const seg = useSegmentReport(athleteId, workout.date, workout.completed, workout.activityId);
 
   if (!workout.completed) {
     return (

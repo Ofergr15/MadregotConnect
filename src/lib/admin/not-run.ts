@@ -38,6 +38,11 @@ export interface NotRunPerson {
   groupId: string | null;
   /** The runner's own last run day (YYYY-MM-DD, their wall clock), within the lookback; null = none. */
   lastRunDate: string | null;
+  /**
+   * Nothing connected and no run stored lately (lib/academy/no-data-server.ts): whether they ran is not known. They stay
+   * in `people` and in the counts, which the installed apps read; the website lists them apart and the message leaves them out.
+   */
+  notConnected?: true;
 }
 
 export interface NotRunGroup {

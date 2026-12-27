@@ -111,7 +111,8 @@ export default function JoinPage() {
   const [garminForm, setGarminForm] = useState(false);
   const [stravaLoading, setStravaLoading] = useState(false);
   // What the Strava callback said when it bounced us back — 'invalid' (the
-  // invite token no longer resolves) or 'error' (the link itself failed).
+  // invite token no longer resolves), 'error' (the link itself failed) or 'code'
+  // (this link opens with an email code, not by Strava).
   const [stravaReturn, setStravaReturn] = useState<string | null>(null);
   const [step, setStep] = useState<'auth' | 'info' | 'garmin' | 'mfa' | 'connecting' | 'done'>('auth');
   const computer = useIsComputer();
@@ -159,7 +160,7 @@ export default function JoinPage() {
     // connection to retry. Read off the URL rather than useSearchParams so the
     // page keeps rendering without a Suspense boundary.
     const returned = new URLSearchParams(window.location.search).get('strava');
-    if (returned === 'invalid' || returned === 'error' || returned === 'duplicate') {
+    if (returned === 'invalid' || returned === 'error' || returned === 'duplicate' || returned === 'code') {
       setStravaReturn(returned);
       setStep('garmin');
       window.history.replaceState({}, '', window.location.pathname);
@@ -444,7 +445,7 @@ export default function JoinPage() {
       ? t('stravaInviteInvalid')
       : stravaReturn === 'duplicate'
         ? t('stravaAlreadyLinked')
-        : stravaReturn
+        : stravaReturn && stravaReturn !== 'code'
           ? t('stravaConnectFailed')
           : null);
 
@@ -750,6 +751,12 @@ export default function JoinPage() {
             <p className="text-13 text-ink-400 leading-relaxed text-center">
               {t('stravaUseExistingAccount')}
             </p>
+
+            {stravaReturn === 'code' && !error && (
+              <p role="status" data-testid="join-use-code" className="text-sm font-semibold text-ink-700 text-center">
+                {t('stravaUseCode')}
+              </p>
+            )}
 
             <button
               type="button"

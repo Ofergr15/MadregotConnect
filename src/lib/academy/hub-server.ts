@@ -7,6 +7,7 @@
  * the screen says it did not load instead of "nobody is waiting"; everything else is left out and
  * named in `missing`.
  */
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import { breakFields, breakOf, settled, type BreakType } from '@/lib/athletes/away';
 import { createServerClient } from '@/lib/supabase/server';
 import { israelDateAnchor, israelToday, planWeekStartOf, shiftWeekStart, getActivityWeekStart } from '@/lib/utils';
@@ -227,7 +228,10 @@ export async function readHub(opts: {
     const nextMonth = `${m === 12 ? y + 1 : y}-${String(m === 12 ? 1 : m + 1).padStart(2, '0')}-01`;   // a real date, not "-31"
     const retention = await part('retention', async () => {
       const paidRows = activeIds.length ? await read<any[]>(supabase.from('academy_payments').select('athlete_id').eq('period', `${month}-01`).in('athlete_id', activeIds), []) : [];
-      const monthEvents = await read<any[]>(supabase.from('events').select('id').gte('date', `${month}-01`).lt('date', nextMonth), []);
+      const dated = await read<any[]>(supabase.from('events').select('id').gte('date', `${month}-01`).lt('date', nextMonth), []);
+      // Nobody took part in one that was cancelled.
+      const off = dated.length ? await cancelledForShow(() => cancelledEvents(supabase as never)) : new Map();
+      const monthEvents = dated.filter((e) => !off.has(String(e.id)));
       const regRows = activeIds.length && monthEvents.length
         ? await read<any[]>(supabase.from('event_registrations').select('athlete_id').eq('status', 'registered')
           .in('event_id', monthEvents.map((e) => e.id)).in('athlete_id', activeIds), [])

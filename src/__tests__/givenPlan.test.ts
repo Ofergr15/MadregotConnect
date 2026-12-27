@@ -9,11 +9,13 @@ const none = new Set<string>();
 
 function dbWith(versions: Array<{ plan_id: string; state: string }>) {
   const db = createMemoryDb({ schema: {
-    weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'], weekly_plans: ['id', 'week_start_date', 'athlete_id'],
+    weekly_plan_versions: ['id', 'plan_id', 'state', 'week_start', 'athlete_id', 'published_at', 'source'], weekly_plans: ['id', 'coach_id', 'week_start_date', 'athlete_id', 'status', 'parsed_workouts', 'created_at'],
     workout_deliveries: ['plan_id', 'created_at'], activity_plan_matches: ['weekly_plan_id', 'workout_key'], app_settings: ['key', 'value'],
   } });
   Object.assign(db.client, { storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) } });
   db.tables.weekly_plan_versions.push(...versions);
+  // A week by hand asks whether the club's week is published (by-hand.ts), so its week has to be known.
+  db.tables.weekly_plans.push({ id: 'hand', week_start_date: '2026-12-20', athlete_id: 'r' });
   return db;
 }
 
@@ -49,19 +51,25 @@ describe('splitGivenPlans', () => {
 
   it('no draft to ask about: no read', async () => {
     const db = dbWith([]);
-    const rows = [row('sent', 'pushed'), row('hand', 'draft', true)];
+    const rows = [row('sent', 'pushed')];
     expect(await splitGivenPlans(db.client as never, rows)).toEqual({ given: rows, dropped: [], unread: [] });
     expect(db.log).toHaveLength(0);
   });
 
-  it('a failed read: the draft is unread, not dropped, and the log has the count and no id', async () => {
+  it('a week by hand: given, and the club\'s week is the only thing asked about', async () => {
+    const db = dbWith([]);
+    const rows = [row('sent', 'pushed'), { ...row('hand', 'draft', true), week_start_date: '2026-12-20', athlete_id: 'r' }];
+    expect(await splitGivenPlans(db.client as never, rows)).toEqual({ given: rows, dropped: [], unread: [] });
+    expect(db.log.map((q) => q.table)).toEqual(['weekly_plans']);
+  });
+
+  it('a failed read: the draft and the week by hand are unread, not dropped, and the log has the count and no id', async () => {
     const db = createMemoryDb({ schema: {} });
     const rows = [row('draft-id', 'draft'), row('sent', 'pushed'), row('hand', 'draft', true)];
     const r = await splitGivenPlans(db.client as never, rows);
-    expect(ids(r.given)).toEqual(['sent', 'hand']);
+    expect(ids(r.given)).toEqual(['sent']);
     expect(ids(r.dropped)).toEqual([]);
-    expect(ids(r.unread)).toEqual(['draft-id']);
-    expect(log).toHaveBeenCalledTimes(1);
+    expect(ids(r.unread)).toEqual(['draft-id', 'hand']);
     expect(JSON.stringify(log.mock.calls)).not.toContain('draft-id');
   });
 });

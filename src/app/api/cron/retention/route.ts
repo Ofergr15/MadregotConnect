@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { apiError } from '@/lib/api-error';
 import { cronPaused } from '@/lib/cron-pause';
 import { sweepDeletedLeftovers } from '@/lib/account/leftovers';
+import { eraseJoinAnswers } from '@/lib/join-flow/erase';
 import { runRetention, retentionModeFromEnv, type RetentionDb } from '@/lib/retention/run';
 
 export const dynamic = 'force-dynamic';
@@ -22,10 +23,13 @@ async function run(request: NextRequest) {
   }
   const db = createServerClient();
   const report = await runRetention(db as unknown as RetentionDb, { mode: retentionModeFromEnv(process.env) });
-  console.log(`[retention] ${report.mode}: ${report.rules.map((r) => `${r.id}=${r.rows ?? `err(${r.error})`}`).join(' ')}`);
+  console.log(`[retention] ${report.mode}: ${report.rules.map((r) => `${r.id}=${r.rows ?? `err(${r.error})`}${r.waits ? '(counted)' : ''}`).join(' ')}`);
   const leftovers = await sweepDeletedLeftovers(db, { write: process.env.DELETED_LEFTOVERS_PURGE === 'on' });
   console.log(`[retention] deleted-member copies ${leftovers.mode}: accounts=${leftovers.accounts} skipped=${leftovers.skipped} rows=${leftovers.found} failed=${leftovers.failed.length}`);
-  return NextResponse.json({ ...report, leftovers });
+  // Always writes: what it takes out was collected under this promise (docs/data-retention.md).
+  const joiners = await eraseJoinAnswers(db);
+  console.log(`[retention] sign-up birth dates: erased=${joiners.erased} failed=${joiners.failed.length}`);
+  return NextResponse.json({ ...report, leftovers, joiners });
 }
 export const POST = run;
 export const GET = run;

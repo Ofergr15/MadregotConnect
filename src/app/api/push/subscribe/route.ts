@@ -32,7 +32,8 @@ const GHOST_STALE_DAYS = 30;
 
 // Store (or refresh) a device's push subscription for an athlete.
 //
-// Self-or-staff on `athleteId`. This one mattered more than it looks: the
+// The person themselves only, staff included: whoever's phone is on a row reads that
+// person's notifications. This one mattered more than it looks: the
 // athleteId was taken from the request body and never checked, so a single
 // POST could register YOUR device against someone else's id — and from then on
 // their notifications, including the coach's one-on-one replies, would be
@@ -45,8 +46,9 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: 'athleteId and subscription required' }, { status: 400 });
     }
 
-    const { denied } = await requireCallerForAthlete(request, athleteId);
+    const { denied, caller } = await requireCallerForAthlete(request, athleteId);
     if (denied) return denied;
+    if (caller.athleteId !== athleteId) return NextResponse.json({ error: 'forbidden', code: 'forbidden' }, { status: 403 });
 
     const supabase = createServerClient();
     // Upsert on endpoint (unique) so re-subscribing the same device updates keys

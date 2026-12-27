@@ -3,7 +3,7 @@
 import { getSupabase } from '@/lib/supabase/client';
 import { clearIdentityKeys } from '@/lib/auth/identity-keys';
 import { blockSilentReauth } from '@/lib/auth/silent-reauth';
-import { invalidateBearerToken } from '@/lib/auth/bearer-headers';
+import { heldToken, invalidateBearerToken } from '@/lib/auth/bearer-headers';
 import { clearPendingVerifier } from '@/lib/auth/login-handoff';
 
 /**
@@ -28,7 +28,9 @@ export async function signOutEverywhere(): Promise<void> {
   // First, and awaited: while this cookie exists the landing page can put them
   // straight back in, so it has to be gone before we navigate there.
   try {
-    await fetch('/api/auth/sign-out', { method: 'POST' });
+    // With the token, so that the server knows which phone is leaving (lib/auth/phone-sign-out).
+    const token = heldToken();
+    await fetch('/api/auth/sign-out', { method: 'POST', ...(token ? { headers: { Authorization: `Bearer ${token}` } } : {}) });
   } catch {
     // Offline. The local wipe below still logs them out of this browser, and the
     // cookie alone cannot mint a session without the Supabase call that needs

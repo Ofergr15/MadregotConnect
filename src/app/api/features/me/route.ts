@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
-import { APP_DEFAULT_ON, defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature } from '@/lib/features/flags';
+import { APP_DEFAULT_ON, defaultReaches, FEATURES, FEATURE_KEYS, isAdminOnlyFeature, SERVER_READ_FEATURES } from '@/lib/features/flags';
 import { featureResolutions } from '@/lib/features/server';
 import { allowedScopeTypes } from '@/lib/features/flags';
 
@@ -30,7 +30,8 @@ export async function GET(request: Request) {
   const db = createServerClient();
   const t0 = performance.now();
   // The enablement rows (two halves) and the athlete, side by side — was two reads per key, in series.
-  const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db) : null;
+  let unread = !caller.athleteId;
+  const resolved = caller.athleteId ? await featureResolutions(FEATURE_KEYS, caller.athleteId, db, () => { unread = true; }) : null;
   const dbMs = performance.now() - t0;
   const features: Record<string, boolean> = {};
   // A staff switch that is on by DEFAULT is on only for the people its screen is for (DEFAULT_AUDIENCE); a row decides as is.
@@ -40,9 +41,13 @@ export async function GET(request: Request) {
     if (!r?.source && APP_DEFAULT_ON.includes(f)) { features[f] = true; continue; }
     features[f] = !!r?.enabled && (!!r.source || defaultReaches(f, caller));
   }
+  // The site waits with a shared picture while this one is not known (lib/share/full-route.ts), so "not read" is not "off".
+  // This key only: every other one keeps its fallback.
+  if (unread) delete features.route_area_cut;
   const manage = caller.isStaff || caller.isSuperUser
     ? allowedScopeTypes({ athleteId: caller.athleteId, role: caller.role, roles: caller.roles, isSuperUser: caller.isSuperUser })
     : [];
+  if (!manage.length) for (const f of SERVER_READ_FEATURES) delete features[f];
   // Per caller with no Vary: any max-age lets iOS URLCache / a browser hand the previous
   // user's flags to the next one on a shared iPad (QA 24.11 Q24-1). Same as me/capabilities.
   const body = manage.length > 0 ? { features, manage, catalog: featureCatalog() } : { features, manage };

@@ -12,6 +12,7 @@ import {
   matchAthleteActivities,
   type MatchMethod,
 } from '@/lib/plans/match-athlete-activities';
+import { droppedCopiesOf } from '@/lib/plan-execution/run-match';
 
 type SupabaseServer = ReturnType<typeof createServerClient>;
 
@@ -86,6 +87,17 @@ async function lookup(
   };
 }
 
+async function lookupOnCopy(supabase: SupabaseServer, activityId: string, athleteId: string): Promise<MatchedWorkout | null> {
+  const { data } = await supabase.from('athlete_activities').select('start_time').eq('id', activityId).maybeSingle();
+  if (!data?.start_time) return null;
+  const copies = await droppedCopiesOf(supabase, [{ id: activityId, athlete_id: athleteId, start_time: data.start_time as string }]);
+  for (const id of copies.get(activityId) ?? []) {
+    const match = await lookup(supabase, id, athleteId);
+    if (match) return match;
+  }
+  return null;
+}
+
 function toMatchedWorkout(
   computed: Awaited<ReturnType<typeof findComputedActivityMatch>>,
 ): MatchedWorkout | null {
@@ -128,13 +140,18 @@ export async function ensureMatchedWorkout(
   /**
    * Answer from what is stored, or computed in memory, and persist nothing — for
    * an admin viewing the app as this athlete (lib/auth/view-as.ts).
+   * `copies`: the match may be on the run's dropped copy (run-match.ts). For grading only: who is asked about a run
+   * (feedback/quality-hour) and the pack choice go by the run's own match, as before.
    */
-  opts: { readOnly?: boolean } = {},
+  opts: { readOnly?: boolean; copies?: boolean } = {},
 ): Promise<MatchedWorkout | null> {
   let noTable = false;
   try {
     const existing = await lookup(supabase, activityId, athleteId);
     if (existing) return existing;
+    // The plan slot is taken by the copy, so the matcher below would not give it to this run.
+    const onCopy = opts.copies ? await lookupOnCopy(supabase, activityId, athleteId) : null;
+    if (onCopy) return onCopy;
   } catch (error) {
     // Not read: there may be one made by hand, and it wins over anything computed here.
     if (!isMissingMatchesTable(error)) throw error;

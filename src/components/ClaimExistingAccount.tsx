@@ -80,6 +80,7 @@ export default function ClaimExistingAccount() {
             route does not tell this component, and it must not — see its header. */}
         <p className="mt-1.5 text-13 text-ink-500 leading-relaxed">{t('sentBody')}</p>
         <p className="mt-1.5 text-13 text-ink-400 leading-relaxed">{t('sentHint')}</p>
+        <p className="mt-1.5 text-13 text-ink-400 leading-relaxed">{t('codeWay')}</p>
       </div>
     );
   }
@@ -120,6 +121,8 @@ export default function ClaimExistingAccount() {
             placeholder={t('emailPlaceholder')}
             className="mt-1 w-full min-h-[44px] bg-page border border-ink-300 rounded-2xl px-4 py-3 text-base text-ink-700 placeholder-ink-400 text-left focus:outline-none focus:ring-2 focus:ring-brand-600"
           />
+          {/* To everybody, whatever they typed: staff are never mailed a link, and must not learn it from here. */}
+          <p className="mt-2 text-13 text-ink-400 leading-relaxed">{t('codeWay')}</p>
           {error && <p className="mt-2 text-13 font-semibold text-accent-red-ink">{error}</p>}
           <div className="mt-3 flex items-center gap-2">
             <Button type="submit" disabled={busy || !email} className={cn('flex-1', busy && 'opacity-70')}>

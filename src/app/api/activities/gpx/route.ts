@@ -18,6 +18,7 @@ export async function GET(request: Request) {
   if (!activityId || !/^[0-9a-f-]{36}$/i.test(activityId)) return NextResponse.json({ error: 'activityId (uuid) required' }, { status: 400 });
   const { denied, caller } = await resolveVerifiedCaller(request);
   if (denied) return denied;
+  if (caller.viewingAsBy) return NextResponse.json({ error: 'read-only while viewing as', code: 'view_as_read_only' }, { status: 403 });
   const supabase = createServerClient();
   const { data: row } = await supabase.from('athlete_activities').select('athlete_id, strava_gpx_url').eq('id', activityId).maybeSingle();
   if (!row || (row.athlete_id !== caller.athleteId && !caller.isSuperUser)) return NextResponse.json({ error: 'Not found' }, { status: 404 });

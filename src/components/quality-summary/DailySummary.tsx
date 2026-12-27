@@ -158,7 +158,7 @@ const PARTS = [
   { key: 'missed', tone: 'bg-[#5F5F5F]' },
 ] as const;
 
-/** Ran, no data and did not run: three groups that together are the planned ones. */
+/** Ran, no data and did not do the workout (another run is not it): three groups that together are the planned ones. */
 function Split({ t, counts }: { t: T; counts: Counts }) {
   return (
     <>
@@ -222,11 +222,14 @@ function Group({ t, group: g, min }: { t: T; group: GroupSummary; min: number })
   );
 }
 
+/** Counted once, from 08:00 the morning after, like the answers: until then not missing, only not out yet. */
+const notOut = (v: VsPlan['distance']) => !!v && 'withheld' in v && (v.withheld as string) === 'not_yet';
+
 function PlanTable({ t, vs, min }: { t: T; vs: VsPlan; min: number }) {
   const rows: Array<{ key: 'distance' | 'fastPace'; v: VsPlan['distance']; show: (x: number) => string }> = [
     { key: 'distance', v: vs.distance, show: (x) => x.toFixed(1) }, { key: 'fastPace', v: vs.fastPace, show: formatPace },
   ];
-  const cell = (v: VsPlan['distance'], side: keyof PlanActual, show: (x: number) => string) => (!v ? '–' : 'withheld' in v ? t('hidden') : <Ltr>{show(v[side])}</Ltr>);
+  const cell = (v: VsPlan['distance'], side: keyof PlanActual, show: (x: number) => string) => (!v ? '–' : 'withheld' in v ? t(notOut(v) ? 'notYet' : 'hidden') : <Ltr>{show(v[side])}</Ltr>);
   const end = 'w-16 pt-[7px] text-end';
   return (
     <>
@@ -238,7 +241,8 @@ function PlanTable({ t, vs, min }: { t: T; vs: VsPlan; min: number }) {
           ))}
         </tbody>
       </table>
-      {rows.some(({ v }) => v && 'withheld' in v) && <p className="mt-1.5 text-[12.5px] text-ink-700">{t('fewRuns', { min })}</p>}
+      {rows.some(({ v }) => notOut(v)) && <p className="mt-1.5 text-[12.5px] text-ink-700">{t.rich('planAt', { n })}</p>}
+      {rows.some(({ v }) => v && 'withheld' in v && !notOut(v)) && <p className="mt-1.5 text-[12.5px] text-ink-700">{t('fewRuns', { min })}</p>}
     </>
   );
 }

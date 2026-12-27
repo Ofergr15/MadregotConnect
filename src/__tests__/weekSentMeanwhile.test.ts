@@ -31,7 +31,7 @@ function sentBy(file: string, from: string, method: 'POST', vars: Record<string,
   const code = src(file);
   const at = code.indexOf(from);
   expect(at).toBeGreaterThan(-1);
-  const body = code.slice(at).match(new RegExp(`fetch\\('/api/plans', \\{\\s*method: '${method}',[\\s\\S]*?body: JSON\\.stringify\\((\\{[\\s\\S]*?\\})\\),`))![1];
+  const body = code.slice(at).match(new RegExp(`fetch\\('/api/plans', \\{\\s*method: '${method}',[\\s\\S]*?body: JSON\\.stringify\\((\\{[\\s\\S]*?\\})\\),\\s*signal:`))![1]; // to its real end: a field may hold `{})` too
   return new Function(...Object.keys(vars), `return ${body}`)(...Object.values(vars)) as Record<string, unknown>;
 }
 const call = (method: 'POST', body: unknown) =>
@@ -50,7 +50,7 @@ beforeEach(() => { db = createMemoryDb({ schema: SCHEMA }); });
 
 describe('the planner saves a new week it saw no plan for', () => {
   const PAGE = 'app/(app)/dashboard/plan/new/page.tsx';
-  const vars = { HARDCODED_COACH_ID: COACH_ID, weekStartDate: WEEK, inputText: 'text', imageFile: null, grouped: lists('parsed'), parsedBody: {}, weekLabel: 'week' };
+  const vars = { HARDCODED_COACH_ID: COACH_ID, weekStartDate: WEEK, inputText: 'text', imageFile: null, grouped: lists('parsed'), parsedBody: {}, weekLabel: 'week', quiet: true };
   const doors: Array<[string, string]> = [['text or a file', 'const parsePlan ='], ['the week\'s program', 'const doSyncFromProgram =']];
   const save = (from: string) => call('POST', sentBy(PAGE, from, 'POST', vars));
 

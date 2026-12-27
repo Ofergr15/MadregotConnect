@@ -520,7 +520,7 @@ function LegacyRegister() {
       });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        throw new Error(data.error === 'invalid-email' ? 'האימייל לא נראה תקין' : 'ההרשמה נכשלה, נסו שוב');
+        throw new Error(data.error === 'invalid-email' ? 'האימייל לא נראה תקין' : res.status === 429 ? 'היו יותר מדי ניסיונות. אפשר לנסות שוב בעוד כמה דקות.' : 'ההרשמה נכשלה, נסו שוב');
       }
       // Still posted, even on a repeat: the request is idempotent server-side, and
       // it is how a corrected group choice gets saved. Only the wording changes.

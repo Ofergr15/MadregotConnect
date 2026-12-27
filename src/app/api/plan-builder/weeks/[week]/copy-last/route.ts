@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { copyLastWeek } from '@/lib/plan-builder/server';
-import { withDraftVersion } from '@/lib/plan-builder/draft-version';
+import { mayDeleteDraft, withDraftVersion } from '@/lib/plan-builder/draft-version';
 import { badWeek, fail, gate } from '@/lib/plan-builder/route-helpers';
 
 export const dynamic = 'force-dynamic';
@@ -20,6 +20,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ wee
     const copied = await copyLastWeek(createServerClient(), week, me, who);
     if (!copied) return NextResponse.json({ error: 'no published plan last week' }, { status: 404 });
     const { copiedFrom, ...draft } = copied;
-    return NextResponse.json({ draft: withDraftVersion(draft), ...(copiedFrom ? { copiedFrom } : {}) });
+    return NextResponse.json({ draft: withDraftVersion(draft), ...mayDeleteDraft(who, draft), ...(copiedFrom ? { copiedFrom } : {}) });
   } catch (e) { return fail(e, 'copy last week failed'); }
 }

@@ -296,3 +296,37 @@ describe('R9-03: a report is found by its run, not by the date', () => {
     expect([pending(reviewKey('pain', '2026-09-15', 'extra')), pending(reviewKey('pain', '2026-09-15', null))]).toEqual([0, 0]);
   });
 });
+
+describe('R9-06: a message after the day of a missed session answers it', () => {
+  const missed = (date: string) => workout({ date, completed: false, actual: null });
+  const q = (workouts: WorkoutAdherenceRow[], wrote?: string, today = '2026-09-18') => buildQueue(
+    report([{ athleteId: 'a', name: 'A', workouts }, { athleteId: 'z', name: 'Z', workouts: [paced('2026-09-14', 300)] }]),
+    new Set(), { today, ...(wrote ? { staffWroteOn: new Map([['a', wrote]]) } : {}) });
+  const a = (r: ReturnType<typeof q>) => r.rows.find((x) => x.athleteId === 'a')!;
+
+  it('nobody wrote, or before the day was over: they stay on top', () => {
+    for (const wrote of [undefined, '2026-09-13', '2026-09-14']) {
+      const r = q([missed('2026-09-14')], wrote);
+      expect(r.rows[0]).toMatchObject({ athleteId: 'a', reason: 'missed', missedCount: 1 });
+      expect(r.rows[0].workouts[0]).not.toHaveProperty('messaged');
+    }
+  });
+
+  it('written to the day after: off the list, below whoever still waits', () => {
+    const r = q([missed('2026-09-14')], '2026-09-15');
+    expect(r.rows.map((x) => x.athleteId)).toEqual(['z', 'a']);
+    expect(a(r)).toMatchObject({ reason: 'reviewed', missedCount: 0, pendingCount: 0, reviewedCount: 0 });
+    expect(a(r).workouts[0]).toMatchObject({ messaged: true, reviewed: false });
+    expect(r.totals.missed).toBe(0);
+  });
+
+  it('missed again after the message: back, for that one only', () => {
+    const r = q([missed('2026-09-14'), missed('2026-09-16')], '2026-09-15');
+    expect(a(r)).toMatchObject({ reason: 'missed', missedCount: 1, headline: { date: '2026-09-16' } });
+  });
+
+  it('a run they did still waits for its own review', () => {
+    const r = q([missed('2026-09-14'), paced('2026-09-15', 300)], '2026-09-16');
+    expect(a(r)).toMatchObject({ reason: 'unreviewed', missedCount: 0, pendingCount: 1, headline: { date: '2026-09-15' } });
+  });
+});

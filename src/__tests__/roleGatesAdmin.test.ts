@@ -15,6 +15,8 @@ import { ID, assertGate, routeModule, type GateRow } from './helpers/roleGateMat
  *
  * A route made wider (a runner let in) or narrower (its staff locked out) fails
  * its row. If that was the decision, change the row in the same PR.
+ *
+ * Not here: admin/leads and admin/leads/touch open by a list of people, not by role (inquiriesAccess.test.ts).
  */
 
 vi.mock('@/lib/maintenance', async (orig) => ({ ...(await orig<typeof import('@/lib/maintenance')>()), readMaintenance: async () => ({ on: false, allow: [] }) }));
@@ -77,11 +79,11 @@ const ROWS: GateRow[] = [
   ['POST', 'admin/join-requests/[id]/decision', 'approver', 400],
   ['GET', 'admin/joiners/in-progress', 'super', 404],
   ['POST', 'admin/joiners/remind', 'super', 404],
-  ['GET', 'admin/leads', 'staff', 200],
-  ['POST', 'admin/leads/touch', 'staff', 400],
   ['GET', 'admin/manager-home', 'manager', 200],
   ['GET', 'admin/mobile-tab-permissions', 'staff', 200],
   ['PUT', 'admin/mobile-tab-permissions', 'admin', 400],
+  ['GET', 'admin/club-management', 'admin', 404], // behind native_mgmt_club_management
+  ['GET', 'admin/club-management/people', 'admin', 404],
   ['GET', 'admin/move', 'super', 200],
   ['POST', 'admin/move', 'super', 400],
   ['GET', 'admin/native-min-version', 'admin', 200],
@@ -129,9 +131,9 @@ const ROWS: GateRow[] = [
   ['GET', 'admin/stories/person', 'admin', 400],
   ['PATCH', 'admin/stories/person', 'admin', 400],
   ['DELETE', 'admin/stories/person', 'admin', 400],
-  ['GET', 'admin/strava/webhook-subscribe', 'staff', 'any'],
-  ['POST', 'admin/strava/webhook-subscribe', 'staff', 'any'],
-  ['DELETE', 'admin/strava/webhook-subscribe', 'staff', 'any'],
+  ['GET', 'admin/strava/webhook-subscribe', 'admin', 'any'],
+  ['POST', 'admin/strava/webhook-subscribe', 'admin', 'any'],
+  ['DELETE', 'admin/strava/webhook-subscribe', 'admin', 'any'],
   ['GET', 'admin/surveys', 'approver', 200],
   ['POST', 'admin/surveys', 'admin', 400],
   ['PUT', 'admin/tab-permissions', 'admin', 400],

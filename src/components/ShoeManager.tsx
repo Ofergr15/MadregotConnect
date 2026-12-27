@@ -7,6 +7,7 @@ import { cn } from '@/lib/utils';
 import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { Sheet, Switch, ConfirmSheet, SaveFailed } from '@/components/ui';
 import { apiHeaders } from '@/lib/api';
+import { useShoesShown } from '@/lib/features/use-shoes-shown';
 import {
   SHOE_CATALOG,
   catalogShoeName,
@@ -32,6 +33,11 @@ interface Shoe {
  * distance limit → a push, handled server-side (src/lib/shoes.ts).
  */
 export function ShoeManager({ athleteId }: { athleteId: string }) {
+  // Hidden = nothing is drawn and nothing is read.
+  return useShoesShown() ? <ShoeList athleteId={athleteId} /> : null;
+}
+
+function ShoeList({ athleteId }: { athleteId: string }) {
   const t = useTranslations('shoeManager');
   const [shoes, setShoes] = useState<Shoe[]>([]);
   const [loading, setLoading] = useState(true);

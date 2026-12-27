@@ -16,6 +16,8 @@ import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { approvalWhatsAppText } from '@/lib/install/flag';
 import { Button, Card, EmptyState, Skeleton, SaveFailed } from '@/components/ui';
 import { AthleteLink } from '@/components/AthleteLink';
+import { RejectRequestSheet, reasonField } from '@/components/admin/RejectRequestSheet';
+import type { RejectReason } from '@/lib/signup-decisions';
 import { teammateHref } from '@/lib/athletes/profile-link';
 import { personMatches } from '@/lib/search/match';
 import {
@@ -152,6 +154,7 @@ export default function EntryQueuePage() {
   // A /register applicant has no דבוקה until somebody picks one, and approving
   // without one is a 400 from the API — so the choice lives on their card.
   const [orphanGroup, setOrphanGroup] = useState<Record<string, string>>({});
+  const [declining, setDeclining] = useState<PendingSignupRequest | null>(null);
   const [orphanResult, setOrphanResult] = useState<Record<string, 'approved' | 'rejected' | 'failed' | null>>({});
   // People approved on this visit, with their link: the card itself leaves the list
   // the moment it is approved, and "send it on WhatsApp" is the next thing to do.
@@ -167,7 +170,7 @@ export default function EntryQueuePage() {
   // in a different place — not the same spot the first tap was in.
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [removeRefusal, setRemoveRefusal] = useState<Record<string, string>>({});
-  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'restored' | 'failed' | null>>({});
+  const [removeResult, setRemoveResult] = useState<Record<string, 'removed' | 'restored' | 'waiting' | 'failed' | null>>({});
 
   const allMembers = useMemo(() => data?.members || [], [data]);
   // Two lists, and everything below the split is about the first one. A removed
@@ -342,7 +345,7 @@ export default function EntryQueuePage() {
    * possible from the same card — otherwise a spam signup sits in the queue forever
    * and the count at the top stops meaning anything.
    */
-  const decideOrphan = async (req: PendingSignupRequest, action: 'approve' | 'reject') => {
+  const decideOrphan = async (req: PendingSignupRequest, action: 'approve' | 'reject', reason: RejectReason | null = null) => {
     const groupId = orphanGroup[req.id] || req.groupId;
     if (action === 'approve' && !groupId) return;
     setBusyId(req.id);
@@ -351,7 +354,7 @@ export default function EntryQueuePage() {
       const res = await fetch('/api/admin/registrations/approve', {
         method: 'POST',
         headers: await bearerHeaders(),
-        body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId } : { id: req.id, action }),
+        body: JSON.stringify(action === 'approve' ? { id: req.id, action, groupId } : { id: req.id, action, ...reasonField(reason) }),
       });
       // Somebody else may have decided first: the answer is still ok, and names THEIR decision.
       const body = res.ok ? await res.json().catch(() => ({})) : {};
@@ -388,7 +391,8 @@ export default function EntryQueuePage() {
         body: JSON.stringify({ athleteId: member.id, action }),
       });
       if (res.ok) {
-        setRemoveResult((prev) => ({ ...prev, [member.id]: action === 'remove' ? 'removed' : 'restored' }));
+        const answer = (await res.json().catch(() => ({}))) as { waiting?: boolean };
+        setRemoveResult((prev) => ({ ...prev, [member.id]: action === 'remove' ? 'removed' : answer.waiting ? 'waiting' : 'restored' }));
         setConfirmRemove(null);
         mutate();
         mutateMaintenance();
@@ -721,6 +725,11 @@ export default function EntryQueuePage() {
 
       {/* The /register applicants, ahead of the members: somebody outside the club
           is waiting on an answer, which outranks a member who hasn't finished. */}
+      <RejectRequestSheet
+        who={declining ? declining.fullName || declining.email : null}
+        onClose={() => setDeclining(null)}
+        onReject={(reason) => { if (declining) void decideOrphan(declining, 'reject', reason); }}
+      />
       {visibleOrphans.length > 0 && (
         <div className="space-y-3">
           {visibleOrphans.map((r) => {
@@ -736,10 +745,11 @@ export default function EntryQueuePage() {
                         address IS the identity, and an ellipsis took the domain —
                         the part that tells gmail from a typo. */}
                     {r.fullName && <p className="text-[15px] font-semibold text-ink-700" dir="auto">{r.fullName}</p>}
-                    <p className={r.fullName ? 'text-xs text-ink-500 break-all' : 'text-[15px] font-semibold text-ink-700 break-all'} dir="ltr">{r.email}</p>
+                    <p className={r.fullName ? 'text-xs text-ink-500 break-all' : 'text-[15px] font-semibold text-ink-700 break-all'} dir="ltr">{r.email || (r.fullName ? '' : '—')}</p>
                     <p className="text-xs text-ink-400 mt-0.5" dir="rtl">
                       {t('orphanLine', { date: dateOnly(r.createdAt) || '—' })}
                     </p>
+                    {r.joiner?.stravaWaiting && <p className="text-xs font-semibold text-ink-700 mt-1" dir="auto">{t('orphanStravaWaiting')}</p>}
                     {/* What they told the unified sign-up (lib/join/intake): best time, how they came, the academy. */}
                     {!!r.intake?.length && (
                       <div className="mt-1.5 flex flex-wrap gap-1" dir="rtl">
@@ -804,7 +814,7 @@ export default function EntryQueuePage() {
                       <UserCheck className="h-4 w-4" />
                       {busyId === r.id ? t('saving') : t('orphanApprove')}
                     </Button>
-                    <Button variant="ghost" onClick={() => decideOrphan(r, 'reject')} disabled={busyId === r.id}>
+                    <Button variant="ghost" onClick={() => setDeclining(r)} disabled={busyId === r.id}>
                       {t('orphanReject')}
                     </Button>
                   </div>
@@ -835,6 +845,11 @@ export default function EntryQueuePage() {
           there is exactly one thing to know about them (they're out) and one thing
           to do (put them back), and drawing six steps for somebody who isn't
           walking them would say they're stuck when they're simply not here. */}
+      {/* Their card left this list with the answer, so it is said here, until they are approved. */}
+      {filter === 'removed' && members.filter((m) => removeResult[m.id] === 'waiting' && !m.approved).map((m) => (
+        <p key={m.id} role="status" dir="auto" className="text-sm font-semibold text-ink-700">{t('restoreWaiting', { name: m.name })}</p>
+      ))}
+
       {visibleRemoved.length > 0 && (
         <div className="space-y-3">
           <p className="text-xs text-ink-400 leading-relaxed" dir="rtl">{t('removedIntro')}</p>
@@ -1159,7 +1174,7 @@ export default function EntryQueuePage() {
                   </div>
                 )}
 
-                {removeResult[m.id] && (
+                {removeResult[m.id] && !(removeResult[m.id] === 'waiting' && m.approved) && (
                   <p
                     className={cn(
                       'mt-2.5 text-xs font-semibold',
@@ -1171,6 +1186,8 @@ export default function EntryQueuePage() {
                       ? t('removeDone')
                       : removeResult[m.id] === 'restored'
                         ? t('restoreDone')
+                        : removeResult[m.id] === 'waiting'
+                          ? t('restoreWaiting', { name: m.name })
                         : removeRefusal[m.id] || t('resultFailed')}
                   </p>
                 )}

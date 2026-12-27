@@ -41,6 +41,12 @@ export const INTERRUPTED = 'השליחה נקטעה באמצע. לשלוח שו�
 
 const isQueue = (r: DeliveryLike) => !!r.workout_data && r.workout_data.queued === true;
 
+/**
+ * The session's day passed (`today` in Israel) and the iPhone never confirmed. Not "done" and not "failed": not known.
+ * Said beside `state`, which stays 'waiting': an installed app counts a state it does not know as still being sent.
+ */
+export const neverConfirmed = (r: Pick<RunnerStatus, 'state'>, date: string, today: string): boolean => r.state === 'waiting' && date < today;
+
 /** One runner's rows → one state. The newest attempt wins. */
 export function runnerState(rows: DeliveryLike[], now: number = Date.now()): RunnerStatus | null {
   const live = rows.filter((r) => !r.superseded_at).sort((a, b) => a.created_at.localeCompare(b.created_at));

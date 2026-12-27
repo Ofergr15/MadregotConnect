@@ -155,7 +155,7 @@ export function buildPlanWeekStatus(
         name: entry.name,
         kind: 'no_plan',
         reason: extra?.hasBand === false
-          ? 'עוד אין דבוקה ועוד אין תוכנית'
+          ? 'עוד אין רמה ועוד אין תוכנית'
           : isNew ? 'חדש באקדמיה, עוד אין תוכנית' : 'עוד אין תוכנית לשבוע הזה',
         canResend: false,
       });

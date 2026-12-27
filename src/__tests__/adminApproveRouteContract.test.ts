@@ -7,7 +7,8 @@ import { createMemoryDb } from './helpers/memory-db';
 
 const schema: Record<string, string[]> = {
   athletes: ['id', 'name', 'email', 'approved', 'approved_at', 'approved_by', 'is_academy', 'garmin_auth', 'invite_token', 'group_id', 'first_seen_at', 'strava_auth', 'status'],
-  signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email'],
+  signup_requests: ['id', 'athlete_id', 'status', 'notify_email', 'email', 'created_at'],
+  email_log: ['id', 'template', 'athlete_id', 'status', 'created_at'],
   groups: ['id', 'name'],
 };
 const db = createMemoryDb({ schema });
@@ -17,7 +18,13 @@ vi.mock('@/lib/auth-session', async (orig) => ({ ...(await orig<typeof import('@
 const fx: Record<string, number> = {};
 const count = (k: string) => async () => { fx[k] = (fx[k] ?? 0) + 1; return {}; };
 vi.mock('@/lib/maintenance-release', () => ({ releaseFromMaintenance: count('release') }));
-vi.mock('@/lib/email', () => ({ notifyUserApproved: count('mailUser'), notifyAdminUserApproved: count('mailAdmin'), notifyAcademyApproved: count('mailAcademy') }));
+let userMail: { ok: boolean };
+let toldMailed: unknown[] = [];
+let academyMails: Array<{ email: string; link: boolean }> = [];
+vi.mock('@/lib/email', () => ({
+  notifyUserApproved: async () => { await count('mailUser')(); return userMail; },
+  notifyAdminUserApproved: async (_a: unknown, _u: unknown, mailed: unknown) => { toldMailed.push(mailed); return count('mailAdmin')(); },
+  notifyAcademyApproved: async (u: { email: string; token: string | null }) => { academyMails.push({ email: u.email, link: !!u.token }); await count('mailAcademy')(); return userMail; } }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: count('push') }));
 vi.mock('@/lib/onboarding/events', () => ({ recordOnbEvent: count('onb'), deviceFromUa: () => null }));
 vi.mock('@/lib/onboarding/approval-sync', () => ({ syncApprovedJoiner: count('sync') }));
@@ -39,6 +46,7 @@ beforeEach(() => {
     { id: 'nogroup', name: 'N', email: 'n@example.test', approved: false, is_academy: false, group_id: null, status: 'active' },
   );
   session = approver;
+  userMail = { ok: true }; toldMailed = []; academyMails = [];
 });
 
 describe('POST /api/admin/approve contract', () => {
@@ -66,6 +74,17 @@ describe('POST /api/admin/approve contract', () => {
     expect(r.status).toBe(200);
     expect(row('p')).toMatchObject({ approved: true, approved_by: 'c@example.test' });
     expect(outbound()).toBeGreaterThanOrEqual(1);
+  });
+  it("the approver's own mail is told whether a mail really went", async () => {
+    Object.assign(row('p'), { first_seen_at: '2026-12-01T00:00:00Z' });
+    await call({ athleteId: 'p' });
+    Object.assign(row('p'), { approved: false });
+    userMail = { ok: false };
+    await call({ athleteId: 'p' });
+    // Not signed in yet: the joiner sync is what mails, and here it mailed nothing.
+    Object.assign(row('p'), { approved: false, first_seen_at: null });
+    await call({ athleteId: 'p' });
+    expect(toldMailed).toEqual([true, false, false]);
   });
   it('REPLAY: a second approve is 200 "Already approved", with no second approval mail or push', async () => {
     await call({ athleteId: 'p' });
@@ -108,5 +127,58 @@ describe('POST /api/admin/approve with a legacy NULL approved (B30 guard)', () =
     const r = await call({ athleteId: 'legacy' });
     expect(r.body.message).not.toBe('Already approved');
     expect(db.tables.athletes.find((x) => x.id === 'legacy')!.approved).toBe(true);
+  });
+});
+
+describe('an academy applicant who came in through Strava', () => {
+  const STAND_IN = 'strava_1@strava.madregot.local';
+  const applicant = (over: object = {}) => Object.assign(row('p'), { email: STAND_IN, is_academy: true, group_id: null, garmin_auth: null, strava_auth: 'S', ...over });
+  const left = (email: string | null, created_at: string, athlete_id = 'p') =>
+    db.tables.signup_requests.push({ id: `r${db.tables.signup_requests.length}`, athlete_id, status: 'pending', email: STAND_IN, notify_email: email, created_at });
+
+  it('is told at the address they left last, once, with no join link: they have an account', async () => {
+    applicant();
+    left('typo@example.com', '2026-12-01T00:00:00Z');
+    left('dana@example.com', '2026-12-02T00:00:00Z');
+    left('other@example.com', '2026-12-03T00:00:00Z', 'someone-else');
+    await call({ athleteId: 'p' });
+    await call({ athleteId: 'p' });
+    expect(academyMails).toEqual([{ email: 'dana@example.com', link: false }]);
+    expect(toldMailed).toEqual([true]);
+  });
+  it('two approvals at once are one mail', async () => {
+    applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');
+    await Promise.all([call({ athleteId: 'p' }), call({ athleteId: 'p' })]);
+    expect(academyMails).toHaveLength(1);
+  });
+  it('left no address: no mail, and the approver is told so', async () => {
+    applicant(); left(null, '2026-12-01T00:00:00Z');
+    await call({ athleteId: 'p' });
+    expect(academyMails).toEqual([]);
+    expect(toldMailed).toEqual([false]);
+  });
+  it.each(['academy_approved', 'academy_accepted'])('already had an acceptance mail (%s): not a second one', async (template) => {
+    applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');
+    db.tables.email_log.push({ id: 'l', template, athlete_id: 'p', status: 'delivered', created_at: '2026-12-01T00:00:00Z' });
+    await call({ athleteId: 'p' });
+    expect(academyMails).toEqual([]);
+  });
+  it('an earlier try that never went does not count as one', async () => {
+    applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');
+    db.tables.email_log.push({ id: 'l', template: 'academy_approved', athlete_id: 'p', status: 'skipped', created_at: '2026-12-01T00:00:00Z' });
+    await call({ athleteId: 'p' });
+    expect(academyMails).toHaveLength(1);
+  });
+  it('the mail log could not be read: no mail', async () => {
+    applicant(); left('dana@example.com', '2026-12-01T00:00:00Z');
+    const had = schema.email_log; delete schema.email_log;
+    await call({ athleteId: 'p' });
+    schema.email_log = had;
+    expect(academyMails).toEqual([]);
+  });
+  it('a real address on the row is mailed there with the link, as before', async () => {
+    applicant({ email: 'dana@example.com', strava_auth: null }); left('other@example.com', '2026-12-01T00:00:00Z');
+    await call({ athleteId: 'p' });
+    expect(academyMails).toEqual([{ email: 'dana@example.com', link: true }]);
   });
 });

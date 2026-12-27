@@ -14,6 +14,7 @@ import { formNameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { HONEYPOT_FIELD, looksLikeToken, numberOnly, phoneProblem, splitName } from '@/lib/academy/intake';
 import { GROUP_DISPLAY, GROUP_TINT } from '@/lib/academy/intake-display';
 import { GENDER_OPTIONS, STILL_HEALTHY_CHANGED, STILL_HEALTHY_YES, maskPhone } from '@/lib/academy/import-form';
+import { levelName } from '@/lib/academy/bands';
 
 // Mirrors the current Google Form "שאלון אישי להצטרפות אל Madregot Academy".
 // Structured name/email/phone are lifted into columns; everything else is stored
@@ -61,7 +62,7 @@ const FIELDS: Field[] = [
   // Optional (Ofer, 2026-10-20): what is not given here is asked in the app's setup.
   { key: 'height', label: 'גובה (בס״מ)', type: 'number', inputMode: 'numeric' },
   { key: 'city', label: 'מקום מגורים', type: 'text', required: true },
-  { key: 'group', label: 'לאיזה דבוקה תרצה להשתייך', type: 'radio', required: true, options: [
+  { key: 'group', label: 'איזו רמה מתאימה לך?', type: 'radio', required: true, options: [
     'דבוקה 4 מרתון חזק עם רצון לסאב 3',
     'דבוקה 5 אימון למרתון באזור ה-3:30',
     'דבוקה 6 ביצוע מרתון מלא בכל תוצאה',
@@ -111,7 +112,7 @@ const FIELDS: Field[] = [
 const FULL_STEPS: { title: string; name: string; sub: string; keys: string[] }[] = [
   { title: 'הפרטים שלך', name: 'פרטים', sub: 'ממלאים פעם אחת, ונחזור אליך בימים הקרובים', keys: ['firstName', 'lastName', 'email', 'phone', 'focus'] },
   { title: 'קצת עליך', name: 'עליך', sub: 'כמה פרטים כדי שנכיר אותך', keys: ['birthDate', 'weight', 'height', 'city'] },
-  { title: 'הריצה שלך', name: 'הריצה', sub: 'כדי שנשבץ אותך בדבוקה הנכונה', keys: ['runningHistory', 'group', 'achievements', 'hearAbout', 'hearAboutOther'] },
+  { title: 'הריצה שלך', name: 'הריצה', sub: 'כדי שנשבץ אותך ברמה הנכונה', keys: ['runningHistory', 'group', 'achievements', 'hearAbout', 'hearAboutOther'] },
   // No kit sizes here (Ofer, 10-20: "sizes only in the app, not in the first form —
   // no point in them before the fit call"). They are asked in the app's profile
   // completion; the fields below stay defined so older applications still show them.
@@ -227,15 +228,14 @@ function GroupRow({ option, on, onPick }: { option: string; on: boolean; onPick:
   const d = GROUP_DISPLAY[option];
   const [bg, fg, line] = (d && GROUP_TINT[d.n]) || ['#F6F6F9', '#4A4B57', '#E6E6EC'];
   return (
-    // The accessible name is the stored answer itself, so what a screen reader says
-    // and what the manager later reads are the same words.
-    <button type="button" role="radio" aria-checked={on} aria-label={option} onClick={onPick} className={row(on)}>
+    // The accessible name is the whole stored answer, with the academy's word for it (רמה).
+    <button type="button" role="radio" aria-checked={on} aria-label={levelName(option)} onClick={onPick} className={row(on)}>
       <span aria-hidden="true" className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] border text-[14px] font-black"
         style={{ background: bg, color: fg, borderColor: line }}>
         {d ? <bdi dir="ltr">{d.n}</bdi> : '·'}
       </span>
       <span aria-hidden="true" className="min-w-0">
-        <NumberRuns text={d ? d.name : option} />
+        <NumberRuns text={d ? d.name : levelName(option)} />
         {d?.sub && <span className="mt-px block text-[12.5px] font-medium text-ink-400"><NumberRuns text={d.sub} /></span>}
       </span>
     </button>

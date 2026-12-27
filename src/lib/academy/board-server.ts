@@ -21,6 +21,7 @@ import { CHANNEL_TYPE, getStreamServerClient } from '@/lib/stream/server';
 import { filterQualifyingRuns } from '@/lib/prs/pr-buckets';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { RECORD_DAYS, RECORD_MIN_M } from './records';
+import { feedbackKeysOf } from '@/lib/feedback/keys';
 import { readAll } from './load-server';
 import { academyChannelId, replyDates, type StreamMessageLike } from './thread';
 import { personalRecord } from './workout-extras';
@@ -34,18 +35,7 @@ export const THREAD_WINDOW = 100;
 /** The PR window and floor, as /api/academy/workout reads them (records.ts: 1 km and up), read whole. */
 const PR_DAYS = RECORD_DAYS;
 
-/**
- * The keys a run's "איך הרגשת?" can be stored under: its garmin_activity_id, and — for a
- * Strava run later upgraded in place to its Garmin twin — the `-strava_activity_id` it was
- * answered under before the upgrade (U12), so the answer is not orphaned.
- */
-export function feedbackKeysOf(act: { garmin_activity_id?: unknown; strava_activity_id?: unknown }): number[] {
-  const out: number[] = [];
-  if (act.garmin_activity_id != null && Number.isFinite(Number(act.garmin_activity_id))) out.push(Number(act.garmin_activity_id));
-  const s = Number(act.strava_activity_id);
-  if (act.strava_activity_id != null && Number.isFinite(s) && s > 0 && !out.includes(-s)) out.push(-s);
-  return out;
-}
+export { feedbackKeysOf };
 
 export interface RowMarks {
   /** 0–4 (חלש מאוד … חזק מאוד), the trainee's own answer. */

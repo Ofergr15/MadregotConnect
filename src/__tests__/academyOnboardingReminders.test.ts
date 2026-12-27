@@ -1,3 +1,4 @@
+import { fakeLedger } from './helpers/tick-ledger';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 /** The academy's two reminders on the way in: the details form, and the install. Once each, 2–14 days on. */
@@ -29,7 +30,7 @@ function query(rows: Row[]) {
 }
 const db = { from: (t: string) => query(tables[t] || []) } as never;
 const fired = new Set<string>();
-const ledger = { already: async (t: string) => fired.has(t), markFired: async (t: string) => { fired.add(t); } };
+const ledger = fakeLedger(fired);
 
 const { runAcademyOnboardingReminders } = await import('@/lib/academy/onboarding-reminders');
 const now = new Date('2026-10-22T07:00:00Z');

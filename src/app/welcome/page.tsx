@@ -125,7 +125,7 @@ export default function WelcomePage() {
     try {
       const res = await post({ action: 'verify', code });
       const data = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(data.error === 'wrong-code' ? (data.left ? `הקוד לא נכון. נשארו עוד ${data.left} ניסיונות.` : 'הקוד לא נכון. בקשו קוד חדש.') : 'הקוד פג תוקף. בקשו קוד חדש.');
+      if (!res.ok) throw new Error(data.error === 'wrong-code' && data.left ? (data.left === 1 ? 'הקוד לא נכון. נשאר ניסיון אחד.' : `הקוד לא נכון. נשארו עוד ${data.left} ניסיונות.`) : 'הקוד לא נכון או שפג תוקפו. אפשר לנסות שוב, או לבקש קוד חדש. כדאי לבדוק שהמייל נכון.');
       if (data.session?.access_token && data.session?.refresh_token) {
         await getSupabase().auth.setSession({ access_token: data.session.access_token, refresh_token: data.session.refresh_token });
       }
@@ -178,6 +178,13 @@ export default function WelcomePage() {
                 לא הגיע? כדאי לבדוק בספאם
                 {help && <> · <a href={help} target="_blank" rel="noopener noreferrer" className="font-bold underline">כתבו לנו בווטסאפ</a></>}
               </p>
+              {/* The same for every typed address. A personal link's person has joined already. */}
+              {unknown && (
+                <>
+                  <p className="text-center text-[13px]" style={{ color: JOURNEY.soft }}>לא הגיע קוד? אם ההרשמה עוד מחכה לאישור, קוד יישלח רק אחרי האישור.</p>
+                  <SecondaryButton href="/register">עוד לא הצטרפתם? לבקשת הצטרפות</SecondaryButton>
+                </>
+              )}
             </>
           }
         >

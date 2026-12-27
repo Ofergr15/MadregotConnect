@@ -120,14 +120,26 @@ describe('the pure half', () => {
 
   it('names the role, the person who added them, and where the tap goes', () => {
     const he = roleGrantedCopy('he', { role: 'academy_coach', by: 'Ofer Gros' });
-    expect(he.title).toBe('🎓 קיבלת תפקיד חדש: מאמן אקדמיה');
-    expect(he.body).toContain('Ofer הוסיף אותך');
+    expect(he.title).toBe('🎓 קיבלת תפקיד חדש: צוות האימון באקדמיה');
+    expect(he.body).toContain('נוספת על ידי Ofer');
     expect(he.body).toContain('תצוגת המאמן');
     expect(roleGrantedCopy('en', { role: 'admin' }).body).not.toContain('undefined');
   });
 });
 
 describe('PUT /api/admin/roles', () => {
+  it('a Strava that is on the row already is said with a new right, not without one, and is left alone', async () => {
+    const { PUT } = await import('@/app/api/admin/roles/route');
+    const put = async (body: object) => (await PUT(req('PUT', { athleteId: 'shahar', ...body }))).json();
+    expect(await put({ roles: ['coach'] })).not.toHaveProperty('stravaToCheck');
+    const shahar = db.athletes.find((a) => a.id === 'shahar')!;
+    shahar.strava_athlete_id = 5;
+    expect(await put({ roles: ['coach'] })).not.toHaveProperty('stravaToCheck');
+    expect(await put({ roles: ['coach', 'academy_coach'] })).toMatchObject({ success: true, stravaToCheck: true });
+    expect(await put({ roles: ['coach', 'academy_coach'], storyEditor: true })).toMatchObject({ stravaToCheck: true });
+    expect(await put({ roles: [] })).not.toHaveProperty('stravaToCheck');
+    expect(shahar.strava_athlete_id).toBe(5);
+  });
   it('pushes the new role, opening its view', async () => {
     const { PUT } = await import('@/app/api/admin/roles/route');
     const res = await PUT(req('PUT', { athleteId: 'shahar', roles: ['academy_coach'] }));
@@ -181,7 +193,7 @@ describe('the "רץ אקדמיה" switch', () => {
 
   it('has copy in both languages', () => {
     expect(academyJoinedCopy('he', { by: 'Ofer Gros' }).title).toBe('🎓 נכנסת לאקדמיה');
-    expect(academyJoinedCopy('he', { by: 'Ofer Gros' }).body).toContain('Ofer הוסיף אותך');
+    expect(academyJoinedCopy('he', { by: 'Ofer Gros' }).body).toContain('נוספת על ידי Ofer');
     expect(academyJoinedCopy('en', {}).body).not.toContain('undefined');
   });
 });
@@ -216,7 +228,7 @@ describe('the "אינסטגרם" switch', () => {
 
   it('has copy in both languages', () => {
     expect(storyEditorCopy('he', { by: 'Ofer Gros' }).title).toBe('📸 נוספת לשיתוף אימוני הקבוצה');
-    expect(storyEditorCopy('he', { by: 'Ofer Gros' }).body).toContain('Ofer הוסיף אותך');
+    expect(storyEditorCopy('he', { by: 'Ofer Gros' }).body).toContain('נוספת על ידי Ofer');
     expect(storyEditorCopy('en', { by: 'Ofer Gros' }).body).toContain('Ofer added you');
     expect(storyEditorCopy('en', {}).body).not.toContain('undefined');
   });

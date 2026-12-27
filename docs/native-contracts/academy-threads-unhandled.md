@@ -51,6 +51,8 @@ Roi 12.12 (T120, PR #527). Server: `src/app/api/academy/threads/unhandled/route.
 - `reminderHours` is the staff-set threshold (see **Settings** below; 12 when never set).
 - `reminderDue: true` = waited ≥ `reminderHours`; the trainee's pack leader has been (or is
   about to be) nudged by the cron — show a small "נשלחה תזכורת למוביל" marker.
+- `mayClose: true` (key present only then) = a question can be closed without an answer, see **Close** below. No key = show
+  no such button.
 - `degraded: true` (key present only then) = the chat service could not be read; `rows` is
   empty and must NOT be shown as "הכול טופל".
 
@@ -72,6 +74,30 @@ Roi 12.12 (T120, PR #527). Server: `src/app/api/academy/threads/unhandled/route.
 | 403 | `forbidden` | not staff |
 | 404 | `not_found` | flag off |
 | 500 | `internal` | anything else |
+
+## Close — a question that needs no answer (row 99)
+
+`POST /api/academy/threads/unhandled/close`. Server: `src/app/api/academy/threads/unhandled/close/route.ts`.
+
+**מה המשתמש רואה:** ליד שאלה ב"לא טופל" אפשר לבחור "סגירה בלי תשובה". השאלה יורדת מהרשימה, והמתאמן לא מקבל על זה הודעה.
+
+- **Flag:** `ask_coach_close` (club scope, default **off**), and `ask_coach_unhandled`. One of them off → `404 { code: "not_found" }`.
+- **Who:** whoever sees the row in the list: the academy manager, or one of the trainee's own coaches.
+- **Body:** `{ "athleteId": "…", "askedAt": "…" }`, both as the row carries them.
+- **200:** `{ "closed": true, "athleteId": "…", "askedAt": "…" }`. The same call again answers the same.
+- **What it does:** that question leaves the list for all staff, the evening reminder about it stops, and the pack leader's
+  "waits for the coach" mark goes. Nothing is sent and the conversation does not change. The trainee's next message is a new
+  question and is in the list again. The academy inbox still ranks the conversation by who wrote last, as before.
+- **Stored:** `app_settings` key `askclosed:<trainee>` = the question's time (no migration). It goes when the person is deleted.
+
+| status | `code` | when |
+|---|---|---|
+| 400 | `bad_request` | no `athleteId`, or `askedAt` is not a time |
+| 403 | `staff_required` / `not_your_trainee` / `view_as` | not staff / another coach's trainee / while viewing as someone else |
+| 404 | `not_found` | a flag is off |
+| 409 | `newer_question` | the trainee wrote again: read the list again, that message was not seen yet |
+| 409 | `not_waiting` | it was answered meanwhile: read the list again |
+| 503 | `unavailable` | the conversations, or whether closing is open, could not be read; nothing was changed |
 
 ## Settings — reminder hours (G8)
 

@@ -116,6 +116,12 @@ it.each([['of that day', 1], ['of the same session on another day', 2]])('the ea
   expect([failed, onAccount(), garmin.creates]).toEqual([1, [`${THU} קודם`], 0]);
 });
 
+it('only a library workout sent to the pack is on the watch: nothing of the week to fix', async () => {
+  club([run(4, 'א', 8000)], [run(4, 'ב')]);
+  w.delivery('a', null, 4, { workout_key: `pack:lib:${THU}` });
+  expect(await ask()).toMatchObject({ reason: 'nothing_on_watch', onWatchDays: [], resendDays: [] });
+});
+
 it('the old workout is still there while the new one is being created', async () => {
   w.delivery('a', club([run(4, 'א', 8000)], [run(4, 'ב')]), 4);
   const real = FakeGarminClient.prototype.createWorkout; let during: string[] = [];

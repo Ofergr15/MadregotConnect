@@ -41,7 +41,7 @@ import {
   type LibraryStep,
   type RelativeIntensity,
 } from './library';
-import { DRAFT_ZONES, isDraftZone, type DraftZone } from './library-draft';
+import { DRAFT_ZONES, SURELY_TYPED, isDraftZone, type DraftZone } from './library-draft';
 
 export type Measure = 'distance' | 'time';
 
@@ -458,7 +458,9 @@ export function absoluteToLibrary(steps: WorkoutStep[], referenceSec: number): C
         ? { fastPct: round1(fastPct + TYPED_HALF_WIDTH_PCT), slowPct: round1(fastPct - TYPED_HALF_WIDTH_PCT) }
         : { fastPct: round1(fastPct), slowPct: round1(slowPct) };
       if (!isDraftZone(out.targetZone)) out.targetZone = nearestZone(centrePct(out.intensity));
-    } else if (step.targetType === 'pace' && isDraftZone(step.targetZone)) {
+    } else if (isDraftZone(step.targetZone) && (step.targetType === 'pace' || (step.targetType === 'no_target' && !isRestType(step.type) && SURELY_TYPED.has(step.targetZone)))) {
+      // A typed zone ("סף") comes as `no_target` with its zone.
+      out.targetType = 'pace';
       out.intensity = { ...ZONE_INTENSITY[step.targetZone]! };
     } else if (step.targetType === 'pace') {
       out.targetType = 'no_target';

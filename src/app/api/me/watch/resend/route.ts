@@ -5,6 +5,8 @@ import { createRateLimiter } from '@/lib/academy/intake';
 import { resendOwnDay } from '@/lib/watch/resend-day';
 import { oldStaysAnswer } from '@/lib/watch/old-stays';
 import { SEND_RUNNING, SEND_RUNNING_MESSAGE } from '@/lib/watch/send-lock';
+import { CHOOSE_PACK } from '@/lib/watch/send-words';
+import { refusedBody } from '@/lib/watch/refused-words';
 import { runnerDay } from '@/lib/watch/local-day';
 import { israelToday } from '@/lib/utils';
 import { isCalendarDate } from '@/lib/calendar-date';
@@ -57,6 +59,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: SEND_RUNNING, message: SEND_RUNNING_MESSAGE }, { status: 502 });
     }
     if (r.status === 'no-workout') return NextResponse.json({ error: 'no-workout' }, { status: 404 });
+    if (r.status === 'failed' && r.error === CHOOSE_PACK) {
+      allow.giveBack(`resend:${athleteId}`);
+      return NextResponse.json(refusedBody(r.error), { status: 502 });
+    }
     if (r.status === 'failed') return NextResponse.json({ error: r.error }, { status: 502 });
     // `garmin-not-connected | no-workout` share one union member, so the checks above don't
     // narrow it away; test for 'ok' explicitly.

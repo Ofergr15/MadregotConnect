@@ -12,6 +12,7 @@ import { storyEditorIds } from '@/lib/quality-session/access';
 import { applyAcademyMembership } from '@/lib/academy/membership-server';
 import { isCoreRunner } from '@/lib/core-runner';
 import { clubManagersToChange, setClubManagers } from '@/lib/club-numbers/access';
+import { stravaToCheck } from '@/lib/strava/whose';
 import { newlyGranted, welcomeRoleOf, WELCOME_PARAM } from '@/lib/role-views';
 
 export const dynamic = 'force-dynamic';
@@ -399,7 +400,10 @@ export async function PUT(request: Request) {
     const notified = added ? await sendRoleGranted(supabase, athlete.id, added, caller) : false;
     const academyNotified = academy && !wasAcademy ? await sendAcademyJoined(supabase, athlete.id, caller) : false;
     const storyNotified = storyEditor && !wasEditor ? await sendStoryEditor(supabase, athlete.id, caller) : false;
-    return NextResponse.json({ success: true, roles, academy, storyEditor, coreRunner: typeof body.coreRunner === 'boolean' ? body.coreRunner : undefined, clubManager: typeof body.clubManager === 'boolean' ? body.clubManager : undefined, notified: notified ? added : null, academyNotified, storyNotified, traineesReleased: trainees.released, traineesOrphaned: trainees.orphaned });
+    // A new right on a row that has a Strava nobody can vouch for: said, never blocked (lib/strava/whose).
+    const gained = !!added || (storyEditor && !wasEditor) || (body.clubManager === true && !managerBefore);
+    const check = gained && await stravaToCheck(supabase, athlete.id) ? { stravaToCheck: true } : {};
+    return NextResponse.json({ ...check, success: true, roles, academy, storyEditor, coreRunner: typeof body.coreRunner === 'boolean' ? body.coreRunner : undefined, clubManager: typeof body.clubManager === 'boolean' ? body.clubManager : undefined, notified: notified ? added : null, academyNotified, storyNotified, traineesReleased: trainees.released, traineesOrphaned: trainees.orphaned });
   } catch (error) {
     console.error('Failed to update roles:', error);
     return NextResponse.json({ error: 'Failed to update roles' }, { status: 500 });

@@ -8,6 +8,7 @@ import {
   reviewResolvedLedgerTag,
 } from '@/lib/feedback-notify';
 import { shouldNotifyReporter } from '@/lib/feedback-resolution';
+import { ALWAYS_SENT_KINDS, KIND_CATEGORY } from '@/lib/notifications/prefs';
 
 /**
  * 9a818a94 — "anyone who reports a problem should be told when it's closed".
@@ -56,9 +57,10 @@ describe('review_resolved ledger', () => {
   it('stays mutable-by-nobody: no category, so no preference can silence it', () => {
     // Same treatment as `approval` — it is a reply to a message this person sent
     // us. KIND_CATEGORY is what the settings toggles read.
-    // Named only in prose there — a `review_resolved:` KEY would put it under a
-    // category, and a category is a toggle.
-    expect(read('lib/notifications/prefs.ts')).not.toMatch(/review_resolved\s*:/);
+    // A key in it would be a category, and a category is a toggle. It stands in the
+    // list of the kinds that always arrive, with the reason.
+    expect(KIND_CATEGORY).not.toHaveProperty(REVIEW_RESOLVED_KIND);
+    expect(ALWAYS_SENT_KINDS[REVIEW_RESOLVED_KIND]).toBe('answer');
     expect(read('lib/feedback-notify.ts')).not.toMatch(/category:/);
     expect(REVIEW_RESOLVED_KIND).toBe('review_resolved');
   });

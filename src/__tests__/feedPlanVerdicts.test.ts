@@ -188,9 +188,10 @@ describe('loadFeedPlanVerdicts', () => {
     // executed workouts + the plan matches (slot and ran-with pack) + the leaders'
     // attendance marks and their packs (Q27-2) + the `pace_band_setting` flag row (off here, so no
     // band read follows) + whose week the club's is not (runners, pack history, youth list)
+    // + the `athlete_workout_pieces` flag row (off here, so nothing more is read)
     // + the review group's test accounts, once for the packs and once for the marks. Not 12 of anything.
     expect(ops.map(o => o.table).sort()).toEqual(
-      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athlete_pack_history', 'athletes', 'athletes', 'athletes', 'athletes', 'athletes', 'feature_enablements', 'groups', 'groups', 'pack_attendance', 'weekly_plans', 'weekly_plans'],
+      ['activity_plan_matches', 'athlete_activities', 'athlete_pack_history', 'athlete_pack_history', 'athletes', 'athletes', 'athletes', 'athletes', 'athletes', 'feature_enablements', 'feature_enablements', 'groups', 'groups', 'pack_attendance', 'weekly_plans', 'weekly_plans'],
     );
     // And that fifth one asks for the whole page at once, not a row at a time.
     const executed = ops.find(o => o.table === 'athlete_activities')!;
@@ -1015,5 +1016,53 @@ describe('asRunPage', () => {
     plan({ ...w, steps: [{ ...w.steps[0], targetType: 'heart_rate', targetHrMinPct: 130, targetHrMaxPct: 140 }, w.steps[1]] });
     expect((await load([blockRun()])).size).toBe(1);
     expect((await page([blockRun()])).size).toBe(0);
+  });
+});
+
+/** Question 29: the run's page shows no score when the watch's workout had no paces, so the card shows none either. */
+describe('a watch workout with no paces', () => {
+  const step = (over: Record<string, unknown> = {}) => ({ stepIndex: 0, intensity: 'ACTIVE', durationType: 'DISTANCE', distanceM: 12000, ...over });
+  const stamped = warmupThenBlockLaps.map((l) => ({ ...l, averagePace: l.duration, averageHR: null, maxHR: null, wktStepIndex: 0 }));
+  const own = () => run('act-own', FAST, 293, { distance: 12000, duration: 3510, moving_duration: 3510, laps: stamped });
+  const week = (workout: unknown, steps: unknown[] | null) => {
+    stubClub({ shared: [{ week_start_date: '2026-09-06', parsed_workouts: { workouts: [workout] }, created_at: '2026-09-05T00:00:00Z' }] });
+    const club = respond;
+    respond = (op) => (op.table === 'athlete_activities'
+      ? { data: steps ? [{ id: 'act-own', executed_workout: { name: 'x', steps } }] : [], error: null } : club(op));
+  };
+  const card = async () => (await load([own()])).get('act-own');
+
+  it('no score, and nothing said of its pace; the facts of the plan stay', async () => {
+    week(warmupThenBlock(3), [step()]);
+    expect(await card()).toMatchObject({
+      status: 'ungraded', score: null, direction: 'unknown', noPaceTargets: true, reps: null, blockPaceSec: null, targetPaceSec: null,
+      plannedKm: 12, mainBlock: { plannedKm: 10 },
+    });
+  });
+  it('the runner sees the same as staff', async () => {
+    week(warmupThenBlock(3), [step()]);
+    expect((await load([own()], { athleteId: FAST, isStaff: false })).get('act-own')?.score).toBeNull();
+  });
+  it.each<[string, Record<string, unknown>]>([
+    ['as a target', { paceMin: 280, paceMax: 285 }],
+    ["only in the step's text, as the club's week is sent", { notes: '4:40-4:45' }],
+  ])('one step with a pace, %s: the score stays', async (_how, over) => {
+    week(warmupThenBlock(3), [step({ distanceM: 2000 }), step({ stepIndex: 1, distanceM: 10000, ...over })]);
+    const v = await card();
+    expect(v?.score).toEqual(expect.any(Number));
+    expect(v).not.toHaveProperty('noPaceTargets');
+  });
+  it('no steps stored: nothing is known of their paces, and the score stays', async () => {
+    week(warmupThenBlock(3), null);
+    expect((await card())?.score).toBe(100);
+  });
+  it('a plan with no pace is judged by its distance, as before', async () => {
+    const w = warmupThenBlock(3);
+    const plain = { ...w, steps: w.steps.map(({ targetPaceMinPerKm: _a, targetPaceMaxPerKm: _b, ...s }) => ({ ...s, targetType: 'no_target' as const })) };
+    week(plain, null);
+    const without = await card();
+    week(plain, [step()]);
+    expect((await card())?.score ?? null).toBe(without?.score ?? null);
+    expect(await card()).not.toHaveProperty('noPaceTargets');
   });
 });

@@ -159,6 +159,12 @@ describe('days of the own week that never left', () => {
     expect(await t1()).toMatchObject({ unsentDays: [], uncheckedDays: [] });
   });
 
+  it('a library workout sent to the pack is not a day of the own week that went', async () => {
+    db.workout_deliveries.push({ athlete_id: 't1', plan_id: null, workout_key: 'pack:lib:2026-10-05', workout_date: '2026-10-05', status: 'success', created_at: '2026-10-04T08:00:00Z' });
+    sent('own', '2026-10-07'); sent('own', '2026-10-09');
+    expect(await t1()).toMatchObject({ unsentDays: ['2026-10-05'] });
+  });
+
   it('a day written by hand, a race for one, is not asked about', async () => {
     db.weekly_plans.push(plan('race', 't1', '2026-10-03T08:00:00Z', [5], { manual: true, personalDays: [5] }));
     sent('own', '2026-10-05'); sent('own', '2026-10-07');
