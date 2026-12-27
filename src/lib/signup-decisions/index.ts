@@ -30,6 +30,22 @@ export const REJECT_REASON_LABELS_HE: Record<RejectReason, string> = {
   other: 'אחר',
 };
 
+/** After these no mail goes to the person (lib/onboarding/declined-mail). */
+const NO_MAIL_REASONS: readonly RejectReason[] = ['spam', 'duplicate'];
+/** After these it does. */
+export const MAIL_REASONS = REJECT_REASONS.filter((r) => !NO_MAIL_REASONS.includes(r));
+
+const NAMED = 'spam|duplicat\\w*|\\bdup\\b|ספאם|ספם|כפול\\S*|כפיל\\S*|דופליק\\S*';
+/** "not spam", "לא בקשה כפולה": up to two words between, and no comma. */
+const DENIED = new RegExp(`(?:\\bnot|\\bno|n't|(?:^|\\s)(?:לא|אין|אינה|אינו))\\s+(?:[^\\s,.;:!?-]+\\s+){0,2}(?:${NAMED})`, 'gi');
+
+/**
+ * Do the free words of staff say spam or a duplicate? Only a guess, for a "no" without a code (an older app)
+ * or with 'other': it is never stored as if somebody chose it, and a chosen code always wins.
+ */
+export const wordsStopMail = (words: string | null | undefined): boolean =>
+  new RegExp(NAMED, 'i').test((words ?? '').replace(DENIED, ' '));
+
 /** Free-text note is optional and short: it is read on a phone, never mailed. */
 export const MAX_NOTE_LENGTH = 280;
 

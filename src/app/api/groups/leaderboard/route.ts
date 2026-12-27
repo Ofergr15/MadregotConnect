@@ -1,3 +1,4 @@
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import { isRunType } from '@/lib/activities/sport';
 import { NextResponse } from 'next/server';
 import { unstable_cache } from 'next/cache';
@@ -141,7 +142,7 @@ async function computeLeaderboard() {
     ),
     supabase
       .from('event_registrations')
-      .select('athlete_id')
+      .select('athlete_id, event_id')
       .in('athlete_id', athleteIds)
       .neq('status', 'cancelled'),
   ]);
@@ -150,7 +151,10 @@ async function computeLeaderboard() {
   // event_registrations (migration 055) may not be applied yet — event
   // participation just degrades to 0 for everyone rather than failing the
   // whole leaderboard.
-  const eventRegs = eventRegRes.error ? [] : (eventRegRes.data || []);
+  const allRegs = (eventRegRes.error ? [] : (eventRegRes.data || [])) as Array<{ athlete_id: string; event_id: string }>;
+  // An event that was cancelled is nobody's participation.
+  const off = allRegs.length ? await cancelledForShow(() => cancelledEvents(supabase as never)) : new Map();
+  const eventRegs = allRegs.filter((r) => !off.has(r.event_id));
 
   const athleteStats = new Map<string, { distance: number; runs: number; duration: number }>();
   for (const act of (weeklyRes.data || [])) {
@@ -162,7 +166,7 @@ async function computeLeaderboard() {
   }
 
   const eventCountByAthlete = new Map<string, number>();
-  for (const reg of eventRegs as Array<{ athlete_id: string }>) {
+  for (const reg of eventRegs) {
     eventCountByAthlete.set(reg.athlete_id, (eventCountByAthlete.get(reg.athlete_id) || 0) + 1);
   }
 

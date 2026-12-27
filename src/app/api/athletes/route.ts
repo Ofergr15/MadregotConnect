@@ -6,6 +6,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { BACK_IN, leavingDate, writeDated } from '@/lib/admin/leaving-date';
+import { endLeaveOnRecord } from '@/lib/lifecycle/events';
 import { athleteDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
 import { APPROVE_FIRST, DELETED_NO_RESTORE, REMOVED_USE_RESTORE, REMOVED_STATUS } from '@/lib/admin/entry-queue';
@@ -27,6 +28,8 @@ import { mayDeleteAthlete } from '@/lib/auth/delete-athlete-policy';
 import { hasRole } from '@/lib/auth/roles';
 import { syncApprovedJoiner } from '@/lib/onboarding/approval-sync';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
+import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
 import { ASK_ADMIN, eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 /** One roster row, as whichever of the three selects below succeeded read it. */
@@ -407,6 +410,7 @@ export async function PUT(request: Request) {
       if (!ours) return NextResponse.json({ error: 'Athlete not in this club' }, { status: 403 });
       const stop = await releaseBeforeLeaving(supabase, { id, name: ours.name ?? null }, auth.user.athleteId);
       if (stop) return NextResponse.json(stop, { status: 500 });
+      await endLeaveOnRecord(supabase, id, auth.user.athleteId);
     }
 
     // The pairing first and the flag last, as members/bulk: whatever fails they are still a member here, the answer is a
@@ -559,6 +563,7 @@ export async function DELETE(request: Request) {
 
     if (error) throw error;
     if (target) await eraseStoredIdsAfterDelete(supabase, id);
+    if (target) await eraseSignInsAfterDelete(supabase, id, [target.email, stravaLoginEmail(target.strava_athlete_id)]);
     if (youth.erased) console.log(`[athletes] deleted ${id}: under-21 forms erased: ${youth.erased}`);
 
     return NextResponse.json({ success: true, ...(youth.erased && isAdmin ? { youthForms: youth.erased } : {}) });

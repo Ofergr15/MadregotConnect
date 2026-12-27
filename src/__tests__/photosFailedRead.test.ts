@@ -10,7 +10,7 @@ const TIMEOUT = { code: '57014', message: 'canceling statement due to statement 
 let db: ReturnType<typeof createMemoryDb>;
 let unread: string | null = null;
 let planUnread = false;
-const h = vi.hoisted(() => ({ made: vi.fn(async (_d: unknown, date: string) => ({ id: `f-${date}`, link: `l-${date}` })), renamed: vi.fn(async () => ({})), told: vi.fn(async () => ({ sent: 1 })) }));
+const h = vi.hoisted(() => ({ made: vi.fn(async (_d: unknown, date: string) => ({ id: `f-${date}`, link: `l-${date}` })), renamed: vi.fn(async () => ({})), told: vi.fn(async () => ({ subscriptions: 1, delivered: 1 })) }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/utils', async (orig) => ({ ...(await orig<object>()), israelToday: () => '2026-11-24' }));
 vi.mock('@/lib/google-drive/writer', () => ({ driveWriter: () => ({ files: { update: h.renamed } }), ensureDayFolder: h.made }));

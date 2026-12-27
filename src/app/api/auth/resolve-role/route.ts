@@ -2,9 +2,12 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { pickAthleteRow, stravaIdFromAuthEmail } from '@/lib/auth/athlete-identity';
+import { authError, requireSession } from '@/lib/auth-session';
+import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { isRemoved } from '@/lib/admin/entry-queue';
 import { livingRows } from '@/lib/auth/closed-row';
 import { NOT_REMOVED, wroteNothing } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
 
 // Every athlete field any branch below needs, so the table is read once.
 const ATHLETE_COLUMNS =
@@ -66,6 +69,12 @@ export async function POST(req: NextRequest) {
     const sessionEmail = await verifiedEmail(req);
     if (!sessionEmail) {
       return NextResponse.json({ error: 'Invalid or missing session' }, { status: 401 });
+    }
+    // A phone of staff that waits for its approval (lib/auth/phone-step): the waiting page, and nothing is read or written.
+    if (process.env.STAFF_PHONE_STEP === 'on') {
+      const auth = await requireSession(req);
+      if (!auth.ok && auth.error === 'pending_approval') return NextResponse.json({ pendingApproval: true, missingGarmin: false });
+      if (!auth.ok && (auth.status === 401 || auth.status === 503)) return authError(auth);
     }
     // The body's email is ignored: identity comes from the token only.
     const body = await req.json().catch(() => null);
@@ -129,6 +138,17 @@ export async function POST(req: NextRequest) {
     // errors on more than one row, and a stray duplicate then read as "no athlete"
     // and wrongly forced a returning user back through registration.
     const rows = (athleteRes.data || []) as unknown as AthleteRow[];
+    // A member with this address in other letters is that member, not a new person (`signin_any_case`).
+    if (!rows.length && !athleteRes.error && !stravaId) {
+      const other = await memberInOtherLetters(supabase, lowerEmail);
+      // Two of them: nobody can say which, and a third row beside them helps nobody.
+      if (other === 'many') return NextResponse.json({ error: 'Failed to resolve role' }, { status: 500 });
+      if (other) {
+        const { data, error } = await supabase.from('athletes').select(ATHLETE_COLUMNS).eq('id', other.id).maybeSingle();
+        if (error || !data) throw error ?? new Error('member not read');
+        rows.push(data as unknown as AthleteRow);
+      }
+    }
 
     // A coach is staff only if they also hold a coach/admin athletes row —
     // run-chat / Stream identify staff by athletes.id.
@@ -237,7 +257,7 @@ export async function POST(req: NextRequest) {
       // they opened the app. Their membership stays 'inactive', which is what the
       // shell already renders AccessBlocked for.
       let removed = isRemoved(anyAthlete);
-      if (!removed && anyAthlete.status !== 'active') {
+      if (!removed && anyAthlete.status !== 'active' && !(await keepsPause(supabase, anyAthlete.status))) {
         const { data: flipped } = await supabase.from('athletes').update({ status: 'active' }).eq('id', anyAthlete.id).or(NOT_REMOVED).select('id');
         removed = wroteNothing(flipped); // removed since the read
       }

@@ -21,11 +21,14 @@ export const WATCH_TABLES = {
 
 const YES_MS = 5 * 60_000;
 const NO_MS = 30_000;
-let cached: { value: boolean; until: number } | null = null;
+/** What "it is not there" looks like. Any other error says nothing about the migration. */
+const ABSENT = ['42P01', 'PGRST205', '42703', 'PGRST204'];
+let cached: { value: boolean; until: number; unsure: boolean } | null = null;
 
 export async function hasWatchSchema(supabase: Db, now = Date.now()): Promise<boolean> {
   if (cached && cached.until > now) return cached.value;
   let value = false;
+  let unsure = false;
   try {
     // The delivery columns are part of the same paste; probing one of them too
     // keeps a half-applied 138 (tables but no columns) reading as "not yet". The
@@ -35,11 +38,18 @@ export async function hasWatchSchema(supabase: Db, now = Date.now()): Promise<bo
       supabase.from('workout_deliveries').select('provider_plan_id').limit(1),
     ]);
     value = !devices.error && !deliveries.error;
+    unsure = [devices.error, deliveries.error].some((e) => !!e && !ABSENT.includes((e as { code?: string }).code ?? ''));
   } catch {
     value = false;
+    unsure = true;
   }
-  cached = { value, until: now + (value ? YES_MS : NO_MS) };
+  cached = { value, until: now + (value ? YES_MS : NO_MS), unsure };
   return value;
+}
+
+/** The last "no" came from a database that did not answer, not from a missing table. For a caller that must not drop its request. */
+export function watchSchemaUnsure(): boolean {
+  return !!cached && !cached.value && cached.unsure;
 }
 
 /** For tests, and for a route that has just applied the schema in the lab. */

@@ -179,6 +179,11 @@ export async function PUT(
       .maybeSingle();
     if (activityError) throw activityError;
     if (!activity) return NextResponse.json({ error: 'Activity not found' }, { status: 404 });
+    // Only a run GET lists for this plan, by the same dates: the grade looks the workout up in the run's own week.
+    const day = activity.start_time ? activityLocalDateStr(activity.start_time) : '';
+    if (day < plan.week_start_date || day >= shiftWeekStart(plan.week_start_date, 1)) {
+      return NextResponse.json({ error: 'הריצה לא מהשבוע של התוכנית הזאת', code: 'run_not_in_plan_week' }, { status: 400 });
+    }
 
     if (!workoutKey) {
       const { error } = await supabase

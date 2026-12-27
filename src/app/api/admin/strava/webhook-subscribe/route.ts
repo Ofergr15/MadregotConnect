@@ -1,12 +1,24 @@
 import { NextResponse } from 'next/server';
-import { requireSession, authError } from '@/lib/auth-session';
+import { isAdminCaller } from '@/lib/auth/require-admin';
+import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { APP_URL } from '@/lib/constants';
+import type { StravaSubscriptionProblem } from '@/lib/strava/notifications-check';
 import { stravaApiFetch } from '@/lib/outbound/strava-gateway';
 
 export const dynamic = 'force-dynamic';
 
 /** Where Strava must be told to deliver events for THIS deployment. */
 const expectedCallback = () => `${APP_URL}/api/strava/webhook`;
+
+/**
+ * Admins and the super user, like the server-errors screen its button is on. The subscription is
+ * the whole club's. A coach could remove it, and every Strava notification with it.
+ */
+async function adminsOnly(request: Request): Promise<Response | null> {
+  const { denied, caller } = await resolveVerifiedCaller(request);
+  if (denied) return denied;
+  return isAdminCaller(caller) ? null : NextResponse.json({ error: 'Admin access required', code: 'forbidden' }, { status: 403 });
+}
 
 /**
  * The subscriptions Strava currently holds for this application — at most one.
@@ -18,9 +30,29 @@ async function listSubscriptions(clientId: string, clientSecret: string) {
     'webhook_list',
     `/push_subscriptions?client_id=${clientId}&client_secret=${clientSecret}`,
   );
-  const data = await res.json().catch(() => ([]));
-  return Array.isArray(data) ? (data as Array<{ id: number; callback_url?: string }>) : [];
+  const data = await res.json().catch(() => null);
+  // A refusal is not an empty list: read as one, GET said "no subscription exists" and POST
+  // went on to create a second one.
+  if (!res.ok || !Array.isArray(data)) throw new Error(`Strava did not list the subscriptions (HTTP ${res.status})`);
+  return data as Array<{ id: number; callback_url?: string }>;
 }
+
+/**
+ * STRAVA_WEBHOOK_SUBSCRIPTION_ID against the subscription Strava holds. The webhook refuses
+ * every event when it is unset or another one's, so a right address alone is not "healthy".
+ * The verdict only: neither number leaves the server here.
+ */
+function settingVerdict(subscriptions: Array<{ id: number }>): 'match' | 'mismatch' | 'not_set' {
+  const configured = (process.env.STRAVA_WEBHOOK_SUBSCRIPTION_ID || '').trim();
+  if (!configured) return 'not_set';
+  return subscriptions.some((s) => String(s.id) === configured) ? 'match' : 'mismatch';
+}
+
+/** An address without its query, which can carry a token. */
+const plainAddress = (url?: string) => url?.split(/[?#]/)[0];
+
+/** Said wherever a POST is advised or has just worked: without this step the new subscription is refused whole. */
+const NEW_ID_STEP = 'A created or replaced subscription has a new id: no event is accepted until STRAVA_WEBHOOK_SUBSCRIPTION_ID is changed to it in Production and redeployed.';
 
 /** Drop one subscription. Returns whether Strava accepted it. */
 async function deleteSubscription(clientId: string, clientSecret: string, id: number) {
@@ -41,18 +73,17 @@ async function deleteSubscription(clientId: string, clientSecret: string, id: nu
  * reachable, not from localhost. Safe to re-run: a subscription already pointing
  * here is left untouched.
  *
- * Staff-only. GET below is the read-only check, and the one to run first.
+ * Admins only, like all three handlers. GET below is the read-only check, and the one to run first.
  */
 export async function POST(request: Request) {
-  const auth = await requireSession(request);
-  if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  const denied = await adminsOnly(request);
+  if (denied) return denied;
 
   const clientId = process.env.STRAVA_CLIENT_ID;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET;
   const verifyToken = process.env.STRAVA_WEBHOOK_VERIFY_TOKEN;
   if (!clientId || !clientSecret || !verifyToken) {
-    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET / STRAVA_WEBHOOK_VERIFY_TOKEN' }, { status: 500 });
+    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET / STRAVA_WEBHOOK_VERIFY_TOKEN', code: 'strava_not_configured' }, { status: 500 });
   }
 
   try {
@@ -72,7 +103,7 @@ export async function POST(request: Request) {
       // shape of silence this route exists to break.
       if (!(await deleteSubscription(clientId, clientSecret, stale.id))) {
         return NextResponse.json(
-          { error: `Could not remove the existing subscription ${stale.id}; nothing changed.`, removed },
+          { error: `Could not remove the existing subscription ${stale.id}; nothing changed.`, code: 'strava_unsubscribe_failed', removed },
           { status: 502 },
         );
       }
@@ -91,12 +122,12 @@ export async function POST(request: Request) {
     });
     const data = await res.json().catch(() => ({}));
     if (!res.ok) {
-      return NextResponse.json({ error: data.errors || data.message || 'Subscription request failed', removed, raw: data }, { status: res.status });
+      return NextResponse.json({ error: data.errors || data.message || 'Subscription request failed', code: 'strava_subscribe_refused', removed, raw: data }, { status: res.status });
     }
-    return NextResponse.json({ subscription: data, removed, callbackUrl: want });
+    return NextResponse.json({ subscription: data, removed, callbackUrl: want, nextStep: NEW_ID_STEP });
   } catch (error) {
     console.error('Strava webhook subscribe failed:', error);
-    return NextResponse.json({ error: 'Subscription request failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Subscription request failed', code: 'strava_subscribe_failed' }, { status: 500 });
   }
 }
 
@@ -110,40 +141,50 @@ export async function POST(request: Request) {
  * which is exactly what was reported (528e04a8). So this answers the question
  * rather than dumping JSON to be checked by eye.
  *
- * `healthy: true` means Strava holds one subscription and it targets this
- * deployment. `[]` means none was ever created; a mismatched `callback_url` means
+ * `healthy: true` means Strava holds one subscription, it targets this deployment and
+ * `setting` is `match` (STRAVA_WEBHOOK_SUBSCRIPTION_ID names it; also `mismatch` / `not_set`).
+ * `[]` means none was ever created; a mismatched `callback_url` means
  * events are going to a retired domain. POST repairs either.
  */
 export async function GET(request: Request) {
-  const auth = await requireSession(request);
-  if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  const denied = await adminsOnly(request);
+  if (denied) return denied;
 
   const clientId = process.env.STRAVA_CLIENT_ID;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
-    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET' }, { status: 500 });
+    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET', code: 'strava_not_configured' }, { status: 500 });
   }
 
   try {
     const subscriptions = await listSubscriptions(clientId, clientSecret);
     const want = expectedCallback();
-    const healthy = subscriptions.length === 1 && subscriptions[0]?.callback_url === want;
+    const pointsHere = subscriptions.length === 1 && subscriptions[0]?.callback_url === want;
+    const setting = settingVerdict(subscriptions);
+    const healthy = pointsHere && setting === 'match';
+    const problem: StravaSubscriptionProblem = subscriptions.length === 0 ? 'no_subscription'
+      : !pointsHere ? 'other_address'
+      : setting === 'not_set' ? 'setting_missing'
+      : setting === 'mismatch' ? 'setting_mismatch' : 'none';
     return NextResponse.json({
       healthy,
+      problem,
       expectedCallback: want,
-      subscriptions,
+      setting,
+      subscriptions: subscriptions.map((s) => ({ callback_url: plainAddress(s.callback_url) })),
       // Spelled out, so reading the answer doesn't depend on knowing Strava's
       // one-subscription-per-application rule.
       diagnosis: healthy
         ? 'Strava is delivering events to this deployment.'
         : subscriptions.length === 0
-          ? 'No subscription exists — Strava has nowhere to deliver events. POST here to create one.'
-          : `Registered callback is ${subscriptions[0]?.callback_url}, which is not this deployment. POST here to replace it.`,
+          ? `No subscription exists — Strava has nowhere to deliver events. POST here to create one. ${NEW_ID_STEP}`
+          : pointsHere
+            ? `The subscription is right, but STRAVA_WEBHOOK_SUBSCRIPTION_ID ${setting === 'not_set' ? 'is not set' : 'names another one'}, so every event is refused. Set it to this subscription's id and redeploy; don't create a new one.`
+          : `Registered callback is ${plainAddress(subscriptions[0]?.callback_url)}, which is not this deployment. POST here to replace it. ${NEW_ID_STEP}`,
     });
   } catch (error) {
     console.error('Strava webhook subscription lookup failed:', error);
-    return NextResponse.json({ error: 'Lookup failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Lookup failed', code: 'strava_lookup_failed' }, { status: 500 });
   }
 }
 
@@ -155,14 +196,13 @@ export async function GET(request: Request) {
  * has stolen the subscription, an app being retired).
  */
 export async function DELETE(request: Request) {
-  const auth = await requireSession(request);
-  if (!auth.ok) return authError(auth);
-  if (!auth.user.isStaff) return NextResponse.json({ error: 'Staff access required' }, { status: 403 });
+  const denied = await adminsOnly(request);
+  if (denied) return denied;
 
   const clientId = process.env.STRAVA_CLIENT_ID;
   const clientSecret = process.env.STRAVA_CLIENT_SECRET;
   if (!clientId || !clientSecret) {
-    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET' }, { status: 500 });
+    return NextResponse.json({ error: 'Missing STRAVA_CLIENT_ID / STRAVA_CLIENT_SECRET', code: 'strava_not_configured' }, { status: 500 });
   }
 
   try {
@@ -174,6 +214,6 @@ export async function DELETE(request: Request) {
     return NextResponse.json({ removed, remaining: existing.length - removed.length });
   } catch (error) {
     console.error('Strava webhook unsubscribe failed:', error);
-    return NextResponse.json({ error: 'Unsubscribe failed' }, { status: 500 });
+    return NextResponse.json({ error: 'Unsubscribe failed', code: 'strava_unsubscribe_failed' }, { status: 500 });
   }
 }

@@ -27,8 +27,14 @@ import { withServerTiming } from '@/lib/perf/server-timing';
  * card's blocks chart. The feed already carries the cut, but not the targets and not
  * the repeat lengths, which need the step list (`executed_workout`). Own run only, as
  * with `hr` — the targets are the athlete's plan.
+ *
+ * `include=plan_kind` (comma-joinable) adds `activity.plan_kind` ('quality' | 'long' | 'easy'): what the plan
+ * says this run was, by the function of GET /api/activities?include=plan_kind, so the run page and the runs list
+ * say one word. To the runner and staff only, as that list is; for anybody else, for a run with no match and for
+ * a read that failed the field is not there. Asked for only by an app with `native_run_kind_from_plan` on.
  */
 import { routeForViewer, seesFullRoute } from '@/lib/privacy/route-trim';
+import { loadRouteAreas } from '@/lib/privacy/hidden-areas';
 import { gpsWithheld, stripGps, youthAthleteIds } from '@/lib/youth/world';
 import { qualityNames } from '@/lib/activities/quality-name';
 import { repTarget, type RepTarget } from '@/lib/activities/rep-target';
@@ -50,6 +56,7 @@ import type { ExecutedWorkout } from '@/lib/garmin/executed-workout';
 import { segmentsFromSteps, withTargets, type PlanSegment } from '@/lib/share/plan-segments';
 import { groupNumberForAthlete } from '@/lib/plans/match-athlete-activities';
 import type { Lane } from '@/lib/academy/group-lane';
+import type { TwinCandidate } from '@/lib/academy/twins';
 
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { isRunType } from '@/lib/activities/sport';
@@ -72,6 +79,17 @@ const SUMMARY_COLS = `
 const SUMMARY_COLS_WITH_SHOE = `${SUMMARY_COLS}, shoes (name)`;
 /** Plus the wall-clock time (migration 166, may be unapplied). */
 const SUMMARY_COLS_FULL = `${SUMMARY_COLS_WITH_SHOE}, elapsed_duration`;
+
+/** This run's word by the plan, out of its day's runs (the runs list's own function). Never throws. */
+async function planKindOfRun(supabase: ReturnType<typeof createServerClient>, run: TwinCandidate, day: TwinCandidate[]) {
+  try {
+    const { runPlanKinds } = await import('@/lib/plans/run-plan-kind');
+    const kinds = await runPlanKinds(supabase, day.some((d) => d.id === run.id) ? day : [run, ...day]);
+    return kinds?.get(run.id) ?? null;
+  } catch {
+    return null;
+  }
+}
 
 async function handleGET(request: Request) {
   try {
@@ -167,6 +185,8 @@ async function handleGET(request: Request) {
       : null;
     const laneRead = wantsSteps ? groupNumberForAthlete(supabase, r.athlete_id) : null;
     const hiddenRead = !mayActFor(caller, r.athlete_id) ? readHiddenStats(supabase, r.id) : null;
+    // The areas left out of another member's line (switch route_area_cut). Never throws; nothing is read for the runner or staff.
+    const areasRead = loadRouteAreas(supabase, caller, [{ id: r.id, athleteId: r.athlete_id, points: r.gps_points }]);
     // Started early but maybe never awaited (no segments → no lane): mark them handled so a
     // failure that nobody asks about can't surface as an unhandled rejection. An await still throws.
     for (const p of [streamRead, ewRead, laneRead, hiddenRead]) p?.catch(() => {});
@@ -251,11 +271,19 @@ async function handleGET(request: Request) {
     // The coach's name for the day's quality session, when this run is it — the same
     // rule as the feed card (lib/activities/quality-name.ts). Never fails the page.
     let qualityName: string | null = null;
+    const wantsKind = include.has('plan_kind') && !!r.athlete_id && mayActFor(caller, r.athlete_id);
+    // With `plan_kind` the day's runs carry what pairs a run with its second recording (the match may sit on either).
+    const dayCols: string = wantsKind ? 'id, athlete_id, start_time, distance, duration, source' : 'id, athlete_id, start_time, distance';
+    let dayRuns: TwinCandidate[] | null = null;
     try {
-      const { data: sameDay } = await supabase.from('athlete_activities').select('id, athlete_id, start_time, distance').or(RUNS_ONLY_OR)
+      const { data: sameDay } = await supabase.from('athlete_activities').select(dayCols).or(RUNS_ONLY_OR)
         .eq('athlete_id', r.athlete_id).gte('start_time', `${String(r.start_time).slice(0, 10)}T00:00:00`).lte('start_time', `${String(r.start_time).slice(0, 10)}T23:59:59.999`);
+      dayRuns = (sameDay as unknown as TwinCandidate[] | null) ?? null;
       qualityName = (await qualityNames(supabase, (sameDay || []) as never)).get(r.id) ?? null;
     } catch { /* the watch's name, then */ }
+
+    // What the plan says this run was. Loaded and read only when asked; a failed read says nothing.
+    const kindRead = wantsKind && dayRuns ? planKindOfRun(supabase, r, dayRuns) : null;
 
     // The reps' target for this runner's pack, from the workout on their watch.
     let repTargetOut: RepTarget | null = null;
@@ -268,6 +296,12 @@ async function handleGET(request: Request) {
       if (packOf) repTargetOut = repTarget((ex as { executed_workout?: unknown } | null)?.executed_workout, packOf(String(r.start_time)));
     } catch { /* no target: the chart draws without one */ }
 
+    const planKind = await kindRead;
+    if (planKind) (activity as Record<string, unknown>).plan_kind = planKind;
+
+    const hiddenAreas = (await areasRead).of(r.id);
+    const shownRoute = noGps ? null : routeForViewer(gps_points || [], caller, r.athlete_id, undefined, hiddenAreas);
+
     // The reps' target is the pace this runner's pack was asked for: with pace hidden it is
     // withheld from a teammate like the pace itself, and `paceHidden` says so explicitly so a
     // client never has to infer the mask from a missing average (the runner and staff: never).
@@ -276,9 +310,9 @@ async function handleGET(request: Request) {
       repTarget: paceHidden ? null : repTargetOut,
       ...(paceHidden ? { paceHidden: true } : {}),
       // Start/finish privacy zone: a teammate never receives the first/last 200 m.
-      gpsPoints: noGps ? [] : routeForViewer(gps_points || [], caller, r.athlete_id) ?? [],
+      gpsPoints: shownRoute ?? [],
       splits,
-      hasPolyline: noGps ? false : !!r.has_polyline,
+      hasPolyline: noGps || (hiddenAreas !== 'off' && !shownRoute) ? false : !!r.has_polyline,
       source: r.source || 'strava',
       activity: noGps ? stripGps(activity) : activity,
       ...(hrTrace ? { hrTrace } : {}),

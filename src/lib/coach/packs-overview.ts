@@ -8,6 +8,7 @@
  * pack is a `groups` row; its number comes from `resolveGroup()` — never re-derived here.
  */
 import type { ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
+import { splitIntoGroups } from '@/lib/ai/splitGroups';
 import { readEnablementRows } from '@/lib/features/server';
 import { resolveClubScope } from '@/lib/features/flags';
 import { groupPaceTokens, joinGroupPaces, stepPaceTokens } from '@/lib/garmin/pace';
@@ -62,6 +63,14 @@ export interface PacksOverview {
   /** The week as the club sees it, every pack's pace in each step. */
   days: OverviewDay[];
   packs: OverviewPack[];
+  /** A library workout saved for the whole club goes out with the chosen pack's own paces (POST). An older server sent pack 1's. */
+  splitsClubWorkouts: true;
+}
+
+/** The pack's number on the switcher, and the copy a send to it takes: one answer for both, 0 when its name maps to no pack. */
+export function packIndex(name: string | null | undefined): 0 | 1 | 2 | 3 {
+  const { index } = resolveGroup(name);
+  return index >= 0 && index <= 2 ? ((index + 1) as 1 | 2 | 3) : 0;
 }
 
 const stepName = (s: WorkoutStep) => String((s as { name?: string }).name ?? s.type ?? '');
@@ -117,11 +126,13 @@ export function buildOverview(input: {
   plan: { id: string; parsed_workouts: unknown } | null;
   groups: Array<{ id: string; name: string | null }>;
   memberCounts: Map<string, number>;
+  /** How many a send goes to, when that is not the same number (packs/counted.ts). */
+  sendCounts?: Map<string, number>;
 }): PacksOverview {
   const { club, byPack } = overviewDays(input.plan?.parsed_workouts ?? null, input.weekStart);
   const packs = input.groups.map((g): OverviewPack => {
     const r = resolveGroup(g.name);
-    const index = r.index >= 0 ? r.index + 1 : 0;
+    const index = packIndex(g.name);
     const own = index ? byPack[index as 1 | 2 | 3] : [];
     return {
       id: g.id,
@@ -134,14 +145,26 @@ export function buildOverview(input: {
         .filter((w) => Number.isInteger(w.dayOfWeek))
         .map((w) => ({ dayOfWeek: w.dayOfWeek, date: planDayKey(input.weekStart, w.dayOfWeek), name: w.name ?? '', workoutKey: w.workoutKey ?? null, paceText: sessionPaceText(w) }))
         .sort((a, b) => a.dayOfWeek - b.dayOfWeek),
-      push: { packId: g.id, athleteCount: input.memberCounts.get(g.id) ?? 0 },
+      push: { packId: g.id, athleteCount: (input.sendCounts ?? input.memberCounts).get(g.id) ?? 0 },
     };
   }).sort((a, b) => (a.index || 9) - (b.index || 9) || a.name.localeCompare(b.name));
-  return { weekStart: input.weekStart, planId: input.plan?.id ?? null, hasPlan: !!input.plan, days: club, packs };
+  return { weekStart: input.weekStart, planId: input.plan?.id ?? null, hasPlan: !!input.plan, days: club, packs, splitsClubWorkouts: true };
 }
 
 /** The library workout placed on a date: the stored copy with that date's day of week. */
 export function workoutForDate(workout: Record<string, unknown>, date: string): ParsedWorkout {
   const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
   return { ...(workout as unknown as ParsedWorkout), dayOfWeek: dow };
+}
+
+/**
+ * A library workout saved for the whole club (no pack on its row: a one-day session, a week kept as one list) holds
+ * the three packs' paces on each step, and the watch text prints the first one alone. Each pack's own copy of it, the notes
+ * that quote a pace included (as lib/day-session/watch.ts sends it); null when all three run the same.
+ */
+export function clubWorkoutCopies(workout: ParsedWorkout): Record<1 | 2 | 3, ParsedWorkout> | null {
+  const g = splitIntoGroups({ workouts: [workout] });
+  const copies = { 1: g.group1.workouts[0], 2: g.group2.workouts[0], 3: g.group3.workouts[0] };
+  const [a, b, c] = [copies[1], copies[2], copies[3]].map((w) => JSON.stringify(w));
+  return a === b && a === c ? null : copies;
 }

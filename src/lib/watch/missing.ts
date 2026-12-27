@@ -1,17 +1,19 @@
 import { createServerClient } from '@/lib/supabase/server';
+import type { ParsedWorkout } from '@/lib/ai/types';
 import { COACH_ID } from '@/lib/constants';
 import { changeOn } from '@/lib/garmin/account-change';
 import { onEarlierAccount } from '@/lib/garmin/earlier-account';
 import { packDays, planKeys } from '@/lib/plans/pack-copies';
 import { packKeyReader } from '@/lib/plans/pack-key';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
-import { extractWorkouts } from '@/lib/plans/workout-parsing';
+import { extractWorkouts, hasSteps } from '@/lib/plans/workout-parsing';
 import { shouldTellAthlete } from '@/lib/garmin/delivery-failure';
 import { addDaysToDateStr } from '@/lib/utils';
 import { splitGivenPlans } from '@/lib/plans/given-plan';
 import { isManualPlan, YouthNotRead, youthReaders } from '@/lib/plans/scope-server';
 import { personalDates } from '@/lib/plans/personal-week';
 import { chooseOwnPlan, weeksByHandOf } from './own-plan';
+import { needsPack } from './needs-pack';
 import { ownRestDays } from './own-rest-days';
 import { notPackSend } from './pack-row';
 import { movedFrom, onEarlierOnly } from './session-day';
@@ -34,6 +36,7 @@ import { movedFrom, onEarlierOnly } from './session-day';
 // MISSING = expected − dates with a confirmed delivery for this runner. A session put on another day for them
 // (it keeps its key, session-day.ts) is delivered for its own day of the plan too, unless another session of that day failed.
 // When it is only on a Garmin account they have left (garmin_account_change), the day it was put on is the one it is due on.
+// A day of several workouts of which only some arrived is still missing (`partDelivered`).
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -111,6 +114,31 @@ async function weekPlans(db: Db, weekStart: string, athleteIds: string[], orThro
   const { data: one, error: oneError } = await db.from('workout_deliveries').select('id').eq('plan_id', clubId).eq('status', 'success').limit(1);
   if (orThrow && oneError) throw new Error('whether the week was sent could not be read');
   return { split, failed, clubSent: (one || []).length > 0 };
+}
+
+/** How many workouts the plan has on a day. A week stored per pack: the least any pack has that day. */
+function sessionsOn(plan: PlanRow, dow: number): number {
+  const stored = plan.parsed_workouts as Record<string, { workouts?: ParsedWorkout[] } | undefined> | null;
+  const packs = ['group1', 'group2', 'group3'].map((k) => stored?.[k]?.workouts).filter(Array.isArray) as ParsedWorkout[][];
+  const lists = packs.length ? packs : [extractWorkouts(plan.parsed_workouts)];
+  const counts = lists.map((l) => l.filter((w) => w.dayOfWeek === dow && hasSteps(w)).length).filter(Boolean);
+  return counts.length ? Math.min(...counts) : 0;
+}
+
+/**
+ * Days with several workouts of which only some arrived: such a day is not delivered. Known by the row of
+ * the one that failed; and with no watch connected (or on a reconnect) by the count, since a send to
+ * somebody with no watch leaves no row at all. `there`: the runner's rows that stand. `leftDay`: the day of the plan a row's
+ * session left for the one it is on; a moved session answers for its own day, and not for the day it was put on.
+ */
+function partDelivered(plan: PlanRow, days: number[], rows: Row[], there: Row[], leftDay: (r: Row) => string | null, weekStart: string, whole: boolean): Set<string> {
+  const ofPlan = (r: Row) => r.plan_id === plan.id;
+  return new Set(days.map((dow) => addDaysToDateStr(weekStart, dow)).filter((date, i) => {
+    const planned = sessionsOn(plan, days[i]);
+    const arrived = new Set(there.filter((r) => ofPlan(r) && (leftDay(r) ?? r.workout_date) === date).map((r) => r.workout_key ?? r));
+    if (planned < 2 || !arrived.size || arrived.size >= planned) return false;
+    return whole || rows.some((r) => ofPlan(r) && r.workout_date === date && r.status === 'failed' && !!r.workout_key && !arrived.has(r.workout_key) && !leftDay(r));
+  }));
 }
 
 /** The days of a runner's own week a watch should hold: see the head of the file. */
@@ -195,19 +223,24 @@ export async function missingForAthletes(
     keyOf ??= await packKeyReader(db);
     return days.of(keyOf(groupId));
   };
+  // Asked once, for the first runner it matters to.
+  let noPackNoWeek: boolean | null = null;
   for (const a of athletes) {
     const mine = rows.filter((r) => r.athlete_id === a.id);
     const rests = restDays.get(a.id);
     // Not read: nothing is known to be missing, and the club's week does not stand in for it.
     const { plan, kind, ownOnly } = chooseOwnPlan(a, youth ? youth.has(a.id) : null, split, failed);
-    // A club week that was not sent expects nothing, whatever its days.
-    const planDays = plan && (plan.athlete_id || clubSent) ? await daysOf(plan, a.group_id) : [];
+    // A club week that was not sent expects nothing, whatever its days; nor does one that can't go to them before they choose a pack.
+    noPackNoWeek ??= clubSent && !a.group_id && kind === 'club' ? await needsPack(db, a, kind) : null;
+    const waitsForPack = noPackNoWeek === true && !a.group_id && kind === 'club';
+    const planDays = plan && (plan.athlete_id || clubSent) && !waitsForPack ? await daysOf(plan, a.group_id) : [];
     // A race written for them (lib/plans/personal-week.ts) has its day beside their academy week, and
     // is all of the club-shaped week it is stored in for someone with no club week.
     const byHand = weeksByHandOf(split, a.id);
     const races = new Map(kind === 'academy' || (kind === 'manual' && ownOnly) ? byHand.flatMap((p) => personalDates(p, weekStart).map((d) => [d, p.id] as const)) : []);
     const raceDows = [...races.keys()].map((d) => (Date.parse(d) - Date.parse(weekStart)) / 86400000);
-    const ownWeek = plan && kind && kind !== 'club' ? ownDays(plan, planDays, kind, mine, { clubSent, whole: opts.reconnected === true || !a.garmin_auth }) : null;
+    const whole = opts.reconnected === true || !a.garmin_auth;
+    const ownWeek = plan && kind && kind !== 'club' ? ownDays(plan, planDays, kind, mine, { clubSent, whole }) : null;
     const own = ownWeek && races.size ? [...new Set([...(kind === 'manual' ? [] : ownWeek), ...raceDows])] : ownWeek;
     const day = ownOnly ? [] : mine.filter((r) => isDayRow(r) && isPublished(r.workout_date));
     const failures = mine.filter((r) => r.status === 'failed' && (r.plan_id === (plan?.id ?? null) || !r.plan_id)).sort((x, y) => x.created_at.localeCompare(y.created_at));
@@ -239,6 +272,9 @@ export async function missingForAthletes(
       ? [...onEarlierOnly(mine.filter((r) => r.plan_id === plan.id), planKeys(plan), (r) => r.status === 'success').values()].filter(leftDay)
       : [];
     const awayFrom = away.map(homeDate).filter((at, i): at is string => !!at && stands({ ...away[i], workout_date: at }));
+    // Not on the day of a race or of a one-day session: that one is the day's workout, and answers for itself.
+    const part = plan ? partDelivered(plan, due, mine, [...got, ...away], leftDay, weekStart, whole) : new Set<string>();
+    const partOf = (d: string) => part.has(d) && !races.has(d) && !sessionDates.has(d);
     out.set(a.id, {
       ...missingFrom({
         today, weekStart,
@@ -246,7 +282,7 @@ export async function missingForAthletes(
         clubSent: own ? true : clubSent,
         dayDates: [...new Set(day.map((r) => r.workout_date))].filter((d) => !rests?.has(d)),
         dayInFlight: day.filter((r) => r.workout_data?.queued === true && r.status === 'pending').map((r) => r.workout_date),
-        delivered: got.flatMap((r) => { const at = homeDate(r); return [...(stands(r) ? [r.workout_date] : []), ...(at && stands({ ...r, workout_date: at }) ? [at] : [])]; }).concat(awayFrom),
+        delivered: got.flatMap((r) => { const at = homeDate(r); return [...(stands(r) ? [r.workout_date] : []), ...(at && stands({ ...r, workout_date: at }) ? [at] : [])]; }).concat(awayFrom).filter((d) => !partOf(d)),
         garminConnected: !!a.garmin_auth,
         tried: failures.length > 0 || mine.some((r) => r.status === 'pending' && r.workout_data?.queued !== true && (r.plan_id === (plan?.id ?? null) || !r.plan_id)),
         lastError: failures.at(-1)?.error_message ?? null,

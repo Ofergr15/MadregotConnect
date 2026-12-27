@@ -11,10 +11,14 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
  *                                                        and then the row, which is the only thing that says where they are.
  *                                                        A photo that somebody else's story also names stays
  *   app_settings  connectnudge:<person>, connectfail:<provider>:<person>   reminders to connect a watch: the row goes
+ *   app_settings  watch_try:<person>                     the workout they tried on their own watch: the row goes
+ *   app_settings  askclosed:<person>                     their question to the coach that was closed unanswered: the row goes
  *   app_settings  packwelcome:<pack>:<somebody else>     they sent the welcome (`by` in the value): only their id comes
  *                                                        out. The row stays, or the other person is welcomed again
  *   app_settings  feedback_question                      they wrote it (`by`): only their id comes out
+ *   app_settings  event_cancelled:<event>                they cancelled the event (`by`): only their id comes out
  *   scheduled_notifications, kind plan_told              told of a week's plan (lib/plan-builder/week-told.ts)
+ *   login_codes  set-email:<person>:<hash>               codes for an address they were adding (lib/account/set-email)
  *   feature_enablements, scope athlete                   opened or closed for them alone (the inquiries list too)
  *
  * Everything is read first, and one read that failed = nothing is deleted. Each key is taken apart and the id compared
@@ -39,12 +43,13 @@ const partsOf = (key: string, prefix: string, length: number) => {
 export function isTheirSetting(key: string, id: string): boolean {
   const join = partsOf(key, 'packjoin', 4);
   return partsOf(key, 'packwelcome', 3)?.[2] === id || join?.[1] === id || join?.[3] === id
-    || partsOf(key, 'birthday_year', 3)?.[1] === id || partsOf(key, 'connectnudge', 2)?.[1] === id || partsOf(key, 'connectfail', 3)?.[2] === id;
+    || partsOf(key, 'birthday_year', 3)?.[1] === id || partsOf(key, 'connectnudge', 2)?.[1] === id || partsOf(key, 'connectfail', 3)?.[2] === id
+    || partsOf(key, 'watch_try', 2)?.[1] === id || partsOf(key, 'askclosed', 2)?.[1] === id;
 }
 
 /** A row that stays, without their id in `by`. Null = it is not in there. */
 export function withoutTheirId(s: Setting, id: string): string | null {
-  if (s.key !== 'feedback_question' && !partsOf(s.key, 'packwelcome', 3)) return null;
+  if (s.key !== 'feedback_question' && !partsOf(s.key, 'packwelcome', 3) && !partsOf(s.key, 'event_cancelled', 2)) return null;
   let v: Record<string, unknown> | null = null;
   try { v = JSON.parse(s.value ?? '') as Record<string, unknown>; } catch { return null; }
   if (!v || typeof v !== 'object' || v.by !== id) return null;
@@ -80,25 +85,29 @@ export async function eraseStoredIds(db: SupabaseClient, person: string, opts: {
   };
   const settings = (what: string, ...like: Array<[column: 'key' | 'value', pattern: string]>) => read<Setting>(what, (from, to) =>
     like.reduce((q, [column, pattern]) => q.like(column, pattern), db.from('app_settings').select('key, value, updated_at')).order('key').range(from, to));
-  const [welcomed, joins, birthdays, nudges, connects, sentBy, question, told, own] = await Promise.all([
+  const [welcomed, joins, birthdays, nudges, connects, tries, asks, sentBy, question, cancels, told, own, codes] = await Promise.all([
     settings('app_settings packwelcome', ['key', `packwelcome:%:${athleteId}`]),
     settings('app_settings packjoin', ['key', 'packjoin:%'], ['key', `%:${athleteId}%`]),
     settings('app_settings birthday_year', ['key', `birthday_year:${athleteId}:%`]),
     settings('app_settings connectnudge', ['key', `connectnudge:${athleteId}`]),
     settings('app_settings connectfail', ['key', `connectfail:%:${athleteId}`]),
+    settings('app_settings watch_try', ['key', `watch_try:${athleteId}`]),
+    settings('app_settings askclosed', ['key', `askclosed:${athleteId}`]),
     settings('app_settings packwelcome by', ['key', 'packwelcome:%'], ['value', `%${athleteId}%`]),
     settings('app_settings feedback_question', ['key', 'feedback_question'], ['value', `%${athleteId}%`]),
+    settings('app_settings event_cancelled by', ['key', 'event_cancelled:%'], ['value', `%${athleteId}%`]),
     read<{ id: string }>('scheduled_notifications', (from, to) => db.from('scheduled_notifications').select('id').eq('kind', 'plan_told').eq('audience_type', 'athlete').eq('audience_id', athleteId).order('id').range(from, to)),
     read<{ id: string }>('feature_enablements', (from, to) => db.from('feature_enablements').select('id').eq('scope_type', 'athlete').eq('scope_id', athleteId).order('id').range(from, to)),
+    read<{ id: string }>('login_codes', (from, to) => db.from('login_codes').select('id').like('email', `set-email:${athleteId}:%`).order('id').range(from, to)),
   ]);
   if (out.failed.length) return out;
 
-  const keys = [...new Set([...welcomed, ...joins, ...birthdays, ...nudges, ...connects].map((s) => s.key).filter((k) => isTheirSetting(k, athleteId)))];
-  const blank = [...sentBy, ...question].flatMap((s) => {
+  const keys = [...new Set([...welcomed, ...joins, ...birthdays, ...nudges, ...connects, ...tries, ...asks].map((s) => s.key).filter((k) => isTheirSetting(k, athleteId)))];
+  const blank = [...sentBy, ...question, ...cancels].flatMap((s) => {
     const value = isTheirSetting(s.key, athleteId) ? null : withoutTheirId(s, athleteId);
     return value === null ? [] : [{ ...s, to: value }];
   });
-  out.found = keys.length + blank.length + told.length + own.length;
+  out.found = keys.length + blank.length + told.length + own.length + codes.length;
   if (!write) return out;
 
   const run = async (what: string, count: number, call: () => PromiseLike<{ error: Err }>) => {
@@ -129,6 +138,7 @@ export async function eraseStoredIds(db: SupabaseClient, person: string, opts: {
   }
   if (told.length) await run('scheduled_notifications (plan_told)', told.length, () => db.from('scheduled_notifications').delete().eq('kind', 'plan_told').eq('audience_type', 'athlete').eq('audience_id', athleteId));
   if (own.length) await run('feature_enablements', own.length, () => db.from('feature_enablements').delete().eq('scope_type', 'athlete').eq('scope_id', athleteId));
+  if (codes.length) await run('login_codes', codes.length, () => db.from('login_codes').delete().like('email', `set-email:${athleteId}:%`));
   return out;
 }
 

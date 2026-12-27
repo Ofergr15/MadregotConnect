@@ -87,10 +87,14 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
     }
     const setBy = caller.athleteId ?? caller.email;
     const now = new Date().toISOString();
+    // The mail after a "no" goes only for a "no" given since this date (lib/onboarding/declined-mail): pressing
+    // "on" while it is on must not move it, or a "no" that waits for its mail is lost.
+    // The same for a workout in pieces (lib/plan-execution/pieces): graded together since this date.
+    const setAt = ['signup_rejection_mail', 'athlete_workout_pieces'].includes(feature) && enabled === true && prev?.enabled === true && prev.set_at ? prev.set_at as string : now;
     const write = enabled === null
       ? await db.from(ENABLEMENTS_TABLE).delete().eq('feature', feature).eq('scope_type', scopeType).eq('scope_id', scopeId)
       : await db.from(ENABLEMENTS_TABLE).upsert(
-        { feature, scope_type: scopeType, scope_id: scopeId, enabled, set_by: setBy, set_at: now },
+        { feature, scope_type: scopeType, scope_id: scopeId, enabled, set_by: setBy, set_at: setAt },
         { onConflict: 'feature,scope_type,scope_id' },
       );
     if (write.error) {
@@ -110,7 +114,7 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
       console.error('[features] list change not logged', logged.error.message, back.error ? 'and NOT put back' : 'put back');
       return NextResponse.json({ error: 'Failed to save', code: 'not_logged' }, { status: 500 });
     }
-    return NextResponse.json({ ok: true, scopeType, scopeId, enabled, setBy, setAt: now });
+    return NextResponse.json({ ok: true, scopeType, scopeId, enabled, setBy, setAt });
   } catch (error: any) {
     console.error('[features] PUT failed', error);
     return NextResponse.json(internalErrorBody('Failed'), { status: 500 });

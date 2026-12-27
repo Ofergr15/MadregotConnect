@@ -120,8 +120,8 @@ describe('the pure half', () => {
 
   it('names the role, the person who added them, and where the tap goes', () => {
     const he = roleGrantedCopy('he', { role: 'academy_coach', by: 'Ofer Gros' });
-    expect(he.title).toBe('🎓 קיבלת תפקיד חדש: מאמן אקדמיה');
-    expect(he.body).toContain('Ofer הוסיף אותך');
+    expect(he.title).toBe('🎓 קיבלת תפקיד חדש: צוות האימון באקדמיה');
+    expect(he.body).toContain('נוספת על ידי Ofer');
     expect(he.body).toContain('תצוגת המאמן');
     expect(roleGrantedCopy('en', { role: 'admin' }).body).not.toContain('undefined');
   });
@@ -193,7 +193,7 @@ describe('the "רץ אקדמיה" switch', () => {
 
   it('has copy in both languages', () => {
     expect(academyJoinedCopy('he', { by: 'Ofer Gros' }).title).toBe('🎓 נכנסת לאקדמיה');
-    expect(academyJoinedCopy('he', { by: 'Ofer Gros' }).body).toContain('Ofer הוסיף אותך');
+    expect(academyJoinedCopy('he', { by: 'Ofer Gros' }).body).toContain('נוספת על ידי Ofer');
     expect(academyJoinedCopy('en', {}).body).not.toContain('undefined');
   });
 });
@@ -228,7 +228,7 @@ describe('the "אינסטגרם" switch', () => {
 
   it('has copy in both languages', () => {
     expect(storyEditorCopy('he', { by: 'Ofer Gros' }).title).toBe('📸 נוספת לשיתוף אימוני הקבוצה');
-    expect(storyEditorCopy('he', { by: 'Ofer Gros' }).body).toContain('Ofer הוסיף אותך');
+    expect(storyEditorCopy('he', { by: 'Ofer Gros' }).body).toContain('נוספת על ידי Ofer');
     expect(storyEditorCopy('en', { by: 'Ofer Gros' }).body).toContain('Ofer added you');
     expect(storyEditorCopy('en', {}).body).not.toContain('undefined');
   });

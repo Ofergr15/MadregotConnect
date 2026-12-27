@@ -91,3 +91,35 @@ for the person who saves.
 | 400 | `bad_request` | bad `type` / `minKm` / `maxKm` / `group` / `limit` (`error` names it) |
 | 404 | `not_found` | the switch is off for the club and for the caller |
 | 500 | `internal` | anything else |
+
+# POST /api/workouts/library — "שמירה לספר"
+
+25.12 row 44. One workout from the planner's editor into the library, by a tap, also when its week is never published.
+Logic: `src/lib/workouts/library-save.ts`.
+
+- **Flags:** `workout_library` as in GET, **and** `workout_library_save` (default **off**, club or person). Either one off →
+  `404 { code: "not_found" }`. The app shows the button only when both are on.
+- **Who:** staff only (`requireStaffCaller`).
+
+## Request
+
+`{ "workout": ParsedWorkout, "keepNotes": false, "sameName": false }`
+
+- `workout.name` is the name in the library. Its day, its mark and every field that is not the workout itself are ignored.
+- `keepNotes` (default false): `description` and the steps' `notes` are stored only when it is `true`. A note with nothing in it but
+  paces ("3:30 (3:40) ((3:50))") always stays, and of a note that is left out its paces stay ("קצב 3:50 (4:00) ((4:10))" →
+  "3:50 (4:00) ((4:10))").
+- `sameName: true` = the person saw that the name is taken and saves this one too.
+
+## Answers
+
+| status | body | when |
+|---|---|---|
+| 201 | `{ saved: true, item: { id, name, type, distanceKm } }` | it is in the library, for the whole club (`group: null`) |
+| 200 | `{ saved: false, already: true }` | the very same workout is there under this name; nothing was written |
+| 409 | `{ code: "same_name", items: [{ id, name, type, distanceKm }] }` | another workout has this name (newest five); nothing was written |
+| 400 | `{ code: "bad_request" }` | no name (or over 200 letters), no steps, or a step with no amount |
+| 503 | `{ code: "not_ready" }` | the table is missing |
+| 401 / 403 / 404 / 500 | as in GET | |
+
+A row that is there is never changed or replaced.

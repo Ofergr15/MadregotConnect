@@ -118,7 +118,7 @@ const SCHEMA = {
 };
 let db = createMemoryDb({ schema: SCHEMA });
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
-type Caller = { athleteId: string | null; email: string; isStaff: boolean; isSuperUser: boolean; role: string };
+type Caller = { athleteId: string | null; email: string; isStaff: boolean; isSuperUser: boolean; role: string; viewingAsBy?: string };
 let caller: Caller | null;
 const deny = (s: number) => new Response(JSON.stringify({ error: 'no', code: s === 401 ? 'unauthenticated' : 'staff_required' }), { status: s });
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
@@ -186,6 +186,21 @@ describe('GET /api/week-summary', () => {
   it('staff read their OWN week too (no other-athlete path)', async () => {
     caller = { athleteId: ME, email: 'c@example.test', isStaff: true, isSuperUser: true, role: 'admin' };
     expect((await call('me', 'GET', undefined, `?athleteId=${OTHER}`)).body.summary.km).toBe(10);
+  });
+  it('in "view as" the answer has no sleep and no resting HR, and the rest is the same', async () => {
+    db.tables.athlete_wellness.push({ athlete_id: ME, date: '2026-12-01', sleep_seconds: null, resting_hr: 50 });
+    const own = (await call('me', 'GET')).body;
+    expect(own.summary.sleepMinutes).toBe(420);
+    expect(own.summary.restingHr).toBe(44);
+    expect(own.summary.lastWeek.restingHr).toBe(50);
+    caller = { ...caller!, viewingAsBy: 'staff@example.test' };
+    const viewed = (await call('me', 'GET')).body;
+    expect(viewed).toEqual({ ...own, summary: {
+      ...own.summary, sleepHours: null, sleepMinutes: null, sleepNights: null, restingHr: null,
+      lastWeek: { ...own.summary.lastWeek, restingHr: null },
+    } });
+    db.tables.athlete_activities.length = 0;
+    expect((await call('me', 'GET')).body.summary).toBeNull();
   });
   it('range and weekStart', async () => {
     expect((await call('me', 'GET', undefined, '?range=monSun&weekStart=2026-12-07')).body.window.weekEnd).toBe('2026-12-13');

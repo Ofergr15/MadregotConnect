@@ -26,7 +26,7 @@ export interface ConvertOptions {
 /** Garmin's Notes field holds 1024. */
 const NOTE_MAX = 1000;
 
-const STEP_TYPE_MAP: Record<string, { stepTypeId: number; stepTypeKey: string }> = {
+export const STEP_TYPE_MAP: Record<string, { stepTypeId: number; stepTypeKey: string }> = {
   warmup: { stepTypeId: 1, stepTypeKey: 'warmup' },
   cooldown: { stepTypeId: 2, stepTypeKey: 'cooldown' },
   interval: { stepTypeId: 3, stepTypeKey: 'interval' },
@@ -35,7 +35,7 @@ const STEP_TYPE_MAP: Record<string, { stepTypeId: number; stepTypeKey: string }>
   recovery: { stepTypeId: 4, stepTypeKey: 'recovery' },
 };
 
-const END_CONDITION_MAP: Record<string, { conditionTypeId: number; conditionTypeKey: string }> = {
+export const END_CONDITION_MAP: Record<string, { conditionTypeId: number; conditionTypeKey: string }> = {
   time: { conditionTypeId: 2, conditionTypeKey: 'time' },
   distance: { conditionTypeId: 3, conditionTypeKey: 'distance' },
   open: { conditionTypeId: 1, conditionTypeKey: 'lap.button' },

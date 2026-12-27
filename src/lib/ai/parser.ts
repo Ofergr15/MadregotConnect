@@ -3,10 +3,12 @@ import Anthropic from '@anthropic-ai/sdk';
 import { ParsedWeeklyPlan, ParsedWorkout, WorkoutStep } from './types';
 import { WORKOUT_PARSER_SYSTEM_PROMPT } from './prompt';
 import { normalizeWorkoutParts } from '@/lib/plans/normalize-plan';
+import type { LineReader } from '@/lib/academy/line-reader';
 import { hasRunning, parseClubText, workoutTitle } from '@/lib/day-session/workout';
 import { israelNow } from '@/lib/utils';
 import { sdkMaxRetries } from '@/lib/http/retry';
 import { readableType } from './media-type';
+import { daysReader, type DaySoFar } from './finished-days';
 
 // Re-exported from its old home: the normalizer moved to lib/plans so the READ
 // paths (matching, adherence) can use it without pulling the Anthropic client in.
@@ -215,7 +217,7 @@ const TEXT_MODEL = 'claude-haiku-4-5-20251001';
 // dramatically. Bump to 'medium' if a ladder is ever misread.
 const VISION_EFFORT: 'low' | 'medium' | 'high' = 'low';
 
-async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'][0]['content'], useVision = false): Promise<ParsedWeeklyPlan> {
+async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'][0]['content'], useVision = false, onDays?: (days: DaySoFar[]) => void): Promise<ParsedWeeklyPlan> {
   const deadline = Date.now() + PARSE_DEADLINE_MS;
   const call = async (extra?: string): Promise<ParsedWeeklyPlan> => {
     // Abort the stream at the deadline: an aborted request stops billing and
@@ -247,6 +249,10 @@ async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'
       system: WORKOUT_PARSER_SYSTEM_PROMPT,
       messages: [{ role: 'user', content: msgContent }],
     }, { signal: controller.signal });
+    if (onDays) {
+      const read = daysReader();
+      stream.on('text', (piece) => { const days = read(piece); if (days) onDays(days); });
+    }
     let response: Anthropic.Message;
     try {
       response = await stream.finalMessage();
@@ -288,6 +294,7 @@ async function parseWithClaude(content: Anthropic.MessageCreateParams['messages'
     // A timeout is final, and so is a retry that could not finish in time.
     if (err instanceof ParseTimeoutError) throw err;
     if (deadline - Date.now() < MIN_RETRY_MS) throw err;
+    onDays?.([]);   // the second try reads from the start
     // One retry — transient truncation or a stray non-JSON preamble. Nudge the
     // model to return only the JSON object this time.
     return call('Return ONLY the JSON object, with no other text or markdown fences.');
@@ -382,7 +389,7 @@ const sayTime = (s: WorkoutStep): WorkoutStep => ({
  * a word nobody read, a set with no length or a doubtful reading is null, and the model reads the text. Nothing is added here:
  * no warm-up, cool-down or rest the coach did not write.
  */
-function parseWithRegex(text: string): ParsedWeeklyPlan | null {
+function parseWithRegex(text: string, reader?: LineReader): ParsedWeeklyPlan | null {
   try {
     // A heading over the days is fine; a workout there belongs to no day.
     if (/\d/.test(readDays(text).before.replace(/\d{1,2}[./]\d{1,2}(?:[./]\d{2,4})?|(?:שבוע|week)\s*\d{1,2}/gi, ''))) return null;
@@ -391,7 +398,7 @@ function parseWithRegex(text: string): ParsedWeeklyPlan | null {
     for (const { day, content } of splitIntoDays(text)) {
       if (!content) return null;
       if (REST_DAY_RE.test(content)) { restDays.push(day); continue; }
-      const read = parseClubText(content);
+      const read = parseClubText(content, reader);
       if (!read.steps.length || !hasRunning(read.steps) || read.unknown.length || read.noLength.length || read.looks.length || read.ask) return null;
       workouts.push({ dayOfWeek: day, name: dayName(content, read.steps), steps: read.steps.map(sayTime) });
     }
@@ -403,11 +410,12 @@ function parseWithRegex(text: string): ParsedWeeklyPlan | null {
 
 // --- Main entry point ---
 
+/** `onDays`: told, while the model writes, which days it has finished: the whole list each time, empty when it starts over. Never final. */
 export async function parseWorkoutPlan(input: {
   text?: string;
   imageBase64?: string;
   imageMediaType?: string;
-}): Promise<ParsedWeeklyPlan> {
+}, onDays?: (days: DaySoFar[]) => void, reader?: LineReader): Promise<ParsedWeeklyPlan> {
   // Images/PDFs always go to Claude (vision needed)
   if (input.imageBase64 && input.imageMediaType) {
     const mediaType = readableType(input.imageBase64);   // from the bytes, never the label
@@ -436,16 +444,16 @@ export async function parseWorkoutPlan(input: {
         : 'Parse this training plan into structured workouts. Extract every day and every workout detail.',
     });
 
-    return parseWithClaude(content, true);
+    return parseWithClaude(content, true, onDays);
   }
 
   // Text: try regex first (free), fall back to Claude Haiku if regex fails
   if (input.text?.trim()) {
-    const regexResult = parseWithRegex(input.text);
+    const regexResult = parseWithRegex(input.text, reader);
     if (regexResult) return regexResult;
 
     // Regex couldn't handle it — use Claude Haiku
-    return parseWithClaude([{ type: 'text', text: `Parse this training plan:\n\n${input.text}` }], false);
+    return parseWithClaude([{ type: 'text', text: `Parse this training plan:\n\n${input.text}` }], false, onDays);
   }
 
   throw new Error('Either text or image must be provided');

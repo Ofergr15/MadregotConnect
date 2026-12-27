@@ -6,11 +6,13 @@ import { rolesForKind } from '@/lib/notifications/routing';
 import { notifyAthlete } from '@/lib/push';
 import { neutralReportCopy, painReportCopy } from '@/lib/notifications/copy';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { neutralPainWords } from './pain-relations';
 import { PAIN_AREA_HE, isSevere, resolvePainRecipients, staffMaySeePain, type PainArea } from './pain';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
 import { swallowAs } from '@/lib/errors/swallowed';
 import { nameOr } from '@/lib/notifications/catalog';
+import { neutralPainReportCopy } from '@/lib/notifications/neutral-push';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -134,7 +136,6 @@ export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'a
       db.from('athletes').select('name, avatar_url').eq('id', row.athlete_id).maybeSingle(),
     ]);
     if (unread.length) console.error(`[pain] report ${row.id}: somebody may not be told, not read: ${unread.join(', ')}`);
-    const area = PAIN_AREA_HE[row.area as PainArea] ?? row.area;
     const neutral = await neutralPainWords(db, ids, row.athlete_id);
     await Promise.all(ids.map((id) => notifyAthlete({
       athleteId: id,
@@ -145,7 +146,8 @@ export async function sendPainAlert(db: Db, row: Pick<PainRow, 'athlete_id' | 'a
       actorAthleteId: row.athlete_id,
       ...(neutral.has(id) ? { hideActor: true } : {}),
       icon: neutral.has(id) ? undefined : athlete?.avatar_url?.trim() || undefined,
-      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painReportCopy(locale, { athleteName: nameOr(locale, athlete?.name, 'fallback.clubMember'), area, severity: row.severity, severe: isSevere(row) }),
+      copy: (locale) => neutral.has(id) ? neutralReportCopy(locale) : painReportCopy(locale, { athleteName: nameOr(locale, athlete?.name, 'fallback.clubMember'), severe: isSevere(row) }),
+      pushCopy: neutral.has(id) ? undefined : (locale) => neutralPainReportCopy(locale, { name: nameOr(locale, athlete?.name, 'fallback.clubMember') }),
     }).catch(swallowAs('feedback.pain.notify', null))));
     return ids.length;
   } catch (err) {
@@ -161,6 +163,8 @@ const seesAllPain = (caller: VerifiedCaller) => caller.isSuperUser || (caller.ro
  * other staff by scope. Not knowing whose runner it is (a failed read, no such row) is a no.
  */
 export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId: string): Promise<'owner' | 'staff' | null> {
+  // In "view as" the caller's id is the viewed person's: their pain is not the reader's own.
+  if (viewingOwnOf(caller, runnerId)) return null;
   if (caller.athleteId && caller.athleteId === runnerId) return 'owner';
   if (!caller.isStaff && !caller.isSuperUser) return null;
   if (seesAllPain(caller)) return 'staff';
@@ -208,12 +212,12 @@ export async function runnersCallerSeesAsStaff(db: Db, caller: VerifiedCaller, r
  * read hides, it never shows: the rest of the answer must not fail over it.
  */
 export async function painEyes(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<(id: string | null | undefined) => boolean> {
-  if (seesAllPain(caller)) return () => true;
+  if (seesAllPain(caller)) return (id) => !viewingOwnOf(caller, id);
   const seen = await runnersCallerSeesAsStaff(db, caller, runnerIds).catch((err: unknown) => {
     console.error('[pain] scope unreadable, pain hidden:', (err as { code?: string } | null)?.code ?? (err as Error)?.name);
     return new Set<string>();
   });
-  return (id) => !!id && (id === caller.athleteId || seen.has(id));
+  return (id) => !!id && !viewingOwnOf(caller, id) && (id === caller.athleteId || seen.has(id));
 }
 
 /**

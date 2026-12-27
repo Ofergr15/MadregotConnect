@@ -95,7 +95,7 @@ describe('blockedFromApp — who the server turns away, which is NARROWER than t
     for (const path of ['/api/account/deleted', '/api/account/delete/x', '/api/feed', '', '/api/strava/sync-activities', '/api/garmin/sync-activities']) expect(openToRemoved(path)).toBe(false);
     // Somebody who waits: as before, on both.
     expect(requiresApproval('/api/account/delete')).toBe(true);
-    expect(requiresApproval('/api/strava/sync-activities')).toBe(false);
+    expect(requiresApproval('/api/garmin/sync-activities')).toBe(false);
   });
 
   it('lets an active approved member through, and turns away active-but-unapproved', () => {
@@ -184,6 +184,17 @@ describe('computeSilencedAthleteIds — who must not be notified', () => {
     // athlete_id is absent from this set. Staff living in `coaches` rather than
     // `athletes` still get their management pushes.
     expect(computeSilencedAthleteIds([]).has('legacy-coach')).toBe(false);
+  });
+});
+
+describe('Strava before approval', () => {
+  it('open: what Strava calls, and disconnecting', () => {
+    for (const p of ['/api/strava/callback', '/api/strava/webhook', '/api/strava/disconnect']) expect(requiresApproval(p)).toBe(false);
+  });
+  it('closed: starting a connection, by either door, and what follows one', () => {
+    for (const p of ['/api/strava', '/api/strava/', '/api/me/data-sources/strava', '/api/strava/sync-activities', '/api/strava/account-check', '/api/strava/new']) {
+      expect(requiresApproval(p)).toBe(true);
+    }
   });
 });
 

@@ -66,7 +66,7 @@ vi.mock('@/lib/signup-queue', () => ({ queuePendingStravaSignup: async () => und
 vi.mock('@/lib/academy/registration', () => ({ mayRegister: async () => true }));
 vi.mock('@/lib/academy/link-server', () => ({ likelyClubMember: async () => null }));
 vi.mock('@/lib/academy/membership-server', () => ({ applyAcademyMembership: async () => undefined }));
-vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: () => true, setPairCoaches: async () => ({ ok: true }) }));
+vi.mock('@/lib/academy/pairing-server', () => ({ isAcademyManager: () => true, canAdmitToAcademy: () => true, setPairCoaches: async () => ({ ok: true }) }));
 vi.mock('@/lib/auth/apple-signup', () => ({ carryAppleSubToAthlete: async () => undefined }));
 
 const ATHLETE = ['id', 'coach_id', 'name', 'email', 'phone', 'role', 'extra_roles', 'status', 'approved', 'approved_at', 'approved_by', 'created_at', 'strava_athlete_id', 'strava_auth', 'garmin_auth',
@@ -90,7 +90,7 @@ function removedDuringTheWrite() {
 beforeEach(() => {
   db = createMemoryDb({
     schema: {
-      athletes: ATHLETE, coaches: ['id', 'email', 'name'], app_settings: ['key', 'value', 'updated_at'], groups: ['id', 'name', 'coach_id', 'pace_profile'], email_log: ['id', 'template', 'athlete_id', 'candidate_id', 'status', 'created_at', 'recipients', 'signup_request_id'],
+      athletes: ATHLETE, coaches: ['id', 'email', 'name'], app_settings: ['key', 'value', 'updated_at'], groups: ['id', 'name', 'coach_id', 'pace_profile'], email_log: ['id', 'template', 'athlete_id', 'candidate_id', 'status', 'error_code', 'created_at', 'recipients', 'signup_request_id'],
       push_subscriptions: ['athlete_id', 'created_at', 'user_agent'], onboarding_events: ['id', 'step', 'athlete_id', 'signup_request_id', 'device', 'created_at'],
       signup_requests: ['id', 'athlete_id', 'full_name', 'email', 'status', 'group_id', 'notify_email', 'invite_token', 'approved_at', 'approved_by', 'status_grant_used_at', 'created_at', 'phone'],
       login_handoffs: ['challenge', 'auth_email', 'expires_at'], athlete_claims: ['id', 'token', 'shell_athlete_id', 'target_athlete_id', 'sent_to', 'created_at', 'claimed_at', 'expires_at'],
@@ -218,7 +218,7 @@ describe('removed between the read and the write: the removal stands', () => {
   it('sign-in resolve', async () => { is({ status: 'disconnected' }); expect((await resolveRole()).body).toMatchObject({ removed: true }); stays(); });
   it('email code / Apple / approval poll', async () => {
     const { mintMemberSession } = await import('@/lib/auth/member-session');
-    await mintMemberSession(db.client as never, { id: ME, email: 'dana@example.test', name: 'Dana Back', status: 'invited' });
+    await mintMemberSession(db.client as never, { id: ME, email: 'dana@example.test', name: 'Dana Back', status: 'invited' }, { way: 'email_code' });
     stays();
   });
 });
@@ -451,7 +451,7 @@ describe('a removed person fills in the academy form again: it reaches staff, no
     const { academyApplicantCopy } = await import('@/lib/notifications/copy');
     const { renderAcademyNewApplicant } = await import('@/lib/email/academy-new-applicant');
     const p = { name: 'Dana Back', email: 'dana@example.test', href: 'https://x' };
-    expect(academyApplicantCopy('he', { ...p, removedBefore: true }).body).toContain('הוסר מהמועדון');
+    expect(academyApplicantCopy('he', { ...p, removedBefore: true }).body).toContain('החברות במועדון הוסרה בעבר');
     expect(academyApplicantCopy('he', p).body).not.toContain('הוסר');
     expect(renderAcademyNewApplicant({ ...p, removedBefore: true })).toContain('הוסר מהמועדון');
     expect(renderAcademyNewApplicant(p)).not.toContain('הוסר');

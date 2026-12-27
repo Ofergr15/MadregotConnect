@@ -20,7 +20,7 @@ import { notifyNewRecords } from '@/lib/prs/new-record-alert';
 import { checkAndAwardChallenges } from '@/lib/challenges/engine';
 import { checkShoeAlert } from '@/lib/shoes';
 import { notifyMainWorkoutFeedback } from '@/lib/post-workout';
-import { matchAthleteActivities } from '@/lib/plans/match-athlete-activities';
+import { matchAndAsk } from '@/lib/plans/match-then-ask';
 import { dedupeSameSourceBatch, findCrossSourceDuplicate, twinVerdict, upgradePatch } from '@/lib/activity-dedup';
 import { mapActivityDetail, type ActivityListFallback } from '@/lib/garmin/activity-detail';
 import type { GarminAuth } from '@/lib/garmin/types';
@@ -739,12 +739,14 @@ export async function runSyncRequest(request: Request) {
           // a reason to ask anyone how their session went.
           // Only runs this sync stored: one left out for a twin is the other sync's to announce. And only
           // of the last day: a pass that goes on with an old history would ask about a run of last month.
+          // With `question_after_match` on, after the match below (lib/plans/match-then-ask).
+          const plan = matchAndAsk(supabase, athlete.id);
           if (!suppressPush && recentNew.length > 0) {
             const newest = recentNew.reduce((a, b) => (new Date(a.startTimeLocal) > new Date(b.startTimeLocal) ? a : b));
             // Garmin's startTimeLocal is "2026-07-12 06:01:40" (a space, no T), so
             // split('T') returned the whole string and the prompt's day query never
             // matched: no Garmin member got "how was your workout?".
-            await notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: activityLocalDateStr(newest.startTimeLocal) });
+            await plan.ask(() => notifyMainWorkoutFeedback({ athleteId: athlete.id, dateStr: activityLocalDateStr(newest.startTimeLocal) }));
           }
 
           // "Customize your post" nudge — same sheet the Strava client-side
@@ -775,13 +777,7 @@ export async function runSyncRequest(request: Request) {
           // Strava sync used to do this, and the club is overwhelmingly Garmin —
           // so for most athletes nothing was ever matched to a plan unless a
           // coach opened the match-review panel by hand.
-          try {
-            await matchAthleteActivities(supabase, athlete.id);
-          } catch (matchError) {
-            // activity_plan_matches (migration 054) may not be applied; the sync
-            // itself must still succeed.
-            console.warn(`Plan matching for ${athlete.id} skipped:`, matchError);
-          }
+          await plan.match();
 
           // Not while older runs are still on their way: against half a history an ordinary run is a record.
           if (!remaining) {

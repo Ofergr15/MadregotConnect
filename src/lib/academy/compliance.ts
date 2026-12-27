@@ -19,6 +19,8 @@
  * half of the low end or over 150% of the top, else yellow. A range gets the few percent a
  * GPS is off by (lib/plans/plan-range) and not the ±20%.
  *
+ * A session in km whose run has no distance, and was long enough (adherence `noDistance`), is done: green, with no measure.
+ *
  * Today is grey until it is run: a session at 18:00 is not missed at 09:00.
  *
  * Pure, clock passed in.
@@ -58,6 +60,8 @@ export interface ComplianceInput {
   plannedInTime?: boolean;
   /** The range the coach wrote (board.ts `writtenRange`); it decides the measure and the colour. */
   range?: WrittenRange | null;
+  /** adherence.ts `noDistance`. */
+  noDistance?: true;
 }
 
 function rangeCompliance(range: WrittenRange, actual: number): Compliance {
@@ -76,6 +80,8 @@ export function complianceOf(input: ComplianceInput): Compliance {
       ? { color: 'red', caret: null, ratio: null, measure: null }
       : { color: 'grey', caret: null, ratio: null, measure: null };
   }
+
+  if (input.noDistance) return { color: 'green', caret: null, ratio: null, measure: null };
 
   const ran = input.range?.measure === 'time' ? input.actualSec : input.actualM;
   if (input.range && ran != null) return rangeCompliance(input.range, ran);

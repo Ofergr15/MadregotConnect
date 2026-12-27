@@ -1,4 +1,5 @@
 import { memberPackName, resolveGroup } from '@/lib/utils';
+import { ageCountsOf } from './ages';
 import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 /**
  * "מדרגות במספרים" — the club's numbers in one place (mockup
@@ -45,6 +46,8 @@ export interface NInput {
   ranBefore?: Set<string>;
   /** Week anchor for every weekly figure. Default 'sunday' (unchanged behaviour). */
   weekStartsOn?: 'sunday' | 'monday';
+  /** Also count by age (./ages), for the server only. */
+  ageGroups?: boolean;
 }
 
 // ── dates ──────────────────────────────────────────────────────────────────────────
@@ -272,7 +275,8 @@ export function computeClubNumbers(x: NInput) {
     },
     packs: { months, packMonthKm, pace, share: shareRows, sizeNow: Object.fromEntries(CLUB_PACKS.map((p) => [p, packsByWeek[p].at(-1) ?? 0])), sizeAtLaunch: Object.fromEntries(CLUB_PACKS.map((p) => [p, packsByWeek[p][0] ?? 0])) },
     academy: { trainees: traineeRows, traineesByWeek, funnel, bands, coaches, monthKm: packMonthKm[ACADEMY_PACK] },
-    insights: { hours, dow, dist, treadmill, longRuns, months, ages, gender, runs: yearRuns.length, teamDays: teamWeekdays, teamOffsets: teamDays },
+    insights: { hours, dow, dist, treadmill, longRuns, months, ages, gender, runs: yearRuns.length, teamDays: teamWeekdays, teamOffsets: teamDays,
+      ...(x.ageGroups ? { ageCounts: ageCountsOf(members.map((a) => a.birthDate), today) } : {}) },
     stability: {
       everyWeekSinceJan: runnerRows.filter((r) => r.streak >= yearWeeks.length && yearWeeks.length > 0).length, weeksSinceJan: yearWeeks.length,
       threePlusAll8: runnerRows.filter((r) => r.weeks3plus8 === last8.length).length,

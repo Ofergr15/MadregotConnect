@@ -14,6 +14,7 @@ import { formNameProblem, normalizeDisplayName } from '@/lib/names/latin';
 import { HONEYPOT_FIELD, looksLikeToken, numberOnly, phoneProblem, splitName } from '@/lib/academy/intake';
 import { GROUP_DISPLAY, GROUP_TINT } from '@/lib/academy/intake-display';
 import { GENDER_OPTIONS, STILL_HEALTHY_CHANGED, STILL_HEALTHY_YES, maskPhone } from '@/lib/academy/import-form';
+import { levelName } from '@/lib/academy/bands';
 
 // Mirrors the current Google Form "שאלון אישי להצטרפות אל Madregot Academy".
 // Structured name/email/phone are lifted into columns; everything else is stored
@@ -61,7 +62,7 @@ const FIELDS: Field[] = [
   // Optional (Ofer, 2026-10-20): what is not given here is asked in the app's setup.
   { key: 'height', label: 'גובה (בס״מ)', type: 'number', inputMode: 'numeric' },
   { key: 'city', label: 'מקום מגורים', type: 'text', required: true },
-  { key: 'group', label: 'לאיזה דבוקה תרצה להשתייך', type: 'radio', required: true, options: [
+  { key: 'group', label: 'איזו רמה מתאימה לך?', type: 'radio', required: true, options: [
     'דבוקה 4 מרתון חזק עם רצון לסאב 3',
     'דבוקה 5 אימון למרתון באזור ה-3:30',
     'דבוקה 6 ביצוע מרתון מלא בכל תוצאה',
@@ -111,7 +112,7 @@ const FIELDS: Field[] = [
 const FULL_STEPS: { title: string; name: string; sub: string; keys: string[] }[] = [
   { title: 'הפרטים שלך', name: 'פרטים', sub: 'ממלאים פעם אחת, ונחזור אליך בימים הקרובים', keys: ['firstName', 'lastName', 'email', 'phone', 'focus'] },
   { title: 'קצת עליך', name: 'עליך', sub: 'כמה פרטים כדי שנכיר אותך', keys: ['birthDate', 'weight', 'height', 'city'] },
-  { title: 'הריצה שלך', name: 'הריצה', sub: 'כדי שנשבץ אותך בדבוקה הנכונה', keys: ['runningHistory', 'group', 'achievements', 'hearAbout', 'hearAboutOther'] },
+  { title: 'הריצה שלך', name: 'הריצה', sub: 'כדי שנשבץ אותך ברמה הנכונה', keys: ['runningHistory', 'group', 'achievements', 'hearAbout', 'hearAboutOther'] },
   // No kit sizes here (Ofer, 10-20: "sizes only in the app, not in the first form —
   // no point in them before the fit call"). They are asked in the app's profile
   // completion; the fields below stay defined so older applications still show them.
@@ -145,7 +146,7 @@ function importSteps(fields: Record<string, string>): typeof FULL_STEPS {
 }
 
 const EXISTING_STEPS: typeof FULL_STEPS = [
-  { title: 'כמה פרטים, ואתה באפליקציה', name: 'פרטים', sub: 'עמוד אחד · חצי דקה',
+  { title: 'כמה פרטים וסיימנו', name: 'פרטים', sub: 'עמוד אחד · חצי דקה',
     keys: ['firstName', 'lastName', 'email', 'phone', 'medicalHistory', 'medicalDetails', 'hearAbout', 'hearAboutOther'] },
 ];
 
@@ -227,15 +228,14 @@ function GroupRow({ option, on, onPick }: { option: string; on: boolean; onPick:
   const d = GROUP_DISPLAY[option];
   const [bg, fg, line] = (d && GROUP_TINT[d.n]) || ['#F6F6F9', '#4A4B57', '#E6E6EC'];
   return (
-    // The accessible name is the stored answer itself, so what a screen reader says
-    // and what the manager later reads are the same words.
-    <button type="button" role="radio" aria-checked={on} aria-label={option} onClick={onPick} className={row(on)}>
+    // The accessible name is the whole stored answer, with the academy's word for it (רמה).
+    <button type="button" role="radio" aria-checked={on} aria-label={levelName(option)} onClick={onPick} className={row(on)}>
       <span aria-hidden="true" className="grid h-[30px] w-[30px] shrink-0 place-items-center rounded-[9px] border text-[14px] font-black"
         style={{ background: bg, color: fg, borderColor: line }}>
         {d ? <bdi dir="ltr">{d.n}</bdi> : '·'}
       </span>
       <span aria-hidden="true" className="min-w-0">
-        <NumberRuns text={d ? d.name : option} />
+        <NumberRuns text={d ? d.name : levelName(option)} />
         {d?.sub && <span className="mt-px block text-[12.5px] font-medium text-ink-400"><NumberRuns text={d.sub} /></span>}
       </span>
     </button>
@@ -247,6 +247,7 @@ export default function AcademyRegisterPage() {
   const [values, setValues] = useState<Record<string, any>>({});
   const [submitting, setSubmitting] = useState(false);
   const [done, setDone] = useState(false);
+  const [mailed, setMailed] = useState(false);
   // The card was accepted before this submit (server's `alreadyIn`): "כבר בפנים", not "קיבלנו".
   const [alreadyIn, setAlreadyIn] = useState(false);
   // Held from the first tap until the request settles, and for good after a success: the
@@ -431,6 +432,7 @@ export default function AcademyRegisterPage() {
       // An imported card that was not let in (the accept refused) reads as a regular "received".
       if (data.letIn === false) setImported(null);
       if (data.alreadyIn) setAlreadyIn(true);
+      setMailed(data.mailed === true);
       ok = true;
       setDone(true);
     } catch (err: any) {
@@ -464,7 +466,7 @@ export default function AcademyRegisterPage() {
     // the academy screens up to the club's): the same journey look, the four steps the
     // form-received mail draws, and the one thing that happens next.
     if (alreadyIn) return <AcademyAlreadyIn first={String(values.firstName || '').trim()} />;
-    return <AcademyReceived existing={existing} imported={!!imported} first={String(values.firstName || '').trim()} email={String(values.email || '').trim()} phone={String(values.phone || '').trim()} />;
+    return <AcademyReceived existing={existing} imported={!!imported} mailed={mailed} first={String(values.firstName || '').trim()} email={String(values.email || '').trim()} phone={String(values.phone || '').trim()} />;
   }
 
   const last = step === STEPS.length - 1;
@@ -740,19 +742,25 @@ function AcademyAlreadyIn({ first }: { first: string }) {
   );
 }
 
-function AcademyReceived({ existing, imported, first, email, phone }: { existing: boolean; imported?: boolean; first: string; email: string; phone: string }) {
+function AcademyReceived({ existing, imported, mailed, first, email, phone }: { existing: boolean; imported?: boolean; mailed: boolean; first: string; email: string; phone: string }) {
   if (imported) {
-    // Chosen by staff, so confirming IS the way in: the install mail is already on its way.
+    // Chosen by staff, so confirming IS the way in. The install mail is spoken of only when the answer says that it went.
     return (
       <JourneyScreen
         testId="academy-received"
         hero={<JourneyHero eyebrow="האקדמיה של מדרגות" title={`תודה${first ? `, ${first}` : ''}! 🙌`} subtitle="הפרטים אושרו" />}
-        actions={<p className="text-center text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>לא הגיע מייל תוך כמה דקות? כדאי לבדוק בספאם.</p>}
+        actions={mailed && <p className="text-center text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>לא הגיע מייל תוך כמה דקות? כדאי לבדוק בספאם.</p>}
       >
-        <NextCard label="הבא בתור" title="מייל עם הקישור לאפליקציה">
-          שלחנו עכשיו מייל עם הקישור להתקנה.
-          {email && <><br /><bdi dir="ltr" className="font-bold" style={{ color: JOURNEY.ink }}>{email}</bdi></>}
-        </NextCard>
+        {mailed ? (
+          <NextCard label="הבא בתור" title="מייל עם הקישור לאפליקציה">
+            שלחנו עכשיו מייל עם הקישור להתקנה.
+            {email && <><br /><bdi dir="ltr" className="font-bold" style={{ color: JOURNEY.ink }}>{email}</bdi></>}
+          </NextCard>
+        ) : (
+          <NextCard label="הבא בתור" title="הכניסה לאפליקציה">
+            החשבון שלך באקדמיה פתוח. לקישור להתקנה אפשר לפנות לצוות האקדמיה.
+          </NextCard>
+        )}
       </JourneyScreen>
     );
   }
@@ -772,14 +780,15 @@ function AcademyReceived({ existing, imported, first, email, phone }: { existing
   }
   // Said once each (Ofer, 10-20: "a call, then another call, then an email —
   // something doesn't add up"): the tracker is the whole path, the card is only
-  // what happens now, and the mail is a quiet line at the foot.
+  // what happens now, and the address is a quiet line at the foot. No word of a mail that went: the server's answer is the
+  // same for every address, known or not, so it cannot say.
   return (
     <JourneyScreen
       testId="academy-received"
       hero={<JourneyHero eyebrow="האקדמיה של מדרגות" title={`קיבלנו${first ? `, ${first}` : ''} 🙌`} subtitle="תודה שסיפרת לנו על עצמך" />}
       actions={
         <p className="text-center text-[13px] leading-relaxed" style={{ color: JOURNEY.soft }}>
-          {email && <>שלחנו אישור גם למייל <bdi dir="ltr" className="font-bold">{email}</bdi><br /></>}
+          {email && <>כתובת המייל שנרשמה: <bdi dir="ltr" className="font-bold">{email}</bdi><br /></>}
           אין צורך לעשות שום דבר נוסף בינתיים.
         </p>
       }

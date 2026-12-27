@@ -12,7 +12,7 @@ export interface PlanChange {
   /** Which groups this change reaches. A structural change reaches all three. */
   groups: GroupNo[];
   name: string;
-  /** e.g. "קצב קבוצה 3" / "מבנה" */
+  /** e.g. "קצב דבוקה 3" / "מבנה" */
   what: string[];
 }
 
@@ -47,9 +47,9 @@ export function diffPlans(from: ParsedWeeklyPlan, to: ParsedWeeklyPlan): PlanCha
     if (!same(x.steps.map(structure), y.steps.map(structure)) || x.name !== y.name) {
       what.push('מבנה'); ALL_GROUPS.forEach((g) => groups.add(g));
     }
-    if (!same(x.steps.map(g1), y.steps.map(g1))) { what.push('קצב קבוצה 1'); groups.add(1); }
-    if (!same(x.steps.map(g2), y.steps.map(g2))) { what.push('קצב קבוצה 2'); groups.add(2); }
-    if (!same(x.steps.map(g3), y.steps.map(g3))) { what.push('קצב קבוצה 3'); groups.add(3); }
+    if (!same(x.steps.map(g1), y.steps.map(g1))) { what.push('קצב דבוקה 1'); groups.add(1); }
+    if (!same(x.steps.map(g2), y.steps.map(g2))) { what.push('קצב דבוקה 2'); groups.add(2); }
+    if (!same(x.steps.map(g3), y.steps.map(g3))) { what.push('קצב דבוקה 3'); groups.add(3); }
     if (!same(x.steps.map(notes), y.steps.map(notes)) || (x.description ?? '') !== (y.description ?? '')) {
       what.push('הערות'); ALL_GROUPS.forEach((g) => groups.add(g));
     }

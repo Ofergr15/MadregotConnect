@@ -10,12 +10,14 @@ import {
   daysFrom, loadDecisions, loadTestBasis, recordDecision, weekAlreadyThere, weekCounts, writeWeek, type WeekWriteResult,
 } from '@/lib/academy/coach-tools-server';
 import { notifyPlanSaved } from '@/lib/academy/loop-notify';
+import { alertAcademyWatchFailed } from '@/lib/academy/watch-failed-alert';
 import type { CopyWeekResponse } from '@/lib/academy/coach-tools-payload';
 import { markBandPriced, resolveThreshold, type PaceBasis } from '@/lib/academy/day-send';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { apiError } from '@/lib/api-error';
 import { PACE_GROUPS_UNCLEAR_ANSWER, PaceGroupsUnclearError } from '@/lib/plans/pace-group';
 import { noClubWeekIds } from '@/lib/plans/scope-server';
+import { partsFreed } from '@/lib/plan-builder/server';
 import { changedDays, weekVersionOf } from '@/lib/plan-builder/week-version';
 import type { ParsedWorkout } from '@/lib/ai/types';
 
@@ -48,6 +50,8 @@ type Target = { week: ParsedWorkout[]; /** The week it was built from; absent = 
  * `seen`, the `weekVersion` the coach's screen had: a day the copy replaces that holds something else by now stops this
  * week (`changed`), also where the copy has nothing for it. Without it nothing is compared, as before.
  *
+ * A copied workout takes no part number that this trainee's week already used for another one (lib/plan-builder/copied-parts).
+ *
  * Throws when what they have cannot be read: saving without it would erase those days, or call them unchanged.
  */
 async function targetWeek(
@@ -56,7 +60,8 @@ async function targetWeek(
   fresh: ParsedWorkout[],
 ): Promise<Target> {
   const { athleteId, weekStart, thresholdSec, open, seen } = target;
-  if (open.size === 7 && seen === undefined) return { week: fresh };
+  const free = async (workouts: ParsedWorkout[]) => (await partsFreed(supabase, weekStart, { workouts }, athleteId))?.workouts ?? workouts;
+  if (open.size === 7 && seen === undefined) return { week: await free(fresh) };
   const ahead = fresh.filter(w => open.has(w.dayOfWeek));
   if (!ahead.length) return { stop: 'no-days-left' };
   const own = (await loadTraineeWeeks(supabase, [athleteId], weekStart, { orThrow: true, skipTakenBack: true }))[athleteId];
@@ -66,18 +71,20 @@ async function targetWeek(
     const changed = changedDays(seen, now, ahead, open);
     if (changed.length) return { changed, weekVersion: weekVersionOf(now) };
   }
-  if (open.size === 7) return { week: fresh, from: own?.workouts ?? [], hadWeek };
+  if (open.size === 7) return { week: await free(fresh), from: own?.workouts ?? [], hadWeek };
   const had = own?.planId
     ? own.workouts
     : (await noClubWeekIds(supabase, [athleteId])).has(athleteId)
       ? []
       : target.club ?? await loadSeniorSeed(supabase, athleteId, weekStart, thresholdSec, { orThrow: true, clearPacks: true });
   const passed = had.filter(w => !open.has(w.dayOfWeek));
-  return { week: [...passed, ...ahead].sort((a, b) => a.dayOfWeek - b.dayOfWeek), from: own?.planId ? own.workouts : passed, hadWeek };
+  return { week: [...passed, ...await free(ahead)].sort((a, b) => a.dayOfWeek - b.dayOfWeek), from: own?.planId ? own.workouts : passed, hadWeek };
 }
 
+/** One week's answer. `days`: dates (what the watch still has), or with `week_changed` the days somebody else changed, 0 = Sunday. */
+type WeekAnswer = Omit<WeekWriteResult, 'code' | 'days'> & { code?: string; days?: number[] | string[] };
 /** A week that was not written: nothing stored, nothing sent. */
-const notWritten = (athleteId: string, weekStart: string, detail: string): WeekWriteResult => ({ athleteId, weekStart, status: 'failed', stage: 'save', detail });
+const notWritten = (athleteId: string, weekStart: string, detail: string): WeekAnswer => ({ athleteId, weekStart, status: 'failed', stage: 'save', detail });
 /** The same, because somebody else changed `days` (0 = Sunday) since the coach's screen read the week. */
 const WEEK_CHANGED = { code: 'week_changed', detail: 'The week changed since it was read' } as const;
 const weekChanged = (athleteId: string, weekStart: string, days: number[]) => ({ ...notWritten(athleteId, weekStart, WEEK_CHANGED.detail), code: WEEK_CHANGED.code, days });
@@ -243,7 +250,7 @@ export async function POST(request: Request) {
     const priced = (id: string) => resolveThreshold(basis[id]?.thresholdSec, byId.get(id)?.bandThresholdSec, basis[id]?.source);
     /** How many workouts of a week are new to the trainee: what they are told about. */
     const newDays = new Map<string, number>();
-    type Row = WeekWriteResult & { name: string; paced: boolean; paceBasis?: PaceBasis; reason?: 'too-many' | 'not-active'; code?: 'week_changed'; days?: number[] };
+    type Row = WeekAnswer & { name: string; paced: boolean; paceBasis?: PaceBasis; reason?: 'too-many' | 'not-active' };
     // Nothing is written for this person: a row for each week like all the others, by name. Stage 'save' is what the
     // phones read as "not saved".
     const leftOut = (id: string, reason: 'too-many' | 'not-active'): Row[] =>
@@ -282,7 +289,7 @@ export async function POST(request: Request) {
           console.error('copy-week: the week it goes into could not be read:', error);
           into = { stop: whyNotRead(error) };
         }
-        let res: WeekWriteResult & { code?: 'week_changed'; days?: number[] };
+        let res: WeekAnswer;
         if ('stop' in into) res = notWritten(id, weekStart, into.stop);
         else if ('changed' in into) res = weekChanged(id, weekStart, into.changed);
         else {
@@ -291,7 +298,7 @@ export async function POST(request: Request) {
             const there = await weekAlreadyThere(supabase, week);
             if (there) asBefore.add(`${id}|${weekStart}`);
             res = there ? { athleteId: id, weekStart, status: there }
-              : await writeWeek(supabase, { ...week, enteredBy: caller.athleteId ?? null }, { cleanDayOnce: true });
+              : await writeWeek(supabase, { ...week, enteredBy: caller.athleteId ?? null }, { cleanDayOnce: true, onWatchFailed: () => { watchFailed += 1; } });
             // Changed between the check above and the write: the same answer.
             if (res.changed) res = weekChanged(id, weekStart, res.changed);
           } catch (error) {
@@ -304,12 +311,15 @@ export async function POST(request: Request) {
       }
       return out;
     };
+    let watchFailed = 0;
     const rows = new Map<string, Row[]>();
     const queue = [...recipients];
     await Promise.all(Array.from({ length: AT_ONCE }, async () => {
       for (let id = queue.shift(); id; id = queue.shift()) rows.set(id, await copyTo(id));
     }));
     const results = [...recipients.flatMap(id => rows.get(id) ?? []), ...over.flatMap(id => leftOut(id, 'too-many'))];
+    // One alert for the whole copy, as day-plan does: not one for each trainee and week.
+    await alertAcademyWatchFailed({ about: sourceWeek, failed: watchFailed, total: watchFailed + results.filter(r => r.status === 'sent' && !asBefore.has(`${r.athleteId}|${r.weekStart}`)).length });
     // Nothing was written for anybody.
     if (results.length && results.every(r => r.code === WEEK_CHANGED.code)) {
       return NextResponse.json({ error: WEEK_CHANGED.detail, code: WEEK_CHANGED.code, weeks, results }, { status: 409 });

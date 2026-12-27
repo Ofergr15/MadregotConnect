@@ -1,5 +1,7 @@
+import { cancelledEvents, cancelledForShow } from '@/lib/events/cancelled';
 import type { createServerClient } from '@/lib/supabase/server';
-import { notifyAthlete } from '@/lib/push';
+import { notifyAthlete, type NotifyResult } from '@/lib/push';
+import { fetchAllRows } from '@/lib/supabase/paginate';
 import { setFolderMeta } from '@/lib/photos/folder-meta';
 import type { FolderKind } from '@/lib/photos/folder-kind';
 import { folderPhotosNow, signedImageUrl, THUMB } from '@/lib/photos/drive-browse';
@@ -74,6 +76,12 @@ export interface FolderEntry {
 }
 export type FolderLedger = Record<string, FolderEntry>;
 
+/** Is this link the day's own folder? By the folder's id too: Drive adds "?usp=sharing" to a link that is copied. */
+export function isOwnFolderLink(entry: Pick<FolderEntry, 'folderId' | 'link'> | undefined, link: string): boolean {
+  if (!entry) return false;
+  return (!!entry.link && entry.link === link) || (!!entry.folderId && link.split(/[/?#=&]/).includes(entry.folderId));
+}
+
 export async function readFolderLedger(supabase: Db): Promise<FolderLedger> {
   const { data, error } = await supabase.from('app_settings').select('value').eq('key', FOLDER_LEDGER_KEY).maybeSingle();
   // Every change writes the whole ledger back: not read is not empty.
@@ -90,7 +98,63 @@ async function writeFolderLedger(supabase: Db, ledger: FolderLedger, now = new D
   // Keep two weeks: the ledger is a day-by-day note, not an archive.
   const cutoff = addDaysToDateStr(israelToday(now), -14);
   const kept = Object.fromEntries(Object.entries(ledger).filter(([d]) => d >= cutoff));
-  await supabase.from('app_settings').upsert({ key: FOLDER_LEDGER_KEY, value: JSON.stringify(kept) }, { onConflict: 'key' });
+  const { error } = await supabase.from('app_settings').upsert({ key: FOLDER_LEDGER_KEY, value: JSON.stringify(kept) }, { onConflict: 'key' });
+  // Not saved is not done: whoever asked must hear it.
+  if (error) throw error;
+}
+
+/** A folder not made yet is '' in one entry and missing in another. */
+const same = (a: unknown, b: unknown) => JSON.stringify(a === '' ? undefined : a) === JSON.stringify(b === '' ? undefined : b);
+
+/**
+ * What was changed between `before` and `after`, put on the ledger as it stands NOW. A run lasts minutes (Drive, the pushes),
+ * and people change days meanwhile ("לפרסם לבד" off): a field that somebody else changed since `before` stays theirs.
+ * A changed day that `drop` says nothing is left of goes out of the ledger. Returns the days as they now stand.
+ */
+async function saveLedgerChanges(
+  supabase: Db, before: FolderLedger, after: FolderLedger, now = new Date(), drop: (e: FolderEntry) => boolean = () => false,
+): Promise<FolderLedger> {
+  const live = await readFolderLedger(supabase);
+  let changed = false;
+  for (const [date, entry] of Object.entries(after)) {
+    const was = before[date] as unknown as Record<string, unknown> | undefined;
+    const is = entry as unknown as Record<string, unknown>;
+    const fields = [...new Set([...Object.keys(was ?? {}), ...Object.keys(is)])].filter((k) => !same(was?.[k], is[k]));
+    if (!fields.length) continue;
+    if (!live[date]) {
+      // Dropped by a person meanwhile: it stays dropped, unless a folder was made for it just now.
+      if (was && !(entry.folderId && !was.folderId)) continue;
+      if (drop(entry)) continue;
+      live[date] = { ...entry };
+      changed = true;
+      continue;
+    }
+    const target = live[date] as unknown as Record<string, unknown>;
+    for (const k of fields) {
+      if (!same(target[k], was?.[k])) continue;
+      if (is[k] === undefined) delete target[k];
+      else target[k] = is[k];
+      changed = true;
+    }
+    if (drop(live[date])) { delete live[date]; changed = true; }
+  }
+  if (changed) await writeFolderLedger(supabase, live, now);
+  return live;
+}
+
+/**
+ * The day's card was published outside the job (the quality-session screen). Noted, so that the job doesn't publish the day
+ * again, with a push to the club, after somebody takes the card down. The card is up: a failure here is only logged.
+ */
+export async function noteCardPublished(supabase: Db, date: string, id: string): Promise<void> {
+  try {
+    const ledger = await readFolderLedger(supabase);
+    if (!ledger[date]?.folderId || ledger[date].publishedId === id) return;
+    ledger[date].publishedId = id;
+    await writeFolderLedger(supabase, ledger);
+  } catch (err) {
+    console.error(`[session-photos] ${date}: published, but the day's note was not saved`, err);
+  }
 }
 
 /** The day's card could not be read. Never "there is none": that made a second card, or put other photos in it. */
@@ -114,9 +178,8 @@ export async function cardFor(supabase: Db, date: string) {
 }
 
 /**
- * Who hears that the photos are up: the whole club, once per day's card (Ofer,
- * 2026-10-18 — every quality session and every event, not only who marked
- * "coming"; an event has no RSVP at all, so that rule told nobody).
+ * The whole club: who hears of a card the morning automation publishes (Ofer, 2026-10-18; an
+ * event has no RSVP), or that staff publish for everybody. A pasted link tells comingMembers only.
  */
 export async function clubMembers(supabase: Db): Promise<string[]> {
   const { data } = await supabase.from('athletes').select('id').eq('coach_id', COACH_ID).eq('status', 'active');
@@ -130,6 +193,39 @@ export async function attendees(supabase: Db, date: string): Promise<string[]> {
     .eq('week_start_date', addDaysToDateStr(date, -dow)).eq('day_of_week', dow).eq('attending', true);
   return [...new Set(((data || []) as Array<{ athlete_id: string }>).map((r) => r.athlete_id))];
 }
+
+/**
+ * Who marked "coming" and is an active member: the audience of a pasted link (row 157, 12-25).
+ * Not read throws. It is asked before the card is written, so "told nobody" is never a failed read.
+ */
+export async function comingMembers(supabase: Db, date: string): Promise<string[]> {
+  const dow = new Date(`${date}T12:00:00Z`).getUTCDay();
+  // Every page: a plain select stops at 1,000 rows and says nothing. One mark a day per person, so the id is a full order.
+  const [marked, active] = await Promise.all([
+    fetchAllRows<{ athlete_id: string }>((from, to) => supabase.from('workout_attendance').select('athlete_id')
+      .eq('week_start_date', addDaysToDateStr(date, -dow)).eq('day_of_week', dow).eq('attending', true)
+      .order('athlete_id').range(from, to)),
+    fetchAllRows<{ id: string }>((from, to) => supabase.from('athletes').select('id')
+      .eq('coach_id', COACH_ID).eq('status', 'active').order('id').range(from, to)),
+  ]);
+  const coming = new Set(marked.map((r) => r.athlete_id));
+  return active.map((r) => r.id).filter((id) => coming.has(id));
+}
+
+/**
+ * Was the day already announced? A card taken down stays in feed_items (deleted_at), and its
+ * payload keeps `announcedAt`, so publishing the day again tells nobody a second time. A card
+ * from before the mark counts as announced: nothing says it was not. Not read throws.
+ */
+export async function dayAnnounced(supabase: Db, date: string): Promise<boolean> {
+  const { data, error } = await supabase.from('feed_items').select('payload')
+    .eq('type', 'announcement').eq('payload->>kind', SESSION_PHOTOS_KIND).eq('payload->>date', date);
+  if (error) throw new SessionCardUnreadError(date, error);
+  return ((data || []) as Array<{ payload: Record<string, unknown> | null }>).some((r) => r.payload?.announcedAt !== null);
+}
+
+/** Did a phone take it? `told` counts these: a refused, unanswered or device-less send was not "sent". */
+const reached = (r: NotifyResult): boolean => (r.delivered ?? 0) > 0;
 
 /** The day's workout as the club may read it: the published week only. Null: it has none; undefined: not read. */
 async function publishedWorkoutName(supabase: Db, date: string): Promise<string | null | undefined> {
@@ -150,8 +246,11 @@ export class SessionPhotosBusyError extends Error {
 }
 
 /**
- * The day's card: published, or updated in place (one card per day). The club is
- * told on the first publish only, and only with `notify`.
+ * The day's card: published, or updated in place (one card per day). With `notify`, a day's
+ * first announcement tells whoever marked "coming" (`audience: 'club'`: everybody). An update
+ * tells nobody, and neither does a card published again after one was taken down (dayAnnounced).
+ * `fromLink`: true or false says what the link is; not given, a card whose link did not change stays as it was.
+ * `claim`: the caller sends the message itself, and does so only when `announced` comes back true.
  *
  * The "is there a card? → insert" pair runs under a per-day lease (migration 355's
  * cron_lock_acquire, fail-open when it is not applied): a staff "לפרסם" double tap, or
@@ -161,23 +260,31 @@ export class SessionPhotosBusyError extends Error {
  */
 export async function publishSessionPhotos(
   supabase: Db,
-  p: { date: string; link: string; media: PulledMedia[]; byAthleteId: string | null; notify: boolean; name?: string | null },
-): Promise<{ id: string; updated?: boolean; told: number }> {
+  p: { date: string; link: string; media: PulledMedia[]; byAthleteId: string | null; notify: boolean; audience?: 'coming' | 'club'; claim?: boolean; fromLink?: boolean; name?: string | null },
+): Promise<{ id: string; updated?: boolean; told: number; announced?: boolean }> {
   const read = await publishedWorkoutName(supabase, p.date);
   const workoutName = read ?? null;
   const payload: SessionPhotosPayload = {
     kind: SESSION_PHOTOS_KIND, date: p.date, workoutName, link: p.link, byAthleteId: p.byAthleteId,
+    ...(p.fromLink ? { fromLink: true as const } : {}),
   };
+  const coming = p.notify && p.audience !== 'club' ? await comingMembers(supabase, p.date) : null;
   const wrote = await withCronLock(`session-photos:${p.date}`, 30, async () => {
     const existing = await cardFor(supabase, p.date);
     if (existing) {
       // The plan could not be read: the card keeps the name it has.
       if (read === undefined) payload.workoutName = (existing.payload?.workoutName as string | null | undefined) ?? null;
+      if (p.fromLink === undefined && existing.payload?.fromLink === true && existing.payload.link === p.link) payload.fromLink = true;
+      // As it was, "unknown" (no such field) included.
+      if (existing.payload && 'announcedAt' in existing.payload) payload.announcedAt = existing.payload.announcedAt as string | null;
       const { error } = await supabase.from('feed_items')
         .update({ payload, media: p.media.length ? p.media : null }).eq('id', existing.id);
       if (error) throw error;
-      return { id: existing.id as string, updated: true };
+      return { id: existing.id as string, updated: true, announced: false };
     }
+    // Marked with the card, before anybody is told: a send cut short is not sent twice.
+    const announced = (p.notify || !!p.claim) && !(await dayAnnounced(supabase, p.date));
+    payload.announcedAt = announced ? new Date().toISOString() : null;
     const { data, error } = await supabase.from('feed_items').insert({
       type: 'announcement',
       author_athlete_id: null,
@@ -188,17 +295,17 @@ export async function publishSessionPhotos(
       occurred_at: new Date().toISOString(),
     }).select('id').single();
     if (error) throw error;
-    return { id: (data as { id: string }).id, updated: false };
+    return { id: (data as { id: string }).id, updated: false, announced };
   }, { db: supabase as unknown as LockDb });
   if (!wrote.ran) throw new SessionPhotosBusyError(p.date);
   if (wrote.value.updated) return { id: wrote.value.id, updated: true, told: 0 };
   const created = { id: wrote.value.id };
 
   let told = 0;
-  if (p.notify) {
-    for (const athleteId of (await clubMembers(supabase)).filter((id) => id !== p.byAthleteId)) {
+  if (p.notify && wrote.value.announced) {
+    for (const athleteId of (coming ?? await clubMembers(supabase)).filter((id) => id !== p.byAthleteId)) {
       try {
-        await notifyAthlete({
+        const sent = await notifyAthlete({
           athleteId,
           kind: 'session_photos',
           category: 'photos',
@@ -207,11 +314,11 @@ export async function publishSessionPhotos(
           url: `/feed?item=${created.id}`,
           tag: `session-photos-${p.date}`,
         });
-        told += 1;
+        if (reached(sent)) told += 1;
       } catch (err) { noteSwallowed('quality-session.photos.notify', err); /* one phone must not stop the rest */ }
     }
   }
-  return { id: created.id, told };
+  return { id: created.id, told, announced: wrote.value.announced };
 }
 
 /** "אימון איכות · שלישי 13.10" / "ריצה ארוכה · שישי 23.10" — the folder's name in Drive. */
@@ -296,6 +403,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
   const { hour, minute } = israelNow(now);
   const today = israelToday(now);
   const ledger = await readFolderLedger(supabase);
+  const before = structuredClone(ledger);
   let dirty = false;
 
   // Folders whose time has come: tomorrow's plan day from 20:00 (as always), and any
@@ -423,7 +531,8 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       // again. `notifiedCount` set is the ledger's "already told".
       const told = entry.notifiedCount ?? 0;
       const fresh = list.urls.length - Math.max(told, have);
-      if (fresh > 0 && told === 0 && !card) {
+      // Nor of a day that was published and taken down (which switched "publish by itself" off): they know it has photos.
+      if (fresh > 0 && told === 0 && !card && !entry.publishedId) {
         for (const athleteId of await editorIds(supabase)) {
           try {
             await notifyAthlete({
@@ -441,12 +550,29 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
       continue;
     }
     if (list.urls.length <= have) continue;
+    // Published once and taken down by a person: not put back, and the club not told again. By hand it still goes up.
+    if (!card && entry.publishedId) continue;
     const pulled = await pullDrivePhotos(supabase, ids, { prefix: `club/session-photos/${date}`, max: MAX_SESSION_PHOTOS - have, skip: have });
     if (!pulled.ok) continue;
+    // The day as it stands now, not as it was when this run began: "לפרסם לבד" turned off meanwhile means nothing goes out.
+    const live = await readFolderLedger(supabase).catch((err: unknown) => {
+      console.error(`[session-photos] ${date}: not published, its settings could not be read`, err);
+      return undefined;
+    });
+    if (!live) { entry.checkedAt = checkedBefore; continue; }
+    const day = live[date];
+    if (!day?.autoPublish || day.skipped || day.autoFeed === false || day.folderId !== entry.folderId) continue;
+    // And the card: staff who published their own set while the photos were coming down keep it.
+    const cardNow = await cardFor(supabase, date).catch((err: unknown) => {
+      console.error(`[session-photos] ${date}: left as it is`, err);
+      return undefined;
+    });
+    if (cardNow === undefined) { entry.checkedAt = checkedBefore; continue; }
+    if (!same(cardNow, card)) continue;
     let out: Awaited<ReturnType<typeof publishSessionPhotos>>;
     try {
       out = await publishSessionPhotos(supabase, {
-        date, link: entry.link, media: [...(card?.media ?? []), ...pulled.media], byAthleteId: null, notify: !card, name: entry.name,
+        date, link: entry.link, media: [...(card?.media ?? []), ...pulled.media], byAthleteId: null, notify: !card, audience: 'club', name: day.name,
       });
     } catch (err) {
       // Staff are publishing this day right now: theirs wins, the next tick tops up.
@@ -463,7 +589,7 @@ export async function runSessionPhotoFolders(supabase: Db, now = new Date()): Pr
     fired.push(`${card ? 'sessionPhotosMore' : 'sessionPhotos'}:${date}`);
   }
 
-  if (dirty) await writeFolderLedger(supabase, ledger, now);
+  if (dirty) await saveLedgerChanges(supabase, before, ledger, now);
   return fired;
 }
 
@@ -480,6 +606,7 @@ export async function createFolderNow(
   const drive = driveWriter();
   if (!drive) return null;
   const ledger = await readFolderLedger(supabase);
+  const before = structuredClone(ledger);
   const { hour, minute } = israelNow(now);
   const nowLocal = `${israelToday(now)}T${String(hour).padStart(2, '0')}:${String(minute).padStart(2, '0')}`;
   if (p.createAt && p.createAt > nowLocal && !ledger[p.date]?.folderId) {
@@ -491,8 +618,7 @@ export async function createFolderNow(
       ...(p.kind ? { kind: p.kind } : {}), ...(p.tags ? { tags: p.tags } : {}),
     };
     ledger[p.date] = entry;
-    await writeFolderLedger(supabase, ledger, now);
-    return entry;
+    return (await saveLedgerChanges(supabase, before, ledger, now))[p.date] ?? entry;
   }
   const folder = await ensureDayFolder(drive, p.date, p.name);
   // What the photos screen files it under (lib/photos/folder-kind): chosen when made.
@@ -521,8 +647,7 @@ export async function createFolderNow(
     entry.toldAt = new Date().toISOString();
   }
   ledger[p.date] = entry;
-  await writeFolderLedger(supabase, ledger, now);
-  return entry;
+  return (await saveLedgerChanges(supabase, before, ledger, now))[p.date] ?? entry;
 }
 
 export interface FolderProposal {
@@ -552,12 +677,14 @@ export async function socialWeek(supabase: Db, now = new Date()) {
   // together. The days used to be read one after another (R22 G2: 11 sequential trips in all
   // behind the Content and photos screens). A day that already has a folder is read too and
   // ignored, as before it was skipped.
-  const [ledger, { data: races }, workouts] = await Promise.all([
+  const [ledger, { data: dated }, workouts] = await Promise.all([
     readFolderLedger(supabase),
-    supabase.from('events').select('name, date').eq('kind', 'race').gte('date', today).lte('date', last),
+    supabase.from('events').select('id, name, date').eq('kind', 'race').gte('date', today).lte('date', last),
     Promise.all(dates.map((d) => loadQualityWorkout(supabase, d).catch(() => null))),
   ]);
-  const raceOn = new Map(((races || []) as Array<{ name: string; date: string }>).map((r) => [r.date, r.name]));
+  const off = dated?.length ? await cancelledForShow(() => cancelledEvents(supabase as never)) : new Map();
+  const races = ((dated || []) as Array<{ id: string; name: string; date: string }>).filter((r) => !off.has(r.id));
+  const raceOn = new Map(races.map((r) => [r.date, r.name]));
   const upcoming: FolderProposal[] = [];
   for (const [i, date] of dates.entries()) {
     const e = ledger[date];
@@ -622,6 +749,7 @@ export async function approveSessionPhotos(
     fileIds?: string[] },
 ): Promise<{ id: string; photos: number; told: number }> {
   const ledger = await readFolderLedger(supabase);
+  const before = structuredClone(ledger);
   const entry = ledger[p.date];
   if (!entry?.folderId) throw new Error('no folder for that day');
   const card = await cardFor(supabase, p.date);
@@ -644,22 +772,23 @@ export async function approveSessionPhotos(
     if (pulled.ok) media = [...media, ...pulled.media];
     else if (!have) throw new Error(pulled.error);
   }
-  const out = await publishSessionPhotos(supabase, { date: p.date, link: entry.link, media, byAthleteId: p.byAthleteId, notify: false, name: entry.name });
+  const out = await publishSessionPhotos(supabase, { date: p.date, link: entry.link, media, byAthleteId: p.byAthleteId, notify: false, claim: p.notify !== 'quiet', name: entry.name });
   let told = 0;
   // Told only by the publish that CREATED the card (`!out.updated`), not by the stale read
-  // above: of two taps at once, the second finds the first's card and tells nobody.
-  if (!out.updated && p.notify !== 'quiet') {
+  // above: of two taps at once, the second finds the first's card and tells nobody. Nor does a
+  // day that was announced, taken down and published again.
+  if (out.announced && p.notify !== 'quiet') {
     const workoutName = (await publishedWorkoutName(supabase, p.date)) ?? null;
     if (p.notify === 'push') {
       const ids = p.audience === 'attendees' ? await attendees(supabase, p.date) : await clubMembers(supabase);
       for (const athleteId of ids.filter((id) => id !== p.byAthleteId)) {
         try {
-          await notifyAthlete({
+          const sent = await notifyAthlete({
             athleteId, kind: 'session_photos', category: 'photos', actorAthleteId: p.byAthleteId,
             copy: (locale) => sessionPhotosCopy(locale, { workout: workoutName, event: entry.name }),
             url: `/feed?item=${out.id}`, tag: `session-photos-${p.date}`,
           });
-          told += 1;
+          if (reached(sent)) told += 1;
         } catch (err) { noteSwallowed('quality-session.photos.notify', err); /* one phone must not stop the rest */ }
       }
     } else {
@@ -696,21 +825,32 @@ export async function approveSessionPhotos(
   }
   entry.publishedId = out.id;
   entry.notifiedCount = Math.max(entry.notifiedCount ?? 0, entry.found ?? 0);
-  await writeFolderLedger(supabase, ledger);
+  // The card is up and people may have been told: an error here would only make them publish again.
+  await saveLedgerChanges(supabase, before, ledger).catch((err: unknown) => {
+    console.error(`[session-photos] ${p.date}: published, but the day's note was not saved`, err);
+  });
   return { id: out.id, photos: media.length, told };
+}
+
+/**
+ * The day the staff card is about: today's folder from 07:00, else yesterday's until 15:00. Null: no such day now.
+ * Only a folder that was made (one named ahead or skipped on "תחילת שבוע" is not one), and that feeds the feed.
+ */
+function currentPhotosDay(ledger: FolderLedger, now: Date): string | null {
+  const { hour } = israelNow(now);
+  const today = israelToday(now);
+  const yesterday = addDaysToDateStr(today, -1);
+  const made = (d: string) => !!ledger[d]?.folderId && !ledger[d]?.skipped;
+  const date = made(today) && hour >= WATCH_FROM_HOUR ? today : made(yesterday) && hour < WATCH_UNTIL_HOUR ? yesterday : null;
+  return date && ledger[date].autoFeed !== false ? date : null;
 }
 
 /** The staff card's read: today's folder (or yesterday's, until 15:00) as the morning check left it. */
 export async function sessionPhotosStatus(supabase: Db, now = new Date()) {
-  const { hour } = israelNow(now);
-  const today = israelToday(now);
   const ledger = await readFolderLedger(supabase);
-  // Only a folder that was made (one named ahead or skipped on "תחילת שבוע" is not one).
-  const made = (d: string) => !!ledger[d]?.folderId && !ledger[d]?.skipped;
-  const date = made(today) && hour >= WATCH_FROM_HOUR ? today : made(addDaysToDateStr(today, -1)) && hour < WATCH_UNTIL_HOUR ? addDaysToDateStr(today, -1) : null;
+  const date = currentPhotosDay(ledger, now);
   if (!date) return null;
   const e = ledger[date];
-  if (e.autoFeed === false) return null;
   const card = await cardFor(supabase, date);
   const workout = (await loadQualityWorkout(supabase, date).catch(() => null))?.name || null;
   const checkedAt = e.checkedAt ?? null;
@@ -721,13 +861,19 @@ export async function sessionPhotosStatus(supabase: Db, now = new Date()) {
   };
 }
 
-/** The staff card's "לפרסם לבד" switch for one day. */
-export async function setSessionPhotosAuto(supabase: Db, date: string, on: boolean): Promise<void> {
+/**
+ * The staff card's "לפרסם לבד" switch for one day. ON only for the day the card is about now (a page left open overnight still
+ * names yesterday); OFF for any day that has a folder. Anything but 'saved': nothing was written. Throws when it was not saved.
+ */
+export async function setSessionPhotosAuto(supabase: Db, date: string, on: boolean, now = new Date()): Promise<'saved' | 'no_folder' | 'day_not_current'> {
   const ledger = await readFolderLedger(supabase);
-  if (!ledger[date]?.folderId) return;
+  if (on && currentPhotosDay(ledger, now) !== date) return 'day_not_current';
+  if (!ledger[date]?.folderId) return 'no_folder';
   ledger[date].autoPublish = on;
-  await writeFolderLedger(supabase, ledger);
+  await writeFolderLedger(supabase, ledger, now);
+  return 'saved';
 }
+
 /**
  * One day's folder, changed from "תחילת שבוע": a new name (renamed in Drive too), the
  * feed card on or off, or no folder at all for the day (`skipped` — the evening-before
@@ -740,6 +886,7 @@ export async function updateDayFolder(
   patch: { name?: string; autoFeed?: boolean; skipped?: boolean; kind?: FolderKind; tags?: string[]; createAt?: string | null },
 ): Promise<FolderEntry | null> {
   const ledger = await readFolderLedger(supabase);
+  const before = structuredClone(ledger);
   const entry: FolderEntry = { ...(ledger[date] || { folderId: '', link: '' }) };
   if (patch.name && patch.name.trim()) {
     // Not made yet: the name waits in the ledger for the evening-before automation.
@@ -756,10 +903,8 @@ export async function updateDayFolder(
     if (entry.folderId) await setFolderMeta(entry.folderId, { kind: entry.kind, tags: entry.tags }).catch((e) => console.warn('folder kind not set', e));
   }
   if (patch.createAt !== undefined && !entry.folderId) entry.createAt = patch.createAt || undefined;
-  const empty = !entry.folderId && entry.skipped === undefined && !entry.name && entry.autoFeed !== false && !entry.kind && !entry.tags && !entry.createAt && !entry.manual;
-  if (empty) delete ledger[date];
-  else ledger[date] = entry;
-  await writeFolderLedger(supabase, ledger);
-  return ledger[date] ?? null;
+  const empty = (e: FolderEntry) => !e.folderId && e.skipped === undefined && !e.name && e.autoFeed !== false && !e.kind && !e.tags && !e.createAt && !e.manual;
+  ledger[date] = entry;
+  return (await saveLedgerChanges(supabase, before, ledger, new Date(), empty))[date] ?? null;
 }
 

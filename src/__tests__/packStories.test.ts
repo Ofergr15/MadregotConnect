@@ -6,6 +6,8 @@ import {
   fastestKm, slots, chartRun, sessionLabel, initialState, runsFor, unassigned,
   type PackRun, type PackSession,
 } from '@/lib/pack-stories/model';
+import { maskPackRun, shareHiddenSet } from '@/lib/share/mask';
+import { readRunsHidden } from '@/lib/share/mask-server';
 import { buildSession, normaliseRoute, type ActivityRow } from '@/lib/pack-stories/build';
 
 const run = (o: Partial<PackRun> & { id: string }): PackRun => ({
@@ -68,6 +70,26 @@ describe('pack pace', () => {
     const sess = session([run({ id: 'a', dist: 10000, dur: 3000 }), run({ id: 'b', dist: 5000, dur: 1800 })]);
     // (3000 + 1800) s over 15 km = 320 s/km; a plain average of 5:00 and 6:00 would say 5:30.
     expect(slots(S, sess, 1)[0].value).toBe('5:20');
+  });
+
+  it('a run that hides its pace keeps its distance and is out of the pace, its own and the pack\'s', () => {
+    const S = initialState();
+    const hid = maskPackRun(run({ id: 'b', dist: 5000, dur: 1800, hr: 150, laps: [[1000, 200]] }), shareHiddenSet(['pace']));
+    expect(hid).toMatchObject({ dist: 5000, dur: 0, pace: 0, laps: [], hr: 150 });
+    expect(maskPackRun(hid, shareHiddenSet(['heart_rate'])).hr).toBeNull();
+    const sess = session([run({ id: 'a', dist: 10000, dur: 3000 }), hid]);
+    expect(slots(S, sess, 1)[0].value).toBe('5:00');
+    S.layout = 'summary';
+    const alone = session([{ ...hid, route: [[0, 0], [1, 1]] }]);
+    expect(slots(S, alone, 1).map(s => s.value)).toEqual(['5.00', '–', '–']);
+  });
+
+  it('what each run hid is read by run; a failed read hides everything', async () => {
+    const db = (answer: unknown) => ({ from: () => ({ select: () => ({ in: async () => answer }) }) }) as never;
+    const read = await readRunsHidden(db({ data: [{ activity_id: 'a', payload: { hiddenFields: ['pace'] } }, { activity_id: 'b', payload: null }], error: null }), ['a', 'b']);
+    expect([...read.get('a')!]).toEqual(['pace']);
+    expect(read.has('b')).toBe(false);
+    expect((await readRunsHidden(db({ data: null, error: { code: '500' } }), ['a'])).get('a')?.size).toBe(3);
   });
 });
 
@@ -133,6 +155,15 @@ describe('buildSession', () => {
     expect([by['3'].pack, by['3'].src]).toEqual([0, 'none']);
     expect(by['1'].start).toBe('06:05');
     expect(s.label).toBe('אימון שלישי · 22.9');
+  });
+
+  it('draws the route without its first and last 200 m, whatever a lost fix at the start says', () => {
+    // 2 km straight north, a point every 100 m, after one (0,0).
+    const track = [{ lat: 0, lng: 0 }, ...Array.from({ length: 21 }, (_, i) => ({ lat: 32 + (i * 100) / 111_195, lng: 34.8 }))];
+    const route = (gps_points: ActivityRow['gps_points']) => buildSession('2026-09-22', [act({ id: '1', athlete_id: 'x', gps_points })], [], athletes, groups).runs[0].route;
+    expect(route(track)!.length).toBeLessThanOrEqual(17);
+    expect(route(track)).toEqual(route(track.slice(1)));
+    expect(route(track.slice(1, 5))).toBeNull();
   });
 
   it('drops stubs under a kilometre', () => {

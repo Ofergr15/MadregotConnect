@@ -40,6 +40,8 @@ export async function verifyRequest(req: NextRequest): Promise<VerifiedUser | nu
   // place that decides whether the header counts and refuses writes, so a photo
   // GET answers as the viewed member instead of as the admin.
   if (req.headers.get(VIEW_AS_HEADER)) return verifyThroughSession(req);
+  // The new-phone step of staff is asked in requireSession only.
+  if (process.env.STAFF_PHONE_STEP === 'on') return verifyThroughSession(req);
   try {
     const auth = req.headers.get('Authorization');
     if (!auth?.startsWith('Bearer ')) return null;

@@ -12,6 +12,7 @@ import { isClosedRow, livingRows } from '@/lib/auth/closed-row';
 import { errorCodeForStatus, type ErrorCode } from '@/lib/api-error';
 import { looksLikeAthleteId, VIEW_AS_HEADER, VIEW_AS_ID_HEADER, viewAsApplies } from '@/lib/auth/view-as';
 import { recordViewAs } from '@/lib/auth/view-as-log';
+import { siteCheckAccount } from '@/lib/auth/site-check';
 import {
   entryExpiry,
   isTokenExpired,
@@ -81,6 +82,8 @@ export interface SessionUser {
   viewingAsBy?: string;
   /** With `viewingAsBy`: the admin's own athlete id (null = an account with no athlete row). For a list of people. */
   viewingAsById?: string | null;
+  /** This phone waits for an approval (lib/auth/phone-step): it reaches only that page. Absent = nothing to wait for. */
+  phone?: 'waiting';
 }
 
 export type AuthResult =
@@ -274,6 +277,9 @@ async function requireSessionUntimed(request: Request): Promise<AuthResult> {
   const token = bearerToken(request);
   if (!token) return { ok: false, status: 401, error: 'Missing bearer token' };
 
+  const check = siteCheckAccount(token, request.method, pathnameOf(request));
+  if (check) return siteCheckSession(check);
+
   // A token that says it has already expired can't be rescued by verifying it,
   // so fail here instead of spending a round trip to be told the same thing.
   if (isTokenExpired(token)) return { ok: false, status: 401, error: 'Invalid or expired session' };
@@ -285,8 +291,9 @@ async function requireSessionUntimed(request: Request): Promise<AuthResult> {
   const result = await resolveCached(
     tokenKey(token),
     entryExpiry(token),
-    () => resolveSession(token, url, anonKey),
-    (result) => result.ok,
+    async () => withPhoneStep(await resolveSession(token, url, anonKey), token),
+    // A phone that waits is asked about again each time: it opens the moment it is approved.
+    (result) => result.ok && result.user.phone !== 'waiting',
   );
   if (!result.ok) return result;
 
@@ -306,9 +313,36 @@ async function requireSessionUntimed(request: Request): Promise<AuthResult> {
     }
     return { ok: false, status: 403, error: blocked };
   }
+  if (result.user.phone === 'waiting') {
+    const { openWhilePhoneWaits } = await import('@/lib/auth/phone-step');
+    // The answer the installed apps already know as "waiting".
+    if (!openWhilePhoneWaits(path)) return { ok: false, status: 403, error: 'pending_approval' };
+  }
   // Also after the cache, for the same reason: it depends on the request's header.
   const viewed = await viewAsSession(request, result.user);
   return viewed ?? result;
+}
+
+/** The new-phone step of staff (lib/auth/phone-step). Not even loaded before the server's own setting is `on`. */
+async function withPhoneStep(result: AuthResult, token: string): Promise<AuthResult> {
+  if (process.env.STAFF_PHONE_STEP !== 'on' || !result.ok) return result;
+  const { phoneState } = await import('@/lib/auth/phone-step');
+  const state = await phoneState(createServerClient(), result.user, token);
+  if (state === 'unread') return READ_FAILED;
+  if (state === 'ended') return { ok: false, status: 401, error: 'Invalid or expired session' };
+  return state === 'waiting' ? { ok: true, user: { ...result.user, phone: 'waiting' } } : result;
+}
+
+/** The hourly check's own account (lib/auth/site-check), with its role and none of the owner's or an approver's marks. */
+async function siteCheckSession(account: string): Promise<AuthResult> {
+  if (account === 'refused') return { ok: false, status: 403, error: 'forbidden' };
+  const read = await fetchAthleteRows(createServerClient(), '', account);
+  if (read.failed) return READ_FAILED;
+  const row = read.rows[0];
+  if (!row) return { ok: false, status: 403, error: 'forbidden' };
+  const user = { ...athleteSessionUser(row, row.email || '', read.approvalKnown), isSuperUser: false, canApprove: false };
+  const blocked = blockedFromApp(user);
+  return blocked ? { ok: false, status: 403, error: blocked } : { ok: true, user };
 }
 
 /** The session for one athlete row: what every route reads as "who is asking". */
@@ -536,6 +570,17 @@ async function resolveSession(token: string, url: string, anonKey: string): Prom
       },
     };
   }
+
+  // Nobody has this exact address: a member may have it in other letters (`signin_any_case`, lib/auth/email-row).
+  if (!stravaId) try {
+    const { memberInOtherLetters } = await import('@/lib/auth/email-row');
+    const other = await memberInOtherLetters(supabase, email);
+    if (other && other !== 'many') {
+      const again = await fetchAthleteRows(supabase, '', other.id);
+      if (again.failed) return READ_FAILED;
+      if (again.rows[0]) return { ok: true, user: athleteSessionUser(again.rows[0], email, again.approvalKnown) };
+    }
+  } catch { return READ_FAILED; }
 
   // Reached only when BOTH reads succeeded and nothing matches this EMAIL. Not proof the
   // account is gone (a living row's email can change): auth/me's `account_inactive` reads the

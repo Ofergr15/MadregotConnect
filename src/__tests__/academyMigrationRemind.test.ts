@@ -44,7 +44,7 @@ describe('POST /api/academy/migration/remind', () => {
 
 it('the watch reminder promises neither how long it takes nor that Garmin lets them in', () => {
   const [he, en] = (['he', 'en'] as const).map((l) => Object.values(academyMoveInNudgeCopy(l, { step: 'watch' })).join(' '));
-  expect(he).toContain('במסך החיבורים');
+  expect(he).toContain('בהגדרות רואים מה אפשר לחבר'); // no screen name: it differs between app versions
   expect(he).not.toMatch(/דקה|לחיצה/);
   expect(en).not.toMatch(/minute|One step left/i);
 });

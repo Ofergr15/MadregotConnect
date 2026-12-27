@@ -304,8 +304,9 @@ async function evalAttendancePerfectMonth(
  */
 export async function checkAndAwardBadges(
   athleteId: string,
-  /** privateCard: a run marked "Only You" is behind this check, so the card is the runner's alone. */
-  opts: { ruleTypes?: BadgeRuleType[]; privateCard?: boolean } = {},
+  /** privateCard: a run marked "Only You" is behind this check, so the card is the runner's alone.
+   *  quiet: an old run found late is behind it, so an award is recorded and not posted or pushed. */
+  opts: { ruleTypes?: BadgeRuleType[]; privateCard?: boolean; quiet?: boolean } = {},
 ): Promise<{ awarded: AwardedBadgeSummary[] }> {
   const supabase = createServerClient();
 
@@ -461,7 +462,7 @@ export async function checkAndAwardBadges(
 
   // Decided over the whole pass, not per badge: a pass that earns five badges is
   // a history catch-up however each one looks on its own (#85).
-  const quiet = isCatchUp(earned.length, await isNewMember(supabase, athleteId));
+  const quiet = opts.quiet || isCatchUp(earned.length, await isNewMember(supabase, athleteId));
   for (const { badge, context } of earned) {
     const grantedAward = await awardBadge(supabase, athleteId, badge, context, { quiet, privateCard: opts.privateCard });
     if (grantedAward) awarded.push({ code: badge.code, nameEn: badge.name_en });
@@ -499,9 +500,10 @@ export function joinedRecently(createdAt: string | null | undefined, now: Date =
   return Number.isFinite(t) && now.getTime() - t < NEW_MEMBER_QUIET_DAYS * 86_400_000;
 }
 
-/** New in the club, or not let in yet (#77) — either way their awards post nothing. */
+/** New in the club, or not let in yet (#77) — either way their awards post nothing. Not read counts as new: the award is kept, and no old one is news. */
 export async function isNewMember(supabase: SupabaseServer, athleteId: string): Promise<boolean> {
-  const { data } = await supabase.from('athletes').select('created_at, approved').eq('id', athleteId).maybeSingle();
+  const { data, error } = await supabase.from('athletes').select('created_at, approved').eq('id', athleteId).maybeSingle();
+  if (error) return true;
   const row = data as { created_at?: string | null; approved?: boolean | null } | null;
   return row?.approved === false || joinedRecently(row?.created_at);
 }

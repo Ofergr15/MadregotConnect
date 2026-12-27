@@ -13,9 +13,10 @@
  */
 
 import type { GroupPace, ParsedWorkout, WorkoutStep } from '@/lib/ai/types';
-import { normalizeQuick, parsePlain, type QuickEffort, type QuickStep } from '@/lib/academy/quick-text';
-import { packsOk, whyAsk, type AskWhy } from '@/lib/academy/quick-known';
-import { FASTEST_PACE, SLOWEST_PACE, readSentence } from '@/lib/academy/quick-words';
+import { LIVE_READER, type LineReader } from '@/lib/academy/line-reader';
+import type { QuickEffort, QuickStep } from '@/lib/academy/quick-text';
+import type { AskWhy } from '@/lib/academy/quick-known';
+import { FASTEST_PACE, SLOWEST_PACE } from '@/lib/academy/quick-words';
 import type { Length, RestMode } from '@/lib/academy/book-steps';
 import { sessionHeadline } from '@/lib/plans/session-summary';
 import { isRestStep, stepMetric, type StepUnits } from '@/lib/plans/step-display';
@@ -154,7 +155,8 @@ export interface ClubParse extends ToAsk {
  * packs' paces for the step on that line; the rest of each line is the quick grammar
  * (lib/academy/quick-text.ts), read as one sentence so "2 קל" first is still the warm-up.
  */
-export function parseClubText(text: string): ClubParse {
+export function parseClubText(text: string, reader: LineReader = LIVE_READER): ClubParse {
+  const { readSentence, normalizeQuick, parsePlain, packsOk, whyAsk } = reader;
   const said = readSentence(text);
   const raw = said.text.split(/\n+/).map((l) => normalizeQuick(l).trim()).filter(Boolean);
   const lines: string[] = [];

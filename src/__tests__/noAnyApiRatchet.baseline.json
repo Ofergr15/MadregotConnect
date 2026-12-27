@@ -48,7 +48,7 @@
   "src/app/api/me/data-sources/sync/route.ts": 2,
   "src/app/api/me/plan-history/route.ts": 1,
   "src/app/api/me/watch/resend/route.ts": 1,
-  "src/app/api/notifications/inbox/route.ts": 6,
+  "src/app/api/notifications/inbox/route.ts": 5,
   "src/app/api/notifications/route.ts": 2,
   "src/app/api/packs/[id]/home/route.ts": 1,
   "src/app/api/plan-builder/weeks/[week]/lock/route.ts": 1,

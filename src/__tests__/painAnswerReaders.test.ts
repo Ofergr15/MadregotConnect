@@ -165,6 +165,17 @@ describe('GET /api/packs/:id/pain-answers', () => {
     expect(of('trainee')).toEqual({ athleteId: 'trainee', name: 'שם trainee', painHidden: true });
     expect(text).not.toMatch(/ברך|סוד|young|difficulty|comment/);
   });
+  it('"view as" the leader or an admin: their own row says it is hidden, the rest is as before', async () => {
+    for (const who of [LEADER, as('leader', ['admin'])]) {
+      user = who;
+      const was = (await get()).json.members;
+      user = { ...who, viewingAsBy: 'boss@x' };
+      const now = (await get()).json.members;
+      expect(now.find((m: { athleteId: string }) => m.athleteId === 'leader')).toEqual({ athleteId: 'leader', name: 'שם leader', painHidden: true });
+      const rest = (l: Array<{ athleteId: string; since?: string }>) => l.filter((m) => m.athleteId !== 'leader').map((m) => ({ ...m, since: !!m.since }));
+      expect(rest(now)).toEqual(rest(was));
+    }
+  });
   it('refuses everybody else, and lets an admin in', async () => {
     for (const who of [as('runner', ['runner']), as('leader-2', ['runner']), as('coach', ['coach']), as('a-coach', ['academy_coach']), as('y-coach', ['academy_coach', 'academy_manager'])]) {
       user = who;

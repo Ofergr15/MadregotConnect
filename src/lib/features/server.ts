@@ -1,6 +1,7 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createServerClient } from '@/lib/supabase/server';
 import { coachIdsOf } from '@/lib/academy/trainee-coaches';
+import { fetchAllRows, PAGE_SIZE } from '@/lib/supabase/paginate';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import {
   CLUB_SCOPE_ID, resolveFeature, type AthleteFacts, type EnablementRow, type FeatureKey, type Resolution,
@@ -63,7 +64,15 @@ async function readRowsOnce(features: readonly FeatureKey[], db: Db): Promise<{ 
       .select('feature, scope_type, scope_id, enabled, set_by, set_at')
       .in('feature', features as FeatureKey[]);
     if (error) return isMissingTable(error) ? { rows: null, failed: false } : { rows: [], failed: true };
-    return { rows: (data || []) as EnablementRow[], failed: false };
+    const rows = (data || []) as EnablementRow[];
+    if (rows.length < PAGE_SIZE) return { rows, failed: false };
+    // A full answer is a cut one, and which rows are missing is chance: all of them again, in order, page by page.
+    return { rows: await fetchAllRows<EnablementRow>((from, to) => db
+      .from(ENABLEMENTS_TABLE)
+      .select('feature, scope_type, scope_id, enabled, set_by, set_at')
+      .in('feature', features as FeatureKey[])
+      .order('feature').order('scope_type').order('scope_id')
+      .range(from, to)), failed: false };
   } catch {
     return { rows: [], failed: true };
   }
@@ -94,7 +103,8 @@ export async function readClubEnablementRows(
   }
 }
 
-export async function athleteFacts(athleteId: string, db: Db = createServerClient()): Promise<AthleteFacts | null> {
+/** Null = no such athlete, or not read; `onFailed` is told when it is the second. */
+export async function athleteFacts(athleteId: string, db: Db = createServerClient(), onFailed?: () => void): Promise<AthleteFacts | null> {
   const { data } = await db
     .from('athletes')
     .select('id, group_id, role, extra_roles, is_academy')
@@ -102,7 +112,8 @@ export async function athleteFacts(athleteId: string, db: Db = createServerClien
     .maybeSingle();
   if (!data) {
     // Pre-127 databases have no extra_roles.
-    const { data: d2 } = await db.from('athletes').select('id, group_id, role, is_academy').eq('id', athleteId).maybeSingle();
+    const { data: d2, error } = await db.from('athletes').select('id, group_id, role, is_academy').eq('id', athleteId).maybeSingle();
+    if (error) onFailed?.();
     if (!d2) return null;
     return { id: String(d2.id), groupId: d2.group_id ? String(d2.group_id) : null, role: d2.role, isAcademy: !!d2.is_academy };
   }
@@ -125,11 +136,15 @@ export async function featureResolution(feature: FeatureKey, athleteId: string, 
 /**
  * Many features for one athlete in one parallel batch (all enablement rows, in two reads when the list is long, + the athlete).
  * Same answers as calling featureResolution per key — resolveFeature only reads its own feature's rows.
+ * `onUnread`: the switches or the athlete were not read, so every "off" here is a fallback and not an answer.
+ * It is told `true` when a read failed, and `false` when there is no such athlete.
  */
 export async function featureResolutions(
-  features: readonly FeatureKey[], athleteId: string, db: Db = createServerClient(),
+  features: readonly FeatureKey[], athleteId: string, db: Db = createServerClient(), onUnread?: (failed: boolean) => void,
 ): Promise<Record<string, Resolution>> {
-  const [rows, facts] = await Promise.all([enablementRowsFor(features, db), athleteFacts(athleteId, db)]);
+  let factsFailed = false;
+  const [{ rows, failed }, facts] = await Promise.all([readEnablementRows(features, db), athleteFacts(athleteId, db, () => { factsFailed = true; })]);
+  if (failed || !facts) onUnread?.(failed || factsFailed);
   const out: Record<string, Resolution> = {};
   for (const f of features) out[f] = rows && facts ? resolveFeature(f, rows, facts) : { enabled: false, source: null };
   return out;

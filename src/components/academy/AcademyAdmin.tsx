@@ -12,6 +12,7 @@ import type { AcademyCoachesResponse } from '@/app/api/academy/coaches/route';
 import { fmtRate, initialsOf, type AcademyMember } from './types';
 import { coachNameAmong, memberCoachIds, memberHasCoach } from '@/lib/academy/members';
 import { personMatches } from '@/lib/search/match';
+import { levelName } from '@/lib/academy/bands';
 
 /**
  * The academy manager's controls, behind the ⚙ on the academy home so the home
@@ -274,7 +275,7 @@ export function CoachesSheet({
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand-600/20 text-xs font-bold text-brand-600">{initialsOf(m.name)}</span>
               <span className="min-w-0 flex-1">
                 <span className="block truncate text-sm font-semibold text-ink-700" dir="auto">{m.name}</span>
-                <span className="block text-xs text-ink-400">{m.band?.name ?? t('noPack')} · {t('runsThisWeek', { count: m.weekRuns })}</span>
+                <span className="block text-xs text-ink-400">{levelName(m.band?.name) || t('noPack')} · {t('runsThisWeek', { count: m.weekRuns })}</span>
               </span>
               <span className="shrink-0 text-end">
                 <span className={cn('block text-sm font-bold tabular-nums', m.completionRate === null ? 'text-ink-400' : 'text-ink-700')}>{fmtRate(m.completionRate)}</span>

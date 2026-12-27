@@ -45,7 +45,8 @@ password and loses nothing you can't get by waiting. Don't raise the sync freque
 
 Strava allows **100 requests / 15 min and 1,000 / day for the whole app**, shared by the webhook
 syncs, enrichment (2–3 calls per new run), the poll rotation (`STRAVA_POLL_BUDGET = 2` athletes a
-tick, `src/lib/strava/poll-rotation.ts`), the two backfill passes and members' own login syncs.
+tick, `src/lib/strava/poll-rotation.ts`), the slower poll of members who also have Garmin (one member
+every 10 minutes, `src/lib/strava/poll-both.ts`, club switch `strava_poll_both`), the two backfill passes and members' own login syncs.
 
 **You notice:** Strava runs arrive late or without laps/route; logs show
 `Strava API error: 429` (`StravaApiError.status === 429`, `src/lib/strava/client.ts`) or
@@ -59,9 +60,11 @@ were the spenders.
 - Nothing, usually. A 429 stops the backfill pass immediately and writes nothing
   (`src/lib/strava/backfill-laps.ts`), the 15-minute window resets on its own, and the daily one
   at 00:00 UTC.
-- If the webhook is dead, every Strava run waits for the poll rotation. Check the subscription:
-  `GET /api/strava/webhook` handshake, and re-register via `/api/admin/strava/webhook-subscribe`
-  **(owner)**. With a healthy webhook the polls find nothing, which is the point.
+- If the webhook is dead, every Strava run waits for the poll rotation (`GET /api/admin/status`:
+  `stravaNotifications.state` is `silent`; the server-errors screen shows a line, and its button "בדיקת ההתראות מ־Strava" says which case it is). Look first:
+  `GET /api/admin/strava/webhook-subscribe` says whether the address is ours and whether
+  `STRAVA_WEBHOOK_SUBSCRIPTION_ID` is `match` / `mismatch` / `not_set`. A wrong setting is fixed in
+  the setting plus a redeploy; only a missing or misdirected subscription needs the POST **(owner)**. With a healthy webhook the polls find nothing, which is the point.
 - Sustained daily limit hits: ask Strava for a higher limit (the app form), or lower the bonus
   passes' budgets in code (PR).
 

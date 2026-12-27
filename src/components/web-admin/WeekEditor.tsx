@@ -1,27 +1,35 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useTranslations } from 'next-intl';
+import { WatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { useFeature } from '@/lib/features/use-feature';
 import { getDisplayWeekStart, formatPlanWeekRange } from '@/lib/plans/workout-parsing';
 import { addDaysToDateStr, cn, israelToday } from '@/lib/utils';
-import { Spinner } from '@/components/ui';
+import { ConfirmSheet, Spinner } from '@/components/ui';
 import { Button } from '@/components/ui/button';
+import { PlanVerifyCard } from '@/app/(app)/dashboard/plan/new/PlanVerifyCard';
 import {
   DAY_HE, STEP_TYPES, emptyRow, parsePastedRows, rowProblems, rowsToWorkouts, unreadCells, workoutsToRows, type PlanRow, type StepType,
 } from '@/lib/web-admin/plan-table';
+import { useLeaveWarning } from '@/lib/plans/leave-warning';
+import { isPdf, storeWeekTrainingPdf } from '@/lib/plans/week-pdf';
+import { oldPlannerFor } from '@/lib/web-admin/planner-door';
+import { HOUR_PASSED } from '@/lib/publish/passed-hour';
 import { ADMIN_BASE } from './nav';
+import { OldDraftNote, WeekSource } from './WeekSource';
 
 // The workout-entry screen (מדרגות web step 1). Every call is an existing plan-builder route —
 // GET/PUT /api/plan-builder/weeks/{week}, .../lock, .../copy-last, .../publish, .../push — the same
 // versioned draft → publish → Garmin push path the native ניהול plan builder uses. Nothing new is
 // written here; the table only reshapes the week body (lib/web-admin/plan-table.ts).
 
-interface Version { id: string | null; version: number; state: string; publish_at: string | null; late?: boolean; body: { workouts: ParsedWorkout[] } }
-interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number }
+interface Version { id: string | null; version: number; state: string; publish_at: string | null; late?: boolean; draftVersion?: string | null; body: { workouts: ParsedWorkout[] } }
+interface Push { sent: number; failed: number; reconnect: number; backoff: number; pending: number; athletes?: WatchNoteSource[] }
 interface WeekState {
   week: string;
   published: Version | null;
@@ -33,9 +41,19 @@ interface WeekState {
   lock?: { state: 'free' | 'mine' | 'other'; editorName: string | null };
   push: Push | null;
 }
+type Publish = 'scheduled' | 'now';
 type Msg = { kind: 'ok' | 'err'; text: string } | null;
 /** What the plan-builder routes answer: their own fields, plus the error shape (lib/plan-builder/route-helpers.ts). */
 type Json = Record<string, unknown> & { code?: string; error?: string; lock?: { editorName?: string | null }; scheduled?: boolean; publishAt?: string; announceAt?: string | null; notTold?: boolean };
+
+/** Which save of the week this is: another one means that somebody saved, timed or published it since. */
+const saveOf = (s: WeekState | null) => JSON.stringify([s?.draft?.draftVersion ?? s?.draft?.id ?? null, s?.draft?.state ?? null, s?.draft?.publish_at ?? null, s?.published?.id ?? null]);
+
+/** The draft a save is made on, for the PUT: 'none' = there was none stored. Undefined = a draft whose save is not known, and the server does not check. */
+const madeOn = (s: WeekState | null) => s?.draft?.draftVersion ?? (s?.draft?.id ? undefined : 'none');
+
+/** The published week it is made beside, the same way. */
+const madeBeside = (s: WeekState | null) => (s?.published ? s.published.id ?? undefined : 'none');
 
 const WEEK_RE = /^\d{4}-\d{2}-\d{2}$/;
 const isSunday = (w: string) => WEEK_RE.test(w) && new Date(`${w}T12:00:00Z`).getUTCDay() === 0;
@@ -71,12 +89,41 @@ export function WeekEditor() {
   const [dirty, setDirty] = useState(false);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [lockedBy, setLockedBy] = useState<string | null>(null);
-  const [busy, setBusy] = useState<'save' | 'copy' | 'publish' | 'push' | null>(null);
+  const [busy, setBusy] = useState<'save' | 'copy' | 'publish' | 'push' | 'down' | 'load' | null>(null);
   const [msg, setMsg] = useState<Msg>(null);
+  /** The week was saved somewhere else since it was read here, so this was refused. It stays until one of its two ways out is taken. */
+  const [conflict, setConflict] = useState<'save' | 'copy' | Publish | null>(null);
+  /** A refused publish that is wanted anyway: the week that would go out is in the table, and waits for a yes. */
+  const [review, setReview] = useState<Publish | null>(null);
   const focused = useRef<number | null>(null);
   // Item 153: with nothing chosen the week goes up now and the runners are told at the next round hour. Off or not read = as before.
   const hourTell = useFeature('saturday_plan_push');
   const [tellNow, setTellNow] = useState(false);
+  // Question 86: the table in place of the old planner. The club's week only: a trainee's own was never in that page.
+  const replacesOld = useFeature('web_plan_table') && !athleteId;
+  const [reading, setReading] = useState(false);
+  /** The file the rows were read from, until they are saved: it becomes the week's PDF, as in the old planner. */
+  const readFrom = useRef<{ week: string; file: File } | null>(null);
+  /** The rows did not come from the stored draft (a file, or a week that was taken down): checked against it before they are saved. */
+  const notStored = useRef(false);
+  /** Goes up with every change in the table: what is typed while a save is on its way is not in it. */
+  const typed = useRef(0);
+  /** Taken before the first wait of an action, asked after it: was the table changed since? Then it is not replaced. */
+  const sinceNow = useCallback(() => { const was = typed.current; return () => typed.current !== was; }, []);
+  /** The week as it stood when an action was refused. "Anyway" goes over that one only: one more save since is refused again. */
+  const theirs = useRef<WeekState | null>(null);
+  /** The week as it was when reading a file was agreed to. It counts as seen only once the file is in the table. */
+  const askedOn = useRef<WeekState | null>(null);
+  /** The save that is on its way. One at a time: the next is made on this one's answer. */
+  const saving = useRef<Promise<boolean> | null>(null);
+  /** The week as the last save left it: a publish right after it sends out that one and no other. */
+  const lastSave = useRef<WeekState | null>(null);
+  /** The rows of a week that was taken down: the server then has neither a draft nor a published week to give back. */
+  const takenDown = useRef<{ rows: PlanRow[]; original: ParsedWorkout[] } | null>(null);
+  /** Closing the tab, another page of the site or another week: asked first while something here is not saved. */
+  const leaving = useLeaveWarning(dirty && !!data, (href) => router.push(href));
+  const now = useRef({ open: base + qs, quiet: true, save: '' });
+  now.current = { open: base + qs, quiet: !dirty && !reading && !busy, save: saveOf(data) };
 
   const errText = useCallback((r: { status: number; json: Json }) => {
     if (r.json?.code === 'no_athlete') return t('noAthleteRow');
@@ -88,28 +135,43 @@ export function WeekEditor() {
   const adopt = useCallback((s: WeekState) => {
     const body = s.draft?.body ?? s.published?.body ?? { workouts: [] };
     const ws = Array.isArray(body.workouts) ? body.workouts : [];
+    const kept = s.draft || s.published ? null : takenDown.current;
+    takenDown.current = kept;
     setData(s);
-    setOriginal(ws);
-    setRows(workoutsToRows(ws));
-    setDirty(false);
+    setOriginal(kept?.original ?? ws);
+    setRows(kept?.rows ?? workoutsToRows(ws));
+    setDirty(!!kept);
+    setConflict(null);
+    setReview(null);
+    notStored.current = !!kept;
   }, []);
 
-  const load = useCallback(async () => {
+  /** `stay`: asked when the answer is here; true = the table is left as it is. */
+  const load = useCallback(async (stay?: () => boolean) => {
     setLoadErr(null);
     const r = await call(`${base}${qs}`);
+    if (stay?.() || now.current.open !== base + qs) return; // or a late answer, of a week that is not open any more
     if (!r.ok) { setLoadErr(errText(r)); return; }
     adopt(r.json as unknown as WeekState);
   }, [base, qs, adopt, errText]);
 
-  useEffect(() => { setData(null); setMsg(null); void load(); }, [load]);
+  useEffect(() => { setData(null); setMsg(null); setConflict(null); setReview(null); theirs.current = null; askedOn.current = null; readFrom.current = null; takenDown.current = null; void load(); }, [load]);
 
   // Soft edit lock: take it, heartbeat every 30 s, give it back on leave (plan-builder lock route).
   useEffect(() => {
     let alive = true;
+    let other = false;
     const take = async () => {
       const r = await call(`${base}/lock${qs}`, { method: 'POST' });
       if (!alive) return;
       setLockedBy(r.status === 409 ? (r.json?.lock?.editorName || t('someone')) : null);
+      // They finished: what they saved is loaded before anything is written here.
+      if (r.ok && other) {
+        const more = sinceNow();
+        if (now.current.quiet) void load(() => { if (more()) notStored.current = true; return more(); });
+        else notStored.current = true;
+      }
+      other = r.status === 409 || (other && !r.ok); // a failed check is not "they left"
     };
     void take();
     const id = setInterval(take, 30_000);
@@ -118,10 +180,24 @@ export function WeekEditor() {
       clearInterval(id);
       void bearerHeaders(false).then((headers) => fetch(`${base}/lock${qs}`, { method: 'DELETE', headers, keepalive: true }).catch(() => {}));
     };
-  }, [base, qs, t]);
+  }, [base, qs, t, load, sinceNow]);
 
-  const readOnly = !!lockedBy;
-  const edit = (next: PlanRow[]) => { setRows(next); setDirty(true); setMsg(null); };
+  // Back to this tab with nothing typed in it: what another tab or person saved meanwhile is shown, before anything is written on the old week.
+  useEffect(() => {
+    if (!data) return;
+    const look = async () => {
+      if (document.visibilityState !== 'visible' || !now.current.quiet) return;
+      const r = await call(`${base}${qs}`).catch(() => null);
+      if (!r?.ok || now.current.open !== base + qs || !now.current.quiet) return;
+      const fresh = r.json as unknown as WeekState;
+      if (saveOf(fresh) !== now.current.save) adopt(fresh);
+    };
+    document.addEventListener('visibilitychange', look);
+    return () => document.removeEventListener('visibilitychange', look);
+  }, [data, base, qs, adopt]);
+
+  const readOnly = !!lockedBy || reading;
+  const edit = (next: PlanRow[]) => { typed.current += 1; setRows(next); setDirty(true); setMsg(null); setReview(null); };
   const setCell = (i: number, patch: Partial<PlanRow>) => edit(rows.map((r, j) => (j === i ? { ...r, ...patch } : r)));
   const addRowAfter = (i: number) => {
     const r = rows[i];
@@ -159,45 +235,214 @@ export function WeekEditor() {
     return !cells.length;
   };
 
-  const save = async (): Promise<boolean> => {
+  /** The week as the server has it now. Null = not read (the page says so), or another week is open by now. */
+  const stored = async (): Promise<WeekState | null> => {
+    const r = await call(`${base}${qs}`).catch(() => null);
+    if (now.current.open !== base + qs) return null;
+    if (!r?.ok) { setMsg({ kind: 'err', text: t('source.weekNotRead') }); return null; }
+    return r.json as unknown as WeekState;
+  };
+
+  /** 409 draft_changed: said, the table left as it is, and the week that stands now is kept for "anyway". Not read = said, and "anyway" reads it first (`standing`). */
+  const refused = async (what: 'save' | 'copy' | Publish, again = false) => {
+    setReview(null);
+    setConflict(what);
+    setMsg(again ? { kind: 'err', text: t('conflict.again') } : null);
+    theirs.current = null;
+    const r = await call(`${base}${qs}`).catch(() => null);
+    if (now.current.open !== base + qs) return;
+    if (r?.ok) theirs.current = r.json as unknown as WeekState;
+    else setMsg({ kind: 'err', text: t('source.weekNotRead') });
+  };
+
+  /** What "anyway" goes over: the week as it was read at the refusal. Not read then = it is read now and nothing is written: the next tap does. */
+  const standing = async (): Promise<WeekState | null> => {
+    if (theirs.current) return theirs.current;
+    const fresh = await stored();
+    if (!fresh) return null;
+    theirs.current = fresh;
+    setMsg({ kind: 'err', text: t('conflict.readNow') });
+    return null;
+  };
+
+  /** One click, one PUT: a refused save is never sent again by itself. `anyway`: over what was saved since, after it was said. */
+  const save = (anyway = false): Promise<boolean> => {
+    saving.current ??= saveOnce(anyway).finally(() => { saving.current = null; });
+    return saving.current;
+  };
+  const saveOnce = async (anyway: boolean): Promise<boolean> => {
     if (!allRead()) return false;
+    const more = sinceNow();
     setBusy('save');
     try {
+      // Kept here and not in `data`: when this save fails, the next one is still checked against what the table was made on.
+      let seen = data;
+      if (anyway || notStored.current) {
+        const fresh = anyway ? await standing() : await stored();
+        if (!fresh) return false;
+        if (!anyway && saveOf(fresh) !== saveOf(data) && !window.confirm(t('source.changedSave'))) return false;
+        seen = fresh;
+      }
       const workouts = rowsToWorkouts(rows, original);
-      const r = await call(`${base}${qs}`, { method: 'PUT', body: JSON.stringify({ body: { workouts } }) });
+      const from = readFrom.current;
+      const r = await call(`${base}${qs}`, { method: 'PUT', body: JSON.stringify({ body: { workouts }, draftVersion: madeOn(seen), publishedId: madeBeside(seen) }) });
+      if (r.ok && from?.week === week && isPdf(from.file)) void storeWeekTrainingPdf(from.file, week);
+      if (now.current.open !== base + qs) return false;
+      if (r.status === 409 && r.json?.code === 'draft_changed') {
+        await refused('save', anyway);
+        return false;
+      }
       if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return false; }
-      await load();
+      readFrom.current = null;
+      takenDown.current = null;
+      const saved = r.json?.draft as Version | undefined;
+      lastSave.current = saved ? { ...seen!, draft: saved } : null;
+      if (lastSave.current) setData(lastSave.current);
+      setConflict(null);
+      notStored.current = false;
+      // Typed since: it stays in the table, as not saved, on the draft this save made. A publish that waited stops here.
+      if (!more()) await load(more);
       setMsg({ kind: 'ok', text: t('saved') });
-      return true;
+      return !more();
     } finally { setBusy(null); }
   };
 
-  const copyLast = async () => {
-    if ((rows.length || data?.draft) && !window.confirm(t('copyConfirm'))) return;
+  /** The other way out: theirs in the table, in place of what was typed. Not read = the table stays. */
+  const loadTheirs = async (): Promise<WeekState | null> => {
+    if (dirty && !window.confirm(t('conflict.loadConfirm'))) return null;
+    const more = sinceNow();
+    setBusy('load');
+    try {
+      const fresh = await stored();
+      if (!fresh || more()) return null;
+      readFrom.current = null;
+      takenDown.current = null;
+      adopt(fresh);
+      setMsg(null);
+      return fresh;
+    } finally { setBusy(null); }
+  };
+
+  /** "Publish anyway" sends nothing yet: what would go out is put in the table and named, and then it is asked. */
+  const showWhatGoesOut = async (mode: Publish) => {
+    const fresh = await loadTheirs();
+    if (!fresh) return;
+    if (fresh.draft?.id) setReview(mode);
+    else setMsg({ kind: 'err', text: t('conflict.noDraft') });
+  };
+
+  const copyLast = async (anyway = false) => {
+    if ((anyway ? dirty : rows.length || data?.draft) && !window.confirm(t('copyConfirm'))) return;
+    const more = sinceNow();
     setBusy('copy');
     try {
-      const r = await call(`${base}/copy-last${qs}`, { method: 'POST' });
+      const seen = anyway ? await standing() : data;
+      if (anyway && !seen) return;
+      const r = await call(`${base}/copy-last${qs}`, { method: 'POST', body: JSON.stringify({ draftVersion: madeOn(seen), publishedId: madeBeside(seen) }) });
+      if (now.current.open !== base + qs) return;
+      if (r.status === 409 && r.json?.code === 'draft_changed') {
+        await refused('copy', anyway);
+        return;
+      }
       if (r.status === 404) { setMsg({ kind: 'err', text: t('noLastWeek') }); return; }
       if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return; }
-      await load();
+      readFrom.current = null;
+      takenDown.current = null;
+      setConflict(null);
+      await load(more);
+      // The table is not the copy: `data` is left as it was, so that a save of it asks first.
+      if (more()) setMsg({ kind: 'ok', text: t('copiedTyped') });
     } finally { setBusy(null); }
   };
 
-  const publish = async (mode: 'scheduled' | 'now') => {
+  /** Before a file is read: the week is read again, and whatever it or the table holds is asked about. Null = nothing is read. */
+  const askBeforeRead = async (): Promise<ParsedWorkout[] | null> => {
+    const more = sinceNow();
+    const fresh = await stored();
+    if (!fresh) return null;
+    const mine = dirty || more();
+    const changed = saveOf(fresh) !== saveOf(data);
+    if (changed && !mine) adopt(fresh); // theirs is on the screen while it is asked about
+    const held = (fresh.draft ?? fresh.published)?.body?.workouts ?? [];
+    const timed = fresh.draft?.state === 'scheduled' && fresh.draft.publish_at && !fresh.draft.late ? t('source.confirmTimed', { at: ilTime(fresh.draft.publish_at) }) : '';
+    const words = [changed ? t('source.changed') : '', timed, rows.length || held.length || fresh.draft ? t('source.confirm') : ''].filter(Boolean).join('\n');
+    if (words && !window.confirm(words)) return null;
+    askedOn.current = fresh;
+    return mine ? original : held;
+  };
+
+  /** What a file gave, in the table and nowhere else yet. */
+  const takeRead = (workouts: ParsedWorkout[], file: File | null) => {
+    readFrom.current = file && { week, file };
+    takenDown.current = null;
+    notStored.current = true;
+    if (askedOn.current) setData(askedOn.current);
+    askedOn.current = null;
+    setConflict(null); // it was asked about before the file was read
+    setOriginal(workouts);
+    edit(workoutsToRows(workouts));
+    setMsg({ kind: 'ok', text: t('source.read', { count: workouts.length }) });
+  };
+
+  const takeDown = async () => {
+    if (!window.confirm(t('takeDownConfirm'))) return;
+    const more = sinceNow();
+    setBusy('down');
+    try {
+      const r = await call(`${base}/unpublish${qs}`, { method: 'POST' });
+      if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return; }
+      if (now.current.open !== base + qs) return;
+      takenDown.current = { rows, original };
+      await load(more);
+      if (now.current.open !== base + qs) return;
+      if (more()) {
+        // What is in the table by now stays, on a week with nothing out.
+        takenDown.current = null;
+        notStored.current = true;
+        setData((d) => d && { ...d, published: null });
+      }
+      setMsg({ kind: 'ok', text: t(takenDown.current || more() ? 'takenDownRows' : 'takenDown') });
+    } finally { setBusy(null); }
+  };
+
+  /** `late`: it was to be scheduled and that hour is over; it is saved, and that very save goes out now only on a yes. `more`: typed since the first request. */
+  const publish = async (mode: Publish, late?: { words: string; seen: WeekState | null; more: () => boolean }): Promise<void> => {
     const a = data?.audience;
     // A week that is out already: its change is told at once, or with the first message if that still waits. The answer says which.
     const isOut = !!data?.published;
     const atHour = mode === 'now' && hourTell && (isOut || !tellNow);
     const [counted, unread] = atHour && !isOut ? ['publishConfirmHour', 'publishConfirmHourUnread'] as const : ['publishConfirm', 'publishConfirmUnread'] as const;
-    if (mode === 'now' && !window.confirm(a ? t(counted, { runners: a.runners, garmin: a.garmin }) : t(unread))) return;
-    if (dirty && !(await save())) return;
+    const ask = a ? t(counted, { runners: a.runners, garmin: a.garmin }) : t(unread);
+    if (mode === 'now' && !window.confirm(late ? `${late.words}\n${ask}` : ask)) { if (late) setMsg({ kind: 'err', text: late.words }); return; }
+    const saves = dirty && !late;
+    if (saves && !(await save())) return;
     setBusy('publish');
     try {
+      // The draft that was looked at, or the one that was just saved. What somebody saved after it does not go out unseen.
+      const seen = late ? late.seen : saves ? lastSave.current : data;
+      if (seen && !seen.draft?.id) {
+        // Prepared from the club's week and never stored: there is nothing to publish, unless somebody stored one since.
+        const fresh = await stored();
+        if (fresh?.draft?.id) await refused(mode);
+        else if (fresh) setMsg({ kind: 'err', text: t('conflict.noDraft') });
+        return;
+      }
+      const more = late?.more ?? sinceNow();
       // The body the native builder sends: mode only; notify / push / overwriteWatch take the
       // server defaults (lib/plan-builder/server.ts defaultOpts) so both doors publish alike.
-      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode, ...(atHour ? { announce: 'hour' } : {}) }) });
+      const r = await call(`${base}/publish${qs}`, { method: 'POST', body: JSON.stringify({ mode, ...(mode === 'scheduled' ? { now: false } : {}), ...(atHour ? { announce: 'hour' } : {}), ...(seen ? { draftVersion: madeOn(seen), publishedId: madeBeside(seen) } : {}) }) });
+      if (now.current.open !== base + qs) return;
+      if (r.status === 409 && r.json?.code === 'draft_changed') { await refused(mode); return; }
+      if (r.json?.code === HOUR_PASSED.code) {
+        await publish('now', { words: r.json.publishAt ? t('hourPassed', { at: ilTime(r.json.publishAt) }) : HOUR_PASSED.error, seen, more });
+        return;
+      }
       if (!r.ok) { setMsg({ kind: 'err', text: errText(r) }); return; }
-      await load();
+      await load(more);
+      if (now.current.open !== base + qs) return;
+      const was = seen?.draft;
+      // Typed since: it stays, beside the week that went out. A trainee's may hold days the draft did not, so there a save asks first.
+      if (more() && was && !athleteId) setData((d) => d && (r.json.scheduled ? { ...d, draft: { ...was, state: 'scheduled', publish_at: String(r.json.publishAt) } } : { ...d, draft: null, published: { ...was, state: 'published' } }));
       const tell = hourTell && r.json.announceAt ? tellTime(r.json.announceAt) : null;
       setMsg({ kind: 'ok', text: r.json.scheduled ? t('scheduledOk', { at: ilTime(String(r.json.publishAt)) })
         : hourTell && r.json.notTold ? t('publishedNotTold')
@@ -214,12 +459,11 @@ export function WeekEditor() {
     } finally { setBusy(null); }
   };
 
-  const goWeek = (delta: number) => {
-    if (dirty && !window.confirm(t('unsaved'))) return;
+  const goWeek = (delta: number) => leaving.guard(() => {
     const p = new URLSearchParams(sp.toString());
     p.set('week', addDaysToDateStr(week, delta * 7));
     router.push(`${ADMIN_BASE}/workouts?${p.toString()}`);
-  };
+  });
 
   const status = useMemo(() => {
     if (!data) return '';
@@ -239,12 +483,16 @@ export function WeekEditor() {
       <header className="flex flex-wrap items-center gap-3">
         <h1 className="text-2xl font-bold text-brand">{t('title')}</h1>
         {athleteId && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('trainee')}</span>}
+        {replacesOld && <Link href={oldPlannerFor(week)} className="inline-flex min-h-11 items-center text-sm text-ink-700 underline">{t('oldEditor')}</Link>}
         <div className="ms-auto flex items-center gap-2">
           <Button variant="secondary" size="sm" onClick={() => goWeek(-1)}>{t('prev')}</Button>
           <span className="min-w-36 text-center font-bold text-ink-900">{t('range', { range: `\u2066${formatPlanWeekRange(week)}\u2069` })}</span>
           <Button variant="secondary" size="sm" onClick={() => goWeek(1)}>{t('next')}</Button>
         </div>
       </header>
+      <ConfirmSheet open={!!leaving.asking} onOpenChange={(open) => { if (!open) leaving.stay(); }}
+        title={t('leaveTitle')} description={t('leaveText')} confirmLabel={t('leaveYes')} cancelLabel={t('leaveNo')}
+        onConfirm={() => { const go = leaving.asking?.leave; leaving.stay(); go?.(); }} />
 
       {loadErr ? (
         <div className="mt-6 flex items-center gap-4 rounded-card bg-card p-6">
@@ -260,6 +508,7 @@ export function WeekEditor() {
             {dirty && <span className="rounded-pill bg-orange/10 px-3 py-1 text-xs text-ink-900">{t('unsaved')}</span>}
             {lockedBy && <span className="rounded-pill bg-page px-3 py-1 text-xs text-ink-900">{t('lockedBy', { name: lockedBy })}</span>}
             <div className="ms-auto flex flex-wrap items-center gap-2">
+              {replacesOld && data.published && <Button variant="secondary" size="sm" disabled={readOnly || !!busy || dirty} onClick={() => void takeDown()}>{t('takeDown')}</Button>}
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy} onClick={() => void copyLast()}>{t('copyLast')}</Button>
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy || !dirty} onClick={() => void save()}>{busy === 'save' ? t('saving') : t('save')}</Button>
               <Button variant="secondary" size="sm" disabled={readOnly || !!busy || (!dirty && !data.draft)} onClick={() => void publish('scheduled')}>{t('publishScheduled')}</Button>
@@ -275,6 +524,33 @@ export function WeekEditor() {
               </label>
             )}
           </div>
+
+          {replacesOld && <WeekSource week={week} disabled={readOnly || !!busy} ask={askBeforeRead}
+            onReading={(on) => { setReading(on); if (on) setMsg(null); }} onRead={takeRead} onFail={(text) => setMsg({ kind: 'err', text })} />}
+          {replacesOld && !data.draft && !data.published && !rows.length && <OldDraftNote week={week} />}
+
+          {conflict && (
+            <div role="alert" className="mt-3 flex flex-wrap items-center gap-3 rounded-card bg-card px-6 py-4">
+              <p className="min-w-60 flex-1 text-sm text-ink-900">{t(`conflict.${conflict === 'save' ? 'text' : conflict === 'copy' ? 'textCopy' : 'textPublish'}`)}</p>
+              <Button variant="secondary" size="sm" disabled={reading || !!busy} onClick={() => void loadTheirs()}>{t('conflict.load')}</Button>
+              <Button variant="secondary" size="sm" disabled={readOnly || !!busy} onClick={() => void (conflict === 'save' ? save(true) : conflict === 'copy' ? copyLast(true) : showWhatGoesOut(conflict))}>
+                {t(`conflict.${conflict === 'save' ? 'keep' : conflict === 'copy' ? 'copyAnyway' : 'publishAnyway'}`)}
+              </Button>
+            </div>
+          )}
+
+          {review && data.draft && (
+            <div role="alert" className="mt-3 rounded-card bg-card px-6 py-4 text-sm text-ink-900">
+              <p>{t(review === 'now' ? 'conflict.goesNow' : 'conflict.goesTimed')}</p>
+              <ul className="mt-2 space-y-1 text-ink-700">
+                {(data.draft.body?.workouts ?? []).map((x, i) => <li key={i}>{DAY_HE[x.dayOfWeek]} · <bdi>{x.name}</bdi></li>)}
+              </ul>
+              <div className="mt-3 flex flex-wrap gap-2">
+                <Button variant="secondary" size="sm" disabled={!!busy} onClick={() => setReview(null)}>{t('conflict.notNow')}</Button>
+                <Button size="sm" disabled={readOnly || !!busy} onClick={() => void publish(review)}>{t('conflict.publishThis')}</Button>
+              </div>
+            </div>
+          )}
 
           {msg && (
             <p role="status" className={cn('mt-3 rounded-tile px-4 py-2 text-sm', msg.kind === 'ok' ? 'bg-card text-ink-900' : 'bg-card text-accent-red')}>{msg.text}</p>
@@ -349,6 +625,8 @@ export function WeekEditor() {
             </div>
           )}
 
+          {replacesOld && data.published && <div className="mt-4"><PlanVerifyCard week={week} enabled version={data.published.id ?? ''} /></div>}
+
           {data.push && (
             <div className="mt-4 flex flex-wrap items-center gap-4 rounded-card bg-card p-6">
               <h2 className="font-bold text-ink-900">{t('pushTitle')}</h2>
@@ -356,6 +634,7 @@ export function WeekEditor() {
               {(data.push.failed + data.push.backoff + data.push.pending) > 0 && (
                 <Button variant="secondary" size="sm" className="ms-auto" disabled={!!busy} onClick={() => void retryPush()}>{t('pushRetry')}</Button>
               )}
+              <WatchNotes results={data.push.athletes} className="w-full space-y-1 text-sm text-ink-700" />
             </div>
           )}
         </>

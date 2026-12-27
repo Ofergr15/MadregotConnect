@@ -5,9 +5,10 @@ import { pricingRows } from '@/lib/academy/coach-baseline';
 import { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
 import { addDaysToDateStr, israelToday, planWeekStartOf, shiftWeekStart } from '@/lib/utils';
-import { computeAcademyWeekAdherence, computeAthleteWeekHistory, sundayOf } from '@/lib/academy/report';
+import { computeAcademyWeekAdherence, computeAthleteWeekHistory, sundayOf, type WorkoutAdherenceRow } from '@/lib/academy/report';
 import { loadPlanBasis } from '@/lib/academy/book-server';
 import { sessionSize } from '@/lib/academy/book-steps';
+import { tellsWorkoutsApart } from '@/lib/plans/day-sessions';
 import { boardRow, plannedKmEnds, plannedRangeFields } from '@/lib/academy/board';
 import { rowWithoutPackPaces } from '@/lib/academy/pack-pace';
 import { feedBroken } from '@/lib/academy/data-feed';
@@ -40,7 +41,7 @@ import {
 } from '@/lib/academy/trainee-home';
 
 import { internalErrorBody } from '@/lib/api-error';
-import { strengthRowFields, strengthVerdictsByDate } from '@/lib/academy/strength-rows-server';
+import { strengthRowFields, weekStrength } from '@/lib/academy/strength-rows-server';
 export const dynamic = 'force-dynamic';
 
 /**
@@ -175,7 +176,7 @@ export async function GET(request: Request) {
       // The same shared implementation the coach's compliance table uses, so the
       // two can't disagree about whether a session counted — with accuracy, for
       // the rings, and the raw plan kept for today's steps.
-      computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true }),
+      computeAcademyWeekAdherence({ weekStart, onlyAthleteId: athleteId, keepDetail: true, showSecond: true }),
       // The km chart and the journey only: without it the week itself still answers, and `missing` says so.
       computeAthleteWeekHistory({ athleteId, fromWeek: historyFrom, toWeek: currentWeek }).catch((err: unknown) => {
         console.error('academy me: week history not read:', err);
@@ -262,14 +263,15 @@ export async function GET(request: Request) {
     // week's strength verdict (GET api/activities/strength/week + strength-adherence strengthVerdicts,
     // gated on the caller's strength_training flag): the trainee's strength sessions from Sunday to the
     // Sunday after (a Saturday session done on Sunday still counts). Only when the week has one.
-    const [basis, phone, raceResult, strengthByDate] = await Promise.all([
+    const others = adherence.athletes[0]?.week.sameDay ?? [];
+    const [basis, phone, raceResult, strength] = await Promise.all([
       rows.length ? loadPlanBasis(supabase, athleteId, weekStart, sizeT).catch(() => null) : Promise.resolve(null),
       viewerIsOther
         ? supabase.from('athletes').select('phone').eq('id', athleteId).maybeSingle<{ phone: string | null }>()
           .then((res) => res.data?.phone ?? null)
         : Promise.resolve(undefined),
       raceResultPrompt(supabase, athleteId, characterization, today),
-      strengthVerdictsByDate(supabase, athleteId, weekStart, rows, caller.athleteId),
+      weekStrength(supabase, athleteId, weekStart, rows, others, caller.athleteId),
     ]);
     const referenceSec = basis?.referenceSec ?? sizeT ?? DISPLAY_REFERENCE;
     // Nobody knows whose paces the club's week is in: its rows are drawn without them, as without a test.
@@ -285,11 +287,11 @@ export async function GET(request: Request) {
       excuse: watchFeed.unread || joinUnread,
       size: !basis || !!(tests as { error?: unknown }).error,
     };
-    const sized = shown.map(w => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
+    const sizeOf = (w: WorkoutAdherenceRow) => boardRow(w, today, sessionSize(w.detail?.workout.steps, referenceSec, basis?.drawAtSec ?? referenceSec), {
       optional: !!w.detail?.workout.optional, joinedOn, feedLostOn: noData ? NEVER_CAME : feedLostOn,
-    }));
-    const workouts: HomeWorkout[] = shown.map((w, i) => {
-      const plannedM = Math.round(sized[i].plannedM ?? (w.distance.plannedMin + w.distance.plannedMax) / 2);
+    });
+    const toHome = (w: WorkoutAdherenceRow, size: ReturnType<typeof sizeOf>): HomeWorkout => {
+      const plannedM = Math.round(size.plannedM ?? (w.distance.plannedMin + w.distance.plannedMax) / 2);
       // In the trainee's own terms: the club week's lane paces restated to their
       // threshold (none without one), and the session's name, not the weekday's.
       const mine = traineePlanRow({
@@ -318,7 +320,7 @@ export async function GET(request: Request) {
         plannedM,
         ...(noData && !w.completed && w.date < today ? { noData: true as const } : {}),
         actualM: w.distance.actual,
-        plannedDurationSec: sized[i].plannedSec ?? (w.duration.planned > 0 ? w.duration.planned : null),
+        plannedDurationSec: size.plannedSec ?? (w.duration.planned > 0 ? w.duration.planned : null),
         ...plannedRangeFields(w),
         pace: w.completed
           ? rowPace({
@@ -335,10 +337,30 @@ export async function GET(request: Request) {
         hasFeedback: feedbackDays.has(w.date),
       };
       if (w.date === today && mine.tiles) out.steps = mine.tiles;
-      Object.assign(out, strengthRowFields(w, strengthByDate), rowGradeFields(sized[i], gradeUnread));
       return out;
+    };
+    const sized = shown.map(sizeOf);
+    let othersM = 0;
+    const workouts = shown.map((w, i) => {
+      const sameDay = others.filter((o) => o.date === w.date).map((o) => {
+        const size = sizeOf(o);
+        const out = Object.assign(toHome(o, size), strengthRowFields(o, strength.of(o)), rowGradeFields(size, gradeUnread), { workoutKey: o.planned.workoutKey });
+        // Optional, or a run that may have been both workouts: never "missed".
+        if (o.planned.optional) out.optional = true;
+        if (out.strengthActivityId && !o.completed) out.status = { kind: 'done', score: null };
+        else if (o.notJudged) {
+          out.notJudged = true;
+          if (out.compliance) out.compliance = { color: 'grey', caret: null };
+        }
+        // Planned km as the coach's week counts it: not an optional one, not one before joining, not one we can't judge.
+        if (tellsWorkoutsApart(o.date) && !out.optional && !o.notJudged && size.excuse !== 'beforeJoin') othersM += out.plannedM;
+        if ((out.optional || out.notJudged) && out.status.kind === 'missed') out.status = { kind: 'upcoming' };
+        return out;
+      });
+      return Object.assign(toHome(w, sized[i]), strengthRowFields(w, strength.byDate), rowGradeFields(sized[i], gradeUnread), sameDay.length ? { sameDay } : {});
     });
-    const plannedKm = round1(workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' ? sum : sum + w.plannedM), 0));
+    const plannedM = workouts.reduce((sum, w, i) => (sized[i].excuse === 'optional' || sized[i].excuse === 'beforeJoin' ? sum : sum + w.plannedM), 0);
+    const plannedKm = round1(plannedM);
 
     const plannedEnds = plannedKmEnds(workouts.filter((_, i) => sized[i].excuse !== 'optional' && sized[i].excuse !== 'beforeJoin'));
 
@@ -346,11 +368,16 @@ export async function GET(request: Request) {
     const chartWeeks = (history ?? [])
       .filter((h) => h.weekStart >= chartFrom && h.weekStart <= weekStart)
       // plannedKm per week too: the coach's trainee header draws done against planned.
-      .map((h) => ({ weekStart: h.weekStart, km: round1(h.ranM), plannedKm: round1(h.plannedM), plannedKmMin: round1(h.plannedMinM ?? h.plannedM), plannedKmMax: round1(h.plannedMaxM ?? h.plannedM) }));
+      .map((h) => ({
+        weekStart: h.weekStart, km: round1(h.ranM), plannedKm: round1(h.plannedM), plannedKmMin: round1(h.plannedMinM ?? h.plannedM), plannedKmMax: round1(h.plannedMaxM ?? h.plannedM),
+        ...(h.all ? { all: { plannedKm: round1(h.all.plannedM) } } : {}),
+      }));
 
     // ── The journey ──
     const journeyWeeks = (history ?? []).filter((h) => h.weekStart >= journeyFrom);
     const { planPct, streakWeeks } = journeyPlanStats(journeyWeeks, currentWeek);
+    // Over every workout, when a day of these weeks has two.
+    const journeyAll = journeyWeeks.some((h) => h.all) ? journeyPlanStats(journeyWeeks.map((h) => ({ ...h, ...h.all })), currentWeek) : null;
 
     const hasWatch = !!(watch.data as { garmin_auth?: unknown } | null)?.garmin_auth
       || !!(watch.data as { strava_auth?: unknown } | null)?.strava_auth;
@@ -391,6 +418,7 @@ export async function GET(request: Request) {
         plannedCount: adherence.athletes[0]?.week.plannedCount ?? rows.length,
         completedCount: adherence.athletes[0]?.week.completedCount ?? rows.filter((w) => w.completed).length,
         workouts,
+        ...(adherence.athletes[0]?.week.all ? { all: { ...adherence.athletes[0].week.all, plannedKm: round1(plannedM + othersM) } } : {}),
       },
       journey: {
         monthsWithUs: monthsBetween(joinedOn, today),
@@ -398,6 +426,7 @@ export async function GET(request: Request) {
         km: Math.round(journeyActs.meters / 1000),
         planPct,
         streakWeeks,
+        ...(journeyAll ? { all: journeyAll } : {}),
         longestKm: journeyActs.longest > 0 ? round1(journeyActs.longest) : null,
       },
     };

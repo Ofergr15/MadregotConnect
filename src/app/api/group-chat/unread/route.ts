@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getStreamServerClient, CHANNEL_TYPE } from '@/lib/stream/server';
 import { groupChannelId, ownGroups, visibleChatGroups } from '@/lib/group-chat/server';
+import { hasPackChat } from '@/lib/group-chat/switch';
 import { unreadByGroup, type UnreadChannel } from '@/lib/group-chat/logic';
 import { internalErrorBody } from '@/lib/api-error';
 import { settingsForMember } from '@/lib/group-chat/mutes';
@@ -24,6 +25,10 @@ export async function GET(request: Request) {
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
     const db = createServerClient();
+    // Without the pack chat there is nothing to count.
+    if (caller.athleteId && !(await hasPackChat(db, caller.athleteId))) {
+      return NextResponse.json(unreadByGroup([], new Map(), caller.athleteId), { headers: NO_STORE });
+    }
     const [{ error, groups: listed, unsure = [] }, settings, vis] = await Promise.all([
       visibleChatGroups(db, caller),
       settingsForMember(db, caller.athleteId ?? null),

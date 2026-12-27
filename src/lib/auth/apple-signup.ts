@@ -49,15 +49,24 @@ export async function verifiedSignupAppleSub(
   }
 }
 
-/** Stamp the verified sub on the request this submission created. Never throws. */
-export async function stampSignupAppleSub(db: Db, requestId: string, sub: string): Promise<boolean> {
+/**
+ * Stamp the verified sub on the request this submission created. Never throws.
+ *
+ * Only while the row is still this submission's: it has the secret hash set by it, or none (that write
+ * failed). The owner of the address may take the row over in between (lib/join-flow/requests), which always
+ * sets another hash; the sub of whoever typed the address first must not reach the owner's account.
+ * Before migration 189 there is no hash and no taking over: by id alone, as ever.
+ */
+export async function stampSignupAppleSub(db: Db, requestId: string, sub: string, secretHash: string): Promise<boolean> {
   try {
-    const { error } = await db.from('signup_requests').update({ apple_sub: sub }).eq('id', requestId);
+    const write = () => db.from('signup_requests').update({ apple_sub: sub }).eq('id', requestId);
+    let { data, error } = await write().or(`status_secret_hash.is.null,status_secret_hash.eq.${secretHash}`).select('id');
+    if (error && isMissingColumn(error, 'status_secret_hash')) ({ data, error } = await write().select('id'));
     if (error) {
       if (!isMissingColumn(error, 'apple_sub')) console.error('[signup] failed to store apple sub:', error);
       return false;
     }
-    return true;
+    return !!data?.length;
   } catch (err) {
     console.error('[signup] failed to store apple sub:', err);
     return false;

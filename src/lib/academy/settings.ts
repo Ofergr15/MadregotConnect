@@ -9,7 +9,7 @@ export interface AcademySettings {
   // ± SECONDS per km (5 → a 5:00 target is good from 4:55 to 5:05).
   // hrBpm is ± BEATS around a planned heart-rate band, for the sessions the coach
   // writes in HR rather than pace (see segments.ts, assessHr).
-  tolerances: { distance: number; duration: number; paceSec: number; hrBpm: number };
+  tolerances: { distance: number; duration: number; paceSec: number; hrBpm: number; /** Never saved: the club's switch, put here for whoever grades (settings-server). */ noKmByTime?: true };
   // Push pace-zone alerting for academy athletes (the "old model"). When false,
   // even academy athletes get info-only pace (no beep). Off unless somebody turned it on
   // (Ofer, 25.12): a setting that is missing or was not read never makes a watch beep.
@@ -22,11 +22,16 @@ export interface AcademySettings {
   // How many trainees one pack (band) takes — academy doc p.2, Academy Teams: "עד 20 רצים בדבוקה".
   // A soft cap: assigning past it is allowed, and the band rollup says the pack is over.
   packCapacity: number;
+  // One message a day to a trainee's own academy coaches when `count` planned runs in a row were missed
+  // (missed-streak-server.ts). Off until a manager turns it on, and it also needs `academy_missed_streak`.
+  missedStreak: { on: boolean; count: number };
 }
 
 export const DEFAULT_COACH_CAPACITY = 8;
 export const DEFAULT_PACK_CAPACITY = 20;
 export const MAX_COACH_CAPACITY = 50;
+export const MIN_MISSED_STREAK = 2;
+export const MAX_MISSED_STREAK = 6;
 
 export const DEFAULT_ACADEMY_SETTINGS: AcademySettings = {
   tests: ['2000m'],
@@ -35,6 +40,7 @@ export const DEFAULT_ACADEMY_SETTINGS: AcademySettings = {
   report: { recipients: [], day: 1 },
   coachCapacity: DEFAULT_COACH_CAPACITY,
   packCapacity: DEFAULT_PACK_CAPACITY,
+  missedStreak: { on: false, count: 3 },
 };
 
 // Merge a stored (possibly partial / legacy) blob onto the defaults.
@@ -62,6 +68,13 @@ export function normalizeSettings(raw: any): AcademySettings {
     },
     coachCapacity: capacityOr(r.coachCapacity, d.coachCapacity),
     packCapacity: capacityOr(r.packCapacity, d.packCapacity),
+    missedStreak: {
+      // Only a plain true: nothing is ever sent on a value nobody chose.
+      on: r.missedStreak?.on === true,
+      count: Number.isInteger(r.missedStreak?.count) && r.missedStreak.count >= MIN_MISSED_STREAK && r.missedStreak.count <= MAX_MISSED_STREAK
+        ? r.missedStreak.count
+        : d.missedStreak.count,
+    },
   };
 }
 

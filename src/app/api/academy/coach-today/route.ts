@@ -30,6 +30,7 @@ import { monitoredTrainees } from '@/lib/academy/monitoring-server';
 import type { PainReportRow, TraineeReportRow } from '@/lib/academy/monitoring';
 import { loadNoDataIds } from '@/lib/academy/no-data-server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
+import { MISSED_STREAK_FEATURE, missedForScreen } from '@/lib/academy/missed-streak-server';
 
 export const dynamic = 'force-dynamic';
 export const maxDuration = 60;
@@ -58,7 +59,7 @@ export async function GET(request: Request) {
     // This week is the board; the two beside it only add to it, so either may be missing and is then named.
     const missing: CoachTodayPart[] = [];
     const lost = (part: CoachTodayPart, err: unknown) => { console.error(`coach-today: ${part} not read:`, err); missing.push(part); };
-    const beside = (part: CoachTodayPart, weekStart: string) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids })
+    const beside = (part: CoachTodayPart, weekStart: string) => computeAcademyWeekAdherence({ weekStart, onlyAthleteIds: ids, showSecond: true })
       .catch((err: unknown) => { lost(part, err); return null; });
     /** A list that only adds to the board: [] when it is not there yet, [] and named when the read failed. */
     const listOf = <T>(part: CoachTodayPart, res: { data: unknown; error: unknown }): T[] => {
@@ -66,9 +67,14 @@ export async function GET(request: Request) {
       return res.error ? [] : ((res.data ?? []) as T[]);
     };
 
-    const [current, previous, upcoming, feedback, people, monitoring, awayRows] = await Promise.all([
+    // Switch `academy_missed_streak`: undefined = off, and nothing of it is read or answered.
+    const missedP = isFeatureEnabled(MISSED_STREAK_FEATURE, caller.athleteId, supabase)
+      .then((on) => (on ? missedForScreen(supabase, ids, today) : undefined))
+      .catch((err: unknown) => { lost('missed', err); return null; });
+
+    const [current, previous, upcoming, feedback, people, monitoring, awayRows, missed] = await Promise.all([
       // Execution only where the board prints a score: this week (today's ring).
-      computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true }),
+      computeAcademyWeekAdherence({ weekStart: thisWeek, onlyAthleteIds: ids, withExecution: true, showSecond: true }),
       beside('lastWeek', lastWeek),
       nextWeek ? beside('nextWeek', nextWeek) : Promise.resolve(null),
       supabase
@@ -86,6 +92,7 @@ export async function GET(request: Request) {
         .then((res) => listOf<{ id: string; avatar_url: string | null; phone: string | null }>('contact', res)),
       loadMonitoring(supabase, caller, ids, today, { listOf, lost }),
       readAway(supabase, ids),
+      missedP,
     ]);
     const back = new Map((awayRows ?? []).flatMap((a) => {
       const day = backOn(settled(a, today));
@@ -102,6 +109,7 @@ export async function GET(request: Request) {
       back,
       ...(monitoring ? { monitoring } : {}),
       noData: await noDataP,
+      ...(missed === undefined ? {} : { missed: missed?.counts ?? new Map<string, number>() }),
     });
     const trainees = board.trainees.map((t) => ({
       ...t,
@@ -109,7 +117,9 @@ export async function GET(request: Request) {
       phone: contact.get(t.athleteId)?.phone ?? null,
       ...away.get(t.athleteId),
     }));
-    return NextResponse.json({ today, trainees, events: board.events, ...(awayRows ? {} : { availabilityUnread: true }), ...(missing.length ? { missing } : {}) });
+    return NextResponse.json({ today, trainees, events: board.events,
+      ...(missed ? { missedStreak: { threshold: missed.threshold, people: missed.people, noData: missed.noData } } : {}),
+      ...(awayRows ? {} : { availabilityUnread: true }), ...(missing.length ? { missing } : {}) });
   } catch (error) {
     console.error('coach-today error:', error);
     return NextResponse.json({ error: 'Failed to load the board' }, { status: 500 });

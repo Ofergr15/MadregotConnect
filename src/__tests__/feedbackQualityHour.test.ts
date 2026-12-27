@@ -1,14 +1,18 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { clubWeeksDb } from './helpers/club-weeks';
 
 /** Item 159, `feedback_quality_hour`. A memory database and a recorder in place of the push: nothing is sent. Synthetic data only. */
 let db: ReturnType<typeof clubWeeksDb>;
-const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { athleteId: string; url: string }) => {}), on: new Set<string>(), unread: false, painUnread: false }));
+const h = vi.hoisted(() => ({ told: vi.fn(async (_p: { athleteId: string; url: string }) => {}), on: new Set<string>(), unread: false, painUnread: false, stuck: false, stuckCalls: 0, stuckFor: new Set<string>(), gradeStuck: false, hold: null as Promise<void> | null }));
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: h.told }));
-vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: async () => null }));
+vi.mock('@/lib/plans/matched-workout', async (orig) => {
+  const real = await orig<typeof import('@/lib/plans/matched-workout')>();
+  return { ...real, ensureMatchedWorkout: (...a: Parameters<typeof real.ensureMatchedWorkout>) => (h.stuck || h.stuckFor.has(a[2] as string) ? (h.stuckCalls++, new Promise<never>(() => {})) : real.ensureMatchedWorkout(...a)) };
+});
+vi.mock('@/lib/plan-execution/resolve', () => ({ resolveExecutionVerdict: async () => (h.gradeStuck ? new Promise<never>(() => {}) : null) }));
 vi.mock('@/lib/features/server', () => ({
-  isFeatureEnabled: async (k: string) => h.on.has(k), featureKnown: async (k: string) => ((k === 'feedback_pain' ? h.painUnread : h.unread) ? null : h.on.has(k)), featureOnForAnyone: async (k: string) => (h.unread ? null : h.on.has(k)),
+  isFeatureEnabled: async (k: string) => h.on.has(k), featureKnown: async (k: string) => (await h.hold, (k === 'feedback_pain' ? h.painUnread : h.unread) ? null : h.on.has(k)), featureOnForAnyone: async (k: string) => (h.unread ? null : h.on.has(k)),
 }));
 vi.mock('@/lib/plans/scope-server', async (orig) => ({ ...(await orig<object>()), ownPlanRowsCount: async () => true, youthPlanReader: async () => false }));
 vi.mock('@/lib/plans/club-week', async (orig) => ({
@@ -53,15 +57,15 @@ beforeEach(() => {
   n = 0; h.unread = false; h.painUnread = false; h.told.mockClear(); h.on = new Set(['feedback_pain', 'feedback_quality_hour']);
   vi.useFakeTimers({ toFake: ['Date'] }); vi.setSystemTime(at(TUE, '06:50'));
   db = clubWeeksDb({
-    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track', 'is_youth'], feed_items: ['id', 'activity_id', 'deleted_at'],
+    athletes: ['id', 'group_id', 'availability', 'availability_set_by', 'availability_since', 'academy_pause_reason', 'is_academy', 'academy_track', 'is_youth', 'birth_date'], feed_items: ['id', 'activity_id', 'deleted_at'],
     athlete_activities: ['id', 'garmin_activity_id', 'strava_activity_id', 'athlete_id', 'distance', 'activity_type', 'start_time', 'duration', 'activity_name', 'garmin_workout_id', 'provider_plan_id', 'workout_title'],
     activity_plan_matches: ['id', 'activity_id', 'athlete_id', 'weekly_plan_id', 'workout_key', 'group_number', 'match_method', 'score', 'evidence', 'resolved_lane', 'lane_source'],
     workout_deliveries: ['id', 'plan_id', 'athlete_id', 'workout_date', 'workout_key', 'status', 'garmin_workout_id', 'provider', 'superseded_at', 'error_message', 'created_at', 'provider_plan_id', 'device_confirmed_at'],
     feedback_prompts: ['id', 'athlete_id', 'activity_id', 'planned_kind', 'mode', 'pushed', 'pushed_on', 'held', 'answered_at', 'dismissed_at', 'created_at'],
     workout_feedback: ['id', 'athlete_id', 'garmin_activity_id'],
     scheduled_notifications: ['id', 'kind', 'title_he', 'body_he', 'audience_type', 'audience_id', 'schedule_type', 'status', 'last_sent_at', 'sent_count', 'url'],
-  }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']] } });
-  db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null, is_youth: false });
+  }, { unique: { feedback_prompts: [['athlete_id', 'activity_id']] }, maxRows: 1000 });
+  db.tables.athletes.push({ id: ME, group_id: 'g1', availability: 'active', is_academy: false, academy_track: null, is_youth: false, birth_date: '1990-01-01' });
   db.week(WEEK, 'pushed', PLAN());
   for (const m of ['warn', 'error'] as const) vi.spyOn(console, m).mockClear().mockImplementation(() => {});
 });
@@ -89,10 +93,37 @@ describe('when', () => {
     forget(); db.tables.athletes[0].is_youth = true;
     await synced(TUE, '09:00');
     expect(words()).toContain('איך היה?');
-    db.tables.athletes[0].is_youth = false;
+    // No birth date: not known to be 21, so the same.
+    forget(); Object.assign(db.tables.athletes[0], { is_youth: false, birth_date: null });
+    await synced(TUE, '09:00');
+    expect(words()).toContain('איך היה?');
+    db.tables.athletes[0].birth_date = '1990-01-01';
     forget(); db.fails('app_settings');
     await synced(TUE, '09:00');
     expect(words()).toContain('איך היה?');
+  });
+  it('whether they were asked was not read: nobody is asked, the run waits, and the next round asks once', async () => {
+    const run = ran(TUE, '05:30', 10);
+    db.fails('scheduled_notifications');
+    await synced(TUE, '09:00');
+    await tick(TUE, '09:05');
+    expect(asked()).toEqual([]);
+    expect(prompts()).toEqual([['1', null, 'none', false, 'quality_hour']]);
+    db.fails(null);
+    await tick(TUE, '09:10');
+    await tick(TUE, '09:15');
+    expect(asked()).toEqual([run]);
+  });
+  it('the old rule (no feedback_quality_hour): not read, not asked; the next sync of the day asks once', async () => {
+    h.on = new Set();
+    ran(TUE, '05:30', 10);
+    db.fails('scheduled_notifications');
+    await synced(TUE, '09:00');
+    expect(h.told).not.toHaveBeenCalled();
+    db.fails(null);
+    await synced(TUE, '09:30');
+    await synced(TUE, '09:40');
+    expect(h.told).toHaveBeenCalledTimes(1);
   });
   it('two runs of the job together, and a sync beside them: still one push', async () => {
     ran(TUE, '05:30', 10);
@@ -334,6 +365,14 @@ describe('feedback_pain not read', () => {
   });
 });
 
+it('more than a thousand wait: the last of them is asked too', async () => {
+  for (let i = 0; i < 1000; i++) db.tables.feedback_prompts.push({ id: `a${String(i).padStart(4, '0')}`, athlete_id: `gone${i}`, activity_id: `g${i}`, held: 'quality_hour', answered_at: null, created_at: at(TUE, '06:00').toISOString() });
+  ran(TUE, '05:30', 10);
+  db.tables.feedback_prompts.push({ id: 'z', athlete_id: ME, activity_id: '1', held: 'quality_hour', answered_at: null, created_at: at(TUE, '06:50').toISOString() });
+  expect(await tick(TUE, '07:30')).toBe(1);
+  expect(asked()).toEqual(['r1']);
+});
+
 describe('the switch off', () => {
   it('the job reads nothing that waits', async () => {
     h.on.delete('feedback_quality_hour'); db.fails('feedback_prompts');
@@ -355,5 +394,96 @@ describe('the switch off', () => {
     await synced(TUE, '06:50');
     expect(prompts()).toEqual([]);
     expect(h.told).toHaveBeenCalledTimes(1); // the push without a question, as for everybody
+  });
+});
+
+it('a match that never comes: nobody is asked, the run waits, and the next time asks once', async () => {
+  const run = ran(TUE, '08:30', 10);
+  h.stuck = true;
+  vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+  try {
+    const asking = synced(TUE, '09:00');
+    await vi.waitFor(() => expect(h.stuckCalls).toBe(1));
+    await vi.advanceTimersByTimeAsync(10_000);
+    await asking;
+    expect(asked()).toEqual([]);
+    expect(prompts()).toEqual([['1', null, 'none', false, 'quality_hour']]);
+  } finally { h.stuck = false; vi.useFakeTimers({ toFake: ['Date'] }); }
+  expect(await tick(TUE, '09:05')).toBe(1);
+  expect(asked()).toEqual([run]);
+  expect(await tick(TUE, '09:10')).toBe(0);
+});
+
+describe('the job has one limit', () => {
+  const many = (count: number) => Array.from({ length: count }, (_, i) => {
+    const id = `m${String(i).padStart(2, '0')}`;
+    db.tables.athletes.push({ ...db.tables.athletes[0], id });
+    const run = ran(TUE, '05:30', 10, { athlete_id: id });
+    db.tables.feedback_prompts.push({ id: `w${id}`, athlete_id: id, activity_id: String(n), planned_kind: null, mode: 'none', pushed: false, pushed_on: null, held: 'quality_hour', answered_at: null, dismissed_at: null, created_at: at(TUE, '06:50').toISOString() });
+    return { id, run };
+  });
+  const waits = () => db.tables.feedback_prompts.filter((p) => p.held === 'quality_hour').length;
+  /** Runs the job on a clock of its own: what it answered, and after how many seconds. */
+  const timed = async (time: string) => {
+    let over: { said: unknown; after: number } | null = null;
+    const from = at(TUE, time).getTime();
+    void tick(TUE, time).then((said) => { over = { said, after: (Date.now() - from) / 1000 }; }, (err) => { over = { said: err.name, after: (Date.now() - from) / 1000 }; });
+    for (let s = 0; s < 60 && !over; s++) await vi.advanceTimersByTimeAsync(1_000);
+    return over as { said: unknown; after: number } | null;
+  };
+  beforeEach(() => { vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] }); h.told.mockReset().mockImplementation(async () => {}); });
+  afterEach(() => { h.stuck = false; h.gradeStuck = false; h.hold = null; h.stuckFor.clear(); h.told.mockReset().mockImplementation(async () => {}); vi.useFakeTimers({ toFake: ['Date'] }); });
+
+  it('no match comes: it ends in time, nobody is asked, and the next time asks each of them once', async () => {
+    const all = many(12);
+    h.stuck = true;
+    expect(await timed('07:30')).toEqual({ said: 10, after: 15 });
+    expect([asked(), waits()]).toEqual([[], 12]);
+    h.stuck = false;
+    expect((await timed('07:35'))?.said).toBe(12);
+    await timed('07:40');
+    expect(asked().sort()).toEqual(all.map((x) => x.run).sort());
+  });
+
+  it('those that hang every time do not keep the others from their turn', async () => {
+    const all = many(23);
+    all.slice(0, 20).forEach((x) => h.stuckFor.add(x.id));
+    for (const time of ['07:30', '07:35', '07:40', '07:45', '07:50']) await timed(time);
+    expect(asked().sort()).toEqual(all.slice(20).map((x) => x.run).sort());
+    expect(waits()).toBe(20);
+  });
+
+  it('a read that hangs: the tick goes on, the next time asks once, and what was left behind asks nobody when it wakes', async () => {
+    const all = many(3);
+    let wake = () => {};
+    h.hold = new Promise((r) => { wake = r; });
+    expect(await timed('07:30')).toEqual({ said: 'TimeoutError', after: 20 });
+    expect([asked(), waits()]).toEqual([[], 3]);
+    // It wakes first, before anybody else took the runs: too late all the same.
+    wake(); h.hold = null;
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect([asked(), waits()]).toEqual([[], 3]);
+    await timed('07:35'); await timed('07:40');
+    expect(asked().sort()).toEqual(all.map((x) => x.run).sort());
+  });
+
+  it('a push that hangs: the tick goes on, and it is not sent again', async () => {
+    many(3);
+    h.told.mockImplementation(() => new Promise<never>(() => {}));
+    expect(await timed('07:30')).toEqual({ said: 'TimeoutError', after: 20 });
+    expect([asked().length, waits()]).toEqual([3, 0]);
+    await timed('07:35');
+    expect(asked()).toHaveLength(3);
+  });
+
+  it('a run taken near the end is asked without its grade, in time', async () => {
+    const all = many(6);
+    // All but the last in line, who is begun after ten seconds and whose grade never comes.
+    const line = (Math.floor(at(TUE, '07:30').getTime() / 300_000) * 5) % 6;
+    const last = all[(line + 5) % 6];
+    all.filter((x) => x !== last).forEach((x) => h.stuckFor.add(x.id));
+    h.gradeStuck = true;
+    expect(await timed('07:30')).toEqual({ said: 6, after: 15 });
+    expect(asked()).toEqual([last.run]);
   });
 });

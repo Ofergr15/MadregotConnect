@@ -69,6 +69,8 @@ const ROWS: GateRow[] = [
   ['PATCH', 'academy/tests', 'staff', 400],
   ['GET', 'academy/threads/inbox', 'staff', 200],
   ['GET', 'academy/threads/unhandled', 'staff', 404],
+  // Row 99: closing a question follows the list itself; the trainee is checked inside (askCoachClose.test.ts).
+  ['POST', 'academy/threads/unhandled/close', 'staff', 404],
   ['GET', 'academy/threads/unhandled/settings', 'staff', 404],
   // Role sweep M7: the write is the academy manager's (iOS AMScreens.swift:561); GET stays staff.
   ['PUT', 'academy/threads/unhandled/settings', 'manager', 404],

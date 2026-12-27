@@ -82,7 +82,8 @@ export function reportGarminAuthFailure(step: GarminAuthStep, status: number | u
   if (quiet) return;
   try {
     Sentry.captureMessage(`Garmin auth ${step} ${statusTag}`, {
-      level: status === 429 || (status != null && status >= 500) ? 'error' : 'warning',
+      // Our own refusal (`connect_refused`: the brake holds, or a member who is not approved) is an answer, not a fault.
+      level: step !== 'connect_refused' && (status === 429 || (status != null && status >= 500)) ? 'error' : 'warning',
       tags: { garmin_step: step, garmin_status: statusTag, garmin_path: path, ...(athleteId ? { garmin_athlete: athleteId } : {}) },
       fingerprint: ['garmin-auth', step, statusTag],
     });

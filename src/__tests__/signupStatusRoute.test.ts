@@ -17,6 +17,8 @@ let held: Array<() => void> = [];
 let broken: (table: string, columns: string) => boolean = () => false;
 /** Runs right after the grant was claimed: what somebody else does in that moment. */
 let onClaim: () => void = () => {};
+/** Giving the grant back fails in the database. */
+let giveBackFails = false;
 
 function query(table: string) {
   const filters: Array<(r: Row) => boolean> = [];
@@ -25,6 +27,9 @@ function query(table: string) {
   const run = (): { data: Row[] | null; error: { code: string; message: string } | null } => {
     if (!patch && broken(table, columns)) return { data: null, error: { code: '57014', message: 'timeout' } };
     const hit = (tables[table] || []).filter((r) => filters.every((f) => f(r)));
+    if (patch && giveBackFails && patch.status_grant_used_at === null) {
+      return { data: null, error: { code: '57014', message: 'timeout on runner@example.test' } };
+    }
     if (patch) {
       updates.push({ table, patch });
       for (const r of hit) Object.assign(r, patch);
@@ -88,6 +93,7 @@ beforeEach(() => {
   held = [];
   broken = () => false;
   onClaim = () => {};
+  giveBackFails = false;
   reported.mockClear();
   mint.mockReset().mockResolvedValue(MINTED);
   tables = {
@@ -99,7 +105,7 @@ beforeEach(() => {
     groups: [],
   };
 });
-afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); vi.unstubAllEnvs(); });
 
 describe('wrong id and wrong secret are the same 404', () => {
   it.each(['pending', 'approved', 'rejected'])('on a request that is %s', async (status) => {
@@ -263,6 +269,32 @@ describe('no session for a row or an address that carries staff rights: the form
     expect((await (await ask({ id: ID, secret: SECRET })).json()).session).toEqual(MINTED.body);
   });
 
+  it.each<[string, (t: string, c: string) => boolean]>([
+    ['the member', (t, c) => t === 'athletes' && c.includes('group_id')],
+    ['whether they already signed in', (t, c) => t === 'athletes' && c.includes('last_seen_at')],
+    ['their sign-ins', (t) => t === 'onboarding_events'],
+    ['the proven address', (t, c) => t === 'signup_requests' && c === 'intake'],
+  ])('%s cannot be read: 503 too, reported with no address, nothing used up, and the next poll gets the session', async (_n, fails) => {
+    const logged = vi.spyOn(console, 'error').mockImplementation(() => {});
+    broken = fails;
+    const res = await ask({ id: ID, secret: SECRET });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toEqual({ error: 'failed', code: 'unavailable' });
+    expect(mint).not.toHaveBeenCalled();
+    expect(updates).toEqual([]);
+    expect(reported).toHaveBeenCalledTimes(1);
+    expect(JSON.stringify([logged.mock.calls, reported.mock.calls.map((c) => [String(c[1]), c[2]])])).not.toMatch(/example|timeout/);
+    broken = () => false;
+    expect((await (await ask({ id: ID, secret: SECRET })).json()).session).toEqual(MINTED.body);
+  });
+
+  it('the member row is gone: approved alone, as before (nothing to ask again for)', async () => {
+    tables.athletes = [];
+    const res = await ask({ id: ID, secret: SECRET });
+    expect(res.status).toBe(200);
+    expect(await res.json()).not.toHaveProperty('session');
+  });
+
   it('a read that fails after the session was given changes nothing: nobody asks for the rights then', async () => {
     await ask({ id: ID, secret: SECRET });
     broken = (t) => t === 'coaches';
@@ -354,4 +386,70 @@ it.each<[string, Row]>([
   // The same settings about somebody else: this one is an ordinary new member.
   tables.app_settings = [{ ...setting, value: String(setting.value).replace('a1', 'a2') }];
   expect((await (await ask({ id: ID, secret: SECRET })).json()).session).toEqual(MINTED.body);
+});
+
+describe('giving the grant back', () => {
+  const OTHER_STAMP = '2026-11-21T08:04:59.000Z';
+  const unreadable = (t: string, c: string) => t === 'athletes' && c === 'email';
+  let logged: { mock: { calls: unknown[][] } };
+  beforeEach(() => { logged = vi.spyOn(console, 'error').mockImplementation(() => {}); });
+  const lines = () => JSON.stringify(logged.mock.calls.filter((c) => String(c[0]).includes('not given back')));
+
+  // Each of the two places, and what happens there first.
+  const PLACES: Array<[string, (also: () => void) => void, number]> = [
+    ['after an unreadable second check', (also) => { onClaim = () => { broken = unreadable; also(); }; }, 503],
+    ['after a session that was not made', (also) => { mint.mockImplementationOnce(async () => { also(); return { ok: false, error: 'link' }; }); }, 200],
+  ];
+
+  it.each(PLACES)('%s: never undoes a stamp this request did not write', async (_n, arrange, status) => {
+    arrange(() => { request().status_grant_used_at = OTHER_STAMP; });
+    expect((await ask({ id: ID, secret: SECRET })).status).toBe(status);
+    expect(request().status_grant_used_at).toBe(OTHER_STAMP);
+  });
+
+  it.each(PLACES)('%s: when that fails, the same answer, the grant stays used, and only the code is logged', async (_n, arrange, status) => {
+    arrange(() => { giveBackFails = true; });
+    const res = await ask({ id: ID, secret: SECRET });
+    expect(res.status).toBe(status);
+    expect(await res.json()).not.toHaveProperty('session');
+    expect(request().status_grant_used_at).toEqual(expect.any(String));
+    expect(lines()).toBe(JSON.stringify([['[signup/status] grant not given back:', '57014']]));
+  });
+});
+
+it.each<[string, () => void]>([
+  ['a staff right on the row', () => { tables.athletes[0].is_approver = true; }],
+  ['an address the new form did not prove', () => { request().intake = { joiner: { birthDate: null, guardianPhone: null, proven: 'another address' } }; }],
+])('%s is found before the claim: no session, and nothing is claimed', async (_n, give) => {
+  vi.spyOn(console, 'warn').mockImplementation(() => {});
+  vi.stubEnv('ENCRYPTION_KEY', 'k'.repeat(40));
+  give();
+  const body = await (await ask({ id: ID, secret: SECRET })).json();
+  expect(body.status).toBe('approved');
+  expect(body).not.toHaveProperty('session');
+  expect(updates).toEqual([]);
+});
+
+describe('what a failed check of the rights says in the report', () => {
+  const said = () => (reported.mock.calls[0] as [string, Error])[1].message;
+  beforeEach(() => { vi.spyOn(console, 'error').mockImplementation(() => {}); });
+
+  it.each<[string, () => void, string]>([
+    ['the member row', () => { broken = (t, c) => t === 'athletes' && c.includes('is_approver'); }, 'rights not read: Error 57014'],
+    ['the coaches table', () => { broken = (t) => t === 'coaches'; }, 'rights not read: Error 57014'],
+    ['a setting that is not JSON', () => { tables.app_settings = [{ key: 'access_grants', value: '{runner@example.test' }]; }, 'rights not read: Error bad_json'],
+    ['a setting of another shape', () => { tables.app_settings = [{ key: 'club_managers', value: '{"runner@example.test":1}' }]; }, 'rights not read: Error bad_shape'],
+  ])('%s', async (_n, arrange, message) => {
+    arrange();
+    expect((await ask({ id: ID, secret: SECRET })).status).toBe(503);
+    expect(said()).toBe(message);
+  });
+
+  it('the thrown error itself never quotes a damaged setting', async () => {
+    const { storedJson } = await import('@/lib/access/stored-json');
+    tables.app_settings = [{ key: 'access_grants', value: '{runner@example.test' }];
+    const err = await storedJson({ from: query } as never, 'access_grants', (v): v is object => !!v).catch((e: unknown) => e as Error);
+    expect(err).toMatchObject({ code: 'bad_json', message: 'app_settings access_grants: not JSON' });
+    expect(String((err as Error).stack) + String((err as Error).cause)).not.toContain('runner@example.test');
+  });
 });

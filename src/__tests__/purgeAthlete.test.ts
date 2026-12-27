@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { SUBJECT_COLUMNS, softRemove } from '@/lib/admin/purge-athlete';
+import expected from '@/lib/supabase/expected-schema.json';
+import { purgeAthlete, SUBJECT_COLUMNS, softRemove } from '@/lib/admin/purge-athlete';
 import { createMemoryDb, uid } from './helpers/memory-db';
 
 describe('full delete: what counts as "about the person"', () => {
@@ -36,5 +37,36 @@ describe('soft removal: the date they left', () => {
   it('stays the first one when they are removed again', async () => { expect(await remove({ status: 'removed', removed_at: FIRST })).toBe(FIRST); });
   it('is written when they were out with no date', async () => { expect(await remove({ status: 'removed', removed_at: null })).toBe(NOW); });
   it('is new for somebody who came back and left again', async () => { expect(await remove({ status: 'active', removed_at: FIRST })).toBe(NOW); });
+  it('not read: nothing changes and it is said; pressed again, the first date stays', async () => {
+    let fails = true;
+    const id = uid();
+    const db = createMemoryDb({ schema: { athletes: COLS, push_subscriptions: ['id', 'athlete_id'] }, fail: (q) => (fails && q.table === 'athletes' && q.columns?.includes('removed_at') ? { message: 'TimeoutError: x' } : null) });
+    db.tables.athletes.push({ id, status: 'removed', removed_at: FIRST });
+    db.tables.push_subscriptions.push({ id: uid(), athlete_id: id });
+    const before = JSON.stringify(db.tables);
+    const go = () => softRemove(db.client as unknown as SupabaseClient, id);
+    expect(await go()).toEqual({ ok: false, error: 'TimeoutError: x' });
+    expect(JSON.stringify(db.tables)).toBe(before);
+    expect(db.log.filter((q) => q.op !== 'select')).toEqual([]);
+    fails = false;
+    expect(await go()).toEqual({ ok: true });
+    expect(db.tables.athletes[0].removed_at).toBe(FIRST);
+  });
   it('before migration 209 the removal still happens', async () => { expect(await remove({ status: 'active' }, COLS.filter((c) => c !== 'removed_at'))).toBeUndefined(); });
+});
+
+describe('full delete: what the server wrote down when it took a workout off their watch', () => {
+  it('goes with them, and nobody else\'s line does', async () => {
+    const schema = Object.fromEntries(Object.entries((expected as { tables: Record<string, { columns: Record<string, string> }> }).tables).map(([t, d]) => [t, Object.keys(d.columns)]));
+    const db = createMemoryDb({ schema });
+    const [gone, stays] = [uid(), uid()];
+    for (const id of [gone, stays]) {
+      db.tables.athletes.push({ id, email: `${id}@example.test`, role: 'runner', status: 'removed' });
+      db.tables.client_events.push({ id: uid(), kind: 'watch_left_academy', message: 'taking_off', athlete_id: id });
+    }
+    const client = Object.assign(db.client, { auth: { admin: { listUsers: async () => ({ data: { users: [] }, error: null }) } } });
+    const r = await purgeAthlete(client as unknown as SupabaseClient, { id: gone, email: `${gone}@example.test`, strava_athlete_id: null });
+    expect(r).toMatchObject({ ok: true, removed: { client_events: 1 } });
+    expect(db.tables.client_events.map((e) => e.athlete_id)).toEqual([stays]);
+  });
 });

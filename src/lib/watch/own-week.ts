@@ -15,6 +15,8 @@ import { hasOwnPaces } from '@/lib/academy/own-paces';
 import { chooseOwnPlan, weeksByHandOf } from './own-plan';
 import { sendOwn } from './own-send';
 import { firstOpenDay } from './local-day';
+import { needsPack } from './needs-pack';
+import { CHOOSE_PACK } from './send-words';
 import { leftBehind, type LeftBehind } from './old-stays';
 import { SEND_RUNNING } from './send-lock';
 import { appleCandidates, deliverWeek, resolveWatchProvider, type WatchProvider } from './index';
@@ -128,6 +130,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   // A named race sits inside the club's week: for a youth that day alone goes, so who is one has to be known.
   if (named && own.youth === null && !athlete?.is_academy) return { status: 'failed', error: 'plan-not-read' };
   if (!plan?.parsed_workouts) return { status: 'no-plan' };
+  if (!opts.planId && await needsPack(supabase, athlete as { group_id?: string | null }, own.kind)) return { status: 'failed', error: CHOOSE_PACK };
 
   // Every pack's pace on the watch, not only this runner's, from either stored shape
   // (lib/plans/pack-copies). A week written for this runner (academy, by hand) is theirs as written.
@@ -171,7 +174,7 @@ export async function pushOwnWeek(athleteId: string, weekStartDate?: string, opt
   // Never on the club's week or one written by hand, even for an academy athlete.
   const paceTarget = plan.athlete_id && !isManualPlan(plan) ? await academyAlarms(athleteId) : false;
   // A self-push or a reconnect: the runner is holding the phone that just did this.
-  const input = { supabase, athlete: athlete as never, plannedWorkouts: planned, weekStartDate: week, planId: plan.id, paceTarget, today: opts.today, notify: false };
+  const input = { supabase, athlete: athlete as never, plannedWorkouts: planned, weekStartDate: week, planId: plan.id, paceTarget, today: opts.today, notify: false, from: 'own-week' as const };
   let result: PushResult | null;
   let moved: string[] = [];
   let anyMoved = false;

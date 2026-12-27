@@ -1,4 +1,5 @@
 import { EARLIER_WORDS } from '@/lib/garmin/watch-text';
+import { notePlanDiff } from '@/lib/watch/plan-diff';
 import { notifyAthlete } from '@/lib/push';
 import { watchSentCopy } from '@/lib/notifications/watch-push-copy';
 import { programWeekUrl } from '@/lib/academy/member-links';
@@ -201,9 +202,14 @@ export const appleProvider: WatchProviderAdapter = {
       if (input.plannedWorkouts.length && !ahead.length) return { ...base, status: 'success', nothingSent: true, behind: true };
       input = { ...input, plannedWorkouts: ahead };
       const days = input.plannedWorkouts.map((w) => workoutDate(input.weekStartDate, w.dayOfWeek));
+      const enqueue = () => {
+        notePlanDiff({ supabase: input.supabase, athleteId: input.athlete.id, planId: input.planId, weekStartDate: input.weekStartDate, workouts: input.plannedWorkouts,
+          paceProfile: input.athlete.groups?.pace_profile, paceTarget: input.paceTarget, from: input.from });
+        return enqueueAppleWeek(input);
+      };
       const out = input.lockHeld
-        ? { busy: false, value: await enqueueAppleWeek(input) }
-        : await withSendLock(input.supabase, input.athlete.id, days, () => enqueueAppleWeek(input));
+        ? { busy: false, value: await enqueue() }
+        : await withSendLock(input.supabase, input.athlete.id, days, enqueue);
       if (out.busy) return { ...base, status: 'failed', error: SEND_RUNNING_ERROR, busy: true };
       const stayed = out.value.stayed;
       const queued = input.plannedWorkouts.filter((w) => !stayed?.has(w));

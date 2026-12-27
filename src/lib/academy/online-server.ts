@@ -132,7 +132,7 @@ export async function onlineHome(db: Db, athleteId: string): Promise<Response> {
   const [coachIds, seasonRes, contentRes, goals] = await Promise.all([
     coachIdsOf(db, athleteId, me.academy_coach_id ?? null).catch(() => [] as string[]),
     db.from('app_settings').select('value').eq('key', ACADEMY_ONLINE_SEASON_KEY).maybeSingle<{ value: string | null }>(),
-    db.from('content_items').select('id, kind, title, body, date, start_time, link, audience, created_at')
+    db.from('content_items').select('id, kind, title, body, date, start_time, link, audience, event_id, created_at')
       .in('audience', ['academy', 'club']).order('created_at', { ascending: false }).limit(100),
     readGoals(db, athleteId),
   ]);

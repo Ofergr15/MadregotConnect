@@ -72,6 +72,8 @@ interface SearchEvent {
   kind: EventKind;
   date: string;
   location: string;
+  /** It does not take place: the row says so. */
+  cancelled?: boolean;
 }
 interface SearchProduct {
   id: string;
@@ -135,6 +137,7 @@ const rowClass = 'flex min-h-[58px] items-center gap-3 border-t border-page/60 p
 export default function SearchPage() {
   const t = useTranslations('search');
   const tNav = useTranslations('nav');
+  const tCal = useTranslations('calendar');
   const locale = useLocale();
   const [query, setQuery] = useState('');
   const [debounced, setDebounced] = useState('');
@@ -360,7 +363,7 @@ export default function SearchPage() {
                     <Icon className="h-4 w-4 text-ink-500" />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <span className="block text-[15px] font-extrabold text-ink-900 truncate"><bdi>{e.name}</bdi></span>
+                    <span className="block text-[15px] font-extrabold text-ink-900 truncate"><bdi>{e.name}</bdi>{e.cancelled ? ` · ${tCal('statusCancelled')}` : ''}</span>
                     <span className="block text-2xs text-ink-400 truncate">{fmtDate(e.date)} · {e.location}</span>
                   </div>
                 </Link>

@@ -27,7 +27,7 @@ describe('renderAcademyNewApplicant', () => {
   const today = new Date();
 
   it('shows who, what they want and their background', () => {
-    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'דבוקה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
+    for (const s of ['עופר גרוספלד', 'תל אביב', intake.focus, 'רמה 5', 'רץ 3 פעמים בשבוע', 'אינסטגרם']) expect(html).toContain(s);
     expect(html).toContain(`גיל ${ageFrom('1992-03-12', today)}`);
   });
 
@@ -54,6 +54,12 @@ describe('renderAcademyNewApplicant', () => {
     const html = renderAcademyNewApplicant({ ...applicant, likelyMember: 'Avi Barak' });
     expect(html).toContain('ייתכן שזה <b dir="ltr">Avi Barak</b>');
     expect(renderAcademyNewApplicant(applicant)).not.toContain('ייתכן שזה');
+  });
+
+  it('shows the address on the card when the form came with another one', () => {
+    const html = renderAcademyNewApplicant({ ...applicant, cardEmail: 'card@example.com' });
+    for (const s of ['מייל אחר בכרטיס', 'card@example.com', applicant.email]) expect(html).toContain(s);
+    expect(renderAcademyNewApplicant(applicant)).not.toContain('מייל אחר בכרטיס');
   });
 
   it('escapes what the public form typed', () => {
@@ -91,7 +97,7 @@ describe('helpers', () => {
 describe('the staff push', () => {
   it('adds a line naming the likely club member', () => {
     const copy = academyApplicantCopy('he', { name: 'אבי ברק', likelyMember: 'Avi Barak' });
-    expect(copy.body).toBe('אבי ברק\nייתכן שזה Avi Barak מהמועדון');
+    expect(copy.body).toBe('אבי ברק\nאולי כבר במועדון: Avi Barak');
     expect(academyApplicantCopy('he', { name: 'אבי ברק' }).body).toBe('אבי ברק');
   });
 });

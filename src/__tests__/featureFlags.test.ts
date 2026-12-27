@@ -101,8 +101,14 @@ describe('mayToggle — who may toggle what', () => {
     expect(mayToggle(admin, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(false);
     expect(mayToggle(sup, { scopeType: 'club', scopeId: '*', feature: 'native_week_sun_sat' })).toBe(true);
   });
-  it('inquiries_access is a list of people: only an athlete row counts or can be written, by an admin', () => {
-    const f = 'inquiries_access' as const;
+  it.each(['native_club_tabs', 'native_pro_four_tabs', 'member_change_messages', 'native_event_delete', 'native_photos_auto_publish', 'routed_alerts_all_roles', 'pack_request_declined_push', 'native_event_cancel', 'native_watch_try_own', 'signin_ledger', 'staff_old_browser_refused', 'native_photo_link', 'native_look_six', 'photo_folder_closes', 'watch_send_after_approval', 'watch_ran_by_content', 'watch_second_workout', 'native_second_workout_app', 'staff_new_device_step', 'signin_any_case', 'removed_reason_line', 'member_set_email', 'merge_moves_apple', 'self_delete_proven_address', 'self_delete_form_note', 'signin_neutral_answer', 'self_delete_everything', 'member_lifecycle', 'garmin_account_change', 'injury_staff_only', 'pain_alert_management', 'pack_leader_welcome', 'saturday_plan_push', 'quality_morning_summary', 'feedback_quality_hour', 'important_workout_mark', 'signup_rejection_mail', 'run_chat_ai', 'apple_signin', 'native_apple_signin', 'deletion_left_open_notice', 'club_records_serve_old', 'health_declaration'])('%s is admin-only: the owner opens it, not a coach for a runner', (feature) => {
+    expect(isAdminOnlyFeature(feature)).toBe(true);
+    for (const who of [clubCoach, acCoach, manager]) expect(mayToggle(who, { ...ath(true, true), feature })).toBe(false);
+    expect(mayToggle(manager, { scopeType: 'academy', scopeId: 'academy', feature })).toBe(false);
+    expect(mayToggle(admin, { ...ath(false, false), feature })).toBe(true);
+    expect(mayToggle(sup, { scopeType: 'club', scopeId: '*', feature })).toBe(true);
+  });
+  it.each(['inquiries_access', 'watch_club_after_academy', 'watch_cancelled_off'] as const)('%s is a list of people: only an athlete row counts or can be written, by an admin', (f) => {
     const me = { id: 'a1', groupId: 'g1', role: 'admin', extraRoles: ['coach'], isAcademy: true };
     const row = (scope_type: EnablementRow['scope_type'], scope_id: string): EnablementRow => ({ feature: f, scope_type, scope_id, enabled: true });
     const wide = [row('squad', 'g1'), row('academy', 'academy'), row('role', 'admin'), row('role', 'coach'), row('club', '*')];

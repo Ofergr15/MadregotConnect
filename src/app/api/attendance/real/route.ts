@@ -4,6 +4,7 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { israelToday } from '@/lib/utils';
 import { activeRoster, people, presenceBetween, sessionsBetween } from '@/lib/attendance/real-server';
 import { isCalendarDate } from '@/lib/calendar-date';
+import { newestMarks } from '@/lib/attendance/newest-mark';
 
 export const dynamic = 'force-dynamic';
 
@@ -25,9 +26,13 @@ export async function GET(request: Request) {
   try {
     const db = createServerClient();
     const today = israelToday();
-    const [sessions, folk, presence, roster] = await Promise.all([
-      sessionsBetween(db, from, to, today), people(db), presenceBetween(db, from, to), activeRoster(db),
+    const [sessions, folk, coachMarks, roster, newest] = await Promise.all([
+      sessionsBetween(db, from, to, today), people(db), presenceBetween(db, from, to), activeRoster(db), newestMarks(db, from, to),
     ]);
+    // From the rule's first day on: the newest mark by hand, a coach's or a pack leader's.
+    const presence = coachMarks && newest
+      ? { ...coachMarks, ...Object.fromEntries([...newest.days].map(([date, d]) => [date, Object.fromEntries(d.hand)])) }
+      : coachMarks;
     // Per session: the coach's marks (migration 197; null before it is applied) as
     // `presence: {athleteId: boolean}`, who/when in `presenceMarks`, and the active roster
     // so a coach can mark someone who neither ran nor RSVP'd.

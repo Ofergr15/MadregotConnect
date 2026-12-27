@@ -2,6 +2,7 @@ import { isAdminCaller, requireAdminCaller } from '@/lib/auth/require-admin';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { releaseBeforeLeaving } from '@/lib/academy/release-trainees';
+import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { removeOwnLogins } from '@/lib/admin/logins';
 import { ADMIN_TARGET, athleteDeleteBlock, COACH_RECORD, coachDeleteBlock, deleteTargetRefusal, isReferenceError, UNKNOWN_BLOCK } from '@/lib/admin/delete-guard';
 import { canGrantAdmin } from '@/lib/constants';
@@ -12,6 +13,8 @@ import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import { stravaToCheck } from '@/lib/strava/whose';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
+import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
+import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
 import { eraseYouthData, SHARED_ADDRESS, youthFormsToErase } from '@/lib/account/youth-data';
 
 export const dynamic = 'force-dynamic';
@@ -196,9 +199,12 @@ export async function PUT(request: Request) {
       );
     }
 
-    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles. The last admin stays one.
+    // S66 (B5): nobody takes admin away from themselves, the same rule as /api/admin/roles.
     if (athlete.id === caller.athleteId && athlete.role === 'admin' && role !== 'admin') {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+    }
+    if (athlete.role === 'admin' && role !== 'admin' && !(await anotherAdmin(supabase, athlete.id))) {
+      return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
     const { error: updateError } = await supabase
@@ -295,6 +301,7 @@ export async function DELETE(request: Request) {
     const { error } = await supabase.from('athletes').delete().eq('id', id);
     if (error) throw error;
     await eraseStoredIdsAfterDelete(supabase, id);
+    await eraseSignInsAfterDelete(supabase, id, [athlete.email, stravaLoginEmail(athlete.strava_athlete_id)]);
     if (youth.erased) console.log(`[admin/users] deleted ${id}: under-21 forms erased: ${youth.erased}`);
 
     return NextResponse.json({ success: true, ...(youth.erased ? { youthForms: youth.erased } : {}) });

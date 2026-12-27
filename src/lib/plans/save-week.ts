@@ -41,7 +41,7 @@ export interface SaveWeekInput {
  *   5. every workout into the workout library (T122, flag workout_library; best effort).
  * Returns the row and whether it already existed; on a write error nothing after step 2 runs.
  */
-export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promise<{ data: Record<string, unknown> | null; error: unknown; existed: boolean; sent?: Record<string, unknown> }> {
+export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promise<{ data: Record<string, unknown> | null; error: unknown; existed: boolean; sent?: Record<string, unknown>; /** A version timed for later was cancelled by this save. */ timedCancelled?: boolean }> {
   const insertRow: Record<string, unknown> = {
     coach_id: COACH_ID,
     week_start_date: input.weekStart,
@@ -63,14 +63,14 @@ export async function saveWeekPlanRow(supabase: Db, input: SaveWeekInput): Promi
 
   revalidateWeeklyPlans();
   const planId = String((data as { id?: string } | null)?.id);
-  await recordLegacyPlanWrite(supabase, {
+  const timedCancelled = await recordLegacyPlanWrite(supabase, {
     weekStart: String(input.weekStart), athleteId: input.athleteId ? String(input.athleteId) : null,
     parsed: insertRow.parsed_workouts, status: (data as { status?: string } | null)?.status ?? input.status, planId, by: input.by, kind: input.kind,
   });
   await saveWorkoutsToLibrary(supabase, {
     planId: (data as { id?: string } | null)?.id, parsed: insertRow.parsed_workouts, by: input.by, personal: !!input.athleteId,
   });
-  return { data: data as Record<string, unknown>, error: null, existed };
+  return { data: data as Record<string, unknown>, error: null, existed, timedCancelled };
 }
 
 async function writeRow(supabase: Db, input: SaveWeekInput, insertRow: Record<string, unknown>): Promise<{ data: unknown; error: unknown; existed: boolean; sent?: Record<string, unknown> }> {

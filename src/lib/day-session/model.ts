@@ -12,6 +12,7 @@ import { DAY_SESSION_FOR_ALL } from './flag';
 import {
   isQuickShape, parseClubText, quickToWorkout, validateWorkoutSteps, type ToAsk, workoutSummary, workoutTitle, workoutTotals, type PackPaces,
 } from './workout';
+import type { LineReader } from '@/lib/academy/line-reader';
 import type { QuickStep } from '@/lib/academy/quick-text';
 
 export type NutritionWhen = 'before' | 'during' | 'after';
@@ -92,7 +93,7 @@ export function latePushCopy(n: Pick<LateNotice, 'minutes' | 'note'>, s: { start
     return { title: `Coach is running ${n.minutes} min late`, body: n.note || `Today's session starts ${n.minutes} minutes later${at}.` };
   }
   const at = s.startTime ? ` (במקום ${s.startTime})` : '';
-  return { title: `המאמן מאחר ב־${n.minutes} דק׳`, body: n.note || `האימון היום מתחיל ${n.minutes} דקות מאוחר יותר${at}.` };
+  return { title: `איחור של ${n.minutes} דק׳ באימון היום`, body: n.note || `האימון היום מתחיל ${n.minutes} דקות מאוחר יותר${at}.` };
 }
 
 export interface DaySession {
@@ -241,8 +242,8 @@ export function readInput(body: unknown): DaySessionInput | string {
 // ── The workout ────────────────────────────────────────────────────────────────────────
 
 /** The text → what is stored: the parse in the planner's shape, and the title the card shows big. */
-export function parseWorkout(quickText: string): { steps: WorkoutStep[]; title: string } & ToAsk {
-  const parse = parseClubText(quickText);
+export function parseWorkout(quickText: string, reader?: LineReader): { steps: WorkoutStep[]; title: string } & ToAsk {
+  const parse = parseClubText(quickText, reader);
   return { ...parse, title: parse.steps.length ? workoutTitle(parse.steps) : '' };
 }
 
@@ -251,9 +252,9 @@ export function parseWorkout(quickText: string): { steps: WorkoutStep[]; title: 
  * edit is the workout), else the parse of the sentence. The title is the coach's when he
  * wrote one, else the session's headline.
  */
-export function resolveWorkout(input: Pick<DaySessionInput, 'quickText' | 'steps' | 'title'>): { steps: WorkoutStep[]; title: string } & ToAsk {
+export function resolveWorkout(input: Pick<DaySessionInput, 'quickText' | 'steps' | 'title'>, reader?: LineReader): { steps: WorkoutStep[]; title: string } & ToAsk {
   if (input.steps) return { steps: input.steps, title: input.title || workoutTitle(input.steps), unknown: [], noLength: [], looks: [], ask: false };
-  const parsed = parseWorkout(input.quickText);
+  const parsed = parseWorkout(input.quickText, reader);
   return { ...parsed, title: parsed.steps.length ? input.title || parsed.title : '' };
 }
 

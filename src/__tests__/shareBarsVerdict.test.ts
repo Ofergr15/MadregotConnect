@@ -250,6 +250,12 @@ describe('the verdict', () => {
     expect(read('lib/feed/share-image.ts')).toMatch(/verdict\.score === null \? null :/);
   });
 
+  it('a watch workout with no paces: no verdict to draw, and none is offered', () => {
+    const subject = workout({ planVerdict: { ...verdict({ score: null, direction: 'unknown' })!, noPaceTargets: true } });
+    expect(shareVerdict(subject, 'en')).toBeNull();
+    expect(shareExtras(subject, 'route').map((e) => e.key)).not.toContain('verdict');
+  });
+
   it('has every direction in both languages, so one cannot ship half-translated', () => {
     for (const lang of ['he', 'en'] as const) {
       for (const direction of Object.keys(DIRECTION_COLOR)) {

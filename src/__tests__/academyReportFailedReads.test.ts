@@ -36,7 +36,7 @@ beforeEach(() => {
     groups: ['id', 'name', 'coach_id', 'pace_profile'],
     weekly_plans: PLAN,
     athlete_activities: ['id', 'athlete_id', 'start_time', 'distance', 'duration', 'moving_duration', 'average_pace', 'activity_type', 'source', 'laps', 'average_hr'],
-    activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id'],
+    activity_plan_matches: ['athlete_id', 'weekly_plan_id', 'workout_key', 'activity_id', 'match_method'],
   } });
   db.tables.athletes.push({ id: T, coach_id: COACH_ID, name: 'Noa', is_academy: true, group_id: null, approved: true, status: 'active' });
   // The club's week has three sessions, the trainee's own has one, and it was run.

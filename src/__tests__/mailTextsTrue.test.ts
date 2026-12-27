@@ -104,8 +104,8 @@ describe('staff mails', () => {
     for (const m of h.sent) expect(m.html).not.toContain('madregot.local');
   });
   it('the waiting digest and a nameless joiner are neutral', async () => {
-    await notifyAdminPendingDigest({ names: [null], count: 1, oldestDays: 3 });
-    await notifyAdminPendingDigest({ names: ['Dana', 'Tal'], count: 2, oldestDays: 3 });
+    await notifyAdminPendingDigest({ names: [null], count: 1, oldestDays: 3, day: '2026-10-19' });
+    await notifyAdminPendingDigest({ names: ['Dana', 'Tal'], count: 2, oldestDays: 3, day: '2026-10-19' });
     await notifyAdminNewSignupRequest({ email: 'strava_1@strava.madregot.local', name: null });
     for (const m of h.sent) expect(`${m.subject} ${text(m.html)}`).not.toMatch(/מישהו|הוותיק |מחכה ימים|חיכה|הלך/);
   });

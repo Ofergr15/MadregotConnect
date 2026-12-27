@@ -3,8 +3,8 @@ import { createServerClient } from '@/lib/supabase/server';
 import { requireStaffCaller } from '@/lib/auth/self-or-staff';
 import { COACH_ID } from '@/lib/constants';
 import { israelToday } from '@/lib/utils';
-import { afterPackMove, previewWatchEffect } from '@/lib/groups/pack-move';
 import { inAcademyNow, packMoveRight } from '@/lib/groups/pack-move-right';
+import { afterPackMove, hearsLeftPack, previewWatchEffect } from '@/lib/groups/pack-move';
 import { MIGRATION_326, MIGRATION_326_TEXT, isMissingMoveFunction, readMoveBody, summariseMove, type MoveRpcResult } from '@/lib/groups/pack-move-api';
 
 export const dynamic = 'force-dynamic';
@@ -55,6 +55,8 @@ export async function POST(request: Request) {
       packs, fromGroupId, toGroupId: body.toGroupId, fromDate, watch,
       pending: athlete.pending_group_id ? { groupId: athlete.pending_group_id as string, from: (athlete.pending_group_from as string | null) ?? null } : null,
     });
+    // The coach is told who hears about it: also somebody who leaves their pack for no other, once that message is on.
+    if (!body.toGroupId) summary.notifiesRunner = await hearsLeftPack(db, body.athleteId, athlete.status);
     if (body.dryRun) return NextResponse.json({ dryRun: true, moved: false, ...summary });
 
     if (right === 'academy') {

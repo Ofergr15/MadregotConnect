@@ -13,18 +13,21 @@
  * Nothing here decides a colour or a flag; the callers do (pure, tested).
  */
 
-import type { Break } from '@/lib/athletes/away';
+import { knownAway, type AwayDays, type Break } from '@/lib/athletes/away';
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
-import { activityLocalDateStr, addDaysToDateStr, memberPackName, resolveGroup } from '@/lib/utils';
+import { activityLocalDateStr, addDaysToDateStr, israelToday, memberPackName, resolveGroup } from '@/lib/utils';
+import { dayLateSince, lateRuns, runsOfWeek } from '@/lib/plan-execution/day-late';
+import { joinWeek, piecesSince } from '@/lib/plan-execution/pieces';
 import { assessWeek, type ActualActivity, type PlannedWorkout, type WeekAdherence } from '@/lib/academy/adherence';
 import { extractWorkouts, plannedForWeek } from '@/lib/academy/report';
+import { otherRows, secondWorkouts, type OtherRow } from '@/lib/academy/same-day';
 import { runnerWeekReader } from '@/lib/academy/pack-week';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { loadShownPacks } from '@/lib/academy/book-server';
 import { paceBandTolerancesFor } from '@/lib/pace-band/server';
 import { loadAcademySettings } from '@/lib/academy/settings-server';
-import { withoutTwins } from '@/lib/academy/twins';
+import { keptCopies, matchesOfKept } from '@/lib/academy/twins';
 import { noClubWeekFor } from '@/lib/plans/club-week';
 import { givenPlans } from '@/lib/plans/given-plan';
 import { isMissingColumn, isMissingTable } from '@/lib/supabase/schema-drift';
@@ -43,6 +46,8 @@ export interface GradedWeek {
   week: string;
   planned: PlannedWorkout[];
   adh: WeekAdherence;
+  /** The other workouts of the days with two, in a week of their own (academy/same-day.ts); `adh` keeps one a day. */
+  others?: OtherRow[];
   /** Not known which pack's paces are theirs: done or missed is true, how well is not said. */
   noGrade: boolean;
   /** Nor how many km that is. */
@@ -57,9 +62,15 @@ export interface GradedRunner {
   squad: number | null;
   pack: string | null;
   groupId: string | null;
+  /** An academy trainee: a list for the club's coaches does not name them where the app does not. */
+  academy?: boolean;
   availability: Availability;
   /** A break with days, on or ahead. Its kind is for whoever may know it (lib/athletes/away): a list shows only the days. */
   break?: Break | null;
+  /** The day `availability` last changed (Israel); absent = never. */
+  availabilitySince?: string;
+  /** The last time away that is still written. */
+  away?: AwayDays;
   joined: string | null;
   weeks: GradedWeek[];
   /** Every run in the span (twins removed), by the runner's local date. `start` = the stored start_time. */
@@ -77,6 +88,7 @@ interface ActivityRow {
   average_pace: number | null;
   average_hr: number | null;
   activity_type: string | null;
+  source: string | null;
 }
 interface MatchRow { athlete_id: string; weekly_plan_id: string; workout_key: string; activity_id: string }
 
@@ -102,6 +114,8 @@ export interface GradedWeeksOptions {
    * who has no club week that week (plans/club-week.ts) is not graded against it, here as in the grids.
    */
   strict?: boolean;
+  /** The caller says something of a person by who is on a break: availability that was not read is an error, never "active". */
+  needsAvailability?: boolean;
 }
 
 /**
@@ -115,7 +129,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   const spanTo = addDaysToDateStr(weeks[weeks.length - 1], 6);
   const runsTo = opts.runsTo < spanTo ? opts.runsTo : spanTo;
 
-  const [{ rows: athleteRows, availability: availabilityAvailable }, groupsRes, sharedRes, settings, packs] = await Promise.all([
+  const [{ rows: athleteRows, availability: availabilityAvailable, availabilityError }, groupsRes, sharedRes, settings, packs, since, lateSince] = await Promise.all([
     readAthletes(db, opts.runsTo),
     db.from('groups').select('id, name'),
     withStatuses(db
@@ -127,7 +141,10 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       .order('created_at', { ascending: false }),
     loadAcademySettings(),
     loadShownPacks(db, { orThrow: opts.strict }),
+    piecesSince(db),
+    dayLateSince(db),
   ]);
+  if (opts.needsAvailability && availabilityError) throw availabilityError;
   const athletes = inScope(athleteRows.filter(isRosterMember), scope, (a) => a.id)
     .filter((a) => !opts.groupId || a.group_id === opts.groupId);
   const ids = athletes.map((a) => a.id);
@@ -158,10 +175,10 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       .range(a, b)).catch((e): PlanRow[] => { if (opts.strict || !isMissingColumn(e, 'athlete_id')) throw e; return []; }),
     runsTo < spanFrom ? Promise.resolve([] as ActivityRow[]) : fetchAllRows<ActivityRow>((a, b) => db
       .from('athlete_activities')
-      .select('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type')
+      .select(('id, athlete_id, start_time, distance, duration, moving_duration, average_pace, average_hr, activity_type, source' + (since ? ', garmin_workout_id' : '')) as '*') // '*' for the types only: they cannot read a list that is put together
       .in('athlete_id', ids)
       .gte('start_time', `${spanFrom}T00:00:00Z`)
-      .lte('start_time', `${runsTo}T23:59:59Z`)
+      .lte('start_time', `${lateSince ? addDaysToDateStr(runsTo, 1) : runsTo}T23:59:59Z`)
       .order('id')
       .range(a, b)),
   ]);
@@ -197,10 +214,19 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
   }
 
   const actsByAthlete = new Map<string, GradedRunner['runs']>();
-  for (const r of withoutTwins(actRows)) {
+  const rowsOf = new Map<string, ActivityRow[]>();
+  const copies = keptCopies(actRows);
+  // Saturday's workout done on Sunday (plan-execution/day-late.ts), with the Sunday after the last week for its grade only.
+  const late = await lateRuns(db, lateSince, actRows, copies);
+  const lateAfter = new Map<string, ActualActivity[]>();
+  for (const [k, byKey] of attribution) attribution.set(k, matchesOfKept(byKey, copies));
+  for (const r of actRows) {
+    if (copies.has(r.id)) continue;
+    if (since) rowsOf.set(r.athlete_id, [...(rowsOf.get(r.athlete_id) || []), r]);
     const date = activityLocalDateStr(r.start_time);
-    if (date < spanFrom || date > runsTo) continue;
-    const list = actsByAthlete.get(r.athlete_id) || [];
+    const after = date > runsTo && late.has(r.id);
+    if (date < spanFrom || (date > runsTo && !after)) continue;
+    const list = (after ? lateAfter : actsByAthlete).get(r.athlete_id) as GradedRunner['runs'] | undefined || [];
     list.push({
       id: r.id,
       date,
@@ -212,7 +238,7 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       averageHr: r.average_hr != null ? Number(r.average_hr) : null,
       activityType: r.activity_type ?? undefined,
     });
-    actsByAthlete.set(r.athlete_id, list);
+    if (after) lateAfter.set(r.athlete_id, list); else actsByAthlete.set(r.athlete_id, list);
   }
 
   const clubWeek = runnerWeekReader(packs, moves);
@@ -221,18 +247,28 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
     const rg = groupName ? resolveGroup(groupName) : null;
     const squad = rg && rg.index >= 0 ? rg.index + 1 : null;
     const joined = joinedOn(a);
+    const away = availabilityAvailable ? knownAway(a, (iso) => israelToday(new Date(iso))) : null;
     const runs = actsByAthlete.get(a.id) || [];
     const graded = weeks.map((week) => {
       const own = indivByKey.get(`${a.id}|${week}`);
       // The club's week only where it is theirs; with none, no workouts.
       const plan = own ?? (noClub(a.id, week) ? undefined : sharedByWeek.get(week));
       const { workouts, noGrade, noKmShare } = own ? { workouts: extractWorkouts(own.parsed_workouts, packs.versionOf(moves.groupOn(a, week))), noGrade: false, noKmShare: false } : clubWeek(plan?.parsed_workouts, a, week);
-      const { planned: all } = plannedForWeek(workouts, week);
       const end = addDaysToDateStr(week, 6);
+      const matched = plan ? attribution.get(`${a.id}|${plan.id}`) : undefined;
+      // A workout recorded in pieces is one run here (plan-execution/pieces.ts).
+      const inWeek = joinWeek(late.size ? runsOfWeek([...runs, ...(lateAfter.get(a.id) || [])], week, late) : runs.filter((x) => x.date >= week && x.date <= end), { since, rows: rowsOf.get(a.id) || [], workouts, attribution: matched }).acts;
+      const second = secondWorkouts(workouts, week, { own: !!own, runs: inWeek, stored: matched });
+      const { planned: all } = plannedForWeek(workouts, week, { second });
       const planned = plannedSince(joined, end, all, runs);
-      const adh = assessWeek(planned, runs.filter((x) => x.date >= week && x.date <= end), tolerancesFor(a.id),
-        plan ? attribution.get(`${a.id}|${plan.id}`) : undefined);
-      return { week, planned, adh, noGrade, noKmShare };
+      const adh = assessWeek(planned, inWeek, tolerancesFor(a.id), second?.placed ?? matched);
+      const others = otherRows(second, matched, adh, inWeek, tolerancesFor(a.id)).map((x) => x.row);
+      return {
+        week,
+        planned: [...planned, ...others.filter((w) => !w.notJudged).map((w) => w.planned)],
+        adh, noGrade, noKmShare,
+        ...(others.length ? { others } : {}),
+      };
     });
     return {
       id: a.id,
@@ -241,8 +277,11 @@ export async function loadGradedWeeks(db: Db, opts: GradedWeeksOptions): Promise
       squad,
       pack: groupName ? memberPackName(groupName) : null,
       groupId: a.group_id ?? null,
+      ...(a.is_academy ? { academy: true } : {}),
       availability: availabilityAvailable ? normalizeAvailability(a.availability) : 'active',
       break: a.break ?? null,
+      ...(a.availability_since ? { availabilitySince: israelToday(new Date(a.availability_since)) } : {}),
+      ...(away ? { away } : {}),
       joined,
       weeks: graded,
       runs,

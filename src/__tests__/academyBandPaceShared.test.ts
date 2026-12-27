@@ -5,7 +5,7 @@ import { BAND_PACE_NOTE, markBandPriced, resolveThreshold } from '@/lib/academy/
 
 /**
  * One no-test rule for every academy pricing path (2026-10-19): the test's threshold, else the
- * band's OWN pace — labelled "קצב לפי הדבוקה — עוד אין טסט" — else nothing (an explicit
+ * band's OWN pace — labelled "קצב לפי הרמה — עוד אין טסט" — else nothing (an explicit
  * skip). day-plan, copy-week and missed-week are covered by their routes (the chain test);
  * this pins the composer's book slots and the shared pieces.
  */

@@ -16,9 +16,9 @@ import type { MomentKind } from '@/lib/academy/week-moments';
  * sent from cron jobs and sync routes with no request and no React, and the web
  * bundle has no use for staff-only push copy.
  *
- * The Hebrew is the text the club receives today, byte for byte (see
- * catalog.test.ts), with one listed exception: the podium over-budget push
- * said "עליו/ה", a gender slash, and now names the runner instead.
+ * The Hebrew is pinned by notificationsCatalog.test.ts. It addresses nobody in the
+ * masculine (B30, pushHebrewNeutral.test.ts); only `core.welcome.female*` is gendered,
+ * and only for somebody whose gender is known.
  *
  * Choosing the language: callers pass the recipient's NotificationLocale
  * (athletes.notification_prefs.language, resolved by notifyAthlete /
@@ -43,6 +43,12 @@ export const PUSH_CATALOG = {
   'packJoin.title': { he: 'חדש בדבוקה {pack}', en: 'New in pack {pack}' },
   'packJoin.one': { he: 'הצטרפות חדשה: {name}. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{name} joined. You can send a welcome from the pack page.' },
   'packJoin.many': { he: '{count} הצטרפויות חדשות. אפשר לשלוח ברכה מעמוד הדבוקה.', en: '{count} people joined. You can send a welcome from the pack page.' },
+  // ── An address the member added (lib/account/email-added.ts) ─────────────
+  'emailAdded.title': { he: 'נוספה כתובת מייל לחשבון שלך', en: 'An email address was added to your account' },
+  'emailAdded.body': {
+    he: 'הכתובת {email} נוספה לחשבון, ואפשר להיכנס איתה. אם זה לא נעשה על ידך, כדאי לכתוב לצוות.',
+    en: '{email} was added and can be used to sign in. If this wasn\'t you, please write to the team.',
+  },
   // ── Podium store order (lib/podium/notify.ts) ────────────────────────────
   'podium.open.title': { he: '🛒 {round} פתוחה', en: '🛒 {round} is open' },
   'podium.open.body': {
@@ -112,6 +118,12 @@ export const PUSH_CATALOG = {
   'plan.parsed.ready': { he: 'מוכנה לבדיקה', en: 'Ready for review' },
   'plan.parseFailed.title': { he: 'התוכנית לא נקראה', en: "The plan wasn't read" },
   'plan.parseFailed.body': { he: 'הקריאה לא הצליחה. אפשר להעלות שוב.', en: 'The reading failed. You can upload it again.' },
+  // Names no trainee: it is read on a locked phone.
+  'plan.timedStopped.title': { he: 'שבוע שתוזמן לא פורסם', en: 'A scheduled week was not published' },
+  'plan.timedStopped.body': {
+    he: 'השבוע של {date} נשאר טיוטה, כי נשמר בו בינתיים שינוי אחר. כדאי לפתוח אותו, לבדוק את הימים ולפרסם שוב.',
+    en: 'The week of {date} stays a draft, because another change to it was saved meanwhile. Open it, check the days and publish again.',
+  },
 
   // ── Academy coach → trainees (week-moments-server.ts, read-nudge.ts) ─────
   'academy.coach': { he: 'המאמן', en: 'Your coach' },
@@ -120,7 +132,7 @@ export const PUSH_CATALOG = {
   'academy.moment.summary': { he: '{coach}: סיכום השבוע', en: '{coach}: the week in review' },
   'academy.readNudge.moment.title': { he: '{coach}: עוד לא קראת', en: "{coach}: you haven't read this yet" },
   'academy.readNudge.moment.body': {
-    he: 'יש הודעה מהמאמן לשבוע הזה. לוקח דקה.',
+    he: 'יש הודעה לשבוע הזה. לוקח דקה.',
     en: "There's a message from your coach for this week. It takes a minute.",
   },
   'academy.readNudge.pack.title': { he: '{coach}: התוכנית לשבוע כבר כאן', en: "{coach}: this week's plan is here" },
@@ -132,11 +144,11 @@ export const PUSH_CATALOG = {
   'champions.pending.many': { he: '{count} תוצאות מחכות לאישור שלך', en: '{count} results are waiting for your approval' },
   'quality.title': { he: '📸 {workout} של הבוקר', en: "📸 This morning's {workout}" },
   'quality.workout': { he: 'אימון האיכות', en: 'quality session' },
-  'quality.body': { he: 'לבחור רץ מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
+  'quality.body': { he: 'לבחור ריצה מכל דבוקה ולשתף.', en: 'Pick a runner from each pack and share.' },
   'qualitySummary.title': { he: 'סיכום האימון של {day}', en: 'Workout summary: {day}' },
   'qualitySummary.ran': { he: 'רצו {ran} מתוך {planned}.', en: '{ran} of {planned} ran.' },
   'qualitySummary.answered': { he: 'עד עכשיו ענו {n}.', en: '{n} answered so far.' },
-  'quality.bodyDone': { he: '{count} כבר סיימו. לבחור רץ מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
+  'quality.bodyDone': { he: '{count} כבר סיימו. לבחור ריצה מכל דבוקה ולשתף.', en: '{count} have finished. Pick a runner from each pack and share.' },
 
   // ── Photos ───────────────────────────────────────────────────────────────
   'photos.import.title': { he: '📸 תמונות חדשות עלו!', en: '📸 New photos are up!' },
@@ -165,7 +177,7 @@ export const PUSH_CATALOG = {
   // ── Week setup, to the admins (lib/week-setup/server.ts tellWeekAdmins) ──
   'week.planUploaded.title': { he: '📋 התכנית לשבוע {date} עלתה', en: '📋 The plan for the week of {date} is up' },
   'week.planUploaded.body': {
-    he: 'העלה: {name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
+    he: 'הועלתה על ידי {name} · אפשר להמשיך בסידור השבוע — תזונה, ימי איכות, התראות וסקרים',
     en: 'Uploaded by {name} · You can carry on with the week setup: nutrition, quality days, notifications and polls',
   },
   'week.done.title': { he: '{name}: {what} לשבוע מוכנים ✅', en: '{name}: {what} ready for the week ✅' },
@@ -182,7 +194,7 @@ export const PUSH_CATALOG = {
   'week.section.message': { he: 'ההודעה', en: 'the message' },
 
   // ── Content drafts (access/publish-gate.ts, admin/content/drafts) ────────
-  'draft.request.title': { he: '📝 {name} מבקש לפרסם', en: '📝 {name} wants to publish' },
+  'draft.request.title': { he: '📝 בקשה לפרסום: {name}', en: '📝 {name} wants to publish' },
   'draft.request.body': { he: 'בתוכן — מחכה לאישורך', en: 'In Content, waiting for your approval' },
   'draft.someone': { he: 'מישהו', en: 'Someone' },
   'draft.approved.title': { he: '✅ אושר ופורסם', en: '✅ Approved and published' },
@@ -196,8 +208,8 @@ export const PUSH_CATALOG = {
   // ── Core runners (lib/core-runner-add.ts) ────────────────────────────────
   'core.welcome.female': { he: '🌟 ברוכה הבאה לגרעין!', en: '🌟 Welcome to the core runners!' },
   'core.welcome.femaleNamed': { he: '🌟 ברוכה הבאה לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
-  'core.welcome.other': { he: '🌟 ברוך הבא לגרעין!', en: '🌟 Welcome to the core runners!' },
-  'core.welcome.otherNamed': { he: '🌟 ברוך הבא לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
+  'core.welcome.other': { he: '🌟 כיף שהצטרפת לגרעין!', en: '🌟 Welcome to the core runners!' },
+  'core.welcome.otherNamed': { he: '🌟 כיף שהצטרפת לגרעין, {first}!', en: '🌟 Welcome to the core runners, {first}!' },
   'core.welcome.body': { he: '{count} הטבות מחכות לך: נעליים, פיזיו, LIFT ועוד', en: '{count} perks are waiting for you: shoes, physio, LIFT and more' },
 
   // ── Q-016: Hebrew pieces a bilingual push still got from its call site ───
@@ -205,8 +217,28 @@ export const PUSH_CATALOG = {
   'fallback.coach': { he: 'המאמן', en: 'Your coach' },
   'fallback.someone': { he: 'מישהו', en: 'Someone' },
   'feedback.reason.pain': { he: 'דיווח על כאב', en: 'Pain report' },
+  // The same pain, for a push that opens the runner's answer itself: a locked phone does not say what it is about.
+  'feedback.reason.report': { he: 'דיווח חדש, לחיצה פותחת אותו', en: 'New report, tap to open' },
   'feedback.reason.hard': { he: 'קושי גבוה מאוד', en: 'Very hard effort' },
   'feedback.reason.ask': { he: 'בקשת משוב', en: 'Asked for feedback' },
+  // What a locked phone shows instead, while push_neutral_text is on (lib/notifications/neutral-push.ts).
+  'neutral.inInbox': { he: 'הפרטים במסך ההתראות', en: 'The details are in Notifications' },
+  'neutral.about': { he: '{name} · הפרטים במסך ההתראות', en: '{name} · details in Notifications' },
+  'neutral.feedback.title': { he: '⚠️ משוב אימון', en: '⚠️ Session feedback' },
+  'neutral.feedback.body': { he: '{name}: דיווח חדש, הפרטים במסך ההתראות', en: '{name}: new report, details in Notifications' },
+  'neutral.availability.title': { he: 'עדכון זמינות', en: 'Availability' },
+  'neutral.store.title': { he: '🛒 הזמנה חדשה בחנות', en: '🛒 New store order' },
+  'neutral.store.someone': { he: 'מישהו מהמועדון', en: 'An athlete' },
+  'neutral.store.body': { he: '{name} · פריטים: {items} · הפרטים במסך ההתראות', en: '{name} · items: {items} · details in Notifications' },
+  'neutral.payment.title': { he: 'הודעה מהאקדמיה', en: 'A message from the academy' },
+  'neutral.report.title': { he: '📋 דיווח חדש', en: '📋 New report' },
+  'neutral.report.body': { he: '{name} · לחיצה פותחת את הדיווח', en: '{name} · tap to open the report' },
+  'neutral.noCheckin.title': { he: '📋 דיווח בלי עדכון', en: '📋 Report with no update' },
+  'neutral.noCheckin.body': { he: '{name} · אין עדכון כבר שבועיים, כדאי לבדוק', en: '{name} · no update in two weeks, worth a look' },
+  'neutral.podium.round': { he: 'אפשר להזמין עד {until}. הפרטים במסך ההתראות', en: 'Orders are open until {until}. The details are in Notifications' },
+  'neutral.podium.locked': { he: 'הזמנות: {orders} · פריטים: {items} · הפרטים במסך ההתראות', en: 'Orders: {orders} · items: {items} · details in Notifications' },
+  'neutral.podium.approval': { he: '🛒 הזמנת פודיום מחכה לאישור', en: '🛒 A Podium order needs approval' },
+  'neutral.podium.answer': { he: '🛒 יש תשובה על ההזמנה שלך מפודיום', en: '🛒 There is an answer about your Podium order' },
   'event.atTime': { he: ' בשעה {time}', en: ' at {time}' },
 
   // ── Weekly plan edit lock (lib/plan-builder/server.ts requestRelease) ─────
@@ -359,6 +391,11 @@ export function planParseFailedCopy(locale: unknown): PushCopy {
   return { title: msg(locale, 'plan.parseFailed.title'), body: msg(locale, 'plan.parseFailed.body') };
 }
 
+/** plan_timed_stopped — to the coach who timed it. `week` is the YYYY-MM-DD Sunday. */
+export function planTimedStoppedCopy(locale: unknown, p: { week: string }): PushCopy {
+  return { title: msg(locale, 'plan.timedStopped.title'), body: msg(locale, 'plan.timedStopped.body', { date: p.week.split('-').reverse().slice(0, 2).join('.') }) };
+}
+
 const MOMENT_KEY: Record<MomentKind, CatalogKey> = {
   plan: 'academy.moment.plan', prep_tue: 'academy.moment.prep', prep_fri: 'academy.moment.prep', summary: 'academy.moment.summary',
 };
@@ -485,7 +522,7 @@ export function coreWelcomeCopy(locale: unknown, p: { name: string | null | unde
 export const nameOr = (locale: unknown, name: string | null | undefined, fallback: 'fallback.clubMember' | 'fallback.coach' | 'fallback.someone') =>
   String(name || '').trim() || msg(locale, fallback);
 
-export type FeedbackAlertReason = 'pain' | 'hard' | 'ask';
+export type FeedbackAlertReason = 'pain' | 'report' | 'hard' | 'ask';
 /** feedback_alert — the trigger that fired it, in the recipient's language. */
 export function feedbackReason(locale: unknown, reason: FeedbackAlertReason): string {
   return msg(locale, `feedback.reason.${reason}`);

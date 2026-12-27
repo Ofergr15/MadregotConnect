@@ -1,5 +1,6 @@
 // Someone who left the academy and is still in a club pack gets the club's workout on every day,
-// also on days their old coach's workout was sent for. Nothing is taken off the watch here.
+// also on days their old coach's workout was sent for. Nothing is taken off the watch here: that is one named
+// account's (watch_club_after_academy, watchClubAfterAcademy.test.ts).
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { FakeGarminClient, NOW, WEEK, dateOf, onAccount, watchWorld } from './helpers/watch-world';
 

@@ -250,7 +250,7 @@ describe("E-04 — an approved test says only what it changes", () => {
     expect(testApprovedCopy('en', { prices: false }).body).toContain('your paces do not change');
   });
   it('a 30-minute test speaks of new workouts only, and leaves room for paces the coach set', () => {
-    expect(testApprovedCopy('he', { prices: true }).body).toContain('הקצבים באימונים חדשים ייקבעו לפיו, אלא אם המאמן קבע אחרים');
+    expect(testApprovedCopy('he', { prices: true }).body).toContain('הקצבים באימונים חדשים ייקבעו לפיו, אלא אם נקבעו לך אחרים');
     expect(testApprovedCopy('en', { prices: true }).body).toContain('New workouts take their paces from it');
   });
   it('which tests price: the 30-minute one and the coach\'s baseline, unless left out of the trend', () => {

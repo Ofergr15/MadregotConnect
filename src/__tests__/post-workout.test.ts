@@ -397,6 +397,22 @@ describe('notifyMainWorkoutFeedback', () => {
     });
   });
 
+  it('a grade that never comes: asked once without it, after ten seconds', async () => {
+    addRun('run-a', `${TUESDAY}T06:00:00`, 10, 50);
+    resolveExecutionVerdict.mockReturnValue(new Promise(() => {}));
+    const quiet = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const asking = prompt();
+      await vi.waitFor(() => expect(resolveExecutionVerdict).toHaveBeenCalled());
+      expect(sent()).toHaveLength(0);
+      await vi.advanceTimersByTimeAsync(10_000);
+      await asking;
+      expect(sent()).toHaveLength(1);
+      expect(ledger()).toHaveLength(1);
+    } finally { vi.useRealTimers(); quiet.mockRestore(); }
+  });
+
   describe('with feedback_pain on', () => {
     beforeEach(() => {
       isFeatureEnabled.mockImplementation(async (k: string) => k === 'feedback_pain');
@@ -408,7 +424,7 @@ describe('notifyMainWorkoutFeedback', () => {
       await prompt();
       expect(isFeatureEnabled).toHaveBeenCalledWith('feedback_pain', ME, mem.client);
       expect(evaluateFeedbackPrompt).toHaveBeenCalledWith(mem.client, {
-        athleteId: ME, activityId: '101', dateStr: TUESDAY, distanceKm: 18.3,
+        athleteId: ME, activityId: '101', runId: 'run-a', dateStr: TUESDAY, distanceKm: 18.3,
       });
       expect(promptedRun()).toBe('run-a');
     });

@@ -8,7 +8,8 @@
  */
 export type Stopped = { why: 'busy' } | { why: 'changed'; planId: string; days: number[] };
 
-export function weekSender() {
+/** `timedCancelled`: called when a save cancelled the hour this week was timed for in the plan builder. */
+export function weekSender(timedCancelled?: (planId: string) => void) {
   /** plan id → the version of the week the screen holds. Unknown = the save goes without one, unchecked. */
   const seen = new Map<string, string>();
   let last: Promise<unknown> = Promise.resolve();
@@ -30,7 +31,8 @@ export function weekSender() {
       lost.push({ planId, init });
       throw err;
     }
-    const said = await res.clone().json().catch(() => null) as { code?: string; days?: number[]; plan?: { id: string; weekVersion?: string } } | null;
+    const said = await res.clone().json().catch(() => null) as { code?: string; days?: number[]; plan?: { id: string; weekVersion?: string }; timedCancelled?: boolean } | null;
+    if (res.ok && said?.timedCancelled) timedCancelled?.(planId);
     if (res.ok && said?.plan) saw([said.plan]);
     else if (res.ok || res.status >= 500) lost.push({ planId, init });
     if (res.status === 409 && said?.code === 'week_busy') return { res, stopped: { why: 'busy' } };

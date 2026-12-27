@@ -234,7 +234,7 @@ export default function DaySessionPage() {
       });
       if (res.status === 503) { setMessage({ tone: 'bad', text: t('notSetUp') }); return; }
       if (res.status === 400) { setMessage({ tone: 'bad', text: t('notUnderstood') }); return; }
-      const body = await res.json().catch(() => null) as { session?: DaySession | null; code?: string } | null;
+      const body = await res.json().catch(() => null) as { session?: DaySession | null; code?: string; notNotified?: string } | null;
       if (body?.code === 'session_changed') { setChangedTo({ session: body.session ?? null }); return; }
       if (!res.ok) { setMessage({ tone: 'bad', text: t('failed') }); return; }
       if (body?.session) filled.current = { key: keyOf({ ...fields, inFeed: publish }), date, seen: body.session.updatedAt };
@@ -244,6 +244,8 @@ export default function DaySessionPage() {
         setMessage({ tone: 'bad', text: t('descriptionNotSaved') });
         return;
       }
+      // Stays here: publishing again tries the notification again.
+      if (publish && body?.notNotified) { setMessage({ tone: 'bad', text: t(body.notNotified === 'not_marked' ? 'notMarked' : 'notNotified') }); return; }
       // "גם לשעונים": straight on to who gets it (mockup watch-send-v3).
       if (publish && toWatch) { setMessage(null); setStep('watch'); return; }
       setMessage({ tone: 'ok', text: publish ? t('published') : t('saved') });

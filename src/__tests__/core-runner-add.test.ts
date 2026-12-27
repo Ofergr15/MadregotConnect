@@ -69,16 +69,16 @@ describe('welcomeCopy', () => {
   });
 
   it('uses the masculine/neutral form for male and unknown gender', () => {
-    expect(welcomeCopy('Avi Levi', 'male', 1).title).toBe('🌟 ברוך הבא לגרעין, Avi!');
-    expect(welcomeCopy('Avi', null, 1).title).toBe('🌟 ברוך הבא לגרעין, Avi!');
-    expect(welcomeCopy('Avi', undefined, 1).title).toBe('🌟 ברוך הבא לגרעין, Avi!');
-    expect(welcomeCopy('Avi', 'other', 1).title).toBe('🌟 ברוך הבא לגרעין, Avi!');
+    expect(welcomeCopy('Avi Levi', 'male', 1).title).toBe('🌟 כיף שהצטרפת לגרעין, Avi!');
+    expect(welcomeCopy('Avi', null, 1).title).toBe('🌟 כיף שהצטרפת לגרעין, Avi!');
+    expect(welcomeCopy('Avi', undefined, 1).title).toBe('🌟 כיף שהצטרפת לגרעין, Avi!');
+    expect(welcomeCopy('Avi', 'other', 1).title).toBe('🌟 כיף שהצטרפת לגרעין, Avi!');
   });
 
   it('drops the name clause when there is no usable name', () => {
     expect(welcomeCopy(null, 'female', 2).title).toBe('🌟 ברוכה הבאה לגרעין!');
-    expect(welcomeCopy('   ', 'male', 2).title).toBe('🌟 ברוך הבא לגרעין!');
-    expect(welcomeCopy(undefined, undefined, 2).title).toBe('🌟 ברוך הבא לגרעין!');
+    expect(welcomeCopy('   ', 'male', 2).title).toBe('🌟 כיף שהצטרפת לגרעין!');
+    expect(welcomeCopy(undefined, undefined, 2).title).toBe('🌟 כיף שהצטרפת לגרעין!');
   });
 
   it('defaults to Hebrew, and follows an explicit locale', () => {

@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from 'react';
 import { useTranslations, useLocale } from 'next-intl';
+import { WatchNotes, type WatchNoteSource } from '@/components/WatchNotes';
 import { Calendar, CheckCircle2, AlertCircle, Clock } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { PlanDetail } from '@/components/PlanDetail';
@@ -46,6 +47,7 @@ export default function HistoryPage() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [repushError, setRepushError] = useState<string | null>(null);
+  const [repushSaid, setRepushSaid] = useState<WatchNoteSource[]>([]);
   const [expandedPlanId, setExpandedPlanId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -127,6 +129,7 @@ export default function HistoryPage() {
         throw new Error((answer as { code?: string } | null)?.code === 'draft_not_sent' ? tPlanner('errors.draftNotSent') : (answer as { error?: string } | null)?.error || 'Failed to re-push workouts');
       }
 
+      setRepushSaid((answer as { results?: WatchNoteSource[] } | null)?.results ?? []);
       // Reload plans to refresh delivery status
       await loadPlans();
     } catch (err: any) {
@@ -171,6 +174,7 @@ export default function HistoryPage() {
         <p className="text-ink-400 mt-1">{t('subtitle')}</p>
       </div>
 
+      <WatchNotes results={repushSaid} />
       {repushError && (
         <div className="bg-accent-red/10 border border-accent-red/30 rounded-lg p-4 text-accent-red-ink text-sm">
           {repushError}

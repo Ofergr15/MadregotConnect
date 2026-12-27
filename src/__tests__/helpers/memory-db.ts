@@ -24,6 +24,8 @@ export interface MemoryDbOptions {
   maxRows?: number;
   /** A query that fails: return its error (nothing is read or written), or null to let it run. */
   fail?: (q: QueryLog & { payload: Row | Row[] | null }) => { code?: string; message: string } | null | undefined;
+  /** A query that takes time: it runs (or fails) when this settles. A promise that never settles is a database that hangs. */
+  wait?: (q: QueryLog & { payload: Row | Row[] | null }) => Promise<unknown> | null | undefined;
 }
 
 export interface QueryLog {
@@ -33,8 +35,8 @@ export interface QueryLog {
   filters: string[];
 }
 
-/** A column, or one text key of a jsonb column (`source->>rev`). */
-const cell = (r: Row, c: string) => { const [col, key] = c.split('->>'); return key ? r[col]?.[key] ?? null : r[c]; };
+/** A column, or one text key of a jsonb column (`source->>rev`, `intake->joiner->>via`). */
+const cell = (r: Row, c: string) => (c.includes('->') ? c.split(/->>?/).reduce<any>((v, k) => v?.[k], r) ?? null : r[c]);
 
 /** A text[] column is compared as PostgREST does it, with the literal `{a,b}`. */
 const same = (x: unknown, v: unknown) => x === v || (Array.isArray(x) && v === `{${x.join(',')}}`);
@@ -183,6 +185,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
       return this.add(`${c}=ilike.${pattern}`, (r) => typeof r[c] === 'string' && re.test(r[c]));
     }
     in(c: string, vs: unknown[]) { return this.add(`${c}=in.(${vs.join(',')})`, (r) => vs.includes(r[c])); }
+    overlaps(c: string, vs: unknown[]) { return this.add(`${c}=ov.{${vs.join(',')}}`, (r) => Array.isArray(r[c]) && vs.some((v) => (r[c] as unknown[]).includes(v))); }
     contains(c: string, vs: unknown[]) { return this.add(`${c}=cs.{${vs.join(',')}}`, (r) => Array.isArray(r[c]) && vs.every((v) => (r[c] as unknown[]).includes(v))); }
     gte(c: string, v: any) { return this.add(`${c}=gte.${v}`, (r) => r[c] != null && r[c] >= v); }
     lte(c: string, v: any) { return this.add(`${c}=lte.${v}`, (r) => r[c] != null && r[c] <= v); }
@@ -199,7 +202,7 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         return this.add(`${c}=not.in.${v}`, (r) => r[c] != null && !vs.includes(String(r[c])));
       }
       if (op !== 'is') throw new Error(`memory-db: not.${op} unsupported`);
-      return this.add(`${c}=not.is.${v}`, (r) => (v === null ? r[c] != null : r[c] !== v));
+      return this.add(`${c}=not.is.${v}`, (r) => (v === null ? cell(r, c) != null : cell(r, c) !== v));
     }
     /** `.filter(col, 'eq', v)` — PostgREST's raw filter; an array column compares against a `{a,b}` literal. */
     filter(c: string, op: string, v: unknown) {
@@ -209,6 +212,14 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     or(expr: string) {
       // Commas inside `in.(a,b)` are not separators: protect them before splitting.
       const parts = expr.replace(/\(([^)]*)\)/g, (_m, inner: string) => `(${inner.replace(/,/g, '|')})`).split(',').map((p) => {
+        // One level of `and(a,b)`: every part of it must hold.
+        if (!p.startsWith('and(')) return one(p);
+        const all = p.slice(4, -1).split('|').map(one);
+        return (r: Row) => all.every((f) => f(r));
+      });
+      return this.add(`or=(${expr})`, (r) => parts.some((f) => f(r)));
+
+      function one(p: string): (r: Row) => boolean {
         const [c, op, ...rest] = p.split('.');
         const v = rest.join('.');
         if (op === 'eq') return (r: Row) => String(r[c]) === v;
@@ -223,9 +234,9 @@ export function createMemoryDb(opts: MemoryDbOptions) {
         }
         if (op === 'like') { const re = new RegExp('^' + v.replace(/[.+?^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '.*').replace(/_/g, '.') + '$'); return (r: Row) => typeof r[c] === 'string' && re.test(r[c] as string); }
         if (op === 'in') { const vs = v.replace(/^\(|\)$/g, '').split('|'); return (r: Row) => vs.includes(String(r[c])); }
+        if (op === 'gte') return (r: Row) => r[c] != null && String(r[c]) >= v;
         throw new Error(`memory-db: or ${p} unsupported`);
-      });
-      return this.add(`or=(${expr})`, (r) => parts.some((f) => f(r)));
+      }
     }
     order(col: string, o?: { ascending?: boolean }) { this.orderBy.push({ col, asc: o?.ascending !== false }); return this; }
     range(from: number, to: number) { this.rangeFrom = from; this.rangeTo = to; return this; }
@@ -235,7 +246,8 @@ export function createMemoryDb(opts: MemoryDbOptions) {
     maybeSingle() { this.mode = 'maybe'; return this; }
 
     then<T1 = any, T2 = never>(ok?: ((v: any) => T1 | PromiseLike<T1>) | null, bad?: ((e: any) => T2 | PromiseLike<T2>) | null) {
-      return Promise.resolve().then(() => this.run()).then(ok, bad);
+      return Promise.resolve(opts.wait?.({ table: this.table, op: this.op, columns: this.columns, filters: this.filterLog, payload: this.payload }))
+        .then(() => this.run()).then(ok, bad);
     }
 
     private run(): { data: any; error: any; count?: number } {

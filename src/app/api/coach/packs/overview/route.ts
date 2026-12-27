@@ -2,15 +2,16 @@ import { NextRequest, NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { seesPacksAsNumbers } from '@/lib/auth/roles';
 import { requireStaff, requireStaffCaller } from '@/lib/auth/self-or-staff';
-import { internalErrorBody } from '@/lib/api-error';
+import { apiError, internalErrorBody } from '@/lib/api-error';
 import { COACH_ID } from '@/lib/constants';
 import { getDisplayWeekStart } from '@/lib/plans/workout-parsing';
 import { israelToday, planWeekStartOf } from '@/lib/utils';
 import { packMembers } from '@/lib/packs/server';
+import { countByPack, countedMembers } from '@/lib/packs/counted';
 import { isCalendarDate } from '@/lib/calendar-date';
 import { isMissingTable } from '@/lib/supabase/schema-drift';
 import { WORKOUT_LIBRARY_TABLE } from '@/lib/workouts/library';
-import { buildOverview, coachPacksOn, workoutForDate } from '@/lib/coach/packs-overview';
+import { buildOverview, clubWorkoutCopies, coachPacksOn, packIndex, workoutForDate } from '@/lib/coach/packs-overview';
 import { buildPacksNumbers } from '@/lib/coach/packs-numbers';
 import { loadPackWeekAggregate } from '@/lib/club/pack-week';
 import { POST as pushWorkouts } from '@/app/api/garmin/push-workouts/route';
@@ -30,6 +31,8 @@ export const maxDuration = 300;
 // delivery rules — Apple/Garmin routing, day cleanup, notify — are that route's, not a copy.
 
 const notFound = () => NextResponse.json({ error: 'Not found', code: 'not_found' }, { status: 404 });
+/** The workout has a pace for each pack, and this one can't be told to be 1, 2 or 3. */
+const PACK_UNKNOWN = 'לא נשלח לאף אחד: באימון הזה יש קצבים שונים לכל דבוקה, ולא ברור אילו מהם שייכים לדבוקה הזו. כדאי לבדוק את השם של הדבוקה ולשלוח שוב.';
 const bad = (error: string) => NextResponse.json({ error, code: 'bad_request' }, { status: 400 });
 
 export async function GET(request: Request) {
@@ -60,11 +63,13 @@ export async function GET(request: Request) {
       const weeks = await Promise.all(groups.map((g) => loadPackWeekAggregate(db, g.id, { week: weekStart, now, drafts: true })));
       return NextResponse.json(buildPacksNumbers({ weekStart, today: israelToday(now), plan, packs: groups.map((g, i) => ({ name: g.name, week: weeks[i] })) }));
     }
+    const counted = await countedMembers(db);
     return NextResponse.json(buildOverview({
       weekStart,
       plan,
       groups: (groupsRes.data || []) as Array<{ id: string; name: string | null }>,
-      memberCounts: counts,
+      memberCounts: counted ? countByPack(counted) : counts,
+      sendCounts: counts,
     }));
   } catch (err) {
     console.error('[coach/packs/overview] GET failed:', err);
@@ -90,19 +95,27 @@ export async function POST(request: NextRequest) {
   if (only !== undefined && !(Array.isArray(only) && only.length > 0 && only.every((x) => typeof x === 'string'))) return bad('athleteIds must be a list of ids');
 
   try {
-    const { data: item, error } = await db.from(WORKOUT_LIBRARY_TABLE).select('id, workout').eq('id', libraryItemId).maybeSingle();
+    const { data: item, error } = await db.from(WORKOUT_LIBRARY_TABLE).select('id, workout, group_number').eq('id', libraryItemId).maybeSingle();
     if (error) {
       if (isMissingTable(error)) return NextResponse.json({ error: 'Workout library not available', code: 'unavailable' }, { status: 503 });
       throw error;
     }
     if (!item) return NextResponse.json({ error: 'Library workout not found', code: 'not_found' }, { status: 404 });
-    const { data: pack } = await db.from('groups').select('id').eq('id', packId).eq('coach_id', COACH_ID).maybeSingle();
+    const { data: pack } = await db.from('groups').select('id, name').eq('id', packId).eq('coach_id', COACH_ID).maybeSingle();
     if (!pack) return NextResponse.json({ error: 'Pack not found', code: 'not_found' }, { status: 404 });
     const everyone = (await packMembers(db as never, packId)).map((m) => m.athleteId);
     const athleteIds = Array.isArray(only) ? everyone.filter((id) => only.includes(id)) : everyone;
     if (!athleteIds.length) return NextResponse.json({ results: [], pushed: 0, packId, date, acceptsAthleteIds: true });
 
-    const workout = workoutForDate((item as { workout: Record<string, unknown> }).workout ?? {}, date);
+    const row = item as { workout: Record<string, unknown> | null; group_number: number | null };
+    let workout = workoutForDate(row.workout ?? {}, date);
+    // Saved for one pack: it has that pack's paces alone, and goes as it is. Saved for the club: this pack's copy of it.
+    const copies = (row.group_number ?? null) === null ? clubWorkoutCopies(workout) : null;
+    if (copies) {
+      const number = packIndex((pack as { name: string | null }).name);
+      if (!number) return apiError(409, PACK_UNKNOWN, 'pack_unknown');
+      workout = copies[number];
+    }
     const headers = new Headers({ 'content-type': 'application/json' });
     for (const h of ['authorization', 'cookie']) {
       const v = request.headers.get(h);

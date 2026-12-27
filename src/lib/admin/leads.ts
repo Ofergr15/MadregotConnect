@@ -19,7 +19,7 @@
 // Pure: the route does the reads (src/__tests__/adminLeads.test.ts).
 // ═════════════════════════════════════════════════════════════════════════════
 
-import { PHONE_LINK_ASKED } from '@/lib/onboarding/phone-link-step';
+import { NOT_SHOWN } from '@/lib/onboarding/phone-link-step';
 import { entryStage, realEmail } from '@/lib/admin/entry-queue';
 import { placeCandidate, type CandidateEvent, type CandidateRow } from '@/lib/academy/funnel';
 
@@ -271,7 +271,7 @@ export function leadTimeline(lead: Lead, rows: { emails: EmailLogRow[]; events: 
   const out: TimelineItem[] = [];
   for (const r of rows.emails) if (emailBelongs(lead, r)) out.push({ kind: 'email', at: r.created_at, key: r.template, subject: r.subject, status: r.status });
   for (const e of rows.events) {
-    if (e.step === PHONE_LINK_ASKED) continue;
+    if (NOT_SHOWN.has(e.step)) continue;
     if ((lead.athleteId && e.athlete_id === lead.athleteId) || (e.signup_request_id && lead.signupIds.includes(e.signup_request_id))) {
       out.push({ kind: 'event', at: e.created_at, key: e.step });
     }

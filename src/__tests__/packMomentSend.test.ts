@@ -33,6 +33,9 @@ vi.mock('@/lib/stream/server', () => ({
     },
   }),
 }));
+let synced = true;
+const rooms = vi.fn(async (..._a: unknown[]) => synced);
+vi.mock('@/lib/group-chat/server', () => ({ syncGroupChats: (...a: unknown[]) => rooms(...a) }));
 const { POST } = await import('@/app/api/packs/[id]/moments/[mid]/send/route');
 
 let undoFails = 0;
@@ -43,11 +46,12 @@ const send = async () => {
 };
 
 beforeEach(() => {
-  chat.clear(); mode = 'ok'; undoFails = 0; caller.athleteId = 'leader-1'; on.clear(); on.add('native_pack_chat');
+  chat.clear(); mode = 'ok'; synced = true; rooms.mockClear(); undoFails = 0; caller.athleteId = 'leader-1'; on.clear(); on.add('native_pack_chat');
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'error').mockImplementation(() => {});
   db = createMemoryDb({
-    schema: { pack_moments: ['id', 'pack_id', 'kind', 'body', 'send_at', 'sent_at', 'sent_by', 'ready_by'] },
+    schema: { pack_moments: ['id', 'pack_id', 'kind', 'body', 'send_at', 'sent_at', 'sent_by', 'ready_by'],
+      athletes: ['id', 'role', 'extra_roles', 'is_youth', 'birth_date'] }, // who is under 21
     fail: (q) => (q.op === 'update' && (q.payload as { sent_at?: unknown })?.sent_at === null && undoFails-- > 0 ? { message: 'down' } : null),
   });
   db.tables.pack_moments.push({ id: 'mo1', pack_id: 'g2', kind: 'reminder', body: 'מחר 05:30', send_at: null, sent_at: null, sent_by: null, ready_by: null });
@@ -105,6 +109,19 @@ describe('sending a moment to the pack', () => {
     expect(await send()).toMatchObject({ status: 200, body: { alreadySent: true } });
     db.tables.pack_moments.length = 0;
     expect((await send()).status).toBe(404);
+  });
+
+  it('the room is put right first; not known who is in it: nothing is posted, and it can be sent again', async () => {
+    synced = false;
+    expect(await send()).toMatchObject({ status: 502, body: { code: 'not_posted', posted: false } });
+    expect(rooms).toHaveBeenCalledWith(db.client, ['g2'], { createdBy: 'leader-1' });
+    expect(chat.size).toBe(0);
+    expect(row()).toMatchObject({ sent_at: null, sent_by: null });
+    synced = true;
+    expect(await send()).toMatchObject({ status: 200, body: { posted: true } });
+    row().sent_at = null; row().body = ' '; on.clear(); rooms.mockClear();
+    expect((await send()).body.code).toBe('chat_off');
+    expect(rooms).not.toHaveBeenCalled();
   });
 
   it('gives the claim back on the second try when the first failed', async () => {

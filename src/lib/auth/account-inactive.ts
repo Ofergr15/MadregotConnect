@@ -101,8 +101,9 @@ export async function namedRowState(db: Db, athleteId: string): Promise<NamedRow
 
 export const ACCOUNT_INACTIVE_BODY = { error: 'Account is not active', code: 'account_inactive' } as const;
 
-export function accountInactiveResponse(): Response {
-  return Response.json(ACCOUNT_INACTIVE_BODY, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
+/** `extra`: the one line of lib/auth/ended-line, when its switch is on. */
+export function accountInactiveResponse(extra: { message?: { he: string; en: string } } = {}): Response {
+  return Response.json({ ...ACCOUNT_INACTIVE_BODY, ...extra }, { status: 401, headers: { 'Cache-Control': 'private, no-store' } });
 }
 
 /**
@@ -124,7 +125,10 @@ export function accountNotActiveResponse(): Response {
  */
 export const NOT_REMOVED = 'status.is.null,status.neq.removed';
 
-/** A guarded UPDATE ... RETURNING that matched nothing: the row was removed since it was read. */
+/** The same for `approved`: a public form never rewrites the row of somebody who was let in since it was read. */
+export const NOT_APPROVED = 'approved.is.null,approved.eq.false';
+
+/** A guarded UPDATE ... RETURNING that matched nothing: the row changed since it was read. */
 export function wroteNothing(data: unknown): boolean {
   return Array.isArray(data) && data.length === 0;
 }

@@ -95,6 +95,20 @@ beforeEach(() => {
 });
 
 describe('runScheduledHistoryBackfill', () => {
+  it('a map that could not be read stops the tick: nobody is walked and nothing is written over it', async () => {
+    settingValue = JSON.stringify({ a1: { page: 9, imported: 7, pages: 2, oldest: null, updatedAt: '2026-09-01T05:00:00Z' } });
+    const before = settingValue;
+    const db = fakeSupabase() as unknown as { from: (t: string) => unknown };
+    const failing = {
+      from: (t: string) => t === 'app_settings'
+        ? { ...(db.from(t) as object), select: () => ({ eq: () => ({ maybeSingle: () => Promise.resolve({ data: null, error: { message: 'timeout' } }) }) }) }
+        : db.from(t),
+    } as never;
+
+    await expect(runScheduledHistoryBackfill(failing)).rejects.toMatchObject({ message: 'timeout' });
+    expect([walkCalls, upserts, settingValue]).toEqual([[], 0, before]);
+  });
+
   it('starts an unwalked athlete at page 1 and records where to resume', async () => {
     walkResults.set('a1', { imported: 7, nextPage: 3, oldestStored: '2025-02-01T06:00:00Z' });
 

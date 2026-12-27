@@ -1,6 +1,6 @@
 import { createServerClient } from '@/lib/supabase/server';
 import { deviceFromUa } from '@/lib/onboarding/events';
-import { PHONE_LINK_ASKED } from '@/lib/onboarding/phone-link-step';
+import { NOT_SHOWN } from '@/lib/onboarding/phone-link-step';
 import { buildMember, summarise, type MemberInput, type TimelineEvent } from '@/lib/onboarding/funnel';
 import { isSyntheticAuthEmail } from '@/lib/auth/athlete-identity';
 import { TEST_ACCOUNT_IDS } from '@/lib/auth/test-accounts';
@@ -13,7 +13,7 @@ import {
 // The GET /api/admin/onboarding-funnel answer — every member who joined through the real
 // process (not the 2026-09-06 club backfill), as a timeline + the funnel
 // (lib/onboarding/funnel.ts). Super user / approvers only: names and journeys.
-const COHORT_SINCE = '2026-09-07T00:00:00Z';
+export const COHORT_SINCE = '2026-09-07T00:00:00Z';
 
 type Req = { id: string; email: string; full_name: string | null; status: string; source: string | null; created_at: string; approved_at: string | null; athlete_id: string | null; notify_email?: string | null; group_id?: string | null };
 
@@ -112,7 +112,7 @@ export async function loadOnboardingJourney(db: Db, now: Date = new Date()) {
   })();
   const [reqRes, ev, athRes, mails, pushes, academy] = await Promise.all([reqRead, evRead, athRead, mailsRead, pushesRead, academyReads(db)]);
   const reqs = (reqRes.data ?? []) as Req[];
-  const events = ev.rows.filter((e) => e.step !== PHONE_LINK_ASKED);
+  const events = ev.rows.filter((e) => !NOT_SHOWN.has(e.step));
   const athletes = (athRes.data ?? []) as Ath[];
   const byEmail = new Map(athletes.map((a) => [(a.email || '').toLowerCase(), a]));
   const byId = new Map(athletes.map((a) => [a.id, a]));

@@ -8,6 +8,7 @@ import { hiddenTestAccountsFor, testAccountIds } from '@/lib/athletes/test-accou
 import { applyView, neverLetIn, OPEN, waitingGuarded, waitingView, type WaitingView } from '@/lib/admin/not-let-in';
 import type { SessionUser } from '@/lib/auth-session';
 import { forYouthWorld, youthAthleteIds } from '@/lib/youth/world';
+import { feedLevelsFor } from '@/lib/academy/feed-levels';
 
 const DEMO_COACH_ID = COACH_ID;
 
@@ -142,9 +143,16 @@ export async function GET(request: Request) {
     // be served from another's entry. (In practice it is always the default.)
     const hit = memo.get(coachId);
     const supabase = createServerClient();
+    // R5: `academyBands`, the feed's levels, for staff while the switch is on (never rejects). Asked beside the list, and added to
+    // the copy that goes out, never to the memo.
+    const levelsRead = feedLevelsFor(supabase, auth.user);
+    const withLevels = async <B extends object>(out: B): Promise<B> => {
+      const academyBands = await levelsRead;
+      return academyBands ? { ...out, academyBands } : out;
+    };
     if (hit && hit.expires > Date.now()) {
       const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-      return NextResponse.json(await forWaiting(supabase, forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth), auth.user, hit.waiting));
+      return NextResponse.json(await withLevels(await forWaiting(supabase, forYouthWorld(forCaller(hit.body, auth.user, hit.testIds), auth.user, youth), auth.user, hit.waiting)));
     }
 
     // `garmin_auth` / `strava_auth` are deliberately NOT selected here even
@@ -273,7 +281,7 @@ export async function GET(request: Request) {
     if (!garminRes.error && !stravaRes.error) memo.set(coachId, { body, testIds, waiting, expires: Date.now() + MEMO_TTL_MS });
 
     const youth = auth.user.isStaff ? { ids: new Set<string>(), failed: false } : await youthAthleteIds(supabase);
-    return NextResponse.json(await forWaiting(supabase, forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth), auth.user, waiting));
+    return NextResponse.json(await withLevels(await forWaiting(supabase, forYouthWorld(forCaller(body, auth.user, testIds), auth.user, youth), auth.user, waiting)));
   } catch (error) {
     console.error('Failed to fetch groups:', error);
     return NextResponse.json(

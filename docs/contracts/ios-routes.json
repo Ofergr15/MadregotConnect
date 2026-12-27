@@ -639,6 +639,9 @@
                 "number",
                 "null"
               ]
+            },
+            "noPaceTargets": {
+              "type": "boolean"
             }
           }
         }
@@ -2556,7 +2559,18 @@
             "type": "string"
           },
           "activity": {
-            "type": "object"
+            "type": "object",
+            "properties": {
+              "plan_kind": {
+                "$comment": "Only with ?include=plan_kind, to the runner and staff, on a run with a plan match, or its second recording: the word of GET /api/activities?include=plan_kind. Left off when the plan does not say.",
+                "type": "string",
+                "enum": [
+                  "quality",
+                  "long",
+                  "easy"
+                ]
+              }
+            }
           },
           "hrTrace": {
             "type": [
@@ -4479,6 +4493,34 @@
               "null"
             ]
           },
+          "academyBands": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "id",
+                "bandNumber",
+                "name"
+              ],
+              "properties": {
+                "id": {
+                  "type": "string"
+                },
+                "bandNumber": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "name": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          },
           "groups": {
             "type": "array",
             "items": {
@@ -4900,6 +4942,15 @@
                   "type": [
                     "number",
                     "null"
+                  ]
+                },
+                "plan_kind": {
+                  "$comment": "Only with ?include=plan_kind, and only on a run with a plan match, or its second recording: what the plan says it was. Left off when the plan does not say.",
+                  "type": "string",
+                  "enum": [
+                    "quality",
+                    "long",
+                    "easy"
                   ]
                 }
               }
@@ -6636,7 +6687,7 @@
     "onboarding": {
       "method": "GET",
       "path": "/api/onboarding",
-      "note": "d0112 own-profile setup card. Self only (the session's athlete, no ?id=). { applicable: false } alone for an admin or an account with no athlete row; otherwise the full state (lib/onboarding/setup-tasks.ts computeSetupState). migrated false = migration 078 not applied: tourSeen true, tourSeenAt/completedAt null. pct 0-100; nextKey null when allDone.",
+      "note": "d0112 own-profile setup card. Self only (the session's athlete, no ?id=). { applicable: false } alone for an admin or an account with no athlete row; otherwise the full state (lib/onboarding/setup-tasks.ts computeSetupState). migrated false = migration 078 not applied: tourSeen true, tourSeenAt/completedAt null. pct 0-100; nextKey null when allDone. card (27.12, optional: native_completeness_card only, never in view-as) = what the counts do not say; applicable false = under 21, and nothing else is in it; a field that is not there was not read.",
       "response": {
         "oneOf": [
           {
@@ -6828,6 +6879,40 @@
                     ]
                   }
                 }
+              },
+              "card": {
+                "type": "object",
+                "required": [
+                  "applicable"
+                ],
+                "properties": {
+                  "applicable": {
+                    "type": "boolean"
+                  },
+                  "source": {
+                    "type": "object",
+                    "required": [
+                      "appleHealth"
+                    ],
+                    "properties": {
+                      "appleHealth": {
+                        "type": "boolean"
+                      }
+                    }
+                  },
+                  "runs": {
+                    "type": "boolean"
+                  },
+                  "pack": {
+                    "type": "string",
+                    "enum": [
+                      "none",
+                      "requested",
+                      "set",
+                      "not_for_you"
+                    ]
+                  }
+                }
               }
             }
           }
@@ -6979,6 +7064,18 @@
               "boolean",
               "null"
             ]
+          },
+          "formNote": {
+            "type": "object",
+            "required": ["he", "en"],
+            "properties": {
+              "he": {
+                "type": "string"
+              },
+              "en": {
+                "type": "string"
+              }
+            }
           },
           "signedOut": {
             "type": "boolean"
@@ -7392,6 +7489,9 @@
         ],
         "properties": {
           "ok": {
+            "type": "boolean"
+          },
+          "neutral": {
             "type": "boolean"
           }
         }

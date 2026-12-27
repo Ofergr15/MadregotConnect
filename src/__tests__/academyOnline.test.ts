@@ -117,7 +117,7 @@ function makeDb(opts: { migrated?: boolean; without?: string[] } = {}) {
       athletes: ATHLETE_COLS.filter((c) => !without.includes(c) && (migrated || !c.startsWith('academy_track'))),
       academy_trainee_coaches: ['athlete_id', 'coach_id', 'since', 'created_at'],
       app_settings: ['key', 'value'],
-      content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'pack_id', 'created_at'],
+      content_items: ['id', 'kind', 'title', 'body', 'date', 'start_time', 'link', 'audience', 'pack_id', 'event_id', 'created_at'],
       ...(migrated ? { academy_online_goals: ['id', 'athlete_id', 'set_by', 'text', 'done', 'done_at', 'created_at'] } : {}),
     },
     defaults: migrated ? { academy_online_goals: () => ({ id: uid(), created_at: new Date().toISOString(), done_at: null }) } : {},
@@ -134,7 +134,7 @@ function makeDb(opts: { migrated?: boolean; without?: string[] } = {}) {
   db.tables.app_settings.push({ key: 'academy_online_season', value: JSON.stringify({ name: 'עונת חורף 2026', zoomLink: 'https://zoom.us/j/123456', zoomFirstDate: '2026-11-02', zoomTime: '20:30' }) });
   db.tables.content_items.push(
     { id: uid(), kind: 'content', title: 'תזונה לפני מרתון', body: 'מה אוכלים', audience: 'academy', created_at: '2026-12-08T08:00:00Z', link: 'https://madregot.app' },
-    { id: uid(), kind: 'event', title: 'מרוץ חנוכה', audience: 'club', date: '2026-12-20', start_time: '07:00:00', created_at: '2026-12-01T08:00:00Z' },
+    { id: uid(), kind: 'event', title: 'מרוץ חנוכה', audience: 'club', date: '2026-12-20', start_time: '07:00:00', event_id: uid(), created_at: '2026-12-01T08:00:00Z' },
     { id: uid(), kind: 'content', title: 'סודי לדבוקה', audience: 'pack', pack_id: uid(), created_at: '2026-12-09T08:00:00Z' },
   );
 }

@@ -11,6 +11,7 @@ import { hasStar, isLikelyEmail, normaliseEmail, signupAlertName } from '@/lib/s
 import { deviceFromUa, recordOnbEvent } from '@/lib/onboarding/events';
 import { signupChannel } from '@/lib/onboarding/channel';
 import { correctPendingRequest } from '@/lib/onboarding/signup-correction';
+import { isClosedAccount, mailClosedAccount } from '@/lib/onboarding/known-address-mail';
 import { clientIp, createRateLimiter } from '@/lib/academy/intake';
 
 // Every submission writes a row and fires the approver mail, a staff push and a mail to
@@ -29,7 +30,8 @@ export const dynamic = 'force-dynamic';
  * Body: { email, groupId? }
  *
  * Answers { ok: true, state: 'member' | 'pending' | 'new' } so the form can say
- * plainly that an address is already registered — see the note on that below.
+ * plainly that an address is already registered — see the note on that below. A removed or
+ * disconnected member gets 'new' without a key, and the truth by mail.
  *
  * Writes a row to `signup_requests` (migration 083) and mails the approvers. Every
  * submission is recorded, including one from somebody who already has an account —
@@ -160,6 +162,7 @@ export async function POST(request: Request) {
       if (result === 'too-many') {
         return NextResponse.json({ error: 'too-many-corrections', message: 'תיקנת את הבקשה כמה פעמים בשעה האחרונה. אפשר לנסות שוב בעוד שעה.' }, { status: 429 });
       }
+      if (result === 'proof-needed') return NextResponse.json({ error: 'proof-needed', code: 'proof-needed' }, { status: 409 });
       return NextResponse.json({ error: result === 'decided' ? 'already-decided' : 'email-in-queue' }, { status: 409 });
     }
 
@@ -222,7 +225,7 @@ export async function POST(request: Request) {
     // is the identity here and a coach filter can only ever make the check miss.
     const { data: existingAthlete } = await supabase
       .from('athletes')
-      .select('id')
+      .select('id, name, status')
       .eq('email', email)
       .maybeSingle();
     if (existingAthlete) {
@@ -231,6 +234,18 @@ export async function POST(request: Request) {
         athleteId: existingAthlete.id,
         groupId: resolvedGroupId,
       });
+      // A removed or disconnected member is not told "you already have an account" (Ofer, question
+      // 96, sign-up task 9): the form ends as a new one and the truth goes to their inbox. Nothing
+      // is opened, and there is no `request` key, so no screen waits for an approval.
+      //  - Only when the mail was accepted, so it is awaited: without it "we will update you" would
+      //    be a dead end. 'member' then stays, its button leads to the email code, and asking for
+      //    one mails the same truth (api/auth/email-code, with its own limit).
+      //  - Not after Sign in with Apple: 'member' opens the app's page with that way in, while
+      //    'new' leaves the form and a line that a request was sent.
+      if (isClosedAccount(existingAthlete.status) && !body.appleIdentityToken
+        && await mailClosedAccount(supabase as never, email, existingAthlete)) {
+        return NextResponse.json({ ok: true, state: 'new' });
+      }
       return NextResponse.json({ ok: true, state: 'member' });
     }
 
@@ -266,10 +281,10 @@ export async function POST(request: Request) {
     // out exactly once — only to the submission that CREATED the row. A resubmission
     // ('pending' above) gets none, so typing somebody's address never yields theirs.
     // Missing column → no secret; the app then says "we'll email you" and doesn't poll.
+    const secret = newStatusSecret();
     let statusKey: { id: string; secret: string; createdAt: string | null } | null = null;
     if (!insertError && created?.id) {
       try {
-        const secret = newStatusSecret();
         const { data: stamped, error: stampError } = await supabase
           .from('signup_requests')
           .update({ status_secret_hash: hashStatusSecret(secret) })
@@ -286,7 +301,7 @@ export async function POST(request: Request) {
     // pre-migration-422 → nothing stored, the signup is exactly as before.
     if (!insertError && created?.id && body.appleIdentityToken) {
       const appleSub = await verifiedSignupAppleSub(body);
-      if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub);
+      if (appleSub) await stampSignupAppleSub(supabase, created.id, appleSub, hashStatusSecret(secret));
     }
 
     if (!insertError) {

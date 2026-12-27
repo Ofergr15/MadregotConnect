@@ -9,7 +9,9 @@ import { syncClubFollows } from '@/lib/follows/club-sync';
 import { mayActFor, resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { rowGivesMore } from '@/lib/auth/row-powers';
 import { inviteTokenSpent, isPrivilegedEmail, privilegedEmailResponse } from '@/lib/auth/invite-token';
+import { memberInOtherLetters } from '@/lib/auth/email-row';
 import { NOT_REMOVED, accountNotActiveResponse } from '@/lib/auth/account-inactive';
+import { keepsPause } from '@/lib/auth/pause';
 
 /**
  * Public sign-up / invite redemption. Deliberately NOT session-gated as a
@@ -126,7 +128,7 @@ export async function POST(req: NextRequest) {
       const updateData: Record<string, any> = {
         onboarding_status: athlete.garmin_auth ? 'garmin_authed' : 'google_authed',
       };
-      if (athlete.approved !== false) updateData.status = 'active';
+      if (athlete.approved !== false && !(await keepsPause(supabase, athlete.status))) updateData.status = 'active';
       if (name) updateData.name = name;
       if (wantedEmail) updateData.email = wantedEmail;
       if (groupId) updateData.group_id = groupId;
@@ -191,11 +193,23 @@ export async function POST(req: NextRequest) {
     const ownEmail = (caller.email || '').toLowerCase().trim();
 
     // Check if athlete already exists by email
-    const { data: existing } = await supabase
+    const { data: exact, error: readError } = await supabase
       .from('athletes')
       .select('id, group_id, approved, status, garmin_auth')
       .eq('email', email.toLowerCase())
       .maybeSingle();
+    let existing = exact;
+    if (!existing && !readError) {
+      // The same address in other letters is that member (`signin_any_case`, lib/auth/email-row). Two of them: nobody,
+      // and no row is added beside them.
+      const other = await memberInOtherLetters(supabase, wantedEmail);
+      if (other === 'many') return NextResponse.json({ error: 'forbidden' }, { status: 403 });
+      if (other) {
+        const { data, error } = await supabase.from('athletes').select('id, group_id, approved, status, garmin_auth').eq('id', other.id).maybeSingle();
+        if (error || !data) throw error ?? new Error('member not read');
+        existing = data;
+      }
+    }
 
     // The pace group is OPTIONAL at sign-up — a new athlete may register without
     // one, and the coach assigns/adjusts it later. (group_id is nullable.)
@@ -221,7 +235,7 @@ export async function POST(req: NextRequest) {
       };
       // Self-onboarding must not activate an unapproved user — coach approval
       // owns the active flip. Legacy rows (approved null) keep going active.
-      if (existing.approved !== false) updatePayload.status = 'active';
+      if (existing.approved !== false && !(await keepsPause(supabase, existing.status))) updatePayload.status = 'active';
 
       const { data: updated, error: updateError } = await supabase
         .from('athletes')

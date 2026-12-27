@@ -143,6 +143,14 @@ describe('published with no choice', () => {
     expect(told()).toEqual(PACKS);
     expect(new Set(notes().map((n) => n.url))).toEqual(new Set(['/dashboard/program?week=2026-12-27']));
   });
+  it('a week out without the watches (question 67): whoever got no watch message hears of it once, with or without a watch', async () => {
+    db.tables.weekly_plans.push({ id: 'a', coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: plan(), status: 'pushed', created_at: '2026-12-24' });
+    await S.recordLegacyPlanWrite(db.client, { weekStart: W, parsed: plan(), status: 'pushed', planId: 'a', kind: 'pwa' });
+    // The watch of one of them got it, and said so.
+    expect(await T.mayTellOf(db.client, W, PACKS[0], 'watch', { today: '2026-12-24', news: false, plan: 'club' })).toBe(true);
+    for (const t of ['2026-12-24T15:01:00Z', '2026-12-24T15:06:00Z', SAT18]) await tick(t);
+    expect(told()).toEqual(PACKS.slice(1));
+  });
   it('a watch send with "tell the runners" off says nothing at the hour, also for the week it only confirmed; Saturday does', async () => {
     db.tables.weekly_plans.push({ id: 'a', coach_id: COACH_ID, athlete_id: null, week_start_date: W, parsed_workouts: plan(), status: 'pushed', created_at: '2026-12-24' });
     const w = { weekStart: W, parsed: plan(), status: 'pushed', planId: 'a' };

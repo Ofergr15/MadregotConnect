@@ -8,7 +8,8 @@ import type { HiddenFieldKey } from '@/lib/feed/project';
  * maskHiddenStats / maskDetailForViewer in lib/feed/project.ts.
  *
  * Read and written on its own (like hr-trace-privacy) so an unapplied 193 costs only
- * this row: `null` = not migrated, and the settings screen leaves the switches out.
+ * this row: `null` = not migrated, and the settings screen leaves the switches out. `null` too when it was
+ * not read: the app sends the whole list back at the next tap, so a made-up one takes the runner's own off.
  */
 export const DEFAULT_HIDDEN_KEYS: readonly HiddenFieldKey[] = ['calories', 'heart_rate', 'pace'];
 export const DEFAULT_HIDDEN_DEFAULT: HiddenFieldKey[] = ['calories'];
@@ -25,10 +26,11 @@ export async function readDefaultHidden(db: SupabaseClient, athleteId: string): 
   try {
     const { data, error } = await db.from('athletes').select('default_hidden_fields').eq('id', athleteId).maybeSingle();
     if (missingColumn(error)) return null;
-    if (error || !data) return [...DEFAULT_HIDDEN_DEFAULT];
+    if (error) { console.error('default_hidden_fields not read:', error.code); return null; }
+    if (!data) return [...DEFAULT_HIDDEN_DEFAULT];
     return cleanHiddenList((data as { default_hidden_fields?: unknown }).default_hidden_fields) ?? [...DEFAULT_HIDDEN_DEFAULT];
   } catch {
-    return [...DEFAULT_HIDDEN_DEFAULT];
+    return null;
   }
 }
 

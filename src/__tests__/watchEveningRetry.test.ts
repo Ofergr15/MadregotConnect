@@ -55,9 +55,21 @@ it('the other readers of "missing" still answer, and call nothing missing', asyn
   expect((await missingForAthletes([w.tables.athletes[0] as never], WEEK, dateOf(3), w.client as never)).get('a')).toMatchObject({ missing: [] });
 });
 
-it('the tick marks the evening as done only after the reminder answered', () => {
+it('taken once, after the reads and before the first push; another run has it: nobody is told', async () => {
+  const claim = vi.fn(async () => false);
+  expect(await sendEveningWatchReminders(w.client as never, NOW, claim)).toBeNull();
+  expect(claim).toHaveBeenCalledTimes(1);
+  expect(notify).not.toHaveBeenCalled();
+  const up = down('weekly_plans');
+  await expect(sendEveningWatchReminders(w.client as never, NOW, claim)).rejects.toThrow();
+  expect(claim).toHaveBeenCalledTimes(1); // a failed read takes nothing
+  up();
+  expect(await sendEveningWatchReminders(w.client as never, NOW, async () => { expect(notify).not.toHaveBeenCalled(); return true; })).toBe(1);
+});
+
+it('the tick lets the reminder take the evening, and marks only what it took', () => {
   const src = readFileSync('src/app/api/cron/tick/route.ts', 'utf8');
-  expect(src).toMatch(/const n = await sendEveningWatchReminders\(supabase, now\);\s*await markFired\(tag, n\);/);
+  expect(src).toMatch(/const n = await sendEveningWatchReminders\(supabase, now, \(\) => claimFired\(tag\)\);\s*if \(n !== null\) \{ await markFired\(tag, n\);/);
   expect(src).toMatch(/cron\.fail\('evening watch reminder', err\)/);
 });
 

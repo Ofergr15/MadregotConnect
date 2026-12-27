@@ -3,6 +3,8 @@ import { isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { noteSwallowed } from '@/lib/errors/swallowed';
 import { storedJson } from '@/lib/access/stored-json';
 import { israelToday } from '@/lib/utils';
+import { readClubEnablementRows } from '@/lib/features/server';
+import { resolveClubScope } from '@/lib/features/flags';
 
 type Db = ReturnType<typeof createServerClient>;
 
@@ -50,6 +52,17 @@ export async function mayViewNumbers(supabase: Db, c: { isSuperUser: boolean; ro
   return !!c.athleteId && (await clubManagers(supabase)).includes(c.athleteId);
 }
 
+/**
+ * `club_numbers_age_groups`, one answer for the whole club. 'unread' is answered with groups, so that the list of ages is
+ * never sent on a guess after the owner switched it off; nothing is counted or kept for it.
+ */
+export async function ageGroupsSwitch(supabase: Db): Promise<'on' | 'off' | 'unread'> {
+  try {
+    const { rows, failed } = await readClubEnablementRows(['club_numbers_age_groups'], supabase);
+    return failed ? 'unread' : resolveClubScope('club_numbers_age_groups', rows ?? []) ? 'on' : 'off';
+  } catch { return 'unread'; }
+}
+
 // ── the numbers, kept ready ─────────────────────────────────────────────────────────
 // Working the numbers out reads the club's whole year of runs (~3 s). The screen must open
 // at once, so the last result is kept in app_settings and served as it is; when it is more
@@ -59,7 +72,8 @@ export const SNAPSHOT_KEY = 'club_numbers_snapshot';
 export const FRESH_MS = 5 * 60_000;
 // `?window=` series are kept the same way, one snapshot per window (`…_snapshot:12m`).
 const mem = new Map<string, { at: number; body: unknown }>();
-export const snapshotKey = (window?: string | null) => (window ? `${SNAPSHOT_KEY}:${window}` : SNAPSHOT_KEY);
+// With `club_runs_once` on they are other numbers: kept apart, so that a flip never answers with the other rule's.
+export const snapshotKey = (window?: string | null, runsOnce = false) => `${SNAPSHOT_KEY}${window ? `:${window}` : ''}${runsOnce ? ':once' : ''}`;
 
 export async function readSnapshot(supabase: Db, key = SNAPSHOT_KEY): Promise<{ at: number; body: unknown } | null> {
   const hit = mem.get(key); if (hit) return hit;

@@ -1,10 +1,11 @@
+import { fakeLedger } from './helpers/tick-ledger';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 /**
  * T120 — "לא טופל": a trainee's thread where they wrote last and no staff reply came after.
  * Listed for staff (GET /api/academy/threads/unhandled), and after
- * ASK_COACH_LEADER_REMINDER_HOURS the leader of THAT trainee's pack is reminded in the evening, once per
- * question, without the text. Behind `ask_coach_unhandled` (club scope).
+ * ASK_COACH_LEADER_REMINDER_HOURS the trainee's coach is reminded in the evening, once per question, without the text; with no
+ * coach, the leader of THAT trainee's pack. The leader's turn a day later: askCoachUnhandledSteps.test.ts. Behind `ask_coach_unhandled` (club scope).
  */
 
 type Row = Record<string, unknown>;
@@ -35,12 +36,11 @@ vi.mock('@/lib/academy/trainee-coaches', () => ({
   traineeIdsOfCoach: async () => ['t-old'],
   coachIdsForWrite: async (_db: unknown, id: string) => (id in coachesOf ? coachesOf[id] : []),
 }));
-let managers: string[] = [];
-vi.mock('@/lib/academy/thread-server', () => ({ academyManagerAthleteIds: async () => managers }));
 
 const flagOn = vi.fn(() => true);
 vi.mock('@/lib/features/server', () => ({
   enablementRows: async () => (flagOn() ? [{ feature: 'ask_coach_unhandled', scope_type: 'club', scope_id: '*', enabled: true }] : []),
+  readEnablementRows: async () => ({ rows: [], failed: false }), // `ask_coach_close` is off
 }));
 
 const pushes: Array<{ athleteId: string; kind: string; title: string; body: string; url: string }> = [];
@@ -86,6 +86,11 @@ const TABLES: Record<string, Row[]> = {
     { pack_id: 'pack-2', athlete_id: 'leader-2' },
   ],
 };
+/** Who the reminder may go to, as their own rows say. */
+const PEOPLE: Row[] = [
+  ...['leader-1', 'leader-2'].map((id) => ({ id, role: 'runner', approved: true, status: 'active' })),
+  ...['dana', 'noa'].map((id) => ({ id, role: 'academy_coach', approved: true, status: 'active' })),
+];
 const settingsReadFails = vi.fn(() => false);
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<typeof import('@/lib/constants')>()), COACH_ID: 'club' }));
 
@@ -96,6 +101,8 @@ const db = {
     Object.assign(q, {
       select: () => q,
       eq: (c: string, v: unknown) => { rows = rows.filter((r) => r[c] === v); return q; },
+      in: (c: string, vs: unknown[]) => { rows = [...rows, ...(table === 'athletes' ? PEOPLE : [])].filter((r) => vs.includes(r[c])); return q; },
+      order: () => q, range: () => q,
       maybeSingle: async () => {
         if (table === 'app_settings' && settingsReadFails()) return { data: null, error: { message: 'down' } };
         return { data: rows[0] ?? null, error: null };
@@ -177,15 +184,10 @@ describe('GET /api/academy/threads/unhandled', () => {
 describe('runAskCoachLeaderReminders', () => {
   const ledger = () => {
     const fired = new Set<string>();
-    return {
-      fired,
-      already: async (t: string) => fired.has(t),
-      claimFired: async (t: string) => { fired.add(t); return true; },
-      markFired: async (t: string) => { fired.add(t); },
-    };
+    return { fired, ...fakeLedger(fired) };
   };
 
-  it('reminds the leader of THAT pack only, past 12 hours, without the text', async () => {
+  it('no coach: reminds the leader of THAT pack only, past 12 hours, without the text', async () => {
     const l = ledger();
     expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), l)).toBe(1);
     expect(pushes.map((p) => p.athleteId)).toEqual(['leader-1']);
@@ -212,7 +214,7 @@ describe('runAskCoachLeaderReminders', () => {
     };
     const run = (l: ReturnType<typeof ledger>, hoursLater = 0) => runAskCoachLeaderReminders(db as never, new Date(NOW + hoursLater * 3_600_000), l);
     beforeEach(() => {
-      coachesOf = {}; managers = [];
+      coachesOf = {};
       TABLES.athletes.length = 0;
       for (const k of Object.keys(CHANNELS)) delete CHANNELS[k];
     });
@@ -246,10 +248,11 @@ describe('runAskCoachLeaderReminders', () => {
     });
 
     it('a leader who is also a coach: one push about all of them, opening the coach chats', async () => {
-      asks('mine', 20); coachesOf.mine = ['leader-1'];
-      asks('pack', 20);
+      PEOPLE.push({ id: 'both', role: 'academy_coach', approved: true, status: 'active' }); TABLES.pack_leaders.push({ pack_id: 'pack-3', athlete_id: 'both' });
+      asks('mine', 20, 'pack-3'); coachesOf.mine = ['both'];
+      asks('pack', 20, 'pack-3');
       expect(await run(ledger())).toBe(1);
-      expect(pushes).toEqual([expect.objectContaining({ athleteId: 'leader-1', url: '/dashboard/academy?tab=threads', title: expect.stringContaining('2') })]);
+      expect(pushes).toEqual([expect.objectContaining({ athleteId: 'both', url: '/dashboard/academy?tab=threads', title: expect.stringContaining('2') })]);
     });
   });
 
@@ -269,14 +272,14 @@ describe("E-02: the trainee's own coaches, once an evening", () => {
   /** The reminder's row, when the database takes it. */
   let saves: (t: string) => boolean = () => true;
   const save = (t: string) => { if (!saves(t)) return false; fired.add(t); return true; };
-  const ledger = { already: async (t: string) => fired.has(t), claimFired: async (t: string) => save(t), markFired: async (t: string) => { save(t); } };
+  const ledger = { already: async (t: string) => fired.has(t), claimFired: async (t: string) => save(t), releaseFired: async (t: string) => { fired.delete(t); }, markFired: async () => {} };
   const run = (hoursLater = 0) => runAskCoachLeaderReminders(db as never, new Date(EVENING + hoursLater * 3_600_000), ledger);
   const asks = (id: string, hoursAgo: number) => {
     TABLES.athletes.push({ id, name: `Name ${id}`, is_academy: true, group_id: null, coach_id: 'club' });
     CHANNELS[`academy-${id}`] = [msg(id, at(hoursAgo), 'כואבת לי הברך')];
   };
   beforeEach(() => {
-    coachesOf = {}; managers = []; fired.clear(); saves = () => true;
+    coachesOf = {}; fired.clear(); saves = () => true;
     TABLES.athletes.length = 0;
     for (const k of Object.keys(CHANNELS)) delete CHANNELS[k];
   });
@@ -309,13 +312,13 @@ describe("E-02: the trainee's own coaches, once an evening", () => {
 
   it('the reminder could not be saved: no push, on this tick or the next, and it goes out once it can', async () => {
     asks('gil', 20); coachesOf.gil = ['dana'];
-    TABLES.athletes[0].group_id = 'pack-1'; // a pack leader too
+    TABLES.athletes[0].group_id = 'pack-1'; // their leader has to wait for a later evening
     saves = () => false;
     for (let i = 0; i < 3; i += 1) expect(await run(i / 12)).toBe(0);
     expect(pushes).toEqual([]);
     saves = () => true;
     await run(0.5); await run(0.6);
-    expect(pushes.map((p) => p.athleteId).sort()).toEqual(['dana', 'leader-1']);
+    expect(pushes.map((p) => p.athleteId)).toEqual(['dana']);
   });
 
   it('one question could not be saved: the push is about the others, and that one comes the next evening', async () => {
@@ -335,13 +338,14 @@ describe("E-02: the trainee's own coaches, once an evening", () => {
     expect(pushes).toEqual([]);
   });
 
-  it('no coach: the academy managers. Coaches not read: nobody yet, and the next tick asks again', async () => {
-    asks('gil', 20); managers = ['mgr'];
+  it('no coach: the pack leader, never a manager. Coaches not read: nobody yet, and the next tick asks again', async () => {
+    asks('gil', 20); TABLES.athletes[0].group_id = 'pack-1';
+    PEOPLE.push({ id: 'mgr', role: 'admin', extra_roles: ['academy_manager'], approved: true, status: 'active' });
     coachesOf.gil = null;
     expect(await run()).toBe(0);
     coachesOf.gil = [];
     expect(await run()).toBe(1);
-    expect(pushes.map((p) => p.athleteId)).toEqual(['mgr']);
+    expect(pushes.map((p) => p.athleteId)).toEqual(['leader-1']);
   });
 
   it('flag off: nobody', async () => {
@@ -358,7 +362,7 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
   const getS = () => settingsRoute.GET(new Request(URL_));
   const ledger = () => {
     const fired = new Set<string>();
-    return { already: async (t: string) => fired.has(t), claimFired: async (t: string) => { fired.add(t); return true; }, markFired: async (t: string) => { fired.add(t); } };
+    return fakeLedger(fired);
   };
 
   it('no row → the default 12, marked isDefault', async () => {
@@ -426,13 +430,13 @@ describe('G8: staff-set reminder hours (GET/PUT /api/academy/threads/unhandled/s
     expect(pushes.at(-1)?.title).toContain('2');
   });
 
-  it('falls back to 12 on a bad stored value or a failed read', async () => {
+  it('falls back to 12 on a bad stored value; on a failed read too, but then nobody is reminded', async () => {
     TABLES.app_settings = [{ key: 'ask_coach_unhandled_hours', value: 'abc' }];
     expect(await (await getS()).json()).toMatchObject({ reminderHours: 12, isDefault: true });
     expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(1);
     TABLES.app_settings = [{ key: 'ask_coach_unhandled_hours', value: '24' }];
     settingsReadFails.mockReturnValue(true);
     expect(await (await getS()).json()).toMatchObject({ reminderHours: 12, isDefault: true });
-    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(1);
+    expect(await runAskCoachLeaderReminders(db as never, new Date(NOW), ledger())).toBe(0);
   });
 });

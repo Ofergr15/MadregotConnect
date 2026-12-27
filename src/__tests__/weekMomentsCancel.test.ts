@@ -163,6 +163,23 @@ describe('POST /send and PUT around a scheduled message', () => {
     expect(row).toMatchObject({ scheduled_at: LATER, sent_at: null });
   });
 
+  it.each([['an hour ago', '2026-12-21T09:00:00.000Z'], ['in a minute', '2026-12-21T10:01:00.000Z']])('at: %s is refused in the words the app shows, and nobody gets it', async (_n, at) => {
+    const row = moment({ scheduled_at: null });
+    // 422: today's app shows `message` for it. A 409 it reads as "already sent".
+    expect(await press({ at })).toEqual({ status: 422, body: { code: 'schedule_passed', error: expect.any(String), message: expect.stringMatching(/[א-ת]/) } });
+    expect(row).toMatchObject({ sent_at: null, scheduled_at: null });
+    expect(pushed).toEqual([]);
+    expect(await press({})).toMatchObject({ status: 200, body: { recipients: 1 } }); // "now" in the same sheet
+    expect(pushed).toHaveLength(1);
+  });
+  it('the hour it already waits for, asked again when it is over: set, and the tick sends it once', async () => {
+    moment();
+    vi.setSystemTime(new Date('2026-12-21T17:30:20.000Z'));
+    expect(await press({ at: LATER })).toEqual({ status: 200, body: { scheduledAt: LATER } });
+    expect(pushed).toEqual([]);
+    await tick(); await tick();
+    expect(pushed).toHaveLength(1);
+  });
   it.each([[null], ['not a time'], [5]])('at: %s is a mistake, never "send to everybody now"', async (at) => {
     const row = moment();
     expect(await press({ at })).toMatchObject({ status: 400, body: { code: 'bad_time' } });
