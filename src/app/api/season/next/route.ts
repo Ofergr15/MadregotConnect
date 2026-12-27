@@ -6,6 +6,7 @@ import { fetchAllRows } from '@/lib/supabase/paginate';
 import { RUNS_ONLY_OR } from '@/lib/activities/kinds';
 import { readClubRecords } from '@/lib/prs/club-records-store';
 import { israelToday } from '@/lib/utils';
+import { ownBreaks } from '@/lib/result-approval/readers';
 import {
   endingStats, endingWindow, featureOff, loadAnswer, loadPackOf, loadSeasons, pickNext, seasonOn, toSeason,
 } from '@/lib/season/change';
@@ -37,7 +38,7 @@ export async function GET(request: Request) {
     if (caller.athleteId) {
       const athleteId = caller.athleteId;
       const w = endingWindow(next, rows, israelToday());
-      const [runs, snapshot] = await Promise.all([
+      const [runs, snapshot, waiting] = await Promise.all([
         w.from <= w.to
           ? fetchAllRows<{ start_time: string; distance: number | null }>((from, to) => db.from('athlete_activities')
             .select('start_time, distance')
@@ -46,11 +47,13 @@ export async function GET(request: Request) {
             .order('id').range(from, to))
           : Promise.resolve([]),
         readClubRecords(db).catch(() => null),
+        // With what the club table leaves out until it is approved: these are the caller's own numbers.
+        ownBreaks(db, athleteId),
       ]);
       // The caller's own record breaks only (their numbers, never anyone else's).
       // No snapshot, or one from before it held the breaks: how many is not known, which is not 0.
       recordsUnread = !snapshot?.breaks;
-      const breakDates = Object.values(snapshot?.breaks ?? {}).flatMap((byA) => (byA[athleteId] ?? []).map((b) => b.date));
+      const breakDates = Object.entries(snapshot?.breaks ?? {}).flatMap(([key, byA]) => (waiting[key] ?? byA[athleteId] ?? []).map((b) => b.date));
       ending = { name: w.name, ...endingStats(runs, breakDates, w.from, w.to), ...(recordsUnread && { prs: null }) };
     }
     return NextResponse.json({ season: toSeason(next), me: { pack, answer }, ending, ...(recordsUnread && { missing: ['records'] }) });

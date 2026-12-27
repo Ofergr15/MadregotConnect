@@ -22,6 +22,8 @@ Tests: `inboxContract.test.ts`. All three routes need `Authorization: Bearer <su
   with the old `/dashboard/notifications` are rewritten on read (Q-011, `lib/notifications/coach-message-link.ts`).
 - Club posts: feed announcements from the last 7 days are merged in by time as
   `kind: "club_post"`, `id: "post:<feedItemId>"`, `url: "/feed?item=<feedItemId>"`, `toAll: true`.
+  The club's week (post `payload.kind` = `club_week`) has `url: "/dashboard/feed?item=<feedItemId>"`: the website sends it on
+  to the post, and the app, which has no screen for one post, opens the row itself with its text.
   Ids are therefore not all UUIDs.
 - `unread` = `sentAt > athletes.last_seen_at`, and false for any kind the athlete muted.
 - Auth: no session → 401; another athlete's id → 403 `{ error: "forbidden" }` (staff/super user may).

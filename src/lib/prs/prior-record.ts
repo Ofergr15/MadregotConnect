@@ -1,4 +1,6 @@
-import type { ClubRecordsSnapshot } from './club-records-store';
+import type { ClubRecordsSnapshot, ClubSnapshotBreak } from './club-records-store';
+import type { PrOverride } from './overrides';
+import { isBelievableOverride } from './record-bests';
 
 /**
  * The runner's record for `bucketKey` that one run is held against, read off the club
@@ -28,4 +30,21 @@ export function priorRecordFromSnapshot(
   const at = history.findIndex((b) => b.activityId === activityId);
   const prev = at > 0 ? history[at - 1] : null;
   return prev?.seconds ? { seconds: prev.seconds, date: prev.date ? String(prev.date).slice(0, 10) : null } : null;
+}
+
+/**
+ * The same for the runner and staff while results wait for approval: `shown` is what the club table says, `own` the runner's full
+ * history at this distance when the table leaves something out, `stated` the time they gave by hand (it replaces the best).
+ */
+export function ownPriorRecord(
+  shown: { seconds: number; date: string | null } | null,
+  own: ClubSnapshotBreak[] | undefined,
+  stated: PrOverride | undefined,
+  activityId: string,
+): { seconds: number; date: string | null } | null {
+  if (stated?.hidden) return null;
+  if (stated?.seconds != null && isBelievableOverride(stated)) return { seconds: stated.seconds, date: stated.achievedOn };
+  if (!own?.length) return shown;
+  const prev = own.at(-1)!.activityId === activityId ? own.at(-2) : own.at(-1);
+  return prev ? { seconds: prev.seconds, date: prev.date.slice(0, 10) } : null;
 }

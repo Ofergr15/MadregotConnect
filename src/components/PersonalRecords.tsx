@@ -6,6 +6,9 @@ import { useLocale, useTranslations } from 'next-intl';
 import { ChevronLeft, Zap } from 'lucide-react';
 import { formatTime } from '@/lib/academy/benchmark';
 import { useApi } from '@/lib/api';
+import { useAthleteId } from '@/lib/use-athlete-id';
+import { ApprovalMark } from '@/components/result-approvals/ApprovalMark';
+import { approvalsOf, type PrApproval } from '@/components/result-approvals/view';
 import { PR_DIST_KEYS } from '@/components/profile/pr-format';
 
 interface DistanceBest {
@@ -21,6 +24,8 @@ interface DistanceBest {
   fromSegment?: boolean;
   /** What the watch actually recorded for the run this best was taken from. */
   sourceMeters?: number | null;
+  /** Not in the club table (item 135); sent to the runner and to admins, drawn for the runner only. */
+  approval?: PrApproval | null;
 }
 
 interface LongestRun {
@@ -81,6 +86,8 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
     athleteId ? `/api/athletes/prs?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
   const bests = data?.distanceBests || [];
+  const own = useAthleteId() === athleteId;
+  const approvals = own ? approvalsOf(bests) : {};
   const longest = data?.longestRun || null;
   const bestMonth = data?.bestMonth || null;
 
@@ -142,7 +149,8 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
         {achieved.map((b) => {
           const note = provenance(b);
           return (
-          <RecordRow key={b.key} activityId={b.activityId}>
+          <div key={b.key}>
+          <RecordRow activityId={b.activityId}>
             <span className="shrink-0 w-11 text-center text-2xs font-black uppercase tracking-wide text-brand-600 bg-brand-600/20 rounded-lg py-2">
               {b.key === 'hm' ? t('badgeHalf') : b.key === 'fm' ? t('badgeMarathon') : distance(b)}
             </span>
@@ -160,6 +168,8 @@ export function PersonalRecords({ athleteId }: { athleteId: string }) {
             </div>
             <div className="text-lg font-black text-ink-700 tabular-nums shrink-0">{formatTime(b.seconds!)}</div>
           </RecordRow>
+          <ApprovalMark approval={approvals[b.key]} className="px-3 pt-1" />
+          </div>
           );
         })}
         {longest && (

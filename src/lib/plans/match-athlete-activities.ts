@@ -257,7 +257,7 @@ async function dropClubWeeksNotTheirs(
   athleteId: string,
   plansByWeek: Map<string, { athlete_id?: string | null }>,
 ): Promise<NoClubWeek> {
-  const noClub = await loadNoClubWeek(supabase, [athleteId]);
+  const noClub = await loadNoClubWeek(supabase, [athleteId], { stored: true });
   for (const [week, plan] of plansByWeek) if (!plan.athlete_id && noClub(athleteId, week)) plansByWeek.delete(week);
   return noClub;
 }

@@ -4,7 +4,8 @@ import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { getClubRecords } from '@/lib/prs/club-records-store';
 import { israelToday } from '@/lib/utils';
 import { clubRecordHistory, filterRecordTable, isOnTimeTable, paceHiddenRows, type SexFilter } from '@/lib/records/board';
-import { readRoster, officialActivityIds, benchmarkBests, scopeRecordsSnapshot } from '@/lib/records/server';
+import { readRoster, officialActivityIds, scopeRecordsSnapshot } from '@/lib/records/server';
+import { publicBenchmarkBests } from '@/lib/records/test2000';
 import { plausibleBuckets } from '@/lib/prs/club-records';
 import { officialRecordTimesFor, withOfficialBuckets } from '@/lib/race-results/records';
 import { callerVisibility } from '@/lib/athletes/test-caller-scope';
@@ -61,7 +62,7 @@ export async function GET(request: Request) {
     const url = new URL(request.url);
     const bucketsOnly = url.searchParams.get('view') === 'buckets';
     const rosterRead = readRoster(supabase, israelToday(), { viewer: caller });
-    const extrasRead = bucketsOnly ? null : Promise.all([officialActivityIds(supabase), benchmarkBests(supabase)]);
+    const extrasRead = bucketsOnly ? null : Promise.all([officialActivityIds(supabase), publicBenchmarkBests(supabase, { readOnly: !!caller.viewingAsBy })]);
     rosterRead.catch(() => {}); extrasRead?.catch(() => {});
     // An admin viewing the app as somebody (lib/auth/view-as.ts) reads the stored
     // snapshot and never rewrites it.

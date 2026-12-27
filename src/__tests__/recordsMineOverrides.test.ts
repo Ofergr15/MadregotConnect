@@ -25,8 +25,11 @@ describe('records/progress: the caller\'s own stated times', () => {
   });
   it('the route uses it for both the curve and `mine`, from the caller\'s own rows only', () => {
     const src = readFileSync('src/app/api/records/progress/route.ts', 'utf8');
-    expect(src).toMatch(/withOverride\(breaks\[distance\]\?\.\[caller\.athleteId\]/);
-    expect(src).toMatch(/withOverride\(breaks\[b\.key\]\?\.\[caller\.athleteId!\]/);
+    expect(src).toMatch(/withOverride\(mineAt\(distance\), own\.get\(distance\), today\)/);
+    expect(src).toMatch(/withOverride\(mineAt\(b\.key\), own\.get\(b\.key\), today\)/);
+    // Both of its sources are the caller's own: what waits for approval, else their part of the club table.
+    expect(src).toMatch(/const mineAt = \(key: string\) => waiting\[key\] \?\? breaks\[key\]\?\.\[caller\.athleteId!\] \?\? \[\];/);
+    expect(src).toMatch(/const waiting = await ownBreaks\(db, caller\.athleteId\);/);
     expect(src).toMatch(/from\('athlete_pr_overrides'\)[\s\S]{0,120}\.eq\('athlete_id', caller\.athleteId\)/);
   });
 });

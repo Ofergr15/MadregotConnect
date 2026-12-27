@@ -20,6 +20,7 @@ vi.mock('@/lib/supabase/server', () => ({
       q.order = (c: string, o?: { ascending?: boolean }) => { sortBy = [c, o?.ascending !== false]; return q; };
       q.limit = (n: number) => { max = n; return q; };
       q.eq = (c: string, v: unknown) => { keep.push((r) => r[c] === v); return q; };
+      q.in = (c: string, v: unknown[]) => { keep.push((r) => v.includes(r[c])); return q; };
       q.ilike = (c: string, v: string) => { keep.push((r) => String(r[c]).toLowerCase() === v.toLowerCase()); return q; };
       q.update = (p: Row) => { patch = p; return q; };
       q.delete = () => { del = true; return q; };
@@ -28,7 +29,7 @@ vi.mock('@/lib/supabase/server', () => ({
       q.single = () => { one = true; return q; };
       q.then = (ok: (v: unknown) => unknown) => {
         if (h.failRead && table === 'benchmark_results' && !patch && !added) return Promise.resolve({ data: null, error: { message: 'timeout' } }).then(ok);
-        const hit = h.db[table].filter((r) => keep.every((k) => k(r)));
+        const hit = (h.db[table] ?? []).filter((r) => keep.every((k) => k(r)));
         if (sortBy) { const [c, asc] = sortBy; hit.sort((x, y) => (Number(x[c]) - Number(y[c])) * (asc ? 1 : -1)); }
         const rows = added ? [added] : hit.slice(0, max);
         if (patch) rows.forEach((r) => Object.assign(r, patch));

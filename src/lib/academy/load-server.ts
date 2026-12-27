@@ -26,6 +26,7 @@ import { pickPlan, planRowsFilter } from '@/lib/plans/scope';
 import { plansForRunner } from '@/lib/plans/given-plan';
 import { isManualPlan } from '@/lib/plans/scope-server';
 import { clubWeekRuleOn, noClubWeekFor } from '@/lib/plans/club-week';
+import { isPlanOutside, planOutsideFrom } from '@/lib/watch/monitor-only';
 import { loadPackMoves } from '@/lib/groups/pack-moves';
 import { youthAthleteIds } from '@/lib/youth/world';
 import { planEstimateOptions } from '@/lib/plans/step-estimate';
@@ -702,7 +703,7 @@ export async function plannedLoads(
   const byWeek: Record<string, number> = {};
   const byDate: Record<string, number> = {};
   if (!T || !weekStarts.length) return { byWeek, byDate };
-  const [athRes, plansRes, packs, moves, youth] = await Promise.all([
+  const [athRes, plansRes, packs, moves, youth, outside] = await Promise.all([
     supabase.from('athletes').select('id, is_academy, group_id').eq('id', athleteId).maybeSingle(),
     supabase
       .from('weekly_plans')
@@ -714,6 +715,7 @@ export async function plannedLoads(
     loadShownPacks(supabase as never),
     loadPackMoves(supabase as never, [athleteId]),
     youthAthleteIds(supabase as never),
+    planOutsideFrom(supabase as never, [athleteId]),
   ]);
   if (isTransient(plansRes.error) || isTransient(athRes.error) || (youth.failed && weekStarts.some(clubWeekRuleOn)) || moves.error) onUnread?.();
   if (plansRes.error || !plansRes.data) return { byWeek, byDate };
@@ -723,7 +725,7 @@ export async function plannedLoads(
   // The club's week is not an academy trainee's with no group, nor a youth's: with no week of their own, no load is planned.
   // The youth list or the packs of that week unread: nobody knows whose it is, so no load is planned from the club's week.
   // In a week before the rule it does not hang on the youth list; on the packs it does, for whose paces it is in.
-  const noClub = moves.error ? () => true : youth.failed ? (_id: string, week: string) => clubWeekRuleOn(week) : noClubWeekFor(me ? [me] : [], moves.rows, youth);
+  const noClub = moves.error ? () => true : youth.failed ? (id: string, week: string) => clubWeekRuleOn(week) || isPlanOutside(outside, id, week) : noClubWeekFor(me ? [me] : [], moves.rows, youth, { outside });
 
   // A week that was taken back or never sent is not planned (given-plan.ts); one that could not be read throws.
   const given = await plansForRunner(supabase as never, (plansRes.data as any[])

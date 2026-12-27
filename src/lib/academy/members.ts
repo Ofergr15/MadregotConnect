@@ -155,6 +155,8 @@ export interface AcademyMember extends AwayFields {
   plannedCount: number;
   /** A personal weekly_plans row exists for this week. Undefined = could not read. */
   hasPersonalPlan?: boolean;
+  /** Marked "their plan is written outside the system" (lib/watch/monitor-only.ts), with no week of their own here: not a missing plan, so `hasPersonalPlan` is not said. */
+  planOutside?: true;
   /** An approved academy test exists. Undefined = could not read. */
   hasTest?: boolean;
   /** Their track; null = nobody chose one yet. Absent = not said: not for this caller, or it could not be read. */
@@ -295,6 +297,8 @@ export interface AttentionInput {
   weekRuns: number;
   /** null = the week's plan could not be read. */
   plannedCount: number | null;
+  /** Their plan is written outside the system: none here is no gap. */
+  planOutside?: boolean;
   completionRate: number | null;
   /** Whether a dedicated 1:1 coach has been assigned. */
   hasCoach?: boolean;
@@ -337,7 +341,7 @@ export function deriveAttention(m: AttentionInput): AttentionReason[] {
   if (quiet && !noData) attention.push('inactive');
   else if (!quiet && m.weekRuns === 0) attention.push('no_runs');
   // Likewise: with no plan there is no adherence to be low.
-  if (m.plannedCount === 0) attention.push('no_plan');
+  if (m.plannedCount === 0) { if (!m.planOutside) attention.push('no_plan'); }
   else if (!noData && m.completionRate !== null && m.completionRate < LOW_ADHERENCE) attention.push('low_adherence');
   return attention;
 }

@@ -181,19 +181,29 @@ describe('launch path, admin with every flag ON (R16)', () => {
     expect(cold.body).toMatchObject({ role: 'admin', membership: 'active', athleteId: ADMIN, firstName: 'Admin', groupId: 'g-1' });
   });
 
-  it('academy/today: three round trips cold and warm (was 6 cold / 5 warm), 23 queries cold', async () => {
+  it('academy/today: three round trips cold and warm (was 6 cold / 5 warm), 25 queries cold with every switch on, 24 with `plan_kept_outside` off', async () => {
     // The trainee row beside the auth gate, the stored day loads beside the pricing, the call's
     // answers beside the goal row and read once (academyTodayRtEquivalence.test.ts pins that the
     // answer is the same). Only ever lower these. 22 became 23 on 24.12: the pack at the week's start, read beside
-    // the others, says whether the club's week is theirs.
+    // the others, says whether the club's week is theirs. 23 became 24 on 27.12 (25 with `plan_kept_outside` on): that switch, and with it
+    // the runner's mark, are read beside the others and never from a cache, for a marked trainee must not be shown the club's week as theirs.
     const cold = await measure(routes['academy/today']);
     expect(cold.status, JSON.stringify(cold.body)).toBe(200);
     expect(cold.errored).toEqual([]);
     expect(cold.roundTrips).toBeLessThanOrEqual(3);
-    expect(cold.queries).toBeLessThanOrEqual(23);
+    expect(cold.queries).toBeLessThanOrEqual(25);
     const warm = await measure(routes['academy/today']);
     expect(warm.roundTrips).toBeLessThanOrEqual(3);
     expect(warm.body).toEqual(cold.body);
+    // As it is live: the switch is off, one read more than before and no round trip more.
+    const all = enablementRows;
+    enablementRows = all.filter((r) => r.feature !== 'plan_kept_outside');
+    clearSessionCache();
+    const off = await measure(routes['academy/today']);
+    enablementRows = all;
+    expect(off.status).toBe(200);
+    expect(off.roundTrips).toBeLessThanOrEqual(3);
+    expect(off.queries).toBeLessThanOrEqual(24);
   });
 
   it('the club plan reads behind the week card, the pack day and the run matcher no longer fail on the enum', async () => {

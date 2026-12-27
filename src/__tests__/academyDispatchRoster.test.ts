@@ -211,3 +211,34 @@ describe('days of the own week that never left', () => {
     } finally { vi.useRealTimers(); delete db.feature_enablements; }
   });
 });
+
+describe('a trainee marked "monitoring only" (lib/watch/monitor-only.ts)', () => {
+  const marks = (...on: string[]) => on.map((f) => (f === 'plan_kept_outside' ? { feature: f, scope_type: 'club', scope_id: '*', enabled: true } : { feature: f, scope_type: 'athlete', scope_id: 't1', enabled: true }));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-10-04T09:00:00Z') });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    as({});
+    const run = (dayOfWeek: number) => ({ dayOfWeek, name: 'x', steps: [{ type: 'run' }] });
+    db.weekly_plans = [{ id: 'p1', athlete_id: 't1', week_start_date: WEEK, created_at: '2026-10-02', parsed_workouts: { workouts: [run(1), run(2), run(3)] } }];
+    const sent = (day: number, status: string) => ({ athlete_id: 't1', plan_id: 'p1', workout_date: `2026-10-0${4 + day}`, workout_key: `day-${day}-part-1-single`, status, created_at: '2026-10-04T08:00:00Z' });
+    db.workout_deliveries = [sent(1, 'success'), sent(2, 'failed')];
+  });
+  afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); delete db.feature_enablements; });
+  const seen = async () => { const b = await (await get()).json(); return { rows: b.rows.map((r: Row) => [r.date, r.state]), t1: b.roster.find((r: Row) => r.athleteId === 't1'), attention: b.needsAttention.length, unread: b.monitorUnread }; };
+
+  it('is neither failed nor "not sent"; what arrived before the mark is told as it is', async () => {
+    const before = await seen();
+    expect(before).toMatchObject({ rows: [['2026-10-06', 'send_failed'], ['2026-10-05', 'on_account']], t1: { sendableWorkouts: 3, unsentDays: ['2026-10-07'] }, attention: 1 });
+    expect(before.t1).not.toHaveProperty('monitorOnly');
+    db.feature_enablements = marks('plan_kept_outside', 'plan_kept_outside_person');
+    expect(await seen()).toMatchObject({ rows: [['2026-10-05', 'on_account']], t1: { planWorkouts: 3, sendableWorkouts: 0, unsentDays: [], uncheckedDays: [], monitorOnly: true }, attention: 0 });
+    // The switch off: the answer is the very same as with no mark.
+    db.feature_enablements = marks('plan_kept_outside_person');
+    expect(await seen()).toEqual(before);
+  });
+  it('not read: the screen is as without marks, and says that it was not checked', async () => {
+    (await import('@/lib/watch/monitor-only')).forgetSwitch(); // it was read as off by the tests before
+    unread = 'feature_enablements';
+    expect(await seen()).toMatchObject({ rows: [['2026-10-06', 'send_failed'], ['2026-10-05', 'on_account']], unread: true });
+  });
+});

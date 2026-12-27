@@ -12,6 +12,7 @@ import { readMaintenance } from '@/lib/maintenance';
 import { dashLast, HIDDEN_NAME, OPEN, waitingView } from '@/lib/admin/not-let-in';
 import { isBlockedByMaintenance } from '@/lib/admin/entry-queue';
 import { stravaToCheck } from '@/lib/strava/whose';
+import { eraseResultApprovals } from '@/lib/account/self-delete';
 import { eraseStoredIdsAfterDelete } from '@/lib/account/stored-ids';
 import { stravaLoginEmail } from '@/lib/admin/purge-athlete';
 import { eraseSignInsAfterDelete } from '@/lib/auth/sign-in-erase';
@@ -287,6 +288,9 @@ export async function DELETE(request: Request) {
     // The form (health answers, a parent's details), while the address is known: it fails → the person and the login stay.
     const youth = await eraseYouthData(supabase, id, own21.forms);
     if (youth.failed.length) throw new Error(`youth data not erased: ${youth.failed.join('; ')}`);
+    // No key ties these to the person's row, so they would stay. Before the login, for the same reason.
+    const approvals = await eraseResultApprovals(supabase, id) && await eraseResultApprovals(supabase, id); // asked again once
+    if (approvals) throw new Error(`not erased: ${approvals}`);
 
     // Their login before the row (lib/admin/logins says why): it fails → the person is still there (a youth's forms and
     // health answers are already gone), try again.

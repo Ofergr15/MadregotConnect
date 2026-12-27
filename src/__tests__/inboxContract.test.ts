@@ -161,6 +161,12 @@ describe('GET /api/notifications/inbox', () => {
       sentAt: '2026-11-19T15:00:00Z', unread: true, actorName: null, actorAvatarUrl: null, toAll: true,
     }]);
   });
+  it("the club's week links to its post through /dashboard/feed, by the kind the read asks for", async () => {
+    caller = { athleteId: ME, isStaff: false, isSuperUser: false };
+    answer = inboxDb([], [{ id: 'w1', body: 'השבוע של כל המדרגות: 12 רצים', occurred_at: '2026-11-19T15:00:00Z', group_id: null, post_kind: 'club_week' }]);
+    const body = await (await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`))).json();
+    expect(body.items.map((i: { id: string; url: string }) => [i.id, i.url])).toEqual([['post:w1', '/dashboard/feed?item=w1']]);
+  });
   it('unknown athlete row → { items: [], unread: 0 }; DB error → 500 with items:[] and unread:0 still present', async () => {
     caller = { athleteId: ME, isStaff: false, isSuperUser: false };
     expect(await (await inbox.GET(req(`/api/notifications/inbox?athleteId=${ME}`))).json()).toEqual({ items: [], unread: 0 });

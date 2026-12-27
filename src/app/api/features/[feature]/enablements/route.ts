@@ -90,7 +90,8 @@ export async function PUT(request: Request, { params }: { params: Promise<{ feat
     // The mail after a "no" goes only for a "no" given since this date (lib/onboarding/declined-mail): pressing
     // "on" while it is on must not move it, or a "no" that waits for its mail is lost.
     // The same for a workout in pieces (lib/plan-execution/pieces): graded together since this date.
-    const setAt = ['signup_rejection_mail', 'athlete_workout_pieces'].includes(feature) && enabled === true && prev?.enabled === true && prev.set_at ? prev.set_at as string : now;
+    // And for results that wait for an admin (lib/result-approval/tables): what was there on this date is approved.
+    const setAt = ['signup_rejection_mail', 'athlete_workout_pieces', 'club_result_approval'].includes(feature) && enabled === true && prev?.enabled === true && prev.set_at ? prev.set_at as string : now;
     const write = enabled === null
       ? await db.from(ENABLEMENTS_TABLE).delete().eq('feature', feature).eq('scope_type', scopeType).eq('scope_id', scopeId)
       : await db.from(ENABLEMENTS_TABLE).upsert(

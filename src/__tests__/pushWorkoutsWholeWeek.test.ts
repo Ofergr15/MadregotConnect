@@ -66,6 +66,10 @@ vi.mock('@/lib/supabase/server', () => ({
           }),
         };
       }
+      if (table === 'feature_enablements') { // no switch is on
+        const none: Record<string, unknown> = { select: () => none, in: () => none, eq: () => none, then: (ok: (v: unknown) => unknown) => ok({ data: [], error: null }) };
+        return none;
+      }
       const q = {
         select: () => q,
         in: (_k: string, ids: string[]) => { q.ids = ids; return q; },

@@ -72,6 +72,7 @@ const builderSent = (states: Record<string, string>, at = '2026-12-19T10:00:00.0
 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-12-20T10:00:00Z') });
   h.got = []; h.fail = []; h.race = []; h.none = []; h.before = null;
   db = createMemoryDb({ unique: { app_settings: [['key']] }, schema: {
     athletes: ['id', 'name', 'email', 'coach_id', 'status', 'approved', 'role', 'extra_roles', 'is_super_user', 'garmin_auth', 'is_academy', 'group_id'],
@@ -87,7 +88,7 @@ beforeEach(() => {
   }
   db.tables.weekly_plans.push({ id: 'p', coach_id: COACH_ID, athlete_id: null, week_start_date: WEEK, status: 'draft', parsed_workouts: { workouts: week }, created_at: '2026-12-19T00:00:00Z' });
 });
-afterEach(() => { vi.restoreAllMocks(); });
+afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); });
 
 describe.each([['f4bf635b3 and the website', {}], ['the newer app versions', { resend: true }]])('a send of some days: %s', (_who, over) => {
   it('a runner whose week failed and who gets one day is still among those who did not get it', async () => {

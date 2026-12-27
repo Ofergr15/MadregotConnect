@@ -5,6 +5,7 @@ import { type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { isMissingColumn, isMissingTable, isSchemaMissing } from '@/lib/supabase/schema-drift';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { notifyAthlete } from '@/lib/push';
+import { clearMark } from '@/lib/watch/monitor-only';
 import {
   academyCoachAssignedCopy, academyJoinedCopy, academyMovedInCopy, academyTraineeLeftCopy, academyTraineeRemovedCopy,
   academyTraineesAssignedCopy, type PushCopy,
@@ -321,7 +322,9 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
     // NOT 'remove' — that tells the trainee and the coaches "removed from the academy", files
     // them under "עזבו" and keeps the history row; a mistaken move is none of those.
     if (req.action === 'undoMove') {
-      results.push(await undoMoveOf(supabase, row));
+      const undone = await undoMoveOf(supabase, row);
+      if (undone.ok) await clearMark(supabase, id);
+      results.push(undone);
       continue;
     }
 
@@ -378,10 +381,11 @@ export async function runBulk(req: BulkRequest, caller: VerifiedCaller): Promise
         continue;
       }
       // Out already, and still on a coach's list (a removal that stopped halfway before this): finished, nobody told again.
-      if (!row.is_academy) { results.push({ athleteId: id, ok: true }); continue; }
+      if (!row.is_academy) { await clearMark(supabase, id); results.push({ athleteId: id, ok: true }); continue; }
       for (const c of leaving) pushTo(fromCoaches, c, row.name);
       const { error } = await supabase.from('athletes').update({ is_academy: false }).eq('id', id).eq('coach_id', COACH_ID);
       if (error) { results.push({ athleteId: id, ok: false, error: 'write_failed' }); continue; }
+      await clearMark(supabase, id);
       removedTrainees.push(id);
       results.push({ athleteId: id, ok: true });
       continue;
