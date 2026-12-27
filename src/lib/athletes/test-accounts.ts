@@ -160,6 +160,8 @@ export interface CallerVisibility {
   hidden: Set<string>;
   /** Shorthand for `!hidden.has(id)`, null-safe (a row with no athlete is visible unless scoped). */
   sees(id: string | null | undefined): boolean;
+  /** A read failed, so this is "only themselves" to be safe. For a list it is not an answer: nobody else's rows are missing, they are not known. */
+  unread?: true;
 }
 
 type Viewer = { athleteId?: string | null; isStaff?: boolean };

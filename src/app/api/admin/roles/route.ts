@@ -2,6 +2,7 @@ import { noteSwallowed } from '@/lib/errors/swallowed';
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { canGrantAdmin } from '@/lib/constants';
+import { anotherAdmin, LAST_ADMIN } from '@/lib/admin/last-admin';
 import { resolveVerifiedCaller, type VerifiedCaller } from '@/lib/auth/self-or-staff';
 import { GRANTABLE_ROLES, grantedRoles, hasRole, rolesToColumns, type GrantableRole, type RolePerson } from '@/lib/auth/roles';
 import { notifyAthlete } from '@/lib/push';
@@ -265,6 +266,9 @@ export async function PUT(request: Request) {
     // screen that locks the person making it out of the screen.
     if (athlete.id === caller.athleteId && before.includes('admin') && !wanted.includes('admin')) {
       return NextResponse.json({ error: 'You cannot remove your own admin role.' }, { status: 400 });
+    }
+    if (before.includes('admin') && !wanted.includes('admin') && !(await anotherAdmin(supabase, athlete.id))) {
+      return NextResponse.json(LAST_ADMIN, { status: 400 });
     }
 
     const next = rolesToColumns(wanted, athlete.role);

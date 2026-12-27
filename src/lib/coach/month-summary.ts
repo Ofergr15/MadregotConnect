@@ -18,6 +18,8 @@
  *    recorded run, for a big rise in km and for a return, in the order of the names.
  *  - A youth is in none of it: not named and not counted (`youthLeftOut` says so).
  *  - The people are today's members, also for a month that is over.
+ *
+ * The week (week-summary.ts) is the same build with other days and WEEK rules; everything above holds for it too.
  */
 import type { createServerClient } from '@/lib/supabase/server';
 import { COACH_ID } from '@/lib/constants';
@@ -43,6 +45,23 @@ export const BACK_RUNS = 3;
 /** The group's km moved enough to be an insight, in percent. */
 export const CHANGE_PCT = 10;
 
+/** The limits of one kind of summary. The month's are the ones above. */
+export interface SummaryRules {
+  quietDays: number;
+  riseKm: number;
+  /** This many days have to be held against the time before for a rise to be said. */
+  riseDays: number;
+  backRuns: number;
+  /** And this many for the group's km. */
+  changeDays: number;
+  /** Runs are known from this day: a return is somebody with none from it until the days shown. */
+  lookback: string;
+  /** Say by name who ran, with their km and runs. */
+  ran: boolean;
+}
+const monthRules = (w: MonthWindow): SummaryRules =>
+  ({ quietDays: QUIET_DAYS, riseKm: RISE_KM, riseDays: QUIET_DAYS, backRuns: BACK_RUNS, changeDays: 1, lookback: w.previous.from, ran: false });
+
 export type MonthSide = 'club' | 'academy';
 
 export interface MonthPerson { id: string; name: string; avatarUrl: string | null; pack: number | null }
@@ -59,7 +78,9 @@ export type MonthInsight =
   /** `others`: how many more there are, whom this account does not see by name. `lastRun` null = none since the month before began. */
   | { code: 'no_run'; days: number; people: Array<MonthPerson & { lastRun: string | null }>; others: number }
   | { code: 'km_rise'; people: Array<MonthPerson & { km: number; previousKm: number }>; others: number }
-  | { code: 'came_back'; people: Array<MonthPerson & { runs: number }>; others: number };
+  | { code: 'came_back'; people: Array<MonthPerson & { runs: number }>; others: number }
+  /** The week only. No `km` and `runs` where they would give away a few people (`givesAway`). */
+  | { code: 'ran'; people: Array<MonthPerson & { km?: number; runs?: number }>; others: number };
 
 export interface MonthTotals {
   /** Whoever ran at least once. */
@@ -107,7 +128,12 @@ export function monthBefore(month: string): string {
   return m === 1 ? `${y - 1}-12` : `${y}-${pad(m - 1)}`;
 }
 
-export interface MonthWindow { month: string; from: string; through: string; complete: boolean; previous: { month: string; from: string; through: string } }
+export interface MonthWindow {
+  month: string; from: string; through: string; complete: boolean;
+  previous: { month: string; from: string; through: string };
+  /** The last day held against the time before; unset = `through`. Before `from`: nothing is held yet. */
+  compareTo?: string;
+}
 
 /** The days of a month up to today, and the same days of the month before. Pure. */
 export function monthWindow(month: string, today: string): MonthWindow {
@@ -171,13 +197,20 @@ export function buildMonthSummary(o: {
   recorded?: ReadonlySet<string>;
   /** Whom this account does not see by name. */
   nameless?: (r: GradedRunner) => boolean;
+  /** Unset = the month's rules, and its plan weeks. */
+  rules?: SummaryRules;
+  parts?: Array<{ from: string; to: string }>;
+  /** The club's whole list, where a pack under PACK_MIN_MEMBERS is counted and its runners named. */
+  wholeClub?: boolean;
 }): MonthSummary {
   const { window: w, today } = o;
+  const rules = o.rules ?? monthRules(w);
   const base = { month: w.month, from: w.from, through: w.through, complete: w.complete, runners: o.runners.length, youthLeftOut: !!o.youthLeftOut };
   if (o.pack && o.runners.length < PACK_MIN_MEMBERS) {
     return { ...base, hidden: true, totals: null, previous: null, weeks: [], byDay: null, insights: [] };
   }
   const days = Array.from({ length: dayCount(w.from, w.through) }, (_, i) => addDaysToDateStr(w.from, i));
+  const compareTo = w.compareTo ?? w.through;
   const people = o.runners.map((r) => {
     const all = r.runs.filter((x) => isRunType(x.activityType));
     const runs = between(all, w.from, w.through);
@@ -185,9 +218,10 @@ export function buildMonthSummary(o: {
     return {
       r, runs, cells: cells.filter((c) => !isAway(r, c.date)), ungraded,
       km: metres(runs),
+      comparedKm: metres(between(runs, w.from, compareTo)),
       previousKm: metres(between(all, w.previous.from, w.previous.through)),
-      ranBefore: all.some((x) => x.date >= w.previous.from && x.date < w.from),
-      lastRun: all.filter((x) => x.date >= w.previous.from && x.date <= w.through).reduce<string | null>((l, x) => (l && l > x.date ? l : x.date), null),
+      ranBefore: all.some((x) => x.date >= rules.lookback && x.date < w.from),
+      lastRun: all.filter((x) => x.date >= rules.lookback && x.date <= w.through).reduce<string | null>((l, x) => (l && l > x.date ? l : x.date), null),
       /** Here since the month before began. */
       both: !r.joined || r.joined.slice(0, 10) <= w.previous.from,
       kmUnknown: r.weeks.some((g) => g.noKmShare && g.week <= w.through && addDaysToDateStr(g.week, 6) >= w.from),
@@ -196,7 +230,7 @@ export function buildMonthSummary(o: {
     };
   });
 
-  const weeks = monthParts(w).map(({ from, to }): MonthPart => {
+  const weeks = (o.parts ?? monthParts(w)).map(({ from, to }): MonthPart => {
     const part = { from, to, km: 0, runs: 0, ran: 0, sessionsPlanned: 0, sessionsDone: 0 };
     let m = 0;
     for (const p of people) {
@@ -226,13 +260,14 @@ export function buildMonthSummary(o: {
   const both = people.filter((p) => p.both);
   const previousKm = km1(both.reduce((t, p) => t + p.previousKm, 0));
   // Two or three who were here for both are those two or three, not the pack.
-  const comparable = both.length > 0 && (!o.pack || both.length >= PACK_MIN_MEMBERS);
+  const comparedDays = Math.max(0, dayCount(w.from, compareTo));
+  const comparable = comparedDays > 0 && both.length > 0 && (!o.pack || both.length >= PACK_MIN_MEMBERS);
   const previous = comparable
-    ? { month: w.previous.month, through: w.previous.through, runners: both.length, km: previousKm, nowKm: km1(both.reduce((t, p) => t + p.km, 0)) }
+    ? { month: w.previous.month, through: w.previous.through, runners: both.length, km: previousKm, nowKm: km1(both.reduce((t, p) => t + p.comparedKm, 0)) }
     : null;
 
   const insights: MonthInsight[] = [];
-  if (previous && previous.km > 0) {
+  if (previous && previous.km > 0 && comparedDays >= rules.changeDays) {
     const pct = Math.round(((previous.nowKm - previous.km) / previous.km) * 100);
     if (Math.abs(pct) >= CHANGE_PCT) insights.push({ code: 'km_change', km: previous.nowKm, previousKm: previous.km, pct });
   }
@@ -251,15 +286,23 @@ export function buildMonthSummary(o: {
     const shown = list.filter((p) => !o.nameless?.(p.r)).sort((a, b) => a.r.name.localeCompare(b.r.name, 'he') || a.r.id.localeCompare(b.r.id));
     return { people: shown.map((p) => ({ id: p.r.id, name: p.r.name, avatarUrl: p.r.avatarUrl, pack: p.r.squad, ...more(p) })), others: list.length - shown.length };
   };
-  const since = addDaysToDateStr(w.through, -(QUIET_DAYS - 1));
+  const since = addDaysToDateStr(w.through, -(rules.quietDays - 1));
   // The day they joined or later: they had less than the whole time to run in.
   const quiet = people.filter((p) => !p.away && (!p.activeSince || p.activeSince <= since) && (!p.r.joined || p.r.joined.slice(0, 10) <= since) && (!p.lastRun || p.lastRun < since));
-  if (quiet.length) insights.push({ code: 'no_run', days: QUIET_DAYS, ...named(quiet, (p) => ({ lastRun: p.lastRun })) });
+  if (quiet.length) insights.push({ code: 'no_run', days: rules.quietDays, ...named(quiet, (p) => ({ lastRun: p.lastRun })) });
   // The first days of a month are too few to say that somebody's km rose.
-  const rose = dayCount(w.from, w.through) < QUIET_DAYS ? [] : both.filter((p) => p.previousKm >= RISE_KM * 1000 && p.km >= p.previousKm * RISE_SHARE && p.km - p.previousKm >= RISE_KM * 1000);
+  const rose = comparedDays < rules.riseDays ? [] : both.filter((p) => p.previousKm >= rules.riseKm * 1000 && p.km >= p.previousKm * RISE_SHARE && p.km - p.previousKm >= rules.riseKm * 1000);
   if (rose.length) insights.push({ code: 'km_rise', ...named(rose, (p) => ({ km: km1(p.km), previousKm: km1(p.previousKm) })) });
-  const back = both.filter((p) => !p.ranBefore && p.runs.length >= BACK_RUNS && !!o.recorded?.has(p.r.id));
+  const back = both.filter((p) => !p.ranBefore && p.runs.length >= rules.backRuns && !!o.recorded?.has(p.r.id));
   if (back.length) insights.push({ code: 'came_back', ...named(back, (p) => ({ runs: p.runs.length })) });
+  const ran = rules.ran ? people.filter((p) => p.runs.length) : [];
+  // What a total leaves after the people named with their km is whoever is not named. Under PACK_MIN_MEMBERS of them in one pack, or a pack
+  // that is hidden when asked for alone, is a few people's km: then nobody's km and runs are said, only who ran.
+  const givesAway = [...new Set(ran.map((p) => p.r.groupId))].some((g) => {
+    const unnamed = ran.filter((p) => p.r.groupId === g && o.nameless?.(p.r)).length;
+    return (unnamed > 0 && unnamed < PACK_MIN_MEMBERS) || (!!o.wholeClub && people.filter((p) => p.r.groupId === g).length < PACK_MIN_MEMBERS);
+  });
+  if (ran.length) insights.push({ code: 'ran', ...named(ran, (p) => (givesAway ? {} : { km: km1(p.km), runs: p.runs.length })) });
 
   return { ...base, hidden: false, totals, previous, weeks, byDay, insights };
 }
@@ -298,35 +341,44 @@ export async function recordedBefore(db: Db, ids: string[], day: string): Promis
   return new Set(had.filter((id): id is string => !!id));
 }
 
-/** Reads and builds. `scope` is the caller's (staffAthleteScope); the club's side is whoever is in a numbered pack. */
-export async function computeMonthSummary(db: Db, o: {
+export interface SummaryAsk {
   side: MonthSide;
-  month?: string | null;
+  /** The caller's (staffAthleteScope); the club's side is whoever is in a numbered pack. */
   scope: Set<string> | null;
   groupId?: string | null;
   now?: Date;
   /** May this account read an academy trainee's name in the club's list. */
   namesAcademy: boolean;
-}): Promise<MonthSummary> {
+}
+
+/** Reads and builds the month. */
+export async function computeMonthSummary(db: Db, o: SummaryAsk & { month?: string | null }): Promise<MonthSummary> {
   const today = israelToday(o.now);
   const w = monthWindow(o.month || today.slice(0, 7), today);
   const weeks = [...new Set([...monthPlanWeeks(w.previous.month), ...monthPlanWeeks(w.month)])].filter((s) => s <= w.through);
+  return computeSummary(db, o, { window: w, today, weeks });
+}
+
+/** The reads of a month or a week. `weeks`: the plan weeks to read, which cover the lookback. */
+export async function computeSummary(db: Db, o: SummaryAsk, span: { window: MonthWindow; today: string; weeks: string[]; rules?: SummaryRules; parts?: Array<{ from: string; to: string }> }): Promise<MonthSummary> {
+  const { window: w, today, weeks } = span;
+  const rules = span.rules ?? monthRules(w);
   const [graded, youth, counted] = await Promise.all([
     // Pages its own reads: a read past 1,000 rows is not cut short.
     loadGradedWeeks(db, { weeks, runsTo: today, scope: o.scope, groupId: o.groupId, strict: true, needsAvailability: true }),
     youthAthleteIds(db),
     o.side === 'club' ? countedMembers(db) : null,
   ]);
-  // Not known who is a youth: no month, never one with them in it.
+  // Not known who is a youth: no summary, never one with them in it.
   if (youth.failed) throw new Error('youth not read');
   const counts = counted && new Set(counted.map((m) => m.id));
   const here = graded.filter((r) => (o.side === 'academy' || r.squad != null) && (!counts || counts.has(r.id)));
   const runners = here.filter((r) => !youth.ids.has(r.id));
-  const quietBefore = runners.filter((r) => r.runs.filter((x) => x.date >= w.from && x.date <= w.through).length >= BACK_RUNS
-    && !r.runs.some((x) => isRunType(x.activityType) && x.date >= w.previous.from && x.date < w.from)).map((r) => r.id);
+  const quietBefore = runners.filter((r) => r.runs.filter((x) => x.date >= w.from && x.date <= w.through).length >= rules.backRuns
+    && !r.runs.some((x) => isRunType(x.activityType) && x.date >= rules.lookback && x.date < w.from)).map((r) => r.id);
   return buildMonthSummary({
-    recorded: await recordedBefore(db, quietBefore, w.previous.from),
-    runners, window: w, today, pack: !!o.groupId, youthLeftOut: runners.length < here.length,
+    recorded: await recordedBefore(db, quietBefore, rules.lookback),
+    rules, parts: span.parts, runners, window: w, today, pack: !!o.groupId, wholeClub: o.side === 'club' && !o.groupId, youthLeftOut: runners.length < here.length,
     nameless: o.side === 'club' && !o.namesAcademy ? (r) => !!r.academy : undefined,
   });
 }

@@ -6,6 +6,7 @@ import type { NotificationLocale } from '@/lib/notifications/locale';
 import { notifyAthlete } from '@/lib/push';
 import type { PushCategory } from '@/lib/notifications/prefs';
 import { groupChatKindOn, groupChatPushCategory } from './notif-kind';
+import { havePackChat } from './switch';
 
 /**
  * Which of `recipients` blocked `authorId` (migration 203). Fails OPEN — no table, a failed
@@ -26,18 +27,23 @@ export async function recipientsWhoBlockedAuthor(
   }
 }
 
-/** Reads mutes + blocks and plans the pushes for one message. `members` = the room (left members already out). */
+/**
+ * Reads mutes + blocks and plans the pushes for one message. `members` = the room (left members already out). Only
+ * people who have the pack chat are pushed: to anybody else it is a banner that opens nothing. Not read = it throws, and nobody is.
+ */
 export async function loadGroupChatPushPlan(
   db: SupabaseClient, p: { groupId: string; authorId: string; members: readonly string[]; text: string; muted?: ReadonlySet<string>; category?: PushCategory },
 ): Promise<ChatPushPlan> {
-  const others = p.members.filter((id) => id !== p.authorId);
+  const having = await havePackChat(db, p.members.filter((id) => id !== p.authorId));
+  const members = p.members.filter((id) => id === p.authorId || having.has(id));
+  const others = members.filter((id) => id !== p.authorId);
   // Mutes: one read of group_chat_mutes (#305's endless b27 mutes + task 220's timed ones, fails open),
   // skipped when the caller already has them from its own chatExclusions read.
   const [muted, blockedAuthor] = await Promise.all([
     p.muted ? Promise.resolve(p.muted) : chatExclusions(db, p.groupId, others).then((x) => x.muted),
     recipientsWhoBlockedAuthor(db, p.authorId, others),
   ]);
-  return planGroupChatPush({ ...p, muted, blockedAuthor });
+  return planGroupChatPush({ ...p, members, muted, blockedAuthor });
 }
 
 /** The localized copy for one planned push — the send and the dry run both use this. */

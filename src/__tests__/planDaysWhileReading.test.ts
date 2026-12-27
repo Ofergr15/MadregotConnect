@@ -79,12 +79,14 @@ describe('a reading that runs', () => {
     expect(job().result).not.toHaveProperty('days');
     expect(h.asked).toEqual(['plan_days_while_reading c1']);
   });
-  it('another coach who has its number does not, and the result is still null', async () => {
+  it('another coach who has its number does not, and there is still no result', async () => {
     h.calls = [['{"workouts": [', day(0, 'קלה'), ',', day(1, 'ב'), async () => { seen.push(await look('c2'), await look('c1')); }, ']}']];
     await run();
-    expect(seen[0]).toMatchObject({ status: 'running', result: null });
+    expect(seen[0]).toMatchObject({ status: 'running' });
+    expect(seen[0]).not.toHaveProperty('result');
     expect(seen[0]).not.toHaveProperty('daysSoFar');
-    expect(seen[1]).toMatchObject({ status: 'running', result: null, daysSoFar: [{ dayOfWeek: 0, names: ['קלה'] }] });
+    expect(seen[1]).toMatchObject({ status: 'running', daysSoFar: [{ dayOfWeek: 0, names: ['קלה'] }] });
+    expect(seen[1]).not.toHaveProperty('result');
   });
   it('the file is still known by its hash, so it is not read twice', async () => {
     h.calls = [['{"workouts": [', day(0, 'קלה'), ',', day(1, 'ב'), async () => { await settle(); seen.push({ ...(job().result as object) }); }, ']}']];
@@ -101,7 +103,8 @@ describe('a reading that runs', () => {
     const half = ['{"workouts": [', day(0, 'קלה'), ',', day(1, 'ב'), ',{'];
     h.calls = [half, half];
     await run();
-    expect(await look()).toMatchObject({ status: 'failed', result: null, error: { code: 'parse_failed' } });
+    expect(await look()).toMatchObject({ status: 'failed', error: { code: 'parse_failed' } });
+    expect(await look()).not.toHaveProperty('result');
     expect(await look()).not.toHaveProperty('daysSoFar');
     expect(job().result).toEqual({ file: 'hash' });
   });

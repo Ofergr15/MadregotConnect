@@ -6,8 +6,10 @@
  * as the aicoach bot user.
  */
 import { gpsWithheld, youthAthleteIds } from '@/lib/youth/world';
+import { RUN_CHAT_CLOSED, runChatClosed } from '@/lib/youth/chat';
 import { aiWithheld } from '@/lib/youth/no-ai';
-import { youthGuardOn } from '@/lib/youth/flag-guard';
+import { youthNoAi } from '@/lib/youth/flag-guard';
+import { isFeatureEnabled } from '@/lib/features/server';
 import { NextResponse } from 'next/server';
 import { israelToday } from '@/lib/utils';
 import { z } from 'zod';
@@ -31,13 +33,12 @@ import {
   AI_USER_ID,
 } from '@/lib/stream/server';
 import { getStravaActivityUrl } from '@/lib/strava/client';
+import { CARD_STATS, cardHidden, withoutHidden } from '@/lib/run-chat/card-stats';
 import { ensureLapsArtifact } from '@/lib/run-chat/run-artifacts';
 import { gpxHref, readGpx } from '@/lib/strava/gpx-store';
 import {
-  downsampleRoute,
   RUN_ATTACHMENT_VERSION,
   TOOL_TRACE_VERSION,
-  type RoutePoint,
   type RunSummaryPayload,
   type StravaRunAttachment,
   type ToolTraceAttachment,
@@ -171,10 +172,8 @@ function collectRunSummaries(value: unknown, output: Map<string, RunSummaryPaylo
   Object.values(candidate).forEach((item) => collectRunSummaries(item, output));
 }
 
-function displayToolResult(result: unknown): string {
-  const text = typeof result === 'string' ? result : JSON.stringify(result);
-  return text.length > 900 ? `${text.slice(0, 900)}\n…[truncated]` : text;
-}
+/** What a finished step's card says. The result itself goes to the model only. */
+const STEP_DONE = 'הבדיקה הסתיימה.';
 
 export async function POST(
   request: Request,
@@ -185,6 +184,7 @@ export async function POST(
   const { user } = auth;
   const { chatId } = await params;
   let claimed = false;
+  let switchedOn = false;
 
   try {
     const supabase = createServerClient();
@@ -197,13 +197,20 @@ export async function POST(
 
     if (!chat) return NextResponse.json({ error: 'Not found' }, { status: 404 });
     if (!canAccessChat(user, chat)) return NextResponse.json({ error: 'Forbidden' }, { status: 403 });
+    // The assistant's switch (`run_chat_ai`, default off), for whoever asks. Not read = off.
+    switchedOn = await isFeatureEnabled('run_chat_ai', user.athleteId, supabase).catch(() => false);
+    if (!switchedOn) {
+      return NextResponse.json({ error: 'The assistant is not available', code: 'run_chat_ai_off' }, { status: 403 });
+    }
     // No AI for youth (owner rule, 14.12; flag `youth_no_ai`, club scope, default off): a U21 youth's run
     // chat never goes to the model — not the runs, laps, messages or name — whoever mentions @aicoach (the
     // youth, the coach, an admin). Before any claim, Stream read or model call. Fails closed: a failed youth
-    // read (or flag read) refuses too.
-    if (await youthGuardOn(supabase as never, 'youth_no_ai') && aiWithheld(await youthAthleteIds(supabase as never), chat.athlete_id, user.athleteId)) {
+    // read refuses too, and so does a failed read of the switch.
+    const noAi = await youthNoAi(supabase as never);
+    if (noAi === 'unread' || (noAi === 'on' && aiWithheld(await youthAthleteIds(supabase as never), chat.athlete_id, user.athleteId))) {
       return NextResponse.json({ error: 'The AI coach is not available in this chat', code: 'youth_no_ai' }, { status: 403 });
     }
+    if (await runChatClosed(supabase, chat.athlete_id)) return NextResponse.json(RUN_CHAT_CLOSED, { status: 403 });
 
     let messageId: string | undefined;
     try {
@@ -303,12 +310,8 @@ export async function POST(
         const result = await run();
         collectRunSummaries(result, relatedRuns);
         step.status = 'complete';
-        step.result = displayToolResult(result);
-        const text = typeof result === 'string' ? result : JSON.stringify(result);
-        console.log(
-          `[run-chat ai] chat=${chatId} tool=${name} response ${Date.now() - startedAt}ms ${text.length}ch`,
-          text.length > 2000 ? `${text.slice(0, 2000)}…` : text,
-        );
+        step.result = STEP_DONE;
+        console.log(`[run-chat ai] chat=${chatId} tool=${name} done ${Date.now() - startedAt}ms`);
         await publishTrace();
         return result;
       } catch (error) {
@@ -604,9 +607,7 @@ export async function POST(
     const { data: relatedRows } = relatedIds.length
       ? await supabase
           .from('athlete_activities')
-          .select(
-            `${activityColumns}, strava_gpx_url, gps_points`,
-          )
+          .select(`${activityColumns}, strava_gpx_url`)
           .in('id', relatedIds)
       : { data: [] };
     const rowsById = new Map((relatedRows || []).map((row) => [row.id, row]));
@@ -615,8 +616,9 @@ export async function POST(
       const summary = relatedRuns.get(id);
       if (!summary) continue;
       const row = rowsById.get(id);
+      const hidden = (await cardHidden(supabase, id)) ?? [...CARD_STATS];
       let lapsImageUrl: string | null = null;
-      if (row) {
+      if (row && !hidden.length) {
         try {
           lapsImageUrl = await ensureLapsArtifact(supabase, row);
         } catch (error) {
@@ -626,7 +628,8 @@ export async function POST(
       runAttachments.push({
         type: 'strava_run',
         version: RUN_ATTACHMENT_VERSION,
-        run: summary,
+        run: withoutHidden(summary, hidden),
+        hidden,
         strava_url: summary.strava_activity_id
           ? getStravaActivityUrl(summary.strava_activity_id)
           : null,
@@ -634,7 +637,7 @@ export async function POST(
         // The gated route, never the bucket (lib/strava/gpx-store).
         gpx_url: !noGps && row?.strava_gpx_url ? gpxHref(summary.id) : null,
         laps_image_url: lapsImageUrl,
-        route_points: noGps ? [] : downsampleRoute(row?.gps_points as RoutePoint[] | null, 20),
+        route_points: [],
       });
     }
 
@@ -668,8 +671,8 @@ export async function POST(
   } catch (err: unknown) {
     console.error('POST /api/run-chat/[chatId]/ai error:', err);
 
-    // Surface failure in-chat so tagging never looks like a no-op.
-    try {
+    // Surface failure in-chat so tagging never looks like a no-op. Only once the switch was read as on.
+    if (switchedOn) try {
       const supabase = createServerClient();
       const { data: chat } = await supabase
         .from('run_chats')

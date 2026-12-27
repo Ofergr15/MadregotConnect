@@ -7,6 +7,7 @@ import { createMemoryDb } from './helpers/memory-db';
  * not have given them, whatever Stream still has.
  */
 let db: ReturnType<typeof createMemoryDb>;
+vi.mock('@/lib/group-chat/switch', () => ({ hasPackChat: async () => true, havePackChat: async (_db: unknown, ids: string[]) => new Set(ids), withPackChat: async (_db: unknown, roster: unknown) => roster })); // on for everybody; packChatDoors.test.ts holds the switch
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => db.client }));
 vi.mock('@/lib/auth/self-or-staff', async (orig) => ({
   ...(await orig<object>()),
@@ -48,12 +49,12 @@ const PART: Roster = { ids: ['x'], complete: false };
 beforeEach(() => {
   vi.spyOn(console, 'error').mockImplementation(() => {});
   db = createMemoryDb({ fail: (q) => (q.table === broken ? { code: '57014', message: 'timeout' } : null), schema: { groups: ['id', 'name'],
-    athletes: ['id', 'group_id', 'status', 'role', 'extra_roles', 'is_super_user'], pack_leaders: ['pack_id', 'athlete_id'],
+    athletes: ['id', 'group_id', 'status', 'role', 'extra_roles', 'is_super_user', 'birth_date'], pack_leaders: ['pack_id', 'athlete_id'],
     group_chat_mutes: ['athlete_id', 'group_id', 'muted', 'muted_until', 'left_at'] } });
   db.tables.groups.push({ id: 'aaa', name: 'A' }, { id: 'bbb', name: 'B' });
   rosters = { aaa: IN, bbb: OUT };
   broken = '';
-  me = { id: 'me', group_id: 'bbb', status: 'active', role: 'runner', extra_roles: [], is_super_user: false };
+  me = { id: 'me', group_id: 'bbb', status: 'active', role: 'runner', extra_roles: [], is_super_user: false, birth_date: '1990-01-01' };
   db.tables.athletes.push(me);
   streamDown = false;
   queryChannels.mockClear();

@@ -26,19 +26,20 @@ const nameOf = (athleteId: string, date: string) => `watch-send:${athleteId}:${d
 
 export type SendLockOutcome<T> = { busy: false; value: T } | { busy: true };
 
-/** Runs `job` holding every one of these days, or, when any of them is being sent now, not at all. `waitMs`: ask again for that long first. */
+/** Runs `job` holding every one of these days, or, when any of them is being sent now, not at all. `waitMs`: ask again for that long first.
+ *  `must`: for work that deletes: where the lease table does not answer it is not run at all, and counts as busy. */
 export async function withSendLock<T>(
-  db: unknown, athleteId: string, dates: string[], job: () => Promise<T>, opts: { waitMs?: number; stepMs?: number } = {},
+  db: unknown, athleteId: string, dates: string[], job: () => Promise<T>, opts: { waitMs?: number; stepMs?: number; must?: boolean } = {},
 ): Promise<SendLockOutcome<T>> {
   const deadline = Date.now() + (opts.waitMs ?? 0);
   for (;;) {
-    const out = await once(db, athleteId, dates, job);
+    const out = await once(db, athleteId, dates, job, opts.must);
     if (!out.busy || Date.now() >= deadline) return out;
     await new Promise((r) => setTimeout(r, opts.stepMs ?? 2000));
   }
 }
 
-async function once<T>(db: unknown, athleteId: string, dates: string[], job: () => Promise<T>): Promise<SendLockOutcome<T>> {
+async function once<T>(db: unknown, athleteId: string, dates: string[], job: () => Promise<T>, must = false): Promise<SendLockOutcome<T>> {
   const names = [...new Set(dates)].sort().map((d) => nameOf(athleteId, d));
   const now = Date.now();
   if (names.some((n) => (here.get(n) ?? 0) > now)) return { busy: true };
@@ -71,6 +72,7 @@ async function once<T>(db: unknown, athleteId: string, dates: string[], job: () 
       }
       if (answer?.data === false) return { busy: true };
       if (answer?.data !== true) {
+        if (must) return { busy: true };
         console.error('[watch/send-lock] no lease, sending without one:', answer?.error?.code ?? '');
         break;
       }

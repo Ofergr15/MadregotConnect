@@ -67,6 +67,11 @@ class Query implements PromiseLike<{ data: Row[] | null; error: unknown }> {
     return this;
   }
 
+  neq(column: string, value: unknown) {
+    this.filters.push(r => r[column] !== value);
+    return this;
+  }
+
   in(column: string, values: unknown[]) {
     this.filters.push(r => values.includes(r[column]));
     return this;

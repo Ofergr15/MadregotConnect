@@ -72,6 +72,14 @@ export function viewAsApplies(pathname: string): boolean {
   return !VIEW_AS_DENY.some((p) => (p.endsWith('/') ? pathname.startsWith(p) : pathname === p || pathname.startsWith(`${p}/`)));
 }
 
+/**
+ * "View as" on the viewed person's own data: `athleteId` is then theirs, not the reader's. A member's own sleep, resting
+ * HR, pain answers and chats are for nobody but them, so a route that answers "it is yours" asks here too.
+ */
+export function viewingOwnOf(caller: { athleteId?: string | null; viewingAsBy?: string | null }, athleteId: string | null | undefined): boolean {
+  return !!caller.viewingAsBy && !!athleteId && caller.athleteId === athleteId;
+}
+
 /** An athlete id is a uuid; anything else is not worth a lookup. */
 export function looksLikeAthleteId(value: string | null | undefined): value is string {
   return !!value && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);

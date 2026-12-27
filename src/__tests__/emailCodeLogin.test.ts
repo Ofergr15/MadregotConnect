@@ -23,7 +23,7 @@ describe('sign in with a code by email', () => {
     // A stranger and a removed member get the same { ok } (the removed one is told why
     // by mail — gap 6, see emailCodeClosedAccount.test.ts).
     const noMember = r.slice(r.indexOf('if (!member) {'), r.indexOf('const since', r.indexOf('return NextResponse.json({ ok: true });')));
-    expect(noMember).toMatch(/return NextResponse\.json\(\{ ok: true \}\);\n      \}\n/);
+    expect(noMember).toMatch(/return NextResponse\.json\(\{ ok: true \}\);\n +\}\n/);
     expect(noMember).not.toMatch(/status: 4\d\d/);
     expect(r).toMatch(/data\.approved !== true \|\| data\.status === 'removed'/);
   });
@@ -32,7 +32,9 @@ describe('sign in with a code by email', () => {
     const r = read('app/api/auth/email-code/route.ts');
     expect(r).toMatch(/\(count \?\? 0\) >= MAX_SENDS/);
     expect(r).toMatch(/row\.attempts >= MAX_ATTEMPTS/);
-    expect(r).toMatch(/await supabase\.from\('login_codes'\)\.delete\(\)\.eq\('email', email\);/);
+    expect(r).toMatch(/await supabase\.from\('login_codes'\)\.delete\(\)\.eq\('email', email\)\s+\.select\(/);
+    expect(r).toMatch(/if \(takeError\) \{/);
+    expect(r).toMatch(/if \(!spent\) return NextResponse\.json\(\{ error: 'expired' \}, \{ status: 401 \}\);/);
     expect(r).toMatch(/mintMemberSession\(supabase, \{ \.\.\.member, email \}, \{ way: 'email_code'/);
     const mint = read('lib/auth/member-session.ts');
     expect(mint).toMatch(/if \(member\.status === 'invited'\) await supabase\.from\('athletes'\)\.update\(\{ status: 'active' \}\)/);

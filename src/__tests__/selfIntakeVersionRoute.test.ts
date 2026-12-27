@@ -3,13 +3,14 @@ import { createMemoryDb } from './helpers/memory-db';
 
 /** The trainee's own answers and the coach's call share a row: a save says which answers it was filled over. Invented people only. */
 let mem: ReturnType<typeof createMemoryDb>;
+let viewing = false;
 const told: string[] = [];
 vi.mock('@/lib/supabase/server', () => ({ createServerClient: () => mem.client }));
 vi.mock('@/lib/constants', async (orig) => ({ ...(await orig<object>()), COACH_ID: 'club' }));
 vi.mock('@/lib/push', () => ({ notifyAthlete: async (o: { athleteId: string }) => { told.push(o.athleteId); } }));
 vi.mock('@/lib/academy/trainee-coaches', () => ({ coachIdsOf: async () => ['coach-1'] }));
 vi.mock('@/lib/auth/self-or-staff', () => ({
-  resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 't1', email: 'trainee@example.com', role: 'runner', roles: ['runner'], isStaff: false, isSuperUser: false } }),
+  resolveVerifiedCaller: async () => ({ denied: null, caller: { athleteId: 't1', email: 'trainee@example.com', role: 'runner', roles: ['runner'], isStaff: false, isSuperUser: false, ...(viewing ? { viewingAsBy: 'admin@example.com' } : {}) } }),
 }));
 const { GET, PUT } = await import('@/app/api/academy/characterization/self/route');
 
@@ -40,6 +41,16 @@ beforeEach(() => {
   mem.tables.athletes = [{ id: 't1', name: 'Test Trainee', is_academy: true, academy_coach_id: 'coach-1', coach_id: 'club' }];
   mem.tables.academy_candidates = [{ id: 'c1', athlete_id: 't1' }];
   mem.tables[TABLE] = [{ id: 'r1', candidate_id: 'c1', available_days: [], weekly_km: null, limitations: null, updated_at: T0, ...PRIVATE }];
+});
+
+describe('"view as" the trainee', () => {
+  it('the limitations are left out, the rest is as before', async () => {
+    coachSaves();
+    const own = await read();
+    expect(own.limitations).toBe('knee');
+    viewing = true;
+    try { expect(await read()).toEqual({ ...own, limitations: null }); } finally { viewing = false; }
+  });
 });
 
 describe('the coach saved while the trainee was filling', () => {

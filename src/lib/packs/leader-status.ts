@@ -13,6 +13,7 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { ActualActivity } from '@/lib/academy/adherence';
 import { packWorkouts } from '@/lib/groups/pack-lane';
 import { isDayDone, requiredRuns, type AskedSession } from '@/lib/plans/day-outcome';
+import { bothNames } from '@/lib/plans/day-names';
 import { PLAN_STATUSES } from '@/lib/plans/plan-status';
 import { buildWeekSessions, dedupeWorkoutsByDay, planDayKey } from '@/lib/plans/workout-parsing';
 import { isRunActivityType } from '@/lib/prs/pr-buckets';
@@ -55,7 +56,9 @@ export function planDays(weekStart: string, workouts: ParsedWorkout[]): Array<Pl
     const w = workouts.find((x) => x.dayOfWeek === dow) ?? null;
     const day = sessions.filter((s) => s.dayOfWeek === dow);
     const asked = requiredRuns(day).length ? day : null;
-    return { date: planDayKey(weekStart, dow), dayOfWeek: dow, title: w ? (w.workoutName || w.name || null) : null, hasWorkout: !!asked, asked };
+    const date = planDayKey(weekStart, dow);
+    const both = bothNames(workouts.filter((x) => x.dayOfWeek === dow), date);
+    return { date, dayOfWeek: dow, title: both ?? (w ? (w.workoutName || w.name || null) : null), hasWorkout: !!asked, asked };
   });
 }
 

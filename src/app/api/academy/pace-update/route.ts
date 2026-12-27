@@ -8,6 +8,7 @@ import { apiError } from '@/lib/api-error';
 import { buildCoachTools } from '@/lib/academy/coach-tools-build';
 import { activeAdjust, addAdjust, adjustFor } from '@/lib/academy/coach-tools';
 import { recordDecision, recordDecisionOnce, reresolveFuturePlans } from '@/lib/academy/coach-tools-server';
+import { ranUnclearText, stayedAnswer } from '@/lib/watch/old-stays';
 import {
   claimPaceWork, isRunning, loadOpenPaceUpdates, savePaceWork, startWork, type PaceWork,
 } from '@/lib/academy/pace-update-work';
@@ -190,6 +191,7 @@ async function carryOut(supabase: SupabaseClient, u: {
     await savePaceWork(supabase, u.id, u.evidence, null);
     return NextResponse.json({
       ok: true, stored: true, action: u.action, changes: u.changes, fromWeek: u.fromWeek, weeks: resolved.weeks, sent: resolved.sent,
+      ...stayedAnswer({ ranUnclear: resolved.asIs, sentDates: resolved.asIsSent }),
     } satisfies PaceUpdateResponse);
   }
   await savePaceWork(supabase, u.id, u.evidence, {
@@ -200,10 +202,10 @@ async function carryOut(supabase: SupabaseClient, u: {
   return unfinished(u.action, {
     changes: u.changes, fromWeek: u.fromWeek, weeks: (resolved?.weeks ?? []).filter(w => !lost.has(w)), sent: resolved?.sent ?? 0,
     ...(resolved ? { failed: left.length } : {}),
-    message: !resolved ? 'הקצבים החדשים נרשמו, אבל לא הצלחנו לעדכן את השבועות שכבר כתובים. אישור נוסף ישלים את העדכון.'
+    message: (!resolved ? 'הקצבים החדשים נרשמו, אבל לא הצלחנו לעדכן את השבועות שכבר כתובים. אישור נוסף ישלים את העדכון.'
       : unsaved === 1 ? 'הקצבים החדשים נרשמו, אבל שבוע אחד שכבר כתוב לא עודכן. אישור נוסף ישלים את העדכון.'
       : unsaved ? `הקצבים החדשים נרשמו, אבל ${unsaved} שבועות שכבר כתובים לא עודכנו. אישור נוסף ישלים את העדכון.`
-      : 'הקצבים עודכנו בתוכנית, אבל השליחה לשעון לא הושלמה. אישור נוסף ישלח שוב.',
+      : 'הקצבים עודכנו בתוכנית, אבל השליחה לשעון לא הושלמה. אישור נוסף ישלח שוב.') + (resolved?.asIs?.length ? ` ${ranUnclearText(resolved.asIs, resolved.asIsSent)}.` : ''),
   });
 }
 

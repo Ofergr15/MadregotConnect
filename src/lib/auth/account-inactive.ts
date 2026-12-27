@@ -125,7 +125,10 @@ export function accountNotActiveResponse(): Response {
  */
 export const NOT_REMOVED = 'status.is.null,status.neq.removed';
 
-/** A guarded UPDATE ... RETURNING that matched nothing: the row was removed since it was read. */
+/** The same for `approved`: a public form never rewrites the row of somebody who was let in since it was read. */
+export const NOT_APPROVED = 'approved.is.null,approved.eq.false';
+
+/** A guarded UPDATE ... RETURNING that matched nothing: the row changed since it was read. */
 export function wroteNothing(data: unknown): boolean {
   return Array.isArray(data) && data.length === 0;
 }

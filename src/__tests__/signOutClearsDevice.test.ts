@@ -41,7 +41,7 @@ const removed: string[] = [];
 
 vi.mock('@/lib/supabase/client', () => ({
   getSupabase: () => ({ auth: {
-    signOut: () => supabaseSignOut(), onAuthStateChange: () => undefined,
+    signOut: (...args: unknown[]) => supabaseSignOut(...args), onAuthStateChange: () => undefined,
     getSession: async () => ({ data: { session: { access_token: 'held', expires_at: Math.floor(Date.now() / 1000) + 3600 } } }),
   } }),
 }));
@@ -71,8 +71,8 @@ describe('signOutEverywhere', () => {
     await signOutEverywhere();
     // 1. the device cookie — the one that was missing
     expect(fetched).toContain('/api/auth/sign-out');
-    // 2. the Supabase session
-    expect(supabaseSignOut).toHaveBeenCalled();
+    // 2. the Supabase session, of this browser only (the phone app of the same account stays signed in)
+    expect(supabaseSignOut).toHaveBeenCalledExactlyOnceWith({ scope: 'local' });
     // 3. every identity key, including the elevated ones ('admin_session',
     //    'view_as_role') that used to be inherited by whoever signed in next
     for (const key of IDENTITY_KEYS) expect(removed).toContain(key);

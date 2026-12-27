@@ -2,9 +2,12 @@ import type { SupabaseClient } from '@supabase/supabase-js';
 import type { StreamChat } from 'stream-chat';
 import { packThreadMembers, type Roster } from '@/lib/packs/thread-server';
 import { packChannelId } from '@/lib/packs/server';
+import { chatYouthIds, sharedYouthRead } from '@/lib/youth/chat';
+import { chatExclusions } from './mutes';
+import { withPackChat } from './switch';
 import { CHANNEL_TYPE, getStreamServerClient, upsertStreamUsersFromAthletes } from '@/lib/stream/server';
 import { isSchemaMissing } from '@/lib/supabase/schema-drift';
-import { rosterUnsure, visibleGroupIds } from './logic';
+import { recentlySynced, rosterUnsure, visibleGroupIds } from './logic';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
 
 /**
@@ -13,7 +16,7 @@ import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
  */
 export const groupChannelId = packChannelId;
 
-/** Who sits in the room (`{ ids, complete }`). Null = no such group. Members, leaders, active club coaches and the manager seat. */
+/** Who sits in the room (`{ ids, complete }`). Null = no such group. Members, leaders, active club coaches and the manager seat; nobody under 21. */
 export const groupChatMembers = packThreadMembers;
 
 /** Who is in the Stream channel but no longer belongs (changed group, left the pack, removed coach). */
@@ -23,9 +26,15 @@ export function membersLeaving(current: readonly string[], wanted: readonly stri
 }
 
 const MEMBER_PAGE = 100;
+/** Stream takes at most this many people in one call. */
+const AT_ONCE = 100;
+const inParts = (ids: readonly string[]): string[][] => Array.from({ length: Math.ceil(ids.length / AT_ONCE) }, (_, i) => ids.slice(i * AT_ONCE, (i + 1) * AT_ONCE));
+
+/** `ids` are put in the room. `stay`: who may also remain in it if they are there already (default: nobody else). */
+export type Room = Roster & { stay?: string[] };
 
 /** Every member id Stream holds for the channel, paged. */
-async function currentMemberIds(channel: ReturnType<StreamChat['channel']>): Promise<string[]> {
+export async function currentMemberIds(channel: ReturnType<StreamChat['channel']>): Promise<string[]> {
   const ids: string[] = [];
   for (let offset = 0; offset < 5000; offset += MEMBER_PAGE) {
     const { members } = await channel.queryMembers({}, [], { limit: MEMBER_PAGE, offset });
@@ -39,55 +48,81 @@ async function currentMemberIds(channel: ReturnType<StreamChat['channel']>): Pro
 }
 
 /**
- * Find-or-create the channel and make its membership exactly `roster.ids`: adds whoever belongs and
+ * Find-or-create the channel, add `roster.ids` and take out whoever is in neither `ids` nor `stay`: adds whoever belongs and
  * removes whoever no longer does (the client reads the channel straight from Stream, so a member
  * left in it keeps reading history and live messages). Same diff as `syncAcademyThreadCoaches`.
  * Idempotent; membership errors are logged, not thrown — the next open or move retries.
  * Removal runs only when `roster.complete` (every read behind it succeeded, or found no such
  * table/column): one failed read must never eject the staff (Q29-2). Adds always run.
+ * `clean`: nobody is in the room who should not be. False when that was not checked, or a removal failed.
  */
 export async function ensureGroupChannel(
-  stream: StreamChat, db: SupabaseClient, groupId: string, roster: Roster, createdBy: string | null,
+  stream: StreamChat, db: SupabaseClient, groupId: string, roster: Room, createdBy: string | null,
 ) {
   const members = roster.ids;
-  await upsertStreamUsersFromAthletes(stream, db, members);
+  for (const part of inParts(members)) await upsertStreamUsersFromAthletes(stream, db, part);
   const id = groupChannelId(groupId);
-  const channel = stream.channel(CHANNEL_TYPE, id, { members, created_by_id: createdBy || members[0] } as Record<string, unknown>);
-  try { await channel.create(); } catch { /* exists */ }
+  const channel = stream.channel(CHANNEL_TYPE, id, { members: members.slice(0, AT_ONCE), created_by_id: createdBy || members[0] } as Record<string, unknown>);
   if (members.length) {
-    try { await channel.addMembers(members); } catch (err) { console.warn('group chat: addMembers failed', err); }
+    try { await channel.create(); } catch { /* exists */ }
+    for (const part of inParts(members)) {
+      try { await channel.addMembers(part); } catch (err) { console.warn('group chat: addMembers failed', err); }
+    }
   }
-  let removed: string[] = [];
+  const removed: string[] = [];
   if (!roster.complete) {
     console.warn('group chat: roster incomplete, skipping stale-member removal', id);
-    return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed };
+    return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed, clean: false };
   }
+  let clean = true;
   try {
-    const leaving = membersLeaving(await currentMemberIds(channel), members);
-    if (leaving.length) { await channel.removeMembers(leaving); removed = leaving; }
+    const leaving = membersLeaving(await currentMemberIds(channel), [...members, ...(roster.stay ?? [])]);
+    for (const part of inParts(leaving)) { await channel.removeMembers(part); removed.push(...part); }
   } catch (err) {
+    clean = false;
     console.warn('group chat: removing stale members failed', err);
   }
-  return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed };
+  // Whoever is out now may belong again in a minute (their birth date is saved): the next open checks the room.
+  if (removed.length || !clean) recentlySynced.forget(groupId);
+  return { channel, id, cid: `${CHANNEL_TYPE}:${id}`, removed, clean };
 }
 
 /**
- * Re-sync the chats of the groups a membership change touched (a transfer's from + to group).
- * Never throws: the move is already committed, and the next open of the chat re-syncs anyway.
+ * Re-sync the chats of these groups. Never throws. The pack chat's switch decides only who is ADDED: somebody of the pack
+ * who is in the room already stays in it. True = every one of the rooms was checked, and nobody is in it who should not be.
+ *
+ * `moved`: a pack move of this person (the from + to group), and it works with the switches off too. They come into the
+ * new room and go out of the old one. Only who is not of the pack goes out: who is out for their age, or left the chat, is
+ * not put in, and is taken out only when the chat itself is opened. Nobody of the pack has a switch: the whole roster is
+ * added, as it always was; somebody has: only those who do, and the person who moved.
  */
-export async function syncGroupChats(db: SupabaseClient, groupIds: Array<string | null | undefined>): Promise<void> {
+export async function syncGroupChats(db: SupabaseClient, groupIds: Array<string | null | undefined>, opts: { createdBy?: string | null; moved?: string } = {}): Promise<boolean> {
   const ids = [...new Set(groupIds.filter((g): g is string => !!g))];
-  if (!ids.length) return;
+  if (!ids.length) return true;
+  let clean = true;
   let stream: StreamChat;
-  try { stream = getStreamServerClient(); } catch { return; /* Stream not configured */ }
+  try { stream = getStreamServerClient(); } catch { return false; /* Stream not configured */ }
   for (const gid of ids) {
     try {
-      const members = await groupChatMembers(db, gid);
-      if (members) await ensureGroupChannel(stream, db, gid, members, null);
+      const roster = await groupChatMembers(db, gid);
+      if (!roster) { clean = false; continue; }
+      // Who left the chat stays out of it. Not known who left: no sync, or it would put them back.
+      const { left, readFailed } = await chatExclusions(db, gid, roster.ids);
+      if (readFailed) { console.warn('group chat: who left was not read, sync skipped', gid); clean = false; continue; }
+      const stay = roster.ids.filter((id) => !left.has(id));
+      const room: Room = await withPackChat(db, { ...roster, ids: stay, stay });
+      if (opts.moved) {
+        const having = new Set(room.ids);
+        room.ids = having.size ? stay.filter((id) => having.has(id) || id === opts.moved) : stay;
+        room.stay = [...roster.ids, ...roster.young];
+      }
+      if (!(await ensureGroupChannel(stream, db, gid, room, opts.createdBy ?? null)).clean) clean = false;
     } catch (err) {
+      clean = false;
       console.warn('group chat: membership sync failed', gid, err);
     }
   }
+  return clean;
 }
 
 /**
@@ -95,7 +130,8 @@ export async function syncGroupChats(db: SupabaseClient, groupIds: Array<string 
  * this caller is in it (`unsure`): ask `ownGroups` about those. "Not read" is not "not a member".
  */
 export async function groupRosters(db: SupabaseClient, groupIds: readonly string[], athleteId: string): Promise<{ rosters: Map<string, string[] | null>; unsure: string[] }> {
-  const read = await Promise.all(groupIds.map(async (id) => ({ id, roster: await groupChatMembers(db, id).catch(() => undefined) })));
+  const youth = sharedYouthRead(db);
+  const read = await Promise.all(groupIds.map(async (id) => ({ id, roster: await groupChatMembers(db, id, { youth }).catch(() => undefined) })));
   return {
     rosters: new Map(read.map(({ id, roster }) => [id, roster?.ids ?? null])),
     unsure: read.filter(({ roster }) => rosterUnsure(roster, athleteId)).map(({ id }) => id),
@@ -105,14 +141,17 @@ export async function groupRosters(db: SupabaseClient, groupIds: readonly string
 /**
  * Of these groups, the ones this member is in by their own rows: the rules of `packThreadMembers`, asked about one
  * person. So it never adds a chat that a full roster would not have. `complete`: every one of the reads succeeded, so
- * the rest are a real no.
+ * the rest are a real no. Under 21: none. Whether they are was not read: none, and not `complete`.
  */
 export async function ownGroups(db: SupabaseClient, athleteId: string, groupIds: readonly string[]): Promise<{ ids: string[]; complete: boolean }> {
-  const [row, seat, led] = await Promise.all([
+  const [row, seat, led, youth] = await Promise.all([
     db.from('athletes').select('group_id, status, role').eq('id', athleteId).maybeSingle(),
     db.from('athletes').select('extra_roles, is_super_user').eq('id', athleteId).maybeSingle(),
     db.from('pack_leaders').select('pack_id').eq('athlete_id', athleteId),
+    chatYouthIds(db).catch(() => null),
   ]);
+  if (!youth) return { ids: [], complete: false };
+  if (youth.has(athleteId)) return { ids: [], complete: true };
   const me = row.data as { group_id?: string | null; status?: string | null; role?: string | null } | null;
   const extra = seat.data as { extra_roles?: string[] | null; is_super_user?: boolean | null } | null;
   const packs = new Set(((led.data || []) as Array<{ pack_id: string }>).map((r) => r.pack_id));

@@ -69,6 +69,12 @@ vi.mock('@/lib/email', () => ({
   },
 }));
 
+/** Who was reminded today already, and how. null = the logs could not be read. */
+let today: Map<string, 'push' | 'mail'> | null;
+vi.mock('@/lib/onboarding/in-progress-server', () => ({
+  remindedMembers: async () => { if (!today) throw new Error('reminder log read failed'); return today; },
+}));
+
 const { POST } = await import('@/app/api/admin/entry-queue/nudge/route');
 
 const nudge = (athleteId?: string) =>
@@ -86,6 +92,7 @@ beforeEach(() => {
   notified = null;
   mailed = null;
   mailOk = true;
+  today = new Map();
 });
 
 describe('POST /api/admin/entry-queue/nudge', () => {
@@ -238,6 +245,34 @@ describe('POST /api/admin/entry-queue/nudge', () => {
     const res = await nudge('dana-1');
     expect(res.status).toBe(403);
     expect(notified).toBeNull();
+  });
+
+  it.each([
+    ['push', { reachable: true, emailed: false }],
+    ['mail', { reachable: false, emailed: true }],
+  ] as const)('reminded today already (%s): nothing goes again, and the answer says how it went', async (how, answer) => {
+    today = new Map([['dana-1', how]]);
+    pushCount = 0;
+    athlete = { ...athlete!, email: 'eli@example.com' };
+    const res = await nudge('dana-1');
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ ok: true, alreadyToday: true, gaps: [], ...answer });
+    expect([notified, mailed]).toEqual([null, null]);
+  });
+
+  it('everybody at once: only those not reminded today are, and only they are counted', async () => {
+    today = new Map([['a', 'push'], ['b', 'mail']]);
+    const res = await POST(new Request('https://x/', { method: 'POST', body: JSON.stringify({ athleteIds: ['a', 'b', 'c'] }) }) as never);
+    expect(await res.json()).toEqual({
+      ok: true, results: { a: 'sent', b: 'emailed', c: 'sent' }, sent: 1, emailed: 0, unreachable: 0, failed: 0, alreadyToday: ['a', 'b'],
+    });
+    expect(notified).toMatchObject({ athleteId: 'c' });
+  });
+
+  it('the logs could not be read: an error, and nothing goes', async () => {
+    today = null;
+    expect((await nudge('dana-1')).status).toBe(500);
+    expect([notified, mailed]).toEqual([null, null]);
   });
 
   it('404s an unknown athlete, and 400s a request with no id', async () => {

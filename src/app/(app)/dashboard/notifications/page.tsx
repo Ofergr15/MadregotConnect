@@ -12,7 +12,7 @@ import { useSWRConfig } from 'swr';
 import { useAthleteId } from '@/lib/use-athlete-id';
 import { useFeature } from '@/lib/features/use-feature';
 import { useShoesShown, withoutShoeAlerts } from '@/lib/features/use-shoes-shown';
-import { SkeletonList, EmptyState, InsetSection, InsetRow, SaveFailed } from '@/components/ui';
+import { SkeletonList, EmptyState, LoadError, InsetSection, InsetRow, SaveFailed } from '@/components/ui';
 import {
   type HistoryItem as Item,
   type DateBucket,
@@ -260,7 +260,7 @@ export default function NotificationsInboxPage() {
   // member's other devices agree. Off = the local-only mark below, exactly as before.
   const readSync = useFeature('notif_read_sync');
 
-  const { data } = useApi<{ items?: Item[] }>(
+  const { data, error, mutate: reload } = useApi<{ items?: Item[] }>(
     athleteId ? `/api/notifications/inbox?athleteId=${encodeURIComponent(athleteId)}` : null,
   );
   const shoesShown = useShoesShown();
@@ -501,7 +501,9 @@ export default function NotificationsInboxPage() {
         })}
       </div>
 
-      {loading ? (
+      {loading && error ? (
+        <LoadError onRetry={() => { void reload(); }} />
+      ) : loading ? (
         <SkeletonList count={5} />
       ) : items.length === 0 && !hasWaiting && !(tab === 'you' && oldSurveys.length) ? (
         <EmptyState icon={Bell} title={tab === 'club' ? tn('emptyClub') : tn('emptyYou')} />

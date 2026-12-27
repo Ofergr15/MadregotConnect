@@ -178,3 +178,20 @@ describe('a session run early', () => {
     expect(matchActivityParts([run('fri', 5, 16)], [session('wed-long', 3, 16)])).toEqual([]);
   });
 });
+
+describe('the place in the day, not the part number', () => {
+  const part = (n: number, count: number): ParsedWorkout => ({ dayOfWeek: 2, name: `p${n}`, workoutKey: `p${n}`, partIndex: n, partCount: count, steps: [] });
+  const runs = [{ id: 'a', start_time: '2026-08-11T06:00:00Z', distance: null }, { id: 'b', start_time: '2026-08-11T18:00:00Z', distance: null }];
+  const scores = (list: ParsedWorkout[], week?: ParsedWorkout[]) => matchActivityParts(runs, list, 45, { week }).map((m) => [m.activityId, m.workoutKey, m.score]);
+
+  it('a day of parts 1 and 3 scores as one of parts 1 and 2', () => {
+    const day = [part(1, 2), part(3, 2)];
+    expect(scores(day, day)).toEqual([['a', 'p1', 60], ['b', 'p3', 60]]);
+  });
+
+  it.each([[[part(1, 1)]], [[part(1, 2), part(2, 2)]], [[part(1, 3), part(2, 3), part(3, 3)]]])('a normal day scores exactly as by the part number', (...[day]) => {
+    expect(scores(day, day)).toEqual(scores(day));
+    // Also when its first is already matched and only the others are asked about.
+    expect(scores(day.slice(1), day)).toEqual(scores(day.slice(1)));
+  });
+});

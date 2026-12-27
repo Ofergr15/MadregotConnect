@@ -6,6 +6,7 @@ import { rolesForKind } from '@/lib/notifications/routing';
 import { notifyAthlete } from '@/lib/push';
 import { neutralReportCopy, painReportCopy } from '@/lib/notifications/copy';
 import type { VerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { neutralPainWords } from './pain-relations';
 import { PAIN_AREA_HE, isSevere, resolvePainRecipients, staffMaySeePain, type PainArea } from './pain';
 import { SUPER_USER_EMAIL } from '@/lib/constants';
@@ -162,6 +163,8 @@ const seesAllPain = (caller: VerifiedCaller) => caller.isSuperUser || (caller.ro
  * other staff by scope. Not knowing whose runner it is (a failed read, no such row) is a no.
  */
 export async function callerMaySeePain(db: Db, caller: VerifiedCaller, runnerId: string): Promise<'owner' | 'staff' | null> {
+  // In "view as" the caller's id is the viewed person's: their pain is not the reader's own.
+  if (viewingOwnOf(caller, runnerId)) return null;
   if (caller.athleteId && caller.athleteId === runnerId) return 'owner';
   if (!caller.isStaff && !caller.isSuperUser) return null;
   if (seesAllPain(caller)) return 'staff';
@@ -209,12 +212,12 @@ export async function runnersCallerSeesAsStaff(db: Db, caller: VerifiedCaller, r
  * read hides, it never shows: the rest of the answer must not fail over it.
  */
 export async function painEyes(db: Db, caller: VerifiedCaller, runnerIds: string[]): Promise<(id: string | null | undefined) => boolean> {
-  if (seesAllPain(caller)) return () => true;
+  if (seesAllPain(caller)) return (id) => !viewingOwnOf(caller, id);
   const seen = await runnersCallerSeesAsStaff(db, caller, runnerIds).catch((err: unknown) => {
     console.error('[pain] scope unreadable, pain hidden:', (err as { code?: string } | null)?.code ?? (err as Error)?.name);
     return new Set<string>();
   });
-  return (id) => !!id && (id === caller.athleteId || seen.has(id));
+  return (id) => !!id && !viewingOwnOf(caller, id) && (id === caller.athleteId || seen.has(id));
 }
 
 /**

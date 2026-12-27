@@ -1419,6 +1419,19 @@
     "pace_profile": "schema.sql"
    }
   },
+  "health_declarations": {
+   "from": "466_health_declarations.sql",
+   "columns": {
+    "athlete_id": "466_health_declarations.sql",
+    "full_name": "466_health_declarations.sql",
+    "locale": "466_health_declarations.sql",
+    "outcome": "466_health_declarations.sql",
+    "signed_at": "466_health_declarations.sql",
+    "text": "466_health_declarations.sql",
+    "text_sha256": "466_health_declarations.sql",
+    "version": "466_health_declarations.sql"
+   }
+  },
   "join_request_audit": {
    "from": "350_join_request_audit.sql",
    "columns": {

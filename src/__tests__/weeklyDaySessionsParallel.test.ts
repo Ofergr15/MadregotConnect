@@ -96,7 +96,7 @@ describe('weekly: day sessions read in the first round trip', () => {
     state.dayThrows = true;
     const err = vi.spyOn(console, 'error').mockImplementation(() => {});
     const b = await run(baseline), p = await run(patched);
-    expect([b.status, p.status]).toEqual([500, 500]); expect(p.body).toEqual(b.body); err.mockRestore();
+    expect([b.status, p.status]).toEqual([500, 500]); expect(p.body).toEqual({ ...b.body, code: 'internal' }); err.mockRestore();
   });
   it('day-session throw: academy-only reader unaffected (200, identical), no unhandled rejection', async () => {
     state.dayThrows = true; state.academyOnly = true;

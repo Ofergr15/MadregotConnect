@@ -32,8 +32,9 @@ describe('the profile', () => {
   });
 
   it('asks the club to delete an account rather than deleting it', () => {
-    expect(page).toMatch(/fetch\('\/api\/feedback'/);
-    expect(page).toMatch(/kind: 'delete-account'/);
+    expect(page).toMatch(/await askDelete\(/); // what it sends: accountDeleteRequestWeb.test.tsx
+    expect(page).not.toMatch(/api\/account\/delete['"`]/);
+    expect(readFileSync('src/lib/account/ask-delete.ts', 'utf8')).not.toMatch(/api\/account\/delete['"`]/);
   });
 
   it('is one header for both — yours and a teammate\'s', () => {

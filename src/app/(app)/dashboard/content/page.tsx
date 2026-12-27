@@ -14,6 +14,7 @@ import { LastLine, TypeBlock, TypeIcon, WaitRow } from '@/components/content/hub
 import { ShareBlock, useShareDays } from '@/components/content/share-ui';
 import { useContentLevels } from '@/components/content/use-hub';
 import { DraftsWaiting, useDrafts } from '@/components/content/DraftsWaiting';
+import { DraftsReturned, useReturned } from '@/components/content/DraftsReturned';
 import { StoriesHome } from '@/components/content/StoriesHome';
 import { FolderLinks } from '@/components/content/FolderLinks';
 import { useApi } from '@/lib/api';
@@ -63,7 +64,8 @@ export default function ContentPage() {
   };
   const { data: share } = useShareDays();
   const { data: drafts } = useDrafts();
-  const count = [share?.today, waiting.photos, waiting.surveys, waiting.cheers].filter(Boolean).length + (drafts?.drafts.length ?? 0);
+  const { data: returned } = useReturned();
+  const count = [share?.today, waiting.photos, waiting.surveys, waiting.cheers].filter(Boolean).length + (drafts?.drafts.length ?? 0) + (returned?.returned.length ?? 0);
   // What this account may do in a part (הרשאות): 3 publishes, 2 sends for approval.
   const may = (type: ContentType, min: 2 | 3) => !levels || (levels[type] ?? 0) >= min;
   const onAir = (source: 'feed' | 'club' | 'scheduled') => items.filter((r) => r.source === source && r.active);
@@ -153,6 +155,7 @@ export default function ContentPage() {
       </div>
 
       <DraftsWaiting />
+      <DraftsReturned />
 
       {today && full && <StoriesHome live={items} today={today} />}
 

@@ -9,13 +9,15 @@ import { PR_RUN_TYPES } from '@/lib/prs/pr-buckets';
 import type { ParsedWorkout } from '@/lib/ai/types';
 import { qualityPace, qualityWeeksParam, type QualityRun } from '@/lib/profile/quality-pace';
 import { internalErrorBody } from '@/lib/api-error';
+import { weekChoiceOf } from '@/lib/week-choice';
 
 export const dynamic = 'force-dynamic';
 
 const QUALITY = new Set(['intervals', 'tempo', 'fartlek']);
 
-// GET /api/athletes/[id]/quality-pace?weeks=4|12|26 — Profile v5, התקדמות "קצב איכות":
+// GET /api/athletes/[id]/quality-pace?weeks=4|12|26[&week=plan] — Profile v5, התקדמות "קצב איכות":
 // the pace of the plan's quality blocks per week (4) or month (12 / 26), lib/profile/quality-pace.ts.
+// `week=plan` counts the weeks Sunday to Saturday and echoes `weekStartsOn: "sunday"` (lib/week-choice.ts).
 //
 // The athlete themself, staff or a super user (requireCallerForAthlete) — the runner's own
 // paces, so a run's hidden-pace setting (which hides it from OTHER members) does not apply.
@@ -28,6 +30,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 
   try {
     const weeks = qualityWeeksParam(new URL(request.url).searchParams.get('weeks'));
+    const choice = weekChoiceOf(request);
     const today = israelToday();
     // The window back to the first day of its first month, and a day of slack.
     const since = addDaysToDateStr(today, -(7 * weeks + 32));
@@ -64,7 +67,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
         runs.push({ id: act.id, start_time: act.start_time, laps: act.laps, workout: w });
       }
     }
-    return NextResponse.json({ athleteId: id, ...qualityPace(runs, { today, weeks }) });
+    return NextResponse.json({ athleteId: id, ...qualityPace(runs, { today, weeks, startDay: choice.startDay }), ...choice.echo });
   } catch (err) {
     console.error('[quality-pace] failed:', err);
     return NextResponse.json(internalErrorBody('Failed to load'), { status: 500 });

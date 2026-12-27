@@ -14,9 +14,9 @@ export const WEEK_CARD_VERSION = 1;
 
 export interface WeekCard {
   v: number;
-  /** Monday, YYYY-MM-DD. */
+  /** Monday, YYYY-MM-DD; Sunday when the request sent `week=plan`. */
   weekStart: string;
-  /** The Sunday that closes it. */
+  /** The Sunday that closes it (Saturday with `week=plan`). */
   weekEnd: string;
   km: number;
   runs: number;
@@ -24,10 +24,10 @@ export interface WeekCard {
   seconds: number;
   /** Average pace, seconds per km, or null. */
   paceSeconds: number | null;
-  /** km per day, MONDAY first (7 entries). */
+  /** km per day from `weekStart` (7 entries): MONDAY first, Sunday first with `week=plan`. */
   dayKm: number[];
   lastWeekKm: number | null;
-  /** Null when no plan was published for the plan week containing this Monday. */
+  /** Null when no plan was published for the plan week containing this Monday (this same week with `week=plan`). */
   vsPlan: {
     /** The plan week (Sunday) the share is read against. */
     planWeek: string;

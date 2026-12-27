@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createMemoryDb } from './helpers/memory-db';
 import { qualityOfRun, qualityPace, qualityPeriods, qualityWeeksParam, type QualityRun } from '@/lib/profile/quality-pace';
 import { classifyWorkout } from '@/lib/plans/session-summary';
@@ -117,5 +117,78 @@ describe('GET /api/athletes/[id]/quality-pace', () => {
   });
   it('signed out: 401', async () => {
     expect((await call()).status).toBe(401);
+  });
+});
+
+/**
+ * `week=plan` (owner, 23.12.2026): the four weekly points count Sunday to Saturday and the answer says so.
+ * Sunday 20.12.2026: a tempo at 4:40 on Saturday 23:30 and one at 4:20 on Sunday 00:30 are one Monday week
+ * and two Sunday weeks.
+ */
+describe('quality-pace: which week the four points count', () => {
+  const at = (iso: string) => vi.setSystemTime(new Date(iso));
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    at('2026-12-20T10:00:00Z');
+    user = SELF;
+    db.tables.athlete_activities.push(
+      { id: 'w0', athlete_id: 'a1', start_time: '2026-12-08T06:00:00+00:00', activity_type: 'running', laps: laps(290) },
+      { id: 'sat', athlete_id: 'a1', start_time: '2026-12-19T23:30:00+00:00', activity_type: 'running', laps: laps(280) },
+      { id: 'sun', athlete_id: 'a1', start_time: '2026-12-20T00:30:00+00:00', activity_type: 'running', laps: laps(260) },
+    );
+    for (const activity_id of ['w0', 'sat', 'sun']) {
+      db.tables.activity_plan_matches.push({ activity_id, weekly_plan_id: 'p', workout_key: 'day-2-part-1-single', group_number: 2 });
+    }
+    db.tables.weekly_plans.push({ id: 'p', parsed_workouts: { workouts: [tempo] } });
+  });
+  afterEach(() => { vi.useRealTimers(); });
+
+  // Written by the code before the change (37cbefb5c, in production): the text itself, key order included.
+  const LIVE_4 = '{"athleteId":"a1","weeks":4,"granularity":"week","series":[{"period":"2026-11-23","paceSecPerKm":null,"km":0,"runs":0},{"period":"2026-11-30","paceSecPerKm":null,"km":0,"runs":0},{"period":"2026-12-07","paceSecPerKm":290,"km":6,"runs":1},{"period":"2026-12-14","paceSecPerKm":270,"km":12,"runs":2}],"averageSecPerKm":277,"changeSecPerKm":-20}';
+  const LIVE_12 = '{"athleteId":"a1","weeks":12,"granularity":"month","series":[{"period":"2026-09","paceSecPerKm":null,"km":0,"runs":0},{"period":"2026-10","paceSecPerKm":null,"km":0,"runs":0},{"period":"2026-11","paceSecPerKm":null,"km":0,"runs":0},{"period":"2026-12","paceSecPerKm":277,"km":18,"runs":3}],"averageSecPerKm":277,"changeSecPerKm":null}';
+  it('without week=plan the answer is the live one, to the letter', async () => {
+    expect(await (await call('?weeks=4')).text()).toBe(LIVE_4);
+    expect(await (await call('?weeks=12')).text()).toBe(LIVE_12);
+    expect(await (await call('?weeks=4&week=monday')).text()).toBe(LIVE_4);
+  });
+
+  it('week=plan: Sunday weeks, one run in each, and the echo', async () => {
+    const body = await (await call('?weeks=4&week=plan')).json();
+    expect(body.weekStartsOn).toBe('sunday');
+    expect(body.series).toEqual([
+      { period: '2026-11-29', paceSecPerKm: null, km: 0, runs: 0 },
+      { period: '2026-12-06', paceSecPerKm: 290, km: 6, runs: 1 },
+      { period: '2026-12-13', paceSecPerKm: 280, km: 6, runs: 1 },
+      { period: '2026-12-20', paceSecPerKm: 260, km: 6, runs: 1 },
+    ]);
+    expect(body.changeSecPerKm).toBe(-30);
+  });
+
+  it('week=plan on months changes only the echo', async () => {
+    const { weekStartsOn, ...rest } = await (await call('?weeks=12&week=plan')).json();
+    expect(weekStartsOn).toBe('sunday');
+    expect(rest).toEqual(JSON.parse(LIVE_12));
+  });
+
+  it("the new week begins on Israel's Sunday, while the server's date is still Saturday", async () => {
+    at('2026-12-19T22:45:00Z');
+    const last = async (q: string) => (await (await call(q)).json()).series.at(-1);
+    expect(await last('?weeks=4&week=plan')).toEqual({ period: '2026-12-20', paceSecPerKm: 260, km: 6, runs: 1 });
+    expect(await last('?weeks=4')).toEqual({ period: '2026-12-14', paceSecPerKm: 270, km: 12, runs: 2 });
+  });
+
+  it.each([
+    ['back, 25.10.2026', '2026-10-24', '2026-10-25', '2026-10-24T20:59:00Z', '2026-10-24T21:01:00Z', '2026-10-18'],
+    ['forward, 26.3.2027', '2027-03-27', '2027-03-28', '2027-03-27T20:59:00Z', '2027-03-27T21:01:00Z', '2027-03-21'],
+  ])('the clock goes %s: the week changes at midnight in Israel', async (_name, saturday, sunday, before, after, lastSunday) => {
+    const [, sat, sun] = db.tables.athlete_activities as Array<{ start_time: string }>;
+    sat.start_time = `${saturday}T23:30:00+00:00`;
+    sun.start_time = `${sunday}T00:00:30+00:00`;
+    const points = async (iso: string) => { at(iso); return (await (await call('?weeks=4&week=plan')).json()).series.slice(-2); };
+    expect((await points(before)).at(-1)).toEqual({ period: lastSunday, paceSecPerKm: 280, km: 6, runs: 1 });
+    expect(await points(after)).toEqual([
+      { period: lastSunday, paceSecPerKm: 280, km: 6, runs: 1 },
+      { period: sunday, paceSecPerKm: 260, km: 6, runs: 1 },
+    ]);
   });
 });

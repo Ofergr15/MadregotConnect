@@ -9,7 +9,7 @@ import { planDayKey } from '@/lib/plans/workout-parsing';
 import { apiHeaders, useApi } from '@/lib/api';
 import { bearerHeaders } from '@/lib/auth/bearer-headers';
 import { gotNoAnswer } from '@/lib/no-answer';
-import { Sheet, Button, ConfirmSheet, SegmentedControl, SkeletonList, EmptyState, SaveFailed } from '@/components/ui';
+import { Sheet, Button, ConfirmSheet, SegmentedControl, SkeletonList, EmptyState, PartialNote, SaveFailed } from '@/components/ui';
 import { InsetRow, InsetSection } from '@/components/ui/InsetList';
 import { dateOffsetStr, minutesToHHMM, roundToStep, describeNotificationRow, isPastSchedule, SCHEDULE_STEP_MIN, type StatusIconKind } from '@/lib/notifications/scheduling';
 import { BROADCAST_TEMPLATES, SURVEY_PREVIEW_BODY_HE, workoutReminder, type BroadcastTemplateKey } from '@/lib/notifications/broadcast-templates';
@@ -134,6 +134,7 @@ export function NotificationCenter() {
   const t = useTranslations('notificationCenter');
   const tCommon = useTranslations('common');
   const tDoubt = useTranslations('publish'); // the one "no answer" sentence
+  const tWeek = useTranslations('weekSetup');
   // Group list for the "send to group" picker. Same SWR key the Header uses on
   // every screen, so opening this panel doesn't re-run the groups+athletes join.
   const { data: groupsData } = useApi<{ groups?: Group[] }>('/api/groups');
@@ -182,6 +183,7 @@ export function NotificationCenter() {
   const [recurInterval, setRecurInterval] = useState(1);
   const [recurUnit, setRecurUnit] = useState<'day' | 'week'>('week');
   const [upcoming, setUpcoming] = useState<UpcomingWorkout[]>([]);
+  const [weekUnread, setWeekUnread] = useState(false);
 
   const applyTemplate = (key: BroadcastTemplateKey) => {
     const tpl = BROADCAST_TEMPLATES[key];
@@ -234,14 +236,12 @@ export function NotificationCenter() {
     } catch { /* noop */ }
   }, []);
 
-  useEffect(() => {
-    apiHeaders().then(h => fetch('/api/admin/users', { headers: h })).then(r => r.ok ? r.json() : null).then(d => {
-      if (d?.users) setAthletes(d.users.map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAcademy: u.isAcademy === true })));
-    }).catch(() => {});
+  const loadWeek = useCallback(() => {
     // This week's upcoming workouts (from the plan) for one-tap reminders.
     // Session-gated now (requireMember), so this needs the bearer header — the
     // same treatment /api/admin/users gets above.
-    apiHeaders().then(h => fetch('/api/dashboard/weekly', { headers: h })).then(r => r.ok ? r.json() : null).then(d => {
+    apiHeaders().then(h => fetch('/api/dashboard/weekly', { headers: h })).then(r => { if (!r.ok) throw new Error(String(r.status)); return r.json(); }).then(d => {
+      setWeekUnread(false);
       // Filtered by DATE against the week the endpoint returned, not by
       // `dayOfWeek >= today's weekday`. That comparison assumed the returned week
       // is the current one: after Saturday 20:00 the endpoint serves NEXT week, so
@@ -259,10 +259,17 @@ export function NotificationCenter() {
         name: x.sessions?.[0]?.name || x.type || '',
         type: x.type || '',
       })));
+    }).catch(() => setWeekUnread(true)); // not read is not "no plan"
+  }, []);
+
+  useEffect(() => {
+    apiHeaders().then(h => fetch('/api/admin/users', { headers: h })).then(r => r.ok ? r.json() : null).then(d => {
+      if (d?.users) setAthletes(d.users.map((u: any) => ({ id: u.id, name: u.name, email: u.email, isAcademy: u.isAcademy === true })));
     }).catch(() => {});
+    loadWeek();
     loadList();
     loadSurveys();
-  }, [loadList, loadSurveys]);
+  }, [loadList, loadSurveys, loadWeek]);
 
   const reset = () => {
     setTitleHe(''); setBodyHe(''); setTitleEn(''); setBodyEn(''); setOpens('app');
@@ -587,6 +594,8 @@ export function NotificationCenter() {
                     </button>
                   ))}
                 </div>
+              ) : weekUnread ? (
+                <PartialNote onRetry={loadWeek} text={tWeek('loadFailed')} />
               ) : (
                 <div className="flex items-center justify-between gap-2 px-1 py-1.5" dir="rtl">
                   <span className="text-xs text-ink-400">{t('noPlan')}</span>

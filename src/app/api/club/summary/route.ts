@@ -3,6 +3,7 @@ import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
 import { loadClubSummary } from '@/lib/club/summary';
 import { painEyes } from '@/lib/feedback/pain-server';
+import { weekChoiceOf } from '@/lib/week-choice';
 import { internalErrorBody } from '@/lib/api-error';
 
 export const dynamic = 'force-dynamic';
@@ -16,6 +17,7 @@ export const dynamic = 'force-dynamic';
  * attendance "missed" names) are only built for that staff caller; a runner gets
  * counts. Recorded exposure change, 2026-12-18. A staff caller is named only the reporters
  * whose pain they may see (staffMaySeePain); the counts stay the club's.
+ * `week=plan`: the km weeks are Sunday to Saturday, like the plan weeks beside them.
  */
 export async function GET(request: Request) {
   try {
@@ -23,8 +25,9 @@ export async function GET(request: Request) {
     if (denied) return denied;
     const isStaff = caller.isSuperUser || caller.isStaff;
     const db = createServerClient();
-    const summary = await loadClubSummary(db, { isStaff, painEyes: (ids) => painEyes(db, caller, ids) });
-    return NextResponse.json(summary);
+    const choice = weekChoiceOf(request);
+    const summary = await loadClubSummary(db, { isStaff, painEyes: (ids) => painEyes(db, caller, ids) }, new Date(), choice.startDay);
+    return NextResponse.json({ ...summary, ...choice.echo });
   } catch (err: any) {
     console.error('GET /api/club/summary error:', err);
     return NextResponse.json(internalErrorBody('failed'), { status: 500 });

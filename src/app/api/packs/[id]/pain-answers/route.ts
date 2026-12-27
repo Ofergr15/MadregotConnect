@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createServerClient } from '@/lib/supabase/server';
 import { resolveVerifiedCaller } from '@/lib/auth/self-or-staff';
+import { viewingOwnOf } from '@/lib/auth/view-as';
 import { hasRole } from '@/lib/auth/roles';
 import { leaderReadsFrom, leadsPack, momentOf, painAnswersOpenSince, painRelations } from '@/lib/feedback/pain-relations';
 import { loadPack, packMembers } from '@/lib/packs/server';
@@ -56,6 +57,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const joined = relations ? await leaderReadsFrom(db, id, ids.filter((x) => relations.get(x) === 'leader')) : null;
     /** Whom this reader reads, and from when. */
     const from = new Map(ids.flatMap((x): Array<[string, number]> => {
+      if (viewingOwnOf(caller, x)) return []; // "view as": their own answers are not the reader's
       if (x === me || !joined) return [[x, Date.parse(since)]];
       const at = joined.get(x);
       return at === undefined ? [] : [[x, Math.max(Date.parse(since), opened, at)]];

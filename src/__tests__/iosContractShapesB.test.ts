@@ -29,19 +29,20 @@ vi.mock('@/lib/supabase/server', () => ({
   createServerClient: () => ({
     from(table: string) {
       let isUpdate = false;
+      let isDelete = false;
       const one = () => {
         if (table === 'athletes') return { data: { ...ATHLETE_ROW }, error: null };
         if (table === 'login_codes') return { data: { ...loginCode }, error: null };
         return { data: null, error: null };
       };
       const chain: Record<string, unknown> = {
-        select: () => chain, update: () => { isUpdate = true; return chain; }, delete: () => chain,
+        select: () => chain, update: () => { isUpdate = true; return chain; }, delete: () => { isDelete = true; return chain; },
         upsert: () => chain, insert: () => chain,
         eq: () => chain, lt: () => chain, in: () => chain, is: () => chain, order: () => chain, limit: () => chain,
         maybeSingle: () => Promise.resolve(one()),
         single: () => Promise.resolve(one()),
         then: (res: (v: unknown) => unknown) =>
-          Promise.resolve({ data: isUpdate ? [{ id: table === 'login_codes' ? 'lc1' : ME }] : [], error: null }).then(res),
+          Promise.resolve({ data: isDelete && table === 'login_codes' ? [{ ...loginCode }] : isUpdate ? [{ id: table === 'login_codes' ? 'lc1' : ME }] : [], error: null }).then(res),
       };
       return chain;
     },

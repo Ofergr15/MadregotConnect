@@ -169,6 +169,10 @@ async function handleGET(request: Request) {
     let pageAuthors = squadAuthorIds;
     let pagePack = packId;
     const vis = await visRead;
+    // Who this caller may see was not read. A page with only their own runs would say that the club did nothing, and the app
+    // saves it over the last good one. Their own list (the profile, the week) is whole either way.
+    const onlyOwn = !!squadAuthorIds && !packId && squadAuthorIds.every((id) => id === auth.user.athleteId);
+    if (vis.unread && !onlyOwn) throw new Error('feed: who the caller may see was not read');
     if (vis.scope) {
       const allowed = vis.scope.athleteIds;
       const narrowed = (squadAuthorIds ?? [...allowed]).filter((id) => allowed.has(id));
