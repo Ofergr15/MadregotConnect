@@ -581,7 +581,7 @@ function ProfileContent() {
       const { blob, w } = await downscale(file, 2048, 0.85);
       // A HEIC this browser can't open (desktop Chrome, Firefox): the server can't either, so say
       // so now rather than "too large" for a file that was never going to be read.
-      if (w === null && /^image\/hei[cf]$/i.test(file.type || '')) { setFailed('photoFormat'); return; }
+      if (w === null && (/^image\/hei[cf]$/i.test(file.type || '') || /\.(heic|heif)$/i.test(file.name || ''))) { setFailed('photoFormat'); return; }
       const form = new FormData();
       form.append('file', blob === file ? file : new File([blob], 'avatar.jpg', { type: blob.type || 'image/jpeg' }));
       form.append('athleteId', athleteId);

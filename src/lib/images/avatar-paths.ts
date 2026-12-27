@@ -66,6 +66,7 @@ export function avatarObjectPaths(storedUrl: string, bucketUrl: string, athleteI
  */
 export function avatarDecodeRefusal(message: string): 'pixels' | 'format' | null {
   if (/pixel limit/i.test(message)) return 'pixels';
+  if (/insufficient memory|out of memory|bad_alloc/i.test(message)) return null;
   if (/unsupported image format|corrupt|input buffer|vipsjpeg|vipsforeign|heif|jpeg|png|webp|gif|avif|premature|invalid|bad seek|not a known file format/i.test(message)) return 'format';
   return null;
 }

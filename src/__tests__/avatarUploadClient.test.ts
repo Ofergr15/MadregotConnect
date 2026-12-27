@@ -51,5 +51,6 @@ describe('avatarDecodeRefusal (why sharp refused a photo)', () => {
     expect(avatarDecodeRefusal('heif: Unsupported feature: Unsupported codec')).toBe('format');
     expect(avatarDecodeRefusal('std::bad_alloc')).toBeNull();
     expect(avatarDecodeRefusal('vips_malloc: out of memory')).toBeNull();
+    expect(avatarDecodeRefusal('VipsJpeg: Insufficient memory (case 4)')).toBeNull();
   });
 });
