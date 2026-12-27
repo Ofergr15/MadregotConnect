@@ -387,7 +387,10 @@ export async function POST(request: Request) {
     // reject missed) would otherwise keep it on the board approved, and settle would write 'approved' back over it.
     // Before the update: if the update then fails, the result waits for an admin (hidden, never approved).
     const waits = (v: string | null | undefined) => v === 'pending' || v === RECHECK;
-    if (test === TEST_2000 && existing && waits(status) && !waits(existing.status)) {
+    // A result that came back and is changed again: an admin's approval was of the time before, so it is asked about anew.
+    const changedAgain = existing?.status === RECHECK && (Number(timeSeconds) !== Number(existing.time_seconds)
+      || (notes || null) !== (existing.notes || null) || (recordedOn || null) !== (existing.recorded_on || null));
+    if (test === TEST_2000 && existing && ((waits(status) && !waits(existing.status)) || changedAgain)) {
       await withdrawRuleDecision(supabase, String(id), caller.athleteId);
     }
     if (id) {

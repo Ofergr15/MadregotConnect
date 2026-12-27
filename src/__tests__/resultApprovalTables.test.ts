@@ -603,6 +603,20 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
       const r = await read(addTest(req('/x', 'POST', { id: 'no', testName: '2000m', athleteName: 'a2', athleteId: 'a2', timeSeconds: 379 })));
       expect(r.json).toMatchObject({ pending: false, result: { status: 'approved' } });
     });
+    it('an admin approved a held result that came back, then its runner changes the time: the new time waits again', async () => {
+      fast(); h.t.benchmark_results.push(test2k('back', 's1', 290, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'back', action: 'restore' })));
+      await read(reads.board());
+      const ask = h.t.result_approvals.find((r) => r.result_key === 'test:back' && r.status === 'waiting')!;
+      await decide(db as never, { action: 'approve', items: [{ id: ask.id, version: ask.version }], note: null, me: 'boss' });
+      h.t.benchmark_results.find((r) => r.id === 'back')!.status = 'recheck';   // before any read settles it
+      as('s1');
+      const r = await read(addTest(req('/x', 'POST', { id: 'back', testName: '2000m', athleteName: 's1', timeSeconds: 650 })));
+      expect(r.json).toMatchObject({ pending: true, result: { status: 'pending' } });
+      as('a1'); expect(await onBoardAs()).not.toContain('back');
+      expect(statusOf('back')).toBe('recheck');
+    });
   });
 });
 
