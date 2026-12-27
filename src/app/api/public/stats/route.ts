@@ -9,6 +9,7 @@ import { COACH_ID } from '@/lib/constants';
 import { fetchAllRows } from '@/lib/supabase/paginate';
 import { pendingAthleteIds } from '@/lib/auth/pending-athletes';
 import { hasDeletedAddress } from '@/lib/account/deleted-proof';
+import { isClosedAccount } from '@/lib/attendance/lineup';
 
 export const dynamic = 'force-dynamic';
 export const revalidate = 0;
@@ -59,6 +60,8 @@ interface Stats {
  * for the landing page only. Top-3 test times only, with no names (the board with names is
  * members-only, GET /api/academy/benchmarks). Guarded so an unmigrated DB yields zeros.
  */
+type BenchRow = { athlete_id: string | null; time_seconds: number; test_name: string; status?: string | null; recorded_on: string | null };
+
 export async function GET() {
   if (memo && memo.expires > Date.now()) {
     return NextResponse.json(memo.body, { headers: { 'Cache-Control': CDN_CACHE } });
@@ -108,18 +111,23 @@ export async function GET() {
         return rows.filter((r) => isRunActivityType(r.activity_type));   // runs only (#82)
       })(),
       // Top-3 approved 2000m (or the first available test), with the test date.
-      supabase
-        .from('benchmark_results')
-        .select('athlete_id, time_seconds, test_name, status, recorded_on')
-        .eq('coach_id', COACH_ID)
-        .order('time_seconds', { ascending: true })
-        .order('id', { ascending: true })   // a tie keeps one order between requests and caches
-        // A failed read is null: no podium this time, and not cached (below). A missing
-        // table is an empty board.
-        .then(({ data, error }) => (error ? (isMissingTable(error) ? [] : null) : data || [])),
+      // A failed read is null: no podium this time, and not cached (below). A missing table is
+      // an empty board; no `status` column yet (022) is every result approved, as the members' board reads it.
+      (async () => {
+        const read = (cols: string) => supabase
+          .from('benchmark_results')
+          .select(cols)
+          .eq('coach_id', COACH_ID)
+          .order('time_seconds', { ascending: true })
+          .order('id', { ascending: true });   // a tie keeps one order between requests and caches
+        let { data, error } = await read('athlete_id, time_seconds, test_name, status, recorded_on');
+        if (error && isMissingColumn(error, 'status')) ({ data, error } = await read('athlete_id, time_seconds, test_name, recorded_on'));
+        if (error) return isMissingTable(error) ? [] : null;
+        return (data || []) as unknown as BenchRow[];
+      })(),
     ]);
     // Who may stand on the public podium: decided before the top 3 are cut (podiumHidden).
-    const hidden = bench && bench.length ? await podiumHidden(supabase, bench as any[]) : null;
+    const hidden = bench && bench.length ? await podiumHidden(supabase, bench) : null;
     // Either read failed: the answer is sent without a podium, but neither memoised nor CDN-cached,
     // so one slow read doesn't hide the podium for the next hour.
     podiumFailed = bench === null || (bench.length > 0 && hidden === null);
@@ -132,14 +140,14 @@ export async function GET() {
     }
 
     if (bench && bench.length) {
-      const approved = hidden === null ? [] : bench.filter((b: any) => (b.status ?? 'approved') === 'approved'
+      const approved = hidden === null ? [] : bench.filter((b) => (b.status ?? 'approved') === 'approved'
         && b.athlete_id && !hidden.has(String(b.athlete_id)));
-      const test = approved.find((b: any) => b.test_name === '2000m')?.test_name || approved[0]?.test_name;
-      const forTest = approved.filter((b: any) => b.test_name === test);
+      const test = approved.find((b) => b.test_name === '2000m')?.test_name || approved[0]?.test_name;
+      const forTest = approved.filter((b) => b.test_name === test);
       // Times only: the public page names nobody (the board with names is members-only,
       // GET /api/academy/benchmarks). `name` stays in the shape, empty, for the apps that read it.
-      out.topResults = forTest.slice(0, 3).map((b: any) => ({ name: '', timeSeconds: Number(b.time_seconds), test: b.test_name }));
-      out.testDate = forTest.find((b: any) => b.recorded_on)?.recorded_on || null;
+      out.topResults = forTest.slice(0, 3).map((b) => ({ name: '', timeSeconds: Number(b.time_seconds), test: b.test_name }));
+      out.testDate = forTest.find((b) => b.recorded_on)?.recorded_on || null;
     }
     ok = true;
   } catch (e) {
@@ -171,11 +179,12 @@ async function podiumHidden(
     const out = new Set(closed);
     if (!ids.length) return out;
     // One read of the club's rows decides the rest, and it fails closed (pendingAthleteIds would fail
-    // open): still waiting for approval, removed or deleted (the account was closed; its results keep
+    // open): still waiting for approval, removed, disconnected or deleted (the account was closed; its results keep
     // the id), hiding pace, off the boards. A column not pasted yet (195, the opt-out) hides nobody by
     // that rule only, as readRoster reads it: the read is retried without that one column, so the
     // others still hold. Any other error: no podium. A runner who turns one of these on leaves the
-    // public podium with the memo and the CDN copy, within five minutes.
+    // public podium when the memo and the CDN copy turn over: five minutes, plus one stale visit
+    // after that (stale-while-revalidate), which on a quiet hour can be an older copy.
     let cols = ['approved', 'status', 'email', 'default_hidden_fields', 'leaderboard_opt_out'];
     let data: unknown[] | null = null;
     for (;;) {
@@ -189,7 +198,7 @@ async function podiumHidden(
     const seen = new Set<string>();
     for (const a of data as Array<{ id: string; approved?: boolean | null; status?: string | null; email?: string | null; default_hidden_fields?: unknown; leaderboard_opt_out?: boolean | null }>) {
       seen.add(a.id);
-      if (a.approved === false || a.status === 'removed' || hasDeletedAddress(a)
+      if (a.approved === false || isClosedAccount(a.status) || hasDeletedAddress(a)
         || hidesPace(a.default_hidden_fields) || a.leaderboard_opt_out) out.add(a.id);
     }
     // A result whose runner has no club row (deleted, another club): nobody can say they agreed.

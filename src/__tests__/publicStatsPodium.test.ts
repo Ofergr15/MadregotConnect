@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
  * a failed read shows no podium at all.
  */
 type Row = Record<string, unknown>;
-const h = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, failTable: null as string | null, missingCol: null as string | null, failEq: null as string | null, failCol: null as string | null, failRoster: false }));
+const h = vi.hoisted(() => ({ tables: {} as Record<string, Row[]>, failTable: null as string | null, missingCol: null as string | null, failEq: null as string | null, failCol: null as string | null, failRoster: false, orders: [] as Array<[string, string]>, missingBenchCol: null as string | null }));
 
 function fakeDb() {
   return {
@@ -19,7 +19,7 @@ function fakeDb() {
         || (table === 'athletes' && ((!!h.failEq && eqs.includes(h.failEq)) || (!!h.failCol && cols.includes(h.failCol))));
       let cols = '';
       b.select = (c: string) => { cols = c || ''; return b; };
-      b.order = () => b;
+      b.order = (c: string) => { h.orders.push([table, c]); return b; };
       const eqs: string[] = [];
       b.eq = (k: string, v: unknown) => { eqs.push(k); rows = rows.filter((r) => !has(r, k) || r[k] === v); return b; };
       b.in = (k: string, v: unknown[]) => { rows = rows.filter((r) => v.includes(r[k])); return b; };
@@ -27,6 +27,8 @@ function fakeDb() {
       b.range = (a: number, z: number) => { rows = rows.slice(a, z + 1); return b; };
       b.then = (res: (v: unknown) => unknown) =>
         Promise.resolve(fail() ? { data: null, error: { code: '57014', message: 'timeout' } }
+          : h.missingBenchCol && table === 'benchmark_results' && cols.includes(h.missingBenchCol)
+            ? { data: null, error: { code: '42703', message: `column benchmark_results.${h.missingBenchCol} does not exist` } }
           : h.missingCol && table === 'athletes' && cols.includes(h.missingCol)
             ? { data: null, error: { code: '42703', message: `column athletes.${h.missingCol} does not exist` } }
             : { data: rows, error: null }).then(res);
@@ -53,6 +55,8 @@ beforeEach(() => {
   h.failEq = null;
   h.failCol = null;
   h.failRoster = false;
+  h.orders = [];
+  h.missingBenchCol = null;
   h.tables = {
     athletes: [
       athlete(A(1)), athlete(A(2)), athlete(A(3)), athlete(A(4)),
@@ -138,7 +142,8 @@ describe('GET /api/public/stats podium', () => {
   it('a removed or deleted account is not on it', async () => {
     (h.tables.athletes.find((a) => a.id === A(1)) as Row).status = 'removed';
     (h.tables.athletes.find((a) => a.id === A(2)) as Row).email = `deleted+${A(2)}@invalid`;
-    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([402, 403]);
+    (h.tables.athletes.find((a) => a.id === A(3)) as Row).status = 'disconnected';
+    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([403]);
   });
   it('every 2000m runner hidden: another test, or nothing, never a hidden runner', async () => {
     for (const a of h.tables.athletes) a.leaderboard_opt_out = true;
@@ -157,5 +162,15 @@ describe('GET /api/public/stats podium', () => {
     expect((await GET()).headers.get('Cache-Control')).toBe('no-store');
     h.failRoster = false;
     expect((await GET()).headers.get('Cache-Control')).not.toBe('no-store');
+  });
+
+  it('ties keep one order: by time, then id', async () => {
+    await stats();
+    expect(h.orders.filter(([t]) => t === 'benchmark_results').map(([, c]) => c)).toEqual(['time_seconds', 'id']);
+  });
+  it('no status column yet: every result counts as approved, still filtered', async () => {
+    h.missingBenchCol = 'status';
+    for (const r of h.tables.benchmark_results) delete r.status;
+    expect((await stats()).topResults.map((r) => r.timeSeconds)).toEqual([400, 401, 402]);
   });
 });
