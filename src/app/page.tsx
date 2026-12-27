@@ -477,7 +477,9 @@ export default function HomePage() {
                       <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-page to-ink-300 pt-3 shadow-inner" style={{ height: '96px' }}>
                         <span className="text-lg font-black text-ink-700/90">2</span>
                       </div>
-                      <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[1].name.split(' ')[0]}</span>
+                      {stats.topResults[1].name && (
+                        <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[1].name.split(' ')[0]}</span>
+                      )}
                     </div>
                   )}
                   {/* 1st place */}
@@ -492,7 +494,9 @@ export default function HomePage() {
                       <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-[#FF8A4D] to-[#FF5315] pt-3 shadow-md" style={{ height: '140px' }}>
                         <span className="text-xl font-black text-ink-700">1</span>
                       </div>
-                      <span className="mt-3 max-w-full truncate text-sm sm:text-base font-black text-ink-900" dir="auto">{stats.topResults[0].name.split(' ')[0]}</span>
+                      {stats.topResults[0].name && (
+                        <span className="mt-3 max-w-full truncate text-sm sm:text-base font-black text-ink-900" dir="auto">{stats.topResults[0].name.split(' ')[0]}</span>
+                      )}
                     </div>
                   )}
                   {/* 3rd place */}
@@ -505,7 +509,9 @@ export default function HomePage() {
                       <div className="flex w-full items-start justify-center rounded-t-2xl bg-gradient-to-b from-[#C43C0B] to-[#9E3009] pt-3 shadow-inner" style={{ height: '68px' }}>
                         <span className="text-lg font-black text-white/95">3</span>
                       </div>
-                      <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[2].name.split(' ')[0]}</span>
+                      {stats.topResults[2].name && (
+                        <span className="mt-3 max-w-full truncate text-xs sm:text-sm font-bold text-ink-900" dir="auto">{stats.topResults[2].name.split(' ')[0]}</span>
+                      )}
                     </div>
                   )}
                 </div>
