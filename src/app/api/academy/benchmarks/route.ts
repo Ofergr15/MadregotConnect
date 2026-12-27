@@ -394,7 +394,8 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ success: true, rejected: true });
     }
     if (action === 'restore') {
-      // Undo a rejection: the result waits for a decision again. Only a rejected result.
+      // Undo a rejection: the result waits for a decision again. Only a rejected result; no seenSeconds
+      // check, since the status guard already refuses one the runner has corrected since (now pending).
       const { data, error } = await supabase.from('benchmark_results').update({ status: 'pending' })
         .eq('id', id).eq('coach_id', COACH_ID).eq('status', 'rejected').select().maybeSingle();
       if (error) throw error;

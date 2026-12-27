@@ -44,10 +44,15 @@ export function AcademyResults() {
   const fetchResults = useCallback(async () => {
     setLoading(true);
     try {
-      const [approvedRes, pendingRes] = await Promise.all([
+      const [approvedRes, pendingRes, rejectedList] = await Promise.all([
         // Both carry the session: the board is members-only, the pending queue staff's.
         apiHeaders().then(headers => fetch('/api/academy/benchmarks', { headers })),
         apiHeaders().then(headers => fetch('/api/academy/benchmarks?status=pending', { headers })),
+        // Rejected results are kept so a mistake can be undone. Not reading them only hides the undo list.
+        apiHeaders().then(headers => fetch('/api/academy/benchmarks?status=rejected', { headers }))
+          .then(r => (r.ok ? r.json() : { results: [] }))
+          .then(j => (j.results || []) as Result[])
+          .catch(() => [] as Result[]),
       ]);
       // An error's body has no results in it, and would read as an empty board.
       if (!approvedRes.ok || !pendingRes.ok) throw new Error(`benchmarks ${approvedRes.status} ${pendingRes.status}`);
@@ -55,11 +60,7 @@ export function AcademyResults() {
       const pend = await pendingRes.json();
       setResults(data.results || []);
       setPending(pend.results || []);
-      // Rejected results are kept so a mistake can be undone. Not reading them only hides the undo list.
-      apiHeaders().then(headers => fetch('/api/academy/benchmarks?status=rejected', { headers }))
-        .then(r => (r.ok ? r.json() : { results: [] }))
-        .then(j => setRejected(j.results || []))
-        .catch(() => setRejected([]));
+      setRejected(rejectedList);
       const t: string[] = data.tests && data.tests.length ? data.tests : ['2000m'];
       setTests(t);
       setTest(prev => (t.includes(prev) ? prev : t[0]));
