@@ -13,8 +13,9 @@ const onlyPublished: unknown[] = [];
 vi.mock('@/lib/quality-session/server', () => ({ loadQualityWorkout: async (_db: unknown, _d: string, only?: unknown) => { onlyPublished.push(only); return workout(); } }));
 
 const came = vi.fn(() => ['a', 'b', 'answered', 'coach', 'off']);
+const missing = vi.hoisted(() => ({ value: false }));
 vi.mock('@/lib/attendance/real-server', () => ({
-  sessionsBetween: async (_db: unknown, from: string) => [{ date: from, held: true, groups: [], came: came(), said: [] }],
+  sessionsBetween: async (_db: unknown, from: string) => [{ date: from, held: true, groups: [], came: came(), said: [], ...(missing.value ? { runsMissing: true } : {}) }],
   presenceBetween: async () => marks(),
 }));
 const marks = vi.fn((): Record<string, unknown> | null => ({}));
@@ -118,12 +119,16 @@ describe('runSessionReviewPushes', () => {
     expect(ledger).toEqual([]);
   });
 
-  it('sends nothing when the coach marks cannot be read', async () => {
+  it('sends nothing when the coach marks or the morning’s runs cannot be read', async () => {
     const { runSessionReviewPushes } = await import('@/lib/session-review/server');
     marks.mockReturnValue(null);
     await expect(runSessionReviewPushes(fakeDb() as never, TUE_1030)).rejects.toBeTruthy();
     expect(pushes).toEqual([]);
     marks.mockReturnValue({});
+    missing.value = true;
+    await expect(runSessionReviewPushes(fakeDb() as never, TUE_1030)).rejects.toBeTruthy();
+    expect(pushes).toEqual([]);
+    missing.value = false;
   });
 
   it('stays quiet outside the window, on other days, on an easy morning and with no switch on', async () => {

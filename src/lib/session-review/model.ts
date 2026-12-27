@@ -16,8 +16,8 @@
 // fires when the run syncs. This one asks about the club's session or week.
 //
 // A session = a team day (Tue / Fri, lib/attendance/together.ts TEAM_DAYS) whose morning the plan
-// (or the owner's pick on the plan screen) calls a quality session (lib/quality-session/server.ts
-// loadQualityWorkout) — not a long run. Taking part = the coach's presence mark when there is one
+// (or the owner's pick on the plan screen) calls a quality session or a long run, in the published
+// week (lib/quality-session/server.ts loadQualityWorkout). Taking part = the coach's presence mark when there is one
 // (it is the record), otherwise ran with the group (GPS, the feed's "רצו יחד" rule) or checked in.
 //
 // Server half: ./server.ts. Routes: /api/session-review (member), /api/session-review/summary

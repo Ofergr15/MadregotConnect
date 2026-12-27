@@ -81,8 +81,11 @@ export async function participantsOn(db: Db, date: string, today = israelToday()
     presenceBetween(db, date, date),
     db.from('practice_checkins').select('athlete_id').eq('session_date', date),
   ]);
-  // A push can't be taken back: unread coach marks must not read as "no one marked absent".
+  // A push can't be taken back, and a missed one is asked again next tick: an unread signal must not
+  // read as "nobody". Coach marks, the morning's runs, the check-ins (a missing table is none).
   if (strict && presence == null) throw new Error('coach marks could not be read');
+  if (strict && days.find((d) => d.date === date)?.runsMissing) throw new Error("the morning's runs could not be read");
+  if (strict && checkins.error && !isMissingTable(checkins.error)) throw new Error('check-ins could not be read');
   const signals: AttendanceSignals = {
     coach: new Map(Object.entries(presence?.[date] ?? {}).map(([id, m]) => [id, m.present])),
     together: new Set(days.find((d) => d.date === date)?.came ?? []),

@@ -24,6 +24,7 @@ export const NATIVE_TARGET_KINDS = [
   'workoutFeedback', 'qualitySession', 'pushHealth', 'photos', 'weekSetup', 'settings', 'review',
   'content', 'groupChat', 'coachPain', 'painReport', 'painCheckin',
   'academyTrainee', 'workoutShares', 'weekSummaryEditor', 'podium', 'podiumAdmin', 'onboardingFunnel', 'dailySummary',
+  'sessionReview', 'sessionReviews',
 ] as const;
 export type NativeTargetKind = (typeof NATIVE_TARGET_KINDS)[number];
 
@@ -62,6 +63,8 @@ export const PUSH_TARGETS: readonly PushTarget[] = [
   { pattern: '/dashboard/feedback', kind: 'runnerFeedback', screen: 'Staff: runner feedback' },
   { pattern: '/dashboard/workout-feedback', kind: 'workoutFeedback', screen: 'Post-workout feedback (optionally ?feedback=<id>)' },
   { pattern: '/dashboard/quality-session', kind: 'qualitySession', screen: 'Quality session' },
+  { pattern: '/dashboard/session-review', kind: 'sessionReview', screen: 'Session / week feedback (?kind=week&date=)' },
+  { pattern: '/dashboard/session-reviews', kind: 'sessionReviews', screen: 'Staff: session feedback answers' },
   { pattern: '/dashboard/staff/daily-summary', kind: 'dailySummary', screen: 'Staff: numbers of a day with a marked workout (?date=)' },
   { pattern: '/dashboard/push-health', kind: 'pushHealth', screen: 'Staff: push health' },
   { pattern: '/dashboard/photos', kind: 'photos', screen: 'Photos gallery' },
