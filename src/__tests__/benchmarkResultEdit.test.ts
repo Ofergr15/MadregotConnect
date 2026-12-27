@@ -363,12 +363,12 @@ describe('review round 3', () => {
     expect(r).toMatchObject({ status: 409, body: { code: 'changed' } });
     expect(row('mine')).toMatchObject({ status: 'pending', time_seconds: 310 });
   });
-  it('rejecting a time that changed since is 409 and deletes nothing', async () => {
+  it('rejecting a time that changed since is 409 and changes nothing', async () => {
     row('mine').time_seconds = 310;
     expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 400 })).status).toBe(409);
-    expect(row('mine')).toBeTruthy();
+    expect(row('mine').status).toBe('pending');
     expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 310 })).status).toBe(200);
-    expect(h.db.benchmark_results.some((r) => r.id === 'mine')).toBe(false);
+    expect(row('mine').status, 'kept, as rejected').toBe('rejected');
   });
   it('a name or test that is not short text is 400, not a server error', async () => {
     expect(await post({ athleteName: 42, timeSeconds: 300 })).toBe(400);
@@ -395,5 +395,72 @@ describe('review round 3', () => {
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, athleteId: { id: 'a2' } })).toBe(400);
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, submittedBy: ['a2'] })).toBe(400);
     expect(await post({ athleteName: 'Noa Gal', timeSeconds: 300, notes: 'windy', recordedOn: '2026-12-20' })).toBe(201);
+  });
+});
+
+describe('a rejected result is kept, off the board, and can be undone (review of Ofer\'s answer)', () => {
+  const patch = async (body: Row) => {
+    const res = await PATCH(new Request('http://x', { method: 'PATCH', body: JSON.stringify(body) }));
+    return { status: res.status, body: await res.json() };
+  };
+  const post = async (body: Row) => {
+    const res = await POST(new Request('http://x', { method: 'POST', body: JSON.stringify(body) }));
+    return { status: res.status, body: await res.json() };
+  };
+  const top = (id: string, sec: number) => ({ id, coach_id: 'club', test_name: '2000m', athlete_name: id, athlete_id: null, time_seconds: sec, status: 'approved', notes: null });
+
+  it('rejecting keeps the row as rejected; restore sends it back to the queue', async () => {
+    expect((await patch({ id: 'mine', action: 'reject', seenSeconds: 400 })).status).toBe(200);
+    expect(row('mine')).toMatchObject({ status: 'rejected', time_seconds: 400 });
+    expect((await patch({ id: 'mine', action: 'restore' })).status).toBe(200);
+    expect(row('mine').status).toBe('pending');
+  });
+  it('restore is only for a rejected result', async () => {
+    const r = await patch({ id: 'short', action: 'restore' });
+    expect(r).toMatchObject({ status: 409, body: { code: 'not_rejected' } });
+    expect(row('short').status).toBe('approved');
+  });
+  it('a rejected result takes no top-3 place', async () => {
+    h.db.benchmark_results.push({ ...top('r1', 300), status: 'rejected' }, top('f1', 350), top('f2', 360));
+    h.caller = runner('a2');
+    // Only two approved places taken (350, 360) and 'short' itself: 410 is 3rd of what counts.
+    await edit('short', { timeSeconds: 405 });
+    expect(row('short').status).toBe('pending');
+    h.db.benchmark_results.push(top('f3', 370));
+    row('short').status = 'approved';
+    await edit('short', { timeSeconds: 408 });
+    expect(row('short').status, 'with three approved ahead, the rejected 300 does not push it out').toBe('approved');
+  });
+  it('a runner correcting their rejected result sends it back to the queue; a new submission works too', async () => {
+    row('mine').status = 'rejected';
+    h.caller = runner('a1');
+    expect((await edit('mine', { timeSeconds: 405 })).status).toBe(200);
+    expect(row('mine')).toMatchObject({ status: 'pending', time_seconds: 405 });
+    expect((await post({ athleteName: 'Dor Levi', submittedBy: 'a1', timeSeconds: 900 })).status).toBe(201);
+  });
+  it('staff editing a rejected result leave it rejected (approve is its own action)', async () => {
+    row('mine').status = 'rejected';
+    await edit('mine', { timeSeconds: 405 });
+    expect(row('mine').status).toBe('rejected');
+  });
+
+  it('a runner\'s changed note on a result that holds a top-3 place waits for approval', async () => {
+    Object.assign(row('short'), { notes: 'windy' });
+    h.caller = runner('a2');
+    await edit('short', { timeSeconds: 410, notes: 'a new note' });
+    expect(row('short')).toMatchObject({ notes: 'a new note', status: 'pending' });
+  });
+  it('the same note, or a changed note outside the top 3, stays approved', async () => {
+    Object.assign(row('short'), { notes: 'windy' });
+    h.caller = runner('a2');
+    await edit('short', { timeSeconds: 410, notes: 'windy' });
+    expect(row('short').status).toBe('approved');
+    h.db.benchmark_results.push(top('f1', 350), top('f2', 360), top('f3', 370));
+    await edit('short', { timeSeconds: 410, notes: 'changed' });
+    expect(row('short')).toMatchObject({ notes: 'changed', status: 'approved' });
+  });
+  it('staff change a note on a top-3 result without approval', async () => {
+    await edit('short', { timeSeconds: 410, notes: 'staff note' });
+    expect(row('short')).toMatchObject({ notes: 'staff note', status: 'approved' });
   });
 });

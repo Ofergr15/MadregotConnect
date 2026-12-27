@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { useTranslations } from 'next-intl';
-import { Plus, Trophy, Pencil, Trash2, X, Medal, Check, Clock } from 'lucide-react';
+import { Plus, Trophy, Pencil, Trash2, X, Medal, Check, Clock, Undo2 } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { parseTime, formatTime } from '@/lib/academy/benchmark';
 import { apiHeaders } from '@/lib/api';
@@ -28,6 +28,7 @@ export function AcademyResults() {
   const t = useTranslations('academyResults');
   const [results, setResults] = useState<Result[]>([]);
   const [pending, setPending] = useState<Result[]>([]);
+  const [rejected, setRejected] = useState<Result[]>([]);
   const [tests, setTests] = useState<string[]>([]);
   const [test, setTest] = useState('2000m');
   const [loading, setLoading] = useState(true);
@@ -54,6 +55,11 @@ export function AcademyResults() {
       const pend = await pendingRes.json();
       setResults(data.results || []);
       setPending(pend.results || []);
+      // Rejected results are kept so a mistake can be undone. Not reading them only hides the undo list.
+      apiHeaders().then(headers => fetch('/api/academy/benchmarks?status=rejected', { headers }))
+        .then(r => (r.ok ? r.json() : { results: [] }))
+        .then(j => setRejected(j.results || []))
+        .catch(() => setRejected([]));
       const t: string[] = data.tests && data.tests.length ? data.tests : ['2000m'];
       setTests(t);
       setTest(prev => (t.includes(prev) ? prev : t[0]));
@@ -69,8 +75,9 @@ export function AcademyResults() {
   useEffect(() => { fetchResults(); }, [fetchResults]);
 
   // The time on screen goes with the decision: if the runner changed it meanwhile, nothing is done (409).
-  const moderate = async ({ id, time_seconds }: { id: string; time_seconds: number }, action: 'approve' | 'reject') => {
+  const moderate = async ({ id, time_seconds }: { id: string; time_seconds: number }, action: 'approve' | 'reject' | 'restore') => {
     setPending(prev => prev.filter(p => p.id !== id));
+    setRejected(prev => prev.filter(p => p.id !== id));
     setFailed(false);
     try {
       const res = await fetch('/api/academy/benchmarks', {
@@ -160,6 +167,24 @@ export function AcademyResults() {
             ))}
           </div>
         </div>
+      )}
+
+      {/* Rejected results: kept so staff can undo a rejection. Not on the board, not counted. */}
+      {rejected.length > 0 && (
+        <details className="bg-page/40 border border-page rounded-2xl p-4">
+          <summary className="text-sm font-bold text-ink-500 cursor-pointer min-h-[44px] flex items-center">{t('rejectedTitle', { count: rejected.length })}</summary>
+          <div className="space-y-1.5 mt-2">
+            {rejected.map(r => (
+              <div key={r.id} className="flex items-center gap-3 rounded-lg px-3 py-2">
+                <div className="flex-1 min-w-0 text-sm text-ink-500 truncate" dir="auto">
+                  {r.athlete_name}<span className="text-ink-400"> · {r.test_name}</span>
+                </div>
+                <span className="text-sm text-ink-500 tabular-nums">{formatTime(r.time_seconds)}</span>
+                <button onClick={() => moderate(r, 'restore')} className="p-2.5 rounded-lg text-ink-500 hover:bg-page min-h-[44px] min-w-[44px]" title={t('restore')} aria-label={t('restore')}><Undo2 className="h-4 w-4" /></button>
+              </div>
+            ))}
+          </div>
+        </details>
       )}
 
       <div className="flex items-center justify-between gap-3">
@@ -254,7 +279,7 @@ export function AcademyResults() {
         onConfirm={() => { if (deleteTarget) remove(deleteTarget); }}
       />
 
-      {/* A rejected submission is deleted, with the time and the note a member typed. */}
+      {/* A rejected submission is kept as rejected (off the board), so it can be undone. */}
       <ConfirmSheet
         open={!!rejecting}
         onOpenChange={(o) => !o && setRejecting(null)}

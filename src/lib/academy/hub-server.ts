@@ -219,8 +219,9 @@ export async function readHub(opts: {
       return isMissingColumn(live.error, 'archived_at') ? read<{ id: string }[]>(candidates(), []) : read<{ id: string }[]>(Promise.resolve(live), []);
     });
     payload.pipeline = pipeline(trainees.map((t) => ({ coachIds: t.coachIds, paused: t.paused, hasAnyPlan: by(plans, t.athleteId).length > 0 })), registered?.length ?? null);
-    const tests = await part('tests', () => read<any[]>(supabase.from('benchmark_results').select('athlete_id, time_seconds, test_name').in('athlete_id', ids), []));
-    if (tests) payload.roundBuckets = roundBuckets(tests.filter((t) => /2000/.test(String(t.test_name || ''))).map((t) => Number(t.time_seconds)));
+    const tests = await part('tests', () => read<any[]>(supabase.from('benchmark_results').select('athlete_id, time_seconds, test_name, status').in('athlete_id', ids), []));
+    // A rejected result is kept for undo, never counted (benchmarks route, PATCH reject).
+    if (tests) payload.roundBuckets = roundBuckets(tests.filter((t) => t.status !== 'rejected' && /2000/.test(String(t.test_name || ''))).map((t) => Number(t.time_seconds)));
     // Retention (doc p.3 "שייכות ושימור"): payment recorded this month + an event this month.
     // Three counts beside each other, so one that was not read leaves out all of them.
     const activeIds = trainees.filter((t) => !t.paused).map((t) => t.athleteId);
@@ -263,8 +264,8 @@ async function readSelf(
   const nextReady = !!t?.hasNextPlan;
   const delivered = await part('watch', () => read<any[]>(supabase.from('workout_deliveries').select('status').eq('athlete_id', id).gte('workout_date', weekStart), []));
   const watch = !row?.garmin_auth ? 'not_connected' : !delivered ? null : delivered.some((d) => d.status === 'sent' || d.status === 'delivered') ? 'pushed' : 'pending';
-  const benchmarks = ((await part('benchmarks', () => read<any[]>(supabase.from('benchmark_results').select('recorded_on, time_seconds, test_name').eq('athlete_id', id).order('recorded_on'), []))) ?? [])
-    .filter((b) => /2000/.test(String(b.test_name || ''))).map((b) => ({ date: b.recorded_on, seconds: Number(b.time_seconds) }));
+  const benchmarks = ((await part('benchmarks', () => read<any[]>(supabase.from('benchmark_results').select('recorded_on, time_seconds, test_name, status').eq('athlete_id', id).order('recorded_on'), []))) ?? [])
+    .filter((b) => b.status !== 'rejected' && /2000/.test(String(b.test_name || ''))).map((b) => ({ date: b.recorded_on, seconds: Number(b.time_seconds) }));
   const weeklyKm = (await part('weeklyKm', async () => {
     const v = await fetchWeeklyVolume(supabase, { athleteIds: [id], weeks: 12, currentWeekStart: weekStartOn(israelDateAnchor(now), startDay), startDay });
     return (v.byAthlete.get(id) || []).map((w) => ({ weekStart: w.weekStart, km: Math.round(w.meters / 100) / 10 }));

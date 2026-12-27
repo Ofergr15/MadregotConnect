@@ -24,7 +24,7 @@ interface RosterRow {
   groups?: { name: string | null } | null;
 }
 
-interface BenchmarkRow { athlete_id: string; time_seconds: number | string | null; recorded_on: string | null }
+interface BenchmarkRow { athlete_id: string; time_seconds: number | string | null; recorded_on: string | null; status?: string | null }
 
 export interface RosterPerson extends BoardPerson, RecordFacts {
   squadCompare: boolean;
@@ -119,11 +119,13 @@ export async function officialActivityIds(db: Db): Promise<Set<string>> {
 /** Best 2000 m benchmark per athlete. */
 export async function benchmarkBests(db: Db): Promise<Array<{ athleteId: string; seconds: number; date: string | null }>> {
   const { data, error } = await db.from('benchmark_results')
-    .select('athlete_id, time_seconds, test_name, recorded_on')
+    .select('athlete_id, time_seconds, test_name, recorded_on, status')
     .eq('coach_id', COACH_ID).eq('test_name', '2000m').not('athlete_id', 'is', null);
   if (error) return [];
   const best = new Map<string, { athleteId: string; seconds: number; date: string | null }>();
   for (const r of (data || []) as unknown as BenchmarkRow[]) {
+    // Only what staff approved is a best: a pending result isn't vetted yet, a rejected one never was.
+    if ((r.status ?? 'approved') !== 'approved') continue;
     const s = Number(r.time_seconds);
     if (!Number.isFinite(s) || s <= 0) continue;
     // A typed benchmark faster than the 2000 m world record or slower than a walk is a typo, not

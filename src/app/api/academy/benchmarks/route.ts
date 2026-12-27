@@ -76,6 +76,7 @@ interface ExistingResult {
   submitted_by: string | null;
   submitted_at: string | null;
   time_seconds?: number | null;
+  notes?: string | null;
   test_name?: string | null;
 }
 
@@ -229,7 +230,7 @@ export async function POST(request: Request) {
       // submitter it already belongs to, may overwrite it.
       const { data, error } = await supabase
         .from('benchmark_results')
-        .select('athlete_id, athlete_name, status, submitted_by, submitted_at, time_seconds, test_name')
+        .select('athlete_id, athlete_name, status, submitted_by, submitted_at, time_seconds, test_name, notes')
         .eq('id', id)
         .eq('coach_id', COACH_ID)
         .maybeSingle();
@@ -294,10 +295,16 @@ export async function POST(request: Request) {
       test = (asRunner ? existing.test_name : testName || existing.test_name) || test;
       // A plain runner's changed time that lands in the approved top 3 (a new place there, or a
       // place they already had) waits for approval like a new submission does: the top 3 shows only
-      // what staff approved. Rejecting it deletes the result, as for any pending one (PATCH).
-      // Staff, academy coaches included, correct without it.
-      if (plainRunner && status === 'approved' && seconds !== Number(existing.time_seconds)
-        && (await wouldRankTop(supabase, caller, test, seconds, String(id)))) status = 'pending';
+      // what staff approved. So does a changed note on a result that holds a top-3 place, since the
+      // note shows on the members' board beside it. Staff, academy coaches included, correct without it.
+      const noteChanged = (notes || null) !== (existing.notes || null);
+      if (plainRunner && status === 'approved') {
+        const timeChanged = seconds !== Number(existing.time_seconds);
+        if (timeChanged && (await wouldRankTop(supabase, caller, test, seconds, String(id)))) status = 'pending';
+        else if (noteChanged && (await wouldRankTop(supabase, caller, test, timeChanged ? seconds : Number(existing.time_seconds), String(id)))) status = 'pending';
+      }
+      // A rejected result a runner corrects goes back to the queue: staff look at it again.
+      if (asRunner && status === 'rejected') status = 'pending';
       // The submitter may correct their own result, so it must not follow the row to another runner.
       // A new name nobody has is another runner too, also when no account was linked before.
       const handedOver = !asRunner && linkedId !== existing.submitted_by
@@ -340,15 +347,17 @@ export async function POST(request: Request) {
 }
 
 /**
- * PATCH /api/academy/benchmarks — approve/reject a pending result. Body: { id, action, seenSeconds? }.
+ * PATCH /api/academy/benchmarks — approve or reject a pending result, or restore a rejected one to
+ * the queue. Body: { id, action: 'approve' | 'reject' | 'restore', seenSeconds? }. A rejected result
+ * is kept (status 'rejected'), off the board.
  * seenSeconds is the time staff were shown; if the result's time changed since, 409 'changed' and
  * nothing is done. A seenSeconds that isn't a time is 400.
  */
 export async function PATCH(request: Request) {
   try {
     const { id, action, seenSeconds } = await request.json();
-    if (!id || !['approve', 'reject'].includes(action)) {
-      return NextResponse.json({ error: 'id and action (approve|reject) required' }, { status: 400 });
+    if (!id || !['approve', 'reject', 'restore'].includes(action)) {
+      return NextResponse.json({ error: 'id and action (approve|reject|restore) required' }, { status: 400 });
     }
     const { denied, caller } = await resolveVerifiedCaller(request);
     if (denied) return denied;
@@ -367,13 +376,24 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: 'seenSeconds must be a time in seconds', code: 'bad_request' }, { status: 400 });
     }
     if (action === 'reject') {
-      // Rejecting deletes the result, a runner's pending correction of an approved one included.
-      let del = supabase.from('benchmark_results').delete().eq('id', id).eq('coach_id', COACH_ID);
-      if (seen !== null) del = del.eq('time_seconds', seen);
-      const { data, error } = await del.select('id');
+      // A rejected result stays stored as 'rejected', so a mistake can be undone ('restore'). It is
+      // not on the board, takes no place and counts nowhere: every reader counts 'approved' only, or
+      // leaves 'rejected' out. A runner may still send a new result, or correct this one (it goes
+      // back to the queue). DELETE still removes a result for good.
+      let rej = supabase.from('benchmark_results').update({ status: 'rejected' }).eq('id', id).eq('coach_id', COACH_ID);
+      if (seen !== null) rej = rej.eq('time_seconds', seen);
+      const { data, error } = await rej.select('id');
       if (error) throw error;
       if (seen !== null && !(data || []).length) return NextResponse.json({ error: 'The result changed, look again', code: 'changed' }, { status: 409 });
       return NextResponse.json({ success: true, rejected: true });
+    }
+    if (action === 'restore') {
+      // Undo a rejection: the result waits for a decision again. Only a rejected result.
+      const { data, error } = await supabase.from('benchmark_results').update({ status: 'pending' })
+        .eq('id', id).eq('coach_id', COACH_ID).eq('status', 'rejected').select().maybeSingle();
+      if (error) throw error;
+      if (!data) return NextResponse.json({ error: 'The result is not rejected', code: 'not_rejected' }, { status: 409 });
+      return NextResponse.json({ result: data });
     }
     let upd = supabase.from('benchmark_results').update({ status: 'approved' }).eq('id', id).eq('coach_id', COACH_ID);
     if (seen !== null) upd = upd.eq('time_seconds', seen);

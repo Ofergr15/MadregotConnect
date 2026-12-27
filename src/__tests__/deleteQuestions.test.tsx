@@ -210,3 +210,18 @@ it('nothing here promises that the server refuses', () => {
   for (const a of asks) expect(a).not.toMatch(/אי אפשר למחוק/);
   for (const n of [0, 1, 3]) expect(createTranslator({ locale: 'en', messages: en, namespace: 'podiumAdmin' })('deleteSentRound', { count: n })).toMatch(/cannot be undone/);
 });
+
+it('a rejected result is listed for staff and can go back to approval', async () => {
+  const r = { id: 'rj', test_name: '2000m', athlete_name: 'Dana', athlete_id: 'a', time_seconds: 363, notes: null, recorded_on: null, rank: null, status: 'rejected' };
+  answers = [
+    ['GET', '/api/academy/benchmarks?status=rejected', 200, { results: [r] }],
+    ['GET', '/api/academy/benchmarks?status=pending', 200, { results: [] }],
+    ['GET', '/api/academy/benchmarks', 200, { results: [], tests: ['2000m'] }],
+    ['PATCH', '/api/academy/benchmarks', 200, { result: { ...r, status: 'pending' } }],
+  ];
+  const { AcademyResults } = await import('@/components/AcademyResults');
+  await show(<AcademyResults />);
+  expect(await screen.findByText(he.academyResults.rejectedTitle.replace('{count}', '1'))).toBeTruthy();
+  await act(async () => { fireEvent.click(screen.getByTitle(he.academyResults.restore)); });
+  expect(sent).toEqual([['PATCH', '/api/academy/benchmarks', { id: 'rj', action: 'restore', seenSeconds: 363 }]]);
+});

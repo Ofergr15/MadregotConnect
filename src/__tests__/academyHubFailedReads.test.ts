@@ -14,7 +14,7 @@ const SCHEMA: Record<string, string[]> = {
   academy_trainee_reports: ['athlete_id', 'workout_date', 'pain', 'created_at', 'read_at'],
   academy_workout_feedback: ['athlete_id', 'author_id', 'created_at', 'sent_at'],
   academy_candidates: ['id', 'accepted_at', 'archived_at'],
-  benchmark_results: ['athlete_id', 'time_seconds', 'test_name', 'recorded_on'],
+  benchmark_results: ['athlete_id', 'time_seconds', 'test_name', 'recorded_on', 'status'],
   academy_payments: ['athlete_id', 'period'],
   events: ['id', 'date'],
   event_registrations: ['athlete_id', 'status', 'event_id'],
