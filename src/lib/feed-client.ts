@@ -226,6 +226,10 @@ export async function downscale(file: File, maxEdge = 1600, quality = 0.82): Pro
     canvas.height = h;
     const ctx = canvas.getContext('2d');
     if (!ctx) return { blob: file, w: bitmap.width, h: bitmap.height };
+    // JPEG has no transparency: without a fill, a browser paints a transparent
+    // PNG's background black. White matches the server's own flatten.
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
     ctx.drawImage(bitmap, 0, 0, w, h);
     bitmap.close?.();
 
@@ -236,6 +240,14 @@ export async function downscale(file: File, maxEdge = 1600, quality = 0.82): Pro
   } catch {
     return { blob: file, w: null, h: null };
   }
+}
+
+/** What the profile page shows when a photo upload fails. A refusal from the hosting
+ *  platform (a body too big to pass on) is a 413 with no JSON, so only the status is read. */
+export function avatarUploadFailure(status: number, code?: string): 'photoTooLarge' | 'photoFormat' | 'photo' {
+  if (status === 413) return 'photoTooLarge';
+  if (status === 415 && code === 'photo_format') return 'photoFormat';
+  return 'photo';
 }
 
 export async function uploadMedia(file: File): Promise<FeedMedia> {

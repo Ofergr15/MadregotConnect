@@ -121,8 +121,8 @@ export async function POST(request: Request) {
 
     const { data: urlData } = supabase.storage.from('avatars').getPublicUrl(path);
     const avatarUrl = `${urlData.publicUrl}?v=${Date.now()}`;
-    // 128/512 px square WebP copies (lib/images/variants.ts). Best effort: a photo
-    // sharp can't decode still saves, just without the `sz` marker.
+    // 128/512 px square WebP copies (lib/images/variants.ts). Best effort: if they
+    // fail, the photo still saves, just without the `sz` marker.
     const sizes = await storeVariants(supabase.storage.from('avatars'), buffer, path, AVATAR_VARIANT_SIZES, { square: true });
     const storedUrl = withVariantMarker(avatarUrl, sizes);
 

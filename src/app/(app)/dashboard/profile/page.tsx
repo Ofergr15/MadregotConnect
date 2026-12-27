@@ -32,7 +32,7 @@ import { InsetSection, InsetRow } from '@/components/ui/InsetList';
 import { ProfileOverview } from '@/components/profile/ProfileOverview';
 import { SetupChecklist } from '@/components/onboarding/SetupChecklist';
 import { ONBOARDING_KEY } from '@/lib/onboarding/use-onboarding';
-import { downscale } from '@/lib/feed-client';
+import { avatarUploadFailure, downscale } from '@/lib/feed-client';
 import { Sheet, SegmentedControl, BackNav, SaveFailed } from '@/components/ui';
 import { PackTiles, dayMonth, laneOf } from '@/components/packs/PackSwitch';
 import { groupChangeDate } from '@/lib/groups/pending-change';
@@ -591,9 +591,7 @@ function ProfileContent() {
       });
       // A refusal from the hosting platform (a body it won't pass on) is not JSON.
       const data = await res.json().catch(() => ({} as { avatarUrl?: string; code?: string }));
-      if (res.status === 413) setFailed('photoTooLarge');
-      else if (res.status === 415 && data.code === 'photo_format') setFailed('photoFormat');
-      else if (res.ok && data.avatarUrl) {
+      if (res.ok && data.avatarUrl) {
         setAvatarUrl(data.avatarUrl);
         // The cached /api/athletes/me still carries the OLD avatar, and picking a
         // file can blur and refocus the page — which is exactly when SWR
@@ -605,7 +603,7 @@ function ProfileContent() {
         // it's the only one that needs a nudge rather than the checklist's own
         // revalidate-on-open.
         globalMutate(ONBOARDING_KEY);
-      } else setFailed('photo');
+      } else setFailed(avatarUploadFailure(res.status, data.code));
     } catch { setFailed('photo'); } // the existing photo stays
     finally {
       setUploadingPhoto(false);

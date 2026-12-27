@@ -1052,7 +1052,9 @@ id: read `athletes.avatar_url`.
 Since #1419 the photo itself is re-made on the server for everyone (sharp: turned upright, at most
 1024 px, transparent parts on white, a JPEG with no EXIF and so no location; `${athleteId}/${uuid}.jpg`).
 A file sharp can't read, or that isn't a raster photo format, is 415 `photo_format`; over 4 MB or 60 MP is 413
-(`payload_too_large` / `photo_dimensions`). Pinned by `src/__tests__/avatarReencode.test.ts`.
+(`payload_too_large` / `photo_dimensions`). A HEIC from a desktop browser that can't decode it is a 415 too
+(the server's sharp reads HEIF but not HEVC); an iPhone converts to JPEG when picking. Pinned by
+`src/__tests__/avatarReencode.test.ts` and `avatarUploadClient.test.ts`.
 
 Recorded exposure change, **2026-12-18** (Club v2, Q-210, owner decision; no migration, no server flag):
 `GET /api/club/summary` gives **any verified club member** the club's week pack by pack: adherence %, km, attendance
