@@ -82,7 +82,8 @@ export async function gateTest2000(db: Db, o: { readOnly?: boolean; mode?: Promi
       const why = gate.held.get(testKey(id));
       if (!why && !seconds.has(id)) return null;
       // Ofer (27.12): a result staff rejected and then got back waits for a coach, also where the rule asks nobody.
-      if (!why && recheck.has(id)) return 'pending';
+      // An admin's approval of it (the only one it can carry: a reject, restore or correction withdraws the earlier ones) counts.
+      if (!why && recheck.has(id) && !gate.approved.has(testKey(id))) return 'pending';
       return why === 'waiting' ? 'pending' : why ?? 'approved';
     },
     heldByRule: (id) => gate.held.has(testKey(id)),

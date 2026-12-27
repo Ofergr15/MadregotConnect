@@ -339,6 +339,8 @@ export async function POST(request: Request) {
       // The test a result is for: a runner cannot move theirs to another test's board, and an edit
       // that names no test keeps the one it had.
       test = (asRunner ? existing.test_name : testName || existing.test_name) || test;
+      // RECHECK is for the 2000 m only: moved to another test, it is an ordinary pending result.
+      if (status === RECHECK && test !== TEST_2000) status = 'pending';
       // A plain runner's changed time that lands in the approved top 3 (a new place there, or a
       // place they already had) waits for approval like a new submission does: the top 3 shows only
       // what staff approved. So does a changed note on a result that holds a top-3 place, since the

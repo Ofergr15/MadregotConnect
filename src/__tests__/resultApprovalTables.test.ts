@@ -585,6 +585,24 @@ describe('a result staff reject outside the rule is kept as rejected (#1416), wi
       expect((await queue()).find((r: Row) => r.id === 'slow')?.status).toBe('pending');
       as('a1'); expect(await onBoardAs()).not.toContain('slow');
     });
+    it('a top-10 result that came back stays Ofer\'s: once an admin approves it, it shows on the next read', async () => {
+      h.t.benchmark_results.push(test2k('no', 'a2', 380, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'restore' })));
+      await read(reads.board());
+      const ask = h.t.result_approvals.find((r) => r.result_key === 'test:no' && r.status === 'waiting')!;
+      expect(await decide(db as never, { action: 'approve', items: [{ id: ask.id, version: ask.version }], note: null, me: 'boss' })).toMatchObject({ ok: true });
+      as('a1'); expect(await onBoardAs()).toContain('no');
+    });
+    it('an admin typing a new time for a held result that came back: the answer says approved', async () => {
+      h.t.benchmark_results.push(test2k('no', 'a2', 380, { status: 'rejected', created_at: '2026-12-27T09:30:00Z' }));
+      turn(true); await read(reads.board());
+      as('coach', 'coach'); await read(decideTest(req('/x', 'PATCH', { id: 'no', action: 'restore' })));
+      await read(reads.board());
+      as('boss', 'admin');
+      const r = await read(addTest(req('/x', 'POST', { id: 'no', testName: '2000m', athleteName: 'a2', athleteId: 'a2', timeSeconds: 379 })));
+      expect(r.json).toMatchObject({ pending: false, result: { status: 'approved' } });
+    });
   });
 });
 
